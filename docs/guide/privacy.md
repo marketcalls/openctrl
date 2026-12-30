@@ -204,8 +204,12 @@ The settings say it shorter: "Keys, tokens, ID and card numbers are masked first
 | Key | None | Your own |
 | What the settings say | "Your voice never leaves this computer" | "What you say goes to Sarvam" |
 
-- **When it listens:** "only while you hold the key or the bar shows that it listens". There is no wake word, so it never waits for
-  its name.
+- **When it listens:** "only while you hold the key or the bar shows that it listens". That is so until you switch on "Listen for
+  its name".
+- **If it waits for its name,** the microphone stays on while the bar is closed. Only your own computer looks for the name, also
+  with Sarvam. What is said without the name is forgotten when the sentence is over, and no log says that somebody spoke. The
+  sentence with the name goes the usual way. The microphone goes off while the computer is locked, while the display is dark, and
+  while another app records.
 - **The sound is never saved.** It is only in memory, and one recording is two minutes at most.
 - **It does not listen** while the computer is locked, and it does not type into password fields, terminals, password managers,
   banks or apps that you hid.

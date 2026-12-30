@@ -3,10 +3,12 @@
 mod aside;
 mod hands_free;
 pub mod names;
+mod wake;
 
 pub use hands_free::{Ended, listen_on};
 use openctrl_core::dictation::{Ending, Refused};
 use openctrl_core::hold::{Cancel, Change, End, LONGEST};
+use openctrl_core::name::without_name;
 use openctrl_core::sentence::Sentences;
 use openctrl_core::spoken::with_usual_sites;
 use openctrl_core::{Part, Wish};
@@ -16,6 +18,7 @@ use openctrl_ui::{Aim, Listening, Moment};
 use std::any::Any;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::Duration;
+pub use wake::{Carried, Place, Waits, next_or_name};
 
 /// What listening needs from this computer. Tests bring their own.
 pub trait Body {
@@ -85,9 +88,10 @@ pub fn listen<B: Body>(
     show(moment);
 }
 
-/// Hands on what was heard, with the sites that the person says often as they are written.
-fn tells(sites: Vec<String>, tell: Sender<Heard>) -> Box<dyn FnMut(Heard) + Send> {
-    let known = move |words: String| with_usual_sites(&words, &sites);
+/// Hands on what openctrl is told: without its own name before it, and with the sites that the person says often as they are
+/// written.
+fn tells_the_bar(sites: Vec<String>, tell: Sender<Heard>) -> Box<dyn FnMut(Heard) + Send> {
+    let known = move |words: String| with_usual_sites(without_name(&words), &sites);
     Box::new(move |heard| {
         let heard = match heard {
             Heard::SoFar(words) => Heard::SoFar(known(words)),
@@ -123,12 +127,13 @@ fn attend<B: Body>(
     }
     let mut microphone = body.microphone().map_err(|trouble| no_sound(&trouble))?;
     let (tell, heard) = channel();
-    // Into a field goes what was said.
-    let sites = match aim {
-        Aim::Bar => body.usual_sites(),
-        Aim::Field => Vec::new(),
-    };
-    let recognizer = body.recognize(tells(sites, tell));
+    let recognizer = body.recognize(match aim {
+        Aim::Bar => tells_the_bar(body.usual_sites(), tell),
+        // Into a field goes what was said.
+        Aim::Field => Box::new(move |heard| {
+            let _ = tell.send(heard); // nobody waits for them any more
+        }),
+    });
     let recognizer = recognizer.ok_or_else(|| lost(Lost::CannotLoad))?;
     let mut now = Listening {
         loading: true,
@@ -420,6 +425,15 @@ pub mod tests {
                 sites: Vec::new(),
                 piece: 160,
             }
+        }
+
+        /// Before something other than [`World::run`] listens.
+        pub fn has_keys(&mut self) {
+            self.keys = Some(channel().0);
+        }
+
+        pub fn did(&self) -> Vec<String> {
+            self.did.borrow().clone()
         }
 
         /// Everything that was shown, and what was done.
@@ -787,6 +801,19 @@ pub mod tests {
         // A letter gets what was said.
         let expected = over("open cattle dot in போ");
         assert_eq!(world(Aim::Field).0.last(), Some(&expected));
+    }
+
+    #[test]
+    fn a_letter_may_hold_its_name_but_a_command_does_not_begin_with_it() {
+        let world = |aim| {
+            let mut world = World::new([Next::Sound, RELEASED]);
+            world.final_words = "Hey openctrl, stop";
+            world.final_english = Some("Hey Open Control, stop!");
+            world.run(aim).0.pop()
+        };
+        let command = Wish::spoken("stop", Some("stop!"));
+        assert_eq!(world(Aim::Bar), Some(Moment::Over(command)));
+        assert_eq!(world(Aim::Field), Some(over("Hey openctrl, stop")));
     }
 
     #[test]

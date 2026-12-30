@@ -44,4 +44,4 @@ code. None of it lets a step past the safety rules.
 
 ## After that
 
-The wake word, connecting more agents to the MCP server with one click, and Linux.
+The wake word is built, see [wake-word.md](wake-word.md). Real people still have to try it. Then: connecting more agents to the MCP server with one click, and Linux.

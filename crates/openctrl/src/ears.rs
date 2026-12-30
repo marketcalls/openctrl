@@ -6,14 +6,17 @@ use crate::models::{Models, language};
 use crate::services::Store;
 use crate::speech_service;
 use crate::tools;
+use crate::voice;
 use crate::voice::names::Names;
 use crate::voice::{
-    Body, Ended, Microphone, Recognizer, listen, listen_on, missed, no_sound, password, problem,
+    Body, Carried, Ended, Microphone, Place, Recognizer, listen, listen_on, missed, next_or_name,
+    no_sound, password, problem,
 };
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use openctrl_cloud_speech::{Before, Service};
 use openctrl_core::dictation::{Dictation, Ending, Field, Refused};
 use openctrl_core::hold::{Cancel, Change, HoldKey};
+use openctrl_core::name;
 use openctrl_core::safety::Rules;
 use openctrl_core::screen::{Desktop, Signal};
 use openctrl_core::settings::{Settings, SpeechBy};
@@ -49,6 +52,8 @@ const WORKED: Duration = Duration::from_secs(20);
 const STILL_LOCKED: Duration = Duration::from_millis(250);
 /// The same behind the lock, which can take all night, and whether the microphone is back.
 const UNLOCKED: Duration = Duration::from_secs(1);
+/// The bar opens and wants the microphone within this, or it does not want to.
+const TAKES_OVER: Duration = Duration::from_secs(3);
 /// So long it waits for a microphone that went away, such as a headset that needs power.
 const BACK: Duration = Duration::from_secs(5 * 60);
 
@@ -124,6 +129,9 @@ impl RealEars {
                 keys: Vec::new(),
                 watch: None,
                 names: Names::new(apps::installed),
+                waits_with: None,
+                carried: RefCell::default(),
+                asked: false,
             };
             listener.run(&received);
         };
@@ -182,6 +190,12 @@ struct Listener {
     watch: Option<HoldWatch>,
     /// Of the apps here.
     names: Names,
+    /// Recognizes the name of openctrl, beside the one above, so that a larger model does not have to be loaded anew each time.
+    waits_with: Option<Speech>,
+    /// The microphone that heard the name, with all that was said since.
+    carried: RefCell<Option<Carried>>,
+    /// Whether the system was told to ask for the microphone, because of the name.
+    asked: bool,
 }
 
 impl Listener {
@@ -195,7 +209,7 @@ impl Listener {
             } else {
                 LOOK_AGAIN
             };
-            match orders.recv_timeout(limit) {
+            match self.next_order(orders, limit) {
                 Ok(Order::Begin {
                     key,
                     changes,
@@ -217,13 +231,80 @@ impl Listener {
                     self.router.is_done(number);
                 }
                 Ok(Order::LetGo(done)) => {
-                    self.speech = None;
+                    (self.speech, self.waits_with) = (None, None);
                     drop(done);
                 }
                 Ok(Order::Look) | Err(RecvTimeoutError::Timeout) => self.watch_keys(),
                 Err(RecvTimeoutError::Disconnected) => return,
             }
         }
+    }
+
+    /// Meanwhile it listens for its name, if the person wants that.
+    fn next_order(
+        &mut self,
+        orders: &Receiver<Order>,
+        limit: Duration,
+    ) -> Result<Order, RecvTimeoutError> {
+        *self.carried.get_mut() = None;
+        let set = home::look(&self.folder).map(|settings| settings.speech);
+        let set = set.filter(|set| set.wakes);
+        let model = set.as_ref().and_then(|_| self.models.ready_for_the_name());
+        let (Some(set), Some(model)) = (set, model) else {
+            self.waits_with = None;
+            return orders.recv_timeout(limit);
+        };
+        match microphone::permission() {
+            Permission::Allowed => {}
+            // They have just turned it on, so they know why the system asks.
+            Permission::NotAsked => {
+                if !std::mem::replace(&mut self.asked, true) {
+                    let answered = self.orders.clone();
+                    microphone::ask(move |_| {
+                        let _ = answered.send(Order::Look); // the app is about to end
+                    });
+                }
+                return orders.recv_timeout(limit);
+            }
+            Permission::Refused => return orders.recv_timeout(limit),
+        }
+        if self.waits_with.is_none() {
+            self.waits_with = Speech::new().ok();
+        }
+        let Some(speech) = &self.waits_with else {
+            return orders.recv_timeout(limit);
+        };
+        let mut place = Nearby {
+            microphone: set.microphone.clone(),
+            model,
+            speech,
+            expected: name::EXPECTED.map(String::from).into(),
+        };
+        let waits = voice::Waits {
+            private: UNLOCKED,
+            microphone: TRY_AGAIN,
+            broken: LOOK_AGAIN,
+            answer: TAKES_OVER,
+            most: limit,
+        };
+        let mut has_to_look = || {
+            // Whoever switches it off in the file wants the microphone to go off.
+            if home::look(&self.folder).is_none_or(|now| now.speech != set) {
+                return true;
+            }
+            let watches = self.watch.as_ref().is_some_and(HoldWatch::is_watching);
+            let may_watch = || permissions::granted(permissions::Permission::WatchInput);
+            !self.keys.is_empty() && !watches && may_watch()
+        };
+        let mut called = || {
+            let _ = self.show.unbounded_send((Aim::Bar, Moment::Called)); // the app is about to end
+        };
+        let next = next_or_name(&mut place, orders, &waits, &mut has_to_look, &mut called);
+        let (order, carried) = next;
+        if matches!(order, Ok(Order::HandsFree { .. })) {
+            *self.carried.get_mut() = carried;
+        }
+        order
     }
 
     /// Whether something understands what the person says.
@@ -367,6 +448,7 @@ impl Listener {
             hands: None,
             works: &self.router.works,
             microphone: &self.microphone,
+            carried: &self.carried,
             locked: (None, false),
         };
         let show = &self.show;
@@ -508,6 +590,8 @@ struct ThisComputer<'a> {
     works: &'a AtomicBool,
     /// The one that is on.
     microphone: &'a Mutex<Option<String>>,
+    /// One that is on already, because it heard the name.
+    carried: &'a RefCell<Option<Carried>>,
     /// Whether it was, and when that was asked.
     locked: (Option<Instant>, bool),
 }
@@ -579,10 +663,14 @@ impl Body for ThisComputer<'_> {
     fn microphone(&mut self) -> Result<Box<dyn Microphone>, Trouble> {
         let wanted = self.settings.as_ref();
         let wanted = wanted.and_then(|settings| settings.speech.microphone.as_deref());
-        let all = microphone::list()?;
-        let choice = microphone::choose(&all, wanted).ok_or(Trouble::Gone)?;
-        let recording = microphone::record(&choice.microphone.id)?;
-        *lock(self.microphone) = Some(choice.microphone.id.clone());
+        if let Some(carried) = self.carried.take() {
+            // It was chosen in the same way a moment ago.
+            *lock(self.microphone) = chosen(wanted).ok();
+            return Ok(Box::new(carried));
+        }
+        let id = chosen(wanted)?;
+        let recording = microphone::record(&id)?;
+        *lock(self.microphone) = Some(id);
         Ok(Box::new(recording))
     }
 
@@ -628,6 +716,57 @@ impl Body for ThisComputer<'_> {
 
     fn stay_awake(&mut self) -> Box<dyn Any> {
         Box::new(StayAwake::new())
+    }
+}
+
+/// The id of the microphone to listen with now.
+fn chosen(wanted: Option<&str>) -> Result<String, Trouble> {
+    let all = microphone::list()?;
+    let choice = microphone::choose(&all, wanted).ok_or(Trouble::Gone)?;
+    Ok(choice.microphone.id.clone())
+}
+
+/// The one that may be on all the time. Nothing if that is a headset only because there is no other: its music would sound bad all
+/// day.
+fn for_the_name<'a>(all: &'a [microphone::Microphone], wanted: Option<&str>) -> Option<&'a str> {
+    let choice = microphone::choose(all, wanted)?;
+    let is_good = choice.why != microphone::Why::OnlyHeadset;
+    is_good.then_some(choice.microphone.id.as_str())
+}
+
+/// What waiting for the name needs. The words go nowhere from here.
+struct Nearby<'a> {
+    /// The one that the person has chosen.
+    microphone: Option<String>,
+    model: Installed,
+    speech: &'a Speech,
+    expected: Vec<String>,
+}
+
+impl Place for Nearby<'_> {
+    fn microphone(&mut self) -> Result<Box<dyn Microphone>, Trouble> {
+        let all = microphone::list()?;
+        let id = for_the_name(&all, self.microphone.as_deref()).ok_or(Trouble::Gone)?;
+        Ok(Box::new(microphone::record(id)?))
+    }
+
+    fn recognize_name(
+        &mut self,
+        tell: Box<dyn FnMut(Heard) + Send>,
+    ) -> Option<Box<dyn Recognizer>> {
+        let english = Language::english();
+        let recording = self
+            .speech
+            .listen(&self.model, english, &self.expected, tell);
+        Some(Box::new(recording))
+    }
+
+    fn is_private(&mut self) -> bool {
+        session::is_locked() || session::is_dark() || microphone::others_record()
+    }
+
+    fn plays(&mut self) -> bool {
+        microphone::computer_plays()
     }
 }
 
@@ -989,6 +1128,24 @@ mod tests {
         let stopped = [Change::Cancel(Cancel::OtherKey)];
         assert_eq!(changes.iter().collect::<Vec<_>>(), stopped);
         assert!(router.pass_on(BAR, Change::End(End::Released)).is_none());
+    }
+
+    /// The music of a wireless headset gets much worse while its microphone is on. For a command that is short.
+    #[test]
+    fn nobody_waits_for_the_name_with_a_headset_that_nobody_chose() {
+        let one = |id: &str, kind, is_default| microphone::Microphone {
+            id: id.into(),
+            name: id.into(),
+            kind,
+            is_default,
+        };
+        let headset = one("headset", microphone::Kind::Bluetooth, true);
+        let desk = one("desk", microphone::Kind::Cable, false);
+        let all = [headset.clone(), desk];
+        assert_eq!(for_the_name(&all, None), Some("desk"));
+        assert_eq!(for_the_name(&all, Some("headset")), Some("headset"));
+        assert_eq!(for_the_name(&[headset], None), None);
+        assert_eq!(for_the_name(&[], None), None);
     }
 
     /// Many people only type. They must not read about speech each time that the bar opens.

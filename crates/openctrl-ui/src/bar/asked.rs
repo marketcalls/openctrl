@@ -116,7 +116,11 @@ impl Bar {
                 self.asked.hint = Some(Hint::Words(title));
                 None
             }
-            Moment::Open(_) | Moment::Aside(_) | Moment::Quiet | Moment::Closed { .. } => return,
+            Moment::Called
+            | Moment::Open(_)
+            | Moment::Aside(_)
+            | Moment::Quiet
+            | Moment::Closed { .. } => return,
         };
         cx.notify();
     }

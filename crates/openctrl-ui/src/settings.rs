@@ -1740,6 +1740,46 @@ pub mod tests {
         assert!(desk.settings(cx).speech.hands_free);
     }
 
+    /// Nobody may be surprised by a microphone that is on all day.
+    #[gpui::test]
+    fn listening_for_its_name_is_off_at_first_and_says_what_it_means(cx: &mut TestAppContext) {
+        const SWITCH: &str = "Listen for its name";
+        let desk = speech(SpeechModel::Ready, cx);
+        assert!(!desk.settings(cx).speech.wakes);
+        let only = "only while you hold the key or the bar shows that it listens";
+        let always = "for its name all the time, and for the rest while you hold the key or the bar shows that it listens";
+        assert!(desk.shows(only, cx) && !desk.shows(always, cx));
+        desk.click(SWITCH, cx);
+        assert!(desk.settings(cx).speech.wakes);
+        assert!(desk.shows(always, cx) && !desk.shows(only, cx));
+        desk.click(SWITCH, cx);
+        assert!(!desk.settings(cx).speech.wakes);
+    }
+
+    #[gpui::test]
+    fn a_service_never_hears_what_was_said_before_the_name(cx: &mut TestAppContext) {
+        let desk = speech(SpeechModel::Ready, cx);
+        desk.home.speech.borrow_mut().service.has_key = true;
+        desk.preferences.update(cx, |preferences, cx| {
+            let change = |settings: &mut Settings| {
+                settings.speech.by = SpeechBy::Sarvam;
+                settings.speech.wakes = true;
+            };
+            preferences.change(change, cx);
+        });
+        look_again(cx);
+        assert!(desk.shows("goes to the service, but not the name", cx));
+    }
+
+    #[gpui::test]
+    fn without_the_small_model_nobody_can_choose_its_name(cx: &mut TestAppContext) {
+        let desk = speech(SpeechModel::Ready, cx);
+        desk.home.speech.borrow_mut().can_wake = false;
+        look_again(cx);
+        assert!(!desk.shows("Listen for its name", cx));
+        assert!(desk.shows("Listen while the bar is open", cx));
+    }
+
     #[gpui::test]
     fn microphone_and_language_can_be_those_of_the_system_again(cx: &mut TestAppContext) {
         let desk = speech(SpeechModel::Ready, cx);

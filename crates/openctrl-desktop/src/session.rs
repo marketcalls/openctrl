@@ -13,6 +13,11 @@ pub fn is_locked() -> bool {
     system::is_locked()
 }
 
+/// Whether the display is off, so most likely nobody is there. An open microphone would keep the computer from going to sleep.
+pub fn is_dark() -> bool {
+    system::is_dark()
+}
+
 /// Keeps the display on for as long as this lives. Speech and the steps of openctrl are no input for the system, so it would lock
 /// the computer in the middle of the work. When openctrl ends in any other way, the system forgets this by itself.
 pub struct StayAwake {
@@ -62,7 +67,11 @@ impl Session {
 #[cfg(target_os = "macos")]
 mod system {
     use objc2_core_foundation::{CFBoolean, CFDictionary, CFString, CFType};
-    use objc2_core_graphics::CGSessionCopyCurrentDictionary;
+    use objc2_core_graphics::{CGDisplayIsAsleep, CGMainDisplayID, CGSessionCopyCurrentDictionary};
+
+    pub fn is_dark() -> bool {
+        CGDisplayIsAsleep(CGMainDisplayID())
+    }
 
     /// Without an answer the system has no screen at all, and then every step fails by itself.
     pub fn is_locked() -> bool {
@@ -166,19 +175,67 @@ mod system {
 
 #[cfg(target_os = "windows")]
 mod system {
+    use std::ffi::c_void;
+    use std::sync::Once;
+    use std::sync::atomic::{AtomicBool, Ordering};
     use windows::Win32::Foundation::{CloseHandle, HANDLE};
     use windows::Win32::System::Power::{
-        PowerClearRequest, PowerCreateRequest, PowerRequestDisplayRequired, PowerSetRequest,
+        DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS, POWERBROADCAST_SETTING, PowerClearRequest,
+        PowerCreateRequest, PowerRequestDisplayRequired, PowerSetRequest,
+        PowerSettingRegisterNotification,
     };
     use windows::Win32::System::StationsAndDesktops::{
         CloseDesktop, DESKTOP_CONTROL_FLAGS, DESKTOP_READOBJECTS, GetUserObjectInformationW, HDESK,
         OpenInputDesktop, UOI_NAME,
     };
+    use windows::Win32::System::SystemServices::GUID_CONSOLE_DISPLAY_STATE;
     use windows::Win32::System::SystemServices::POWER_REQUEST_CONTEXT_VERSION;
     use windows::Win32::System::Threading::{
         POWER_REQUEST_CONTEXT_SIMPLE_STRING, REASON_CONTEXT, REASON_CONTEXT_0,
     };
+    use windows::Win32::UI::WindowsAndMessaging::{DEVICE_NOTIFY_CALLBACK, PBT_POWERSETTINGCHANGE};
     use windows::core::{PWSTR, w};
+
+    static DARK: AtomicBool = AtomicBool::new(false);
+
+    /// Windows does not answer this, but it tells every change, and the state of now as soon as somebody wants to be told.
+    pub fn is_dark() -> bool {
+        static TOLD: Once = Once::new();
+        TOLD.call_once(|| {
+            // It lives until the program ends, and so long Windows may tell.
+            let who = Box::leak(Box::new(DEVICE_NOTIFY_SUBSCRIBE_PARAMETERS {
+                Callback: Some(display_changed),
+                Context: std::ptr::null_mut(),
+            }));
+            let (what, mut number) = (GUID_CONSOLE_DISPLAY_STATE, std::ptr::null_mut());
+            // SAFETY: all of them live longer than the call, and `who` for ever. Without it, the display counts as on.
+            let _ = unsafe {
+                PowerSettingRegisterNotification(
+                    &raw const what,
+                    DEVICE_NOTIFY_CALLBACK,
+                    HANDLE((&raw mut *who).cast()),
+                    &raw mut number,
+                )
+            };
+        });
+        DARK.load(Ordering::Relaxed)
+    }
+
+    unsafe extern "system" fn display_changed(
+        _: *const c_void,
+        what: u32,
+        setting: *const c_void,
+    ) -> u32 {
+        if what == PBT_POWERSETTINGCHANGE && !setting.is_null() {
+            // SAFETY: for this message it is one of these, and the state is a number that begins at `Data`.
+            let state = unsafe {
+                let setting = setting.cast::<POWERBROADCAST_SETTING>();
+                (&raw const (*setting).Data).cast::<u8>().read()
+            };
+            DARK.store(state == 0, Ordering::Relaxed); // 1 is on, and 2 is dimmed
+        }
+        0
+    }
 
     /// The lock screen has a desktop of its own, and so does the question whether a program may change the computer. No other
     /// program may open either.
@@ -247,6 +304,25 @@ mod system {
         use super::*;
 
         #[test]
+        fn windows_tells_when_the_display_goes_dark() {
+            let tell = |what, state: u8| {
+                let setting = POWERBROADCAST_SETTING {
+                    PowerSetting: GUID_CONSOLE_DISPLAY_STATE,
+                    DataLength: 4,
+                    Data: [state],
+                };
+                // SAFETY: it lives longer than the call.
+                unsafe { display_changed(std::ptr::null(), what, (&raw const setting).cast()) };
+                DARK.load(Ordering::Relaxed)
+            };
+            assert!(tell(PBT_POWERSETTINGCHANGE, 0));
+            assert!(!tell(PBT_POWERSETTINGCHANGE, 2), "only dimmed");
+            assert!(tell(PBT_POWERSETTINGCHANGE, 0));
+            assert!(!tell(PBT_POWERSETTINGCHANGE, 1));
+            assert!(!tell(0, 0), "something else");
+        }
+
+        #[test]
         fn windows_keeps_the_display_on_when_it_is_asked() {
             assert!(Held::new().is_some());
         }
@@ -265,6 +341,10 @@ mod system {
     }
 
     pub fn is_locked() -> bool {
+        false
+    }
+
+    pub fn is_dark() -> bool {
         false
     }
 }

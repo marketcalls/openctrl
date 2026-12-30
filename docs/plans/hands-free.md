@@ -172,13 +172,14 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 
 1. **A grid that stays** after a click, for drawing and for games.
 2. **Pictures for the AI,** with private text covered. Built, see [pictures.md](pictures.md). No real AI has got one yet.
-3. **A word that wakes it,** recognized on the computer only, so that nobody has to press a key to open the bar.
+3. **A word that wakes it,** recognized on the computer only, so that nobody has to press a key to open the bar. Built, see
+   [wake-word.md](wake-word.md). It has not been tried with real people yet.
 4. **Numbers that stay on.**
 5. **Steady scrolling** until the person speaks.
 
 ## What keeps a person from relying on it
 
-- Until a word can wake it, the first press of the shortcut needs a hand.
+- Its name opens the bar only for people who switched that on. For all others the first press of the shortcut needs a hand.
 - An app that shows its controls to nobody has no names and no numbers. There the grid helps, and an AI that can see. On a Mac,
   both need the permission for Screen Recording.
 - Loud sound from the computer itself covers the words. Then "stop" and "pause" are heard best in a quiet moment, and the held keys

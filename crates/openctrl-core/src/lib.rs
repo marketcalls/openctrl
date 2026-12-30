@@ -18,6 +18,7 @@ mod itself;
 pub mod learned;
 pub mod local;
 pub mod moment;
+pub mod name;
 #[cfg(test)]
 mod pages;
 pub mod passage;

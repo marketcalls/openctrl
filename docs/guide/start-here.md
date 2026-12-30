@@ -57,7 +57,8 @@ download. A speech service on the internet, Sarvam, is a choice in the settings 
 
 ## What it cannot do in 0.1.0
 
-- **No wake word.** You open the bar with keys, with the icon or by holding a key. It never waits for its name.
+- **It waits for its name only if you want that.** "Hey openctrl" opens the bar once you switch on "Listen for its name" under
+  "Speech". Until then you open it with keys or with the icon. It has not been tried with many voices yet.
 - **It does not notice by itself which language you speak,** as long as speech is recognized on your computer. You choose one in
   the settings. Only the speech service Sarvam has the choice "Whatever you speak".
 - **It does not speak.** Answers are shown as text.

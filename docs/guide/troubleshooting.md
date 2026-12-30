@@ -78,7 +78,14 @@ If nothing at all happens:
 4. **Wait for `Speak now`** or for the moving bars before you speak.
 5. **"Start when you let go" is off?** Then your words wait in the bar until you press Return.
 
-There is no wake word in 0.1.0: openctrl hears nothing while its bar is closed, unless you hold a key.
+**"Hey openctrl" does nothing?**
+
+1. **Is "Listen for its name" on?** It is in Settings, Speech, and off at first. Without it, openctrl hears nothing while its bar is
+   closed, unless you hold a key.
+2. **Does another app record?** In a call, openctrl does not listen for its name.
+3. **Is a Bluetooth headset your only microphone?** Then openctrl waits for its name only if you choose the headset under
+   "Microphone", because music sounds worse meanwhile.
+4. **Say it as "open control",** close to the microphone. Noise behind your voice makes it harder.
 
 These keys type what you say into a text field. Choose one in Settings, Speech, "Speak into any text field":
 

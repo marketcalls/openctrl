@@ -44,6 +44,7 @@ impl SpeechPage {
         );
         SpeechNow {
             service: speech_service::about(set, &Store),
+            can_wake: self.models.ready_for_the_name().is_some(),
             ..now
         }
     }
@@ -174,6 +175,7 @@ fn about(
         languages: languages.collect(),
         system_language: system.map(|language| language.name.into()),
         service: SpeechService::default(),
+        can_wake: false,
     }
 }
 

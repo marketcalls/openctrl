@@ -379,7 +379,7 @@ impl Bar {
                 }
                 return;
             }
-            Moment::Quiet => return,
+            Moment::Quiet | Moment::Called => return,
             Moment::Aside(aside) => return self.hears_beside(aside, window, cx),
             Moment::Starting => self.forget_what_was_shown(cx),
             _ => {}
@@ -462,7 +462,11 @@ impl Bar {
                 let fix = fix.map(way);
                 return self.show(Scene::Problem { title, text, fix }, window, cx);
             }
-            Moment::Open(_) | Moment::Aside(_) | Moment::Quiet | Moment::Closed { .. } => return,
+            Moment::Called
+            | Moment::Open(_)
+            | Moment::Aside(_)
+            | Moment::Quiet
+            | Moment::Closed { .. } => return,
         };
         if self.input.read(cx).text() != words || english.is_some() {
             self.write(&words, cx);

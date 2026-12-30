@@ -35,6 +35,8 @@ pub enum Aim {
 
 #[derive(Clone, PartialEq)]
 pub enum Moment {
+    /// Somebody said the name of openctrl while the bar was closed. What they said with it comes once the bar listens.
+    Called,
     /// Not listening yet.
     Starting,
     Listening(Listening),
@@ -128,6 +130,7 @@ impl fmt::Debug for Aside {
 impl fmt::Debug for Moment {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
+            Moment::Called => f.write_str("Called"),
             Moment::Starting => f.write_str("Starting"),
             Moment::Listening(now) => write!(f, "Listening({} bytes)", now.words.len()),
             Moment::Finishing { words } => write!(f, "Finishing({} bytes)", words.len()),

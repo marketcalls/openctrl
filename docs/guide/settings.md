@@ -39,6 +39,7 @@ there.
 | Speech | What understands speech | This computer | `speech.by` |
 | | Language | that of the system, or with Sarvam "Whatever you speak" | `speech.language`, `speech.service_language` |
 | | Listen while the bar is open | on | `speech.hands_free` |
+| | Listen for its name | off | `speech.wakes` |
 | | Start when you let go | on | `speech.start_at_once` |
 | | Speak into any text field | Right Command, Right Ctrl | `speech.key`, `speech.only_bar` |
 | | Microphone | Like the system | `speech.microphone` |
@@ -322,6 +323,15 @@ once speech is ready.
 
 As long as nothing was loaded and the microphone was never allowed, the bar does not listen by itself. Click the microphone in the
 bar once, and the system asks you.
+
+### Listen for its name (switch, off at first)
+
+"Say “Hey openctrl”, and the bar opens. The microphone stays on for that. What is said without the name is forgotten at once, and
+never leaves this computer." The row appears once speech is ready and the English model that comes with openctrl is there.
+
+If openctrl was never allowed to use the microphone, the system asks you when you switch this on. While it is on, the sentence at
+the end of the page says that openctrl listens "for its name all the time". When the microphone goes off all the same, and what it
+means for a headset: [Speaking](speaking.md#its-name).
 
 ### Give a command
 

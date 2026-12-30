@@ -384,8 +384,22 @@ impl SettingsWindow {
                 switch(NAME, hands_free, theme, change_hands_free),
             )
         });
+        let wakes = settings.speech.wakes;
+        let change_wakes = cx.listener(move |this, _, _, cx| {
+            this.change(cx, |settings| settings.speech.wakes = !wakes);
+        });
+        let waits_for_name = (is_ready && now.can_wake).then(|| {
+            const NAME: &str = "Listen for its name";
+            row(
+                NAME,
+                "Say “Hey openctrl”, and the bar opens. The microphone stays on for that. What is said without the name is \
+                 forgotten at once, and never leaves this computer.",
+                theme,
+                switch(NAME, wakes, theme, change_wakes),
+            )
+        });
         let about_microphone = about_microphone(now);
-        let mut list: Vec<_> = listens.into_iter().collect();
+        let mut list: Vec<_> = listens.into_iter().chain(waits_for_name).collect();
         list.extend([
             row(
                 "Give a command",
@@ -429,6 +443,16 @@ impl SettingsWindow {
             ),
         ]);
         const WHEN: &str = "only while you hold the key or the bar shows that it listens";
+        const ALWAYS: &str = "for its name all the time, and for the rest while you hold the key or the bar shows that it \
+                              listens";
+        let waits = wakes && now.can_wake;
+        let when = if waits { ALWAYS } else { WHEN };
+        // What waits for the name is always the small model here.
+        let name_stays = if waits {
+            " Its name is recognized on this computer. Only the sentence with the name goes there."
+        } else {
+            ""
+        };
         let lock = Icon::Lock.draw(icon::SIZE, theme.text);
         let loads = by == SpeechBy::ThisComputer
             && !matches!(now.model, SpeechModel::Never | SpeechModel::NoLanguage);
@@ -442,12 +466,12 @@ impl SettingsWindow {
                     lock.into_any_element(),
                     "Your voice never leaves this computer",
                     format!(
-                        "openctrl turns it into text right here, and listens {WHEN}. What openctrl cannot do by itself goes to \
+                        "openctrl turns it into text right here, and listens {when}. What openctrl cannot do by itself goes to \
                          your AI as text, while you still speak."
                     ),
                     theme,
                 )
-                .debug_selector(|| WHEN.into()),
+                .debug_selector(|| when.into()),
                 SpeechBy::Sarvam => notice(
                     Icon::Warning
                         .draw(icon::SIZE, theme.text)
@@ -456,11 +480,14 @@ impl SettingsWindow {
                     format!(
                         "openctrl sends your voice there {WHEN}, and the sound of a clip if you ask what is said in it. It cannot \
                          hide anything in a voice, as it does in text. By default Sarvam keeps it for 30 days and trains its AI \
-                         with it. You can turn that off in your account there."
+                         with it. You can turn that off in your account there.{name_stays}"
                     ),
                     theme,
                 )
-                .debug_selector(|| "goes to the service".into()),
+                .debug_selector(|| match name_stays {
+                    "" => "goes to the service".into(),
+                    _ => "goes to the service, but not the name".into(),
+                }),
             })
             // To be seen before anything is loaded.
             .child(rows(first, theme).children(license))

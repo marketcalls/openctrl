@@ -66,6 +66,8 @@ pub struct Speech {
     pub start_at_once: bool,
     /// The bar listens from the moment when it opens, without a key being held. Only once something understands speech.
     pub hands_free: bool,
+    /// Listens for its name while the bar is closed, on this computer only. The microphone is on all the time then.
+    pub wakes: bool,
     /// By id. Nothing means the one that the system uses.
     pub microphone: Option<String>,
     /// As a code such as "hi-IN". Nothing means the language of the system.
@@ -84,6 +86,7 @@ impl Default for Speech {
             only_bar: false,
             start_at_once: true,
             hands_free: true,
+            wakes: false,
             microphone: None,
             language: None,
             service_language: None,
@@ -293,6 +296,7 @@ mod tests {
                 language: Some("hi-IN".into()),
                 start_at_once: false,
                 hands_free: false,
+                wakes: true,
                 ..Speech::default()
             },
             ..Settings::default()
@@ -357,6 +361,7 @@ mod tests {
     fn nothing_risky_is_on_at_first() {
         let first = Settings::default();
         assert!(!first.agents);
+        assert!(!first.speech.wakes, "nobody expects an open microphone");
         assert!(first.messengers.is_empty());
         assert!(first.daily_limit.is_some());
     }

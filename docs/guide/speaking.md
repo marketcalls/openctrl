@@ -1,15 +1,16 @@
 # Speaking
 
 **In short:** open the bar with Option + Space (Mac) or Alt + Space (Windows) and talk. A pause starts what you said, and "stop"
-ends it. You need no wake word and no click. If you would rather hold a key, hold the same keys while you speak. A second key
-writes what you say into any text field. Your voice stays on your computer, unless you choose the speech service Sarvam in the
-settings.
+ends it. You need no click. With "Listen for its name" switched on you need no key either: say "Hey openctrl". If you would rather
+hold a key, hold the same keys while you speak. A second key writes what you say into any text field. Your voice stays on your
+computer, unless you choose the speech service Sarvam in the settings.
 
 What you can say: [Everything you can say](everything-you-can-say.md).
 
 - [Three ways to speak](#three-ways-to-speak)
 - [Before the first time](#before-the-first-time)
 - [Hands-free](#hands-free)
+- [Its name](#its-name)
 - [Pauses](#pauses)
 - [It begins while you speak](#it-begins-while-you-speak)
 - [Hold the keys](#hold-the-keys)
@@ -70,10 +71,49 @@ What you can say: [Everything you can say](everything-you-can-say.md).
 | The longest single sentence | 2 minutes. "Two minutes are the most for one time." |
 | The display | Stays on while openctrl listens, until 5 minutes have passed without a word that counts |
 
-- openctrl listens **only while the bar shows it,** or while you hold a key. If the bar is closed, the microphone is off.
+- openctrl listens **only while the bar shows it,** or while you hold a key. If the bar is closed, the microphone is off, unless
+  you switched on [its name](#its-name).
 - It does not listen while the computer is locked. If the microphone is pulled out, it waits up to 5 minutes for it to come back.
 - To find your voice, openctrl takes the quietest moment of the last 3 seconds as the noise of the room. A voice is what is 10
   decibels louder.
+
+## Its name
+
+Say "Hey openctrl", and the bar opens and listens. So you need no key at all.
+
+1. Open the settings, go to "Speech", and switch on "Listen for its name". It is off at first.
+2. Say "Hey openctrl", or only "openctrl". The bar opens.
+3. Go on in the same breath: "Hey openctrl, open the browser". Or wait until the bar is there.
+
+| | |
+|---|---|
+| In which language | The name is the same in all. What you say after it is understood in the language you chose |
+| If the bar is open already | You need no name. If you say it all the same, it is left out: "Hey openctrl, stop" is "stop" |
+| If "Listen while the bar is open" is off | The bar listens anyway when you called it by its name |
+| During a task | The bar listens, so that you can say "stop" |
+| What it does not take for its name | "Open control panel", "open control center" and the like |
+
+**What this means for you**
+
+- **The microphone stays on** while the bar is closed. Your system shows its own sign for that all the time.
+- **Only this computer looks for the name,** also if you chose Sarvam. What is said without the name is forgotten when the sentence
+  is over, and nothing is written down. The sentence with the name goes the usual way: with Sarvam, it goes there.
+- **The microphone goes off** while the computer is locked, while the display is dark, and while another app records, such as in a
+  call.
+- **A Bluetooth headset** plays worse as long as its microphone is on. If it is the only microphone, openctrl does not wait for its
+  name. It does if you choose the headset under "Microphone".
+- **Everybody in the room can call it.** After that, the same rules hold as always.
+- **What your computer plays gives no orders.** A video that says the name can open the bar, but openctrl drops the sentence that
+  came with it, and then hears only the few words that count [while sound plays](#while-music-a-film-or-a-call-runs). So with
+  music on, "Hey openctrl" opens the bar, and "pause" is the next thing to say. A film on another device cannot be told from a
+  person.
+- **It needs a little power.** In silence only the loudness is looked at. While somebody speaks, a second program with about 100 MB
+  of memory looks for the name. It ends after a minute of silence.
+- The switch is there as soon as speech is ready. It needs the English model that comes with openctrl.
+
+How often the name is heard was measured with computer voices only: 104 of 108 sentences with the name opened the bar, and none of
+144 sentences without it. The four that were missed were one voice with noise behind it. How well it does with real people in real
+rooms is not known yet.
 
 ## Pauses
 
@@ -368,6 +408,7 @@ It opens:      openkettle.in
 | "On this computer" | "Ready, also without the internet. It came with openctrl." | Loads or deletes what understands your language |
 | "A larger model" | Not loaded | See [above](#a-larger-model) |
 | "Listen while the bar is open" | On | Hands-free. Shown as soon as speech is ready |
+| "Listen for its name" | Off | "Hey openctrl" opens the bar, see [above](#its-name) |
 | "Give a command" | Option + Space / Alt + Space | Shows the keys to hold |
 | "Start when you let go" | On | Off: your words wait in the bar for Return |
 | "Speak into any text field" | Right Command / Right Ctrl | The key for dictation, or "Off" |
@@ -408,7 +449,7 @@ More: [Troubleshooting](troubleshooting.md) and [Messages](../reference/messages
 
 ## What is not there yet
 
-- A wake word, so that openctrl listens without the bar.
+- Another name than openctrl, or one that only your voice can call.
 - Noticing your language by itself with the speech on your computer.
 - Spoken replies. openctrl answers in writing.
 - Correcting words by voice ("replace five with six") in languages other than English.

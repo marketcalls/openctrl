@@ -65,6 +65,7 @@ The words for `thinks` and what the window calls them:
 | `only_bar` | true or false | `false` | `true` switches speaking into text fields off. That is "Off" in the window. `key` stays as it was |
 | `start_at_once` | true or false | `true` | What you said to the bar with held keys starts when you let go. Otherwise it waits for Return |
 | `hands_free` | true or false | `true` | The bar listens as soon as it opens |
+| `wakes` | true or false | `false` | The name of openctrl opens the bar. The microphone is on all the time then |
 | `microphone` | null, or the id that the system gives a microphone | `null` | `null` means the one of the system. If the one with this id is not connected, openctrl uses another one |
 | `language` | null, or a [language code](#language-codes) | `null` | For speech on this computer. `null` means the language of the system |
 | `service_language` | null, or a [language code](#language-codes) | `null` | For Sarvam. `null` means that it notices the language by itself |
@@ -185,6 +186,7 @@ Every key is here. The file of a new installation has the first values from the 
     "only_bar": false,
     "start_at_once": true,
     "hands_free": true,
+    "wakes": false,
     "microphone": null,
     "language": "en-GB",
     "service_language": null,
@@ -249,7 +251,7 @@ It is best to quit openctrl first. If it runs, this is when it notices a change 
 | `ai`, `thinks`, `daily_limit`, `asks`, `hidden`, `messengers`, `learn` | From the next task on |
 | `agents` | At the next call of a coding agent |
 | `speech.by`, `speech.language`, `speech.service_language`, `speech.microphone`, `speech.sites` | When it listens the next time |
-| `speech.key`, `speech.only_bar` | Within a minute |
+| `speech.key`, `speech.only_bar`, `speech.wakes` | Within a minute |
 | `shortcut`, `keep_visible`, `appearance`, `hides_from_others`, `check_for_updates`, `speech.start_at_once`, `speech.hands_free` | When a task or a command ends, or the settings window is opened |
 | `first_start_done`, `ai_asked` | After a new start |
 

@@ -102,6 +102,8 @@ pub struct SpeechNow {
     /// The name of the language of the system, if openctrl understands it.
     pub system_language: Option<String>,
     pub service: SpeechService,
+    /// Something on this computer can wait for the name of openctrl.
+    pub can_wake: bool,
 }
 
 /// What the page shows if a service turns the speech into text.
@@ -546,6 +548,7 @@ pub mod tests {
                 about_microphone: None,
                 languages: languages.map(choice).into(),
                 system_language: Some("English".into()),
+                can_wake: true,
                 service: SpeechService {
                     has_key: false,
                     languages: [("hi-IN", "Hindi"), ("ta-IN", "Tamil")].map(choice).into(),

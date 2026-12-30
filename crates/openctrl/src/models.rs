@@ -87,6 +87,13 @@ impl<S: Shelf> Models<S> {
         known.find(|model| shelf.can_use(model) && shelf.has(model))
     }
 
+    /// The one that waits for the name of openctrl, in English. A small one, because it is there from the start, is told what to
+    /// expect, and may run all day.
+    fn waits_for_the_name(&self) -> Option<&'static Model> {
+        let mut small = models().filter(|model| model.kind == Kind::Small);
+        small.find(|model| model.knows(Language::english()) && self.0.shelf.has(model))
+    }
+
     /// Whether there is anything that can be deleted.
     fn takes_room(&self) -> bool {
         let shelf = &self.0.shelf;
@@ -279,6 +286,10 @@ impl Models<Store> {
     /// The best one that is here.
     pub fn ready_for(&self, language: &Language) -> Option<Installed> {
         self.0.shelf.ready_for(language)
+    }
+
+    pub fn ready_for_the_name(&self) -> Option<Installed> {
+        self.0.shelf.installed(self.waits_for_the_name()?)
     }
 }
 
@@ -487,6 +498,17 @@ mod tests {
 
     fn english() -> &'static Language {
         Language::read("en-US").unwrap()
+    }
+
+    /// Whoever loaded a larger one still waits with the small one.
+    #[test]
+    fn a_small_model_waits_for_the_name() {
+        let waits = |desk: Desk| desk.models.waits_for_the_name().map(|model| model.kind);
+        let small = Model::best_for(english()).id;
+        let large = Model::larger_for(english()).unwrap().id;
+        assert_eq!(waits(Desk::packed(&[small])), Some(Kind::Small));
+        assert_eq!(waits(Desk::with(&[small, large])), Some(Kind::Small));
+        assert_eq!(waits(Desk::with(&[large])), None);
     }
 
     fn hindi() -> &'static Language {

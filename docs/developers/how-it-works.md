@@ -119,6 +119,13 @@ This is the whole way of the sentence "open the notes and write buy milk", with 
 | 21 | `Desktop::settle` waits until nothing moves, and the window is read again | `seen/quiet.rs` |
 | 22 | At `done`, the bar shows the last words, and a routine may be remembered | `Run::weigh`, `ending::card`, `Tools::learn` |
 
+### If the bar is closed
+
+With "Listen for its name" on (`speech.wakes`), `next_or_name` in `openctrl/src/voice/wake.rs` waits beside the orders for the
+thread that listens. The small model looks for the name in the first 2.5 seconds of each sentence, `openctrl-core/src/name.rs`
+decides, and `Moment::Called` opens the bar. The microphone and the sound of that sentence go along to step 3 as `Carried`, but not
+if the computer played sound meanwhile. Without the setting, the microphone is off here.
+
 ### What the words can turn into
 
 `command::meant(&Wish, &apps)` gives a `Meaning`. It only accepts complete matches, so a sentence with something more in it goes

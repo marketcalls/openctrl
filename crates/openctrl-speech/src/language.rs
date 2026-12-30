@@ -123,6 +123,10 @@ impl Language {
         self.code.split_once('-').unwrap_or((self.code, ""))
     }
 
+    pub fn english() -> &'static Language {
+        Language::read("en").expect("it is in the list")
+    }
+
     pub fn is_english(&self) -> bool {
         self.code.starts_with("en-")
     }

@@ -297,6 +297,11 @@ impl Overlay {
 
     /// The person speaks to the bar. Returns whether they can see that.
     pub fn hear(&mut self, moment: Moment, cx: &mut Context<Self>) -> bool {
+        if matches!(moment, Moment::Called) {
+            self.come(cx);
+            cx.emit(Listens::Asked); // also for whoever does not want that each time
+            return true;
+        }
         if matches!(moment, Moment::Starting) {
             // The keys that they hold have closed the bar if it was open.
             self.come(cx);
@@ -1917,6 +1922,34 @@ mod tests {
         cx.run_until_parked();
         assert_eq!(*wanted.borrow(), [Listens::Asked, Listens::Not]);
         assert_eq!(desk.state(cx), State::Typing, "they can go on typing");
+    }
+
+    /// Nothing but the name is needed, also for whoever does not want the bar to listen each time that it opens.
+    #[gpui::test]
+    fn its_name_opens_the_bar_and_it_listens(cx: &mut TestAppContext) {
+        let desk = Desk::with(by_click(), Ok(()), cx);
+        let wanted = wishes(&desk, cx);
+        assert!(hear(&desk, Moment::Called, cx), "it goes on");
+        assert_eq!(desk.state(cx), State::Typing);
+        assert_eq!(*wanted.borrow(), [Listens::Asked]);
+        assert!(hear(&desk, open(), cx));
+        assert!(hear(&desk, says("open the browser"), cx));
+    }
+
+    /// It stays where it is, with its Stop button, and hears "stop".
+    #[gpui::test]
+    fn its_name_during_a_task_only_makes_it_listen(cx: &mut TestAppContext) {
+        let desk = Desk::with(by_click(), Ok(()), cx);
+        let wanted = wishes(&desk, cx);
+        desk.submit(cx);
+        desk.engine.works.set(true);
+        desk.show(working(), cx);
+        let before = desk.state(cx);
+        wanted.borrow_mut().clear();
+        assert!(hear(&desk, Moment::Called, cx));
+        assert_eq!(desk.state(cx), before);
+        assert_eq!(*wanted.borrow(), [Listens::Asked]);
+        assert!(hear(&desk, open(), cx));
     }
 
     /// During a call nothing is even recognized if there is nothing to stop.

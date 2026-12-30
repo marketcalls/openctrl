@@ -3,7 +3,7 @@
 use super::aside::{Around, Besides, LONGEST};
 use super::{
     Body, Change, Heard, Listening, Lost, MOST, Moment, Recognizer, STEP, kept, lost, no_sound,
-    rescued, rests, tells,
+    rescued, rests, tells_the_bar,
 };
 use openctrl_core::Wish;
 use openctrl_core::early::pause_after;
@@ -446,7 +446,7 @@ enum Caught {
 impl Sentence {
     fn begin(body: &mut impl Body) -> Result<Sentence, Lost> {
         let (tell, heard) = channel();
-        let recognizer = body.recognize(tells(body.usual_sites(), tell));
+        let recognizer = body.recognize(tells_the_bar(body.usual_sites(), tell));
         Ok(Sentence {
             recognizer: recognizer.ok_or(Lost::CannotLoad)?,
             heard,
@@ -873,6 +873,24 @@ mod tests {
         let (shown, _) = run(world);
         let wish = Wish::spoken("Visit openkettle.in.", None);
         assert!(shown.contains(&Moment::Over(wish)), "{shown:?}");
+    }
+
+    /// Whoever says it out of habit means what comes after it. The name alone means nothing here, because the bar is open already.
+    #[test]
+    fn its_name_is_not_a_part_of_what_it_is_told() {
+        let mut world = world(sentence("hey open control stop").chain([STOP]));
+        world.final_words = "Hey open control, stop.";
+        let (shown, _) = run(world);
+        assert!(shown.contains(&asked("stop.")), "{shown:?}");
+        let words = shown.iter().filter_map(|it| match it {
+            Moment::Listening(now) => Some(now.words.as_str()),
+            _ => None,
+        });
+        assert!(words.clone().count() > 0);
+        assert!(words.clone().all(|it| !it.contains("control")), "{shown:?}");
+        let mut world = self::world(sentence("hey open control").chain([STOP]));
+        world.final_words = "Hey open control.";
+        assert_eq!(run(world).0, [open(), closed("")]);
     }
 
     #[test]
