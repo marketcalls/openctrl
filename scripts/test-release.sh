@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Tries what guards a release, with a key and files that are thrown away afterwards: what has to pass, and above all what has to
-# stop. The workflow "Release" runs it first. Usage: test-release.sh
+# stop. The job "ready" runs it first. Usage: test-release.sh
 # shellcheck disable=SC2329 # passes and stops call these functions
 set -euo pipefail
 cd "$(git rev-parse --show-toplevel)"
@@ -26,11 +26,12 @@ tell() {
   wrong=1
 }
 
+openssl=$(bash scripts/tool.sh openssl)
 # A key, and the line of the app that belongs to it.
 new_key() {
-  openssl genpkey -algorithm ed25519 -out "$work/$1.pem" 2> /dev/null
+  "$openssl" genpkey -algorithm ed25519 -out "$work/$1.pem" 2> /dev/null
   local digits
-  digits=$(openssl pkey -in "$work/$1.pem" -pubout -outform DER | tail -c 32 | od -An -v -tx1 | tr -d ' \n')
+  digits=$("$openssl" pkey -in "$work/$1.pem" -pubout -outform DER | tail -c 32 | od -An -v -tx1 | tr -d ' \n')
   echo "const KEY: Option<&str> = Some(\"$digits\");" > "$work/$1.rs"
 }
 # A folder with a finished release in it. The files are nothing but a few letters.
@@ -51,6 +52,14 @@ both=(macos-arm64 windows-x64)
 release "${both[@]}"
 sign
 passes "a release that we signed can go out" check
+# The one that comes with a Mac cannot sign with this kind of key. It must not matter that it is found first, for nothing.
+mkdir "$work/old"
+printf '#!/bin/sh\necho "unknown option"\nexit 1\n' > "$work/old/openssl"
+chmod +x "$work/old/openssl"
+rm "$work/files/openctrl-latest"
+with_an_old_one_first() { PATH="$work/old:$PATH" sign; }
+passes "signing where an old openssl is found first" with_an_old_one_first
+passes "that release can go out, too" check
 stops "a list about another version" "about 0.1.0" check 0.2.0
 stops "an app without a public key, which could never check an update" "no public key" \
   bash scripts/check-signed.sh "$version" "$work/files" <(echo 'const KEY: Option<&str> = None;')
@@ -118,80 +127,105 @@ rm "$work/speech/detector/silero_vad.onnx"
 stops "a package without a part of it" "detector/silero_vad.onnx is missing" \
   bash scripts/pack-speech.sh "$work/speech" "$work/packed-2"
 
-# A try is started by hand, a release by a tag. So everything that signs, publishes or knows a secret asks for a pushed tag.
-job() { sed 's/ *#.*//' "$1" | awk -v job="$2" '/^  [a-z]+:$/ { inside = ($1 == job ":") } inside'; }
-only_for_a_tag() {
-  local name jobs
-  jobs=$(awk '/^jobs:/ { jobs = 1 } jobs && /^  [a-z]+:$/ { sub(":", "", $1); print $1 }' "$1")
-  for name in $jobs; do
-    if job "$1" "$name" | grep -qE 'secrets\.|: write|environment:|gh release' \
-      && ! job "$1" "$name" | grep -qx "    if: github.event_name == 'push'"; then
-      echo "$name could run in a try"
-      return 1
-    fi
-  done
-  [ "$(grep -c 'contents: write' "$1")" = 1 ] || { echo "not only one job may publish"; return 1; }
-  job "$1" publish | grep -q 'contents: write'
+# What a push starts, what a person starts to try something, and what a tag starts are three workflows in one file.
+# Prints one of its blocks without comments: part workflows release, or part jobs sign.
+part() {
+  sed -E 's/(^| +)#( .*|$)//' "$1" | awk -v top="$2" -v name="$3" '
+    /^[a-z]/ { inside = ($1 == top ":"); next }
+    /^  [a-z]/ { block = (inside && $1 == name ":") }
+    block && NF'
 }
-# What a try does more than a release loads a large model and listens to a computer voice. Neither may hold up a release.
-only_for_a_try() {
+# Each job of a workflow with what it waits for and the keys that it gets, one per line.
+order() {
+  part "$1" workflows "$2" | awk '
+    /^      - / { if (job) print job; job = $2; sub(":", "", job); next }
+    /^          (requires|context|type|name|when|filters):/ { sub(/^ +/, ""); job = job " " $0 }
+    END { if (job) print job }'
+}
+# A release waits for every test, for the yes of the owner and for the check of the finished files, one after the other. The
+# keys are there only after that yes, and only for the job that needs them.
+a_release_in_order() {
+  [ "$(part "$1" workflows release | sed -n 's/^    when: //p')" = 'pipeline.git.tag matches /^v[0-9]+\.[0-9]+\.[0-9]+$/' ] \
+    || { echo "something else than a version tag could start a release"; return 1; }
+  diff <(order "$1" release) - << 'END' || { echo "a release would not go in this order"; return 1; }
+ready
+check-linux requires: [ready]
+check-mac requires: [ready]
+check-windows requires: [ready]
+build-mac requires: [check-linux, check-mac, check-windows]
+build-windows requires: [check-linux, check-mac, check-windows]
+the-owner-says-yes type: approval requires: [build-mac, build-windows]
+sign context: [release-keys] requires: [the-owner-says-yes]
+check-signed requires: [sign]
+publish context: [release-page] requires: [check-signed]
+END
+  part "$1" workflows release | grep -qx '          release: true' || { echo "it would not look whether all is ready"; return 1; }
+}
+# The two lines that hand out keys are the ones above.
+no_keys_elsewhere() {
+  [ "$(sed -E 's/(^| +)#( .*|$)//' "$1" | grep -cw context)" = 2 ] || { echo "another job could get the keys"; return 1; }
+}
+# Those that press keys on a Windows screen are a part of the check on Windows.
+the_screen_too() {
+  part "$1" jobs check-windows | grep -qF 'cargo test --locked -p openctrl-desktop windows:: -- --ignored' \
+    || { echo "a release could go without the tests on the screen"; return 1; }
+}
+# Every branch can keep something for later runs. It must not get into a package, or next to the keys.
+nothing_from_before() {
   local name
-  if ! job "$1" speech | grep -qxF "    if: \${{ !failure() && !cancelled() && github.event_name == 'workflow_dispatch' }}"; then
-    echo "speech would run in a release"
-    return 1
-  fi
-  for name in ready test screen build sign check publish; do
-    if job "$1" "$name" | grep '^    needs:' | grep -q speech; then
-      echo "$name waits for speech"
-      return 1
+  for name in ready build-mac build-windows sign check-signed publish; do
+    [ -n "$(part "$1" jobs "$name")" ] || { echo "there is no job $name"; return 1; }
+    if part "$1" jobs "$name" | grep -E 'cache|earlier'; then echo "$name takes something from an earlier run"; return 1; fi
+  done
+}
+# A computer of CI has no Rust of its own. Next to the keys nothing gets compiled, because that would run code of others there.
+rust_where_it_is_needed() {
+  local name
+  while read -r name; do
+    if part "$1" jobs "$name" | grep -qE '^      - rust(-and-earlier-work:)?$'; then
+      case $name in sign | publish) echo "$name could compile something next to the keys"; return 1 ;; esac
+    else
+      case $name in sign | publish) ;; *) echo "$name has no Rust"; return 1 ;; esac
     fi
-  done
+  done < <(sed -n '/^jobs:/,/^workflows:/s/^  \([a-z-]*\):$/\1/p' "$1")
 }
-# A try may leave the tests out, a release never. Those that press keys on a Windows screen are a workflow of their own.
-# shellcheck disable=SC2016 # ${{ }} belongs to GitHub, not to this script
-tests_first() {
-  local pair file
-  for pair in test:ci screen:windows-desktop; do
-    file=${pair#*:}.yml
-    job "$1" "${pair%:*}" > "$work/job"
-    grep -qxF "    uses: ./.github/workflows/$file" "$work/job" || { echo "a release would never start $file"; return 1; }
-    grep -qxF "    if: github.event_name == 'push'" "$work/job" || { echo "a release could go without $file"; return 1; }
-  done
-  job "$1" build | grep -qxF "    needs: [ready, test, screen]" || { echo "packages would not wait for the tests"; return 1; }
-  # "Not failed" is not enough: a job that never got a computer from GitHub counts as cancelled, and what needs it could go on.
-  job "$1" build | tr -s ' \n' ' ' | grep -qF " if: >- !cancelled() && needs.ready.result == 'success' && (github.event_name ==\
- 'workflow_dispatch' || (needs.test.result == 'success' && needs.screen.result == 'success')) strategy:" \
-    || { echo "packages would ignore the tests"; return 1; }
+# Whether that kind of computer can sign at all has to be known before the owner says yes.
+signing_is_tried() {
+  part "$1" jobs build-mac | grep -qF 'bash scripts/test-release.sh' || { echo "nobody tries whether it can sign"; return 1; }
+  [ "$(part "$1" jobs build-mac | grep executor)" = "$(part "$1" jobs sign | grep executor)" ] \
+    || { echo "another kind of computer signs"; return 1; }
 }
-workflow=.github/workflows/release.yml
-passes "a release is tested before it is built" tests_first "$workflow"
-sed "s/^      !cancelled() \&\& /      always() \&\& /" "$workflow" > "$work/open.yml"
-stops "a workflow in which packages ignore the tests" "would ignore the tests" tests_first "$work/open.yml"
-for good in needs.ready.result needs.test.result needs.screen.result; do
-  sed "s/$good == 'success'/$good != 'failure'/" "$workflow" > "$work/open.yml"
-  stops "a workflow in which packages go on without $good" "would ignore the tests" tests_first "$work/open.yml"
+workflow=.circleci/config.yml
+passes "a release in the right order" a_release_in_order "$workflow"
+passes "keys only for the two jobs that need them" no_keys_elsewhere "$workflow"
+passes "a release with the tests on the screen" the_screen_too "$workflow"
+passes "packages without anything from earlier runs" nothing_from_before "$workflow"
+passes "Rust for all jobs that need it, and not next to the keys" rust_where_it_is_needed "$workflow"
+passes "a try of the signing before the owner says yes" signing_is_tried "$workflow"
+# And these checks can fail.
+changed() { sed "$1" "$workflow" > "$work/open.yml"; ! cmp -s "$workflow" "$work/open.yml"; }
+for change in 's/requires: \[check-linux, check-mac, check-windows\]/requires: [check-linux, check-mac]/' \
+  's/requires: \[the-owner-says-yes\]/requires: [build-mac, build-windows]/' 's/requires: \[check-signed\]/requires: [sign]/' \
+  's/context: \[release-page\]/context: [release-page, release-keys]/' '/^          type: approval$/d'; do
+  passes "a changed order to test with" changed "$change"
+  stops "a workflow after $change" "not go in this order" a_release_in_order "$work/open.yml"
 done
-for fewer in "ready" "[ready, test]" "[ready, screen]"; do
-  sed "s/^    needs: \[ready, test, screen\]\$/    needs: $fewer/" "$workflow" > "$work/open.yml"
-  stops "a workflow in which packages wait only for $fewer" "would not wait" tests_first "$work/open.yml"
-done
-for pair in test:ci screen:windows-desktop; do
-  awk -v job="${pair%:*}" '/^  [a-z]+:$/ { inside = ($1 == job ":") } !inside' "$workflow" > "$work/open.yml"
-  stops "a workflow without the job ${pair%:*}" "never start ${pair#*:}.yml" tests_first "$work/open.yml"
-  awk -v job="${pair%:*}" '/^  [a-z]+:$/ { inside = ($1 == job ":") } !(inside && /^    if:/)' "$workflow" > "$work/open.yml"
-  stops "a workflow in which the job ${pair%:*} has no condition" "could go without ${pair#*:}.yml" tests_first "$work/open.yml"
-done
-passes "a release does not wait for what only a try does" only_for_a_try "$workflow"
-awk '/^  [a-z]+:$/ { inside = ($1 == "speech:") } !(inside && /^    if:/)' "$workflow" > "$work/open.yml"
-stops "a workflow in which a release would try speech, too" "speech would run in a release" only_for_a_try "$work/open.yml"
-sed 's/^    needs: \[ready, build\]$/    needs: [ready, build, speech]/' "$workflow" > "$work/open.yml"
-stops "a workflow in which a release waits for speech" "sign waits for speech" only_for_a_try "$work/open.yml"
-passes "a try can neither sign nor publish" only_for_a_tag "$workflow"
-# And this check can fail.
-for name in sign publish; do
-  awk -v job="$name" '/^  [a-z]+:$/ { inside = ($1 == job ":") } !(inside && /^    if:/)' "$workflow" > "$work/open.yml"
-  stops "a workflow in which a try could reach the job $name" "$name could run in a try" only_for_a_tag "$work/open.yml"
-done
+passes "a changed start to test with" changed 's/^    when: pipeline.git.tag matches .*/    when: pipeline.git.branch == "main"/'
+stops "a release that a push to main starts" "something else than a version tag" a_release_in_order "$work/open.yml"
+passes "a try with keys to test with" changed 's/^          release: false$/&\n          context: [release-keys]/'
+stops "a try that gets the keys" "another job could get the keys" no_keys_elsewhere "$work/open.yml"
+passes "a check without a screen to test with" changed '/openctrl-desktop windows::/d'
+stops "a release without the tests on the screen" "without the tests on the screen" the_screen_too "$work/open.yml"
+passes "packages with earlier work to test with" changed '/^  build-mac:$/,/- rust$/ s/- rust$/- rust-and-earlier-work:\n          of: check-mac/'
+stops "packages with something from an earlier run" "build-mac takes something" nothing_from_before "$work/open.yml"
+passes "a job without Rust to test with" changed '/^  build-windows:$/,/- rust$/ s/- rust$/- checkout/'
+stops "a job that needs Rust and has none" "build-windows has no Rust" rust_where_it_is_needed "$work/open.yml"
+passes "a signing job with Rust to test with" changed '/^  sign:$/,/- checkout$/ s/- checkout$/- rust/'
+stops "Rust next to the keys" "sign could compile something" rust_where_it_is_needed "$work/open.yml"
+passes "a build that does not try to sign to test with" changed '/^  build-mac:$/,/^  build-windows:$/ { /test-release/d; }'
+stops "a computer that nobody tried to sign with" "nobody tries whether it can sign" signing_is_tried "$work/open.yml"
+passes "another computer that signs to test with" changed '/^  sign:$/,/executor/ s/executor: mac/executor: linux/'
+stops "a computer that signs and was not tried" "another kind of computer signs" signing_is_tried "$work/open.yml"
 
 # In a build with the feature "benchmark", a program can say yes for a person. So whatever builds something for people must not
 # even have the word, or it could come in through a variable. And no other feature may bring it along.
@@ -207,6 +241,12 @@ only_a_person_answers() {
 }
 manifest=crates/openctrl/Cargo.toml
 builders=()
+# In CI only the command "more-checks" may name it, and nothing that builds packages uses that one.
+awk '/^  [a-z]/ { more = ($1 == "more-checks:") } !more' "$workflow" | grep -v '^      - more-checks$' > "$work/config.yml"
+builders+=("$work/config.yml")
+for name in build-mac build-windows try-windows; do
+  part "$workflow" jobs "$name" | grep -q more-checks && { echo "WRONG: $name uses more-checks"; wrong=1; }
+done
 for file in scripts/*.sh scripts/*.ps1 .github/workflows/*.yml; do
   case "$file" in
     scripts/check.sh | .github/workflows/ci.yml) ;; # only test

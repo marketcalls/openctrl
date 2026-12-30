@@ -81,7 +81,8 @@ fn letters(events: &[String]) -> Letters {
     events.iter().filter_map(letter).collect()
 }
 
-/// Types a text that takes longer than the test, while `person` does something. It gives back when the task was over for them.
+/// Types a text that takes longer than the test, while `person` does something from the first letter on. It gives back when the task
+/// was over for them.
 fn type_until(
     bench: &mut Bench,
     place: Place,
@@ -91,7 +92,14 @@ fn type_until(
     let look = bench.look();
     let action = Action::Type(id(&look, place.role, place.name), prose(29_500));
     let target = bench.windows.find(&action, &look).unwrap();
-    let over = thread::spawn(person);
+    let typed = bench.typed.clone();
+    let over = thread::spawn(move || {
+        let end = Instant::now() + PATIENCE;
+        while !typed.load(Ordering::SeqCst) && Instant::now() < end {
+            thread::sleep(Duration::from_millis(1));
+        }
+        person()
+    });
     let result = bench.windows.act(approve(&action, &target), signal);
     let over = over.join().unwrap();
     let letters = letters(&bench.rest());

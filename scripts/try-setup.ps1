@@ -1,5 +1,5 @@
 # Installs openctrl on a Windows computer that nobody uses, installs it again while it runs, and removes it.
-# For the workflow "Release". Do not run it on your own computer: it ends openctrl and deletes its settings.
+# For the job "build-windows" in CI. Do not run it on your own computer: it ends openctrl and deletes its settings.
 param([string]$Setup, [string]$Version)
 $ErrorActionPreference = 'Stop'
 if ($env:CI -ne 'true') { throw 'This deletes the settings of openctrl, so it only runs in CI.' }
@@ -121,7 +121,8 @@ try {
   $notices = Get-Content (Join-Path $folder 'THIRD-PARTY.txt') -Raw
   Must ($notices.Contains('ONNX Runtime') -and $notices.Contains('sherpa-onnx')) 'the engine for speech has its notices'
   Must ($notices.Contains('tinyasr') -and $notices.Contains('Silero')) 'what it brings along for speech has them, too'
-  $bytes = [System.Text.Encoding]::Latin1.GetString([System.IO.File]::ReadAllBytes($program))
+  # Latin 1, by its number, because Windows PowerShell does not know the name.
+  $bytes = [System.Text.Encoding]::GetEncoding(28591).GetString([System.IO.File]::ReadAllBytes($program))
   Must ($bytes.Contains('PerMonitorV2')) 'the program has the manifest of the UI library'
 
   # What a person has after a while.
