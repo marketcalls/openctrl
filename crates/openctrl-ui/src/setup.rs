@@ -1,14 +1,14 @@
 //! The first start: choose an AI, connect it, allow what the system asks for, and try something.
 
-use crate::ai_form::{AiForm, UNKNOWN_COSTS, Works};
+use crate::ai_form::{AiForm, Works, instead_of_a_limit};
 use crate::controls::{buttons, choice_row, heading, notice, permission_rows, row, rows, small};
-use crate::home::{Changed, KnownAgent, Permission, Preferences};
+use crate::home::{Changed, Permission, Preferences};
 use crate::icon::{self, Icon};
 use crate::parts::{Button, Kind, key_cap};
 use crate::shortcut;
 use crate::theme::Theme;
 use gpui::{
-    App, AppContext, ClickEvent, ClipboardItem, Context, Div, Entity, EventEmitter, FocusHandle,
+    App, AppContext, ClickEvent, Context, Div, Entity, EventEmitter, FocusHandle,
     InteractiveElement, IntoElement, KeyDownEvent, ParentElement, Render, SharedString, Size,
     StatefulInteractiveElement, Styled, Subscription, Task, TitlebarOptions, Window, WindowOptions,
     div, point, px, size,
@@ -16,7 +16,7 @@ use gpui::{
 use openctrl_core::safety::is_calculator;
 use std::time::Duration;
 
-/// Nothing tells openctrl what a person allowed in the system or that an agent called, so it looks.
+/// Nothing tells openctrl what a person allowed in the system, so it looks.
 const LOOK_AGAIN: Duration = Duration::from_secs(1);
 
 pub const SIZE: Size<gpui::Pixels> = size(px(520.0), px(540.0));
@@ -36,8 +36,8 @@ fn examples(calculator: Option<&str>) -> Vec<(&'static str, String)> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Step {
     Choose,
-    Key,
-    Agent,
+    /// Connects the AI, with a key or with the sign-in of an agent.
+    Connect,
     Allow,
     Try,
 }
@@ -54,11 +54,6 @@ pub struct SetupWindow {
     /// The steps before this one, for the way back.
     before: Vec<Step>,
     way: Way,
-    /// The one whose line is shown.
-    agent: usize,
-    copied: bool,
-    /// The agent that called, by the name it gives itself.
-    connected: Option<String>,
     ai: Entity<AiForm>,
     permissions: Vec<Permission>,
     /// Its name on this computer. Nothing until it is found, and if there is none.
@@ -109,9 +104,6 @@ impl SetupWindow {
             step: Step::Choose,
             before: vec![],
             way: Way::Agent,
-            agent: 0,
-            copied: false,
-            connected: None,
             ai,
             calculator: None,
             theme,
@@ -140,9 +132,9 @@ impl SetupWindow {
                 cx.background_executor().timer(LOOK_AGAIN).await;
                 let looked = this.update(cx, |this, cx| {
                     let home = this.preferences.read(cx).home().clone();
-                    let now = (home.permissions(), home.last_agent());
-                    if now != (this.permissions.clone(), this.connected.clone()) {
-                        (this.permissions, this.connected) = now;
+                    let now = home.permissions();
+                    if now != this.permissions {
+                        this.permissions = now;
                         cx.notify();
                     }
                 });
@@ -197,7 +189,7 @@ impl SetupWindow {
         let all = if self.permissions.is_empty() { 2 } else { 3 };
         let step = match self.step {
             Step::Choose => 1,
-            Step::Key | Step::Agent => 2,
+            Step::Connect => 2,
             Step::Allow => 3,
             Step::Try => return None,
         };
@@ -214,8 +206,10 @@ impl SetupWindow {
         self.preferences
             .update(cx, |preferences, cx| preferences.set_not_again(None, cx));
         window.focus(&self.focus, cx);
-        if step == Step::Key {
-            self.ai.update(cx, |ai, cx| ai.show(window, cx));
+        if step == Step::Connect {
+            let agent = self.way == Way::Agent;
+            self.ai
+                .update(cx, |ai, cx| ai.begin_with(agent, window, cx));
         }
         cx.notify();
     }
@@ -228,18 +222,10 @@ impl SetupWindow {
     /// The main button, also with Return.
     fn go_on(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.step {
-            Step::Choose => {
-                let step = match self.way {
-                    Way::Agent => Step::Agent,
-                    Way::Key => Step::Key,
-                };
-                self.go_to(step, window, cx);
-            }
-            Step::Key if self.ai.read(cx).works(cx) => self.pass_the_ai(window, cx),
-            Step::Agent if self.copied || self.connected.is_some() => self.pass_the_ai(window, cx),
-            Step::Agent => self.copy_line(cx),
+            Step::Choose => self.go_to(Step::Connect, window, cx),
+            Step::Connect if self.ai.read(cx).works(cx) => self.pass_the_ai(window, cx),
             Step::Allow if self.all_allowed() => self.go_to(Step::Try, window, cx),
-            Step::Key | Step::Allow => {}
+            Step::Connect | Step::Allow => {}
             Step::Try => self.finish(None, window, cx),
         }
     }
@@ -253,24 +239,6 @@ impl SetupWindow {
         }
         // Not before somebody heard it.
         cx.defer_in(window, |_, window, _| window.remove_window());
-    }
-
-    fn known_agents(&self, cx: &Context<Self>) -> Vec<KnownAgent> {
-        self.preferences.read(cx).home().agents()
-    }
-
-    /// Whoever pastes the line somewhere wants agents to come in.
-    fn copy_line(&mut self, cx: &mut Context<Self>) {
-        let agents = self.known_agents(cx);
-        let Some(agent) = agents.get(self.agent) else {
-            return;
-        };
-        cx.write_to_clipboard(ClipboardItem::new_string(agent.line.clone()));
-        self.copied = true;
-        self.preferences.update(cx, |preferences, cx| {
-            preferences.change(|settings| settings.agents = true, cx);
-        });
-        cx.notify();
     }
 
     fn key(&mut self, event: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -320,8 +288,8 @@ impl SetupWindow {
             })
         };
         let agent = choice_row(
-            "Coding agent",
-            "Claude Code or Codex. You ask there, and it works your apps through openctrl. It uses the plan you have.",
+            "Your own agent",
+            "openctrl thinks with the Claude Code or Codex that you have, on your plan. You need no API key.",
             Icon::Terminal,
             self.way == Way::Agent,
             theme,
@@ -329,7 +297,7 @@ impl SetupWindow {
         );
         let key = choice_row(
             "API key",
-            "You ask in openctrl. Any service, or a model on your own computer.",
+            "Any service, or a model on your own computer.",
             Icon::Key,
             self.way == Way::Key,
             theme,
@@ -337,7 +305,7 @@ impl SetupWindow {
         );
         Page {
             title: "Which AI should openctrl use?".into(),
-            text: "You can change this at any time, or use both.".into(),
+            text: "You can change this at any time.".into(),
             content: div()
                 .flex()
                 .flex_col()
@@ -353,8 +321,10 @@ impl SetupWindow {
 
     fn about_limit(&self, cx: &App) -> String {
         let preferences = self.preferences.read(cx);
+        if let Some(words) = instead_of_a_limit(preferences.costs()) {
+            return words.into();
+        }
         match preferences.settings().daily_limit {
-            _ if !preferences.knows_costs() => UNKNOWN_COSTS.into(),
             Some(cents) => format!(
                 "openctrl asks before a day costs more than {}.",
                 dollars(cents)
@@ -363,90 +333,23 @@ impl SetupWindow {
         }
     }
 
-    fn connect_with_key(&self, cx: &mut Context<Self>) -> Page {
+    fn connect(&self, cx: &mut Context<Self>) -> Page {
         let mut buttons = vec![];
         if self.ai.read(cx).works(cx) {
             buttons.push(self.main_button("Continue", cx));
         }
         buttons.push(self.button("Back", cx, Self::back));
-        Page {
-            title: "Connect with your API key".into(),
-            text: self.about_limit(cx).into(),
-            content: div().child(self.ai.clone()),
-            buttons,
-        }
-    }
-
-    fn connect_agent(&self, cx: &mut Context<Self>) -> Page {
-        let theme = &self.theme;
-        let agents = self.known_agents(cx);
-        let shown = agents.get(self.agent);
-        let name = shown.map_or("your agent", |agent| &agent.name).to_string();
-        let line = shown.map(|agent| agent.line.clone()).unwrap_or_default();
-        let line = div()
-            .p(px(12.0))
-            .rounded(px(6.0))
-            .bg(theme.quiet)
-            .font_family(if cfg!(target_os = "macos") {
-                "Menlo"
-            } else {
-                "Consolas"
-            })
-            .text_size(px(12.0))
-            .line_height(px(18.0))
-            .child(line);
-        let state = match (&self.connected, self.copied) {
-            (Some(name), _) => div()
-                .debug_selector(|| "connected".into())
-                .flex()
-                .items_center()
-                .gap(px(6.0))
-                .child(Icon::Check.draw(icon::SIZE, theme.success))
-                .child(format!("{name} is connected.")),
-            (None, true) => div().child(format!(
-                "Copied. Paste it, start {name}, and say: “Use openctrl to look at my screen.”"
-            )),
-            (None, false) => div().child("Its sign-in stays with it. openctrl never sees it."),
+        let (title, text) = match self.way {
+            Way::Agent => (
+                "Connect your own agent",
+                "It only thinks. What it wants to do goes through the same safety rules as everything else.".into(),
+            ),
+            Way::Key => ("Connect with your API key", self.about_limit(cx)),
         };
-        let warning = Icon::Info.draw(icon::SIZE, theme.text);
-        let content = div()
-            .flex()
-            .flex_col()
-            .gap(px(12.0))
-            .child(line)
-            .child(
-                state
-                    .text_size(px(14.0))
-                    .line_height(px(20.0))
-                    .text_color(theme.text),
-            )
-            .child(notice(
-                warning.into_any_element(),
-                "openctrl asks before anything is sent, paid or deleted",
-                "It can’t limit what the agent does with its own tools.",
-                theme,
-            ));
-        let mut buttons = vec![];
-        if self.copied || self.connected.is_some() {
-            buttons.push(self.main_button("Continue", cx));
-            buttons.push(self.button("Copy the line", cx, |this, _, cx| this.copy_line(cx)));
-        } else {
-            buttons.push(self.main_button("Copy the line", cx));
-        }
-        let others = agents.iter().enumerate();
-        for (index, other) in others.filter(|(index, _)| *index != self.agent) {
-            let show = move |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
-                (this.agent, this.copied) = (index, false);
-                cx.notify();
-            };
-            let button = self.button(format!("Show {}", other.name), cx, show);
-            buttons.push(button.named(format!("Show the line for {}", other.name)));
-        }
-        buttons.push(self.button("Back", cx, Self::back));
         Page {
-            title: format!("Connect {name}").into(),
-            text: "Paste this line into a terminal once.".into(),
-            content,
+            title: title.into(),
+            text: text.into(),
+            content: div().child(self.ai.clone()),
             buttons,
         }
     }
@@ -540,8 +443,7 @@ impl Render for SetupWindow {
         let theme = self.theme;
         let page = match self.step {
             Step::Choose => self.choose(cx),
-            Step::Key => self.connect_with_key(cx),
-            Step::Agent => self.connect_agent(cx),
+            Step::Connect => self.connect(cx),
             Step::Allow => self.allow(cx),
             Step::Try => self.try_it(cx),
         };
@@ -593,7 +495,7 @@ impl Render for SetupWindow {
 pub mod tests {
     use super::*;
     use crate::home::tests::{FakeHome, preferences};
-    use crate::home::{Connected, KnownApp, Model};
+    use crate::home::{Connected, Costs, KnownApp, Model, NotConnected};
     use gpui::{Modifiers, TestAppContext, VisualTestContext, WindowHandle};
     use openctrl_core::settings::{AiChoice, Settings};
     use std::cell::RefCell;
@@ -718,10 +620,10 @@ pub mod tests {
         let desk = Desk::new(cx);
         desk.click("API key", cx);
         desk.keys("enter", cx);
-        assert_eq!(desk.step(cx), Step::Key);
+        assert_eq!(desk.step(cx), Step::Connect);
         assert!(!desk.shows("Continue", cx));
         desk.keys("enter", cx);
-        assert_eq!(desk.step(cx), Step::Key);
+        assert_eq!(desk.step(cx), Step::Connect);
         desk.click("Service", cx);
         desk.click("Router", cx);
         assert_eq!(desk.settings(cx).ai, Some(some_ai()));
@@ -729,7 +631,7 @@ pub mod tests {
         desk.keys("enter", cx);
         assert_eq!(desk.step(cx), Step::Allow);
         desk.click("Back", cx);
-        assert_eq!(desk.step(cx), Step::Key);
+        assert_eq!(desk.step(cx), Step::Connect);
         desk.click("Back", cx);
         assert_eq!(desk.step(cx), Step::Choose);
     }
@@ -746,35 +648,53 @@ pub mod tests {
         desk.click("API key", cx);
         desk.click("Continue", cx);
         assert_eq!(about(cx), promise);
-        desk.home.hides_costs.set(true);
+        desk.home.costs.set(Costs::Unknown);
         assert_eq!(about(cx), promise, "nobody chose a service yet");
         desk.click("Service", cx);
         desk.click("Router", cx);
-        assert_eq!(about(cx), UNKNOWN_COSTS);
-        desk.home.hides_costs.set(false);
+        assert_eq!(Some(&*about(cx)), instead_of_a_limit(Costs::Unknown));
+        desk.home.costs.set(Costs::Known);
         assert_eq!(about(cx), promise);
     }
 
-    /// Whoever only looks at the line has not allowed anything yet.
+    /// Nothing to paste, nothing to enter, and nobody has to come back and click.
     #[gpui::test]
-    fn copying_the_line_lets_agents_in(cx: &mut TestAppContext) {
+    fn the_own_agent_works_as_soon_as_somebody_is_signed_in_there(cx: &mut TestAppContext) {
         let desk = Desk::new(cx);
-        desk.click("Coding agent", cx);
+        let answers = |answer| {
+            let mut answers = desk.home.answers.borrow_mut();
+            answers.insert("Agent One".into(), answer);
+        };
+        answers(Err(NotConnected::NotSignedIn { starts: false }));
+        desk.click("Your own agent", cx);
         desk.click("Continue", cx);
-        assert_eq!(desk.step(cx), Step::Agent);
-        assert!(!desk.settings(cx).agents);
-        desk.click("Show the line for Agent Two", cx);
-        desk.click("Copy the line", cx);
-        let copied = cx.read_from_clipboard().and_then(|item| item.text());
-        assert_eq!(copied.as_deref(), Some("agent two add openctrl"));
-        assert!(desk.settings(cx).agents);
-        assert!(!desk.shows("connected", cx));
-        *desk.home.agent.borrow_mut() = Some("Agent Two".into());
-        cx.executor().advance_clock(LOOK_AGAIN);
+        assert_eq!(desk.step(cx), Step::Connect);
+        assert!(desk.shows("waits", cx) && !desk.shows("Continue", cx));
+        assert_eq!(desk.settings(cx).ai, None);
+        answers(Ok(Connected {
+            models: vec![Model {
+                id: "quick".into(),
+                first: true,
+                ..Model::default()
+            }],
+            has_key: false,
+        }));
+        cx.executor().advance_clock(Duration::from_secs(5));
         cx.run_until_parked();
-        assert!(desk.shows("connected", cx));
+        let ai = desk.settings(cx).ai.unwrap();
+        assert_eq!((&*ai.provider, &*ai.model), ("Agent One", "quick"));
+        assert!(!desk.settings(cx).agents, "agents still may not come in");
         desk.click("Continue", cx);
         assert_eq!(desk.step(cx), Step::Allow);
+        // Whoever goes back and wants a key instead chooses a service.
+        desk.click("Back", cx);
+        desk.click("Back", cx);
+        desk.click("API key", cx);
+        desk.click("Continue", cx);
+        assert!(!desk.shows("waits", cx) && !desk.shows("Continue", cx));
+        desk.click("Service", cx);
+        desk.click("Router", cx);
+        assert_eq!(desk.settings(cx).ai, Some(some_ai()));
     }
 
     #[gpui::test]
@@ -959,8 +879,14 @@ pub mod tests {
 
     #[cfg(target_os = "macos")] // only there, pictures are drawn
     impl SetupWindow {
-        pub fn show_step(&mut self, step: Step, window: &mut Window, cx: &mut Context<Self>) {
-            self.copied = false;
+        pub fn show_step(
+            &mut self,
+            step: Step,
+            agent: bool,
+            window: &mut Window,
+            cx: &mut Context<Self>,
+        ) {
+            self.way = if agent { Way::Agent } else { Way::Key };
             self.turn_to(step, window, cx);
         }
     }

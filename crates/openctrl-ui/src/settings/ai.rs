@@ -33,8 +33,8 @@ impl SettingsWindow {
 
     pub(super) fn about_limit(&self, cx: &App) -> String {
         let preferences = self.preferences.read(cx);
-        if !preferences.knows_costs() {
-            return UNKNOWN_COSTS.into();
+        if let Some(words) = instead_of_a_limit(preferences.costs()) {
+            return words.into();
         }
         let used = format!("${:.2} used today.", preferences.home().spent_today());
         match preferences.settings().daily_limit {

@@ -5,7 +5,7 @@ mod saved;
 mod speech;
 mod updates;
 
-use crate::ai_form::{AiForm, UNKNOWN_COSTS};
+use crate::ai_form::{AiForm, instead_of_a_limit};
 use crate::controls::{
     Pick, Picked, field, notice, permission_rows, row, rows, small, switch, with,
 };
@@ -899,6 +899,7 @@ pub fn window_options() -> WindowOptions {
 pub mod tests {
     use super::ai::limits;
     use super::*;
+    use crate::home::Costs;
     use crate::home::tests::{FakeHome, FakeShortcuts};
     use crate::home::{AboutMicrophone, Commands, OpenAgain, SpeechModel, Understands};
     use crate::updates::NewVersion;
@@ -1329,21 +1330,20 @@ pub mod tests {
         };
         let promise = "$0.42 used today. openctrl asks before going over.";
         assert_eq!(about(cx), promise);
-        desk.home.hides_costs.set(true);
+        desk.home.costs.set(Costs::Unknown);
         assert_eq!(about(cx), promise, "nobody chose a service yet");
         let change = |change: fn(&mut Settings), cx: &mut TestAppContext| {
             desk.preferences
                 .update(cx, |preferences, cx| preferences.change(change, cx));
         };
         change(|settings| settings.ai = Some(some_ai()), cx);
-        assert_eq!(about(cx), UNKNOWN_COSTS);
+        let unknown = instead_of_a_limit(Costs::Unknown).unwrap();
+        assert_eq!(about(cx), unknown);
         change(|settings| settings.daily_limit = None, cx);
-        assert_eq!(
-            about(cx),
-            UNKNOWN_COSTS,
-            "nothing is certain without one either"
-        );
-        desk.home.hides_costs.set(false);
+        assert_eq!(about(cx), unknown, "nothing is certain without one either");
+        desk.home.costs.set(Costs::InPlan);
+        assert_eq!(Some(&*about(cx)), instead_of_a_limit(Costs::InPlan));
+        desk.home.costs.set(Costs::Known);
         assert_eq!(about(cx), "$0.42 used today. openctrl does not ask.");
     }
 

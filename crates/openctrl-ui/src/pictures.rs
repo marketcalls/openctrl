@@ -584,8 +584,9 @@ fn first_start() {
     let mut cx = HeadlessAppContext::with_platform(text, Arc::new(()), renderer);
     let steps = [
         ("1-choose", Step::Choose),
-        ("2-key", Step::Key),
-        ("2-agent", Step::Agent),
+        ("2-key", Step::Connect),
+        ("2-agent", Step::Connect),
+        ("2-agent-waits", Step::Connect),
         ("3-allow", Step::Allow),
         ("3-allow-again", Step::Allow),
         ("4-try", Step::Try),
@@ -618,14 +619,24 @@ fn first_start() {
                 models: vec![model],
                 has_key: true,
             };
-            home.answers.borrow_mut().insert("Big AI".into(), Ok(works));
+            let agent = match name {
+                "2-agent-waits" => Err(NotConnected::NotSignedIn { starts: true }),
+                _ => Ok(Connected {
+                    has_key: false,
+                    ..works.clone()
+                }),
+            };
+            let mut answers = home.answers.borrow_mut();
+            answers.insert("Big AI".into(), Ok(works));
+            answers.insert("Agent One".into(), agent);
+            drop(answers);
             let shown = |window: &mut Window, cx: &mut gpui::App| {
                 let shortcuts = Box::new(FakeShortcuts::default());
                 let preferences = cx.new(|_| Preferences::new(Rc::new(home), shortcuts));
                 let shown = preferences.clone();
                 let setup = cx.new(|cx| {
                     let mut setup = SetupWindow::new(shown, window, cx);
-                    setup.show_step(step, window, cx);
+                    setup.show_step(step, name.starts_with("2-agent"), window, cx);
                     setup
                 });
                 if name.ends_with("-again") {

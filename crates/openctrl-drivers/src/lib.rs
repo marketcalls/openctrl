@@ -10,6 +10,7 @@ mod connection;
 mod list;
 mod network;
 mod offers;
+mod own_agent;
 mod provider;
 mod reading;
 mod talk;
@@ -23,4 +24,5 @@ const _: () = assert!(STATIC_MAX_LEVEL.into_level().is_none());
 
 pub use connection::Connection;
 pub use offers::Offer;
+pub use own_agent::{AgentKind, NotReady, OwnAgent};
 pub use provider::{BadAddress, KNOWN, Known, Model, Prices, Provider};

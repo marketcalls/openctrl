@@ -8,7 +8,8 @@ use openctrl_core::settings::{AiChoice, Settings};
 use openctrl_desktop::permissions;
 use openctrl_drivers::Provider;
 use openctrl_ui::{
-    Connecting, Home, KnownAgent, KnownApp, Permission, SavedTask, Service, ServiceAt, SpeechNow,
+    Connecting, Costs, Home, KnownAgent, KnownApp, Permission, SavedTask, Service, ServiceAt,
+    SpeechNow,
 };
 use std::cell::Cell;
 use std::env;
@@ -230,7 +231,7 @@ impl<C: Computer> Home for FileHome<C> {
     }
 
     fn services(&self) -> Vec<Service> {
-        services::known()
+        services::known(|kind| kind.find().is_some())
     }
 
     fn connect(
@@ -238,7 +239,19 @@ impl<C: Computer> Home for FileHome<C> {
         to: ServiceAt,
         key: Option<String>,
     ) -> Box<dyn FnOnce() -> Connecting + Send> {
+        if let Some(kind) = services::agent(&to.name, to.address.as_deref()) {
+            let folder = services::agents_folder(&self.folder);
+            let offers = move |program: &Path| kind.offers(program, &folder);
+            return Box::new(move || services::connect_agent(kind, kind.find(), offers));
+        }
         Box::new(move || services::connect(&to, key, &Store, &Provider::offers))
+    }
+
+    fn sign_in(&self, to: &ServiceAt) -> Result<(), String> {
+        let kind = services::agent(&to.name, to.address.as_deref());
+        let program = kind.and_then(|kind| Some((kind, kind.find()?)));
+        let (kind, program) = program.ok_or("It is not on this computer any more.")?;
+        kind.sign_in(&program, &services::agents_folder(&self.folder))
     }
 
     fn forget_key(&self, of: &ServiceAt) -> Result<(), String> {
@@ -249,8 +262,8 @@ impl<C: Computer> Home for FileHome<C> {
         Purse::new(&self.folder).today()
     }
 
-    fn tells_cost(&self, ai: &AiChoice) -> bool {
-        tells_cost(ai)
+    fn costs(&self, ai: &AiChoice) -> Costs {
+        costs(ai)
     }
 
     fn saved_tasks(&self) -> Vec<SavedTask> {
@@ -323,12 +336,18 @@ fn place_of_keys() -> Option<usize> {
 }
 
 /// Of a service that openctrl does not know, nobody can say it either.
-fn tells_cost(ai: &AiChoice) -> bool {
+fn costs(ai: &AiChoice) -> Costs {
+    if services::agent(&ai.provider, ai.address.as_deref()).is_some() {
+        return Costs::InPlan;
+    }
     let provider = match &ai.address {
         Some(address) => Provider::at(address).ok(),
         None => Provider::known(&ai.provider),
     };
-    provider.is_some_and(|provider| provider.tells_cost(&ai.model))
+    match provider.is_some_and(|provider| provider.tells_cost(&ai.model)) {
+        true => Costs::Known,
+        false => Costs::Unknown,
+    }
 }
 
 /// Next to this program in every package.
@@ -496,18 +515,22 @@ mod tests {
 
     #[test]
     fn a_service_whose_prices_nobody_knows_is_not_called_cheap() {
-        let tells = |provider: &str, address: Option<&str>| {
-            tells_cost(&AiChoice {
+        let costs = |provider: &str, address: Option<&str>| {
+            costs(&AiChoice {
                 provider: provider.into(),
                 address: address.map(Into::into),
                 model: "small".into(),
             })
         };
+        let tells = |provider, address| costs(provider, address) == Costs::Known;
         assert!(tells("OpenRouter", None));
         assert!(tells("localhost:9000", Some("http://localhost:9000/v1")));
         assert!(!tells("Groq", None));
         // The address counts, whatever the name says.
         assert!(!tells("OpenRouter", Some("https://ai.example/v1")));
+        assert_eq!(costs("Claude Code", None), Costs::InPlan);
+        let named_so = costs("Codex", Some("https://ai.example/v1"));
+        assert_eq!(named_so, Costs::Unknown);
         assert!(!tells("Somebody else", None));
         assert!(!tells("", Some("no address")));
     }

@@ -2,7 +2,7 @@
 
 use crate::controls::{Pick, Picked, field, row, rows, small, with};
 use crate::home::{
-    Changed, Connected, Connecting, Model, NotConnected, Preferences, Service, ServiceAt,
+    Changed, Connected, Connecting, Costs, Model, NotConnected, Preferences, Service, ServiceAt,
 };
 use crate::parts::{Button, Kind};
 use crate::text_input::{TextEvent, TextInput};
@@ -12,12 +12,19 @@ use gpui::{
     ParentElement, Render, SharedString, Styled, Subscription, Task, Window, div, px,
 };
 use openctrl_core::settings::AiChoice;
+use std::time::Duration;
 
 const ANOTHER_SERVICE: &str = "Another service";
 const ANOTHER_MODEL: &str = "Another model";
 /// In the place of a promise to ask before it gets expensive.
-pub const UNKNOWN_COSTS: &str = "openctrl does not know what this AI costs, so it can’t ask before a day gets expensive. \
+const UNKNOWN_COSTS: &str = "openctrl does not know what this AI costs, so it can’t ask before a day gets expensive. \
                                  Please look at your account with the service.";
+const PLAN_PAYS: &str = "The plan that you have with this AI pays, so there is no price here and no limit to hold. When the plan \
+                         has reached its own limit, openctrl says so.";
+/// Somebody who installs an agent or signs in there does that somewhere else, and nobody should have to come back and click.
+const LOOK_AGAIN: Duration = Duration::from_secs(4);
+/// A quarter of an hour.
+const LOOKS: u32 = 225;
 /// More would not fit below the field, and one more letter finds the right one.
 const MOST_FOUND: usize = 4;
 /// Such a server leaves out what it has no room for, and says nothing.
@@ -48,7 +55,25 @@ enum State {
     Asking,
     /// A key is needed, and what was wrong with the last one, if anything was.
     WantsKey(Option<SharedString>),
+    /// An agent that cannot be used yet, and what the person can do. openctrl looks again by itself.
+    Waits(Waits),
     Works(Connected),
+}
+
+#[derive(Clone, Debug, PartialEq)]
+struct Waits {
+    words: SharedString,
+    /// Whether openctrl may start its sign-in.
+    signs_in: bool,
+}
+
+/// What stands beside the limit for a day, if openctrl cannot promise to hold one.
+pub fn instead_of_a_limit(costs: Costs) -> Option<&'static str> {
+    match costs {
+        Costs::Known => None,
+        Costs::Unknown => Some(UNKNOWN_COSTS),
+        Costs::InPlan => Some(PLAN_PAYS),
+    }
 }
 
 /// The service answered, and a model is chosen.
@@ -159,13 +184,38 @@ impl AiForm {
         matches!(self.state, State::Works(_)) && ai.map(place) == self.at
     }
 
+    /// The agent if there is one to choose, or any service with a key. What was chosen before stays if it is of that kind.
+    pub fn begin_with(&mut self, agent: bool, window: &mut Window, cx: &mut Context<Self>) {
+        if self.at.is_some() && self.is_agent() == agent {
+            return self.show(window, cx);
+        }
+        let place = self.services.iter().position(|service| service.agent);
+        let place = place.filter(|_| agent);
+        self.service.update(cx, |pick, cx| pick.set(place, cx));
+        match place {
+            Some(place) => self.choose_service(place, window, cx),
+            None => {
+                (self.at, self.state, self._asking) = (None, State::Nothing, None);
+                cx.notify();
+            }
+        }
+    }
+
+    fn is_agent(&self) -> bool {
+        let Some(at) = self.at.as_ref().filter(|at| at.address.is_none()) else {
+            return false;
+        };
+        let mut agents = self.services.iter().filter(|service| service.agent);
+        agents.any(|service| service.name == at.name)
+    }
+
     /// Whether something was typed that is not kept yet.
     pub fn has_words(&self, cx: &App) -> bool {
         let kept = self.preferences.read(cx).settings().ai.as_ref();
         let address = kept.and_then(|ai| ai.address.as_deref());
         let another = self.service.read(cx).chosen() == Some(self.services.len());
         // While the service is asked, the key is in no field any more.
-        self.state == State::Asking
+        self.state == State::Asking && !self.is_agent()
             || !self.key.read(cx).text().is_empty()
             || another && self.address.read(cx).text() != address.unwrap_or_default()
             || self.searching && !self.search.read(cx).text().is_empty()
@@ -205,14 +255,90 @@ impl AiForm {
         cx.notify();
     }
 
+    /// Until the person has done it, or for a quarter of an hour. What stands there changes only when something changed.
+    fn look_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self._asking = Some(cx.spawn_in(window, async move |this, cx| {
+            for _ in 0..LOOKS {
+                cx.background_executor().timer(LOOK_AGAIN).await;
+                let ask = this.update(cx, |this, cx| {
+                    let at = this.at.clone()?;
+                    Some(this.preferences.read(cx).home().connect(at, None))
+                });
+                let Ok(Some(ask)) = ask else { return };
+                let answer = cx.background_spawn(async move { ask() }).await;
+                let ends = this.update_in(cx, |this, window, cx| {
+                    if answer.is_ok() {
+                        this.answered(answer, window, cx);
+                        return true;
+                    }
+                    let waits = this.waits(&answer);
+                    if waits != this.state {
+                        this.state = waits;
+                        cx.notify();
+                    }
+                    false
+                });
+                if ends.unwrap_or(true) {
+                    return;
+                }
+            }
+        }));
+    }
+
+    fn waits(&self, answer: &Connecting) -> State {
+        let name = self.at.as_ref().map_or("", |at| &at.name);
+        let (words, signs_in) = match answer {
+            Err(NotConnected::NotInstalled) => (
+                format!(
+                    "{name} is not on this computer. Install it and sign in there. I notice it by myself."
+                ),
+                false,
+            ),
+            Err(NotConnected::NotSignedIn { starts: true }) => (
+                format!(
+                    "Nobody is signed in to {name} yet. Its own page opens in your browser, and I notice it by myself."
+                ),
+                true,
+            ),
+            Err(NotConnected::Failed(why)) => (why.clone(), false),
+            _ => (
+                format!(
+                    "Nobody is signed in to {name} yet. Open it once and sign in there. I notice it by myself."
+                ),
+                false,
+            ),
+        };
+        State::Waits(Waits {
+            words: words.into(),
+            signs_in,
+        })
+    }
+
+    fn sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(at) = self.at.clone() else { return };
+        if let Err(why) = self.preferences.read(cx).home().sign_in(&at) {
+            self.state = State::Waits(Waits {
+                words: why.into(),
+                signs_in: true,
+            });
+        }
+        self.look_again(window, cx);
+        cx.notify();
+    }
+
     fn answered(&mut self, answer: Connecting, window: &mut Window, cx: &mut Context<Self>) {
         let wrong = match answer {
             Ok(connected) => {
                 self.state = State::Works(connected);
                 return self.offer_models(window, cx);
             }
-            Err(NotConnected::NoKey) => None,
+            answer if self.is_agent() => {
+                self.state = self.waits(&answer);
+                self.look_again(window, cx);
+                return cx.notify();
+            }
             Err(NotConnected::Failed(why)) => Some(why.into()),
+            Err(_) => None,
         };
         self.state = State::WantsKey(wrong);
         window.focus(&self.key.read(cx).focus().clone(), cx);
@@ -321,7 +447,7 @@ impl AiForm {
         match (&self.at, &self.state) {
             (Some(at), State::Works(connected)) => match &at.address {
                 Some(address) => is_here(address),
-                None => !connected.has_key,
+                None => !connected.has_key && !self.is_agent(),
             },
             _ => false,
         }
@@ -389,6 +515,9 @@ impl AiForm {
                 "Any service that understands the common format of OpenAI."
             }
             Some(at) => match named(&at.name) {
+                Some(service) if service.agent => {
+                    "openctrl thinks with it, on the plan that you have. No API key is needed."
+                }
                 Some(service) if service.tested => "Tested with this version of openctrl.",
                 _ => "It should work, but nobody tested it with this version yet.",
             },
@@ -408,7 +537,32 @@ impl AiForm {
         with(row, below)
     }
 
+    fn sign_in_row(&self, at: &ServiceAt, cx: &mut Context<Self>) -> Div {
+        let theme = &self.theme;
+        let name = &at.name;
+        const SIGN_IN: &str = "Sign-in";
+        match &self.state {
+            State::Works(_) => {
+                let text = format!(
+                    "You are signed in to {name}. That stays there, and openctrl never sees it."
+                );
+                row(SIGN_IN, text, theme, div())
+            }
+            State::Waits(waits) => {
+                let sign_in = waits
+                    .signs_in
+                    .then(|| self.button("Sign in", "Sign in", cx, Self::sign_in).main());
+                let text = waits.words.clone();
+                row(SIGN_IN, text, theme, div().children(sign_in)).debug_selector(|| "waits".into())
+            }
+            _ => row(SIGN_IN, format!("Asking {name}."), theme, div()),
+        }
+    }
+
     fn key_row(&self, at: &ServiceAt, cx: &mut Context<Self>) -> Div {
+        if self.is_agent() {
+            return self.sign_in_row(at, cx);
+        }
         let theme = &self.theme;
         let name = &at.name;
         let store = if cfg!(target_os = "macos") {
@@ -417,7 +571,7 @@ impl AiForm {
             "Works. It is kept in the key store of Windows, and nowhere else."
         };
         match &self.state {
-            State::Nothing | State::Asking => {
+            State::Nothing | State::Asking | State::Waits(_) => {
                 row("API key", format!("Asking {name}."), theme, div())
             }
             State::Works(connected) if !connected.has_key => {
@@ -458,10 +612,18 @@ impl AiForm {
         }
     }
 
+    fn about(&self, model: &Model) -> String {
+        match self.is_agent() {
+            // Its tools are off anyway, and there is no price.
+            true if model.sees != Some(false) => "Part of your plan.".into(),
+            _ => about(model),
+        }
+    }
+
     fn model_row(&self, cx: &mut Context<Self>) -> Div {
         let theme = &self.theme;
         if !self.searching {
-            let text = self.chosen(cx).map(|model| about(&model));
+            let text = self.chosen(cx).map(|model| self.about(&model));
             return row("Model", text.unwrap_or_default(), theme, self.model.clone());
         }
         let found = self.found(cx).into_iter().map(|model| {
@@ -469,7 +631,7 @@ impl AiForm {
                 let model = model.clone();
                 move |this, _, cx| this.choose_model(model.clone(), cx)
             });
-            row(model.name.clone(), about(&model), theme, choose)
+            row(model.name.clone(), self.about(&model), theme, choose)
         });
         let below = div()
             .flex()
@@ -898,13 +1060,91 @@ mod tests {
     }
 
     /// Whoever changes their mind must not get the first service because it was slower.
+    /// What the person has to do is said, and openctrl notices by itself when it is done.
+    #[gpui::test]
+    fn an_agent_that_is_not_ready_is_looked_at_until_it_is(cx: &mut TestAppContext) {
+        let desk = Desk::new(None, cx);
+        let waits = |cx: &mut TestAppContext| match desk.state(cx) {
+            State::Waits(waits) => (waits.words.to_string(), waits.signs_in),
+            other => panic!("{other:?}"),
+        };
+        let later = |cx: &mut TestAppContext| {
+            cx.executor().advance_clock(LOOK_AGAIN);
+            cx.run_until_parked();
+        };
+        desk.answers("Agent Two", Err(NotConnected::NotInstalled));
+        desk.choose("Service", "Agent Two", cx);
+        let (words, signs_in) = waits(cx);
+        assert!(words.contains("Agent Two is not on this computer") && !signs_in);
+        assert!(!desk.shows("Sign in", cx));
+        // Now it is there, and openctrl may not start its sign-in.
+        desk.answers(
+            "Agent Two",
+            Err(NotConnected::NotSignedIn { starts: false }),
+        );
+        later(cx);
+        let (words, signs_in) = waits(cx);
+        assert!(words.contains("Open it once and sign in there") && !signs_in);
+        desk.answers("Agent Two", Err(NotConnected::NotSignedIn { starts: true }));
+        later(cx);
+        assert!(waits(cx).1);
+        desk.click("Sign in", cx);
+        assert_eq!(*desk.home.signed_in.borrow(), ["Agent Two"]);
+        desk.answers(
+            "Agent Two",
+            Err(NotConnected::Failed("It is too old.".into())),
+        );
+        later(cx);
+        assert_eq!(waits(cx), ("It is too old.".into(), false));
+        assert_eq!(desk.ai(cx), None);
+        desk.answers("Agent Two", works(vec![model("small", true)], false));
+        later(cx);
+        assert_eq!(desk.ai(cx), Some(choice("Agent Two", None, "small")));
+        let about = desk.window.read_with(cx, |form, cx| {
+            let model = form.chosen(cx).unwrap();
+            form.about(&model)
+        });
+        assert_eq!(about.unwrap(), "Part of your plan.");
+        let looks = desk.tried().len();
+        later(cx);
+        assert_eq!(desk.tried().len(), looks, "it looks no more");
+        // It is no server for models, which would have to be told how much to remember.
+        assert!(!desk.shows("room", cx));
+        assert!(desk.tried().iter().all(|(_, key)| key.is_none()));
+    }
+
+    #[gpui::test]
+    fn nobody_looks_for_an_agent_after_another_ai_was_chosen(cx: &mut TestAppContext) {
+        let desk = Desk::new(None, cx);
+        desk.home.refuses.set(true);
+        desk.answers("Agent One", Err(NotConnected::NotSignedIn { starts: true }));
+        desk.choose("Service", "Agent One", cx);
+        desk.click("Sign in", cx);
+        let State::Waits(waits) = desk.state(cx) else {
+            panic!("it does not wait")
+        };
+        assert_eq!(waits.words, "There is no browser.");
+        desk.choose("Service", "Router", cx);
+        let looks = desk.tried().len();
+        cx.executor().advance_clock(LOOK_AGAIN * 3);
+        cx.run_until_parked();
+        assert_eq!(desk.tried().len(), looks);
+        assert_eq!(desk.state(cx), State::WantsKey(None));
+    }
+
     #[gpui::test]
     fn an_answer_that_comes_too_late_does_not_count(cx: &mut TestAppContext) {
         let desk = Desk::new(None, cx);
         desk.answers("Big AI", works(vec![model("small", true)], true));
         let chosen = desk.window.update(cx, |form, window, cx| {
-            form.choose_service(0, window, cx);
-            form.choose_service(1, window, cx);
+            let place = |name| {
+                form.services
+                    .iter()
+                    .position(|service| service.name == name)
+            };
+            let (first, second) = (place("Big AI").unwrap(), place("Router").unwrap());
+            form.choose_service(first, window, cx);
+            form.choose_service(second, window, cx);
         });
         chosen.unwrap();
         cx.run_until_parked();

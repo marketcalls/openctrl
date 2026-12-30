@@ -15,7 +15,7 @@ and a complete feature set. [Decided]
 
 - **All Rust, native UI in GPUI.** [Decided]
 - **Every feature in the [feature coverage list](feature-coverage.md)**, on all three systems. [Decided]
-- **The user picks the AI:** a coding agent they already have, or their own API key. [Decided]
+- **The user picks the AI:** the agent they already have, on its plan, or their own API key. [Decided]
 - **A look of its own.** The owner picks it from mockups before any UI is built. The logo is chosen: a pointer that moves in
   quick steps, in `assets/logo/`. [Decided]
 - **No brand names** in code, comments, documentation, README, file names or test data. [Decided] Exceptions are names the
@@ -129,8 +129,8 @@ Two ways to work, both in 0.1. Whichever is used, every action passes the same s
  A. from your coding agent                 B. from openctrl
     you ask in the agent                      you ask in openctrl
            |                                         |
-           | tool server (MCP, local only)           | your API key, or a plan sign-in
-           |                                         | that the AI company offers for this
+           | tool server (MCP, local only)           | your own Claude Code or Codex,
+           |                                         | or your API key
            +------------------+----------------------+
                               v
                     safety rules -> your apps
@@ -152,24 +152,29 @@ it on. The user then adds it once to their agent with a copy-ready line from Set
   give up after 60 and try again.
 - openctrl cannot limit what an agent does with its own tools, such as its shell, and Settings says so.
 
-**B. From openctrl.** The user's own API key, for any model at any provider: a list of known providers, plus an address field for
-any other service or local model server that speaks the common OpenAI format. The model list is searchable, with prices where the
-provider publishes them. OpenRouter, Anthropic and OpenAI are tested before every release. For the rest, Settings says that they
-should work but were not tested, and a short check shows whether the chosen model can see pictures and use tools. An address
-outside this computer must use https. [Call, from the owner's question about any model and any provider]
+**B. From openctrl, with your own agent or a key.** This is the way that openctrl offers first. [Decided, 2026-12-30]
 
-Signing in with a subscription is offered only where the AI company provides an official way for open-source apps to do it.
-openctrl never reads, copies or passes on another app's sign-in, and never starts an agent on a subscription unless that
-company allows it. [Call: the terms of the AI companies differ, and breaking them could cost users their account]
+- **Your own agent:** openctrl starts the Claude Code or Codex that is on the computer, in the background and under the sign-in
+  that it has. It needs no key and no tool server. The agent only thinks: its own tools are off, openctrl checks that, and every
+  step it wants goes through the safety rules. The details are in `docs/plans/own-agent.md`.
+- **An API key,** for any model at any provider: a list of known providers, plus an address field for any other service or local
+  model server that speaks the common OpenAI format. The model list is searchable, with prices where the provider publishes them.
+  OpenRouter, Anthropic and OpenAI are tested before every release. For the rest, Settings says that they should work but were not
+  tested, and a short check shows whether the chosen model can see pictures and use tools. An address outside this computer must
+  use https. [Call, from the owner's question about any model and any provider]
+
+openctrl never reads, copies or passes on another app's sign-in, and never starts an agent on a subscription unless that company
+allows it. [Call: the terms of the AI companies differ, and breaking them could cost users their account]
 
 As read in December 2026, and to be read again before each release:
 
 | | Way A, from the agent | Way B, from openctrl |
 |---|---|---|
-| Claude | Claude Code, under the user's own sign-in | API key. Anthropic does not allow other apps to use its subscriptions |
-| ChatGPT and Codex | Codex, under the user's own sign-in | API key, or Sign in with ChatGPT, which OpenAI offers to open-source apps that run on the user's computer |
+| Claude | Claude Code, under the user's own sign-in | The unchanged Claude Code, if the user signed in there and the publisher of the app agrees to Anthropic's commercial terms. Or an API key. No other app may offer the Claude sign-in or use its tokens |
+| ChatGPT and Codex | Codex, under the user's own sign-in | Codex, which local open-source apps may build on. Or an API key |
 
-OpenAI's sample code for that sign-in may not be used commercially, so openctrl builds it from the public documentation.
+One sentence of Anthropic's page still leaves room for doubt, and the owner decides about it before a release
+(`docs/plans/own-agent.md`).
 
 The quick pick asks for the fastest service among hosts that keep no data, where the provider offers that, and Settings names
 those hosts. If none is available, openctrl says so instead of quietly using another.
@@ -582,7 +587,7 @@ offered only for steps that openctrl can reverse exactly, several steps back, an
 match, several displays, asking about a question before answering it, an extra warning before private or public messages, start
 at login, and an activity log that holds kinds of steps, times and results, never content.
 
-**First start:** choose the AI (coding agent, plan sign-in or API key), then allow three things, each with one sentence on why:
+**First start:** choose the AI (the own agent or an API key), then allow three things, each with one sentence on why:
 control of other apps, watching for Esc and the mouse, and Screen Recording. macOS may want the app reopened after the last one,
 so openctrl does that itself and carries on where it was. From macOS 27.3 the user can allow control of only some apps. openctrl
 then works in those and says so, and checks access for each app instead of once for all. Both ways are tested in step 1. A demo

@@ -1,9 +1,10 @@
 //! The AI services and the coding agents that a person can connect.
 
 use openctrl_core::ai::AiTrouble;
-use openctrl_drivers::{KNOWN, Known, Offer, Provider};
+use openctrl_core::settings::AiChoice;
+use openctrl_drivers::{AgentKind, KNOWN, Known, NotReady, Offer, OwnAgent, Provider};
 use openctrl_ui::{Connected, Connecting, KnownAgent, Model, NotConnected, Service, ServiceAt};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -39,13 +40,66 @@ impl Keys for Store {
 
 type Offers<'a> = &'a dyn Fn(&Provider, &str) -> Result<Vec<Offer>, AiTrouble>;
 
-pub fn known() -> Vec<Service> {
+/// The agents come first, because they need no key, and of them those that are on this computer.
+pub fn known(is_here: impl Fn(AgentKind) -> bool) -> Vec<Service> {
+    let mut agents = AgentKind::ALL;
+    agents.sort_by_key(|kind| !is_here(*kind));
+    let agent = |kind: AgentKind| Service {
+        name: kind.name().into(),
+        tested: true,
+        agent: true,
+    };
     let service = |known: &Known| Service {
         name: known.name.into(),
         tested: known.tested,
+        agent: false,
     };
-    KNOWN.iter().map(service).collect()
+    let agents = agents.into_iter().map(agent);
+    agents.chain(KNOWN.iter().map(service)).collect()
 }
+
+/// The person's own agent, if they chose one. A service with an address is never one, whatever it is called.
+pub fn agent(name: &str, address: Option<&str>) -> Option<AgentKind> {
+    AgentKind::named(name).filter(|_| address.is_none())
+}
+
+/// Where the agents work. Nothing of the person is in there.
+pub fn agents_folder(folder: &Path) -> PathBuf {
+    folder.join("agents")
+}
+
+/// Nothing if its program is not on this computer.
+pub fn own_agent(kind: AgentKind, choice: &AiChoice, folder: &Path) -> Option<OwnAgent> {
+    let program = kind.find()?;
+    let folder = agents_folder(folder);
+    Some(OwnAgent::new(kind, &program, &folder, &choice.model))
+}
+
+/// Asks the agent which models the plan has. That costs nothing.
+pub fn connect_agent(
+    kind: AgentKind,
+    program: Option<PathBuf>,
+    offers: impl Fn(&Path) -> Result<Vec<Offer>, NotReady>,
+) -> Connecting {
+    let program = program.ok_or(NotConnected::NotInstalled)?;
+    let offers = offers(&program).map_err(|why| match why {
+        NotReady::NotSignedIn => NotConnected::NotSignedIn {
+            starts: kind.starts_sign_in(),
+        },
+        NotReady::Failed(why) => NotConnected::Failed(why),
+    })?;
+    // The names of their models say nothing about age, and older ones come later in the list.
+    let first = offers.into_iter().enumerate().map(|(place, offer)| Model {
+        first: place < FIRST_MODELS,
+        ..listed(offer)
+    });
+    Ok(Connected {
+        models: first.collect(),
+        has_key: false,
+    })
+}
+
+const FIRST_MODELS: usize = 4;
 
 fn provider(at: &ServiceAt) -> Result<Provider, String> {
     match &at.address {
@@ -439,10 +493,60 @@ pub mod tests {
 
     #[test]
     fn no_service_claims_a_test_that_nobody_made() {
-        let known = known();
-        assert_eq!(known.len(), KNOWN.len());
-        for (shown, real) in known.iter().zip(&KNOWN) {
+        let known = known(|_| true);
+        let (agents, services) = known.split_at(AgentKind::ALL.len());
+        assert!(agents.iter().all(|service| service.agent));
+        assert_eq!(services.len(), KNOWN.len());
+        for (shown, real) in services.iter().zip(&KNOWN) {
             assert_eq!((&*shown.name, shown.tested), (real.name, real.tested));
+            assert!(!shown.agent);
         }
+    }
+
+    #[test]
+    fn an_agent_that_is_here_comes_first() {
+        for here in AgentKind::ALL {
+            assert_eq!(known(|kind| kind == here)[0].name, here.name());
+        }
+        assert_eq!(known(|_| false)[0].name, "Claude Code");
+        assert_eq!(agent("Codex", None), Some(AgentKind::Codex));
+        // Otherwise a server could be asked with somebody's plan, or the other way round.
+        assert_eq!(agent("Codex", Some("http://localhost:9000/v1")), None);
+        assert_eq!(agent("Anthropic", None), None);
+    }
+
+    #[test]
+    fn an_agent_says_what_is_missing_and_offers_its_models() {
+        let here = || Some(PathBuf::from("/bin/agent"));
+        let connect = |kind, program, offers: Result<Vec<Offer>, NotReady>| {
+            connect_agent(kind, program, |_| offers.clone())
+        };
+        let (claude, codex) = (AgentKind::ClaudeCode, AgentKind::Codex);
+        assert_eq!(
+            connect(claude, None, Ok(vec![])),
+            Err(NotConnected::NotInstalled)
+        );
+        // Its company allows nobody else to start that.
+        for (kind, starts) in [(claude, false), (codex, true)] {
+            let answer = connect(kind, here(), Err(NotReady::NotSignedIn));
+            assert_eq!(answer, Err(NotConnected::NotSignedIn { starts }));
+        }
+        let failed = connect(codex, here(), Err(NotReady::Failed("It is odd.".into())));
+        assert_eq!(failed, Err(NotConnected::Failed("It is odd.".into())));
+        let offers = ["a", "b", "c", "d", "older"].map(offer).to_vec();
+        let connected = connect(claude, here(), Ok(offers)).unwrap();
+        assert!(!connected.has_key);
+        let models = connected.models.iter();
+        let shown: Vec<_> = models.map(|model| (&*model.id, model.first)).collect();
+        assert_eq!(
+            shown,
+            [
+                ("a", true),
+                ("b", true),
+                ("c", true),
+                ("d", true),
+                ("older", false)
+            ]
+        );
     }
 }

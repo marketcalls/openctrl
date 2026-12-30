@@ -7,6 +7,7 @@ use crate::job::{Service, Tools};
 use crate::learned::Learned;
 use crate::models::Models;
 use crate::purse::Purse;
+use crate::services;
 use openctrl_core::ai::AiTrouble;
 use openctrl_core::hearing::Hears;
 use openctrl_core::learned::Task;
@@ -19,7 +20,7 @@ use openctrl_core::{Part, Way};
 use openctrl_desktop::projects::Here;
 use openctrl_desktop::stop::{StopProof, StopWatch};
 use openctrl_desktop::{Press, apps, keys, last_press, microphone};
-use openctrl_drivers::{Connection, Provider};
+use openctrl_drivers::{AgentKind, Connection, OwnAgent, Provider};
 use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -78,12 +79,22 @@ impl Tools for RealTools {
 
     fn ai(&self) -> Result<Option<Service>, Problem> {
         let settings = self.settings().ok_or_else(unreadable)?;
+        if let Some((kind, choice)) = own_agent(settings.ai.as_ref()) {
+            let agent = services::own_agent(kind, choice, &self.folder);
+            return Ok(Some(Arc::new(is_here(kind, agent)?)));
+        }
         let connection = settings.ai.map(|choice| connection(&choice, keys::read));
         Ok(connection.transpose()?.map(|ai| Arc::new(ai) as Service))
     }
 
     fn warm_up(&self) {
         let choice = self.settings().and_then(|settings| settings.ai);
+        if let Some((kind, choice)) = own_agent(choice.as_ref()) {
+            if let Some(agent) = services::own_agent(kind, choice, &self.folder) {
+                agent.warm_up();
+            }
+            return;
+        }
         if let Some(provider) = choice.and_then(|it| to_warm_up(&it, keys::is_there)) {
             provider.warm_up();
         }
@@ -228,10 +239,13 @@ pub fn rules(settings: Settings) -> Rules {
 }
 
 fn budget(settings: &Settings, spent_today: f64) -> Budget {
+    // An agent costs nothing on top of its plan.
+    let limit = match own_agent(settings.ai.as_ref()) {
+        Some(_) => None,
+        None => settings.daily_limit,
+    };
     Budget {
-        per_day: settings
-            .daily_limit
-            .map_or(f64::INFINITY, |cents| f64::from(cents) / 100.0),
+        per_day: limit.map_or(f64::INFINITY, |cents| f64::from(cents) / 100.0),
         spent_today,
         ..Budget::default()
     }
@@ -247,6 +261,9 @@ fn about_itself(settings: &Settings, spent_today: f64) -> String {
         about.push(format!("You are the model {} {whose}.", ai.model));
         let tells = provider(ai).is_ok_and(|provider| provider.tells_cost(&ai.model));
         about.push(match settings.daily_limit {
+            _ if own_agent(Some(ai)).is_some() => {
+                "The plan that the person has with it pays, so there is no price and no limit in openctrl.".into()
+            }
             _ if !tells => "Nobody knows what it costs, except the service itself.".into(),
             Some(cents) => format!(
                 "Until now openctrl used about ${spent_today:.2} of ${:.2} today. It asks before it goes over that.",
@@ -270,6 +287,22 @@ fn about_itself(settings: &Settings, spent_today: f64) -> String {
 fn no_way(why: &str) -> Problem {
     let fix = Some(("Open the settings", Way::Settings(Part::Ai)));
     problem("I can’t reach your AI", why, fix)
+}
+
+/// Whether the person's own agent thinks, and which one.
+fn own_agent(choice: Option<&AiChoice>) -> Option<(AgentKind, &AiChoice)> {
+    let choice = choice?;
+    let kind = services::agent(&choice.provider, choice.address.as_deref())?;
+    Some((kind, choice))
+}
+
+fn is_here(kind: AgentKind, agent: Option<OwnAgent>) -> Result<OwnAgent, Problem> {
+    let name = kind.name();
+    agent.ok_or_else(|| {
+        no_way(&format!(
+            "{name} is not on this computer any more. Install it again, or choose another AI."
+        ))
+    })
 }
 
 fn provider(choice: &AiChoice) -> Result<Provider, Problem> {
@@ -391,6 +424,16 @@ mod tests {
             "{text}"
         );
         assert!(!text.contains("on this computer"), "{text}");
+        settings.ai = Some(choice("Claude Code", None));
+        let text = about_itself(&settings, 0.0);
+        assert!(
+            text.contains("the model small of Claude Code. The plan"),
+            "{text}"
+        );
+        assert!(
+            !text.contains("Nobody knows") && !text.contains('$'),
+            "{text}"
+        );
         settings.ai = Some(choice("mine", Some("http://localhost:9000/v1")));
         let text = about_itself(&settings, 0.0);
         assert!(
@@ -465,6 +508,19 @@ mod tests {
     }
 
     #[test]
+    fn an_agent_that_is_gone_is_a_problem_with_a_way_out() {
+        let choice = choice("Codex", None);
+        let (kind, chosen) = own_agent(Some(&choice)).unwrap();
+        assert_eq!((kind, chosen), (AgentKind::Codex, &choice));
+        let problem = format!("{:?}", is_here(kind, None).err().unwrap());
+        assert!(
+            problem.contains("Codex is not on this computer"),
+            "{problem}"
+        );
+        assert!(problem.contains("Settings(Ai)"), "{problem}");
+    }
+
+    #[test]
     fn a_closed_key_store_is_no_missing_key() {
         let closed = connection(&choice("OpenRouter", None), |_| Err("It is locked.".into()));
         let problem = format!("{:?}", closed.err().unwrap());
@@ -490,6 +546,13 @@ mod tests {
         };
         let unlimited = budget(&unlimited, 100.0);
         assert!(unlimited.per_day > 1e9);
+        // The plan pays for an agent. What a key has cost before on that day is no reason to ask.
+        let in_plan = Settings {
+            ai: Some(choice("Codex", None)),
+            daily_limit: Some(250),
+            ..Settings::default()
+        };
+        assert!(budget(&in_plan, 100.0).per_day > 1e9);
         assert_eq!(unlimited.per_command, Budget::default().per_command);
     }
 }

@@ -184,7 +184,7 @@ impl Reading {
 
 /// Some models write their steps into the text. Nobody wants to read them, and they do not run either: an answer can repeat what
 /// stands on the screen, and that is data.
-fn holds_steps(words: &str) -> bool {
+pub(crate) fn holds_steps(words: &str) -> bool {
     let bare: String = words
         .chars()
         .filter(|letter| !letter.is_whitespace())

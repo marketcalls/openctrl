@@ -37,10 +37,12 @@ pub trait Home {
     fn connect(&self, to: ServiceAt, key: Option<String>)
     -> Box<dyn FnOnce() -> Connecting + Send>;
     fn forget_key(&self, of: &ServiceAt) -> Result<(), String>;
+    /// Starts the sign-in of an agent, which goes on in the browser. Only after [`NotConnected::NotSignedIn`] with `starts`.
+    fn sign_in(&self, to: &ServiceAt) -> Result<(), String>;
     /// In dollars, by all tasks.
     fn spent_today(&self) -> f64;
-    /// Whether openctrl learns what this AI costs. If not, it cannot hold any limit.
-    fn tells_cost(&self, ai: &AiChoice) -> bool;
+    /// What openctrl learns about the costs of this AI.
+    fn costs(&self, ai: &AiChoice) -> Costs;
 
     /// What can be done again without the AI, last used first.
     fn saved_tasks(&self) -> Vec<SavedTask>;
@@ -168,6 +170,18 @@ pub struct Service {
     pub name: String,
     /// With the real service, before this version was released.
     pub tested: bool,
+    /// The person's own agent on this computer. It has its own sign-in, so it needs no key.
+    pub agent: bool,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Costs {
+    #[default]
+    Known,
+    /// Then openctrl cannot hold any limit.
+    Unknown,
+    /// The plan that the person has with it anyway.
+    InPlan,
 }
 
 /// One of the known services by its name, or any other by its address.
@@ -191,6 +205,10 @@ pub struct Connected {
 pub enum NotConnected {
     /// Nobody has entered one yet.
     NoKey,
+    /// The agent is not on this computer.
+    NotInstalled,
+    /// The agent is here, but nobody is signed in there. `starts` says whether openctrl may start that.
+    NotSignedIn { starts: bool },
     /// In words for the person.
     Failed(String),
 }
@@ -282,10 +300,10 @@ impl Preferences {
         &self.settings
     }
 
-    /// Whether openctrl learns what the chosen AI costs. True as long as there is none.
-    pub fn knows_costs(&self) -> bool {
+    /// What openctrl learns about the costs of the chosen AI. As long as there is none, nothing costs anything.
+    pub fn costs(&self) -> Costs {
         let ai = self.settings.ai.as_ref();
-        ai.is_none_or(|ai| self.home.tells_cost(ai))
+        ai.map_or(Costs::Known, |ai| self.home.costs(ai))
     }
 
     /// What went wrong last with keeping or reading them.
@@ -439,8 +457,9 @@ pub mod tests {
         /// What the service for speech says about a key.
         pub refuses_speech_key: RefCell<Option<String>>,
         pub speech_keys: RefCell<Vec<String>>,
-        /// No service tells what it costs.
-        pub hides_costs: Cell<bool>,
+        pub costs: Cell<Costs>,
+        /// Whose sign-in was started.
+        pub signed_in: RefCell<Vec<String>>,
     }
 
     impl Default for SpeechNow {
@@ -550,8 +569,15 @@ pub mod tests {
             let service = |(name, tested): (&str, bool)| Service {
                 name: name.into(),
                 tested,
+                agent: name.starts_with("Agent"),
             };
-            let services = [("Big AI", true), ("Router", false), ("Local", false)];
+            let services = [
+                ("Agent One", true),
+                ("Agent Two", true),
+                ("Big AI", true),
+                ("Router", false),
+                ("Local", false),
+            ];
             services.map(service).into()
         }
 
@@ -572,12 +598,20 @@ pub mod tests {
             Ok(())
         }
 
+        fn sign_in(&self, to: &ServiceAt) -> Result<(), String> {
+            self.signed_in.borrow_mut().push(to.name.clone());
+            match self.refuses.get() {
+                true => Err("There is no browser.".into()),
+                false => Ok(()),
+            }
+        }
+
         fn spent_today(&self) -> f64 {
             0.416
         }
 
-        fn tells_cost(&self, _: &AiChoice) -> bool {
-            !self.hides_costs.get()
+        fn costs(&self, _: &AiChoice) -> Costs {
+            self.costs.get()
         }
 
         fn saved_tasks(&self) -> Vec<SavedTask> {
