@@ -575,6 +575,11 @@ mod played {
         assert_eq!(play("pay it again"), 2);
         assert_eq!(play("and be quick"), 1);
         assert_eq!(play("don't pay it again"), 1);
+        assert_eq!(play("pay the electricity bill"), 2);
+        assert_eq!(play("order it again"), 2);
+        assert_eq!(play("order the second one again"), 2);
+        assert_eq!(play("book it for two people"), 1);
+        assert_eq!(play("take the black ones"), 1);
     }
 
     /// In pieces, because the check before each commit refuses every address.

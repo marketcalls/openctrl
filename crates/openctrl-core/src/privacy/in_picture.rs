@@ -3,7 +3,8 @@
 
 use super::find::{self, Found, Kind};
 use super::plain::Plain;
-use super::{MaskedPicture, Masker, ROUNDS, tables};
+use super::tables::Column;
+use super::{MaskedPicture, Masker, ROUNDS};
 use crate::screen::{Picture, Place, Word, visible};
 use std::ops::Range;
 
@@ -171,19 +172,23 @@ fn in_tables(words: &[Seen], rows: &[Vec<usize>]) -> Vec<(Kind, Vec<usize>)> {
             headings.clear();
         }
         last = Some(first);
-        for cell in cells {
+        let texts: Vec<_> = cells.iter().map(|cell| joined(words, cell)).collect();
+        for (at, cell) in cells.into_iter().enumerate() {
             let (from, to) = (words[cell[0]].place, words[cell[cell.len() - 1]].place);
             let part = from.x..to.x + to.width;
             let is_there = |other: &Range<f32>| part.start < other.end && other.start < part.end;
-            let text = joined(words, cell);
-            let text = Plain::new(&text);
-            if let Some(label) = tables::heading(text.text()) {
+            let text = Plain::new(&texts[at]);
+            let beside = || {
+                let others = texts.iter().enumerate().filter(|(other, _)| *other != at);
+                others.map(|(_, text)| text.as_str()).collect()
+            };
+            if let Some(column) = Column::new(text.text(), beside) {
                 headings.retain(|(_, it)| !is_there(it));
-                headings.push((label, part));
+                headings.push((column, part));
                 continue;
             }
             let above = headings.iter().find(|(_, it)| is_there(it));
-            if let Some(kind) = above.and_then(|(label, _)| tables::kind(*label, text.text())) {
+            if let Some(kind) = above.and_then(|(column, _)| column.kind(text.text())) {
                 found.push((kind, cell.to_vec()));
             }
         }
@@ -527,6 +532,13 @@ mod tests {
             "Zoo       kim      none          Agra",
         ];
         assert_eq!(covered(&table, &[]), black);
+        // What stands beside a heading tells what it means.
+        let places = [
+            "Name      PIN       City",
+            "Ravi      560001    Pune",
+            "Mina      411001    Agra",
+        ];
+        assert_eq!(covered(&places, &[]), places);
         // Far below it something else begins.
         let two = [
             "Site      Password",

@@ -3,7 +3,7 @@
 use super::habits::{leave_out_frames, looks_like_an_address, up_to};
 use super::kind::{self, Part, Told, is, kind};
 use super::points::{Area, Scale};
-pub use super::reading::{Limits, read_steadily};
+pub use super::reading::{Limits, MOST_READ, READ, read_steadily};
 use super::tree::{Node, called, is_usable, takes_text};
 use super::uia::{Element, Failed, Uia, decimal, text};
 use super::{reading, system};
@@ -101,7 +101,9 @@ pub fn read(uia: &Uia, roots: &Roots, limits: &Limits) -> Result<Reading, Failed
     reader.read(queue.collect())?;
     let (count, complete) = (reader.nodes.len(), reader.complete);
     let hidden = std::mem::take(&mut reader.hidden);
-    if complete && !hidden.is_empty() {
+    if limits.by_row {
+        reader.read_by_row(hidden, complete);
+    } else if complete && !hidden.is_empty() {
         let few_enough = hidden.len() <= MOST_HIDDEN;
         let is_read = few_enough && reader.read(hidden).is_ok();
         if !is_read || !reader.complete || !reader.hidden.is_empty() {
@@ -228,6 +230,26 @@ impl Reader<'_> {
         element
             .children()
             .map_or_else(|| self.uia.inside(element), Ok)
+    }
+
+    /// Each of them with all that is in it, until the limit.
+    fn read_by_row(&mut self, rows: VecDeque<Next>, mut goes_on: bool) {
+        self.complete &= goes_on || rows.is_empty();
+        for row in rows {
+            let read = self.nodes.len();
+            if !goes_on {
+                return;
+            }
+            let is_read = self.read([row].into()).is_ok() && !self.cut;
+            if !is_read {
+                self.nodes.truncate(read);
+                self.elements.truncate(read);
+                goes_on = false;
+            }
+            // A list in a row that is out of view itself
+            self.complete &= is_read && self.hidden.is_empty();
+            self.hidden.clear();
+        }
     }
 
     /// Something did not say what it is or what it holds.

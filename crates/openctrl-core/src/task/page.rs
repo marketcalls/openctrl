@@ -11,9 +11,10 @@ use crate::drawing::Spot;
 use crate::pixels::{BLOCK, differ};
 use crate::privacy::{Masked, Masker};
 use crate::safety::is_painted;
+use crate::safety::typing::is_in_sheet;
 use crate::screen::{Beyond, Control, Look, Place, Role, Target, Trouble, visible};
 use std::cmp::Ordering;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::time::{Duration, Instant};
 
 /// So many controls get to the AI.
@@ -206,7 +207,14 @@ pub(super) fn describe(seen: &Seen, masker: &mut Masker) -> String {
     // What this finds, the masker knows from then on.
     masker.stand_below(seen.look.controls.iter().flat_map(|it| &it.below));
     masker.mask(&as_seen(&seen.look.controls));
-    let mut texts = masker.mask_lines(&texts).into_iter();
+    let look = &seen.look;
+    let windows = look.window.iter().chain(&look.others);
+    let tabs = look.controls.iter().filter(|it| it.role == Role::Tab);
+    let titles = windows.map(|it| &it.title).chain(tabs.map(|it| &it.name));
+    let titles: HashSet<_> = titles.map(|it| visible(it)).collect();
+    let is_title = |&at: &usize| titles.contains(&texts[at]);
+    let titles: Vec<_> = (0..texts.len()).filter(is_title).collect();
+    let mut texts = masker.mask_lines(&texts, &titles).into_iter();
     written(seen, &mut |_, limit| {
         let text = texts.next();
         in_quotes(text.as_ref().map_or("", Masked::as_str), limit)
@@ -226,7 +234,7 @@ fn as_seen(controls: &[Control]) -> String {
             .unwrap_or(Ordering::Equal)
     });
     let text = |control: &Control| match (control.role, &control.value) {
-        (Role::PasswordField, _) => None,
+        (Role::PasswordField | Role::Tab, _) => None,
         (_, Some(value)) => Some(format!("{}: {}", visible(&control.name), visible(value))),
         (Role::Text | Role::Cell | Role::Heading | Role::Link | Role::Other, None) => {
             Some(visible(&control.name))
@@ -310,6 +318,9 @@ fn front(look: &Look, quote: &mut Quote, lines: &mut Vec<String>) {
     if let Some(selection) = &look.selection {
         lines.push(format!("Selected: {}", quote(selection, SELECTION)));
     }
+    if let Some(cells) = selected_cells(&look.controls) {
+        lines.push(format!("Selected cells: {cells}"));
+    }
     lines.push(match look.controls.is_empty() {
         true => "Controls: none".into(),
         false => "Controls:".into(),
@@ -322,6 +333,33 @@ fn front(look: &Look, quote: &mut Quote, lines: &mut Vec<String>) {
     } else if look.cut || look.controls.len() > shown.len() {
         lines.push(CUT.into());
     }
+}
+
+/// "C2 to C9", as people say it, or each of them if there are others in between.
+fn selected_cells(controls: &[Control]) -> Option<String> {
+    const MOST: usize = 40;
+    let selected = controls.iter().filter(|it| it.selected);
+    let names = selected.map(|it| it.name.trim());
+    let names: Vec<_> = names.filter(|name| is_in_sheet(name)).collect();
+    let place = |name: &str| {
+        let (column, line) = name.split_at(name.find(|it: char| it.is_ascii_digit())?);
+        let letters = column.bytes().map(|it| u64::from(it - b'A') + 1);
+        let column = letters.fold(0, |all, letter| all * 26 + letter);
+        Some((column, line.parse::<u64>().ok()?))
+    };
+    let places: Vec<_> = names.iter().filter_map(|name| place(name)).collect();
+    let columns = || places.iter().map(|it| it.0);
+    let lines = || places.iter().map(|it| it.1);
+    let first = (columns().min()?, lines().min()?);
+    let last = (columns().max()?, lines().max()?);
+    let count = (last.0 - first.0 + 1).checked_mul(last.1 - first.1 + 1)?;
+    let is_block = names.len() > 1 && count == names.len() as u64;
+    let named = |wanted| names[places.iter().position(|it| *it == wanted).unwrap_or(0)];
+    Some(match is_block && places.len() == names.len() {
+        true => format!("{} to {}", named(first), named(last)),
+        false if names.len() > MOST => format!("{} and others", names[..MOST].join(", ")),
+        false => names.join(", "),
+    })
 }
 
 /// If nothing tells two of them apart, the AI has to know that it cannot tell either.
@@ -376,6 +414,9 @@ fn line(control: &Control, at_start: bool, quote: &mut Quote) -> String {
     }
     if let Some(under) = &control.under {
         line += &format!(" under {}", quote(under, NAME));
+    }
+    if control.is_ad {
+        line += ", an advertisement";
     }
     if let Some(hint) = &control.hint {
         line += &format!(", hint {}", quote(hint, NAME));
@@ -768,12 +809,81 @@ mod tests {
         assert!(!text.contains("481920"), "{text}");
     }
 
+    #[test]
+    fn an_advertisement_is_told_with_its_link() {
+        let mut link = control(1, Role::Link, "Cheap flights");
+        link.is_ad = true;
+        let told = told(&seen(vec![link, control(2, Role::Link, "Railway")]));
+        assert!(
+            told.contains("[1] link \"Cheap flights\", an advertisement\n"),
+            "{told}"
+        );
+        assert_eq!(told.matches("advertisement").count(), 1, "{told}");
+    }
+
+    /// "Add these up" is about them.
+    #[test]
+    fn the_selected_cells_of_a_sheet_are_told() {
+        let told = |selected: &[&str]| {
+            let all = ["B2", "B3", "B4", "C2", "C3", "C4", "Sum"]
+                .iter()
+                .enumerate();
+            let cells = all.map(|(id, name)| {
+                let mut cell = control(id as u32 + 1, Role::Cell, name);
+                cell.value = Some("10".into());
+                cell.selected = selected.contains(name);
+                cell
+            });
+            told(&seen(cells.collect()))
+        };
+        for (selected, line) in [
+            (&["C2", "C3", "C4"][..], "Selected cells: C2 to C4"),
+            (&["B3", "B4", "C3", "C4"], "Selected cells: B3 to C4"),
+            (&["B2", "C4"], "Selected cells: B2, C4"),
+            (&["B3"], "Selected cells: B3"),
+        ] {
+            let text = told(selected);
+            assert!(text.lines().any(|it| it == line), "{line}: {text}");
+        }
+        assert!(!told(&[]).contains("Selected"));
+        assert!(!told(&["Sum"]).contains("Selected cells"));
+    }
+
+    /// Many sites call their pages "Orders | Example".
+    #[test]
+    fn a_title_with_a_bar_is_no_row_of_a_table() {
+        let mut tabs = Vec::new();
+        for (id, name) in ["Password | Example", "Inbox | Example", "Orders | Example"]
+            .into_iter()
+            .enumerate()
+        {
+            let mut tab = control(id as u32 + 1, Role::Tab, name);
+            tab.value = (id == 0).then(|| "selected".into());
+            tabs.push(tab);
+        }
+        tabs.push(control(9, Role::Button, "Orders"));
+        let mut seen = seen(tabs);
+        let window = seen.look.window.clone().unwrap();
+        let title = |title: &str| Window {
+            title: title.into(),
+            ..window.clone()
+        };
+        // As titles of windows, as those of tabs, and as both
+        for others in [["Password | Example", "Mail | Example"], ["Mail", "Notes"]] {
+            seen.look.others = others.map(title).into();
+            seen.look.window = Some(title(others[0]));
+            let text = told(&seen);
+            assert!(!text.contains("HIDDEN_"), "{text}");
+        }
+    }
+
     /// The row says only "Shop kim sunshine", and a button in it says the same of its row.
     #[test]
     fn a_password_in_a_table_is_not_told() {
         let mut row = control(1, Role::Row, "Shop kim sunshine");
         row.below = vec![Below {
             heading: "Password".into(),
+            beside: "Site | User".into(),
             text: "sunshine".into(),
         }];
         let mut button = control(2, Role::Button, "Copy");

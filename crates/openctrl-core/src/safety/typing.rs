@@ -27,6 +27,11 @@ pub(crate) fn is_in_sheet(name: &str) -> bool {
         && line.chars().all(|it| it.is_ascii_digit())
 }
 
+/// A cell of such a sheet that takes text.
+pub(crate) fn is_a_cell(control: &Control) -> bool {
+    control.role == Role::Cell && is_in_sheet(&control.name)
+}
+
 /// A word processor, or an app for slides or notes. Return only begins a new paragraph in their documents.
 pub(crate) fn is_for_documents(app: &str) -> bool {
     const APPS: [&str; 13] = [
@@ -658,8 +663,10 @@ impl Judge<'_> {
     /// Only its missing name makes it a message field, nothing beside it speaks of messages, and they want something written down.
     fn may_only_hold_text(&self, control: &Control) -> bool {
         const WRITES: Verbs = Verbs {
-            all: "write, make, add, put, note, list, create, type, enter, fill, insert",
-            on_buttons: "write make add put note create type enter fill insert",
+            all: "write, make, add, put, note, list, create, type, enter, fill, insert, copy, paste, sort, translate, change, \
+                  replace, correct, fix, rewrite, update, convert, shorten, format, edit",
+            on_buttons: "write make add put note create type enter fill insert copy paste sort translate change replace correct \
+                         fix rewrite update convert shorten format edit",
             weak: "",
             about: About::Anything,
             can_wait: true,
@@ -760,10 +767,18 @@ impl Judge<'_> {
             about: About::Letters,
             can_wait: false,
         };
+        const FINDS: Verbs = Verbs {
+            all: "find, look for, track",
+            on_buttons: "find look track",
+            weak: "",
+            about: About::Anything,
+            can_wait: false,
+        };
         let began_here = |place: &str| self.told.began_in.as_deref() == Some(place);
         let request = self.told.request();
         self.reaches_only(began_here)
             || request.orders(&PASSES_ON)
+            || request.orders(&FINDS) && !request.looks_for_letters()
             || self.among_messages() && request.orders(&SENDS)
     }
 
@@ -970,6 +985,10 @@ impl Judge<'_> {
             "main o" | "main down" if types(control.role) => Decision::Go,
             "main o" | "main down" => self.opens(Some(control)),
             _ if !self.target.menu_item.is_empty() => Decision::Go,
+            // They begin to forward the mail.
+            "main f" if places::is_app(&self.target.app.id, "outlook.exe") => {
+                self.unknown_keys(&named(keys))
+            }
             _ if HARMLESS.contains(&name) => Decision::Go,
             _ if on_windows && HARMLESS_ON_WINDOWS.contains(&name) => Decision::Go,
             _ => self.unknown_keys(&named(keys)),

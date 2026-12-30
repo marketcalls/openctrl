@@ -1,5 +1,6 @@
 //! What a window holds, and which of it openctrl shows. Everything here only computes, so it is tested without a screen.
 
+use super::ads::advertisements;
 use super::drawing::{self, free};
 use super::words::{self, Part, cut, tidy};
 use openctrl_core::privacy::is_private_heading;
@@ -26,6 +27,8 @@ pub struct Node {
     pub address: Option<String>,
     pub disabled: bool,
     pub focused: bool,
+    /// Of a cell in a sheet. Everything else has it as its value.
+    pub selected: bool,
     pub place: Place,
     /// Of a web page.
     pub beyond: Beyond,
@@ -34,6 +37,8 @@ pub struct Node {
 const LONGEST_NAME: usize = 200;
 const LONGEST_VALUE: usize = 2000;
 const LONGEST_HINT: usize = 100;
+/// So many other headings are enough to tell what one of them means.
+const MOST_BESIDE: usize = 40;
 /// A longer one is only shown in part. If the app does not call it a row, it is none, but half of the page.
 const LONGEST_ROW: usize = 500;
 
@@ -211,6 +216,10 @@ pub fn choose(nodes: &[Node], most: usize) -> (Vec<(usize, Control)>, bool) {
     let chosen = chosen.map(|((_, _, index), id)| (index, control(nodes, index, ControlId(id))));
     let mut chosen: Vec<_> = chosen.collect();
     tell_apart(nodes, &mut chosen);
+    let ads = advertisements(nodes);
+    for (index, control) in &mut chosen {
+        control.is_ad = ads.contains(index);
+    }
     (chosen, cut)
 }
 
@@ -271,7 +280,8 @@ fn below(nodes: &[Node], row: usize) -> Vec<Below> {
     };
     // Some tables have their headings in front of the first row.
     let first = (table + 1..row).find(|&it| nodes[it].part == Part::Row);
-    let headings = table + 1..first.map_or(row, |it| nodes[it].end);
+    let all_headings = table + 1..first.map_or(row, |it| nodes[it].end);
+    let headings = all_headings.clone();
     let headings: Vec<_> = headings
         .filter(|&it| is_private_heading(&text(it)))
         .collect();
@@ -282,6 +292,23 @@ fn below(nodes: &[Node], row: usize) -> Vec<Below> {
         [heading, _] => Some(text(heading)).filter(|it| is_private_heading(it)),
         _ => None,
     };
+    let joined = |all: &mut dyn Iterator<Item = usize>| {
+        // A row holds all of them.
+        let all = all.filter(|&it| nodes[it].part != Part::Row);
+        let all = all.map(|it| tidy(&text(it), LONGEST_HINT));
+        let all = all.filter(|it| !it.is_empty()).take(MOST_BESIDE);
+        all.collect::<Vec<_>>().join(" | ")
+    };
+    let above_all = match headings.is_empty() {
+        true => String::new(),
+        false => joined(&mut all_headings.clone()),
+    };
+    // "Name", "PIN" and "City" below each other
+    let on_the_left = left.as_ref().map(|_| {
+        let rows = (table + 1..nodes[table].end).filter(|&it| nodes[it].part == Part::Row);
+        let first = |row: usize| (row + 1..nodes[row].end).next();
+        joined(&mut rows.filter_map(first))
+    });
     let private = cells.iter().filter_map(|&cell| {
         let place = nodes[cell].place;
         let middle = place.x + place.width / 2.0;
@@ -289,10 +316,13 @@ fn below(nodes: &[Node], row: usize) -> Vec<Below> {
             let place = nodes[it].place;
             (place.x..place.x + place.width).contains(&middle)
         });
-        let beside = left.clone().filter(|_| cell != cells[0]);
-        let heading = beside.or_else(|| Some(text(*above.next()?)))?;
+        let from_left = left.clone().filter(|_| cell != cells[0]);
+        let from_left = from_left.zip(on_the_left.clone());
+        let from_above = || Some((text(*above.next()?), above_all.clone()));
+        let (heading, beside) = from_left.or_else(from_above)?;
         Some(Below {
             heading,
+            beside,
             text: tidy(&text(cell), LONGEST_VALUE),
         })
     });
@@ -398,12 +428,14 @@ pub fn control(nodes: &[Node], index: usize, id: ControlId) -> Control {
         below: below(nodes, index),
         enabled: !node.disabled,
         focused: node.focused,
+        selected: node.selected,
         place: node.place,
         // The names of the cells beside it say nothing.
         row: row(nodes, index).filter(|_| !is_in_sheet(nodes, index)),
         free: free(nodes, index),
         beyond: node.beyond,
         frame: is_frame(node),
+        is_ad: false,
         in_list: node.part == Part::Row,
         in_menu: is_in_menu(nodes, index),
     }
@@ -473,6 +505,16 @@ fn alone_in(nodes: &[Node], index: usize) -> Option<usize> {
             && after.is_none_or(|after| after >= nodes[*it].end)
     };
     above(nodes, index).take_while(alone).last()
+}
+
+/// Whether these words, tidy and in small letters, are somewhere in it. What was just typed into a search is no result.
+pub fn shows(nodes: &[Node], words: &str) -> bool {
+    let has_them = |text: &str| tidy(text, usize::MAX).to_lowercase().contains(words);
+    nodes.iter().any(|it| {
+        let is_typed = it.focused && takes_text(it.role);
+        let value = it.value.as_deref().filter(|_| !is_typed);
+        has_them(&it.name) || value.is_some_and(has_them)
+    })
 }
 
 /// Everything around this one, from the inside out.
@@ -1010,6 +1052,140 @@ group
                 (some("11:00 Taken"), None),
             ]
         );
+    }
+
+    /// The names of the links that are marked as advertisements.
+    fn ads(drawing: &str) -> Vec<String> {
+        let mut nodes = tree(drawing);
+        name_by_content(&mut nodes);
+        let mut all = choose(&nodes, 150).0;
+        all.sort_by_key(|(index, _)| *index);
+        let ads = all.into_iter().filter(|(_, it)| it.is_ad);
+        ads.map(|(_, it)| it.name).collect()
+    }
+
+    /// "Open the first result" means none of them, and the word can stand far away from its link in the list.
+    #[test]
+    fn a_link_says_that_it_is_an_advertisement() {
+        // A card of its own among the results
+        let cards = "
+page Search
+  group
+    text Sponsored
+    group
+      link Cheap flights
+        head Cheap flights
+      text From 40
+      link Deals
+  group
+    link Railway
+      head Railway
+  group
+    link Airport
+      head Airport";
+        assert_eq!(ads(cards), ["Cheap flights", "Deals"]);
+        // One word above several
+        let group = "
+page Search
+  group
+    group
+      head Sponsored results
+      group
+        link One
+          head One
+      group
+        link Two
+          head Two
+    group
+      link Three
+        head Three";
+        assert_eq!(ads(group), ["One", "Two"]);
+        // Everything stands in the same block.
+        let flat = "
+page Search
+  link Home
+  text Anzeige
+  link One
+  text From 40
+  link Two
+  link Three";
+        assert_eq!(ads(flat), ["One"]);
+        let named = "
+page Search
+  group Ads
+    link One
+    link Two
+  group Results
+    link Three";
+        assert_eq!(ads(named), ["One", "Two"]);
+        let inside = "
+page Search
+  link Kitchen lamps
+    text \u{5e83}\u{544a}
+  link Lamps";
+        assert_eq!(ads(inside), ["Kitchen lamps"]);
+        let below = "
+page Shop
+  group
+    group
+      link Red shoes
+        head Red shoes
+      text Sponsored
+    group
+      link Blue shoes
+        head Blue shoes";
+        assert_eq!(ads(below), ["Red shoes"]);
+    }
+
+    #[test]
+    fn other_links_are_no_advertisements() {
+        for drawing in [
+            "page Search\n  group\n    text Sponsored by the city\n    link Museum",
+            "page Search\n  group\n    link Ads\n    link Billing",
+            "page Search\n  group\n    button Sponsored\n    link Billing",
+            // Of an app
+            "group\n  group\n    text Ads\n    link Billing",
+            "page Search\n  text Sponsored",
+            "page Search\n  link Ads\n    text Ads\n  link Billing",
+        ] {
+            assert_eq!(ads(drawing), [""; 0], "{drawing}");
+        }
+    }
+
+    /// "PIN" beside "City" is a postal code, and only the other headings tell that.
+    #[test]
+    fn a_private_heading_comes_with_the_ones_beside_it() {
+        let beside = |drawing: &str| -> Vec<(String, String)> {
+            let mut nodes = in_columns(drawing);
+            name_by_content(&mut nodes);
+            let all = choose(&nodes, 150).0.into_iter();
+            let all = all.flat_map(|(_, it)| it.below);
+            all.map(|it| (it.beside, it.text)).collect()
+        };
+        let pair = |beside: &str, text: &str| (beside.to_owned(), text.to_owned());
+        let table = "
+group
+  row
+    cell Name
+    button PIN
+    cell City
+  row
+    cell Ravi
+    cell 560001
+    cell Bengaluru";
+        assert_eq!(beside(table), [pair("Name | PIN | City", "560001")]);
+        let form = "
+group
+  row
+    cell Name
+    cell Ravi
+  row
+    cell PIN
+    cell 560001
+  row
+    cell City
+    cell Bengaluru";
+        assert_eq!(beside(form), [pair("Name | PIN | City", "560001")]);
     }
 
     /// What stands below a heading such as "Password", as a row of the table tells it.

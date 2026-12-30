@@ -134,7 +134,8 @@ fn after(r: Reader, label: Label, link: Link, place: &Range<usize>) -> Option<Fo
         Label::Authorization | Label::Bearer => (authorization(r, link, label)?, Kind::Key),
         Label::Code { .. } | Label::Pin | Label::PinCode | Label::CardCheck => {
             let code = code(r, label, link, place).or_else(|| far_code(r, label, place));
-            let code = code.filter(|code| !is_of_a_trip(r, name, code));
+            let code =
+                code.filter(|code| !is_of_a_trip(r, name, code) && !is_postal(r, name, code));
             // `code=...` in an address can be a key.
             let key = || match label {
                 Label::Code { sure: false } => Some((named(r, link, place.start)?, Kind::Key)),
@@ -170,6 +171,23 @@ fn is_of_a_trip(r: Reader, label: &Range<usize>, code: &Range<usize>) -> bool {
         .ceil_char_boundary((label.end + NEAR).min(r.text.len()));
     let mut words = r.text[from..to].split(|it: char| !it.is_alphanumeric());
     name == "confirmation code" && has_letters && words.any(|word| has(TRIPS, word))
+}
+
+/// "PIN: 560001" in an address in India
+fn is_postal(r: Reader, label: &Range<usize>, code: &Range<usize>) -> bool {
+    const PLACES: &str = "city town village district state road street lane nagar taluk post";
+    const NEAR: usize = 80;
+    let digits = &r.bytes[code.clone()];
+    let is_six = digits.len() == 6 && digits.iter().all(u8::is_ascii_digit);
+    if !is_six || !r.part(label.start, label.end).eq_ignore_ascii_case("pin") {
+        return false;
+    }
+    let from = r.text.floor_char_boundary(label.start.saturating_sub(NEAR));
+    let to = r
+        .text
+        .ceil_char_boundary((code.end + NEAR).min(r.text.len()));
+    let mut words = r.text[from..to].split(|it: char| !it.is_alphanumeric());
+    words.any(|word| has(PLACES, word))
 }
 
 /// "482913 is your verification code", "J8369854 is my passport number".

@@ -42,7 +42,7 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 | "move the bar to the other screen" | It goes to the same place there, and opens there until the pointer leaves its display. "The right screen" is the one furthest to the right. With one display openctrl says so |
 | "press delete" | The key with this name. On a Mac it takes away what is before the caret, and "press forward delete" what is behind it. On a file it asks, and then puts the file into the Trash |
 | "type 120", with a cell of a sheet chosen | Writes it into the cell. "Press tab" goes to the next one. Built for the Mac. On Windows openctrl cannot write into cells yet, and says so |
-| "type hello world", "type shoes in the search field", "type Plan in the subject" | Writes just that |
+| "type hello world", "type shoes in the search field", "type Plan in the subject" | Writes just that. In a search field it takes the place of the last search |
 | "replace five with six" (also if "5" stands there), "delete the word maybe", "insert Miller after Kim", "capitalize Kim", "select the words at five" | Changes only these words, in the field with the caret |
 | "type Dear Sam comma new line thank you full stop" | Writes the signs and begins the line |
 | "insert a comma after Kim", "replace and with a comma" | Writes the sign, also a bracket, a quote, an at sign, a slash or an underscore. "The word comma" is the word |
@@ -99,7 +99,8 @@ asked for this: a person should be able to put keyboard and mouse away on every 
 - **"No, I meant Kim"** right after a text is a correction and is not written into it. After "no", openctrl asks "What should I do
   instead?", and what is said within a minute is the answer. "Sorry, I meant to call you" stays a sentence for Sam. What was wrong
   is not done from memory again.
-- **"Don't do it"** also counts at the end: "send it to Sam. No, don't do it" sends nothing. "मत करो" after a comma is the same.
+- **"Don't do it"** also counts at the end: "send it to Sam. No, don't do it" sends nothing. "मत करो" after a comma is the same, and so is
+  "actually, never mind".
 - **"This"** means the window that was in front when the person began to speak. If another one came up meanwhile, the AI is told so.
 - **"Try again"** repeats a short command that did not work. If a part of it may have been done already, openctrl says that instead,
   because a second time could be one too many. "Go on" is about the task before it.

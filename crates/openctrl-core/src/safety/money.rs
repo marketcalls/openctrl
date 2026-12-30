@@ -158,6 +158,8 @@ pub(super) fn amounts(text: &str) -> Vec<Amount> {
 /// What the texts say has to be paid in all. It can stand beside its name or in the text behind it.
 pub(super) fn totals<'a>(texts: impl IntoIterator<Item = &'a str>) -> Vec<Amount> {
     const OTHER: &str = "savings saved save discount per before excluding points";
+    const COUNTED: &str = "item items article articles product products piece pieces unit units thing things night nights day days \
+                           guest guests person people adult adults ticket tickets";
     let lines: Vec<_> = texts.into_iter().flat_map(str::lines).collect();
     let in_line = |(at, line): (usize, &&str)| {
         let words: Vec<_> = line.split_whitespace().collect();
@@ -179,8 +181,21 @@ pub(super) fn totals<'a>(texts: impl IntoIterator<Item = &'a str>) -> Vec<Amount
         if (0..words.len()).any(|at| is_in(OTHER, &read(at))) {
             return None;
         }
-        let behind = amounts(&words[name + 1..].join(" "));
-        let here = || amounts(line);
+        // "Total (3 items)" and "Total (3)" do not say what it costs.
+        let is_count = |at: &usize| {
+            let word = words[*at];
+            let is_alone = word.starts_with('(') && word.ends_with(')');
+            let bare = word.trim_matches(['(', ')']);
+            !bare.is_empty()
+                && bare.bytes().all(|it| it.is_ascii_digit())
+                && (is_alone || is_in(COUNTED, &read(at + 1)))
+        };
+        let priced = |from: usize| {
+            let rest = (from..words.len()).filter(|at| !is_count(at));
+            amounts(&rest.map(|at| words[at]).collect::<Vec<_>>().join(" "))
+        };
+        let behind = priced(name + 1);
+        let here = || priced(0);
         // "Total" and below it "$43.00"
         let below = || {
             let next = lines.get(at + 1).copied().unwrap_or_default();

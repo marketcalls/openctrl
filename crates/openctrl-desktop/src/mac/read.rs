@@ -4,7 +4,7 @@ use super::ax::{Answer, Element, Failed, Names, Value, sure};
 use super::kind::{self, Part, Words, kind};
 use super::page::{beyond, goes_on, overlap};
 use super::reading;
-pub use super::reading::{Limits, read_steadily};
+pub use super::reading::{Limits, MOST_READ, READ, read_steadily};
 use super::tree::{Node, is_usable, place_in_sheet, takes_text};
 use openctrl_core::screen::{Beyond, Place, Role};
 use std::collections::VecDeque;
@@ -84,7 +84,9 @@ pub fn read_all(
     reader.read(roots.collect())?;
     let (nodes, complete) = (reader.nodes.len(), reader.complete);
     let hidden = std::mem::take(&mut reader.hidden);
-    if complete && !hidden.is_empty() {
+    if limits.by_row {
+        reader.read_by_row(hidden, complete);
+    } else if complete && !hidden.is_empty() {
         let few_enough = hidden.len() <= MOST_HIDDEN;
         let is_read = few_enough && reader.read(hidden).is_ok();
         if !is_read || !reader.complete || !reader.hidden.is_empty() {
@@ -194,6 +196,26 @@ impl<'a> Reader<'a> {
         Ok(())
     }
 
+    /// Each of them with all that is in it, until the limit.
+    fn read_by_row(&mut self, rows: VecDeque<Next>, mut goes_on: bool) {
+        self.complete &= goes_on || rows.is_empty();
+        for row in rows {
+            let read = self.nodes.len();
+            if !goes_on {
+                return;
+            }
+            let is_read = self.read([row].into()).is_ok() && !self.cut;
+            if !is_read {
+                self.nodes.truncate(read);
+                self.elements.truncate(read);
+                goes_on = false;
+            }
+            // A list in a row that is out of view itself
+            self.complete &= is_read && self.hidden.is_empty();
+            self.hidden.clear();
+        }
+    }
+
     /// Something did not say what it is or what it holds.
     fn miss(&mut self, failed: Failed) {
         self.waits += usize::from(failed == Failed::NoAnswer);
@@ -271,9 +293,8 @@ fn understand(next: &Next, answers: Vec<Answer>, all: bool) -> Result<Understood
     // Without all answers nobody knows whether this is a password field, so its content is not asked for.
     let is_harmless = gap.is_none() || is_known && !takes_text(role_here);
     let mut value = None;
-    let has_value = has_value(role_here)
-        || all && role_here == Role::Other
-        || role_here == Role::Cell && place_in_sheet(&name).is_some();
+    let is_cell = role_here == Role::Cell && place_in_sheet(&name).is_some();
+    let has_value = has_value(role_here) || all && role_here == Role::Other || is_cell;
     if !secret && is_harmless && has_value {
         let answer = next.element.get("AXValue");
         gap = gap.or(failure(answer.as_ref().err()));
@@ -289,7 +310,8 @@ fn understand(next: &Next, answers: Vec<Answer>, all: bool) -> Result<Understood
     if name.is_empty() {
         name = window_button(&subrole).into();
     }
-    if selected && value.is_none() && !takes_text(role_here) {
+    let is_cell = role_here == Role::Cell && place_in_sheet(&name).is_some();
+    if selected && !is_cell && value.is_none() && !takes_text(role_here) {
         value = Some("selected".into());
     }
     let address = (part == Part::Page).then(|| next.element.get("AXURL"));
@@ -321,6 +343,7 @@ fn understand(next: &Next, answers: Vec<Answer>, all: bool) -> Result<Understood
         hint,
         address: address.and_then(Result::ok).and_then(Value::text),
         disabled,
+        selected: selected && is_cell,
         place,
         beyond,
         ..Node::default()
@@ -473,6 +496,7 @@ mod tests {
             until: Instant::now() + std::time::Duration::from_secs(1),
             most: 10,
             all: false,
+            by_row: false,
         };
         let nobody = Element::app(i32::MAX.cast_unsigned());
         assert!(read(&nobody, None, &limits).is_err());

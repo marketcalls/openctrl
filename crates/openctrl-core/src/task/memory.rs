@@ -9,6 +9,7 @@ use crate::action::Action;
 use crate::ai::{Turn, Usage};
 use crate::learned::Record;
 use crate::privacy::{Masked, MaskedPicture, Masker};
+use crate::safety::typing::is_a_cell;
 use crate::safety::{Deed, Painted, Told, place_of};
 use crate::scene::{Progress, State};
 use crate::screen::{Control, ControlId, InFront, Look, Place, Role, Target, Window, WindowId};
@@ -119,6 +120,8 @@ pub(super) struct Filled {
     pub(super) wanted: Option<(String, String)>,
     pub(super) is_whole: bool,
     pub(super) value: String,
+    /// In a sheet, which reads what was written only once another cell is chosen.
+    pub(super) is_cell: bool,
 }
 
 /// A field that held something before this task changed it.
@@ -295,13 +298,30 @@ impl Rest {
             known.left = left;
             return;
         }
-        let text = format!("{}: {held}", words::name(Some(before)));
+        // It shows only what came out.
+        let is_result = is_a_cell(before) && old.contains(|it: char| it.is_ascii_digit());
+        let note = if is_result {
+            " (as shown, there may have been a formula)"
+        } else {
+            ""
+        };
+        let text = format!("{}: {held}{note}", words::name(Some(before)));
         self.was.push(Was {
             field,
             place,
             left,
             text,
         });
+    }
+
+    /// For the next command. Then nothing on the screen may tell any more that something of it is private.
+    pub(super) fn what_was_there(&mut self) -> Vec<String> {
+        let masker = &mut self.masker;
+        let texts = self.was.iter().map(|it| {
+            let masked = masker.mask(&it.text);
+            masker.in_plain_words(masked.as_str())
+        });
+        texts.collect()
     }
 
     /// The steps that worked, in the words of the bar.

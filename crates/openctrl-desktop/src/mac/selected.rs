@@ -96,6 +96,7 @@ fn name(row: &Element, until: Instant) -> String {
         until,
         most: MOST_NODES,
         all: true,
+        by_row: false,
     };
     let read = read(row, None, &limits).ok().filter(|it| it.complete);
     read.map_or(String::new(), |it| name_in(&it.nodes))

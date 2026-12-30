@@ -80,7 +80,8 @@ pub const MAC: &str = "app action workflow prefpane saver jar command tool termi
 /// What people open every day. Those that are made to hold macros are left out.
 const DOCUMENTS: &str = "txt log md csv tsv rtf pdf epub doc docx xls xlsx ppt pptx odt ods odp pages numbers key json xml \
     yaml yml ini htm html eml msg ics vcf jpg jpeg png gif bmp tif tiff webp heic heif svg ico psd mp3 wav m4a aac flac ogg \
-    wma mp4 m4v mov avi mkv webm wmv zip 7z rar tar gz";
+    wma mp4 m4v mov avi mkv webm wmv zip 7z rar tar gz jfif avif 3gp 3g2 mpg mpeg mts m2ts aif aiff opus amr dng cr2 cr3 nef \
+    arw";
 
 #[cfg(test)]
 mod tests {
@@ -109,6 +110,9 @@ mod tests {
             "Offer.PDF",
             "setup.exe.zip",
             "photo 1.2.jpg",
+            "photo.jfif",
+            "clip.3gp",
+            "Birthday.MTS",
         ] {
             assert_eq!(file(name), Some(false), "{name}");
         }

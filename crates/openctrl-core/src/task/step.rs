@@ -5,7 +5,7 @@ use super::no_questions;
 use super::page::{self, Hidden};
 use super::run::Run;
 use super::same::{is_same_title, say_the_same, still_say};
-use super::taken::took_all;
+use super::taken::{cell_took, took_all};
 use super::visit::Limit;
 use super::words;
 use super::{Consent, ForGood, Outcome};
@@ -14,7 +14,7 @@ use crate::address::Address;
 use crate::boxes;
 use crate::moment::{Moment, parts_of_a_day};
 use crate::passage;
-use crate::safety::typing::{is_correction, selects_much};
+use crate::safety::typing::{is_a_cell, is_correction, is_in_sheet, selects_much};
 use crate::safety::{
     Boxes, Painted, Question, Told, Unasked, Verdict, is_painted, only_shows, place_of,
 };
@@ -598,8 +598,12 @@ impl Run<'_, '_> {
         };
         if let Some(text) = text {
             self.remember_reading(&text);
+            let last = text.lines().next_back().unwrap_or_default().trim();
+            let is_long = text.chars().count() >= page::READ;
+            let is_cut = last == "\u{2026}" || is_long;
+            let rest = if is_cut { NOT_ALL } else { "" };
             let text = page::passage(&text, page::READ, &mut self.memory.masker);
-            self.tell_step(known, &format!("done. This is the text:\n{text}"));
+            self.tell_step(known, &format!("done. This is the text:\n{text}{rest}"));
         }
         if matches!(action, Action::ReadText(_)) {
             self.end_step(State::Done(self.began.elapsed()));
@@ -697,6 +701,10 @@ impl Run<'_, '_> {
         let sent = finishes(action, look, false) || goes_on(action, look);
         let has_number = |text: &str| text.contains(char::is_numeric);
         let address = address_of(now);
+        let has_sheet = now
+            .controls
+            .iter()
+            .any(|it| matches!(it.role, Role::Cell | Role::Row) && is_in_sheet(&it.name));
         let key = match action {
             Action::Key(_, keys) => keys.key.as_str(),
             _ => "",
@@ -712,8 +720,9 @@ impl Run<'_, '_> {
                     Moment::read(text).is_some() || parts_of_a_day(text).is_some()
                 })
             };
-            let is_left = key == "tab" || key == "return" && is_a_moment();
-            if is_own && key == "return" && !is_left {
+            let is_left = key == "tab" || key == "return" && (it.is_cell || is_a_moment());
+            // The field above a sheet shows the next cell then.
+            if is_own && (key == "return" && !is_left || is_left && !it.is_cell && has_sheet) {
                 it.wanted = None;
             }
             let there = the_same(&it.field, it.place, now);
@@ -725,14 +734,18 @@ impl Run<'_, '_> {
                 continue;
             }
             it.value = value.clone();
-            if chose || is_own && !is_left {
+            if chose && !it.is_cell || is_own && !is_left {
                 it.wanted = None;
             }
             let wanted = it.wanted.as_ref();
             let wanted = wanted.filter(|it| !sent || has_number(&it.1) && has_number(&value));
-            if let Some((word, _)) = wanted.filter(|(_, text)| !took_all(&value, text, it.is_whole))
-            {
-                different.push((there.name.clone(), word.clone(), wanted.cloned()?.1, value));
+            let is_there = |text: &str| match it.is_cell {
+                true => cell_took(&value, text),
+                false => took_all(&value, text, it.is_whole),
+            };
+            if let Some((word, _)) = wanted.filter(|(_, text)| !is_there(text)) {
+                let text = wanted.cloned()?.1;
+                different.push((it.is_cell, there.name.clone(), word.clone(), text, value));
                 it.wanted = None;
             }
         }
@@ -741,22 +754,26 @@ impl Run<'_, '_> {
         }
         self.memory.record.spoil();
         let mut told = String::new();
-        let mut can_be_written_again = false;
-        for (name, word, text, value) in different {
+        let (mut fields, mut cells) = (false, false);
+        for (is_cell, name, word, text, value) in different {
+            let what = if is_cell { "cell" } else { "field" };
             let name = page::quote(&name, WHY, &mut self.memory.masker);
             if word != text {
                 self.memory.masker.came_out_as(&word, &value);
                 told += &format!(
-                    " But meanwhile the field {name} does not hold all of it any more. Tell the person which field it is."
+                    " But meanwhile the {what} {name} does not hold all of it any more. Tell the person which {what} it is."
                 );
                 continue;
             }
             let value = page::quote(&value, WHY, &mut self.memory.masker);
-            told += &format!(" But the field {name} now holds {value}.");
-            can_be_written_again = true;
+            told += &format!(" But the {what} {name} now holds {value}.");
+            (fields, cells) = (fields || !is_cell, cells || is_cell);
         }
-        if can_be_written_again {
-            told += &format!(" {DIFFERS}");
+        for (_, advice) in [(fields, DIFFERS), (cells, CELL_DIFFERS)]
+            .iter()
+            .filter(|it| it.0)
+        {
+            told += &format!(" {advice}");
         }
         Some(told)
     }
@@ -772,9 +789,16 @@ impl Run<'_, '_> {
             return;
         };
         let real = filled(action, |text| self.memory.masker.fill_in(text));
+        let is_cell = is_a_cell(before);
         let is_one = before.role == Role::TextField
             && (real.as_ref()).is_some_and(|it| boxes::steps(&look.controls, it).is_empty());
         let wanted = match (word, &real) {
+            // Nobody knows what comes out of a formula.
+            (Some(word), Some(Action::Type(_, text) | Action::SetValue(_, text)))
+                if is_cell && !text.starts_with('=') =>
+            {
+                Some((word.trim_end().to_owned(), text.trim_end().to_owned()))
+            }
             (Some(word), Some(Action::Type(_, text) | Action::SetValue(_, text))) if is_one => {
                 Some((word.clone(), text.clone()))
             }
@@ -788,7 +812,7 @@ impl Run<'_, '_> {
         let newest = newest.unwrap_or_else(|| before.clone());
         let memory = &mut self.memory;
         memory.was_there(&newest, field.clone(), real.as_ref(), there.as_deref());
-        let is_whole = is_empty(before) || matches!(action, Action::SetValue(..));
+        let is_whole = is_cell || is_empty(before) || matches!(action, Action::SetValue(..));
         let is_this = |it: &Filled| it.field == field && it.place == place;
         self.memory.filled.retain(|it| !is_this(it));
         self.memory.filled.push(Filled {
@@ -798,6 +822,7 @@ impl Run<'_, '_> {
             place,
             wanted,
             is_whole,
+            is_cell,
         });
     }
 
@@ -807,6 +832,9 @@ impl Run<'_, '_> {
             return None;
         };
         let look = &self.shown.look;
+        if let Some(cell) = control(look, *id).filter(|it| is_a_cell(it)) {
+            return self.cell_differs(action, &cell.clone(), now);
+        }
         let before = control(look, *id).filter(|it| it.role == Role::TextField)?;
         let real = filled(action, |text| self.memory.masker.fill_in(text))?;
         let (Action::Type(_, text) | Action::SetValue(_, text)) = &real else {
@@ -851,6 +879,35 @@ impl Run<'_, '_> {
         }
         let value = page::quote(&value, WHY, &mut self.memory.masker);
         Some(format!("done, but the field now holds {value}. {DIFFERS}"))
+    }
+
+    /// The value came with its tab or return, so the sheet has read it already.
+    fn cell_differs(&mut self, action: &Action, cell: &Control, now: &Look) -> Option<String> {
+        let (Action::Type(id, word) | Action::SetValue(id, word)) = action else {
+            return None;
+        };
+        let real = filled(action, |text| self.memory.masker.fill_in(text))?;
+        let (Action::Type(_, text) | Action::SetValue(_, text)) = &real else {
+            return None;
+        };
+        let field = Key::of(&Action::ReadText(*id), &self.shown.look);
+        let value = the_same(&field, cell.place, now)?.value.clone()?;
+        let is_left = text.ends_with(['\t', '\n', '\r']) && !text.starts_with('=');
+        if !is_left || cell_took(&value, text.trim_end()) {
+            return None;
+        }
+        self.memory.record.spoil();
+        let name = page::quote(&cell.name, WHY, &mut self.memory.masker);
+        if text != word {
+            self.memory.masker.came_out_as(word, &value);
+            return Some(format!(
+                "done, but the cell {name} does not hold all of it. Tell the person which cell it is."
+            ));
+        }
+        let value = page::quote(&value, WHY, &mut self.memory.masker);
+        Some(format!(
+            "done, but the cell {name} now holds {value}. {CELL_DIFFERS}"
+        ))
     }
 
     /// A form that was sent is empty or gone. One that was refused still holds what this task wrote into it.
@@ -1022,6 +1079,10 @@ const NO_QUESTION: &str =
 pub const NOT_FILLED: &str = "Nothing was typed. openctrl fills in a private value only if the person gave it, and only if its \
     word is written exactly as you got it. If only the screen showed it, do the rest first, and then ask the person for it.";
 
+const NOT_ALL: &str = "\nThis is not all of it. Something can be missing above and below. Scroll and read again, and give no total \
+    before you have all.";
+const CELL_DIFFERS: &str = "Go on if that means the same. If not, the sheet read it as something else, such as a date. Write it \
+    the way this sheet wants it, or with ' in front if it has to stay as it is.";
 const DIFFERS: &str =
     "Go on if that means the same. If not, see what the field wants, and write it that way.";
 const LOSES_LINES: &str = "The text there has several lines. With this step it would lose its lines, because the list shows it in \

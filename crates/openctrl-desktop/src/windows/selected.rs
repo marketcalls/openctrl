@@ -54,6 +54,7 @@ pub fn name(uia: &Uia, row: &Element, like: &Roots, until: Instant) -> String {
         until,
         most: MOST_NODES,
         all: true,
+        by_row: false,
     };
     let read = uia.known(row).and_then(|row| {
         let roots = Roots {

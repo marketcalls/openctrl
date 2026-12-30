@@ -9,7 +9,7 @@ mod more;
 use super::aim;
 use super::around;
 use super::aside::{self, Aside};
-use super::desk::{Desk, LOOK, MOST_NODES};
+use super::desk::Desk;
 use super::drawing::{PAUSE, covers, fits, strokes, way};
 use super::find::{Aim, Found, covered, switched_off, visible};
 use super::input::{
@@ -22,9 +22,9 @@ use super::picture;
 use super::pixels::same_around;
 use super::points::{self, Scale, arranged, is_a_distance, is_arranged, scrolled};
 use super::post::{has_kept_up, has_taken, is_person_holding, post, take_part};
-use super::read::{Limits, Roots, read, what_it_is};
+use super::read::{Limits, MOST_READ, READ, Roots, read, what_it_is};
 use super::system::{self, app_of, front_window};
-use super::tree::{above, takes_text};
+use super::tree::{self, above, takes_text};
 use super::uia::{ANSWER, Element, Failed, number};
 use super::watch::listen;
 use super::{dials, show};
@@ -132,7 +132,6 @@ impl Desk {
     /// Until these words are somewhere in the window, or in a dialog of the same app.
     fn wait_for(&mut self, found: &Found, words: &str, limit: Duration, signal: &Signal) -> Done {
         let words = kind::tidy(words, usize::MAX).to_lowercase();
-        let has_them = |text: &str| kind::tidy(text, usize::MAX).to_lowercase().contains(&words);
         let end = Instant::now() + limit;
         loop {
             signal.check()?;
@@ -142,15 +141,8 @@ impl Desk {
                 false => Err(Trouble::LostFocus(front.app.name)),
             });
             match read {
-                Ok(read) => {
-                    let texts = read
-                        .nodes
-                        .iter()
-                        .flat_map(|it| [Some(&it.name), it.value.as_ref()]);
-                    if texts.flatten().any(|it| has_them(it)) {
-                        return Ok(None);
-                    }
-                }
+                Ok(read) if tree::shows(&read.nodes, &words) => return Ok(None),
+                Ok(_) => {}
                 // Busy with exactly what the person waits for.
                 Err(Trouble::NoAnswer | Trouble::Gone) => {}
                 Err(trouble) => return Err(trouble),
@@ -635,9 +627,8 @@ impl Desk {
             return Ok(kind::cut(&text, LONGEST_TEXT));
         }
         let limits = Limits {
-            until: Instant::now() + LOOK,
-            most: MOST_NODES,
-            all: true,
+            by_row: true,
+            ..Limits::new(READ, MOST_READ, true)
         };
         let roots = Roots {
             first: element,

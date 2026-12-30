@@ -2217,8 +2217,69 @@ fn what_stood_in_a_field_before_is_hidden_like_everything_else() {
     let report = stage(vec![settings], [steps]).play("change the PIN to 7350");
     let told = what_the_next_task_gets(&report);
     contains(&told, "(this stood there before)");
-    contains(&told, "| PIN: HIDDEN_");
+    contains(&told, "| PIN: (a code)");
     contains_not(&told, "4821");
+}
+
+/// A cell shows what came out. If that is written back as a number, the sheet no longer calculates.
+#[test]
+fn an_old_number_in_a_sheet_may_have_been_a_formula() {
+    let play = |name: &'static str, value: &str| {
+        let mut cells = [name, "B14"].map(|name| thing(Role::Cell, name, Effect::Nothing));
+        cells[0].control.value = Some(value.into());
+        let steps = says([types(name, "1500"), press("B14"), done("Changed.")]);
+        let sheet = pane(2, "Sheets", "Budget", cells.into());
+        let report = stage(vec![sheet], [steps]).play("put 1500 there");
+        what_the_next_task_gets(&report)
+    };
+    contains(
+        &play("B13", "1200"),
+        "| B13: 1200 (as shown, there may have been a formula)",
+    );
+    contains_not(&play("B13", "Rent"), "formula)");
+    contains_not(&play("Total", "1200"), "formula)");
+}
+
+/// Otherwise the sum of the first thirty rows is told as the total.
+#[test]
+fn a_text_that_was_not_read_to_its_end_says_so() {
+    let told = |text: &str| {
+        let things = vec![field("Amounts", text)];
+        let replies = [
+            says([on("Amounts", Action::ReadText)]),
+            says([done("Read.")]),
+        ];
+        let mut stage = stage(vec![pane(2, "Notes", "Budget", things)], replies);
+        stage.play("add up the amounts");
+        stage.told_ai(1)
+    };
+    let missing = "This is not all of it.";
+    contains(&told("Mar | 10\nApr | 20\n\u{2026}"), missing);
+    contains(&told(&("12 34\n".repeat(3_333) + "5\u{2026}")), missing);
+    contains(&told(&"12 34\n".repeat(4_000)), missing);
+    contains_not(&told("Mar | 10\nLoading\u{2026}"), missing);
+}
+
+/// The next command does not see the heading of the column.
+#[test]
+fn an_old_password_from_a_table_stays_hidden_in_the_next_command() {
+    let cell = |name: &str, value: &str| {
+        let mut cell = thing(Role::Cell, name, Effect::Nothing);
+        cell.control.value = Some(value.into());
+        cell
+    };
+    let sheet = vec![
+        cell("A1", "Site"),
+        cell("B1", "Password"),
+        cell("A2", "Mail"),
+        cell("B2", "sunshine"),
+    ];
+    let steps = says([types("B2", "moonshine"), press("A1"), done("Changed.")]);
+    let report = stage(vec![pane(2, "Sheets", "Logins", sheet)], [steps])
+        .play("change the password in B2 to moonshine");
+    let told = what_the_next_task_gets(&report);
+    contains(&told, "| B2: (a password)");
+    contains_not(&told, "sunshine");
 }
 
 /// So the AI has to know that it may ask for it, and that the rest can be done without it.

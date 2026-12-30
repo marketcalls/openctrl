@@ -10,10 +10,10 @@ use super::kind::Part;
 use super::page::overlap;
 use super::pixels::same_around;
 use super::pointer::{drag, drag_between, draw, hover, middle, send_mouse, spot_on};
-use super::read::{Limits, place, read};
+use super::read::{Limits, MOST_READ, READ, place, read};
 use super::selected::{in_list, selected_in};
 use super::system::{self, is_front, running};
-use super::tree::takes_text;
+use super::tree::{self, takes_text};
 use super::typed::{NOT_SELECTED, ONLY_IN_FIELDS, holds};
 use super::watch::{Watch, listen};
 use super::window::is_window;
@@ -194,9 +194,10 @@ impl Mac {
             }
             let is_there = front_window(&found.app).and_then(|front| {
                 let judged = found.window.as_ref();
+                let focus = found.app.one("AXFocusedUIElement");
                 let other = front.as_ref().filter(|it| Some(*it) != judged);
                 for window in other.into_iter().chain(judged) {
-                    if shows(window, &words)? {
+                    if shows(window, focus.as_ref(), &words)? {
                         return Ok(true);
                     }
                 }
@@ -879,18 +880,14 @@ fn set_value(found: &Found, wanted: &str, watch: Option<&Watch>, signal: &Signal
 }
 
 /// Whether these words are somewhere in the window.
-fn shows(window: &Element, words: &str) -> Result<bool, Failed> {
+fn shows(window: &Element, focus: Option<&Element>, words: &str) -> Result<bool, Failed> {
     let limits = Limits {
         until: Instant::now() + LOOK,
         most: MOST_NODES,
         all: false,
+        by_row: false,
     };
-    let nodes = read(window, None, &limits)?.nodes;
-    let has_them = |text: &String| kind::tidy(text, usize::MAX).to_lowercase().contains(words);
-    let mut texts = nodes
-        .iter()
-        .flat_map(|it| [Some(&it.name), it.value.as_ref()]);
-    Ok(texts.any(|it| it.is_some_and(has_them)))
+    Ok(tree::shows(&read(window, focus, &limits)?.nodes, words))
 }
 
 fn is_on(wanted: &str) -> Result<&'static str, Trouble> {
@@ -1235,9 +1232,8 @@ fn read_text(found: &Found) -> Result<String, Trouble> {
         content(element)?.unwrap_or_default()
     } else {
         let limits = Limits {
-            until: Instant::now() + LOOK,
-            most: MOST_NODES,
-            all: true,
+            by_row: true,
+            ..Limits::new(READ, MOST_READ, true)
         };
         let read = read(element, None, &limits)?;
         let mut words = around::reading(&read.nodes, 0);

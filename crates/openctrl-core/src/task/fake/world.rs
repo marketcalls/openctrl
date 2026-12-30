@@ -691,12 +691,23 @@ impl World {
                 let half = text.char_indices().nth(text.chars().count() / 2);
                 let (first, second) = text.split_at(half.map_or(0, |(place, _)| place));
                 self.arrived("Type", &name);
-                let before = control.value.clone().unwrap_or_default();
+                // Letters take the place of what is in a cell.
+                let before = control
+                    .value
+                    .as_ref()
+                    .filter(|_| control.role != Role::Cell);
+                let before = before.cloned().unwrap_or_default();
                 self.write(control, before.clone(), first);
                 self.now(Moment::Typing);
                 self.signal.check()?;
                 self.still(target)?;
                 self.write(control, before + first, second);
+                if control.role == Role::Cell && text.ends_with(['\t', '\n']) {
+                    let line = self.line(control)?;
+                    let value = &mut self.front_mut().things[line].control.value;
+                    *value = value.as_deref().map(|it| it.trim_end().into());
+                    self.leave(|at| at == line);
+                }
             }
             Action::Replace { old, new, .. } => {
                 self.arrived("Replace", &name);
@@ -763,7 +774,8 @@ impl World {
         };
         for (at, thing) in self.front_mut().things.iter_mut().enumerate() {
             let value = &mut thing.control.value;
-            if is_left(at) && thing.control.role == Role::TextField && value.is_some() {
+            let is_field = matches!(thing.control.role, Role::TextField | Role::Cell);
+            if is_left(at) && is_field && value.is_some() {
                 *value = value.as_deref().filter(|it| !it.is_empty()).map(leaves);
             }
         }

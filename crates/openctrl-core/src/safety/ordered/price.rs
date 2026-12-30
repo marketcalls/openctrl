@@ -6,22 +6,117 @@ use crate::answer::one_number;
 
 const BUYS: &str = "pay buy order book purchase reserve take";
 
+/// What it may cost at most.
+#[derive(Clone, Copy)]
+pub(in crate::safety) struct Limit {
+    amount: Amount,
+    /// "Under 500" in "three shirts under 500" is the price of one.
+    count: u64,
+}
+
+impl Limit {
+    /// For all that they want of it
+    pub fn whole(&self) -> Amount {
+        Amount {
+            hundredths: self.amount.hundredths.saturating_mul(self.count),
+            ..self.amount
+        }
+    }
+}
+
+impl std::fmt::Display for Limit {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let each = if self.count > 1 { " for one" } else { "" };
+        write!(f, "{}{each}", self.amount)
+    }
+}
+
 impl Request {
     /// What it may cost at most, if they said so. An order to pay in a later message lifts it.
-    pub(in crate::safety) fn price_limit(&self) -> Option<Amount> {
+    pub(in crate::safety) fn price_limit(&self) -> Option<Limit> {
         let mut all = (0..self.words.len()).rev();
-        let (at, limit) = all.find_map(|at| Some((at, self.limit_at(at)?)))?;
-        let line = (at..self.words.len()).find(|&it| self.words[it].gap == Gap::Line)?;
-        (!self.lets_it_cost_more(line + 1)).then_some(limit)
+        let (at, amount) = all.find_map(|at| Some((at, self.limit_at(at)?)))?;
+        let mut lines = at..self.words.len();
+        let later = lines.find(|&it| self.words[it].gap == Gap::Line);
+        let is_lifted = later.is_some_and(|line| self.lets_it_cost_more(line + 1));
+        let count = self.pieces(at);
+        (!is_lifted).then_some(Limit { amount, count })
     }
 
-    /// "Pay it anyway", from this place on
+    /// "Pay it anyway", from this place on. "Take the black ones" only chooses.
     pub(in crate::safety) fn lets_it_cost_more(&self, from: usize) -> bool {
+        const SMALL: &str = "it this that them now then please anyway the bill total price amount";
+        let is_small = |at: usize| {
+            let word = &self.words[at];
+            is_in(SMALL, &word.text) || word.amount.is_some() || self.is_money(at)
+        };
         let mut later = from..self.words.len();
         later.any(|at| {
-            let orders = is_in(BUYS, self.text(at)) && self.is_told(at) == Some(true);
-            orders || is_in("anyway anyways regardless", self.text(at))
+            let is_alone = || (at + 1..self.end(at, Gap::Comma)).all(is_small);
+            self.is_told_to_buy(at) && is_alone()
+                || is_in("anyway anyways regardless", self.text(at))
         })
+    }
+
+    /// "Pay the electricity bill" and "order it again" order a payment, also after one that may have gone out already.
+    pub(in crate::safety) fn pays_again(&self) -> bool {
+        let orders = |at: usize| {
+            let mut behind = at..self.end(at, Gap::Comma);
+            self.text(at) == "pay" || behind.any(|it| self.text(it) == "again")
+        };
+        self.lets_it_cost_more(0)
+            || (0..self.words.len()).any(|at| self.is_told_to_buy(at) && orders(at))
+    }
+
+    fn is_told_to_buy(&self, at: usize) -> bool {
+        is_in(BUYS, self.text(at)) && self.is_told(at) == Some(true)
+    }
+
+    /// How many they want, if the limit at this place is for one of them: "a hotel under 3000 for three nights", "10 shares with a
+    /// limit of 1500".
+    fn pieces(&self, at: usize) -> u64 {
+        const WHOLE: &str =
+            "pay paying spend spending cost costs budget all total altogether overall together";
+        const MEASURES: &str = "inch inches cm mm gram grams g kg ml liter liters litre litres gb tb watt watts year years month \
+                                months star stars hour hours minute minutes percent";
+        const MOST: u64 = 10;
+        let sentence = self.start(at, Gap::Stop)..self.end(at, Gap::Stop);
+        let is_for_one = match self.text(at) {
+            "under" | "below" => !is_in("for is its be stays", self.before(at)),
+            "limit" => self.after(at) != "is",
+            _ => false,
+        };
+        if !is_for_one || sentence.clone().any(|it| is_in(WHOLE, self.text(it))) {
+            return 1;
+        }
+        let number = |it: usize| {
+            let word = self.text(it);
+            one_number(word)
+                .map(u64::from)
+                .or_else(|| word.parse().ok())
+        };
+        let is_bought = |it: usize| {
+            let mut verb = it;
+            while is_in("me us the", self.before(verb)) {
+                verb -= 1;
+            }
+            let mut things = it + 1..at.max(it + 1);
+            is_in(
+                "buy order book get purchase reserve rent",
+                self.before(verb),
+            ) && !is_in(MEASURES, self.after(it))
+                && things.any(|it| self.text(it).ends_with('s'))
+        };
+        let count = |it: usize| {
+            let number = number(it).filter(|&number| number > 0)?;
+            let counts = match self.after(it) {
+                "nights" | "days" => is_in("for the", self.before(it)),
+                "shares" | "stocks" => true,
+                _ => number <= MOST && is_bought(it),
+            };
+            counts.then_some(number)
+        };
+        sentence.filter_map(count).fold(1, u64::saturating_mul)
     }
 
     /// "If it costs more than 300, don't book it" and "don't book it if it costs more than 300" say no only to a higher price. `no`
@@ -84,6 +179,7 @@ impl Request {
             || is_in("limit budget", self.text(at))
             || self.is_about_money(at)
             || !is_least && self.is_compared(at)
+            || is_least && self.is_said_of_buying(at)
             // "A hotel under 3000"
             || is_in("under below", self.text(at)) && amount.hundredths >= 10_000;
         (is_price && self.ends_an_amount(next)).then_some(amount)
@@ -110,6 +206,14 @@ impl Request {
         const MONEY: &str = "pay paying pays spend spending cost costs costing price prices priced fare charge charges charged \
                              budget worth";
         (self.start(at, Gap::Stop)..at).any(|it| is_in(MONEY, self.text(it)))
+    }
+
+    /// "Buy it, but not above 50"
+    fn is_said_of_buying(&self, at: usize) -> bool {
+        let no = self.before(at);
+        let is_no = is_in("not never", no) || no == "case" && self.before(at - 1) == "no";
+        let mut before = self.start(at, Gap::Stop)..at;
+        is_no && before.any(|it| is_in("buy order book purchase", self.text(it)))
     }
 
     /// "If it is under fifty", "for less than 50"

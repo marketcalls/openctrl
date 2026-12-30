@@ -256,6 +256,7 @@ impl<'w, 'a> Run<'w, 'a> {
         let goes_on = goes_on(&outcome);
         let found_out = Some(self.memory.said.join("\n"))
             .filter(|text| !text.is_empty() && outcome != Outcome::Stopped);
+        let was = self.memory.what_was_there();
         let masker = &self.memory.masker;
         let for_later = match outcome {
             Outcome::Done(_) | Outcome::Said(_) => self.memory.for_later.clone(),
@@ -269,7 +270,7 @@ impl<'w, 'a> Run<'w, 'a> {
             so_far: SoFar {
                 did: self.memory.did(),
                 for_good: self.memory.for_good.clone(),
-                was: self.memory.was.iter().map(|it| it.text.clone()).collect(),
+                was,
                 found_out,
             },
             outcome,

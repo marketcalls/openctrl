@@ -226,6 +226,7 @@ impl Windows {
             until,
             most: MOST_NODES,
             all: false,
+            by_row: false,
         };
         let roots = Roots {
             first: &root,
@@ -277,6 +278,7 @@ fn way_to_page(uia: &Uia, window: HWND, until: Instant) -> Option<Reading> {
         until,
         most: WAY_TO_PAGE,
         all: false,
+        by_row: false,
     };
     let roots = Roots {
         first: &root,

@@ -8,6 +8,7 @@ use crate::address::Address;
 
 mod kept;
 mod price;
+pub(super) use price::Limit;
 mod talk;
 #[cfg(test)]
 mod tests;
@@ -252,7 +253,7 @@ impl Request {
             match found {
                 Some(Found::Ordered) => {
                     asked.push(verb);
-                    if begins != Begins::No {
+                    if begins != Begins::No || self.is_for_the_other(at) {
                         held.retain(|it| *it != verb && !(on_button(it) && on_button(verb)));
                         stays_a_draft &= !self.sends_what_was_written(at);
                     }
@@ -421,11 +422,15 @@ impl Request {
             return false;
         };
         // "I don't need this mail any more delete it": nobody hears the comma.
-        let led_by = self.before(at);
+        let mut led = at;
+        while self.before(led).ends_with("ly") || is_in("again just still", self.before(led)) {
+            led -= 1;
+        }
+        let led_by = self.before(led);
         let is_led = [LED_BY, WHO, MODALS, BETWEEN, FORBIDS, "you"]
             .iter()
             .any(|list| is_in(list, led_by))
-            || self.words[at - 1].is_name;
+            || self.words[led.max(1) - 1].is_name;
         let next = self.after(at);
         let is_name = self.words.get(at + 1).is_some_and(|word| word.is_name);
         let has_object = !next.is_empty() && (is_in(OBJECTS, next) || is_name);
@@ -433,7 +438,41 @@ impl Request {
         let is_idle = is_in("worry mind bother hesitate", self.after(no))
             || self.after(no) == "have" && self.after(no + 1) == "time";
         let is_order = is_in("it them this that", next) && is_in(WHO, self.before(no));
-        !(!is_led && (is_order || is_idle && has_object))
+        // "This mail is not important", "not the first one", "I don't like it": why they want something, and no no.
+        let is_reason = match (self.before(no), self.text(no), self.after(no)) {
+            (is, "not", _) if is_in("im am is are was were its thats", is) => true,
+            ("", "not", which) => is_in("the this that these those", which),
+            ("i" | "we", "dont", why) => is_in("like need know", why),
+            _ => false,
+        };
+        let is_other = !is_led && (is_order || (is_idle || is_reason) && has_object);
+        !(is_other || self.is_for_the_other(at))
+    }
+
+    /// "Don't delete that one delete the other one", "don't send it to Kim send it to Sam": the same verb once more, for something
+    /// else. Not "don't send send it".
+    fn is_for_the_other(&self, at: usize) -> bool {
+        let start = self.start(at, Gap::Comma);
+        let mut before = (start..at).rev();
+        let Some(no) = before.find(|&it| is_in("dont never not", self.text(it))) else {
+            return false;
+        };
+        let first = no + 1;
+        let is_same = first + 1 < at && self.is_verb(first, self.bare(at));
+        let is_led = is_in(
+            "and or to who which that people i you we they",
+            self.before(at),
+        ) || self.words[at - 1].is_name
+            && !is_in("to for from with", self.before(at - 1));
+        let length = at - first;
+        let differs = (1..length).any(|it| {
+            let there = self.words.get(at + it).map(|word| &word.text);
+            there != Some(&self.words[first + it].text)
+        });
+        let next = self.after(at);
+        let is_name = self.words.get(at + 1).is_some_and(|word| word.is_name);
+        let has_object = is_in(OBJECTS, next) && !is_in("me us", next) || is_name;
+        is_same && !is_led && differs && has_object
     }
 
     /// "Don't reply to all", "only to Sam, not to everyone"
@@ -561,6 +600,21 @@ impl Request {
 
     pub(super) fn has_any(&self, list: &str) -> bool {
         self.words.iter().any(|word| is_in(list, &word.text))
+    }
+
+    /// "Find the mail from the bank" is no search on a website. "Find the restaurant from Sam's mail" is one.
+    pub(super) fn looks_for_letters(&self) -> bool {
+        const LETTERS: &str = "mail mails email emails message messages letter letters chat chats conversation text texts note \
+                               notes file files folder folders document documents attachment attachments inbox";
+        const ENDS: &str = "from of in on about for with by at to that which who where when";
+        let verbs = (0..self.words.len()).filter(|&at| is_in("find look track", self.text(at)));
+        verbs.into_iter().any(|at| {
+            let out = self.text(at + 1) == "out";
+            let first = at + 1 + usize::from(self.text(at) == "look");
+            let rest = self.words[first.min(self.words.len())..].iter();
+            let mut thing = rest.take_while(|word| out || !is_in(ENDS, &word.text));
+            thing.any(|word| is_in(LETTERS, &word.text))
+        })
     }
 
     fn text(&self, at: usize) -> &str {
@@ -899,12 +953,23 @@ impl Request {
         let has_object = !next.is_empty() && !is_in(NO_OBJECT, next);
         match (self.words[at].within, self.begins(at)) {
             (Within::Request, _) => true,
+            (Within::Question, Begins::No) => self.ends_a_clause(at),
             (Within::Quote, _) | (_, Begins::No) => false,
             (Within::Question, Begins::Anew) => at > self.start(at, Gap::Stop),
             (_, Begins::Anew) => true,
             (Within::Question, Begins::WithAnd) => has_object,
             (_, Begins::WithAnd) => has_object && !costs,
         }
+    }
+
+    /// "I don't know what this is delete it": nobody hears the comma, but "is" and "coming" end what was said before.
+    fn ends_a_clause(&self, at: usize) -> bool {
+        let before = self.before(at);
+        let is_end =
+            is_in("is are was were", before) || before.len() > 4 && before.ends_with("ing");
+        let is_name = self.words.get(at + 1).is_some_and(|word| word.is_name);
+        let has_object = is_in("it this that them her him", self.after(at)) || is_name;
+        is_end && has_object && !self.text(at).ends_with("ing")
     }
 
     /// The place of the word that forbids it.
@@ -1116,12 +1181,34 @@ impl Request {
                 ["dont" | "never", "forget" | "hesitate", _] => 2,
                 ["if", "yes" | "so" | "ok" | "okay" | "not", _] => 2,
                 ["why", "dont", "you" | "we"] => 3,
+                ["if" | "whether", "you", "could" | "would" | "can"] if self.asks_politely(at) => 3,
+                ["you", "know", "what"] | ["no", "matter", "what"]
+                    if self.begins(at) != Begins::No && text(3) != "to" =>
+                {
+                    3
+                }
+                ["guess", "what", _] if self.begins(at) != Begins::No => 2,
                 _ => 0,
             };
-            let gone = gone + usize::from(gone > 0 && text(gone) == "to");
+            let is_small = is_in("to maybe perhaps possibly", text(gone));
+            let gone = gone + usize::from(gone > 0 && is_small);
             if gone > 0 {
-                // What parted it from the words before stays with them.
+                // What parted it from the words before stays with them, and what parts it from the next ones, too: "not more than
+                // 300 in any case. Book it". After "if so" people only take a breath.
+                let begins = text(0) == "if";
+                let is_wish = begins && text(1) == "you" || text(0) == "whether";
+                let gap = match self.words[at + gone - 1].gap {
+                    // "It would be great, send Sam the report"
+                    Gap::None if is_wish => Gap::Comma,
+                    gap => gap,
+                };
                 self.words.drain(at..at + gone);
+                if let Some(before) = self.words[..at].last_mut()
+                    && gap > before.gap
+                    && !(begins && !is_wish && gap == Gap::Comma)
+                {
+                    before.gap = gap;
+                }
                 continue;
             }
             match [text(0), text(1)] {
@@ -1134,6 +1221,24 @@ impl Request {
             }
             at += 1;
         }
+    }
+
+    /// "It would be great if you could send it", "if you could send it". Not "tell me if you could" and "if you can delete mails".
+    fn asks_politely(&self, at: usize) -> bool {
+        const POLITE: &str = "great nice good kind lovely wonderful perfect helpful grateful thankful glad happy appreciate \
+                              wondering";
+        let sentence = self.start(at, Gap::Stop)..at;
+        if sentence
+            .clone()
+            .all(|it| is_in(BEFORE_AN_ORDER, self.text(it)))
+        {
+            return self.after(at + 1) != "can" && self.text(at) == "if";
+        }
+        let is_polite = |it: usize| {
+            is_in(POLITE, self.text(it))
+                || is_in("like love", self.text(it)) && self.after(it) == "it"
+        };
+        sentence.clone().any(is_polite) && !sentence.clone().any(|it| is_in(WRITES, self.text(it)))
     }
 
     fn find_quotes_and_questions(&mut self) {

@@ -142,25 +142,40 @@ fn a_table_that_is_masked_already_stays_as_it_is() {
 #[test]
 fn a_cell_below_a_private_heading_is_known_from_then_on() {
     let mut masker = Masker::default();
-    for (heading, text) in [
-        ("Password", "sunshine"),
-        ("Password:", "blue kite 42"),
-        ("PIN", "4821"),
-        ("CVV", "482"),
-        ("Password", "none"),
-        ("Password strength", "poor"),
-        ("Colour", "green"),
+    for (heading, beside, text) in [
+        ("Password", "Site", "sunshine"),
+        ("Password:", "", "blue kite 42"),
+        ("PIN", "Who", "4821"),
+        ("CVV", "", "482"),
+        ("Pass", "User", "moonshine"),
+        ("Password", "", "none"),
+        ("Password strength", "", "poor"),
+        ("Colour", "", "green"),
+        ("Pass", "Appeared | Fail", "1240"),
+        ("PIN", "Name | City", "560001"),
     ] {
-        let (heading, text) = (heading.into(), text.into());
-        masker.stand_below([Below { heading, text }].iter());
+        let (heading, beside) = (heading.into(), beside.into());
+        let text = text.into();
+        masker.stand_below(
+            [Below {
+                heading,
+                beside,
+                text,
+            }]
+            .iter(),
+        );
     }
     for hidden in [
         "Mail sam sunshine",
         "Bank sam blue kite 42",
         "Sam 4821 Pune",
         "Blue card 482 12/28",
+        "Kim moonshine",
     ] {
         only_placeholder(&masker.mask(hidden));
+    }
+    for stays in ["Lake School 1420 1240 180", "Ravi Bengaluru 560001"] {
+        assert_eq!(masker.mask(stays).as_str(), stays);
     }
     for stays in ["Shop kim none", "a poor one", "green", "1482 and 4820"] {
         assert_eq!(masker.mask(stays).as_str(), stays);

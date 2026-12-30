@@ -312,7 +312,15 @@ part, and every part goes through the safety rules. The AI also hears the hint i
 heading each of several equal buttons stands.
 
 **Copies and tables.** After a copy, openctrl looks whether anything new is on the clipboard. If not, the AI hears it, because it
-would paste what was copied before. A table is read line by line with its columns, and a sheet with the names of its cells.
+would paste what was copied before. A table is read line by line with its columns, and a sheet with the names of its cells. Rows out
+of view are read too, as many as there is time for, and the AI hears when some are missing. It also hears which cells are selected.
+
+**Sheets.** A sheet reads what was typed only when another cell is chosen, and can make a date of "10.5" or drop a zero in front. So
+openctrl looks at the cell afterwards. Fewer decimals, a percent sign or a currency are no difference. A cell shows only what came
+out, so to take a change back the AI uses the undo of the sheet and does not write the old number over a formula.
+
+**Finding.** A link that a page marks as an advertisement says so in the list, because "the first result" does not mean it. Waiting
+for a word does not count the search field in which it was just typed.
 
 ### Learned tasks
 
@@ -402,7 +410,10 @@ Rules live in `core` and judge the real control found on screen, never the model
     behind a message counts, too: "tell Sam I'm late, but show it to me first". When in doubt whom such a wish is for, the message
     waits.
   - A price limit counts: "don't pay more than 300", "if it costs more than 300, leave it". Without a price on the screen that can
-    be compared, openctrl goes on.
+    be compared, openctrl goes on. "Three nights under 2000" is the price of one night. Choosing something later does not lift the
+    limit, "pay it anyway" does.
+  - "Send it tomorrow", "delete it on Friday" and "pay it next week" are not done now, because openctrl keeps no calendar of its own.
+    It says so. A button such as "Schedule send" is pressed.
   - A subscription, an insurance, a donation or a tip that the shop has ticked in advance is not bought along. The model takes it
     out first. A cost that stands beside "Yes" or "Continue" needs an order to pay.
   - "Undo that" lets the model delete what the command before has made, if its name fits, and nothing else.
@@ -460,6 +471,7 @@ Rules live in `core` and judge the real control found on screen, never the model
   question. If a field cuts it, what is left is masked as well. openctrl itself never cuts a text within a number, because nobody
   would recognize half of it.
 - **Tables:** below a heading such as "Password" or "PIN" every row is masked, in windows, sheets, files and pictures.
+  The headings beside it count too: "Pass" beside "Fail" and "PIN" beside "City" are nothing private.
 - **The person sees the real value** in what openctrl says and asks, because it is their own screen. The model never gets it, and
   the next command hears only "(a code)". On a Mac, others can see it too while the whole screen is shared.
 - The confirmation code of a flight or a stay is not masked if it has letters, because nobody can check in without it.

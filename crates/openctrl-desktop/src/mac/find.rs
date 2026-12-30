@@ -832,6 +832,7 @@ fn alone(element: &Element) -> Result<Control, Trouble> {
         until: Instant::now() + super::ax::ANSWER,
         most: 20,
         all: true,
+        by_row: false,
     };
     let read = read(element, None, &limits)?;
     let button = control(&read.nodes, 0, ControlId(0));

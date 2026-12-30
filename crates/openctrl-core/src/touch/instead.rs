@@ -62,6 +62,9 @@ pub(super) fn of_keys(
         Wanted::AddressField if look.front.id == "explorer.exe" => {
             Some(Touched::Over(Outcome::Said(NOT_INTO_A_FOLDER.into())))
         }
+        Wanted::Find if look.front.id == "outlook.exe" => {
+            Some(Touched::Over(Outcome::Said(FORWARDS.into())))
+        }
         Wanted::CloseWindow => {
             let button = buttons(look).find(|it| it.name == "Close window")?;
             Some(by_its_button(button, *wanted, look, told, hands))
@@ -90,6 +93,8 @@ pub(super) fn of_keys(
 /// Whatever is typed there can also start a program.
 const NOT_INTO_A_FOLDER: &str = "I do not type there.\nSay \u{201c}click Downloads\u{201d} for a folder in the list on the left, or \
                                  \u{201c}double click\u{201d} and the name of a folder.";
+
+const FORWARDS: &str = "The keys for that forward the mail here.\nSay \u{201c}click search\u{201d} to look through all mails.";
 
 /// Presses the button or link of a page that is called so and nothing else. Nothing if there is none.
 fn by_name(names: &[&str], look: &Look, told: &Told, hands: &mut Hands) -> Option<Touched> {

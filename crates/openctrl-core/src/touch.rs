@@ -365,7 +365,7 @@ impl Touch {
             leave(last);
             return chosen;
         }
-        let look = match local::without_menu(look, told, hands) {
+        let mut look = match local::without_menu(look, told, hands) {
             Ok(look) => look,
             Err(end) => return Touched::Over(end),
         };
@@ -410,6 +410,7 @@ impl Touch {
             }
             Touch::Edit(edit) => return edit.carry_out(&look, told, system, hands, last),
             Touch::Type(text, field) => {
+                let is_named = field.is_some();
                 let fields = look.controls.iter().filter(|it| names::takes_text(it.role));
                 let fields: Vec<_> = fields.filter(|it| it.enabled).cloned().collect();
                 let Some((field, text)) = into_field(text, field.as_deref(), &fields) else {
@@ -434,6 +435,24 @@ impl Touch {
                 let is_same = |it: &Typed| it.field(&look).is_some_and(|it| it.id == field.id);
                 let before = last.take().filter(is_same);
                 let pieces = signs::dictated(&text, told);
+                let goes_on = before.as_ref().is_some_and(|it| !it.is_left);
+                let is_new = !goes_on && is_named && typed::searches(field);
+                let empty = Control {
+                    value: Some(String::new()),
+                    ..field.clone()
+                };
+                let field = match is_new {
+                    // The last search is still there, and the keys that send this one need the caret in it.
+                    true => {
+                        let all = Action::Key(field.id, typed::everything());
+                        if let Err(end) = local::step(&all, &look, told, hands) {
+                            return Touched::Over(end);
+                        }
+                        (look.before_caret, look.selection) = (None, None);
+                        &empty
+                    }
+                    false => field,
+                };
                 let place = (&look, field);
                 let by = (told, system);
                 if let Err(end) = typed::write(&pieces, "", place, before.as_ref(), by, hands) {

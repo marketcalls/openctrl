@@ -395,6 +395,66 @@ fn a_list_says_where_it_goes_on() {
     assert_eq!(sides(0..6), (false, false));
 }
 
+/// The sum of the rows in view is not the total.
+#[test]
+fn a_long_table_is_read_to_its_end() {
+    let row = |at| {
+        format!(
+            "  AXRow\n    AXCell\n      AXStaticText =Row {at}\n    AXCell\n      AXStaticText =12\n"
+        )
+    };
+    let rows: String = (0..320).map(row).collect();
+    let (mut desk, all) = Desk::new(&format!("AXTable Amounts\n{rows}"));
+    // In the middle
+    let visible = (100..103).map(|it| all[1 + 5 * it].clone()).collect();
+    fake::set(&all[0], "AXVisibleRows", Value::Many(visible));
+    let look = desk.look();
+    let table = id(&look, "Amounts");
+    let text = desk.run(&look, Action::ReadText(table)).unwrap().unwrap();
+    let lines: Vec<_> = text.lines().skip(1).collect();
+    assert_eq!(lines.len(), 320, "{text}");
+    assert_eq!((lines[0], lines[319]), ("Row 0 | 12", "Row 319 | 12"));
+    // At the limit, what was read stays, and no row is there in part.
+    let limits = |by_row| super::read::Limits {
+        by_row,
+        ..super::read::Limits::new(Duration::from_secs(60), 60, true)
+    };
+    let read = |by_row| {
+        let read = super::read::read(&all[0], None, &limits(by_row)).unwrap();
+        let lines = crate::seen::around::reading(&read.nodes, 0);
+        (read.complete, lines[1..].to_vec())
+    };
+    let (is_whole, lines) = read(true);
+    assert!(!is_whole);
+    assert!((8..12).contains(&lines.len()), "{lines:?}");
+    assert!(lines.iter().all(|it| it.ends_with(" | 12")), "{lines:?}");
+    // Two looks at a window show the same.
+    let (is_whole, lines) = read(false);
+    assert!(!is_whole);
+    assert_eq!(lines.len(), 3, "{lines:?}");
+}
+
+/// "Add these up" is about them. An empty cell does not hold the word "selected".
+#[test]
+fn the_selected_cells_of_a_sheet_are_known() {
+    let drawing = "AXTable Budget\n  AXRow\n    AXCell B2=100\n    AXCell C2\n    AXCell D2=7";
+    let (mut desk, all) = Desk::new(drawing);
+    for cell in &all[2..4] {
+        fake::set(cell, "AXSelected", Value::Flag(true));
+    }
+    let look = desk.look();
+    let cell = |name| look.controls.iter().find(|it| it.name == name).unwrap();
+    assert!(cell("B2").selected && cell("C2").selected && !cell("D2").selected);
+    assert_eq!(cell("B2").value.as_deref(), Some("100"));
+    assert_eq!(cell("C2").value.as_deref().unwrap_or_default(), "");
+    let table = Action::ReadText(id(&look, "Budget"));
+    let text = desk.run(&look, table).unwrap().unwrap();
+    assert!(
+        text.contains("B2: 100") && !text.contains("selected"),
+        "{text}"
+    );
+}
+
 /// Not every list says which rows can be seen. It may have no name either, and has to be in the list of controls all the same.
 #[test]
 fn a_list_goes_on_where_its_rows_are_out_of_view() {

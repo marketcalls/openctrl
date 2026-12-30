@@ -32,11 +32,18 @@ impl<E> Reading<E> {
     }
 }
 
+/// For a text that somebody asked for, such as a table with all its rows.
+pub const READ: Duration = Duration::from_secs(3);
+pub const MOST_READ: usize = 10_000;
+
 pub struct Limits {
     pub until: Instant,
     pub most: usize,
     /// Also what is scrolled out of view.
     pub all: bool,
+    /// Of rows out of view, as many as there is time for, for whoever reads the text. Otherwise all or none of them, because
+    /// another part each time would look like a window that changes.
+    pub by_row: bool,
 }
 
 impl Limits {
@@ -45,6 +52,7 @@ impl Limits {
             until: Instant::now() + time,
             most,
             all,
+            by_row: false,
         }
     }
 }

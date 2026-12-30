@@ -296,6 +296,9 @@ pub const PRIVATE: &[&[&str]] = &[
     &["atm pin «4821»"],
     &["upi pin «4821» for the blue card"],
     &["mpin «482913»"],
+    &["PIN: «482913» for the front door"],
+    &["PIN: «4821» for the door in Lake Road"],
+    &["OTP: «482913» for your parcel to Lake Road"],
     // More names
     &["Acc: «50100234567890»"],
     &["AC No «50100234567890»"],
@@ -368,6 +371,18 @@ pub const TABLES: &[&str] = &[
     // What browsers write when somebody exports their passwords
     "Site | Password\nMail | «sunshine»\nname,city\nKim,Agra\nSam,Pune",
     "name,url,username,password\nMail,https://example.com/,sam,«sunshine»\nBank,https://example.org/,sam,\"«moon,shine»\"",
+    // "Pass" and "PIN" beside what tells that they are meant like that
+    "User | Pass\nsam | «482913»\nkim | «sunshine»",
+    "Site | Pw\nMail | «sunshine»",
+    "B1: Email | C1: Pass\nB2: sam | C2: «sunshine»",
+    "B1: Email\nC1: Pass\nB2: sam\nC2: «sunshine»",
+    "City | Pass\nPune | «sun7shine»",
+    "Card | PIN\nBlue one | «482913»",
+    "Card | UPI PIN | City\nBlue one | «482913» | Pune",
+    "Who | PIN | City\nSam | «4821» | Pune",
+    "App | Security code\nMail | «482913»",
+    "App | Token\nMail | «x7k2p9q4»\nBank | «qwertyuiopasdfghjkl»",
+    "Password | Changed\n«sunshine» | May 3",
 ];
 
 pub const READABLE_TABLES: &[&str] = &[
@@ -383,6 +398,20 @@ pub const READABLE_TABLES: &[&str] = &[
     // The table is over.
     "Site | Password\nThat was all.\nNow to something else.\nA new list:\nMilk | two bottles\nBread | one loaf",
     "Name, address, password\nSam said, well, sunshine\nKim said, well, moonshine",
+    // The same words mean something else beside these.
+    "Name | Marks | Result\nAsha | 82 | Pass\nRavi | 31 | Fail\nMina | 28 | Absent",
+    "C1: Result\nC2: Pass\nC3: Fail\nC4: Absent",
+    "Name | Pass | Fail\nBlue class | 24 | 3\nGreen class | twenty | 12",
+    "School | Appeared | Pass | Fail\nLake School | 1420 | 1240 | 180\nHill School | 1301 | 1200 | 101",
+    "Name | City | PIN\nRavi | Bengaluru | 560001\nMina | Pune | 411001",
+    "A1: Name\nB1: PIN\nC1: District\nA2: Ravi\nB2: 560001\nC2: Pune",
+    "Name | Ravi\nPIN | 560001\nCity | Bengaluru",
+    "Security code | Security name\n612345 | Lake Mills\n698760 | Hill Works",
+    "Token | Price\nGold coin | 64000\nSilver coin | 3100",
+    "Model | Tokens | Cost\nSmall one | 120000 | 3\nLarge one | 4500000 | 40",
+    // Titles of pages, one below the other
+    "Forgot password | Example\nInbox | Example\nOrders | Example",
+    "Reset your password | Example\nChange PIN | Example\nOrders | Example",
 ];
 
 pub const READABLE: &[&[&str]] = &[
@@ -413,6 +442,8 @@ pub const READABLE: &[&[&str]] = &[
     &["PIN code 560001, Pincode: 560001, ZIP code 94103"],
     &["postal code 10115, area code 022, country code +91"],
     &["The PIN code for Indiranagar is 560038, the area code for Delhi: 0111"],
+    &["Ravi, 12 Lake Road, Bengaluru, PIN: 560001"],
+    &["City: Pune\nPIN: 411001\nPhone: 98450 12345"],
     &["error code 404, status code 200, exit code 137"],
     &["Use promo code SAVE20 and coupon code 202612"],
     &["HSN code 998314, QR code, code review, source code"],

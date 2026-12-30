@@ -102,6 +102,21 @@ fn a_page_that_nobody_can_name_stays_hidden_while_openctrl_waits() {
     assert!(matches!(verdict, Verdict::Never(_)));
 }
 
+/// The word that was just typed into the search is no result.
+#[test]
+fn what_stands_in_the_field_with_the_focus_is_not_waited_for() {
+    let page = "AXTextField Search=bank card\nAXTextField Answer=Done\nAXStaticText =No results";
+    let (mut desk, drawn) = Desk::new(page);
+    desk.app.focus(&drawn[0]);
+    assert!(!wait_while(&mut desk, "bank", SHORT, |_| {}));
+    // Some pages show in a field what came out.
+    assert!(wait_while(&mut desk, "Done", SHORT, |_| {}));
+    assert!(wait_while(&mut desk, "search", SHORT, |_| {}));
+    let result = drawn[2].clone();
+    let comes = move |_: &Desk| fake::set(&result, "AXValue", fake::text("Your bank card"));
+    assert!(wait_while(&mut desk, "bank", SHORT, comes));
+}
+
 /// The rules judge the new place before anything of it is read.
 #[test]
 fn waiting_ends_when_another_app_comes_to_the_front() {

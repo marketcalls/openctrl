@@ -70,6 +70,7 @@ fn another(hit: &Element, element: &Element, wanted: &str) -> Result<Option<Stri
                 until: Instant::now() + ANSWER,
                 most: 50,
                 all: false,
+                by_row: false,
             };
             let name = read(&next, None, &limits)?.nodes.swap_remove(0).name;
             if aim::is_another(role, &name, wanted) {

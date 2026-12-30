@@ -170,6 +170,8 @@ pub struct Control {
     pub hint: Option<String>,
     pub enabled: bool,
     pub focused: bool,
+    /// Only for a cell of a sheet. Everything else that is selected says so in its value.
+    pub selected: bool,
     pub place: Place,
     /// The text of the row it belongs to, in a list, a table or a repeated group.
     pub row: Option<String>,
@@ -177,6 +179,8 @@ pub struct Control {
     pub under: Option<String>,
     /// Only for a row: what stands in it below a heading that names something private, such as "Password".
     pub below: Vec<Below>,
+    /// A web page calls this link an advertisement.
+    pub is_ad: bool,
     /// Stands directly in a list, so a click chooses it. Some apps call such an entry only a text or a picture.
     pub in_list: bool,
     /// Stands in an open menu or list that can hang out over the edge of its window.
@@ -193,6 +197,8 @@ pub struct Control {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Below {
     pub heading: String,
+    /// The other headings, with " | " between them. "PIN" beside "City" is a postal code.
+    pub beside: String,
     pub text: String,
 }
 

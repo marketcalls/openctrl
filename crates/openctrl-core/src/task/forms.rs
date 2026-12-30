@@ -420,6 +420,103 @@ fn a_field_that_changes_with_the_tab_or_the_return_key_is_looked_at() {
     assert_eq!(turns("return", "12/03/2027", |_| String::new()), 1);
 }
 
+/// A sheet makes something of its own of what is typed, once another cell is chosen.
+#[test]
+fn what_a_sheet_makes_of_a_value_is_looked_at() {
+    fn read(text: &str) -> String {
+        let shown = match text {
+            "10.5" => "10. Mai",
+            "3-4" => "4-Mar",
+            "01234" => "1234",
+            "1250" => "125",
+            "3.14159" => "3.14",
+            "10.6" => "11",
+            "0.05" => "5%",
+            "1200" => "\u{20b9}1,200.00",
+            "1234567" => "1.23E+06",
+            "99999" => "####",
+            "=SUM(B1:B3)" => "6",
+            other => other,
+        };
+        shown.into()
+    }
+    let tells = |text: &'static str, then: &str| {
+        let cells = ["B4", "B5"].map(|name| {
+            let mut cell = thing(Role::Cell, name, Effect::Nothing);
+            cell.control.value = Some(String::new());
+            cell
+        });
+        let keys = Keys {
+            key: then.into(),
+            ..Keys::default()
+        };
+        let next = match then {
+            "typed" => None,
+            "press" => Some(press("B5")),
+            _ => Some(on("B4", move |id| Action::Key(id, keys.clone()))),
+        };
+        let steps = [types("B4", text)].into_iter().chain(next);
+        let first = Says {
+            steps: steps.chain([done("Written.")]).collect(),
+            ..says([])
+        };
+        let sheet = pane(2, "Sheets", "Budget", cells.into());
+        let mut stage = stage(vec![sheet], [first, nothing_more()]);
+        stage.world.borrow_mut().leaves = Some(read);
+        let turns = stage.play("put my numbers into column B").turns;
+        let shown = read(text.trim_end());
+        let told = format!("the cell \"B4\" now holds \"{shown}\"");
+        turns > 1 && stage.told_ai(1).contains(&told)
+    };
+    for then in ["tab", "return", "press"] {
+        for text in ["10.5", "3-4", "01234", "1250"] {
+            assert!(tells(text, then), "{text} {then}");
+        }
+        for text in [
+            "3.14159",
+            "10.6",
+            "0.05",
+            "1200",
+            "1234567",
+            "99999",
+            "=SUM(B1:B3)",
+            "Kim",
+            "17",
+        ] {
+            assert!(!tells(text, then), "{text} {then}");
+        }
+    }
+    assert!(tells("10.5\t", "typed") && tells("01234\n", "typed"));
+    assert!(!tells("3.14159\t", "typed"));
+}
+
+/// After the key, the field above the sheet shows what is in the next cell.
+#[test]
+fn the_next_cell_is_no_mistake_in_the_last_one() {
+    let turns = |key: &str, has_sheet: bool| {
+        let keys = Keys {
+            key: key.into(),
+            ..Keys::default()
+        };
+        let mut things = vec![field("Content", "")];
+        if has_sheet {
+            things.extend(["B5", "B6"].map(|name| thing(Role::Row, name, Effect::Nothing)));
+        }
+        let steps = [
+            fill("Content", "12/03/2027"),
+            on("Content", move |id| Action::Key(id, keys.clone())),
+            done("Written."),
+        ];
+        let sheet = pane(2, "Sheets", "Budget", things);
+        let mut stage = stage(vec![sheet], [says(steps), nothing_more()]);
+        stage.world.borrow_mut().leaves = Some(|_| "13/03/2027".into());
+        stage.play("12/03/2027 belongs into B5").turns
+    };
+    for key in ["tab", "return"] {
+        assert_eq!((turns(key, true), turns(key, false)), (1, 2), "{key}");
+    }
+}
+
 /// The mail app shows a person there and no longer the address.
 #[test]
 fn an_address_that_becomes_a_person_has_arrived() {

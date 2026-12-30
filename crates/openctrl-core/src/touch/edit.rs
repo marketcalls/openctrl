@@ -5,7 +5,7 @@ use super::text::{goes_on, is_often_a_field, perhaps_in_field, without_asking};
 use super::typed::content;
 use super::{Stroke, Touched, Typed, keys::Wanted, names, spelled};
 use crate::action::{Action, Keys};
-use crate::answer;
+use crate::answer::{self, one_number};
 use crate::local;
 use crate::passage::{NotOne, only_place};
 use crate::safety::Told;
@@ -126,6 +126,34 @@ fn describes_what_to_insert(words: &[&str]) -> bool {
         words,
         ["new", "line" | "paragraph"] | ["newline" | "space"] | ["line", "break"]
     ) || matches!(words, [first, _, ..] if BEGINS.contains(first))
+        || counts_what_to_insert(words)
+}
+
+/// "Two rows", "3 columns", "page break". Whoever wants these words themselves says "the words two rows".
+fn counts_what_to_insert(words: &[&str]) -> bool {
+    const ALONE: [&str; 6] = ["row", "rows", "column", "columns", "cell", "cells"];
+    const THINGS: [&str; 12] = [
+        "line",
+        "lines",
+        "table",
+        "page",
+        "pages",
+        "break",
+        "picture",
+        "image",
+        "chart",
+        "link",
+        "paragraph",
+        "paragraphs",
+    ];
+    const HOW: [&str; 5] = ["new", "empty", "blank", "more", "page"];
+    let Some((last, before)) = words.split_last() else {
+        return false;
+    };
+    let is_known = |word: &&str| HOW.contains(word) || one_number(word).is_some();
+    let is_alone = before.is_empty();
+    ALONE.contains(last) && before.iter().all(is_known)
+        || THINGS.contains(last) && !is_alone && before.iter().all(is_known)
 }
 
 /// "A better word", "something shorter". But "a bike" can be just what belongs there.
@@ -864,6 +892,12 @@ mod tests {
             "insert the date after Hi",
             "insert my address after at",
             "insert a new line after Kim",
+            "insert two rows after March",
+            "insert 3 columns before Price",
+            "insert page break before Chapter two",
+            "insert row after March",
+            "insert two more empty lines after Kim",
+            "insert new page behind Kim",
             "insert new paragraph after Kim",
             "insert a space before five",
             "replace five with a better word",

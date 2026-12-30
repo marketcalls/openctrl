@@ -21,6 +21,7 @@ use reader::Reader;
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::fmt;
+use tables::Column;
 
 /// Text that may leave the computer. Only this file can make one, so nobody can forget to mask:
 ///
@@ -92,14 +93,15 @@ impl Masker {
 
     /// The same value always gets the same placeholder, so that the AI can still tell two of them apart.
     pub fn mask(&mut self, text: &str) -> Masked {
-        self.hide(text, false, false)
+        self.hide(text, false)
     }
 
     /// For things that stand below each other on the screen, none of them with a line break. What one is, often only the one
     /// before it tells, and a number can go on in the next one. Every line stays a line.
-    pub fn mask_lines(&mut self, lines: &[String]) -> Vec<Masked> {
+    /// `titles`: which of them are titles of windows and pages, in order.
+    pub fn mask_lines(&mut self, lines: &[String], titles: &[usize]) -> Vec<Masked> {
         let text = lines.join("\n");
-        let masked = self.hide(&text, false, true);
+        let masked = self.hide_in(&text, false, Some(titles));
         let masked: Vec<_> = masked
             .0
             .split('\n')
@@ -114,10 +116,11 @@ impl Masker {
 
     /// What tables on the screen have below their headings. A row is one text, and in there nothing tells what is private.
     pub fn stand_below<'a>(&mut self, cells: impl Iterator<Item = &'a Below>) {
-        for Below { heading, text } in cells {
-            let (heading, text) = (Plain::new(heading), Plain::new(text));
-            let label = tables::heading(heading.text());
-            if let Some(kind) = label.and_then(|label| tables::kind(label, text.text())) {
+        for cell in cells {
+            let (heading, text) = (Plain::new(&cell.heading), Plain::new(&cell.text));
+            let beside = Plain::new(&cell.beside);
+            let column = Column::new(heading.text(), || beside.text().split(" | ").collect());
+            if let Some(kind) = column.and_then(|column| column.kind(text.text())) {
                 self.known.learn_below(kind, text.text().trim());
             }
         }
@@ -127,7 +130,7 @@ impl Masker {
     /// Words that the person added while the task runs. They count like the first ones.
     pub fn person_said(&mut self, words: &str) -> Masked {
         self.words.push(words.into());
-        self.hide(words, true, false)
+        self.hide(words, true)
     }
 
     /// The person's answer to a question from the AI. It counts like their other words. Often the question holds the only word
@@ -145,12 +148,17 @@ impl Masker {
         masked
     }
 
-    /// `lines`: what comes after something that went over several lines stays on its line.
-    fn hide(&mut self, text: &str, own: bool, lines: bool) -> Masked {
+    fn hide(&mut self, text: &str, own: bool) -> Masked {
+        self.hide_in(text, own, None)
+    }
+
+    /// `titles`: every line is a text of its own, and these are titles. What comes after something that went over several lines
+    /// stays on its line.
+    fn hide_in(&mut self, text: &str, own: bool, titles: Option<&[usize]>) -> Masked {
         let mut text = Cow::Borrowed(text);
         for _ in 0..ROUNDS {
             let plain = Plain::new(&text);
-            let mut in_tables = tables::find(plain.text());
+            let mut in_tables = tables::find(plain.text(), titles.unwrap_or_default());
             in_tables.retain(|one| !plain.text()[one.place.clone()].contains(&self.mark));
             for one in &in_tables {
                 self.known
@@ -170,7 +178,7 @@ impl Masker {
                 let seen = &plain.text()[place];
                 let typed = as_typed(kind, seen, &text[written.clone()]);
                 masked.push_str(&self.placeholder(kind, seen, typed, own));
-                if lines {
+                if titles.is_some() {
                     let breaks = text[written].matches('\n').count();
                     masked.extend(std::iter::repeat_n('\n', breaks));
                 }

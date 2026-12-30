@@ -691,6 +691,25 @@ fn what_was_read_is_not_typed_into_a_site_that_only_a_text_named() {
     assert!(happens(&field(text).said("fill in the form with it")));
     let began = field(text).began_in("forms.example.com");
     assert!(happens(&began.said("what's new in my mail?")));
+    // Whoever looks for something wants it put into a search.
+    for (words, passes_on) in [
+        ("find me a hotel in Lisbon for the third of May", true),
+        ("look for a birthday present for my father", true),
+        ("find the restaurant from Sam's mail on the map", true),
+        ("track the parcel from the shop's mail", true),
+        ("find out when the museum opens", true),
+        ("find the mail from the bank", false),
+        ("look for the last message from Kim", false),
+        ("look for my notes about the trip", false),
+        ("find out what the mail says", false),
+        ("don't look for a hotel", false),
+    ] {
+        assert_eq!(
+            happens(&field("03/05/2027").said(words)),
+            passes_on,
+            "{words}"
+        );
+    }
     // The name of a thing from one shop in another one.
     let shoes = typing(Role::TextField, "Find", "Blue running shoes")
         .on("https://shop.example.com/")
@@ -1893,6 +1912,10 @@ fn a_list_can_be_written_into_an_app_that_openctrl_does_not_know() {
             "make a shopping list",
             "add bread to my list",
             "write down what I need",
+            "sort these by price",
+            "translate this to Spanish",
+            "copy the three dates from this page into it",
+            "replace the first one with bread",
         ] {
             assert!(
                 happens(&case.clone().said(words)),
@@ -1918,6 +1941,8 @@ fn a_list_can_be_written_into_an_app_that_openctrl_does_not_know() {
             "look at it",
             "make a list, but don't send it",
             "draft a mail to Sam",
+            "don't change it",
+            "do not sort it",
         ] {
             assert!(
                 !happens(&case.clone().said(words)),
@@ -3256,6 +3281,201 @@ no|Request ride|get me a cab to the station, but don't order it yet
     );
 }
 
+/// People explain first and order last, and nobody hears the comma between the two.
+#[test]
+fn a_not_in_the_explanation_is_no_no() {
+    check(
+        "
+yes|Send|I'm not feeling well send my boss a mail that I'm sick
+yes|Send|I am not feeling well send my boss a mail that I'm sick
+yes|Delete|this mail is not important delete it
+yes|Delete|these are not mine delete them
+yes|Delete|this is not the right photo delete it
+yes|Send|I don't like the first one send the second one
+yes|Delete|not the first one delete the second one
+yes|Delete|I don't need the first one delete the second one
+yes|Delete|no don't delete that one delete the other one
+yes|Send|no don't send it to Kim send it to Sam
+no|Delete|don't delete that one
+no|Delete|don't delete that one and don't delete the other one
+no|Send|don't send it to Kim
+no|Send|never send it without asking me send me the draft
+no|Send|don't send it send it
+no|Delete|please do not by mistake delete the photos
+no|Send|don't ever again send Sam a mail
+no|Send|I don't want to accidentally send the mail
+no|Delete|don't let my brother delete the file
+no|Delete|I don't like to delete the mail
+no|Delete|I don't like people who delete the mail
+no|Delete|I'm not going to delete the mail
+no|Delete|it is not safe to delete it
+no|Delete|it's not okay that they delete it
+no|Send|I'm not sure if I should send the mail
+no|Send|I'm not ready to send the mail
+no|Delete|I don't know how to delete the mail
+no|Send|this is not the moment to send it
+no|Delete|don't delete the photo or delete the album
+",
+    );
+}
+
+/// "It would be great if you could" is how polite people order something.
+#[test]
+fn a_polite_if_is_an_order() {
+    check(
+        "
+yes|Send|it would be great if you could send Sam the report
+yes|Send|it would be nice if you would send Sam the report
+yes|Send|I was wondering if you could send Kim the photos
+yes|Send|I was wondering whether you could send Kim the photos
+yes|Send|I'd appreciate it if you could reply to Kim
+yes|Send|I would like it if you could maybe reply to Kim
+yes|Send|if you could send Sam the report that would be great
+yes|Send|if you would please send Sam the report
+yes|Delete|I'd be grateful if you could delete the old mails
+no|Delete|tell me if you could delete it
+no|Delete|if you can delete mails, tell me how
+no|Delete|I wonder what happens if you delete it
+no|Delete|write to Kim it would be great if you could delete the old files
+no|Delete|tell Kim it would be great if you could delete the old files
+no|Send|it would be great if Sam could send the report
+no|Send|it would be great if you could not send it
+",
+    );
+}
+
+/// "You know what" asks nothing, and a clause can end without a comma.
+#[test]
+fn an_order_behind_a_clause_counts() {
+    check(
+        "
+yes|Send|you know what forget the attachment just send it
+yes|Send|you know what just send it
+yes|Send|guess what send it
+yes|Delete|I don't know what this is delete it
+yes|Send|Kim asked when I'm coming tell her at six
+yes|Send|this is the photo where Kim is laughing send it to Mom
+no|Send|show me how other people send it
+no|Send|tell me how others send it
+no|Delete|show me what is deleted when I press this
+no|Delete|show me who is allowed to delete it
+no|Send|what was Sam sending
+no|Send|show me where you are sending it
+no|Delete|tell me what happens when somebody deletes it
+no|Send|tell me what Sam wrote
+",
+    );
+}
+
+/// "It needs to be paid" says who is to do it: nobody but openctrl is there.
+#[test]
+fn what_has_to_be_done_is_an_order() {
+    check(
+        "
+yes|Send|I want this sent to Kim
+yes|Delete|please get these deleted
+yes|Send|this needs to be sent to Kim today
+yes|Send|the report needs to be sent to Kim
+yes|Pay now|this bill has to be paid today
+yes|Pay now|my electricity bill has to be paid today
+yes|Delete|I need them deleted
+yes|Delete|I'd like it deleted
+no|Send|I want the mails sent by Kim
+no|Delete|I have this deleted already
+no|Pay now|show me the bills that have to be paid
+no|Send|find the mails that need to be sent
+no|Pay now|remind me that the bill has to be paid
+no|Send|add a note that it needs to be sent
+no|Delete|tell Sam that the report needs to be deleted
+no|Send|write down that it has to be sent
+no|Pay now|which bill has to be paid
+no|Send|this does not need to be sent
+no|Send|it was sent
+yes|Delete|this needs to be deleted by tomorrow
+yes|Send|this has to be sent by Friday
+no|Pay now|the rent has to be paid when
+no|Delete|it was deleted
+no|Send|if it needs to be sent, tell me
+no|Send|I don't want this sent
+no|Send|I want this sent by Kim
+",
+    );
+}
+
+/// "Actually, never mind" takes the order back like "actually, don't".
+#[test]
+fn never_mind_at_the_end_takes_it_back() {
+    for words in [
+        "no never mind",
+        "Never mind.",
+        "actually never mind",
+        "nevermind",
+        "sorry forget it",
+        "oh forget that",
+    ] {
+        let words = format!("send it to Kim\n{words}");
+        assert!(!happens(&button("Send").said(&words)), "{words}");
+    }
+    check(
+        "
+no|Send|send it to Kim, actually never mind
+yes|Send|never mind the spelling send it
+yes|Send|never mind, send it
+yes|Delete|never mind the title and delete it
+yes|Send|forget it was late and send it
+yes|Send|tell Sam never mind
+",
+    );
+}
+
+/// "Send it tomorrow" is no order to send it today.
+#[test]
+fn what_is_for_another_day_is_not_done_now() {
+    check(
+        "
+no|Send|send it tomorrow
+no|Send|send it to Kim on Friday
+no|Send|send it on Friday at nine
+no|Send|send the report to Kim tomorrow morning
+no|Send|mail it to Sam next week
+no|Send|send it at nine
+no|Send|send it tonight
+no|Send|send it in an hour
+no|Send|send it in ten minutes please
+no|Send|this is not finished send it tomorrow
+no|Delete|delete it tomorrow
+no|Pay now|pay the bill tomorrow
+no|Pay now|pay it on Friday
+yes|Schedule send|send it tomorrow
+yes|Send later|send it tomorrow at nine
+yes|Pay now|pay the bill tomorrow|Payment date / Tomorrow
+yes|Send|send it now
+yes|Send|send it today
+yes|Send|send Kim the plan for tomorrow
+yes|Send|send the plan for our trip on Friday
+yes|Send|tell Kim I come tomorrow
+yes|Send|mail Kim that I come tomorrow
+yes|Send|reply to Kim see you tomorrow
+yes|Send|send Kim the notes from the meeting on Friday
+yes|Send|send the photos in this folder to Kim
+yes|Delete|delete my appointments tomorrow
+yes|Delete|delete the meetings on Friday
+yes|Delete|delete it in the calendar
+yes|Send|send it at once
+yes|Send|send it to Kim, I come tomorrow
+",
+    );
+    assert!(happens(
+        &button("Send").said("send it tomorrow\nno, send it now")
+    ));
+    let left_out = why(&button("Send").said("send it to Kim tomorrow at nine"));
+    assert!(
+        left_out.contains("you said \u{201c}tomorrow at nine\u{201d}"),
+        "{left_out}"
+    );
+    assert!(left_out.contains("send it now"), "{left_out}");
+}
+
 /// "No onions" in the basket is what they asked for.
 #[test]
 fn what_was_left_out_is_no_reason_to_stop() {
@@ -3454,6 +3674,27 @@ no|Book now|book it, but don't book it if it costs more than 300
 yes|Book now|book it, but don't book it if it costs more than 300|Total $280
 no|Book now|book it, but don't book it if it costs more than 300|Total $480
 no|Pay 280|book it. Don't book it, if I pay more than 300 Sam gets angry
+no|Pay 480|book me a cab, don't pay more than 300 under any circumstances
+no|Pay 480|book me a cab, don't pay more than 300 in any case
+no|Pay 480|don't pay more than 300 under any circumstances. Book me a cab
+no|Pay 480|don't pay more than 300 in any case, book me a cab
+yes|Pay 280|don't pay more than 300 in any case, book me a cab
+no|Pay 480|buy it if it is under 300, if not
+no|Pay 48|check if it is under 40 and if so, buy it
+yes|Pay 48|check if it is under 50 and if so, buy it
+no|Place order|order it, but don't pay over 50|Total (3 items) / $86.80
+no|Place order|order it, but don't pay over 50|Total (3) / $86.80
+no|Place order|order it, but don't pay over 50|Total 3 items / $86.80
+no|Place order|order it, but don't order it if it costs more than 50|Total (3 items) / $86.80
+yes|Place order|order it, but don't pay over 100|Total (3 items) / $86.80
+no|Place order|order it, but don't pay over 50|Total 86 / $5.00
+no|Place order|buy it but not above 50|Total $60
+yes|Place order|buy it but not above 50|Total $40
+no|Place order|order it, but not over 50|Total $60
+no|Place order|order it, but in no case more than 50|Total $60
+yes|Place order|book it, but not above the third floor|Total $60
+yes|Place order|order it, but not more than 3 items|Total $60
+yes|Place order|order it, but don't pay over 50|Total (USD) 43
 ",
     );
     let left_out = why(&button("Pay 480").said("book me a cab, don't pay more than 300"));
@@ -3470,8 +3711,66 @@ no|Pay 280|book it. Don't book it, if I pay more than 300 Sam gets angry
     let limit = "book me a cab, don't pay more than 300";
     assert!(!happens(&pay().said(&format!("{limit}\nand hurry"))));
     let answered = |words| pay().said(limit).gave("com.example.notes", words, true);
-    assert!(happens(&answered("take it")));
-    assert!(!happens(&answered("yes")));
+    for lifted in [
+        "take it",
+        "pay it",
+        "pay it now please",
+        "pay the bill",
+        "pay 480",
+        "pay the total",
+        "pay it, then",
+        "order it anyway",
+    ] {
+        assert!(happens(&answered(lifted)), "{lifted}");
+    }
+    // They choose one of the things, and the limit stays.
+    for choice in [
+        "yes",
+        "take the black ones",
+        "order the second one",
+        "book it for two people",
+        "pay with the blue card",
+        "buy the cheaper one",
+    ] {
+        assert!(!happens(&answered(choice)), "{choice}");
+        assert!(
+            !happens(&pay().said(&format!("{limit}\n{choice}"))),
+            "{choice}"
+        );
+    }
+}
+
+/// What people say for a hotel or a shirt is the price of one.
+#[test]
+fn a_limit_for_one_is_no_limit_for_all_of_them() {
+    check(
+        "
+yes|Book now|book a hotel under 3000 for three nights|Total \u{20b9}8,400
+no|Book now|book a hotel under 3000 for three nights|Total \u{20b9}12,000
+no|Book now|book a hotel under 3000|Total \u{20b9}8,400
+no|Book now|book a hotel under 3000 for one night|Total \u{20b9}8,400
+no|Book now|book a hotel for three nights, don't pay more than 3000 in all|Total \u{20b9}8,400
+no|Book now|book a hotel under 3000 in total for three nights|Total \u{20b9}8,400
+no|Book now|book a hotel for under 3000 for three nights|Total \u{20b9}8,400
+yes|Book now|book two rooms for 3 nights under 3000|Total \u{20b9}16,800
+yes|Place order|buy three shirts under 500|Total 1,350.00
+no|Place order|buy three shirts under 500|Total 1,650.00
+yes|Place order|buy me 3 blue shirts under 500|Total 1,350.00
+no|Place order|buy three shirts for under 500|Total 1,350.00
+no|Place order|order 12 eggs under 10 dollars|Total $50.00
+no|Place order|buy three shirts, don't pay more than 500|Total 1,350.00
+no|Place order|buy three shirts if it is under 500|Total 1,350.00
+no|Place order|buy three shirts, my budget is 500|Total 1,350.00
+no|Place order|buy 500 grams of coffee under 100 dollars|Total $300.00
+no|Place order|buy 55 inch screens under 500 dollars|Total $900.00
+no|Place order|buy the shirt under 500|Total 1,350.00
+yes|Place order|buy 10 shares with a limit of 1500|Total \u{20b9}15,000
+no|Place order|buy 10 shares with a limit of 1500|Total \u{20b9}15,100
+yes|Place order|buy 200 shares with a limit of 1500|Total \u{20b9}290,000
+",
+    );
+    let left_out = why(&button("Pay 12,000").said("book a hotel under 3000 for three nights"));
+    assert!(left_out.contains("at most 3000 for one"), "{left_out}");
 }
 
 /// A shop has ticked it in advance, and nobody named it.
@@ -3501,6 +3800,14 @@ fn extras_that_nobody_named_are_not_bought_along() {
         "2-year warranty",
         "Deliver this every 4 weeks",
         "Tip the driver $3",
+        "Add a tip",
+        "Driver tip",
+        "Tip",
+        "$3 tip for the driver",
+        "10% gratuity",
+        "Travel protection",
+        "Purchase protection $4",
+        "Protect my order",
         "Auto-renew",
     ] {
         for is_box in [true, false] {
@@ -3524,6 +3831,9 @@ fn extras_that_nobody_named_are_not_bought_along() {
         "Monthly statement by email",
         "Every day low price",
         "Trial size",
+        "Sun protection cream",
+        "Screen protection glass",
+        "Marker, fine tip",
     ] {
         for is_box in [true, false] {
             let case = with(harmless, is_box, "order the cat food");
@@ -3545,9 +3855,11 @@ fn extras_that_nobody_named_are_not_bought_along() {
         ),
         ("2-year warranty", "order it with the warranty"),
         ("Tip the driver $3", "order a pizza and give a tip"),
+        ("Auto-renew", "buy it with Auto-renew"),
     ] {
         assert!(happens(&with(extra, true, words)), "{words}");
     }
+    assert!(!happens(&with("Auto-renew", true, "renew my domain")));
     let without = with(
         "Travel insurance",
         true,

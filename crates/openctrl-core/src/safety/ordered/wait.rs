@@ -2,9 +2,11 @@
 //! to hold something back.
 
 use super::{
-    DESCRIBES, FORBIDS, Gap, HANDLES, MODALS, OBJECTS, POINTS, PRESSES, Request, SAME_VERBS,
-    SUBJECTS, TELLS, WRITES, Within, is_in,
+    BEFORE_AN_ORDER, Begins, DESCRIBES, FORBIDS, Gap, HANDLES, MODALS, OBJECTS, POINTS, PRESSES,
+    Request, SAME_VERBS, SUBJECTS, TELLS, WRITES, Within, is_in,
 };
+
+use crate::answer::one_number;
 
 const THINGS_SENT: &str =
     "send submit post publish share forward pay buy order book reserve sign transfer delete remove";
@@ -61,6 +63,51 @@ impl Request {
         here.any(|at| self.has_to_wait(at, by, true))
             || self.waits_for_them(end)
             || self.is_put_off_later(by, sentence)
+    }
+
+    /// "Tomorrow at nine" in "send it tomorrow at nine", for the last order with one of these verbs. The mail "from Friday" and the
+    /// plan "for tomorrow" name no time for it.
+    pub(in crate::safety) fn another_time(&self, verbs: &str) -> Option<String> {
+        let mut time = None;
+        for at in 0..self.words.len() {
+            if is_in(verbs, self.bare(at)) && self.is_told(at) == Some(true) {
+                time = self.time_at_the_end(at);
+            }
+        }
+        time
+    }
+
+    fn time_at_the_end(&self, verb: usize) -> Option<String> {
+        const PARTS: &str = "tomorrow tonight morning afternoon evening night noon midnight at on around after before in week month \
+                             please first thing am pm oclock an a hour hours minute minutes day days half quarter past to";
+        const UNITS: &str = "minute minutes hour hours day days week weeks half quarter";
+        let is_number =
+            |at: usize| self.words[at].amount.is_some() || one_number(self.text(at)).is_some();
+        let end = self.end(verb, Gap::Comma);
+        // "Delete the meetings on Friday" says which ones.
+        let is_it = is_in(IT, self.after(verb));
+        let begins = |at: usize| match (self.text(at), self.after(at)) {
+            ("tomorrow", _) => {
+                let is_theirs = is_in(
+                    "for from of in about until till by since the",
+                    self.before(at),
+                );
+                is_it || !is_theirs && !is_in(SAME_VERBS[0], self.text(verb))
+            }
+            ("tonight", _) => is_it,
+            ("on", day) => is_it && is_in(DAYS, day),
+            ("next", when) => is_it && (is_in("week month", when) || is_in(DAYS, when)),
+            ("at", "noon" | "midnight") => is_it,
+            ("at", _) => is_it && at + 1 < end && is_number(at + 1),
+            ("in", _) => is_it && (at + 1..end.min(at + 4)).any(|at| is_in(UNITS, self.text(at))),
+            _ => false,
+        };
+        let is_time =
+            |at: usize| is_in(PARTS, self.text(at)) || is_in(DAYS, self.text(at)) || is_number(at);
+        let mut all = verb + 1..end;
+        let from = all.find(|&at| begins(at) && (at..end).all(is_time) && self.is_request(at))?;
+        let words: Vec<_> = (from..end).map(|at| self.text(at)).collect();
+        Some(words.join(" "))
     }
 
     fn is_request(&self, at: usize) -> bool {
@@ -197,6 +244,8 @@ impl Request {
                     _ => at - 2,
                 }
             }
+            ("never", "mind") | ("forget", "it" | "that") if is_last => at - 1,
+            (_, "nevermind") if is_last => at,
             ("hold", "on") if at + 1 == self.words.len() => at - 1,
             (_, "wait" | "stop") if at + 1 == self.words.len() => at,
             _ => return false,
@@ -697,8 +746,54 @@ impl Request {
         let word = self.text(at);
         let done = DONE.iter().find(|(done, _)| *done == word);
         match done {
-            Some((_, verb)) if self.forbids_passive(at).is_some() => verb,
+            Some((_, verb)) if self.forbids_passive(at).is_some() || self.has_to_be_done(at) => {
+                verb
+            }
             _ => word,
+        }
+    }
+
+    /// "This needs to be sent to Kim", "I want this sent to Kim". Not "the bills that have to be paid" and "I have this paid".
+    fn has_to_be_done(&self, at: usize) -> bool {
+        const LONGEST: usize = 6;
+        // "Sent by Kim", but "sent by Friday"
+        let is_by_somebody = self.after(at) == "by" && !is_in(DAYS, self.after(at + 1));
+        let asks = is_in("when why how who where", self.after(at));
+        if self.words[at].within != Within::Request || is_by_somebody || asks {
+            return false;
+        }
+        if self.before(at) == "be" {
+            let is_needed = at > 3
+                && self.before(at - 1) == "to"
+                && is_in("needs need has have", self.before(at - 2));
+            if !is_needed {
+                return false;
+            }
+            let needs = at - 3;
+            let mut start = self.start(at, Gap::Comma);
+            while start < needs && is_in(BEFORE_AN_ORDER, self.text(start)) {
+                start += 1;
+            }
+            let who = self.text(start);
+            let is_it = is_in("it this that these those they", who) && start + 1 == needs;
+            let is_thing = is_in("the this that these those my our", who) && start + 1 < needs;
+            let mut between = start + 1..needs;
+            let is_plain = !between.any(|it| {
+                is_in("that which who what does do did", self.text(it))
+                    || is_in(FORBIDS, self.text(it))
+            });
+            return needs - start < LONGEST && (is_it || is_thing && is_plain);
+        }
+        if at < 2 || !is_in("it this that these them", self.before(at)) {
+            return false;
+        }
+        let verb = at - 2;
+        let begins = |at: usize| self.begins(at) != Begins::No;
+        match (self.before(verb), self.text(verb)) {
+            ("i" | "we", "want" | "need") | ("id", "like") => begins(verb - 1),
+            ("would", "like") => verb > 1 && self.before(verb - 1) == "i" && begins(verb - 2),
+            (_, "get") => begins(verb),
+            _ => false,
         }
     }
 

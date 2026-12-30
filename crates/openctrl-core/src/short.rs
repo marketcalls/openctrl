@@ -261,8 +261,23 @@ pub fn goes_on_playing(text: &str) -> bool {
     matches!(words, ["continue" | "resume"] | ["keep", "playing"])
 }
 
+/// "Yeah, go on" and "sure, go on" are "yes, go on".
+fn with_a_plain_yes(text: &str) -> Vec<String> {
+    let mut words = plain_words(text);
+    let leading = |word: &String| ["yeah", "yep", "yup", "sure"].contains(&word.as_str());
+    let count = match words.as_slice() {
+        [of, course, _, ..] if of == "of" && course == "course" => {
+            words.remove(0);
+            1
+        }
+        all => all.iter().take_while(|word| leading(word)).count(),
+    };
+    words[..count].fill("yes".into());
+    words
+}
+
 pub fn short(text: &str) -> Option<Short> {
-    let words = plain_words(text).join(" ");
+    let words = with_a_plain_yes(text).join(" ");
     let words = words.replace("thank you so much", "thanks");
     let words = words.replace("thank you", "thanks");
     let words: Vec<_> = words.split_whitespace().collect();
@@ -299,7 +314,7 @@ pub fn is_enough(text: &str) -> bool {
 
 /// Whether these words ask to do the same once more, and not only to go on.
 pub fn says_again(text: &str) -> bool {
-    let words = plain_words(text);
+    let words = with_a_plain_yes(text);
     let is = |words: &[String]| {
         let all = words.join(" ");
         AGAIN.iter().chain(indian::AGAIN).any(|it| *it == all)
@@ -309,14 +324,19 @@ pub fn says_again(text: &str) -> bool {
     is(&words) || is(&rest)
 }
 
-/// "Actually, don't", "no wait, don't", "no, better not"
+/// "Actually, don't", "no wait, don't", "no, better not", "sorry, never mind"
 fn takes_back(words: &[&str]) -> bool {
-    const TURNS: [&str; 8] = [
-        "no", "wait", "actually", "sorry", "stop", "oops", "hold", "on",
+    const TURNS: [&str; 9] = [
+        "no", "yes", "wait", "actually", "sorry", "stop", "oops", "hold", "on",
     ];
     let is_turn = |word: &&str| TURNS.contains(word) || FILLERS.contains(word);
     let words = words.strip_suffix(&["please"]).unwrap_or(words);
-    let ends: [&[&str]; 6] = [
+    let ends: [&[&str]; 11] = [
+        &["never", "mind"],
+        &["nevermind"],
+        &["forget", "it"],
+        &["forget", "that"],
+        &["leave", "it"],
         &["dont"],
         &["better", "not"],
         &["id", "rather", "not"],
@@ -434,6 +454,14 @@ mod tests {
                 "Actually don't, please.",
                 "No, better not.",
                 "Better not",
+                "No, never mind.",
+                "Actually, never mind.",
+                "Oh no, never mind!",
+                "Wait, nevermind",
+                "Sorry, forget it.",
+                "No, forget that please",
+                "Actually, leave it.",
+                "Yeah, stop.",
                 "I'd rather not.",
                 "I changed my mind.",
                 "Actually I changed my mind",
@@ -477,7 +505,16 @@ mod tests {
     #[test]
     fn once_more_is_not_the_same_as_going_on() {
         for words in [
+            "Yeah no",
+            "Of course not",
+            "Yeah, the blue one",
+            "Sure thing",
+        ] {
+            assert_eq!(short(words), None, "{words}");
+        }
+        for words in [
             "Try again.",
+            "Yeah, try again",
             "please retry",
             "One more time",
             "फिर से करो",
@@ -516,6 +553,9 @@ mod tests {
             "Non-stop.",
             "Don't do that again, click the other one",
             "Never mind the first one, take the second",
+            "No, never mind the first one",
+            "Forget it",
+            "No, leave it open",
             "Leave it open",
         ] {
             assert_ne!(short(words), Some(Short::Stop), "{words}");
@@ -598,6 +638,12 @@ mod tests {
                 "Please continue.",
                 "Okay, go on then.",
                 "yes, go on",
+                "Yeah, go on.",
+                "yeah do that",
+                "Yep, continue",
+                "Sure, go ahead.",
+                "Of course, go on",
+                "Yup, keep going please",
                 "Yes, continue please.",
                 "carry on",
                 "Resume.",

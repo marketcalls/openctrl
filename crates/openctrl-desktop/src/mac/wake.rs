@@ -229,6 +229,7 @@ fn wait_for_page(window: &Element, limit: Duration) -> bool {
             until: end,
             most: 400,
             all: true,
+            by_row: false,
         };
         let nodes = read(window, None, &limits).map_or(Vec::new(), |it| it.nodes);
         let page = nodes.iter().position(|node| node.part == Part::Page);

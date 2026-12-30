@@ -81,7 +81,7 @@ opens what is selected, `alt+up` goes one folder up, `alt+left` back, `f2` renam
 folder, `alt+return` tells the size, and `delete` puts into the Recycle Bin.
 - In nearly every app: `main+n` new, `main+o` open, `main+s` save, `f12` save under another name, `main+w` close the tab, `alt+f4` \
 close the window, `main+z` undo, `main+y` do again, `main+f` find, `main+a` select all, `main+c` copy, `main+x` cut, `main+v` paste, \
-`main+p` print.
+`main+p` print. In the classic mail program of the office apps, `main+f` forwards the mail instead, so use its search field there.
 - In browsers: `main+t` new tab, `main+l` address field, `f5` load again, `alt+left` back, `main+shift+t` the closed tab again.
 - In a text: `home` and `end` go to the start and the end of the line, `main+home` and `main+end` to those of the text, `main+left` \
 one word back. With shift they select. A text that was only opened has its caret at the start, so go to its end before you add \

@@ -217,9 +217,20 @@ impl Desktop for Desk {
         let action = approved.action().clone();
         self.change_menu(&action);
         // As a field does it.
+        if let Action::Key(id, keys) = &action
+            && keys.main
+            && keys.key == "a"
+        {
+            let field = self.controls.iter().find(|it| it.id == *id);
+            self.marked = field.and_then(|it| it.value.clone());
+        }
         if let Action::Type(id, new) = &action {
             let field = self.controls.iter_mut().find(|it| it.id == *id);
             if let Some(value) = field.and_then(|it| it.value.as_mut()) {
+                if self.marked.as_ref() == Some(value) {
+                    (self.marked, self.caret) = (None, None);
+                    value.clear();
+                }
                 let at = self.caret.unwrap_or(value.len());
                 value.insert_str(at, new);
                 self.caret = self.caret.map(|at| at + new.len());
@@ -884,6 +895,77 @@ fn text_goes_where_the_caret_is_or_into_the_named_field() {
     assert_eq!(typed("type Hello", off), nothing);
 }
 
+/// Otherwise the shop looks for "red hats shoes" and finds nothing.
+#[test]
+fn a_new_search_takes_the_place_of_the_last_one() {
+    let typed = |name: &str, old: &str, focused: bool, said: &[&str]| {
+        let mut controls = controls(&[(Role::TextField, name), (Role::Button, "Go")]);
+        controls[0].value = Some(old.into());
+        controls[0].focused = focused;
+        let mut desk = Desk::new(controls);
+        for said in said {
+            let end = says(said, &mut desk);
+            assert!(
+                matches!(end, Touched::Over(Outcome::Done(_))),
+                "{said}: {end:?}"
+            );
+        }
+        let did = desk.did.iter().map(|it| match it {
+            Action::Key(_, keys) if keys.main && keys.key == "a" => "all".to_owned(),
+            Action::Key(_, keys) => keys.key.clone(),
+            Action::Type(_, text) => text.clone(),
+            other => panic!("{other:?}"),
+        });
+        did.collect::<Vec<_>>()
+    };
+    let into_search = "type shoes in the search field";
+    for focused in [true, false] {
+        for name in [
+            "Search",
+            "Search the shop",
+            "Find in page",
+            "Filter by name",
+        ] {
+            let said = format!("type shoes in the {} field", name.to_lowercase());
+            assert_eq!(typed(name, "red hats", focused, &[&said]), ["all", "shoes"]);
+        }
+        assert_eq!(typed("Search", "", focused, &[into_search]), ["shoes"]);
+        let into_title = "type shoes in the title field";
+        let title = typed("Title", "Red hats", focused, &[into_title]);
+        assert_eq!(title, [if focused { "shoes" } else { " shoes" }]);
+    }
+    let then = |more: &[&str]| {
+        let said = [&[into_search], more].concat();
+        typed("Search", "red hats", true, &said)[2..].to_vec()
+    };
+    // They go on with their own search.
+    let more = "type for men in the search field";
+    assert_eq!(then(&[more]), [" for men"]);
+    assert_eq!(then(&["type for men"]), [" for men"]);
+    // It was sent.
+    assert_eq!(then(&["press enter", more]), ["return", "all", "for men"]);
+    let anywhere = typed("Search", "red hats", true, &["type shoes"]);
+    assert_eq!(anywhere, ["shoes"]);
+}
+
+/// There these keys begin to forward the mail.
+#[test]
+fn nothing_is_found_with_keys_that_forward_a_mail() {
+    let find = |app: &'static str| {
+        let mut desk = Desk::new(controls(&[(Role::Button, "Reply")]));
+        desk.controls[0].focused = true;
+        desk.app = app;
+        let end = says("find on this page", &mut desk);
+        (end, desk.did.len())
+    };
+    let (end, pressed) = find("outlook.exe");
+    let Touched::Over(Outcome::Said(why)) = end else {
+        panic!("{end:?}")
+    };
+    assert!(why.contains("forward") && pressed == 0, "{why}");
+    assert_eq!(find("com.example.notes").1, 1);
+}
+
 /// What was typed, into which field. Nothing if the AI gets the words.
 fn types(text: &str, fields: &[&str], focused: usize) -> Option<(String, String)> {
     let fields: Vec<_> = fields.iter().map(|it| (Role::TextField, *it)).collect();
@@ -1407,6 +1489,8 @@ fn an_order_is_known_as_one_before_anybody_asks() {
     for text in [
         "Delete the old version and send me the new one.",
         "Send the new one to Kim.",
+        "Can you send it?",
+        "Okay, send it to me by Friday",
         "Send it to me by Friday",
         "The type is wrong",
         "नया वाला मुझे भेज दो",
@@ -1416,6 +1500,12 @@ fn an_order_is_known_as_one_before_anybody_asks() {
     for order in [
         "Send it.",
         "Please send the mail now",
+        "Okay, send it.",
+        "now send it",
+        "Yes, send it",
+        "yeah okay just send it now",
+        "And send it please",
+        "Alright so send the message",
         "type a reply",
         "Can you type a poem",
         "Scratch that.",

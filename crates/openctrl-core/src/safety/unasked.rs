@@ -6,8 +6,8 @@ use super::made::what_was_made;
 use super::meaning::{self, Kind};
 use super::money::{self, Amount};
 use super::names::{self, shown};
-use super::ordered::{About, Request, Verbs, is_in};
-use super::{Question, Told};
+use super::ordered::{About, Limit, Request, Verbs, is_in};
+use super::{Gave, Question, Told};
 use crate::action::Action;
 use crate::indian::{self, orders};
 use crate::screen::Role;
@@ -34,7 +34,7 @@ pub(crate) struct Deed {
 
 /// Whether these words order to pay something, also a second time.
 pub(crate) fn orders_to_pay(words: &str) -> bool {
-    Request::of(&orders::in_english(words)).lets_it_cost_more(0)
+    Request::of(&orders::in_english(words)).pays_again()
 }
 
 /// What a question needs from a person who is not asked.
@@ -600,12 +600,12 @@ const WITHOUT_IT: &str =
 const EXTRAS: &[(&str, &str)] = &[
     (
         "subscribe subscription autorenew recurring",
-        "subscribe subscription every each monthly weekly month week months weeks regularly recurring",
+        "subscribe subscription every each monthly weekly month week months weeks regularly recurring auto autorenew automatically",
     ),
     ("membership trial", "membership member trial join"),
     ("donate donation", "donate donation charity"),
     (
-        "insurance insure warranty protection",
+        "insurance insure warranty protection protect",
         "insurance insure insured warranty protection protect",
     ),
     ("tip gratuity", "tip gratuity"),
@@ -616,7 +616,24 @@ fn extra(choice: &str) -> Option<&'static (&'static str, &'static str)> {
     const NOT_IT: &str = "no not without none dont decline skip onetime agree accept terms policy read included newsletter \
                           newsletters email emails sms offers news updates size";
     const TIMES: &str = "days week weeks month months";
+    /// "Sun protection cream" is something to buy.
+    const PROTECTS: &str = "cream lotion spray glass film foil case cover gloves glasses mask";
+    /// "Add a tip", "driver tip", but not "marker, fine tip"
+    const TIPS: &str = "add leave give a your driver courier rider delivery";
     let words = names::read(choice).words;
+    let is_product = |at: usize| {
+        let next = words.get(at + 1).map_or("", String::as_str);
+        let before = at.checked_sub(1).map(|at| words[at].as_str());
+        match words[at].as_str() {
+            "protection" => is_in(PROTECTS, next),
+            "tip" => {
+                let is_sum = |word: &str| money::amount(word).is_some();
+                let is_tip = |word: &str| is_in(TIPS, word) || is_sum(word);
+                before.is_some_and(|word| !is_tip(word)) && !is_in("the for", next) && !is_sum(next)
+            }
+            _ => false,
+        }
+    };
     let has = |list: &str| words.iter().any(|word| is_in(list, word));
     let follow = |first: &str, second: &str| {
         let mut pairs = words.windows(2);
@@ -628,8 +645,12 @@ fn extra(choice: &str) -> Option<&'static (&'static str, &'static str)> {
     let again = has("every") && has(TIMES)
         || follow("auto", "renew renewal")
         || follow("monthly weekly", "delivery deliveries");
+    let adds = |list: &str| {
+        let mut places = 0..words.len();
+        places.any(|at| is_in(list, &words[at]) && !is_product(at))
+    };
     let mut all = EXTRAS.iter();
-    all.find(|(names, _)| has(names))
+    all.find(|(names, _)| adds(names))
         .or(EXTRAS.first().filter(|_| again))
 }
 
@@ -643,14 +664,40 @@ impl Question {
         self.needs.acts.iter().any(buys)
     }
 
+    /// "Tomorrow" in "send it tomorrow", and what they can say to have it now. "Schedule send" is what they asked for.
+    fn is_for_another_time(&self, request: &Request) -> Option<(String, &'static str)> {
+        let has = |text: &str, list: &str| names::read(text).words.iter().any(|it| is_in(list, it));
+        let is_later = |act: &Act| {
+            let is_planned = act
+                .name()
+                .is_some_and(|name| has(name, "schedule scheduled later plan"));
+            let (verbs, verb) = match act.kind {
+                _ if is_planned => return None,
+                Kind::Send | Kind::Share => {
+                    ("send mail email forward share post submit publish", "send")
+                }
+                Kind::Delete => ("delete remove erase trash", "delete"),
+                Kind::Pay => ("pay transfer", "pay"),
+                _ => return None,
+            };
+            Some((request.another_time(verbs)?, verb))
+        };
+        let (time, verb) = self.needs.acts.iter().find_map(is_later)?;
+        // A form of a bank has a field for the day.
+        let mut around = self.pending.target.around.iter();
+        let has_day = verb == "pay" && around.any(|text| has(text, "date scheduled tomorrow"));
+        (!has_day).then_some((time, verb))
+    }
+
     /// The price and what it may cost at most. Nothing if it is within that, or if one of the two is not certain.
-    fn costs_too_much(&self, told: &Told, request: &Request) -> Option<(Amount, Amount)> {
+    fn costs_too_much(&self, told: &Told, request: &Request) -> Option<(Amount, Limit)> {
         let limit = request.price_limit().filter(|_| self.buys())?;
         let mut answers = told.gave.iter().filter(|it| it.is_answer);
-        if answers.any(|it| orders_to_pay(&it.words)) {
+        let lifts = |it: &Gave| Request::of(&orders::in_english(&it.words)).lets_it_cost_more(0);
+        if answers.any(lifts) {
             return None;
         }
-        let is_over = |price: &Amount| price.is_over(limit) == Some(true);
+        let is_over = |price: &Amount| price.is_over(limit.whole()) == Some(true);
         let prices = self.prices();
         let price = *prices.first().filter(|_| prices.iter().all(is_over))?;
         Some((price, limit))
@@ -835,7 +882,10 @@ impl Question {
         let limit = request.price_limit().filter(|_| self.buys());
         let prices = self.prices();
         request.is_cheap_enough = !prices.is_empty()
-            && limit.is_some_and(|limit| prices.iter().all(|it| it.is_over(limit) == Some(false)));
+            && limit.is_some_and(|limit| {
+                let is_within = |it: &Amount| it.is_over(limit.whole()) == Some(false);
+                prices.iter().all(is_within)
+            });
         let needs = &self.needs;
         let title = self.title.trim_end_matches('?');
         let left_out = |why: &str, advice: &str| {
@@ -868,6 +918,13 @@ impl Question {
             let advice = format!("Say \u{201c}delete {choice}\u{201d}, and openctrl does it.");
             return Some(left_out(
                 &format!("you did not ask for \u{201c}{choice}\u{201d}"),
+                &advice,
+            ));
+        }
+        if let Some((time, verb)) = self.is_for_another_time(&request) {
+            let advice = format!("Say \u{201c}{verb} it now\u{201d}, and openctrl does it.");
+            return Some(left_out(
+                &format!("you said \u{201c}{time}\u{201d}"),
                 &advice,
             ));
         }

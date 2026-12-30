@@ -119,16 +119,17 @@ impl<'w, 'a> Replay<'w, 'a> {
         memory
     }
 
-    pub(crate) fn end(self, outcome: Outcome) -> Report {
+    pub(crate) fn end(mut self, outcome: Outcome) -> Report {
         let stopped = self.run.worker.signal.check() == Err(Trouble::Stopped);
         let did = self.run.memory.did();
+        let was = self.run.memory.what_was_there();
         let mut record = self.run.memory.record;
         if matches!(outcome, Outcome::Done(_) | Outcome::Said(_)) && !stopped {
             record.repeated();
         }
         Report {
             so_far: SoFar {
-                was: self.run.memory.was.into_iter().map(|it| it.text).collect(),
+                was,
                 did,
                 for_good: self.run.memory.for_good,
                 found_out: None,

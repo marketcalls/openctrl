@@ -224,6 +224,7 @@ impl Windows {
             until: Instant::now() + ANSWER,
             most: WAY_TO_PAGE,
             all: false,
+            by_row: false,
         };
         let Ok(read) = read(window, None, &limits) else {
             return false;
@@ -263,6 +264,7 @@ fn read_way_to_page(window: &Element, end: Instant) -> Result<Reading, Failed> {
         until: end,
         most: WAY_TO_PAGE,
         all: false,
+        by_row: false,
     };
     read(window, None, &limits)
 }

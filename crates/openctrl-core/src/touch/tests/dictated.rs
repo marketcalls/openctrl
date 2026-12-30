@@ -234,6 +234,11 @@ fn an_order_is_told_from_the_next_sentence() {
         "Oh no, I meant Friday",
         "no no I said Kim",
         "Actually I meant five o'clock",
+        "No I mean six",
+        "Sorry, I mean Friday",
+        "No, make that six.",
+        "no make it six",
+        "Actually, make that seven o'clock",
         "Delete the word maybe.",
         "Remove the words at five",
         "Capitalize Kim.",
@@ -269,6 +274,13 @@ fn an_order_is_told_from_the_next_sentence() {
         "No, I said that already.",
         "I said Friday.",
         "Sorry, I am late.",
+        "Sorry, I mean to call you.",
+        "No, I mean it.",
+        "No, I mean, that's fine.",
+        "Oh I mean if you want",
+        "No I mean really",
+        "I mean six",
+        "No, make it",
     ] {
         assert!(!sounds_like_an_order(&Wish::spoken(said, None)), "{said}");
     }

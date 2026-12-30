@@ -5,7 +5,7 @@ use super::keys::{Stroke, Wanted};
 use super::signs::{self, Piece};
 use super::{Edit, Touch, edit, names, text};
 use crate::Wish;
-use crate::action::Action;
+use crate::action::{Action, Keys};
 use crate::boxes;
 use crate::dictation::behind;
 use crate::local;
@@ -121,8 +121,18 @@ fn says_what_was_meant(said: &[&str]) -> bool {
     ];
     let rest = said.iter().position(|word| !TAKES_BACK.contains(word));
     let (before, rest) = said.split_at(rest.unwrap_or(said.len()));
+    /// "Sorry, I mean, that's fine"
+    const GOES_ON: [&str; 13] = [
+        "thats", "its", "im", "if", "like", "really", "just", "not", "dont", "but", "and", "there",
+        "was",
+    ];
     let is_named = |what: &[&str]| what.first().is_some_and(|it| !NO_NAME.contains(it));
     match rest {
+        ["i", "mean", what @ ..] => {
+            !before.is_empty() && is_named(what) && !GOES_ON.contains(&what[0])
+        }
+        // "No, make that six"
+        ["make", "that" | "it", _, ..] => !before.is_empty(),
         ["i", "meant", what @ ..] => !before.is_empty() && is_named(what),
         ["i", "said", what @ ..] => {
             before.iter().any(|it| ["no", "nope", "wrong"].contains(it)) && is_named(what)
@@ -169,15 +179,20 @@ fn thanks_with_a_no(wish: &Wish) -> Option<bool> {
     thanks.then(|| has("no"))
 }
 
-/// "Send it", "send the message now". Before anything is sent, openctrl asks anyway.
+/// "Send it", "okay, send the message now". "Can you send it?" can be the next sentence for Sam.
 pub(super) fn only_sends(words: &str) -> bool {
     const WHAT: [&str; 12] = [
         "it", "this", "that", "the", "my", "message", "mail", "email", "reply", "now", "please",
         "off",
     ];
+    const BEFORE: [&str; 17] = [
+        "please", "okay", "ok", "now", "just", "then", "so", "and", "yes", "yeah", "yep",
+        "alright", "well", "hey", "um", "uh", "oh",
+    ];
     let words = plain_words(words);
-    let words = words.strip_prefix(&["please".into()]).unwrap_or(&words);
-    matches!(words, [send, what @ ..] if send == "send" && what.iter().all(|it| WHAT.contains(&it.as_str())))
+    let mut words = words.iter().map(String::as_str);
+    let is_order = words.find(|it| !BEFORE.contains(it)) == Some("send");
+    is_order && words.all(|it| WHAT.contains(&it))
 }
 
 impl Typed {
@@ -562,6 +577,24 @@ fn still_there<'a>(
     let mut focused = now.controls.iter().filter(|it| it.focused && it.enabled);
     let same = focused.find(|it| it.role == field.role && (it.name == field.name || has_it(it)));
     same.filter(|_| window(before) == window(now))
+}
+
+/// Whether this field looks for something and still holds what it looked for last.
+pub(super) fn searches(field: &Control) -> bool {
+    let name = field.name.to_lowercase();
+    let mut words = name.split(|it: char| !it.is_alphanumeric());
+    field.role == Role::TextField
+        && content(field).is_some_and(|it| !it.trim().is_empty())
+        && words.any(|it| ["search", "find", "filter"].contains(&it))
+}
+
+/// The keys that select all of a field.
+pub(super) fn everything() -> Keys {
+    Keys {
+        key: "a".into(),
+        main: true,
+        ..Keys::default()
+    }
 }
 
 /// What to type into this field next, with a space in front if it needs one. `last` is what was typed there before.

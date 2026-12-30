@@ -29,6 +29,56 @@ pub(crate) fn took_all(value: &str, text: &str, is_whole: bool) -> bool {
     letters(value).contains(&letters(text))
 }
 
+/// The same for a cell of a sheet, which can show less of a number than it holds: "3.14" for 3.14159, "5%" for 0.05.
+pub(super) fn cell_took(value: &str, text: &str) -> bool {
+    let value = value.trim();
+    // Too narrow to show it
+    let is_covered = !value.is_empty() && value.bytes().all(|it| it == b'#');
+    is_covered || took_all(value, text, true) || is_rounded(value, text)
+}
+
+fn is_rounded(value: &str, text: &str) -> bool {
+    let (Some((shown, step)), Some((typed, _))) = (number(value), number(text)) else {
+        return false;
+    };
+    // "1234" for "01234" is another text.
+    let is_a_text = text.starts_with('0') && !text.starts_with(['.', ',']);
+    let is_a_text = is_a_text && text[1..].starts_with(|it: char| it.is_ascii_digit());
+    !is_a_text && (shown - typed).abs() <= step * 0.5 * (1.0 + 1e-9)
+}
+
+/// A number with a point or a comma, and how much its last digit is worth. Nothing for "10. Mai" and "4-Mar".
+fn number(text: &str) -> Option<(f64, f64)> {
+    let text = text.trim();
+    let (text, hundredth) = match text.strip_suffix('%') {
+        Some(text) => (text.trim_end(), 0.01),
+        None => (text, 1.0),
+    };
+    let (digits, power) = match text.split_once(['E', 'e']) {
+        Some((digits, power)) => (digits, power.parse::<i32>().ok()?),
+        None => (text, 0),
+    };
+    let sign = if digits.starts_with(['-', '\u{2212}']) {
+        -1.0
+    } else {
+        1.0
+    };
+    let digits = digits.trim_start_matches(['-', '\u{2212}', '+']);
+    let is_number = |it: char| it.is_ascii_digit() || it == '.' || it == ',';
+    if !digits.starts_with(is_number) || !digits.chars().all(is_number) {
+        return None;
+    }
+    let point = digits.rfind(['.', ',']);
+    // "1,234,567"
+    let point = point.filter(|&at| digits.matches(&digits[at..=at]).count() == 1);
+    let (whole, part) = point.map_or((digits, ""), |at| (&digits[..at], &digits[at + 1..]));
+    let whole = whole.replace(['.', ','], "");
+    let scale = 10_f64.powi(power) * hundredth;
+    let number: f64 = format!("0{whole}.{part}0").parse().ok()?;
+    let places = i32::try_from(part.len()).ok()?;
+    Some((sign * number * scale, scale * 10_f64.powi(-places)))
+}
+
 fn letters(text: &str) -> String {
     let letters = text.chars().filter(|it| it.is_alphanumeric());
     letters.flat_map(char::to_lowercase).collect()
