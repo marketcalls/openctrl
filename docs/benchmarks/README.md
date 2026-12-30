@@ -60,6 +60,10 @@ own account on the Mac, away from your files. Do not use that account for anythi
 For a first try, `--task rename-file --runs 1 --without-rest` runs a single task. If openctrl is already running in this account,
 quit it first, because only one program can have the shortcut. The benchmark always uses Option + Space, whatever the settings say.
 
+To measure another AI than the one in the settings, name its service and its model in front of the command. That changes no setting:
+
+    OPENCTRL_BENCH_AI="Claude Code/sonnet" cargo run --release -p openctrl-bench -- run target/release/openctrl
+
 ### The whole jobs
 
     cargo run --release -p openctrl-bench -- run target/release/openctrl --whole-jobs --runs 3

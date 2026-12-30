@@ -17,6 +17,7 @@ const ACCOUNT: u64 = 4;
 const MODELS: u64 = 5;
 const CONFIG: u64 = 6;
 const ENOUGH: u64 = 7;
+const SIGN_IN: u64 = 8;
 const A_PAUSE: Duration = Duration::from_secs(5);
 
 /// Its own tools, and what fills the request with things that openctrl does not need.
@@ -54,11 +55,28 @@ fn hello() -> [Value; 2] {
 }
 
 pub(super) fn start(mut command: Command, how: &How, folder: &Path) -> Result<Running, String> {
-    // The person may have a program that hears about every reply.
-    command.args(["app-server", "-c", "notify=[]"]);
+    command.args(SERVES);
     let mut first = hello().to_vec();
+    first.push(whose());
     first.push(json!({"id": CONFIG, "method": "config/read", "params": {"includeLayers": false}}));
     Running::start(command, Codex::new(how, folder), first)
+}
+
+/// The person may have a program that hears about every reply. It must not hear about these.
+const SERVES: [&str; 3] = ["app-server", "-c", "notify=[]"];
+
+/// Asks who is signed in.
+fn whose() -> Value {
+    json!({"id": ACCOUNT, "method": "account/read", "params": {"refreshToken": false}})
+}
+
+/// Whether a plan pays.
+fn has_a_plan(account: &Value) -> Result<(), NotReady> {
+    match account["account"]["type"].as_str() {
+        Some("chatgpt") => Ok(()),
+        Some(_) => Err(NotReady::Failed(AgentKind::Codex.pays_by_use())),
+        None => Err(NotReady::NotSignedIn),
+    }
 }
 
 /// Whether nobody hears about its replies.
@@ -197,6 +215,10 @@ fn keeps_something(line: &Value) -> bool {
     }
 }
 
+fn keeps_its_tools() -> Heard {
+    Heard::Trouble(AiTrouble::WrongChoice(AgentKind::Codex.keeps_its_tools()))
+}
+
 pub(super) fn hear(line: &Value) -> Heard {
     let params = &line["params"];
     let Some(method) = line["method"].as_str() else {
@@ -204,9 +226,14 @@ pub(super) fn hear(line: &Value) -> Heard {
             // The end of a reply that was over by itself.
             Some(_) if line["id"] == ENOUGH => Heard::Nothing,
             Some(_) => Heard::Trouble(trouble(&line["error"])),
-            None if keeps_something(line) => {
-                Heard::Trouble(AiTrouble::WrongChoice(AgentKind::Codex.keeps_its_tools()))
-            }
+            None if keeps_something(line) => keeps_its_tools(),
+            None if line["id"] == ACCOUNT => match has_a_plan(&line["result"]) {
+                Ok(()) => Heard::Nothing,
+                Err(NotReady::NotSignedIn) => {
+                    Heard::Trouble(AiTrouble::WrongChoice(AgentKind::Codex.not_signed_in()))
+                }
+                Err(NotReady::Failed(why)) => Heard::Trouble(AiTrouble::WrongChoice(why)),
+            },
             None => Heard::Nothing,
         };
     };
@@ -215,6 +242,11 @@ pub(super) fn hear(line: &Value) -> Heard {
         return Heard::OwnTool;
     }
     match method {
+        // Of the servers that are switched off, it says nothing.
+        "mcpServer/startupStatus/updated" => match params["status"].as_str() {
+            Some("failed" | "cancelled") => Heard::Nothing,
+            _ => keeps_its_tools(),
+        },
         "item/started" => match params["item"]["type"].as_str() {
             Some("agentMessage") => Heard::Message,
             Some("userMessage" | "reasoning" | "plan" | "contextCompaction") | None => {
@@ -264,12 +296,13 @@ fn trouble(error: &Value) -> AiTrouble {
     }
 }
 
-/// For questions that need no thread.
-struct Asks;
+/// Which models there are. Only if somebody is signed in, because it has a list for nobody too.
+pub(super) struct Asks;
 
 impl Wire for Asks {
-    fn answer(&mut self, _: &Value) -> Option<Value> {
-        None
+    fn answer(&mut self, line: &Value) -> Option<Value> {
+        let is_fine = line["id"] == ACCOUNT && has_a_plan(&line["result"]).is_ok();
+        is_fine.then(|| json!({"id": MODELS, "method": "model/list", "params": {"limit": 50}}))
     }
 
     fn request(&mut self, _: &[Part], _: Thought) -> Option<Value> {
@@ -286,25 +319,94 @@ impl Wire for Asks {
 }
 
 pub(super) fn offers(mut command: Command) -> Result<Vec<Offer>, NotReady> {
-    command.arg("app-server");
+    command.args(SERVES);
     let mut first = hello().to_vec();
-    first.push(json!({"id": ACCOUNT, "method": "account/read", "params": {"refreshToken": false}}));
-    first.push(json!({"id": MODELS, "method": "model/list", "params": {"limit": 50}}));
+    first.push(whose());
     let running = Running::start(command, Asks, first)
         .map_err(|why| NotReady::Failed(format!("Codex {why}")))?;
     let end = Instant::now() + PATIENCE;
     while let Some(rest) = end.checked_duration_since(Instant::now())
         && let Ok(line) = running.lines.recv_timeout(rest)
     {
-        match line["id"].as_u64() {
-            Some(ACCOUNT) if line.pointer("/result/account").is_none_or(Value::is_null) => {
-                return Err(NotReady::NotSignedIn);
-            }
-            Some(MODELS) => return Ok(models(&line["result"]["data"])),
-            _ => {}
+        if let Some(answer) = offered(&line) {
+            return answer;
         }
     }
     Err(NotReady::Failed("Codex did not answer.".into()))
+}
+
+/// Nothing if this line does not say it yet.
+pub(super) fn offered(line: &Value) -> Option<Result<Vec<Offer>, NotReady>> {
+    let result = &line["result"];
+    match line["id"].as_u64()? {
+        ACCOUNT | MODELS if line.get("error").is_some() => {
+            let why = "Codex could not say which models it has. Is it up to date?";
+            Some(Err(NotReady::Failed(why.into())))
+        }
+        ACCOUNT => Some(Err(has_a_plan(result).err()?)),
+        MODELS => Some(Ok(models(&result["data"]))),
+        _ => None,
+    }
+}
+
+/// Waits until the person has signed in in the browser.
+struct SignsIn {
+    number: Option<String>,
+}
+
+impl Wire for SignsIn {
+    fn answer(&mut self, line: &Value) -> Option<Value> {
+        if line["id"] == SIGN_IN {
+            self.number = line["result"]["loginId"].as_str().map(String::from);
+        }
+        None
+    }
+
+    fn request(&mut self, _: &[Part], _: Thought) -> Option<Value> {
+        None
+    }
+
+    fn enough(&self) -> Option<Value> {
+        let params = json!({"loginId": self.number.as_ref()?});
+        Some(json!({"id": ENOUGH, "method": "account/login/cancel", "params": params}))
+    }
+
+    fn used(&self, _: &Value) -> Option<Usage> {
+        None
+    }
+}
+
+/// With its own service, because its command for this opens the browser itself. On Windows, that browser would end with it.
+pub(super) fn sign_in(mut command: Command) -> Result<Running, String> {
+    command.args(SERVES);
+    let mut first = hello().to_vec();
+    let params = json!({"type": "chatgpt"});
+    first.push(json!({"id": SIGN_IN, "method": "account/login/start", "params": params}));
+    Running::start(command, SignsIn { number: None }, first)
+}
+
+/// Where its pages for this are.
+const ITS_HOSTS: [&str; 2] = ["auth.openai.com", "chatgpt.com"];
+
+/// Nothing if this line does not say it.
+pub(super) fn page(line: &Value) -> Option<Result<String, String>> {
+    if line["id"] != SIGN_IN {
+        return None;
+    }
+    let page = line["result"]["authUrl"].as_str().filter(|page| {
+        let host = page
+            .strip_prefix("https://")
+            .and_then(|it| it.split_once('/'));
+        host.is_some_and(|(host, _)| ITS_HOSTS.contains(&host))
+    });
+    Some(
+        page.map(String::from)
+            .ok_or("it gave no page for it".into()),
+    )
+}
+
+pub(super) fn is_signed_in(line: &Value) -> bool {
+    line["method"] == "account/login/completed"
 }
 
 pub(super) fn models(list: &Value) -> Vec<Offer> {

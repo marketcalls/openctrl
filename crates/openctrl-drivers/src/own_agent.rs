@@ -98,12 +98,13 @@ impl AgentKind {
         self == AgentKind::Codex
     }
 
-    /// Its own program does it, in the browser. openctrl only starts that, and learns the end of it from [`AgentKind::offers`].
-    pub fn sign_in(self, program: &Path, folder: &Path) -> Result<(), String> {
+    /// The page on which the person signs in. Its own program makes it, and waits there until they are done. openctrl learns that
+    /// from [`AgentKind::offers`]. Blocks for a moment.
+    pub fn sign_in(self, program: &Path, folder: &Path) -> Result<String, String> {
         if !self.starts_sign_in() {
             return Err(self.not_signed_in());
         }
-        let cannot = |error| format!("{} could not start its sign-in: {error}", self.name());
+        let cannot = |error| format!("{} could not start its sign-in: {error}.", self.name());
         sign_in::start(home::command(program, folder)?).map_err(cannot)
     }
 
@@ -118,6 +119,19 @@ impl AgentKind {
     fn not_signed_in(self) -> String {
         let name = self.name();
         format!("{name} is not signed in. Open {name} once, sign in there, and try again.")
+    }
+
+    /// openctrl does not learn what its replies cost then, and could not hold the limit for a day.
+    fn pays_by_use(self) -> String {
+        let name = self.name();
+        let service = match self {
+            AgentKind::ClaudeCode => "Anthropic",
+            AgentKind::Codex => "OpenAI",
+        };
+        format!(
+            "{name} does not use a plan here, but something that costs money for every use. Sign in there with your plan. Or \
+             choose {service} in the settings and enter your key, and I keep to your limit for a day."
+        )
     }
 
     fn keeps_its_tools(self) -> String {

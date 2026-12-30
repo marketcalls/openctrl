@@ -23,8 +23,9 @@ const PLAN_PAYS: &str = "The plan that you have with this AI pays, so there is n
                          has reached its own limit, openctrl says so.";
 /// Somebody who installs an agent or signs in there does that somewhere else, and nobody should have to come back and click.
 const LOOK_AGAIN: Duration = Duration::from_secs(4);
-/// A quarter of an hour.
+/// A quarter of an hour. Then it looks less often, but never stops: that openctrl notices it by itself has to stay true.
 const LOOKS: u32 = 225;
+const LATER: Duration = Duration::from_secs(60);
 /// More would not fit below the field, and one more letter finds the right one.
 const MOST_FOUND: usize = 4;
 /// Such a server leaves out what it has no room for, and says nothing.
@@ -255,11 +256,12 @@ impl AiForm {
         cx.notify();
     }
 
-    /// Until the person has done it, or for a quarter of an hour. What stands there changes only when something changed.
+    /// Until the person has done it, or chooses another one. What stands there changes only when something changed.
     fn look_again(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self._asking = Some(cx.spawn_in(window, async move |this, cx| {
-            for _ in 0..LOOKS {
-                cx.background_executor().timer(LOOK_AGAIN).await;
+            for look in 0.. {
+                let wait = if look < LOOKS { LOOK_AGAIN } else { LATER };
+                cx.background_executor().timer(wait).await;
                 let ask = this.update(cx, |this, cx| {
                     let at = this.at.clone()?;
                     Some(this.preferences.read(cx).home().connect(at, None))
@@ -316,14 +318,20 @@ impl AiForm {
 
     fn sign_in(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let Some(at) = self.at.clone() else { return };
-        if let Err(why) = self.preferences.read(cx).home().sign_in(&at) {
-            self.state = State::Waits(Waits {
-                words: why.into(),
-                signs_in: true,
+        let start = self.preferences.read(cx).home().sign_in(&at);
+        self._asking = Some(cx.spawn_in(window, async move |this, cx| {
+            let started = cx.background_spawn(async move { start() }).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if let Err(why) = started {
+                    this.state = State::Waits(Waits {
+                        words: why.into(),
+                        signs_in: true,
+                    });
+                }
+                this.look_again(window, cx);
+                cx.notify();
             });
-        }
-        self.look_again(window, cx);
-        cx.notify();
+        }));
     }
 
     fn answered(&mut self, answer: Connecting, window: &mut Window, cx: &mut Context<Self>) {
@@ -485,7 +493,7 @@ impl AiForm {
             model: model.id,
         };
         self.preferences.update(cx, |preferences, cx| {
-            preferences.change(|settings| settings.ai = Some(choice), cx)
+            preferences.change(|settings| settings.think_with(choice), cx)
         });
         self.show_models(cx);
         cx.emit(Works);
@@ -1113,6 +1121,25 @@ mod tests {
         assert!(desk.tried().iter().all(|(_, key)| key.is_none()));
     }
 
+    /// To install something can take longer than anybody thinks, and the words still promise that openctrl notices it.
+    #[gpui::test]
+    fn it_never_stops_to_look_for_an_agent(cx: &mut TestAppContext) {
+        let desk = Desk::new(None, cx);
+        desk.answers("Agent One", Err(NotConnected::NotInstalled));
+        desk.choose("Service", "Agent One", cx);
+        for _ in 0..LOOKS + 5 {
+            cx.executor().advance_clock(LOOK_AGAIN);
+            cx.run_until_parked();
+        }
+        let looks = desk.tried().len();
+        assert_eq!(looks, LOOKS as usize + 1, "now it looks less often");
+        desk.answers("Agent One", works(vec![model("small", true)], false));
+        cx.executor().advance_clock(LATER);
+        cx.run_until_parked();
+        assert_eq!(desk.tried().len(), looks + 1);
+        assert_eq!(desk.ai(cx), Some(choice("Agent One", None, "small")));
+    }
+
     #[gpui::test]
     fn nobody_looks_for_an_agent_after_another_ai_was_chosen(cx: &mut TestAppContext) {
         let desk = Desk::new(None, cx);
@@ -1120,6 +1147,7 @@ mod tests {
         desk.answers("Agent One", Err(NotConnected::NotSignedIn { starts: true }));
         desk.choose("Service", "Agent One", cx);
         desk.click("Sign in", cx);
+        cx.run_until_parked();
         let State::Waits(waits) = desk.state(cx) else {
             panic!("it does not wait")
         };

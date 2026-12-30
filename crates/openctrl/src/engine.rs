@@ -6,7 +6,7 @@ mod early;
 use crate::ending::{answer, hint, problem, with_what_waits};
 use crate::face::{Buttons, PATIENCE, face};
 use crate::job::{Ended, Job, Tools};
-use crate::services::LastAgent;
+use crate::services::{LastAgent, about_ai};
 use agents::Agents;
 use early::Early;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
@@ -1307,6 +1307,10 @@ fn start<S: System>(
             ))
         }
         Meaning::Unknown => {
+            // What was wrong before is not about openctrl itself.
+            if let (None, Some(about)) = (&no, about_ai(wish)) {
+                return worker.work(task, number, Job::about_ai(wish.clone(), about));
+            }
             if wish.spoken {
                 system.not_understood();
             }
@@ -3751,6 +3755,33 @@ pub mod tests {
         assert_eq!(after(&twice, new_note(), true), "Ready");
         let answer = after(&twice, ready(), false);
         assert!(answer.starts_with("I cannot take that back"), "{answer}");
+    }
+
+    /// Nobody needs a mouse for it, and the AI has no part in it.
+    #[test]
+    fn the_ai_is_chosen_by_voice() {
+        let tools = FakeTools::default();
+        *tools.0.no_ai.lock().unwrap() = true;
+        let mut desk = Desk::with(tools.clone(), "Use Claude Code.");
+        assert_eq!(desk.answer(), "I think with Claude Code now");
+        desk.then("codex use pannu");
+        assert_eq!(desk.answer(), "I think with Codex now");
+        assert_eq!(
+            *tools.0.thinks_with.lock().unwrap(),
+            ["Claude Code", "Codex"]
+        );
+        desk.then("which AI are you using?");
+        assert_eq!(desk.answer(), "I think with a fake");
+        desk.then("use OpenAI");
+        let Scene::Problem { title, .. } = desk.next() else {
+            panic!("no problem")
+        };
+        assert_eq!(title, "There is no key for OpenAI yet");
+        assert_eq!(*tools.0.asked.lock().unwrap(), 0);
+        // This is work for the AI, and it needs one.
+        desk.then("use Claude Code to write a letter");
+        assert!(matches!(desk.next(), Scene::Problem { .. }));
+        assert_eq!(tools.0.thinks_with.lock().unwrap().len(), 2);
     }
 
     #[test]

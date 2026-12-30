@@ -542,6 +542,14 @@ impl Tools for Stage {
         None
     }
 
+    fn which_ai(&self) -> String {
+        String::new()
+    }
+
+    fn think_with(&self, _: &str) -> Result<String, Problem> {
+        Ok(String::new())
+    }
+
     fn about_itself(&self) -> String {
         String::new()
     }

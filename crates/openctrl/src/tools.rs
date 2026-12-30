@@ -21,6 +21,7 @@ use openctrl_desktop::projects::Here;
 use openctrl_desktop::stop::{StopProof, StopWatch};
 use openctrl_desktop::{Press, apps, keys, last_press, microphone};
 use openctrl_drivers::{AgentKind, Connection, OwnAgent, Provider};
+use openctrl_ui::{NotConnected, ServiceAt};
 use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -57,7 +58,10 @@ impl RealTools {
 
     /// Read again every time, so that a change counts from the next task on.
     fn settings(&self) -> Option<Settings> {
-        home::look(&self.folder)
+        let settings = home::look(&self.folder)?;
+        #[cfg(feature = "benchmark")]
+        let settings = crate::benchmark::with_wanted_ai(settings, crate::benchmark::wanted_ai());
+        Some(settings)
     }
 }
 
@@ -142,6 +146,45 @@ impl Tools for RealTools {
 
     fn about_itself(&self) -> String {
         about_itself(&self.settings().unwrap_or_default(), self.purse.today())
+    }
+
+    fn which_ai(&self) -> String {
+        which_ai(self.settings().unwrap_or_default().ai.as_ref())
+    }
+
+    fn think_with(&self, name: &str) -> Result<String, Problem> {
+        let settings = self.settings().ok_or_else(unreadable)?;
+        let folder = services::agents_folder(&self.folder);
+        let kind = services::agent(name, None);
+        let connected = match kind {
+            Some(kind) => {
+                let offers = |program: &Path| kind.offers(program, &folder);
+                services::connect_agent(kind, kind.find(), offers)
+            }
+            None => {
+                let at = ServiceAt {
+                    name: name.into(),
+                    address: None,
+                };
+                services::connect(&at, None, &services::Store, &Provider::offers)
+            }
+        };
+        let sign_in = || {
+            let kind = kind.ok_or("Nobody signs in to this with a page.")?;
+            let start = |program: &Path| kind.sign_in(program, &folder);
+            services::sign_in(kind.find(), start, openctrl_desktop::apps::visit)
+        };
+        let connected = connected.map_err(|why| cannot_think_with(name, why, sign_in))?;
+        let choice = services::choice(name, &settings, &connected).ok_or_else(|| {
+            let why = "It does not say which models it has. Enter the name of one in the settings.";
+            cannot_think_with(name, NotConnected::Failed(why.into()), || Ok(()))
+        })?;
+        home::think_with(&self.folder, choice).map_err(|error| {
+            let why = format!("Your settings could not be saved: {error}.");
+            cannot_think_with(name, NotConnected::Failed(why), || Ok(()))
+        })?;
+        self.warm_up();
+        Ok(format!("I think with {name} now"))
     }
 
     fn spent(&self, dollars: f64) {
@@ -289,6 +332,59 @@ fn no_way(why: &str) -> Problem {
     problem("I can’t reach your AI", why, fix)
 }
 
+fn which_ai(choice: Option<&AiChoice>) -> String {
+    let Some(choice) = choice else {
+        return "I have no AI yet. Say \u{201c}use Claude Code\u{201d} or \u{201c}use Codex\u{201d} if you have one of them. For any \
+                other AI, enter its key in the settings."
+            .into();
+    };
+    let (provider, model) = (&choice.provider, &choice.model);
+    match own_agent(Some(choice)) {
+        Some(_) => {
+            format!("I think with {provider}, on the plan that you have. The model is {model}.")
+        }
+        None => format!("I think with {provider}. The model is {model}."),
+    }
+}
+
+/// Says what the person can do. If they can do it only in the browser, that opens at once, because they asked for this AI.
+fn cannot_think_with(
+    name: &str,
+    why: NotConnected,
+    sign_in: impl FnOnce() -> Result<(), String>,
+) -> Problem {
+    let settings = Some(("Open the settings", Way::Settings(Part::Ai)));
+    let nobody = format!("Nobody is signed in to {name} yet");
+    match why {
+        NotConnected::NotInstalled => problem(
+            &format!("{name} is not on this computer"),
+            "Install it and sign in there. Then ask me again.",
+            settings,
+        ),
+        NotConnected::NotSignedIn { starts: true } => match sign_in() {
+            Ok(()) => problem(
+                &nobody,
+                "Its page opens in your browser. Sign in there, and then ask me again.",
+                None,
+            ),
+            Err(why) => problem(&nobody, &why, settings),
+        },
+        NotConnected::NotSignedIn { starts: false } => problem(
+            &nobody,
+            &format!("Open {name} once and sign in there. Then ask me again."),
+            None,
+        ),
+        NotConnected::NoKey => problem(
+            &format!("There is no key for {name} yet"),
+            "Enter it once in the settings.",
+            settings,
+        ),
+        NotConnected::Failed(why) => {
+            problem(&format!("I can\u{2019}t use {name} now"), &why, settings)
+        }
+    }
+}
+
 /// Whether the person's own agent thinks, and which one.
 fn own_agent(choice: Option<&AiChoice>) -> Option<(AgentKind, &AiChoice)> {
     let choice = choice?;
@@ -346,7 +442,7 @@ mod tests {
     use super::*;
     #[cfg(target_os = "macos")]
     use openctrl_core::{App, Meaning, understand};
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
 
     /// Opens nothing and writes nothing.
     #[test]
@@ -505,6 +601,43 @@ mod tests {
         missing(choice("OpenRouter", None), "key for your AI is missing");
         missing(choice("Nobody", None), "does not know");
         missing(choice("", Some("http://ai.example/v1")), "https://");
+    }
+
+    #[test]
+    fn it_says_which_ai_it_uses() {
+        let own = which_ai(Some(&choice("Claude Code", None)));
+        assert_eq!(
+            own,
+            "I think with Claude Code, on the plan that you have. The model is small."
+        );
+        let paid = which_ai(Some(&choice("Anthropic", None)));
+        assert_eq!(paid, "I think with Anthropic. The model is small.");
+        assert!(which_ai(None).contains("Say \u{201c}use Claude Code\u{201d}"));
+    }
+
+    #[test]
+    fn what_is_missing_for_an_ai_is_said_and_a_sign_in_begins_at_once() {
+        let started = Cell::new(0);
+        let say = |why, can: Result<(), String>| {
+            let sign_in = || {
+                started.set(started.get() + 1);
+                can
+            };
+            cannot_think_with("Codex", why, sign_in).words()
+        };
+        let starts = |starts| NotConnected::NotSignedIn { starts };
+        assert!(
+            say(NotConnected::NotInstalled, Ok(())).contains("is not on this computer. Install it")
+        );
+        assert!(say(NotConnected::NoKey, Ok(())).contains("There is no key for Codex yet"));
+        assert!(say(starts(false), Ok(())).contains("Open Codex once"));
+        assert!(say(NotConnected::Failed("It is odd.".into()), Ok(())).contains("It is odd."));
+        assert_eq!(started.get(), 0);
+        assert!(say(starts(true), Ok(())).contains("opens in your browser"));
+        assert!(
+            say(starts(true), Err("There is no browser.".into())).contains("There is no browser.")
+        );
+        assert_eq!(started.get(), 2);
     }
 
     #[test]

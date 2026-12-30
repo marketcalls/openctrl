@@ -1,7 +1,7 @@
 //! Spoken commands as a person would have typed them. Addresses in English only.
 
 mod site;
-mod usual;
+pub(crate) mod usual;
 
 pub use usual::with_usual_sites;
 

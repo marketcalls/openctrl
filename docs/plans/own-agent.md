@@ -17,6 +17,10 @@ top of their plan.
   says about itself. If anything is still on, openctrl does not use it, and if it begins to use a tool all the same, openctrl
   ends it and says so. Otherwise it could do something that the safety rules never see.
 - **Its sign-in stays with it.** openctrl starts the program and never reads a password, a token or a mail address.
+- **Only a plan pays.** If the agent would use an API key or another service that costs money for every use, openctrl says so and
+  does not use it. It could not hold the limit for a day there, because the agent does not say in time what a reply costs. Keys
+  that lie in the environment for other programs are not passed on to Claude Code.
+- The settings and the start programs of the person stay out, also while openctrl only asks for the models.
 - What the person wrote into the general instructions of their agent does not count here. Claude Code leaves them out. Codex has
   no switch for that, so openctrl tells it to pay no attention to them.
 - One program answers one request. The next one is started while the first still works, so nobody waits for the start. After two
@@ -31,7 +35,7 @@ Read on 2026-12-30, and to be read again before each release:
 | Agent | What their pages say | What openctrl does |
 |---|---|---|
 | Claude Code | A product may run the unchanged program if everybody signs in with their own plan or key and the publisher agrees to the commercial terms. Nobody else may offer the Claude sign-in or pass on its tokens | Starts the program. Whoever is not signed in does that in Claude Code itself |
-| Codex, with a ChatGPT plan | Local open-source apps may build on it. Commercial and hosted ones may not | Starts the program. The sign-in button starts Codex's own sign-in in the browser |
+| Codex, with a ChatGPT plan | Local open-source apps may build on it. Commercial and hosted ones may not | Starts the program. For the sign-in button, Codex makes its own page, and openctrl opens it in the browser |
 | Antigravity | Its program may be started by other apps, but not as a bare model for their own loop | Not in part 1. It has to do its work itself and call openctrl for each step |
 
 For Antigravity, part 3 needs: its program as a server for other apps, a folder of its own so that the person's sign-in there stays
@@ -45,7 +49,11 @@ The owner knows this, and decides before the release whether to ask Anthropic.
 1. **Claude Code and Codex as the AI.** Choosing one in the first start and in the settings, the models of the plan, what is
    missing in plain words, stopping at once, limits of the plan.
    - Done when: a real task runs with each of them on a real screen without a key, and tests with a fake agent show the rest.
-2. **By voice.** "Use Claude Code" and "use Codex" change the AI, and "which AI do you use?" gets an answer.
+   - Built on 2026-12-30, except for the real task.
+2. **By voice.** "Use Claude Code" and "use Codex" change the AI, and "which AI do you use?" gets an answer. It works for every
+   service in the list. Going back to one takes the model from before. If something is missing, openctrl says what, and the page
+   for the sign-in of Codex opens at once.
+   - Built on 2026-12-30.
 3. **Antigravity,** in the way its company allows.
 
 ## Measured on the owner's computer, 2026-12-30

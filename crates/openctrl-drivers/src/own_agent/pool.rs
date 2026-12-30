@@ -332,7 +332,7 @@ impl Drop for Running {
 }
 
 /// So that everything that it starts can be ended with it.
-pub(super) fn begin(mut command: Command) -> std::io::Result<Child> {
+fn begin(mut command: Command) -> std::io::Result<Child> {
     #[cfg(unix)]
     {
         use std::os::unix::process::CommandExt;
@@ -342,7 +342,7 @@ pub(super) fn begin(mut command: Command) -> std::io::Result<Child> {
 }
 
 /// The program and what it started. Some of these programs are only a script that starts the real one.
-pub(super) fn end_all(child: &mut Child) {
+fn end_all(child: &mut Child) {
     let number = child.id();
     let mut end = if cfg!(windows) {
         let mut end = Command::new("taskkill");

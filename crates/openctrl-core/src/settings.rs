@@ -15,6 +15,8 @@ pub struct Settings {
     pub keep_visible: bool,
     pub appearance: Appearance,
     pub ai: Option<AiChoice>,
+    /// The ones before it, the last one first. Going back to one needs no choosing.
+    pub ais_before: Vec<AiChoice>,
     /// In cents. openctrl asks before a day costs more. Nothing means no limit.
     pub daily_limit: Option<u32>,
     /// Before openctrl sends, deletes or buys something, and where it is not certain. Otherwise the person's words are the yes to
@@ -131,6 +133,7 @@ impl Default for Settings {
             keep_visible: false,
             appearance: Appearance::default(),
             ai: None,
+            ais_before: Vec::new(),
             daily_limit: Some(500),
             asks: true,
             hides_from_others: true,
@@ -165,6 +168,7 @@ impl Settings {
             keep_visible: file.take("keep_visible", first.keep_visible),
             appearance: file.take("appearance", first.appearance),
             ai: file.take("ai", first.ai),
+            ais_before: file.take("ais_before", first.ais_before),
             daily_limit: file.take("daily_limit", first.daily_limit),
             asks: file.take("asks", first.asks),
             hides_from_others: file.take("hides_from_others", first.hides_from_others),
@@ -181,10 +185,28 @@ impl Settings {
         (settings, file.lost)
     }
 
+    /// Uses this AI from now on, and keeps the one before for whoever wants to go back.
+    pub fn think_with(&mut self, ai: AiChoice) {
+        let before = self.ai.replace(ai.clone());
+        let is_other = |it: &AiChoice| (&it.provider, &it.address) != (&ai.provider, &ai.address);
+        let all = before.into_iter().chain(self.ais_before.drain(..));
+        let mut kept = Vec::<AiChoice>::new();
+        for one in all.filter(is_other) {
+            let same = |it: &AiChoice| (&it.provider, &it.address) == (&one.provider, &one.address);
+            if !kept.iter().any(same) {
+                kept.push(one);
+            }
+        }
+        kept.truncate(MOST_BEFORE);
+        self.ais_before = kept;
+    }
+
     pub fn write(&self) -> String {
         serde_json::to_string_pretty(self).expect("only text, numbers and lists")
     }
 }
+
+const MOST_BEFORE: usize = 8;
 
 struct File {
     entries: Map<String, Value>,
@@ -222,6 +244,36 @@ impl File {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_ai_before_is_kept_with_its_model() {
+        let ai = |provider: &str, model: &str| AiChoice {
+            provider: provider.into(),
+            address: None,
+            model: model.into(),
+        };
+        let mut settings = Settings::default();
+        settings.think_with(ai("One", "small"));
+        assert_eq!(settings.ais_before, []);
+        settings.think_with(ai("One", "large"));
+        assert_eq!(settings.ais_before, [], "another model is no other AI");
+        settings.think_with(ai("Two", "quick"));
+        settings.think_with(ai("Three", "deep"));
+        assert_eq!(
+            settings.ais_before,
+            [ai("Two", "quick"), ai("One", "large")]
+        );
+        settings.think_with(ai("One", "large"));
+        assert_eq!(settings.ai, Some(ai("One", "large")));
+        assert_eq!(
+            settings.ais_before,
+            [ai("Three", "deep"), ai("Two", "quick")]
+        );
+        for number in 0..20 {
+            settings.think_with(ai(&number.to_string(), "any"));
+        }
+        assert_eq!(settings.ais_before.len(), MOST_BEFORE);
+    }
 
     fn changed() -> Settings {
         Settings {

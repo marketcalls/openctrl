@@ -268,6 +268,13 @@ fn distance(one: &[char], other: &[char]) -> u32 {
     row[other.len()]
 }
 
+/// How far apart a name and what was heard are in tenths of a letter, if that is not too much.
+pub(crate) fn sounds_like(heard: &str, name: &str) -> Option<u32> {
+    let name = sound(&name.to_lowercase());
+    let apart = distance(&sound(&heard.to_lowercase()), &name);
+    (apart <= name.len() as u32 * 2).then_some(apart)
+}
+
 const VOWELS: &str = "aeiou";
 
 fn missing(sound: char) -> u32 {

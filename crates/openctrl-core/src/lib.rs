@@ -14,6 +14,7 @@ pub mod early;
 pub mod hearing;
 pub mod hold;
 pub mod indian;
+mod itself;
 pub mod learned;
 pub mod local;
 pub mod moment;
@@ -37,5 +38,6 @@ mod wish;
 
 pub use address::{Address, Refused};
 pub use command::{App, Meaning, asks_for_the_browser, bare, meant, suggest, understand};
+pub use itself::{Itself, about_itself};
 pub use scene::{Action, Choice, Fix, It, Part, Progress, Scene, State, Step, Way, Weight};
 pub use wish::Wish;

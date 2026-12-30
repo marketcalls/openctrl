@@ -30,7 +30,7 @@ use openctrl_core::screen::{
     ControlId, Desktop, InFront, Look, Picture, Running, Settled, Signal, Target, Trouble,
     WindowId, Word,
 };
-use openctrl_core::settings::Settings;
+use openctrl_core::settings::{AiChoice, Settings};
 use openctrl_core::task::{Budget, Outcome, Report};
 use openctrl_core::{Action, Address, App, Choice, Fix, Part, Scene, Way, Weight, Wish, action};
 use openctrl_ui::{Engine, Show, Suggestion};
@@ -78,6 +78,24 @@ pub fn engine<S: System, T: Tools>(
 /// Not those of the person, so that forgetting them costs nobody anything.
 fn own_tasks(folder: &Path) -> Learned {
     Learned::new(&folder.join("benchmark"))
+}
+
+/// Another AI than the one in the settings, as "Claude Code/sonnet". So several can be compared, and the settings of the person
+/// stay as they are.
+pub fn wanted_ai() -> Option<String> {
+    std::env::var("OPENCTRL_BENCH_AI").ok()
+}
+
+pub fn with_wanted_ai(mut settings: Settings, wanted: Option<String>) -> Settings {
+    let wanted = wanted.as_deref().and_then(|wanted| wanted.split_once('/'));
+    if let Some((provider, model)) = wanted {
+        settings.ai = Some(AiChoice {
+            provider: provider.into(),
+            address: None,
+            model: model.into(),
+        });
+    }
+    settings
 }
 
 pub fn forget_tasks(folder: &Path) -> io::Result<()> {
@@ -369,7 +387,7 @@ struct Measured<T> {
 impl<T: Tools> Measured<T> {
     /// Nothing if they cannot be read. Then nothing may be done from memory either, because nobody knows what is hidden.
     fn settings(&self) -> Option<Settings> {
-        home::look(&self.folder)
+        Some(with_wanted_ai(home::look(&self.folder)?, wanted_ai()))
     }
 
     fn learns(&self) -> bool {
@@ -439,6 +457,14 @@ impl<T: Tools> Tools for Measured<T> {
 
     fn about_itself(&self) -> String {
         self.tools.about_itself()
+    }
+
+    fn which_ai(&self) -> String {
+        self.tools.which_ai()
+    }
+
+    fn think_with(&self, name: &str) -> Result<String, Problem> {
+        self.tools.think_with(name)
     }
 
     fn spent(&self, dollars: f64) {

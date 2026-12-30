@@ -38,7 +38,8 @@ pub trait Home {
     -> Box<dyn FnOnce() -> Connecting + Send>;
     fn forget_key(&self, of: &ServiceAt) -> Result<(), String>;
     /// Starts the sign-in of an agent, which goes on in the browser. Only after [`NotConnected::NotSignedIn`] with `starts`.
-    fn sign_in(&self, to: &ServiceAt) -> Result<(), String>;
+    /// Takes a moment, so it is not called on the main thread.
+    fn sign_in(&self, to: &ServiceAt) -> Box<dyn FnOnce() -> Result<(), String> + Send>;
     /// In dollars, by all tasks.
     fn spent_today(&self) -> f64;
     /// What openctrl learns about the costs of this AI.
@@ -598,12 +599,13 @@ pub mod tests {
             Ok(())
         }
 
-        fn sign_in(&self, to: &ServiceAt) -> Result<(), String> {
+        fn sign_in(&self, to: &ServiceAt) -> Box<dyn FnOnce() -> Result<(), String> + Send> {
             self.signed_in.borrow_mut().push(to.name.clone());
-            match self.refuses.get() {
+            let refuses = self.refuses.get();
+            Box::new(move || match refuses {
                 true => Err("There is no browser.".into()),
                 false => Ok(()),
-            }
+            })
         }
 
         fn spent_today(&self) -> f64 {

@@ -4,6 +4,7 @@ use crate::clip::NotYet;
 use crate::draft::{Ahead, Draft, OnlyLooks, StillSpeaks};
 use crate::ending::{self, Problem, problem};
 use crate::face::{Face, Meant};
+use crate::services::AboutAi;
 use openctrl_core::action::{Action, Dial};
 use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
 use openctrl_core::hearing::Hears;
@@ -82,6 +83,10 @@ pub trait Tools: Send + Sync + 'static {
     fn budget(&self) -> Budget;
     /// What an AI may tell about openctrl itself, such as which model it is and what it cost today, in whole sentences.
     fn about_itself(&self) -> String;
+    /// Which AI openctrl uses, in words for the person.
+    fn which_ai(&self) -> String;
+    /// Uses this AI from now on, by its name. Says how that went. Blocks for a moment, because the AI has to answer first.
+    fn think_with(&self, name: &str) -> Result<String, Problem>;
     /// Adds it to what was spent today. Less than nothing takes something back.
     fn spent(&self, dollars: f64);
     /// What worked before for exactly these words, unless the person switched that off.
@@ -164,6 +169,8 @@ enum AtOnce {
     Local(Local),
     /// If nothing on the screen fits, the AI gets the words.
     Touch(Touch),
+    /// Not about the screen, but about openctrl.
+    Ai(AboutAi),
 }
 
 impl Job {
@@ -192,6 +199,10 @@ impl Job {
 
     pub fn touch(wish: Wish, touch: Touch) -> Job {
         Job::at_once_or(wish, AtOnce::Touch(touch))
+    }
+
+    pub fn about_ai(wish: Wish, about: AboutAi) -> Job {
+        Job::at_once_or(wish, AtOnce::Ai(about))
     }
 
     /// They want to have back what came of the command before.
@@ -512,6 +523,14 @@ impl Job {
         let Some((local, told)) = &self.local else {
             return Ok(None);
         };
+        if let AtOnce::Ai(about) = local {
+            begins(false);
+            let outcome = match about {
+                AboutAi::Use(name) => Outcome::Done(tools.think_with(name)?),
+                AboutAi::Which => Outcome::Said(tools.which_ai()),
+            };
+            return Ok(Some(self.over(outcome, tools)));
+        }
         if self.is_about_a_photo(local) && matches!(tools.ai(), Ok(Some(_))) {
             return Ok(None);
         }
@@ -532,6 +551,7 @@ impl Job {
                 None => Touched::Over(local.carry_out(told, &mut hands)),
             },
             AtOnce::Touch(touch) => touch.carry_out(told, system(), &mut hands, typed),
+            AtOnce::Ai(_) => return Ok(None), // done above
         };
         let outcome = match touched {
             Touched::Over(outcome) => outcome,
@@ -1029,7 +1049,8 @@ fn no_ai() -> Problem {
     problem(
         "This needs an AI",
         "Without one I open apps and websites, arrange windows and set the sound. I also click, type and press keys: say \u{201c}show \
-         numbers\u{201d} to see what I can click. For everything else, choose one in the settings.",
+         numbers\u{201d} to see what I can click. If you have Claude Code or Codex, say \u{201c}use Claude Code\u{201d} or \u{201c}use \
+         Codex\u{201d}. For any other AI, enter its key in the settings.",
         Some(("Choose an AI", Way::Settings(Part::Ai))),
     )
 }
@@ -1087,6 +1108,8 @@ pub mod tests {
         /// What the day had cost each time the AI was asked.
         pub day: Mutex<Vec<f64>>,
         pub no_ai: Mutex<bool>,
+        /// The AIs that the person wanted.
+        pub thinks_with: Mutex<Vec<String>>,
         /// The apps that use a microphone.
         pub call: Mutex<Option<Vec<String>>>,
         /// The first turn and the first look of each request to the AI.
@@ -1223,6 +1246,18 @@ pub mod tests {
             *self.0.connected.lock().unwrap() += 1;
             let there = !*self.0.no_ai.lock().unwrap();
             Ok(there.then(|| Arc::new(self.clone()) as Service))
+        }
+
+        fn which_ai(&self) -> String {
+            "I think with a fake".into()
+        }
+
+        fn think_with(&self, name: &str) -> Result<String, Problem> {
+            if name == "OpenAI" {
+                return Err(problem("There is no key for OpenAI yet", "", None));
+            }
+            self.0.thinks_with.lock().unwrap().push(name.into());
+            Ok(format!("I think with {name} now"))
         }
 
         fn warm_up(&self) {

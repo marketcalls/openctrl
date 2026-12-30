@@ -189,6 +189,31 @@ impl Desktop for Slow {
 
 /// Otherwise the benchmark would measure something slower than what people use.
 #[test]
+fn another_ai_can_be_measured_than_the_one_in_the_settings() {
+    let chosen = AiChoice {
+        provider: "Anthropic".into(),
+        address: Some("https://ai.example/v1".into()),
+        model: "small".into(),
+    };
+    let settings = Settings {
+        ai: Some(chosen.clone()),
+        ..Settings::default()
+    };
+    let with = |wanted: Option<&str>| {
+        let settings = with_wanted_ai(settings.clone(), wanted.map(Into::into));
+        settings.ai.unwrap()
+    };
+    let wanted = with(Some("Claude Code/sonnet"));
+    let parts = (&*wanted.provider, &*wanted.model, wanted.address);
+    assert_eq!(parts, ("Claude Code", "sonnet", None));
+    // The model of a router has a line in its name, too.
+    assert_eq!(with(Some("OpenRouter/maker/model")).model, "maker/model");
+    for nothing in [None, Some(""), Some("Codex")] {
+        assert_eq!(with(nothing), chosen);
+    }
+}
+
+#[test]
 fn a_look_at_the_front_window_stays_one() {
     let mut desktop = Acting {
         desktop: Box::new(Slow),

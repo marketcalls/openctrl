@@ -1,12 +1,16 @@
 //! The AI services and the coding agents that a person can connect.
 
+use crate::engine::Then;
 use openctrl_core::ai::AiTrouble;
-use openctrl_core::settings::AiChoice;
+use openctrl_core::settings::{AiChoice, Settings};
+use openctrl_core::{Address, Itself, Wish, about_itself};
 use openctrl_drivers::{AgentKind, KNOWN, Known, NotReady, Offer, OwnAgent, Provider};
 use openctrl_ui::{Connected, Connecting, KnownAgent, Model, NotConnected, Service, ServiceAt};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::mpsc::channel;
+use std::sync::{Arc, Condvar, Mutex, PoisonError};
+use std::time::Duration;
 
 /// Where keys are kept.
 pub trait Keys {
@@ -58,9 +62,108 @@ pub fn known(is_here: impl Fn(AgentKind) -> bool) -> Vec<Service> {
     agents.chain(KNOWN.iter().map(service)).collect()
 }
 
+/// Which agents are on this computer. Whoever looks goes through folders that can be slow to answer, for example on another
+/// computer, and no window waits for that.
+#[derive(Clone, Default)]
+pub struct Here(Arc<(Mutex<Option<Vec<AgentKind>>>, Condvar)>);
+
+/// Usually it is known long before anybody asks.
+const UNTIL_KNOWN: Duration = Duration::from_millis(150);
+
+impl Here {
+    pub fn look(&self, is_here: impl Fn(AgentKind) -> bool + Send + 'static) {
+        let here = self.0.clone();
+        // Without a thread, the order in the list is another one, and nothing else.
+        let _ = std::thread::Builder::new().spawn(move || {
+            let found = AgentKind::ALL.into_iter().filter(|kind| is_here(*kind));
+            let found = found.collect();
+            *here.0.lock().unwrap_or_else(PoisonError::into_inner) = Some(found);
+            here.1.notify_all();
+        });
+    }
+
+    /// As it was found last.
+    pub fn found(&self) -> Vec<AgentKind> {
+        let (found, told) = &*self.0;
+        let found = found.lock().unwrap_or_else(PoisonError::into_inner);
+        let found = told.wait_timeout_while(found, UNTIL_KNOWN, |found| found.is_none());
+        let (found, _) = found.unwrap_or_else(PoisonError::into_inner);
+        found.clone().unwrap_or_default()
+    }
+}
+
+/// Opens the page on which the person signs in to their agent. Blocks for a moment.
+pub fn sign_in(
+    program: Option<PathBuf>,
+    start: impl FnOnce(&Path) -> Result<String, String>,
+    visit: impl FnOnce(&Address, Then),
+) -> Result<(), String> {
+    let program = program.ok_or("It is not on this computer any more.")?;
+    let page = start(&program)?;
+    let page = Address::read(&page).and_then(Result::ok);
+    let page = page.ok_or("Its page for this has an odd address.")?;
+    let (tell, opened) = channel();
+    let then = move |done| {
+        let _ = tell.send(done);
+    };
+    visit(&page, Box::new(then));
+    // A browser that is slow to start is no trouble.
+    opened.recv_timeout(UNTIL_OPEN).unwrap_or(Ok(()))
+}
+
+const UNTIL_OPEN: Duration = Duration::from_secs(2);
+
 /// The person's own agent, if they chose one. A service with an address is never one, whatever it is called.
 pub fn agent(name: &str, address: Option<&str>) -> Option<AgentKind> {
     AgentKind::named(name).filter(|_| address.is_none())
+}
+
+/// What a person says about the AI that openctrl uses.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum AboutAi {
+    /// The name of a service or an agent.
+    Use(String),
+    Which,
+}
+
+/// What people call them besides.
+const ALSO: [(&str, AgentKind); 2] = [
+    ("Claude", AgentKind::ClaudeCode),
+    ("ChatGPT", AgentKind::Codex),
+];
+
+/// Nothing if the words are about something else.
+pub fn about_ai(wish: &Wish) -> Option<AboutAi> {
+    let all = AgentKind::ALL.into_iter().map(AgentKind::name);
+    let all: Vec<_> = all.chain(KNOWN.iter().map(|known| known.name)).collect();
+    let place = |name: &str| all.iter().position(|it| *it == name);
+    let also = ALSO
+        .iter()
+        .filter_map(|(name, kind)| Some((*name, place(kind.name())?)));
+    let names = all.iter().enumerate().map(|(place, name)| (*name, place));
+    let names: Vec<_> = names.chain(also).collect();
+    Some(match about_itself(wish, &names)? {
+        Itself::ThinkWith(place) => AboutAi::Use(all[place].into()),
+        Itself::WhichAi => AboutAi::Which,
+    })
+}
+
+/// The model that the person used there before, if it is still offered. Otherwise the first one.
+pub fn choice(name: &str, settings: &Settings, offered: &Connected) -> Option<AiChoice> {
+    let mut before = settings.ai.iter().chain(&settings.ais_before);
+    let before = before.find(|it| it.provider == name && it.address.is_none());
+    let models = &offered.models;
+    let is_there =
+        |it: &&AiChoice| models.is_empty() || models.iter().any(|model| model.id == it.model);
+    if let Some(before) = before.filter(is_there) {
+        return Some(before.clone());
+    }
+    let first = models.iter().find(|model| model.first);
+    Some(AiChoice {
+        provider: name.into(),
+        address: None,
+        model: first.or(models.first())?.id.clone(),
+    })
 }
 
 /// Where the agents work. Nothing of the person is in there.
@@ -513,6 +616,108 @@ pub mod tests {
         // Otherwise a server could be asked with somebody's plan, or the other way round.
         assert_eq!(agent("Codex", Some("http://localhost:9000/v1")), None);
         assert_eq!(agent("Anthropic", None), None);
+    }
+
+    #[test]
+    fn the_window_does_not_wait_for_a_slow_folder() {
+        let here = Here::default();
+        let (go_on, waits) = channel::<()>();
+        let waits = Mutex::new(waits);
+        here.look(move |kind| {
+            let _ = waits.lock().unwrap().recv();
+            kind == AgentKind::Codex
+        });
+        let begin = std::time::Instant::now();
+        assert_eq!(here.found(), []);
+        assert!(begin.elapsed() < Duration::from_secs(5));
+        drop(go_on);
+        let end = begin + Duration::from_secs(20);
+        while here.found().is_empty() && std::time::Instant::now() < end {}
+        assert_eq!(here.found(), [AgentKind::Codex]);
+        // What was found last counts until somebody has looked again.
+        here.look(|_| {
+            std::thread::sleep(Duration::from_millis(400));
+            true
+        });
+        assert_eq!(here.found(), [AgentKind::Codex]);
+    }
+
+    #[test]
+    fn a_sign_in_opens_its_page_as_it_is() {
+        let page = "https://auth.example.com/authorize?a=http%3A%2F%2F127.0.0.1%3A1455%2Fback&b=c+d%20e&state=x_-y";
+        let program = || Some(PathBuf::from("codex"));
+        let opened = std::cell::RefCell::new(vec![]);
+        let with = |page: &str, done: Result<(), String>| {
+            let start = |_: &Path| Ok(page.to_string());
+            sign_in(program(), start, |page, then| {
+                opened.borrow_mut().push(page.as_str().to_string());
+                then(done);
+            })
+        };
+        assert_eq!(with(page, Ok(())), Ok(()));
+        assert_eq!(*opened.borrow(), [page]);
+        let no_browser = with(page, Err("There is no browser.".into()));
+        assert_eq!(no_browser, Err("There is no browser.".into()));
+        assert!(with("tel:123", Ok(())).unwrap_err().contains("odd address"));
+        assert_eq!(opened.borrow().len(), 2);
+        let nothing = |_: &Address, _: Then| panic!("it opens something");
+        let failed = sign_in(program(), |_| Err("No.".into()), nothing);
+        assert_eq!(failed, Err("No.".into()));
+        assert!(sign_in(None, |_| Ok(page.into()), nothing).is_err());
+    }
+
+    #[test]
+    fn an_ai_is_chosen_by_voice() {
+        let meant = |words: &str| about_ai(&Wish::spoken(words, None));
+        for (words, name) in [
+            ("Use Claude Code.", "Claude Code"),
+            ("Use cloud code.", "Claude Code"),
+            ("Use ChatGPT.", "Codex"),
+            ("Think with Anthropic.", "Anthropic"),
+            ("Use open router.", "OpenRouter"),
+        ] {
+            assert_eq!(meant(words), Some(AboutAi::Use(name.into())), "{words}");
+        }
+        assert_eq!(meant("Which AI are you using?"), Some(AboutAi::Which));
+        assert_eq!(meant("Use the calculator."), None);
+        // No name is so close to another one that nobody knows which one is meant.
+        for name in known(|_| true) {
+            let words = format!("use {}", name.name);
+            assert_eq!(about_ai(&words.into()), Some(AboutAi::Use(name.name)));
+        }
+    }
+
+    /// A key costs money, and another model can cost forty times as much.
+    #[test]
+    fn whoever_goes_back_gets_the_model_from_before() {
+        let ai = |provider: &str, model: &str| AiChoice {
+            provider: provider.into(),
+            address: None,
+            model: model.into(),
+        };
+        let offered = |ids: &[&str]| Connected {
+            models: ids
+                .iter()
+                .map(|id| Model {
+                    first: *id == "newest",
+                    ..listed(offer(id))
+                })
+                .collect(),
+            has_key: true,
+        };
+        let mut settings = Settings::default();
+        let all = offered(&["old", "newest", "small"]);
+        let first = choice("Anthropic", &settings, &all);
+        assert_eq!(first, Some(ai("Anthropic", "newest")));
+        settings.think_with(ai("Anthropic", "small"));
+        settings.think_with(ai("Codex", "any"));
+        let back = choice("Anthropic", &settings, &all);
+        assert_eq!(back, Some(ai("Anthropic", "small")));
+        let gone = choice("Anthropic", &settings, &offered(&["newest"]));
+        assert_eq!(gone, Some(ai("Anthropic", "newest")));
+        let silent = choice("Anthropic", &settings, &offered(&[]));
+        assert_eq!(silent, Some(ai("Anthropic", "small")));
+        assert_eq!(choice("OpenAI", &settings, &offered(&[])), None);
     }
 
     #[test]

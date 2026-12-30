@@ -1,55 +1,58 @@
-//! The sign-in of an agent, which its own program does in the browser.
+//! The sign-in of an agent. Its own program makes the page and hears when the person is done. openctrl opens that page, and sees
+//! nothing of what happens there.
 
-use super::pool::{begin, end_all};
-use std::process::{Child, Command, Stdio};
-use std::sync::{Mutex, MutexGuard, PoisonError};
+use super::codex;
+use super::pool::Running;
+use std::process::Command;
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
+use std::sync::{Mutex, PoisonError};
 use std::thread;
 use std::time::{Duration, Instant};
 
 /// Whoever has not done it by then has closed the page.
 const LIMIT: Duration = Duration::from_secs(15 * 60);
-const LOOK: Duration = Duration::from_millis(500);
+const LOOK: Duration = Duration::from_millis(200);
+/// Until there is a page.
+const PATIENCE: Duration = Duration::from_secs(20);
 
 /// Never two at a time. The second would find the line taken on which the browser answers the first.
-static NOW: Mutex<Option<Child>> = Mutex::new(None);
+/// The one that waits ends as soon as this is gone.
+static NOW: Mutex<Option<Sender<()>>> = Mutex::new(None);
 
-fn now() -> MutexGuard<'static, Option<Child>> {
-    NOW.lock().unwrap_or_else(PoisonError::into_inner)
+/// The address of the page.
+pub(super) fn start(command: Command) -> Result<String, String> {
+    let mut now = NOW.lock().unwrap_or_else(PoisonError::into_inner);
+    *now = None;
+    let running = codex::sign_in(command)?;
+    let page = page(&running)?;
+    let (goes_on, is_over) = channel();
+    thread::Builder::new()
+        .spawn(move || wait_for(&running, &is_over))
+        .map_err(|error| error.to_string())?;
+    *now = Some(goes_on);
+    Ok(page)
 }
 
-pub(super) fn start(mut command: Command) -> std::io::Result<()> {
-    command
-        .arg("login")
-        .stdin(Stdio::null())
-        .stdout(Stdio::null());
-    let mut now = now();
-    if let Some(mut before) = now.take() {
-        end_all(&mut before);
+fn page(running: &Running) -> Result<String, String> {
+    let end = Instant::now() + PATIENCE;
+    while let Some(rest) = end.checked_duration_since(Instant::now())
+        && let Ok(line) = running.lines.recv_timeout(rest)
+    {
+        if let Some(page) = codex::page(&line) {
+            return page;
+        }
     }
-    let child = begin(command)?;
-    let number = child.id();
-    *now = Some(child);
-    drop(now);
-    thread::Builder::new().spawn(move || wait_for(number))?;
-    Ok(())
+    Err("it did not answer".into())
 }
 
-fn wait_for(number: u32) {
+/// The program has to run until the browser has told it that the person is done.
+fn wait_for(running: &Running, is_over: &Receiver<()>) {
     let begin = Instant::now();
-    loop {
-        thread::sleep(LOOK);
-        let mut now = now();
-        let Some(child) = now.as_mut().filter(|child| child.id() == number) else {
-            return; // another one took its place
-        };
-        let is_over = !matches!(child.try_wait(), Ok(None));
-        if !is_over && begin.elapsed() < LIMIT {
-            continue;
+    while begin.elapsed() < LIMIT && is_over.try_recv() == Err(TryRecvError::Empty) {
+        match running.lines.recv_timeout(LOOK) {
+            Ok(line) if codex::is_signed_in(&line) => return,
+            Ok(_) | Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return,
         }
-        if !is_over {
-            end_all(child);
-        }
-        *now = None;
-        return;
     }
 }

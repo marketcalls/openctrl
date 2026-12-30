@@ -6,7 +6,7 @@ use crate::services::{self, LastAgent, Store};
 use crate::speech_page::{self, SpeechPage};
 use openctrl_core::settings::{AiChoice, Settings};
 use openctrl_desktop::permissions;
-use openctrl_drivers::Provider;
+use openctrl_drivers::{AgentKind, Provider};
 use openctrl_ui::{
     Connecting, Costs, Home, KnownAgent, KnownApp, Permission, SavedTask, Service, ServiceAt,
     SpeechNow,
@@ -35,6 +35,7 @@ pub struct FileHome<C> {
     computer: C,
     last_agent: LastAgent,
     speech: SpeechPage,
+    agents: services::Here,
 }
 
 const FILE: &str = "settings.json";
@@ -49,12 +50,15 @@ impl<C: Computer> FileHome<C> {
         last_agent: LastAgent,
         speech: SpeechPage,
     ) -> FileHome<C> {
+        let agents = services::Here::default();
+        agents.look(is_here);
         FileHome {
             folder,
             unread: Cell::new(false),
             computer,
             last_agent,
             speech,
+            agents,
         }
     }
 }
@@ -146,6 +150,15 @@ pub fn allow(folder: &Path, place: &str) {
     }
 }
 
+/// The person said that openctrl should use this AI from now on.
+pub fn think_with(folder: &Path, ai: AiChoice) -> io::Result<()> {
+    let unreadable = || io::Error::other("the settings cannot be read");
+    let mut settings = look(folder).ok_or_else(unreadable)?;
+    settings.think_with(ai);
+    settings.ai_asked = true;
+    write(folder, &settings)
+}
+
 fn write(folder: &Path, settings: &Settings) -> io::Result<()> {
     replace(&folder.join(FILE), &settings.write())
 }
@@ -231,7 +244,10 @@ impl<C: Computer> Home for FileHome<C> {
     }
 
     fn services(&self) -> Vec<Service> {
-        services::known(|kind| kind.find().is_some())
+        let found = self.agents.found();
+        // For the next time. Somebody may have installed one.
+        self.agents.look(is_here);
+        services::known(|kind| found.contains(&kind))
     }
 
     fn connect(
@@ -247,11 +263,14 @@ impl<C: Computer> Home for FileHome<C> {
         Box::new(move || services::connect(&to, key, &Store, &Provider::offers))
     }
 
-    fn sign_in(&self, to: &ServiceAt) -> Result<(), String> {
+    fn sign_in(&self, to: &ServiceAt) -> Box<dyn FnOnce() -> Result<(), String> + Send> {
         let kind = services::agent(&to.name, to.address.as_deref());
-        let program = kind.and_then(|kind| Some((kind, kind.find()?)));
-        let (kind, program) = program.ok_or("It is not on this computer any more.")?;
-        kind.sign_in(&program, &services::agents_folder(&self.folder))
+        let folder = services::agents_folder(&self.folder);
+        Box::new(move || {
+            let kind = kind.ok_or("Nobody signs in to this with a page.")?;
+            let start = |program: &Path| kind.sign_in(program, &folder);
+            services::sign_in(kind.find(), start, openctrl_desktop::apps::visit)
+        })
     }
 
     fn forget_key(&self, of: &ServiceAt) -> Result<(), String> {
@@ -327,6 +346,10 @@ impl<C: Computer> Home for FileHome<C> {
             self.computer.ask_for(place);
         }
     }
+}
+
+fn is_here(kind: AgentKind) -> bool {
+    kind.find().is_some()
 }
 
 /// In the list of what a person has to allow.
@@ -451,6 +474,32 @@ mod tests {
         assert_eq!(read(&folder.0), (dark(), None));
         let files: Vec<_> = fs::read_dir(&folder.0).unwrap().collect();
         assert_eq!(files.len(), 1, "nothing else stays behind");
+    }
+
+    #[test]
+    fn the_ai_that_was_chosen_by_voice_is_kept_with_everything_else() {
+        let folder = Folder::new("by-voice");
+        let ai = |provider: &str| AiChoice {
+            provider: provider.into(),
+            address: None,
+            model: "small".into(),
+        };
+        let before = Settings {
+            asks: false,
+            ai: Some(ai("One")),
+            ..Settings::default()
+        };
+        write(&folder.0, &before).unwrap();
+        think_with(&folder.0, ai("Two")).unwrap();
+        let after = look(&folder.0).unwrap();
+        assert_eq!(
+            (after.ai, after.ais_before),
+            (Some(ai("Two")), vec![ai("One")])
+        );
+        assert!(after.ai_asked && !after.asks);
+        // What cannot be read is not replaced.
+        fs::write(folder.0.join(FILE), "{ broken").unwrap();
+        assert!(think_with(&folder.0, ai("Two")).is_err());
     }
 
     #[test]

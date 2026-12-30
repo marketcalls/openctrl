@@ -11,7 +11,7 @@ use std::process::Command;
 use std::time::{Duration, Instant};
 
 /// For everything that is started: it reads lines, writes lines, and keeps nothing.
-const ALWAYS: [&str; 7] = [
+const ALWAYS: [&str; 10] = [
     "--print",
     "--verbose",
     "--input-format=stream-json",
@@ -19,7 +19,13 @@ const ALWAYS: [&str; 7] = [
     "--include-partial-messages",
     "--no-session-persistence",
     "--strict-mcp-config",
+    // No settings and no commands of the person. They are for their projects, and some of them start programs.
+    "--setting-sources",
+    "",
+    "--disable-slash-commands",
 ];
+/// With one of these, it would leave the plan alone and use the key, which costs money.
+const KEYS: [&str; 2] = ["ANTHROPIC_API_KEY", "ANTHROPIC_AUTH_TOKEN"];
 /// If its service is overloaded and does not say for how long.
 const A_PAUSE: Duration = Duration::from_secs(5);
 /// It tries again by itself, and says nothing to the person while it does.
@@ -27,17 +33,19 @@ const TRIES: u64 = 2;
 
 pub(super) fn start(mut command: Command, how: &How, folder: &Path) -> Result<Running, String> {
     let rules = home::text_file(folder, &how.rules)?;
-    command
-        .args(ALWAYS)
-        // No tools, no settings and no commands of the person. They are for their projects, not for this.
-        .args(["--tools", ""])
-        .args(["--setting-sources", ""])
-        .arg("--disable-slash-commands")
+    always(&mut command)
         .arg("--system-prompt-file")
         .arg(rules)
         .args(["--model", &how.model])
         .args(["--effort", effort(how.thought)]);
     Running::start(command, ClaudeCode, vec![])
+}
+
+pub(super) fn always(command: &mut Command) -> &mut Command {
+    for key in KEYS {
+        command.env_remove(key);
+    }
+    command.args(ALWAYS).args(["--tools", ""])
 }
 
 pub(super) struct ClaudeCode;
@@ -98,12 +106,15 @@ pub(super) fn hear(line: &Value) -> Heard {
         },
         // At the start it tells what it has. A rule of a company could still have given it something.
         Some("system") if line["subtype"] == "init" => {
+            let kind = AgentKind::ClaudeCode;
             let is_empty = |what: &str| line[what].as_array().is_some_and(Vec::is_empty);
-            match is_empty("tools") && is_empty("mcp_servers") {
-                true => Heard::Nothing,
-                false => Heard::Trouble(AiTrouble::WrongChoice(
-                    AgentKind::ClaudeCode.keeps_its_tools(),
-                )),
+            let has_a_key = line["apiKeySource"].as_str().is_some_and(|it| it != "none");
+            if !is_empty("tools") || !is_empty("mcp_servers") {
+                return Heard::Trouble(AiTrouble::WrongChoice(kind.keeps_its_tools()));
+            }
+            match has_a_key {
+                true => Heard::Trouble(AiTrouble::WrongChoice(kind.pays_by_use())),
+                false => Heard::Nothing,
             }
         }
         Some("system") if line["subtype"] == "api_retry" => {
@@ -189,7 +200,7 @@ fn trouble(error: &str, words: &str) -> AiTrouble {
 
 /// The models, and whether somebody is signed in.
 pub(super) fn offers(mut command: Command) -> Result<Vec<Offer>, NotReady> {
-    command.args(ALWAYS).args(["--tools", ""]);
+    always(&mut command);
     let ask = json!({
         "type": "control_request",
         "request_id": "models",
@@ -212,8 +223,14 @@ pub(super) fn offers(mut command: Command) -> Result<Vec<Offer>, NotReady> {
 const FIRST: [&str; 4] = ["sonnet", "haiku", "opus", "fable"];
 
 pub(super) fn about(answer: &Value) -> Result<Vec<Offer>, NotReady> {
-    let account = answer["account"].as_object();
-    if account.is_none_or(|account| account.is_empty()) {
+    let account = &answer["account"];
+    let says = |what: &str| account[what].as_str().filter(|it| !it.is_empty());
+    let has = |what: &str| says(what).is_some_and(|it| it != "none");
+    if has("apiKeySource") || says("apiProvider").is_some_and(|it| it != "firstParty") {
+        return Err(NotReady::Failed(AgentKind::ClaudeCode.pays_by_use()));
+    }
+    // It also tells something about an account when nobody is signed in.
+    if !has("subscriptionType") && !has("tokenSource") {
         return Err(NotReady::NotSignedIn);
     }
     let models = answer["models"].as_array().into_iter().flatten();

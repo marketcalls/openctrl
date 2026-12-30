@@ -679,6 +679,18 @@ fn an_agent_that_keeps_its_tools_is_not_used() {
         let refused = |it: &Heard| matches!(it, Heard::Trouble(AiTrouble::WrongChoice(why)) if why.contains("Update Codex"));
         assert!(heard.iter().any(refused), "{heard:?}");
     }
+    let server = |status: &str| {
+        let params = json!({"name": "notes", "status": status});
+        AgentKind::Codex
+            .hear(&json!({"method": "mcpServer/startupStatus/updated", "params": params}))
+    };
+    for status in ["starting", "ready"] {
+        let kept = server(status);
+        assert!(
+            matches!(kept, Heard::Trouble(AiTrouble::WrongChoice(why)) if why.contains("Update Codex"))
+        );
+    }
+    assert_eq!(server("failed"), Heard::Nothing);
     let claude = |tools: Value, servers: Value| {
         let line =
             json!({"type": "system", "subtype": "init", "tools": tools, "mcp_servers": servers});
@@ -725,6 +737,11 @@ fn a_program_is_started_asked_and_ended_with_everything_that_it_started() {
         first.contains("/empty ") && first.contains("--tools  "),
         "{first}"
     );
+    // What the person has set there can start programs, and is for their projects.
+    assert!(
+        first.contains("--setting-sources  --disable-slash-commands"),
+        "{first}"
+    );
     assert!(
         first.contains("--model a-model") && first.contains("--effort low"),
         "{first}"
@@ -741,34 +758,64 @@ fn is_alive(number: &str) -> bool {
     look.args(["-p", number]).output().unwrap().status.success()
 }
 
-/// Its own program does that, in the browser. openctrl only starts it.
+/// Its own program does that, in the browser. openctrl only opens the page, and nothing that the person sees ends with the program.
 #[cfg(unix)]
 #[test]
 fn only_codex_lets_openctrl_start_its_sign_in() {
     use std::os::unix::fs::PermissionsExt;
     let folder = Folder::new("sign-in");
     let program = folder.0.join("codex");
-    let script = "#!/bin/sh\ncd \"$(dirname \"$0\")\"\necho \"$@\" >> called\n";
+    let script = "#!/bin/sh\ncd \"$(dirname \"$0\")\"\necho \"$@\" >> called\necho $$ >> waits\nwhile read -r line; do\n\
+                  echo \"$line\" >> asked\ncase \"$line\" in *account/login/start*) cat answer;; esac\ndone\n";
     std::fs::write(&program, script).unwrap();
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).unwrap();
-    let called = || std::fs::read_to_string(folder.0.join("called")).unwrap_or_default();
+    let read = |name: &str| std::fs::read_to_string(folder.0.join(name)).unwrap_or_default();
+    let answers = |lines: &[Value]| {
+        let lines: Vec<String> = lines.iter().map(|line| format!("{line}\n")).collect();
+        std::fs::write(folder.0.join("answer"), lines.concat()).unwrap();
+    };
+    let page = |address: &str| json!({"id": 8, "result": {"type": "chatgpt", "loginId": "the-first", "authUrl": address}});
+    let last = || read("waits").lines().last().unwrap().to_string();
     let refused = AgentKind::ClaudeCode.sign_in(&program, &folder.0);
     assert!(refused.unwrap_err().contains("sign in there"));
-    assert_eq!(AgentKind::Codex.sign_in(&program, &folder.0), Ok(()));
-    assert!(wait_until(|| called() == "login\n"), "{:?}", called());
+
+    let address = "https://auth.openai.com/oauth/authorize?a=b";
+    let sign_in = || AgentKind::Codex.sign_in(&program, &folder.0);
+    answers(&[page(address)]);
+    assert_eq!(sign_in(), Ok(address.into()));
+    assert_eq!(read("called"), "app-server -c notify=[]\n");
+    assert!(read("asked").contains(r#""type":"chatgpt""#));
+    let first = last();
+    assert!(is_alive(&first), "nobody hears when the person is done");
     // Whoever presses again gets a new page, and the first one is over.
-    let script = "#!/bin/sh\ncd \"$(dirname \"$0\")\"\necho $$ >> waits\nsleep 60\n";
-    std::fs::write(&program, script).unwrap();
-    let waits = || std::fs::read_to_string(folder.0.join("waits")).unwrap_or_default();
-    AgentKind::Codex.sign_in(&program, &folder.0).unwrap();
-    assert!(wait_until(|| waits().lines().count() == 1));
-    let first = waits().trim().to_string();
-    AgentKind::Codex.sign_in(&program, &folder.0).unwrap();
+    assert_eq!(sign_in(), Ok(address.into()));
     assert!(wait_until(|| !is_alive(&first)), "{first} still waits");
-    assert!(wait_until(|| waits().lines().count() == 2));
+    let cancelled = || read("asked").contains(r#"{"loginId":"the-first"}"#);
+    assert!(wait_until(cancelled), "{}", read("asked"));
+
+    // It ends when the person is done.
+    answers(&[
+        page(address),
+        json!({"method": "account/login/completed", "params": {"success": true}}),
+    ]);
+    assert_eq!(sign_in(), Ok(address.into()));
+    let done = last();
+    assert!(wait_until(|| !is_alive(&done)), "{done} still waits");
+
+    for foreign in [
+        "https://example.com/oauth/authorize",
+        concat!("https://auth.openai.com", "@example.com/oauth"),
+        "https://auth.openai.com.example.com/oauth",
+        "http://auth.openai.com/oauth",
+        "",
+    ] {
+        answers(&[page(foreign)]);
+        let why = sign_in().unwrap_err();
+        assert!(why.contains("it gave no page"), "{foreign}: {why}");
+    }
+    let foreign = last();
+    assert!(wait_until(|| !is_alive(&foreign)), "{foreign} still waits");
     let gone = AgentKind::Codex.sign_in(&folder.0.join("nothing"), &folder.0);
-    let second = waits().lines().last().unwrap().to_string();
-    assert!(wait_until(|| !is_alive(&second)), "{second} still waits");
     assert!(gone.unwrap_err().contains("could not start its sign-in"));
     for kind in AgentKind::ALL {
         assert_eq!(kind.starts_sign_in(), kind == AgentKind::Codex);
@@ -918,9 +965,18 @@ fn the_models_of_the_plan_are_offered() {
             .all(|offer| offer.sees == Some(true) && offer.price.is_none())
     );
     assert_eq!(ids(offers), ["sonnet", "haiku", "opus", "old"]);
-    for nobody in [json!({"models": []}), json!({"account": {}, "models": []})] {
-        assert_eq!(claude_code::about(&nobody), Err(NotReady::NotSignedIn));
+    let account = |account: Value| claude_code::about(&json!({"account": account, "models": []}));
+    for nobody in [
+        Value::Null,
+        json!({}),
+        json!({"tokenSource": "none", "apiProvider": "firstParty"}),
+        json!({"subscriptionType": "", "apiKeySource": "none"}),
+    ] {
+        assert_eq!(account(nobody), Err(NotReady::NotSignedIn));
     }
+    let plan = json!({"subscriptionType": "A plan", "apiProvider": "firstParty"});
+    assert_eq!(account(plan), Ok(vec![]));
+    assert_eq!(account(json!({"tokenSource": "A_TOKEN"})), Ok(vec![]));
     let list = json!([
         {"id": "a", "displayName": "A", "inputModalities": ["text", "image"]},
         {"id": "b", "inputModalities": ["text"]},
@@ -929,6 +985,84 @@ fn the_models_of_the_plan_are_offered() {
     let offers = codex::models(&list);
     assert_eq!((offers[0].sees, offers[1].sees), (Some(true), Some(false)));
     assert_eq!(ids(offers), ["a", "b"]);
+}
+
+/// It has a list of models for nobody too, and that must not look as if somebody were signed in.
+#[test]
+fn codex_is_asked_for_its_models_only_after_its_account() {
+    let account = |account: Value| json!({"id": 4, "result": {"account": account}});
+    let plan = account(json!({"type": "chatgpt", "planType": "plus"}));
+    let sent = codex::Asks.answer(&plan).expect("it asks for the models");
+    assert_eq!(sent["method"], "model/list");
+    assert_eq!(codex::offered(&plan), None);
+    let nobody = account(Value::Null);
+    assert_eq!(codex::Asks.answer(&nobody), None);
+    assert_eq!(codex::offered(&nobody), Some(Err(NotReady::NotSignedIn)));
+    let list = json!({"id": 5, "result": {"data": [{"id": "a"}]}});
+    assert_eq!(codex::offered(&list).unwrap().unwrap()[0].id, "a");
+    for broken in [
+        json!({"id": 4, "error": {"message": "no"}}),
+        json!({"id": 5, "error": {"message": "no"}}),
+    ] {
+        assert!(matches!(
+            codex::offered(&broken),
+            Some(Err(NotReady::Failed(_)))
+        ));
+        assert_eq!(codex::Asks.answer(&broken), None);
+    }
+    assert_eq!(codex::offered(&json!({"id": 1, "result": {}})), None);
+}
+
+/// There is no limit for a day with an agent, because its plan pays. So nothing else may pay.
+#[test]
+fn an_agent_that_costs_money_for_every_use_is_not_used() {
+    let mut command = std::process::Command::new("claude");
+    claude_code::always(&mut command);
+    let removed: Vec<_> = command.get_envs().filter(|it| it.1.is_none()).collect();
+    assert_eq!(removed.len(), 2, "{removed:?}");
+    let claude = |account: Value| {
+        claude_code::about(&json!({"account": account, "models": []})).unwrap_err()
+    };
+    let codex = |kind: &str| {
+        let line = json!({"id": 4, "result": {"account": {"type": kind}}});
+        let Heard::Trouble(AiTrouble::WrongChoice(why)) = AgentKind::Codex.hear(&line) else {
+            panic!("it is used")
+        };
+        assert_eq!(codex::Asks.answer(&line), None);
+        assert_eq!(
+            codex::offered(&line),
+            Some(Err(NotReady::Failed(why.clone())))
+        );
+        why
+    };
+    for why in [
+        claude(json!({"apiKeySource": "a key", "tokenSource": "none"})),
+        claude(json!({"apiKeySource": "a key", "subscriptionType": "A plan"})),
+        claude(json!({"apiProvider": "somewhere", "subscriptionType": "A plan"})),
+    ] {
+        let NotReady::Failed(why) = why else {
+            panic!("it only says that nobody is signed in")
+        };
+        assert!(why.contains("choose Anthropic in the settings"), "{why}");
+    }
+    assert!(codex("apiKey").contains("choose OpenAI in the settings"));
+    assert!(codex("amazonBedrock").contains("costs money for every use"));
+    let nobody = AgentKind::Codex.hear(&json!({"id": 4, "result": {"account": null}}));
+    assert!(
+        matches!(nobody, Heard::Trouble(AiTrouble::WrongChoice(why)) if why.contains("not signed in"))
+    );
+    let plan = json!({"id": 4, "result": {"account": {"type": "chatgpt"}}});
+    assert_eq!(AgentKind::Codex.hear(&plan), Heard::Nothing);
+    let init = |source: Value| {
+        let line = json!({"type": "system", "subtype": "init", "tools": [], "mcp_servers": [], "apiKeySource": source});
+        AgentKind::ClaudeCode.hear(&line)
+    };
+    assert_eq!(init(json!("none")), Heard::Nothing);
+    assert_eq!(init(Value::Null), Heard::Nothing);
+    let paid = init(json!("ANTHROPIC_API_KEY"));
+    assert!(
+        matches!(paid, Heard::Trouble(AiTrouble::WrongChoice(why)) if why.contains("every use"))
+    );
 }
 
 // On the disk

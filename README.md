@@ -29,7 +29,8 @@ An open-source desktop app for **macOS, Windows and Linux**, written entirely in
 ## Use the AI you already have
 
 - **Your own Claude Code or Codex.** openctrl thinks with it, on the plan you have. You enter no key and set nothing up. It only
-  thinks: its own tools stay off, and every click and key goes through the safety rules of openctrl.
+  thinks: its own tools stay off, and every click and key goes through the safety rules of openctrl. To change it, say "use
+  Claude Code" or "use Codex".
 - **The other way round,** ask in your coding agent, and it works the apps on your screen through openctrl. Connect it once in the
   settings.
 - **Any model from any provider** with your own API key, or a model that runs on your own computer, and ask in openctrl itself.
