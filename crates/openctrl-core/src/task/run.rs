@@ -17,7 +17,8 @@ use crate::privacy::{Masked, MaskedPicture};
 use crate::safety::{Gave, Verdict, asks_for_the_system, orders_to_pay, place_of};
 use crate::scene::{self, Scene, State};
 use crate::screen::{
-    Control, ControlId, Desktop, Look, Place, Running, Settled, Target, Trouble, Window, Word,
+    Control, ControlId, Desktop, Look, Place, Running, Settled, Target, Trouble, Window, WindowId,
+    Word,
 };
 use crate::spoken::joined;
 use std::ops::ControlFlow;
@@ -60,6 +61,8 @@ pub(super) struct Run<'w, 'a> {
     pub(super) expected: Option<Expected>,
     /// The person had the mouse or was asked something since the last look of a saved task.
     pub(super) waited: bool,
+    /// The window whose page did not tell its address in time.
+    gave_up_on: Option<WindowId>,
     /// Only a coding agent has one.
     pub(super) limit: Option<Limit>,
 }
@@ -101,6 +104,9 @@ const BREAK: ControlFlow<()> = ControlFlow::Break(());
 const PATIENCE: Duration = Duration::from_secs(60);
 /// How often to ask again whether the computer is locked.
 const STILL_LOCKED: Duration = Duration::from_secs(1);
+/// A browser that was just asked for its controls has told the address of its page within some seconds.
+const PAGE_COMES: Duration = Duration::from_millis(300);
+const MOST_LOOKS_FOR_A_PAGE: u32 = 10;
 
 /// The pauses between the tries of one request.
 #[derive(Default)]
@@ -212,6 +218,7 @@ impl<'w, 'a> Run<'w, 'a> {
             began: Instant::now(),
             expected: None,
             waited: false,
+            gave_up_on: None,
             limit: None,
         }
     }
@@ -942,9 +949,11 @@ impl<'w, 'a> Run<'w, 'a> {
         look: impl Fn(&mut dyn Desktop) -> Result<Look, Trouble>,
     ) -> Result<Seen, Outcome> {
         let mut tried = false;
+        let mut looks = 0;
         loop {
             self.hold()?;
             match look(&mut *self.worker.desktop) {
+                Ok(look) if self.waits_for_its_page(&look, &mut looks) => {}
                 // A person left it open. See `local::without_menu`.
                 Ok(look) if !look.menu.is_empty() && !tried => {
                     tried = true;
@@ -975,6 +984,23 @@ impl<'w, 'a> Run<'w, 'a> {
         }
     }
 
+    /// Waits a moment if the page in front has not told its address yet. Each window gets this time only once, or a page that
+    /// never tells it would hold up every step.
+    fn waits_for_its_page(&mut self, look: &Look, looks: &mut u32) -> bool {
+        let window = look.window.as_ref().filter(|it| has_no_address(it));
+        let late = window.map(|it| it.id);
+        if late.is_none() || late == self.gave_up_on {
+            return false;
+        }
+        if *looks == MOST_LOOKS_FOR_A_PAGE {
+            self.gave_up_on = late;
+            return false;
+        }
+        *looks += 1;
+        self.wait(words::PAGE_IS_LATE.into(), PAGE_COMES);
+        true
+    }
+
     fn close_menu(&mut self, look: &Look) -> Result<(), Outcome> {
         let mut hands = Hands {
             desktop: &mut *self.worker.desktop,
@@ -996,6 +1022,7 @@ impl<'w, 'a> Run<'w, 'a> {
     fn without_private(&self, mut look: Look) -> Seen {
         let front = self.private(&look.front, look.window.as_ref());
         let is_of_the_system = asks_for_the_system(&look.front.id);
+        let is_without_address = look.window.as_ref().is_some_and(has_no_address);
         look.menu.clear();
         look.others
             .retain(|w| self.private(&w.app, Some(w)).is_none());
@@ -1030,6 +1057,7 @@ impl<'w, 'a> Run<'w, 'a> {
             look,
             hidden: front.map(|why| match is_of_the_system {
                 true => Hidden::Asks(why),
+                false if is_without_address => Hidden::NoAddress,
                 false => Hidden::Private(why),
             }),
             at: Some(Instant::now()),
@@ -1049,8 +1077,8 @@ impl<'w, 'a> Run<'w, 'a> {
 
     /// If the rules would not even let openctrl go to this window, the AI must not see it either.
     pub(super) fn private(&self, app: &Running, window: Option<&Window>) -> Option<String> {
-        if window.is_some_and(|w| matches!(w.address, Some(Err(_)))) {
-            return Some("The address of the page in front cannot be read.".into());
+        if window.is_some_and(has_no_address) {
+            return Some(words::NO_ADDRESS.into());
         }
         let action = Action::FocusWindow(window.map(|w| w.id).unwrap_or_default());
         let target = Target {
@@ -1063,6 +1091,11 @@ impl<'w, 'a> Run<'w, 'a> {
             Verdict::Go(_) | Verdict::Ask(_) => None,
         }
     }
+}
+
+/// A browser whose page can be any.
+fn has_no_address(window: &Window) -> bool {
+    matches!(window.address, Some(Err(_)))
 }
 
 const NOT_DONE: &str = "So this is not finished yet. Look at the screen as it is now and do what is missing. If nothing is \

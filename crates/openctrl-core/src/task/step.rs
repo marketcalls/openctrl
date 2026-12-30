@@ -746,7 +746,7 @@ impl Run<'_, '_> {
         let mut only_painted = is_drawn;
         let last = match seen.hidden {
             _ if copies_or_saves(action, &self.shown.look) => Last::Changed,
-            Some(Hidden::Unreadable(_) | Hidden::OutOfReach(_)) => Last::Unseen,
+            Some(Hidden::Unreadable(_) | Hidden::OutOfReach(_) | Hidden::NoAddress) => Last::Unseen,
             // No window shows how loud it is, and no control what is drawn or selected. The system said that it worked.
             _ if is_adjusted || is_drawn || is_selected || is_replaced => Last::Changed,
             _ if !seen.same_after(&self.memory.newest, action, &[]) => Last::Changed,

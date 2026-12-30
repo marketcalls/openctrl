@@ -324,6 +324,8 @@ pub(super) fn why(trouble: &Trouble) -> String {
 }
 
 pub(super) const LOCKED: &str = "The computer is locked.";
+pub(super) const NO_ADDRESS: &str = "The address of the page in front cannot be read.";
+pub(super) const PAGE_IS_LATE: &str = "Waiting for the page in front";
 const GONE: &str =
     "The control is not there any more, or it changed, or the newest list has no such number.";
 

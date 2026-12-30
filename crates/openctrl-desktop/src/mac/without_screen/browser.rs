@@ -338,6 +338,38 @@ fn a_browser_that_shows_nothing_is_waited_for_only_once() {
     std::fs::remove_dir_all(folder).unwrap();
 }
 
+/// Its page can have been closed, exchanged or put to sleep since it was asked. Without its address nothing works there.
+#[test]
+fn a_browser_whose_page_is_gone_is_asked_once_more_in_each_command() {
+    let (mut desk, folder) = sleeping_browser("gone");
+    desk.look();
+    next_command(&mut desk, &folder);
+    let page = desk.app.window.many("AXChildren").remove(0);
+    fake::set(&desk.app.window, "AXChildren", Value::Many(Vec::new()));
+    let once = ["set AXManualAccessibility"];
+    assert_eq!(address(&mut desk), Some(Err(Unreadable)));
+    assert_eq!(desk.sent(), once, "the first look does not wait");
+    let back = Value::Many(vec![page.clone()]);
+    fake::set(&page, "AXURL", fake::text("https://example.com/"));
+    fake::set_after(
+        Duration::from_millis(300),
+        &desk.app.window,
+        "AXChildren",
+        back,
+    );
+    let there = address(&mut desk);
+    assert_eq!(there, Some(Ok("https://example.com/".into())));
+    assert_eq!(desk.sent(), [once, once].concat());
+    fake::set(&desk.app.window, "AXChildren", Value::Many(Vec::new()));
+    let start = Instant::now();
+    for _ in 0..3 {
+        desk.look();
+    }
+    assert!(start.elapsed() < Duration::from_millis(900));
+    assert_eq!(desk.sent(), [once, once].concat(), "only once");
+    std::fs::remove_dir_all(folder).unwrap();
+}
+
 /// The newest one does not know the first switch, and obeys the second one only after two seconds.
 #[test]
 fn a_browser_that_takes_two_seconds_to_wake_up_is_waited_for() {

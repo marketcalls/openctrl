@@ -580,17 +580,56 @@ fn of_a_private_window_nothing_leaves_the_computer() {
     }
 }
 
-#[test]
-fn a_page_whose_address_cannot_be_read_is_private() {
+/// A browser with a page that has not told its address yet.
+fn a_late_page() -> Pane {
     let mut page = pane(5, "Browser", "A secret title", vec![text("A secret")]);
     page.window.address = Some(Err(Unreadable));
-    let mut stage = stage(vec![page], [says([press("A secret")])]);
+    page
+}
+
+#[test]
+fn nothing_is_shown_of_a_page_whose_address_cannot_be_read() {
+    let mut stage = stage(vec![a_late_page()], [says([press("A secret")])]);
     stage.play("what is this");
     let asked = stage.ai.asked.borrow().join("\n");
-    contains(&asked, "private");
     contains_not(&asked, "secret title");
     contains_not(&asked, "text \"A secret");
     assert_eq!(stage.inputs(), [""; 0]);
+}
+
+/// A browser that openctrl has just asked for its controls takes some seconds to list them.
+#[test]
+fn a_page_that_tells_its_address_a_little_later_is_waited_for() {
+    let mut stage = stage(vec![a_late_page()], [says([done("Read.")])]);
+    stage.after(3, Moment::Wait, |w| {
+        w.front_mut().window.address = Some(Ok("https://example.com/".into()));
+    });
+    stage.play("what is this");
+    contains(&stage.told_ai(0), "text \"A secret");
+}
+
+/// A page that never tells it would otherwise hold up every step.
+#[test]
+fn a_window_is_waited_for_only_once() {
+    let mut stage = stage(
+        vec![a_late_page()],
+        [says([press("Nowhere")]), says([done("No.")])],
+    );
+    stage.play("what is this");
+    let waits = stage.person.waits.len();
+    assert!((5..=10).contains(&waits), "{waits}");
+}
+
+/// The AI took such a page for a private window, told the person so and gave up. An address can still be opened.
+#[test]
+fn a_page_without_a_readable_address_is_not_called_private_and_the_ai_hears_what_still_works() {
+    let mut stage = stage(vec![a_late_page()], [says([done("No.")])]);
+    stage.play("search for a painting app");
+    let told = stage.told_ai(0);
+    contains_not(&told, "window in front is private");
+    contains(&told, "address of the page in front could not be read");
+    contains(&told, "This does not mean that it is private");
+    contains(&told, "open_url");
 }
 
 #[test]

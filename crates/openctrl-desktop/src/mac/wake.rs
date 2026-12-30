@@ -33,7 +33,17 @@ struct Switched {
 }
 
 /// One command, or whatever else reads the apps. While it lives, they stay awake.
-pub struct Wake(Arc<Awake>);
+pub struct Wake {
+    all: Arc<Awake>,
+    /// The apps whose page could not be found although they had been asked.
+    lost: Vec<Lost>,
+}
+
+struct Lost {
+    pid: u32,
+    /// Each command asks only once more. Some windows of a browser have no page at all, and that would hold up every look.
+    was_asked: bool,
+}
 
 /// The apps that are awake, for all commands together. The next one often comes a few seconds later, and to wake a browser again
 /// takes it up to four seconds.
@@ -82,25 +92,45 @@ impl Wake {
 
     fn of(awake: Arc<Awake>) -> Wake {
         lock(&awake.state).commands += 1;
-        Wake(awake)
+        Wake {
+            all: awake,
+            lost: Vec::new(),
+        }
     }
 
-    /// Asks this app for its controls if it needs that, and waits for them. Only the first time.
+    /// The page in front of this app cannot be found, so the next look asks for it once more.
+    pub fn has_no_page(&mut self, pid: u32) {
+        if self.lost.iter().all(|it| it.pid != pid) {
+            let was_asked = false;
+            self.lost.push(Lost { pid, was_asked });
+        }
+    }
+
+    fn asks_once_more(&mut self, pid: u32) -> bool {
+        let lost = self.lost.iter_mut().find(|it| it.pid == pid);
+        lost.is_some_and(|it| !std::mem::replace(&mut it.was_asked, true))
+    }
+
+    /// Asks this app for its controls if it needs that, and waits for them. Only the first time, or once its page is lost.
     pub fn app(&mut self, pid: u32, window: Option<&Element>) {
         let Some(started) = started(pid) else { return };
-        if lock(&self.0.state).seen.contains(&(pid, started)) {
+        let once_more = self.asks_once_more(pid);
+        if !once_more && lock(&self.all.state).seen.contains(&(pid, started)) {
             return;
         }
         let folder = program(pid).and_then(|it| app_of(&it));
         let is_asleep = folder.is_some_and(|it| is_web_based(&it));
-        if is_asleep && !self.wake(pid, started, window) {
+        if is_asleep && !self.wake(pid, started, window, once_more) {
             return;
         }
-        lock(&self.0.state).seen.push((pid, started));
+        let mut state = lock(&self.all.state);
+        if !state.seen.contains(&(pid, started)) {
+            state.seen.push((pid, started));
+        }
     }
 
     /// Gives back whether that is done for as long as the app runs.
-    fn wake(&self, pid: u32, started: u64, window: Option<&Element>) -> bool {
+    fn wake(&self, pid: u32, started: u64, window: Option<&Element>, again: bool) -> bool {
         let app = Element::app(pid);
         for (switch, limit) in SWITCHES.into_iter().zip(FIRST_LIST) {
             let switched = Switched {
@@ -109,12 +139,13 @@ impl Wake {
                 switch: switch.into(),
                 before: false,
             };
-            if !self.0.has(&switched) {
-                // Somebody else needs it, and can switch it off again at any time.
-                if app.flag(switch) == Some(true) || !self.0.note(switched) {
-                    return false;
-                }
-                // Some versions say that they do not know it and do it anyway, so only the page can tell.
+            // Somebody else needs it, and can switch it off again at any time.
+            let is_ours = self.all.has(&switched);
+            if !is_ours && (app.flag(switch) == Some(true) || !self.all.note(switched)) {
+                return false;
+            }
+            // Some versions say that they do not know it and do it anyway, so only the page can tell.
+            if !is_ours || again {
                 set(pid, switch, true);
             }
             if window.is_some_and(|it| wait_for_page(it, limit)) {
@@ -128,17 +159,17 @@ impl Wake {
 
 impl Drop for Wake {
     fn drop(&mut self) {
-        let mut state = lock(&self.0.state);
+        let mut state = lock(&self.all.state);
         state.commands -= 1;
         state.since = Some(Instant::now());
         if state.commands > 0 || state.switched.is_empty() || state.is_waiting {
             return;
         }
-        let awake = self.0.clone();
+        let awake = self.all.clone();
         let thread = thread::Builder::new().name("awake".into());
         state.is_waiting = thread.spawn(move || awake.wait_and_put_back()).is_ok();
         if !state.is_waiting {
-            self.0.put_back(&mut state);
+            self.all.put_back(&mut state);
         }
     }
 }

@@ -48,7 +48,7 @@ use openctrl_core::action::Action;
 use openctrl_core::safety::Approved;
 use openctrl_core::screen::{
     Control, ControlId, Desktop, InFront, Look, MenuItem, Picture, Place, Role, Running, Settled,
-    Signal, Target, Trouble, Window, Word,
+    Signal, Target, Trouble, Unreadable, Window, Word,
 };
 use picture::Shot;
 use pixels::Pixels;
@@ -233,6 +233,10 @@ impl Mac {
         let mut elements = Vec::new();
         if let Some(shown) = &front.window {
             let read = Mac::read(&shown.0, &front)?;
+            let address = self.windows.address(&front.app, shown, &read);
+            if address == Some(Err(Unreadable)) {
+                self.wake.has_no_page(front.app.pid);
+            }
             let (chosen, cut) = tree::choose(&read.nodes, MOST_CONTROLS);
             let notes = matching::notes(&read.nodes, &chosen);
             let controls = chosen
@@ -241,7 +245,7 @@ impl Mac {
             elements = controls.zip(notes).collect();
             self.typed.note(&read.elements, &read.nodes);
             look.window = Some(Window {
-                address: self.windows.address(&front.app, shown, &read),
+                address,
                 ..shown.1.clone()
             });
             look.controls = chosen.into_iter().map(|(_, control)| control).collect();
