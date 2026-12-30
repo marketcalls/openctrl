@@ -6,7 +6,7 @@ mod sketch;
 use crate::Address;
 use crate::action::{Action, Click, Dial, Direction, Position};
 use crate::ai::{Step, Until};
-use crate::drawing::Drawing;
+use crate::drawing::{Drawing, Words};
 use crate::projects::{At, Work};
 use crate::screen::{ControlId, WindowId};
 use serde::de::{Error, MapAccess, Visitor};
@@ -28,8 +28,12 @@ const MOST_SECONDS: f64 = 60.0;
 const MOST_MINUTES: f64 = 30.0;
 const LINES: &str = "The path of an SVG picture, such as M 10 10 H 90 V 60 Z. In points, from the top left corner of the area.";
 
-const LINES_AGAIN: &str = "\"lines\" has to be the path of an SVG picture and nothing else, such as M 10 10 H 90 V 60 Z, with at \
-    most 500 lines.";
+const LINES_AGAIN: &str = "It needs lines, words or both. \"lines\" has to be the path of an SVG picture and nothing else, such as \
+    M 10 10 H 90 V 60 Z, with at most 500 lines. \"fill\" needs a line that is closed with Z, and more than 2,000 lines are too many. \
+    Each of \"words\" needs text, x and y. They can have the letters of English and most of western Europe, digits and signs, but no \
+    hidden value. For other letters, use the text tool of the app.";
+/// How high a capital letter is if the AI does not say it, in points.
+const USUAL_SIZE: f32 = 18.0;
 
 /// A step, what it does, and its parts. A part with a `?` can be left out.
 type Offer = (&'static str, &'static str, &'static [&'static str]);
@@ -75,8 +79,8 @@ static OFFERS: [Offer; 38] = [
     ("drag", "Drags one control onto another.", &["from", "to"]),
     (
         "draw",
-        "Draws lines with the mouse, in an area that is listed with its size.",
-        &["control", "lines"],
+        "Draws with the mouse in an area that is listed with its size: lines, and words, which it writes with lines as well.",
+        &["control", "lines?", "fill?", "words?"],
     ),
     (
         "scroll",
@@ -312,6 +316,12 @@ fn kind(part: &str) -> Value {
             json!({"type": "string", "description": "Inside the project, such as index.html or pictures/face.png."})
         }
         "lines" => json!({"type": "string", "description": LINES}),
+        "fill" => json!({
+            "type": "number",
+            "description": "Fills every closed line with the color of the pen. The number says how thick that pen is, in points, and each area \
+                            gets half of that larger on every side.",
+        }),
+        "words" => labels(),
         "path" | "choices" => json!({"type": "array", "items": {"type": "string"}}),
         _ => json!({"type": "string"}),
     }
@@ -424,10 +434,21 @@ fn meaning(mut parts: Parts) -> Option<Step> {
             from: parts.control("from")?,
             to: parts.control("to")?,
         },
-        "draw" => Action::Draw(
-            parts.control("control")?,
-            Drawing::read(&parts.words("lines")?)?,
-        ),
+        "draw" => {
+            let control = parts.control("control")?;
+            let lines = match parts.words_if_any("lines")? {
+                Some(lines) => Some(Drawing::read(&lines)?),
+                None => None,
+            };
+            let pen = match parts.has("fill") {
+                true => Some(parts.point("fill")?),
+                false => None,
+            };
+            Action::Draw(
+                control,
+                Drawing::with(lines, pen, &read_labels(&mut parts)?)?,
+            )
+        }
         "scroll" => Action::Scroll {
             control: match parts.has("control") {
                 true => Some(parts.control("control")?),
@@ -562,6 +583,52 @@ fn meaning(mut parts: Parts) -> Option<Step> {
         _ => return None,
     };
     parts.nothing_else(Step::Do(action))
+}
+
+fn labels() -> Value {
+    json!({
+        "type": "array",
+        "description": "Such as the name in a box. x and y are the middle of the text, and size is the height of a capital letter. \
+                        Give the width of the box as well: the text stays inside, in several lines or with smaller letters.",
+        "items": {
+            "type": "object",
+            "properties": {
+                "text": {"type": "string"},
+                "x": {"type": "number"},
+                "y": {"type": "number"},
+                "size": {"type": "number"},
+                "width": {"type": "number"},
+            },
+            "required": ["text", "x", "y"],
+            "additionalProperties": false,
+        },
+    })
+}
+
+fn read_labels(parts: &mut Parts) -> Option<Vec<Words>> {
+    let Some(labels) = parts.0.remove("words") else {
+        return Some(vec![]);
+    };
+    let Value::Array(labels) = labels else {
+        return None;
+    };
+    let read = |label: Value| {
+        let mut parts: Parts = serde_json::from_value(label).ok()?;
+        let words = Words {
+            text: parts.words("text").filter(|it| !it.contains("HIDDEN_"))?,
+            middle: (parts.point("x")?, parts.point("y")?),
+            size: match parts.has("size") {
+                true => parts.point("size")?,
+                false => USUAL_SIZE,
+            },
+            width: match parts.has("width") {
+                true => Some(parts.point("width")?),
+                false => None,
+            },
+        };
+        parts.0.is_empty().then_some(words)
+    };
+    labels.into_iter().map(read).collect()
 }
 
 const POSITIONS: [(&str, Position); 7] = [
@@ -824,8 +891,21 @@ mod tests {
                 }),
             ),
             (
-                r#"{"n":1,"do":"draw","control":7,"lines":"M 10 10 H 90"}"#,
-                Step::Do(Action::Draw(seven, Drawing::read("M 10 10 H 90").unwrap())),
+                r#"{"n":1,"do":"draw","control":7,"lines":"M 10 10 H 90","words":[{"text":"a","x":50,"y":40}]}"#,
+                Step::Do(Action::Draw(
+                    seven,
+                    Drawing::with(
+                        Drawing::read("M 10 10 H 90"),
+                        None,
+                        &[Words {
+                            text: "a".into(),
+                            middle: (50.0, 40.0),
+                            size: 18.0,
+                            width: None,
+                        }],
+                    )
+                    .unwrap(),
+                )),
             ),
             (
                 r#"{"n":1,"do":"scroll","control":7,"direction":"down","pages":0.5}"#,
@@ -1479,6 +1559,66 @@ mod tests {
         ] {
             assert_eq!(read(1, wrong), None, "{wrong}");
         }
+    }
+
+    #[test]
+    fn a_drawing_can_have_words_on_it_and_be_filled() {
+        let square = "M 10 10 H 90 V 60 H 10 Z";
+        let draw = |parts: Value| {
+            let mut step = json!({"do": "draw", "control": 7});
+            step.as_object_mut()
+                .unwrap()
+                .extend(parts.as_object().unwrap().clone());
+            match read_action(&step) {
+                Some(Action::Draw(ControlId(7), drawing)) => Some(drawing),
+                None => None,
+                other => panic!("{other:?}"),
+            }
+        };
+        let lines = Drawing::read(square);
+        let label = |size, width| Words {
+            text: "Web shop".into(),
+            middle: (50.0, 35.0),
+            size,
+            width,
+        };
+        let drawn = |pen, words: &[Words]| Drawing::with(lines.clone(), pen, words);
+        assert_eq!(draw(json!({"lines": square})), lines);
+        assert_eq!(
+            draw(json!({"lines": square, "fill": 8})),
+            drawn(Some(8.0), &[])
+        );
+        assert_ne!(draw(json!({"lines": square, "fill": 8})), lines);
+        let words = json!([{"text": "Web shop", "x": 50, "y": 35, "size": 14, "width": 70}]);
+        assert_eq!(
+            draw(json!({"lines": square, "words": words})),
+            drawn(None, &[label(14.0, Some(70.0))])
+        );
+        // Without a size it is one that can be read, and words alone are a drawing as well.
+        let alone = draw(json!({"words": [{"text": "Web shop", "x": 50, "y": 35}]}));
+        assert_eq!(alone, Drawing::with(None, None, &[label(18.0, None)]));
+        assert!(alone.is_some());
+        for wrong in [
+            json!({}),
+            json!({"words": []}),
+            json!({"fill": 8}),
+            json!({"lines": "M 10 10 H 90", "fill": 8}),
+            json!({"lines": square, "fill": "8"}),
+            json!({"lines": square, "words": "Web shop"}),
+            json!({"lines": square, "words": ["Web shop"]}),
+            json!({"lines": square, "words": [{"text": "Web shop", "x": 50}]}),
+            json!({"lines": square, "words": [{"text": "Web shop", "x": 50, "y": 35, "color": "red"}]}),
+            json!({"lines": square, "words": [{"text": "தரவு", "x": 50, "y": 35}]}),
+            // It would stand there like this.
+            json!({"lines": square, "words": [{"text": "HIDDEN_CARD_1_KQXTBM", "x": 50, "y": 35}]}),
+        ] {
+            assert_eq!(draw(wrong.clone()), None, "{wrong}");
+        }
+        let told = what_is_wrong(
+            1,
+            r#"{"n":1,"do":"draw","control":7,"words":[{"text":"数","x":1,"y":1}]}"#,
+        );
+        assert!(told.contains("text tool of the app"), "{told}");
     }
 
     /// A whole program is lost with its step, and to write the same file twice does no harm.

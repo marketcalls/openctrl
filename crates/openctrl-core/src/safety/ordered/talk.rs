@@ -81,6 +81,31 @@ impl Request {
         Some(!before.any(|word| is_in(FORBIDS, word)))
     }
 
+    /// "I want a memory game", "can I have another page". "I want the page with the prices" is about one that is there.
+    pub(in crate::safety) fn wishes_for(&self, things: &str) -> bool {
+        const WISHES: &str = "want need like give have get wanna";
+        const ONE: &str = "a an another some";
+        const LEADS_ON: &str = "the to for of with in on at about that which from and or";
+        /// "A small two player game"
+        const MOST_BETWEEN: usize = 5;
+        (0..self.words.len()).any(|at| {
+            let mut next =
+                (at + 1..self.words.len()).take_while(|&next| self.is_together(at, next));
+            let one = next.by_ref().take(3).find(|&it| is_in(ONE, self.text(it)));
+            let mut its = next.map(|it| self.text(it)).take(MOST_BETWEEN);
+            let is_thing = |word: &&str| is_in(things, word) || is_in(LEADS_ON, word);
+            // "Can I have a game", but not "do you have a game".
+            let asks_for_it = self.words[at].within == Within::Question
+                && is_in("i we", self.before(at))
+                && is_in("can could may", self.before(at - 1));
+            is_in(WISHES, self.text(at))
+                && (self.is_request(at) || asks_for_it)
+                && !self.is_behind_a_no(at)
+                && one.is_some()
+                && its.find(is_thing).is_some_and(|word| is_in(things, word))
+        })
+    }
+
     /// "Edit my message", "fix the comment"
     pub(in crate::safety) fn changes_a_message(&self) -> bool {
         self.changes(|_| true)

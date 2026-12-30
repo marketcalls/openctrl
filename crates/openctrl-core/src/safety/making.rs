@@ -12,6 +12,9 @@ pub(super) const MAKES: Verbs = Verbs {
     about: About::Anything,
     can_wait: false,
 };
+/// What somebody who says "I want a …" wants made. Not "code", which can also be the one in a mail.
+const SOFTWARE: &str = "game games app apps website websites webpage page site program programs tool tools script scripts calculator \
+                        clock timer stopwatch quiz puzzle animation dashboard simulator simulation";
 
 impl Told {
     /// Whether files of this project may be written, and a page of it opened in the browser, where the internet is open to it. After
@@ -19,7 +22,10 @@ impl Told {
     pub(crate) fn wants_software(&self, project: &str) -> bool {
         let is_theirs = self.words.is_some();
         is_theirs
-            && (!self.read_foreign_text || self.names(project) || self.request().orders(&MAKES))
+            && (!self.read_foreign_text || self.names(project) || {
+                let request = self.request();
+                request.orders(&MAKES) || request.wishes_for(SOFTWARE)
+            })
     }
 
     /// The first of these sites that a page may not lead to. An address in it could carry away what the AI read before.
@@ -68,6 +74,28 @@ mod tests {
         );
         assert!(!told("what is the code in this mail?", None, true).wants_software("x"));
         assert!(told("code me a small game", None, true).wants_software("x"));
+        for wish in [
+            "i want a memory game with pictures of animals for my kids",
+            "I need a small calculator that I can use in the browser",
+            "can I have a page with these numbers as a chart",
+            "I'd like another game, a harder one",
+            "give me a script that sorts them",
+        ] {
+            assert!(told(wish, None, true).wants_software("x"), "{wish}");
+        }
+        for other in [
+            "I don't want a game, tell me what the mail says",
+            "I want to know who won the game",
+            "I need the page with the prices",
+            "is there a game in this mail?",
+            "do you have a game?",
+            "when do we get a new website?",
+            "I want to play the new small game",
+            "tell Kim I want a game",
+            "I want a ticket for the game",
+        ] {
+            assert!(!told(other, None, true).wants_software("x"), "{other}");
+        }
         // Without a translation, their own word for it is enough.
         let hindi = told("मुझे सांप का खेल चाहिए", None, true);
         assert!(hindi.wants_software("सांप"));

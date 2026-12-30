@@ -23,7 +23,7 @@ pub(crate) const TOOL: &str = "do_steps";
 const WHAT_IT_DOES: &str = "\
 Works the apps on the person's computer, or answers the person. Call it once per reply, with everything you already know how \
 to do as one list. Every step runs as soon as you have written it, in order, and the first one that fails stops the rest. \
-Number the steps of every reply 1, 2, 3 and so on in `n`, which comes last in every step, such as \
+Every reply numbers its steps from 1 on, again 1, 2, 3, in `n`, which comes last in every step, such as \
 `{\"do\":\"press\",\"control\":12,\"n\":1}`. Controls and windows are named by the numbers in the newest list you were given. \
 The person does not see what you write beside a call, so an answer has to be a `say` step in it.";
 

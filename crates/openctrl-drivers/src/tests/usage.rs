@@ -140,7 +140,7 @@ fn a_model_server_that_reads_only_a_part_is_noticed() {
     for (tokens, letters, is_cut) in [
         (4096, "word ", true),
         (2048, "word ", true),
-        (6_500, "word ", false),
+        (8_000, "word ", false),
         (9_500, "word ", false),
         // Three bytes each, and still only one letter.
         (9_500, "नमस्ते ", false),

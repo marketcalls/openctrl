@@ -28,7 +28,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 |---|---|
 | Open and close apps and sites, reusing an open tab. "Force quit" for an app that hangs (built) | 1 |
 | Press, double-click, right-click, hover, drag, scroll, type, shortcuts, menus; select several files or rows (built) | 1 |
-| Draw in drawing apps and on drawing sites, with the tools and colors that are there | 1 |
+| Draw in drawing apps and on drawing sites, with the tools and colors that are there: lines, areas filled with color, and names in the boxes of a diagram, in Latin letters | 1 |
 | See what no list of controls says, such as a photo, a drawing, a game or a timeline, and click, double-click, right-click or drag in it; keep a photo in view to draw it. Built with a fake desktop, never tried with a real AI | 1 |
 | Write a program, a page or a small game in a folder of its own, open it in the code editor and in the browser, look at it and repair it; go on with it later; save a part of the picture of the screen into it. Built with a fake desktop, never tried with a real AI | 1 |
 | Set fields, checkboxes, dropdowns; replace the selected text. Notices when a field cuts or changes the text, also later, and fills in codes with one box for each digit. Sets the date and time fields of a Mac (built with a fake desktop, never tried on a real page) | 1 |
