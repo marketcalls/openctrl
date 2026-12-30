@@ -1,24 +1,22 @@
-name: CI
+name: Pull requests of others
 
+# CircleCI checks everything else, see .circleci/config.yml. It starts nothing for a pull request from the copy of somebody else.
 on:
-  push:
-    branches: [main]
   pull_request:
-  workflow_call:
 
 permissions:
   contents: read
 
 concurrency:
-  group: ci-${{ github.workflow }}-${{ github.ref }}
-  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
 
 env:
   CARGO_TERM_COLOR: always
 
 jobs:
-  # No condition on this job: a skipped job would count as passed.
   check:
+    if: github.event.pull_request.head.repo.full_name != github.repository
     name: Check (${{ matrix.os }})
     strategy:
       fail-fast: false

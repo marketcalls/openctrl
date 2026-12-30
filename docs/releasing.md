@@ -1,15 +1,15 @@
 # Releasing openctrl
 
-A pushed version tag such as `v0.1.0` starts the workflow "Release". It tests, builds, signs, checks and publishes without
-another question, except for one yes from the owner before anything is signed. People may install the result within minutes.
+CircleCI does all of this, and `.circleci/config.yml` says how. A pushed version tag such as `v0.1.0` starts the workflow
+"release". It tests, builds, signs, checks and publishes without another question, except for one yes from the owner before
+anything is signed. People may install the result within minutes.
 
 | Step | What it does | Stops if |
 |---|---|---|
 | Ready | Looks for the right version, the benchmark, the notes and the key | One is missing, or the notes are not final |
-| Test | All checks on macOS, Windows and Linux | One fails |
-| Windows screen | Presses and types in a real window on Windows, and stops there | One fails |
+| Test | All checks on macOS, Windows and Linux. On Windows also in a real window | One fails |
 | Build | Makes the packages. On Windows it also tries the setup | A license is not allowed, or something is left |
-| Sign | Waits for the owner. Then signs the Mac app and the list that installed apps read | A certificate or key is missing |
+| Sign | Waits for the yes of the owner. Then signs the Mac app and the list that installed apps read | A certificate or key is missing |
 | Check | Reads the finished files with the same code as an installed app | One size, hash or signature is wrong |
 | Publish | Puts everything on the release page at once | |
 
@@ -25,39 +25,61 @@ What comes out, with 0.1.0 as an example:
 
 ## A version to try out
 
-On GitHub: Actions, Release, Run workflow. It builds the packages and keeps them for two weeks at the bottom of its page, as
-`try-windows-x64` and `try-macos-arm64`. It knows no keys and cannot publish. It also shows what a real release would still
-miss. It leaves out the tests, so look at the checks of the same commit, too.
+On CircleCI, on the page of the project: Trigger Pipeline, add the parameter `run` with the value `try`. Or in Terminal:
+
+    circleci run trigger --branch main --param run=try
+
+It builds the packages and keeps them under "Artifacts" of the jobs `build-mac` and `build-windows`. It knows no keys and cannot
+publish. It also shows what a real release would still miss. It leaves out the tests, so look at the checks of the same commit,
+too.
 
 At the end it installs both packages and speaks to them: a computer voice reads a sentence, and the installed app has to
-understand every word. A real release does not do this, so start a try before each one.
+understand every word. On Windows it also starts the app, works it with keys and keeps pictures. A real release does not do this,
+so start a try before each one.
 
-When GitHub has no free Mac, a job ends after about 20 minutes with "The job was not acquired by Runner". Nothing is wrong
-then: click "Re-run failed jobs".
+## What the checks cost
+
+The computers of CircleCI cost credits, and those with macOS and Windows cost the most. A minute on a Mac takes 200, on Windows
+40, on Linux 20. An organization without a paid plan gets 30,000 a month for macOS and Windows, and more for Linux while the
+project is open source. So a push should be worth a check: several commits in one push cost as much as one.
+
+Three things start CircleCI by themselves: a push to `main`, a push to a branch of this repository with an open pull request, and
+a tag. They are set in the project there, under Project setup, and not in a file here.
+
+CircleCI does not start anything for a pull request from the copy of somebody else. GitHub still checks those, see
+`.github/workflows/ci.yml`. GitHub also counts the downloads, every six hours.
 
 ## Once, before the first release
 
-**1. A protected place for the keys.** On GitHub: Settings, Environments, New environment, with the name `release`.
+**1. Two protected places for the keys.** On CircleCI: Organization Settings, Contexts. Make two, `release-keys` and
+`release-page`. Give both the same expression restriction, so that only a version tag gets at them, and nobody who looks into a
+running computer:
 
-- Required reviewers: yourself. Then nothing is signed without your click.
-- Deployment branches and tags: "Selected branches and tags", and add only the tag rule `v*`.
+    pipeline.git.tag matches /^v[0-9]+\.[0-9]+\.[0-9]+$/ and not job.ssh.enabled
 
-Also under Settings, Rules, Rulesets: a rule for tags `v*`, so that only you can create, move or delete them.
+- Give both a project restriction for openctrl, too.
+- **Everybody who may write to the project on CircleCI can say yes to a release.** So nobody else should be able to.
+
+Then on GitHub, under Settings, Rules, Rulesets: a rule for tags `v*`, so that only you can create, move or delete them.
+
+For the page of the release, make a fine-grained token on GitHub: only for this repository, only with the permission "Contents:
+Read and write". Put it into the context `release-page` as `GH_TOKEN`.
 
 **2. The key for updates.** An installed app accepts an update only if this key signed it. In Terminal, in this folder:
 
     bash scripts/new-update-key.sh ~/openctrl-key
 
 It ends with `KEY READY` and shows a line for `crates/openctrl/src/update.rs`. That line is public and goes into the repository.
-The file it names is secret. Give it to GitHub:
+The file it names is secret. Give it to CircleCI:
 
-    gh secret set UPDATE_KEY --env release < ~/openctrl-key/openctrl-update-key.pem
+    key=$(openssl base64 -A -in ~/openctrl-key/openctrl-update-key.pem)
+    circleci context secret set release-keys --name UPDATE_KEY --value "$key"
 
-Then copy the file to two USB sticks, keep them in two places, and delete it from the computer. GitHub never shows it again.
+Then copy the file to two USB sticks, keep them in two places, and delete it from the computer. CircleCI never shows it again.
 
-- **Lost, on GitHub and on both sticks:** no installed app accepts another update. Everybody has to install openctrl again by
+- **Lost, on CircleCI and on both sticks:** no installed app accepts another update. Everybody has to install openctrl again by
   hand.
-- **Stolen:** the same. Take it out of GitHub, make a new one, and ask everybody to install the next version by hand. Until then
+- **Stolen:** the same. Take it out of CircleCI, make a new one, and ask everybody to install the next version by hand. Until then
   a thief could send them a false update, but only by also getting into the release page.
 
 **3. Apple.** This needs a paid Apple Developer account. Without it, see "Without a signature" below.
@@ -65,22 +87,22 @@ Then copy the file to two USB sticks, keep them in two places, and delete it fro
 - In the account, make a certificate of the kind "Developer ID Application". In Keychain Access, export it with its key as a
   `.p12` file with a password. Keep this certificate: after a change, people have to give openctrl its permissions again.
 - In App Store Connect, under Users and Access, Integrations, make a key for the API. It is a `.p8` file that loads only once.
-- Put these five into the environment `release`, all or none:
+- Put these five into the context `release-keys`, all or none:
 
 | Secret | What it is |
 |---|---|
 | `APPLE_CERTIFICATE` | The `.p12` file as text: `base64 -i certificate.p12` |
 | `APPLE_CERTIFICATE_PASSWORD` | Its password |
-| `APPLE_NOTARY_KEY` | The text in the `.p8` file |
+| `APPLE_NOTARY_KEY` | The `.p8` file as text: `base64 -i AuthKey_….p8` |
 | `APPLE_NOTARY_KEY_ID`, `APPLE_NOTARY_ISSUER` | What App Store Connect shows next to it |
 
 **4. Windows.** There is no certificate yet, and no script that would use one. The design wants one before the first release.
 
 ## Without a signature
 
-A release stops when the system would not know who made it. To publish it anyway, set a variable, not a secret: Settings,
-Secrets and variables, Actions, Variables, `PUBLISH_UNSIGNED`. It names the version and the systems, and counts only for that
-version:
+A release stops when the system would not know who made it. To publish it anyway, set a variable: on
+CircleCI in the settings of the project, under Environment Variables, `PUBLISH_UNSIGNED`. It names the version and the systems,
+and counts only for that version:
 
     0.1.0 windows          or          0.1.0 macos windows
 
@@ -105,7 +127,7 @@ Say so in the notes and on the page where people download it.
 5. Write the notes in `docs/releases/0.1.0.md`. People see them in the app before they update. Take out the line that says
    "Not final".
 6. Push to `main`. When it is green, start a try, install both packages on real computers, and use them.
-7. On a Mac, run the tests that need its screen, because GitHub leaves them out. First open System Settings, Privacy & Security,
+7. On a Mac, run the tests that need its screen, because CI leaves them out. First open System Settings, Privacy & Security,
    and allow Terminal under Accessibility, Input Monitoring and Screen Recording. Then start one after the other, and do not
    touch the keyboard or the mouse until both have ended:
 
@@ -119,7 +141,9 @@ Say so in the notes and on the page where people download it.
        git tag v0.1.0
        git push origin v0.1.0
 
-9. Say yes when GitHub asks. When it is done, install openctrl from the release page, and let an older version update itself.
+   If nothing starts on CircleCI within a minute: `circleci run trigger --tag v0.1.0`.
+9. Say yes on CircleCI, at `the-owner-says-yes` in the workflow "release". When it is done, install openctrl from the release
+   page, and let an older version update itself.
 
 ## Taking a bad version back
 

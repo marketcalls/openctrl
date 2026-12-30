@@ -4,7 +4,7 @@
 #
 #   APPLE_CERTIFICATE            the certificate with its key, as a .p12 file in base64
 #   APPLE_CERTIFICATE_PASSWORD   the password of that file
-#   APPLE_NOTARY_KEY             the text of the .p8 file for Apple's check
+#   APPLE_NOTARY_KEY             the .p8 file for Apple's check in base64
 #   APPLE_NOTARY_KEY_ID          and what App Store Connect shows for it
 #   APPLE_NOTARY_ISSUER
 set -euo pipefail
@@ -33,7 +33,8 @@ trap 'security delete-keychain "$keychain" 2> /dev/null || true; rm -rf "$work"'
 password=$(openssl rand -hex 24)
 umask 077
 printf '%s' "$APPLE_CERTIFICATE" | tr -d ' \r\n' | openssl base64 -d -A -out "$work/certificate.p12"
-printf '%s\n' "$APPLE_NOTARY_KEY" > "$work/notary.p8"
+printf '%s' "$APPLE_NOTARY_KEY" | openssl base64 -d -A > "$work/notary.p8" 2> /dev/null || true
+grep -q "PRIVATE KEY" "$work/notary.p8" || { echo "error: APPLE_NOTARY_KEY is not a key in base64"; exit 1; }
 security create-keychain -p "$password" "$keychain"
 security set-keychain-settings -t 7200 -u "$keychain"
 security unlock-keychain -p "$password" "$keychain"

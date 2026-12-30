@@ -1,5 +1,5 @@
 # Starts openctrl on a Windows computer that nobody uses, works the bar with real keys and takes pictures.
-# For the workflow "Try on Windows". Do not run it on your own computer: it types into whatever is in front.
+# For the job "try-windows" in CI. Do not run it on your own computer: it types into whatever is in front.
 param([string]$Program, [string]$Pictures)
 $ErrorActionPreference = 'Stop'
 Add-Type -AssemblyName System.Windows.Forms, System.Drawing
