@@ -30,13 +30,19 @@ fn large(_: &Path) -> Option<Box<dyn Engine>> {
 
 /// Turns sound into words.
 pub trait Engine {
-    fn start(&self, language: &Language) -> Box<dyn Hearing + '_>;
+    /// `names` are what the person may well say, such as the apps that they have. An engine that cannot use them ignores them.
+    fn start(&self, language: &Language, names: &[String]) -> Box<dyn Hearing + '_>;
 }
 
 /// One recording. Dropping it drops the sound.
 pub trait Hearing {
     /// Takes one channel with [`SAMPLES_A_SECOND`], between -1 and 1. Gives all words so far, or nothing if the engine broke.
     fn hear(&mut self, samples: &[f32]) -> Option<String>;
+    /// Whether the voice sounds as if the sentence is over, or as if the person goes on. Told once for each pause, and only by
+    /// an engine that can hear it.
+    fn finished(&mut self) -> Option<bool> {
+        None
+    }
     /// There is no more sound. Gives the final text.
     fn finish(self: Box<Self>) -> Option<String>;
 }
@@ -58,8 +64,8 @@ pub struct Ear<'a> {
 }
 
 impl<'a> Ear<'a> {
-    pub fn open(engine: &'a dyn Engine, language: &Language) -> Option<Ear<'a>> {
-        let mut hearing = engine.start(language);
+    pub fn open(engine: &'a dyn Engine, language: &Language, names: &[String]) -> Option<Ear<'a>> {
+        let mut hearing = engine.start(language, names);
         hearing.hear(&[0.0; BEFORE])?;
         Some(Ear {
             hearing,
@@ -82,6 +88,12 @@ impl<'a> Ear<'a> {
         Some(self.words.clone())
     }
 
+    /// See [`Hearing::finished`]. Whoever has said nothing has not finished either.
+    pub fn finished(&mut self) -> Option<bool> {
+        let finished = self.hearing.finished();
+        finished.filter(|_| !self.words.is_empty())
+    }
+
     pub fn finish(mut self) -> Option<String> {
         if !self.sound {
             return Some(String::new());
@@ -97,7 +109,7 @@ impl<'a> Ear<'a> {
 }
 
 /// One line without spaces around it. Punctuation alone is nothing that a person said.
-fn one_line(text: &str) -> String {
+pub(crate) fn one_line(text: &str) -> String {
     let words = text.split(|letter: char| letter.is_whitespace() || letter.is_control());
     let words: Vec<&str> = words.filter(|word| !word.is_empty()).collect();
     match words
@@ -123,7 +135,7 @@ mod tests {
     struct Beak<'a>(&'a Parrot);
 
     impl Engine for Parrot {
-        fn start(&self, _: &Language) -> Box<dyn Hearing + '_> {
+        fn start(&self, _: &Language, _: &[String]) -> Box<dyn Hearing + '_> {
             Box::new(Beak(self))
         }
     }
@@ -145,7 +157,7 @@ mod tests {
             heard: RefCell::default(),
         };
         let english = Language::read("en-US").unwrap();
-        let mut ear = Ear::open(&parrot, english).unwrap();
+        let mut ear = Ear::open(&parrot, english, &[]).unwrap();
         let so_far = ear.hear(sound).unwrap();
         let text = ear.finish().unwrap();
         (so_far, text, parrot.heard.take())
@@ -173,7 +185,7 @@ mod tests {
     struct Mood<'a>(std::slice::Iter<'a, Option<&'static str>>);
 
     impl Engine for Moody {
-        fn start(&self, _: &Language) -> Box<dyn Hearing + '_> {
+        fn start(&self, _: &Language, _: &[String]) -> Box<dyn Hearing + '_> {
             Box::new(Mood(self.0.iter()))
         }
     }
@@ -191,7 +203,7 @@ mod tests {
     /// The first and the last but one are for the quiet around the sound.
     fn text_of(says: &[&'static str]) -> String {
         let engine = Moody(says.iter().copied().map(Some).collect());
-        let mut ear = Ear::open(&engine, Language::read("en-US").unwrap()).unwrap();
+        let mut ear = Ear::open(&engine, Language::read("en-US").unwrap(), &[]).unwrap();
         for _ in 0..says.len() - 3 {
             ear.hear(&[900, -900]).unwrap();
         }
@@ -238,11 +250,50 @@ mod tests {
         assert!(heard[BEFORE + 3..].iter().all(|sample| *sample == 0.0));
     }
 
+    /// Says the words, and whether that was all.
+    struct Listener(&'static str, Option<bool>);
+
+    impl Engine for Listener {
+        fn start(&self, _: &Language, _: &[String]) -> Box<dyn Hearing + '_> {
+            Box::new(Listener(self.0, self.1))
+        }
+    }
+
+    impl Hearing for Listener {
+        fn hear(&mut self, _: &[f32]) -> Option<String> {
+            Some(self.0.into())
+        }
+
+        fn finished(&mut self) -> Option<bool> {
+            self.1.take()
+        }
+
+        fn finish(self: Box<Self>) -> Option<String> {
+            Some(self.0.into())
+        }
+    }
+
+    #[test]
+    fn a_pause_counts_once_and_only_after_words() {
+        let english = Language::read("en-US").unwrap();
+        for (words, sound, expected) in [
+            ("Go back.", &[900, -900][..], Some(true)),
+            (" . ", &[900, -900], None),
+            ("Thank you.", &[0, 1], None),
+        ] {
+            let engine = Listener(words, Some(true));
+            let mut ear = Ear::open(&engine, english, &[]).unwrap();
+            ear.hear(sound).unwrap();
+            assert_eq!(ear.finished(), expected, "{words}");
+            assert_eq!(ear.finished(), None, "{words}");
+        }
+    }
+
     #[test]
     fn a_broken_engine_is_not_taken_for_silence() {
         struct Broken;
         impl Engine for Broken {
-            fn start(&self, _: &Language) -> Box<dyn Hearing + '_> {
+            fn start(&self, _: &Language, _: &[String]) -> Box<dyn Hearing + '_> {
                 Box::new(Broken)
             }
         }
@@ -255,6 +306,6 @@ mod tests {
             }
         }
         let english = Language::read("en-US").unwrap();
-        assert!(Ear::open(&Broken, english).is_none());
+        assert!(Ear::open(&Broken, english, &[]).is_none());
     }
 }

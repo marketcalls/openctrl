@@ -6,6 +6,7 @@ use crate::models::{Models, language};
 use crate::services::Store;
 use crate::speech_service;
 use crate::tools;
+use crate::voice::names::Names;
 use crate::voice::{
     Body, Ended, Microphone, Recognizer, listen, listen_on, missed, no_sound, password, problem,
 };
@@ -16,6 +17,7 @@ use openctrl_core::hold::{Cancel, Change, HoldKey};
 use openctrl_core::safety::Rules;
 use openctrl_core::screen::{Desktop, Signal};
 use openctrl_core::settings::{Settings, SpeechBy};
+use openctrl_desktop::apps;
 use openctrl_desktop::hold::{CHOICES, HoldWatch};
 use openctrl_desktop::microphone::{self, Event, Permission, Trouble};
 use openctrl_desktop::permissions;
@@ -121,6 +123,7 @@ impl RealEars {
                 microphone: Arc::default(),
                 keys: Vec::new(),
                 watch: None,
+                names: Names::new(apps::installed),
             };
             listener.run(&received);
         };
@@ -177,11 +180,14 @@ struct Listener {
     /// Those that should be watched.
     keys: Vec<HoldKey>,
     watch: Option<HoldWatch>,
+    /// Of the apps here.
+    names: Names,
 }
 
 impl Listener {
     fn run(mut self, orders: &Receiver<Order>) {
         self.watch_keys();
+        self.names.now(&[]); // so that they are known when somebody speaks
         loop {
             let waits_for_the_system = !self.keys.is_empty() && self.watch.is_none();
             let limit = if waits_for_the_system {
@@ -338,7 +344,13 @@ impl Listener {
             Err(why) => (None, Some(why)),
         };
         let before = self.before.clone();
+        // In what is dictated, a word that sounds like an app is more likely just that word.
+        let names = match aim {
+            Aim::Bar => self.names.now(set.map_or(&[], |set| &set.sites)),
+            Aim::Field => Vec::new(),
+        };
         let mut body = ThisComputer {
+            names,
             service: service.map(|service| Service {
                 before,
                 translates: aim == Aim::Bar,
@@ -486,6 +498,8 @@ struct ThisComputer<'a> {
     /// This build has an engine that knows the language.
     can_know: bool,
     speech: Option<&'a Speech>,
+    /// What the person may well say.
+    names: Vec<String>,
     /// Lists the apps that were asked to show their controls. A task has a list of its own.
     notes: PathBuf,
     /// Only if the words go into a field.
@@ -579,9 +593,9 @@ impl Body for ThisComputer<'_> {
         if self.by_service() {
             return Some(Box::new(self.service.as_ref()?.listen(tell)));
         }
-        let recording = self
-            .speech?
-            .listen(self.installed.as_ref()?, self.language?, tell);
+        let recording =
+            self.speech?
+                .listen(self.installed.as_ref()?, self.language?, &self.names, tell);
         Some(Box::new(recording))
     }
 

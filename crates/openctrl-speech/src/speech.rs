@@ -19,6 +19,9 @@ use std::{env, fmt, io, thread};
 pub enum Heard {
     /// The model is loaded. What was said before is not lost.
     Ready,
+    /// Nobody speaks, and the voice sounds as if the sentence is over, or as if the person goes on. Only a small model says this,
+    /// and not for every pause. It counts until somebody speaks again.
+    Pause { finished: bool },
     /// All words so far. The next time, the last ones may be others.
     SoFar(String),
     /// What the whole text means in English, directly before it. Only a service says this, and only of another language.
@@ -53,6 +56,7 @@ impl fmt::Debug for Heard {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Heard::Ready => write!(f, "Ready"),
+            Heard::Pause { finished } => write!(f, "Pause(finished: {finished})"),
             Heard::SoFar(text) => write!(f, "SoFar({} bytes)", text.len()),
             Heard::English(text) => write!(f, "English({} bytes)", text.len()),
             Heard::Translated(language) => write!(f, "Translated({language})"),
@@ -102,6 +106,7 @@ enum Event {
     Start {
         number: u32,
         language: &'static Language,
+        names: Vec<String>,
         tell: Tell,
     },
     Sound {
@@ -136,12 +141,15 @@ impl Speech {
 
     /// Begins a recording. Starts the helper if none runs, and the sound is kept until its model is loaded.
     ///
+    /// `names` are what the person may well say, such as the apps that they have. A small model understands them better then.
+    ///
     /// `tell` is called on another thread, and nothing more comes after [`Heard::Final`] or [`Heard::Lost`]. The words belong
     /// into no log.
     pub fn listen(
         &self,
         model: &Installed,
         language: &'static Language,
+        names: &[String],
         mut tell: impl FnMut(Heard) + Send + 'static,
     ) -> Recording {
         let number = self.count.fetch_add(1, Ordering::Relaxed);
@@ -153,6 +161,7 @@ impl Speech {
         let mut start = Event::Start {
             number,
             language,
+            names: names.to_vec(),
             tell: Box::new(tell),
         };
         let mut current = lock(&self.current);
@@ -356,6 +365,7 @@ impl Runner {
             Event::Start {
                 number,
                 language,
+                names,
                 mut tell,
             } => {
                 if self.ready {
@@ -367,8 +377,11 @@ impl Runner {
                     finished: false,
                     words: String::new(),
                 });
-                let language = language.code.into();
-                self.ask(&Request::Start { number, language });
+                self.ask(&Request::Start {
+                    number,
+                    language: language.code.into(),
+                    names,
+                });
             }
             Event::Sound { number, samples } => {
                 if self.listening(number).is_some() {
@@ -406,6 +419,12 @@ impl Runner {
                 }
             }
             Answer::CannotLoad => return Err(Lost::CannotLoad),
+            Answer::Pause { number, finished } => {
+                let mut open = self.open.iter_mut();
+                if let Some(open) = open.find(|open| open.number == number) {
+                    (open.tell)(Heard::Pause { finished });
+                }
+            }
             Answer::SoFar { number, text } => {
                 self.owed = self.owed.checked_sub(1).ok_or(Lost::Crashed)?;
                 let mut open = self.open.iter_mut();

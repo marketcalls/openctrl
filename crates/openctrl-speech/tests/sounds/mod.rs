@@ -81,7 +81,7 @@ pub fn recognize(
     piece: Duration,
 ) -> (Vec<Heard>, Duration) {
     let (tell, heard) = channel();
-    let recording = speech.listen(model, language, move |what| {
+    let recording = speech.listen(model, language, &[], move |what| {
         let _ = tell.send(what);
     });
     let mut all = vec![heard.recv_timeout(PATIENCE).unwrap()];

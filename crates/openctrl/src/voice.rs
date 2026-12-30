@@ -2,6 +2,7 @@
 
 mod aside;
 mod hands_free;
+pub mod names;
 
 pub use hands_free::{Ended, listen_on};
 use openctrl_core::dictation::{Ending, Refused};
@@ -157,7 +158,8 @@ fn attend<B: Body>(
                 }
                 now.words = words;
             }
-            Ok(Heard::English(_) | Heard::Translated(_)) => {}
+            // Only the key ends it.
+            Ok(Heard::Pause { .. } | Heard::English(_) | Heard::Translated(_)) => {}
             Ok(Heard::Final(words)) => return Ok(kept(words, STOPPED)),
             Ok(Heard::Lost(why)) => return Ok(rescued(now.words, why)),
             Err(_) => {}
@@ -207,7 +209,7 @@ fn attend<B: Body>(
             Ok(Heard::SoFar(words)) => now.words = words,
             Ok(Heard::English(text)) => english = Some(text),
             Ok(Heard::Translated(language)) => translated_from = Some(language),
-            Ok(Heard::Ready) => {}
+            Ok(Heard::Ready | Heard::Pause { .. }) => {}
             Err(_) => return Ok(rescued(now.words, Lost::Crashed)),
         }
     };

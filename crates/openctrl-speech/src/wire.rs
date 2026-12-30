@@ -1,6 +1,7 @@
 //! How the app and its helper talk over the standard input and output of the helper. None of this can be printed, so it
 //! cannot end up in a log: there is no `Debug` here on purpose.
 
+use crate::engine::one_line;
 use std::io::{self, ErrorKind, Read, Write};
 
 /// Longer than anything that is ever sent. Whatever claims to be longer is no message of ours.
@@ -14,6 +15,8 @@ pub enum Request {
     Start {
         number: u32,
         language: String,
+        /// What the person may well say, each in one line.
+        names: Vec<String>,
     },
     /// Answered with [`Answer::SoFar`].
     Sound {
@@ -34,6 +37,11 @@ pub enum Answer {
     /// The model is loaded. Comes once.
     Ready,
     CannotLoad,
+    /// Comes before [`Answer::SoFar`] for the same sound, and does not count as an answer.
+    Pause {
+        number: u32,
+        finished: bool,
+    },
     SoFar {
         number: u32,
         text: String,
@@ -47,7 +55,15 @@ pub enum Answer {
 impl Request {
     pub fn to_bytes(&self) -> Vec<u8> {
         match self {
-            Request::Start { number, language } => message(1, *number, language.as_bytes()),
+            Request::Start {
+                number,
+                language,
+                names,
+            } => {
+                let names = names.iter().map(|name| one_line(name));
+                let lines: Vec<String> = [language.clone()].into_iter().chain(names).collect();
+                message(1, *number, lines.join("\n").as_bytes())
+            }
             Request::Sound { number, samples } => {
                 let sound: Vec<u8> = samples.iter().flat_map(|one| one.to_le_bytes()).collect();
                 message(2, *number, &sound)
@@ -60,10 +76,15 @@ impl Request {
     pub fn read(from: &mut impl Read) -> io::Result<Request> {
         let (kind, number, body) = read(from)?;
         match kind {
-            1 => Ok(Request::Start {
-                number,
-                language: text(body)?,
-            }),
+            1 => {
+                let text = text(body)?;
+                let mut lines = text.split('\n').map(String::from);
+                Ok(Request::Start {
+                    number,
+                    language: lines.next().unwrap_or_default(),
+                    names: lines.filter(|name| !name.is_empty()).collect(),
+                })
+            }
             2 => match body.as_chunks() {
                 (samples, []) => Ok(Request::Sound {
                     number,
@@ -83,6 +104,7 @@ impl Answer {
         match self {
             Answer::Ready => message(1, 0, &[]),
             Answer::CannotLoad => message(2, 0, &[]),
+            Answer::Pause { number, finished } => message(5, *number, &[u8::from(*finished)]),
             Answer::SoFar { number, text } => message(3, *number, text.as_bytes()),
             Answer::Final { number, text } => message(4, *number, text.as_bytes()),
         }
@@ -90,6 +112,15 @@ impl Answer {
 
     pub fn read(from: &mut impl Read) -> io::Result<Answer> {
         let (kind, number, body) = read(from)?;
+        if kind == 5 {
+            return match body[..] {
+                [finished @ (0 | 1)] => Ok(Answer::Pause {
+                    number,
+                    finished: finished == 1,
+                }),
+                _ => Err(ErrorKind::InvalidData.into()),
+            };
+        }
         let text = text(body)?;
         match kind {
             1 => Ok(Answer::Ready),
@@ -145,6 +176,12 @@ mod tests {
             Request::Start {
                 number: 1,
                 language: "hi-IN".into(),
+                names: Vec::new(),
+            },
+            Request::Start {
+                number: 2,
+                language: "en-IN".into(),
+                names: vec!["Photo Studio".into(), "रसोई".into()],
             },
             Request::Sound {
                 number: u32::MAX,
@@ -163,6 +200,14 @@ mod tests {
         vec![
             Answer::Ready,
             Answer::CannotLoad,
+            Answer::Pause {
+                number: 3,
+                finished: true,
+            },
+            Answer::Pause {
+                number: 3,
+                finished: false,
+            },
             Answer::SoFar {
                 number: 3,
                 text: "नमस्ते\r\n\u{1a}".into(),
@@ -188,6 +233,24 @@ mod tests {
             assert!(Answer::read(&mut from).is_ok_and(|read| read == answer));
         }
         assert!(from.is_empty());
+    }
+
+    #[test]
+    fn a_name_with_a_line_break_is_one_name() {
+        let names = vec!["Photo\r\nStudio".into(), "\n".into(), "Notes".into()];
+        let sent = Request::Start {
+            number: 1,
+            language: "en-IN".into(),
+            names,
+        };
+        let Ok(Request::Start {
+            language, names, ..
+        }) = Request::read(&mut &sent.to_bytes()[..])
+        else {
+            panic!("it was not read")
+        };
+        assert_eq!(language, "en-IN");
+        assert_eq!(names, ["Photo Studio", "Notes"]);
     }
 
     #[test]
@@ -218,6 +281,7 @@ mod tests {
         for nonsense in [
             &wrong_kind[..],
             &no_text,
+            &[6, 0, 0, 0, 5, 1, 0, 0, 0, 2],
             &[0; 40],
             &[0xff; 40],
             b"warning: x",

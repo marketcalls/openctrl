@@ -78,7 +78,8 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Feature | Stage |
 |---|---|
 | Wake word from a list or the user's own; streaming recognition on the computer; optional more accurate voice pack | 4 |
-| Speech detection and end-of-sentence detection, so that nobody has to hold a key; can be turned off (built) | 1 |
+| Speech detection and end-of-sentence detection, so that nobody has to hold a key; can be turned off (built). With the built-in model, openctrl also hears whether a voice sounds finished: then it begins sooner, and otherwise it waits longer (built, tried with computer voices only) | 1 |
+| Knows the names of the installed apps and of the sites the person says often, with the built-in model and only for commands (built, tried with computer voices only) | 1 |
 | Acting before the user finishes | 4 |
 | Keeps listening for a set time; "sleep"; ignores talk meant for others, and can be asked why it did not react | 4 |
 | "Stop" is still heard while a task runs and the speech service drops out for a moment; if it is not heard, the bar says so (built) | 1 |

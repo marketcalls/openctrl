@@ -223,7 +223,12 @@ fn attend<B: Body>(
         let is_too_long = matches!(&now, Now::Sentence(sentence) if sentence.length > MOST);
         if let Now::Sentence(sentence) = &mut now {
             sentence.now.level = open.level;
-            sentence.now.rests = rests(sentences.quiet_for(), sentence.length - sentence.new_since);
+            if sentences.quiet_for().is_zero() {
+                sentence.finished = None;
+            }
+            let without_news = sentence.length - sentence.new_since;
+            sentence.now.rests =
+                rests(sentences.quiet_for(), without_news) && sentence.finished != Some(false);
             match sentence.catch_up() {
                 Caught::Nothing => {}
                 Caught::Words => {
@@ -345,7 +350,9 @@ enum Now {
 impl Now {
     fn pause(&self) -> Duration {
         match self {
-            Now::Sentence(sentence) if sentence.has_words() => pause_after(&sentence.now.words),
+            Now::Sentence(sentence) if sentence.has_words() => {
+                pause_after(&sentence.now.words, sentence.finished)
+            }
             _ => PAUSE,
         }
     }
@@ -420,6 +427,8 @@ struct Sentence {
     length: usize,
     /// The length it had when the last new word came.
     new_since: usize,
+    /// What the voice sounded like in this pause.
+    finished: Option<bool>,
     /// Nothing had played for a while, nor in the first moment.
     began_in_silence: bool,
     /// The length it had when something was first found to play.
@@ -447,6 +456,7 @@ impl Sentence {
             shown: None,
             length: 0,
             new_since: 0,
+            finished: None,
             began_in_silence: false,
             first_sound: None,
             besides: None,
@@ -494,6 +504,7 @@ impl Sentence {
         while let Ok(heard) = self.heard.try_recv() {
             match heard {
                 Heard::Ready => {}
+                Heard::Pause { finished } => self.finished = Some(finished),
                 Heard::English(text) => self.english = Some(text),
                 Heard::Translated(language) => self.translated_from = Some(language),
                 Heard::SoFar(words) | Heard::Final(words) => {
@@ -539,7 +550,7 @@ impl Sentence {
                 Ok(Heard::SoFar(words)) => self.now.words = words,
                 Ok(Heard::English(text)) => self.english = Some(text),
                 Ok(Heard::Translated(language)) => self.translated_from = Some(language),
-                Ok(Heard::Ready) | Err(RecvTimeoutError::Timeout) => {}
+                Ok(Heard::Ready | Heard::Pause { .. }) | Err(RecvTimeoutError::Timeout) => {}
                 Ok(Heard::Lost(why)) => return Some(Caught::Lost(why)),
                 Err(RecvTimeoutError::Disconnected) => return Some(Caught::Lost(Lost::Crashed)),
             }
@@ -713,6 +724,60 @@ mod tests {
         assert!((6..=8).contains(&long), "{long}");
         assert!((9..=11).contains(&careful), "{careful}");
         assert!(unfinished >= 20, "{unfinished}");
+    }
+
+    /// How many tenths of a second it has to be quiet after these words, if the voice sounds like that after three of them.
+    fn ends_after_sounding(words: &str, finished: bool) -> usize {
+        let after = |pause| {
+            let sounds = Next::Hears(Heard::Pause { finished });
+            let next = voice(5).chain([so_far(words)]).chain(room(3));
+            let next = next.chain([sounds]).chain(room(pause - 3));
+            let (_, did) = run(world(next.chain([STOP])));
+            count(&did, "finish") > 0
+        };
+        (4..30).find(|pause| after(*pause)).unwrap()
+    }
+
+    #[test]
+    fn the_voice_says_whether_a_pause_is_the_end() {
+        let words = "open the calculator";
+        let over = ends_after_sounding(words, true);
+        let thinks = ends_after_sounding(words, false);
+        assert!((6..=8).contains(&over), "{over}");
+        assert!((15..=17).contains(&thinks), "{thinks}");
+        let sends = ends_after_sounding("send the report to Kim", true);
+        assert!((9..=11).contains(&sends), "{sends}");
+    }
+
+    #[test]
+    fn what_one_pause_sounded_like_does_not_count_for_the_next_one() {
+        for finished in [true, false] {
+            let ends = |pause| {
+                let next = voice(5)
+                    .chain([so_far("open the calculator")])
+                    .chain(room(3))
+                    .chain([Next::Hears(Heard::Pause { finished })])
+                    .chain(voice(5))
+                    .chain(room(pause))
+                    .chain([STOP]);
+                count(&run(world(next)).1, "finish")
+            };
+            assert_eq!((ends(8), ends(12)), (0, 1), "{finished}");
+        }
+    }
+
+    /// It would be thrown away, and costs money.
+    #[test]
+    fn nothing_begins_early_while_somebody_thinks() {
+        let next = room(5)
+            .chain(voice(5))
+            .chain([so_far("find a painting app")])
+            .chain([Next::Room, Next::Hears(Heard::Pause { finished: false })])
+            .chain(room(10))
+            .chain([STOP]);
+        let (shown, _) = run(world(next));
+        let rests = |it: &Moment| matches!(it, Moment::Listening(now) if now.rests);
+        assert!(!shown.iter().any(rests));
     }
 
     /// In such a moment the AI can begin to think.

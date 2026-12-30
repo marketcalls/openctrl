@@ -43,7 +43,7 @@ pub fn load(folder: &Path) -> Option<Box<dyn Engine>> {
 }
 
 impl Engine for Sherpa {
-    fn start(&self, language: &Language) -> Box<dyn Hearing + '_> {
+    fn start(&self, language: &Language, _: &[String]) -> Box<dyn Hearing + '_> {
         let stream = self.0.create_stream();
         // The English model ignores it. The other one makes more mistakes when it has to guess, and its makers name no English
         // of India.

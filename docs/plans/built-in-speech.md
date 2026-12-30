@@ -69,7 +69,5 @@ and the files in a finished app, with four helpers at the same time on a Mac tha
 - [ ] Chinese, Czech, Polish, Slovak, Turkish and Vietnamese have small files, too, and so do some languages that openctrl does not
       offer yet, such as Thai. They need their hashes first.
 - [ ] A copy of the files on our own release page, so that they cannot vanish.
-- [ ] Noticing the language by itself. The library has a small file for that (4 MB). The place for it is `Engine::start`, which gets
-      the language today. It could get "any of those that are here" and say which one it was.
-- [ ] Starting sooner. The library also says how likely it is that somebody has finished speaking. openctrl does not use that yet
-      and waits for a pause.
+- [ ] Noticing the language by itself. See [names-and-pauses.md](names-and-pauses.md), which is also about names of apps and about
+      hearing whether somebody has finished.

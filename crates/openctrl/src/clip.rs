@@ -247,7 +247,7 @@ impl Queue {
                 }
                 Ok(Said::Translated(language)) => going.translated_from = Some(language),
                 Ok(Said::Lost(why)) => self.lost(why),
-                Ok(Said::Ready | Said::SoFar(_) | Said::English(_)) => {}
+                Ok(Said::Ready | Said::Pause { .. } | Said::SoFar(_) | Said::English(_)) => {}
                 Err(RecvTimeoutError::Timeout) if going.since.elapsed() < self.limit => return,
                 Err(_) => self.lost(Lost::NoAnswer),
             }
@@ -323,7 +323,7 @@ pub fn here(settings: &Settings, models: &Models) -> Option<Box<dyn Hears>> {
             let all = language.zip(model).zip(own);
             let ((language, model), own) = all.ok_or_else(|| failed(Lost::CannotLoad))?;
             Ok(Box::new(move |tell: Tell| {
-                Box::new(own.listen(&model, language, tell)) as Box<dyn Recognizer>
+                Box::new(own.listen(&model, language, &[], tell)) as Box<dyn Recognizer>
             }) as Words)
         }
     };

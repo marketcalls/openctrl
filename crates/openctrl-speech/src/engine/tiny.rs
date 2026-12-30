@@ -7,6 +7,10 @@ use tinyasr::{Event, Models, Options, Session, Word};
 
 struct Tiny(Models);
 
+/// How much more likely each part of a name gets. The library suggests 1.3, but then more words became names that were none, see
+/// docs/plans/names-and-pauses.md.
+const FOR_A_NAME: f32 = 0.9;
+
 struct Sound<'a> {
     session: Session<'a>,
     words: Words,
@@ -19,12 +23,16 @@ pub fn load(recognizer: &Path, detector: &Path) -> Option<Box<dyn Engine>> {
 }
 
 impl Engine for Tiny {
-    fn start(&self, language: &Language) -> Box<dyn Hearing + '_> {
+    fn start(&self, language: &Language, names: &[String]) -> Box<dyn Hearing + '_> {
         match Session::new(&self.0, name(language), Options::default()) {
-            Ok(session) => Box::new(Sound {
-                session,
-                words: Words::default(),
-            }),
+            Ok(mut session) => {
+                let names: Vec<&str> = names.iter().map(String::as_str).collect();
+                session.set_context_phrases(&names, FOR_A_NAME);
+                Box::new(Sound {
+                    session,
+                    words: Words::default(),
+                })
+            }
             Err(_) => Box::new(Unknown),
         }
     }
@@ -34,6 +42,10 @@ impl Hearing for Sound<'_> {
     fn hear(&mut self, samples: &[f32]) -> Option<String> {
         self.words.take(self.session.push(samples));
         Some(self.words.so_far())
+    }
+
+    fn finished(&mut self) -> Option<bool> {
+        self.words.pauses.news.take()
     }
 
     fn finish(mut self: Box<Self>) -> Option<String> {
@@ -62,6 +74,7 @@ struct Words {
     sure: String,
     /// These may still become others.
     open: String,
+    pauses: Pauses,
 }
 
 impl Words {
@@ -81,8 +94,7 @@ impl Words {
                     add(&mut self.open, &open);
                     add(&mut self.open, &tail);
                 }
-                // How likely the person has finished. Nobody asks for that yet.
-                Event::Eou { .. } => {}
+                Event::Eou { at, p } => self.pauses.look(at, p),
             }
         }
     }
@@ -121,10 +133,83 @@ fn name(language: &Language) -> &'static str {
     }
 }
 
+/// What the voice said about the end of the sentence.
+#[derive(Default)]
+struct Pauses {
+    /// When it was looked at last, in seconds.
+    last: Option<f32>,
+    news: Option<bool>,
+}
+
+/// The library looks at a pause after about 0.28 seconds, and once more 0.24 seconds later if it is not sure. In seconds, and more
+/// than that: between two pauses somebody says at least a word.
+const SAME_PAUSE: f32 = 0.3;
+/// Measured with computer voices, see docs/plans/names-and-pauses.md.
+const SURELY_OVER: f32 = 0.6;
+const SURELY_NOT: f32 = 0.35;
+const STILL_NOT: f32 = 0.5;
+
+impl Pauses {
+    /// `sure` is how likely the person has finished.
+    fn look(&mut self, at: f32, sure: f32) {
+        let again = { self.last.replace(at) }.is_some_and(|last| at - last < SAME_PAUSE);
+        let news = match again {
+            false if sure > SURELY_OVER => Some(true),
+            false if sure < SURELY_NOT => Some(false),
+            // After a longer silence, most cut sentences sound as if they were over as well.
+            true if sure < STILL_NOT => Some(false),
+            true => return,
+            false => None,
+        };
+        self.news = news;
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::language::LANGUAGES;
+
+    /// What it says after each look at a pause.
+    fn finished(looks: &[(f32, f32)]) -> Vec<Option<bool>> {
+        let mut pauses = Pauses::default();
+        let looks = looks.iter().map(|(at, sure)| {
+            pauses.look(*at, *sure);
+            pauses.news.take()
+        });
+        looks.collect()
+    }
+
+    #[test]
+    fn it_hears_whether_a_sentence_is_over() {
+        let (over, goes_on) = (Some(true), Some(false));
+        assert_eq!(finished(&[(1.28, 0.74)]), [over]);
+        assert_eq!(finished(&[(1.28, 0.2)]), [goes_on]);
+        // Not sure at first, and then it looks once more at the same pause.
+        assert_eq!(finished(&[(1.28, 0.45), (1.52, 0.41)]), [None, goes_on]);
+        // Most cut sentences sound finished if one waits for long enough.
+        assert_eq!(finished(&[(1.28, 0.45), (1.52, 0.9)]), [None, None]);
+        assert_eq!(finished(&[(1.28, 0.55)]), [None]);
+    }
+
+    /// One piece of sound can be long enough for both looks.
+    #[test]
+    fn the_second_look_does_not_hide_what_the_first_one_said() {
+        let after = |looks: &[(f32, f32)]| {
+            let mut pauses = Pauses::default();
+            looks.iter().for_each(|(at, sure)| pauses.look(*at, *sure));
+            pauses.news
+        };
+        assert_eq!(after(&[(1.28, 0.2), (1.52, 0.6)]), Some(false));
+        assert_eq!(after(&[(1.28, 0.2), (2.6, 0.55)]), None, "another pause");
+    }
+
+    #[test]
+    fn every_pause_is_looked_at_anew() {
+        let looks = [(1.28, 0.2), (1.52, 0.6), (2.6, 0.7), (4.0, 0.45)];
+        let (over, goes_on) = (Some(true), Some(false));
+        assert_eq!(finished(&looks), [goes_on, None, over, None]);
+    }
 
     fn word(text: &str) -> Word {
         // Khmer and Chinese are written without spaces, and the library says so for each word.

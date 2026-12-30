@@ -64,13 +64,23 @@ fn work(
     let mut now: Option<(u32, Ear)> = None;
     for request in requests {
         match request {
-            Request::Start { number, language } => {
+            Request::Start {
+                number,
+                language,
+                names,
+            } => {
                 let mut known = LANGUAGES.iter().filter(|known| known.code == language);
-                now = Some((number, Ear::open(engine, known.next()?)?));
+                now = Some((number, Ear::open(engine, known.next()?, &names)?));
             }
             Request::Sound { number, samples } => {
                 let text = match &mut now {
-                    Some((this, ear)) if *this == number => ear.hear(&samples)?,
+                    Some((this, ear)) if *this == number => {
+                        let text = ear.hear(&samples)?;
+                        if let Some(finished) = ear.finished() {
+                            answer(Answer::Pause { number, finished })?;
+                        }
+                        text
+                    }
                     _ => String::new(),
                 };
                 answer(Answer::SoFar { number, text })?;
@@ -97,7 +107,7 @@ mod tests {
     use crate::language::Language;
     use std::cell::Cell;
 
-    /// Says how much it heard. Counts the recordings that it still holds.
+    /// Says how much it heard, and which names it got. Every second sound ends a sentence. Counts the recordings that it still holds.
     #[derive(Default)]
     struct Counting {
         held: Cell<usize>,
@@ -106,9 +116,10 @@ mod tests {
     struct Count<'a>(&'a Counting, String, usize);
 
     impl Engine for Counting {
-        fn start(&self, language: &Language) -> Box<dyn Hearing + '_> {
+        fn start(&self, language: &Language, names: &[String]) -> Box<dyn Hearing + '_> {
             self.held.set(self.held.get() + 1);
-            Box::new(Count(self, language.code.into(), 0))
+            let words = [&[language.code.to_string()], names].concat();
+            Box::new(Count(self, words.join(" "), 0))
         }
     }
 
@@ -116,6 +127,10 @@ mod tests {
         fn hear(&mut self, samples: &[f32]) -> Option<String> {
             self.2 += samples.iter().filter(|sample| **sample != 0.0).count();
             Some(format!("{} {}", self.1, self.2))
+        }
+
+        fn finished(&mut self) -> Option<bool> {
+            (self.2 % 20 == 0).then_some(self.2 % 40 == 0)
         }
 
         fn finish(mut self: Box<Self>) -> Option<String> {
@@ -145,6 +160,7 @@ mod tests {
             answers.push(match answer {
                 Answer::Ready => "ready".into(),
                 Answer::CannotLoad => "cannot load".into(),
+                Answer::Pause { number, finished } => format!("{number} finished: {finished}"),
                 Answer::SoFar { number, text } => format!("{number} so far: {text}"),
                 Answer::Final { number, text } => {
                     let held = engine.held.get();
@@ -157,8 +173,11 @@ mod tests {
     }
 
     fn start(number: u32) -> Request {
-        let language = "hi-IN".into();
-        Request::Start { number, language }
+        Request::Start {
+            number,
+            language: "hi-IN".into(),
+            names: Vec::new(),
+        }
     }
 
     fn sound(number: u32) -> Request {
@@ -173,10 +192,24 @@ mod tests {
         let expected = [
             "ready",
             "1 so far: hi-IN 10",
+            "1 finished: false",
             "1 so far: hi-IN 20",
             "1 final: hi-IN 20, holds 0",
         ];
         assert_eq!(answers, expected);
+    }
+
+    #[test]
+    fn the_engine_gets_the_names() {
+        let names = vec!["Photo Studio".into(), "Notes".into()];
+        let language = "hi-IN".into();
+        let start = Request::Start {
+            number: 1,
+            language,
+            names,
+        };
+        let answers = answers(vec![start, sound(1)]);
+        assert_eq!(answers[1], "1 so far: hi-IN Photo Studio Notes 10");
     }
 
     #[test]
@@ -227,6 +260,7 @@ mod tests {
             Request::Start {
                 number: 1,
                 language,
+                names: Vec::new(),
             },
             sound(1),
         ]);

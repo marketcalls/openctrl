@@ -20,6 +20,8 @@ const CAREFUL: Duration = Duration::from_millis(900);
 /// Whoever says more after that is heard as well: the task gets it while it runs.
 const LONG: Duration = Duration::from_millis(600);
 const WHOLE: Duration = Duration::from_millis(450);
+/// Whoever sounds as if there is more to come.
+const THINKS: Duration = Duration::from_millis(1_500);
 /// So many words are more than the name of something.
 const MANY: usize = 4;
 
@@ -88,13 +90,15 @@ fn has(name: &str, words: &[&str]) -> bool {
         .any(|part| part.starts_with(words) && part[words.len()].starts_with(last.as_str()))
 }
 
-/// How long it has to be quiet after these words, until the sentence is over.
-pub fn pause_after(heard: &str) -> Duration {
+/// How long it has to be quiet after these words, until the sentence is over. `finished` is what the voice sounded like in this
+/// pause, if anybody could tell.
+pub fn pause_after(heard: &str, finished: Option<bool>) -> Duration {
     if is_unfinished(heard) {
         return BREATH;
     }
     let words = Wish::spoken(heard, None).words;
-    match understand(&words, &[]) {
+    let meaning = understand(&words, &[]);
+    let usual = match meaning {
         Meaning::Visit(_)
         | Meaning::Touch(Touch::ShowNumbers | Touch::ShowGrid)
         | Meaning::Do(
@@ -103,7 +107,7 @@ pub fn pause_after(heard: &str) -> Duration {
             | Local::SideBySide
             | Local::Scroll(_)
             | Local::Photograph(None),
-        ) => WHOLE,
+        ) => return WHOLE,
         Meaning::Unknown
             if words.split_whitespace().count() >= MANY && !names_something_for_good(&words) =>
         {
@@ -111,6 +115,15 @@ pub fn pause_after(heard: &str) -> Duration {
         }
         // "Type" and the text after it, or what presses something.
         _ => CAREFUL,
+    };
+    let is_harmless = !words.trim().is_empty()
+        && !matches!(meaning, Meaning::Touch(_))
+        && !names_something_for_good(&words);
+    match finished {
+        Some(false) => THINKS,
+        Some(true) if is_harmless && usual == LONG => WHOLE,
+        Some(true) if is_harmless => LONG,
+        _ => usual,
     }
 }
 
@@ -434,7 +447,53 @@ mod tests {
             ("send the report to", UNFINISHED),
             ("", CAREFUL),
         ] {
-            assert_eq!(pause_after(heard).as_millis(), expected, "{heard}");
+            assert_eq!(pause_after(heard, None).as_millis(), expected, "{heard}");
+        }
+    }
+
+    #[test]
+    fn a_voice_that_sounds_finished_needs_no_long_pause() {
+        for (heard, expected) in [
+            ("open the calculator", 600),
+            ("find shoes", 600),
+            ("how do I bake a good bread", 450),
+            ("scroll down", 450),
+            // These can do something for good, or are a text that goes on.
+            ("send the report to Kim", 900),
+            ("delete all of the old photos", 900),
+            ("type see you at five", 900),
+            ("click on save", 900),
+            // The words say more than the voice.
+            ("find a painting app and", 2_000),
+            ("open", 2_000),
+            // Nobody has understood a word yet.
+            ("", 900),
+        ] {
+            assert_eq!(
+                pause_after(heard, Some(true)).as_millis(),
+                expected,
+                "{heard}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_voice_that_goes_on_gets_the_time_to_think() {
+        for (heard, expected) in [
+            ("open the calculator", 1_500),
+            ("find shoes", 1_500),
+            ("how do I bake a good bread", 1_500),
+            ("send the report to Kim", 1_500),
+            ("type see you at five", 1_500),
+            // Over before the voice is judged, and nobody minds if it is done too early.
+            ("scroll down", 450),
+            ("find a painting app and", 2_000),
+        ] {
+            assert_eq!(
+                pause_after(heard, Some(false)).as_millis(),
+                expected,
+                "{heard}"
+            );
         }
     }
 

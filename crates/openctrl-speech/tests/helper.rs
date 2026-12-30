@@ -15,6 +15,8 @@ const PROGRAM: &str = env!("CARGO_BIN_EXE_fake-speech-helper");
 const CRASH: i16 = 1001;
 const HANG: i16 = 1002;
 const NONSENSE: i16 = 1003;
+const THINKS: i16 = 1004;
+const ENDS: i16 = 1005;
 /// Long enough for a computer that does many other things.
 const PATIENCE: Duration = Duration::from_secs(30);
 const LIMITS: Limits = Limits {
@@ -137,7 +139,7 @@ fn listen(speech: &Speech, place: &Place, code: &str) -> Said {
     };
     let (tell, heard) = channel();
     let language = Language::read(code).unwrap();
-    let recording = speech.listen(&place.installed(model), language, move |what| {
+    let recording = speech.listen(&place.installed(model), language, &[], move |what| {
         let _ = tell.send(what);
     });
     Said { recording, heard }
@@ -194,6 +196,51 @@ fn every_sample_arrives_on_the_other_side_as_it_was() {
         .collect();
     said.sound(&samples);
     assert_eq!(said.text(), expected("en-US", &samples));
+}
+
+#[test]
+fn the_names_of_apps_get_to_the_model() {
+    let place = Place::new();
+    let speech = Speech::with(PROGRAM, LIMITS);
+    let (tell, heard) = channel();
+    let names = ["Photo Studio".to_string(), "रसोई".to_string()];
+    let english = Language::read("en-US").unwrap();
+    let recording = speech.listen(
+        &place.installed("english-1"),
+        english,
+        &names,
+        move |what| {
+            let _ = tell.send(what);
+        },
+    );
+    let said = Said { recording, heard };
+    said.sound(&[7]);
+    assert!(said.text().starts_with("en-US Photo Studio रसोई 1 "));
+}
+
+#[test]
+fn a_pause_is_told_before_the_words_of_the_same_sound() {
+    let place = Place::new();
+    let speech = Speech::with(PROGRAM, LIMITS);
+    let said = listen(&speech, &place, "en-US");
+    said.sound(&[7]);
+    said.sound(&[THINKS]);
+    said.sound(&[8]);
+    said.sound(&[ENDS]);
+    said.recording.finish();
+    let (last, before) = said.end();
+    assert!(matches!(last, Heard::Final(_)), "{last:?}");
+    let kinds = before.iter().map(|what| match what {
+        Heard::Ready => "ready",
+        Heard::Pause { finished: true } => "ends",
+        Heard::Pause { finished: false } => "thinks",
+        Heard::SoFar(_) => "words",
+        _ => "something else",
+    });
+    let expected = [
+        "ready", "words", "thinks", "words", "words", "ends", "words",
+    ];
+    assert_eq!(kinds.collect::<Vec<_>>(), expected);
 }
 
 #[test]
@@ -370,7 +417,7 @@ fn the_helper_of_a_small_model_is_told_which_files_to_load() {
     let (tell, heard) = channel();
     let language = Language::read("en-IN").unwrap();
     let model = place.installed("small-en-es-it-pt");
-    let recording = speech.listen(&model, language, move |what| {
+    let recording = speech.listen(&model, language, &[], move |what| {
         let _ = tell.send(what);
     });
     let said = Said { recording, heard };
@@ -391,7 +438,7 @@ fn a_small_model_that_is_damaged_is_said_to_be_that() {
     let (tell, heard) = channel();
     let language = Language::read("en-US").unwrap();
     let model = place.installed("small-en-es-it-pt");
-    let recording = speech.listen(&model, language, move |what| {
+    let recording = speech.listen(&model, language, &[], move |what| {
         let _ = tell.send(what);
     });
     let said = Said { recording, heard };
@@ -404,7 +451,7 @@ fn a_model_is_not_asked_for_a_language_that_it_does_not_know() {
     let speech = Speech::with(PROGRAM, LIMITS);
     let (tell, heard) = channel();
     let hindi = Language::read("hi-IN").unwrap();
-    let recording = speech.listen(&place.installed("english-1"), hindi, move |what| {
+    let recording = speech.listen(&place.installed("english-1"), hindi, &[], move |what| {
         let _ = tell.send(what);
     });
     let said = Said { recording, heard };

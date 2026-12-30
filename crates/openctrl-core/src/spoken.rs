@@ -1,8 +1,10 @@
 //! Spoken commands as a person would have typed them. Addresses in English only.
 
+mod names;
 mod site;
 pub(crate) mod usual;
 
+pub use names::names_to_hear;
 pub use usual::with_usual_sites;
 
 use crate::indian;

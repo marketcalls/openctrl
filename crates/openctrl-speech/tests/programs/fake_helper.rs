@@ -12,6 +12,8 @@ use std::{env, process, thread};
 const CRASH: i16 = 1001;
 const HANG: i16 = 1002;
 const NONSENSE: i16 = 1003;
+const THINKS: i16 = 1004;
+const ENDS: i16 = 1005;
 
 struct Fake;
 
@@ -19,14 +21,16 @@ struct Sound {
     language: String,
     count: usize,
     hash: DefaultHasher,
+    finished: Option<bool>,
 }
 
 impl Engine for Fake {
-    fn start(&self, language: &Language) -> Box<dyn Hearing + '_> {
+    fn start(&self, language: &Language, names: &[String]) -> Box<dyn Hearing + '_> {
         Box::new(Sound {
-            language: language.code.into(),
+            language: [&[language.code.to_string()], names].concat().join(" "),
             count: 0,
             hash: DefaultHasher::new(),
+            finished: None,
         })
     }
 }
@@ -41,6 +45,8 @@ impl Hearing for Sound {
                 let _ = std::io::stdout().write_all(b"warning: something is odd\n");
                 let _ = std::io::stdout().flush();
             }
+            Some(&THINKS) => self.finished = Some(false),
+            Some(&ENDS) => self.finished = Some(true),
             _ => {}
         }
         // The quiet around the recording is not of interest here.
@@ -51,6 +57,10 @@ impl Hearing for Sound {
         let hash = self.hash.clone().finish();
         let words = [&self.language, &self.count.to_string(), &hash.to_string()];
         Some(words.map(String::as_str).join(" "))
+    }
+
+    fn finished(&mut self) -> Option<bool> {
+        self.finished.take()
     }
 
     fn finish(self: Box<Self>) -> Option<String> {
