@@ -1029,4 +1029,14 @@ mod tests {
         after.look.controls[0].enabled = false;
         assert!(!before.same(&after, &[]));
     }
+
+    #[test]
+    fn a_code_in_the_last_message_of_a_chat_stays_hidden() {
+        let mut chat = control(1, Role::Button, "Parcel service, 1 unread message");
+        chat.value = Some("Your verification code is 482913, 12:40".into());
+        let text = told(&seen(vec![chat]));
+        assert!(text.contains("Parcel service, 1 unread message"), "{text}");
+        assert!(text.contains("Your verification code is"), "{text}");
+        assert!(text.contains("12:40") && !text.contains("482913"), "{text}");
+    }
 }

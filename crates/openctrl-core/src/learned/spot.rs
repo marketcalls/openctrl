@@ -63,6 +63,12 @@ impl Spot {
 /// What is in it or how it is set, and whether it can be used.
 pub(super) fn state(control: &Control) -> u64 {
     let value = control.value.as_deref().unwrap_or_default();
+    // A button that is a whole chat has its last message there, and that is another one every time.
+    let is_a_setting = matches!(value, "on" | "off" | "mixed" | "selected");
+    let value = match control.role {
+        Role::Button if !is_a_setting => "",
+        _ => value,
+    };
     mark([value, if control.enabled { "" } else { "off" }])
 }
 
@@ -212,5 +218,25 @@ mod tests {
         cut.controls.push(control(Role::Text, "Hello", None));
         assert_eq!(found(&save, &cut), Some(0), "only texts are missing");
         assert_eq!(found(&control(Role::Text, "Hello", None), &cut), None);
+    }
+
+    #[test]
+    fn a_new_message_in_a_chat_is_no_other_setting_of_its_button() {
+        let with = |role, value: &str| {
+            state(&Control {
+                value: Some(value.into()),
+                ..control(role, "Kim Lee", None)
+            })
+        };
+        let chat = |last| with(Role::Button, last);
+        assert_eq!(chat("Lunch at one?"), chat("See you there"));
+        assert_ne!(chat("selected"), chat("Lunch at one?"));
+        for (role, one, other) in [
+            (Role::TextField, "Kim", "Sam"),
+            (Role::Switch, "on", "off"),
+            (Role::PopUpButton, "Red", "Blue"),
+        ] {
+            assert_ne!(with(role, one), with(role, other), "{role:?}");
+        }
     }
 }

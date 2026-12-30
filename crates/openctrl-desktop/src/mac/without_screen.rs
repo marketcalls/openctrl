@@ -18,6 +18,7 @@ mod focus;
 mod menus;
 mod more;
 mod pointer;
+mod rows;
 mod waiting;
 mod windows;
 

@@ -77,11 +77,13 @@ pub struct Said {
 
 /// All texts, names and contents in it, but nothing of a field for something secret except its name.
 pub fn said(nodes: &[Node], root: usize) -> Vec<Said> {
-    said_at(nodes, root).into_iter().map(|(_, it)| it).collect()
+    let all = said_at(nodes, root, false).into_iter();
+    all.map(|(_, it)| it).collect()
 }
 
-/// The same with the position of each one.
-fn said_at(nodes: &[Node], root: usize) -> Vec<(usize, Said)> {
+/// The same with the position of each one. For whoever reads it, also what a button says that is a whole row, such as the last message
+/// of a chat. It belongs to another chat than the one that something is judged in.
+fn said_at(nodes: &[Node], root: usize, is_read: bool) -> Vec<(usize, Said)> {
     // The text inside a button is its name, which stands there already.
     let is_told = |index| told_by(nodes, index).any(|it| it >= root);
     let mut all = Vec::new();
@@ -97,10 +99,12 @@ fn said_at(nodes: &[Node], root: usize) -> Vec<(usize, Said)> {
         let is_field = takes_text(node.role);
         // The text on such a button is its value, and a text of a kind that openctrl does not know may be anything.
         let shows_value = is_field || matches!(node.role, Role::PopUpButton | Role::Other);
+        let is_row = is_read && matches!(node.role, Role::Button | Role::Text);
+        let says_more = is_row && node.value.as_deref().is_some_and(|it| it != "selected");
         let value = node
             .value
             .as_deref()
-            .filter(|it| shows_value && *it != node.name);
+            .filter(|it| (shows_value || says_more) && *it != node.name);
         let value = value.filter(|_| !is_secret(node));
         let name = (!is_told(index)).then_some(node.name.as_str());
         let texts = name.into_iter().chain(value).map(str::trim);
@@ -193,7 +197,7 @@ pub fn reading(nodes: &[Node], root: usize) -> Vec<String> {
 fn reading_at(nodes: &[Node], root: usize) -> Vec<(usize, String)> {
     let mut all = Vec::new();
     let mut told_until = 0;
-    for (index, said) in said_at(nodes, root) {
+    for (index, said) in said_at(nodes, root, true) {
         if index < told_until {
             continue;
         }

@@ -17,6 +17,9 @@ const MOST_WAITS: usize = 2;
 /// Rows of a list that are scrolled out of view. A longer list would take too much time in every step.
 const MOST_HIDDEN: usize = 200;
 
+/// As wide and high as a row with two lines, in points. Small buttons have nothing to say there, and asking costs time.
+const ROW: (f32, f32) = (150.0, 40.0);
+
 /// The value is not among them, because it is not known yet whether this is a password field.
 const FIRST: [&str; 13] = [
     "AXRole",
@@ -303,7 +306,30 @@ fn understand(next: &Next, answers: Vec<Answer>, all: bool) -> Result<Understood
         gap = gap.or(failure(answer.as_ref().err()));
         value = answer.ok().and_then(|it| said(role_here, it));
     }
-    if role_here == Role::Text {
+    // Some apps make one button or text of a whole row: the name says who a chat is with, the value what was written last.
+    let is_row = matches!(role_here, Role::Button | Role::Text)
+        && place.width >= ROW.0
+        && place.height >= ROW.1;
+    if is_row && gap.is_none() && role_here == Role::Button {
+        let answer = next.element.get("AXValue");
+        gap = failure(answer.as_ref().err());
+        value = answer.ok().and_then(|it| match it {
+            Value::Text(text) => Some(text),
+            _ => None,
+        });
+    }
+    let says_more = |it: &String| !it.trim().is_empty() && it.trim() != name.trim();
+    // A plain text has its words as its value, and mostly no other name.
+    let has_a_name = role_here == Role::Button || !words.description.trim().is_empty();
+    if is_row && has_a_name && value.as_ref().is_some_and(says_more) {
+        let text = value.take().unwrap_or_default();
+        value = Some(match selected {
+            true => format!("selected, {}", text.trim()),
+            false => text,
+        });
+    } else if role_here == Role::Button {
+        value = None;
+    } else if role_here == Role::Text {
         // Here the value is the text itself.
         if let Some(text) = value.take().filter(|it| !it.trim().is_empty()) {
             hint = [hint, std::mem::replace(&mut name, text)].join(" ");
