@@ -2160,7 +2160,7 @@ gpt-5.4-pro	GPT-5.4 Pro	sees	30	30	30	180	272000	2	1.5
 gpt-5.4	GPT-5.4	sees	2.5	0.25	2.5	15	272000	2	1.5
 gpt-5.2-pro	GPT-5.2 Pro	sees	21	21	21	168
 gpt-5.2	GPT-5.2	sees	1.75	0.175	1.75	14
-= OpenCode	opencode	https://opencode.ai/inference/openai/v1
+= OpenCode with a key	opencode	https://opencode.ai/inference/openai/v1
 crux-alpha-free	Crux-Alpha Free	sees
 subq-savant-1.5	SubQ Savant 1.5	sees	0.1	0.01	0.1	0.5
 subq-savant-1.4	SubQ Savant 1.4	sees	0.1	0.01	0.1	0.5

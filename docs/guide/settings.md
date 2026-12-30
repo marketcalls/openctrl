@@ -161,13 +161,13 @@ of a word, and services charge for them. "Part of your plan." appears for an age
 | Warning | What it means for you |
 |---|---|
 | "Can’t use tools, so it will often fail." | Choose another model |
-| "Can’t see pictures, so it often gets lost in apps that describe themselves badly." | Choose another one if you can |
+| "Gets no pictures, so it often gets lost in apps that describe themselves badly." | Choose another one if you can |
 | "The service does not say whether it can see pictures and use tools." | Try it with something small |
 | "This service does not list its models, so enter the name of one." | Look for the name on the website of the service |
 | "There is no model yet. Get one in that program and choose the service again, or enter a name." | Get a model in that program first |
 
-If you go back to an AI that you used before, this page chooses its first model again, not the one that you had there. "Use Codex"
-in the bar, typed or spoken, goes back to the model from then.
+If you go back to an AI that you used before, openctrl takes the model that you had there, if it is still offered. "Use Codex" in
+the bar, typed or spoken, does the same.
 
 ### Effort (menu)
 
@@ -189,10 +189,9 @@ long it thinks."
 |---|---|
 | "$0.42 used today. openctrl asks before going over." | openctrl knows the price of this model. The sum is an estimate from a price list |
 | "$0.42 used today. openctrl does not ask." | You chose "No limit" |
-| "openctrl does not know what this AI costs, so it can’t ask before a day gets expensive. Please look at your account with the service." | There is no price for it, or it is OpenCode |
+| "openctrl does not know what this AI costs, so it can’t ask before a day gets expensive. Please look at your account with the service." | There is no price for it |
+| "This AI tells what it costs only when it has finished. openctrl counts that and asks before the next request, but a day can get more expensive than you allowed." | OpenCode |
 | "The plan that you have with this AI pays, so there is no price here and no limit to hold. When the plan has reached its own limit, openctrl says so." | Claude Code, Codex, Antigravity |
-
-**One thing to know:** if you change the AI by voice while this page is open, it still shows the old one until you open it again.
 
 ## MCP
 

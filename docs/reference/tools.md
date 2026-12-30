@@ -123,15 +123,10 @@ Shows the app in front, its windows, and the controls of the front window with t
 
 The description that the agent gets:
 
-> Shows the app in front, its windows, and the controls of the front window with the numbers that `do_steps` needs. Set `picture`
-> to get a picture of the window too, if the list of controls is not enough.
+> Shows the app in front, its windows, and the controls of the front window with the numbers that `do_steps` needs.
 
-| Argument | Type | |
-|---|---|---|
-| `picture` | `true` or `false` | Can be left out. **Has no effect in 0.1.0** |
-
-**There is no picture in 0.1.0.** `picture: true` is taken, but the answer has only the text, and does not say why. The reason is
-that openctrl does not send pictures to a coding agent before it can cover what is private in them.
+It takes nothing. **There is no picture in 0.1.0:** openctrl does not send one to a coding agent before it can cover what is private
+in it.
 
 ```json
 {"name": "see", "arguments": {}}
@@ -141,7 +136,6 @@ The answer is a [look](steps.md#a-look-at-the-screen). If the call before it was
 
 | Error | |
 |---|---|
-| `` `picture` is true or false. `` | Another type |
 | [What can go wrong with every tool](#what-can-go-wrong-with-every-tool) | |
 
 ## do_steps
@@ -251,7 +245,7 @@ The description that the agent gets:
 | Argument | Type | |
 |---|---|---|
 | `question` | string | Needed |
-| `choices` | list of strings | Can be left out. Each one becomes a button. More than 50 are cut off without a word |
+| `choices` | list of strings | Can be left out. Each one becomes a button. At most 50 |
 
 - **Without `choices`** the person gets a field to write in. **With them** they get the buttons and `Skip`, and no field.
 - They can also answer aloud.
@@ -285,6 +279,7 @@ the field, and openctrl puts in the real value, see [private values](steps.md#pr
 |---|---|
 | `` `question` is a text. `` | It is missing or no text |
 | `` `choices` is a list of texts. `` | |
+| `Nobody was asked. These are too many choices. At most 50 are possible.` | |
 | [What can go wrong with every tool](#what-can-go-wrong-with-every-tool) | |
 
 ---
@@ -297,7 +292,7 @@ All of these have `isError: true` and no look. Nothing of the call was done, exc
 
 | Text | What it means | What to do |
 |---|---|---|
-| `openctrl is not open, or coding agents may not use it. Ask the person to open openctrl and to turn on “Let coding agents use openctrl” in its settings.` | No app answers | The person opens openctrl. The switch is called “MCP server for coding agents”, on the page “MCP” of the settings |
+| `openctrl is not open, or coding agents may not use it. Ask the person to open openctrl and to turn on “MCP server for coding agents” in its settings, under “MCP”.` | No app answers | The person opens openctrl |
 | `The person has not allowed coding agents to use openctrl. They can switch on “MCP server for coding agents” in the settings of openctrl, under “MCP”.` | The app is open, the switch is off | |
 | `openctrl was updated and no longer understands this helper. Restart your coding agent.` | The helper is from an older version | Start the agent again |
 | `openctrl cannot tell which program is calling, so it does nothing.` | | Start the agent again |
@@ -325,7 +320,7 @@ These texts speak to the person, so tell them.
 | Text | |
 |---|---|
 | `The person pressed Stop. openctrl does nothing more for you until they allow it again.` | The next call asks them: `Let “…” go on?` |
-| `The person said no for the second time. openctrl does nothing more for you until they allow it again.` | The same |
+| `openctrl asked the person twice and got no yes. It does nothing more for you until they allow it again.` | The same |
 | `The system does not allow it: Accessibility` | Mac: a permission is missing. Also `Screen Recording` |
 | `I can’t read your settings. They say which apps and sites I must stay out of. Please start openctrl again.` | |
 | `openctrl could not go on.` | |
@@ -370,7 +365,7 @@ rules](../developers/safety-rules.md).
 |---|---|
 | Steps in one call | 1 to 50 |
 | Time for one call | 52 seconds. After that no new step begins. The first step of a call always runs |
-| Time for a question to the person | 45 seconds. No answer counts as no, and the answer to you is the same: `not done. The person said no. …` |
+| Time for a question to the person | 45 seconds. Without an answer the step is not done: `not done. Nobody answered the question of openctrl in time, …` |
 | A question in the middle of a call | Comes only if 45 seconds are left. So after about 7 seconds of work, a step that needs a yes waits for the next call: `not done yet, because this call has taken too long. Go on with this step in a new call.` |
 | Waiting with `wait_for` | At most 60 seconds, and never longer than the call |
 | Waiting for quiet after a step | At most 4 seconds |
@@ -397,10 +392,10 @@ fields of its own around them. Without the long schema of `do_steps`, this is al
   "tools": [
     {
       "name": "see",
-      "description": "Shows the app in front, its windows, and the controls of the front window with the numbers that `do_steps` needs. Set `picture` to get a picture of the window too, if the list of controls is not enough.",
+      "description": "Shows the app in front, its windows, and the controls of the front window with the numbers that `do_steps` needs.",
       "inputSchema": {
         "type": "object",
-        "properties": {"picture": {"type": "boolean"}},
+        "properties": {},
         "required": [],
         "additionalProperties": false
       },

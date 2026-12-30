@@ -294,8 +294,8 @@ const PRIVATE: &str =
 const NO_ADDRESS: &str = "The address of the page in front could not be read, so openctrl shows nothing of it and does nothing in \
     it. This does not mean that it is private: the browser may still be busy. Everything outside of this page works. Open the \
     address that you need with open_url, for a search the one of its results, or open another app.";
-const ASKS: &str = "The system asks the person something, such as for a permission or a password. Only they can answer it. End \
-    with done and tell them so.";
+const ASKS: &str = "The system asks the person something, such as for a permission or a password. Only they can answer it. So \
+    end here and tell them.";
 const WAYS_OUT: &str = "Only these lead out of it:";
 const OUT_OF_REACH: &str = "The window in front is out of reach for openctrl, for example because it runs with the rights of an \
     administrator. You can open another app or a page, and work there.";

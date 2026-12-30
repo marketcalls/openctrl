@@ -82,6 +82,8 @@ pub enum News {
     /// Found, and the person can have it now.
     Ready(String),
     Loading(String, u8),
+    /// It is here, and starts when the task has ended.
+    Waiting(String),
     /// Not installed, and why.
     Failed(String),
 }
@@ -170,6 +172,7 @@ impl Updates {
         match &self.known {
             Known::New(new) => Some(News::Ready(new.version.clone())),
             Known::Loading(new, percent) => Some(News::Loading(new.version.clone(), *percent)),
+            Known::Waiting(new) => Some(News::Waiting(new.version.clone())),
             Known::Problem(why) if self.not_installed => Some(News::Failed(why.clone())),
             _ => None,
         }
@@ -625,6 +628,8 @@ pub mod tests {
         desk.wait(Duration::from_secs(600), cx);
         assert_eq!(desk.did(), ["look", "install"]);
         assert_eq!(desk.known(cx), Known::Waiting(new_version()));
+        let news = desk.updates.read_with(cx, |updates, _| updates.news());
+        assert_eq!(news, Some(News::Waiting("0.1.1".into())));
         assert_eq!(desk.left.get(), 0);
         desk.busy.set(false);
         desk.wait(TASK_ENDED, cx);

@@ -47,6 +47,7 @@ pub fn stage<const N: usize>(panes: Vec<Pane>, replies: [Says; N]) -> Stage {
     let person = FakePerson {
         world: world.clone(),
         yes: Default::default(),
+        is_away: false,
         answers: Default::default(),
         adds: Default::default(),
         in_pause: Default::default(),

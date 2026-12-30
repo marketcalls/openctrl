@@ -55,7 +55,7 @@ oathbreaker	Oathbreaker AI	https://oathbreaker.ai/v1
 oci	OCI Generative AI	https://inference.generativeai.us-chicago-1.oci.oraclecloud.com/openai/v1
 ollama-cloud	Ollama Cloud	https://ollama.com/v1
 openai	OpenAI	https://api.openai.com/v1
-opencode	OpenCode	https://opencode.ai/inference/openai/v1
+opencode	OpenCode with a key	https://opencode.ai/inference/openai/v1
 ovhcloud	OVHcloud AI Endpoints	https://oai.endpoints.kepler.ai.cloud.ovh.net/v1
 unbiased	Pareto by Unbiased	https://api.unbiased.ai/v1
 pareto	Pareto Inference	https://api.paretoinference.com/v1

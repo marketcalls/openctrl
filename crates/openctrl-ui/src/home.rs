@@ -195,6 +195,8 @@ pub enum Costs {
     Known,
     /// Then openctrl cannot hold any limit.
     Unknown,
+    /// The AI tells them only when it has finished, so openctrl may ask too late.
+    Late,
     /// The plan that the person has with it anyway.
     InPlan,
 }
@@ -296,6 +298,11 @@ pub struct Changed;
 
 impl EventEmitter<Changed> for Preferences {}
 
+fn taken(keys: Keys) -> String {
+    let name = shortcut::name(keys);
+    format!("Another app uses {name}. Choose different keys.")
+}
+
 /// The person wants openctrl to open again, because a permission counts only then.
 pub struct OpenAgain;
 
@@ -340,29 +347,45 @@ impl Preferences {
         self.problem.as_deref()
     }
 
-    /// Takes in what a yes during a task changed.
+    /// Takes in what a yes during a task, a command or the person in the file changed.
     pub fn catch_up(&mut self, cx: &mut Context<Self>) {
-        let newest = self.home.newest();
-        if let Some(newest) = newest.filter(|newest| *newest != self.settings) {
-            self.settings = newest;
-            panel::hide_from_others(self.settings.hides_from_others);
+        if self.take_in() {
             cx.emit(Changed);
             cx.notify();
         }
     }
 
+    /// Whether anything is new.
+    fn take_in(&mut self) -> bool {
+        let newest = self.home.newest();
+        let Some(mut newest) = newest.filter(|newest| *newest != self.settings) else {
+            return false;
+        };
+        let (before, keys) = (self.settings.shortcut, newest.shortcut);
+        if keys != before
+            && let Err(ShortcutError::Refused(_)) = self.shortcuts.choose(keys)
+        {
+            self.problem = Some(taken(keys));
+            newest.shortcut = before;
+        }
+        self.settings = newest;
+        panel::hide_from_others(self.settings.hides_from_others);
+        true
+    }
+
     /// Nothing changes if it cannot be kept. Otherwise a person would rely on something that is gone after the next start.
     pub fn change(&mut self, change: impl FnOnce(&mut Settings), cx: &mut Context<Self>) {
-        let mut settings = self.home.newest().unwrap_or(self.settings.clone());
+        self.problem = None;
+        self.take_in();
+        let mut settings = self.settings.clone();
         change(&mut settings);
-        self.problem = match self.home.keep(&settings) {
+        match self.home.keep(&settings) {
             Ok(()) => {
                 self.settings = settings;
                 panel::hide_from_others(self.settings.hides_from_others);
-                None
             }
-            Err(problem) => Some(problem),
-        };
+            Err(problem) => self.problem = Some(problem),
+        }
         cx.emit(Changed);
         cx.notify();
     }
@@ -387,8 +410,7 @@ impl Preferences {
                 }
             }
             Err(ShortcutError::Refused(_)) => {
-                let name = shortcut::name(keys);
-                self.problem = Some(format!("Another app uses {name}. Choose different keys."));
+                self.problem = Some(taken(keys));
                 cx.emit(Changed);
                 cx.notify();
             }
@@ -806,6 +828,43 @@ pub mod tests {
             assert_eq!(preferences.problem(), Some("The disk is full."));
         });
         assert_eq!(now.get(), Some(Keys::AltSpace));
+    }
+
+    /// Somebody wrote them into the file.
+    #[gpui::test]
+    fn keys_from_the_file_count_at_once_if_they_are_free(cx: &mut TestAppContext) {
+        let home = Rc::new(FakeHome::default());
+        let shortcuts = FakeShortcuts {
+            taken: Some(Keys::MainShiftSpace),
+            ..FakeShortcuts::default()
+        };
+        let now = shortcuts.now.clone();
+        now.set(Some(Keys::AltSpace));
+        let known: Rc<dyn Home> = home.clone();
+        let preferences = cx.new(|_| Preferences::new(known, Box::new(shortcuts)));
+        let writes = |keys| {
+            *home.changed.borrow_mut() = Some(Settings {
+                shortcut: keys,
+                ..Settings::default()
+            });
+        };
+        preferences.update(cx, |preferences, cx| {
+            writes(Keys::ShiftAltSpace);
+            preferences.catch_up(cx);
+            assert_eq!(now.get(), Some(Keys::ShiftAltSpace));
+            assert_eq!(preferences.settings().shortcut, Keys::ShiftAltSpace);
+            // Another app has these, so the ones before go on, and that is what the window says.
+            writes(Keys::MainShiftSpace);
+            preferences.catch_up(cx);
+            assert_eq!(now.get(), Some(Keys::ShiftAltSpace));
+            assert_eq!(preferences.settings().shortcut, Keys::ShiftAltSpace);
+            assert!(preferences.problem().unwrap().contains("Another app uses"));
+            writes(Keys::AltSpace);
+            preferences.change(|settings| settings.learn = false, cx);
+            assert_eq!(now.get(), Some(Keys::AltSpace));
+            assert_eq!(home.kept.borrow()[0].shortcut, Keys::AltSpace);
+            assert_eq!(preferences.problem(), None);
+        });
     }
 
     #[gpui::test]

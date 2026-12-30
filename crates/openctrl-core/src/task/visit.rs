@@ -153,7 +153,7 @@ const CUT_OFF: &str = "The call before this one was cut off, so you did not hear
 const HAD_BEGUN: &str = "The step after that had begun, so it may have run as well.";
 const STOPPED: &str =
     "The person pressed Stop. openctrl does nothing more for you until they allow it again.";
-const REFUSED: &str = "The person said no for the second time. openctrl does nothing more for you until they allow it again.";
+const REFUSED: &str = "openctrl asked the person twice and got no yes. It does nothing more for you until they allow it again.";
 
 impl Run<'_, '_> {
     /// Whether all of them worked. An error is the end of the visit, or something that no step can get around.
@@ -564,6 +564,21 @@ mod tests {
         assert!(heard.failed && heard.over);
         assert_eq!(agent.stage.person.questions.len(), 3);
         assert_eq!(agent.stage.sent(), ["hi"]);
+    }
+
+    #[test]
+    fn a_question_that_nobody_answered_is_not_called_a_no() {
+        let mut agent = Agent::new(vec![chat()]);
+        agent.stage.person.is_away = true;
+        let heard = agent.asks(vec![agent.press("Send")]);
+        assert!(heard.failed && !heard.over);
+        assert!(!agent.screen.contains("said no"), "{}", agent.screen);
+        assert!(agent.screen.contains("Nobody answered"), "{}", agent.screen);
+        // Without a yes, asking on and on would not help either.
+        let heard = agent.asks(vec![agent.press("Send")]);
+        assert!(heard.failed && heard.over);
+        assert!(!heard.text.as_str().contains("said no"), "{heard:?}");
+        assert_eq!(agent.stage.sent(), [""; 0]);
     }
 
     #[test]

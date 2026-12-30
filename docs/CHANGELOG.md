@@ -7,6 +7,16 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 
 - The [documentation](README.md): a guide for everybody, a reference to look things up, and pages for developers and coding
   agents.
+- Settings: going back to an AI takes the model that you used there, not its first one. If you change the AI or the effort by voice,
+  the open window shows it at once.
+- Settings: a model on your own computer is no longer shown as one that gets pictures. The row about the limit says how it is with
+  OpenCode. OpenCode as a service with a key has its own name in the list, so that it can be chosen.
+- A shortcut that you write into the settings file counts without a new start. If something in the file is damaged, a change by
+  voice is refused with the reason, and a change in the window keeps the old file beside the new one.
+- Updates: a full disk and a fault of the download page are called what they are. The bar says when a new version waits for a task.
+- In the hands-free bar, a missing permission is named in full.
+- MCP: an agent hears that nobody answered a question, instead of a no that nobody gave. `see` no longer offers a picture that never
+  comes, too many choices are refused instead of cut off, and the messages name the right switch.
 - Next: the full [benchmark](benchmarks/README.md), and repairs of what it shows.
 
 ## 0.1.0 (2026-12-31)

@@ -2,7 +2,7 @@
 
 use crate::list::LARGEST_LIST;
 use crate::{Genuine, News, Trouble, Version, read};
-use reqwest::{Client, Response};
+use reqwest::Client;
 use std::time::Duration;
 use tokio::runtime::{Builder, Runtime};
 
@@ -71,8 +71,8 @@ impl Web {
         let address = format!("{}/{path}", self.releases);
         self.runtime.block_on(async {
             let answer = self.client.get(address).send().await;
-            let answer = answer.and_then(Response::error_for_status);
-            let mut answer = answer.map_err(|_| Trouble::Offline)?;
+            let answer = answer.map_err(|_| Trouble::Offline)?;
+            let mut answer = answer.error_for_status().map_err(|_| Trouble::Refused)?;
             let mut file = Vec::new();
             while let Some(part) = answer.chunk().await.map_err(|_| Trouble::Offline)? {
                 if (file.len() + part.len()) as u64 > most {
@@ -190,13 +190,15 @@ mod tests {
     }
 
     #[test]
-    fn no_service_and_no_file_is_offline() {
+    fn no_answer_is_offline_and_a_missing_file_is_not() {
         let web = Web::at("http://127.0.0.1:1", false).unwrap();
         assert_eq!(look(&web), Err(Trouble::Offline));
         let service = Service::new(HashMap::from([(NEWEST, (200, signed(b"app")))]));
         let web = service.web();
         let news = look(&web).unwrap().unwrap();
-        assert_eq!(web.load(&news, &mut |_| {}).err(), Some(Trouble::Offline));
+        assert_eq!(web.load(&news, &mut |_| {}).err(), Some(Trouble::Refused));
+        let service = Service::new(HashMap::from([(NEWEST, (503, b"busy".to_vec()))]));
+        assert_eq!(look(&service.web()), Err(Trouble::Refused));
     }
 
     #[test]

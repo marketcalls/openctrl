@@ -68,7 +68,7 @@ impl Connection {
                 false => SILENCE,
             },
             wants_thinking: provider.wants_thinking(),
-            sees: AtomicBool::new(!provider.is_near()),
+            sees: AtomicBool::new(provider.gets_pictures()),
             provider: Mutex::new(provider),
             key: key.trim().into(),
             model: model.trim().into(),

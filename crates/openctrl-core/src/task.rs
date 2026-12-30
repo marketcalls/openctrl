@@ -79,6 +79,8 @@ pub use visit::{Hands, Heard, Limit, Visit};
 pub enum Consent {
     Yes,
     No,
+    /// They may be away. Counts as no.
+    NoAnswer,
     /// They said something else instead. `Person::added` has the words.
     Instead,
 }
@@ -87,7 +89,7 @@ pub enum Consent {
 pub trait Person {
     fn show(&mut self, scene: Scene);
 
-    /// Blocks until there is an answer. Nothing within the limit counts as no. The step in question is the one under way in the
+    /// Blocks until there is an answer. Nothing within the limit is no yes. The step in question is the one under way in the
     /// last scene, such as "Pressing Send". `again` is for one that ran before in this task. The question has to say so, or
     /// nobody knows that this may be the second time.
     fn allows(&mut self, question: &Question, again: bool, signal: &Signal) -> Consent;

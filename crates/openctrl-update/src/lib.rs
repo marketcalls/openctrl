@@ -28,8 +28,12 @@ pub const SYSTEM: &str = if cfg!(all(target_os = "macos", target_arch = "aarch64
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Trouble {
     Offline,
+    /// The release page answered, but not with the file.
+    Refused,
     /// Not signed by this project, or not what was signed.
     NotOurs,
+    /// There is no room on the disk.
+    Full,
     /// The new version is fine, but it cannot be put where the old one is.
     CannotReplace,
     /// It was installed and did not run, so the old one is back.

@@ -76,32 +76,43 @@ fn changes(events: &[String], name: &str) -> Vec<(u64, usize)> {
     changed.filter_map(change).collect()
 }
 
+/// What came of a long text if the person stops after this time: how many letters were there before and how many came later.
+fn stopped_after(time: Duration, slow: bool) -> (usize, usize) {
+    let mut desk = Desk::new(&[]);
+    let look = desk.look();
+    let action = Action::Type(id(&look, Role::TextArea, "Message"), prose(20_000));
+    let target = desk.mac.find(&action, &look).unwrap();
+    let slowed = slow.then(|| Slowed::new(desk.app.id()));
+    let signal = Signal::default();
+    let person = signal.clone();
+    let stopped = thread::spawn(move || {
+        thread::sleep(time);
+        person.stop();
+        now()
+    });
+    let result = desk.mac.act(approve(&action, &target), &signal);
+    let stopped = stopped.join().unwrap();
+    drop(slowed);
+    let changes = changes(&desk.rest(), "Message");
+    let count = |at: Option<&(u64, usize)>| at.map_or(0, |it| it.1);
+    let before = count(changes.iter().rfind(|it| it.0 <= stopped));
+    let after = count(changes.last()) - before;
+    println!("slow {slow}: {result:?}, {before} letters before Stop and {after} after it");
+    assert_eq!(result, Err(Trouble::Stopped));
+    (before, after)
+}
+
 #[test]
 #[ignore = "needs a screen"]
 fn after_stop_only_one_key_arrives_however_slow_the_app_is() {
     for slow in [false, true] {
-        let mut desk = Desk::new(&[]);
-        let look = desk.look();
-        let action = Action::Type(id(&look, Role::TextArea, "Message"), prose(20_000));
-        let target = desk.mac.find(&action, &look).unwrap();
-        let slowed = slow.then(|| Slowed::new(desk.app.id()));
-        let signal = Signal::default();
-        let person = signal.clone();
-        let stopped = thread::spawn(move || {
-            thread::sleep(Duration::from_millis(700));
-            person.stop();
-            now()
+        // How long a slowed app takes until the first letter is chance. Stop has to come after it, but it always has to work.
+        let has_begun = [700, 1400, 2800, 5600].into_iter().any(|time| {
+            let (before, after) = stopped_after(Duration::from_millis(time), slow);
+            assert!(after <= MOST_ON_THE_WAY, "{after}");
+            before > 0
         });
-        let result = desk.mac.act(approve(&action, &target), &signal);
-        let stopped = stopped.join().unwrap();
-        drop(slowed);
-        let changes = changes(&desk.rest(), "Message");
-        let count = |at: Option<&(u64, usize)>| at.map_or(0, |it| it.1);
-        let before = count(changes.iter().rfind(|it| it.0 <= stopped));
-        let after = count(changes.last()) - before;
-        println!("slow {slow}: {result:?}, {before} letters before Stop and {after} after it");
-        assert_eq!(result, Err(Trouble::Stopped));
-        assert!(before > 0 && after <= MOST_ON_THE_WAY);
+        assert!(has_begun);
     }
 }
 
@@ -127,9 +138,8 @@ fn a_text_is_there_when_openctrl_says_so() {
     }
 }
 
-#[test]
-#[ignore = "needs a screen"]
-fn a_window_that_comes_to_the_front_of_a_slow_app_gets_no_letter() {
+/// Types a long text while another window comes to the front, and tells what came of it. The other window never gets a letter.
+fn typed_while_a_window_comes() -> Trouble {
     let mut desk = Desk::new(&[]);
     let look = desk.look();
     let action = Action::Type(id(&look, Role::TextArea, "Message"), prose(20_000));
@@ -138,8 +148,22 @@ fn a_window_that_comes_to_the_front_of_a_slow_app_gets_no_letter() {
     let slowed = Slowed::new(desk.app.id());
     let result = desk.mac.act(approve(&action, &target), &Signal::default());
     drop(slowed);
-    let has_noticed = matches!(result, Err(Trouble::Unclear | Trouble::LostFocus(_)));
-    assert!(has_noticed, "{result:?}");
-    desk.expect("stolen", "Other");
-    assert_eq!(changes(&desk.rest(), "Other"), []);
+    let mut events = desk.expect("stolen", "Other");
+    events.extend(desk.rest());
+    assert_eq!(changes(&events, "Other"), []);
+    let trouble = result.unwrap_err();
+    if trouble == Trouble::Gone {
+        assert_eq!(changes(&events, "Message"), []);
+    }
+    trouble
+}
+
+#[test]
+#[ignore = "needs a screen"]
+fn a_window_that_comes_to_the_front_of_a_slow_app_gets_no_letter() {
+    // Often the slowed app does not even answer whether the field is still there. Then openctrl does not begin at all.
+    let mut tries = (0..8).map(|_| typed_while_a_window_comes());
+    let begun = tries.find(|it| *it != Trouble::Gone);
+    let has_noticed = matches!(begun, Some(Trouble::Unclear | Trouble::LostFocus(_)));
+    assert!(has_noticed, "{begun:?}");
 }

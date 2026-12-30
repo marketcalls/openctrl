@@ -84,8 +84,6 @@ fn read(folder: &Path, unread: &Cell<bool>) -> (Settings, Option<String>) {
     if lost.is_empty() {
         return (settings, None);
     }
-    // First the copy, then the repaired file. Whatever goes wrong in between, nothing is lost.
-    let _ = fs::copy(&file, folder.join(DAMAGED));
     let _ = write(folder, &settings);
     let mut problem =
         "Some of your settings were damaged and have their first value again.".to_string();
@@ -153,8 +151,7 @@ pub fn allow(folder: &Path, place: &str) {
 
 /// The person said that openctrl should use this AI from now on.
 pub fn think_with(folder: &Path, ai: AiChoice) -> io::Result<()> {
-    let unreadable = || io::Error::other("the settings cannot be read");
-    let mut settings = look(folder).ok_or_else(unreadable)?;
+    let mut settings = look_closely(folder)?;
     settings.think_with(ai);
     settings.ai_asked = true;
     write(folder, &settings)
@@ -162,13 +159,35 @@ pub fn think_with(folder: &Path, ai: AiChoice) -> io::Result<()> {
 
 /// How long the AI thinks from now on. Nothing means that openctrl decides.
 pub fn think(folder: &Path, effort: Option<Thought>) -> io::Result<()> {
-    let unreadable = || io::Error::other("the settings cannot be read");
-    let mut settings = look(folder).ok_or_else(unreadable)?;
+    let mut settings = look_closely(folder)?;
     settings.thinks = effort;
     write(folder, &settings)
 }
 
+/// For a change by voice, where nobody sees the settings. A value that somebody wrote wrong must not be gone unnoticed.
+fn look_closely(folder: &Path) -> io::Result<Settings> {
+    let settings = look(folder).ok_or_else(|| io::Error::other("the settings cannot be read"))?;
+    match lost(folder).first() {
+        None => Ok(settings),
+        Some(name) => Err(io::Error::other(format!(
+            "“{name}” in the file is damaged. Start openctrl again, and it gets its first value"
+        ))),
+    }
+}
+
+/// The entries in the file that cannot be read.
+fn lost(folder: &Path) -> Vec<String> {
+    let text = fs::read(folder.join(FILE));
+    text.map_or(vec![], |text| {
+        Settings::read(&String::from_utf8_lossy(&text)).1
+    })
+}
+
+/// A file with something damaged in it stays beside the new one.
 fn write(folder: &Path, settings: &Settings) -> io::Result<()> {
+    if !lost(folder).is_empty() {
+        let _ = fs::copy(folder.join(FILE), folder.join(DAMAGED));
+    }
     replace(&folder.join(FILE), &settings.write())
 }
 
@@ -399,7 +418,7 @@ fn provider(ai: &AiChoice) -> Option<Provider> {
 fn costs(ai: &AiChoice) -> Costs {
     match services::agent(&ai.provider, ai.address.as_deref()) {
         Some(kind) if kind.is_on_a_plan() => return Costs::InPlan,
-        Some(_) => return Costs::Unknown,
+        Some(_) => return Costs::Late,
         None => {}
     }
     match provider(ai).is_some_and(|provider| provider.tells_cost(&ai.model)) {
@@ -608,6 +627,37 @@ mod tests {
         assert!(!problem.unwrap().contains("stays out of"));
     }
 
+    /// Whoever writes into the file by hand can make a mistake while openctrl runs.
+    #[test]
+    fn what_is_damaged_later_is_not_replaced_without_a_word() {
+        let folder = Folder::new("later");
+        let wrong = r#"{"daily_limit": "ten dollars", "asks": false}"#;
+        folder.put(wrong);
+        let ai = AiChoice {
+            provider: "One".into(),
+            address: None,
+            model: "small".into(),
+        };
+        for said in [think_with(&folder.0, ai), think(&folder.0, None)] {
+            let why = said.unwrap_err().to_string();
+            assert!(why.contains("daily_limit"), "{why}");
+            assert_eq!(folder.file(FILE), wrong);
+        }
+        // A click in the window and a yes during a task count, and the old file stays beside the new one.
+        allow(&folder.0, "com.example.chat");
+        assert_eq!(folder.file(DAMAGED), wrong);
+        let now = look(&folder.0).unwrap();
+        assert_eq!(now.messengers, ["com.example.chat"]);
+        assert!(!now.asks);
+        let wrong = r#"{"appearance": 7}"#;
+        folder.put(wrong);
+        keep(&folder.0, &now, &Cell::new(false), &LastAgent::default()).unwrap();
+        assert_eq!(folder.file(DAMAGED), wrong);
+        // What is in order leaves the last copy alone.
+        allow(&folder.0, "com.example.letters");
+        assert_eq!(folder.file(DAMAGED), wrong);
+    }
+
     #[test]
     fn a_file_that_could_not_be_read_is_kept_when_the_settings_change() {
         let folder = Folder::new("unread");
@@ -649,7 +699,7 @@ mod tests {
         for in_plan in ["Claude Code", "Codex", "Antigravity"] {
             assert_eq!(costs(in_plan, None), Costs::InPlan);
         }
-        assert_eq!(costs("OpenCode", None), Costs::Unknown);
+        assert_eq!(costs("OpenCode", None), Costs::Late);
         let named_so = costs("Codex", Some("https://ai.example/v1"));
         assert_eq!(named_so, Costs::Unknown);
         assert!(!tells("Somebody else", None));

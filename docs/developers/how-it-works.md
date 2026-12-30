@@ -202,7 +202,7 @@ turn
 | `Done(text)` | The AI sent `done` and nothing speaks against it | no |
 | `Said(text)` | The AI only answered | no |
 | `Stopped` | Esc twice, "stop", or the Stop button | no |
-| `Refused` | The person said no for the second time | no |
+| `Refused` | A question got no yes for the second time | no |
 | `Stuck(Trouble)` | The same step failed twice, or nothing changed for 3 rounds | no |
 | `TooLong` | 30 requests, or 120 if questions are switched off | yes |
 | `TooExpensive` | The limit for the task (1 dollar) or the day (5 dollars, a setting) is reached | yes |

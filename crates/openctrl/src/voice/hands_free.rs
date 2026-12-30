@@ -81,7 +81,7 @@ fn attend<B: Body>(
         return Some(LOCKED.into());
     }
     if let Some(problem) = body.problem() {
-        return reason(problem);
+        return in_one_line(problem);
     }
     let mut microphone = match body.microphone() {
         Ok(microphone) => microphone,
@@ -589,6 +589,15 @@ fn is_over(changes: &Receiver<Change>) -> bool {
         changes.try_recv(),
         Ok(Change::Cancel(_) | Change::End(_)) | Err(TryRecvError::Disconnected)
     )
+}
+
+/// What is missing before anything begins. Its words alone do not say what they are about, such as "Allow it".
+fn in_one_line(problem: Moment) -> Option<String> {
+    let Moment::Problem { title, text, .. } = problem else {
+        return None;
+    };
+    let end = if title.ends_with('?') { "" } else { "." };
+    Some(format!("{title}{end} {text}"))
 }
 
 fn reason(problem: Moment) -> Option<String> {
@@ -1222,6 +1231,19 @@ mod tests {
         run(world).0
     }
 
+    /// The bar shows one line, and "Allow it" alone does not say what.
+    #[test]
+    fn what_is_missing_first_is_told_with_its_title() {
+        for (title, whole) in [
+            ("May I hear you?", "May I hear you? Allow it."),
+            ("I can’t hear you", "I can’t hear you. Allow it."),
+        ] {
+            let mut world = world([]);
+            world.problem = Some(super::super::problem(title, "Allow it.", None));
+            assert_eq!(run(world).0, [closed(whole)]);
+        }
+    }
+
     /// Or nobody could say "stop" any more, because the microphone was off for good.
     #[test]
     fn while_a_task_runs_only_what_nothing_can_change_ends_it() {
@@ -1498,7 +1520,10 @@ mod tests {
         let mut without_microphone = world([]);
         without_microphone.no_microphone = Some(Trouble::Gone);
         for (world, why) in [
-            (without_model, "The model is missing."),
+            (
+                without_model,
+                "I can’t understand speech yet. The model is missing.",
+            ),
             (without_microphone, "No microphone is connected."),
         ] {
             assert_eq!(run(world).0, [closed(why)]);

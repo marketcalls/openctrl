@@ -86,7 +86,7 @@ The window offers `right_command`, `right_alt` and `right_control` on a Mac, and
 The names in the menu are `Claude Code`, `Codex`, `Antigravity`, `OpenCode`, `OpenRouter`, `Anthropic`, `OpenAI`, `Google Gemini`,
 `xAI`, `DeepSeek`, `Mistral`, `Groq`, `Together`, `Ollama`, `LM Studio` and `llama.cpp`. The further names that openctrl knows are
 in the file `third-party/models.dev/models.tsv` of the source code: on the lines that begin with `= `, from there to the first tab.
-`OpenCode` without an address is always the agent, although that file has a service of the same name.
+`OpenCode` without an address is always the agent. The service of the same name is called `OpenCode with a key`.
 
 ```json
 {"provider": "Claude Code", "model": "sonnet"}
@@ -237,6 +237,10 @@ again.
 the first ones apply. Please check under Safety which apps and sites openctrl stays out of." and the reason in brackets. With the
 next change in the window, the old file is renamed to `settings-damaged.json`.
 
+**If an entry gets damaged while openctrl runs,** a change by voice is refused: "Your settings could not be saved: “daily_limit”
+in the file is damaged. Start openctrl again, and it gets its first value." A change in the window counts. The damaged entry has
+its first value then, and the old file is copied to `settings-damaged.json` as well.
+
 **A task does not start** while the file cannot be read, or while `hidden` or everything in it is damaged. The bar says "I can’t
 read your settings", "They say which apps and sites I must stay out of. Please start openctrl again."
 
@@ -250,8 +254,7 @@ It is best to quit openctrl first. If it runs, this is when it notices a change 
 | `agents` | At the next call of a coding agent |
 | `speech.by`, `speech.language`, `speech.service_language`, `speech.microphone`, `speech.sites` | When it listens the next time |
 | `speech.key`, `speech.only_bar` | Within a minute |
-| `keep_visible`, `appearance`, `hides_from_others`, `check_for_updates`, `speech.start_at_once`, `speech.hands_free` | When the settings window is opened |
-| `shortcut` | After a new start. Opening the settings shows the new keys, but the old ones still open the bar |
+| `shortcut`, `keep_visible`, `appearance`, `hides_from_others`, `check_for_updates`, `speech.start_at_once`, `speech.hands_free` | When a task or a command ends, or the settings window is opened |
 | `first_start_done`, `ai_asked` | After a new start |
 
 ## What is not in this file

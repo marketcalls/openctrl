@@ -44,7 +44,8 @@ enum Fate {
     Not(Trouble, String),
     /// The same, on purpose, for a person who wants no questions. Then what the AI should do now.
     LeftOut(Trouble, String, Cow<'static, str>),
-    Refused,
+    /// There was no yes. With what the AI hears.
+    Refused(&'static str),
     /// The person took the mouse or locked the computer while it ran.
     Interrupted,
     /// The person said something while openctrl waited for them, so nobody knows whether they still want it.
@@ -127,7 +128,7 @@ impl Run<'_, '_> {
                 // After a no, or if there was only something to look at, the step before this one was the last.
                 let was_not_tried = matches!(
                     fate,
-                    Fate::Refused
+                    Fate::Refused(_)
                         | Fate::Corrected
                         | Fate::LeftOut(..)
                         | Fate::Late
@@ -271,10 +272,10 @@ impl Run<'_, '_> {
                 }
                 self.memory.failed.push(key);
             }
-            Fate::Refused if self.memory.refused_once => return Err(Outcome::Refused),
-            Fate::Refused => {
+            Fate::Refused(_) if self.memory.refused_once => return Err(Outcome::Refused),
+            Fate::Refused(why) => {
                 self.memory.refused_once = true;
-                self.tell_step(known, REFUSED);
+                self.tell_step(known, why);
             }
             Fate::Late => self.tell_step(known, LATE),
             Fate::Look(ref why) => self.tell_step(known, why),
@@ -393,7 +394,8 @@ impl Run<'_, '_> {
                         let (person, signal) = (&mut self.worker.person, self.worker.signal);
                         match person.allows(&question, again, signal) {
                             Consent::Yes => {}
-                            Consent::No => return Ok(Fate::Refused),
+                            Consent::No => return Ok(Fate::Refused(REFUSED)),
+                            Consent::NoAnswer => return Ok(Fate::Refused(NOT_ANSWERED)),
                             Consent::Instead => {
                                 // What they said is no yes, not even if it names this step. So the rules ask again.
                                 if risky.is_some() && can_commit(action) {
@@ -1260,6 +1262,8 @@ pub(super) const NOTHING_AFTER: &str = "Nothing after that step was carried out.
 const RAN_BEFORE: &str = "not done again, because it already ran before this reply.";
 const REFUSED: &str = "not done. The person said no. Do not try it again, also not in another way. After a second no the \
     task ends.";
+const NOT_ANSWERED: &str = "not done. Nobody answered the question of openctrl in time, and that is no yes. The person may be away. \
+    Do not try to reach it in another way. If a second question gets no yes, the task ends.";
 const IN_PART: &str = "Part of it may have run, so look at what is there now.";
 const INTERRUPTED: &str = "the person took the mouse or locked the computer while it ran, so it may have run in part. Look at \
     what is there now.";

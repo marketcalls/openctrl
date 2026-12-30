@@ -314,6 +314,11 @@ fn models(provider: &Provider, known: Option<&Known>, offers: Vec<Offer>) -> Vec
         }
     }
     first.extend(rest);
+    if !provider.gets_pictures() {
+        for model in &mut first {
+            model.sees = Some(false);
+        }
+    }
     first
 }
 
@@ -679,6 +684,22 @@ pub mod tests {
         let models = connect(vec![]);
         assert_eq!(models.len(), newest.len());
         assert!(models[0].first);
+    }
+
+    /// Whatever the server says about them, openctrl sends only text there.
+    #[test]
+    fn no_model_at_home_is_offered_as_one_that_gets_pictures() {
+        let sees = |address: &str| {
+            let service = at("There", Some(address));
+            let connected = connect(&service, None, &FakeStore::default(), &|_, _| {
+                Ok(vec![offer("able")])
+            });
+            connected.unwrap().models[0].sees
+        };
+        assert_eq!(offer("able").sees, Some(true));
+        assert_eq!(sees("http://localhost:1234/v1"), Some(false));
+        assert_eq!(sees("https://studio.local/v1"), Some(false));
+        assert_eq!(sees("https://ai.example/v1"), Some(true));
     }
 
     #[test]

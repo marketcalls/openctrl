@@ -194,9 +194,11 @@ project publishes a higher number. Settings, saved tasks and keys are not touche
 
 | Trouble in the code | What the person reads |
 |---|---|
-| Could not be loaded | `openctrl could not load it. Is this computer online? Version {now} works as before.` |
+| No answer | `openctrl could not load it. Is this computer online? Version {now} works as before.` |
+| The release page answers with a fault, or has no such file | `The download page did not give it. Please try again later. Version {now} works as before.` |
+| The disk is full | `There is not enough room on the disk. Make some and try again. Version {now} works as before.` |
 | Signature, size or hash is wrong | `The file is not the one we signed, so I kept version {now}. It works as before.` |
-| Cannot be replaced here, also if the disk is full | `openctrl cannot replace itself here, but you can load the new version from the download page. Version {now} works as before.` |
+| Cannot be replaced here | `openctrl cannot replace itself here, but you can load the new version from the download page. Version {now} works as before.` |
 | Did not start | `The new version did not start, so version {now} is back. It works as before.` |
 
 ### Trying an update on your own computer

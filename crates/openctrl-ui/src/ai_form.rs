@@ -20,6 +20,8 @@ const ANOTHER_MODEL: &str = "Another model";
 /// In the place of a promise to ask before it gets expensive.
 const UNKNOWN_COSTS: &str = "openctrl does not know what this AI costs, so it can’t ask before a day gets expensive. \
                                  Please look at your account with the service.";
+const LATE_COSTS: &str = "This AI tells what it costs only when it has finished. openctrl counts that and asks before the next \
+                          request, but a day can get more expensive than you allowed.";
 const PLAN_PAYS: &str = "The plan that you have with this AI pays, so there is no price here and no limit to hold. When the plan \
                          has reached its own limit, openctrl says so.";
 /// Somebody who installs an agent or signs in there does that somewhere else, and nobody should have to come back and click.
@@ -46,6 +48,11 @@ pub struct AiForm {
     /// What everything below is about. Nothing until a service was chosen or its address was entered.
     at: Option<ServiceAt>,
     state: State,
+    /// The choice that this page knows of. Another one was made elsewhere, for example by voice.
+    kept: Option<AiChoice>,
+    is_shown: bool,
+    /// The person has just typed the key that the service is asked with.
+    tries_key: bool,
     theme: Theme,
     _asking: Option<Task<()>>,
     _subscriptions: Vec<Subscription>,
@@ -74,6 +81,7 @@ pub fn instead_of_a_limit(costs: Costs) -> Option<&'static str> {
     match costs {
         Costs::Known => None,
         Costs::Unknown => Some(UNKNOWN_COSTS),
+        Costs::Late => Some(LATE_COSTS),
         Costs::InPlan => Some(PLAN_PAYS),
     }
 }
@@ -149,8 +157,12 @@ impl AiForm {
                 TextEvent::Changed => cx.notify(),
                 TextEvent::Submitted(text) => this.submitted_model(text, cx),
             }),
-            cx.subscribe(&preferences, |_, _, _: &Changed, cx| cx.notify()),
+            cx.subscribe_in(&preferences, window, |this, _, _: &Changed, window, cx| {
+                this.follow(window, cx);
+                cx.notify();
+            }),
         ];
+        let kept = preferences.read(cx).settings().ai.clone();
         AiForm {
             preferences,
             services,
@@ -163,6 +175,9 @@ impl AiForm {
             searching: false,
             at,
             state: State::Nothing,
+            kept,
+            is_shown: false,
+            tries_key: false,
             theme: *theme,
             _asking: None,
             _subscriptions: subscriptions,
@@ -182,6 +197,7 @@ impl AiForm {
 
     /// The form is in front of the person now. Before that, no service needs to hear anything.
     pub fn show(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.is_shown = true;
         if self.state == State::Nothing && self.at.is_some() {
             self.connect(None, window, cx);
         }
@@ -228,14 +244,47 @@ impl AiForm {
 
     /// Whether something was typed that is not kept yet.
     pub fn has_words(&self, cx: &App) -> bool {
-        let kept = self.preferences.read(cx).settings().ai.as_ref();
-        let address = kept.and_then(|ai| ai.address.as_deref());
-        let another = self.service.read(cx).chosen() == Some(self.services.len());
+        self.state == State::Asking && !self.is_agent() || self.is_being_typed(cx)
+    }
+
+    fn is_being_typed(&self, cx: &App) -> bool {
+        let address = self.kept.as_ref().and_then(|ai| ai.address.as_deref());
         // While the service is asked, the key is in no field any more.
-        self.state == State::Asking && !self.is_agent()
+        self.state == State::Asking && self.tries_key
             || !self.key.read(cx).text().is_empty()
-            || another && self.address.read(cx).text() != address.unwrap_or_default()
+            || self.is_another(cx) && self.address.read(cx).text() != address.unwrap_or_default()
             || self.searching && !self.search.read(cx).text().is_empty()
+    }
+
+    /// Shows the AI that was chosen elsewhere. What the person is typing here goes first.
+    fn follow(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let now = self.preferences.read(cx).settings().ai.clone();
+        if now == self.kept || self.is_being_typed(cx) {
+            return;
+        }
+        let at = now.as_ref().map(place);
+        self.kept = now;
+        if at == self.at && matches!(self.state, State::Works(_)) {
+            return self.show_models(cx);
+        }
+        let address = at.as_ref().and_then(|at| at.address.clone());
+        let chosen = at.as_ref().map(|at| match at.address {
+            None => add(&at.name, &mut self.services),
+            Some(_) => self.services.len(),
+        });
+        let names = names(&self.services);
+        self.service
+            .update(cx, |pick, cx| pick.set_options(names, chosen, cx));
+        self.address.update(cx, |field, cx| match &address {
+            Some(address) => field.set_text(address, cx),
+            None => field.clear(cx),
+        });
+        self.searching = false;
+        self.offered.clear();
+        (self.at, self.state, self._asking) = (at, State::Nothing, None);
+        if self.is_shown {
+            self.connect(None, window, cx);
+        }
     }
 
     fn choose_service(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
@@ -278,6 +327,7 @@ impl AiForm {
     /// With the key that was kept, if there is no new one.
     fn connect(&mut self, key: Option<String>, window: &mut Window, cx: &mut Context<Self>) {
         let Some(at) = self.at.clone() else { return };
+        self.tries_key = key.is_some();
         let ask = self.preferences.read(cx).home().connect(at, key);
         self.state = State::Asking;
         self._asking = Some(cx.spawn_in(window, async move |this, cx| {
@@ -398,6 +448,7 @@ impl AiForm {
             self.preferences.update(cx, |preferences, cx| {
                 preferences.change(|it| it.ai = None, cx)
             });
+            self.kept = self.preferences.read(cx).settings().ai.clone();
         }
         cx.notify();
     }
@@ -421,10 +472,22 @@ impl AiForm {
         Some(known.cloned().unwrap_or_else(|| only_named(&ai.model)))
     }
 
+    /// The model that the person used with this service before, if it is still offered.
+    fn used_before(&self, cx: &App) -> Option<Model> {
+        let before = &self.preferences.read(cx).settings().ais_before;
+        let before = before.iter().find(|ai| Some(place(ai)) == self.at)?;
+        let models = self.models();
+        match models.iter().find(|model| model.id == before.model) {
+            None if models.is_empty() => Some(only_named(&before.model)),
+            found => found.cloned(),
+        }
+    }
+
     fn offer_models(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let models = self.models();
         let only = models.first().filter(|_| models.len() == 1);
         let first = models.iter().find(|model| model.first).or(only).cloned();
+        let first = self.used_before(cx).or(first);
         match (self.chosen(cx), first) {
             (Some(_), _) => {
                 self.show_models(cx);
@@ -526,6 +589,7 @@ impl AiForm {
         self.preferences.update(cx, |preferences, cx| {
             preferences.change(|settings| settings.think_with(choice), cx)
         });
+        self.kept = self.preferences.read(cx).settings().ai.clone();
         self.show_models(cx);
         cx.emit(Works);
     }
@@ -762,7 +826,7 @@ fn about(model: &Model) -> String {
     let can = match (model.uses_tools, model.sees) {
         (Some(false), _) => "Can’t use tools, so it will often fail.",
         (_, Some(false)) => {
-            "Can’t see pictures, so it often gets lost in apps that describe themselves badly."
+            "Gets no pictures, so it often gets lost in apps that describe themselves badly."
         }
         (Some(true), Some(true)) => "Can see pictures and use tools.",
         _ => "The service does not say whether it can see pictures and use tools.",
@@ -901,6 +965,31 @@ mod tests {
                 .unwrap()
         }
 
+        /// By voice, so not in this window.
+        fn says(&self, ai: AiChoice, cx: &mut TestAppContext) {
+            let mut settings = self
+                .preferences
+                .read_with(cx, |it, _| it.settings().clone());
+            settings.think_with(ai);
+            *self.home.changed.borrow_mut() = Some(settings);
+            self.preferences.update(cx, |it, cx| it.catch_up(cx));
+            cx.run_until_parked();
+        }
+
+        /// What stands in both menus.
+        fn shown(&self, cx: &mut TestAppContext) -> Vec<SharedString> {
+            let read = |form: &AiForm, cx: &App| {
+                let menus = [&form.service, &form.model].map(|pick| pick.read(cx).chosen_name());
+                menus.into_iter().flatten().collect()
+            };
+            self.window.read_with(cx, read).unwrap()
+        }
+
+        fn has_words(&self, cx: &mut TestAppContext) -> bool {
+            let read = |form: &AiForm, cx: &App| form.has_words(cx);
+            self.window.read_with(cx, read).unwrap()
+        }
+
         fn tried(&self) -> Vec<(String, Option<String>)> {
             self.home.tried.borrow().clone()
         }
@@ -943,6 +1032,58 @@ mod tests {
         assert_eq!(desk.ai(cx), Some(choice("Big AI", None, "small")));
         desk.choose("Model", "The large", cx);
         assert_eq!(desk.ai(cx), Some(choice("Big AI", None, "large")));
+    }
+
+    #[gpui::test]
+    fn going_back_to_a_service_takes_the_model_that_was_used_there(cx: &mut TestAppContext) {
+        let desk = Desk::new(None, cx);
+        let models = || vec![model("small", true), model("large", true)];
+        desk.answers("Big AI", works(models(), true));
+        desk.answers("Router", works(models(), true));
+        desk.choose("Service", "Big AI", cx);
+        desk.choose("Model", "The large", cx);
+        desk.choose("Service", "Router", cx);
+        assert_eq!(desk.ai(cx), Some(choice("Router", None, "small")));
+        desk.choose("Service", "Big AI", cx);
+        assert_eq!(desk.ai(cx), Some(choice("Big AI", None, "large")));
+        // The service has given it up since then.
+        desk.choose("Service", "Router", cx);
+        desk.answers("Big AI", works(vec![model("small", true)], true));
+        desk.choose("Service", "Big AI", cx);
+        assert_eq!(desk.ai(cx), Some(choice("Big AI", None, "small")));
+    }
+
+    #[gpui::test]
+    fn an_ai_that_was_chosen_by_voice_shows_at_once(cx: &mut TestAppContext) {
+        let desk = Desk::new(Some(choice("Router", None, "small")), cx);
+        let models = || vec![model("small", true), model("large", true)];
+        desk.answers("Big AI", works(models(), true));
+        desk.says(choice("Big AI", None, "large"), cx);
+        assert_eq!(desk.shown(cx), ["Big AI", "The large"]);
+        // Another model of the same service, and one with an address.
+        desk.says(choice("Big AI", None, "small"), cx);
+        assert_eq!(desk.shown(cx), ["Big AI", "The small"]);
+        let here = "http://localhost:1234/v1";
+        desk.answers(here, works(models(), false));
+        desk.says(choice("localhost:1234", Some(here), "large"), cx);
+        assert_eq!(desk.shown(cx), [ANOTHER_SERVICE, "The large"]);
+        assert!(!desk.has_words(cx), "nobody has typed anything");
+        // One from the long list was not in the menu before.
+        desk.answers("Far AI", works(models(), true));
+        desk.says(choice("Far AI", None, "small"), cx);
+        assert_eq!(desk.shown(cx), ["Far AI", "The small"]);
+    }
+
+    #[gpui::test]
+    fn a_key_that_is_being_typed_stays_whatever_is_said(cx: &mut TestAppContext) {
+        let desk = Desk::new(Some(choice("Router", None, "small")), cx);
+        desk.choose("Service", "Big AI", cx);
+        desk.write("half-a-k", cx);
+        let tried = desk.tried().len();
+        desk.says(choice("Far AI", None, "small"), cx);
+        assert_eq!(desk.tried().len(), tried);
+        assert_eq!(desk.state(cx), State::WantsKey(None));
+        assert!(desk.has_words(cx));
     }
 
     #[gpui::test]
@@ -1350,7 +1491,7 @@ mod tests {
         };
         assert_eq!(
             about(&blind),
-            "Can’t see pictures, so it often gets lost in apps that describe themselves badly. Costs nothing."
+            "Gets no pictures, so it often gets lost in apps that describe themselves badly. Costs nothing."
         );
         let clumsy = Model {
             uses_tools: Some(false),

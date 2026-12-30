@@ -431,6 +431,12 @@ impl Overlay {
             }
             BarEvent::SceneChanged if self.puts_note(cx) => {}
             BarEvent::SceneChanged => {
+                // Such as "use" and the name of an AI, while the settings are open.
+                if self.scene(cx, |it| {
+                    matches!(it, Scene::Answer { .. } | Scene::Done { .. })
+                }) {
+                    self.preferences.update(cx, Preferences::catch_up);
+                }
                 let needs_answer = self.scene(cx, |scene| {
                     matches!(scene, Scene::Question { .. } | Scene::Problem { .. })
                 });
@@ -1337,6 +1343,34 @@ mod tests {
         desk.press(1, cx);
         desk.press(1, cx);
         assert_eq!(*wanted.borrow(), [Listens::Not]);
+    }
+
+    /// The settings may be open beside the bar.
+    #[gpui::test]
+    fn what_a_command_has_changed_is_known_as_soon_as_it_ends(cx: &mut TestAppContext) {
+        let home = Rc::new(FakeHome::default());
+        let known = cx.update(|cx| preferences(home.clone(), cx));
+        let engine = Rc::new(FakeEngine::default());
+        let (for_overlay, options) = (engine.clone(), Options { events: false });
+        let seen = known.clone();
+        let overlay = cx.new(|cx| Overlay::new(&options, for_overlay, known, Ok(()), cx));
+        let desk = Desk { overlay, engine };
+        desk.submit(cx);
+        *home.changed.borrow_mut() = Some(Settings {
+            asks: false,
+            ..Settings::default()
+        });
+        desk.show(working(), cx);
+        let asks = |cx: &TestAppContext| seen.read_with(cx, |it, _| it.settings().asks);
+        assert!(asks(cx), "the file is not read at every step");
+        let answer = Scene::Answer {
+            title: "Changed it".into(),
+            text: String::new(),
+            about: None,
+            it: It::Hint,
+        };
+        desk.show(answer, cx);
+        assert!(!asks(cx));
     }
 
     /// An answer is there to be read. It must not stand in the way of the next command.

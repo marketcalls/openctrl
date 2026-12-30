@@ -186,6 +186,15 @@ mod tests {
         }
     }
 
+    /// Whoever chooses such a name gets the agent, so the service could never be chosen.
+    #[test]
+    fn no_service_is_called_like_an_agent() {
+        for service in all() {
+            let agent = crate::AgentKind::named(service.name);
+            assert!(agent.is_none(), "{}", service.name);
+        }
+    }
+
     #[test]
     fn a_service_is_found_by_a_part_of_its_name() {
         assert_eq!(find_services("cerebras"), ["Cerebras"]);

@@ -192,6 +192,12 @@ fn words(trouble: Trouble) -> String {
         Trouble::Offline => format!(
             "openctrl could not load it. Is this computer online? Version {now} works as before."
         ),
+        Trouble::Refused => format!(
+            "The download page did not give it. Please try again later. Version {now} works as before."
+        ),
+        Trouble::Full => format!(
+            "There is not enough room on the disk. Make some and try again. Version {now} works as before."
+        ),
         Trouble::NotOurs => format!(
             "The file is not the one we signed, so I kept version {now}. It works as before."
         ),
@@ -211,9 +217,9 @@ fn looked_within(file: &Path, time: Duration) -> bool {
     modified.ok().and_then(age).is_some_and(|age| age < time)
 }
 
-/// Without internet there was no answer, so it looks again within the hour.
+/// Without internet, or while the page has a fault, there was no answer, so it looks again within the hour.
 fn note_answer<T>(file: &Path, answer: Result<T, Trouble>) -> Result<T, Trouble> {
-    if !matches!(answer, Err(Trouble::Offline)) {
+    if !matches!(answer, Err(Trouble::Offline | Trouble::Refused)) {
         let _ = note_look(file); // or it looks again a bit too early
     }
     answer
@@ -261,8 +267,10 @@ mod tests {
     fn a_look_without_internet_does_not_count() {
         let folder = std::env::temp_dir().join(format!("openctrl-offline-{}", std::process::id()));
         let file = folder.join("looked-for-updates");
-        let _ = note_answer::<()>(&file, Err(Trouble::Offline));
-        assert!(!looked_within(&file, DAY));
+        for none in [Trouble::Offline, Trouble::Refused] {
+            let _ = note_answer::<()>(&file, Err(none));
+            assert!(!looked_within(&file, DAY));
+        }
         for answer in [Ok(()), Err(Trouble::NotOurs)] {
             let _ = fs::remove_file(&file);
             assert_eq!(note_answer(&file, answer), answer);
@@ -276,6 +284,8 @@ mod tests {
         let all = [
             Trouble::Offline,
             Trouble::NotOurs,
+            Trouble::Refused,
+            Trouble::Full,
             Trouble::CannotReplace,
             Trouble::DidNotStart,
         ];

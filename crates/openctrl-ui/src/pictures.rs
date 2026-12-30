@@ -415,6 +415,7 @@ fn typing() {
         let news = [
             News::Ready("0.1.1".into()),
             News::Loading("0.1.1".into(), 40),
+            News::Waiting("0.1.1".into()),
             News::Failed("The file is not the one we signed, so I kept version 0.1.0.".into()),
         ];
         let words = words.into_iter().map(|words| (words, None));

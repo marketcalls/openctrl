@@ -175,7 +175,7 @@ You need to do nothing to hear about a new version. The bar says it when you ope
 
 1. Click "Update and reopen". By voice, say "update and reopen" while the bar shows it.
 2. Both say "openctrl 0.2.0 is loading" and "40 % is here. openctrl reopens by itself."
-3. If a task runs, openctrl waits for its end. Only the page "Updates" tells you: "It starts as soon as the task that runs now has
+3. If a task runs, openctrl waits for its end. The bar and the page "Updates" say: "It starts as soon as the task that runs now has
    ended."
 4. openctrl closes and the new version opens. Your settings, saved tasks and keys stay as they are.
 
@@ -198,12 +198,12 @@ newest version." or shows the new one with its notes.
 
 | Step | What openctrl does | If it fails |
 |---|---|---|
-| 1 | Loads `openctrl-latest`, only over `https`, at most 64 KiB | "openctrl could not load it. Is this computer online? Version 0.1.0 works as before." |
+| 1 | Loads `openctrl-latest`, only over `https`, at most 64 KiB | "openctrl could not load it. Is this computer online? Version 0.1.0 works as before." If the page answers with a fault: "The download page did not give it. Please try again later. Version 0.1.0 works as before." |
 | 2 | Checks the signature of the list (Ed25519) with a public key that is built into the app. Only the holder of the secret key can make such a signature | "The file is not the one we signed, so I kept version 0.1.0. It works as before." |
 | 3 | Reads the version in the list. Only a newer one counts, so nobody can push you back to an old version with a known fault | "This is the newest version." |
 | 4 | Loads the file for your system. The signed list says its name, size and SHA-256 checksum, and nothing over 300 MiB is accepted | As in step 1 or 2 |
 | 5 | Compares size and checksum, and unpacks it. Links and paths that lead out of the folder are refused | As in step 2 |
-| 6 | Puts the new version in place of the old one, and keeps the old one next to it | "openctrl cannot replace itself here, but you can load the new version from the download page. Version 0.1.0 works as before." |
+| 6 | Puts the new version in place of the old one, and keeps the old one next to it | "openctrl cannot replace itself here, but you can load the new version from the download page. Version 0.1.0 works as before." If the disk is full: "There is not enough room on the disk. Make some and try again. Version 0.1.0 works as before." |
 | 7 | Starts the new version and waits up to 40 seconds for its sign that it runs | The old version comes back: "The new version did not start, so version 0.1.0 is back. It works as before." |
 
 So the page where the files are does not have to be trusted for an update. Without the secret key, a changed file is refused.

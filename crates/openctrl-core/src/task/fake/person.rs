@@ -13,6 +13,8 @@ pub struct FakePerson {
     pub world: Shared,
     /// What the person says to safety questions. No, when none is left.
     pub yes: VecDeque<bool>,
+    /// They are away, so no safety question gets an answer.
+    pub is_away: bool,
     pub answers: VecDeque<Wish>,
     pub adds: VecDeque<Vec<Wish>>,
     /// What the person says while openctrl waits for them, one for every time.
@@ -53,7 +55,11 @@ impl Person for FakePerson {
         let yes = self.yes.pop_front().unwrap_or(false) && !stopped(signal);
         world.allowed = yes.then(|| question.title.clone());
         world.noes += u32::from(!yes && !stopped(signal));
-        if yes { Consent::Yes } else { Consent::No }
+        match yes {
+            true => Consent::Yes,
+            false if self.is_away => Consent::NoAnswer,
+            false => Consent::No,
+        }
     }
 
     fn wants_no_questions(&self) -> bool {

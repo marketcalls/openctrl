@@ -1649,6 +1649,11 @@ impl Bar {
                 format!("{percent} % is here. openctrl reopens by itself."),
                 vec![],
             ),
+            News::Waiting(version) => (
+                format!("openctrl {version} is here"),
+                "It starts as soon as the task that runs now has ended.".into(),
+                vec![],
+            ),
             News::Failed(why) => (
                 "openctrl was not updated".into(),
                 why.clone(),

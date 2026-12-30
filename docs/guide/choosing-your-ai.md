@@ -218,7 +218,7 @@ what is known about it:
 |---|---|
 | "Can see pictures and use tools." | It can do everything that openctrl needs |
 | "Can’t use tools, so it will often fail." | openctrl gets the steps through a tool. Take another model |
-| "Can’t see pictures, so it often gets lost in apps that describe themselves badly." | It gets only text |
+| "Gets no pictures, so it often gets lost in apps that describe themselves badly." | It gets only text. That is so for every [model at home](#a-model-on-your-own-computer) |
 | "The service does not say whether it can see pictures and use tools." | Try it |
 | "A million tokens cost $2.00 sent and $10.00 received." | The price, if it is known |
 | "Costs nothing." | A free model of a service |
@@ -260,9 +260,9 @@ Start Ollama, LM Studio or llama.cpp, choose it in the menu "Service", then choo
   for." The context length is how much a model reads at once. Such a server leaves out what it has no room for, and says nothing.
 - **If it cuts anyway,** openctrl notices that from the count the server sends back: "Your model server reads only about N,000
   tokens at once…".
-- **No pictures.** A server on this computer or in your network gets only text, also if its model can see. In 0.1.0 there is no
-  switch for that. "In your network" means a private address such as `192.168.1.20`, a name without a dot, or a name that ends with
-  `.local`, `.lan` or `.home`.
+- **No pictures.** A server on this computer or in your network gets only text, also if its model can see. The settings say so
+  below the model. There is no switch for that. "In your network" means a private address such as `192.168.1.20`, a name without a
+  dot, or a name that ends with `.local`, `.lan` or `.home`.
 - **More patience.** openctrl waits up to 5 minutes for a sign of life, and 1 minute for a service on the internet.
 - **No model there yet:** "There is no model yet. Get one in that program and choose the service again, or enter a name."
 - **It costs nothing,** and that is what the limit for a day counts.
@@ -363,8 +363,8 @@ The row "Daily limit": $1.00, $2.00, $5.00, $10.00, $20.00, $50.00 or "No limit"
   no limit to hold. When the plan has reached its own limit, openctrl says so."
 - **A service whose price is unknown.** The settings say: "openctrl does not know what this AI costs, so it can’t ask before a day
   gets expensive. Please look at your account with the service." Nothing is counted, so the limit never applies.
-- **OpenCode.** The settings show the same text. OpenCode tells its costs only at the end of a turn. openctrl counts them then, and
-  compares them with the limit before the next request. Do not rely on it.
+- **OpenCode.** The settings say: "This AI tells what it costs only when it has finished. openctrl counts that and asks before the
+  next request, but a day can get more expensive than you allowed." Do not rely on it.
 
 ### What an early start costs
 

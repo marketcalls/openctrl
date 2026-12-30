@@ -217,7 +217,7 @@ With each of these, the agent hears the reason. All texts are in [Tools](../refe
   "A program pressed this, or nobody could tell."
 - A question for a step that was done before in this work begins with "openctrl has done this step before in this task."
 - If you say or write something else instead of an answer, the step is left out, and the agent gets your words.
-- **No answer within 45 seconds counts as no.** The agent hears "The person said no", also if you were only out of the room.
+- **No answer within 45 seconds counts as no.** The agent hears that nobody answered.
 - **After the second no, openctrl does nothing more for the agent.** At its next call you are asked "Let “…” go on?"
 
 ## Stopping it
@@ -288,7 +288,7 @@ answer is always a sentence.
 
 | What the agent hears | Why | What to do |
 |---|---|---|
-| "openctrl is not open, or coding agents may not use it. …" | openctrl does not run | Open openctrl. This text calls the switch “Let coding agents use openctrl”. It is the switch "MCP server for coding agents" |
+| "openctrl is not open, or coding agents may not use it. …" | openctrl does not run | Open openctrl |
 | "The person has not allowed coding agents to use openctrl. …" | The switch is off | Switch it on, page "MCP" |
 | "openctrl was updated and no longer understands this helper. Restart your coding agent." | The agent still runs the old helper | Close the agent and start it again |
 | "The person does not want you to use openctrl. …" | You pressed "Don’t allow" | Switch "MCP server for coding agents" off and on. Then you are asked again |
@@ -306,7 +306,7 @@ answer is always a sentence.
 | It works with openctrl although it could do it itself | Tell it: "Use openctrl only for apps that have no command line." |
 | It asks and asks | Many small calls. Tell it: "Put all steps that you know into one call." |
 | The same question comes again and again | openctrl asks at every step that sends or deletes, on purpose |
-| "The person said no for the second time. …", and you said nothing | Two questions stood there for 45 seconds. Ask the agent to try again, and press "Go on" |
+| "openctrl asked the person twice and got no yes. …", and you said nothing | Two questions stood there for 45 seconds. Ask the agent to try again, and press "Go on" |
 
 More is in [When something does not work](troubleshooting.md). If it still does not work, tell us at
 <https://github.com/marketcalls/openctrl/issues>. Leave out what is private in the texts.

@@ -195,7 +195,7 @@ impl Agents {
                 }
                 let reply = Reply {
                     text: heard.text.as_str().into(),
-                    picture: None, // until pictures can be masked
+                    picture: None, // None is offered yet: the ones of a visit are not covered.
                     failed: heard.failed,
                 };
                 (scene, Ok(reply))
@@ -434,12 +434,12 @@ fn understand(wants: Wants) -> Result<Work, String> {
             Ok(Work::Steps(steps?))
         }
         Wants::AskUser {
-            question,
-            mut choices,
-        } => {
-            choices.truncate(MOST);
-            Ok(Work::Ask(question, choices))
-        }
+            question: _,
+            choices,
+        } if choices.len() > MOST => Err(format!(
+            "Nobody was asked. These are too many choices. At most {MOST} are possible."
+        )),
+        Wants::AskUser { question, choices } => Ok(Work::Ask(question, choices)),
     }
 }
 
@@ -1129,6 +1129,21 @@ mod tests {
             !reply.failed && reply.text.contains("Invoices"),
             "{}",
             reply.text
+        );
+    }
+
+    #[test]
+    fn too_many_choices_are_not_cut_off_without_a_word() {
+        let ask = |count| Wants::AskUser {
+            question: "Which one?".into(),
+            choices: vec!["A folder".into(); count],
+        };
+        let Err(why) = understand(ask(MOST + 1)) else {
+            panic!("asked with some of them");
+        };
+        assert!(why.contains("50"), "{why}");
+        assert!(
+            matches!(understand(ask(MOST)), Ok(Work::Ask(_, choices)) if choices.len() == MOST)
         );
     }
 

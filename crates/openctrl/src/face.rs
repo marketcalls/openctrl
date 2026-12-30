@@ -444,6 +444,7 @@ impl Person for Face {
                 Consent::Yes
             }
             Some(Answer::Wish) => Consent::Instead,
+            None if signal.check().is_ok() => Consent::NoAnswer,
             _ => Consent::No,
         }
     }
@@ -779,7 +780,7 @@ mod tests {
         let signal = desk.signal.clone();
         assert_eq!(
             desk.face.allows(&question(), false, &signal),
-            Consent::No,
+            Consent::NoAnswer,
             "nobody answered"
         );
         let mut desk = Desk::new(PATIENCE);
@@ -859,7 +860,8 @@ mod tests {
         desk.buttons.press(Action::Choose(0));
         desk.then(|_, _| {});
         let signal = desk.signal.clone();
-        assert_eq!(desk.face.allows(&question(), false, &signal), Consent::No);
+        let said = desk.face.allows(&question(), false, &signal);
+        assert_eq!(said, Consent::NoAnswer);
     }
 
     #[test]

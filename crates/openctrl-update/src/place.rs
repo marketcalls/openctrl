@@ -74,7 +74,7 @@ impl Installed {
         let work = self.works().find(|work| remove(work).is_ok());
         let work = work.ok_or(Trouble::CannotReplace)?;
         let new = work.join("new");
-        fs::create_dir_all(&new).map_err(|_| Trouble::CannotReplace)?;
+        fs::create_dir_all(&new).map_err(|error| cannot(&error))?;
         let replaced = self.put_in(packed, &new, &work);
         if replaced.is_err() {
             let _ = remove(&work);
@@ -87,14 +87,16 @@ impl Installed {
 
     fn put_in(&self, packed: &[u8], new: &Path, work: &Path) -> Result<system::WayBack, Trouble> {
         unpack(packed, new).map_err(|error| match error.kind() {
-            io::ErrorKind::StorageFull | io::ErrorKind::PermissionDenied => Trouble::CannotReplace,
+            io::ErrorKind::StorageFull
+            | io::ErrorKind::QuotaExceeded
+            | io::ErrorKind::PermissionDenied => cannot(&error),
             _ => Trouble::NotOurs,
         })?;
         let new = new.join(INSIDE.0);
         if !new.join(INSIDE.1).is_file() {
             return Err(Trouble::NotOurs);
         }
-        system::put_in(&new, &self.place, work).map_err(|_| Trouble::CannotReplace)
+        system::put_in(&new, &self.place, work).map_err(|error| cannot(&error))
     }
 
     /// Clears away what an earlier update left. On Windows the old program cannot do that itself while it runs.
@@ -102,6 +104,13 @@ impl Installed {
         for work in self.works() {
             let _ = remove(&work);
         }
+    }
+}
+
+fn cannot(error: &io::Error) -> Trouble {
+    match error.kind() {
+        io::ErrorKind::StorageFull | io::ErrorKind::QuotaExceeded => Trouble::Full,
+        _ => Trouble::CannotReplace,
     }
 }
 
@@ -315,6 +324,15 @@ pub(crate) mod tests {
         assert_eq!(running(&installed), "new");
         installed.tidy();
         assert_eq!(names(folder.path()), [INSIDE.0]);
+    }
+
+    #[test]
+    fn a_full_disk_is_not_called_a_wrong_place() {
+        let trouble = |kind| cannot(&io::Error::from(kind));
+        assert_eq!(trouble(io::ErrorKind::StorageFull), Trouble::Full);
+        assert_eq!(trouble(io::ErrorKind::QuotaExceeded), Trouble::Full);
+        let not_mine = trouble(io::ErrorKind::PermissionDenied);
+        assert_eq!(not_mine, Trouble::CannotReplace);
     }
 
     #[test]

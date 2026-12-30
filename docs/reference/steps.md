@@ -129,7 +129,8 @@ The list ends after these lines, because the next steps were planned for somethi
 | `not done. "…"` | The reason stands in quotes. The [common reasons](#reasons-that-every-step-can-have) are below |
 | `not done yet, because this call has taken too long. Go on with this step in a new call.` | The [time of a call](tools.md#limits) is over. The steps before it ran |
 | `not done, because the person has just added something. Read it first.` | Their words stand below, as `The person said: …` |
-| `not done. The person said no. Do not try it again, also not in another way. After a second no the task ends.` | They answered a question with no, or did not answer within 45 seconds |
+| `not done. The person said no. Do not try it again, also not in another way. After a second no the task ends.` | They answered a question with no |
+| `not done. Nobody answered the question of openctrl in time, and that is no yes. The person may be away. Do not try to reach it in another way. If a second question gets no yes, the task ends.` | No answer within 45 seconds |
 | `the person took the mouse or locked the computer while it ran, so it may have run in part. Look at what is there now.` | It was broken off in the middle |
 
 After a second no, openctrl does nothing more for this agent until the person allows it again, see
@@ -931,9 +932,6 @@ The parts stand in this order. Only what is true is there.
 | `The system asks the person something, such as for a permission or a password. Only they can answer it. …` | Wait for the person |
 | `The window in front is out of reach for openctrl, for example because it runs with the rights of an administrator. …` | Open another app |
 | `The window in front could not be read.` | Try [`see`](tools.md#see) again |
-
-The third text goes on with `End with done and tell them so.` It is written for the AI in openctrl. A coding agent has no step
-`done`, so simply tell the person.
 
 ---
 

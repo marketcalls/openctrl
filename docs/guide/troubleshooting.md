@@ -194,8 +194,7 @@ the sign-in.
 This is the other direction: your coding agent uses openctrl through MCP.
 
 1. Is openctrl open?
-2. Is "MCP server for coding agents" on? It is in Settings, MCP. One message calls this switch by another name, "Let coding agents
-   use openctrl". It means the same one.
+2. Is "MCP server for coding agents" on? It is in Settings, MCP.
 3. Did you click `Don’t allow` before? Switch it off and on again, then it may ask anew.
 4. After an update, restart the coding agent: `openctrl was updated and no longer understands this helper.`
 5. `openctrl is doing something else for the person right now.` comes while a task runs, while you use the bar and while you
@@ -210,6 +209,8 @@ The version that you have goes on working. Nothing you have set is lost.
 | Text | What to do |
 |---|---|
 | `openctrl could not load it. Is this computer online? …` | Settings, Updates, "Check now". A company network may block github.com |
+| `The download page did not give it. …` | github.com answers with a fault. Try again later |
+| `There is not enough room on the disk. …` | Make some room, then "Check now" |
 | `openctrl cannot replace itself here, …` | It is not in Applications, or on Windows not where the installer puts it, or you may not write there. Load the new version from the download page and install it yourself |
 | `The new version did not start, so version … is back. …` | Please report it. You can also try the installer from the download page |
 | `The file is not the one we signed, …` | Do not install it by hand either. Please report it |

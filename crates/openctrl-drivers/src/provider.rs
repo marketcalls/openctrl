@@ -326,6 +326,11 @@ impl Provider {
         is_here(&self.address)
     }
 
+    /// A model server at home gets only text, whatever its model can do.
+    pub fn gets_pictures(&self) -> bool {
+        !self.is_near()
+    }
+
     /// A model server in the same house, such as on another computer. Nobody else runs one there.
     pub(crate) fn is_near(&self) -> bool {
         let name_is_near = |name: &str| {
