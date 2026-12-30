@@ -83,3 +83,15 @@ requests each, so this is a first look and no benchmark.
 
 Antigravity needs much longer: 2 to 16 seconds for a reply, most of them 8 to 15, with both of its models. For quick work,
 Claude Code or Codex is the better choice.
+
+A whole task on the real screen, renaming a file, with the benchmark in the owner's own account. Runs in which somebody used the
+mouse are not counted.
+
+| Agent | Correct | First time, half within |
+|---|---|---|
+| Claude Code with Sonnet | 10 of 10 | 4.8 s |
+| Codex with GPT-6.3 Astra | 5 of 5 | 8 s |
+| Antigravity with Gemini Helium, before the repair | 0 of 6 | |
+| Antigravity with Gemini Helium, after it | 8 of 8 | 11.6 s |
+
+The repair: Antigravity does not pass the format of the steps on to its model, so openctrl now also sends it as text.

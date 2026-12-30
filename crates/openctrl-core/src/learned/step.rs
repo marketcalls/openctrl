@@ -81,16 +81,24 @@ pub(super) struct Way {
 
 impl Way {
     /// What both have in common, if it is the same way. What differs without making a difference is left out, such as a message
-    /// that arrived in between.
+    /// that arrived in between. A wait changes nothing, so it stays also if the AI wanted it only once.
     pub fn and(&self, other: &Way) -> Option<Way> {
-        if self.steps.len() != other.steps.len() {
-            return None;
+        let (mut one, mut two) = (&self.steps[..], &other.steps[..]);
+        let mut steps = Vec::new();
+        loop {
+            steps.extend(in_both(first_waits(&mut one), first_waits(&mut two))?);
+            match (one.split_first(), two.split_first()) {
+                (None, None) => break,
+                (Some((first, rest)), Some((other, others))) => {
+                    steps.push(first.and(other)?);
+                    (one, two) = (rest, others);
+                }
+                _ => return None,
+            }
         }
-        let steps = self.steps.iter().zip(&other.steps);
-        let steps: Option<Vec<_>> = steps.map(|(one, two)| one.and(two)).collect();
         let states = self.states.iter().filter(|one| other.states.contains(one));
         Some(Way {
-            steps: steps?,
+            steps,
             states: states.copied().collect(),
         })
     }
@@ -102,6 +110,31 @@ impl Way {
             known.any(|(_, then)| then != now)
         };
         sight.states.iter().any(unlike)
+    }
+}
+
+/// Takes the waits at the beginning out of the steps.
+fn first_waits<'s>(steps: &mut &'s [Step]) -> &'s [Step] {
+    let is_wait = |step: &Step| matches!(step.deed, Deed::WaitFor { .. });
+    let (waits, rest) = steps.split_at(steps.iter().take_while(|step| is_wait(step)).count());
+    *steps = rest;
+    waits
+}
+
+/// The waits that two runs had at the same point.
+fn in_both(one: &[Step], two: &[Step]) -> Option<Vec<Step>> {
+    // Nobody saw in the other run what else came and went meanwhile.
+    let alone = |wait: &Step| {
+        let mut wait = wait.clone();
+        if let Some(after) = &mut wait.after {
+            (after.came, after.went) = (Vec::new(), Vec::new());
+        }
+        wait
+    };
+    match (one, two) {
+        ([], waits) | (waits, []) => Some(waits.iter().map(alone).collect()),
+        _ if one.len() == two.len() => one.iter().zip(two).map(|(a, b)| a.and(b)).collect(),
+        _ => None,
     }
 }
 
@@ -117,7 +150,8 @@ impl Step {
     }
 
     fn and(&self, other: &Step) -> Option<Step> {
-        let same = self.deed == other.deed && self.aim == other.aim && self.before == other.before;
+        let deed = self.deed.and(&other.deed)?;
+        let same = self.aim == other.aim && self.before == other.before;
         let after = match (&self.after, &other.after) {
             (None, None) => None,
             (Some(one), Some(two)) => Some(one.and(two)?),
@@ -127,6 +161,7 @@ impl Step {
             asked: self.asked || other.asked,
             foreign: self.foreign || other.foreign,
             after,
+            deed,
             ..self.clone()
         })
     }
@@ -269,6 +304,121 @@ mod tests {
                 ..After::nothing()
             }),
         }
+    }
+
+    fn step(deed: Deed) -> Step {
+        Step {
+            deed,
+            asked: false,
+            foreign: false,
+            aim: 0,
+            before: None,
+            after: Some(After {
+                came: vec![3],
+                went: vec![4],
+                ..After::nothing()
+            }),
+        }
+    }
+
+    fn wait(text: &str, milliseconds: u64) -> Step {
+        step(Deed::WaitFor {
+            text: text.into(),
+            milliseconds,
+        })
+    }
+
+    fn open(name: &str) -> Step {
+        step(Deed::OpenApp(name.into()))
+    }
+
+    /// What two runs have in common: for a wait, its words and its limit, for anything else a line.
+    fn in_common(one: &[Step], two: &[Step]) -> Option<Vec<(String, u64)>> {
+        let way = |steps: &[Step]| Way {
+            steps: steps.to_vec(),
+            states: Vec::new(),
+        };
+        let both = way(one).and(&way(two))?;
+        let what = |step: &Step| match &step.deed {
+            Deed::WaitFor { text, milliseconds } => (text.clone(), *milliseconds),
+            _ => ("-".into(), 0),
+        };
+        Some(both.steps.iter().map(what).collect())
+    }
+
+    #[test]
+    fn a_wait_that_only_one_of_two_runs_had_is_kept() {
+        let kept = |list: &[(&str, u64)]| {
+            let list = list.iter().map(|(text, limit)| ((*text).into(), *limit));
+            Some(list.collect::<Vec<(String, u64)>>())
+        };
+        let plain = [open("Notes"), open("Mail")];
+        for (waits, expected) in [
+            (
+                vec![open("Notes"), open("Mail"), wait("Inbox", 3000)],
+                kept(&[("-", 0), ("-", 0), ("Inbox", 3000)]),
+            ),
+            (
+                vec![open("Notes"), wait("Plan", 500), open("Mail")],
+                kept(&[("-", 0), ("Plan", 500), ("-", 0)]),
+            ),
+            (
+                vec![
+                    wait("Hello", 9),
+                    wait("Plan", 5),
+                    open("Notes"),
+                    open("Mail"),
+                ],
+                kept(&[("Hello", 9), ("Plan", 5), ("-", 0), ("-", 0)]),
+            ),
+        ] {
+            assert_eq!(in_common(&waits, &plain), expected);
+            assert_eq!(in_common(&plain, &waits), expected);
+        }
+    }
+
+    #[test]
+    fn the_longer_of_two_waits_for_the_same_is_kept() {
+        let long = [open("Notes"), wait("Plan", 5000)];
+        let short = [open("Notes"), wait("Plan", 300)];
+        for (one, two) in [(&long, &short), (&short, &long)] {
+            let both = in_common(one, two).unwrap();
+            assert_eq!(both[1], ("Plan".into(), 5000));
+        }
+    }
+
+    #[test]
+    fn two_runs_that_did_or_waited_for_something_else_are_not_the_same_way() {
+        let notes = [open("Notes"), wait("Plan", 500)];
+        for other in [
+            vec![open("Notes"), wait("Inbox", 500)],
+            vec![open("Notes"), wait("Plan", 500), wait("Inbox", 500)],
+            vec![open("Mail"), wait("Plan", 500)],
+            vec![wait("Plan", 500)],
+            vec![open("Notes"), open("Notes"), wait("Plan", 500)],
+            vec![open("Notes"), wait("Plan", 500), open("Mail")],
+        ] {
+            assert_eq!(in_common(&notes, &other), None);
+            assert_eq!(in_common(&other, &notes), None);
+        }
+    }
+
+    /// In the other run nobody looked at that moment, so it can have been anything, such as a message that arrived.
+    #[test]
+    fn what_came_during_a_wait_of_only_one_run_is_not_needed_again() {
+        let way = |steps: &[Step]| Way {
+            steps: steps.to_vec(),
+            states: Vec::new(),
+        };
+        let waits = way(&[open("Notes"), wait("Plan", 500)]);
+        let after = |way: Way| {
+            let after = way.steps[1].after.clone().unwrap();
+            (after.came, after.went)
+        };
+        let only_one = waits.and(&way(&[open("Notes")])).unwrap();
+        assert_eq!(after(only_one), (vec![], vec![]));
+        let both = waits.and(&waits).unwrap();
+        assert_eq!(after(both), (vec![3], vec![4]));
     }
 
     #[test]

@@ -110,6 +110,27 @@ impl Deed {
         })
     }
 
+    /// Nothing if they are not the same. Of two waits for the same words, it is the longer one.
+    pub fn and(&self, other: &Deed) -> Option<Deed> {
+        use Deed::WaitFor;
+        match (self, other) {
+            (
+                WaitFor {
+                    text,
+                    milliseconds: one,
+                },
+                WaitFor {
+                    text: same,
+                    milliseconds: two,
+                },
+            ) if text == same => Some(WaitFor {
+                text: text.clone(),
+                milliseconds: *one.max(two),
+            }),
+            _ => (self == other).then(|| self.clone()),
+        }
+    }
+
     /// The same with the numbers of this look. Nothing if there is not exactly one control that fits.
     pub fn in_look(&self, look: &Look) -> Option<Action> {
         let on = |spot: &Spot| spot.find(look).map(|control| control.id);

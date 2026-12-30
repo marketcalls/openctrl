@@ -979,6 +979,32 @@ fn a_file_is_renamed_without_the_ai_also_on_another_day() {
 
 // What two runs have in common
 
+/// The same AI waits for the new name at one time and not at another.
+#[test]
+fn a_file_is_remembered_also_if_only_one_of_the_two_runs_waited_at_the_end() {
+    let renames = |waits: bool| {
+        let [first, mut second] = rename();
+        if waits {
+            let new = "meeting-notes.txt".into();
+            let wait = Action::WaitFor(new, Duration::from_secs(3));
+            let last = second.steps.len() - 1;
+            second.steps.insert(last, step(Step::Do(wait)));
+        }
+        [first, second]
+    };
+    for order in [[true, false], [false, true]] {
+        let mut memory = Memory::default();
+        for waits in order {
+            let (_, report) = by_ai(RENAME, files("Monday"), renames(waits));
+            memory.learn(&report, at(1));
+        }
+        let (stage, played) = play(&saved(&memory, RENAME), files("Friday"));
+        ended(played);
+        let name = stage.world.borrow().front().things[0].control.name.clone();
+        assert_eq!(name, "meeting-notes.txt");
+    }
+}
+
 #[test]
 fn what_was_needed_in_one_of_the_two_runs_is_needed_every_time() {
     let delete = || [says([press_in("Trip", "Delete"), done("Gone.")])];
