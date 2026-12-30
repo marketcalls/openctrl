@@ -1247,6 +1247,41 @@ fn a_dialog_that_the_ai_has_not_seen_comes_before_done() {
     contains(&stage.told_ai(1), "Name is taken");
 }
 
+/// Many pages ask in the page itself, so no other window opens.
+#[test]
+fn a_question_in_the_page_comes_before_done() {
+    let play = |button_name: &'static str, asks: bool, asked_before: bool| {
+        let mut world = page();
+        world[0].things.push(button(button_name, Effect::Nothing));
+        let question = || thing(Role::Dialog, "Replace the old one?", Effect::Nothing);
+        if asked_before {
+            world[0].things.push(question());
+        }
+        let replies = [
+            says([press(button_name), done("Saved.")]),
+            says([done("Saved after all.")]),
+        ];
+        let mut stage = stage(world, replies);
+        stage.at(Moment::Settle, move |w| {
+            w.front_mut().things.push(match asks {
+                true => question(),
+                false => text("All of it is here"),
+            });
+        });
+        let report = stage.play("save it");
+        (report.turns, stage)
+    };
+    let (turns, stage) = play("Save", true, false);
+    assert_eq!(turns, 2);
+    let told = stage.told_ai(1);
+    contains(&told, "asks something that you have not seen");
+    contains(&told, "Replace the old one?");
+    assert_eq!(play("Save", false, false).0, 1);
+    assert_eq!(play("Save", true, true).0, 1);
+    // A panel that somebody only wanted to see
+    assert_eq!(play("Options", true, false).0, 1);
+}
+
 /// Then it can stand next to it.
 #[test]
 fn an_answer_knows_what_on_the_screen_it_is_about() {
@@ -2254,10 +2289,35 @@ fn a_text_that_was_not_read_to_its_end_says_so() {
         stage.told_ai(1)
     };
     let missing = "This is not all of it.";
-    contains(&told("Mar | 10\nApr | 20\n\u{2026}"), missing);
-    contains(&told(&("12 34\n".repeat(3_333) + "5\u{2026}")), missing);
-    contains(&told(&"12 34\n".repeat(4_000)), missing);
+    let below = told("Mar | 10\nApr | 20\n\u{2026}");
+    contains(&below, missing);
+    contains(&below, "Scroll");
+    contains_not(&below, "| \u{2026}");
+    // Of a text field, scrolling brings nothing new.
+    for text in [
+        "Mar | 10\nApr | 20\n\u{2026}\u{2026}",
+        &"12 34\n".repeat(4_000),
+    ] {
+        let start = told(text);
+        contains(&start, missing);
+        contains(&start, "Only the beginning");
+        contains_not(&start, "Scroll");
+    }
     contains_not(&told("Mar | 10\nLoading\u{2026}"), missing);
+}
+
+/// Otherwise "554" lands below "Total:".
+#[test]
+fn an_empty_last_line_of_a_text_is_told() {
+    let told = |text: &str| {
+        let replies = [says([on("Costs", Action::ReadText)]), says([done("Read.")])];
+        let things = vec![field("Costs", text)];
+        let mut stage = stage(vec![pane(2, "Notes", "Budget", things)], replies);
+        stage.play("add up the amounts");
+        stage.told_ai(1)
+    };
+    contains(&told("Nails: 45\nTotal:\n"), "| Total:\n| \n");
+    contains_not(&told("Nails: 45\nTotal:"), "| Total:\n| \n");
 }
 
 /// The next command does not see the heading of the column.

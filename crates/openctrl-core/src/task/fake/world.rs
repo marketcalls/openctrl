@@ -574,6 +574,7 @@ impl World {
         }
         if let Action::Key(_, keys) = action
             && keys.key == "return"
+            && !keys.shift
         {
             let send = |c: &Control| c.name == "Send";
             target.pressed_by_key = self.controls().into_iter().find(send);

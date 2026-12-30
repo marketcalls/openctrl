@@ -123,7 +123,12 @@ impl Column {
         }
         let is_security =
             |it: &Vec<String>| it[..] == ["security", "name"] || it[..] == ["security", "id"];
-        column.six_are_harmless = is_pin && is_beside(PLACES)
+        // Not below "Door PIN"
+        let is_alone = || {
+            own.iter()
+                .all(|it| has("pin no number postal post area", it))
+        };
+        column.six_are_harmless = is_pin && is_alone() && is_beside(PLACES)
             || is_code && (is_beside(STOCKS) || beside.iter().any(is_security));
         Some(column)
     }

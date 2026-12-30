@@ -30,6 +30,8 @@ pub(crate) mod random;
 #[cfg(test)]
 mod real;
 #[cfg(test)]
+mod recipients;
+#[cfg(test)]
 mod seeing;
 #[cfg(test)]
 mod slips;

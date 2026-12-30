@@ -4,7 +4,7 @@ use super::ax::Element;
 use super::quiet::Source;
 use objc2_application_services::{AXError, AXObserver, AXUIElement};
 use objc2_core_foundation::{
-    CFRetained, CFRunLoop, CFRunLoopSource, CFString, kCFRunLoopDefaultMode,
+    CFRetained, CFRunLoop, CFRunLoopRunResult, CFRunLoopSource, CFString, kCFRunLoopDefaultMode,
 };
 use std::cell::RefCell;
 use std::ffi::c_void;
@@ -35,6 +35,10 @@ const CHANGES: [&str; 20] = [
     "AXMenuOpened",
     "AXMenuClosed",
 ];
+
+/// The system hands news over one by one, and only when somebody listens. While an AI thinks, a lot of it can pile up. An app
+/// that never stops talking gets no more time than this.
+const ALL_OF_IT: Duration = Duration::from_millis(50);
 
 /// Changes that nobody has asked for yet are kept, but not without end.
 const MOST_KEPT: usize = 10_000;
@@ -106,8 +110,17 @@ impl Watch {
     /// Waits for the next change, and at most this long. Gives back everything since the last call.
     pub fn listen(&self, limit: Duration) -> Vec<(Instant, Source)> {
         listen(limit);
+        let end = Instant::now() + ALL_OF_IT;
+        while take_one() && Instant::now() < end {}
         self.heard.take()
     }
+}
+
+/// Lets one more piece of news in that is already there. False if there is none.
+fn take_one() -> bool {
+    // SAFETY: a constant of the system.
+    let mode = unsafe { kCFRunLoopDefaultMode };
+    CFRunLoop::run_in_mode(mode, 0.0, true) == CFRunLoopRunResult::HandledSource
 }
 
 /// Lets news come in. Comes back at the first one, or after this time.

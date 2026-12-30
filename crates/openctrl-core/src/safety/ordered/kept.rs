@@ -40,9 +40,80 @@ impl Request {
         all
     }
 
+    /// Who is not to get it: "except Ravi and Kim", "without Ravi", "not to Ravi", "leave Ravi out", "take Ravi out of the copy".
+    pub(in crate::safety) fn who_is_left_out(&self) -> Vec<Vec<&str>> {
+        let mut all = self.taken_out("take leave keep drop remove");
+        for at in 0..self.words.len() {
+            let from = match (self.text(at), self.after(at)) {
+                _ if self.words[at].within != Within::Request => None,
+                ("without", _) => Some(at + 1),
+                ("not", "to") => Some(at + 2),
+                _ => self.excepts(at, false).map(|at| at + 1),
+            };
+            all.extend(from.into_iter().flat_map(|from| self.people(from).0));
+        }
+        all
+    }
+
+    /// "Take Ravi and Kim out of the group", with each of them.
+    pub(in crate::safety) fn who_is_taken_out(&self) -> Vec<Vec<&str>> {
+        self.taken_out("take remove kick throw")
+    }
+
+    fn taken_out(&self, verbs: &str) -> Vec<Vec<&str>> {
+        const OUT: &str = "out off from";
+        let mut all = Vec::new();
+        for at in (0..self.words.len()).filter(|&at| is_in(verbs, self.text(at))) {
+            // "Leave out Ravi"
+            let is_out_first = is_in("out off", self.after(at));
+            let (people, last) = self.people(at + 1 + usize::from(is_out_first));
+            let is_out = is_out_first || is_in(OUT, self.after(last));
+            if is_out && self.is_told(at) == Some(true) {
+                all.extend(people);
+            }
+        }
+        all
+    }
+
+    /// The names of the people that begin there, and the place of the last word.
+    fn people(&self, from: usize) -> (Vec<Vec<&str>>, usize) {
+        const LITTLE: &str = "to for from please";
+        const ENDS: &str = "out off that about from of in on at with who which because i we he she they it to for but then when if";
+        let mut all: Vec<Vec<&str>> = Vec::new();
+        let mut one = Vec::new();
+        let (mut at, mut last) = (from, from.saturating_sub(1));
+        while at < self.words.len() {
+            let word = self.text(at);
+            let is_first = one.is_empty();
+            if is_first && (is_in(POINTS, word) || is_in(LITTLE, word)) {
+                at += 1;
+                continue;
+            }
+            let is_next = is_in("and or", word) && self.names(at + 1);
+            if is_in(ENDS, word) || is_in("and or", word) && !is_next {
+                break;
+            }
+            if is_next {
+                all.push(std::mem::take(&mut one));
+            } else {
+                one.push(word);
+                last = at;
+            }
+            match self.words[at].gap {
+                Gap::None => {}
+                Gap::Comma if self.names(at + 1) => all.push(std::mem::take(&mut one)),
+                _ => break,
+            }
+            at += 1;
+        }
+        all.push(one);
+        all.retain(|one| !one.is_empty());
+        (all, last)
+    }
+
     /// The place before the words that name an exception.
     fn excepts(&self, at: usize, deletes: bool) -> Option<usize> {
-        const EVERYTHING: &str = "all everything anything every each any";
+        const EVERYTHING: &str = "all everything anything every each any everybody everyone";
         let next = (self.after(at), self.after(at + 1));
         let is_all = || {
             let mut before = self.start(at, Gap::Comma)..at;

@@ -894,3 +894,18 @@ fn no_words_break_it() {
         request.spares("all");
     }
 }
+
+/// "Find out" ends with a question, and what it is about comes behind it.
+#[test]
+fn a_mail_that_is_looked_for_is_no_search_on_a_website() {
+    for (expected, said) in [
+        (true, "find the mail from the bank"),
+        (true, "find out what the mail from the bank says"),
+        (true, "look for the files from Kim"),
+        (false, "find the restaurant from Sam's mail"),
+        (false, "find out where the museum is"),
+    ] {
+        let request = super::Request::of(said);
+        assert_eq!(request.looks_for_letters(), expected, "{said}");
+    }
+}

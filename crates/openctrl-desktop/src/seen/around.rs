@@ -1,9 +1,10 @@
 //! What a control belongs to: the dialog, the form, the message. The safety rules read all of it.
 
 use super::clock::{clock_in_pieces, is_the_same_but_for_clocks};
+use super::reading::Reading;
 use super::tree::{Node, above, is_in_sheet, is_secret, is_usable, takes_text, told_by};
 use super::words::{self, Part};
-use openctrl_core::screen::{Field, Role};
+use openctrl_core::screen::{Field, GOES_ON, ONLY_THE_BEGINNING, Role, before};
 use std::time::Duration;
 
 /// The dialog, form or message around a control.
@@ -117,9 +118,79 @@ fn said_at(nodes: &[Node], root: usize) -> Vec<(usize, Said)> {
     all
 }
 
+/// A text of an app, or its first letters.
+pub fn beginning(text: &str, most: usize) -> String {
+    match text.chars().nth(most) {
+        Some(_) => format!("{}\n{ONLY_THE_BEGINNING}", before(text, most)),
+        None => text.into(),
+    }
+}
+
+/// For whoever reads all of it, or as much of it as fits. The last line says if something is missing. A table that does not fit
+/// begins with its first line, which can name the columns, and goes on with the first row in view.
+pub fn passage<E>(read: &Reading<E>, most: usize) -> String {
+    const ABOVE: &str = "(Rows are left out here. They are above the ones in view.)";
+    let nodes = &read.nodes;
+    let lines = reading_at(nodes, 0);
+    let joined = |lines: &[(usize, String)]| {
+        let lines: Vec<_> = lines.iter().map(|it| it.1.as_str()).collect();
+        lines.join("\n")
+    };
+    let all = joined(&lines);
+    let fits = all.chars().nth(most).is_none();
+    if fits && read.complete {
+        return all;
+    }
+    let is_row = |it: usize| nodes[it].part == Part::Row || nodes[it].role == Role::Row;
+    let mut hidden = (0..nodes.len()).filter(|&it| nodes[it].out_of_view && is_row(it));
+    let Some(table) = hidden.find_map(|it| nodes[it].parent) else {
+        return match fits && !read.cut {
+            true => format!("{all}\n{GOES_ON}"),
+            false => format!("{}\n{ONLY_THE_BEGINNING}", before(&all, most)),
+        };
+    };
+    let row = |at: usize| {
+        let mut around = std::iter::once(at).chain(above(nodes, at));
+        around.find(|&it| nodes[it].parent == Some(table) && is_row(it))
+    };
+    let (rows, others): (Vec<_>, Vec<_>) = lines.into_iter().partition(|it| row(it.0).is_some());
+    let node = |line: usize| row(rows[line].0).map(|it| &nodes[it]);
+    let in_view = |line: &usize| node(*line).is_some_and(|it| !it.out_of_view);
+    let start = (0..rows.len()).find(in_view).unwrap_or(0);
+    let mut parts = Vec::new();
+    if !others.is_empty() {
+        parts.push(before(&joined(&others), most / 10).to_owned());
+    }
+    let order = |line: usize| node(line).map_or(0, |it| it.order);
+    if start > 1 || start == 1 && order(1) > order(0) + 1 {
+        parts.push(ABOVE.into());
+    }
+    let first = (start > 0).then_some(0);
+    let mut length: usize = parts.iter().map(|it| it.chars().count() + 1).sum();
+    let mut is_all = read.complete;
+    for line in first.into_iter().chain(start..rows.len()) {
+        let text = &rows[line].1;
+        length += text.chars().count() + 1;
+        if length > most {
+            is_all = false;
+            break;
+        }
+        parts.push(text.clone());
+    }
+    parts.extend((!is_all).then(|| GOES_ON.into()));
+    parts.join("\n")
+}
+
 /// For whoever reads all of it. A line of a table comes with its columns, also the empty ones, and a line of a sheet with the cells
 /// that hold something.
+#[cfg(test)]
 pub fn reading(nodes: &[Node], root: usize) -> Vec<String> {
+    let lines = reading_at(nodes, root).into_iter();
+    lines.map(|it| it.1).collect()
+}
+
+/// The same with the position of what each line is about.
+fn reading_at(nodes: &[Node], root: usize) -> Vec<(usize, String)> {
     let mut all = Vec::new();
     let mut told_until = 0;
     for (index, said) in said_at(nodes, root) {
@@ -131,9 +202,9 @@ pub fn reading(nodes: &[Node], root: usize) -> Vec<String> {
         match row.find_map(|it| Some((it, line(nodes, it)?))) {
             Some((row, line)) => {
                 told_until = nodes[row].end;
-                all.extend(Some(line).filter(|it| !it.is_empty()));
+                all.extend(Some((row, line)).filter(|it| !it.1.is_empty()));
             }
-            None => all.push(said.text),
+            None => all.push((index, said.text)),
         }
     }
     all
@@ -494,6 +565,64 @@ group
             ]
         );
         assert_eq!(words_around(window, "Budget.pdf"), Vec::<String>::new());
+    }
+
+    /// Whoever hears nothing tells the sum of the first rows as the total.
+    #[test]
+    fn a_text_that_is_not_read_to_its_end_says_so() {
+        let read = |drawing: &str, complete, cut, hidden: &[usize]| {
+            let mut nodes = named(drawing);
+            for (at, node) in nodes.iter_mut().enumerate() {
+                node.out_of_view = hidden.contains(&at);
+            }
+            let elements = vec![0; nodes.len()];
+            Reading {
+                nodes,
+                elements,
+                complete,
+                changed: false,
+                cut,
+            }
+        };
+        let page = "page Story\n  text First part\n  text Second part\n  text 4711 0815";
+        let all = "Story\nFirst part\nSecond part\n4711 0815";
+        assert_eq!(passage(&read(page, true, false, &[]), 100), all);
+        // Scrolling brings nothing new, because this was read from its beginning. No half number is left.
+        let short = passage(&read(page, true, false, &[]), 32);
+        assert_eq!(short, "Story\nFirst part\nSecond part\n\u{2026}\u{2026}");
+        let late = passage(&read(page, false, true, &[]), 100);
+        assert_eq!(late, format!("{all}\n\u{2026}\u{2026}"));
+        // Something did not answer, so another try can help.
+        let missing = passage(&read(page, false, false, &[]), 100);
+        assert_eq!(missing, format!("{all}\n\u{2026}"));
+
+        let table = "group Costs\n  row Name\n  row One\n  row Two\n  row Six\n  text 6";
+        let whole = "Costs\nName\nOne\nTwo\nSix\n6";
+        let gap = "(Rows are left out here. They are above the ones in view.)";
+        for (hidden, complete, most, wanted) in [
+            (&[1, 2, 4][..], true, 1000, whole.to_owned()),
+            (
+                &[2, 3, 4],
+                false,
+                1000,
+                "Costs\n6\nName\nOne\nTwo\nSix\n\u{2026}".to_owned(),
+            ),
+            (
+                &[1, 2, 4],
+                false,
+                1000,
+                format!("Costs\n6\n{gap}\nName\nTwo\nSix\n\u{2026}"),
+            ),
+            (
+                &[1, 2, 4],
+                false,
+                78,
+                format!("Costs\n6\n{gap}\nName\nTwo\n\u{2026}"),
+            ),
+        ] {
+            let text = passage(&read(table, complete, !complete, hidden), most);
+            assert_eq!(text, wanted, "{hidden:?} {most}");
+        }
     }
 
     /// Without that, the AI would have to scroll through all of it, or it puts a number into the wrong column.

@@ -73,6 +73,12 @@ pub(super) struct Heard {
     pub(super) ran: bool,
     /// The last step that ran was one that needs a yes.
     pub(super) risky: bool,
+    /// The names that this reply wrote into To, Cc or Bcc. The AI has not seen yet what the app made of them.
+    pub(super) recipients: Vec<String>,
+    /// The fields that this reply has written into, as long as the same thing is open.
+    pub(super) wrote: Vec<Key>,
+    /// This reply opened a chat or something like that, and nobody knows whether it is there.
+    pub(super) may_be_elsewhere: bool,
     /// A step was left out, because it looked like one from the reply before.
     pub(super) passed_over: bool,
     said: Vec<String>,

@@ -147,6 +147,15 @@ impl Desk {
         Err(Trouble::LostFocus(focus.text(UIA_NamePropertyId)))
     }
 
+    /// Whether another entry of the same list has the keyboard.
+    fn is_beside_the_focus(&self, found: &Found) -> bool {
+        let is_entry = found.control().is_ok_and(|it| it.role == Role::Row);
+        let list = found.element().ok().filter(|_| is_entry);
+        let list = list.and_then(|it| self.uia.parent(it));
+        let focus = self.uia.focus().ok().filter(|_| list.is_some());
+        focus.is_some_and(|it| self.uia.parent(&it) == list)
+    }
+
     /// Puts the focus into the control. Gives back whether it was somewhere else before.
     fn take_focus(
         &mut self,
@@ -171,6 +180,8 @@ impl Desk {
             }
         }
         match self.has_keys(found, false) {
+            // The list has selected another entry meanwhile, so the next look has to show which one that is.
+            Err(Trouble::LostFocus(_)) if self.is_beside_the_focus(found) => Err(Trouble::Gone),
             // Nothing came to the front, and whoever hears that tries the same control again.
             Err(Trouble::LostFocus(other)) if found.is_in_front().is_ok() => {
                 Err(no_focus(&found.control()?.name, &other))

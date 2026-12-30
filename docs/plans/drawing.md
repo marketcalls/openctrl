@@ -19,7 +19,8 @@ Date: 2026-12-29. Status: being built. The owner asked for it: openctrl should d
 With a shape tool, a line from one corner to the other gives the shape.
 
 On the Mac the movements go to the app alone, so the person keeps their pointer. Windows has no way to do that, so there the
-pointer moves by itself while openctrl draws.
+pointer moves by itself while openctrl draws. To point at something without pressing it, the pointer moves on the Mac, too, and
+stays there: apps and pages show their menus and hints only for the pointer itself.
 
 ## Safety
 

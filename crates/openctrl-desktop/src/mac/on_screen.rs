@@ -300,13 +300,15 @@ fn an_action_is_judged_by_what_it_would_reach() {
 fn a_clock_in_the_window_does_not_keep_openctrl_waiting() {
     let mut desk = Desk::new(&["--ticking"]);
     desk.look();
-    listen(Duration::from_millis(400));
-    let seen = desk.mac.watch.as_ref().unwrap().listen(Duration::ZERO);
-    println!("{} changes of the clock", seen.len());
-    assert_eq!(desk.press(Role::Button, "Later"), Ok(None));
-    let start = Instant::now();
-    assert_eq!(desk.mac.settle(LONG), Settled::Quiet);
-    println!("quiet after {:?}", start.elapsed());
+    // As long as an AI thinks. The system keeps all of it back until somebody listens.
+    thread::sleep(Duration::from_secs(1));
+    // Two steps of one reply follow each other faster than anybody could see that the clock ticks.
+    for step in 0..2 {
+        assert_eq!(desk.press(Role::Button, "Later"), Ok(None), "step {step}");
+        let start = Instant::now();
+        assert_eq!(desk.mac.settle(LONG), Settled::Quiet, "step {step}");
+        println!("quiet after {:?}", start.elapsed());
+    }
     let look = desk.look();
     control(&look, Role::Text, "Ready");
 }
@@ -739,14 +741,12 @@ fn stop_in_the_middle_of_a_line_lets_go_of_the_button() {
 
 #[test]
 #[ignore = "needs a screen"]
-fn something_is_pointed_at_and_moved_and_the_pointer_stays() {
+fn something_is_moved_without_the_pointer_and_pointed_at_with_it() {
     let mut desk = Desk::new(&[]);
     let pointer = || objc2_app_kit::NSEvent::mouseLocation();
     let before = pointer();
     let look = desk.look();
     let canvas = id(&look, Role::Image, "Canvas");
-    assert_eq!(desk.run(&look, Action::Hover(canvas)), Ok(None));
-    desk.expect("hovered", "Canvas");
     let action = Action::Drag {
         from: canvas,
         to: id(&look, Role::Text, "Waiting"),
@@ -757,6 +757,14 @@ fn something_is_pointed_at_and_moved_and_the_pointer_stays() {
     }
     let after = pointer();
     assert_eq!((before.x, before.y), (after.x, after.y));
+    let look = desk.look();
+    // Moving the mouse pauses a task, but only if the person does it.
+    let signal = Signal::default();
+    let _watch = crate::stop::StopWatch::for_task(signal.clone()).unwrap();
+    assert_eq!(desk.run(&look, Action::Hover(canvas)), Ok(None));
+    desk.expect("hovered", "Canvas");
+    thread::sleep(Duration::from_millis(300));
+    assert_eq!(signal.check(), Ok(()));
 }
 
 #[test]

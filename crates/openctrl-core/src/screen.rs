@@ -26,6 +26,20 @@ pub fn visible(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// The last line of a text that was read, if the rest can be read after scrolling.
+pub const GOES_ON: &str = "\u{2026}";
+/// The same if only the beginning can be read, however far somebody scrolls.
+pub const ONLY_THE_BEGINNING: &str = "\u{2026}\u{2026}";
+
+/// A text that was read, and one of these two signs if something is missing.
+pub fn without_sign(read: &str) -> (&str, Option<&'static str>) {
+    let (text, last) = read.trim_end().rsplit_once('\n').unwrap_or(("", read));
+    let sign = [GOES_ON, ONLY_THE_BEGINNING]
+        .into_iter()
+        .find(|sign| last.trim() == *sign);
+    (if sign.is_some() { text } else { read }, sign)
+}
+
 /// Not longer than this. What was left out can be the rest of a number, and then the part before it goes, too: private data is
 /// hidden after this, and nobody recognizes half a card number.
 pub fn shortened(text: &str, most: usize) -> String {
@@ -181,6 +195,8 @@ pub struct Control {
     pub below: Vec<Below>,
     /// A web page calls this link an advertisement.
     pub is_ad: bool,
+    /// Only for a text with several lines, and only if that is certain: some systems add a line break that is none.
+    pub ends_with_empty_line: bool,
     /// Stands directly in a list, so a click chooses it. Some apps call such an entry only a text or a picture.
     pub in_list: bool,
     /// Stands in an open menu or list that can hang out over the edge of its window.

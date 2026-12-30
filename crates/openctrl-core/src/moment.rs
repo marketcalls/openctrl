@@ -106,6 +106,28 @@ pub(crate) fn parts_of_a_day(text: &str) -> Option<[u32; 3]> {
     }
 }
 
+/// Month and day in "5 Jan" and "Mon, January 5", where the year is missing.
+pub(crate) fn day_without_year(text: &str) -> Option<[u32; 2]> {
+    let (month, numbers) = month_and_numbers(&text.to_lowercase());
+    let [day] = &numbers[..] else {
+        return None;
+    };
+    let day = number(day, 2).filter(|day| (1..=31).contains(day))?;
+    Some([month?, day])
+}
+
+/// Whether a text such as "3/5/2027" can be this day, whatever stands first in it.
+pub(crate) fn can_be_the_day(text: &str, [year, month, day]: [u32; 3]) -> bool {
+    parts_of_a_day(text).is_some_and(|parts| match parts {
+        [first, second, third] if first > 31 => {
+            first == year && [[second, third], [third, second]].contains(&[month, day])
+        }
+        [first, second, last] => {
+            last == year && [[first, second], [second, first]].contains(&[month, day])
+        }
+    })
+}
+
 /// "95" is in the last century, and "27" is not.
 fn year(text: &str) -> Option<u32> {
     match (text.len(), number(text, 4)?) {
@@ -117,6 +139,26 @@ fn year(text: &str) -> Option<u32> {
 
 /// Year, month and day, if that is certain: "2027-03-12", "25/03/2027", "Fri, March 12, 2027".
 fn day(text: &str) -> Option<[u32; 3]> {
+    if let Some(parts) = parts_of_a_day(text) {
+        let [year, month, day] = match parts {
+            [year, month, day] if year > 31 => [year, month, day],
+            [day, month, year] if day > 12 || day == month => [year, month, day],
+            [month, day, year] if day > 12 => [year, month, day],
+            _ => return None,
+        };
+        return is_a_day(year, month, day);
+    }
+    let (month, numbers) = month_and_numbers(&text.to_lowercase());
+    let (day, of) = match &numbers[..] {
+        [first, second] if first.len() == 4 => (second, first),
+        [first, second] => (first, second),
+        _ => return None,
+    };
+    is_a_day(year(of)?, month?, number(day, 2)?)
+}
+
+/// The month by its name, and every other word that is no day of the week.
+fn month_and_numbers(text: &str) -> (Option<u32>, Vec<String>) {
     const MONTHS: [&str; 12] = [
         "january",
         "february",
@@ -144,31 +186,16 @@ fn day(text: &str) -> Option<[u32; 3]> {
         let mut names = names.iter();
         names.position(|name| word.len() >= 3 && name.starts_with(word))
     };
-    if let Some(parts) = parts_of_a_day(text) {
-        let [year, month, day] = match parts {
-            [year, month, day] if year > 31 => [year, month, day],
-            [day, month, year] if day > 12 || day == month => [year, month, day],
-            [month, day, year] if day > 12 => [year, month, day],
-            _ => return None,
-        };
-        return is_a_day(year, month, day);
-    }
-    let text = text.to_lowercase();
     let words = text.split([' ', ',', '.', '-', '/', '\u{a0}']);
     let (mut month, mut numbers) = (None, Vec::new());
     for word in words.filter(|it| !it.is_empty()) {
         match is_short(word, &MONTHS) {
             Some(at) if month.is_none() => month = Some(at as u32 + 1),
             _ if is_short(word, &DAYS).is_some() => {}
-            _ => numbers.push(word),
+            _ => numbers.push(word.to_owned()),
         }
     }
-    let (day, of) = match numbers[..] {
-        [first, second] if first.len() == 4 => (second, first),
-        [first, second] => (first, second),
-        _ => return None,
-    };
-    is_a_day(year(of)?, month?, number(day, 2)?)
+    (month, numbers)
 }
 
 fn is_a_day(year: u32, month: u32, day: u32) -> Option<[u32; 3]> {

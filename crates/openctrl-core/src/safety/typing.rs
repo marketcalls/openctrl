@@ -1,7 +1,9 @@
 //! What typed text and keys do. Return, a shortcut and a line break count as what they set off.
 
 use super::Canvas;
-use super::decision::{Decision, ask, does, gives_away, led, never, of_kind, orders_nothing};
+use super::decision::{
+    Decision, ask, does, gives_away, is_draft, led, line_by_line, never, of_kind, orders_nothing,
+};
 use super::judge::{Judge, is_secret, says};
 use super::known;
 use super::meaning::{self, Kind};
@@ -10,7 +12,7 @@ use super::opening::types;
 use super::ordered::{About, Verbs};
 use super::places;
 use super::question::has_ending;
-use super::unasked::Act;
+use super::unasked::{Act, recipients};
 use crate::action::{Action, Keys};
 use crate::address::Address;
 use crate::passage::replaced;
@@ -102,15 +104,18 @@ impl Judge<'_> {
         let kept = one_line || text.contains(old) || is_correction(old, text);
         let lost = !old.is_empty() && (is_cut(old) || !kept);
         self.type_into(Some(control), Some(text)).and(|| {
-            if lost {
-                led(ask(
-                    "Replace this text?".into(),
-                    self.place(old),
-                    "Replace",
-                    true,
-                ))
-            } else {
-                Decision::Go
+            if !lost {
+                return Decision::Go;
+            }
+            let asked = ask(
+                "Replace this text?".into(),
+                self.place(old),
+                "Replace",
+                true,
+            );
+            match self.is_message_field(control) {
+                true => is_draft(led(asked)),
+                false => led(asked),
             }
         })
     }
@@ -535,6 +540,7 @@ impl Judge<'_> {
         }
         if self.is_message_field(control) {
             let is_new = Some(text) != control.value.as_deref();
+            let in_mail = self.is_for_writing(&words) || !recipients(self.target).is_empty();
             let sends = if text.trim().contains(is_break) && is_new {
                 let title = "Send this in several messages?".into();
                 of_kind(Kind::Send, ask(title, self.place(text), "Send", false))
@@ -543,6 +549,10 @@ impl Judge<'_> {
             };
             return match self.may_only_hold_text(control) {
                 true => does(Act::perhaps(Kind::Send), orders_nothing(sends)),
+                // In a mail, a line break is only that.
+                false if is_new && text.trim().contains(is_break) && !in_mail => {
+                    line_by_line(sends)
+                }
                 false => sends,
             };
         }
@@ -594,7 +604,7 @@ impl Judge<'_> {
     }
 
     /// In a mail there is a field for the subject. The word alone can stand in any chat, because anybody can write it there.
-    fn is_mail(&self) -> bool {
+    pub fn is_mail(&self) -> bool {
         const NAMES: [&str; 7] = [
             "subject",
             "email subject",

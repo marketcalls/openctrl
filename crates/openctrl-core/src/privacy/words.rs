@@ -173,21 +173,28 @@ fn is_of_a_trip(r: Reader, label: &Range<usize>, code: &Range<usize>) -> bool {
     name == "confirmation code" && has_letters && words.any(|word| has(TRIPS, word))
 }
 
-/// "PIN: 560001" in an address in India
+/// "PIN: 560001" in an address in India. A parcel, a door and a bank have an address, too, and their PIN is a secret.
 fn is_postal(r: Reader, label: &Range<usize>, code: &Range<usize>) -> bool {
-    const PLACES: &str = "city town village district state road street lane nagar taluk post";
+    const PLACES: &str = "city town village district road street lane nagar taluk";
+    const SECRETS: &str = "your my parcel package delivery courier locker box door gate room lock alarm login log sign account \
+                           code card bank wallet app collect pickup pick open enter secret";
     const NEAR: usize = 80;
     let digits = &r.bytes[code.clone()];
     let is_six = digits.len() == 6 && digits.iter().all(u8::is_ascii_digit);
     if !is_six || !r.part(label.start, label.end).eq_ignore_ascii_case("pin") {
         return false;
     }
+    // The next line may be another text of the window, so not more than one on each side.
     let from = r.text.floor_char_boundary(label.start.saturating_sub(NEAR));
     let to = r
         .text
         .ceil_char_boundary((code.end + NEAR).min(r.text.len()));
-    let mut words = r.text[from..to].split(|it: char| !it.is_alphanumeric());
-    words.any(|word| has(PLACES, word))
+    let before = r.text[from..label.start].rmatch_indices('\n').nth(1);
+    let behind = r.text[code.end..to].match_indices('\n').nth(1);
+    let from = before.map_or(from, |(at, _)| from + at);
+    let to = behind.map_or(to, |(at, _)| code.end + at);
+    let words = || r.text[from..to].split(|it: char| !it.is_alphanumeric());
+    words().any(|word| has(PLACES, word)) && !words().any(|word| has(SECRETS, word))
 }
 
 /// "482913 is your verification code", "J8369854 is my passport number".

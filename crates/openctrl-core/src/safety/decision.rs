@@ -107,6 +107,16 @@ pub(super) fn led(decision: Decision) -> Decision {
     needs(decision, |needs| needs.led = true)
 }
 
+/// The same decision about a text of which every line would be a message.
+pub(super) fn line_by_line(decision: Decision) -> Decision {
+    needs(decision, |needs| needs.is_line_by_line = true)
+}
+
+/// The same decision about a text that nobody sent and that makes room for another one.
+pub(super) fn is_draft(decision: Decision) -> Decision {
+    needs(decision, |needs| needs.is_draft = true)
+}
+
 /// The same decision about a button that only opens the form for a message.
 pub(super) fn is_no_message(decision: Decision) -> Decision {
     needs(decision, |needs| needs.is_message = false)

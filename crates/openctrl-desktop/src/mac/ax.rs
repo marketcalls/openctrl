@@ -463,7 +463,14 @@ fn write(value: &Value) -> Option<CFRetained<CFType>> {
             let elements: Vec<_> = elements.iter().map(|it| it.0.clone()).collect();
             Some(any(CFArray::from_retained_objects(&elements).as_opaque()))
         }
-        Value::Point(..) | Value::Size(..) => None,
+        Value::Point(x, y) => {
+            let mut point = CGPoint::new(*x, *y);
+            measure(AXValueType::CGPoint, NonNull::from(&mut point).cast())
+        }
+        Value::Size(width, height) => {
+            let mut size = CGSize::new(*width, *height);
+            measure(AXValueType::CGSize, NonNull::from(&mut size).cast())
+        }
     }
 }
 
@@ -491,6 +498,8 @@ mod tests {
             Value::Number(0.5),
             Value::Flag(true),
             Value::Range(3, 4),
+            Value::Point(12.5, -30.0),
+            Value::Size(960.0, 1055.0),
         ] {
             let there = write(&value).unwrap();
             assert_eq!(read(&there), Ok(value));

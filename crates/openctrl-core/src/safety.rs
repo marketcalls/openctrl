@@ -46,9 +46,10 @@ use decision::Decision;
 pub(crate) use draw::is_painted;
 use judge::Judge;
 pub use judge::is_postal_code;
+pub(crate) use money::currency;
 pub(crate) use places::asks_for_the_system;
 pub use places::{is_messenger, messenger_site, messenger_sites};
-pub(crate) use unasked::{Deed, Unasked, orders_to_pay};
+pub(crate) use unasked::{Deed, Unasked, is_for_people, orders_to_pay, recipients, words_of};
 pub use visited::Visited;
 
 /// Whether a window is one for mail or chats, as far as its app, its title and its address tell.

@@ -1,15 +1,15 @@
 //! Sends keys and clicks, one input at a time, and asks before each of them whether it may still go out.
 //!
 //! Every event goes to one process and one window, never to whatever is in front. So it cannot land anywhere else, even if a
-//! window comes to the front at that very moment.
+//! window comes to the front at that very moment. Only for pointing at something the pointer itself moves, which presses nothing.
 
 use super::keys::Piece;
 use super::system::Listed;
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
-use objc2_core_foundation::CFRetained;
+use objc2_core_foundation::{CFRetained, CGPoint};
 use objc2_core_graphics::{
     CGDisplayBounds, CGEvent, CGEventField, CGEventFlags, CGEventSource, CGEventSourceStateID,
-    CGEventType, CGMainDisplayID,
+    CGEventTapLocation, CGEventType, CGMainDisplayID, CGMouseButton,
 };
 use objc2_foundation::NSPoint;
 use openctrl_core::action::Keys;
@@ -238,10 +238,7 @@ pub fn post(event: &Event, pid: u32, window: Option<&Listed>) -> Result<(), Trou
             }
             Some(event)
         }),
-        Event::Move { x, y } => {
-            let kind = NSEventType::MouseMoved;
-            window.and_then(|window| mouse_event(kind, *x, *y, 0, window))
-        }
+        Event::Move { x, y } => return move_pointer(*x, *y),
         Event::Drag { x, y } => {
             let kind = NSEventType::LeftMouseDragged;
             window.and_then(|window| mouse_event(kind, *x, *y, 1, window))
@@ -250,10 +247,24 @@ pub fn post(event: &Event, pid: u32, window: Option<&Listed>) -> Result<(), Trou
             window.and_then(|window| wheel_event(*x, *y, *down, *right, window))
         }
     };
+    CGEvent::post_to_pid(pid.cast_signed(), Some(&*marked(made)?));
+    Ok(())
+}
+
+fn marked(made: Option<CFRetained<CGEvent>>) -> Result<CFRetained<CGEvent>, Trouble> {
     let made = made.ok_or_else(|| Trouble::Failed("macOS did not make the event.".into()))?;
     let field = CGEventField::EventSourceUserData;
     CGEvent::set_integer_value_field(Some(&made), field, marker());
-    CGEvent::post_to_pid(pid.cast_signed(), Some(&made));
+    Ok(made)
+}
+
+/// Neither an app nor a page shows a menu or a hint for a movement that only its process gets, so the pointer itself goes there.
+fn move_pointer(x: f32, y: f32) -> Result<(), Trouble> {
+    let source = CGEventSource::new(CGEventSourceStateID::Private);
+    let to = CGPoint::new(x.into(), y.into());
+    let (kind, button) = (CGEventType::MouseMoved, CGMouseButton::Left);
+    let made = CGEvent::new_mouse_event(source.as_deref(), kind, to, button);
+    CGEvent::post(CGEventTapLocation::HIDEventTap, Some(&*marked(made)?));
     Ok(())
 }
 

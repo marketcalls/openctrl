@@ -99,10 +99,24 @@ impl Request {
     fn changes(&self, is_meant: impl Fn(usize) -> bool) -> bool {
         const CHANGES: &str = "edit change correct fix replace update";
         let is_change = |at: &usize| is_in(CHANGES, self.text(*at));
-        let about = |at: usize| self.rest(at).find(|&it| is_in(MESSAGES, self.text(it)));
+        let is_message = |at: usize| {
+            is_in(MESSAGES, self.text(at)) || self.text(at) == "text" || self.is_what_i_wrote(at)
+        };
+        let about = |at: usize| self.rest(at).find(|&it| is_message(it));
         let all = (0..self.words.len()).filter(is_change);
         let mut all = all.filter(|&at| about(at).is_some_and(&is_meant));
         all.any(|at| self.is_told(at) == Some(true))
+    }
+
+    /// "What I just wrote", "what I have sent"
+    fn is_what_i_wrote(&self, at: usize) -> bool {
+        let mut behind = self
+            .rest(at + 1)
+            .skip_while(|&it| is_in("just have", self.text(it)));
+        let verb = behind.next();
+        self.text(at) == "what"
+            && self.after(at) == "i"
+            && verb.is_some_and(|it| is_in("wrote written sent posted said typed", self.text(it)))
     }
 
     /// "Write in the team channel that …", but not "write in the group notes that …". `at` is the place of "write".
@@ -131,7 +145,7 @@ impl Request {
     }
 
     /// "I am late", "we can't come". Whoever speaks leaves out the "that" before it.
-    fn is_small_sentence(&self, at: usize) -> bool {
+    pub(super) fn is_small_sentence(&self, at: usize) -> bool {
         const BEGINS: &str = "im ive ill id were weve well hes shes its theyre theres youre";
         const WHO: &str = "i we he she it they there you";
         const DOES: &str = "am is are was were will would have has had can cant cannot could couldnt wont need must";

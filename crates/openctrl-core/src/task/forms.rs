@@ -488,6 +488,8 @@ fn what_a_sheet_makes_of_a_value_is_looked_at() {
     }
     assert!(tells("10.5\t", "typed") && tells("01234\n", "typed"));
     assert!(!tells("3.14159\t", "typed"));
+    // Until another cell is chosen, the sheet has not read it.
+    assert!(!tells("10.5", "typed"));
 }
 
 /// After the key, the field above the sheet shows what is in the next cell.

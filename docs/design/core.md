@@ -299,7 +299,7 @@ A blinking caret and anything that was already moving before do not count. Never
 control has not appeared by then fails.
 
 **At the end,** the AI has to look at the screen once more if there is a sign that something was missed: the last step failed or
-changed nothing, a dialog came up, the page was still loading after a button that finishes something, or the form is still there
+changed nothing, a dialog came up, also one inside a page, the page was still loading after a button that finishes something, or the form is still there
 with what was written into it. Without such a sign, "done" counts at once, because a second look costs another AI call.
 
 **A field that changes the text.** Some fields cut a number or read a date in their own way. If a field with one line holds
@@ -313,7 +313,8 @@ heading each of several equal buttons stands.
 
 **Copies and tables.** After a copy, openctrl looks whether anything new is on the clipboard. If not, the AI hears it, because it
 would paste what was copied before. A table is read line by line with its columns, and a sheet with the names of its cells. Rows out
-of view are read too, as many as there is time for, and the AI hears when some are missing. It also hears which cells are selected.
+of view are read too, as many as there is time for, and the AI hears when some are missing, so it gives no total then. Of a long
+text it can read the first 20,000 letters. It also hears which cells are selected.
 
 **Sheets.** A sheet reads what was typed only when another cell is chosen, and can make a date of "10.5" or drop a zero in front. So
 openctrl looks at the cell afterwards. Fewer decimals, a percent sign or a currency are no difference. A cell shows only what came
@@ -410,10 +411,15 @@ Rules live in `core` and judge the real control found on screen, never the model
     behind a message counts, too: "tell Sam I'm late, but show it to me first". When in doubt whom such a wish is for, the message
     waits.
   - A price limit counts: "don't pay more than 300", "if it costs more than 300, leave it". Without a price on the screen that can
-    be compared, openctrl goes on. "Three nights under 2000" is the price of one night. Choosing something later does not lift the
-    limit, "pay it anyway" does.
+    be compared, openctrl goes on. "Three nights under 2000" is the price of one night, "two pizzas and a salad under 1000" of all
+    together. Choosing something later does not lift the limit, "pay it anyway" does.
   - "Send it tomorrow", "delete it on Friday" and "pay it next week" are not done now, because openctrl keeps no calendar of its own.
-    It says so. A button such as "Schedule send" is pressed.
+    It says so. A button such as "Schedule send" is pressed, and so is one that names the same day. "Pay it tomorrow" goes only on
+    a page with a day for the payment itself.
+  - Whoever the request leaves out ("reply to all except Ravi") gets nothing: the mail waits until they are out of To, Cc and Bcc.
+  - Before a message goes out, openctrl compares the name that the AI wrote into To with what stands there now. If the mail
+    program made somebody else of it, the AI has to look first. The same if a chat did not open, or if an old draft is in the field.
+  - In a chat every line of a text would go out as a message of its own. So a text of several lines is not typed there in one go.
   - A subscription, an insurance, a donation or a tip that the shop has ticked in advance is not bought along. The model takes it
     out first. A cost that stands beside "Yes" or "Continue" needs an order to pay.
   - "Undo that" lets the model delete what the command before has made, if its name fits, and nothing else.

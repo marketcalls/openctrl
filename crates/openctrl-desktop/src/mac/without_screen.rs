@@ -414,6 +414,22 @@ fn a_long_table_is_read_to_its_end() {
     let lines: Vec<_> = text.lines().skip(1).collect();
     assert_eq!(lines.len(), 320, "{text}");
     assert_eq!((lines[0], lines[319]), ("Row 0 | 12", "Row 319 | 12"));
+    // If it does not fit, it begins where the person looks, and what comes next is below it.
+    let words = |at| format!("{at} {}", "very long words ".repeat(20));
+    for at in 0..320 {
+        fake::set(&all[3 + 5 * at], "AXValue", Value::Text(words(at)));
+    }
+    let look = desk.look();
+    let long = Action::ReadText(id(&look, "Amounts"));
+    let text = desk.run(&look, long).unwrap().unwrap();
+    let lines: Vec<_> = text.lines().collect();
+    let first = |at: usize| lines[at].split(' ').next().unwrap_or_default();
+    assert_eq!(lines[0], "Amounts");
+    assert!(lines[1].contains("left out"), "{}", lines[1]);
+    assert_eq!((first(2), first(3), first(4)), ("0", "100", "101"));
+    assert_eq!(lines.last(), Some(&"\u{2026}"));
+    assert!((50..70).contains(&lines.len()), "{}", lines.len());
+    assert!(lines[lines.len() - 2].ends_with(" | 12"));
     // At the limit, what was read stays, and no row is there in part.
     let limits = |by_row| super::read::Limits {
         by_row,

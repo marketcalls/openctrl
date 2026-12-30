@@ -6,8 +6,6 @@ use super::{
     Request, SAME_VERBS, SUBJECTS, TELLS, WRITES, Within, is_in,
 };
 
-use crate::answer::one_number;
-
 const THINGS_SENT: &str =
     "send submit post publish share forward pay buy order book reserve sign transfer delete remove";
 const CHECKS: &str =
@@ -20,8 +18,8 @@ const OKAY: &str = "okay ok approval confirmation permission consent word yes go
 /// Whoever takes something back begins with one of them.
 const TURNS: &str = "no wait stop actually sorry oops hold on";
 /// They can stand between.
-const LITTLE: &str = "please but and then now well oh okay ok so just first also";
-const IT: &str = "it this that these them";
+pub(super) const LITTLE: &str = "please but and then now well oh okay ok so just first also";
+pub(super) const IT: &str = "it this that these them";
 /// The last word of "stop at the payment page" and "leave the last step to me".
 const PAYING: &str = "payment pay paying checkout summary overview cart basket";
 const LAST: &str = "last final end";
@@ -65,52 +63,7 @@ impl Request {
             || self.is_put_off_later(by, sentence)
     }
 
-    /// "Tomorrow at nine" in "send it tomorrow at nine", for the last order with one of these verbs. The mail "from Friday" and the
-    /// plan "for tomorrow" name no time for it.
-    pub(in crate::safety) fn another_time(&self, verbs: &str) -> Option<String> {
-        let mut time = None;
-        for at in 0..self.words.len() {
-            if is_in(verbs, self.bare(at)) && self.is_told(at) == Some(true) {
-                time = self.time_at_the_end(at);
-            }
-        }
-        time
-    }
-
-    fn time_at_the_end(&self, verb: usize) -> Option<String> {
-        const PARTS: &str = "tomorrow tonight morning afternoon evening night noon midnight at on around after before in week month \
-                             please first thing am pm oclock an a hour hours minute minutes day days half quarter past to";
-        const UNITS: &str = "minute minutes hour hours day days week weeks half quarter";
-        let is_number =
-            |at: usize| self.words[at].amount.is_some() || one_number(self.text(at)).is_some();
-        let end = self.end(verb, Gap::Comma);
-        // "Delete the meetings on Friday" says which ones.
-        let is_it = is_in(IT, self.after(verb));
-        let begins = |at: usize| match (self.text(at), self.after(at)) {
-            ("tomorrow", _) => {
-                let is_theirs = is_in(
-                    "for from of in about until till by since the",
-                    self.before(at),
-                );
-                is_it || !is_theirs && !is_in(SAME_VERBS[0], self.text(verb))
-            }
-            ("tonight", _) => is_it,
-            ("on", day) => is_it && is_in(DAYS, day),
-            ("next", when) => is_it && (is_in("week month", when) || is_in(DAYS, when)),
-            ("at", "noon" | "midnight") => is_it,
-            ("at", _) => is_it && at + 1 < end && is_number(at + 1),
-            ("in", _) => is_it && (at + 1..end.min(at + 4)).any(|at| is_in(UNITS, self.text(at))),
-            _ => false,
-        };
-        let is_time =
-            |at: usize| is_in(PARTS, self.text(at)) || is_in(DAYS, self.text(at)) || is_number(at);
-        let mut all = verb + 1..end;
-        let from = all.find(|&at| begins(at) && (at..end).all(is_time) && self.is_request(at))?;
-        let words: Vec<_> = (from..end).map(|at| self.text(at)).collect();
-        Some(words.join(" "))
-    }
-
-    fn is_request(&self, at: usize) -> bool {
+    pub(super) fn is_request(&self, at: usize) -> bool {
         self.words[at].within == Within::Request
     }
 

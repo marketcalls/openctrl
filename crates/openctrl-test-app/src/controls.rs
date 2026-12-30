@@ -282,7 +282,10 @@ define_class!(
         #[unsafe(method(tick:))]
         fn tick(&self, _: &NSTimer) {
             if let Some(clock) = self.ivars().main.clock.get() {
-                clock.setIntegerValue(clock.integerValue() + 1);
+                let tenths = clock.tag() + 1;
+                clock.setTag(tenths);
+                let time = format!("0:{:02}.{}", tenths / 10 % 60, tenths % 10);
+                clock.setStringValue(&NSString::from_str(&time));
             }
         }
 

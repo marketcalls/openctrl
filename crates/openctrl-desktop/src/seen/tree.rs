@@ -32,6 +32,8 @@ pub struct Node {
     pub place: Place,
     /// Of a web page.
     pub beyond: Beyond,
+    /// In a row that can only be seen after scrolling.
+    pub out_of_view: bool,
 }
 
 const LONGEST_NAME: usize = 200;
@@ -436,9 +438,17 @@ pub fn control(nodes: &[Node], index: usize, id: ControlId) -> Control {
         beyond: node.beyond,
         frame: is_frame(node),
         is_ad: false,
+        ends_with_empty_line: ends_with_empty_line(node),
         in_list: node.part == Part::Row,
         in_menu: is_in_menu(nodes, index),
     }
+}
+
+/// Some fields of Windows always end with a line break that is no line, so there nobody can tell.
+fn ends_with_empty_line(node: &Node) -> bool {
+    let text = node.value.as_deref().unwrap_or_default();
+    let is_certain = cfg!(target_os = "macos") && node.role == Role::TextArea;
+    is_certain && text.ends_with('\n') && !text.trim().is_empty()
 }
 
 /// "MM/DD/YYYY", or "10 digits, without +91". What a button does is no help to fill it in.
@@ -607,6 +617,29 @@ pub mod tests {
         let (mut nodes, _) = in_reading_order(nodes);
         name_by_content(&mut nodes);
         nodes
+    }
+
+    #[test]
+    fn an_empty_last_line_is_known() {
+        let ends_so = |role, value: &str| {
+            let mut nodes = tree("group\n  area List");
+            nodes[1].role = role;
+            nodes[1].value = Some(value.into());
+            control(&nodes, 1, ControlId(1)).ends_with_empty_line
+        };
+        // On Windows, some fields always end with a line break.
+        let is_certain = cfg!(target_os = "macos");
+        assert_eq!(ends_so(Role::TextArea, "Milk\nBread\n"), is_certain);
+        assert_eq!(ends_so(Role::TextArea, "Milk\r\n"), is_certain);
+        for (role, value) in [
+            (Role::TextArea, "Milk\nBread"),
+            (Role::TextArea, ""),
+            (Role::TextArea, "\n"),
+            (Role::TextField, "Milk\n"),
+            (Role::Text, "Milk\n"),
+        ] {
+            assert!(!ends_so(role, value), "{role:?} {value:?}");
+        }
     }
 
     #[test]
@@ -1056,7 +1089,16 @@ group
 
     /// The names of the links that are marked as advertisements.
     fn ads(drawing: &str) -> Vec<String> {
+        ads_beside(drawing, &[])
+    }
+
+    /// The same page, with the lines that stand further right: how far, and how wide they are.
+    fn ads_beside(drawing: &str, right: &[(usize, f32, f32)]) -> Vec<String> {
         let mut nodes = tree(drawing);
+        for (line, x, width) in right {
+            nodes[*line].place.x = *x;
+            nodes[*line].place.width = *width;
+        }
         name_by_content(&mut nodes);
         let mut all = choose(&nodes, 150).0;
         all.sort_by_key(|(index, _)| *index);
@@ -1135,6 +1177,49 @@ page Shop
       link Blue shoes
         head Blue shoes";
         assert_eq!(ads(below), ["Red shoes"]);
+    }
+
+    /// A blocked advertisement leaves only its word behind, and that must not make advertisements of the stories.
+    #[test]
+    fn an_empty_place_for_an_advertisement_marks_nothing() {
+        let page = |first: &str, beside: &str| {
+            format!(
+                "page News\n  group\n    {first}\n    group\n      link Rain\n        head Rain\n    \
+                 group\n      link Snow\n        head Snow\n  {beside}"
+            )
+        };
+        let own = "group\n      text Advertisement";
+        let most_read = "group\n    head Most read\n    link Wind\n    link Hail";
+        let foot = "group\n    head About us\n    link Contact\n    link Terms";
+        let linked = "group\n    link Wind\n      head Wind\n    link Hail\n      head Hail";
+        for beside in [most_read, foot, linked, "group\n    text Nothing"] {
+            assert_eq!(ads(&page(own, beside)), [""; 0], "{beside}");
+        }
+        // Without a place of its own, nobody can tell whether the first story is one. But never all of them are.
+        for beside in [most_read, foot] {
+            let drawing = page("text Advertisement", beside);
+            assert_eq!(ads(&drawing), ["Rain"], "{beside}");
+        }
+        // Lines 9 and on stand beside the stories.
+        let drawing = page("text Advertisement", linked);
+        assert_eq!(ads_beside(&drawing, &[(9, 400.0, 60.0)]), ["Rain"]);
+        // Cards of one size stand side by side, too.
+        assert_eq!(ads_beside(&drawing, &[(9, 400.0, 100.0)]), ["Rain", "Snow"]);
+        // The word above its link, in a thing of its own
+        let card = "
+page Search
+  group
+    group
+      text Sponsored
+    group
+      link Red shoes
+        head Red shoes
+  group
+    link Blue shoes
+      head Blue shoes";
+        assert_eq!(ads(card), ["Red shoes"]);
+        let plain = card.replace("\n        head Red shoes", "");
+        assert_eq!(ads(&plain), ["Red shoes"]);
     }
 
     #[test]

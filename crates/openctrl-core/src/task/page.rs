@@ -408,6 +408,9 @@ fn line(control: &Control, at_start: bool, quote: &mut Quote) -> String {
         if value.trim().contains('\n') {
             line += ", several lines, shown here as one: read_text gives them";
         }
+        if control.ends_with_empty_line {
+            line += ", ends with an empty line";
+        }
     }
     if let Some(row) = control.row.as_ref().filter(|row| **row != control.name) {
         line += &format!(" in row {}", quote(row, NAME));
@@ -497,7 +500,8 @@ pub(super) fn passage(text: &str, limit: usize, masker: &mut Masker) -> String {
     if text.contains('\t') {
         masker.mask(text);
     }
-    let all: Vec<_> = text.lines().map(visible).collect();
+    let last = text.ends_with('\n').then(String::new);
+    let all: Vec<_> = text.lines().map(visible).chain(last).collect();
     let masked = masker.mask(&all.join("\n"));
     lines(masked.as_str(), limit)
 }
@@ -505,7 +509,10 @@ pub(super) fn passage(text: &str, limit: usize, masker: &mut Masker) -> String {
 /// The same for a text that is masked later, with everything around it.
 pub(super) fn lines(text: &str, limit: usize) -> String {
     let text = shorten(text, limit);
-    let lines: Vec<_> = text.lines().map(|line| format!("| {line}")).collect();
+    // Whoever adds something has to know that the text ends with an empty line.
+    let last = text.ends_with('\n').then_some("");
+    let lines = text.lines().chain(last);
+    let lines: Vec<_> = lines.map(|line| format!("| {line}")).collect();
     lines.join("\n")
 }
 
@@ -682,6 +689,20 @@ mod tests {
         assert_eq!(lines, expected);
     }
 
+    /// "Call the dentist" must not land one line too low.
+    #[test]
+    fn the_ai_hears_that_a_text_ends_with_an_empty_line() {
+        let mut list = control(2, Role::TextArea, "List");
+        list.value = Some("Milk\nBread\n".into());
+        assert!(!told(&seen(vec![list.clone()])).contains("empty line"));
+        list.ends_with_empty_line = true;
+        let said = told(&seen(vec![list]));
+        assert!(
+            said.contains("read_text gives them, ends with an empty line"),
+            "{said}"
+        );
+    }
+
     /// Whoever types "at the end" of a text that was only opened types in front of it.
     #[test]
     fn the_ai_hears_that_the_caret_is_at_the_start() {
@@ -825,7 +846,7 @@ mod tests {
     #[test]
     fn the_selected_cells_of_a_sheet_are_told() {
         let told = |selected: &[&str]| {
-            let all = ["B2", "B3", "B4", "C2", "C3", "C4", "Sum"]
+            let all = ["B2", "B3", "B4", "C2", "C3", "C4", "Sum", "Room 12"]
                 .iter()
                 .enumerate();
             let cells = all.map(|(id, name)| {
@@ -847,6 +868,7 @@ mod tests {
         }
         assert!(!told(&[]).contains("Selected"));
         assert!(!told(&["Sum"]).contains("Selected cells"));
+        assert!(!told(&["Room 12"]).contains("Selected cells"));
     }
 
     /// Many sites call their pages "Orders | Example".

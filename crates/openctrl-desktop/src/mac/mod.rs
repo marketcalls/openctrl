@@ -313,8 +313,7 @@ impl Desktop for Mac {
         };
         self.watch(now.target.app.pid);
         let before = self.watch.as_ref().map(|it| it.listen(Duration::ZERO));
-        let sources = before.unwrap_or_default().into_iter().map(|it| it.1);
-        self.deed = Deed::new(Instant::now(), sources.collect());
+        self.deed.begin(Instant::now(), before.unwrap_or_default());
         let done = give_way(&now, signal).and_then(|()| self.carry_out(&now, signal));
         let role = now.target.control.as_ref().map(|it| it.role);
         let field = now.element.as_ref().map(|it| (it, now.content.clone()));
@@ -374,7 +373,7 @@ impl Desktop for Mac {
             match &self.watch {
                 Some(watch) => {
                     for (at, source) in watch.listen(wait) {
-                        quiet.changed(source, at);
+                        self.deed.hears(&mut quiet, source, at);
                     }
                 }
                 None => listen(wait),

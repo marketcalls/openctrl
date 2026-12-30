@@ -235,7 +235,7 @@ impl Reader<'_> {
     /// Each of them with all that is in it, until the limit.
     fn read_by_row(&mut self, rows: VecDeque<Next>, mut goes_on: bool) {
         self.complete &= goes_on || rows.is_empty();
-        for row in rows {
+        for row in reading::below_first(rows, &self.nodes, |it| (it.parent, it.order)) {
             let read = self.nodes.len();
             if !goes_on {
                 return;
@@ -245,6 +245,9 @@ impl Reader<'_> {
                 self.nodes.truncate(read);
                 self.elements.truncate(read);
                 goes_on = false;
+            }
+            for node in &mut self.nodes[read..] {
+                node.out_of_view = true;
             }
             // A list in a row that is out of view itself
             self.complete &= is_read && self.hidden.is_empty();

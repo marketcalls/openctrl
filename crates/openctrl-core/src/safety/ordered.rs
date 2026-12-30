@@ -10,6 +10,8 @@ mod kept;
 mod price;
 pub(super) use price::Limit;
 mod talk;
+mod time;
+pub(super) use time::WEEKDAYS;
 #[cfg(test)]
 mod tests;
 mod wait;
@@ -595,7 +597,33 @@ impl Request {
             "as" => self.text(at + 1) == "well",
             word if is_in(NUMBERS, word) => counts(at),
             word => is_in(SEVERAL, word),
-        })
+        }) || self.sends_twice()
+    }
+
+    /// "Reply to Kim that I agree, then forward it to Ravi", but not "write Kim that I agree, then send it".
+    fn sends_twice(&self) -> bool {
+        const SENDS: &str = "send reply answer respond forward write tell text message mail email";
+        let is_order = |at: &usize| is_in(SENDS, self.text(*at)) && self.is_told(*at) == Some(true);
+        // Somebody who was not named before
+        let is_to_another = |at: usize| {
+            let end = self.end(at, Gap::Comma);
+            let to = (at..end).find(|&it| self.text(it) == "to").unwrap_or(at);
+            let is_name = |it: &usize| !is_in(POINTS, self.text(*it));
+            let who = (to + 1..end).find(is_name).map(|it| self.text(it));
+            who.is_some_and(|who| {
+                !is_in(OBJECTS, who) && !self.words[..at].iter().any(|word| word.text == who)
+            })
+        };
+        let mut all = (0..self.words.len()).filter(is_order);
+        all.next().is_some()
+            && all.any(|at| {
+                self.begins(at) == Begins::Anew && (self.text(at) == "forward" || is_to_another(at))
+            })
+    }
+
+    /// "In separate messages", "each line as a message of its own"
+    pub(super) fn wants_a_message_for_each_line(&self) -> bool {
+        self.has_any("messages separately") || self.has_any("line") && self.has_any("each every by")
     }
 
     pub(super) fn has_any(&self, list: &str) -> bool {
@@ -1194,9 +1222,8 @@ impl Request {
             let gone = gone + usize::from(gone > 0 && is_small);
             if gone > 0 {
                 // What parted it from the words before stays with them, and what parts it from the next ones, too: "not more than
-                // 300 in any case. Book it". After "if so" people only take a breath.
-                let begins = text(0) == "if";
-                let is_wish = begins && text(1) == "you" || text(0) == "whether";
+                // 300 in any case. Book it".
+                let is_wish = text(0) == "if" && text(1) == "you" || text(0) == "whether";
                 let gap = match self.words[at + gone - 1].gap {
                     // "It would be great, send Sam the report"
                     Gap::None if is_wish => Gap::Comma,
@@ -1205,7 +1232,6 @@ impl Request {
                 self.words.drain(at..at + gone);
                 if let Some(before) = self.words[..at].last_mut()
                     && gap > before.gap
-                    && !(begins && !is_wish && gap == Gap::Comma)
                 {
                     before.gap = gap;
                 }

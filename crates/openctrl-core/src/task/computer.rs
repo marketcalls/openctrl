@@ -59,7 +59,7 @@ move some, select them, copy them with `main+c`, open the other folder and press
 text has the caret, `main+shift+t` the closed tab again.
 - In a text: `main+left` and `main+right` go to the start and the end of the line, `main+up` and `main+down` to those of the text, \
 `alt+left` one word back. With shift they select. A text that was only opened has its caret at the start, so go to its end \
-before you add something there.
+before you add something there. If it ends with an empty line, that is the line you write in.
 - In a dialog, `return` presses the highlighted button and `escape` cancels. Where a file is saved, `main+shift+g` chooses the \
 folder by its path.
 - Closing the last window does not end an app. To open the app again brings a window back.

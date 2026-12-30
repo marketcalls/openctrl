@@ -461,6 +461,7 @@ mod tests {
                 "Sorry, forget it.",
                 "No, forget that please",
                 "Actually, leave it.",
+                "Yes, never mind.",
                 "Yeah, stop.",
                 "I'd rather not.",
                 "I changed my mind.",

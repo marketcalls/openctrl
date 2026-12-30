@@ -61,10 +61,37 @@ fn named_by(nodes: &[Node], word: usize) -> Vec<usize> {
         let inside = it + 1..nodes[it].end;
         inside.filter(|&it| nodes[it].role == Role::Heading).count()
     };
+    // It stands in a thing of its own. If that is the place of an advertisement that did not load, everything around it is not one.
+    if nodes[word].parent != Some(block) {
+        let is_one =
+            headings(block) == 1 || headings(block) == 0 && links(nodes, block).count() == 1;
+        let all = is_one.then(|| links(nodes, block).collect());
+        return all.unwrap_or_default();
+    }
+    // The title of a result leads to it. Above a list of links beside the page or at its foot, the heading leads nowhere.
+    let leads_somewhere = |heading: usize| {
+        let is_link = |it: usize| nodes[it].role == Role::Link;
+        above(nodes, heading).any(is_link) || links(nodes, heading).next().is_some()
+    };
+    let has_titles = |it: usize| {
+        let mut inside = it + 1..nodes[it].end;
+        let is_only_one = headings(it) == 1 && links(nodes, it).count() == 1;
+        is_only_one || inside.any(|it| nodes[it].role == Role::Heading && leads_somewhere(it))
+    };
+    // Below each other, or side by side as cards of one size.
+    let is_in_line = |it: usize| {
+        let (one, other) = (nodes[block].place, nodes[it].place);
+        let overlap = (one.x + one.width).min(other.x + other.width) - one.x.max(other.x);
+        overlap * 2.0 > one.width.min(other.width)
+            || (one.width - other.width).abs() * 10.0 < one.width
+    };
     // Beside it stand the real results.
     let is_a_result = |it: usize| {
         let is_beside = it != block && nodes[it].parent == nodes[block].parent;
-        is_beside && has_links(it) && (headings(it) > 0 || nodes[it].part == Part::Row)
+        is_beside
+            && has_links(it)
+            && is_in_line(it)
+            && (has_titles(it) || nodes[it].part == Part::Row)
     };
     let is_whole = nodes[block].part != Part::Page
         && headings(block) <= MOST_IN_A_BLOCK

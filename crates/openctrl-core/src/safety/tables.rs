@@ -234,6 +234,7 @@ fn harmless() -> Vec<Case> {
         key("main v", Role::TextArea, "Note"),
         key("main z", Role::TextArea, "Note"),
         key("main f", Role::TextArea, "Note"),
+        key("main f", Role::TextArea, "Note").app("Mail", "com.example.mail"),
         key("main t", Role::Group, "Page").on(shop),
         key("main k", Role::TextArea, "Note").means(&["Edit", "Add Link\u{2026}"]),
         key("page down", Role::Group, "Page").on(shop),

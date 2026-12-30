@@ -16,10 +16,13 @@ use crate::moment::{Moment, parts_of_a_day};
 use crate::passage;
 use crate::safety::typing::{is_a_cell, is_correction, is_in_sheet, selects_much};
 use crate::safety::{
-    Boxes, Painted, Question, Told, Unasked, Verdict, is_painted, only_shows, place_of,
+    Boxes, Painted, Question, Told, Unasked, Verdict, is_for_people, is_painted, only_shows,
+    place_of, recipients, words_of,
 };
 use crate::scene::{State, Step};
-use crate::screen::{Control, Look, Place, Role, Settled, Target, Trouble, visible};
+use crate::screen::{
+    Control, GOES_ON, Look, Place, Role, Settled, Target, Trouble, visible, without_sign,
+};
 use crate::touch::has_copied;
 use std::borrow::Cow;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -47,6 +50,8 @@ enum Fate {
     Unclear(Whose),
     /// It was not tried, because the coding agent does not wait so long for the answer.
     Late,
+    /// It was not tried, because the AI has to see this first.
+    Look(String),
 }
 
 /// What a step does that needs a yes, or would need one if the person had not asked for it.
@@ -115,7 +120,11 @@ impl Run<'_, '_> {
                 // After a no, or if there was only something to look at, the step before this one was the last.
                 let was_not_tried = matches!(
                     fate,
-                    Fate::Refused | Fate::Corrected | Fate::LeftOut(..) | Fate::Late
+                    Fate::Refused
+                        | Fate::Corrected
+                        | Fate::LeftOut(..)
+                        | Fate::Late
+                        | Fate::Look(_)
                 );
                 if !was_not_tried && !only_looks(&action) {
                     self.memory.last = Last::Failed;
@@ -245,6 +254,7 @@ impl Run<'_, '_> {
                 self.tell_step(known, REFUSED);
             }
             Fate::Late => self.tell_step(known, LATE),
+            Fate::Look(ref why) => self.tell_step(known, why),
             Fate::Interrupted => self.tell_step(known, INTERRUPTED),
             Fate::Corrected => self.tell_step(known, ADDED),
             Fate::Unclear(whose) => {
@@ -295,6 +305,9 @@ impl Run<'_, '_> {
             let doing = words::doing(action, &target);
             if agreed.is_none() && doing != self.memory.progress.now() {
                 self.begin(doing.clone());
+            }
+            if let Some(why) = self.has_to_look(action, &target) {
+                return Ok(Fate::Look(why));
             }
             // The rules see only the page that gets a key, and not the board on it.
             let look = &self.memory.newest.look;
@@ -378,6 +391,13 @@ impl Run<'_, '_> {
                     question.person_said_yes()
                 }
             };
+            let is_message = risky.is_some_and(|it| it.is_message);
+            if is_message
+                && was_a_question
+                && let Some(why) = self.goes_to_somebody_unseen(&target)
+            {
+                return Ok(Fate::Look(why));
+            }
             // Whatever comes of it, from now on every risky step needs a yes of its own.
             if risky.is_some() && can_commit(action) {
                 self.memory.risky.push(doing.clone());
@@ -437,7 +457,6 @@ impl Run<'_, '_> {
             self.reply.risky = risky.is_some();
             let selects = selects_much(action);
             let selected_in = place_of(&approved.target().app, approved.target().window.as_ref());
-            let is_message = risky.is_some_and(|it| it.is_message);
             let about = words::about(approved.target(), is_message);
             let result = self.worker.desktop.act(approved, self.worker.signal);
             if let (Some(painted), Ok(_)) = (painted, &result) {
@@ -482,6 +501,113 @@ impl Run<'_, '_> {
                 Err(Trouble::NoAnswer) if risky.is_some() || !harmless => Ok(Fate::Unclear(whose)),
                 Err(trouble) => failed(trouble).map(in_part),
             };
+        }
+    }
+
+    /// The field for a text holds something that the AI has not seen, or nobody knows whose chat it belongs to.
+    fn has_to_look(&mut self, action: &Action, target: &Target) -> Option<String> {
+        let (Action::Type(id, _) | Action::SetValue(id, _)) = action else {
+            return None;
+        };
+        let shown = control(&self.shown.look, *id)?;
+        let is_text = matches!(shown.role, Role::TextField | Role::TextArea);
+        if self.expected.is_some() || !is_text {
+            return None;
+        }
+        if self.reply.may_be_elsewhere && is_for_a_message(shown) {
+            return Some(WHOSE_CHAT.into());
+        }
+        let now = target
+            .control
+            .as_ref()?
+            .value
+            .as_deref()
+            .unwrap_or_default();
+        let known = shown.value.as_deref().unwrap_or_default();
+        let field = Key::of(&Action::ReadText(*id), &self.shown.look);
+        let types = matches!(action, Action::Type(..));
+        if !types || now.trim().is_empty() || now == known || self.reply.wrote.contains(&field) {
+            return None;
+        }
+        let now = page::quote(now, WHY, &mut self.memory.masker);
+        Some(format!(
+            "not done, and nothing was typed. {HOLDS} {now}. {TO_REPLACE}"
+        ))
+    }
+
+    /// "Kim" was written, and the app made "Kimberly Stone" of it. Told once for each name.
+    fn goes_to_somebody_unseen(&mut self, target: &Target) -> Option<String> {
+        if self.expected.is_some() {
+            return None;
+        }
+        let there = recipients(target);
+        // Without the address behind a name
+        let words = |name: &str| words_of(name.split(['<', '(']).next().unwrap_or(name));
+        let around: Vec<_> = target.around.iter().map(|it| words(it)).collect();
+        let is_certain = |name: &&String| {
+            let name = words(name);
+            there.iter().any(|it| words(it) == name) || around.contains(&name)
+        };
+        let unseen = !self.reply.recipients.iter().all(|it| is_certain(&it));
+        self.reply.recipients.clear();
+        if !unseen {
+            return None;
+        }
+        if there.is_empty() {
+            return Some(format!("not sent yet. {NOBODY_THERE}"));
+        }
+        let there = page::quote(&there.join(", "), WHY, &mut self.memory.masker);
+        Some(format!("not sent yet. To now holds {there}. {IF_MEANT}"))
+    }
+
+    /// What the next steps of this reply have to know about this one.
+    fn remember_for_the_reply(
+        &mut self,
+        action: &Action,
+        last: Last,
+        settled: Settled,
+        now: &Look,
+    ) {
+        let look = &self.shown.look;
+        match action {
+            Action::Type(id, _) | Action::SetValue(id, _) | Action::Replace { control: id, .. } => {
+                let field = Key::of(&Action::ReadText(*id), look);
+                self.reply.wrote.push(field);
+                let text = match action {
+                    Action::Type(_, text) | Action::SetValue(_, text) => text.as_str(),
+                    _ => "",
+                };
+                // An address is somebody already, and so is a number.
+                let is_name = |it: &&str| {
+                    !it.is_empty()
+                        && !it.contains(['@', '0', '1', '2', '3', '4', '5', '6', '7', '8', '9'])
+                };
+                if control(look, *id).is_some_and(|it| is_for_people(&it.name)) {
+                    let names = text.split([',', ';', '\n']).map(str::trim).filter(is_name);
+                    self.reply.recipients.extend(names.map(Into::into));
+                }
+            }
+            Action::Press(id) | Action::DoubleClick(id)
+                if control(look, *id).is_some_and(opens_something) =>
+            {
+                self.reply.wrote.clear();
+                // The chat that is open already changes nothing either.
+                let is_open = || {
+                    let window = now.window.as_ref();
+                    let title = window.map(|it| words_of(&it.title)).unwrap_or_default();
+                    let name = control(look, *id)
+                        .map(|it| words_of(&it.name))
+                        .unwrap_or_default();
+                    !name.is_empty() && name.iter().all(|word| title.contains(word))
+                };
+                self.reply.may_be_elsewhere =
+                    settled == Settled::StillMoving || last != Last::Changed && !is_open();
+            }
+            Action::OpenApp(_) | Action::OpenUrl(_) | Action::Menu(_) => self.reply.wrote.clear(),
+            _ if last == Last::Changed && settled != Settled::StillMoving => {
+                self.reply.may_be_elsewhere = false;
+            }
+            _ => {}
         }
     }
 
@@ -597,12 +723,16 @@ impl Run<'_, '_> {
             _ => (None, text, false),
         };
         if let Some(text) = text {
-            self.remember_reading(&text);
-            let last = text.lines().next_back().unwrap_or_default().trim();
-            let is_long = text.chars().count() >= page::READ;
-            let is_cut = last == "\u{2026}" || is_long;
-            let rest = if is_cut { NOT_ALL } else { "" };
-            let text = page::passage(&text, page::READ, &mut self.memory.masker);
+            let (text, sign) = without_sign(&text);
+            self.remember_reading(text);
+            let is_long = || text.chars().count() > page::READ;
+            let rest = match sign {
+                Some(GOES_ON) => NOT_ALL,
+                Some(_) => ONLY_THE_START,
+                None if is_long() => ONLY_THE_START,
+                None => "",
+            };
+            let text = page::passage(text, page::READ, &mut self.memory.masker);
             self.tell_step(known, &format!("done. This is the text:\n{text}{rest}"));
         }
         if matches!(action, Action::ReadText(_)) {
@@ -632,12 +762,16 @@ impl Run<'_, '_> {
             self.memory.unfinished = match settled {
                 Settled::StillMoving if finishes => Some(STILL_LOADING),
                 _ if self.form_stays(action, &seen.look) => Some(FORM_STAYS),
+                _ if finishes && asks_in_the_page(&self.memory.newest.look, &seen.look) => {
+                    Some(ASKS_NOW)
+                }
                 _ => None,
             };
         }
         let differs = self.differs(action, &seen.look);
         let others = self.others_differ(action, &seen.look);
         self.remember_filled(action, &seen.look);
+        self.remember_for_the_reply(action, last, settled, &seen.look);
         self.memory.see(seen);
         self.memory.look_closer |= only_painted;
         // Without this, a drawing in many replies would look like a task that stands still.
@@ -1079,8 +1213,10 @@ const NO_QUESTION: &str =
 pub const NOT_FILLED: &str = "Nothing was typed. openctrl fills in a private value only if the person gave it, and only if its \
     word is written exactly as you got it. If only the screen showed it, do the rest first, and then ask the person for it.";
 
-const NOT_ALL: &str = "\nThis is not all of it. Something can be missing above and below. Scroll and read again, and give no total \
-    before you have all.";
+const NOT_ALL: &str = "\nThis is not all of it. Something can be missing above and below. Scroll until the last line that you got \
+    is at the top, read again, and give no total before you have all.";
+const ONLY_THE_START: &str = "\nThis is not all of it. Only the beginning can be read, wherever the view is. Say so, and give no \
+    total.";
 const CELL_DIFFERS: &str = "Go on if that means the same. If not, the sheet read it as something else, such as a date. Write it \
     the way this sheet wants it, or with ' in front if it has to stay as it is.";
 const DIFFERS: &str =
@@ -1093,6 +1229,14 @@ const WITH_GAPS: &str = "done, but the field did not take all of it. Send the sa
 const CUT: &str = "done, but the field did not take all of it. Tell the person which field it is.";
 const STILL_LOADING: &str =
     "After the last step the screen was still changing, so you have not seen yet what came of it.";
+const WHOSE_CHAT: &str = "not done, and nothing was typed. The step that was to open it changed nothing, or the screen is still \
+    changing. Look first whose chat this is.";
+const HOLDS: &str = "The field already holds";
+const TO_REPLACE: &str = "If that is a draft that is not wanted there, replace it with set_value.";
+const NOBODY_THERE: &str = "To does not show the name that you wrote. Look who gets it, and send it only if that is who is meant.";
+const IF_MEANT: &str =
+    "Send it only if that is who is meant. Otherwise put the right one there first.";
+const ASKS_NOW: &str = "After the last step the page asks something that you have not seen, so it may not be done yet.";
 const FORM_STAYS: &str = "After the last step the form is still there, with what you wrote into it. It may have been refused, \
     so look for a message about that.";
 
@@ -1167,6 +1311,33 @@ fn finishes(action: &Action, look: &Look, risky: bool) -> bool {
         }
         _ => false,
     }
+}
+
+/// Whether a text in this field is one for somebody, or stands in something that was opened. In a form nothing goes out by it.
+fn is_for_a_message(control: &Control) -> bool {
+    const NAMES: [&str; 5] = ["message", "messages", "reply", "chat", "comment"];
+    let words = words_of(&control.name);
+    control.role == Role::TextArea || words.iter().any(|word| NAMES.contains(&word.as_str()))
+}
+
+/// A chat in a list, a tab, a link
+fn opens_something(control: &Control) -> bool {
+    let is_entry = matches!(
+        control.role,
+        Role::Row | Role::Cell | Role::Link | Role::Tab
+    );
+    is_entry || control.in_list
+}
+
+/// Many pages ask "Delete it?" in the page itself, so no other window opens.
+fn asks_in_the_page(before: &Look, now: &Look) -> bool {
+    let questions = |look: &Look| -> Vec<String> {
+        let all = look.controls.iter();
+        let all = all.filter(|it| it.role == Role::Dialog && !it.name.trim().is_empty());
+        all.map(|it| it.name.clone()).collect()
+    };
+    let known = questions(before);
+    questions(now).iter().any(|it| !known.contains(it))
 }
 
 /// Whether the page should go on to its next part. "Next" also turns pages, so whoever only waits for it learns nothing.

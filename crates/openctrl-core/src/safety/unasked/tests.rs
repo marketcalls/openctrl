@@ -1,3 +1,7 @@
+mod letters;
+mod prices;
+mod times;
+
 use super::super::case::*;
 use super::super::meaning;
 use super::super::{Boxes, Question, Verdict};
@@ -3298,6 +3302,10 @@ yes|Delete|no don't delete that one delete the other one
 yes|Send|no don't send it to Kim send it to Sam
 no|Delete|don't delete that one
 no|Delete|don't delete that one and don't delete the other one
+yes|Delete|don't delete the mails and delete the photos
+no|Send|don't send Kim the mail that I send Sam
+no|Send|Sam is sending it
+no|Delete|what is delete for
 no|Send|don't send it to Kim
 no|Send|never send it without asking me send me the draft
 no|Send|don't send it send it
@@ -3383,6 +3391,7 @@ yes|Delete|I'd like it deleted
 no|Send|I want the mails sent by Kim
 no|Delete|I have this deleted already
 no|Pay now|show me the bills that have to be paid
+no|Send|the others get it sent by Kim
 no|Send|find the mails that need to be sent
 no|Pay now|remind me that the bill has to be paid
 no|Send|add a note that it needs to be sent
@@ -3804,6 +3813,8 @@ fn extras_that_nobody_named_are_not_bought_along() {
         "Driver tip",
         "Tip",
         "$3 tip for the driver",
+        "Please tip the driver",
+        "Optional tip $3",
         "10% gratuity",
         "Travel protection",
         "Purchase protection $4",

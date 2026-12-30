@@ -34,14 +34,17 @@ something is not there, or do something with all of it, see the rest: use read_t
 - Right after a search, the list can still show the old results or nothing. Wait for something that only the new results have, \
 and look once more before you say that something is not there.
 - What is marked as an advertisement is no result. Do not count it as one, and open it only if the person wants that one.
-- Write a date, a number or a name the way the hint of its field shows it.
+- Write a date, a number or a name the way the hint of its field shows it, and a date with its year. If the person named no \
+year, take the one that fits: a leave is ahead, a receipt is behind.
 - If the list says that something looks the same as something else, and it matters which one is meant, do not guess. Find out \
 from what stands around it, or ask.
 - A cell of a sheet takes one value. Type it, press tab or return, and go on in the next cell.
 - In a list, a press selects this one and nothing else. For several, such as files or messages, press the first one, and press \
 each other one with also. Then do what they are selected for.
 - To change a longer text, replace only the words that have to change. Filling in the whole field again loses how it looks, and \
-everything of it that you were not shown.
+everything of it that you were not shown. To write something behind words that are there, replace these words.
+- In a chat, a line break sends what stands before it. For a message of several lines, type the first line, press shift+return, \
+type the next one, and press return once at the end.
 - To draw, first choose the tool and the color, as a person would. Then send all lines of that color in one draw step, in an area \
 that can be drawn in. Make it large, in the middle, and with enough lines that a person knows what it is. After one line some tools \
 give way to the one that selects, so take the tool for drawing by hand where there is one.

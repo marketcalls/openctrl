@@ -7,8 +7,9 @@ use super::known::{self, Sign};
 use super::meaning::{self, Kind, Meaning, Risk};
 use super::names::{self, Name, shown};
 use super::opening::types;
-use super::ordered::{About, Verbs};
+use super::ordered::{About, Verbs, is_in};
 use super::places;
+use super::unasked::{is_same_person, recipients, words_of};
 use crate::screen::{Control, FILE_MANAGERS, Role};
 
 const CALCULATORS: [&str; 3] = [
@@ -66,8 +67,12 @@ impl Judge<'_> {
         }
         let risk = meaning::risk(&name).filter(|risk| self.counts(risk, control, &name));
         if let Some(risk) = risk.filter(|risk| !(calculates && risk.kind == Kind::Delete)) {
+            if risk.kind == Kind::Allow && self.sends_in_spite_of_that(control, &name) {
+                return is_no_message(self.does(Kind::Send, Some(control)));
+            }
             let does = self.does(risk.kind, Some(control));
-            return match self.only_opens(control, &name, &risk) {
+            let takes_out = risk.kind == Kind::Delete && self.takes_somebody_out(control, &name);
+            return match takes_out || self.only_opens(control, &name, &risk) {
                 true => orders_nothing(does),
                 false => does,
             };
@@ -136,6 +141,58 @@ impl Judge<'_> {
             };
         }
         self.press_named(control, &name, meaning)
+    }
+
+    /// "Send Anyway", because a mail has no subject or no attachment. That it is not secure is another matter. The mail itself
+    /// counted already when "Send" was pressed.
+    fn sends_in_spite_of_that(&self, control: &Control, name: &Name) -> bool {
+        const MISSING: &str = "subject attachment attachments attached attach empty";
+        const WARNS: &str = "secure insecure unsecured risk risks risky sensitive confidential private outside external";
+        let words = |text: &&str| names::read(text).words;
+        let around: Vec<_> = self.texts_around(control).iter().flat_map(words).collect();
+        let has = |list: &str| around.iter().any(|word| is_in(list, word));
+        let is_name = matches!(&name.words[..], [first, .., last]
+            if is_in("send post submit reply", first) && last == "anyway" && name.words.len() < 4);
+        is_name && has(MISSING) && !has(WARNS)
+    }
+
+    /// "Remove Ravi Kumar" beside To, Cc or Bcc, where nobody has got anything yet, and for "take Ravi out of the group".
+    fn takes_somebody_out(&self, control: &Control, name: &Name) -> bool {
+        const LITTLE: &str = "from the this group chat conversation channel call meeting cc bcc to recipient recipients \
+                              participant participants member members person";
+        let Some((first, rest)) = name.words.split_first() else {
+            return false;
+        };
+        let row = control.row.as_deref().unwrap_or_default();
+        let mut who: Vec<_> = rest
+            .iter()
+            .filter(|word| !is_in(LITTLE, word))
+            .cloned()
+            .collect();
+        if who.is_empty() {
+            who = names::read(row).words;
+        }
+        let is_one_of = |people: Vec<Vec<&str>>| people.iter().any(|it| is_same_person(it, &who));
+        let all = recipients(self.target).into_iter().map(words_of);
+        let recipients: Vec<_> = all.collect();
+        let is_there = || {
+            recipients
+                .iter()
+                .any(|it| who.iter().all(|word| it.contains(word)))
+        };
+        let request = self.told.request();
+        let taken_out = request.who_is_taken_out();
+        first == "remove"
+            && match who.is_empty() {
+                // It was opened on that person: "Remove from group".
+                true => !rest.is_empty() && !taken_out.is_empty(),
+                false => {
+                    is_there() || is_one_of(taken_out) || {
+                        (self.is_mail() || !recipients.is_empty())
+                            && is_one_of(request.who_is_left_out())
+                    }
+                }
+            }
     }
 
     /// "+", "\u{d7}" and "\u{203a}" are in no language.

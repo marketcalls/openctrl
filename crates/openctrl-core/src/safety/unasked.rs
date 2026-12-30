@@ -6,11 +6,11 @@ use super::made::what_was_made;
 use super::meaning::{self, Kind};
 use super::money::{self, Amount};
 use super::names::{self, shown};
-use super::ordered::{About, Limit, Request, Verbs, is_in};
+use super::ordered::{About, Limit, Request, Verbs, WEEKDAYS, is_in};
 use super::{Gave, Question, Told};
 use crate::action::Action;
 use crate::indian::{self, orders};
-use crate::screen::Role;
+use crate::screen::{Field, Role, Target};
 
 #[cfg(test)]
 mod tests;
@@ -48,6 +48,10 @@ pub(super) struct Needs {
     pub led: bool,
     /// Sends what stands in a message window.
     pub is_message: bool,
+    /// Every line of the text would be a message.
+    pub is_line_by_line: bool,
+    /// Only a text that nobody sent makes room for another one.
+    pub is_draft: bool,
 }
 
 impl Needs {
@@ -59,6 +63,8 @@ impl Needs {
             gives_away: self.gives_away || others.gives_away,
             led: self.led || others.led,
             is_message: self.is_message || others.is_message,
+            is_line_by_line: self.is_line_by_line || others.is_line_by_line,
+            is_draft: self.is_draft || others.is_draft,
         }
     }
 }
@@ -596,6 +602,11 @@ const ONE_OF_SEVERAL: &str = "If only this one is meant, press it first, so that
 const WITHOUT_IT: &str =
     "Take this choice out first, or choose the one without it, and then press the button again.";
 
+const IN_ONE_MESSAGE: &str = "In a chat, a line break sends. Type the first line, press shift+return, type the next one, and so \
+                              on. Press return once at the end.";
+const NOT_TO_EVERYBODY: &str = "Somebody who is not to get it still stands in To, Cc or Bcc. Take that person out first, and \
+                                then send it. If that does not work, do not send it, and say so.";
+
 /// What shops add in advance: the words on the choice, and the words of a person who wants it.
 const EXTRAS: &[(&str, &str)] = &[
     (
@@ -654,6 +665,72 @@ fn extra(choice: &str) -> Option<&'static (&'static str, &'static str)> {
         .or(EXTRAS.first().filter(|_| again))
 }
 
+/// Whether a field with this name says who gets a mail.
+pub(crate) fn is_for_people(field: &str) -> bool {
+    // Also as some other languages call them
+    const NAMES: &str =
+        "to cc bcc recipient recipients an aan para till til kopie copia copie blindkopie cco cci";
+    let words = names::read(field).words;
+    words.first().is_some_and(|word| is_in(NAMES, word))
+        && (words[1..].iter()).all(|word| is_in("recipient recipients", word))
+}
+
+/// The words of a name, however it is written.
+pub(crate) fn words_of(name: &str) -> Vec<String> {
+    names::read(name).words
+}
+
+/// Whoever gets a mail that is being written, as the fields for them say it.
+pub(crate) fn recipients(target: &Target) -> Vec<&str> {
+    let fields = target.fields.iter().filter(|it| is_for_people(&it.name));
+    let all = fields.flat_map(|field| field.content.split([',', ';', '\n']));
+    all.map(str::trim).filter(|it| !it.is_empty()).collect()
+}
+
+/// "Ravi" and "Ravi Kumar", but not "Ravi Shah" and "Ravi Kumar"
+pub(super) fn is_same_person(said: &[&str], there: &[String]) -> bool {
+    !there.is_empty()
+        && (said.iter().all(|word| there.iter().any(|it| it == word))
+            || there.iter().all(|word| said.contains(&word.as_str())))
+}
+
+fn has_any(words: &[String], list: &str) -> bool {
+    words.iter().any(|word| is_in(list, word))
+}
+
+/// The form of a bank has a field for the day of the payment. The day on which a bill is due is not that.
+fn is_paid_later(around: &[String]) -> bool {
+    const NAMES: [&[&str]; 9] = [
+        &["payment", "date"],
+        &["date", "of", "payment"],
+        &["transfer", "date"],
+        &["date", "of", "transfer"],
+        &["scheduled", "date"],
+        &["execution", "date"],
+        &["pay", "on"],
+        &["scheduled", "for"],
+        &["scheduled", "on"],
+    ];
+    let read = |text: &String| names::read(text).words;
+    let is_day = |words: &[String]| {
+        let has_number = |word: &String| word.starts_with(|c: char| c.is_ascii_digit());
+        words.iter().any(has_number) || has_any(words, "tomorrow") || has_any(words, WEEKDAYS)
+    };
+    let mut texts = around.iter().enumerate();
+    texts.any(|(at, text)| {
+        let words = read(text);
+        let name = NAMES.iter().find(|name| {
+            words.len() >= name.len() && words.iter().zip(**name).all(|(a, b)| a == b)
+        });
+        let Some(name) = name else {
+            return false;
+        };
+        let behind = &words[name.len()..];
+        let below = || around.get(at + 1).map(read).unwrap_or_default();
+        is_day(behind) || behind.is_empty() && is_day(&below())
+    })
+}
+
 impl Question {
     /// Whether it costs or orders something, also where the button itself does not say so.
     fn buys(&self) -> bool {
@@ -666,27 +743,56 @@ impl Question {
 
     /// "Tomorrow" in "send it tomorrow", and what they can say to have it now. "Schedule send" is what they asked for.
     fn is_for_another_time(&self, request: &Request) -> Option<(String, &'static str)> {
-        let has = |text: &str, list: &str| names::read(text).words.iter().any(|it| is_in(list, it));
         let is_later = |act: &Act| {
-            let is_planned = act
-                .name()
-                .is_some_and(|name| has(name, "schedule scheduled later plan"));
+            let name = act.name().map(|name| names::read(name).words);
+            let name = name.unwrap_or_default();
+            if has_any(&name, "schedule scheduled later plan") {
+                return None;
+            }
             let (verbs, verb) = match act.kind {
-                _ if is_planned => return None,
                 Kind::Send | Kind::Share => {
                     ("send mail email forward share post submit publish", "send")
                 }
                 Kind::Delete => ("delete remove erase trash", "delete"),
                 Kind::Pay => ("pay transfer", "pay"),
+                // A booking and an order for food have a time of their own.
+                Kind::Buy => ("buy purchase", "buy"),
                 _ => return None,
             };
-            Some((request.another_time(verbs)?, verb))
+            let time = request.another_time(verbs)?;
+            // "Send 8:00 AM Tomorrow"
+            let is_that_day = time.split(' ').any(|day| {
+                (is_in(WEEKDAYS, day) || is_in("tomorrow tonight", day))
+                    && name.iter().any(|it| it == day)
+            });
+            (!is_that_day).then_some((time, verb))
         };
         let (time, verb) = self.needs.acts.iter().find_map(is_later)?;
-        // A form of a bank has a field for the day.
-        let mut around = self.pending.target.around.iter();
-        let has_day = verb == "pay" && around.any(|text| has(text, "date scheduled tomorrow"));
-        (!has_day).then_some((time, verb))
+        let has_its_day = match verb {
+            "send" => self.is_sent_later(),
+            "pay" => is_paid_later(&self.pending.target.around),
+            _ => false,
+        };
+        (!has_its_day).then_some((time, verb))
+    }
+
+    /// A window for sending something later, or a form with a day that is filled in
+    fn is_sent_later(&self) -> bool {
+        let target = &self.pending.target;
+        let dialog = target.window.as_ref().filter(|it| it.dialog);
+        let title = dialog.map(|it| names::read(&it.title).words);
+        // Those with one of these words that are filled in, or nothing if there is none
+        let filled = |list: &str| {
+            let is_one = |field: &&Field| {
+                let name = names::read(&field.name).words;
+                has_any(&name, list) && !has_any(&name, "birth issue expiry expiration due")
+            };
+            let mut all = target.fields.iter().filter(is_one).peekable();
+            all.peek()?;
+            Some(all.any(|field| !field.content.trim().is_empty()))
+        };
+        let has_day = || filled("date day").or_else(|| filled("time")) == Some(true);
+        title.is_some_and(|title| has_any(&title, "schedule scheduled later")) || has_day()
     }
 
     /// The price and what it may cost at most. Nothing if it is within that, or if one of the two is not certain.
@@ -697,10 +803,10 @@ impl Question {
         if answers.any(lifts) {
             return None;
         }
-        let is_over = |price: &Amount| price.is_over(limit.whole()) == Some(true);
+        let is_over = |price: &Amount| limit.is_below(price) == Some(true);
         let prices = self.prices();
         let price = *prices.first().filter(|_| prices.iter().all(is_over))?;
-        Some((price, limit))
+        Some((price, limit.beside(&price)))
     }
 
     /// What it costs, as the button or else the total around it says.
@@ -806,6 +912,17 @@ impl Question {
         made.iter().any(|word| words.contains(&one(word)))
     }
 
+    /// "Reply to all except Ravi", and Ravi still stands in To.
+    fn goes_to_somebody_left_out(&self, request: &Request) -> bool {
+        let sends = |act: &Act| matches!(act.kind, Kind::Send | Kind::Share);
+        let all = recipients(&self.pending.target).into_iter().map(words_of);
+        let recipients: Vec<_> = all.collect();
+        let is_there = |person: &Vec<&str>| recipients.iter().any(|it| is_same_person(person, it));
+        self.needs.acts.iter().any(sends)
+            && !recipients.is_empty()
+            && request.who_is_left_out().iter().any(is_there)
+    }
+
     /// How many a key would delete that the AI has pressed on one of them. The system sends it to all that are selected.
     fn takes_along(&self, request: &Request) -> Option<usize> {
         let (action, target) = (&self.pending.action, &self.pending.target);
@@ -830,6 +947,12 @@ impl Question {
         let request = told.request();
         if self.costs_too_much(told, &request).is_none() && self.buys_along(&request).is_some() {
             return Some(WITHOUT_IT.into());
+        }
+        if self.needs.is_line_by_line && !request.wants_a_message_for_each_line() {
+            return Some(IN_ONE_MESSAGE.into());
+        }
+        if self.goes_to_somebody_left_out(&request) {
+            return Some(NOT_TO_EVERYBODY.into());
         }
         let host = self.site()?;
         let is_theirs = told.names_site(host) || told.calls_site(host);
@@ -883,7 +1006,7 @@ impl Question {
         let prices = self.prices();
         request.is_cheap_enough = !prices.is_empty()
             && limit.is_some_and(|limit| {
-                let is_within = |it: &Amount| it.is_over(limit.whole()) == Some(false);
+                let is_within = |it: &Amount| limit.is_below(it) == Some(false);
                 prices.iter().all(is_within)
             });
         let needs = &self.needs;
@@ -926,6 +1049,18 @@ impl Question {
             return Some(left_out(
                 &format!("you said \u{201c}{time}\u{201d}"),
                 &advice,
+            ));
+        }
+        if needs.is_line_by_line && !request.wants_a_message_for_each_line() {
+            return Some(left_out(
+                "each line would go out as a message of its own",
+                "Say \u{201c}send each line as a message of its own\u{201d}, and openctrl does it.",
+            ));
+        }
+        if self.goes_to_somebody_left_out(&request) {
+            return Some(left_out(
+                "you said not to send it to somebody who is still in To, Cc or Bcc",
+                "Say \u{201c}send it to everybody\u{201d}, and openctrl does it.",
             ));
         }
         if let Some((price, limit)) = self.costs_too_much(told, &request) {
@@ -982,7 +1117,11 @@ impl Question {
                 };
                 left_out(LED, &advice)
             }
-            _ if needs.led && !request.orders(&CHANGES) => {
+            // Whoever wants a message sent wants it alone in the field. What stood there is remembered for "undo that".
+            _ if needs.led
+                && !request.orders(&CHANGES)
+                && !(needs.is_draft && told.asks_for(Kind::Send, &request)) =>
+            {
                 left_out(LED, "Say \u{201c}change it\u{201d}, and openctrl does it.")
             }
             _ => Unasked::Goes,

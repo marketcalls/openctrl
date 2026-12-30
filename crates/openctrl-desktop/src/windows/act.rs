@@ -624,7 +624,7 @@ impl Desk {
         }
         if takes_text(control.role) {
             let text = field::content(element)?.ok_or(Failed::Unknown)?;
-            return Ok(kind::cut(&text, LONGEST_TEXT));
+            return Ok(around::beginning(&text, LONGEST_TEXT));
         }
         let limits = Limits {
             by_row: true,
@@ -638,10 +638,7 @@ impl Desk {
             browser: false,
         };
         let read = read(&self.uia, &roots, &limits)?;
-        let mut words = around::reading(&read.nodes, 0);
-        // The same sign as for a text that is too long.
-        words.extend((!read.complete).then(|| "\u{2026}".into()));
-        Ok(kind::cut(&words.join("\n"), LONGEST_TEXT))
+        Ok(around::passage(&read, LONGEST_TEXT))
     }
 
     fn scroll(&self, found: &Found, direction: Direction, pages: f32, signal: &Signal) -> Done {

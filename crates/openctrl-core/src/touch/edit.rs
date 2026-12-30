@@ -9,7 +9,7 @@ use crate::answer::{self, one_number};
 use crate::local;
 use crate::passage::{NotOne, only_place};
 use crate::safety::Told;
-use crate::screen::{Control, Look, Trouble};
+use crate::screen::{Control, Look, Trouble, without_sign};
 use crate::spoken::{plain_words, words_with_places};
 use crate::task::{Hands, Outcome, System};
 use std::ops::Range;
@@ -227,7 +227,11 @@ impl Edit {
         let text = match content(field) {
             Some(text) => text.to_owned(),
             None => match local::step(&Action::ReadText(field.id), look, told, hands) {
-                Ok(Some(text)) => text,
+                Ok(Some(text)) => match without_sign(&text) {
+                    (_, None) => text,
+                    // "The last word" is not where the reading ended.
+                    _ => return Touched::Nothing,
+                },
                 Ok(None) | Err(Outcome::Stuck(Trouble::Failed(_))) => return Touched::Nothing,
                 Err(end) => return Touched::Over(end),
             },
@@ -635,6 +639,9 @@ mod tests {
                 "meet tomorrow at",
             ),
             ("insert Miller behind Kim", "Kim,", "Kim Miller,"),
+            ("insert page behind Kim", "Kim,", "Kim page,"),
+            ("insert broken link behind Kim", "Kim,", "Kim broken link,"),
+            ("insert spare row behind Kim", "Kim,", "Kim spare row,"),
             ("delete the word maybe", "maybe we", "we"),
             ("Remove the words at five.", "meet at five.", "meet."),
             ("delete the word hi", "Hi Kim", "Kim"),

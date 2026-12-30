@@ -1,6 +1,6 @@
 //! What is done with the mouse beside clicking: drawing, moving things, and pointing at something.
 //!
-//! All of it goes to the app alone, so the person keeps their pointer.
+//! Drawing and moving go to the app alone, so the person keeps their pointer. Only to point at something, it moves there.
 
 use super::act::{Done, place_of};
 use super::aim;
@@ -120,7 +120,7 @@ fn dot((x, y): Spot) -> Place {
     }
 }
 
-/// Points at it and presses nothing, for what shows more by that.
+/// Points at it and presses nothing, for what shows more by that. The pointer stays there, or a menu would close again.
 pub fn hover(found: &Found, signal: &Signal) -> Done {
     let (x, y) = middle_of(found, found.element()?, found.control()?)?;
     let there = [vec![Event::Move { x, y }]];

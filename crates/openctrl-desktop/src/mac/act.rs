@@ -1229,19 +1229,17 @@ fn read_text(found: &Found) -> Result<String, Trouble> {
         return Err(Trouble::Failed("openctrl does not read passwords.".into()));
     }
     let text = if takes_text(control.role) {
-        content(element)?.unwrap_or_default()
+        let text = content(element)?.unwrap_or_default();
+        around::beginning(&text, LONGEST_TEXT)
     } else {
         let limits = Limits {
             by_row: true,
             ..Limits::new(READ, MOST_READ, true)
         };
         let read = read(element, None, &limits)?;
-        let mut words = around::reading(&read.nodes, 0);
-        // The same sign as for a text that is too long.
-        words.extend((!read.complete).then(|| "\u{2026}".into()));
-        words.join("\n")
+        around::passage(&read, LONGEST_TEXT)
     };
-    Ok(kind::cut(&text, LONGEST_TEXT))
+    Ok(text)
 }
 
 fn scroll(found: &Found, direction: Direction, pages: f32, signal: &Signal) -> Done {

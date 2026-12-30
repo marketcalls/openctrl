@@ -1,7 +1,5 @@
 //! What the words of UI Automation mean for openctrl.
 
-#[cfg(target_os = "windows")]
-pub use crate::seen::words::cut;
 pub use crate::seen::words::{Part, tidy};
 use openctrl_core::screen::Role;
 
