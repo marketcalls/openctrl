@@ -210,7 +210,8 @@ impl Listener {
                     changes,
                     number,
                 }) => {
-                    if asked || self.listens_with_the_bar() {
+                    // Looking for a microphone takes a moment, and meanwhile the person may click.
+                    if asked || self.listens_with_the_bar() || self.router.is_asked(number) {
                         self.listen_hands_free(&changes, number);
                     }
                     self.router.is_done(number);
@@ -684,6 +685,8 @@ struct Held {
     key: Option<HoldKey>,
     /// It only waits, such as for the microphone.
     pauses: bool,
+    /// The person wants it now, and it did not only begin because the bar opened.
+    asked: bool,
     changes: Sender<Change>,
 }
 
@@ -714,6 +717,7 @@ impl Router {
                 number: 0,
                 key: Some(key),
                 pauses: false,
+                asked: true,
                 changes: send,
             }) {
                 let _ = before.changes.send(CLOSE);
@@ -735,8 +739,12 @@ impl Router {
             Some(waits) => {
                 let _ = waits.changes.send(CLOSE); // this one begins at once
             }
-            None if current.is_some() => return None,
-            None => {}
+            None => {
+                if let Some(held) = &mut *current {
+                    held.asked |= asked; // it may not have begun yet
+                    return None;
+                }
+            }
         }
         let (send, changes) = channel();
         let number = 1 + self.number.fetch_add(1, Ordering::Relaxed);
@@ -744,6 +752,7 @@ impl Router {
             number,
             key: None,
             pauses: false,
+            asked,
             changes: send,
         });
         Some(Order::HandsFree {
@@ -766,6 +775,14 @@ impl Router {
         if let Some(held) = self.current().as_mut().filter(|it| it.number == number) {
             held.pauses = pauses;
         }
+    }
+
+    /// Whether somebody has clicked since this one was ordered. If not, it makes room at once, so that the next click begins anew.
+    fn is_asked(&self, number: u64) -> bool {
+        let mut current = self.current();
+        let is_this = |held: &Held| held.number == number;
+        current.take_if(|held| is_this(held) && !held.asked);
+        current.as_ref().is_some_and(is_this)
     }
 
     /// This one has ended by itself, so that it can begin again. By now the next one may be there.
@@ -985,14 +1002,61 @@ mod tests {
         // Whoever clicks on the microphone wants to know why nothing happens.
         let end = Instant::now() + Duration::from_secs(10);
         ears.listen(true);
-        let why = loop {
+        assert!(!why_it_closed(&mut moments, end).is_empty());
+    }
+
+    #[test]
+    fn a_click_while_openctrl_still_looks_for_a_microphone_counts() {
+        let router = Router::default();
+        let order = |asked| match router.hands_free(asked) {
+            Some(Order::HandsFree { number, .. }) => Some(number),
+            _ => None,
+        };
+        let opened = order(false).unwrap();
+        assert_eq!(order(true), None, "one is enough");
+        assert_eq!(order(false), None);
+        assert!(router.is_asked(opened));
+        router.is_done(opened);
+        // Without a click it makes room, and then a click begins a new one.
+        let opened = order(false).unwrap();
+        assert_eq!(order(false), None);
+        assert!(!router.is_asked(opened));
+        let clicked = order(true).unwrap();
+        assert!(!router.is_asked(opened), "the click is about the next one");
+        assert!(router.is_asked(clicked));
+        // Whoever holds a key meanwhile gets the microphone.
+        router.stop();
+        let opened = order(false).unwrap();
+        let (_, held) = begun(router.pass_on(BAR, Change::Begin));
+        assert!(!router.is_asked(opened));
+        assert!(held.try_recv().is_err());
+        // An old one leaves the next one alone.
+        let released = Change::End(End::Released);
+        assert!(router.pass_on(BAR, released).is_none());
+        assert!(order(false).is_some());
+        assert!(!router.is_asked(opened));
+        assert_eq!(order(true), None, "the next one is still there");
+    }
+
+    fn why_it_closed(moments: &mut UnboundedReceiver<(Aim, Moment)>, end: Instant) -> String {
+        loop {
             assert!(Instant::now() < end, "nobody said why");
             match moments.try_recv() {
-                Ok((Aim::Bar, Moment::Closed { why, .. })) => break why,
+                Ok((Aim::Bar, Moment::Closed { why, .. })) => return why,
                 _ => thread::sleep(Duration::from_millis(5)),
             }
-        };
-        assert!(!why.is_empty());
+        }
+    }
+
+    /// Looking for a microphone takes a moment, and on some computers a long one.
+    #[test]
+    fn a_click_right_after_the_bar_has_opened_is_not_lost() {
+        let (ears, _orders) = ears("click");
+        let mut moments = ears.moments().unwrap();
+        ears.listen(false);
+        ears.listen(true);
+        let end = Instant::now() + Duration::from_secs(10);
+        assert!(!why_it_closed(&mut moments, end).is_empty());
     }
 
     #[test]
