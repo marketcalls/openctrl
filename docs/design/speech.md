@@ -3,6 +3,10 @@
 Date: 2026-12-28. Status: built, but not yet tried with a real microphone or on a real Windows computer. The owner has not
 reviewed it yet. Task I is open.
 
+**Since 2026-12-30 a small model comes with the app and is used by default,** also for most other languages after a small
+download. [Decided] How, and what was measured, stands in [built-in-speech.md](../plans/built-in-speech.md). The two large models
+below are a choice since then, so "Recommendation" and "What was compared" show how they were chosen.
+
 How to read this: **[Decided]** came from the project owner. **[Call]** is a choice made while writing this, open to correction.
 The numbers are **preliminary**: one Mac, busy with other work, and small sets of clips.
 
@@ -75,21 +79,24 @@ Apple M4, 16 GB, macOS 26.6, release builds, 4 threads, from sound files. "Mista
 - **What the licenses ask,** as read here, not as legal advice: a copy of the license next to each model, all notices, and for
   the English one a file `Notice` with "Licensed by NVIDIA Corporation under the NVIDIA Open Model License". Both end for
   someone who sues over the model. The English one also ends if a safety limit in it is switched off. The app stays Apache 2.0.
-- **No Tamil, Telugu, Bengali, Marathi or other Indian language besides Hindi.** For them there is a service, see
-  "Indian languages" below.
+- **No Tamil, Telugu, Bengali, Marathi or other Indian language besides Hindi.** The small models know twelve, and there is a
+  service, see "Indian languages" below.
 
 ## Design
 
 All of this is a [Call].
 
-- **Getting the model.** Nothing is downloaded until the person clicks "Download" in Settings, next to the size and the license.
-  Before that no key for speech is watched. So far the file comes from the project that makes the engine. A copy on our own
+- **Getting the model.** English, Spanish, Italian and Portuguese come with the app. For the rest nothing is downloaded until
+  the person clicks "Download" in Settings, next to the size and the license. As long as nothing understands the chosen
+  language, no key for speech is watched. So far the file comes from the project that makes the engine. A copy on our own
   release page, so that it cannot vanish, is still to do. It lands in the app's data folder. A broken download continues. The
-  SHA-256 of every file is built into the app. Only expected files are unpacked,
-  and a wrong one is deleted and never loaded. Settings has "Delete". It needs 1.3 GB free at first, then 0.7 GB.
-- **Language.** One at a time, first the one of the system. The model is told which, because guessing made more mistakes. English
-  has a model of its own that knows nothing else, so Settings shows the language above "Download" and says there what gets loaded.
-  It also says that short commands without AI work in English only, and in Hindi just open, close and stop.
+  SHA-256 of every file is built into the app. Only expected files are unpacked, and a wrong one is deleted and never loaded.
+  Settings has "Delete", which leaves what came with the app. A large model needs 1.3 GB free at first, then 0.7 GB, and a small
+  one takes about 40 MB.
+- **Language.** One at a time, first the one of the system. The model is told which, because guessing made more mistakes. Each
+  model knows only a few languages, so Settings shows the language above "Download" and says there what gets loaded. It also
+  says that short commands without AI work in English only, and in Hindi, Marathi, Tamil, Bengali, Gujarati and Punjabi just
+  open, close and stop.
 - **Memory.** The model runs in a helper process: the same program with a hidden start argument, connected by a private pipe. It
   starts when listening starts and ends 60 s after the last use. Then all its memory is back, and a crash stays in there.
 - **Key for the bar.** Hold Option + Space (Windows: the shortcut of the bar there) and speak. A tap opens the bar as before.
@@ -119,10 +126,11 @@ All of this is a [Call].
 - **During a task the same keys correct it.** The task waits while the person speaks. Then it drops its plan and asks the AI again
   with their words. "Stop" alone ends it, in English and eleven Indian languages. Half a sentence is never passed on: openctrl waits and asks to hear
   it again. An answer to a safety question is never taken from speech.
-- **Hands-free from the start.** [Decided] Once speech is set up, the bar listens as soon as it opens, and a pause starts each
-  command. A click on the microphone turns it off or on, and a switch in the settings does that for good. In silence only the
-  loudness is looked at, and nothing is recognized. It ends after a minute without a word, unless a task still runs.
-  While the computer plays sound, only a few words such as "stop" and "pause" count, and during a call only "stop", see
+- **Hands-free from the start.** [Decided] Once openctrl may use the microphone, the bar listens as soon as it opens, and a
+  pause starts each command. The bar asks for the microphone only after a click on it, or if the person has loaded something for
+  speech. A click on the microphone turns it off or on, and a switch in the settings does that for good. In silence only the
+  loudness is looked at, and nothing is recognized. It ends after a minute without a word, unless a task still runs. While the
+  computer plays sound, only a few words such as "stop" and "pause" count, and during a call only "stop", see
   [live.md](../plans/live.md).
 - **Never sent by itself.** Line breaks become spaces, and openctrl never presses Return after dictating.
 - **Never listening** where typing is not allowed: password fields, terminals, password managers, bank apps and hidden apps.
@@ -132,7 +140,8 @@ All of this is a [Call].
 
 ## Indian languages
 
-A person can choose Sarvam instead of the model on this computer, under Settings, Speech. It needs their own key.
+On this computer, twelve of them work after a small download each. They are weak where a sentence is mixed with English. So a
+person can choose Sarvam instead, under Settings, Speech. It needs their own key.
 
 - **Any of 22 Indian languages and English, also mixed.** Nobody has to say which one. It can be set, if it guesses wrong.
 - **The voice leaves the computer,** and nothing in it can be masked. Settings says that before the key is entered, also that the
@@ -163,7 +172,7 @@ A person can choose Sarvam instead of the model on this computer, under Settings
 ## What could go wrong for a person
 
 1. **No permission, or a muted microphone:** the bubble says which one, with a button to the right settings page.
-2. **No model yet, or a damaged download:** openctrl shows the size and "Download". A file that fails the check is never loaded.
+2. **No model for their language yet, or a damaged download:** openctrl shows the size and "Download". A file that fails the check is never loaded.
 3. **The focus moves while they speak:** nothing is typed. The words wait in the bubble.
 4. **A password field gets the focus:** the microphone goes off, nothing is typed, and the bubble says why.
 5. **They dictate a message:** it stands in the field and is not sent, also if they say "send".

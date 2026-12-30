@@ -32,8 +32,8 @@ after 0.1.
 - **A yes to sending, paying or deleting needs a number that only the question shows,** such as "yes 47". A video that plays in the
   room could say yes, but it cannot see the number. After two wrong ones only a hand can say yes. The owner wants to work without
   keyboard and mouse, so on 2026-12-29 this took the place of "never by voice".
-- **It listens only while the bar is open,** after the person has set up speech, and they can always see that it listens. The owner
-  decided on 2026-12-29 that nobody has to turn this on.
+- **It listens only while the bar is open,** after the person has allowed the microphone, and they can always see that it
+  listens. The owner decided on 2026-12-29 that nobody has to turn this on.
 
 ## Parts
 
@@ -71,8 +71,9 @@ Each part is useful without the next one, and goes to the owner to try.
      on listening. After three in a row it stops and says why. While a task runs it goes on listening, or nobody could say
      "stop" any more. Only a wrong key, no credit or a model that does not load ends it then, and the bar says that Esc twice still
      stops the task. If the same happens beside a film or in a call, the bar says that it does not even hear "stop".
-   - It listens as soon as the bar opens, unless a switch under Speech is off. The switch is only there after the person has loaded
-     what speech needs. Without that, the bar says nothing about it, and a click on the microphone leads to the settings.
+   - It listens as soon as the bar opens, unless a switch under Speech is off. Speech comes with the app since 2026-12-30. So
+     whoever has not allowed the microphone yet, and has loaded nothing for speech, is not asked by the bar. A click on its
+     microphone asks.
    - Done when: the recordings give the right sentences, and silence costs less than 1 % of the processor.
    - Measured on 2026-12-29 with 14 recordings of computer voices and the real recognition, on a Mac: all 14 were cut in the right
      place, and each command started about 1.2 s after its last word. Still open: real people, and the processor in silence.

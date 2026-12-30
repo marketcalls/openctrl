@@ -8,6 +8,8 @@ service should do the regional ones.
 ## Where openctrl stands
 
 - **Hindi works in principle.** The model for many languages knows it. Nobody has tried it in openctrl with a real voice.
+- **Since 2026-12-30 twelve Indian languages work on the computer,** each after a small download, see
+  [built-in-speech.md](built-in-speech.md). The next two points show how it was before.
 - **The other Indian languages do not work.** Neither of our two models knows Tamil, Telugu, Bengali, Marathi, Gujarati, Kannada,
   Malayalam, Punjabi, Odia, Assamese or Urdu. The Mac's own recognition offers only Hindi and English, too.
 - **Nobody has to choose a language.** The owner wants openctrl to notice it by itself.

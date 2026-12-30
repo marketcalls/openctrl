@@ -66,8 +66,8 @@ person may answer. So no package is built like this, and every other build refus
 - Some AI services send the last costs after the reply. It waits for them for up to 2.5 seconds after a task. That is in none of
   the measured times.
 - While the benchmark runs, coding agents cannot reach it, and it does not update itself.
-- It cannot recognize speech, so its size and memory are those of openctrl without that part. To measure them with it, build with
-  `--features benchmark,engine`. [Cargo.toml](../../crates/openctrl-speech/Cargo.toml) of that part says which files this needs.
+- It has no engine for the large speech models, and it brings no model along. So its size is that of openctrl without them. To
+  measure with that engine, build with `--features benchmark,engine`. [Cargo.toml](../../crates/openctrl-speech/Cargo.toml) of that part says which files this needs.
 
 ### What it does with your apps
 
