@@ -7,7 +7,9 @@ use std::path::PathBuf;
 
 pub const HELP: &str = "\
 Use: openctrl [--events]
-     openctrl --permissions [--watch]";
+     openctrl --permissions [--watch]
+     openctrl --version
+     openctrl --help";
 
 #[derive(Debug, PartialEq, Eq)]
 pub enum Start {
@@ -21,6 +23,8 @@ pub enum Start {
     Permissions {
         watch: bool,
     },
+    /// Only an answer in the terminal.
+    Tell(String),
     /// By the benchmark, which answers the questions. Only a build for it can be started like this.
     #[cfg(feature = "benchmark")]
     Benchmark {
@@ -43,6 +47,13 @@ impl Start {
                 "--events" => options.events = true,
                 "--permissions" => permissions = true,
                 "--watch" => watch = true,
+                "--help" | "-h" => return Ok(Start::Tell(HELP.into())),
+                "--version" | "-V" => {
+                    return Ok(Start::Tell(format!(
+                        "openctrl {}",
+                        env!("CARGO_PKG_VERSION")
+                    )));
+                }
                 UPDATED => {
                     let folder = words.next();
                     updated = Some(folder.ok_or_else(|| format!("{UPDATED} needs a folder"))?);
@@ -110,6 +121,19 @@ mod tests {
         assert_eq!(read("--permissions"), Ok(once));
         let watched = Start::Permissions { watch: true };
         assert_eq!(read("--permissions --watch"), Ok(watched));
+    }
+
+    /// Whoever asks for help has done nothing wrong, also beside other words.
+    #[test]
+    fn help_and_the_version_are_no_mistakes() {
+        for words in ["--help", "-h", "--events --help", "--help --permissions"] {
+            assert_eq!(read(words), Ok(Start::Tell(HELP.into())), "{words}");
+        }
+        for words in ["--version", "-V"] {
+            let version = format!("openctrl {}", env!("CARGO_PKG_VERSION"));
+            assert_eq!(read(words), Ok(Start::Tell(version)), "{words}");
+        }
+        assert!(HELP.contains("--help") && HELP.contains("--version"));
     }
 
     #[test]

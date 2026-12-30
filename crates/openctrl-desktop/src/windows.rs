@@ -59,6 +59,8 @@ mod show;
 pub mod stop;
 #[cfg(target_os = "windows")]
 pub(crate) mod system;
+#[cfg(target_os = "windows")]
+pub mod terminal;
 #[cfg(all(test, target_os = "windows"))]
 mod test_window;
 #[cfg(target_os = "windows")]

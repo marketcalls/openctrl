@@ -71,7 +71,16 @@ fn main() -> std::process::ExitCode {
         return std::process::ExitCode::SUCCESS;
     }
     let no_update = update::Before::default();
-    match Start::read(std::env::args().skip(1)) {
+    let start = Start::read(std::env::args().skip(1));
+    // Never the app itself: whoever closes the terminal would end it.
+    #[cfg(target_os = "windows")]
+    if matches!(
+        start,
+        Err(_) | Ok(Start::Tell(_) | Start::Permissions { .. })
+    ) {
+        openctrl_desktop::windows::terminal::print_where_it_was_started();
+    }
+    match start {
         // This is how tests start it, next to the openctrl that the person uses.
         Ok(Start::App(options)) if options.events => run(options, None, no_update, || {}),
         // Before anything else, and without the line, so that the one in the right place can start.
@@ -103,6 +112,7 @@ fn main() -> std::process::ExitCode {
         Ok(Start::Permissions { watch }) => permissions::run(watch),
         #[cfg(target_os = "windows")]
         Ok(Start::Permissions { .. }) => println!("Windows needs no permission for this."),
+        Ok(Start::Tell(answer)) => println!("{answer}"),
         Err(problem) => {
             eprintln!("{problem}\n{}", start::HELP);
             return std::process::ExitCode::FAILURE;

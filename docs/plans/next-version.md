@@ -19,7 +19,8 @@ code. None of it lets a step past the safety rules.
 - [x] A new shortcut written into the settings file by hand shows in the window, but counts only after a new start.
 - [x] If one entry of the settings file is damaged while openctrl runs, a change by voice puts in its first value without a word.
 - [ ] A name set in the information window of the Mac's file manager is reported as done, but the file keeps its name.
-- [ ] `openctrl.exe --help` and `--permissions` show nothing in a terminal on Windows.
+- [x] `openctrl.exe --help` and `--permissions` show nothing in a terminal on Windows. Built after the description of the system,
+  and not tried on Windows yet. New on both systems: `--version`, and `--help` is no longer called unknown.
 
 ## What a coding agent would notice
 

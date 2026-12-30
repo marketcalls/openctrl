@@ -14,6 +14,7 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - A shortcut that you write into the settings file counts without a new start. If something in the file is damaged, a change by
   voice is refused with the reason, and a change in the window keeps the old file beside the new one.
 - Updates: a full disk and a fault of the download page are called what they are. The bar says when a new version waits for a task.
+- `openctrl --help` and `openctrl --version` answer, on Windows also in the terminal in which you type them.
 - In the hands-free bar, a missing permission is named in full.
 - MCP: an agent hears that nobody answered a question, instead of a no that nobody gave. `see` no longer offers a picture that never
   comes, too many choices are refused instead of cut off, and the messages name the right switch.

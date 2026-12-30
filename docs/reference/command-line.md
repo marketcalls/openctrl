@@ -22,6 +22,8 @@ Where the first two are after an installation:
 ```text
 Use: openctrl [--events]
      openctrl --permissions [--watch]
+     openctrl --version
+     openctrl --help
 ```
 
 | Option | What it does |
@@ -29,13 +31,14 @@ Use: openctrl [--events]
 | none | Starts the app. If it runs already, the bar of the running one opens, and the second start ends. If the running one is older, a window says `An older openctrl is still running`. On a Mac, an app that was not dragged to Applications only says `openctrl is not installed yet` |
 | `--permissions` | Mac: prints what openctrl may do, asks for what is missing, and ends. Windows: prints `Windows needs no permission for this.` |
 | `--watch` | Only with `--permissions`: goes on, looks every half second and prints every change. Control + C ends it |
+| `--version`, `-V` | Prints the version, such as `openctrl 0.1.0`, and ends |
+| `--help`, `-h` | Prints the lines above, and ends |
 | `--events` | For tests: starts one more openctrl beside yours, which reports in lines of JSON what it does |
 
-There is no `--help` and no `--version`. Any word that openctrl does not know prints the lines above, so `openctrl --help` shows
-them too, with `Unknown: --help` in front. The version is in the settings under Updates.
+A word that openctrl does not know prints the help, too, with the reason in front, such as `Unknown: --hepl`.
 
-On Windows, the app in a package is a program without a console. What it prints does not appear in a terminal, neither the answer
-to `--permissions` nor the help.
+On Windows, a terminal does not wait for a program with windows. So the answer appears after the terminal has shown its next line
+already. Press Enter to get a clean one.
 
 ### Exit codes of openctrl
 
@@ -172,7 +175,8 @@ permissions of the terminal.
 | `openctrl could not tell the old version that it runs: {error}` | After an update. The old version will come back |
 | `openctrl could not open the download page: {problem}`, `openctrl could not show its file: {error}` | The browser or the Finder did not open |
 
-On Windows, the app in a package is a program without a console, so a terminal shows none of these lines.
+On Windows, the running app in a package is not connected to a terminal, because whoever closed that one would end it. So a terminal
+shows none of these lines.
 
 ## openctrl-agent
 
