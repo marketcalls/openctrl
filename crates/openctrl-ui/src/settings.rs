@@ -98,6 +98,7 @@ pub enum View {
     HiddenApps,
     HiddenSites,
     Messengers,
+    UsualSites,
 }
 
 impl View {
@@ -106,6 +107,15 @@ impl View {
             View::Page(page) => page,
             View::Permissions => Page::General,
             View::HiddenApps | View::HiddenSites | View::Messengers => Page::Safety,
+            View::UsualSites => Page::Speech,
+        }
+    }
+
+    /// The one that this window adds to.
+    fn list(self, settings: &mut openctrl_core::settings::Settings) -> &mut Vec<String> {
+        match self {
+            View::UsualSites => &mut settings.speech.sites,
+            _ => &mut settings.hidden,
         }
     }
 
@@ -116,6 +126,7 @@ impl View {
             View::HiddenApps => "Apps openctrl stays out of",
             View::HiddenSites => "Sites openctrl stays out of",
             View::Messengers => "Encrypted mail and messaging apps",
+            View::UsualSites => "Sites you say often",
         }
     }
 }
@@ -231,13 +242,15 @@ impl SettingsWindow {
             .update(cx, |preferences, cx| preferences.set_not_again(None, cx));
         self.add.update(cx, |add, cx| {
             add.set_placeholder(match view {
-                View::HiddenSites => "Add a site, such as example.com",
+                View::HiddenSites | View::UsualSites => "Add a site, such as example.com",
                 _ => "Add an app",
             });
             add.clear(cx);
         });
         let focus = match view {
-            View::HiddenApps | View::HiddenSites => self.add.read(cx).focus().clone(),
+            View::HiddenApps | View::HiddenSites | View::UsualSites => {
+                self.add.read(cx).focus().clone()
+            }
             _ => self.focus.clone(),
         };
         window.focus(&focus, cx);
@@ -334,7 +347,9 @@ impl SettingsWindow {
     /// Return was pressed in the field.
     fn submitted(&mut self, text: &str, cx: &mut Context<Self>) {
         let entry = match self.view {
-            View::HiddenSites => site(text).ok_or("That is not the address of a site."),
+            View::HiddenSites | View::UsualSites => {
+                site(text).ok_or("That is not the address of a site.")
+            }
             View::HiddenApps => {
                 let found = self.matching(text, cx);
                 let first = found.first().map(|app| app.id.clone());
@@ -343,17 +358,19 @@ impl SettingsWindow {
             _ => return,
         };
         match entry {
-            Ok(entry) => self.hide(entry, cx),
+            Ok(entry) => self.put_in_list(entry, cx),
             Err(wrong) => self.wrong = Some(wrong.into()),
         }
         cx.notify();
     }
 
-    fn hide(&mut self, entry: String, cx: &mut Context<Self>) {
+    fn put_in_list(&mut self, entry: String, cx: &mut Context<Self>) {
         self.wrong = None;
+        let view = self.view;
         self.change(cx, |settings| {
-            if !settings.hidden.contains(&entry) {
-                settings.hidden.push(entry);
+            let list = view.list(settings);
+            if !list.contains(&entry) {
+                list.push(entry);
             }
         });
     }
@@ -601,7 +618,7 @@ impl SettingsWindow {
         let list = apps.map(|id| {
             let known = self.apps.iter().flatten().find(|app| app.id == id);
             let name = known.map_or(id.clone(), |app| app.name.clone());
-            self.hidden_entry(name, id, cx)
+            self.entry(name, id, cx)
         });
         let list = list.collect();
         let text = self.add.read(cx).text().to_string();
@@ -609,7 +626,7 @@ impl SettingsWindow {
             let name = format!("Add {}", app.name);
             let add = self.button("Add", name, cx, move |this, _, cx| {
                 this.add.update(cx, |add, cx| add.clear(cx));
-                this.hide(app.id.clone(), cx);
+                this.put_in_list(app.id.clone(), cx);
             });
             row(app.name, "", &self.theme, add)
         });
@@ -621,7 +638,7 @@ impl SettingsWindow {
     fn hidden_sites(&self, cx: &mut Context<Self>) -> Div {
         let hidden = self.preferences.read(cx).settings().hidden.clone();
         let sites = hidden.into_iter().filter(|entry| is_site(entry, self));
-        let list = sites.map(|site| self.hidden_entry(site.clone(), site, cx));
+        let list = sites.map(|site| self.entry(site.clone(), site, cx));
         let list = list.collect();
         self.list_with_field(
             "Banks, investing, payments and crypto are always in it.",
@@ -629,14 +646,27 @@ impl SettingsWindow {
         )
     }
 
-    fn hidden_entry(&self, name: String, entry: String, cx: &mut Context<Self>) -> Div {
+    fn usual_sites(&self, cx: &mut Context<Self>) -> Div {
+        let sites = self.preferences.read(cx).settings().speech.sites.clone();
+        let list = sites
+            .into_iter()
+            .map(|site| self.entry(site.clone(), site, cx));
+        let list = list.collect();
+        self.list_with_field(
+            "If you say a name that sounds almost like one of these, this one opens.",
+            list,
+        )
+    }
+
+    fn entry(&self, name: String, entry: String, cx: &mut Context<Self>) -> Div {
         let remove = self.button(
             "Remove",
             format!("Remove {name}"),
             cx,
             move |this, _, cx| {
+                let view = this.view;
                 this.change(cx, |settings| {
-                    settings.hidden.retain(|other| *other != entry)
+                    view.list(settings).retain(|other| *other != entry)
                 });
             },
         );
@@ -807,6 +837,7 @@ impl Render for SettingsWindow {
             }
             View::HiddenApps => self.hidden_apps(cx),
             View::HiddenSites => self.hidden_sites(cx),
+            View::UsualSites => self.usual_sites(cx),
             View::Messengers => self.messengers(cx),
         };
         let problem = self.preferences.read(cx).problem().map(|problem| {
@@ -1129,6 +1160,21 @@ pub mod tests {
 
         desk.click("Remove example.org", cx);
         assert!(desk.settings(cx).hidden.is_empty());
+    }
+
+    #[gpui::test]
+    fn a_site_that_is_said_often_is_in_a_list_of_its_own(cx: &mut TestAppContext) {
+        let desk = speech(SpeechModel::Ready, cx);
+        desk.click("Change the sites you say often", cx);
+        desk.write("https://www.Example.org/diary?day=1", cx);
+        desk.keys("enter", cx);
+        desk.write("my site", cx);
+        desk.keys("enter", cx);
+        assert!(desk.shows("wrong", cx));
+        assert_eq!(desk.settings(cx).speech.sites, ["example.org"]);
+        assert!(desk.settings(cx).hidden.is_empty());
+        desk.click("Remove example.org", cx);
+        assert!(desk.settings(cx).speech.sites.is_empty());
     }
 
     #[gpui::test]

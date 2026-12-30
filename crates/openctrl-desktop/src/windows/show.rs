@@ -125,14 +125,26 @@ pub fn in_app(
         id,
         entry: None,
         any: true,
-        anyone: id.is_empty(),
+        anyone: false,
     };
     before.comes_up(programs, &wanted, signal)
 }
 
 /// Shows it in the app that the person uses for pictures.
 pub fn picture(programs: &mut Programs, file: &Path, signal: &Signal) -> Result<(), Trouble> {
-    in_app(programs, None, file, "", signal)
+    let before = Before::new();
+    signal.check()?;
+    take_part();
+    let (send, answer) = channel();
+    apps::show_picture(file, move |outcome| drop(send.send(outcome)));
+    opened(&answer, signal)?;
+    let wanted = Wanted {
+        id: "",
+        entry: None,
+        any: true,
+        anyone: true,
+    };
+    before.comes_up(programs, &wanted, signal)
 }
 
 /// What was open before something else opens.

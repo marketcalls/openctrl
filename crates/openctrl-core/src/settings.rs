@@ -71,6 +71,8 @@ pub struct Speech {
     pub language: Option<String>,
     /// The same for the service. Nothing means that it notices the language by itself.
     pub service_language: Option<String>,
+    /// By host. A name that sounds almost like one of these is meant for it.
+    pub sites: Vec<String>,
 }
 
 impl Default for Speech {
@@ -84,6 +86,7 @@ impl Default for Speech {
             microphone: None,
             language: None,
             service_language: None,
+            sites: Vec::new(),
         }
     }
 }

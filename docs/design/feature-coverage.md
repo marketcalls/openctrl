@@ -97,6 +97,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Clicks by name, keys, common shortcuts and typed words by voice, without AI; asks whether the next sentence belongs to the text; "mute" in a call means the own microphone; never does it in a window that came up while the person spoke; "try again" repeats what did not work; what is said while it types or an app opens is done after that (built) | 1 |
 | Dictation into a named field; removes fillers, applies corrections | 4 |
 | Edit text by command: change, delete, insert, capitalize and select the words that are named, and nothing else; take back what was typed last or what is selected; signs, new line or paragraph; spell a word letter by letter (built, by voice without AI, in English) | 1, 4 |
+| Sites that the person says often, in a list of their own: a name that sounds almost like one of them opens that one (built) | 1 |
 | Misheard names open the app, site, tab or link that sounds closest; asks when unsure | 4 |
 | While media plays, only short commands such as stop, pause and louder count, and a yes with its number; during a call only stop (built) | 1 |
 | The same with the wake word for everything else, and with headphones as in silence | 4 |

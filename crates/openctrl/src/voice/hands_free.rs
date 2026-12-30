@@ -3,7 +3,7 @@
 use super::aside::{Around, Besides, LONGEST};
 use super::{
     Body, Change, Heard, Listening, Lost, MOST, Moment, Recognizer, STEP, kept, lost, no_sound,
-    rescued, rests,
+    rescued, rests, tells,
 };
 use openctrl_core::Wish;
 use openctrl_core::early::pause_after;
@@ -437,9 +437,7 @@ enum Caught {
 impl Sentence {
     fn begin(body: &mut impl Body) -> Result<Sentence, Lost> {
         let (tell, heard) = channel();
-        let recognizer = body.recognize(Box::new(move |words| {
-            let _ = tell.send(words); // nobody waits for them any more
-        }));
+        let recognizer = body.recognize(tells(body.usual_sites(), tell));
         Ok(Sentence {
             recognizer: recognizer.ok_or(Lost::CannotLoad)?,
             heard,
@@ -790,6 +788,16 @@ mod tests {
         world.translated_from = Some("Hindi");
         let (shown, _) = run(world);
         let wish = Wish::spoken("Write to Sam.", None).translated_from(Some("Hindi".into()));
+        assert!(shown.contains(&Moment::Over(wish)), "{shown:?}");
+    }
+
+    #[test]
+    fn a_site_that_the_person_says_often_is_understood() {
+        let mut world = world(sentence("visit open cattle").chain([STOP]));
+        world.sites = vec!["openkettle.in".into()];
+        world.final_words = "Visit Open Cattle.";
+        let (shown, _) = run(world);
+        let wish = Wish::spoken("Visit openkettle.in.", None);
         assert!(shown.contains(&Moment::Over(wish)), "{shown:?}");
     }
 
