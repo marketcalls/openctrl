@@ -1,14 +1,18 @@
 //! The apps on this Mac, and opening them and web pages.
 
+use crate::mac::system;
 use block2::RcBlock;
 use objc2::rc::Retained;
 use objc2_app_kit::{NSRunningApplication, NSWorkspace, NSWorkspaceOpenConfiguration};
-use objc2_foundation::{NSBundle, NSError, NSFileManager, NSString, NSURL};
-use openctrl_core::screen::{Running, visible};
+use objc2_foundation::{NSArray, NSBundle, NSError, NSFileManager, NSString, NSURL};
+use openctrl_core::projects::EDITORS_ON_A_MAC;
+use openctrl_core::screen::{FILE_MANAGERS, Running, Signal, Trouble, visible};
 use openctrl_core::{Address, App};
 use std::cell::Cell;
 use std::collections::HashSet;
 use std::path::{Path, PathBuf};
+use std::sync::mpsc::channel;
+use std::time::{Duration, Instant};
 
 /// Why something did not open, in the words of the system.
 pub type Outcome = Result<(), String>;
@@ -127,7 +131,6 @@ fn app(path: PathBuf) -> App {
 
 /// The one among these that the person has chosen for web pages.
 pub fn browser(apps: &[App]) -> Option<App> {
-    use crate::mac::system;
     let chosen = system::chosen_browser()?;
     let chosen = system::real_place(&chosen);
     let is_it = |app: &&App| system::real_place(&app.path) == chosen;
@@ -154,6 +157,70 @@ pub fn visit(address: &Address, then: impl FnOnce(Outcome) + Send + 'static) {
         &NSWorkspaceOpenConfiguration::configuration(),
         Some(&once(then)),
     );
+}
+
+/// The code editor in which a project is shown: one that runs already, or else one that is installed.
+pub fn editor() -> Option<Running> {
+    let running: Vec<_> = system::apps().into_iter().map(system::running).collect();
+    let runs = |id: &&&str| running.iter().any(|app| app.id.eq_ignore_ascii_case(id));
+    let mut first = EDITORS_ON_A_MAC
+        .iter()
+        .filter(runs)
+        .chain(&EDITORS_ON_A_MAC);
+    first.find_map(|id| about(&place(id)?))
+}
+
+/// Shows a folder where there is no editor.
+pub fn file_manager() -> Option<Running> {
+    about(&place(FILE_MANAGERS[0])?)
+}
+
+/// The browser that the person chose.
+pub fn for_pages() -> Option<Running> {
+    about(&system::chosen_browser()?)
+}
+
+/// Where the app with this id is. The case of its letters does not matter to the system.
+fn place(id: &str) -> Option<PathBuf> {
+    let id = NSString::from_str(id);
+    let url = NSWorkspace::sharedWorkspace().URLForApplicationWithBundleIdentifier(&id)?;
+    Some(PathBuf::from(url.path()?.to_string()))
+}
+
+/// It may not run yet, so it has no process.
+fn about(path: &Path) -> Option<Running> {
+    Some(Running {
+        name: app(path.into()).name,
+        id: id(path)?,
+        pid: 0,
+    })
+}
+
+/// Hands a folder or a page to this app and brings it to the front.
+pub fn show_in(app: &Running, what: &Path, signal: &Signal) -> Result<(), Trouble> {
+    /// An editor that starts for the first time is slow.
+    const START: Duration = Duration::from_secs(20);
+    let place = place(&app.id).ok_or(Trouble::Gone)?;
+    let url = |path: &Path| NSURL::fileURLWithPath(&NSString::from_str(&path.to_string_lossy()));
+    let (send, answer) = channel();
+    NSWorkspace::sharedWorkspace().openURLs_withApplicationAtURL_configuration_completionHandler(
+        &NSArray::from_retained_slice(&[url(what)]),
+        &url(&place),
+        &NSWorkspaceOpenConfiguration::configuration(),
+        Some(&once(move |outcome| drop(send.send(outcome)))),
+    );
+    let end = Instant::now() + START;
+    loop {
+        match answer.recv_timeout(Duration::from_millis(30)) {
+            Ok(outcome) => return outcome.map_err(Trouble::Failed),
+            Err(_) if Instant::now() > end => return Err(Trouble::Unclear),
+            Err(_) => {}
+        }
+        // It cannot be called back, but whoever pressed Stop must not have to wait for it.
+        if signal.check() == Err(Trouble::Stopped) {
+            return Err(Trouble::Stopped);
+        }
+    }
 }
 
 /// Opens a page of the system's settings, such as `microphone::SETTINGS`.
@@ -205,6 +272,14 @@ mod tests {
         assert!(apps.contains(&browser));
         assert!(!browser.name.is_empty());
         assert_eq!(super::browser(&[]), None);
+    }
+
+    #[test]
+    fn an_app_is_found_by_its_id_in_small_letters() {
+        let path = place("com.apple.textedit").unwrap();
+        assert_eq!(about(&path).unwrap().id, "com.apple.TextEdit");
+        assert_eq!(place("example.there.is.no.such.app"), None);
+        assert_eq!(file_manager().unwrap().id, "com.apple.finder");
     }
 
     #[test]

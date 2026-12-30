@@ -30,6 +30,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Press, double-click, right-click, hover, drag, scroll, type, shortcuts, menus; select several files or rows (built) | 1 |
 | Draw in drawing apps and on drawing sites, with the tools and colors that are there | 1 |
 | See what no list of controls says, such as a photo, a drawing, a game or a timeline, and click, double-click, right-click or drag in it; keep a photo in view to draw it. Built with a fake desktop, never tried with a real AI | 1 |
+| Write a program, a page or a small game in a folder of its own, open it in the code editor and in the browser, look at it and repair it; go on with it later; save a part of the picture of the screen into it. Built with a fake desktop, never tried with a real AI | 1 |
 | Set fields, checkboxes, dropdowns; replace the selected text. Notices when a field cuts or changes the text, also later, and fills in codes with one box for each digit. Sets the date and time fields of a Mac (built with a fake desktop, never tried on a real page) | 1 |
 | List, focus, tile, minimize and hide windows; full screen on and off (built); show the desktop; switch back; list, switch and close tabs | 1 |
 | Volume, brightness, media keys, dark mode, open system settings. The volume also takes a number, the brightness only on Windows (built) | 1 |
@@ -137,6 +138,7 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Works with charts: looks, draws lines, sets indicators, writes scripts there; never buys, sells or touches an order, also if asked (built, not tried on a real site) | 1 |
 | Keys, tokens, ID and card numbers masked in screenshots (found with OCR), in text sent to the AI, in logs and history | 1 |
 | Left out of its own screenshots; hidden from other people's screen sharing (Windows only), with a switch (built) | 1 |
+| Software that openctrl writes stays in one folder, no file in it starts by itself, and nothing that somebody else changed is written over unseen (built) | 1 |
 | Keys only in the system's own key store | 1 |
 | Ignores orders hidden in pages, messages and files; after reading them, asks before opening a site, sending, sharing, changing settings or typing elsewhere, unless the user named it | 1 |
 | A question highlights the button it is about and can be answered with fixed keys while it has the focus, never by a program | 1 |

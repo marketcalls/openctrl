@@ -23,6 +23,7 @@ use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::executor::block_on;
 use openctrl_core::learned::Task;
+use openctrl_core::projects::Workshop;
 use openctrl_core::safety::{Approved, Rules};
 use openctrl_core::screen::{
     ControlId, Desktop, InFront, Look, Picture, Running, Settled, Signal, Target, Trouble,
@@ -376,6 +377,10 @@ impl<T: Tools> Measured<T> {
 }
 
 impl<T: Tools> Tools for Measured<T> {
+    fn workshop(&self) -> Option<Box<dyn Workshop>> {
+        self.tools.workshop()
+    }
+
     fn last_press(&self) -> openctrl_desktop::Press {
         self.tools.last_press()
     }

@@ -5,7 +5,7 @@ use super::{MaskedPicture, PictureKind};
 use crate::pixels::{Pixels, part};
 use crate::screen::Place;
 use image::codecs::jpeg::JpegEncoder;
-use image::{ExtendedColorType, ImageEncoder};
+use image::{ExtendedColorType, ImageEncoder, ImageFormat};
 use png::{BitDepth, ColorType, Compression, Encoder};
 use std::borrow::Cow;
 
@@ -50,6 +50,49 @@ pub fn cover(png: &[u8], shows: Place, places: &[Place]) -> Option<MaskedPicture
         None => (covered, PictureKind::Png),
     };
     Some(MaskedPicture { file, kind, size })
+}
+
+/// See `MaskedPicture::part`.
+pub fn cut_out(picture: &MaskedPicture, from: (f32, f32), to: (f32, f32)) -> Option<Vec<u8>> {
+    let (width, height) = picture.size;
+    let (samples, bytes) = match picture.kind {
+        PictureKind::Png => {
+            let read = Pixels::read(&picture.file)?;
+            (read.color.samples(), read.bytes)
+        }
+        PictureKind::Jpeg => {
+            let photo =
+                image::load_from_memory_with_format(&picture.file, ImageFormat::Jpeg).ok()?;
+            (3, photo.into_rgb8().into_raw())
+        }
+    };
+    let color = match samples {
+        1 => ColorType::Grayscale,
+        2 => ColorType::GrayscaleAlpha,
+        3 => ColorType::Rgb,
+        _ => ColorType::Rgba,
+    };
+    let across = |one: f32, other: f32, most: u32| {
+        let is_known = one.is_finite() && other.is_finite();
+        let pixel = |it: f32| it.clamp(0.0, most as f32) as usize;
+        let (begin, end) = (pixel(one.min(other).floor()), pixel(one.max(other).ceil()));
+        (is_known && begin < end).then_some(begin..end)
+    };
+    let columns = across(from.0, to.0, width)?;
+    let rows = across(from.1, to.1, height)?;
+    let (wide, high) = (columns.len(), rows.len());
+    let lines = bytes.chunks_exact(width as usize * samples);
+    let part = lines.take(rows.end).skip(rows.start);
+    let part = part.flat_map(|line| &line[columns.start * samples..columns.end * samples]);
+    let part: Vec<u8> = part.copied().collect();
+    let mut file = Vec::new();
+    let mut encoder = Encoder::new(&mut file, wide.try_into().ok()?, high.try_into().ok()?);
+    encoder.set_color(color);
+    encoder.set_depth(BitDepth::Eight);
+    let mut writer = encoder.write_header().ok()?;
+    writer.write_image_data(&part).ok()?;
+    writer.finish().ok()?;
+    Some(file)
 }
 
 /// Bytes of a file. Smaller ones are on their way in a moment, and most windows with text are.
@@ -321,6 +364,27 @@ mod tests {
     }
 
     /// Such a file knows nothing that one can see through. What is under it may be anything, so it must not come out.
+    #[test]
+    fn a_part_of_a_large_photo_is_cut_out_without_what_is_covered() {
+        let photo = photo(800, ColorType::Rgb);
+        let shows = photo.place;
+        let half = place(shows.x, shows.y, shows.width / 2.0, shows.height);
+        let masked = MaskedPicture::cover(&photo, &[half]).unwrap();
+        assert_eq!(masked.kind(), PictureKind::Jpeg);
+        let part = |from, to| crate::pixels::Pixels::read(&masked.part(from, to)?);
+        let covered = part((0.0, 0.0), (300.0, 20.0)).unwrap();
+        assert_eq!((covered.width, covered.height), (300, 20));
+        assert!(covered.bytes.iter().all(|it| *it < 30));
+        let rest = part((500.0, 0.0), (800.0, 20.0)).unwrap();
+        assert!(rest.bytes.iter().any(|it| *it > 100));
+        // What goes over the edge ends there, and between nothing there is nothing.
+        let edge = part((790.0, 790.0), (900.0, 900.0)).unwrap();
+        assert_eq!((edge.width, edge.height), (10, 10));
+        assert!(part((900.0, 0.0), (950.0, 20.0)).is_none());
+        assert!(part((5.0, 5.0), (5.0, 9.0)).is_none());
+        assert!(part((f32::NAN, 0.0), (20.0, 20.0)).is_none());
+    }
+
     #[test]
     fn what_could_be_seen_through_becomes_white() {
         let masked = MaskedPicture::cover(&photo(640, ColorType::Rgba), &[]).unwrap();

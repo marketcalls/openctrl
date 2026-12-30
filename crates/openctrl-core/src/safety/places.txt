@@ -63,6 +63,7 @@ org.virtualbox.app com.utmapp.utm
 com.microsoft.vscode com.microsoft.vscodeinsiders com.visualstudio.code.oss com.vscodium com.apple.dt.xcode com.jetbrains
 com.google.android.studio com.google.antigravity dev.zed dev.kiro.desktop com.sublimetext.4 com.panic.nova co.posit.positron
 com.barebones.bbedit com.docker.docker com.openai.codex com.anthropic.claudefordesktop
+com.todesktop.230313mzl4w4u92 com.exafunction.windsurf
 
 [apps: launchers]
 com.apple.spotlight com.raycast.macos com.runningwithcrayons.alfred at.obdev.launchbar

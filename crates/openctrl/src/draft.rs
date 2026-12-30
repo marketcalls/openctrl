@@ -349,8 +349,9 @@ impl Person for StillSpeaks {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::job::tests::{FakeTools, press};
+    use crate::job::tests::{FakeTools, press, run};
     use openctrl_core::action::Action;
+    use openctrl_core::projects::{At, Work};
     use std::time::Instant;
 
     fn ends(tools: &FakeTools) -> Vec<f64> {
@@ -376,6 +377,32 @@ mod tests {
             Ok(News::Asked(request, _)) => *request,
             _ => panic!("it was asked"),
         }
+    }
+
+    /// While they still speak, there is a thought and no file.
+    #[test]
+    fn software_is_written_only_when_they_have_finished() {
+        let folder = std::env::temp_dir().join(format!("openctrl-early-{}", std::process::id()));
+        let file = || std::fs::read_to_string(folder.join("snake/a.txt")).ok();
+        let steps = || {
+            let at = At {
+                project: "snake".into(),
+                file: "a.txt".into(),
+            };
+            let write = Step::Project(Work::Write(at, "a".into()));
+            vec![write, Step::Done("Written.".into())]
+        };
+        let tools = FakeTools::saying([steps(), steps()]);
+        *tools.0.projects.lock().unwrap() = Some(folder.clone());
+        let draft = begin(&tools);
+        std::thread::sleep(Duration::from_millis(200));
+        assert_eq!(file(), None);
+        let mut job = Job::new(Wish::spoken("make a new note", None));
+        job.was_thought_about(Some(draft));
+        let (scene, _) = run(job, &tools);
+        let written = file();
+        let _ = std::fs::remove_dir_all(&folder);
+        assert_eq!(written.as_deref(), Some("a"), "{scene:?}");
     }
 
     /// It knows what it thought before its first steps, and the other one does not.
@@ -518,6 +545,7 @@ mod tests {
                 signal: &Signal::default(),
                 budget: Default::default(),
                 computer: computer.clone(),
+                workshop: None,
             };
             let told = openctrl_core::safety::Told {
                 words: Some(words.into()),

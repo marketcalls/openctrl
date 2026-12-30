@@ -26,6 +26,13 @@ pub fn visible(text: &str) -> String {
     text.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
+/// One line of a text as it is, with every space, but without the signs that nobody sees.
+pub(crate) fn shown_as_it_is(line: &str) -> String {
+    let seen = line.chars().filter(|c| !is_invisible(*c));
+    seen.map(|c| if c.is_control() && c != '\t' { ' ' } else { c })
+        .collect()
+}
+
 /// The last line of a text that was read, if the rest can be read after scrolling.
 pub const GOES_ON: &str = "\u{2026}";
 /// The same if only the beginning can be read, however far somebody scrolls.

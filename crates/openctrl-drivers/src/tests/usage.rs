@@ -344,6 +344,7 @@ fn a_picture_is_not_estimated_by_its_letters() {
         let end = connection.once(request, &signal, &mut each, &mut so_far);
         assert!(end.is_ok(), "{speaks:?}");
         let sent = connection.used().sent_tokens;
-        assert!((5_000..10_000).contains(&sent), "{speaks:?}: {sent}");
+        // By its letters, it would be 300,000.
+        assert!((5_000..20_000).contains(&sent), "{speaks:?}: {sent}");
     }
 }

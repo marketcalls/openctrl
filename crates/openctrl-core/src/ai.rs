@@ -2,6 +2,7 @@
 
 use crate::action::Action;
 use crate::privacy::{Masked, MaskedPicture};
+use crate::projects::Work;
 use crate::screen::ControlId;
 use crate::screen::Signal;
 use crate::sketch::{Aim, Sketch};
@@ -58,6 +59,8 @@ pub enum Step {
     Watch(Until, Duration),
     /// Something is drawn over the screen for the person.
     Show(Sketch<Aim>),
+    /// Works on the software that the AI writes for the person.
+    Project(Work),
     /// Something only the person knows. With answers to choose from, or none for free text.
     Ask(String, Vec<String>),
     /// An answer that changes nothing on the screen.

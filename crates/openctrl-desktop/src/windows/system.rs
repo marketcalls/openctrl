@@ -626,6 +626,11 @@ pub fn chosen_browser() -> Running {
     }
 }
 
+/// Its file, unless it is an app from the store.
+pub fn browser_program() -> Option<String> {
+    for_pages(ASSOCSTR_EXECUTABLE)
+}
+
 /// The files of all programs that said to Windows that they open web pages.
 pub fn browsers() -> Vec<String> {
     let mut found: Vec<String> = Vec::new();

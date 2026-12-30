@@ -8,6 +8,7 @@ use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
 use openctrl_core::learned::{Played, Player, Task};
 use openctrl_core::local::{Local, says_it_is_brighter, speaks_of_a_photo};
 use openctrl_core::privacy::Mark;
+use openctrl_core::projects::Workshop;
 use openctrl_core::safety::{Rules, Told};
 use openctrl_core::screen::{Desktop, InFront, Look, Running, Signal};
 use openctrl_core::task::{
@@ -60,6 +61,8 @@ pub trait Tools: Send + Sync + 'static {
     fn desktop(&self) -> Result<Box<dyn Desktop>, Problem>;
     /// A problem if nobody can tell now what openctrl must stay out of.
     fn rules(&self) -> Result<Rules, Problem>;
+    /// Where openctrl writes software for the person. Nothing if it cannot do that here.
+    fn workshop(&self) -> Option<Box<dyn Workshop>>;
     /// Whether the person wants to be asked before something is sent, deleted or bought.
     fn asks(&self) -> bool;
     /// Who pressed a key or a button last. Known only while the watch is on.
@@ -264,6 +267,7 @@ impl Job {
             signal,
             budget: tools.budget(),
             computer,
+            workshop: None, // what the AI writes waits until they have finished speaking
         };
         worker.go_on(self.rest);
     }
@@ -424,6 +428,7 @@ impl Job {
         let words = self.fresh.as_ref().map(|wish| wish.words.as_str());
         let ai = Ahead::new(ai, draft, words.unwrap_or_default());
         let meter = Meter::new(&ai, tools, self.counted);
+        let workshop = tools.workshop();
         let mut worker = Worker {
             desktop: &mut *desktop,
             ai: &meter,
@@ -436,6 +441,7 @@ impl Job {
                 spent_today: first.spent_today - self.counted,
             },
             computer,
+            workshop: workshop.as_deref(),
         };
         let mut rest = std::mem::replace(&mut self.rest, Rest::new(Told::default()));
         rest.comes_before(std::mem::take(&mut self.next));
@@ -1019,6 +1025,7 @@ pub mod tests {
     use openctrl_core::ai::Turn;
     use openctrl_core::learned::{Memory, Record};
     use openctrl_core::passage;
+    use openctrl_core::projects::{Projects, Shown};
     use openctrl_core::safety::Approved;
     use openctrl_core::screen::{
         Control, ControlId, InFront, Picture, Place, Role, Settled, Target, Trouble, Window,
@@ -1027,6 +1034,7 @@ pub mod tests {
     use openctrl_core::task::{ForGood, SoFar};
     use openctrl_ui::Show;
     use std::collections::VecDeque;
+    use std::path::{Path, PathBuf};
     use std::sync::Mutex;
     use std::time::SystemTime;
 
@@ -1107,6 +1115,25 @@ pub mod tests {
         pub unreadable: Mutex<bool>,
         /// The app in front does not answer.
         pub cannot_look: Mutex<bool>,
+        /// Where software is written. Without it, nobody can.
+        pub projects: Mutex<Option<PathBuf>>,
+    }
+
+    /// Software can be written here, and nothing shows it.
+    struct Shelf(PathBuf);
+
+    impl Workshop for Shelf {
+        fn projects(&self) -> Projects {
+            Projects::new(self.0.clone())
+        }
+
+        fn app_for(&self, _: Shown) -> Option<Running> {
+            None
+        }
+
+        fn open(&self, _: &Path, _: &Running, _: &Signal) -> Result<(), Trouble> {
+            Ok(())
+        }
     }
 
     impl FakeTools {
@@ -1128,6 +1155,11 @@ pub mod tests {
     }
 
     impl Tools for FakeTools {
+        fn workshop(&self) -> Option<Box<dyn Workshop>> {
+            let folder = self.0.projects.lock().unwrap().clone()?;
+            Some(Box::new(Shelf(folder)))
+        }
+
         fn watch(&self, _: &Signal) -> Result<Box<dyn Any>, Problem> {
             if *self.0.cannot_stop.lock().unwrap() {
                 return Err(problem("The stop keys do not work", "", None));
@@ -1463,7 +1495,7 @@ pub mod tests {
         job.run(tools, &mut face, &signal, &|_| {}, &mut None)
     }
 
-    fn run(job: Job, tools: &FakeTools) -> (Scene, Option<Job>) {
+    pub fn run(job: Job, tools: &FakeTools) -> (Scene, Option<Job>) {
         let ended = run_all(job, tools);
         (ended.scene, ended.job)
     }

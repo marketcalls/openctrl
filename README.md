@@ -13,7 +13,9 @@ An open-source desktop app for **macOS, Windows and Linux**, written entirely in
 ## What it is going to do
 
 - **Work your apps for you:** open, click, type, fill in forms, move files, arrange windows
-- **Answer questions** about what is on your screen
+- **Write small programs and games for you,** in a folder of their own, and open them in your code editor and your browser
+- **Chat with somebody until something is agreed,** if you ask for exactly that
+- **Answer questions** about what is on your screen, and draw on it to show you what it means
 - **Do simple things instantly,** without AI and without cost: "open Calculator", "click Save", "go back", "type hello", "replace five
   with six"
 - **Remember tasks that worked,** so repeating them needs no AI either

@@ -90,7 +90,13 @@ impl Run<'_, '_> {
     /// The next step of openctrl can put something else under the marks.
     pub(super) fn marks_leave_before(&mut self, action: &Action) {
         let changes_nothing = matches!(action, Action::ReadText(_) | Action::WaitFor(..));
-        if self.stands == Stands::Marks && !changes_nothing {
+        if !changes_nothing {
+            self.marks_leave();
+        }
+    }
+
+    pub(super) fn marks_leave(&mut self) {
+        if self.stands == Stands::Marks {
             self.stands = Stands::Board;
             self.on_the_screen(OnScreen::WithoutMarks);
         }

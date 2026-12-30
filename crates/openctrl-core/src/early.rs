@@ -4,6 +4,7 @@ use crate::action::{Action, Position};
 use crate::ai::{Request, Step, Turn};
 use crate::command::{App, Meaning, asks_for_the_browser, understand};
 use crate::local::Local;
+use crate::projects::Work;
 use crate::safety::names_something_for_good;
 use crate::screen::{ControlId, WindowId};
 use crate::sketch::Aim;
@@ -193,7 +194,10 @@ impl Moved {
                         Aim::Picture(_) => true, // as below
                     });
             }
-            Step::Look
+            // Places in a picture, as below.
+            Step::Project(Work::Picture { .. }) => return true,
+            Step::Project(_)
+            | Step::Look
             | Step::Keep
             | Step::ReadOn(_)
             | Step::Watch(..)

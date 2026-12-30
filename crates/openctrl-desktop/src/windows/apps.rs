@@ -1,8 +1,9 @@
 //! The apps on this computer, and opening them and web pages.
 
-use super::names::{id_of_entry, opens_a_part, started_by};
+use super::names::{id_of_entry, is_from_store, opens_a_part, program_id, started_by};
 use super::show;
 use super::system::{self, Programs};
+use openctrl_core::projects::EDITORS_ON_WINDOWS;
 use openctrl_core::screen::{Running, Signal, Trouble, visible};
 use openctrl_core::{Address, App};
 use std::ffi::c_void;
@@ -244,13 +245,105 @@ pub fn load(address: &Address, then: impl FnOnce(Outcome) + Send + 'static) {
     execute(address.as_str().to_string(), then);
 }
 
+/// The code editor in which a project is shown: one that runs already, or else one that is installed.
+pub fn editor() -> Option<Running> {
+    with_com(|| {
+        let mut programs = Programs::default();
+        let windows = system::app_windows_anywhere();
+        let running: Vec<_> = windows.into_iter().map(|it| programs.of(it)).collect();
+        let runs = |id: &&str| running.iter().find(|app| app.id == *id).cloned();
+        EDITORS_ON_WINDOWS.iter().find_map(runs).or_else(|| {
+            let installed = installed_programs();
+            let is_there = |id: &&str| {
+                let app = installed.iter().find(|(app, _)| app.id == *id);
+                app.map(|(app, _)| app.clone())
+            };
+            EDITORS_ON_WINDOWS.iter().find_map(is_there)
+        })
+    })
+}
+
+/// Shows a folder where there is no editor.
+pub fn file_manager() -> Option<Running> {
+    Some(Running {
+        name: "File Explorer".into(),
+        id: SHELL.into(),
+        pid: 0,
+    })
+}
+
+/// The browser that the person chose.
+pub fn for_pages() -> Option<Running> {
+    Some(with_com(system::chosen_browser)).filter(|it| !it.id.is_empty())
+}
+
+/// What the Start menu can open, with the file of its program. Takes a moment for every app.
+fn installed_programs() -> Vec<(Running, String)> {
+    let known = list().unwrap_or_default().into_iter().filter_map(|app| {
+        let (target, arguments) = behind(app.path.to_str()?)?;
+        let id = started_by(&target, &arguments);
+        let app = Running {
+            name: app.name,
+            id,
+            pid: 0,
+        };
+        Some((app, target))
+    });
+    known.collect()
+}
+
+/// The file of this program.
+fn program_of(app: &Running) -> Option<String> {
+    let files = system::app_windows_anywhere().into_iter();
+    let mut files = files.filter_map(|it| system::program(system::app_of(it)));
+    let is_it = |file: &String| program_id(file) == app.id;
+    files
+        .find(is_it)
+        .or_else(|| system::browser_program().filter(is_it))
+        .or_else(|| {
+            let mut installed = installed_programs().into_iter().map(|(_, file)| file);
+            installed.find(is_it)
+        })
+}
+
+/// Hands a folder or a page to this app and brings it to the front.
+pub fn show_in(app: &Running, what: &Path, signal: &Signal) -> Result<(), Trouble> {
+    with_com(|| {
+        // Windows itself opens a folder, and a page for a browser from the store, which has no program that can be started.
+        let is_from_windows = app.id == SHELL || is_from_store(&app.id);
+        let program = match is_from_windows {
+            true => None,
+            false => Some(program_of(app).ok_or(Trouble::Gone)?),
+        };
+        show::in_app(&mut Programs::default(), program, what, &app.id, signal)
+    })
+}
+
+/// Only starts it. `then` runs on another thread, once the system is done.
+pub fn hand_over(
+    program: Option<String>,
+    what: &Path,
+    then: impl FnOnce(Outcome) + Send + 'static,
+) {
+    let what = what.display().to_string();
+    match program {
+        // No name of a file has a quotation mark in it.
+        Some(program) => run(program, format!("\"{what}\""), then),
+        None => execute(what, then),
+    }
+}
+
 /// Opens a page of the system's settings, such as `microphone::SETTINGS`.
 pub fn open_settings(page: &str) {
     execute(page.to_string(), |_| {});
 }
 
-/// Can take seconds, so it gets its own thread.
 fn execute(what: String, then: impl FnOnce(Outcome) + Send + 'static) {
+    run(what, String::new(), then);
+}
+
+/// Can take seconds, so it gets its own thread.
+fn run(what: String, with: String, then: impl FnOnce(Outcome) + Send + 'static) {
     std::thread::spawn(move || {
         let done = with_com(|| {
             // SAFETY: all texts live until the call returns.
@@ -259,7 +352,7 @@ fn execute(what: String, then: impl FnOnce(Outcome) + Send + 'static) {
                     None,
                     w!("open"),
                     &HSTRING::from(&what),
-                    None,
+                    &HSTRING::from(&with),
                     None,
                     SW_SHOWNORMAL,
                 )

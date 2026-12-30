@@ -18,6 +18,7 @@ use openctrl_bench::world::World;
 use openctrl_core::action::Action;
 use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
 use openctrl_core::learned::Task as Saved;
+use openctrl_core::projects::Workshop;
 use openctrl_core::safety::{Approved, Rules};
 use openctrl_core::screen::{
     Control, ControlId, Desktop, Field, Look, Role, Running, Settled, Signal, Target, Trouble,
@@ -493,6 +494,10 @@ impl Ai for Stage {
 }
 
 impl Tools for Stage {
+    fn workshop(&self) -> Option<Box<dyn Workshop>> {
+        None
+    }
+
     fn last_press(&self) -> openctrl_desktop::Press {
         openctrl_desktop::Press::Person // nobody else is there
     }

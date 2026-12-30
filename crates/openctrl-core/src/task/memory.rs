@@ -3,6 +3,7 @@
 use super::ForGood;
 use super::conversation::Partner;
 use super::earlier::{Earlier, remembered};
+use super::files::Files;
 use super::page::Seen;
 use super::read_on::LongText;
 use super::same::is_same_title;
@@ -106,6 +107,8 @@ pub struct Rest {
     pub(super) painted: Vec<Painted>,
     /// The text that was read last, if it was too long for one reply.
     pub(super) long_text: Option<LongText>,
+    /// What it knows of the software that it writes.
+    pub(super) files: Files,
     /// Texts that were read before, as hashes.
     pub(super) read: HashSet<u64>,
     /// The screen when the last turn began.
@@ -297,6 +300,7 @@ impl Rest {
             look_closer: false,
             kept: None,
             long_text: None,
+            files: Files::default(),
             read: HashSet::new(),
             before: None,
             touched: Vec::new(),

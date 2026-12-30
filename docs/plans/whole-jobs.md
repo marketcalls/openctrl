@@ -18,7 +18,7 @@ touch a key, and asked for all of it in the first release, with a benchmark. Bot
 | 7 | "Draw me how that works" | No | It could not draw on the screen itself. Part 6, built |
 | 8 | "Open my coding agent, take that folder, test these rules, and restart it if there is an error" | Partly | It could wait a minute at most. Part 3, built |
 | 9 | "Open their last report and tell me in my language whether it got better" | Partly | Of a long document only the beginning was read. Part 4, built |
-| 10 | "Build a snake game with these two faces and open it" | No | It cannot write files. Part 5 |
+| 10 | "Build a snake game with these two faces and open it" | No | It could not write files. Part 5, built |
 | 11 | "Ask Sam whether we go to the sea on Sunday, and agree on a time" | No | One order was one message. Part 8, built |
 | 12 | "Put these recordings into the video editor, line them up and make a first cut" | Partly | Never tried. Waiting for the computer. Parts 3 and 9 |
 

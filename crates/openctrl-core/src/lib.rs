@@ -19,6 +19,7 @@ pub mod moment;
 pub mod passage;
 mod pixels;
 pub mod privacy;
+pub mod projects;
 pub mod safety;
 mod scene;
 pub mod screen;

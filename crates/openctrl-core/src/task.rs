@@ -3,6 +3,7 @@
 mod computer;
 mod conversation;
 mod earlier;
+mod files;
 mod memory;
 mod no_questions;
 mod page;
@@ -41,6 +42,8 @@ mod seeing;
 #[cfg(test)]
 mod slips;
 #[cfg(test)]
+mod software;
+#[cfg(test)]
 pub(crate) mod stage;
 #[cfg(test)]
 mod tests;
@@ -49,6 +52,7 @@ use crate::Wish;
 use crate::action::Action;
 use crate::ai::{Ai, AiTrouble, Usage};
 use crate::learned::Record;
+use crate::projects::Workshop;
 use crate::safety::{Painted, Question, Told, Verdict};
 use crate::scene::Scene;
 use crate::screen::{Desktop, Place, Signal, Target, Trouble};
@@ -173,6 +177,8 @@ pub struct Worker<'a> {
     pub signal: &'a Signal,
     pub budget: Budget,
     pub computer: Computer,
+    /// Where it writes software for the person. Nothing if it cannot do that here.
+    pub workshop: Option<&'a dyn Workshop>,
 }
 
 #[derive(Debug)]

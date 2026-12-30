@@ -103,6 +103,28 @@ pub fn page(
     before.comes_up(programs, &wanted, signal)
 }
 
+/// Hands a folder or a page to an app. Without its program, Windows chooses it. `id` is the one of `names`.
+pub fn in_app(
+    programs: &mut Programs,
+    program: Option<String>,
+    what: &Path,
+    id: &str,
+    signal: &Signal,
+) -> Result<(), Trouble> {
+    let before = Before::new();
+    signal.check()?;
+    take_part();
+    let (send, answer) = channel();
+    apps::hand_over(program, what, move |outcome| drop(send.send(outcome)));
+    opened(&answer, signal)?;
+    let wanted = Wanted {
+        id,
+        entry: None,
+        any: true,
+    };
+    before.comes_up(programs, &wanted, signal)
+}
+
 /// What was open before something else opens.
 struct Before {
     windows: Vec<HWND>,

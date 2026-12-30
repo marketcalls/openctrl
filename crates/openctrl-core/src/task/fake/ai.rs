@@ -5,6 +5,7 @@ use crate::action::Action;
 use crate::address::Address;
 use crate::ai::{Ai, AiTrouble, Reply, Request, Step, Thought, Turn, Usage};
 use crate::privacy::{Masked, MaskedPicture};
+use crate::projects::Work;
 use crate::screen::{ControlId, Look, Signal};
 use crate::sketch::Sketch;
 use std::cell::{Cell, RefCell};
@@ -125,6 +126,8 @@ fn with_placeholder(mut step: Step, request: &str) -> Step {
     }
     let texts = match &mut step {
         Step::Say(text) | Step::Done(text) => vec![text],
+        Step::Project(Work::Write(_, text)) => vec![text],
+        Step::Project(Work::Change { old, new, .. }) => vec![old, new],
         Step::Ask(text, choices) => [text].into_iter().chain(choices).collect(),
         Step::Show(Sketch { marks, board }) => {
             let board = board.iter_mut().flat_map(|board| {

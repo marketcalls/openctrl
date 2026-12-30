@@ -7,11 +7,13 @@ use crate::learned::Learned;
 use crate::purse::Purse;
 use openctrl_core::ai::AiTrouble;
 use openctrl_core::learned::Task;
+use openctrl_core::projects::Workshop;
 use openctrl_core::safety::Rules;
 use openctrl_core::screen::{Desktop, Running, Signal};
 use openctrl_core::settings::{AiChoice, Settings, SpeechBy};
 use openctrl_core::task::{Budget, Report};
 use openctrl_core::{Part, Way};
+use openctrl_desktop::projects::Here;
 use openctrl_desktop::stop::{StopProof, StopWatch};
 use openctrl_desktop::{Press, apps, keys, last_press, microphone};
 use openctrl_drivers::{Connection, Provider};
@@ -80,6 +82,10 @@ impl Tools for RealTools {
 
     fn rules(&self) -> Result<Rules, Problem> {
         self.settings().map(rules).ok_or_else(unreadable)
+    }
+
+    fn workshop(&self) -> Option<Box<dyn Workshop>> {
+        Here::new().map(|here| Box::new(here) as Box<dyn Workshop>)
     }
 
     fn asks(&self) -> bool {
@@ -291,6 +297,13 @@ mod tests {
     #[cfg(target_os = "macos")]
     use openctrl_core::{App, Meaning, understand};
     use std::cell::RefCell;
+
+    /// Opens nothing and writes nothing.
+    #[test]
+    fn software_can_be_written_on_this_computer() {
+        let tools = RealTools::new(std::env::temp_dir().join("openctrl-no-settings"));
+        assert!(tools.workshop().is_some());
+    }
 
     #[test]
     #[cfg(target_os = "macos")]

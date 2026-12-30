@@ -398,6 +398,12 @@ impl MaskedPicture {
         self.kind
     }
 
+    /// What lies between two corners, in its pixels, as a PNG file. What is covered stays covered. Nothing if there is nothing
+    /// between them.
+    pub(crate) fn part(&self, from: (f32, f32), to: (f32, f32)) -> Option<Vec<u8>> {
+        picture::cut_out(self, from, to)
+    }
+
     /// Width and height in pixels.
     pub fn size(&self) -> (u32, u32) {
         self.size

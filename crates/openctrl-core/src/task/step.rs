@@ -1204,7 +1204,8 @@ const ONLY_THE_PICTURE: &str = "done. The list of controls shows no change, but 
     again.";
 const ASKS_FIRST: &str =
     "not closed yet, because it asks something first. The question is on the screen now.";
-const ADDED: &str = "not done, because the person has just added something. Read it first.";
+pub(super) const ADDED: &str =
+    "not done, because the person has just added something. Read it first.";
 const LATE: &str =
     "not done yet, because this call has taken too long. Go on with this step in a new call.";
 /// Some apps for drawings and films have a clipboard of their own, so this is no step that did not work.

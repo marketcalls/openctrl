@@ -2,6 +2,7 @@
 
 use crate::action::{Action, Click, Dial, Direction};
 use crate::ai::AiTrouble;
+use crate::projects::Work;
 use crate::screen::{Control, Field, Target, Trouble, shortened, visible};
 use crate::spoken::plain_words;
 use std::time::Duration;
@@ -63,6 +64,21 @@ pub(super) fn doing(action: &Action, target: &Target) -> String {
             _ => format!("Moving something in {}", window(target)),
         },
         Action::WaitFor(..) => format!("Waiting for {}", window(target)),
+    }
+}
+
+/// Such as "Writing game.js".
+pub(super) fn working(work: &Work) -> String {
+    let last = |file: &str| short(file.rsplit('/').next().unwrap_or(file), NAME);
+    match work {
+        Work::Write(at, _) => format!("Writing {}", last(&at.file)),
+        Work::Change { at, .. } => format!("Changing {}", last(&at.file)),
+        Work::Read(at, _) => format!("Reading {}", last(&at.file)),
+        Work::List(Some(project)) => format!("Looking into {}", short(project, NAME)),
+        Work::List(None) => "Looking for your projects".into(),
+        Work::Open(project, None) => format!("Opening {}", short(project, NAME)),
+        Work::Open(_, Some(page)) => format!("Opening {}", last(page)),
+        Work::Picture { at, .. } => format!("Saving {}", last(&at.file)),
     }
 }
 

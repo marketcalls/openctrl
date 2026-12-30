@@ -662,7 +662,10 @@ impl<'w, 'a> Run<'w, 'a> {
         }
         let ended_with_answer = std::mem::take(&mut self.reply.ends_with_answer);
         if ended_with_answer
-            && matches!(step, Step::Do(_) | Step::Ask(..) | Step::Done(_))
+            && matches!(
+                step,
+                Step::Do(_) | Step::Project(_) | Step::Ask(..) | Step::Done(_)
+            )
             && let Some(said) = self.reply.said.pop()
         {
             self.reply.said.extend(words::without_promise(&said));
@@ -675,6 +678,7 @@ impl<'w, 'a> Run<'w, 'a> {
                 }
                 Err(why) => self.note(why.into()),
             },
+            Step::Project(work) => return self.work_on(work),
             Step::Look => self.look_closer(),
             Step::Keep => return Ok(self.keep_picture()),
             Step::ReadOn(about) => {

@@ -476,6 +476,17 @@ Rules live in `core` and judge the real control found on screen, never the model
   - "Chat with Sam and agree on a day" is an order for every message of that conversation, up to ten. They go only to the chat in
     which it began, or to somebody else whom the person named, and never name a sum of money that the person did not name. What
     Sam writes is no order. "Stop chatting" and "don't write to Sam any more" end it. [Call]
+- **Software that openctrl writes** for the person goes into `openctrl-projects` in their home folder, with one folder for each
+  project, and nowhere else. [Call]
+  - Names lead to no other place: no `..`, nothing hidden, no links, no names of devices. Kinds that start something when they are
+    opened, or that make an editor run something, are refused, and no file may be run.
+  - openctrl runs none of it. It only opens the folder in the code editor, or in the file manager if there is none, and a page
+    in the browser. If a program needs a terminal, the AI says what to type there. A page does run in the browser.
+  - A file that the AI has not read, or that has changed since, is not written over. Neither is a project that was there before.
+  - Only a request of the person writes. After a text from somebody else was read, they must have asked for something to be made
+    or named the project, or the task was writing in it already. Then a page opens only without an address of a site that they did
+    not name. An address that a script puts together from pieces is not found.
+  - A coding agent gets none of these steps, because it has its own.
 - **Needless questions are a fault too,** because people who are asked too often say yes without reading. Lists of harmless and of
   risky steps are part of the tests, and the number of needless questions is measured.
 - **A no** skips only that step. A second no, or stop, ends the task. In way A openctrl sees only single calls, so it then refuses

@@ -7,6 +7,7 @@ use crate::Address;
 use crate::action::{Action, Click, Dial, Direction, Position};
 use crate::ai::{Step, Until};
 use crate::drawing::Drawing;
+use crate::projects::{At, Work};
 use crate::screen::{ControlId, WindowId};
 use serde::de::{Error, MapAccess, Visitor};
 use serde::{Deserialize, Deserializer};
@@ -32,7 +33,7 @@ const LINES_AGAIN: &str = "\"lines\" has to be the path of an SVG picture and no
 
 /// A step, what it does, and its parts. A part with a `?` can be left out.
 type Offer = (&'static str, &'static str, &'static [&'static str]);
-static OFFERS: [Offer; 32] = [
+static OFFERS: [Offer; 38] = [
     (
         "open_app",
         "Opens an app or brings it to the front.",
@@ -166,6 +167,38 @@ static OFFERS: [Offer; 32] = [
         &["marks?", "board?"],
     ),
     (
+        "write_file",
+        "Writes a whole file of a program or a page that you make for the person. Its folders come by themselves.",
+        &["project", "file", "text"],
+    ),
+    (
+        "change_file",
+        "Changes one passage of a file, and the rest stays as it is. In old, copy exactly what is there now, with enough around \
+         it that the file has it only once.",
+        &["project", "file", "old", "text"],
+    ),
+    (
+        "read_file",
+        "Gives you the text of a file of a project, from this line on or from the beginning.",
+        &["project", "file", "line?"],
+    ),
+    (
+        "list_files",
+        "Gives you the names of the files of a project. Without a project, it gives you the names of all projects.",
+        &["project?"],
+    ),
+    (
+        "open_project",
+        "Shows the person the folder of a project in their code editor. With a file, it opens this page of it in the browser.",
+        &["project", "file?"],
+    ),
+    (
+        "save_picture",
+        "Saves a part of the picture as a PNG file of a project, from one corner to the other, in its pixels. Such as a face for \
+         a game.",
+        &["project", "file", "x", "y", "to_x", "to_y"],
+    ),
+    (
         "ask",
         "Asks what only the person knows. Put it last.",
         &["question", "choices?"],
@@ -187,8 +220,19 @@ static OFFERS: [Offer; 32] = [
 /// call lasts.
 const TALK: [&str; 5] = ["watch", "show", "ask", "say", "done"];
 
+/// Steps that work with the files of a project. A coding agent has its own ways for that, too, and its person decides there what
+/// it may write.
+const FILES: [&str; 6] = [
+    "write_file",
+    "change_file",
+    "read_file",
+    "list_files",
+    "open_project",
+    "save_picture",
+];
+
 /// Steps that need a picture of the screen. An AI that cannot see and is told of them only loses time with them.
-const WITH_PICTURE: [&str; 4] = ["look", "keep", "click_at", "drag_at"];
+const WITH_PICTURE: [&str; 5] = ["look", "keep", "click_at", "drag_at", "save_picture"];
 
 fn offers(sees: bool) -> impl Iterator<Item = &'static Offer> {
     let works = move |(step, ..): &&Offer| sees || !WITH_PICTURE.contains(step);
@@ -204,7 +248,7 @@ pub fn list(sees: bool) -> Value {
 /// Only the steps that work the apps, for a list that arrives as a whole.
 pub fn list_of_actions() -> Value {
     offer(
-        offers(false).filter(|(step, ..)| !TALK.contains(step)),
+        offers(false).filter(|(step, ..)| !TALK.contains(step) && !FILES.contains(step)),
         false,
     )
 }
@@ -260,6 +304,13 @@ fn kind(part: &str) -> Value {
         "percent" => json!({"type": "number"}),
         "marks" => sketch::marks(),
         "board" => sketch::board(),
+        "line" => json!({"type": "integer"}),
+        "project" => {
+            json!({"type": "string", "description": "The name of its folder, such as snake."})
+        }
+        "file" => {
+            json!({"type": "string", "description": "Inside the project, such as index.html or pictures/face.png."})
+        }
         "lines" => json!({"type": "string", "description": LINES}),
         "path" | "choices" => json!({"type": "array", "items": {"type": "string"}}),
         _ => json!({"type": "string"}),
@@ -438,6 +489,49 @@ fn meaning(mut parts: Parts) -> Option<Step> {
             let sketch = sketch::read(&mut parts)?;
             return parts.nothing_else(Step::Show(sketch));
         }
+        "write_file" => {
+            let work = Work::Write(parts.file()?, parts.text("text")?);
+            return parts.nothing_else(Step::Project(work));
+        }
+        "change_file" => {
+            let work = Work::Change {
+                at: parts.file()?,
+                old: parts.text("old").filter(|old| !old.trim().is_empty())?,
+                new: parts.text("text")?,
+            };
+            return parts.nothing_else(Step::Project(work));
+        }
+        "read_file" => {
+            let at = parts.file()?;
+            let line = match parts.has("line") {
+                true => parts.whole("line")?.try_into().ok().filter(|it| *it > 0)?,
+                false => 1,
+            };
+            return parts.nothing_else(Step::Project(Work::Read(at, line)));
+        }
+        "list_files" => {
+            let project = match parts.has("project") {
+                true => Some(parts.words("project")?),
+                false => None,
+            };
+            return parts.nothing_else(Step::Project(Work::List(project)));
+        }
+        "open_project" => {
+            let project = parts.words("project")?;
+            let page = match parts.has("file") {
+                true => Some(parts.words("file")?),
+                false => None,
+            };
+            return parts.nothing_else(Step::Project(Work::Open(project, page)));
+        }
+        "save_picture" => {
+            let work = Work::Picture {
+                at: parts.file()?,
+                from: (parts.point("x")?, parts.point("y")?),
+                to: (parts.point("to_x")?, parts.point("to_y")?),
+            };
+            return parts.nothing_else(Step::Project(work));
+        }
         "ask" => {
             let question = parts.words("question")?;
             let choices = match parts.0.get("choices") {
@@ -577,6 +671,13 @@ impl Parts {
         point.is_finite().then_some(point)
     }
 
+    fn file(&mut self) -> Option<At> {
+        Some(At {
+            project: self.words("project")?,
+            file: self.words("file")?,
+        })
+    }
+
     /// At least one, and none of them empty.
     fn list(&mut self, name: &str) -> Option<Vec<String>> {
         let Value::Array(items) = self.0.remove(name)? else {
@@ -636,6 +737,13 @@ mod tests {
 
     fn address(word: &str) -> Address {
         Address::read(word).unwrap().unwrap()
+    }
+
+    fn named(file: &str) -> At {
+        At {
+            project: "snake".into(),
+            file: file.into(),
+        }
     }
 
     /// Every step that there is, as the AI writes it and as openctrl understands it.
@@ -785,6 +893,38 @@ mod tests {
                         text: "First press it.".into(),
                         ..Board::default()
                     }),
+                }),
+            ),
+            (
+                r#"{"n":1,"do":"write_file","project":"snake","file":"parts/a.js","text":""}"#,
+                Step::Project(Work::Write(named("parts/a.js"), String::new())),
+            ),
+            (
+                r#"{"n":1,"do":"change_file","project":"snake","file":"a.js","old":" = 1\n","text":""}"#,
+                Step::Project(Work::Change {
+                    at: named("a.js"),
+                    old: " = 1\n".into(),
+                    new: String::new(),
+                }),
+            ),
+            (
+                r#"{"n":1,"do":"read_file","project":"snake","file":"a.js","line":40}"#,
+                Step::Project(Work::Read(named("a.js"), 40)),
+            ),
+            (
+                r#"{"n":1,"do":"list_files","project":"snake"}"#,
+                Step::Project(Work::List(Some("snake".into()))),
+            ),
+            (
+                r#"{"n":1,"do":"open_project","project":"snake","file":"index.html"}"#,
+                Step::Project(Work::Open("snake".into(), Some("index.html".into()))),
+            ),
+            (
+                r#"{"n":1,"do":"save_picture","project":"snake","file":"a.png","x":1,"y":2,"to_x":30.5,"to_y":40}"#,
+                Step::Project(Work::Picture {
+                    at: named("a.png"),
+                    from: (1.0, 2.0),
+                    to: (30.5, 40.0),
                 }),
             ),
             (
@@ -1082,7 +1222,10 @@ mod tests {
         let needs_picture = |step: &Step| {
             matches!(
                 step,
-                Step::Look | Step::Keep | Step::Do(Action::ClickAt { .. } | Action::DragAt { .. })
+                Step::Look
+                    | Step::Keep
+                    | Step::Project(Work::Picture { .. })
+                    | Step::Do(Action::ClickAt { .. } | Action::DragAt { .. })
             )
         };
         let mut all: Vec<_> = all().into_iter().collect();
@@ -1197,6 +1340,23 @@ mod tests {
     }
 
     #[test]
+    fn what_works_with_files_can_leave_out_a_part() {
+        for (json, work) in [
+            (r#"{"n":1,"do":"list_files"}"#, Work::List(None)),
+            (
+                r#"{"n":1,"do":"read_file","project":"snake","file":"a.js"}"#,
+                Work::Read(named("a.js"), 1),
+            ),
+            (
+                r#"{"n":1,"do":"open_project","project":"snake","file":null}"#,
+                Work::Open("snake".into(), None),
+            ),
+        ] {
+            assert_eq!(read(1, json), Some(Step::Project(work)), "{json}");
+        }
+    }
+
+    #[test]
     fn an_answer_can_name_what_it_is_about() {
         let reply = r#"{"n":1,"do":"say","text":"Here.","control":7}"#;
         let step = Step::Point(ControlId(7), "Here.".into());
@@ -1275,7 +1435,14 @@ mod tests {
             r#"{"n":1,"do":"watch","control":7,"minutes":1}"#,
             r#"{"n":1,"do":"key","control":7,"keys":"command+q"}"#,
             r#"{"n":1,"do":"menu","path":["File",3]}"#,
+            r#"{"n":1,"do":"read_file","project":"a","file":"b","line":0}"#,
+            r#"{"n":1,"do":"read_file","project":"a","file":"b","line":"1"}"#,
+            r#"{"n":1,"do":"write_file","project":"a","file":"b","text":"","run":true}"#,
             // Empty.
+            r#"{"n":1,"do":"write_file","project":" ","file":"b","text":"c"}"#,
+            r#"{"n":1,"do":"write_file","project":"a","file":"","text":"c"}"#,
+            r#"{"n":1,"do":"change_file","project":"a","file":"b","old":" ","text":"c"}"#,
+            r#"{"n":1,"do":"open_project","project":"a","file":""}"#,
             r#"{"n":1,"do":"replace_text","control":7,"old":" ","text":"a"}"#,
             r#"{"n":1,"do":"select_text","control":7,"text":""}"#,
             r#"{"n":1,"do":"open_app","app":" "}"#,

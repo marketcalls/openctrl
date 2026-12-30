@@ -43,7 +43,7 @@ fn painted(shade: u8) -> Picture {
 }
 
 /// White, but for this place.
-fn with_black(black: Place) -> Picture {
+pub(super) fn with_black(black: Place) -> Picture {
     let is_in = |at: usize| black.has((at % 200) as f32 / 2.0, (at / 200) as f32 / 2.0);
     let shade = |at| if is_in(at) { 0 } else { 255 };
     from(&(0..200 * 240).map(shade).collect::<Vec<_>>())
@@ -80,7 +80,7 @@ fn word(text: &str, x: f32, y: f32, width: f32) -> Word {
 }
 
 /// With an AI that understands pictures.
-fn seeing<const N: usize>(panes: Vec<Pane>, replies: [Says; N]) -> Stage {
+pub(super) fn seeing<const N: usize>(panes: Vec<Pane>, replies: [Says; N]) -> Stage {
     let stage = stage(panes, replies);
     stage.ai.sees.set(true);
     let mut world = stage.world.borrow_mut();
