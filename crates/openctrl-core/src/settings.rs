@@ -1,5 +1,6 @@
 //! What a person can set, and how it is kept in a file.
 
+use crate::ai::Thought;
 use crate::hold::HoldKey;
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -17,6 +18,8 @@ pub struct Settings {
     pub ai: Option<AiChoice>,
     /// The ones before it, the last one first. Going back to one needs no choosing.
     pub ais_before: Vec<AiChoice>,
+    /// How long the AI thinks for each request. Nothing means that openctrl decides.
+    pub thinks: Option<Thought>,
     /// In cents. openctrl asks before a day costs more. Nothing means no limit.
     pub daily_limit: Option<u32>,
     /// Before openctrl sends, deletes or buys something, and where it is not certain. Otherwise the person's words are the yes to
@@ -134,6 +137,7 @@ impl Default for Settings {
             appearance: Appearance::default(),
             ai: None,
             ais_before: Vec::new(),
+            thinks: None,
             daily_limit: Some(500),
             asks: true,
             hides_from_others: true,
@@ -169,6 +173,7 @@ impl Settings {
             appearance: file.take("appearance", first.appearance),
             ai: file.take("ai", first.ai),
             ais_before: file.take("ais_before", first.ais_before),
+            thinks: file.take("thinks", first.thinks),
             daily_limit: file.take("daily_limit", first.daily_limit),
             asks: file.take("asks", first.asks),
             hides_from_others: file.take("hides_from_others", first.hides_from_others),

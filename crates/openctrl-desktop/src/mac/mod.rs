@@ -113,8 +113,8 @@ struct Front {
     element: Element,
     window: Option<(Element, Window)>,
     focus: Option<Element>,
-    /// That belong to the app and not to a window, such as after a right click.
-    menus: Vec<Element>,
+    /// What belongs to the app and not to a window, such as the menu after a right click.
+    over: Vec<Element>,
 }
 
 impl Mac {
@@ -162,9 +162,10 @@ impl Mac {
             }
             None => None,
         };
+        let focus = focus(&element)?;
         Ok(Front {
-            focus: focus(&element)?,
-            menus: menus(&element),
+            over: over_windows(&element, focus.as_ref()),
+            focus,
             app,
             element,
             window,
@@ -175,7 +176,7 @@ impl Mac {
         let limits = || Limits::new(LOOK, MOST_NODES, false);
         let focus = front.focus.as_ref();
         Ok(read_steadily(|| {
-            read::read_all(window, &front.menus, focus, &limits())
+            read::read_all(window, &front.over, focus, &limits())
         })?)
     }
 
@@ -436,10 +437,15 @@ fn focus(app: &Element) -> Result<Option<Element>, Failed> {
     Ok(app.ask("AXFocusedUIElement")?.and_then(Value::one))
 }
 
-/// The menus that are open beside the windows. The menu bar is not one of them.
-fn menus(app: &Element) -> Vec<Element> {
+/// What lies over the windows without being in one: menus that are open, though not the menu bar, and the field with the
+/// keyboard, such as the one in which a file gets another name.
+fn over_windows(app: &Element, focus: Option<&Element>) -> Vec<Element> {
     let mut children = app.many("AXChildren");
-    children.retain(|it| it.text("AXRole").as_deref() == Some("AXMenu"));
+    children.retain(|it| match it.text("AXRole").as_deref() {
+        Some("AXMenu") => true,
+        Some("AXTextField" | "AXTextArea" | "AXComboBox") => focus == Some(it),
+        _ => false,
+    });
     children
 }
 

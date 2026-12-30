@@ -48,11 +48,14 @@ fn sent(speaks: Speaks, request: &Request, picture: Option<&[u8]>) -> Value {
 #[test]
 fn a_harder_task_gets_more_thought_where_the_service_knows_that() {
     let levels = [
-        (Thought::Little, "low", 16_000),
-        (Thought::More, "medium", 32_000),
-        (Thought::Much, "high", 32_000),
+        (Thought::Little, "low", 16_000, 16_000),
+        (Thought::More, "medium", 32_000, 16_000),
+        (Thought::Much, "high", 32_000, 16_000),
+        // What it thinks counts as well.
+        (Thought::VeryMuch, "xhigh", 64_000, 32_000),
+        (Thought::Most, "max", 64_000, 32_000),
     ];
-    for (thought, level, most) in levels {
+    for (thought, level, most, most_there) in levels {
         let request = Request {
             thought,
             ..second_round()
@@ -63,12 +66,53 @@ fn a_harder_task_gets_more_thought_where_the_service_knows_that() {
         let openai = sent(Speaks::OpenAi, &request, None);
         assert_eq!(openai["reasoning"]["effort"], level);
         // There the whole number counts against the limit for a minute, also if it is not used.
-        assert_eq!(openai["max_output_tokens"], 16_000);
+        assert_eq!(openai["max_output_tokens"], most_there);
         for other in [Speaks::OpenRouter, Speaks::Common] {
             let json = sent(other, &request, None).to_string();
             assert!(!json.contains("effort"), "{json}");
         }
     }
+}
+
+/// Otherwise the service would take its own, which can be less than the person wanted.
+#[test]
+fn a_model_without_a_level_gets_the_nearest_one() {
+    let level = |speaks, model: &str, thought| {
+        let server = Server::new([Answer::stream(&words(speaks, &["Yes."], End::Finished))]);
+        let provider = connection(speaks, &server).provider().clone();
+        let request = Request {
+            thought,
+            ..second_round()
+        };
+        let signal = Signal::default();
+        let mut each = |_| ControlFlow::Continue(());
+        let connection = Connection::new(provider, KEY, model);
+        connection.ask(&request, &signal, &mut each).unwrap();
+        let body = server.seen()[0].json();
+        let level = match speaks {
+            Speaks::Anthropic => &body["output_config"]["effort"],
+            _ => &body["reasoning"]["effort"],
+        };
+        level.as_str().map(String::from)
+    };
+    let known = |level: &str| Some(level.to_string());
+    let older = "claude-opus-4-6";
+    assert_eq!(
+        level(Speaks::Anthropic, older, Thought::VeryMuch),
+        known("high")
+    );
+    assert_eq!(level(Speaks::Anthropic, older, Thought::Most), known("max"));
+    assert_eq!(
+        level(Speaks::Anthropic, "claude-haiku-4-5", Thought::Most),
+        None
+    );
+    assert_eq!(
+        level(Speaks::OpenAi, "gpt-5.2", Thought::Most),
+        known("xhigh")
+    );
+    // Nobody knows what a new one takes.
+    let new = "claude-new-9";
+    assert_eq!(level(Speaks::Anthropic, new, Thought::Most), known("max"));
 }
 
 /// A model that counts on has lost a whole round for it. Its reply also has to come back to it as what it was.

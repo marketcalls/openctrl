@@ -1,6 +1,7 @@
 //! One way to an AI: a service, a key and a model.
 
 use crate::bill::{self, Bill};
+use crate::level;
 use crate::network::{Line, Network};
 use crate::provider::{Prices, Provider, Speaks};
 use crate::reading::{News, Reading};
@@ -120,11 +121,11 @@ impl Connection {
         self.bills.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn model(&self, provider: &Provider, line: Line) -> DynModel<Completion> {
+    fn model(&self, provider: &Provider, line: Line, silence: Duration) -> DynModel<Completion> {
         let address = provider.address.as_str().trim_end_matches('/');
         let key = self.key.as_str();
         let model = self.model.as_str();
-        let silence = Some(self.silence);
+        let silence = Some(silence);
         match provider.speaks {
             Speaks::Anthropic => {
                 let service = AnthropicConfig::new(key)
@@ -174,7 +175,8 @@ impl Connection {
         self.bills().push(aside.bill.clone());
         let provider = self.provider();
         let line = network.line(provider.is_local(), aside.bill.clone());
-        let model = self.model(&provider, line.clone());
+        let silence = level::silence(&request, self.silence);
+        let model = self.model(&provider, line.clone(), silence);
         let (pieces, _listener) = send(network, model, request, aside, signal.clone());
         let reading = &mut so_far.reading;
         loop {
@@ -237,6 +239,7 @@ impl Connection {
         let in_turn = speaks == Speaks::Common && !self.wants_thinking;
         let plain = talk::request(request, speaks, in_turn, self.sees())
             .ok_or_else(|| Failure::last(AiTrouble::Other("Nothing was asked.".into())))?;
+        let plain = level::fitting(plain, speaks, &self.model);
         self.check_key().map_err(Failure::last)?;
         let mut ready = plain.clone();
         let mut with_thinking = self.wants_thinking

@@ -2,6 +2,7 @@
 
 use super::*;
 use gpui::{App, ClipboardItem};
+use openctrl_core::ai::Thought;
 
 /// In cents.
 const LIMITS: [u32; 6] = [100, 200, 500, 1000, 2000, 5000];
@@ -14,6 +15,11 @@ pub(super) fn limits(now: Option<u32>) -> Vec<Option<u32>> {
         limits.sort();
     }
     limits.into_iter().map(Some).chain([None]).collect()
+}
+
+/// What can be chosen for how long the AI thinks, in the order of the list.
+pub(super) fn efforts() -> impl Iterator<Item = Option<Thought>> {
+    [None].into_iter().chain(Thought::ALL.map(Some))
 }
 
 fn dollars(cents: u32) -> String {
@@ -29,6 +35,30 @@ impl SettingsWindow {
         let names = limits.into_iter().map(name).collect();
         self.limit
             .update(cx, |limit, cx| limit.set_options(names, chosen, cx));
+    }
+
+    pub(super) fn show_effort(&self, cx: &mut Context<Self>) {
+        let now = self.preferences.read(cx).settings().thinks;
+        let chosen = efforts().position(|effort| effort == now);
+        let name = |effort: Option<Thought>| effort.map_or("Automatic", Thought::name).into();
+        let names = efforts().map(name).collect();
+        self.effort
+            .update(cx, |effort, cx| effort.set_options(names, chosen, cx));
+    }
+
+    pub(super) fn about_effort(&self, cx: &App) -> &'static str {
+        let preferences = self.preferences.read(cx);
+        if !preferences.lets_choose_effort() {
+            return "This AI doesn’t let openctrl choose how long it thinks.";
+        }
+        match preferences.settings().thinks {
+            None => {
+                "How long the AI thinks. openctrl decides: little for a few presses, more when a task is hard."
+            }
+            Some(_) => {
+                "How long the AI thinks before every step. More makes it slower, and uses more of your plan or money."
+            }
+        }
     }
 
     pub(super) fn about_limit(&self, cx: &App) -> String {
@@ -64,6 +94,12 @@ impl SettingsWindow {
             .flex_col()
             .child(heading("When you ask in openctrl", theme))
             .child(self.ai.clone())
+            .child(div().border_t_1().border_color(theme.line).child(row(
+                "Effort",
+                self.about_effort(cx),
+                theme,
+                self.effort.clone(),
+            )))
             .child(div().border_t_1().border_color(theme.line).child(row(
                 "Daily limit",
                 self.about_limit(cx),

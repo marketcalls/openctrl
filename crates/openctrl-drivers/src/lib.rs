@@ -7,6 +7,7 @@ use tracing::level_filters::STATIC_MAX_LEVEL;
 
 mod bill;
 mod connection;
+mod level;
 mod list;
 mod listed;
 mod network;

@@ -1,5 +1,6 @@
 //! The services that a person can choose, and their models. All of it is data, so that Settings can show it.
 
+use crate::level;
 use crate::listed::Listed;
 use crate::network::Network;
 use openctrl_core::ai::{AiTrouble, Usage};
@@ -308,6 +309,11 @@ impl Provider {
     /// If not, everything seems to cost nothing, and no limit can hold.
     pub fn tells_cost(&self, model: &str) -> bool {
         self.speaks == Speaks::OpenRouter || self.is_local() || self.prices(model).is_some()
+    }
+
+    /// Whether it makes a difference how long the person wants this model to think.
+    pub fn lets_choose_effort(&self, model: &str) -> bool {
+        level::can_be_chosen(self.speaks, model)
     }
 
     /// Whether it takes back what the AI thought. DeepSeek refuses requests without it. Of the others that share its format,

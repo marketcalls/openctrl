@@ -838,6 +838,29 @@ fn a_service_that_falls_silent_is_not_waited_for_forever() {
     }
 }
 
+/// Its reply would be lost, and it has to be paid for.
+#[test]
+fn a_service_that_thinks_for_long_is_waited_for() {
+    let short = Duration::from_millis(150);
+    for (thought, comes) in [
+        (Thought::Much, false),
+        (Thought::VeryMuch, true),
+        (Thought::Most, true),
+    ] {
+        let reply = Answer::stream(&words(Speaks::Anthropic, &["Yes."], End::Finished));
+        let server = Server::new([reply.after(short * 3)]);
+        let connection = connection(Speaks::Anthropic, &server).silent_for(short);
+        let request = Request {
+            thought,
+            ..request()
+        };
+        let end = connection.ask(&request, &Signal::default(), &mut |_| {
+            ControlFlow::Continue(())
+        });
+        assert_eq!(end.is_ok(), comes, "{thought:?}: {end:?}");
+    }
+}
+
 /// It was reached, but perhaps the wireless network was gone before it could answer. The task waits as for a lost connection.
 #[test]
 fn a_silent_service_gets_the_patience_of_a_lost_connection() {

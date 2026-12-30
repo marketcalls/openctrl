@@ -1,7 +1,7 @@
 //! Agents that carry out a task in their own loop. They are made up, but they reach the tool of openctrl in the real way. The last
 //! test is with the real ones, and nobody runs it by accident.
 
-use super::acp::{Session, offered};
+use super::acp::{self, Session, offered};
 use super::pool::{How, Pool, Running, Wire};
 use super::tool::{self, Tool};
 use super::words::{Part, rules};
@@ -1340,4 +1340,49 @@ fn all_below(folder: &Path) -> Vec<PathBuf> {
         all.push(path);
     }
     all
+}
+
+/// Not every model has all of them.
+#[test]
+fn the_nearest_level_is_chosen_that_the_model_has() {
+    let options = choices(AgentKind::Antigravity);
+    for (thought, level) in [
+        (Thought::Little, "low"),
+        (Thought::More, "low"),
+        (Thought::Much, "high"),
+        (Thought::Most, "high"),
+    ] {
+        let chosen = acp::thinks(&options, thought);
+        assert_eq!(chosen, Some(("depth".into(), level.into())), "{thought:?}");
+    }
+    assert_eq!(
+        acp::thinks(&choices(AgentKind::OpenCode), Thought::Most),
+        None
+    );
+}
+
+#[test]
+fn whoever_thinks_the_longest_may_be_silent_for_longer() {
+    let usual = Duration::from_secs(1);
+    assert_eq!(silence(Thought::Much, usual), usual);
+    assert_eq!(silence(Thought::VeryMuch, usual), LONG_SILENCE);
+    assert_eq!(silence(Thought::Most, usual), LONG_SILENCE);
+}
+
+#[test]
+fn an_agent_that_leads_and_thinks_for_long_is_waited_for() {
+    for (thought, comes) in [(Thought::Much, false), (Thought::Most, true)] {
+        let (mut agent, _) = playing(AgentKind::Antigravity, |_, mut acts| {
+            acts.task();
+            thread::sleep(Duration::from_millis(400));
+            acts.calls(json!([{"do": "press", "control": 7}]));
+        });
+        agent.silence = Duration::from_millis(150);
+        let request = Request {
+            thought,
+            ..request()
+        };
+        let (_, end) = ask(&agent, &request);
+        assert_eq!(end.is_ok(), comes, "{thought:?}: {end:?}");
+    }
 }

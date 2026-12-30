@@ -1508,7 +1508,7 @@ pub mod tests {
     use futures::StreamExt;
     use futures::executor::block_on;
     use openctrl_core::It;
-    use openctrl_core::ai::Step as AiStep;
+    use openctrl_core::ai::{Step as AiStep, Thought};
     use openctrl_core::sketch::{Board, OnScreen, Sketch};
     use std::path::PathBuf;
 
@@ -3793,6 +3793,23 @@ pub mod tests {
         desk.then("use Claude Code to write a letter");
         assert!(matches!(desk.next(), Scene::Problem { .. }));
         assert_eq!(tools.0.thinks_with.lock().unwrap().len(), 3);
+    }
+
+    /// From the next task on, and also if the AI begins while the person still speaks.
+    #[test]
+    fn the_effort_is_chosen_by_voice() {
+        let tools = FakeTools::default();
+        let mut desk = Desk::with(tools.clone(), "Set the effort to extra high.");
+        assert_eq!(desk.answer(), "The effort is another one now");
+        assert_eq!(*tools.0.asked.lock().unwrap(), 0, "this needs no AI");
+        desk.then("tell me about the window");
+        let _ = desk.next();
+        desk.then("set the effort to automatic");
+        assert_eq!(desk.answer(), "The effort is another one now");
+        desk.then("tell me about the window");
+        let _ = desk.next();
+        let thought = tools.0.thought.lock().unwrap().clone();
+        assert_eq!(thought, [Thought::VeryMuch, Thought::Little]);
     }
 
     #[test]

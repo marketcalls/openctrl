@@ -6,7 +6,7 @@ use crate::ending::{self, Problem, problem};
 use crate::face::{Face, Meant};
 use crate::services::AboutAi;
 use openctrl_core::action::{Action, Dial};
-use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
+use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Thought, Usage};
 use openctrl_core::hearing::Hears;
 use openctrl_core::learned::{Played, Player, Task};
 use openctrl_core::local::{Local, says_it_is_brighter, speaks_of_a_photo};
@@ -37,14 +37,15 @@ fn system() -> Option<System> {
     }
 }
 
-pub fn computer(itself: String) -> Computer {
+pub fn computer(tools: &dyn Tools) -> Computer {
     // Without the name of the time zone, which would tell where the person lives.
     let now = jiff::Zoned::now().strftime("%A, %-d %B %Y, %H:%M (UTC%:z)");
     let today = now.to_string();
     Computer {
         system: system(),
         today,
-        itself,
+        itself: tools.about_itself(),
+        thinks: tools.thinks(),
     }
 }
 
@@ -85,6 +86,10 @@ pub trait Tools: Send + Sync + 'static {
     fn about_itself(&self) -> String;
     /// Which AI openctrl uses, in words for the person.
     fn which_ai(&self) -> String;
+    /// How long the AI thinks for each request, if the person wants to decide that.
+    fn thinks(&self) -> Option<Thought>;
+    /// So long from now on. Says how that went.
+    fn think(&self, effort: Option<Thought>) -> Result<String, Problem>;
     /// Uses this AI from now on, by its name. Says how that went. Blocks for a moment, because the AI has to answer first.
     fn think_with(&self, name: &str) -> Result<String, Problem>;
     /// Adds it to what was spent today. Less than nothing takes something back.
@@ -442,7 +447,7 @@ impl Job {
             self.rest.hides_like(draft.mark.clone());
         }
         let known = draft.as_ref().and_then(Draft::computer);
-        let computer = known.unwrap_or_else(|| computer(tools.about_itself()));
+        let computer = known.unwrap_or_else(|| computer(&*tools));
         let words = self.fresh.as_ref().map(|wish| wish.words.as_str());
         let ai = Ahead::new(ai, draft, words.unwrap_or_default());
         let meter = Meter::new(&ai, tools, self.counted);
@@ -528,6 +533,7 @@ impl Job {
             let outcome = match about {
                 AboutAi::Use(name) => Outcome::Done(tools.think_with(name)?),
                 AboutAi::Which => Outcome::Said(tools.which_ai()),
+                AboutAi::Think(effort) => Outcome::Done(tools.think(*effort)?),
             };
             return Ok(Some(self.over(outcome, tools)));
         }
@@ -1110,6 +1116,10 @@ pub mod tests {
         pub no_ai: Mutex<bool>,
         /// The AIs that the person wanted.
         pub thinks_with: Mutex<Vec<String>>,
+        /// How long the AI should think.
+        pub thinks: Mutex<Option<Thought>>,
+        /// How long it could think for each request.
+        pub thought: Mutex<Vec<Thought>>,
         /// The apps that use a microphone.
         pub call: Mutex<Option<Vec<String>>>,
         /// The first turn and the first look of each request to the AI.
@@ -1252,6 +1262,15 @@ pub mod tests {
             "I think with a fake".into()
         }
 
+        fn thinks(&self) -> Option<Thought> {
+            *self.0.thinks.lock().unwrap()
+        }
+
+        fn think(&self, effort: Option<Thought>) -> Result<String, Problem> {
+            *self.0.thinks.lock().unwrap() = effort;
+            Ok("The effort is another one now".into())
+        }
+
         fn think_with(&self, name: &str) -> Result<String, Problem> {
             if name == "OpenAI" {
                 return Err(problem("There is no key for OpenAI yet", "", None));
@@ -1356,6 +1375,7 @@ pub mod tests {
             });
             *self.0.said.lock().unwrap() = said.collect::<Vec<_>>().join("\n\n");
             *self.0.asked.lock().unwrap() += 1;
+            self.0.thought.lock().unwrap().push(request.thought);
             self.0.day.lock().unwrap().push(self.day());
             drop(self.0.thinking.lock());
             if signal.check() == Err(Trouble::Stopped) {

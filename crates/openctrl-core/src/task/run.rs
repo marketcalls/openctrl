@@ -539,7 +539,7 @@ impl<'w, 'a> Run<'w, 'a> {
             turns: self.memory.talk.clone(),
             picture: self.picture.clone(),
             kept: self.memory.kept.clone().filter(|_| self.worker.ai.sees()),
-            thought: self.memory.thought(),
+            thought: (self.worker.computer.thinks).unwrap_or_else(|| self.memory.thought()),
             hears: self.worker.hears.is_some(),
         };
         let mut tried = false;

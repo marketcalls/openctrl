@@ -29,12 +29,48 @@ pub struct Request {
 }
 
 /// How long the AI may think before it answers. A better answer comes later.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(
+    Clone,
+    Copy,
+    Debug,
+    Default,
+    PartialEq,
+    Eq,
+    PartialOrd,
+    Ord,
+    serde::Serialize,
+    serde::Deserialize,
+)]
+#[serde(rename_all = "snake_case")]
 pub enum Thought {
     #[default]
     Little,
     More,
     Much,
+    /// Only if the person wants it.
+    VeryMuch,
+    Most,
+}
+
+impl Thought {
+    pub const ALL: [Thought; 5] = [
+        Thought::Little,
+        Thought::More,
+        Thought::Much,
+        Thought::VeryMuch,
+        Thought::Most,
+    ];
+
+    /// For the person, in the words that the makers of the models use.
+    pub fn name(self) -> &'static str {
+        match self {
+            Thought::Little => "Low",
+            Thought::More => "Medium",
+            Thought::Much => "High",
+            Thought::VeryMuch => "Extra high",
+            Thought::Most => "Max",
+        }
+    }
 }
 
 #[derive(Clone, Debug)]

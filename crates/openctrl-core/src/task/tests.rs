@@ -101,6 +101,7 @@ fn the_ai_knows_the_computer_and_the_day() {
         system: Some(System::Windows),
         today: "Tuesday, 29 December 2026".into(),
         itself: "You are the model small.".into(),
+        ..Computer::default()
     };
     stage.play("light and next");
     let first = stage.told_ai(0);

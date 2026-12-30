@@ -8,7 +8,7 @@ use crate::learned::Learned;
 use crate::models::Models;
 use crate::purse::Purse;
 use crate::services;
-use openctrl_core::ai::AiTrouble;
+use openctrl_core::ai::{AiTrouble, Thought};
 use openctrl_core::hearing::Hears;
 use openctrl_core::learned::Task;
 use openctrl_core::projects::Workshop;
@@ -149,7 +149,20 @@ impl Tools for RealTools {
     }
 
     fn which_ai(&self) -> String {
-        which_ai(self.settings().unwrap_or_default().ai.as_ref())
+        which_ai(&self.settings().unwrap_or_default())
+    }
+
+    fn thinks(&self) -> Option<Thought> {
+        self.settings()?.thinks
+    }
+
+    fn think(&self, effort: Option<Thought>) -> Result<String, Problem> {
+        let settings = self.settings().ok_or_else(unreadable)?;
+        home::think(&self.folder, effort).map_err(|error| {
+            let why = format!("Your settings could not be saved: {error}.");
+            problem("I can’t change the effort", &why, None)
+        })?;
+        Ok(thinks_so_long(effort, settings.ai.as_ref()))
     }
 
     fn think_with(&self, name: &str) -> Result<String, Problem> {
@@ -331,14 +344,27 @@ fn no_way(why: &str) -> Problem {
     problem("I can’t reach your AI", why, fix)
 }
 
-fn which_ai(choice: Option<&AiChoice>) -> String {
-    let Some(choice) = choice else {
+fn thinks_so_long(effort: Option<Thought>, choice: Option<&AiChoice>) -> String {
+    match (effort, choice) {
+        (None, _) => "I decide the effort myself now".into(),
+        (Some(_), Some(ai)) if !home::lets_choose_effort(ai) => {
+            format!(
+                "Kept, but {} doesn\u{2019}t let me choose the effort",
+                ai.provider
+            )
+        }
+        (Some(effort), _) => format!("The effort is {} now", effort.name().to_lowercase()),
+    }
+}
+
+fn which_ai(settings: &Settings) -> String {
+    let Some(choice) = &settings.ai else {
         return "I have no AI yet. If you have Claude Code, Codex, Antigravity or OpenCode, say for example \u{201c}use Claude \
                 Code\u{201d}. For any other AI, enter its key in the settings."
             .into();
     };
     let (provider, model) = (&choice.provider, &choice.model);
-    match own_agent(Some(choice)) {
+    let which = match own_agent(Some(choice)) {
         Some((kind, _)) if kind.is_on_a_plan() => {
             format!("I think with {provider}, on the plan that you have. The model is {model}.")
         }
@@ -346,6 +372,11 @@ fn which_ai(choice: Option<&AiChoice>) -> String {
             "I think with {provider}, and with the services that you connected there. The model is {model}."
         ),
         None => format!("I think with {provider}. The model is {model}."),
+    };
+    match settings.thinks {
+        _ if !home::lets_choose_effort(choice) => which,
+        Some(effort) => format!("{which} The effort is {}.", effort.name().to_lowercase()),
+        None => format!("{which} I decide the effort myself."),
     }
 }
 
@@ -456,6 +487,18 @@ mod tests {
     fn software_can_be_written_on_this_computer() {
         let tools = RealTools::new(std::env::temp_dir().join("openctrl-no-settings"));
         assert!(tools.workshop().is_some());
+    }
+
+    #[test]
+    fn the_effort_is_kept_for_the_next_task() {
+        let own = format!("openctrl-test-{}-tools-effort", std::process::id());
+        let folder = std::env::temp_dir().join(own);
+        let tools = RealTools::new(folder.join("openctrl"));
+        assert_eq!(tools.thinks(), None);
+        assert!(tools.think(Some(Thought::Most)).is_ok());
+        let kept = tools.thinks();
+        let _ = std::fs::remove_dir_all(&folder);
+        assert_eq!(kept, Some(Thought::Most));
     }
 
     /// Only looks at what is there.
@@ -612,20 +655,49 @@ mod tests {
 
     #[test]
     fn it_says_which_ai_it_uses() {
-        let own = which_ai(Some(&choice("Claude Code", None)));
+        let says = |ai, thinks| {
+            which_ai(&Settings {
+                ai,
+                thinks,
+                ..Settings::default()
+            })
+        };
+        let own = says(Some(choice("Claude Code", None)), None);
         assert_eq!(
             own,
-            "I think with Claude Code, on the plan that you have. The model is small."
+            "I think with Claude Code, on the plan that you have. The model is small. I decide the effort myself."
         );
         // Whether a plan pays there, only the person knows.
-        let connected = which_ai(Some(&choice("OpenCode", None)));
+        let connected = says(Some(choice("OpenCode", None)), Some(Thought::Most));
         assert_eq!(
             connected,
-            "I think with OpenCode, and with the services that you connected there. The model is small."
+            "I think with OpenCode, and with the services that you connected there. The model is small. The effort is max."
         );
-        let paid = which_ai(Some(&choice("Anthropic", None)));
-        assert_eq!(paid, "I think with Anthropic. The model is small.");
-        assert!(which_ai(None).contains("say for example \u{201c}use Claude Code\u{201d}"));
+        let paid = says(Some(choice("Anthropic", None)), Some(Thought::VeryMuch));
+        assert_eq!(
+            paid,
+            "I think with Anthropic. The model is small. The effort is extra high."
+        );
+        let fixed = says(Some(choice("OpenRouter", None)), Some(Thought::Most));
+        assert_eq!(fixed, "I think with OpenRouter. The model is small.");
+        assert!(says(None, None).contains("say for example \u{201c}use Claude Code\u{201d}"));
+    }
+
+    #[test]
+    fn it_says_how_long_it_thinks_from_now_on() {
+        let (own, fixed) = (choice("Claude Code", None), choice("OpenRouter", None));
+        for (effort, ai, says) in [
+            (Some(Thought::Much), Some(&own), "The effort is high now"),
+            (Some(Thought::Little), None, "The effort is low now"),
+            (None, Some(&fixed), "I decide the effort myself now"),
+            (
+                Some(Thought::Much),
+                Some(&fixed),
+                "Kept, but OpenRouter doesn\u{2019}t let me choose the effort",
+            ),
+        ] {
+            assert_eq!(thinks_so_long(effort, ai), says);
+        }
     }
 
     #[test]

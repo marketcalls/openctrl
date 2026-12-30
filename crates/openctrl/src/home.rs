@@ -4,6 +4,7 @@ use crate::learned::Learned;
 use crate::purse::Purse;
 use crate::services::{self, LastAgent, Store};
 use crate::speech_page::{self, SpeechPage};
+use openctrl_core::ai::Thought;
 use openctrl_core::settings::{AiChoice, Settings};
 use openctrl_desktop::permissions;
 use openctrl_drivers::{AgentKind, Provider};
@@ -159,6 +160,14 @@ pub fn think_with(folder: &Path, ai: AiChoice) -> io::Result<()> {
     write(folder, &settings)
 }
 
+/// How long the AI thinks from now on. Nothing means that openctrl decides.
+pub fn think(folder: &Path, effort: Option<Thought>) -> io::Result<()> {
+    let unreadable = || io::Error::other("the settings cannot be read");
+    let mut settings = look(folder).ok_or_else(unreadable)?;
+    settings.thinks = effort;
+    write(folder, &settings)
+}
+
 fn write(folder: &Path, settings: &Settings) -> io::Result<()> {
     replace(&folder.join(FILE), &settings.write())
 }
@@ -294,6 +303,10 @@ impl<C: Computer> Home for FileHome<C> {
         costs(ai)
     }
 
+    fn lets_choose_effort(&self, ai: &AiChoice) -> bool {
+        lets_choose_effort(ai)
+    }
+
     fn saved_tasks(&self) -> Vec<SavedTask> {
         Learned::new(&self.folder).list()
     }
@@ -368,17 +381,28 @@ fn place_of_keys() -> Option<usize> {
 }
 
 /// Of a service that openctrl does not know, nobody can say it either.
+/// An agent may have models without this choice, but nobody knows that before it is started.
+pub fn lets_choose_effort(ai: &AiChoice) -> bool {
+    if services::agent(&ai.provider, ai.address.as_deref()).is_some() {
+        return true;
+    }
+    provider(ai).is_some_and(|provider| provider.lets_choose_effort(&ai.model))
+}
+
+fn provider(ai: &AiChoice) -> Option<Provider> {
+    match &ai.address {
+        Some(address) => Provider::at(address).ok(),
+        None => Provider::known(&ai.provider),
+    }
+}
+
 fn costs(ai: &AiChoice) -> Costs {
     match services::agent(&ai.provider, ai.address.as_deref()) {
         Some(kind) if kind.is_on_a_plan() => return Costs::InPlan,
         Some(_) => return Costs::Unknown,
         None => {}
     }
-    let provider = match &ai.address {
-        Some(address) => Provider::at(address).ok(),
-        None => Provider::known(&ai.provider),
-    };
-    match provider.is_some_and(|provider| provider.tells_cost(&ai.model)) {
+    match provider(ai).is_some_and(|provider| provider.tells_cost(&ai.model)) {
         true => Costs::Known,
         false => Costs::Unknown,
     }
@@ -511,6 +535,40 @@ mod tests {
         // What cannot be read is not replaced.
         fs::write(folder.0.join(FILE), "{ broken").unwrap();
         assert!(think_with(&folder.0, ai("Two")).is_err());
+    }
+
+    #[test]
+    fn the_effort_that_was_chosen_by_voice_is_kept_with_everything_else() {
+        let folder = Folder::new("effort");
+        write(&folder.0, &dark()).unwrap();
+        for effort in [Some(Thought::Most), None] {
+            think(&folder.0, effort).unwrap();
+            let wanted = Settings {
+                thinks: effort,
+                ..dark()
+            };
+            assert_eq!(read(&folder.0), (wanted, None));
+        }
+        fs::write(folder.0.join(FILE), "{ broken").unwrap();
+        assert!(think(&folder.0, None).is_err());
+    }
+
+    #[test]
+    fn it_is_known_which_ais_take_an_effort() {
+        for (provider, model, takes) in [
+            ("Claude Code", "sonnet", true),
+            ("Codex", "small", true),
+            ("Anthropic", "claude-haiku-5-5", true),
+            ("OpenRouter", "maker/model", false),
+            ("Nobody", "small", false),
+        ] {
+            let ai = AiChoice {
+                provider: provider.into(),
+                address: None,
+                model: model.into(),
+            };
+            assert_eq!(lets_choose_effort(&ai), takes, "{provider}");
+        }
     }
 
     #[test]

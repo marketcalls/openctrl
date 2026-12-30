@@ -85,6 +85,62 @@ fn a_key_for_a_selected_picture_of_a_file_goes_to_its_list() {
     assert_eq!(desk.run(&look, copy), Ok(None));
 }
 
+/// The file manager puts the field for a new name over its window, and only the app itself knows it.
+#[test]
+fn a_field_over_the_window_that_has_the_keyboard_can_be_used() {
+    let (mut desk, all) = Desk::new("AXList Files\n  AXImage letter.txt\n  AXImage photo.png");
+    let over = fake::draw(&desk.app.app, "AXTextField =letter.txt\nAXTextField Other=");
+    desk.app.focus(&all[0]);
+    let named = |look: &Look| {
+        let fields = look.controls.iter().filter(|it| it.role == Role::TextField);
+        fields
+            .map(|it| (it.value.clone(), it.focused))
+            .collect::<Vec<_>>()
+    };
+    let look = desk.look();
+    assert_eq!(named(&look), [], "without the keyboard it is nothing");
+    desk.app.focus(&over[0]);
+    let look = desk.look();
+    assert_eq!(named(&look), [(Some("letter.txt".into()), true)]);
+    let field = |look: &Look| {
+        let mut all = look.controls.iter();
+        all.find(|it| it.role == Role::TextField).unwrap().id
+    };
+    let types = Action::SetValue(field(&look), "offer.txt".into());
+    assert_eq!(desk.run(&look, types), Ok(None));
+    let look = desk.look();
+    assert_eq!(named(&look), [(Some("offer.txt".into()), true)]);
+    let ends = Action::Key(field(&look), keys("return", false));
+    assert_eq!(desk.run(&look, ends), Ok(None));
+    assert!(
+        desk.sent().iter().any(|it| it.contains("return")),
+        "{:?}",
+        desk.sent()
+    );
+}
+
+/// As after a right click. It has no keyboard focus of its own.
+#[test]
+fn an_open_menu_beside_the_window_is_shown() {
+    let (mut desk, _) = Desk::new("AXButton Open");
+    fake::draw(&desk.app.app, "AXMenu\n  AXMenuItem Rename");
+    let look = desk.look();
+    let is_there = look.controls.iter().any(|it| it.name == "Rename");
+    assert!(is_there, "{look:#?}");
+}
+
+/// It is read like any other field, so its content stays unknown.
+#[test]
+fn a_password_field_over_the_window_is_one() {
+    let (mut desk, _) = Desk::new("AXButton Open");
+    let over = fake::draw(&desk.app.app, "AXTextField =open sesame");
+    fake::set(&over[0], "AXSubrole", fake::text("AXSecureTextField"));
+    desk.app.focus(&over[0]);
+    let look = desk.look();
+    let field = look.controls.iter().find(|it| it.focused).unwrap();
+    assert_eq!((field.role, &field.value), (Role::PasswordField, &None));
+}
+
 #[test]
 fn what_is_in_a_field_is_not_told_as_its_name() {
     let (mut desk, drawn) = Desk::new("AXTextArea =Dear Sam\nAXButton Cancel");

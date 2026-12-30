@@ -80,6 +80,12 @@ impl Answer {
         self
     }
 
+    /// Everything comes only after this time.
+    pub fn after(mut self, pause: Duration) -> Answer {
+        self.plays.insert(0, Play::Wait(pause));
+        self
+    }
+
     pub fn then(mut self, play: Play) -> Answer {
         self.plays.push(play);
         self

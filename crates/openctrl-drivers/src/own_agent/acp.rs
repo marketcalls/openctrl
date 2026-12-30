@@ -5,10 +5,11 @@ use super::pool::{How, Running, Wire};
 use super::tool;
 use super::words::Part;
 use super::{
-    AgentKind, Heard, MOST_LETTERS, NotReady, PATIENCE, antigravity, effort, in_its_words,
+    AgentKind, EFFORTS, Heard, MOST_LETTERS, NotReady, PATIENCE, antigravity, effort, in_its_words,
     open_code, sum,
 };
 use crate::Offer;
+use crate::level::nearest;
 use openctrl_core::ai::{AiTrouble, Thought, Usage};
 use openctrl_core::screen::shortened;
 use serde_json::{Value, json};
@@ -183,13 +184,13 @@ fn offers<'a>(options: &'a Value, what: &str) -> impl Iterator<Item = (&'a str, 
 }
 
 /// How long it thinks, if this model lets somebody choose that.
-fn thinks(options: &Value, thought: Thought) -> Option<(String, String)> {
+pub(super) fn thinks(options: &Value, thought: Thought) -> Option<(String, String)> {
     let mut all = options["configOptions"].as_array()?.iter();
     let option = all.find(|option| option["category"] == "thought_level")?;
     let what = option["id"].as_str()?;
-    let wanted = effort(thought);
-    let there = offers(options, what).any(|(value, _)| value == wanted);
-    there.then(|| (what.into(), wanted.into()))
+    let is_there = |level: &str| offers(options, what).any(|(value, _)| value == level);
+    let level = nearest(&EFFORTS, effort(thought), is_there)?;
+    Some((what.into(), level.into()))
 }
 
 impl Wire for Session {
