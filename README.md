@@ -75,9 +75,9 @@ A task done for the first time depends mostly on the speed of the AI model you c
 ## Plan
 
 1. Core on macOS, with typed commands, coding agents, API keys and speech to text: done
-2. The same on Windows, and with it release 0.1.0: done. Next comes the full benchmark, and repairs of what it shows
+2. The same on Windows: done, and both came out with 0.1.0. Next comes the full benchmark, and repairs of what it shows
 3. Core on Linux
-4. The rest of voice: a name that wakes it (built, for the next version), spoken replies, more languages for commands without AI
+4. The rest of voice: a name that wakes it (done, in 0.2.0), spoken replies, more languages for commands without AI
 5. Full desktop features: skills, files, calendar
 6. More connections: browser extension, more help for local models
 7. More ways to install and to update

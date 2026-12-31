@@ -41,7 +41,8 @@ so start a try before each one.
 
 The computers of CircleCI cost credits, and those with macOS and Windows cost the most. A minute on a Mac takes 200, on Windows
 40, on Linux 20. An organization without a paid plan gets 30,000 a month for macOS and Windows, and more for Linux while the
-project is open source. So a push should be worth a check: several commits in one push cost as much as one.
+project is open source. So a push should be worth a check: several commits in one push cost as much as one. By the times of its
+jobs, the release of 0.2.0 took about 4,000.
 
 Three things start CircleCI by themselves: a push to `main`, a push to a branch of this repository with an open pull request, and
 a tag. They are set in the project there, under Project setup, and not in a file here.
@@ -146,14 +147,18 @@ Say so in the notes and on the page where people download it.
 9. Say yes on CircleCI, at `the-owner-says-yes` in the workflow "release". Then Apple checks the Mac app, mostly within a few
    minutes. The first apps of a new account can take a day or longer, and the job costs 200 credits for every minute that it
    waits. So cancel the workflow after 15 minutes. When `xcrun notarytool history` shows that Apple has answered, start it again
-   with `circleci workflow rerun ID --from-failed`. That sends the app to Apple once more.
+   with `circleci workflow rerun ID --from-failed`. That sends the app to Apple once more. For 0.2.0, Apple answered within
+   seconds. If the job fails at once with "unable to build chain to self-signed root", start it again in the same way: at 0.2.0
+   that was enough.
 10. Without `GH_TOKEN`, the last job stops, and you publish from your own computer. The files are at the job `check-signed`:
 
         circleci job artifact ID-OF-THAT-JOB --output loaded
         bash scripts/check-signed.sh 0.1.0 loaded/signed
         bash scripts/publish.sh 0.1.0 loaded/signed
 
+    A file that begins with `._` may lie beside them. It belongs to no release, so take it out first.
 11. Install openctrl from the release page, and let an older version update itself.
+12. Look through the README, the documentation and the changelog for what the release has made outdated, and push that to `main`.
 
 ## Taking a bad version back
 

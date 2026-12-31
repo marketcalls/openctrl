@@ -2,8 +2,9 @@
 
 It measures whether openctrl does what it is asked, and how long that takes. Anyone can run it.
 
-**There is no full result yet.** 0.1.0 came out without it. [What was run so far](0.1.0.md) is 3 of the 20 tasks. The full results
-will be added here, with all failures.
+**There is no full result yet.** 0.1.0 and 0.2.0 came out without it. What was run so far is 3 of the 20 tasks, with
+[0.1.0](0.1.0.md), and 1,000 everyday requests on a pretend computer, before [0.2.0](0.2.0.md). The full results will be added
+here, with all failures.
 
 ## What happens
 

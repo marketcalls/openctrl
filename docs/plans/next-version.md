@@ -70,7 +70,12 @@ Except for the terminal and one message in a chat app, none of it was tried on a
 - [x] An app that hardly answers is reported as gone, not as slow. The window could not be read completely in time, and what is
   missing looked like a change. Now the step says so, and the AI may try it again, because nothing was sent. Seen with a pretended
   app only. The two tests above try it with a real one.
-- [ ] The test that listens to an app failed once in two runs at the release, and says why from now on.
+- [x] The test that listens to an app failed once in two runs at the release of 0.1.0. It passed at the release of 0.2.0.
+- [ ] Signing the Mac app failed once at the release of 0.2.0, before anything went to Apple: "unable to build chain to self-signed
+  root". The second try worked without any change. Probably the file with our certificate lacks the one between it and Apple's
+  root, so that the computer has to load that from Apple each time. Not proven yet. If it is so, `scripts/sign-macos.sh` should
+  bring that public certificate along.
+- [ ] CI hands on a stray `._` file beside the installer for the Mac. Somebody has to take it out before publishing.
 
 ## After that
 

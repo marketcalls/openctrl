@@ -87,4 +87,8 @@ catch. Commit messages say what changed and why, without attribution lines. Afte
 
 A version tag such as `v0.1.0` tests, builds and publishes a release by itself, and people may install it within minutes. So:
 only when the correctness limit and every safety test in `docs/design/core.md` pass and the benchmark is published, and tell the
-owner first. Every release says in `docs/CHANGELOG.md` what is new in it.
+owner first.
+
+A release is finished only with its documentation. Before the tag, `docs/CHANGELOG.md` says what is new in it, and so do the notes
+in `docs/releases/`. Once the files are on the release page, look through the README, the documentation and the changelog for what
+the release has made outdated, and push that to `main` on the same day.
