@@ -1,6 +1,7 @@
 # The checks and the release move to CircleCI
 
-Date: 2026-12-30. Status: being tried on a branch. The owner decided it, because a public project gets few Macs at once on GitHub.
+Date: 2026-12-30. Status: done, every check, package and release runs there. The owner decided it, because a public
+project gets few Macs at once on GitHub.
 A check sometimes waited half an hour for one.
 
 ## What moves and what stays
@@ -26,7 +27,7 @@ A check sometimes waited half an hour for one.
 ## Steps
 
 - [x] The same steps as before, in `.circleci/config.yml`.
-- [x] Two protected places for the keys. Only a version tag of this project opens them. They are still empty.
+- [x] Two protected places for the keys. Only a version tag of this project opens them.
 - [x] Green on Linux and on the Mac.
 - [x] Green on Windows.
 - [x] Both packages built, installed and spoken to.

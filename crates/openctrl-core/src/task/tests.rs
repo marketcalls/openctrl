@@ -1192,6 +1192,28 @@ fn an_app_that_went_silent_may_have_sent_the_message() {
     contains(&stage.told_ai(1), "will not be done again");
 }
 
+/// Then nothing was sent, so the AI may try it again, and nobody is asked whether it arrived. As after every step that sends, the
+/// next one needs a yes of its own.
+#[test]
+fn a_slow_app_has_not_sent_the_message() {
+    let replies = [
+        says([fill("Message", "hi"), press("Send")]),
+        says([press("Send")]),
+        says([done("Sent.")]),
+    ];
+    let mut stage = stage(vec![chat()], replies);
+    stage.after(1, Moment::Act, |w| w.slow = 1);
+    stage.person.yes = [true].into();
+    let report = stage.play("send hi to Sam");
+    assert_eq!(report.outcome, done_with("Sent."));
+    assert_eq!(stage.sent(), ["hi"]);
+    assert_eq!(stage.person.questions, ["Send Message: hi?"]);
+    contains(&stage.told_ai(1), "so slowly");
+    for wrong in ["will not be done again", "may have run"] {
+        assert!(!stage.told_ai(1).contains(wrong), "{wrong}");
+    }
+}
+
 #[test]
 fn in_a_list_the_step_stays_with_its_row() {
     let in_row = |look: &Look, row: &str| {

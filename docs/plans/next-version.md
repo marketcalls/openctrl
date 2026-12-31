@@ -1,8 +1,8 @@
 # The version after 0.1.0
 
-Date: 2026-12-31. Status: planned. The owner wants the full benchmark right after 0.1.0, and then a version with its results and
-with repairs of what it shows. This list holds what was found already, most of it while the documentation was checked against the
-code. None of it lets a step past the safety rules.
+Date: 2026-12-31. Status: the repairs are built except for the open rows, the benchmark is next. The owner wants it right after
+0.1.0, and then a version with its results and with repairs of what it shows. This list holds what was found already, most of it
+while the documentation was checked against the code. None of it lets a step past the safety rules.
 
 ## What a person would notice
 
@@ -40,7 +40,9 @@ code. None of it lets a step past the safety rules.
 - [ ] Two tests on the screen of a Mac type into an app that is slowed down on purpose. They failed about every second time, also
   with the code of the day before. In no run did more than the one key arrive that was on its way. They are rewritten so that they
   check the protection at every try. They still have to run on a free screen.
-- [ ] An app that hardly answers is reported as gone, not as slow.
+- [x] An app that hardly answers is reported as gone, not as slow. The window could not be read completely in time, and what is
+  missing looked like a change. Now the step says so, and the AI may try it again, because nothing was sent. Seen with a pretended
+  app only. The two tests above try it with a real one.
 - [ ] The test that listens to an app failed once in two runs at the release, and says why from now on.
 
 ## After that

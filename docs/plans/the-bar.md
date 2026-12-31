@@ -1,7 +1,7 @@
 # The bar, and commands that need no AI
 
-Date: 2026-12-28. Status: in progress. The owner approved the screens, asked to have them built now, and said not to wait for a
-review of this plan.
+Date: 2026-12-28. Status: built and part of 0.1.0. The acceptance tests by hand are open. The owner approved the
+screens, asked to have them built now, and said not to wait for a review of this plan.
 
 **Goal:** press Option + Space, type "open calculator" or "open example.com", and it happens, in the chosen look. Everything else
 gets an honest answer.

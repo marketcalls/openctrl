@@ -207,6 +207,7 @@ fn stuck(trouble: Trouble) -> Problem {
         }
         Trouble::Unclear => "I did something, but I cannot tell for certain what came of it. Please have a look yourself.".into(),
         Trouble::NoAnswer => "The app did not answer in time.".into(),
+        Trouble::Slow => "The app answers very slowly at the moment, so I did not go on. Please try again.".into(),
         Trouble::Gone | Trouble::Several => "I could not find the right place in the window.".into(),
         Trouble::NotInMenu(_) => "I could not find the right item in the menus.".into(),
         Trouble::LostFocus(other) => format!("{other} came to the front, so I did not go on."),
@@ -598,6 +599,7 @@ mod tests {
                 (!cfg!(windows)).then_some(Way::Settings(Part::Permissions)),
             ),
             (Outcome::Stuck(Trouble::NoAnswer), "did not answer", None),
+            (Outcome::Stuck(Trouble::Slow), "slowly", None),
             (
                 Outcome::Stuck(Trouble::Failed("The disk is full.".into())),
                 "The disk is full.",

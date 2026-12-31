@@ -114,6 +114,7 @@ struct Reader<'a> {
     complete: bool,
     changed: bool,
     cut: bool,
+    late: bool,
 }
 
 impl<'a> Reader<'a> {
@@ -129,6 +130,7 @@ impl<'a> Reader<'a> {
             complete: true,
             changed: false,
             cut: false,
+            late: false,
         }
     }
 
@@ -140,6 +142,7 @@ impl<'a> Reader<'a> {
                 || self.waits >= MOST_WAITS
             {
                 (self.complete, self.cut) = (false, true);
+                self.late |= self.nodes.len() < limits.most;
                 break;
             }
             let answers = match next.element.get_all(&self.names) {
@@ -225,6 +228,7 @@ impl<'a> Reader<'a> {
     /// Something did not say what it is or what it holds.
     fn miss(&mut self, failed: Failed) {
         self.waits += usize::from(failed == Failed::NoAnswer);
+        self.late |= failed == Failed::NoAnswer;
         self.changed |= failed == Failed::Gone;
         self.complete = false;
     }
@@ -234,6 +238,7 @@ impl<'a> Reader<'a> {
             complete: self.complete,
             changed: self.changed,
             cut: self.cut || !self.complete && self.waits > 0,
+            late: self.late,
             ..Reading::new(self.nodes, self.elements)
         }
     }

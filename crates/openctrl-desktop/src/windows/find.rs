@@ -134,6 +134,8 @@ pub struct Found {
     pub focus: Option<Focus<Element>>,
     /// When the texts around were read.
     pub at: Instant,
+    /// The app took too long, so something may be missing that is still there.
+    pub late: bool,
 }
 
 impl Desk {
@@ -596,7 +598,10 @@ impl Desk {
             .typed
             .undone(&read.elements, &read.nodes, remembered.look);
         let nodes: &[Node] = before.as_ref().unwrap_or(&read.nodes);
-        matching::find(nodes, front.window.place, &wanted)
+        matching::find(nodes, front.window.place, &wanted).map_err(|it| match it {
+            Trouble::Gone => matching::missing(remembered.in_part, read.late),
+            trouble => trouble,
+        })
     }
 
     fn selected(&self, from: &Element, front: &Front) -> Result<Vec<String>, Trouble> {
@@ -698,6 +703,7 @@ impl Desk {
         found.target.ticked = near.ticked;
         found.target.chosen = near.chosen;
         found.target.complete = near.complete;
+        found.late = near.late;
         found.target.certain = near.certain;
         found.said = near.said;
         found.at = Instant::now();
@@ -819,6 +825,7 @@ fn without_window(action: &Action, aim: Aim, app: Running) -> Found {
         content: None,
         focus: None,
         at: Instant::now(),
+        late: false,
     }
 }
 

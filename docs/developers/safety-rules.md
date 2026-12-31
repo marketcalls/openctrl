@@ -49,7 +49,7 @@ Two tests watch over `Approved`. An example in its docs is marked `compile_fail`
 compile. `only_this_file_makes_an_approval` reads every file in `src/safety/` and fails if one of them contains the word.
 
 An approval counts for one action on one target. `act` compares both with what `find` found last. If anything differs, the step
-ends with `Trouble::Gone`, and nothing is sent.
+ends with `Trouble::Gone`, or with `Trouble::Slow` if the app was too slow to compare everything. Nothing is sent in either case.
 
 ## The order of the checks
 

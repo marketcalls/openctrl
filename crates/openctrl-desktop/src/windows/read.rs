@@ -97,6 +97,7 @@ pub fn read(uia: &Uia, roots: &Roots, limits: &Limits) -> Result<Reading, Failed
         complete: true,
         changed: false,
         cut: false,
+        late: false,
     };
     reader.read(queue.collect())?;
     let (count, complete) = (reader.nodes.len(), reader.complete);
@@ -131,6 +132,7 @@ struct Reader<'a> {
     complete: bool,
     changed: bool,
     cut: bool,
+    late: bool,
 }
 
 impl Reader<'_> {
@@ -142,6 +144,7 @@ impl Reader<'_> {
                 || self.waits >= MOST_WAITS
             {
                 (self.complete, self.cut) = (false, true);
+                self.late |= self.nodes.len() < limits.most;
                 break;
             }
             // An open list can be both inside its field and a window of its own.
@@ -258,6 +261,7 @@ impl Reader<'_> {
     /// Something did not say what it is or what it holds.
     fn miss(&mut self, failed: Failed) {
         self.waits += usize::from(failed == Failed::NoAnswer);
+        self.late |= failed == Failed::NoAnswer;
         self.changed |= failed == Failed::Gone;
         self.complete = false;
     }
@@ -269,6 +273,7 @@ impl Reader<'_> {
             complete: self.complete,
             changed: self.changed,
             cut: self.cut || !self.complete && self.waits > 0,
+            late: self.late,
             ..Reading::new(self.nodes, self.elements)
         };
         let is_known = read.nodes.iter().any(|it| it.focused);

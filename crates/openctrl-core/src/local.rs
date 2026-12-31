@@ -105,7 +105,7 @@ impl Local {
     fn try_to(&self, told: &Told, hands: &mut Hands) -> Result<Option<String>, Outcome> {
         let done = self.try_once(told, hands);
         // The page was still being built up. The AI would look again, but here nobody does, and too far does no harm.
-        if matches!(self, Local::Scroll(_)) && done == Err(Outcome::Stuck(Trouble::Gone)) {
+        if matches!(self, Local::Scroll(_)) && may_work_in_a_moment(&done) {
             hands.desktop.settle(AT_REST);
             return self.try_once(told, hands);
         }
@@ -288,6 +288,11 @@ pub(crate) fn without_menu(look: Look, told: &Told, hands: &mut Hands) -> Result
     step(&Action::ShowMenu(vec![]), &look, told, hands)?;
     hands.desktop.settle(CLOSES);
     hands.desktop.look(false).map_err(stuck)
+}
+
+/// Nothing was done, because the page was still being built up, or the app was busy.
+pub(crate) fn may_work_in_a_moment<T>(done: &Result<T, Outcome>) -> bool {
+    matches!(done, Err(Outcome::Stuck(Trouble::Gone | Trouble::Slow)))
 }
 
 pub(crate) fn stuck(trouble: Trouble) -> Outcome {
@@ -1005,15 +1010,18 @@ mod tests {
     fn scrolling_looks_once_more_when_the_page_has_changed() {
         let (mut desk, mut person) = (Desk::default(), Someone::default());
         desk.windows = 2;
-        desk.troubles = vec![Trouble::Gone];
-        let outcome = carry_out("scroll down", &mut desk, &mut person, &go);
-        assert_eq!(outcome, Outcome::Done("Scrolled down".into()));
-        assert_eq!((desk.did.len(), desk.looked), (1, 2));
-        // Not for ever, and not for anything else.
-        let gone = Outcome::Stuck(Trouble::Gone);
-        for (text, troubles) in [("scroll down", 2), ("side by side", 1)] {
-            desk.troubles = vec![Trouble::Gone; troubles];
-            assert_eq!(carry_out(text, &mut desk, &mut person, &go), gone);
+        for trouble in [Trouble::Gone, Trouble::Slow] {
+            (desk.did, desk.looked) = (Vec::new(), 0);
+            desk.troubles = vec![trouble.clone()];
+            let outcome = carry_out("scroll down", &mut desk, &mut person, &go);
+            assert_eq!(outcome, Outcome::Done("Scrolled down".into()));
+            assert_eq!((desk.did.len(), desk.looked), (1, 2));
+            // Not for ever, and not for anything else.
+            let stuck = Outcome::Stuck(trouble.clone());
+            for (text, troubles) in [("scroll down", 2), ("side by side", 1)] {
+                desk.troubles = vec![trouble.clone(); troubles];
+                assert_eq!(carry_out(text, &mut desk, &mut person, &go), stuck);
+            }
         }
         desk.troubles = vec![Trouble::NoAnswer];
         carry_out("scroll down", &mut desk, &mut person, &go);

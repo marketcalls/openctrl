@@ -90,6 +90,25 @@ fn whoever_goes_to_the_end_turns_the_wheel() {
     assert_eq!(says("scroll to the top", &mut desk), done("Scrolled up"));
 }
 
+/// The page was still being built up, or the app was busy.
+#[test]
+fn one_step_that_did_not_work_does_not_end_the_way_to_the_end() {
+    for (trouble, goes_on) in [
+        (Trouble::Gone, true),
+        (Trouble::Slow, true),
+        (Trouble::NoAnswer, false),
+    ] {
+        let mut desk = Desk::browser(controls(&[(Role::Link, "Next")]));
+        (desk.moves, desk.fails_once) = (1, Some(trouble.clone()));
+        let end = says("scroll to the bottom", &mut desk);
+        let expected = match goes_on {
+            true => done("This is the end"),
+            false => Touched::Over(Outcome::Stuck(trouble)),
+        };
+        assert_eq!(end, expected);
+    }
+}
+
 /// There the caret has to go along.
 #[test]
 fn in_a_document_the_keys_go_to_its_end() {

@@ -81,6 +81,7 @@ Texts below `I got stuck` that openctrl writes for any app. All others come from
 |---|---|
 | `I did something, but I cannot tell for certain what came of it. Please have a look yourself.` | Look before you say it again, or it happens twice |
 | `The app did not answer in time.` | The app hangs or is busy. Wait, then say it again |
+| `The app answers very slowly at the moment, so I did not go on. Please try again.` | Nothing was done. Wait a moment, then say it again |
 | `I could not find the right place in the window.` | The button or field is not there, or there are several. Name it as it stands on the screen |
 | `I could not find the right item in the menus.` | Open the menu yourself and use the words that you see |
 | `Nothing changed on the screen any more.` | Three times in a row, a reply of the AI had no effect. Look what is in the way |
@@ -640,6 +641,7 @@ If something goes wrong after you spoke, nothing is typed or started. The words 
 | `Some of the words may be there already.` | Look at the field first |
 | `openctrl cannot tell whether the words arrived.` | Look at the field first |
 | `The app did not answer in time.` | The app hangs |
+| `The app answers too slowly at the moment.` | Nothing was typed. Wait a moment, then say it again |
 | `The system does not allow it: {what}` | A permission is missing |
 | `openctrl could not notice when you press Esc, so it did not type them.` | See [Before a task begins](#before-a-task-begins) |
 
@@ -826,6 +828,7 @@ Why a step was `not done`, besides the reasons in [Why a step did not work](#why
 | `More than one control fits. Find another way to the right one.` | Name another control |
 | `Something else came to the front.` | Look, then go on |
 | `The app did not answer in time.` | Look, then try again |
+| `The app answers so slowly that openctrl cannot tell whether the control is still the same. Nothing was done. It may work in a moment.` | Wait a little, then send the step again |
 | `This window is out of reach for openctrl. {why}` | Work in another one |
 | `This app or site is out of reach for openctrl.` | It is private or hidden. Its name is not told |
 | `The person interrupted it.` | Look first |

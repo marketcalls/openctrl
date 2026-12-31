@@ -17,6 +17,8 @@ pub struct Near {
     pub chosen: Vec<String>,
     /// No text is missing, neither here nor in the rest of the window that can be seen.
     pub complete: bool,
+    /// The app took too long, so what is missing may still be there.
+    pub late: bool,
     pub certain: bool,
 }
 
@@ -44,6 +46,7 @@ pub fn near<E, F: Into<Trouble>>(
             ticked: Vec::new(),
             chosen: Vec::new(),
             complete: seen.complete,
+            late: seen.late,
             certain: false,
         });
     };
@@ -72,6 +75,7 @@ pub fn near<E, F: Into<Trouble>>(
         ticked: around::ticked(nodes_around, root),
         chosen: around::chosen(nodes_around, root),
         complete: seen.complete && whole.complete,
+        late: seen.late || whole.late,
         certain,
     })
 }
@@ -107,6 +111,29 @@ mod tests {
         };
         assert!(!around_ok(reading(QUESTION), holes).unwrap().complete);
         assert!(!around_ok(holes(), || reading(QUESTION)).unwrap().complete);
+    }
+
+    #[test]
+    fn whether_the_app_was_late_is_known_of_both_readings() {
+        let late = || Reading {
+            late: true,
+            ..reading(QUESTION)
+        };
+        assert!(
+            !around_ok(reading(QUESTION), || reading(QUESTION))
+                .unwrap()
+                .late
+        );
+        assert!(around_ok(reading(QUESTION), late).unwrap().late);
+        assert!(around_ok(late(), || reading(QUESTION)).unwrap().late);
+        // Nothing stands around it, so only the window counts.
+        let alone = |seen| near(&seen, 0, false, |_| Ok::<_, Trouble>(reading("button OK")));
+        let window = || Reading {
+            late: true,
+            ..reading("button OK")
+        };
+        assert!(alone(window()).unwrap().late);
+        assert!(!alone(reading("button OK")).unwrap().late);
     }
 
     #[test]

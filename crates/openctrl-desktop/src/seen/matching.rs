@@ -280,6 +280,22 @@ pub struct Seen<'a> {
     pub at: Instant,
 }
 
+/// Why something that was there before is not found, or not the same. If the app took too long only this time, nobody can tell.
+pub fn missing(was_late: bool, is_late: bool) -> Trouble {
+    match is_late && !was_late {
+        true => Trouble::Slow,
+        false => Trouble::Gone,
+    }
+}
+
+/// For the last look before a step. After `NoAnswer`, the step itself would count as one that may have happened.
+pub fn before_the_step(trouble: Trouble) -> Trouble {
+    match trouble {
+        Trouble::NoAnswer => Trouble::Slow,
+        trouble => trouble,
+    }
+}
+
 /// Whether an approval for `judged` still counts, now that the screen shows `now`. The focus may have changed, clocks may have
 /// gone on, and in a chat new lines may have come.
 pub fn still_counts(judged: Seen, now: Seen) -> bool {

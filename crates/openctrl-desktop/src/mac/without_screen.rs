@@ -532,6 +532,81 @@ AXButton Send";
     );
 }
 
+/// "Gone" would send the AI looking for another button, although this one is still there.
+#[test]
+fn an_app_that_got_slow_is_not_taken_for_one_that_changed() {
+    let (mut desk, mail) = Desk::new(MAIL);
+    let look = desk.look();
+    let send = Action::Press(id(&look, "Send"));
+    let target = desk.mac.find(&send, &look).unwrap();
+    let to = mail[1].get("AXValue").unwrap();
+    fake::answer(&mail[1], "AXValue", Err(Failed::NoAnswer));
+    let result = desk.mac.act(approve(&send, &target), &Signal::default());
+    assert_eq!((result, desk.sent().len()), (Err(Trouble::Slow), 0));
+
+    // As soon as it answers again, the same step works.
+    fake::set(&mail[1], "AXValue", to);
+    let target = desk.mac.find(&send, &look).unwrap();
+    let result = desk.mac.act(approve(&send, &target), &Signal::default());
+    assert_eq!((result, desk.sent().len()), (Ok(None), 1));
+}
+
+/// Nothing was sent yet, so nobody has to be asked what came of it.
+#[test]
+fn a_dialog_that_got_slow_after_the_yes_gets_nothing() {
+    let dialog = "AXSheet\n  AXStaticText =Delete 3 files?\n  AXButton OK";
+    let (mut desk, all) = Desk::new(dialog);
+    let look = desk.look();
+    let ok = Action::Press(id(&look, "OK"));
+    let target = desk.mac.find(&ok, &look).unwrap();
+    fake::answer(&all[1], "AXValue", Err(Failed::NoAnswer));
+    let result = desk.mac.act(approve(&ok, &target), &Signal::default());
+    assert_eq!((result, desk.sent().len()), (Err(Trouble::Slow), 0));
+}
+
+#[test]
+fn a_control_in_a_part_that_does_not_answer_is_not_called_gone() {
+    let (mut desk, all) = Desk::new("AXGroup Bar\n  AXButton Save\nAXButton Close");
+    let whole = desk.look();
+    let save = Action::Press(id(&whole, "Save"));
+    fake::answer(&all[0], "AXChildren", Err(Failed::NoAnswer));
+    assert_eq!(desk.mac.find(&save, &whole), Err(Trouble::Slow));
+    // It is not there, and everything else could be read.
+    fake::set(&all[0], "AXChildren", Value::Many(Vec::new()));
+    assert_eq!(desk.mac.find(&save, &whole), Err(Trouble::Gone));
+}
+
+/// A long list says nothing about how fast the app is.
+#[test]
+fn only_time_makes_a_reading_late_and_not_its_length() {
+    let (desk, _) = Desk::new("AXButton One\nAXButton Two");
+    let window = desk.app.window.clone();
+    let read = |time, most| read::read(&window, None, &Limits::new(time, most, true)).unwrap();
+    let second = Duration::from_secs(1);
+    let seen = [(second, 100), (second, 2), (Duration::ZERO, 100)].map(|(time, most)| {
+        let read = read(time, most);
+        (read.complete, read.cut, read.late)
+    });
+    let expected = [
+        (true, false, false),
+        (false, true, false),
+        (false, true, true),
+    ];
+    assert_eq!(seen, expected);
+}
+
+/// With an app that never tells everything, "slow" would send the AI back to the same button for ever.
+#[test]
+fn a_part_that_never_answered_does_not_hide_what_is_gone() {
+    let (mut desk, all) = Desk::new("AXButton Save\nAXGroup Bar\n  AXButton Close");
+    fake::answer(&all[1], "AXChildren", Err(Failed::NoAnswer));
+    let half = desk.look();
+    assert!(half.cut);
+    let save = Action::Press(id(&half, "Save"));
+    fake::set(&all[0], "AXTitle", fake::text("Delete"));
+    assert_eq!(desk.mac.find(&save, &half), Err(Trouble::Gone));
+}
+
 /// A key or a text takes the place of what is selected, and the rules have to know what gets lost.
 #[test]
 fn the_rules_hear_what_is_selected_where_a_key_goes() {

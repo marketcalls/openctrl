@@ -376,6 +376,8 @@ pub enum Trouble {
     Locked,
     /// The app did not answer in time.
     NoAnswer,
+    /// The app answers so slowly that nobody can tell whether the right thing is still there. Nothing was done.
+    Slow,
     /// The system does not let openctrl do this. Which permission is missing.
     NotPermitted(String),
     /// The system keeps openctrl out of this one window. Other windows work. Why, for the person.

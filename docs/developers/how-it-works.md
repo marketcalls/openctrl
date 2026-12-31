@@ -486,8 +486,9 @@ control is identified by what it is, and it is searched three times:
 | Nothing but the place told them apart | It lies nearly at the same place: closer than half of its shorter side, at least 2 and at most 30 points |
 | A field without a name | It also still holds the same text |
 
-If it is gone, the step ends with `Trouble::Gone`. If several could be meant, it ends with `Trouble::Several`. openctrl does not
-guess, and the AI looks again.
+If it is gone, the step ends with `Trouble::Gone`. If several could be meant, it ends with `Trouble::Several`. If the app
+answered so slowly this time that a part of the window could not be read, it ends with `Trouble::Slow`. Nothing was done then, so
+the AI may try the same step again. openctrl does not guess, and the AI looks again.
 
 Places in a picture (`click_at`, `drag_at`) have no control to find. There openctrl compares the pixels within 24 points around
 the place with those of the picture. If they differ, nothing is clicked.

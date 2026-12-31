@@ -1,6 +1,7 @@
 # The engine, built in parallel
 
-Date: 2026-12-28. Status: in progress. The owner asked for several agents at once and said not to wait for a review of this plan.
+Date: 2026-12-28. Status: done, it is the engine of 0.1.0. The owner asked for several agents at once and said not to
+wait for a review of this plan.
 
 **Goal:** a typed request is carried out by an AI on a real Mac, within the safety rules, and a benchmark can measure it.
 

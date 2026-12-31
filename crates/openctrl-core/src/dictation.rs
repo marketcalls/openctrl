@@ -299,6 +299,7 @@ fn why_not(trouble: &Trouble) -> String {
         Trouble::Paused => "You took the mouse.".into(),
         Trouble::Locked => "The computer is locked.".into(),
         Trouble::NoAnswer => "The app did not answer in time.".into(),
+        Trouble::Slow => "The app answers too slowly at the moment.".into(),
         Trouble::NotPermitted(what) => format!("The system does not allow it: {what}"),
         Trouble::Unclear => "openctrl cannot tell whether the words arrived.".into(),
         Trouble::Failed(why) | Trouble::OutOfReach(why) => why.clone(),

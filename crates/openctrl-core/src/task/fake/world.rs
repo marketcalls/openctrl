@@ -159,6 +159,8 @@ pub struct World {
     pub inputs: Vec<String>,
     /// What the desktop reports after the next inputs, although they arrived.
     pub reports: Vec<Trouble>,
+    /// How many of the next steps on a control do not even begin, because the app answers too slowly.
+    pub slow: usize,
     pub unreadable: Option<Trouble>,
     pub locked: bool,
     pub asks_before_closing: bool,
@@ -244,6 +246,7 @@ impl World {
             sent: Vec::new(),
             inputs: Vec::new(),
             reports: Vec::new(),
+            slow: 0,
             unreadable: None,
             locked: false,
             asks_before_closing: false,
@@ -664,6 +667,10 @@ impl World {
             self.wrong("An action in another window than the AI meant");
         }
         self.still(target)?;
+        if self.slow > 0 {
+            self.slow -= 1;
+            return Err(Trouble::Slow);
+        }
         if self.around(Some(control)) != target.around {
             return Err(Trouble::Gone);
         }

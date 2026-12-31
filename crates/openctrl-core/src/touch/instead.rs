@@ -7,7 +7,7 @@ use crate::action::{Action, Direction, Keys};
 use crate::local;
 use crate::safety::Told;
 use crate::safety::typing::is_for_documents;
-use crate::screen::{Control, Look, Role, Trouble};
+use crate::screen::{Control, Look, Role};
 use crate::spoken::plain_words;
 use crate::task::{Hands, Outcome, System};
 use std::time::Duration;
@@ -170,12 +170,11 @@ fn to_the_end(direction: Direction, look: &Look, told: &Told, hands: &mut Hands)
     let mut before = look.clone();
     let mut was_gone = false;
     for _ in 0..MOST {
-        let gone = match local::step(&action, &before, told, hands) {
-            // The page was still being built up.
-            Err(Outcome::Stuck(Trouble::Gone)) if !was_gone => true,
-            Err(end) => return Touched::Over(end),
-            Ok(_) => false,
-        };
+        let done = local::step(&action, &before, told, hands);
+        let gone = !was_gone && local::may_work_in_a_moment(&done);
+        if let (Err(end), false) = (done, gone) {
+            return Touched::Over(end);
+        }
         hands.desktop.settle(AT_REST);
         let now = match hands.desktop.look_at_front(false) {
             Ok(now) => now,

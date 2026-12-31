@@ -15,6 +15,8 @@ pub struct Reading<E> {
     pub changed: bool,
     /// The app took too long, or there was too much of it. So a large part can be missing.
     pub cut: bool,
+    /// The app took too long, so what is missing may still be there.
+    pub late: bool,
 }
 
 impl<E> Reading<E> {
@@ -29,6 +31,7 @@ impl<E> Reading<E> {
             complete: true,
             changed: false,
             cut: false,
+            late: false,
         }
     }
 }

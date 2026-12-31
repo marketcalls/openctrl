@@ -85,6 +85,8 @@ pub struct Found {
     pub focus: Option<Focus<Element>>,
     /// When the texts around were read.
     pub at: Instant,
+    /// The app took too long, so something may be missing that is still there.
+    pub late: bool,
 }
 
 /// A question stays on the window that it hangs on, so that one moves with it.
@@ -368,6 +370,7 @@ impl Mac {
             in_sheet: false,
             focus: None,
             at: Instant::now(),
+            late: false,
         })
     }
 
@@ -460,7 +463,11 @@ impl Mac {
         let before = self
             .typed
             .undone(&read.elements, &read.nodes, remembered.look);
-        matching::find(before.as_ref().unwrap_or(&read.nodes), window, &wanted)
+        let nodes = before.as_ref().unwrap_or(&read.nodes);
+        matching::find(nodes, window, &wanted).map_err(|it| match it {
+            Trouble::Gone => matching::missing(remembered.in_part, read.late),
+            trouble => trouble,
+        })
     }
 
     fn control(
@@ -666,6 +673,7 @@ fn empty(action: &Action, aim: Aim, front: &Front) -> Found {
         in_sheet: false,
         focus: None,
         at: Instant::now(),
+        late: false,
     }
 }
 
@@ -684,6 +692,7 @@ fn without_window(action: &Action, aim: Aim, target: Target, path: Option<PathBu
         in_sheet: false,
         focus: None,
         at: Instant::now(),
+        late: false,
     }
 }
 
@@ -729,6 +738,7 @@ impl Found {
         self.target.ticked = near.ticked;
         self.target.chosen = near.chosen;
         self.target.complete = near.complete;
+        self.late = near.late;
         self.target.certain = near.certain;
         self.said = near.said;
         self.at = Instant::now();

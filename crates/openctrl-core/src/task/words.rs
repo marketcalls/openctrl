@@ -335,6 +335,7 @@ pub(super) fn why(trouble: &Trouble) -> String {
         // Without its name, because it may be private.
         Trouble::LostFocus(_) => "Something else came to the front.".into(),
         Trouble::NoAnswer => "The app did not answer in time.".into(),
+        Trouble::Slow => SLOW.into(),
         Trouble::Locked => LOCKED.into(),
         Trouble::NotPermitted(what) => format!("The system does not allow it: {what}"),
         Trouble::OutOfReach(why) => format!("This window is out of reach for openctrl. {why}"),
@@ -347,6 +348,8 @@ pub(super) fn why(trouble: &Trouble) -> String {
 pub(super) const LOCKED: &str = "The computer is locked.";
 pub(super) const NO_ADDRESS: &str = "The address of the page in front cannot be read.";
 pub(super) const PAGE_IS_LATE: &str = "Waiting for the page in front";
+const SLOW: &str = "The app answers so slowly that openctrl cannot tell whether the control is still the same. Nothing was \
+                    done. It may work in a moment.";
 const GONE: &str =
     "The control is not there any more, or it changed, or the newest list has no such number.";
 

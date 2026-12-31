@@ -1,6 +1,7 @@
 # Drawing
 
-Date: 2026-12-29. Status: being built. The owner asked for it: openctrl should draw, in drawing apps and on drawing sites.
+Date: 2026-12-29. Status: built and tested with a pretend computer. No real AI has drawn with it yet. The owner asked
+for it: openctrl should draw, in drawing apps and on drawing sites.
 
 **Goal:** a person says "draw a house with a red roof", and openctrl draws it in the app that is open, or in the one they name.
 

@@ -586,6 +586,7 @@ group
                 complete,
                 changed: false,
                 cut,
+                late: false,
             }
         };
         let page = "page Story\n  text First part\n  text Second part\n  text 4711 0815";

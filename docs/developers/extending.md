@@ -490,7 +490,7 @@ What the four main ones have to guarantee:
 **`find`**
 
 - It finds the control again by role, name, place and row. If several fit, it says `Trouble::Several`. If none does,
-  `Trouble::Gone`.
+  `Trouble::Gone`, or `Trouble::Slow` if the app answered too slowly to read everything, although it could be read before.
 - Everything in the `Target` comes from the system at this moment, never from the look or from the AI.
 
 **`act`**
@@ -498,6 +498,8 @@ What the four main ones have to guarantee:
 - It looks at the signal and at the lock first.
 - It accepts only the action and the target that `find` found last. Then it searches once more and compares.
 - Before each single input: signal, focus, signal.
+- If the app does not answer during that search, it says `Trouble::Slow`, never `Trouble::NoAnswer`: after `NoAnswer`, a risky step
+  counts as one that may have happened.
 - If something was sent and nobody knows what came of it, it says `Trouble::Unclear`.
 
 **`settle`**

@@ -1,6 +1,7 @@
 # Settings and first start
 
-Date: 2026-12-28. Status: in progress. The owner approved the screens and said not to wait for a review of this plan.
+Date: 2026-12-28. Status: built and part of 0.1.0. What is open below was not ticked at the time, or needs a try by
+hand. The page "Activity" is not built. The owner approved the screens and said not to wait for a review of this plan.
 
 **Goal:** a person can set up openctrl without help, and change what it may do. Part of step 7 of [core.md](../design/core.md).
 

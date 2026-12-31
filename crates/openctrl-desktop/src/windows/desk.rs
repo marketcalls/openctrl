@@ -111,6 +111,8 @@ pub struct Remembered {
     pub window: Place,
     pub element: Element,
     pub note: Note,
+    /// The app took too long for that look, or there was too much to read.
+    pub in_part: bool,
 }
 
 impl Desk {
@@ -367,6 +369,7 @@ impl Desk {
             window: kept.window,
             element,
             note,
+            in_part: look.cut,
         })
     }
 
@@ -442,7 +445,8 @@ impl Desk {
             self.give_back(window, signal)?;
         }
         // The person may have taken a while to say yes.
-        let now = self.search(approved.action(), judged.aim.clone())?;
+        let now = self.search(approved.action(), judged.aim.clone());
+        let now = now.map_err(matching::before_the_step)?;
         let still_counts = match approved.action() {
             Action::WaitFor(..) => is_same_window(&judged.target, &now.target),
             _ => {
@@ -451,7 +455,7 @@ impl Desk {
             }
         };
         if !still_counts {
-            return Err(Trouble::Gone);
+            return Err(matching::missing(judged.late, now.late));
         }
         if let Some(window) = now.window {
             self.watch(now.target.app.pid, window);

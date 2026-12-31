@@ -68,6 +68,8 @@ struct Desk {
     moves: u32,
     /// What every step runs into.
     fails: Option<Trouble>,
+    /// Only the first step fails with this, and does nothing.
+    fails_once: Option<Trouble>,
     /// Whether the app says what is selected in a text, and the words.
     tells_selection: bool,
     marked: Option<String>,
@@ -211,6 +213,9 @@ impl Desktop for Desk {
 
     fn act(&mut self, approved: Approved, signal: &Signal) -> Result<Option<String>, Trouble> {
         signal.check()?;
+        if let Some(trouble) = self.fails_once.take() {
+            return Err(trouble);
+        }
         if let Some(trouble) = &self.fails {
             return Err(trouble.clone());
         }

@@ -272,11 +272,12 @@ impl Mac {
 
     /// The person may have taken a while to say yes.
     fn still_there(&mut self, approved: &Approved, judged: &Found) -> Result<Found, Trouble> {
-        let now = self.search(approved.action(), judged.aim.clone())?;
+        let now = self.search(approved.action(), judged.aim.clone());
+        let now = now.map_err(matching::before_the_step)?;
         if !matching::still_counts(judged.seen(), now.seen())
             || !matching::is_same_focus(judged.focus.as_ref(), now.focus.as_ref())
         {
-            return Err(Trouble::Gone);
+            return Err(matching::missing(judged.late, now.late));
         }
         Ok(now)
     }
@@ -529,6 +530,8 @@ struct Remembered {
     window: Place,
     element: Element,
     note: Note,
+    /// The app took too long for that look, or there was too much to read.
+    in_part: bool,
 }
 
 impl Mac {
@@ -545,6 +548,7 @@ impl Mac {
             window: kept.window,
             element,
             note,
+            in_part: look.cut,
         })
     }
 }

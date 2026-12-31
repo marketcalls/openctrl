@@ -5,8 +5,6 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 
 ## Not released yet
 
-- The [documentation](README.md): a guide for everybody, a reference to look things up, and pages for developers and coding
-  agents.
 - **"Hey openctrl"** opens the bar, and what you say in the same breath is the first command. Switch it on under Settings, Speech,
   "Listen for its name". It is off at first, because the microphone then stays on. Only your computer looks for the name, and what
   is said without it is forgotten. Your keyboard stays in the app in which you type, and the bar leaves again after 10 seconds
@@ -19,6 +17,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   voice is refused with the reason, and a change in the window keeps the old file beside the new one.
 - Updates: a full disk and a fault of the download page are called what they are. The bar says when a new version waits for a task.
 - `openctrl --help` and `openctrl --version` answer, on Windows also in the terminal in which you type them.
+- An app that is only slow is called slow. Before, openctrl could say that a button was gone, or ask whether a step had worked that
+  it never began.
 - In the hands-free bar, a missing permission is named in full.
 - MCP: an agent hears that nobody answered a question, instead of a no that nobody gave. `see` no longer offers a picture that never
   comes, too many choices are refused instead of cut off, and the messages name the right switch.
@@ -45,6 +45,8 @@ The first release, for Macs with Apple Silicon (macOS 14 or later) and for Windo
 - Reads long texts to their end, waits up to half an hour, holds a conversation until something is agreed, and listens to a clip,
   if you ask for exactly that.
 - Looks for a new version, says what is new in it, and updates itself inside the app.
+- Comes with a [documentation](README.md): a guide for everybody, a reference to look things up, and pages for developers and
+  coding agents.
 
 **What keeps you safe**
 

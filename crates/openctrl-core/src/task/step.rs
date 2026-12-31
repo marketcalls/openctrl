@@ -538,6 +538,7 @@ impl Run<'_, '_> {
                 Err(Trouble::Unclear) => Ok(Fate::Unclear(whose)),
                 // The app may still do it when it comes back.
                 Err(Trouble::NoAnswer) if risky.is_some() || !harmless => Ok(Fate::Unclear(whose)),
+                Err(Trouble::Slow) => failed(Trouble::Slow),
                 Err(trouble) => failed(trouble).map(in_part),
             };
         }

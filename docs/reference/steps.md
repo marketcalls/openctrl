@@ -172,6 +172,7 @@ They stand in quotes behind `not done.`
 | `The control does not offer this.` | Choose another step or another control |
 | `Something else came to the front.` | Look, then go back with `focus_window` or `open_app` |
 | `The app did not answer in time.` | Wait, then look |
+| `The app answers so slowly that openctrl cannot tell whether the control is still the same. Nothing was done. It may work in a moment.` | Wait a little, then send the step again |
 | `The computer is locked.` | Only the person can unlock it |
 | `This window is out of reach for openctrl. …` | On Windows, for example an app that runs as administrator: `This app runs as administrator, and Windows lets openctrl neither read it nor work in it.` |
 | `It changed while the person was asked, so their yes does not count for it any more.` | Look, and send the step again |
