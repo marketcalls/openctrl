@@ -33,6 +33,9 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   it was only selected.
 - **More orders in Indian languages count**, written in their own letters or in English ones: "laptop band kar do", "trash khali
   karo", "isko theek karo", and a message in the middle of the sentence, such as "Kim kitta naalaikku varen nu sollu".
+- **A message ordered in an Indian language is sent, and not only typed.** openctrl knew too few words for "send" and "ask", and
+  left the message in the field. Now it goes out if it consists of what you just said, whatever word you used for sending. "Ravi
+  ku call podu", "list se sugar nikal do" and "schedule this mail for Monday" work, too.
 - "Close this window" and "turn off the wifi" can never shut down the computer. A file called "Report" or "Delete me" is only a
   file, so openctrl opens and selects it like any other. It also opens the downloads, the history and the settings of a browser.
 - **Bluetooth, Focus, Accessibility and Network** in the settings of a Mac are open to openctrl, so "connect my headphones" and

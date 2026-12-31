@@ -2,6 +2,7 @@ mod conversation;
 mod everyday;
 mod letters;
 mod looking_up;
+mod own_words;
 mod playing;
 mod prices;
 mod prompts;

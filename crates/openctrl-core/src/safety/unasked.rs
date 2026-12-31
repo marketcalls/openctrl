@@ -3,6 +3,7 @@
 //! they are told how to order it.
 
 mod act;
+mod own_words;
 mod verbs;
 
 pub(super) use act::Act;
@@ -611,6 +612,7 @@ impl Question {
         let is_missing = |act: &&Act| {
             !prompts(act)
                 && !act.is_ordered(request, told, needs.is_message)
+                && !self.says_what_they_said(act, told, request)
                 && !self.ends_it(act, request)
                 && !self.takes_away(act, told, request)
         };

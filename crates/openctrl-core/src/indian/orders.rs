@@ -3,6 +3,7 @@
 
 mod changing;
 mod computer;
+mod putting;
 mod talk;
 mod telling;
 
@@ -150,6 +151,7 @@ const WITH_DO: &[&str] = &[
 /// "Now", "at all", "and" and "please" are no English verbs, whatever stands behind them.
 const SMALL: &[&str] = &[
     "aur", "phir", "abhi", "ab", "bhi", "kuch", "bilkul", "kabhi", "ippo", "ippa", "please",
+    "illa", "illai", "vena",
 ];
 /// "Yoga mat", where "mat" is no "not".
 const MATS: &[&str] = &[
@@ -245,6 +247,33 @@ const SHOWS: &[&str] = &[
     "kettu",
 ];
 
+/// It is to stand there, and nobody said that somebody gets it.
+const ONLY_WRITE: &[&str] = &[
+    "type",
+    "draft",
+    "write",
+    "dont",
+    "not",
+    "never",
+    "टाइप",
+    "लिखो",
+    "likho",
+    "likh",
+    "டைப்",
+    "எழுது",
+    "எழுதி",
+    "ezhudhu",
+    "ezhudhi",
+    "ezhuthu",
+    "ezhuthi",
+    "टाईप",
+    "টাইপ",
+    "লেখো",
+    "ടൈപ്പ്",
+    "టైప్",
+    "ಟೈಪ್",
+];
+
 const WHEN_IN_ENGLISH: &[&str] = &["first", "until", "before", "after", "when", "if"];
 
 struct Word<'a> {
@@ -281,6 +310,26 @@ pub fn in_english(text: &str) -> String {
     let has_to_wait = lines.iter().any(|line| has_to_wait(line));
     let lines: Vec<_> = lines.iter().map(|line| say(line, has_to_wait)).collect();
     lines.join("\n")
+}
+
+/// Whether they forbid something, put it off or want to see it first, in words that are not in the message itself. In doubt, yes:
+/// this is for requests of which nobody knows the verb.
+pub fn holds_a_message_back(text: &str, is_in_the_message: impl Fn(&str) -> bool) -> bool {
+    let begins = |word: &str, list: &[&str]| list.iter().any(|it| word.starts_with(it));
+    let holds = |word: &str| {
+        [NOT, NOT_NEEDED, WHEN, WHEN_IN_ENGLISH, ONLY_WRITE]
+            .iter()
+            .any(|list| is(list, word))
+            || DO_NOT.iter().any(|end| word.ends_with(end))
+            || begins(word, SAID)
+            || begins(word, SHOWS)
+    };
+    let words = text
+        .split_whitespace()
+        .map(|word| without_marks(word).to_lowercase());
+    words
+        .filter(|word| !is_in_the_message(word))
+        .any(|word| holds(&word))
 }
 
 /// Whether these words are only such an order: "भेज दो", "delete kar do".
@@ -360,6 +409,7 @@ fn said_with(earlier: &[Word], sentence: &[Word]) -> Option<Said<'static>> {
     talk::said(earlier, &plain, &sentence.last()?.plain)
         .or_else(|| computer::said(earlier, &plain))
         .or_else(|| telling::said(earlier, &plain))
+        .or_else(|| putting::said(earlier, &plain))
 }
 
 /// How the rules for English read this order.
@@ -474,7 +524,9 @@ fn said<'a>(words: &'a [Word], before: Option<&Word>) -> Option<Said<'a>> {
         return None;
     }
     match plain[..] {
-        [not, does, ..] if is(NOT, not) && self::does(does) => return no("do", 2),
+        [not, does, ..] if is(NOT, not) && (self::does(does) || putting::is_put(does)) => {
+            return no("do", 2);
+        }
         [not, ref rest @ ..] if is(NOT, not) => {
             let (verb, length) = verb(rest)
                 .or_else(|| begun(rest))
@@ -647,7 +699,7 @@ fn forbids(word: &str) -> Option<&'static str> {
         return None;
     }
     let begins = |stem: &&str| word.starts_with(stem);
-    if TO_DO.iter().any(begins) {
+    if TO_DO.iter().any(begins) || putting::forbids(word) {
         return Some("do");
     }
     let found = BEGUN.iter().find(|(_, stems)| stems.iter().any(begins));

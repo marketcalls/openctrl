@@ -5,6 +5,7 @@ use super::super::making::MAKES;
 use super::super::meaning::{self, Kind};
 use super::super::names::{self, shown};
 use super::super::ordered::{About, Request, Verbs, is_in};
+use super::has_any;
 
 /// Something that a step does and that needs an order.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -317,6 +318,13 @@ impl Act {
             about: About::Anything,
             can_wait: false,
         };
+        const SCHEDULES: Verbs = Verbs {
+            all: "schedule",
+            on_buttons: "schedule",
+            weak: "",
+            about: About::Anything,
+            can_wait: true,
+        };
         const EXPORTS: Verbs = Verbs {
             all: "export, download",
             on_buttons: "export download",
@@ -366,6 +374,13 @@ impl Act {
                 if self.kind == Kind::Send && names::read(name).words == ["submit"] =>
             {
                 request.enters_several_forms()
+            }
+            // Not for one that sends at once.
+            By::Button(ref name)
+                if self.kind == Kind::Send
+                    && has_any(&names::read(name).words, "later schedule") =>
+            {
+                request.orders(&SCHEDULES)
             }
             // "Get me a cab" is an order to buy, and the last button is "Request ride".
             By::Button(ref name) if self.kind == Kind::Send && requests_a_service(name) => {

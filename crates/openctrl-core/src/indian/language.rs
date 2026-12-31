@@ -66,12 +66,17 @@ const LETTERS: &[(std::ops::RangeInclusive<char>, &str)] = &[
 ];
 
 /// For the AI, beside the request. Nothing if the rules are enough.
-pub(super) fn remark(words: &str) -> Option<String> {
+pub fn remark(words: &str) -> Option<String> {
     let language = of(words)?;
     Some(format!(
         "\n(I speak {language}. Whatever you tell me, ask me and end with has to be the same, the last words too. What you write \
          for others or into an app stays as I asked for it.)"
     ))
+}
+
+/// Whether these words are in one of them, also if many English ones stand between.
+pub fn is_spoken(words: &str) -> bool {
+    of(words).is_some()
 }
 
 /// Such as "Tamil in Latin letters".

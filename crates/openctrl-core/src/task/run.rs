@@ -3,7 +3,6 @@
 mod ending;
 
 use super::earlier;
-use super::language;
 use super::memory::{Key, Last, Rest};
 use super::no_questions;
 use super::page::{self, CONTROLS, Hidden, Seen};
@@ -16,6 +15,7 @@ use super::{Hands, Outcome, Report, SoFar, Worker};
 use crate::Wish;
 use crate::action::{Action, Dial};
 use crate::ai::{AiTrouble, Reply, Request, Step, Turn, Until, Usage};
+use crate::indian::language;
 use crate::learned::Expected;
 use crate::local;
 use crate::privacy::{Masked, MaskedPicture};

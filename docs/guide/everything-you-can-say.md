@@ -413,7 +413,10 @@ Punjabi, Odia and Urdu, also in Latin letters:
 | "screenshot lo", "screenshot edu" | Takes a screenshot |
 | "volume up karo", "scroll down pannu" | An English command with "do" behind it |
 
-Everything else goes to your AI in your own words, and it answers in your language. The words are not checked by people who speak
+Everything else goes to your AI in your own words, and it answers in your language. The words for "send", "call", "delete" and the
+like are known in these languages, also with English in between: "Ravi ku call podu", "list se sugar nikal do". If you order a message
+with a word that openctrl does not know, it still goes out if at least half of it is what you just said, and if you did not say "not",
+"type", "write" or "show me first". The words are not checked by people who speak
 these languages yet. How well the speech is understood in your language: [Speaking](speaking.md#languages).
 
 ## If it did not work
