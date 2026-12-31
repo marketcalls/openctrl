@@ -160,6 +160,7 @@ fn is_about_windows(action: &Action) -> bool {
         Action::OpenApp(_)
             | Action::CloseApp(_)
             | Action::OpenUrl(_)
+            | Action::OpenFolder(_)
             | Action::FocusWindow(_)
             | Action::Arrange(..)
             | Action::Menu(_)

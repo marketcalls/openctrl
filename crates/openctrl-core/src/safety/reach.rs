@@ -318,6 +318,7 @@ impl Judge<'_> {
         matches!(
             self.action,
             Action::OpenApp(_)
+                | Action::OpenFolder(_)
                 | Action::FocusWindow(_)
                 | Action::Arrange(..)
                 | Action::Adjust(_)

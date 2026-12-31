@@ -11,6 +11,7 @@ mod command;
 pub mod dictation;
 pub mod drawing;
 pub mod early;
+pub mod folder;
 pub mod hearing;
 pub mod hold;
 pub mod indian;

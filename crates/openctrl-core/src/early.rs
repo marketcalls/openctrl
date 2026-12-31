@@ -241,6 +241,7 @@ impl Moved {
             | Action::CloseApp(_)
             | Action::EndApp(_)
             | Action::OpenUrl(_)
+            | Action::OpenFolder(_)
             | Action::Menu(_)
             | Action::ShowMenu(_)
             | Action::Adjust(_)

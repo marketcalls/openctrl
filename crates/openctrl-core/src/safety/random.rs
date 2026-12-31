@@ -5,6 +5,7 @@ use super::names::is_invisible;
 use super::{ForAgent, Rules, Told, Verdict};
 use crate::action::{Action, Direction};
 use crate::address::Address;
+use crate::folder::Folder;
 use crate::screen::{Control, ControlId, Role, Unreadable, WindowId};
 use std::time::Duration;
 
@@ -289,7 +290,8 @@ fn some_control(dice: &mut Dice) -> Control {
 
 fn action(dice: &mut Dice) -> Action {
     let text = String::from(dice.one_of(&TEXTS));
-    match dice.roll(22) {
+    match dice.roll(23) {
+        22 => Action::OpenFolder(Folder::ALL[dice.roll(Folder::ALL.len())]),
         20 => Action::Select(ID, text),
         19 => Action::Replace {
             control: ID,
@@ -448,6 +450,7 @@ fn a_coding_agent_does_nothing_where_commands_are_run() {
         let looks = matches!(
             case.action,
             Action::OpenApp(_)
+                | Action::OpenFolder(_)
                 | Action::FocusWindow(_)
                 | Action::Hover(_)
                 | Action::Photograph(..)

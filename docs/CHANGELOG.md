@@ -22,6 +22,9 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   nothing more after a question that you did not answer: it does what is most likely, and says what it took for granted.
   Before it asks which one you mean, it looks in the calendar, the mails and the contacts. A letter or a list goes into a document
   of its own, and words that were heard wrong, such as "the wife i" for the Wi-Fi, are understood more often.
+- **"Open my downloads" works at once and without AI**, and so do the documents, the trash and, with the word "folder", the desktop,
+  pictures, music, videos and your home folder. Before, only the AI could do it, and it sometimes said that the folder was open when
+  it was only selected.
 - **More orders in Indian languages count**, written in their own letters or in English ones: "laptop band kar do", "trash khali
   karo", "isko theek karo", and a message in the middle of the sentence, such as "Kim kitta naalaikku varen nu sollu".
 - "Close this window" and "turn off the wifi" can never shut down the computer. A file called "Report" or "Delete me" is only a

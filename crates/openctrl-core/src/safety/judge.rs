@@ -57,6 +57,7 @@ impl Judge<'_> {
         }
         match self.action {
             Action::OpenApp(_)
+            | Action::OpenFolder(_)
             | Action::FocusWindow(_)
             | Action::Hover(_)
             | Action::ShowMenu(_)

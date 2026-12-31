@@ -36,6 +36,8 @@ mod files;
 #[cfg(target_os = "windows")]
 mod find;
 #[cfg(target_os = "windows")]
+mod folders;
+#[cfg(target_os = "windows")]
 mod known;
 #[cfg(target_os = "windows")]
 mod menu;

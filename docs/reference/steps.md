@@ -21,6 +21,7 @@ A part with a `?` can be left out. All others are needed.
 | [`open_app`](#open_app) | `app` | Opens an app or brings it to the front |
 | [`close_app`](#close_app) | `app` | Closes an app |
 | [`open_url`](#open_url) | `address` | Opens a web page in the browser |
+| [`open_folder`](#open_folder) | `folder` | Opens one of the person's own folders in the file manager |
 | [`focus_window`](#focus_window) | `window` | Brings a window to the front |
 | [`press`](#press) | `control`, `also?` | Presses a control, or selects an entry of a list |
 | [`double_click`](#double_click) | `control` | Clicks twice |
@@ -56,7 +57,7 @@ The complete schema, as the program sends it, is in [Tools](tools.md#the-complet
 | `pages` | number | Larger than 0. From 0.5 up to 50 makes sense. 50 to 100 count as 50, and more is refused |
 | `seconds` | number | Larger than 0, at most 60 |
 | `percent` | number | 0 to 100, rounded to a whole number |
-| `direction`, `position`, `what` | string | Only the words in the tables of these steps |
+| `direction`, `position`, `what`, `folder` | string | Only the words in the tables of these steps |
 
 - **An empty text** is allowed only in `set_value` (it empties the field) and in the `text` of `replace_text` (it takes the words
   out).
@@ -77,8 +78,8 @@ The complete schema, as the program sends it, is in [Tools](tools.md#the-complet
 - If the control is gone, openctrl does not guess:
   `"Pressing Next": not done. "The control is not there any more, or it changed, or the newest list has no such number."`
 - What appears only because of a step has no number yet. So end the list there, read the answer, and go on with the new numbers.
-  `menu`, `wait_for`, `open_app`, `open_url`, `adjust`, `screenshot_app` and `scroll` without `control` need no number, so they can
-  stand anywhere in a list.
+  `menu`, `wait_for`, `open_app`, `open_url`, `open_folder`, `adjust`, `screenshot_app` and `scroll` without `control` need no
+  number, so they can stand anywhere in a list.
 
 ## What openctrl does around every step
 
@@ -289,6 +290,31 @@ Opens a web page in the browser that the person chose for web pages in their sys
   - one new word that is longer than 15 letters
 - **Search in one step:** open the address of the results instead of typing into the search field.
 - **Then end the list,** or wait with [`wait_for`](#wait_for) for a word that only the new page has.
+
+### open_folder
+
+Opens one of the person's own folders in the file manager: the Finder of a Mac, the Explorer of Windows.
+
+| Part | Type | |
+|---|---|---|
+| `folder` | string | One of the words below, in small letters and in English, whatever the language of the system |
+
+| `folder` | |
+|---|---|
+| `home` | The one with the name of the person |
+| `desktop`, `documents`, `downloads`, `pictures`, `music`, `videos` | Wherever the person keeps them |
+| `trash` | What was deleted and can still be brought back |
+
+```json
+{"do": "open_folder", "folder": "downloads"}
+```
+
+```
+- "Opening the downloads folder": done.
+```
+
+- For any other folder, open one of these and go on from there.
+- It needs no yes. What is in the folder comes with the next look.
 
 ### focus_window
 

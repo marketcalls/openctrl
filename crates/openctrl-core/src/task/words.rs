@@ -2,6 +2,7 @@
 
 use crate::action::{Action, Click, Dial, Direction};
 use crate::ai::AiTrouble;
+use crate::folder::Folder;
 use crate::projects::Work;
 use crate::safety::is_calculator;
 use crate::screen::{Control, Field, Target, Trouble, shortened, visible};
@@ -16,6 +17,8 @@ pub(super) fn doing(action: &Action, target: &Target) -> String {
         Action::CloseApp(name) => format!("Closing {}", app(target, name)),
         Action::EndApp(name) => format!("Ending {}", app(target, name)),
         Action::OpenUrl(address) => format!("Opening {}", address.host()),
+        Action::OpenFolder(Folder::Trash) => "Opening the trash".into(),
+        Action::OpenFolder(folder) => format!("Opening the {} folder", folder.word()),
         Action::FocusWindow(_) => format!("Going to {}", window(target)),
         Action::Arrange(..) => format!("Moving {}", window(target)),
         Action::Adjust(dial) => adjusting(*dial).into(),
@@ -422,6 +425,9 @@ mod tests {
         };
         assert_eq!(doing(&open, &target), "Opening Fake Notes");
         assert_eq!(doing(&open, &Target::default()), "Opening Notes");
+        let folder = |folder| doing(&Action::OpenFolder(folder), &target);
+        assert_eq!(folder(Folder::Downloads), "Opening the downloads folder");
+        assert_eq!(folder(Folder::Trash), "Opening the trash");
     }
 
     #[test]

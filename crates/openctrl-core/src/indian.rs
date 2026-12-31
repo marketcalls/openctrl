@@ -520,6 +520,8 @@ pub const OPEN: &[&str] = &[
     "தெறங்க",
     "திறக்கவும்",
     "thira",
+    "thera",
+    "thora",
     "thiranga",
     "తెరువు",
     "తెరవండి",

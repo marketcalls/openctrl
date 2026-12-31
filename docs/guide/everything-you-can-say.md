@@ -60,6 +60,7 @@ and the grid need "See the screen". Windows has no such permissions.
 | "open the browser" | The browser that you have chosen in your system |
 | "open photo" | Also finds an app called Photos. A missing "s" at the end is no trouble |
 | "open code" with two apps that fit | openctrl asks "Which one?". Say the name, "the first one", or "cancel" |
+| "open my downloads", "show me the documents folder", "open the trash" | That folder, in the Finder or the Explorer. The same with desktop, pictures, music, videos and home, if you say "folder" |
 | "close mail", "quit mail", "exit mail" | The app closes, as if you had done it yourself: "Closed Mail" |
 | "close window", "close this window" | Only the window in front |
 | "close tab" | Only the tab |
@@ -403,6 +404,7 @@ Punjabi, Odia and Urdu, also in Latin letters:
 | You say | What happens |
 |---|---|
 | "Calculator खोलो", "calculator open pannu", "Mail kholo" | Opens it |
+| "downloads kholo", "documents folder open pannu" | Opens that folder |
 | "Mail बंद करो", "Mail மூடு", "Mail close pannu" | Closes it |
 | "रुको", "நிறுத்து", "ఆపు", "ನಿಲ್ಲಿಸಿ", "থামো", "ruko" | Stop |
 | "एक मिनट", "இரு", "oru nimisham" | Wait |

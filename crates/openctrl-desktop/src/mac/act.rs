@@ -70,6 +70,7 @@ impl Mac {
                 browser.map_or(Ok(()), |it| self.until_in_front(&it, signal))?;
                 Ok(None)
             }
+            Action::OpenFolder(folder) => self.open_folder(found, *folder, signal),
             Action::CloseApp(_) => self.close_app(found, signal),
             Action::EndApp(_) => end_app(found, signal),
             Action::FocusWindow(_) => self.focus_window(found, signal),

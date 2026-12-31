@@ -214,7 +214,13 @@ impl Step {
     /// twice wants it twice.
     pub fn is_lasting(&self, request: &Request) -> bool {
         match (&self.deed, &self.before, &self.after) {
-            (Deed::OpenApp(_) | Deed::OpenUrl(_) | Deed::FocusWindow { .. }, ..) => true,
+            (
+                Deed::OpenApp(_)
+                | Deed::OpenUrl(_)
+                | Deed::OpenFolder(_)
+                | Deed::FocusWindow { .. },
+                ..,
+            ) => true,
             (Deed::SetValue(..), _, Some(after)) => after.own.is_some(),
             (Deed::Press(spot), Some(before), Some(after)) => {
                 let stays_on = matches!(spot.role, Role::RadioButton | Role::Tab);

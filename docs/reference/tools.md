@@ -468,6 +468,19 @@ This is the `inputSchema` of `do_steps`:
         },
         {
           "type": "object",
+          "description": "Opens one of the person's own folders in the file manager.",
+          "properties": {
+            "do": {"type": "string", "enum": ["open_folder"]},
+            "folder": {
+              "type": "string",
+              "enum": ["home", "desktop", "documents", "downloads", "pictures", "music", "videos", "trash"]
+            }
+          },
+          "required": ["do", "folder"],
+          "additionalProperties": false
+        },
+        {
+          "type": "object",
           "description": "Brings a window to the front.",
           "properties": {
             "do": {"type": "string", "enum": ["focus_window"]},

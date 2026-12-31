@@ -645,7 +645,9 @@ impl Run<'_, '_> {
                 self.reply.may_be_elsewhere =
                     settled == Settled::StillMoving || last != Last::Changed && !is_open();
             }
-            Action::OpenApp(_) | Action::OpenUrl(_) | Action::Menu(_) => self.reply.wrote.clear(),
+            Action::OpenApp(_) | Action::OpenUrl(_) | Action::OpenFolder(_) | Action::Menu(_) => {
+                self.reply.wrote.clear()
+            }
             _ if last == Last::Changed && settled != Settled::StillMoving => {
                 self.reply.may_be_elsewhere = false;
             }
@@ -1349,6 +1351,7 @@ pub(crate) fn can_commit(action: &Action) -> bool {
     match action {
         Action::OpenApp(_)
         | Action::OpenUrl(_)
+        | Action::OpenFolder(_)
         | Action::FocusWindow(_)
         | Action::Arrange(..)
         | Action::Adjust(_)

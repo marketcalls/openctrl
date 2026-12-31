@@ -4,8 +4,10 @@ use super::{Canvas, Gave, Painted, Rules, Told, Verdict};
 use crate::action::{Action, Click, Dial, Direction, Keys};
 use crate::address::Address;
 use crate::drawing::Drawing;
+use crate::folder::Folder;
 use crate::screen::{
-    Control, ControlId, Field, Look, Place, Role, Running, Target, Unreadable, Window, WindowId,
+    Control, ControlId, FILE_MANAGERS, Field, Look, Place, Role, Running, Target, Unreadable,
+    Window, WindowId,
 };
 use std::time::Duration;
 
@@ -186,6 +188,12 @@ pub fn open(address: &str) -> Case {
         panic!("{address} is no address")
     };
     let mut case = case(Action::OpenUrl(address)).app("Browser", "com.example.browser");
+    case.target.window = None;
+    case
+}
+
+pub fn folder(folder: Folder) -> Case {
+    let mut case = case(Action::OpenFolder(folder)).app("Files", FILE_MANAGERS[0]);
     case.target.window = None;
     case
 }

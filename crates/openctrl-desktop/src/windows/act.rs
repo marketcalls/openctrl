@@ -27,7 +27,7 @@ use super::system::{self, app_of, front_window};
 use super::tree::{self, above, takes_text};
 use super::uia::{ANSWER, Element, Failed, number};
 use super::watch::listen;
-use super::{dials, show};
+use super::{dials, folders, show};
 use crate::seen::number::{is_between, number_in};
 use crate::seen::places::in_full_screen;
 use crate::seen::terminal;
@@ -65,6 +65,9 @@ impl Desk {
             Action::OpenUrl(address) => {
                 let browser = &found.target.app.id;
                 show::page(&mut self.windows.programs, address, browser, signal).map(|()| None)
+            }
+            Action::OpenFolder(folder) => {
+                folders::open(&mut self.windows.programs, *folder, signal).map(|()| None)
             }
             Action::CloseApp(_) => self.close_app(found, signal),
             Action::EndApp(_) => self.end_app(found, signal),

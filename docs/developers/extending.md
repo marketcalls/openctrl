@@ -43,6 +43,7 @@ fit. An Indian word for "do" may stand behind them, such as "scroll down कर�
 |---|---|---|
 | Something of the computer: volume, brightness, windows, screenshots, closing | `local.rs` | `Local` |
 | Something in the window in front: a click by name, keys, numbers, a grid, dictated text | `touch.rs`, `touch/*.rs` | `Touch` |
+| One of the folders that everybody has | `folder.rs` | `Local::Open` |
 | Opening an app or a site | `command.rs` | `Meaning::Open`, `Meaning::Visit` |
 | Short words while something runs: stop, wait, again | `short.rs` | `Short` |
 | Questions about openctrl: which AI, think longer | `itself.rs` | `Itself` |

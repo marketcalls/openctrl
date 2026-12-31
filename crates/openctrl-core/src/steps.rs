@@ -7,6 +7,7 @@ use crate::Address;
 use crate::action::{Action, Click, Dial, Direction, Position};
 use crate::ai::{Step, Until};
 use crate::drawing::{Drawing, Words};
+use crate::folder::Folder;
 use crate::leftover::is_leftover;
 use crate::projects::{At, Work};
 use crate::screen::{ControlId, WindowId};
@@ -40,7 +41,7 @@ const USUAL_SIZE: f32 = 18.0;
 
 /// A step, what it does, and its parts. A part with a `?` can be left out.
 type Offer = (&'static str, &'static str, &'static [&'static str]);
-static OFFERS: [Offer; 39] = [
+static OFFERS: [Offer; 40] = [
     (
         "open_app",
         "Opens an app or brings it to the front.",
@@ -48,6 +49,11 @@ static OFFERS: [Offer; 39] = [
     ),
     ("close_app", "Closes an app.", &["app"]),
     ("open_url", "Opens a web page in the browser.", &["address"]),
+    (
+        "open_folder",
+        "Opens one of the person's own folders in the file manager.",
+        &["folder"],
+    ),
     ("focus_window", "Brings a window to the front.", &["window"]),
     (
         "press",
@@ -332,6 +338,7 @@ fn kind(step: &str, part: &str) -> Value {
             let words: Vec<_> = words.chain(DIALS.map(|(word, _)| word)).collect();
             json!({"type": "string", "enum": words})
         }
+        "folder" => json!({"type": "string", "enum": Folder::ALL.map(Folder::word)}),
         "percent" => json!({"type": "number"}),
         "marks" => sketch::marks(),
         "board" => sketch::board(),
@@ -485,6 +492,10 @@ fn action(name: &str, parts: &mut Parts) -> Option<Action> {
     Some(match name {
         "open_app" => Action::OpenApp(parts.words("app")?),
         "close_app" => Action::CloseApp(parts.words("app")?),
+        "open_folder" => {
+            let word = parts.words("folder")?;
+            Action::OpenFolder(Folder::ALL.into_iter().find(|it| it.word() == word)?)
+        }
         "open_url" => Action::OpenUrl(Address::read(&parts.words("address")?)?.ok()?),
         "focus_window" => Action::FocusWindow(WindowId(parts.whole("window")?)),
         "press" => {
@@ -879,6 +890,10 @@ mod tests {
             (
                 r#"{"n":1,"do":"open_url","address":"https://example.com/a?b=c"}"#,
                 Step::Do(Action::OpenUrl(address("https://example.com/a?b=c"))),
+            ),
+            (
+                r#"{"n":1,"do":"open_folder","folder":"downloads"}"#,
+                Step::Do(Action::OpenFolder(Folder::Downloads)),
             ),
             (
                 r#"{"n":1,"do":"focus_window","window":4294967296}"#,
@@ -1454,6 +1469,12 @@ mod tests {
             let step = json!({"do": "adjust", "what": word});
             assert_eq!(read_action(&step), Some(Action::Adjust(dial)));
         }
+        for folder in Folder::ALL {
+            let step = json!({"do": "open_folder", "folder": folder.word()});
+            assert_eq!(read_action(&step), Some(Action::OpenFolder(folder)));
+        }
+        let elsewhere = json!({"do": "open_folder", "folder": "/etc"});
+        assert_eq!(read_action(&elsewhere), None);
         let level = |what: &str, percent: Value| {
             read_action(&json!({"do": "adjust", "what": what, "percent": percent}))
         };

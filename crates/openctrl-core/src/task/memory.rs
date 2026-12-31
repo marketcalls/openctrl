@@ -523,6 +523,7 @@ impl Key {
             Action::Replace { old, new, .. } => format!("{old:?} {new:?}"),
             Action::Select(_, words) => words.clone(),
             Action::OpenUrl(address) => address.as_str().into(),
+            Action::OpenFolder(folder) => folder.word().into(),
             Action::FocusWindow(id) => format!("{id:?}"),
             Action::Arrange(id, position) => format!("{id:?} {position:?}"),
             Action::Adjust(dial) => format!("{dial:?}"),
@@ -546,6 +547,7 @@ impl Key {
                 | Action::CloseApp(_)
                 | Action::Photograph(..)
                 | Action::OpenUrl(_)
+                | Action::OpenFolder(_)
                 | Action::FocusWindow(_)
                 | Action::Arrange(..)
                 | Action::Adjust(_)
@@ -597,6 +599,7 @@ pub(super) fn controls_of(action: &Action) -> impl Iterator<Item = ControlId> + 
         | Action::EndApp(_)
         | Action::Photograph(..)
         | Action::OpenUrl(_)
+        | Action::OpenFolder(_)
         | Action::FocusWindow(_)
         | Action::Arrange(..)
         | Action::Adjust(_)

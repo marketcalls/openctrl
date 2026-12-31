@@ -152,6 +152,7 @@ impl Desk {
                 Ok(Aim::Running(name.clone()))
             }
             Action::OpenUrl(_) => Ok(Aim::Page),
+            Action::OpenFolder(_) => Ok(Aim::App(apps::for_folders())),
             Action::Adjust(_) => Ok(Aim::Computer),
             Action::FocusWindow(id) | Action::Arrange(id, _) => Ok(Aim::Window(*id)),
             Action::Menu(names) => Ok(Aim::Menu(names.clone(), here)),

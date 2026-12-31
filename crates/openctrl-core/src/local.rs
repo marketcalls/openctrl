@@ -4,6 +4,7 @@
 use crate::action::{Action, Dial, Direction, Position};
 use crate::answer::only_number;
 use crate::command::App;
+use crate::folder::{self, Folder};
 use crate::safety::{Question, Told, Unasked, Verdict};
 use crate::screen::{Control, Look, Role, Target, Trouble};
 use crate::spoken::plain_words;
@@ -14,6 +15,7 @@ use std::time::Duration;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Local {
     Adjust(Dial),
+    Open(Folder),
     /// The window in front.
     Arrange(Position),
     /// The two windows that were used last.
@@ -46,6 +48,7 @@ impl Local {
             .map(|window| window.id);
         Ok(match self {
             Local::Adjust(dial) => vec![Action::Adjust(*dial)],
+            Local::Open(folder) => vec![Action::OpenFolder(*folder)],
             Local::Close(app) => vec![Action::CloseApp(app.name.clone())],
             Local::End(app) => vec![Action::EndApp(app.name.clone())],
             Local::Photograph(Some(app)) => vec![Action::Photograph(app.name.clone(), None)],
@@ -160,6 +163,8 @@ impl Local {
                 Dial::Screenshot => "The screenshot is saved",
                 Dial::OpenScreenshot => "The screenshot is open",
             },
+            Local::Open(Folder::Trash) => "The trash is open",
+            Local::Open(_) => "The folder is open",
             Local::Photograph(_) => "The screenshot is saved",
             Local::Arrange(Position::Left) => "The window is on the left",
             Local::Arrange(Position::Right | Position::RightOf(_)) => "The window is on the right",
@@ -383,6 +388,7 @@ fn exactly(words: &[&str]) -> Option<Local> {
     adjust(words)
         .map(Local::Adjust)
         .or_else(|| arrange(words))
+        .or_else(|| folder::read(words).map(Local::Open))
         .or_else(|| front().then_some(Local::Photograph(None)))
 }
 
@@ -1279,6 +1285,38 @@ mod tests {
                  show the last screenshot, open the latest screen shot, open the screenshot now, \
                  open the screenshot you took, open the screenshot that you just took, open the screenshot that you just saved",
             ),
+            (
+                Local::Open(Folder::Downloads),
+                "open downloads, Open Downloads., open my downloads, open the downloads folder, please open my downloads folder, \
+                 open the download folder, show my downloads, show me my downloads, can you open the downloads folder?, \
+                 open the folder downloads, open up my downloads, open downloads now, open downloads in finder, \
+                 open the downloads folder in file explorer",
+            ),
+            (
+                Local::Open(Folder::Documents),
+                "open documents, open my documents, show me the documents folder, open the document folder",
+            ),
+            (
+                Local::Open(Folder::Desktop),
+                "open the desktop folder, show the folder desktop",
+            ),
+            (
+                Local::Open(Folder::Pictures),
+                "open the pictures folder, open my picture folder",
+            ),
+            (Local::Open(Folder::Music), "open the music folder"),
+            (
+                Local::Open(Folder::Videos),
+                "open the videos folder, open my video folder, open the movies folder",
+            ),
+            (
+                Local::Open(Folder::Home),
+                "open my home folder, show the user folder",
+            ),
+            (
+                Local::Open(Folder::Trash),
+                "open the trash, open the trash can, show me the trash, open the recycle bin, open the bin, open the trash folder",
+            ),
             (Local::Scroll(Direction::Down), "scroll down, page down"),
             (Local::Scroll(Direction::Up), "scroll up"),
         ];
@@ -1299,6 +1337,24 @@ mod tests {
             "open the screenshot that Kim sent",
             "open the screenshots",
             "open both screenshots",
+            // An app can be called so, or a page of the program in front.
+            "open music",
+            "open pictures",
+            "open the desktop",
+            "show the desktop",
+            "open home",
+            "open the downloads page",
+            "open downloads in the browser",
+            // In a window for choosing a file it means that one.
+            "go to downloads",
+            "downloads",
+            "downloads folder",
+            "open the folder",
+            "open the last download",
+            "open the documents folder on the server",
+            "open the downloads folder and sort it",
+            "empty the trash",
+            "do not open the downloads",
             "open the first screenshot",
             "do not open the screenshot",
             "show me how to take a screenshot",

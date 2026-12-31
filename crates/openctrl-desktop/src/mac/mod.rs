@@ -14,6 +14,7 @@ mod dials;
 mod fake;
 mod files;
 mod find;
+mod folders;
 mod input;
 mod keys;
 mod kind;
@@ -36,6 +37,7 @@ mod window;
 #[cfg(test)]
 mod without_screen;
 
+use crate::apps;
 use crate::permissions::{Permission, granted};
 use crate::seen::{
     aim, around, drawing, matching, menus, near, page, quiet, reading, terminal, tree, typed, words,

@@ -73,7 +73,7 @@ struct Fixed<'a> {
 impl Fixed<'_> {
     fn allows(&self, deed: &Deed) -> bool {
         match deed {
-            Deed::OpenApp(_) | Deed::WaitFor { .. } => true,
+            Deed::OpenApp(_) | Deed::OpenFolder(_) | Deed::WaitFor { .. } => true,
             Deed::CloseApp(name) => self.request.names(name),
             Deed::OpenUrl(address) => {
                 let address = Address::read(address).and_then(Result::ok);

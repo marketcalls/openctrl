@@ -22,6 +22,7 @@
 
 use openctrl_core::action::Action;
 use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
+use openctrl_core::folder::Folder;
 use openctrl_core::safety::{Approved, Question, Rules, Told, Verdict};
 use openctrl_core::screen::{
     Control, ControlId, Desktop, Field, Look, Place, Role, Running, Settled, Signal, Target,
@@ -767,6 +768,10 @@ impl Desktop for Pretend {
                 target.app = self.app(name).ok_or_else(|| no_app(name))?;
                 target.window = None;
             }
+            Action::OpenFolder(_) => {
+                target.app = self.app("Finder").ok_or_else(|| no_app("Finder"))?;
+                target.window = None;
+            }
             Action::Adjust(_) => return Ok(Target::default()),
             Action::Menu(names) => {
                 target.control = Some(Control {
@@ -800,6 +805,11 @@ impl Desktop for Pretend {
         match (action, at) {
             (Action::OpenApp(name), _) => self.goes_to(name),
             (Action::OpenUrl(address), _) => self.goes_to(address.as_str()),
+            (Action::OpenFolder(Folder::Downloads), _) => self.goes_to("Finder"),
+            (Action::OpenFolder(Folder::Desktop), _) => self.goes_to("start"),
+            (Action::OpenFolder(folder), _) => {
+                self.goes_to(&format!("folder {}", folder.word()));
+            }
             (Action::FocusWindow(id), _) => {
                 let to = self.others().into_iter().find(|window| window.id == *id);
                 if let Some(window) = to {

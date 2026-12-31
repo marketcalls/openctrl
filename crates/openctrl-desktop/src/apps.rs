@@ -175,6 +175,13 @@ pub fn file_manager() -> Option<Running> {
     about(&place(FILE_MANAGERS[0])?)
 }
 
+/// The same as an app that can be opened.
+pub fn for_folders() -> Option<App> {
+    let path = place(FILE_MANAGERS[0])?;
+    let name = about(&path)?.name;
+    Some(App { name, path })
+}
+
 /// The browser that the person chose.
 pub fn for_pages() -> Option<Running> {
     about(&system::chosen_browser()?)

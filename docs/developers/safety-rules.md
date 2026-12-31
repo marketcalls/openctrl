@@ -170,7 +170,7 @@ A click on a whole window, page or bar would hit whatever lies in its middle. So
 
 | Action | Rule |
 |---|---|
-| `OpenApp`, `FocusWindow`, `Hover`, `ShowMenu`, `Arrange`, `Scroll`, `WaitFor` | Go |
+| `OpenApp`, `OpenFolder`, `FocusWindow`, `Hover`, `ShowMenu`, `Arrange`, `Scroll`, `WaitFor` | Go |
 | `Adjust` | Go. A coding agent is asked about screenshots. After a foreign text, dark mode and the volume can ask |
 | `Photograph` | Go for a person. A coding agent is asked: `Save a picture of “…”?` |
 | `CloseApp` | `press.rs`: Go. `Close without saving?` if the title or a text says that something is not saved |

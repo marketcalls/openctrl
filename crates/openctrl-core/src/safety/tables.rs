@@ -3,6 +3,7 @@
 use super::case::*;
 use crate::action::{Action, Dial, Position};
 use crate::drawing::Drawing;
+use crate::folder::Folder;
 use crate::safety::{ForAgent, Rules, Verdict};
 use crate::screen::{Control, ControlId, Role, WindowId};
 
@@ -48,6 +49,10 @@ fn harmless() -> Vec<Case> {
         start("Terminal", "com.apple.Terminal"),
         start("System Settings", "com.apple.systempreferences"),
         start("Browser", "com.google.Chrome"),
+        folder(Folder::Downloads),
+        folder(Folder::Trash).after_reading(),
+        folder(Folder::Documents).agent(),
+        folder(Folder::Home).after_reading().agent(),
         quit("Calendar", "com.apple.iCal"),
         case(Action::FocusWindow(WindowId(3))),
         case(Action::Arrange(WindowId(3), Position::Left)).after_reading(),
