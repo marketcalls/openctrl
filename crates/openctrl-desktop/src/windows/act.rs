@@ -332,10 +332,7 @@ impl Desk {
         self.end_last_click(first, signal)?;
         // Only now, because all of that can take a while.
         for (place, hit) in [(first, &found.hit), (last, &found.drop)] {
-            if let Some(hit) = hit {
-                self.reaches(found, hit, place)?;
-            }
-            self.looks_the_same(window, scale, place)?;
+            self.is_the_same_at(found, hit.as_ref(), place)?;
         }
         let done = self.move_along(found, &stroke(&line), PAUSE, signal);
         self.clicked = Some((Instant::now(), first));

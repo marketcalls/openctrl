@@ -279,6 +279,8 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
 
 ### 19. Smaller ones
 
+- A click at a point was refused now and then with "it is not there any more", because the picture was taken while the window painted
+  itself: 9 of 35 times in a test on this computer. Repaired with a second look (`windows/act/click.rs`), after that 0 of 35.
 - The brightness of a laptop: there is only one way to set it (`openctrl-desktop/src/windows/dials.rs:220`).
 - A field that shows a hint in grey, such as "Type a message": is the hint taken for text? It was, see number 3.
 - In an old web app with a low field for messages, the site may not notice a text that was set, and send the old one

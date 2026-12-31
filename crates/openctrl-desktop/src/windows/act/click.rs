@@ -20,6 +20,9 @@ use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
 
+/// How often to look at a place that seems to have changed, and how long a window gets to paint itself in between.
+const LOOKS: usize = 4;
+const PAINTS: Duration = Duration::from_millis(30);
 /// Around a point that is clicked, in points.
 const REACH: f32 = 24.0;
 
@@ -29,12 +32,7 @@ impl Desk {
         let scale = system::scale(window);
         let place = scale.pixel(x, y);
         self.end_last_click(place, signal)?;
-        // A picture does not show everything that lies over something else.
-        let is_the_same = || {
-            let hit = found.hit.as_ref();
-            hit.map_or(Ok(()), |it| self.reaches(found, it, place))?;
-            self.looks_the_same(window, scale, place)
-        };
+        let is_the_same = || self.is_the_same_at(found, found.hit.as_ref(), place);
         let (button, times) = match how {
             Click::Once => (Button::Left, 1),
             Click::Twice => (Button::Left, 2),
@@ -45,8 +43,34 @@ impl Desk {
         Ok(None)
     }
 
+    /// Whether this pixel is still what was judged. `hit` is what was there.
+    ///
+    /// A window that is just painting itself is empty for a moment, so a difference is looked at again. The last look counts, and it
+    /// is the one directly before the click.
+    pub fn is_the_same_at(
+        &self,
+        found: &Found,
+        hit: Option<&Element>,
+        place: (i32, i32),
+    ) -> Result<(), Trouble> {
+        let window = found.window()?;
+        let scale = system::scale(window);
+        // A picture does not show everything that lies over something else.
+        let look = || {
+            hit.map_or(Ok(()), |it| self.reaches(found, it, place))?;
+            self.looks_the_same(window, scale, place)
+        };
+        for _ in 1..LOOKS {
+            match look() {
+                Err(Trouble::Gone) => listen(PAINTS),
+                answer => return answer,
+            }
+        }
+        look()
+    }
+
     /// Whether the window still looks like in the last picture around this pixel.
-    pub fn looks_the_same(
+    fn looks_the_same(
         &self,
         window: HWND,
         scale: Scale,

@@ -285,6 +285,7 @@ openctrl does the work later or slower, and does not fail.
 | `OTHERWISE`, `NOTHING`, `BUSY` | 300 ms, 800 ms, 4 s | `openctrl-desktop/src/seen/shown.rs` |
 | `LOOK`, `SIGHT` | 1 s, 300 ms | `openctrl-desktop/src/mac/mod.rs`, `windows/desk.rs` |
 | `ANSWER` | 250 ms | `openctrl-desktop/src/mac/ax.rs`, `windows/uia.rs` |
+| `PAINTS`, at most three times | 30 ms | `openctrl-desktop/src/windows/act/click.rs` |
 | `WAKING`, `PATIENCE`, `MOMENT` | 1.5 s, 500 ms, 150 ms | `openctrl-desktop/src/windows/desk.rs` |
 
 `MOST` in `draft.rs` needs a word: if the early request was sent later than this after the real task was ready, it is no gain, and
