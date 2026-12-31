@@ -212,7 +212,7 @@ is wrong or empty, too.
 | `button` | Button, disclosure triangle, Dock item | Button, split button |
 | `pop-up button` | Pop-up button, menu button | Combo box that one cannot write in, also on a web page, a button that only opens something |
 | `slider` | Slider, incrementor | Slider, spinner |
-| `text field` | Text field, combo box, search, date and time field | Edit, combo box that one can write in |
+| `text field` | Text field, combo box, search, date and time field | Edit, combo box that one can write in, a field for a date or a time on a web page |
 | `text area` | Text area | Edit with several lines, a document that one can write in |
 | `switch` | Switch | A button that is marked as a switch |
 | `list` | List, outline | List, tree |

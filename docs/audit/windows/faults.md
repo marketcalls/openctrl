@@ -22,7 +22,7 @@ page](README.md). Paths begin at `crates/`, only `third-party/` lies beside it. 
 | [13](#13-text-and-terminal-inside-a-code-editor-may-be-unreadable) | Text and terminal inside a code editor may be unreadable | To try |  | [ ] |
 | [14](#14-a-folder-cannot-be-opened-by-its-path) | A folder cannot be opened by its path | Proved |  | [ ] |
 | [15](#15-full-screen-works-only-in-browsers-and-folders) | Full screen works only in browsers and folders | Proved |  | [ ] |
-| [16](#16-dates-and-times-cannot-be-set-in-fields-made-for-them) | Dates and times cannot be set in fields made for them | Missing, effect likely |  | [ ] |
+| [16](#16-dates-and-times-cannot-be-set-in-fields-made-for-them) | Dates and times cannot be set in fields made for them | Proved |  | [x] On a page of our own, 24-hour clock, not yet by voice |
 | [17](#17-large-web-apps-may-be-too-slow) | Large web apps may be called too slow | To try |  | [ ] |
 | [18](#18-a-coding-agent-inside-wsl-is-not-found) | A coding agent inside WSL is not found | Proved |  | [ ] |
 | [19](#19-smaller-ones) | Smaller ones | To try |  | [ ] |
@@ -222,6 +222,14 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
 - **Why:** the Mac has a way of its own for that (`openctrl-desktop/src/mac/act.rs:1028`, `set_date`), Windows has none.
 - **Try it:** the field for a date on a website for flights, and in the calendar of Windows.
 - **Repair:** type day, month and year one after the other, in the order that the field shows, and read the result.
+- **Done:** `openctrl-desktop/src/windows/date_field.rs` reads such a field, `windows/act/dates.rs` fills it. Tried with a page of our
+  own: a day, a time, both, only one of the two, and words that do not fit. The page got each of them. A day takes 1.2 seconds.
+- **What the browser does, for whoever changes this:**
+  - It says that a value was set in a small field, and nothing happens. So the digits are typed.
+  - It goes on to the next small field when one is full. If that one is asked to take the focus as well, it loses its digits.
+  - It says the old date for the whole field after it was changed. So openctrl reads the small fields.
+- **Still open:** a clock with 12 hours is written and covered by tests, but this computer has one with 24 hours, so it was not tried
+  on the screen. The calendar of Windows and date fields of classic apps have other fields, and nothing was done for them.
 
 ### 17. Large web apps may be too slow
 

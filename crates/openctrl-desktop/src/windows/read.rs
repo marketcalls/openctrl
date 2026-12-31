@@ -1,5 +1,6 @@
 //! Reads what a window holds, within a limit of time and number, because an app that hangs must not hang openctrl.
 
+use super::date_field::{self, small_fields};
 use super::habits::{leave_out_frames, looks_like_an_address, up_to};
 use super::kind::{self, Part, Told, is, kind};
 use super::points::{Area, Scale};
@@ -322,8 +323,33 @@ impl Reader<'_> {
         cell.value = typed.or(cell.value.take());
     }
 
+    /// A field for a date or a time on a page says the old one after it was changed. The small fields in it know the new one.
+    fn fill_dates(&mut self) {
+        for index in 0..self.elements.len() {
+            let element = &self.elements[index];
+            let has_text = element.flag(UIA_IsTextPatternAvailablePropertyId) == Some(true);
+            let is_on_page = || !element.text(UIA_AriaRolePropertyId).is_empty();
+            if self.nodes[index].role != Role::TextField || has_text || !is_on_page() {
+                continue;
+            }
+            if Instant::now() >= self.limits.until || self.waits >= MOST_WAITS {
+                (self.complete, self.cut) = (false, true);
+                return;
+            }
+            match self.uia.inside(element) {
+                Ok(inside) => {
+                    if let Some(small) = small_fields(inside) {
+                        self.nodes[index].value = Some(date_field::in_words(&small));
+                    }
+                }
+                Err(failed) => self.miss(failed),
+            }
+        }
+    }
+
     fn finish(mut self) -> Reading {
         self.fill_sheets();
+        self.fill_dates();
         self.frames.retain(|it| *it < self.nodes.len());
         leave_out_frames(&mut self.nodes, &self.frames);
         let mut read = Reading {

@@ -39,7 +39,7 @@ const NOT_FINISHED: &str = "Something else in this window has the keyboard, perh
 const PASTES: Duration = Duration::from_secs(2);
 
 /// The control while keys go to it.
-struct Keyboard<'a> {
+pub struct Keyboard<'a> {
     desk: &'a Desk,
     found: &'a Found,
     /// Also accepts a window in which nothing has the focus.
@@ -54,7 +54,7 @@ struct Keyboard<'a> {
 
 impl Keyboard<'_> {
     /// `also` has to be true besides, and may take a moment.
-    fn send_key(
+    pub fn send_key(
         &self,
         input: &Input,
         also: impl Fn() -> Result<(), Trouble>,
@@ -278,7 +278,7 @@ impl Desk {
         Err(Trouble::Failed(why.into()))
     }
 
-    fn keyboard<'a>(
+    pub fn keyboard<'a>(
         &'a self,
         found: &'a Found,
         anywhere: bool,
@@ -296,7 +296,7 @@ impl Desk {
     }
 
     /// `before` is what was in the field, if it says so, and `replaced` what is selected of it.
-    fn send(
+    pub fn send(
         &mut self,
         found: &Found,
         text: &str,
@@ -517,6 +517,9 @@ impl Desk {
         let role = found.control()?.role;
         if !takes_text(role) && !found.in_sheet {
             return Err(Trouble::Failed("This control takes no text.".into()));
+        }
+        if let Some(parts) = self.parts_of_date(found)? {
+            return self.set_date(found, &parts, text, signal);
         }
         let pieces = pieces(text);
         if pieces.is_empty() {

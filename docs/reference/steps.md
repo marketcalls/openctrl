@@ -431,7 +431,7 @@ Replaces everything in a field. Also sets switches, choices and sliders.
 | checkbox, switch | `on`, `true`, `yes`, `1`, `checked`, `selected`, or `off`, `false`, `no`, `0`, `unchecked`. Large letters are fine |
 | radio button, tab | The same words for on. It cannot be switched off: `Choose another one instead.` |
 | slider | A number, such as `40` |
-| date or time field on a Mac | `2027-01-15 14:00`, only the day or only the time |
+| date or time field on a Mac, and on web pages on Windows | `2027-01-15 14:00`, only the day or only the time. The rest stays as it is |
 | pop-up button and all others | `This control has no value to set.` Press it, and then the entry |
 
 - If a switch is set that way already, nothing is pressed, and the step is done.
@@ -447,8 +447,9 @@ Replaces everything in a field. Also sets switches, choices and sliders.
 | `It does not say how it is set.` | |
 | `This control takes a number.` / `This control takes a number from 0 to 100.` | Slider |
 | `This cell has no value to set. Type into it instead, which replaces what is in it.` | In a sheet |
-| `This field holds a date or a time. Write it like “2027-01-15 14:00”, or only the day or only the time.` | Mac |
-| `The field did not take this date. It holds another one now, or still the old one.` | Mac |
+| `This field holds a date or a time. Write it like “2027-01-15 14:00”, or only the day or only the time.` | Mac, and web pages on Windows. Also if the field has no place for what was named, such as a time in a field for a day |
+| `The field did not take this date. It holds another one now, or still the old one.` | Mac, and web pages on Windows |
+| `This control did not take the number.` | Windows. It shows the same number as before |
 | `This field does not let itself be filled in.` | |
 | `The old text could not be selected.` | |
 

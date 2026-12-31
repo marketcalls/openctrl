@@ -356,8 +356,9 @@ another way by itself.
 | `Only things in a list can be selected together, and this is in none.` | Both | Select one after the other |
 | `This list did not select it together with the others. Look at what is selected now.` | Both | Look before you delete or copy |
 | `This control takes a number.`, `This control takes a number from {least} to {most}.` | Both | Say a number in between |
-| `This field holds a date or a time. Write it like “2027-01-15 14:00”, or only the day or only the time.` | Mac | Say the date that way |
-| `The field did not take this date. It holds another one now, or still the old one.` | Mac | Look at the field |
+| `This field holds a date or a time. Write it like “2027-01-15 14:00”, or only the day or only the time.` | Mac, and web pages on Windows | Say the date that way |
+| `The field did not take this date. It holds another one now, or still the old one.` | Mac, and web pages on Windows | Look at the field |
+| `This control did not take the number.` | Windows | Say "press" and the name of the button beside it that makes it larger or smaller |
 | `This keyboard does not have this key.` | Both | Use the menu |
 | `The keyboard of this Mac could not be read.` | Mac | Start openctrl again |
 | `The Mac itself takes these keys, and I cannot press them. To get to another app, open it by its name.` | Mac | Do that |

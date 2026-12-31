@@ -2,13 +2,15 @@
 
 use super::super::desk::Desk;
 use super::super::find::{Found, switched_off};
-use super::super::uia::{Element, Failed};
+use super::super::uia::{Element, Failed, decimal};
 use super::ways::{pattern, sent};
-use super::{Done, after_sending};
+use super::{Done, SIGN, after_sending, wait_until};
 use crate::seen::number::{is_between, number_in};
 use openctrl_core::screen::{Role, Signal, Trouble};
 use windows::Win32::UI::Accessibility::*;
 use windows::core::BSTR;
+
+const NOT_TAKEN: &str = "This control did not take the number.";
 
 impl Desk {
     pub fn set_value(&mut self, found: &Found, wanted: &str, signal: &Signal) -> Done {
@@ -17,11 +19,20 @@ impl Desk {
             return Err(switched_off());
         }
         match control.role {
-            Role::TextField | Role::TextArea => self.set_text(found, wanted, signal),
+            Role::TextField | Role::TextArea => match self.parts_of_date(found)? {
+                Some(parts) => self.set_date(found, &parts, wanted, signal),
+                None => self.set_text(found, wanted, signal),
+            },
             Role::Slider => {
                 let wanted = number_in(wanted)?;
+                let now = || decimal(&element.now(UIA_RangeValueValuePropertyId).ok()?);
+                let before = now();
                 let set = set_number(element, wanted, || found.ready(signal))?;
-                after_sending(set, found.window()?)
+                after_sending(set, found.window()?)?;
+                match wait_until(SIGN, || is_taken(before, now(), wanted)) {
+                    true => Ok(None),
+                    false => Err(Trouble::Failed(NOT_TAKEN.into())),
+                }
             }
             Role::CheckBox | Role::Switch | Role::RadioButton | Role::Tab => {
                 let wanted = is_on(wanted)?;
@@ -45,6 +56,15 @@ impl Desk {
             )),
             _ => Err(Trouble::Failed("This control has no value to set.".into())),
         }
+    }
+}
+
+/// Some controls say that they took a number and stay as they are. Others take the nearest one that they have.
+fn is_taken(before: Option<f64>, now: Option<f64>, wanted: f64) -> bool {
+    match (before, now) {
+        (Some(before), Some(now)) => now != before || (now - wanted).abs() < 0.001,
+        // It does not say.
+        _ => true,
     }
 }
 
@@ -83,6 +103,21 @@ fn is_on(wanted: &str) -> Result<&'static str, Trouble> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_number_that_changes_nothing_was_not_taken() {
+        assert!(!is_taken(Some(9.0), Some(9.0), 14.0));
+        assert!(is_taken(Some(9.0), Some(14.0), 14.0));
+        assert!(
+            is_taken(Some(9.0), Some(15.0), 14.0),
+            "the nearest one that it has"
+        );
+        assert!(
+            is_taken(Some(14.0), Some(14.0), 14.0),
+            "it was there already"
+        );
+        assert!(is_taken(None, None, 14.0));
+    }
 
     #[test]
     fn a_switch_is_set_and_not_turned_over() {

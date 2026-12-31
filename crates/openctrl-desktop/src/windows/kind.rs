@@ -110,6 +110,7 @@ pub fn kind(told: &Told, inside: i32) -> (Role, Part) {
             return (Role::TextField, part);
         }
         is::COMBO_BOX => Role::PopUpButton,
+        is::GROUP if is_time(told) => Role::TextField,
         is::BUTTON | is::CHECK_BOX
             if told.aria == "switch" || told.toggles && told.class == "ToggleSwitch" =>
         {
@@ -171,6 +172,11 @@ pub fn is_password(told: &Told) -> bool {
     let name = told.name.to_lowercase();
     let mut words = name.split(|c: char| !c.is_alphanumeric());
     told.password || field && words.any(|it| matches!(it, "password" | "passcode" | "passphrase"))
+}
+
+/// Whether this is a field for a time on a web page. Browsers call it a group, but its value can be written.
+fn is_time(told: &Told) -> bool {
+    !told.aria.is_empty() && told.writable == Some(true) && !told.offers_text
 }
 
 /// Whether this is a list on a web page in which one can choose and not type. Only the fields of a page have a text of their own.
@@ -403,6 +409,25 @@ mod tests {
         };
         assert_eq!(kind(&combo(false), 0).0, Role::PopUpButton);
         assert_eq!(kind(&combo(true), 0).0, Role::TextField);
+    }
+
+    /// Browsers say that a field for a day is one to type in, and that one for a time is a group.
+    #[test]
+    fn a_field_for_a_time_on_a_page_is_a_field() {
+        let time = |writable, offers_text| Told {
+            writable,
+            offers_text,
+            aria: "group".into(),
+            ..told(is::GROUP)
+        };
+        assert_eq!(kind(&time(Some(true), false), 0).0, Role::TextField);
+        for other in [
+            time(None, false),
+            time(Some(false), false),
+            time(Some(true), true),
+        ] {
+            assert_eq!(kind(&other, 0).0, Role::Group);
+        }
     }
 
     #[test]
