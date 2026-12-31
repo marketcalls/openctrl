@@ -430,12 +430,55 @@ pub fn read_action(json: &Value) -> Option<Action> {
     }
 }
 
-#[expect(
-    clippy::too_many_lines,
-    reason = "to be split, see docs/plans/code-quality.md"
-)]
 fn meaning(mut parts: Parts) -> Option<Step> {
-    let action = match parts.words("do")?.as_str() {
+    let name = parts.words("do")?;
+    let step = match name.as_str() {
+        "read_on" => Step::ReadOn(parts.words_if_any("about")?),
+        "watch" => {
+            let until = Until {
+                appears: parts.words_if_any("appears")?,
+                gone: parts.words_if_any("gone")?,
+                news: parts.has("news") && parts.yes("news")?,
+            };
+            let minutes = parts.number_up_to("minutes", MOST_MINUTES)?;
+            let time = Duration::from_secs_f64(minutes * 60.0);
+            Step::Watch(until, time)
+        }
+        "listen" => {
+            let minutes = parts.number_up_to("minutes", MOST_HEARD)?;
+            let time = Duration::from_secs_f64(minutes * 60.0);
+            Step::Listen(time)
+        }
+        "look" => Step::Look,
+        "keep" => Step::Keep,
+        "show" => Step::Show(sketch::read(&mut parts)?),
+        "ask" => {
+            let question = parts.words("question")?;
+            let choices = match parts.0.get("choices") {
+                Some(choices) if choices != &json!([]) => parts.list("choices")?,
+                _ => vec![],
+            };
+            parts.0.remove("choices");
+            Step::Ask(question, choices)
+        }
+        "say" => {
+            let text = parts.words("text")?;
+            match parts.has("control") {
+                true => Step::Point(parts.control("control")?, text),
+                false => Step::Say(text),
+            }
+        }
+        "done" => Step::Done(parts.words("text")?),
+        "write_file" | "change_file" | "read_file" | "list_files" | "open_project"
+        | "save_picture" => Step::Project(work(&name, &mut parts)?),
+        _ => Step::Do(action(&name, &mut parts)?),
+    };
+    parts.nothing_else(step)
+}
+
+/// What is done on the screen.
+fn action(name: &str, parts: &mut Parts) -> Option<Action> {
+    Some(match name {
         "open_app" => Action::OpenApp(parts.words("app")?),
         "close_app" => Action::CloseApp(parts.words("app")?),
         "open_url" => Action::OpenUrl(Address::read(&parts.words("address")?)?.ok()?),
@@ -474,10 +517,7 @@ fn meaning(mut parts: Parts) -> Option<Step> {
                 true => Some(parts.point("fill")?),
                 false => None,
             };
-            Action::Draw(
-                control,
-                Drawing::with(lines, pen, &read_labels(&mut parts)?)?,
-            )
+            Action::Draw(control, Drawing::with(lines, pen, &read_labels(parts)?)?)
         }
         "scroll" => Action::Scroll {
             control: match parts.has("control") {
@@ -526,57 +566,33 @@ fn meaning(mut parts: Parts) -> Option<Step> {
             parts.words("text")?,
             Duration::from_secs_f64(parts.number_up_to("seconds", MOST_SECONDS)?),
         ),
-        "read_on" => {
-            let about = parts.words_if_any("about")?;
-            return parts.nothing_else(Step::ReadOn(about));
-        }
-        "watch" => {
-            let until = Until {
-                appears: parts.words_if_any("appears")?,
-                gone: parts.words_if_any("gone")?,
-                news: parts.has("news") && parts.yes("news")?,
-            };
-            let minutes = parts.number_up_to("minutes", MOST_MINUTES)?;
-            let time = Duration::from_secs_f64(minutes * 60.0);
-            return parts.nothing_else(Step::Watch(until, time));
-        }
-        "listen" => {
-            let minutes = parts.number_up_to("minutes", MOST_HEARD)?;
-            let time = Duration::from_secs_f64(minutes * 60.0);
-            return parts.nothing_else(Step::Listen(time));
-        }
-        "look" => return parts.nothing_else(Step::Look),
-        "keep" => return parts.nothing_else(Step::Keep),
-        "show" => {
-            let sketch = sketch::read(&mut parts)?;
-            return parts.nothing_else(Step::Show(sketch));
-        }
-        "write_file" => {
-            let work = Work::Write(parts.file()?, parts.text("text")?);
-            return parts.nothing_else(Step::Project(work));
-        }
-        "change_file" => {
-            let work = Work::Change {
-                at: parts.file()?,
-                old: parts.text("old").filter(|old| !old.trim().is_empty())?,
-                new: parts.text("text")?,
-            };
-            return parts.nothing_else(Step::Project(work));
-        }
+        _ => return None,
+    })
+}
+
+/// What is done with the files of a project.
+fn work(name: &str, parts: &mut Parts) -> Option<Work> {
+    Some(match name {
+        "write_file" => Work::Write(parts.file()?, parts.text("text")?),
+        "change_file" => Work::Change {
+            at: parts.file()?,
+            old: parts.text("old").filter(|old| !old.trim().is_empty())?,
+            new: parts.text("text")?,
+        },
         "read_file" => {
             let at = parts.file()?;
             let line = match parts.has("line") {
                 true => parts.whole("line")?.try_into().ok().filter(|it| *it > 0)?,
                 false => 1,
             };
-            return parts.nothing_else(Step::Project(Work::Read(at, line)));
+            Work::Read(at, line)
         }
         "list_files" => {
             let project = match parts.has("project") {
                 true => Some(parts.words("project")?),
                 false => None,
             };
-            return parts.nothing_else(Step::Project(Work::List(project)));
+            Work::List(project)
         }
         "open_project" => {
             let project = parts.words("project")?;
@@ -584,40 +600,15 @@ fn meaning(mut parts: Parts) -> Option<Step> {
                 true => Some(parts.words("file")?),
                 false => None,
             };
-            return parts.nothing_else(Step::Project(Work::Open(project, page)));
+            Work::Open(project, page)
         }
-        "save_picture" => {
-            let work = Work::Picture {
-                at: parts.file()?,
-                from: (parts.point("x")?, parts.point("y")?),
-                to: (parts.point("to_x")?, parts.point("to_y")?),
-            };
-            return parts.nothing_else(Step::Project(work));
-        }
-        "ask" => {
-            let question = parts.words("question")?;
-            let choices = match parts.0.get("choices") {
-                Some(choices) if choices != &json!([]) => parts.list("choices")?,
-                _ => vec![],
-            };
-            parts.0.remove("choices");
-            return parts.nothing_else(Step::Ask(question, choices));
-        }
-        "say" => {
-            let text = parts.words("text")?;
-            let step = match parts.has("control") {
-                true => Step::Point(parts.control("control")?, text),
-                false => Step::Say(text),
-            };
-            return parts.nothing_else(step);
-        }
-        "done" => {
-            let text = parts.words("text")?;
-            return parts.nothing_else(Step::Done(text));
-        }
+        "save_picture" => Work::Picture {
+            at: parts.file()?,
+            from: (parts.point("x")?, parts.point("y")?),
+            to: (parts.point("to_x")?, parts.point("to_y")?),
+        },
         _ => return None,
-    };
-    parts.nothing_else(Step::Do(action))
+    })
 }
 
 fn labels() -> Value {
