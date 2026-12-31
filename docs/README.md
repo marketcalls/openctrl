@@ -49,4 +49,5 @@ Written from the code of version 0.2.0. New here? Begin with [Start here](guide/
 - [The benchmark](benchmarks/README.md) and [what was measured until 0.2.0](benchmarks/0.2.0.md)
 - [The design](design/core.md), [speech](design/speech.md) and [all features with their stages](design/feature-coverage.md)
 - [Plans](plans/): one for each larger piece of work, with what was decided and why
+- [What to repair on Windows](audit/windows/README.md): the faults found by comparing it with the Mac
 - [Making a release](releasing.md)

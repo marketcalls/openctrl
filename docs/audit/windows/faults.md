@@ -1,0 +1,262 @@
+# What to repair on Windows
+
+Date: 2026-12-31, code of 0.2.0. How to work on it, and what "Proved", "Likely" and "To try" mean, is on [the first
+page](README.md). Paths begin at `crates/`, only `third-party/` lies beside it. Line numbers are those of tag `v0.2.0`.
+
+## The list
+
+| No. | What goes wrong | How sure | Seen by the owner | Repaired and tried |
+|---|---|---|---|---|
+| [1](#1-music-starts-again-and-again) | Music starts again and again, because a song counts as a command | Cause proved, effect likely | Yes | [ ] |
+| [2](#2-spoken-words-appear-vanish-and-appear-again) | Spoken words appear, vanish and appear again | Cause proved, effect likely | Yes | [ ] |
+| [3](#3-a-message-is-not-sent-in-a-chat-app) | A chat app can be searched, but no message goes out | To try | Yes | [ ] |
+| [4](#4-the-menu-of-a-code-editor-does-not-open-a-terminal) | A code editor opens no new terminal | Proved for the names, effect likely | Yes, system not known | [ ] |
+| [5](#5-cells-of-a-spreadsheet-app-can-be-neither-read-nor-filled) | Cells of a spreadsheet app can be neither read nor filled | Typing proved, reading likely |  | [ ] |
+| [6](#6-stop-the-music-and-continue-can-do-the-opposite) | "Stop the music" and "continue" can do the opposite | Proved, how often is open |  | [ ] |
+| [7](#7-an-entry-of-a-list-is-only-selected-and-not-opened) | An entry of a list is only selected, and openctrl says it is open | Order proved, effect to try |  | [ ] |
+| [8](#8-steps-are-left-out-after-a-look-at-the-settings) | Steps are left out after a look at the settings or the calculator | Cause proved, effect likely |  | [ ] |
+| [9](#9-harmless-pages-of-the-settings-are-closed) | Harmless pages of the settings are closed | Proved |  | [ ] |
+| [10](#10-another-program-with-the-microphone-makes-openctrl-deaf) | Another program that uses the microphone makes openctrl deaf | Proved, whether there is one is open |  | [ ] |
+| [11](#11-shortcuts-with-signs-fail-on-some-keyboards) | Shortcuts with signs fail on keyboards without that sign, such as some for Hindi or Tamil | Proved |  | [ ] |
+| [12](#12-menus-of-apps-made-of-web-pages-can-be-invisible) | Menus of apps made of web pages can be invisible | Cause proved, effect likely |  | [ ] |
+| [13](#13-text-and-terminal-inside-a-code-editor-may-be-unreadable) | Text and terminal inside a code editor may be unreadable | To try |  | [ ] |
+| [14](#14-a-folder-cannot-be-opened-by-its-path) | A folder cannot be opened by its path | Proved |  | [ ] |
+| [15](#15-full-screen-works-only-in-browsers-and-folders) | Full screen works only in browsers and folders | Proved |  | [ ] |
+| [16](#16-dates-and-times-cannot-be-set-in-fields-made-for-them) | Dates and times cannot be set in fields made for them | Missing, effect likely |  | [ ] |
+| [17](#17-large-web-apps-may-be-too-slow) | Large web apps may be called too slow | To try |  | [ ] |
+| [18](#18-a-coding-agent-inside-wsl-is-not-found) | A coding agent inside WSL is not found | Proved |  | [ ] |
+| [19](#19-smaller-ones) | Smaller ones | To try |  | [ ] |
+
+Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may be the cause of 3.
+
+## One by one
+
+### 1. Music starts again and again
+
+- **What happens:** openctrl plays a song. The microphone hears it, and the words of the song count as the next command, or as a
+  correction of the running task. So the AI starts a song again.
+- **Why:** openctrl has to know that the computer itself plays. On the Mac it asks every program whether it plays, on every
+  speaker (`openctrl-desktop/src/microphone/mac.rs:73`). On Windows it only measures how loud **the standard speaker** is **at
+  that instant** (`openctrl-desktop/src/microphone/windows.rs:58`, `computer_plays`). In a quiet moment, or if the sound goes to
+  another speaker or headset, the answer is "nothing plays". Over Bluetooth, the sound also comes later than the measurement.
+- **How sure:** the difference is proved. That it is the cause of the owner's loop is likely. In the code there is nothing that
+  starts a song again by itself.
+- **Try it:** open the bar and play a song. The hint that the computer plays sound has to stay all the time. Then send the browser
+  to another speaker in the sound settings. If the hint goes away, this is the cause. If the loop comes although the hint stays,
+  look at what the AI does: whether it presses play a second time because it cannot see that the song plays.
+- **Repair:** go through the sound sessions of all active speakers, as `recorders_of` in the same file does for microphones. A
+  session that is active and loud enough counts, except those of openctrl. Keep "it plays" for 2 to 3 seconds after the last
+  sound.
+
+### 2. Spoken words appear, vanish and appear again
+
+- **What happens:** the words in the bar are written, taken away and written anew, and a running task stops and goes on.
+- **Why:** the same wrong answer as in 1. In a quiet moment a sentence begins as one of the person. Half a second later the next
+  look says that the computer plays, and the words are taken away (`openctrl/src/voice/hands_free.rs:161` and `:393`). The task
+  gets an empty sentence and goes on (`openctrl-ui/src/bar.rs:643`).
+- **On both systems, and meant like that:** while somebody speaks, the model on this computer reads the whole sentence anew about
+  three times a second and corrects itself (`third-party/tinyasr/src/session.rs:35`). With Sarvam, the live text shows only the
+  newest part of a long sentence, and the first part comes back at the end (`openctrl-cloud-speech/src/connection.rs:149`).
+- **Try it:** speak in a quiet room without any sound from the computer. If the words still jump, it is the second kind. Write
+  down which speech service is chosen, and how busy the processor is.
+- **Repair:** first number 1. Then look again. A repair of the second kind is in shared code and changes the Mac, so ask the owner
+  first.
+
+### 3. A message is not sent in a chat app
+
+- **What happens:** openctrl finds the chat, but the message does not go out.
+- **Why:** not known. The owner saw it, and no test on Windows works a chat app. Many of them are web pages in a window of their
+  own, and what is in them belongs to another process. These are the places to look at, the most likely first:
+  1. "Ask before paying, deleting and sending" is still on from 0.1.0. Then openctrl waits for a yes.
+  2. The chat was found, but only marked and not opened, see number 7. Then there is no field to type into.
+  3. The field for the message does not show what was typed, or shows it with other characters. If a field tells its content,
+     openctrl waits after each 20 letters until they are there (`openctrl-desktop/src/windows/input/letters.rs:75`). If they do
+     not come, it says that nobody knows whether they arrived.
+  4. The field counts as one line instead of several, or as no field at all (`openctrl-desktop/src/windows/read.rs:532`,
+     `windows/kind.rs:100`).
+  5. Return or the button to send is held back by a safety rule. Then openctrl says why.
+- **Try it:** in a chat with yourself, one step at a time: "click" and the name of the chat, "click the message field", "type
+  hello", "press enter". The first step that fails shows which place it is. Write down the exact words that openctrl shows.
+- **Repair:** depends on that. A rule must not be loosened for it.
+
+### 4. The menu of a code editor does not open a terminal
+
+- **What happens:** "open a new terminal" says that there is no such entry in the menu.
+- **Why:** such editors draw their menus themselves and probably write the shortcut behind the name, such as "New Terminal
+  Ctrl+Shift+`". A name has to be the same as a whole (`openctrl-desktop/src/windows/names.rs:172`, `is_called`). For the Mac this
+  was repaired in commit `5e2cc0a` with `without_keys` in `mac/menu.rs`, for Windows it was not.
+- **Try it:** open the menu, then let a coding agent look at it with the tool `see`, or say "show numbers". Write down the exact
+  names.
+- **Repair:** leave out a shortcut at the end of the name, in `is_called` of Windows and in the list that the AI gets.
+
+### 5. Cells of a spreadsheet app can be neither read nor filled
+
+- **What happens:** "type 120" in a cell says `This control takes no text.` The AI does not see what is in the cells either.
+- **Why:** a cell counts as a row (`openctrl-desktop/src/windows/kind.rs:96`), and its value is left out (`windows/read.rs:606`).
+  The Mac knows cells (`in_sheet` in `mac/act.rs:1251`). The documentation says that this is missing.
+- **Repair:** entries with a name such as "B2" are cells with a value, and typing goes there as on the Mac: without waiting until
+  the field shows it. Then change the rows about this in `docs/reference/steps.md` and `docs/guide/`.
+
+### 6. Stop the music and continue can do the opposite
+
+- **Why:** both depend on the answer of number 1 (`openctrl/src/voice/aside.rs:111`, `openctrl/src/engine.rs:524`), and the key
+  for it only changes between playing and pausing (`openctrl-desktop/src/windows/dials.rs:74`).
+- **Repair:** first number 1. Better still, ask the media sessions of Windows
+  (`GlobalSystemMediaTransportControlsSessionManager`), which know whether something plays and have separate commands to play and
+  to pause.
+
+### 7. An entry of a list is only selected and not opened
+
+- **What happens:** openctrl says that it opened an entry, but the app only marks it. The AI may then do the same again and again.
+- **Why:** on Windows, a row is first selected and pressed only if it cannot be selected
+  (`openctrl-desktop/src/windows/act.rs:870`, `ways`). The Mac presses first (`mac/act.rs:877`).
+- **Try it:** open a chat, a mail and a song from a list by saying its name.
+- **Repair:** press first where an entry can be pressed, but not in the file manager, where that would open the file.
+
+### 8. Steps are left out after a look at the settings
+
+- **What happens:** after openctrl has looked at the settings of Windows or at the calculator, a later step can be left out, with
+  the words `Left out, because a text that openctrl read may have asked for it`.
+- **Why:** what stands in apps of the system is no text from somebody else. The list for that
+  (`openctrl-core/src/safety/places.rs:211`, `shows_the_computer`) knows the settings of Windows only as `SystemSettings.exe`. But
+  the rules get `windows.immersivecontrolpanel_cw5n1h2txyewy!…`, as the test in `openctrl-desktop/src/windows/on_windows.rs:189`
+  shows. The calculator is only there with its name on the Mac.
+- **Repair:** add the names of both apps on Windows. `is_calculator` below it has those of the calculator already. This is shared
+  code, but a name from Windows changes nothing on the Mac.
+
+### 9. Harmless pages of the settings are closed
+
+- **What happens:** openctrl says that it cannot work a harmless page of the settings, such as Home, Ethernet, Clipboard or the
+  properties of a speaker.
+- **Why:** on Windows only the pages in a list are open (`openctrl-core/src/safety/reach/settings.rs:134` and `:340`). If openctrl
+  cannot read all headings of a page, as in a narrow window, the page stays closed as well
+  (`openctrl-desktop/src/windows/habits.rs:75`). On the Mac this was widened for 0.2.0.
+- **Try it:** open each page of the settings once and note which ones are refused, with the title that openctrl gives them.
+- **Repair:** add the harmless ones to the list. **The owner decides which ones.** Privacy, security, passwords and accounts stay
+  closed.
+
+### 10. Another program with the microphone makes openctrl deaf
+
+- **What happens:** the bar says that another app uses the microphone, and only "stop" counts. The name "Hey openctrl" is not
+  heard.
+- **Why:** openctrl takes that for a call. On the Mac, the voice assistant of the system and recorders of the screen are left out
+  (`openctrl-desktop/src/microphone/others.rs:16`). On Windows these programs have no name for openctrl, so nothing is left out.
+- **Try it:** look at the page about the microphone in the settings of Windows, which shows who uses it right now.
+- **Repair:** a list for Windows, by the file of the program, and only for those that are surely no call. In doubt it stays a
+  call.
+
+### 11. Shortcuts with signs fail on some keyboards
+
+- **What happens:** `This keyboard does not have this key.` for a shortcut with a sign such as `,` or `/` or a backtick.
+- **Why:** if the keyboard has no such sign, only letters and digits fall back to the place on an American keyboard
+  (`openctrl-desktop/src/windows/keys.rs:93`). On the Mac all signs do, if the keyboard has no Latin letters (`mac/keys.rs:52`).
+- **Repair:** the same rule for Windows.
+
+### 12. Menus of apps made of web pages can be invisible
+
+- **What happens:** a menu that opens with a right click, or a list to choose from, is not in what openctrl sees. A click there
+  says that something else covers it.
+- **Why:** a window that opens beside counts only if it belongs to the same process (`openctrl-desktop/src/windows/window.rs:297`,
+  `popups`). In these apps it belongs to the part of the browser that shows the page.
+- **Repair:** let a window count, too, whose owner is the window in front.
+
+### 13. Text and terminal inside a code editor may be unreadable
+
+- **Why:** many such editors tell what is in them only when they notice a screen reader. On the Mac openctrl switches that on
+  (`openctrl-desktop/src/mac/wake.rs:21`), on Windows it asks and waits for up to 2 seconds (`windows/desk.rs:277`). Reading the
+  end of a terminal works only in apps that are terminals (`seen/terminal.rs:15`). This was not tried on the Mac either.
+- **Repair:** find out what the editor shows. If it stays empty, tell the person which setting of the editor helps.
+
+### 14. A folder cannot be opened by its path
+
+- **What happens:** "go to the address field" is refused in the file manager, and there is no other way to go to a path.
+- **Why:** that field can also start programs, so nothing is typed there (`openctrl-core/src/touch/instead.rs:62`). The Mac has a
+  window of its own for paths. The step `open_folder` knows only the usual folders, such as Downloads.
+- **Repair:** a step that opens a folder by its path without typing, only if it exists and is a folder. It is shared code, so it
+  needs the commit of its own from rule 2.
+
+### 15. Full screen works only in browsers and folders
+
+- **Why:** in other apps the key can mean something else (`openctrl-desktop/src/windows/act/displays.rs:38`). That was decided on
+  purpose.
+- **Repair:** a list of apps in which it is known to be right, such as players for films. Do not try it out in unknown apps.
+
+### 16. Dates and times cannot be set in fields made for them
+
+- **Why:** the Mac has a way of its own for that (`openctrl-desktop/src/mac/act.rs:1028`, `set_date`), Windows has none.
+- **Try it:** the field for a date on a website for flights, and in the calendar of Windows.
+- **Repair:** type day, month and year one after the other, in the order that the field shows, and read the result.
+
+### 17. Large web apps may be too slow
+
+- **Why:** each answer may take 250 ms and a whole look 1 second, on both systems. Only the first look at an app waits longer
+  (`openctrl-desktop/src/windows/desk.rs:174`).
+- **Try it:** a mail site with a full inbox. Write down how often openctrl says that the app does not answer.
+- **Repair:** one more try after a short wait, and only if nothing was done yet.
+
+### 18. A coding agent inside WSL is not found
+
+- **What happens:** the settings say that a coding agent is not on this computer, although it runs in the terminal.
+- **Why:** openctrl looks in the usual folders of Windows and in the `PATH` from its own start, for files that end in `.exe` or
+  `.cmd` (`openctrl-drivers/src/own_agent/home.rs:16`). It does not look into the Linux inside Windows (WSL). An agent that was
+  installed while openctrl was running may be found only after a restart.
+- **Try it:** `where claude` in the Command Prompt. If that finds nothing, the agent is only in WSL.
+- **Repair:** say in the settings that an agent inside WSL is not found. Read the `PATH` of Windows anew instead of only at the
+  start.
+
+### 19. Smaller ones
+
+- The brightness of a laptop: there is only one way to set it (`openctrl-desktop/src/windows/dials.rs:220`).
+- A field that shows a hint in grey, such as "Type a message": is the hint taken for text? The Mac looks at that
+  (`mac/act.rs:1015`).
+- In an old web app with a low field for messages, the site may not notice a text that was set, and send the old one
+  (`windows/habits.rs:209`).
+- The first "Hey openctrl" after a quiet minute may be missed, because the helper for speech has to start again
+  (`openctrl-speech/src/speech.rs:81`, `openctrl/src/voice/wake.rs:20`). On both systems, but Windows starts programs more slowly.
+- On a slow computer, words come late and a sentence can end too early. Nothing about speed was measured on Windows.
+- Alt+Space does not open the bar if another app has it. The settings offer three other shortcuts.
+- "Find" in the new mail program of Windows: openctrl knows only the classic one, where the keys for it forward the mail
+  (`openctrl-core/src/safety/typing/keys.rs:197`). Look at what they do in the new one.
+- The app of the assistant that comes with Windows is not in the list of assistants
+  (`openctrl-core/src/safety/places-windows.txt:190`), so a prompt for it may be taken for a message to a person.
+- A program that registered itself for web links counts as a browser, and a browser without a readable address is refused
+  (`openctrl-desktop/src/windows/system.rs:646`).
+
+## Never tried on Windows
+
+These have no known fault, but no test and no note shows that they work there. Go through them once and make a row of whatever fails:
+
+- Every app that does not belong to Windows: chat, mail, code editors, office apps, players
+- Working in a terminal, and a coding agent that runs in it
+- The own agents as the AI of openctrl: every measurement comes from a Mac
+- The packed speech model: how fast it is and how much memory it takes. Also the name "Hey openctrl"
+- Asking what is said in a clip that plays
+- The update from 0.1.0 to 0.2.0 inside the app, and the installer on a computer that people use
+- Work while the display is off
+- `openctrl --help` in a terminal
+
+## On both systems
+
+These are not faults of Windows. Their code is shared, so a repair changes the Mac, too. Leave them out here:
+
+- While something plays, only short words such as "stop", "louder" and "next" count, and one from a song can count as well.
+- With loud music that has no pause, "stop the music" is not heard. For that, openctrl would have to take the sound of the
+  computer out of the recording.
+- An install that began with 0.1.0 keeps the switch that asks before sending.
+
+## Closed on purpose
+
+Not faults either. The owner can decide otherwise:
+
+- The registry, services, devices, disks and the log of events can be looked at, but not worked. Banks, wallets and password
+  managers stay closed.
+- An app that runs as administrator can be neither read nor worked, because Windows does not allow it.
+- When a file is renamed, a long name that the person did not say may be held back. On the Mac the field for it can be told from
+  the one that runs commands, on Windows it cannot (`openctrl-core/src/safety/typing.rs:765`).
+
+## Compared and the same
+
+By reading the code, not by trying: opening, switching and closing apps, opening the usual folders, replacing and selecting text,
+pasting code, dragging and drawing, volume, dark mode, screenshots, the commands that work without AI, the shapes of commands in
+PowerShell that need an order, starting and ending the own agents. A recording is never handed over twice, and the helper for
+speech does not start over and over again.
