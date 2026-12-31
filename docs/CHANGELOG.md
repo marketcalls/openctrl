@@ -21,6 +21,7 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **Menus and lists to choose from on web pages inside of apps can be seen and pressed on Windows.**
 - **Dates and times on web pages can be read and set on Windows,** such as the day of a flight: "2027-01-15 14:00", or only the day or
   only the time.
+- **Old fields for searching on web pages,** which lie in a list to choose from, can be filled on Windows.
 - **On Windows, a control that did not take a number is no longer reported as done.**
 - **A coding agent that was installed on Windows while openctrl was running is found without a restart.** The settings also say that
   one inside WSL does not count.

@@ -20,10 +20,15 @@ type Press = Box<dyn Fn() -> Answer<()>>;
 type Way = fn(&Element) -> Result<Press, Failed>;
 
 /// Whether pressing an entry of a list is what a double click does. So it is with files, in folders and in every window for choosing
-/// one, and in classic lists. There a single click only selects. `lists` are the classes of what is around the entry.
+/// one, and in classic lists. There a single click only selects. `lists` are the classes of what is around the entry. If nobody
+/// knows them, it is only selected, because that opens nothing.
 pub fn opens_by_press(app: &str, class: &str, lists: &[String]) -> bool {
-    let is_classic = |it: &String| matches!(it.as_str(), "SysListView32" | "SysTreeView32");
-    app == FILE_MANAGER || class == "UIItem" || lists.iter().any(is_classic)
+    // Some toolkits write their own name around it.
+    let is_classic = |it: &String| {
+        let class = it.to_lowercase();
+        class.contains("syslistview32") || class.contains("systreeview32")
+    };
+    app == FILE_MANAGER || class == "UIItem" || lists.is_empty() || lists.iter().any(is_classic)
 }
 
 /// How a control lets itself be pressed, the best way first. A way that it does not know does nothing.
@@ -103,6 +108,9 @@ mod tests {
             "a window for choosing a file"
         );
         assert!(files("archive.exe", "", &["", "SysListView32"]));
+        let named_by_a_toolkit = "WindowsForms10.SysListView32.app.0.207d98c_r8_ad1";
+        assert!(files("archive.exe", "", &[named_by_a_toolkit]));
+        assert!(files("archive.exe", "", &[]), "nobody knows what it is in");
         assert!(!files("chat.exe", "", &["", "Chat list"]));
         assert!(!files("music.exe", "ListViewItem", &["ListView"]));
     }

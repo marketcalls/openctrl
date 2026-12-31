@@ -44,10 +44,14 @@ fn is_no_talk_on_windows(file: &Path) -> bool {
             .is_some_and(|(package, program)| package.ends_with(FILMS[1]) && program == FILMS[2])
 }
 
+/// openctrl itself or one of its helpers. The sound of every other program is not the voice of the person.
+pub fn is_openctrl(program: &Program, own: &Program) -> bool {
+    program.pid == own.pid || is_of_openctrl(program.file.as_deref(), own.file.as_deref())
+}
+
 /// Whether this is a program that the person may be talking to. In doubt it is one. `own` is openctrl.
 pub fn is_another(program: &Program, own: &Program) -> bool {
-    program.pid != own.pid
-        && !is_of_openctrl(program.file.as_deref(), own.file.as_deref())
+    !is_openctrl(program, own)
         && program.id.as_deref() != Some(WAITS_FOR_ITS_WORD)
         && !program.file.as_deref().is_some_and(is_no_talk_on_windows)
         && !records_the_screen(program)
@@ -131,6 +135,8 @@ mod tests {
         let own = program(7, r"C:\Apps\openctrl\openctrl.exe");
         for file in [r"C:\Windows\System32\LiveCaptions.exe", TOOL] {
             assert!(!is_another(&program(8, file), &own), "{file}");
+            // The film that it plays can have words in it.
+            assert!(!is_openctrl(&program(8, file), &own), "{file}");
         }
         for file in [
             // Somebody else's program with such a name.

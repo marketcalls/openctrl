@@ -448,7 +448,8 @@ Replaces everything in a field. Also sets switches, choices and sliders.
 | `This control takes a number.` / `This control takes a number from 0 to 100.` | Slider |
 | `This cell has no value to set. Type into it instead, which replaces what is in it.` | In a sheet |
 | `This field holds a date or a time. Write it like “2027-01-15 14:00”, or only the day or only the time.` | Mac, and web pages on Windows. Also if the field has no place for what was named, such as a time in a field for a day |
-| `The field did not take this date. It holds another one now, or still the old one.` | Mac, and web pages on Windows |
+| `The field did not take this date. It holds another one now, or still the old one.` | Mac, and web pages on Windows. It also comes if the page does not allow this day |
+| `I cannot fill in this kind of field, such as one for a week or a month. Press the button in it and choose there.` | Web pages on Windows. Nothing was typed |
 | `This control did not take the number.` | Windows. It shows the same number as before |
 | `This field does not let itself be filled in.` | |
 | `The old text could not be selected.` | |

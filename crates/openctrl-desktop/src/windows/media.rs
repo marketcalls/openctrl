@@ -10,7 +10,6 @@ use windows::Media::Control::{
     GlobalSystemMediaTransportControlsSessionManager as Sessions,
     GlobalSystemMediaTransportControlsSessionPlaybackStatus as Status,
 };
-use windows::Win32::Foundation::E_FAIL;
 use windows::core::Result as Answer;
 
 /// For each answer of an app.
@@ -31,10 +30,10 @@ pub fn play_or_pause(signal: &Signal) -> Result<bool, Trouble> {
 
 fn turn(all: &[Session], last: Option<usize>, signal: &Signal) -> Result<bool, Trouble> {
     let playing: Vec<bool> = all.iter().map(is_playing).collect();
-    let mut is_taken = false;
+    let mut answers = Vec::new();
     for (index, turn) in plan(&playing, last) {
         signal.check()?;
-        let took = in_time(|answer| {
+        let mut took = in_time(|answer| {
             let asked = match turn {
                 Turn::Play => all[index].TryPlayAsync()?,
                 Turn::Pause => all[index].TryPauseAsync()?,
@@ -42,14 +41,17 @@ fn turn(all: &[Session], last: Option<usize>, signal: &Signal) -> Result<bool, T
             // Whoever asked may have given up.
             asked.when(move |it| drop(answer.send(it)))
         });
-        let took = took.unwrap_or(false);
-        if took && turn == Turn::Pause {
+        // It may have done it all the same.
+        if took == Err(Miss::TooLate) && is_playing(&all[index]) == (turn == Turn::Play) {
+            took = Ok(true);
+        }
+        if took == Ok(true) && turn == Turn::Pause {
             // Who says "continue" next means the music.
             microphone::it_was_paused();
         }
-        is_taken |= took;
+        answers.push(took);
     }
-    Ok(is_taken)
+    is_taken(&answers)
 }
 
 /// What to do with which of them. `last` is the one that was used last.
@@ -63,13 +65,14 @@ fn plan(playing: &[bool], last: Option<usize>) -> Vec<(usize, Turn)> {
 }
 
 /// All that Windows knows, and which of them was used last.
-fn sessions() -> Answer<(Vec<Session>, Option<usize>)> {
-    let known: Sessions =
-        in_time(|answer| Sessions::RequestAsync()?.when(move |it| drop(answer.send(it))))?;
-    let all: Vec<Session> = known.GetSessions()?.into_iter().collect();
+fn sessions() -> Option<(Vec<Session>, Option<usize>)> {
+    let known: Result<Sessions, Miss> =
+        in_time(|answer| Sessions::RequestAsync()?.when(move |it| drop(answer.send(it))));
+    let known = known.ok()?;
+    let all: Vec<Session> = known.GetSessions().ok()?.into_iter().collect();
     let last = known.GetCurrentSession().ok();
     let last = last.and_then(|last| all.iter().position(|it| *it == last));
-    Ok((all, last))
+    Some((all, last))
 }
 
 fn is_playing(session: &Session) -> bool {
@@ -77,11 +80,31 @@ fn is_playing(session: &Session) -> bool {
     state == Ok(Status::Playing)
 }
 
+/// Why there is no answer.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Miss {
+    /// Nothing was done.
+    Refused,
+    /// It was asked, and may still do it.
+    TooLate,
+}
+
+/// Whether one of them did it. If one may have, nobody else must be asked for the same.
+fn is_taken(answers: &[Result<bool, Miss>]) -> Result<bool, Trouble> {
+    match answers.contains(&Err(Miss::TooLate)) {
+        true => Err(Trouble::Unclear),
+        false => Ok(answers.contains(&Ok(true))),
+    }
+}
+
 /// An app that hangs must not hold up openctrl. `ask` gets where the answer goes.
-fn in_time<T>(ask: impl FnOnce(Sender<Answer<T>>) -> Answer<()>) -> Answer<T> {
+fn in_time<T>(ask: impl FnOnce(Sender<Answer<T>>) -> Answer<()>) -> Result<T, Miss> {
     let (send, receive) = channel();
-    ask(send)?;
-    receive.recv_timeout(LIMIT).unwrap_or(Err(E_FAIL.into()))
+    ask(send).map_err(|_| Miss::Refused)?;
+    match receive.recv_timeout(LIMIT) {
+        Ok(answer) => answer.map_err(|_| Miss::Refused),
+        Err(_) => Err(Miss::TooLate),
+    }
 }
 
 #[cfg(test)]
@@ -90,6 +113,7 @@ mod tests {
     use std::process::Command;
     use std::thread;
     use std::time::Instant;
+    use windows::Win32::Foundation::E_FAIL;
     use windows::Win32::Media::Audio::waveOutGetNumDevs;
 
     #[test]
@@ -105,6 +129,25 @@ mod tests {
         assert_eq!(plan(&[false, false], Some(1)), [(1, Turn::Play)]);
         assert_eq!(plan(&[], None), []);
         assert_eq!(plan(&[false], None), []);
+    }
+
+    /// The key turns one into the other. After an app that only answered late, it would start again what has just been paused.
+    #[test]
+    fn an_app_that_answers_too_late_does_not_get_the_key_as_well() {
+        let late = in_time::<bool>(|answer| {
+            // It keeps the question and never answers.
+            std::mem::forget(answer);
+            Ok(())
+        });
+        assert_eq!(late, Err(Miss::TooLate));
+        let refused = in_time::<bool>(|_| Err(E_FAIL.into()));
+        assert_eq!(refused, Err(Miss::Refused));
+        assert_eq!(is_taken(&[Ok(true), Ok(false)]), Ok(true));
+        assert_eq!(is_taken(&[Ok(false), Err(Miss::Refused)]), Ok(false));
+        assert_eq!(is_taken(&[]), Ok(false));
+        for unclear in [vec![late], vec![Ok(true), late], vec![Ok(false), late]] {
+            assert_eq!(is_taken(&unclear), Err(Trouble::Unclear));
+        }
     }
 
     /// A player of our own, so that nobody's music stops. It plays silence.
@@ -201,7 +244,7 @@ mod tests {
         let start = Instant::now();
         let known = sessions();
         assert!(start.elapsed() < LIMIT * 2, "{:?}", start.elapsed());
-        if let Ok((all, last)) = known {
+        if let Some((all, last)) = known {
             assert!(last.is_none_or(|last| last < all.len()));
         }
     }

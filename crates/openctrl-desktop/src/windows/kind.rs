@@ -178,12 +178,18 @@ pub fn is_password(told: &Told) -> bool {
 
 /// Whether this is a field for a time on a web page. Browsers call it a group, but its value can be written.
 fn is_time(told: &Told) -> bool {
-    !told.aria.is_empty() && told.writable == Some(true) && !told.offers_text
+    told.aria == "group" && told.writable == Some(true) && !told.offers_text
 }
 
 /// Whether this is a list on a web page in which one can choose and not type. Only the fields of a page have a text of their own.
 fn only_picks(told: &Told) -> bool {
     !told.aria.is_empty() && !told.offers_text
+}
+
+/// Whether the field to type in may be inside it. Older pages say of what is around a field that it is the list. Keys cannot go there,
+/// but neither can they go to a list that is switched off.
+pub fn may_hold_a_field(told: &Told) -> bool {
+    told.kind == is::COMBO_BOX && only_picks(told) && !told.takes_keys
 }
 
 fn finds_things(told: &Told) -> bool {
@@ -423,10 +429,16 @@ mod tests {
             ..told(is::GROUP)
         };
         assert_eq!(kind(&time(Some(true), false), 0).0, Role::TextField);
+        // Browsers say of the choices in a form, too, that their value can be written.
+        let choices = Told {
+            aria: "radiogroup".into(),
+            ..time(Some(true), false)
+        };
         for other in [
             time(None, false),
             time(Some(false), false),
             time(Some(true), true),
+            choices,
         ] {
             assert_eq!(kind(&other, 0).0, Role::Group);
         }

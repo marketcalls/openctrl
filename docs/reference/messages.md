@@ -358,6 +358,7 @@ another way by itself.
 | `This control takes a number.`, `This control takes a number from {least} to {most}.` | Both | Say a number in between |
 | `This field holds a date or a time. Write it like “2027-01-15 14:00”, or only the day or only the time.` | Mac, and web pages on Windows | Say the date that way |
 | `The field did not take this date. It holds another one now, or still the old one.` | Mac, and web pages on Windows | Look at the field |
+| `I cannot fill in this kind of field, such as one for a week or a month. Press the button in it and choose there.` | Web pages on Windows | Do what it says |
 | `This control did not take the number.` | Windows | Say "press" and the name of the button beside it that makes it larger or smaller |
 | `This keyboard does not have this key.` | Both | Use the menu |
 | `The keyboard of this Mac could not be read.` | Mac | Start openctrl again |

@@ -40,7 +40,7 @@ use windows::core::w;
 const PATIENCE: Duration = Duration::from_secs(60);
 
 /// A window that was not there before. It closes again at the end.
-struct Opened(HWND, #[expect(dead_code)] Sender<()>);
+pub(super) struct Opened(pub(super) HWND, #[expect(dead_code)] Sender<()>);
 
 impl Drop for Opened {
     fn drop(&mut self) {
@@ -62,7 +62,7 @@ fn is_shown(window: HWND) -> bool {
     system::is_visible(window) && !system::is_cloaked(window)
 }
 
-struct Program(Child);
+pub(super) struct Program(Child);
 
 impl Program {
     /// Whoever reads what this test prints waits until nobody can print there any more. So these programs must not be able to.
@@ -149,7 +149,7 @@ fn look_until(windows: &mut Windows, is_ready: impl Fn(&Look) -> bool) -> Look {
 
 /// A browser that has just opened still builds up its window, and that moves the page or makes it anew. The task loop waits for
 /// it too, and looks again if something has gone.
-fn look_at_rest(windows: &mut Windows, is_ready: impl Fn(&Look) -> bool) -> Look {
+pub(super) fn look_at_rest(windows: &mut Windows, is_ready: impl Fn(&Look) -> bool) -> Look {
     // Browsers write into the names of their tabs how much memory these use.
     let shown = |look: &Look| -> Vec<_> {
         let steady = look.controls.iter().filter(|it| it.role != Role::Tab);
@@ -334,16 +334,16 @@ fn the_window_to_run_a_program_is_known_without_its_title() {
 }
 
 /// A folder that is gone at the end.
-struct Folder(PathBuf);
+pub(super) struct Folder(PathBuf);
 
 impl Folder {
-    fn new(name: &str) -> Folder {
+    pub(super) fn new(name: &str) -> Folder {
         let folder = env::temp_dir().join(format!("openctrl-{name}-{}", std::process::id()));
         fs::create_dir_all(&folder).unwrap();
         Folder(folder)
     }
 
-    fn write(&self, name: &str, text: &str) -> PathBuf {
+    pub(super) fn write(&self, name: &str, text: &str) -> PathBuf {
         let path = self.0.join(name);
         fs::write(&path, text).unwrap();
         path
@@ -619,7 +619,7 @@ const INNER: &str = "<!doctype html><html lang=en><title>Payment</title><form ar
 <button>Pay now</button></form>";
 
 /// Opens a browser of its own, one that nobody has asked anything before.
-fn browse(folder: &Folder, page: &Path) -> (Opened, Program) {
+pub(super) fn browse(folder: &Folder, page: &Path) -> (Opened, Program) {
     let key = format!("{PROGRAMS}\\{}", system::chosen_browser().id);
     let known = |hive| system::value(hive, &key, "");
     let browser = [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER]

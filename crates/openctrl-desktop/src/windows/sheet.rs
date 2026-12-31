@@ -100,7 +100,6 @@ pub fn in_lines<E>(read: Reading<E>) -> Reading<()> {
 
 #[cfg(test)]
 mod tests {
-    use super::super::around::passage;
     use super::*;
 
     /// Two spaces more on the left mean inside the line above.
@@ -153,9 +152,12 @@ table Grid
         assert_eq!(sheets(&nodes(SHEET)), [wanted]);
     }
 
-    /// The headings come first, so that a line begins at another place than its cells had before.
+    /// The headings come first, so that a line begins at another place than its cells had before. Only Windows has such sheets, and
+    /// this file is tested on every system.
+    #[cfg(target_os = "windows")]
     #[test]
     fn a_sheet_is_read_line_by_line_with_what_is_in_its_cells() {
+        use super::super::around::passage;
         let mut all = nodes(
             "\
 table Grid

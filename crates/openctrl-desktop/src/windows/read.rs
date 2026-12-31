@@ -156,7 +156,7 @@ impl Reader<'_> {
             if !id.is_empty() && !self.known.insert(id.to_vec()) {
                 continue;
             }
-            let understood = match understand(&next, self.roots, limits.all) {
+            let mut understood = match understand(&next, self.roots, limits.all) {
                 Ok(understood) => understood,
                 Err(beyond) => {
                     if let Some((beyond, parent)) = beyond.zip(next.parent) {
@@ -181,6 +181,10 @@ impl Reader<'_> {
                         }
                     }
                 },
+            };
+            let children = match understood.may_hold_a_field {
+                true => understood.around_a_field(children),
+                false => children,
             };
             if let Some(failed) = understood.gap {
                 self.miss(failed);
@@ -336,13 +340,16 @@ impl Reader<'_> {
                 (self.complete, self.cut) = (false, true);
                 return;
             }
-            match self.uia.inside(element) {
-                Ok(inside) => {
-                    if let Some(small) = small_fields(inside) {
-                        self.nodes[index].value = Some(date_field::in_words(&small));
-                    }
+            let small = self.uia.inside(element).and_then(small_fields);
+            let value = small.and_then(|it| it.as_ref().map(date_field::in_words).transpose());
+            match value {
+                Ok(None) => {}
+                Ok(value) => self.nodes[index].value = value,
+                // The old one would be wrong, and nothing at all would look like an empty field.
+                Err(failed) => {
+                    self.nodes[index].value = None;
+                    self.miss(failed);
                 }
-                Err(failed) => self.miss(failed),
             }
         }
     }
@@ -428,11 +435,25 @@ struct Understood {
     /// It holds a field for searching.
     searches: bool,
     has_children: bool,
+    /// It calls itself a list to choose from, and is nothing but what is around a field if it has one.
+    may_hold_a_field: bool,
     /// A page that says it has no address.
     nameless: bool,
     view: Area,
     /// Why something of it may be missing.
     gap: Option<Failed>,
+}
+
+impl Understood {
+    /// Leaves out what is in it if that is no field. Then it is a list that is closed.
+    fn around_a_field(&mut self, mut children: Vec<Element>) -> Vec<Element> {
+        let is_field = |it: &Element| it.number(UIA_ControlTypePropertyId) == Some(is::EDIT);
+        match children.iter().any(is_field) {
+            true => (self.node.role, self.node.value) = (Role::Group, None),
+            false => children.clear(),
+        }
+        children
+    }
 }
 
 /// What the app says about it. An error if nobody can see it, with the side on which it is scrolled out of view.
@@ -506,6 +527,7 @@ fn understand(next: &Next, roots: &Roots, all: bool) -> Result<Understood, Optio
         Role::TextField | Role::PasswordField | Role::Text | Role::Image
     );
     let is_secret = takes_text(role) && (words::is_secret(&told.name) || words::is_secret(&hint));
+    let may_hold_a_field = closed_list && kind::may_hold_a_field(&told);
     Ok(Understood {
         node: Node {
             role,
@@ -521,7 +543,9 @@ fn understand(next: &Next, roots: &Roots, all: bool) -> Result<Understood, Optio
         kind: told.kind,
         searches: kind::holds_a_search(&told),
         // On a page the inside of a field is the same text once more, also for a password.
-        has_children: !(has_none || is_secret || closed_list || told.kind == is::SLIDER),
+        has_children: may_hold_a_field
+            || !(has_none || is_secret || closed_list || told.kind == is::SLIDER),
+        may_hold_a_field,
         nameless: nameless && part == Part::Page,
         view,
         gap,

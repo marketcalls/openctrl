@@ -127,6 +127,11 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
   to pause.
 - **Done:** `openctrl-desktop/src/windows/media.rs`. Tried with a player of its own: begins, pauses, goes on. The key is left for
   players that Windows does not know. For those, "stop the music" can still start something else that was paused.
+- **After a review:** if a player only answers late, the key is not pressed as well, because it would start again what has just been
+  paused.
+- **Still open, and shared with the Mac:** "stop the music" and "play the music" are the same command in the core (`PlayOrPause`). If
+  the song has ended by itself up to 3 seconds before, "stop the music" can start the last player. For that, the core needs a command
+  that only pauses, in a commit of its own as rule 2 says.
 
 ### 7. An entry of a list is only selected and not opened
 
@@ -136,7 +141,8 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
 - **Try it:** open a chat, a mail and a song from a list by saying its name.
 - **Repair:** press first where an entry can be pressed, but not in the file manager, where that would open the file.
 - **Done:** `ways` in `windows/act/ways.rs`. Also not in the windows for choosing a file, which use the same list, and not in
-  classic lists, where a press does what a double click does.
+  classic lists, where a press does what a double click does. After a review also not in classic lists whose name a toolkit has
+  changed, and not if openctrl cannot learn what the entry is in.
 
 ### 8. Steps are left out after a look at the settings
 
@@ -172,7 +178,8 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
   call.
 - **Done:** the live captions of Windows and its tool for pictures and films of the screen no longer count (`is_no_talk_on_windows`
   in `microphone/others.rs`). They are known by the folder that only Windows can write to. Voice access and the dictation of
-  Windows still count, because they would carry out or write down the same words. On the Mac nothing changes.
+  Windows still count, because they would carry out or write down the same words. On the Mac nothing changes. A film that the same
+  tool plays does count as sound of the computer, so that words in it are no commands.
 
 ### 11. Shortcuts with signs fail on some keyboards
 
@@ -238,6 +245,10 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
   - It says the old date for the whole field after it was changed. So openctrl reads the small fields.
   - Once in about 80 tries the hour did not arrive, and nobody knows why. So each small field is read after its digits, and filled
     once more if they are missing. On a page that loses every seventh key, 1 of 10 dates failed after that instead of 6 of 10.
+- **After a review:** pages that allow only some days or hours, such as those for bookings and birthdays, narrow the numbers of the
+  small fields, and openctrl did not know them any more. Now it knows them by their place, and seconds as well. A field for a week or
+  a month is refused before anything is typed. A test on the screen fills seven such fields, and the page itself says what arrived
+  (`windows/on_pages.rs`).
 - **Still open:** a clock with 12 hours is written and covered by tests, but this computer has one with 24 hours, so it was not tried
   on the screen. The calendar of Windows and date fields of classic apps have other fields, and nothing was done for them.
 

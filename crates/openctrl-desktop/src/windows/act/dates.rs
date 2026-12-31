@@ -1,11 +1,11 @@
 //! Sets the fields that web pages have for a day, a time or both. Nobody can write a text into them. Each is a row of small ones, one
 //! for each number, in the order that the person is used to.
 
-use super::super::date_field::{Part, number_in, small_fields};
+use super::super::date_field::{Part, Small, number_in, small_fields};
 use super::super::desk::Desk;
 use super::super::find::Found;
 use super::super::input::{half_done, key};
-use super::super::uia::Element;
+use super::super::uia::{Element, Failed};
 use super::keyboard::BACKSPACE;
 use super::{Done, SIGN, wait_until};
 use openctrl_core::moment::Moment;
@@ -20,6 +20,8 @@ const HOLDS_A_DATE: &str = "This field holds a date or a time. Write it like \u{
     the time.";
 const NOT_TAKEN: &str =
     "The field did not take this date. It holds another one now, or still the old one.";
+
+const UNKNOWN: &str = "I cannot fill in this kind of field, such as one for a week or a month. Press the button in it and choose there.";
 
 /// What to do in one of them.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -48,6 +50,8 @@ fn fills(parts: &[Part], wanted: &Moment) -> Option<Vec<Option<Fill>>> {
         Part::Hour => wanted.time.map(|it| two(it.0)),
         Part::HourOfHalf => wanted.time.map(|it| two((it.0 + 11) % 12 + 1)),
         Part::Minute => wanted.time.map(|it| two(it.1)),
+        // Without them the page takes the time for unfinished.
+        Part::Second => wanted.time.map(|_| two(0)),
         Part::Half => wanted
             .time
             .map(|it| Fill::Choice(if it.0 < 12 { 1 } else { 2 })),
@@ -71,7 +75,11 @@ impl Desk {
         if role != Role::TextField || !found.on_page || has_text {
             return Ok(None);
         }
-        Ok(small_fields(self.uia.inside(element)?))
+        match small_fields(self.uia.inside(element)?)? {
+            None => Ok(None),
+            Some(Small::Known(parts)) => Ok(Some(parts)),
+            Some(Small::Unknown(_)) => Err(Trouble::Failed(UNKNOWN.into())),
+        }
     }
 
     /// What the words do not name stays as it is.
@@ -90,24 +98,33 @@ impl Desk {
             .and_then(|it| fills(&kinds, &it));
         let fills = fills.ok_or_else(|| Trouble::Failed(HOLDS_A_DATE.into()))?;
         // What the field itself says stays the old one. What nobody named must not change either.
-        let numbers = || parts.iter().map(|(_, it)| number_in(it));
-        let wanted = numbers().zip(&fills);
+        let numbers = || {
+            let numbers = parts.iter().map(|(_, it)| number_in(it));
+            numbers.collect::<Result<Vec<_>, Failed>>()
+        };
+        let before = numbers()?;
+        let wanted = before.iter().zip(&fills);
         let wanted: Vec<_> = wanted
-            .map(|(now, fill)| fill.as_ref().map_or(now, |it| Some(it.number())))
+            .map(|(now, fill)| fill.as_ref().map_or(*now, |it| Some(it.number())))
             .collect();
-        let is_there = || numbers().eq(wanted.iter().copied());
+        let is_there = || numbers().is_ok_and(|it| it == wanted);
         if is_there() {
             return Ok(None);
         }
         let mut begun = false;
         for ((_, part), fill) in parts.iter().zip(&fills) {
             let Some(fill) = fill else { continue };
+            let is_filled = || number_in(part) == Ok(Some(fill.number()));
+            // The page may have switched it off, because there is nothing else to choose.
+            if is_filled() {
+                continue;
+            }
             // Now and then a page misses a digit. Typing them once more only replaces what is there.
             for again in [false, true] {
                 let done = self.fill_part(found, part, fill, again, signal);
                 done.map_err(|trouble| half_done(begun, trouble))?;
                 begun = true;
-                if wait_until(SIGN / 2, || number_in(part) == Some(fill.number())) {
+                if wait_until(SIGN / 2, is_filled) {
                     break;
                 }
             }
@@ -147,7 +164,7 @@ impl Desk {
                 self.send(found, &digits, None, "", signal)
             }
             Fill::Choice(choice) => {
-                let is_chosen = || number_in(part) == Some(*choice);
+                let is_chosen = || number_in(part) == Ok(Some(*choice));
                 // An empty one starts with the first.
                 for _ in 0..2 {
                     if is_chosen() {
@@ -181,6 +198,9 @@ mod tests {
         let both = [Day, Month, Year, Hour, Minute];
         let expected = vec![None, None, None, two(14), two(30)];
         assert_eq!(filled(&both, "2:30 pm"), Some(expected));
+        let seconds = [Hour, Minute, Part::Second];
+        let expected = vec![two(14), two(30), two(0)];
+        assert_eq!(filled(&seconds, "14:30"), Some(expected));
         let half = [HourOfHalf, Minute, Half];
         for (words, hour, choice) in [
             ("00:30", 12, 1),

@@ -1,6 +1,6 @@
 //! Whether another program plays sound, on any speaker. Windows only tells how loud something is at an instant.
 
-use super::super::others::is_another;
+use super::super::others::is_openctrl;
 use super::{active_devices, file, prepare, sessions_of};
 use crate::microphone::Program;
 use std::sync::{Mutex, PoisonError};
@@ -68,7 +68,7 @@ fn is_loud(own: u32) -> bool {
         // One that has just been pulled out must not hide the others.
         players_at(&speaker).unwrap_or_default()
     });
-    players.any(|pid| is_another(&program(pid), &own))
+    players.any(|pid| !is_openctrl(&program(pid), &own))
 }
 
 /// The programs that can be heard at this speaker. One that is switched off in the mixer is loud for itself, but not for the
