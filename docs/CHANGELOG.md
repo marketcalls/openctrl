@@ -20,6 +20,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   first. openctrl no longer holds back a search in a shop, on a map or on a travel site, or a command that only looks, because it
   had seen your own desktop before. It answers in your language and letters up to the last word, says nothing twice, and asks
   nothing more after a question that you did not answer: it does what is most likely, and says what it took for granted.
+  Before it asks which one you mean, it looks in the calendar, the mails and the contacts. A letter or a list goes into a document
+  of its own, and words that were heard wrong, such as "the wife i" for the Wi-Fi, are understood more often.
 - **More orders in Indian languages count**, written in their own letters or in English ones: "laptop band kar do", "trash khali
   karo", "isko theek karo", and a message in the middle of the sentence, such as "Kim kitta naalaikku varen nu sollu".
 - "Close this window" and "turn off the wifi" can never shut down the computer. A file called "Report" or "Delete me" is only a
