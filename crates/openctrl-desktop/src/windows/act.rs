@@ -5,6 +5,7 @@ mod displays;
 mod field;
 mod keyboard;
 mod more;
+mod ways;
 
 use super::aim;
 use super::around;
@@ -37,6 +38,7 @@ use openctrl_core::drawing::{Drawing, Spot};
 use openctrl_core::screen::{Control, Role, Signal, Trouble};
 use std::cell::Cell;
 use std::time::{Duration, Instant};
+use ways::{expand, invoke, pattern, sent, ways};
 use windows::Win32::Foundation::HWND;
 use windows::Win32::UI::Accessibility::*;
 use windows::Win32::UI::Input::KeyboardAndMouse::GetDoubleClickTime;
@@ -46,7 +48,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SetForegroundWindow, SetWindowPos, ShowWindowAsync, WS_MAXIMIZEBOX, WS_MINIMIZEBOX,
     WS_THICKFRAME,
 };
-use windows::core::{BSTR, Interface, Result as Answer};
+use windows::core::BSTR;
 
 /// How long to wait for a sign that something has worked.
 const SIGN: Duration = Duration::from_millis(800);
@@ -852,73 +854,6 @@ impl Found {
             is_taken.then_some(()).ok_or(Trouble::Unclear)
         })
     }
-}
-
-/// The type has to be the one that belongs to the number.
-fn pattern<T: Interface>(element: &Element, id: UIA_PATTERN_ID) -> Result<T, Failed> {
-    element.pattern(id).map_err(|failed| match failed {
-        // Whatever goes wrong with this question, nothing was done yet.
-        Failed::Other(_) => Failed::Unknown,
-        failed => failed,
-    })
-}
-
-/// Does it, once everything has been asked that takes a moment.
-type Press = Box<dyn Fn() -> Answer<()>>;
-type Way = fn(&Element) -> Result<Press, Failed>;
-
-/// How a control lets itself be pressed, the best way first. A way that it does not know does nothing.
-fn ways(role: Role) -> &'static [Way] {
-    match role {
-        Role::Row => &[select, invoke],
-        Role::RadioButton | Role::Tab => &[select, invoke],
-        Role::CheckBox | Role::Switch => &[toggle, invoke],
-        Role::PopUpButton => &[expand, invoke, toggle],
-        _ => &[invoke, toggle, expand, select],
-    }
-}
-
-fn invoke(element: &Element) -> Result<Press, Failed> {
-    let pattern: IUIAutomationInvokePattern = pattern(element, UIA_InvokePatternId)?;
-    // SAFETY: the element belongs to this thread.
-    Ok(Box::new(move || unsafe { pattern.Invoke() }))
-}
-
-fn toggle(element: &Element) -> Result<Press, Failed> {
-    let pattern: IUIAutomationTogglePattern = pattern(element, UIA_TogglePatternId)?;
-    // SAFETY: as in `invoke`.
-    Ok(Box::new(move || unsafe { pattern.Toggle() }))
-}
-
-fn select(element: &Element) -> Result<Press, Failed> {
-    let pattern: IUIAutomationSelectionItemPattern = pattern(element, UIA_SelectionItemPatternId)?;
-    // SAFETY: as in `invoke`.
-    Ok(Box::new(move || unsafe { pattern.Select() }))
-}
-
-/// Opens it, or closes it if it is open.
-fn expand(element: &Element) -> Result<Press, Failed> {
-    let pattern: IUIAutomationExpandCollapsePattern =
-        pattern(element, UIA_ExpandCollapsePatternId)?;
-    // SAFETY: as in `invoke`.
-    let state = unsafe { pattern.CurrentExpandCollapseState() };
-    if state == Ok(ExpandCollapseState_LeafNode) {
-        return Err(Failed::Unknown);
-    }
-    match state == Ok(ExpandCollapseState_Expanded) {
-        // SAFETY: as in `invoke`.
-        true => Ok(Box::new(move || unsafe { pattern.Collapse() })),
-        // SAFETY: as in `invoke`.
-        false => Ok(Box::new(move || unsafe { pattern.Expand() })),
-    }
-}
-
-/// An app that says after the call that it does not know it may still have done something.
-fn sent(result: Answer<()>) -> Result<(), Failed> {
-    result.map_err(|error| match Failed::from(error) {
-        Failed::Unknown => Failed::Other(0),
-        failed => failed,
-    })
 }
 
 fn open_menu(
