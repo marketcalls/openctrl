@@ -43,7 +43,8 @@ jobs:
       - name: The key store of the system
         if: runner.os != 'Linux' && !cancelled()
         shell: bash
-        run: cargo test --locked -p openctrl-desktop keys:: -- --ignored
+        run: |
+          cargo test --locked -p openctrl-desktop keys:: -- --ignored
       - name: The build that only the benchmark uses
         if: runner.os != 'Linux' && !cancelled()
         shell: bash
