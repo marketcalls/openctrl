@@ -24,6 +24,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **On Windows, a control that did not take a number is no longer reported as done.**
 - **A coding agent that was installed on Windows while openctrl was running is found without a restart.** The settings also say that
   one inside WSL does not count.
+- **A large web page that has just opened is no longer taken for an empty one on Windows.** openctrl looks a second time if the page
+  was too busy to answer.
 - **openctrl listens on Windows while the live captions run or the screen is filmed** with the tools of Windows. Before, it took both
   for a call.
 - **Shortcuts with signs such as `,` and `/` work on Windows with keyboards without Latin letters,** such as some for Hindi or Tamil.

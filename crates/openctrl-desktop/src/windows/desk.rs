@@ -20,6 +20,7 @@ use super::typed::History;
 use super::uia::{ABOVE_US, ANSWER, Element, Failed, Uia, number};
 use super::watch::{Watch, listen};
 use super::window::{Windows, popups};
+use crate::seen::reading;
 use crate::seen::terminal;
 use openctrl_core::App;
 use openctrl_core::action::Action;
@@ -49,6 +50,10 @@ const LONGEST_SELECTION: usize = 4000;
 const LOOKS_KEPT: usize = 64;
 /// Browsers, and apps that are made of web pages, get their page ready for others only from the first question on.
 pub const WAKING: Duration = Duration::from_millis(1500);
+/// An app that has answered before can be busy for a moment, too.
+const PATIENCE: Duration = Duration::from_millis(500);
+/// Before an app that was too slow is asked once more.
+const MOMENT: Duration = Duration::from_millis(150);
 /// While one window closes and the next one comes, there is none in front.
 const CHANGE: Duration = Duration::from_millis(300);
 
@@ -172,7 +177,7 @@ impl Desk {
         }
         // Once for all of these questions, so that the look as a whole stays within its limit.
         let waking = match self.awake.contains(&pid) {
-            true => Instant::now(),
+            true => Instant::now() + PATIENCE,
             false => Instant::now() + WAKING,
         };
         let root = patiently(waking, || Ok(self.uia.window(handle)?))?;
@@ -277,7 +282,10 @@ impl Desk {
     fn read_awake(&mut self, front: &Front) -> Result<Reading, Trouble> {
         let mut read = patiently(front.waking, || self.read(front))?;
         if self.awake.contains(&front.app.pid) {
-            return Ok(read);
+            // Windows shows an empty page, and says nothing about it, if the part of the app that has it did not answer in time.
+            let is_whole = |it: &Reading| !it.late && is_ready(&it.nodes, front.browser);
+            let again = || self.read(front);
+            return Ok(once_more(read, is_whole, || listen(MOMENT), again));
         }
         // Counted from the first question on, so that a slow app cannot make the look longer than it may be.
         let end = (front.waking + WAKING).min(Instant::now() + WAKING);
@@ -543,6 +551,24 @@ fn patiently<T>(until: Instant, mut ask: impl FnMut() -> Result<T, Trouble>) -> 
     }
 }
 
+/// Reads once more if this is not all of the window, such as when a page that has just opened is busy with itself. The better one
+/// counts. Reading changes nothing in the app, so this does nothing twice.
+fn once_more<E>(
+    first: reading::Reading<E>,
+    is_whole: impl Fn(&reading::Reading<E>) -> bool,
+    pause: impl FnOnce(),
+    read: impl FnOnce() -> Result<reading::Reading<E>, Trouble>,
+) -> reading::Reading<E> {
+    if is_whole(&first) {
+        return first;
+    }
+    pause();
+    match read() {
+        Ok(again) if is_whole(&again) || again.nodes.len() > first.nodes.len() => again,
+        _ => first,
+    }
+}
+
 pub fn no_app() -> Trouble {
     Trouble::Failed("No app is in front.".into())
 }
@@ -551,4 +577,42 @@ pub fn no_app() -> Trouble {
 pub fn selection(focus: &Element) -> Option<String> {
     let text = focus.selected_text(LONGEST_SELECTION)?;
     (!text.is_empty()).then(|| up_to(text, LONGEST_SELECTION))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::seen::tree::tests::tree;
+
+    #[test]
+    fn a_window_that_was_not_read_as_a_whole_is_read_once_more_and_the_better_one_counts() {
+        let read = |text: &str, late| {
+            let nodes = tree(text);
+            let elements = vec![0; nodes.len()];
+            reading::Reading {
+                late,
+                ..reading::Reading::new(nodes, elements)
+            }
+        };
+        // An empty page that nobody calls late is not the whole window either.
+        let is_whole = |it: &reading::Reading<i32>| !it.late && it.nodes.len() > 1;
+        let (empty, small, page) = ("group", "group\n  text Hello", "group\n  list\n    row Sam");
+        let mut tries = 0;
+        let mut look = |first, second| {
+            let then = || {
+                tries += 1;
+                second
+            };
+            once_more(first, is_whole, || {}, then).nodes.len()
+        };
+        assert_eq!(look(read(small, true), Ok(read(page, false))), 3);
+        assert_eq!(look(read(empty, false), Ok(read(page, false))), 3);
+        assert_eq!(look(read(small, true), Ok(read(page, true))), 3);
+        assert_eq!(look(read(page, true), Ok(read(empty, false))), 3);
+        assert_eq!(look(read(page, true), Err(Trouble::NoAnswer)), 3);
+        // The list is gone now, and the app was in time.
+        assert_eq!(look(read(page, true), Ok(read(small, false))), 2);
+        assert_eq!(look(read(small, false), Ok(read(page, false))), 2);
+        assert_eq!(tries, 6, "a whole one is read once");
+    }
 }

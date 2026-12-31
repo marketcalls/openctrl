@@ -302,6 +302,7 @@ private. openctrl shows nothing of it and does nothing in it.
 | Controls in a look | At most 400. The AI gets 150 | At most 400. The AI gets 150 |
 | Fewer questions | 13 attributes come with one question | 33 properties come with one question |
 | Apps that show nothing at first | `mac/wake.rs` switches it on, and off again after 5 minutes | The app gets up to 1.5 s |
+| A look that misses a part | The AI hears that something is missing | The same, after a second try 150 ms later. An empty page counts as missing, too |
 | Permission | Accessibility, and Screen Recording for pictures | None. Apps that run as administrator stay out of reach |
 | Picture of a window | ScreenCaptureKit, at most 1.5 s | `PrintWindow`, at most 1.5 s |
 | Words in a picture | Vision | The text recognition of Windows |

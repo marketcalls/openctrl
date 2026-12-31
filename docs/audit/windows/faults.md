@@ -23,7 +23,7 @@ page](README.md). Paths begin at `crates/`, only `third-party/` lies beside it. 
 | [14](#14-a-folder-cannot-be-opened-by-its-path) | A folder cannot be opened by its path | Proved |  | [ ] |
 | [15](#15-full-screen-works-only-in-browsers-and-folders) | Full screen works only in browsers and folders | Proved |  | [ ] |
 | [16](#16-dates-and-times-cannot-be-set-in-fields-made-for-them) | Dates and times cannot be set in fields made for them | Proved |  | [x] On a page of our own, 24-hour clock, not yet by voice |
-| [17](#17-large-web-apps-may-be-too-slow) | Large web apps may be called too slow | To try |  | [ ] |
+| [17](#17-large-web-apps-may-be-too-slow) | Large web apps may be called too slow | Both proved |  | [x] On a page of our own, not yet by voice |
 | [18](#18-a-coding-agent-inside-wsl-is-not-found) | A coding agent inside WSL is not found | Proved |  | [ ] Said in the settings, and new folders are found, to try in the app |
 | [19](#19-smaller-ones) | Smaller ones | To try |  | [ ] |
 
@@ -239,6 +239,12 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
   (`openctrl-desktop/src/windows/desk.rs:174`).
 - **Try it:** a mail site with a full inbox. Write down how often openctrl says that the app does not answer.
 - **Repair:** one more try after a short wait, and only if nothing was done yet.
+- **Measured** with a page of our own that looks like an inbox. With 100 messages a look takes 0.13 seconds and with 1000 it takes
+  0.23. It was slow only in the first two seconds after the page had opened. There, 5 of 11 tries went wrong with 1000 messages: the
+  app "did not answer", or the look showed an empty page and did not say that anything was missing.
+- **Done:** `once_more` in `windows/desk.rs` reads a second time after 0.15 seconds if an answer came too late or the page is empty.
+  An app that has answered before now has half a second. After that, 0 of 12 tries went wrong. With 3000 messages in one list, 1
+  look of 19 still leaves out the list, before it was 4 of 15, and says so.
 
 ### 18. A coding agent inside WSL is not found
 
