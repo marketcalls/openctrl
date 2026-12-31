@@ -1,6 +1,7 @@
-name: Try the Windows installer
+name: Try a version before its release
 
-# Only on this branch: builds an installer for trying out what is not released yet. It has no signature and is no release.
+# Only on this branch: runs on free computers everything that a release runs, and builds an installer for trying out. It knows no
+# keys, signs nothing and publishes nothing.
 on:
   push:
     branches: [try-windows-installer]
@@ -17,7 +18,46 @@ env:
   CARGO_INCREMENTAL: 0
 
 jobs:
-  build:
+  check:
+    name: Check (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [macos-latest, windows-latest, ubuntu-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: All checks
+        shell: bash
+        run: bash scripts/check.sh
+      - name: On the screen of Windows
+        if: runner.os == 'Windows' && !cancelled()
+        shell: pwsh
+        run: |
+          Start-Service AudioEndpointBuilder, Audiosrv
+          bash scripts/tool.sh speech
+          cargo test --locked -p openctrl-desktop windows:: -- --ignored --test-threads 1 --show-output
+      - name: The key store of the system
+        if: runner.os != 'Linux' && !cancelled()
+        shell: bash
+        run: cargo test --locked -p openctrl-desktop keys:: -- --ignored
+      - name: The build that only the benchmark uses
+        if: runner.os != 'Linux' && !cancelled()
+        shell: bash
+        run: |
+          cargo clippy --locked -p openctrl --features benchmark --all-targets -- -D warnings
+          cargo test --locked -p openctrl --features benchmark
+      - name: What the app brings along understands speech
+        if: runner.os == 'macOS' && !cancelled()
+        shell: bash
+        run: |
+          bash scripts/tool.sh speech
+          cargo test --locked -p openctrl-speech --test packed the_packed_model_understands_a_clip -- --ignored --nocapture
+
+  installer:
     runs-on: windows-latest
     timeout-minutes: 60
     steps:
@@ -26,14 +66,14 @@ jobs:
           persist-credentials: false
       - name: Build and package into dist/
         shell: bash
-        run: bash scripts/package-windows.sh 0.1.0
+        run: bash scripts/package-windows.sh 0.2.0
       - name: Install, update and remove it
         shell: bash
         run: |
           powershell -NoProfile -ExecutionPolicy Bypass -File scripts/try-setup.ps1 \
-            -Setup dist/openctrl-0.1.0-windows-x64-setup.exe -Version 0.1.0
+            -Setup dist/openctrl-0.2.0-windows-x64-setup.exe -Version 0.2.0
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: openctrl-windows-test
-          path: dist/openctrl-0.1.0-windows-x64-setup.exe
+          path: dist/openctrl-0.2.0-windows-x64-setup.exe
           retention-days: 14
