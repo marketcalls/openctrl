@@ -27,6 +27,7 @@ Counted on 2026-12-31:
 | 187 | `speech` | `crates/openctrl-ui/src/settings/speech.rs` |
 | 172 | `open` | `crates/openctrl-test-app/src/controls.rs` |
 | 159 | `try_to_run` | `crates/openctrl/src/job.rs` |
+| 1045 | `crates/openctrl-desktop/src/windows/act.rs` |
 | 137 | `attend` | `crates/openctrl/src/voice.rs` |
 | 135 | `understand` | `crates/openctrl-desktop/src/mac/read.rs` |
 | 132 | `search` | `crates/openctrl-desktop/src/mac/find.rs` |
@@ -46,7 +47,6 @@ Counted on 2026-12-31:
 | 1454 | `crates/openctrl-core/src/safety/ordered.rs` |
 | 1418 | `crates/openctrl-desktop/src/mac/act.rs` |
 | 1362 | `crates/openctrl-core/src/safety/meaning.rs` |
-| 1125 | `crates/openctrl-desktop/src/windows/act.rs` |
 | 1122 | `crates/openctrl-core/src/indian.rs` |
 | 1081 | `crates/openctrl/src/ears.rs` |
 | 1067 | `crates/openctrl/src/job.rs` |
