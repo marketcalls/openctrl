@@ -755,7 +755,7 @@ Moves a window.
 | `This window did not go into full screen.` / `This window did not leave full screen.` | |
 | `This window cannot be moved.` / `This window has no full screen.` / `There is no display for this window.` | Mac |
 | `This window does not let itself be arranged.` / `This window did not go to the other display.` | Windows |
-| `On Windows I know the full screen of browsers and folders only. In many other apps, “press F11” or “press escape” does it.` | Windows |
+| `On Windows I know the full screen of browsers, folders and a few apps of Windows only. In many other apps, “press F11” or “press escape” does it.` | Windows |
 
 ### adjust
 

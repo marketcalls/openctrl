@@ -22,6 +22,7 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **Dates and times on web pages can be read and set on Windows,** such as the day of a flight: "2027-01-15 14:00", or only the day or
   only the time.
 - **Old fields for searching on web pages,** which lie in a list to choose from, can be filled on Windows.
+- **"Full screen" on Windows also works in the player, the picture viewer and the terminal of Windows.**
 - **On Windows, a click at a point no longer fails because the window was just painting itself.** openctrl looks at the place again
   before it says that something has changed there. What really lies over it is still never clicked.
 - **On Windows, a control that did not take a number is no longer reported as done.**

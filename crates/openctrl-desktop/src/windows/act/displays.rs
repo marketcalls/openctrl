@@ -26,6 +26,17 @@ pub fn is_full_screen(window: HWND) -> bool {
     })
 }
 
+/// The apps of Windows itself in which this key was tried: folders, films and music, pictures, and the terminal.
+fn knows_f11(app: &str) -> bool {
+    const TRIED: [&str; 4] = [
+        "explorer.exe",
+        "microsoft.zunemusic_8wekyb3d8bbwe!microsoft.zunemusic",
+        "microsoft.windows.photos_8wekyb3d8bbwe!app",
+        "microsoft.windowsterminal_8wekyb3d8bbwe!app",
+    ];
+    TRIED.contains(&app)
+}
+
 /// F11 does the opposite of what is there, so it is pressed only if that is wanted. In other apps it can mean anything, such as a
 /// new chart.
 pub fn full_screen(found: &Found, wanted: bool, signal: &Signal) -> Done {
@@ -35,8 +46,8 @@ pub fn full_screen(found: &Found, wanted: bool, signal: &Signal) -> Done {
     }
     let shown = found.target.window.as_ref();
     let is_browser = shown.is_some_and(|it| it.address.is_some());
-    if !is_browser && found.target.app.id != "explorer.exe" {
-        let why = "On Windows I know the full screen of browsers and folders only. In many other apps, \u{201c}press F11\u{201d} \
+    if !is_browser && !knows_f11(&found.target.app.id) {
+        let why = "On Windows I know the full screen of browsers, folders and a few apps of Windows only. In many other apps, \u{201c}press F11\u{201d} \
              or \u{201c}press escape\u{201d} does it.";
         return Err(Trouble::Failed(why.into()));
     }
@@ -89,4 +100,19 @@ fn press_there(window: HWND, input: Input, signal: &Signal) -> Result<(), Troubl
         let is_taken = has_taken(window, input.len(), BUSY);
         is_taken.then_some(()).ok_or(Trouble::Unclear)
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// In any other app the key can mean something else, and nobody has tried it there.
+    #[test]
+    fn full_screen_by_a_key_is_only_for_apps_in_which_it_was_tried() {
+        assert!(knows_f11("explorer.exe"));
+        assert!(knows_f11("microsoft.windowsterminal_8wekyb3d8bbwe!app"));
+        for other in ["sheets.exe", "terminal.exe", "photos.exe", ""] {
+            assert!(!knows_f11(other), "{other}");
+        }
+    }
 }

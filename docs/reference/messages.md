@@ -374,7 +374,7 @@ another way by itself.
 | `This window cannot be moved.`, `This window does not let itself be arranged.` | Mac, Windows | The app decides that |
 | `There is no display for this window.` | Mac | |
 | `This window has no full screen.`, `This window did not go into full screen.`, `This window did not leave full screen.` | Mac, both | Do it yourself |
-| `On Windows I know the full screen of browsers and folders only. In many other apps, “press F11” or “press escape” does it.` | Windows | Try that |
+| `On Windows I know the full screen of browsers, folders and a few apps of Windows only. In many other apps, “press F11” or “press escape” does it.` | Windows | Try that |
 | `This window is in full screen. First say “leave full screen”.` | Both | Say that |
 | `There is no other display.`, `This window did not go to the other display.` | Both, Windows | |
 | `There is no such menu. The menu bar has: {menus}` | Both | Use one of these |

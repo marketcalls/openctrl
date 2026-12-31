@@ -21,7 +21,7 @@ page](README.md). Paths begin at `crates/`, only `third-party/` lies beside it. 
 | [12](#12-menus-of-apps-made-of-web-pages-can-be-invisible) | Menus of apps made of web pages can be invisible | Both proved |  | [x] On a page of our own in a window of our own, not yet by voice |
 | [13](#13-text-and-terminal-inside-a-code-editor-may-be-unreadable) | Text and terminal inside a code editor may be unreadable | Both proved |  | [x] In one editor with its setting for screen readers, not yet by voice |
 | [14](#14-a-folder-cannot-be-opened-by-its-path) | A folder cannot be opened by its path | Proved |  | [ ] |
-| [15](#15-full-screen-works-only-in-browsers-and-folders) | Full screen works only in browsers and folders | Proved |  | [ ] |
+| [15](#15-full-screen-works-only-in-browsers-and-folders) | Full screen works only in browsers and folders | Proved |  | [x] For three apps of Windows, not yet by voice |
 | [16](#16-dates-and-times-cannot-be-set-in-fields-made-for-them) | Dates and times cannot be set in fields made for them | Proved |  | [x] On a page of our own, 24-hour clock, not yet by voice |
 | [17](#17-large-web-apps-may-be-too-slow) | Large web apps may be called too slow | Both proved |  | [x] On a page of our own, not yet by voice |
 | [18](#18-a-coding-agent-inside-wsl-is-not-found) | A coding agent inside WSL is not found | Proved |  | [ ] Said in the settings, and new folders are found, to try in the app |
@@ -231,6 +231,8 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
 - **Why:** in other apps the key can mean something else (`openctrl-desktop/src/windows/act/displays.rs:38`). That was decided on
   purpose.
 - **Repair:** a list of apps in which it is known to be right, such as players for films. Do not try it out in unknown apps.
+- **Done:** `knows_f11` in `windows/act/displays.rs` has the player, the picture viewer and the terminal of Windows. Each was tried with
+  a file or a window of our own, into full screen and out again. Players from others are not in it, because they were not tried.
 
 ### 16. Dates and times cannot be set in fields made for them
 

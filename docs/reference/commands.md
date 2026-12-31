@@ -394,7 +394,7 @@ Full screen is different on the two systems:
 
 | macOS | Windows |
 |---|---|
-| Every window that has the green button for it. Otherwise "This window has no full screen." | Browsers and the Explorer, with F11. In other apps: "On Windows I know the full screen of browsers and folders only. In many other apps, “press F11” or “press escape” does it." |
+| Every window that has the green button for it. Otherwise "This window has no full screen." | Browsers, the Explorer, and the player, the picture viewer and the terminal of Windows, with F11. In other apps: "On Windows I know the full screen of browsers, folders and a few apps of Windows only. In many other apps, “press F11” or “press escape” does it." |
 
 ## Scroll
 
