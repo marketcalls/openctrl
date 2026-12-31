@@ -6,6 +6,9 @@
 
 Both downloads are on <https://github.com/marketcalls/openctrl/releases>.
 
+> **The Mac version of 0.1.0 is not there yet.** It is finished, and Apple is still checking it. Until it is there, the files for
+> updates are missing, too, so the installed app says that it could not look for a new version. It works all the same.
+
 ## What you need
 
 | | macOS | Windows |

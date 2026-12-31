@@ -16,6 +16,8 @@ An open-source desktop app for **macOS and Windows**, with Linux to come, writte
 
 Load the file for your system from the [release page](https://github.com/marketcalls/openctrl/releases/latest):
 
+> **The Mac version of 0.1.0 is not there yet.** It is finished, and Apple is still checking it. It follows on the same page.
+
 | System | File | Then |
 |---|---|---|
 | Mac with Apple Silicon, macOS 14 or later | `openctrl-…-macos-arm64.dmg` | Open it, and pull openctrl into Applications |

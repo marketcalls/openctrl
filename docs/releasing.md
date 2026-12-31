@@ -143,7 +143,10 @@ Say so in the notes and on the page where people download it.
        git push origin v0.1.0
 
    If nothing starts on CircleCI within a minute: `circleci run trigger --tag v0.1.0`.
-9. Say yes on CircleCI, at `the-owner-says-yes` in the workflow "release".
+9. Say yes on CircleCI, at `the-owner-says-yes` in the workflow "release". Then Apple checks the Mac app, mostly within a few
+   minutes. The first apps of a new account can take a day or longer, and the job costs 200 credits for every minute that it
+   waits. So cancel the workflow after 15 minutes. When `xcrun notarytool history` shows that Apple has answered, start it again
+   with `circleci workflow rerun ID --from-failed`. That sends the app to Apple once more.
 10. Without `GH_TOKEN`, the last job stops, and you publish from your own computer. The files are at the job `check-signed`:
 
         circleci job artifact ID-OF-THAT-JOB --output loaded

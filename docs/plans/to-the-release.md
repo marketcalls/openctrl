@@ -1,6 +1,8 @@
 # From the engine to the release, built in parallel
 
-Date: 2026-12-28. Status: in progress. The owner asked for several agents at once and said not to wait for a review of this plan.
+Date: 2026-12-28. Status: 0.1.0 was published for Windows on 2026-12-31. The Mac version follows under the same number, as soon
+as Apple has checked it. The owner decided to publish before the full benchmark, so step 2 under "Order after that" comes after
+step 3. The owner asked for several agents at once and said not to wait for a review of this plan.
 
 **Goal:** everything that 0.1.0 needs beside the engine, on macOS and Windows.
 

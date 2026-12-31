@@ -26,7 +26,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 
 ## 0.1.0 (2026-12-31)
 
-The first release, for Macs with Apple Silicon (macOS 14 or later) and for Windows 10 and 11.
+The first release, for Macs with Apple Silicon (macOS 14 or later) and for Windows 10 and 11. Windows came first: Apple is still
+checking the Mac version, which follows under the same number.
 [Notes](releases/0.1.0.md) · [What was measured, and what was not](benchmarks/0.1.0.md)
 
 **What it can do**
