@@ -9,6 +9,11 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **On Windows, a song no longer gives commands in its quiet moments.** openctrl now listens to every program on every speaker, and
   knows for up to 3 seconds after the last sound that something plays. Before, it only measured the standard speaker at one instant.
 - **"Pause the music" on Windows pauses what plays.** Before, it pressed a key that could start another player instead.
+- **"Open a new terminal" in a code editor finds the command on Windows, too,** also if the editor writes the shortcut behind the
+  name.
+- **On Windows, nothing is left out any more because openctrl looked at the settings or the calculator.** What stands there comes from
+  the computer and not from somebody else.
+- **Shortcuts with signs such as `,` and `/` work on Windows with keyboards without Latin letters,** such as some for Hindi or Tamil.
 
 ## 0.2.0 (2026-12-31)
 

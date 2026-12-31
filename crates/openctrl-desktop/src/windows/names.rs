@@ -4,6 +4,7 @@
 //! file that runs, such as `notepad.exe`, in small letters. The folder does not count, because it differs from computer to
 //! computer.
 
+use super::keys::shortcut;
 use super::kind::tidy;
 
 /// The part after the last slash, in small letters.
@@ -168,13 +169,40 @@ pub fn menu_text(text: &str) -> (String, &str) {
     (tidy(&plain, 200), keys.trim())
 }
 
-/// The dots at the end only say that a question follows, and nobody can hear or type them reliably.
+/// Menus that an app draws itself have the keys behind the name, such as "New Terminal Ctrl+Shift+`". Some need two shortcuts one
+/// after the other.
+pub fn without_keys(title: &str) -> &str {
+    let mut name = title.trim_end();
+    while let Some((before, last)) = name.rsplit_once(' ') {
+        if before.trim().is_empty() || !are_keys(last) {
+            break;
+        }
+        name = before.trim_end();
+    }
+    name
+}
+
+/// A letter alone, as in "Vitamin C", belongs to the name.
+fn are_keys(text: &str) -> bool {
+    let is_function_key = |key: &str| {
+        let number = key.strip_prefix('f').and_then(|it| it.parse().ok());
+        number.is_some_and(|it: u8| (1..=12).contains(&it))
+    };
+    shortcut(text).is_some_and(|it| it.main || it.alt || it.other || is_function_key(&it.key))
+}
+
+/// The dots at the end only say that a question follows, and nobody can hear or type them reliably. The keys count for neither, but
+/// two entries with other keys are not the same.
 pub fn is_called(title: &str, name: &str) -> bool {
     let plain = |text: &str| {
         let text = tidy(text, 200).to_lowercase();
         text.trim_end_matches(['.', '\u{2026}', ' ']).to_string()
     };
-    !name.trim().is_empty() && plain(title) == plain(name)
+    let (whole, wanted) = (plain(title), plain(name));
+    !name.trim().is_empty()
+        && (whole == wanted
+            || plain(without_keys(title)) == wanted
+            || whole == plain(without_keys(name)))
 }
 
 #[cfg(test)]
@@ -187,6 +215,33 @@ mod tests {
         assert!(is_called("Save As…", "save as"));
         assert!(!is_called("Save As…", "Save"));
         assert!(!is_called("", ""));
+    }
+
+    /// Code editors draw their menus themselves and write the keys behind the name.
+    #[test]
+    fn an_item_is_found_without_the_keys_behind_its_name() {
+        for (title, name) in [
+            ("New Terminal Ctrl+Shift+`", "New Terminal"),
+            ("Open Folder... Ctrl+K Ctrl+O", "open folder"),
+            ("Start Debugging F5", "Start Debugging"),
+            ("Zoom In Ctrl+=", "Zoom In"),
+            ("Go Back Alt+LeftArrow", "Go Back"),
+            ("New Terminal", "New Terminal Ctrl+Shift+`"),
+        ] {
+            assert!(is_called(title, name), "{title}, {name}");
+        }
+        for (title, name) in [
+            ("Split Terminal Ctrl+Shift+5", "New Terminal"),
+            ("New Terminal Window Ctrl+N", "New Terminal"),
+            ("Vitamin C", "Vitamin"),
+            ("Map F1", "Map F2"),
+            ("Ctrl+S", ""),
+            ("Terms + Conditions", "Terms"),
+        ] {
+            assert!(!is_called(title, name), "{title}, {name}");
+        }
+        assert_eq!(without_keys("New Terminal Ctrl+Shift+`"), "New Terminal");
+        assert_eq!(without_keys("Ctrl+S"), "Ctrl+S");
     }
 
     #[test]

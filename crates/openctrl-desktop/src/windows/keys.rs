@@ -97,7 +97,35 @@ pub fn code(key: &str, layout: impl Fn(char) -> Option<(u16, bool)>) -> Option<(
             .is_ascii_alphanumeric()
             .then(|| (character.to_ascii_uppercase() as u16, false))
     };
-    layout(character).or_else(latin)
+    // A keyboard with Latin letters has a sign that is missing here only with more keys, and another one at its place.
+    let has_latin = || ('a'..='z').any(|it| layout(it).is_some());
+    let american = || american(character).filter(|_| !has_latin());
+    layout(character).or_else(latin).or_else(american)
+}
+
+/// Where a sign is on an American keyboard, and whether it needs Shift. Keyboards without Latin letters have their keys at the
+/// same places.
+fn american(sign: char) -> Option<(u16, bool)> {
+    const SIGNS: [(u16, char, char); 11] = [
+        (0xba, ';', ':'),
+        (0xbb, '=', '+'),
+        (0xbc, ',', '<'),
+        (0xbd, '-', '_'),
+        (0xbe, '.', '>'),
+        (0xbf, '/', '?'),
+        (0xc0, '`', '~'),
+        (0xdb, '[', '{'),
+        (0xdc, '\\', '|'),
+        (0xdd, ']', '}'),
+        (0xde, '\'', '"'),
+    ];
+    const OVER_DIGITS: &str = ")!@#$%^&*(";
+    let beside = SIGNS.iter().find(|it| it.1 == sign || it.2 == sign);
+    let over = || {
+        let digit = OVER_DIGITS.find(sign)?;
+        Some((u16::from(b'0') + digit as u16, true))
+    };
+    beside.map(|it| (it.0, it.2 == sign)).or_else(over)
 }
 
 /// The same for a shortcut. With Control, a digit is the key with its number, whatever else has to be held to write it.
@@ -138,6 +166,7 @@ pub fn shortcut(text: &str) -> Option<Keys> {
         "pgup" | "pageup" => "page up".into(),
         "pgdn" | "pagedown" => "page down".into(),
         "spacebar" => "space".into(),
+        "leftarrow" | "rightarrow" | "uparrow" | "downarrow" => name.replace("arrow", ""),
         _ if named(&name).is_some() || name.chars().count() == 1 => name,
         _ => return None,
     };
@@ -302,6 +331,25 @@ pub mod tests {
     fn a_keyboard_without_latin_letters_still_has_shortcuts() {
         assert_eq!(code("z", russian), Some((0x5a, false)));
         assert_eq!(code("я", russian), Some((0x5a, false)));
+    }
+
+    /// Such as some for Hindi or Tamil. The keys lie where they do on an American keyboard, and only other signs are on them.
+    #[test]
+    fn a_keyboard_without_latin_letters_has_the_signs_of_an_american_one() {
+        let hindi = |character: char| (character == 'क').then_some((0x4b, false));
+        for (sign, wanted) in [
+            (",", (0xbc, false)),
+            ("/", (0xbf, false)),
+            ("`", (0xc0, false)),
+            ("?", (0xbf, true)),
+            ("+", (0xbb, true)),
+            ("!", (0x31, true)),
+        ] {
+            assert_eq!(code(sign, hindi), Some(wanted), "{sign}");
+        }
+        assert_eq!(code("€", hindi), None);
+        // A keyboard with Latin letters has another sign at that place.
+        assert_eq!(code("`", german), None);
     }
 
     #[test]

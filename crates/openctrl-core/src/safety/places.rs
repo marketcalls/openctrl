@@ -216,10 +216,11 @@ pub(super) fn shows_the_computer(id: &str) -> bool {
         "com.apple.ActivityMonitor",
         "explorer.exe",
         "SystemSettings.exe",
+        // The same settings, as Windows names the app in the frame around them.
+        "windows.immersivecontrolpanel_cw5n1h2txyewy",
         "Taskmgr.exe",
-        "com.apple.calculator",
     ];
-    SHOWS.iter().any(|it| is_app(id, it))
+    is_calculator(id) || SHOWS.iter().any(|it| is_app(id, it))
 }
 
 /// The one that comes with the system. Nothing goes out of it.
@@ -408,6 +409,30 @@ const CLOSED: [&str; 12] = [
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Otherwise a look at them would count as a text of somebody else, and later steps would be left out.
+    #[test]
+    fn the_settings_and_the_calculator_show_only_the_computer() {
+        const SETTINGS: &str =
+            "windows.immersivecontrolpanel_cw5n1h2txyewy!microsoft.windows.immersivecontrolpanel";
+        for id in [
+            SETTINGS,
+            "systemsettings.exe",
+            "microsoft.windowscalculator_8wekyb3d8bbwe!app",
+            "calculatorapp.exe",
+            "com.apple.calculator",
+            "explorer.exe",
+        ] {
+            assert!(shows_the_computer(id), "{id}");
+        }
+        for id in [
+            "windows.immersivecontrolpanel_aaaaaaaaaaaaa!app",
+            "microsoft.windowscommunicationsapps_8wekyb3d8bbwe!mail",
+            "notepad.exe",
+        ] {
+            assert!(!shows_the_computer(id), "{id}");
+        }
+    }
 
     #[test]
     fn an_app_is_known_by_its_id_with_all_its_helpers() {

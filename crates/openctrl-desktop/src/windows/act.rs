@@ -18,6 +18,7 @@ use super::input::{
 use super::kind::{self, Part};
 use super::menu::{self, How};
 use super::menus::{self, Entry};
+use super::names::without_keys;
 use super::picture;
 use super::pixels::same_around;
 use super::points::{self, Scale, arranged, is_a_distance, is_arranged, scrolled};
@@ -312,7 +313,7 @@ impl Desk {
         let items: Vec<usize> = items.collect();
         let all = items.iter().map(|&it| nodes[it].name.clone()).collect();
         let entry = |it: usize| Entry {
-            name: nodes[it].name.clone(),
+            name: without_keys(&nodes[it].name).into(),
             enabled: !nodes[it].disabled,
             is_menu: false,
         };

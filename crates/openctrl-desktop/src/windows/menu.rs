@@ -6,7 +6,7 @@
 use super::keys::{is_shortcut, shortcut};
 use super::kind::is;
 use super::menus::{self, Entry};
-use super::names::{is_called, menu_text};
+use super::names::{is_called, menu_text, without_keys};
 use super::read::Reading;
 use super::uia::Element;
 use openctrl_core::action::Keys;
@@ -268,7 +268,7 @@ fn drawn(read: &Reading, names: &[String]) -> Result<Item, Trouble> {
         })
         .collect();
     let entry = |it: usize| Entry {
-        name: read.nodes[it].name.clone(),
+        name: without_keys(&read.nodes[it].name).into(),
         enabled: !read.nodes[it].disabled,
         is_menu: false,
     };

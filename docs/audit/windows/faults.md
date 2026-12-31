@@ -10,14 +10,14 @@ page](README.md). Paths begin at `crates/`, only `third-party/` lies beside it. 
 | [1](#1-music-starts-again-and-again) | Music starts again and again, because a song counts as a command | Cause proved, effect likely | Yes | [ ] Repaired, to try in the app |
 | [2](#2-spoken-words-appear-vanish-and-appear-again) | Spoken words appear, vanish and appear again | Cause proved, effect likely | Yes | [ ] The first kind is repaired with 1, to try in the app |
 | [3](#3-a-message-is-not-sent-in-a-chat-app) | A chat app can be searched, but no message goes out | To try | Yes | [ ] |
-| [4](#4-the-menu-of-a-code-editor-does-not-open-a-terminal) | A code editor opens no new terminal | Proved for the names, effect likely | Yes, system not known | [ ] |
+| [4](#4-the-menu-of-a-code-editor-does-not-open-a-terminal) | A code editor opens no new terminal | Proved for the names, effect likely | Yes, system not known | [ ] Repaired, to try in the app |
 | [5](#5-cells-of-a-spreadsheet-app-can-be-neither-read-nor-filled) | Cells of a spreadsheet app can be neither read nor filled | Typing proved, reading likely |  | [ ] |
 | [6](#6-stop-the-music-and-continue-can-do-the-opposite) | "Stop the music" and "continue" can do the opposite | Proved, how often is open |  | [ ] Repaired, to try in the app |
 | [7](#7-an-entry-of-a-list-is-only-selected-and-not-opened) | An entry of a list is only selected, and openctrl says it is open | Order proved, effect to try |  | [ ] |
-| [8](#8-steps-are-left-out-after-a-look-at-the-settings) | Steps are left out after a look at the settings or the calculator | Cause proved, effect likely |  | [ ] |
+| [8](#8-steps-are-left-out-after-a-look-at-the-settings) | Steps are left out after a look at the settings or the calculator | Cause proved, effect likely |  | [ ] Repaired, to try in the app |
 | [9](#9-harmless-pages-of-the-settings-are-closed) | Harmless pages of the settings are closed | Proved |  | [ ] |
 | [10](#10-another-program-with-the-microphone-makes-openctrl-deaf) | Another program that uses the microphone makes openctrl deaf | Proved, whether there is one is open |  | [ ] |
-| [11](#11-shortcuts-with-signs-fail-on-some-keyboards) | Shortcuts with signs fail on keyboards without that sign, such as some for Hindi or Tamil | Proved |  | [ ] |
+| [11](#11-shortcuts-with-signs-fail-on-some-keyboards) | Shortcuts with signs fail on keyboards without that sign, such as some for Hindi or Tamil | Proved |  | [ ] Repaired, to try in the app |
 | [12](#12-menus-of-apps-made-of-web-pages-can-be-invisible) | Menus of apps made of web pages can be invisible | Cause proved, effect likely |  | [ ] |
 | [13](#13-text-and-terminal-inside-a-code-editor-may-be-unreadable) | Text and terminal inside a code editor may be unreadable | To try |  | [ ] |
 | [14](#14-a-folder-cannot-be-opened-by-its-path) | A folder cannot be opened by its path | Proved |  | [ ] |
@@ -92,6 +92,8 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
 - **Try it:** open the menu, then let a coding agent look at it with the tool `see`, or say "show numbers". Write down the exact
   names.
 - **Repair:** leave out a shortcut at the end of the name, in `is_called` of Windows and in the list that the AI gets.
+- **Done:** `without_keys` in `openctrl-desktop/src/windows/names.rs`, also for two shortcuts one after the other. A letter alone, as
+  in "Vitamin C", stays. Tested with names of this kind, not yet with an editor on the screen.
 
 ### 5. Cells of a spreadsheet app can be neither read nor filled
 
@@ -129,6 +131,7 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
   shows. The calculator is only there with its name on the Mac.
 - **Repair:** add the names of both apps on Windows. `is_calculator` below it has those of the calculator already. This is shared
   code, but a name from Windows changes nothing on the Mac.
+- **Done:** `shows_the_computer` knows both. The settings count only with the whole name of the package, which nobody else can have.
 
 ### 9. Harmless pages of the settings are closed
 
@@ -157,6 +160,8 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
 - **Why:** if the keyboard has no such sign, only letters and digits fall back to the place on an American keyboard
   (`openctrl-desktop/src/windows/keys.rs:93`). On the Mac all signs do, if the keyboard has no Latin letters (`mac/keys.rs:52`).
 - **Repair:** the same rule for Windows.
+- **Done:** `american` in `openctrl-desktop/src/windows/keys.rs`, only if the keyboard has no Latin letter at all. Tested with a
+  pretend keyboard, not yet with a real one.
 
 ### 12. Menus of apps made of web pages can be invisible
 
