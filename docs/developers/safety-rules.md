@@ -84,10 +84,11 @@ It is checked for the app of the target and for the app of its window, because a
 | A password manager, an app for sign-in codes, a wallet | Never |
 | A bank, broker or payment service | Never |
 | A question of the system about permissions or passwords | Never. Two windows that ask for nothing private can be closed by a person who chooses their button: `Cancel` in the one that restarts the computer, `OK` in a plain message |
-| An app for commands, such as a terminal | Only looking |
+| An app for commands, such as a terminal | For a person: judged line by line, see [`commands`](#4-commands). For a coding agent: only looking |
+| A tool that manages a whole Windows computer (`[apps: system]`) | Only looking |
 | An app that shows another computer | Only looking |
 | An encrypted chat or mail app | Goes like any other app while a person is in charge. For a coding agent never, until the person allows it (`Rules::agent`, `ForAgent::messengers`) |
-| The box "Run" of Windows | Only looking |
+| The box "Run" of Windows | As in a terminal |
 | An app that nobody can tell for certain | Ask: `Use “…”?` |
 
 The words for the person, exactly as in `safety/reach.rs`. The last line is no refusal but the text below `Use “…”?`:
@@ -102,6 +103,7 @@ openctrl never works in wallets.
 openctrl never works in banks, brokers and payment services.
 Only you can answer the system’s questions about permissions and passwords.
 openctrl does not type or press anything where commands are run.
+openctrl changes nothing in the registry and in the tools that manage the whole computer.
 openctrl does nothing on another computer, because from here it cannot see what it would press there.
 Private messages are closed to coding agents until you allow this app in Settings.
 openctrl cannot tell for certain which app this is.
@@ -142,8 +144,20 @@ strategy. The rule reads names. A button whose name says nothing of a trade is j
 ### 4. `commands`
 
 Terminals inside editors, the developer tools of browsers, the address field of the file manager of
-Windows, and "Open With" for a program that runs commands are refused:
+Windows, and "Open With" for a program that runs commands are refused to a coding agent:
 `openctrl does not type or press anything where commands are run.`
+
+For a person, `Judge::command_line` in `safety/shell.rs` judges the line itself, in terminals, too: what is typed, together with what
+stands in the line already, and what Return would start.
+
+- `shell/words.rs` takes a line apart: quotes, `;` `&&` `|`, `$( )`, `sudo`, `xargs`, `bash -c`, `powershell -Command` and others.
+- `forbidden` refuses passwords, private keys, protection settings and openctrl's own settings.
+- `harms` names what a line does that cannot be taken back, and `Harm::called` the words that order it. "Commit" does not order `push`.
+- If a program in the terminal asks for a yes, the lines above its question are judged as well.
+- After a text from somebody else was read elsewhere, a command goes only if it just looks, is in the person's own words, or if they
+  spoke of a terminal, an agent or running something.
+
+A name of a command that is missing in `harm_of` goes without an order. So add one there with a line in `shell/tests.rs`.
 
 ### 5. `aim`
 

@@ -20,9 +20,10 @@ use super::typed::History;
 use super::uia::{ABOVE_US, ANSWER, Element, Failed, Uia, number};
 use super::watch::{Watch, listen};
 use super::window::{Windows, popups};
+use crate::seen::terminal;
 use openctrl_core::App;
 use openctrl_core::action::Action;
-use openctrl_core::safety::Approved;
+use openctrl_core::safety::{Approved, is_terminal};
 use openctrl_core::screen::{
     Control, ControlId, Look, Place, Running, Settled, Signal, Target, Trouble, Window, WindowId,
 };
@@ -232,8 +233,11 @@ impl Desk {
             focus: front.focus.as_ref(),
             scale: front.scale,
             browser: front.browser,
+            terminal: is_terminal(&front.app.id),
         };
-        Ok(read_steadily(|| read(&self.uia, &roots, &limits()))?)
+        let mut read = read_steadily(|| read(&self.uia, &roots, &limits()))?;
+        terminal::by_its_end(&front.app.id, &mut read.nodes);
+        Ok(read)
     }
 
     /// What a window of an earlier look says now, also if it is behind others.
@@ -252,15 +256,18 @@ impl Desk {
         let mut texts = Vec::new();
         for handle in windows {
             let root = self.uia.window(handle)?;
+            let app = self.windows.describe(handle, Some(&root)).app.id;
             let roots = Roots {
                 first: &root,
                 menus: &[],
                 focus: focus.as_ref(),
                 scale: system::scale(handle),
                 browser: self.windows.is_browser(pid),
+                terminal: is_terminal(&app),
             };
             let limits = || Limits::new(LOOK, MOST_NODES, false);
-            let read = read_steadily(|| read(&self.uia, &roots, &limits()))?;
+            let mut read = read_steadily(|| read(&self.uia, &roots, &limits()))?;
+            terminal::to_watch(&app, &mut read.nodes);
             texts.extend(tree::said_by(&read.nodes).map(str::to_owned));
         }
         Ok(texts)

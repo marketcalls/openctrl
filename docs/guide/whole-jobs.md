@@ -91,7 +91,8 @@ pictures beside it.
 
 ### What it does not do
 
-- **It starts no program and types nothing into a terminal.** If yours needs that, it says at the end what you have to type.
+- **It does not run what it wrote behind your back.** If your program has to be started with a command, it does that in a terminal
+  that you see, and only if you asked for it to run. More: [Terminals](safety.md#terminals).
 - **It works only in its own folder.** Your other projects stay as they are. For those, a coding agent is better, and it can use
   openctrl [through MCP](mcp.md).
 - **If your editor asks whether it can trust the folder,** openctrl chooses the answer that does not. Only you decide that.

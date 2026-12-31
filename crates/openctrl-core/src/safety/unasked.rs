@@ -112,6 +112,8 @@ pub(super) struct Needs {
     pub is_draft: bool,
     /// The AI that the person wants to use gets it there, and nobody else.
     pub prompts: Option<String>,
+    /// A line for a terminal, after a text from somebody else was read, and the person spoke of nothing like it.
+    pub is_command: bool,
 }
 
 impl Needs {
@@ -126,6 +128,7 @@ impl Needs {
             is_line_by_line: self.is_line_by_line || others.is_line_by_line,
             is_draft: self.is_draft || others.is_draft,
             prompts: self.prompts.or(others.prompts),
+            is_command: self.is_command || others.is_command,
         }
     }
 }
@@ -156,6 +159,8 @@ enum By {
     Saving,
     /// Nobody knows whether it does that. Then only a no counts.
     Perhaps,
+    /// A line in a terminal, with what people say for it, parted by commas
+    Command(&'static str),
 }
 
 /// Said about a call or an app, these mean the same.
@@ -352,6 +357,13 @@ impl Act {
         Act::by_name(Kind::Run, Some(file), By::Program)
     }
 
+    pub fn command(kind: Kind, called: &'static str) -> Act {
+        Act {
+            by: By::Command(called),
+            ..Act::of(kind)
+        }
+    }
+
     pub fn perhaps(kind: Kind) -> Act {
         Act {
             kind,
@@ -401,7 +413,7 @@ impl Act {
     fn name(&self) -> Option<&str> {
         match &self.by {
             By::Button(name) | By::WayOut(name) | By::Switch(name) | By::Dialog(name) => Some(name),
-            By::Itself | By::Program(_) | By::Saving | By::Perhaps => None,
+            By::Itself | By::Program(_) | By::Saving | By::Perhaps | By::Command(_) => None,
         }
     }
 
@@ -440,6 +452,7 @@ impl Act {
                 return presses != Some(false) && !request.holds_back(&self.kind.asked_with());
             }
             By::Program(file) => return starts(file, request),
+            By::Command(called) => return self.is_command_ordered(called, request, told),
             _ => {}
         }
         if self.is_more_than_asked(request) {
@@ -491,6 +504,19 @@ impl Act {
             }
         };
         by_kind() || otherwise()
+    }
+
+    /// What others see needs just the word for it: whoever says "commit it" has not said "push it".
+    fn is_command_ordered(&self, called: &str, request: &Request, told: &Told) -> bool {
+        let says = |words: &str| request.says_to(&words.split_whitespace().collect::<Vec<_>>());
+        let said: Vec<_> = called.split(", ").filter_map(says).collect();
+        let by_kind = matches!(
+            self.kind,
+            Kind::Delete | Kind::Uninstall | Kind::Power | Kind::SignOut | Kind::Install
+        );
+        !said.contains(&false)
+            && !request.holds_back(&self.kind.asked_with())
+            && (said.contains(&true) || by_kind && told.asks_for(self.kind, request))
     }
 
     /// What the request says about its own words, or about others that people use for this button.
@@ -607,6 +633,10 @@ impl Act {
         let Some(name) = self.name() else {
             return match self.by {
                 By::Saving => "save it".into(),
+                By::Command(called) => {
+                    let first = called.split(", ").next().unwrap_or(usual);
+                    format!("{first} it")
+                }
                 _ => usual.into(),
             };
         };
@@ -1252,6 +1282,10 @@ impl Question {
         }
         const LED: &str = "a text that openctrl read may have asked for it";
         Some(match () {
+            _ if needs.is_command => left_out(
+                LED,
+                "Say \u{201c}run it in the terminal\u{201d}, and openctrl does it.",
+            ),
             _ if needs.is_message
                 && told.sent
                 && !request.is_for_several()

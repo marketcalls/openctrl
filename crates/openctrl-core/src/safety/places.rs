@@ -19,6 +19,8 @@ pub(super) enum Place {
     Security,
     /// Terminals and script editors
     Commands,
+    /// The registry, and the tools that manage the whole computer
+    System,
     /// Shows the screen of another computer, or of one that runs inside this one
     Remote,
     /// Editors with a terminal inside
@@ -87,6 +89,7 @@ fn named(section: &str) -> Place {
         "money" => Place::Money,
         "charts" => Place::Charts,
         "commands" => Place::Commands,
+        "system" => Place::System,
         "remote" => Place::Remote,
         "editors" => Place::Editors,
         "launchers" => Place::Launchers,
@@ -175,7 +178,7 @@ pub(super) fn is_called_commands(name: &[String]) -> bool {
         let windows = windows.filter_map(|(id, place)| Some((id.strip_suffix(".exe")?, place)));
         let mut ids = mac
             .chain(windows)
-            .filter(|(_, place)| **place == Place::Commands);
+            .filter(|(_, place)| matches!(place, Place::Commands | Place::System));
         ids.any(|(id, _)| plain(id) == name)
     };
     let name: Vec<_> = name
@@ -197,6 +200,11 @@ pub(super) fn is_run_window(id: &str, title: &str) -> bool {
 /// Whether openctrl stays out of this app until the person allows it.
 pub fn is_messenger(id: &str) -> bool {
     app(id) == Some(Place::Messengers)
+}
+
+/// Whether an app is there for commands. What matters in it stands at the end of its text.
+pub fn is_terminal(id: &str) -> bool {
+    app(id) == Some(Place::Commands)
 }
 
 /// The one that comes with the system. Nothing goes out of it.
@@ -515,8 +523,8 @@ mod tests {
             ("CMD.EXE", Place::Commands),
             // Without the folder, whoever forgot to leave it out.
             ("C:\\Windows\\System32\\cmd.exe", Place::Commands),
-            ("regedit.exe", Place::Commands),
-            ("mmc.exe", Place::Commands),
+            ("regedit.exe", Place::System),
+            ("mmc.exe", Place::System),
             (
                 "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App",
                 Place::Commands,

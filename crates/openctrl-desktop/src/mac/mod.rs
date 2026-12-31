@@ -37,7 +37,7 @@ mod without_screen;
 
 use crate::permissions::{Permission, granted};
 use crate::seen::{
-    aim, around, drawing, matching, menus, near, page, quiet, reading, tree, typed, words,
+    aim, around, drawing, matching, menus, near, page, quiet, reading, terminal, tree, typed, words,
 };
 use crate::session::Session;
 use act::give_way;
@@ -175,9 +175,9 @@ impl Mac {
     fn read(window: &Element, front: &Front) -> Result<Reading, Trouble> {
         let limits = || Limits::new(LOOK, MOST_NODES, false);
         let focus = front.focus.as_ref();
-        Ok(read_steadily(|| {
-            read::read_all(window, &front.over, focus, &limits())
-        })?)
+        let mut read = read_steadily(|| read::read_all(window, &front.over, focus, &limits()))?;
+        terminal::by_its_end(&front.app.id, &mut read.nodes);
+        Ok(read)
     }
 
     /// Listens to this app from now on.
@@ -332,13 +332,17 @@ impl Desktop for Mac {
         self.session.is_open()?;
         let window = self.windows.element(window).ok_or(Trouble::Gone)?;
         let app = window.pid().map(Element::app);
+        let id = window
+            .pid()
+            .map_or(String::new(), |it| system::running(it).id);
         // "Export is complete" often comes in a window of its own.
         let front = app.as_ref().and_then(|it| front_window(it).ok().flatten());
         let focus = app.as_ref().and_then(|it| focus(it).ok().flatten());
         let mut texts = Vec::new();
         for window in std::iter::once(window).chain(front.as_ref().filter(|it| *it != window)) {
             let limits = || Limits::new(LOOK, MOST_NODES, false);
-            let read = read_steadily(|| read::read(window, focus.as_ref(), &limits()))?;
+            let mut read = read_steadily(|| read::read(window, focus.as_ref(), &limits()))?;
+            terminal::to_watch(&id, &mut read.nodes);
             texts.extend(tree::said_by(&read.nodes).map(str::to_owned));
         }
         Ok(texts)

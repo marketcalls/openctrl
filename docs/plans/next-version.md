@@ -9,9 +9,15 @@ while the documentation was checked against the code. None of the faults lets a 
 - [x] No question before anything, from the first start. More protection may come later.
 - [x] A prompt for another AI goes out without a question and without an order of its own.
 - [x] Chat apps are open like any other app: no "Allow …?", nothing "private", and dictation works there.
-- [ ] Terminals, also the ones inside code editors: openctrl types there, presses Return, waits and reads what comes.
+- [x] Terminals, also the ones inside code editors: openctrl types there, presses Return, waits and reads what comes. See
+  [terminal.md](terminal.md). Tried in a real terminal of a Mac, not in an editor and not on Windows yet.
+- [x] A song without the name of a site: the results of a video site, and the first one that fits.
+- [ ] A diagram that is thought out first, such as the architecture of a trading system: openctrl lays out the boxes itself and puts
+  them into the drawing tool as real shapes that can be changed, also into one that somebody hosts themselves.
+- [ ] Whole commands while the computer plays music: openctrl takes the computer's own sound out of what the microphone hears. Now
+  only short words such as "pause" and "next song" count then.
 
-None of it was tried on a real screen yet.
+Except for the terminal, none of it was tried on a real screen yet.
 
 ## What a person would notice
 
@@ -56,4 +62,5 @@ None of it was tried on a real screen yet.
 
 ## After that
 
-The wake word is built, see [wake-word.md](wake-word.md). Real people still have to try it. Then: connecting more agents to the MCP server with one click, and Linux.
+The wake word is built, see [wake-word.md](wake-word.md). Real people still have to try it. Then: connecting more agents to the
+MCP server with one click, and Linux.

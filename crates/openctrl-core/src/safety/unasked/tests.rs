@@ -1,5 +1,6 @@
 mod conversation;
 mod letters;
+mod playing;
 mod prices;
 mod prompts;
 mod times;

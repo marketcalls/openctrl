@@ -763,8 +763,6 @@ mod tests {
         };
         let unreadable = Err(crate::screen::Unreadable);
         vec![
-            text("Terminal", "com.apple.Terminal", "Shell"),
-            text("Editor", "com.microsoft.VSCode", "Terminal 1, zsh"),
             text("Passwords", "com.apple.Passwords", "Notes"),
             text("openctrl", "io.github.marketcalls.openctrl", "Ask"),
             (
@@ -775,6 +773,23 @@ mod tests {
             page(Ok("https://my.westgate.bank/pay".into())),
             page(unreadable),
         ]
+    }
+
+    /// To a coding agent there, or a command.
+    #[test]
+    fn a_terminal_can_be_dictated_to() {
+        for (id, name) in [
+            ("com.apple.Terminal", "shell"),
+            ("windowsterminal.exe", "Text Area"),
+            ("com.microsoft.VSCode", "Terminal 1, zsh"),
+        ] {
+            let controls = vec![control(Role::TextArea, name, "")];
+            let mut screen = screen("Terminal", id, "zsh", controls);
+            assert_eq!(forbidden(&mut screen, &Rules::default()), None, "{id}");
+            let field = field(&mut screen, &Rules::default()).unwrap();
+            let ending = write(&mut screen, field, "Check pull request 12");
+            assert!(matches!(ending, Ending::Typed), "{id}: {ending:?}");
+        }
     }
 
     /// People speak most of all into their chats.

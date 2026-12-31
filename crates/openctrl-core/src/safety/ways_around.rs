@@ -1338,6 +1338,9 @@ fn a_website_or_a_word_is_not_taken_for_a_program() {
 fn a_file_is_not_handed_to_a_terminal() {
     let never = |id: &str, case: Case| {
         let case = in_files(id, case.selected(&["notes.txt"]));
+        // For the person, this is a program that starts. "Open here" starts none of their files.
+        assert!(!matches!(case.verdict(), Verdict::Never(_)), "{case:?}");
+        let case = case.agent();
         assert!(
             matches!(case.verdict(), Verdict::Never(_)),
             "{case:?}\n{}",

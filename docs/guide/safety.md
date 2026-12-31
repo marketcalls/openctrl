@@ -2,8 +2,8 @@
 
 **The short answer:** press Esc twice and openctrl stops at once. Move the mouse and it pauses. It does what you say
 without asking again, and leaves out what you did not ask for. If you want a question before it pays, deletes or sends something,
-switch that on. It never works in password managers, wallets, banks, terminals and the security pages of your system, also if you
-ask it to. Your chats are open to you, and closed to coding agents until you allow them.
+switch that on. It never works in password managers, wallets, banks and the security pages of your system, also if you ask it to.
+Your chats and your terminals are open to you. Coding agents get chats only if you allow them, and terminals never.
 
 These rules are part of openctrl, not of the AI. They look at the real button on the screen, and not at what the AI says about it.
 They count for everybody who wants something done: you, your AI, a saved task or a coding agent.
@@ -65,7 +65,9 @@ No setting, no order and no yes changes this. The card says why.
 | Read a password field | "openctrl does not read passwords." |
 | Answer the system about passwords | "Only you can answer the system’s questions about permissions and passwords." |
 | Change the security of the system | "openctrl stays away from the settings for security, privacy, passwords and accounts." |
-| Type where commands are run | "openctrl does not type or press anything where commands are run." |
+| Type or read passwords in a terminal | "The terminal asks for a password. Only you type that." |
+| Work in the tools that manage a whole Windows computer, such as the registry | "openctrl changes nothing in the registry and in the tools that manage the whole computer." |
+| Let a coding agent type where commands are run | "openctrl does not type or press anything where commands are run." |
 | Work through a remote window | "openctrl does nothing on another computer, because from here it cannot see …" |
 | Trade | "… it never trades. Whatever buys, sells or changes an order, … only the person can press." |
 | Work on a page whose address it cannot read | "openctrl cannot read the address of this page, so it stays away from it." |
@@ -76,8 +78,8 @@ No setting, no order and no yes changes this. The card says why.
 
 A few things are allowed in these places, because they only look or lead out:
 
-- **Terminals and remote windows:** opening them, looking at them, scrolling and arranging them. Quitting one asks: "Quit {app}?"
-  "Whatever still runs in it will end."
+- **Remote windows:** opening them, looking at them, scrolling and arranging them. Quitting one, or a terminal, needs your order,
+  because whatever still runs in it will end.
 - **Charts:** looking, drawing, indicators and scripts. No single capital letters there, because on some sites one of them places an
   order.
 - **The window of a Mac that restarts it after a minute:** if you say "click Cancel" yourself, openctrl does it. The same for "OK"
@@ -86,10 +88,33 @@ A few things are allowed in these places, because they only look or lead out:
   the whole screen shows whatever is on it. No AI gets these pictures.
 
 "Where commands are run" means: terminals, script editors, the Run window of Windows, consoles for developers in browsers, terminals
-inside code editors, and the address field of folder windows on Windows, because Windows starts programs from there.
+inside code editors, and the address field of folder windows on Windows, because Windows starts programs from there. All of them are
+open to you: [Terminals](#terminals). Version 0.1.0 still stays out of them.
 
-And openctrl starts no program that an AI wrote. It writes files into the folder `openctrl-projects`, and you start them. A page
-opens in the browser: [Whole jobs](whole-jobs.md).
+## Terminals
+
+openctrl works in your terminal like you do: it types the command, presses Return, waits until it has finished, and tells you what
+came. "Check pull request 12 and tell me if CI is green" can go to a command, or to the coding agent that you use there.
+
+It also opens a terminal without being told to, if a command does your request best: to find the biggest files, to rename many of
+them, or to see what slows the computer down. On Windows that is PowerShell.
+
+It asks nothing there. These limits are left:
+
+| What | When it happens |
+|---|---|
+| Deleting files, discarding changes, uninstalling | Only if you asked for it, such as "delete the build folder" |
+| Publishing: `git push`, a release, a merge, a comment, an upload | Only if you asked for just that. "Commit it" is not "push it" |
+| Ending programs, quitting the terminal, switching the computer off | Only if you asked for it |
+| Running a script that is loaded from the internet at that moment | Only if you asked to install or run something |
+| A command after openctrl read a website, a mail or a file of somebody else | Only if it just looks, if it is in your own words, or if you spoke of a terminal, a coding agent or running something |
+| Saying yes to a program or a coding agent that wants to do one of these | Only if you asked for that, too |
+| Passwords, private keys, the keychain, the settings that protect the computer, and openctrl's own settings | Never |
+
+**What this cannot do:** openctrl knows the common commands by their names. A script can do anything, and its name does not tell. So
+for work that matters, use a folder that is saved somewhere else, too, such as with git.
+
+If a program asks for your password, such as `sudo`, you type it yourself.
 
 ## What it asks
 
@@ -228,8 +253,8 @@ left out, and the card tells you why and what to say:
 | "it says {sum} and you did not name that sum" | "offer" and the sum |
 
 **Prompts for another AI** need no order of their own. If you say "draw a logo using" and the name of an AI, openctrl writes the
-prompt there and sends it. The same goes if you were on its page when you spoke. "Write a prompt, but don't send it" leaves it in the
-field.
+prompt there and sends it. The same goes if you were on its page when you spoke. "Write a prompt, but don't send it" leaves it in
+the field.
 
 Two more are for your protection:
 
@@ -254,7 +279,8 @@ before it is sent. If that worries you, switch the questions on until you know h
 | Banks, investing, payments, crypto | A list of apps and sites, among them 3,420 banks of the USA from a public list |
 | More banks | Addresses that end with `.bank` or `.bank.in`, or begin with a word such as `netbanking`. In Germany all with `sparkasse` or `volksbank` in the name |
 | Remote control of other computers | A list of apps and sites |
-| Terminals and script editors | A list of apps, and the names of fields and windows |
+| Terminals and script editors | A list of apps, and the names of fields and windows. Open to you, and closed to coding agents |
+| The tools that manage a whole Windows computer | A list of programs |
 | Charts | A list. Open, but without trading |
 | Encrypted chat and mail | A list. Open to you, and closed to a coding agent until you allow one |
 
@@ -287,9 +313,9 @@ chose, as in every other app. If you do not want that for one of them, [hide it]
 
 - **It sends there what you asked for.** What you did not ask for is left out, also if a text on the screen asks for it.
 - **With the questions switched on,** sending there always asks, also if it is exactly your text.
-- **A coding agent** that uses openctrl over MCP gets none of them until you allow it: "Safety", "Encrypted mail and messaging apps",
-  "Allow one". It hears: "Private messages are closed to coding agents until you allow this app in Settings." On a Mac the list
-  includes Messages, and on Windows the messages of a connected phone.
+- **A coding agent** that uses openctrl over MCP gets none of them until you allow it: "Safety", "Encrypted mail and messaging
+  apps", "Allow one". It hears: "Private messages are closed to coding agents until you allow this app in Settings." On a Mac the
+  list includes Messages, and on Windows the messages of a connected phone.
 - **In version 0.1.0** openctrl asks "Allow {app}?" the first time. With the questions off, it is enough to name the app.
 
 ### The settings of your system

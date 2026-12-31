@@ -274,6 +274,8 @@ Everything where somebody has to look at the screen, choose, think or write. Som
 | To change a text | "Make this paragraph shorter" |
 | To be shown the way | "Where do I change my password here?" |
 | To draw | "Draw a house with a red roof" |
+| To work in a terminal | "Open the terminal and start Claude", "Check pull request 12 and tell me if CI is green" |
+| To hear a song | "Play a popular Tamil song" |
 | To understand a clip | "What do they say in this video?" |
 | To wait for something | "Tell me when the download is done" |
 | To hold a conversation | "Ask Kim in the chat which day suits, and agree on one" |
@@ -286,7 +288,7 @@ Good to know:
   with a real AI on a real screen before 0.1.0. More: [Whole jobs](whole-jobs.md).
 - openctrl cannot see well yet what is on a sheet already, so changing a drawing works worse than making a new one.
 - To hear what plays needs macOS 14.2 or later, or Windows. It never happens during a call.
-- openctrl never works in banks and password managers, and it types nothing into a terminal. See [Safety](safety.md).
+- openctrl never works in banks and password managers. See [Safety](safety.md).
 - openctrl keeps no calendar. "Send it tomorrow" or "every day at five" is not possible, and it says so.
 - How often it does the right thing: see the [benchmark](../benchmarks/README.md).
 

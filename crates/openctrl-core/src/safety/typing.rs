@@ -955,13 +955,15 @@ impl Judge<'_> {
             };
             return self.does(Kind::Power, Some(&item));
         }
-        if self.in_browser() && CONSOLES.contains(&name) || self.in_editor() && name == "other `" {
-            return never("openctrl does not type or press anything where commands are run.");
-        }
+        let opens_a_console =
+            self.in_browser() && CONSOLES.contains(&name) || self.in_editor() && name == "other `";
         // Opens the window that starts whatever is typed into it.
         let on_windows = places::is_windows(&self.target.app.id);
-        if name == "other r" && on_windows {
-            return never("openctrl does not type or press anything where commands are run.");
+        if opens_a_console || name == "other r" && on_windows {
+            return match self.is_for_an_agent() {
+                true => never("openctrl does not type or press anything where commands are run."),
+                false => Decision::Go,
+            };
         }
         let copies = matches!(name, "main c" | "main x");
         if copies && is_secret(control) {

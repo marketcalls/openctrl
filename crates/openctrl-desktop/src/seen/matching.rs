@@ -2,8 +2,10 @@
 
 use super::around::{self, Said};
 use super::clock::is_the_same_but_for_clocks;
+use super::terminal;
 use super::tree::{Node, above, control, everything, takes_text};
 use super::words::Part;
+use openctrl_core::safety::{is_at_the_same, is_terminal};
 use openctrl_core::screen::{Control, Place, Role, Target, Trouble};
 use std::collections::HashMap;
 use std::hash::{DefaultHasher, Hash, Hasher};
@@ -310,14 +312,17 @@ pub fn still_counts(judged: Seen, now: Seen) -> bool {
                     && around::is_the_same_chat(judged.said, now.said, passed))
     };
     is_the_same_but_for_the_texts(judged.target, now.target, passed)
-        && (judged.target.around == now.target.around || texts())
+        && (judged.target.around == now.target.around
+            || texts()
+            || goes_on(judged.target, now.target))
 }
 
 fn is_the_same_but_for_the_texts(judged: &Target, now: &Target, passed: Duration) -> bool {
     let windows = match (&judged.window, &now.window) {
         (Some(a), Some(b)) => {
             a.id == b.id
-                && is_the_same_but_for_clocks(&a.title, &b.title, passed)
+                // The program in a terminal writes its title.
+                && (is_terminal(&a.app.id) || is_the_same_but_for_clocks(&a.title, &b.title, passed))
                 && a.address == b.address
                 && a.dialog == b.dialog
                 && a.app == b.app
@@ -326,7 +331,7 @@ fn is_the_same_but_for_the_texts(judged: &Target, now: &Target, passed: Duration
     };
     windows
         && judged.app == now.app
-        && is_unchanged(&judged.control, &now.control)
+        && (is_unchanged(&judged.control, &now.control) || goes_on(judged, now))
         && is_unchanged(&judged.drop, &now.drop)
         && is_unchanged(&judged.pressed_by_key, &now.pressed_by_key)
         && judged.complete == now.complete
@@ -348,6 +353,21 @@ fn runs_no_more(judged: Option<bool>, now: Option<bool>) -> bool {
         Some(true) => 2,
     };
     danger(now) <= danger(judged)
+}
+
+/// A terminal in which a program goes on writing, as long as the next key means the same.
+fn goes_on(judged: &Target, now: &Target) -> bool {
+    let (Some(a), Some(b)) = (&judged.control, &now.control) else {
+        return false;
+    };
+    let text = |it: &Control| it.value.clone().unwrap_or_default();
+    let like = Control {
+        value: a.value.clone(),
+        ..b.clone()
+    };
+    terminal::is_in(judged)
+        && is_unchanged(&judged.control, &Some(like))
+        && is_at_the_same(&judged.app.id, &text(a), &text(b))
 }
 
 fn is_unchanged(judged: &Option<Control>, now: &Option<Control>) -> bool {
@@ -440,6 +460,42 @@ mod tests {
     fn named(nodes: &[Node], name: &str, count: usize) -> Control {
         let mut all = (0..nodes.len()).filter(|&it| nodes[it].name == name);
         control(nodes, all.nth(count).unwrap(), ControlId(1))
+    }
+
+    #[test]
+    fn a_terminal_in_which_a_program_goes_on_writing_is_the_same() {
+        let shell = |app: &str, text: &str, title: &str| {
+            let nodes = tree("group\n  area shell =text");
+            let mut control = control(&nodes, 1, ControlId(1));
+            control.value = Some(text.into());
+            let app = Running {
+                id: app.into(),
+                ..Running::default()
+            };
+            Target {
+                app: app.clone(),
+                window: Some(Window {
+                    app,
+                    title: title.into(),
+                    ..Window::default()
+                }),
+                control: Some(control),
+                around: vec![title.into()],
+                ..Target::default()
+            }
+        };
+        let (terminal, notes) = ("com.apple.Terminal", "com.apple.TextEdit");
+        let before = shell(terminal, "Working for 1 s", "\u{2802} Checks");
+        let after = shell(terminal, "Working for 2 s\nOne more", "\u{2810} Checks");
+        assert!(still_counts(&before, &after));
+        // Somebody wrote a line in the meantime.
+        let written = shell(terminal, "% git push", "\u{2802} Checks");
+        assert!(!still_counts(&before, &written));
+        let mut moved = after.clone();
+        moved.control.as_mut().unwrap().place.y += 300.0;
+        assert!(!still_counts(&before, &moved));
+        let page = |text| shell(notes, text, "Plans");
+        assert!(!still_counts(&page("one"), &page("two")));
     }
 
     #[test]

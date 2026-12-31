@@ -26,6 +26,7 @@ use super::window::that_moves;
 use super::{known, system};
 use openctrl_core::action::{Action, Keys};
 use openctrl_core::drawing::Spot;
+use openctrl_core::safety::is_terminal;
 use openctrl_core::screen::{
     Control, ControlId, Look, Place, Role, Running, Target, Trouble, Unreadable, Window, WindowId,
 };
@@ -780,6 +781,7 @@ impl Front {
             focus: None,
             scale: self.scale,
             browser: self.browser,
+            terminal: is_terminal(&self.app.id),
         }
     }
 

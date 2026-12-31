@@ -70,6 +70,11 @@ impl Judge<'_> {
         self.ask_to_open(&program.into_iter().collect::<Vec<_>>(), &[])
     }
 
+    /// These files, in an app that runs them.
+    pub fn starts(&self, files: &[&str]) -> Decision {
+        self.ask_to_open(files, &[])
+    }
+
     /// `unclear` may start something as well. An empty name there stands for something without a name.
     fn ask_to_open(&self, programs: &[&str], unclear: &[&str]) -> Decision {
         let all = programs.iter().chain(unclear);

@@ -628,7 +628,7 @@ Adds text where the caret is in a field. What is there stays.
 |---|---|
 | `This control takes no text.` | |
 | `The text in this field would be replaced. Set the whole text of the field instead.` | Something in it is selected |
-| `openctrl does not type or press anything where commands are run.` | Terminals and consoles, always |
+| `openctrl does not type or press anything where commands are run.` | Terminals and consoles, if a coding agent asks for it. For a person, see [Terminals](../guide/safety.md#terminals) |
 
 ### key
 

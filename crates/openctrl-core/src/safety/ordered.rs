@@ -1013,7 +1013,7 @@ impl Request {
         for _ in 0..8 {
             let before = self.before(at);
             match before {
-                "" => return None,
+                "" => return self.forbids_a_list(at),
                 _ if is_in(FORBIDS, before) => return Some(at - 1),
                 "no" if self.text(at).ends_with("ing") => return Some(at - 1),
                 "to" if at > 2 && self.has_no_reason(at - 2) => return Some(at - 3),
@@ -1029,6 +1029,28 @@ impl Request {
             at -= 1;
         }
         None
+    }
+
+    /// "Don't delete, send or share anything": of one of the words behind the first comma, the place of the "don't". Only bare
+    /// words with an "or" at the end are such a list. "Don't delete it, send it" orders the second.
+    fn forbids_a_list(&self, at: usize) -> Option<usize> {
+        const IDLE: &str = "worry mind bother hesitate wait stop";
+        let is_part = |at: usize| at > 0 && self.words[at - 1].gap == Gap::Comma;
+        let is_alone = |at: usize| self.words[at].gap >= Gap::Comma;
+        if !is_part(at) {
+            return None;
+        }
+        let mut last = at;
+        while is_alone(last) && is_part(last + 1) && last + 1 < self.words.len() {
+            last += 1;
+        }
+        let ends = is_in("or nor", self.text(last)) || is_in("or nor", self.after(last));
+        let mut first = at - 1;
+        while is_part(first) {
+            first -= 1;
+        }
+        let is_no = is_in(FORBIDS, self.before(first)) && !is_in(IDLE, self.text(first));
+        (ends && is_no).then(|| first - 1)
     }
 
     /// "No need", "no reason". `at` is the place of the second word.

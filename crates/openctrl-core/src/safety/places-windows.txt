@@ -107,10 +107,9 @@ microsoftcorporationii.quickassist_8wekyb3d8bbwe
 [apps: commands]
 # system: shells, hosts of consoles and scripts
 cmd.exe, conhost.exe, openconsole.exe, windowsterminal.exe, wt.exe, powershell.exe, powershell_ise.exe, wscript.exe, cscript.exe
-mshta.exe, bash.exe, wsl.exe, wslg.exe, wslhost.exe, ssh.exe, telnet.exe, ftp.exe, netsh.exe, wmic.exe, diskpart.exe, runas.exe
-# system: registry, management consoles (also the task scheduler, services and group policy), and what else starts programs
-regedit.exe, regedt32.exe, reg.exe, mmc.exe, compmgmtlauncher.exe, eventvwr.exe, servermanager.exe, inetmgr.exe, dcomcnfg.exe
-taskmgr.exe, msconfig.exe, wbemtest.exe, pad.console.host.exe
+mshta.exe, bash.exe, wsl.exe, wslg.exe, wslhost.exe, ssh.exe, telnet.exe, ftp.exe
+# system: what else starts programs
+taskmgr.exe, pad.console.host.exe
 # store and packages
 microsoft.windowsterminal_8wekyb3d8bbwe, microsoft.windowsterminalpreview_8wekyb3d8bbwe
 microsoft.intelligentterminal_8wekyb3d8bbwe, microsoft.powershell_8wekyb3d8bbwe, microsoft.powershell-lts_8wekyb3d8bbwe
@@ -137,8 +136,15 @@ mobaxterm.exe, termius.exe, electerm.exe, extratermqt.exe, smartty.exe, superput
 windterm.exe, mremoteng.exe, xpiped.exe, securecrt.exe, xshell.exe, con-app.exe, herdr-app.exe, nyaterm.exe
 oxideterm-native.exe, pebrel.exe, tty7-app.exe, yori.exe, zellij-terminal.exe, nu.exe, konsole.exe, hatoba.exe, netcatty.exe
 motty.exe, python.exe, node.exe, julia.exe, autohotkey32.exe, autohotkeyu32.exe, autohotkeyu64.exe, autohotkeyux.exe
-autoit3.exe, autoit3_x64.exe, registryfinder.exe, registryexplorer.exe, totalreg.exe, regjump.exe, ooregedt.exe
-systeminformer.exe, autoruns.exe, autoruns64.exe
+autoit3.exe, autoit3_x64.exe
+
+# The registry and the consoles that manage the whole computer, also the task scheduler, services and group policy
+[apps: system]
+# system
+regedit.exe, regedt32.exe, reg.exe, mmc.exe, compmgmtlauncher.exe, eventvwr.exe, servermanager.exe, inetmgr.exe, dcomcnfg.exe
+msconfig.exe, wbemtest.exe, diskpart.exe, netsh.exe, wmic.exe, runas.exe
+# packages
+registryfinder.exe, registryexplorer.exe, totalreg.exe, regjump.exe, ooregedt.exe, systeminformer.exe, autoruns.exe, autoruns64.exe
 
 # They show the screen of another computer, or of one that runs inside this one. From here that is only a picture.
 [apps: remote]

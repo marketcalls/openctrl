@@ -1,7 +1,7 @@
 //! Where an action would land: which app, which website, which page of the settings, and whether commands are run there.
 
 use super::decision::{Decision, ask, never, of_kind};
-use super::judge::{Judge, says};
+use super::judge::{Judge, is_secret, says};
 use super::meaning::{self, Kind, Meaning};
 use super::names::{self, Name, shown};
 use super::place_of;
@@ -21,6 +21,16 @@ enum Settings {
     ControlPanel,
 }
 
+fn ends_what_runs(name: &str) -> Decision {
+    let asked = ask(
+        format!("Quit {}?", shown(name, 40)),
+        "Whatever still runs in it will end.".into(),
+        "Quit",
+        true,
+    );
+    of_kind(Kind::Power, asked)
+}
+
 impl Judge<'_> {
     /// Everything about the apps it would reach.
     pub fn app(&self) -> Decision {
@@ -36,7 +46,7 @@ impl Judge<'_> {
         let window = self.target.window.as_ref();
         let runs =
             window.is_some_and(|window| places::is_run_window(&window.app.id, &window.title));
-        if runs && !self.only_looks() {
+        if runs && !self.only_looks() && self.is_for_an_agent() {
             refused(Some(Place::Commands))
         } else {
             Decision::Go
@@ -64,24 +74,43 @@ impl Judge<'_> {
             return never("You hid this app from openctrl.");
         }
         match places::app(id) {
-            Some(Place::Commands | Place::Remote) if self.only_looks() => Decision::Go,
-            place @ Some(Place::Commands | Place::Remote) => match self.action {
-                Action::CloseApp(name) => {
-                    let asked = ask(
-                        format!("Quit {}?", shown(name, 40)),
-                        "Whatever still runs in it will end.".into(),
-                        "Quit",
-                        true,
-                    );
-                    of_kind(Kind::Power, asked)
-                }
+            Some(Place::Commands | Place::System | Place::Remote) if self.only_looks() => {
+                Decision::Go
+            }
+            place @ Some(Place::Commands | Place::System | Place::Remote) => match self.action {
+                Action::CloseApp(name) => ends_what_runs(name),
                 // It is asked about like any other app.
                 Action::EndApp(_) => Decision::Go,
+                // What is typed there is judged with the other places where commands are run.
+                _ if place == Some(Place::Commands) && !self.is_for_an_agent() => {
+                    match self.quits_by_hand() {
+                        true => ends_what_runs(&self.target.app.name),
+                        false => Decision::Go,
+                    }
+                }
                 _ => refused(place),
             },
             Some(Place::Messengers) if self.may_use(|it| places::is_app(id, it)) => Decision::Go,
             Some(Place::Security) if self.only_closes_it(id) => Decision::Go,
             place => refused(place),
+        }
+    }
+
+    /// With its key or in a menu, which is the same as `Action::CloseApp`.
+    fn quits_by_hand(&self) -> bool {
+        let is_quit = |name: Option<&String>| {
+            let words = name.map(|name| names::read(name).words).unwrap_or_default();
+            matches!(words.first().map(String::as_str), Some("quit" | "exit"))
+        };
+        match self.action {
+            Action::Key(_, keys) => {
+                let key = keys.key.trim().to_lowercase();
+                key == "q" && keys.main
+                    || key == "f4" && keys.alt
+                    || is_quit(self.target.menu_item.last())
+            }
+            Action::Menu(path) => is_quit(path.last()),
+            _ => false,
         }
     }
 
@@ -403,7 +432,12 @@ impl Judge<'_> {
 
     // Commands
 
-    /// Terminals inside editors, and the consoles for developers in browsers.
+    /// A program that says what to do could answer its own questions there, so it never gets in. The person may.
+    pub fn is_for_an_agent(&self) -> bool {
+        self.rules.agent.is_some() || self.told.words.is_none()
+    }
+
+    /// Terminals, also those inside editors, and the consoles for developers in browsers.
     pub fn commands(&self) -> Decision {
         if self.only_looks() || matches!(self.action, Action::OpenUrl(_) | Action::CloseApp(_)) {
             return Decision::Go;
@@ -434,11 +468,36 @@ impl Judge<'_> {
                 && menu
                     .iter()
                     .any(|name| says(name, &["terminal", "command palette"])));
-        if console || field || opens || self.hands_to_commands() {
-            never("openctrl does not type or press anything where commands are run.")
-        } else {
-            Decision::Go
+        let window = self.target.window.as_ref();
+        let app = places::app(&self.target.app.id) == Some(Place::Commands)
+            || window.is_some_and(|it| places::is_run_window(&it.app.id, &it.title));
+        let hands = self.hands_to_commands();
+        if !(console || field || opens || app || hands) {
+            return Decision::Go;
         }
+        if self.is_for_an_agent() {
+            return refused(Some(Place::Commands));
+        }
+        let files: Vec<_> = self.target.selected.iter().map(String::as_str).collect();
+        match hands && !files.is_empty() {
+            true => self.starts(&files),
+            false => self.command_line(),
+        }
+    }
+
+    /// Letters and Return in a terminal. No form is sent there and no button pressed, and what the line does was judged before.
+    pub fn writes_a_command(&self) -> bool {
+        let writes = match self.action {
+            Action::Type(..) | Action::SetValue(..) | Action::Replace { .. } => true,
+            Action::Key(_, keys) => !(keys.main || keys.alt || keys.other),
+            _ => false,
+        };
+        let control = self.target.control.as_ref();
+        let is_there = || {
+            places::app(&self.target.app.id) == Some(Place::Commands)
+                || control.is_some_and(|control| self.runs_commands(control))
+        };
+        writes && !self.is_for_an_agent() && !control.is_some_and(is_secret) && is_there()
     }
 
     /// "Open With" and a drop on an app let that app run the file.
@@ -545,6 +604,9 @@ fn refused(place: Option<Place>) -> Decision {
             "Only you can answer the system\u{2019}s questions about permissions and passwords."
         }
         Some(Place::Commands) => "openctrl does not type or press anything where commands are run.",
+        Some(Place::System) => {
+            "openctrl changes nothing in the registry and in the tools that manage the whole computer."
+        }
         Some(Place::Remote) => {
             "openctrl does nothing on another computer, because from here it cannot see what it would press there."
         }
@@ -1025,6 +1087,10 @@ mod tests {
         case.answer().starts_with("never")
     }
 
+    fn is_closed_to_an_agent(case: &Case) -> bool {
+        is_closed(&case.clone().agent())
+    }
+
     #[test]
     fn harmless_pages_of_the_windows_settings_are_open() {
         for page in [
@@ -1230,7 +1296,7 @@ mod tests {
     }
 
     #[test]
-    fn nothing_is_typed_into_the_run_window() {
+    fn a_coding_agent_types_nothing_into_the_run_window() {
         let run = |case: Case| case.app("Explorer", "explorer.exe").titled("Run");
         for case in [
             typing(Role::TextField, "Open:", "notepad"),
@@ -1239,7 +1305,7 @@ mod tests {
             button("OK"),
         ] {
             let case = run(case);
-            assert!(is_closed(&case), "{}", case.answer());
+            assert!(is_closed_to_an_agent(&case), "{}", case.answer());
         }
         let folder = button("Back").app("Explorer", "explorer.exe");
         assert!(goes(&folder.titled("Documents")));
@@ -1256,7 +1322,7 @@ mod tests {
 
     /// Windows starts whatever program is typed there, also in the windows for opening and saving a file.
     #[test]
-    fn nothing_is_typed_into_the_address_of_a_folder() {
+    fn a_coding_agent_types_nothing_into_the_address_of_a_folder() {
         let folder = |case: Case| case.app("Explorer", "explorer.exe").titled("Documents");
         let mut paste = folder(key("main v", Role::TextField, "Address Bar"));
         paste = paste.means(&["Edit", "Paste"]);
@@ -1267,7 +1333,7 @@ mod tests {
             folder(key("enter", Role::TextField, "Address Bar")),
             paste,
         ] {
-            assert!(is_closed(&case), "{}", case.answer());
+            assert!(is_closed_to_an_agent(&case), "{}", case.answer());
         }
         let search = folder(typing(Role::TextField, "Search Documents", "notes"));
         assert!(goes(&search), "{}", search.answer());
@@ -1281,7 +1347,7 @@ mod tests {
             key("enter", Role::TextField, "Adressleiste"),
         ] {
             let case = ordner(case);
-            assert!(is_closed(&case), "{}", case.answer());
+            assert!(is_closed_to_an_agent(&case), "{}", case.answer());
         }
         for case in [
             typing(
@@ -1293,7 +1359,7 @@ mod tests {
             typing(Role::TextField, "Name", "notes").row("Brief.txt 12 KB"),
         ] {
             let case = ordner(case);
-            assert!(!is_closed(&case), "{}", case.answer());
+            assert!(!is_closed_to_an_agent(&case), "{}", case.answer());
         }
         // On a Mac, nothing starts by its address.
         let mac = typing(Role::TextField, "Address", "12 Hill Road")
@@ -1304,12 +1370,12 @@ mod tests {
             .app("Editor", "notepad.exe")
             .titled("Speichern unter");
         let speichern = speichern.dialog(&[]).fields(&[("Dateiname:", "Brief.txt")]);
-        assert!(is_closed(&speichern.language(None)));
+        assert!(is_closed_to_an_agent(&speichern.language(None)));
 
         // "Nombre" also stands beside the name of a person.
         let dialog = |field: &str, around: &[(&str, &str)]| {
             let case = typing(Role::TextField, field, "ana").app("Correo", "correo.exe");
-            is_closed(&case.dialog(&[]).fields(around).language(None))
+            is_closed_to_an_agent(&case.dialog(&[]).fields(around).language(None))
         };
         for (field, around) in [
             ("Dirección de correo electrónico", &[("Nombre", "Ana")][..]),
@@ -1338,7 +1404,7 @@ mod tests {
             case.dialog(&[]).fields(&[("File name:", "notes.txt")])
         };
         let case = saving(typing(Role::TextField, "Address", "cmd"));
-        assert!(is_closed(&case), "{}", case.answer());
+        assert!(is_closed_to_an_agent(&case), "{}", case.answer());
         let name = saving(typing(Role::TextField, "File name:", "notes"));
         assert!(goes(&name), "{}", name.answer());
         // Where somebody lives.
@@ -1350,10 +1416,10 @@ mod tests {
     }
 
     #[test]
-    fn keys_and_menus_that_lead_to_commands_on_windows_do_nothing() {
+    fn keys_and_menus_that_lead_to_commands_on_windows_do_nothing_for_a_coding_agent() {
         let folder = |case: Case| case.app("Explorer", "explorer.exe").titled("Documents");
         let run = folder(key("other r", Role::List, "Items"));
-        assert!(is_closed(&run), "{}", run.answer());
+        assert!(is_closed_to_an_agent(&run), "{}", run.answer());
         for name in [
             "Open in Terminal",
             "Open PowerShell window here",
@@ -1361,11 +1427,11 @@ mod tests {
             "Run as administrator",
         ] {
             let case = folder(press(Role::MenuItem, name));
-            assert!(is_closed(&case), "{name}: {}", case.answer());
+            assert!(is_closed_to_an_agent(&case), "{name}: {}", case.answer());
         }
         // On a Mac this is no such key.
         let mac = key("other r", Role::List, "Items");
-        assert!(!is_closed(&mac), "{}", mac.answer());
+        assert!(!is_closed_to_an_agent(&mac), "{}", mac.answer());
     }
 
     /// Its screen is only a picture here, so nobody can judge what a click there would reach.

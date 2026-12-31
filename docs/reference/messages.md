@@ -512,7 +512,11 @@ There is no yes for these, whatever a person, an AI or a coding agent says. Do i
 | `openctrl never works in banks, brokers and payment services.` | Banks, brokers, payment |
 | `openctrl looks at charts, draws on them and works with their scripts, but it never trades. Whatever buys, sells or changes an order, and whatever belongs to a broker, only the person can press.` | Sites and apps for charts |
 | `On a chart, a capital letter alone can place an order. Use a button, a menu or another shortcut, or type into a field.` | The same |
-| `openctrl does not type or press anything where commands are run.` | Terminals, consoles, the Run window of Windows |
+| `openctrl does not type or press anything where commands are run.` | Terminals, consoles, the Run window of Windows. Only coding agents get this |
+| `openctrl changes nothing in the registry and in the tools that manage the whole computer.` | The registry and the consoles for managing Windows |
+| `The terminal asks for a password. Only you type that.` | Terminals |
+| `openctrl never reads passwords, keys for signing in or the settings that protect the computer.` | A command in a terminal |
+| `openctrl does not change its own settings from a terminal.` | A command in a terminal |
 | `openctrl does nothing on another computer, because from here it cannot see what it would press there.` | Remote desktops |
 | `Only you can answer the system’s questions about permissions and passwords.` | Dialogs of the system |
 | `openctrl stays away from the settings for security, privacy, passwords and accounts.` | Settings of the system |

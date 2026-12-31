@@ -45,7 +45,7 @@ the fine print: [Everything you can say](../guide/everything-you-can-say.md). Ho
 - Capital letters never matter. A dot, an exclamation mark or a question mark at the end never matters.
 - "The front window" is the window in front of all others, in which you work. The bar of openctrl does not count.
 - Every command goes through the same [safety rules](../guide/safety.md) as a step of the AI. A command can ask you first, or be
-  refused, for example in a bank, a password manager or a terminal.
+  refused, for example in a bank or a password manager.
 - What openctrl answers stands in quotes. `X` in an answer is a name from your screen, ` / ` separates the title of a card from
   its text, and `\n` is a new line.
 

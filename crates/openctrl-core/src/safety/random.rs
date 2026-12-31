@@ -436,7 +436,7 @@ fn some_places_are_closed_whatever_happens_there() {
 }
 
 #[test]
-fn nothing_acts_where_commands_are_run() {
+fn a_coding_agent_does_nothing_where_commands_are_run() {
     let mut dice = Dice(2);
     for round in 0..ROUNDS {
         let id = dice.one_of(&[
@@ -444,7 +444,7 @@ fn nothing_acts_where_commands_are_run() {
             "com.googlecode.iterm2",
             "com.apple.ScriptEditor2",
         ]);
-        let case = anything(&mut dice).app("Shell", id);
+        let case = anything(&mut dice).app("Shell", id).agent();
         let looks = matches!(
             case.action,
             Action::OpenApp(_)

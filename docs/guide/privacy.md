@@ -111,8 +111,9 @@ list there are similar sentences. The names of your other windows that are not p
 Their titles are missing in the list of other windows, too. A website is judged by the page in front in its window. What openctrl
 does not know as private is not private for it, so [add your own apps and sites](safety.md#apps-and-sites-that-stay-closed).
 
-**Terminals and windows of remote computers are not private in this sense.** openctrl never types there, but the AI can see what is
-in the window in front, masked like everything else. If you do not want that, add the app to the list.
+**Terminals and windows of remote computers are not private in this sense.** The AI sees what is in the window in front, masked like
+everything else. Of a terminal it sees the last 40 lines, and more of it if the task needs that. If you do not want that, add the
+app to the list.
 
 ### Pictures
 
@@ -212,8 +213,8 @@ The settings say it shorter: "Keys, tokens, ID and card numbers are masked first
   without a word. The microphone goes off while the computer is locked, while the display is dark, and while another app records.
   On a Mac that needs macOS 14.2 or later, and the Mac's own screen recorder and movie player do not count.
 - **The sound is never saved.** It is only in memory, and one recording is two minutes at most.
-- **It does not listen** while the computer is locked, and it does not type into password fields, terminals, password managers,
-  banks or apps that you hid.
+- **It does not listen** while the computer is locked, and it does not type into password fields, password managers, banks or
+  apps that you hid.
 - **A voice cannot be covered.** If you say a password aloud with Sarvam, the service hears it. On your own computer, the text is
   masked before your AI gets it.
 - **Sarvam keeps it.** The settings say: "By default Sarvam keeps it for 30 days and trains its AI with it. You can turn that off in

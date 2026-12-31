@@ -5,11 +5,18 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 
 ## Not released yet
 
-- **No more questions.** openctrl does what you say without asking for a yes, from the first start. What you did not ask for is left
-  out. Whoever wants the questions switches them on under Settings, Safety. **If you come from 0.1.0,** they stay as they are: switch
-  "Ask before paying, deleting and sending" off there.
+- **No more questions.** openctrl does what you say without asking for a yes, from the first start. What you did not ask for is
+  left out. Whoever wants the questions switches them on under Settings, Safety. **If you come from 0.1.0,** they stay as they
+  are: switch "Ask before paying, deleting and sending" off there.
 - **Chat apps are open to you** like any other app. openctrl no longer asks "Allow …?", no longer calls them private, and you can
   speak into them. Only a coding agent that uses openctrl over MCP still needs your permission for each one, in Settings, Safety.
+- **Terminals are open to you**, on Macs and on Windows, also the one in a code editor. openctrl types the command, presses
+  Return, waits until it has finished and tells you what came. "Check pull request 12 and tell me if CI is green" can go to a
+  command or to the coding agent that you use there. It also opens one by itself if a command does your request best. What
+  deletes, publishes or ends something happens only if you asked for it, and passwords stay yours. You can speak into a terminal,
+  too. See [Terminals](guide/safety.md#terminals).
+- **"Play a popular Tamil song"** opens a video site and plays one, also if you were on a website before and name no site.
+- "Don't delete, publish or restart anything" counts for all of these. Before, the "don't" reached only the first one.
 - **Prompts for another AI go out.** "Draw a logo using" and the name of an AI writes the prompt there and sends it. Before,
   openctrl asked "Send this message?", or left it out with the questions off.
 - **"Hey openctrl"** opens the bar, and what you say in the same breath is the first command. Switch it on under Settings, Speech,

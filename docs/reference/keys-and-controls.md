@@ -128,10 +128,10 @@ In the questions, the keys have the names of the system: `Control + Option + Shi
 
 | Keys | Why |
 |---|---|
-| In a browser: `f12`, `main+alt+` `i` `j` `c` `u` `k`, `main+shift+` `i` `j` `c` `k`, `shift+f5`, `shift+f7` | They open the console: `openctrl does not type or press anything where commands are run.` |
-| In a code editor: ``other+` `` | It opens the terminal |
-| On Windows: `other+r` | It opens the window that runs commands |
-| Everything in a terminal | The same reason |
+| In a browser: `f12`, `main+alt+` `i` `j` `c` `u` `k`, `main+shift+` `i` `j` `c` `k`, `shift+f5`, `shift+f7` | For a coding agent only. They open the console: `openctrl does not type or press anything where commands are run.` |
+| In a code editor: ``other+` `` | For a coding agent only. It opens the terminal |
+| On Windows: `other+r` | For a coding agent only. It opens the window that runs commands |
+| Everything in a terminal | For a coding agent only, the same reason. For a person: [Terminals](../guide/safety.md#terminals) |
 | `main+c`, `main+x` in a password field | `openctrl does not read passwords.` |
 | On a chart: a single capital letter, such as `shift+b` | `On a chart, a capital letter alone can place an order. …` |
 

@@ -84,11 +84,10 @@ under Safety in the settings, but you cannot take one of these away:
 
 - password managers and apps that show sign-in codes,
 - wallets, banks, investing, payment and crypto, as apps and as sites,
-- terminals and other places where commands are run. It may open and read them, and quit one after asking you,
 - the windows in which the system asks for a password or a permission.
 
-Mail and messaging apps are open to you like any other app. In version 0.1.0 the encrypted ones ask once. All rules and the exact
-limits are in [Safety](safety.md).
+Mail, messaging apps and terminals are open to you like any other app. In version 0.1.0 the encrypted ones ask once, and terminals
+are closed. All rules and the exact limits are in [Safety](safety.md).
 
 ## Before you begin: three things to know
 

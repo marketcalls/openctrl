@@ -156,6 +156,32 @@ fn whoever_forbids_it_is_heard() {
     );
 }
 
+/// "Don't" is said once and meant for each of them.
+#[test]
+fn a_no_reaches_everything_in_a_list() {
+    let all_no = |words: &str| {
+        let request = Request::of(words);
+        for verb in ["delete", "send", "share", "restart"] {
+            assert_eq!(request.says_to(&[verb]), Some(false), "{verb}: {words}");
+        }
+        for kind in [Kind::Delete, Kind::Send, Kind::Share, Kind::Power] {
+            assert!(request.holds_back(&kind.asked_with()), "{kind:?}: {words}");
+        }
+    };
+    all_no("look at it, but don't delete, send, share or restart anything");
+    all_no("look at it, but never delete, send, share, or restart anything");
+    all_no("Do not restart, share, send or delete anything.");
+    for words in [
+        "don't worry, send or share it",
+        "don't wait, send it",
+        "don't delete it, send it to Sam",
+        "don't delete anything, send or share it",
+        "I don't need it, send or delete it",
+    ] {
+        assert_eq!(Request::of(words).says_to(&["send"]), Some(true), "{words}");
+    }
+}
+
 #[test]
 fn the_last_word_about_everybody_counts() {
     let ends = |words: &str| Request::of(words).ends_for_everybody();

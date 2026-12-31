@@ -49,6 +49,8 @@ mod software;
 #[cfg(test)]
 pub(crate) mod stage;
 #[cfg(test)]
+mod terminal;
+#[cfg(test)]
 mod tests;
 
 use crate::Wish;

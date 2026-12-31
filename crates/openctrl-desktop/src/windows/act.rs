@@ -30,6 +30,7 @@ use super::watch::listen;
 use super::{dials, show};
 use crate::seen::number::{is_between, number_in};
 use crate::seen::places::in_full_screen;
+use crate::seen::terminal;
 use openctrl_core::action::{Action, Click, Direction, Position};
 use openctrl_core::drawing::{Drawing, Spot};
 use openctrl_core::screen::{Control, Role, Signal, Trouble};
@@ -141,8 +142,12 @@ impl Desk {
                 false => Err(Trouble::LostFocus(front.app.name)),
             });
             match read {
-                Ok(read) if tree::shows(&read.nodes, &words) => return Ok(None),
-                Ok(_) => {}
+                Ok(mut read) => {
+                    terminal::to_watch(&found.target.app.id, &mut read.nodes);
+                    if tree::shows(&read.nodes, &words) {
+                        return Ok(None);
+                    }
+                }
                 // Busy with exactly what the person waits for.
                 Err(Trouble::NoAnswer | Trouble::Gone) => {}
                 Err(trouble) => return Err(trouble),
@@ -622,6 +627,9 @@ impl Desk {
         if control.role == Role::PasswordField {
             return Err(Trouble::Failed("openctrl does not read passwords.".into()));
         }
+        if terminal::is_in(&found.target) {
+            return Ok(terminal::read(&element.ending()?));
+        }
         if takes_text(control.role) {
             let text = field::content_up_to(element, LONGEST_READ)?.ok_or(Failed::Unknown)?;
             return Ok(around::beginning(&text, LONGEST_READ));
@@ -636,6 +644,7 @@ impl Desk {
             focus: None,
             scale: system::scale(found.window()?),
             browser: false,
+            terminal: false,
         };
         let read = read(&self.uia, &roots, &limits)?;
         Ok(around::passage(&read, LONGEST_READ))

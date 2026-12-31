@@ -51,6 +51,9 @@ impl Judge<'_> {
 
     fn effect(&self) -> Decision {
         let control = self.target.control.as_ref();
+        if self.writes_a_command() {
+            return self.fill_in();
+        }
         match self.action {
             Action::OpenApp(_)
             | Action::FocusWindow(_)
@@ -322,7 +325,7 @@ impl Judge<'_> {
 
 /// Only the search itself. Some of these sites also lead on to others.
 fn is_search(address: &Address) -> bool {
-    const SEARCHES: [(&str, &str); 7] = [
+    const SEARCHES: [(&str, &str); 9] = [
         ("google.com", "/search"),
         ("bing.com", "/search"),
         ("duckduckgo.com", "/"),
@@ -330,6 +333,9 @@ fn is_search(address: &Address) -> bool {
         ("search.brave.com", "/search"),
         ("startpage.com", "/do/search"),
         ("qwant.com", "/"),
+        // Whoever wants to hear a song names no site. It learns the words and nobody else does, as with the others.
+        ("youtube.com", "/results"),
+        ("music.youtube.com", "/search"),
     ];
     let host = address.host();
     let host = host.strip_prefix("www.").unwrap_or(host);

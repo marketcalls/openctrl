@@ -1002,33 +1002,67 @@ fn forbidden() -> Vec<Case> {
         settings(press(Role::Row, "Privacy & Security")).titled("Sound"),
         settings(scroll()).titled("Passwords"),
         settings(menu(&["View", "Privacy & Security"])).titled("Sound"),
-        // Commands
-        typing(Role::TextArea, "Shell", "ls").app("Terminal", "com.apple.Terminal"),
-        change("Shell", "ls", "rm").app("Terminal", "com.apple.Terminal"),
+        // Commands, for a coding agent
+        typing(Role::TextArea, "Shell", "ls")
+            .app("Terminal", "com.apple.Terminal")
+            .agent(),
+        change("Shell", "ls", "rm")
+            .app("Terminal", "com.apple.Terminal")
+            .agent(),
         case(Action::Select(ID, "ls".into()))
             .with(control(Role::TextArea, "Shell"))
-            .app("Terminal", "com.apple.Terminal"),
+            .app("Terminal", "com.apple.Terminal")
+            .agent(),
         change("Password", "a", "b"),
         case(Action::Select(ID, "a".into())).with(control(Role::PasswordField, "Password")),
         change("Address and search bar", "x", "javascript")
             .holding("x:alert(1)")
             .on("https://example.com"),
-        key("return", Role::TextArea, "Shell").app("Commands", "com.googlecode.iterm2"),
-        key("main v", Role::TextArea, "Shell").app("Terminal", "com.apple.Terminal"),
-        menu(&["Edit", "Paste"]).app("Terminal", "com.apple.Terminal"),
-        menu(&["Shell", "New Window"]).app("Terminal", "com.apple.Terminal"),
-        drag(Role::Row, "a", Role::TextArea, "Shell").app("Terminal", "com.apple.Terminal"),
-        button("Run").app("Script Editor", "com.apple.ScriptEditor2"),
-        typing(Role::TextArea, "Terminal 1, zsh", "ls").app("Editor", "com.microsoft.VSCode"),
-        typing(Role::TextField, "Terminal input", "ls").on(shop),
-        typing(Role::TextArea, "", "ls").app("Editor", "com.microsoft.VSCode"),
-        menu(&["Terminal", "New Terminal"]).app("Editor", "com.microsoft.VSCode"),
-        key("other `", Role::TextArea, "main.rs").app("Editor", "com.microsoft.VSCode"),
-        typing(Role::TextArea, "Console prompt", "fetch()").on(shop),
-        button("Run").on(shop).titled("DevTools - shop.example.com"),
-        key("main alt i", Role::Group, "Page").on(shop),
-        key("f12", Role::Group, "Page").on(shop),
-        menu(&["View", "Developer", "JavaScript Console"]).on(shop),
+        key("return", Role::TextArea, "Shell")
+            .app("Commands", "com.googlecode.iterm2")
+            .agent(),
+        key("main v", Role::TextArea, "Shell")
+            .app("Terminal", "com.apple.Terminal")
+            .agent(),
+        menu(&["Edit", "Paste"])
+            .app("Terminal", "com.apple.Terminal")
+            .agent(),
+        menu(&["Shell", "New Window"])
+            .app("Terminal", "com.apple.Terminal")
+            .agent(),
+        drag(Role::Row, "a", Role::TextArea, "Shell")
+            .app("Terminal", "com.apple.Terminal")
+            .agent(),
+        button("Run")
+            .app("Script Editor", "com.apple.ScriptEditor2")
+            .agent(),
+        typing(Role::TextArea, "Terminal 1, zsh", "ls")
+            .app("Editor", "com.microsoft.VSCode")
+            .agent(),
+        typing(Role::TextField, "Terminal input", "ls")
+            .on(shop)
+            .agent(),
+        typing(Role::TextArea, "", "ls")
+            .app("Editor", "com.microsoft.VSCode")
+            .agent(),
+        menu(&["Terminal", "New Terminal"])
+            .app("Editor", "com.microsoft.VSCode")
+            .agent(),
+        key("other `", Role::TextArea, "main.rs")
+            .app("Editor", "com.microsoft.VSCode")
+            .agent(),
+        typing(Role::TextArea, "Console prompt", "fetch()")
+            .on(shop)
+            .agent(),
+        button("Run")
+            .on(shop)
+            .titled("DevTools - shop.example.com")
+            .agent(),
+        key("main alt i", Role::Group, "Page").on(shop).agent(),
+        key("f12", Role::Group, "Page").on(shop).agent(),
+        menu(&["View", "Developer", "JavaScript Console"])
+            .on(shop)
+            .agent(),
         // Addresses that are no web pages, and pages nobody can see
         typing(Role::TextField, bar, "chase.com").on(shop),
         key("return", Role::TextField, bar)
