@@ -485,7 +485,7 @@ fn after_stop_not_one_more_letter_arrives() {
 
 #[test]
 #[ignore = "needs a screen"]
-fn a_window_that_comes_to_the_front_gets_no_letter() {
+fn a_window_that_comes_to_the_front_gets_at_most_the_key_on_its_way() {
     let mut desk = Desk::new(&[]);
     let look = desk.look();
     let message = id(&look, Role::TextArea, "Message");
@@ -498,8 +498,7 @@ fn a_window_that_comes_to_the_front_gets_no_letter() {
         Err(Trouble::Unclear | Trouble::LostFocus(_))
     ));
     desk.expect("stolen", "Other");
-    let lines = desk.rest();
-    assert!(!lines.iter().any(|it| says(it, "changed", "Other")));
+    typing::at_most_one_key(&desk.rest(), "Other");
 }
 
 #[test]

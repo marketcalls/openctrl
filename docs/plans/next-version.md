@@ -63,9 +63,10 @@ Except for the terminal and one message in a chat app, none of it was tried on a
 - [x] `docs/design/core.md` still describes the finished card with an Undo button, a log of activity, a command handed over from a
   terminal, and steps that got other names. It now begins with a table of what is not built yet, and points to the pages about the
   finished program.
-- [ ] Two tests on the screen of a Mac type into an app that is slowed down on purpose. They failed about every second time, also
-  with the code of the day before. In no run did more than the one key arrive that was on its way. They are rewritten so that they
-  check the protection at every try. They still have to run on a free screen.
+- [x] Tests on the screen of a Mac that let another window come to the front while openctrl types asked for no letter at all in that
+  window. The design promises less: the one key that is already on its way, with up to 20 letters, cannot be called back. They failed
+  about as often as they passed, also with the code of 0.1.0. Now they check exactly that promise. In no run did more than one key
+  arrive.
 - [x] An app that hardly answers is reported as gone, not as slow. The window could not be read completely in time, and what is
   missing looked like a change. Now the step says so, and the AI may try it again, because nothing was sent. Seen with a pretended
   app only. The two tests above try it with a real one.

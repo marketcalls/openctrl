@@ -115,10 +115,13 @@ fn a_page_about_privacy_is_told_from_the_one_with_the_same_name() {
 
     pages.select("com.apple.settings.PrivacySecurity");
     pages.until("System Settings > Privacy & Security");
-    let entry = find(&pages.window(), &is_marked("Bluetooth_Navigator"));
-    entry
-        .expect("no entry Bluetooth")
-        .perform("AXPress")
-        .unwrap();
+    // The page has its title before it has its entries.
+    let entry = || find(&pages.window(), &is_marked("Bluetooth_Navigator"));
+    let end = Instant::now() + PATIENCE;
+    while entry().is_none() {
+        assert!(Instant::now() < end, "no entry Bluetooth");
+        thread::sleep(Duration::from_millis(50));
+    }
+    entry().unwrap().perform("AXPress").unwrap();
     pages.until("System Settings > Privacy & Security > Bluetooth");
 }

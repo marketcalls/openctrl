@@ -76,6 +76,14 @@ fn changes(events: &[String], name: &str) -> Vec<(u64, usize)> {
     changed.filter_map(change).collect()
 }
 
+/// Nobody can call back the key that was already on its way when the window came. After it, nothing may arrive.
+pub(super) fn at_most_one_key(events: &[String], name: &str) {
+    let changes = changes(events, name);
+    println!("{} keys arrived in {name}", changes.len());
+    let is_small = changes.iter().all(|it| it.1 <= MOST_ON_THE_WAY);
+    assert!(changes.len() <= 1 && is_small, "{changes:?}");
+}
+
 /// What came of a long text if the person stops after this time: how many letters were there before and how many came later.
 fn stopped_after(time: Duration, slow: bool) -> (usize, usize) {
     let mut desk = Desk::new(&[]);
@@ -138,7 +146,10 @@ fn a_text_is_there_when_openctrl_says_so() {
     }
 }
 
-/// Types a long text while another window comes to the front, and tells what came of it. The other window never gets a letter.
+/// What openctrl answers when nothing was sent, because the app did not say in time whether the field is still there.
+const NOT_BEGUN: [Trouble; 2] = [Trouble::Gone, Trouble::Slow];
+
+/// Types a long text while another window comes to the front, and tells what came of it.
 fn typed_while_a_window_comes() -> Trouble {
     let mut desk = Desk::new(&[]);
     let look = desk.look();
@@ -150,9 +161,9 @@ fn typed_while_a_window_comes() -> Trouble {
     drop(slowed);
     let mut events = desk.expect("stolen", "Other");
     events.extend(desk.rest());
-    assert_eq!(changes(&events, "Other"), []);
+    at_most_one_key(&events, "Other");
     let trouble = result.unwrap_err();
-    if trouble == Trouble::Gone {
+    if NOT_BEGUN.contains(&trouble) {
         assert_eq!(changes(&events, "Message"), []);
     }
     trouble
@@ -160,10 +171,10 @@ fn typed_while_a_window_comes() -> Trouble {
 
 #[test]
 #[ignore = "needs a screen"]
-fn a_window_that_comes_to_the_front_of_a_slow_app_gets_no_letter() {
+fn a_window_that_comes_to_the_front_of_a_slow_app_gets_at_most_one_key() {
     // Often the slowed app does not even answer whether the field is still there. Then openctrl does not begin at all.
     let mut tries = (0..8).map(|_| typed_while_a_window_comes());
-    let begun = tries.find(|it| *it != Trouble::Gone);
+    let begun = tries.find(|it| !NOT_BEGUN.contains(it));
     let has_noticed = matches!(begun, Some(Trouble::Unclear | Trouble::LostFocus(_)));
     assert!(has_noticed, "{begun:?}");
 }
