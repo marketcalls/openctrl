@@ -12,9 +12,9 @@ Counted on 2026-12-31:
 
 - No `unwrap` and no `panic` in the program. The few `expect` say why they cannot fail.
 - The core depends on none of the other crates.
-- 14 functions of the program and one of the test app are longer than 100 lines. Each has a mark. A new one fails the check, and
+- 13 functions of the program and one of the test app are longer than 100 lines. Each has a mark. A new one fails the check, and
   so does a mark that is no longer needed.
-- 14 files have more than 1,000 lines without their tests. No check counts that.
+- 12 files have more than 1,000 lines without their tests. No check counts that.
 
 ## Functions to split
 
@@ -26,7 +26,6 @@ Counted on 2026-12-31:
 | 196 | `carry_out` | `crates/openctrl-core/src/touch.rs` |
 | 187 | `speech` | `crates/openctrl-ui/src/settings/speech.rs` |
 | 172 | `open` | `crates/openctrl-test-app/src/controls.rs` |
-| 170 | `unasked` | `crates/openctrl-core/src/safety/unasked.rs` |
 | 159 | `try_to_run` | `crates/openctrl/src/job.rs` |
 | 137 | `attend` | `crates/openctrl/src/voice.rs` |
 | 135 | `understand` | `crates/openctrl-desktop/src/mac/read.rs` |
@@ -42,13 +41,11 @@ Counted on 2026-12-31:
 |---|---|
 | 1840 | `crates/openctrl-ui/src/bar.rs` |
 | 1644 | `crates/openctrl-core/src/task/step.rs` |
-| 1614 | `crates/openctrl-core/src/safety/unasked.rs` |
 | 1581 | `crates/openctrl-core/src/task/seeing.rs` |
 | 1473 | `crates/openctrl/src/engine.rs` |
 | 1454 | `crates/openctrl-core/src/safety/ordered.rs` |
 | 1418 | `crates/openctrl-desktop/src/mac/act.rs` |
 | 1362 | `crates/openctrl-core/src/safety/meaning.rs` |
-| 1293 | `crates/openctrl-core/src/safety/typing.rs` |
 | 1125 | `crates/openctrl-desktop/src/windows/act.rs` |
 | 1122 | `crates/openctrl-core/src/indian.rs` |
 | 1081 | `crates/openctrl/src/ears.rs` |

@@ -580,7 +580,7 @@ The modules `closing`, `press`, `screenshot` and `seen` are the same for all sys
 | `crates/openctrl-core/src/task/computer.rs` | What the AI has to know: shortcuts, settings, the file manager |
 | `crates/openctrl-core/src/safety/places*.txt`, `places.rs` | Ids of password managers, wallets, terminals. **Not safe without** |
 | `crates/openctrl-core/src/safety/reach.rs` | The pages of its settings: which are open, and which stay closed |
-| `crates/openctrl-core/src/safety/typing.rs` | What its shortcuts do |
+| `crates/openctrl-core/src/safety/typing/keys.rs` | What its shortcuts do |
 | `crates/openctrl-core/src/screen.rs` | `FILE_MANAGERS` |
 | `crates/openctrl-ui/src` | `panel`, `menu_bar`, `shortcut.rs`, `place.rs`, `text_input.rs`. `lib.rs` is empty elsewhere |
 | `crates/openctrl/src` | `main.rs`, `system.rs`, `tools.rs` (`desktop`), `hint.rs`, `home.rs`, `ending.rs`, `voice/hands_free.rs` |

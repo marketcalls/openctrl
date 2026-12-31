@@ -183,7 +183,7 @@ A click on a whole window, page or bar would hit whatever lies in its middle. So
 | `Drag` | `press.rs`: what a drop there sets off, such as an upload |
 | `ReadText`, `Select` | Go, but never in a field for a password or a code: `openctrl does not read passwords.` `Select` without a known control asks `Select something here?` |
 | `Type`, `SetValue`, `Replace` | `typing.rs`: where it goes, whether a line break sends it, if it is a formula, what it replaces |
-| `Key` | `typing.rs`: judged as what it sets off, such as the button that Return presses or the menu item behind a shortcut |
+| `Key` | `typing/keys.rs`: judged as what it sets off, such as the button that Return presses or the menu item behind a shortcut |
 
 ### What a button does
 
@@ -432,7 +432,7 @@ as the whole name. Without a sign it counts anywhere in the name.
 Here `^vaporize` is new, and the rest stands there already.
 
 If the word is also part of harmless names, add those to `HARMLESS_ANYWAY`. If it is a word that people say for it, add it to
-`Kind::asked_with` in `safety/unasked.rs`, or a person without questions cannot order it. Words of other languages are in
+`Kind::asked_with` in `safety/unasked/verbs.rs`, or a person without questions cannot order it. Words of other languages are in
 `safety/foreign.rs`. Then two lines in `tables.rs`, one for each side:
 
 ```rust
