@@ -9,14 +9,12 @@ Tell your computer what you want done, and openctrl does it in the apps you alre
 
 An open-source desktop app for **macOS and Windows**, with Linux to come, written entirely in Rust with a native interface.
 
-> **Status: early.** 0.1.0 is the first version. It works, but it came out before its full benchmark, so nobody knows yet how often
-> it does the right thing. Watch it at first, and start with things that you can undo.
+> **Status: early.** 0.2.0 works, but it came out before the full benchmark, so nobody knows yet how often it does the right thing
+> on a real computer. Watch it at first, and start with things that you can undo.
 
 ## Install
 
 Load the file for your system from the [release page](https://github.com/marketcalls/openctrl/releases/latest):
-
-> **The Mac version of 0.1.0 is not there yet.** It is finished, and Apple is still checking it. It follows on the same page.
 
 | System | File | Then |
 |---|---|---|
@@ -44,7 +42,7 @@ Coding agents begin with [AGENTS.md](AGENTS.md). What is new in each version: [c
   Portuguese are built in, so they need no download. openctrl begins while you still speak: the app that you name first opens, and
   the AI already thinks. Nothing is pressed or sent before you have finished
 - **Work without questions.** Your words are the yes, and what you did not ask for is left out. Whoever wants to be asked before
-  something is paid, deleted or sent switches that on. Version 0.1.0 still begins with it on
+  something is paid, deleted or sent switches that on. Whoever comes from 0.1.0 keeps it on
 - **Stop at once** when you press Esc twice, and pause when you move the mouse
 
 ## Use the AI you already have
@@ -63,7 +61,7 @@ the download page counts that.
 ## What we aim for
 
 These are goals, not results. Real numbers will be published with a [benchmark](docs/benchmarks/README.md) that anyone can run.
-[What was measured so far](docs/benchmarks/0.1.0.md) is little.
+[What was measured so far](docs/benchmarks/0.2.0.md) is little.
 
 | | Goal |
 |---|---|

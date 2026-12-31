@@ -145,3 +145,19 @@ fn anyway_lifts_the_limit() {
     assert!(pays("Book the one at the beach anyway"));
     assert!(!pays("Book the one at the beach"));
 }
+
+/// The notes of 0.2.0 promise it to whoever wants to press that button alone.
+#[test]
+fn whoever_books_without_paying_keeps_the_last_click() {
+    for name in ["Pay \u{20b9}360", "Pay now", "Proceed to pay \u{20b9}360"] {
+        let pays = |words: &str| happens(&button(name).said(words));
+        assert!(pays("book two tickets for the 7 pm show"), "{name}");
+        for words in [
+            "book two tickets for the 7 pm show, but don't pay",
+            "book two tickets for the 7 pm show but do not pay yet",
+            "fill in everything for two tickets, but don't pay",
+        ] {
+            assert!(!pays(words), "{name}: {words}");
+        }
+    }
+}

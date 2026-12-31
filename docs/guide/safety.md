@@ -334,7 +334,7 @@ knows, and stays away from security, privacy, passwords and accounts."
 | Sound, Headphones, Notifications | Apps |
 | Keyboard, Mouse, Trackpad, Game Controllers, Printers & Scanners | Time & language |
 | Spotlight, Siri, Wi-Fi, AirDrop, Time Machine, CDs & DVDs | Network & internet, Gaming, Accessibility, Windows Update |
-| Bluetooth, Accessibility, Focus, Network, since the version after 0.1.0 | |
+| Bluetooth, Accessibility, Focus, Network, since 0.2.0 | |
 
 - **macOS, closed on purpose:** Privacy & Security, Passwords, Touch ID, Lock Screen, Users & Groups, Internet Accounts, Apple
   Account, Family, Wallet & Apple Pay, Screen Time, Device Management, Sharing, Login Items & Extensions.
@@ -381,7 +381,7 @@ If a coding agent works your apps through [MCP](mcp.md), openctrl does not know 
   could still make the AI do something that you did not want.
 - **What is covered before the AI sees it is not everything.** See [Privacy](privacy.md#what-is-not-covered).
 - **Undo is not everything.** A message that was sent stays sent.
-- **How often it goes wrong is not measured yet.** Only a few tasks were, see [the benchmark of 0.1.0](../benchmarks/0.1.0.md).
+- **How often it goes wrong is not measured yet.** Only a few tasks were, see [the benchmark of 0.2.0](../benchmarks/0.2.0.md).
 
 If openctrl did something that it should have asked about, please report it, without private details:
 <https://github.com/marketcalls/openctrl/issues>.

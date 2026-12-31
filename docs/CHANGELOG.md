@@ -5,6 +5,13 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 
 ## Not released yet
 
+- Next: the full [benchmark](benchmarks/README.md), and repairs of what it shows.
+
+## 0.2.0 (2026-12-31)
+
+It does what you say without asking first, and it works in chat apps and terminals.
+[Notes](releases/0.2.0.md) · [What was measured, and what was not](benchmarks/0.2.0.md)
+
 - **No more questions.** openctrl does what you say without asking for a yes, from the first start. What you did not ask for is
   left out. Whoever wants the questions switches them on under Settings, Safety. **If you come from 0.1.0,** they stay as they
   are: switch "Ask before paying, deleting and sending" off there.
@@ -60,12 +67,11 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - In the hands-free bar, a missing permission is named in full.
 - MCP: an agent hears that nobody answered a question, instead of a no that nobody gave. `see` no longer offers a picture that never
   comes, too many choices are refused instead of cut off, and the messages name the right switch.
-- Next: the full [benchmark](benchmarks/README.md), and repairs of what it shows.
 
 ## 0.1.0 (2026-12-31)
 
-The first release, for Macs with Apple Silicon (macOS 14 or later) and for Windows 10 and 11. Windows came first: Apple is still
-checking the Mac version, which follows under the same number.
+The first release, for Macs with Apple Silicon (macOS 14 or later) and for Windows 10 and 11. Windows came first, and the Mac
+version a few hours later under the same number, once Apple had checked it.
 [Notes](releases/0.1.0.md) · [What was measured, and what was not](benchmarks/0.1.0.md)
 
 **What it can do**

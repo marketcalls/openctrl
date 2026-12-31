@@ -6,7 +6,7 @@ list to the AI, and gets back a list of steps such as "press control 12". Each s
 one, openctrl looks the control up again in the system, lets the safety rules judge what is really there, checks the stop signal
 and the focus, and only then sends the click or the key.
 
-This page follows that way through the code, with the real names of the types and functions. It describes version 0.1.0.
+This page follows that way through the code, with the real names of the types and functions. It describes version 0.2.0.
 
 | You want to know | Go to |
 |---|---|
@@ -587,5 +587,5 @@ comes to the front. The moments are `Look`, `Find`, `Judge`, `Act`, `Typing`, `S
 ## What was not tried yet
 
 Conversations, writing software, long waits, drawings and video editing are built and tested with made-up apps. Few or none of
-them were tried with a real AI on a real screen before 0.1.0. What was measured stands in
+them were tried with a real AI on a real screen before 0.2.0. What was measured stands in
 [the benchmark](../benchmarks/README.md).

@@ -177,7 +177,7 @@ If you only want to understand something and need no file, ask for an explanatio
 > "Does this page look right?"
 
 For this, the AI gets a picture of the window in front. It needs a model that sees pictures. A model on your own computer or in your
-network gets none in 0.1.0, also if it could see them.
+network gets none in 0.2.0, also if it could see them.
 
 - **When a picture is sent:** if your words are about pictures, drawings or games, if a step failed or changed nothing, if the
   window tells the system nearly nothing about itself, or if the AI asks for one.
@@ -187,7 +187,7 @@ network gets none in 0.1.0, also if it could see them.
 - **What it cannot do:** change a photo by itself. It works the app that you have for that.
 - **Drawing a photo:** openctrl can keep one picture in view while it draws in another window. Do not expect it to look alike.
 
-**Through MCP,** a coding agent gets no pictures in 0.1.0.
+**Through MCP,** a coding agent gets no pictures in 0.2.0.
 
 ## Showing on the screen
 
@@ -297,7 +297,7 @@ openctrl watches the window, without questions to the AI and without costs. You 
 - **It goes on if the screen is locked,** but openctrl can press nothing until you unlock it.
 - **openctrl keeps the computer awake** while it works and waits. A laptop with a closed lid sleeps all the same.
 - **Say something meanwhile,** and the wait ends, because your words come first.
-- **It is no alarm clock.** "Do this at five o'clock" and "every morning" are not there in 0.1.0.
+- **It is no alarm clock.** "Do this at five o'clock" and "every morning" are not there in 0.2.0.
 
 ## Long texts
 

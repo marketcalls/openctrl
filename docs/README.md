@@ -1,6 +1,6 @@
 # Documentation of openctrl
 
-Written from the code of version 0.1.0. New here? Begin with [Start here](guide/start-here.md).
+Written from the code of version 0.2.0. New here? Begin with [Start here](guide/start-here.md).
 
 ## For everybody who uses it
 
@@ -46,7 +46,7 @@ Written from the code of version 0.1.0. New here? Begin with [Start here](guide/
 ## More
 
 - [Changelog](CHANGELOG.md) and the [notes of each version](releases/)
-- [The benchmark](benchmarks/README.md) and [what was measured of 0.1.0](benchmarks/0.1.0.md)
+- [The benchmark](benchmarks/README.md) and [what was measured until 0.2.0](benchmarks/0.2.0.md)
 - [The design](design/core.md), [speech](design/speech.md) and [all features with their stages](design/feature-coverage.md)
 - [Plans](plans/): one for each larger piece of work, with what was decided and why
 - [Making a release](releasing.md)

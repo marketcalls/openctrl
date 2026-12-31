@@ -1,7 +1,7 @@
-# The version after 0.1.0
+# The version after 0.1.0: 0.2.0
 
-Date: 2026-12-31. Status: the repairs are built except for the open rows, the benchmark is next. The owner wants it right after
-0.1.0, and then a version with its results and with repairs of what it shows. This list holds what was found already, most of it
+Date: 2026-12-31. Status: released as 0.2.0 without the benchmark, on the owner's words: "will do a release now" and "then we
+will fine tune in the next version". The open rows and the benchmark go into the version after it. This list holds what was found already, most of it
 while the documentation was checked against the code. None of the faults lets a step past the safety rules.
 
 ## What the owner asked for after trying 0.1.0
@@ -13,9 +13,8 @@ while the documentation was checked against the code. None of the faults lets a 
   [terminal.md](terminal.md). Tried in a real terminal of a Mac, not in an editor and not on Windows yet.
 - [x] A song without the name of a site: the results of a video site, and the first one that fits.
 - [ ] 1,000 everyday requests, such as playing music, the weather, a timer, a search in a shop, flights, food and messages to
-  friends. The first round on a pretend computer is done: 402 right, 177 partly, 97 wrong, and 324 that it could not show, because
-  a page or an app was missing there. Independent AI helpers judged them, not people. Open: the causes, a second round with whole
-  shops, travel sites and chats, and then a real screen.
+  friends. Two rounds on a pretend computer are done, see [the numbers](../benchmarks/0.2.0.md). Open: what still goes wrong most
+  often, and then a real screen.
 - [ ] A diagram that is thought out first, such as the architecture of a trading system: openctrl lays out the boxes itself and puts
   them into the drawing tool as real shapes that can be changed, also into one that somebody hosts themselves. See
   [diagrams.md](diagrams.md).
@@ -24,7 +23,12 @@ while the documentation was checked against the code. None of the faults lets a 
 - [ ] Production-grade code. The rules are in `CLAUDE.md` and checked, what is still too long is in
   [code-quality.md](code-quality.md).
 
-Except for the terminal, none of it was tried on a real screen yet.
+- [ ] A new terminal in a code editor: choosing the command is repaired. Typing into that terminal and reading it was not tried on a
+  real screen yet.
+- [ ] After opening a chat, openctrl paused once as if somebody had moved the mouse. It ignores its own movements, so it was a hand
+  or another program. Try it again with a record of where the movement came from.
+
+Except for the terminal and one message in a chat app, none of it was tried on a real screen yet.
 
 ## What a person would notice
 

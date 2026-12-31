@@ -7,7 +7,7 @@ saved task, a command without an AI, and a test. Before every single input the s
 
 All rules are in `crates/openctrl-core/src/safety.rs` and `crates/openctrl-core/src/safety/`. They know nothing about the system
 or the network, so every one of them is tested without a screen. What the rules mean for a person stands in
-[../guide/safety.md](../guide/safety.md). This page is for whoever reads or changes the code of version 0.1.0.
+[../guide/safety.md](../guide/safety.md). This page is for whoever reads or changes the code of version 0.2.0.
 
 ## The way of a step
 

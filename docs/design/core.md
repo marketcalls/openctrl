@@ -419,7 +419,7 @@ Rules live in `core` and judge the real control found on screen, never the model
     of a Mac are no such question, so the person can say "click cancel" to the one that restarts the computer by itself after a
     minute, and "click OK" to one that only says something
   - for a coding agent, any input in terminals (also those inside editors), script editors and developer consoles: no typing, keys,
-    paste, menus, drops or presses. For the person they are open since the version after 0.1.0, without a question: the owner
+    paste, menus, drops or presses. For the person they are open since 0.2.0, without a question: the owner
     decided that on 2026-12-31. What a command deletes, publishes, ends or loads and runs has to be in the request, see
     [terminal.md](../plans/terminal.md)
   - reading passwords and private keys with a command, switching off protection, changing openctrl itself, and the tools that
@@ -468,7 +468,7 @@ Rules live in `core` and judge the real control found on screen, never the model
   as well. Everything else takes a yes only with a number that is new for every question and stands nowhere but there, so that no
   video in the room can say it. After two wrong numbers, and for whatever a coding agent wants, only a hand can say yes. Other words
   end the question, go to the task, and are never a yes to that step.
-- **Without questions,** which is how openctrl begins since the version after 0.1.0. The owner decided that on 2026-12-31, and
+- **Without questions,** which is how openctrl begins since 0.2.0. The owner decided that on 2026-12-31, and
   more protection may come later. A person can switch the questions on in Settings. Without them, their own words are the yes to
   everything that they ask for, also if openctrl heard them wrong. Nothing on the screen can order more than they did: what sends,
   deletes, pays, shares or signs something that their request does not name is left out, and openctrl says so and how to order it.

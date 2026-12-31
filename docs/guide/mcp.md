@@ -256,7 +256,7 @@ at a time:
 | The window in front | As text: the names of the controls, and what is in them. [The exact form](../reference/steps.md#a-look-at-the-screen) |
 | The titles of your other windows | Without the private ones |
 | Long texts | When it asks for them, in parts |
-| Pictures of the screen | Never in 0.1.0 |
+| Pictures of the screen | Never in 0.2.0 |
 | Passwords, keys, card numbers | Covered. The agent reads a word such as `HIDDEN_CARD_1_KQXTBM`. If you gave it the number in an answer to its question, openctrl fills in the real one on your computer |
 
 What it gets goes on to the AI service of your agent, by its rules and not by those of openctrl. More in [Privacy](privacy.md).
@@ -321,7 +321,7 @@ More is in [When something does not work](troubleshooting.md). If it still does 
 ## What was tried
 
 The MCP server is built and tested with made-up agents and made-up apps, in both forms of the protocol. It was not measured how well
-which agent works with it. What was measured in 0.1.0 is in [the benchmark](../benchmarks/README.md).
+which agent works with it. What was measured so far is in [the benchmark](../benchmarks/README.md).
 
 ## For those who want to know more
 

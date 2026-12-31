@@ -5,7 +5,7 @@ opening and closing apps, opening folders and websites, sound, brightness, music
 keys, typing, changing words, and short words such as "stop". A sentence counts only if **all** of its words fit a pattern on this
 page. Everything else goes to your AI, or gets a hint if you have none.
 
-This page is the complete list for version 0.1.0, taken from the code. The same commands, sorted by what you want to do and without
+This page is the complete list for version 0.2.0, taken from the code. The same commands, sorted by what you want to do and without
 the fine print: [Everything you can say](../guide/everything-you-can-say.md). How to speak: [Speaking](../guide/speaking.md).
 
 - [How to read the patterns](#how-to-read-the-patterns)

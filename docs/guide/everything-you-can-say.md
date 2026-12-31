@@ -286,7 +286,7 @@ Good to know:
 
 - It works in the app in front, or opens the one that is needed.
 - Drawings, conversations, long waits, software and clips are built and tested with made-up apps. Few or none of them were tried
-  with a real AI on a real screen before 0.1.0. More: [Whole jobs](whole-jobs.md).
+  with a real AI on a real screen before 0.2.0. More: [Whole jobs](whole-jobs.md).
 - openctrl cannot see well yet what is on a sheet already, so changing a drawing works worse than making a new one.
 - To hear what plays needs macOS 14.2 or later, or Windows. It never happens during a call.
 - openctrl never works in banks and password managers. See [Safety](safety.md).

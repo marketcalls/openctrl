@@ -291,11 +291,11 @@ bash scripts/package-windows.sh 0.1.0     # on Windows, in Git Bash
 The version has to be the one in `Cargo.toml`. The files are in `dist/`. Without `SIGN_AS` a Mac blocks the app at first, and
 macOS forgets its permissions after every new build. For trying things out, `dev-app.sh` is better.
 
-## What 0.1.0 does not have
+## What 0.2.0 does not have
 
 - A certificate for Windows, or a script that would use one. So Windows warns, and may refuse the setup where Smart App Control is
   on.
 - Packages for Linux and for Macs with an Intel processor.
-- The full benchmark. [Its page](../benchmarks/0.1.0.md) says what was run. `check-release.sh` only looks whether that page is
+- The full benchmark. [Its page](../benchmarks/0.2.0.md) says what was run. `check-release.sh` only looks whether that page is
   there.
-- An update from one published version to the next: 0.1.0 is the first, so nobody has seen that on the release page yet.
+- An update from one published version to the next: 0.2.0 is the second one, so nobody had seen that before it came out.
