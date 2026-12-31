@@ -270,6 +270,7 @@ openctrl understands buttons only in English for certain. In apps in other langu
 | It says that it is done, and it is not | The AI judged wrongly. It happens more with small models | Say what is missing: "the second one is not done yet" |
 | A repeated task still takes the AI | Tasks with "this", "it" or "the two invoices" are never remembered, and others only after they worked twice | See [Saved tasks](saved-tasks.md) |
 | A name set in the "Get Info" window of the Finder does not stay | The field shows the new name, but the file keeps the old one until Return is pressed | Say "press return", or rename it in the folder |
+| openctrl sees nothing of the file or the terminal in a code editor on Windows | Some editors show their text only to screen readers | Click into the file and say "press shift alt F1". The editor remembers it. In its settings it is called "Accessibility Support". Your editor may use other keys for it |
 | A drawing covers what was there | openctrl cannot see well what is on the sheet already | Begin on an empty sheet, or name the free part |
 | Others see openctrl while you share the screen | "Hide openctrl while you share your screen" works on Windows only | On a Mac, share one window |
 | `Not listened` in an answer about a clip | Hearing an app needs macOS 14.2 or later, or Windows, and never works during a call | |

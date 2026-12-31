@@ -26,6 +26,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   one inside WSL does not count.
 - **A large web page that has just opened is no longer taken for an empty one on Windows.** openctrl looks a second time if the page
   was too busy to answer.
+- **openctrl reads and writes the file in a code editor on Windows** if the editor is made of web pages. Some show their text only once
+  a setting is on, and the [guide](guide/troubleshooting.md) says how.
 - **openctrl listens on Windows while the live captions run or the screen is filmed** with the tools of Windows. Before, it took both
   for a call.
 - **Shortcuts with signs such as `,` and `/` work on Windows with keyboards without Latin letters,** such as some for Hindi or Tamil.

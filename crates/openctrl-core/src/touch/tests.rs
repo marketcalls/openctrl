@@ -1645,6 +1645,13 @@ fn keys_have_the_names_that_are_printed_on_them() {
         ..keys("t")
     };
     assert_eq!(key("press command shift T", System::Mac).0, expected);
+    // The guide names it for editors that show nothing until these keys are pressed.
+    let expected = Keys {
+        shift: true,
+        alt: true,
+        ..keys("f1")
+    };
+    assert_eq!(key("press shift alt F1", System::Windows).0, expected);
     // Neither a letter alone nor a hundred times.
     for text in ["press a", "press f13", "press tab 100 times"] {
         assert!(!matches!(read(text), Some(Touch::Keys(_, 1..)) if text != "press tab 100 times"));

@@ -130,6 +130,8 @@ pub fn kind(told: &Told, inside: i32) -> (Role, Part) {
         // The text of a terminal calls itself a plain one, but keys go to it.
         is::TEXT if told.class == "TermControl" => Role::TextArea,
         is::TEXT if told.heading || told.aria == "heading" => Role::Heading,
+        // A plain text has nothing in it, but code that does not say what it is can hold the field of an editor.
+        is::TEXT if told.aria == "code" && told.name.trim().is_empty() => Role::Group,
         is::TEXT => Role::Text,
         is::IMAGE => Role::Image,
         is::GROUP | is::PANE | is::WINDOW | is::TAB | is::MENU_BAR => Role::Group,
@@ -427,6 +429,24 @@ mod tests {
             time(Some(true), true),
         ] {
             assert_eq!(kind(&other, 0).0, Role::Group);
+        }
+    }
+
+    /// Browsers call it a plain text. Code editors made of web pages have the field with the whole file in it.
+    #[test]
+    fn a_part_of_a_page_that_holds_code_can_have_a_field_in_it() {
+        let part = |aria: &str, name: &str| Told {
+            aria: aria.into(),
+            name: name.into(),
+            ..told(is::TEXT)
+        };
+        assert_eq!(
+            kind(&part("code", ""), is::GROUP),
+            (Role::Group, Part::Plain)
+        );
+        // One with a name tells enough and stays one text.
+        for (aria, name) in [("code", "let moon = 1;"), ("", ""), ("text", "")] {
+            assert_eq!(kind(&part(aria, name), is::GROUP).0, Role::Text, "{aria}");
         }
     }
 

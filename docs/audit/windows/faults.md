@@ -19,7 +19,7 @@ page](README.md). Paths begin at `crates/`, only `third-party/` lies beside it. 
 | [10](#10-another-program-with-the-microphone-makes-openctrl-deaf) | Another program that uses the microphone makes openctrl deaf | Proved, whether there is one is open |  | [ ] Repaired, to try in the app |
 | [11](#11-shortcuts-with-signs-fail-on-some-keyboards) | Shortcuts with signs fail on keyboards without that sign, such as some for Hindi or Tamil | Proved |  | [ ] Repaired, to try in the app |
 | [12](#12-menus-of-apps-made-of-web-pages-can-be-invisible) | Menus of apps made of web pages can be invisible | Both proved |  | [x] On a page of our own in a window of our own, not yet by voice |
-| [13](#13-text-and-terminal-inside-a-code-editor-may-be-unreadable) | Text and terminal inside a code editor may be unreadable | To try |  | [ ] |
+| [13](#13-text-and-terminal-inside-a-code-editor-may-be-unreadable) | Text and terminal inside a code editor may be unreadable | Both proved |  | [x] In one editor with its setting for screen readers, not yet by voice |
 | [14](#14-a-folder-cannot-be-opened-by-its-path) | A folder cannot be opened by its path | Proved |  | [ ] |
 | [15](#15-full-screen-works-only-in-browsers-and-folders) | Full screen works only in browsers and folders | Proved |  | [ ] |
 | [16](#16-dates-and-times-cannot-be-set-in-fields-made-for-them) | Dates and times cannot be set in fields made for them | Proved |  | [x] On a page of our own, 24-hour clock, not yet by voice |
@@ -202,6 +202,14 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
   (`openctrl-desktop/src/mac/wake.rs:21`), on Windows it asks and waits for up to 2 seconds (`windows/desk.rs:277`). Reading the
   end of a terminal works only in apps that are terminals (`seen/terminal.rs:15`). This was not tried on the Mac either.
 - **Repair:** find out what the editor shows. If it stays empty, tell the person which setting of the editor helps.
+- **Tried** in a widespread editor, with an empty profile and a file of our own. It had two causes. The editor itself shows neither the
+  file nor the terminal until its setting for screen readers is on: its field is then called "The editor is not accessible at this
+  time". And openctrl did not see the field in either case, because it sits in a part that the page calls "code", and openctrl took
+  that for a plain text with nothing in it.
+- **Done:** such a part is looked into if it has no name (`windows/kind.rs`). The [guide](../../guide/troubleshooting.md) says how to
+  switch the setting on. Then openctrl reads the whole file, code of several lines arrives letter for letter, and the terminal shows
+  the command and what came. Without the setting, text typed into the terminal still ends as "may be there only in part".
+- **Left out on purpose:** openctrl does not switch the setting on by itself, because the editor keeps it.
 
 ### 14. A folder cannot be opened by its path
 
@@ -296,6 +304,11 @@ These are not faults of Windows. Their code is shared, so a repair changes the M
 - With loud music that has no pause, "stop the music" is not heard. For that, openctrl would have to take the sound of the
   computer out of the recording.
 - An install that began with 0.1.0 keeps the switch that asks before sending.
+- Code editors add something to what is typed. Code of several lines is therefore pasted, but one line of a comment with Return behind
+  it is typed. Before other code, the editor then makes that a comment, too, and openctrl reports it as done
+  (`openctrl-desktop/src/seen/typed.rs`, `is_code`).
+- Highlighted code on a page takes up a place in the look for every word. Some hundred words fill all 400, and openctrl says that a
+  part is missing.
 
 ## Closed on purpose
 
