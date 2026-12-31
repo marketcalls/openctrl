@@ -351,6 +351,7 @@ another way by itself.
 | `Choose another one instead.` | Both | A note to the AI: one of several choices goes off only when another goes on |
 | `This cell has no value to set. Type into it instead, which replaces what is in it.` | Mac | A note to the AI |
 | `“{name}” cannot have the keyboard. “{other}” has it. Name that one instead.` | Both | A note to the AI |
+| `Something else in this window has the keyboard, perhaps a cell that is not finished yet. Press return or escape there first, and then go on with this cell.` | Windows | A note to the AI, in a spreadsheet app |
 | `Only words in a field can be selected.`, `These words could not be selected.` | Both | Select them yourself |
 | `Only things in a list can be selected together, and this is in none.` | Both | Select one after the other |
 | `This list did not select it together with the others. Look at what is selected now.` | Both | Look before you delete or copy |

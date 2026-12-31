@@ -444,7 +444,7 @@ Replaces everything in a field. Also sets switches, choices and sliders.
 | `This control is either on or off.` | Another word for a switch |
 | `It does not say how it is set.` | |
 | `This control takes a number.` / `This control takes a number from 0 to 100.` | Slider |
-| `This cell has no value to set. Type into it instead, which replaces what is in it.` | Mac, in a sheet |
+| `This cell has no value to set. Type into it instead, which replaces what is in it.` | In a sheet |
 | `This field holds a date or a time. Write it like “2027-01-15 14:00”, or only the day or only the time.` | Mac |
 | `The field did not take this date. It holds another one now, or still the old one.` | Mac |
 | `This field does not let itself be filled in.` | |
@@ -644,7 +644,7 @@ Adds text where the caret is in a field. What is there stays.
 - **In a chat, Return sends.** Type the first line, press `shift+return`, type the next one. A text with line breaks is asked about:
   `Send this in several messages?`
 - **Cells of a sheet:** one value for each step, with `\t` or `\n` at its end: `A cell takes one value. Type one, press tab or
-  return, and go on in the next cell.` On Windows, openctrl cannot type into the cells of a spreadsheet app yet.
+  return, and go on in the next cell.` On Windows this works where the app calls its cells "B2" and "C2" and says what is in them.
 - **Code of several lines** goes into a text area in one piece, over the clipboard, because editors add brackets and spaces to
   what is typed. What the person had on the clipboard comes back. So send all of the code in one step.
 - **The calculator of the system** takes a whole sum in one step, such as `1312/6=`, with any of its buttons as `control`.
@@ -654,6 +654,7 @@ Adds text where the caret is in a field. What is there stays.
 | Fails with | |
 |---|---|
 | `This control takes no text.` | |
+| `Something else in this window has the keyboard, perhaps a cell that is not finished yet. Press return or escape there first, and then go on with this cell.` | Windows, in a spreadsheet app. Without that, the app would write the name of the new cell into the open one |
 | `The text in this field would be replaced. Set the whole text of the field instead.` | Something in it is selected |
 | `openctrl does not type or press anything where commands are run.` | Terminals and consoles, if a coding agent asks for it. For a person, see [Terminals](../guide/safety.md#terminals) |
 

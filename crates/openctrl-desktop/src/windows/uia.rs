@@ -4,6 +4,7 @@
 
 use super::points::Area;
 use openctrl_core::screen::Trouble;
+use std::collections::HashMap;
 use std::time::Duration;
 use windows::Win32::Foundation::{
     E_ACCESSDENIED, E_NOTIMPL, HWND, POINT, RECT, RPC_E_DISCONNECTED,
@@ -125,6 +126,9 @@ pub struct Uia {
     alone: IUIAutomationCacheRequest,
     /// For an element and what is directly in it, which saves half of the questions.
     with_children: IUIAutomationCacheRequest,
+    /// For what has a value that is not empty, and for that value alone.
+    filled: IUIAutomationCondition,
+    value: IUIAutomationCacheRequest,
 }
 
 /// One thing in a window. Two are equal if they are the same thing for the app.
@@ -155,20 +159,29 @@ impl Uia {
             // Otherwise pressing a button could bring another window to the front.
             raw.SetAutoSetFocus(false)?;
             let raw: IUIAutomation = raw.cast()?;
-            let request = |scope: TreeScope| {
+            let request = |properties: &[UIA_PROPERTY_ID], scope: TreeScope| {
                 let request = raw.CreateCacheRequest()?;
-                for property in FIRST {
+                for &property in properties {
                     // Older versions of Windows 10 do not know the newest ones.
                     let _ = request.AddProperty(property);
                 }
                 request.SetTreeScope(scope)?;
                 Ok::<_, windows::core::Error>(request)
             };
+            let both = TreeScope(TreeScope_Element.0 | TreeScope_Children.0);
+            let is = |property, value: VARIANT| raw.CreatePropertyCondition(property, &value);
+            let empty = is(UIA_ValueValuePropertyId, "".into())?;
+            let has_value = is(UIA_IsValuePatternAvailablePropertyId, true.into())?;
             Ok(Uia {
                 everything: raw.CreateTrueCondition()?,
                 walker: raw.ControlViewWalker()?,
-                alone: request(TreeScope_Element)?,
-                with_children: request(TreeScope(TreeScope_Element.0 | TreeScope_Children.0))?,
+                alone: request(&FIRST, TreeScope_Element)?,
+                with_children: request(&FIRST, both)?,
+                filled: raw.CreateAndCondition(&has_value, &raw.CreateNotCondition(&empty)?)?,
+                value: request(
+                    &[UIA_RuntimeIdPropertyId, UIA_ValueValuePropertyId],
+                    TreeScope_Element,
+                )?,
                 raw,
             })
         }
@@ -233,6 +246,28 @@ impl Uia {
             Err(error) if error.code().is_ok() => Ok(Vec::new()),
             Err(error) => Err(error.into()),
         }
+    }
+
+    /// What stands in the cells of this sheet, by their numbers, without the empty ones. All with one question, because a sheet has a
+    /// thousand cells in view, and a question for each would take longer than a whole look may.
+    pub fn in_cells(&self, sheet: &Element) -> Result<HashMap<Vec<i32>, String>, Failed> {
+        // SAFETY: only asks.
+        let found = unsafe {
+            sheet
+                .raw
+                .FindAllBuildCache(TreeScope_Children, &self.filled, &self.value)
+        };
+        let found = match found {
+            Ok(found) => list_of(&found, false),
+            // Nothing is in any of them.
+            Err(error) if error.code().is_ok() => Vec::new(),
+            Err(error) => return Err(error.into()),
+        };
+        let value = |it: Element| {
+            let value = it.text(UIA_ValueValuePropertyId);
+            (it.id, value)
+        };
+        Ok(found.into_iter().map(value).collect())
     }
 
     /// The first one in it, or the next one after it. For lists that are too long to be asked for as a whole.

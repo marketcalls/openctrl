@@ -11,7 +11,7 @@ page](README.md). Paths begin at `crates/`, only `third-party/` lies beside it. 
 | [2](#2-spoken-words-appear-vanish-and-appear-again) | Spoken words appear, vanish and appear again | Cause proved, effect likely | Yes | [ ] The first kind is repaired with 1, to try in the app |
 | [3](#3-a-message-is-not-sent-in-a-chat-app) | A chat app can be searched, but no message goes out | To try | Yes | [ ] |
 | [4](#4-the-menu-of-a-code-editor-does-not-open-a-terminal) | A code editor opens no new terminal | Proved for the names, effect likely | Yes, system not known | [ ] Repaired, to try in the app |
-| [5](#5-cells-of-a-spreadsheet-app-can-be-neither-read-nor-filled) | Cells of a spreadsheet app can be neither read nor filled | Typing proved, reading likely |  | [ ] |
+| [5](#5-cells-of-a-spreadsheet-app-can-be-neither-read-nor-filled) | Cells of a spreadsheet app can be neither read nor filled | Both proved |  | [x] In one app, not yet by voice |
 | [6](#6-stop-the-music-and-continue-can-do-the-opposite) | "Stop the music" and "continue" can do the opposite | Proved, how often is open |  | [ ] Repaired, to try in the app |
 | [7](#7-an-entry-of-a-list-is-only-selected-and-not-opened) | An entry of a list is only selected, and openctrl says it is open | Order proved, effect to try |  | [ ] |
 | [8](#8-steps-are-left-out-after-a-look-at-the-settings) | Steps are left out after a look at the settings or the calculator | Cause proved, effect likely |  | [ ] Repaired, to try in the app |
@@ -102,6 +102,14 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
   The Mac knows cells (`in_sheet` in `mac/act.rs:1251`). The documentation says that this is missing.
 - **Repair:** entries with a name such as "B2" are cells with a value, and typing goes there as on the Mac: without waiting until
   the field shows it. Then change the rows about this in `docs/reference/steps.md` and `docs/guide/`.
+- **Done:** `openctrl-desktop/src/windows/sheet.rs` knows the cells, `choose_cell` in `windows/act/keyboard.rs` types into them. Tried on
+  the screen with one spreadsheet app and an empty sheet: numbers, a long text, a formula, over something old, deleting, and reading
+  all of it. The app itself was asked afterwards what is in its cells. A look took 0.3 to 0.6 seconds, also at a full sheet.
+- **What the app does wrong, for whoever changes this:**
+  - It answers that a cell has the focus as soon as it is asked for that, and the letters still go to the cell before. So a cell is
+    chosen (`SelectionItem`) and never gets the focus.
+  - It answers that a value was set, and even reads it back, but the sheet never gets it. So everything is typed.
+  - If another cell is chosen while one is open, it writes the name of the new one into the open one. So openctrl refuses that.
 
 ### 6. Stop the music and continue can do the opposite
 

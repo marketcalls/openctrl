@@ -4,8 +4,9 @@ use super::habits::{leave_out_frames, looks_like_an_address, up_to};
 use super::kind::{self, Part, Told, is, kind};
 use super::points::{Area, Scale};
 pub use super::reading::{LONGEST_READ, Limits, MOST_READ, READ, read_steadily};
+use super::sheet::{Sheet, sheets};
 use super::tree::{Node, called, is_usable, takes_text};
-use super::uia::{Element, Failed, Uia, decimal, text};
+use super::uia::{Element, Failed, Uia, decimal, flag, text};
 use super::{reading, system};
 use crate::seen::page::{beyond, goes_on};
 use crate::seen::words;
@@ -268,7 +269,61 @@ impl Reader<'_> {
         self.complete = false;
     }
 
+    /// The cells of a spreadsheet app come as the rows of a list, and without what is in them. If that cannot be learned, they stay
+    /// rows, in which nothing can be typed. Otherwise a full cell would look like an empty one.
+    fn fill_sheets(&mut self) {
+        for Sheet {
+            table,
+            cells,
+            headings,
+        } in sheets(&self.nodes)
+        {
+            let mut values = match self.uia.in_cells(&self.elements[table]) {
+                Ok(values) => values,
+                Err(failed) => {
+                    self.miss(failed);
+                    continue;
+                }
+            };
+            for &it in cells.iter().chain(&headings) {
+                let node = &mut self.nodes[it];
+                (node.role, node.part) = (Role::Cell, Part::Plain);
+                node.selected = node.value.take().is_some();
+                node.value = values.remove(self.elements[it].id());
+            }
+            self.merge_the_open_cell(&cells);
+        }
+    }
+
+    /// While a cell is filled in, there is a field in it, and a window without a name beside the sheet has the focus. For whoever
+    /// looks at it, both are the cell, with what is typed so far.
+    fn merge_the_open_cell(&mut self, cells: &[usize]) {
+        if cells.iter().any(|it| self.nodes[*it].focused) {
+            return;
+        }
+        // Only the cell that is chosen can be open.
+        let chosen = |it: usize| self.nodes[it].parent.filter(|it| self.nodes[*it].selected);
+        let has_focus = |it: usize| {
+            let answer = self.elements[it].now(UIA_HasKeyboardFocusPropertyId);
+            answer.is_ok_and(|it| flag(&it) == Some(true))
+        };
+        let mut inside = (0..self.nodes.len()).filter_map(|it| Some((it, chosen(it)?)));
+        let Some((field, cell)) = inside.find(|it| has_focus(it.0)) else {
+            return;
+        };
+        let typed = self.elements[field].content(LONGEST).ok();
+        self.nodes[field] = Node {
+            parent: Some(cell),
+            ..Node::default()
+        };
+        self.nodes.iter_mut().for_each(|it| it.focused = false);
+        let cell = &mut self.nodes[cell];
+        cell.focused = true;
+        cell.value = typed.or(cell.value.take());
+    }
+
     fn finish(mut self) -> Reading {
+        self.fill_sheets();
         self.frames.retain(|it| *it < self.nodes.len());
         leave_out_frames(&mut self.nodes, &self.frames);
         let mut read = Reading {

@@ -20,7 +20,7 @@ use super::post::on_keyboard;
 use super::read::{Limits, Reading, Roots, is_secret, read};
 use super::same::{Listed, Meant, meant, meant_to_end};
 use super::selected::{name, selected};
-use super::tree::{Node, above, control, is_usable, takes_text};
+use super::tree::{Node, above, control, is_in_sheet, is_usable, takes_text};
 use super::uia::{ABOVE_US, ANSWER, Element, Failed, number};
 use super::window::that_moves;
 use super::{known, system};
@@ -129,6 +129,8 @@ pub struct Found {
     pub view: Option<Place>,
     /// It is on a web page.
     pub on_page: bool,
+    /// It is a cell of a sheet to calculate in, so it takes text.
+    pub in_sheet: bool,
     /// What is in the field at this moment.
     pub content: Option<String>,
     /// For a command in a menu: where the focus is, because that is what it applies to.
@@ -493,6 +495,7 @@ impl Desk {
         found.element = Some(read.elements[index].clone());
         found.view = Some(scrolled_part(&read.nodes, front.window.place));
         found.on_page = pages_around(&read.nodes, index).next().is_some();
+        found.in_sheet = is_in_sheet(&read.nodes, index);
         found.content = read.nodes[index].value.clone();
         self.fill(&mut found, front, &read, index)?;
         if let Some(drop) = drop {
@@ -825,6 +828,7 @@ fn without_window(action: &Action, aim: Aim, app: Running) -> Found {
         said: Vec::new(),
         view: None,
         on_page: false,
+        in_sheet: false,
         content: None,
         focus: None,
         at: Instant::now(),

@@ -397,13 +397,19 @@ pub fn is_in_sheet(nodes: &[Node], index: usize) -> bool {
     let Some((column, line)) = place(index) else {
         return false;
     };
-    let row = above(nodes, index).find(|it| nodes[*it].part == Part::Row);
+    let row = above(nodes, index).find(|it| nodes[*it].part == Part::Row || is_flat(&nodes[*it]));
     let is_on_page = || above(nodes, index).any(|it| nodes[it].part == Part::Page);
     let Some(row) = row.filter(|_| !is_on_page()) else {
         return false;
     };
-    let mut others = (row + 1..nodes[row].end).filter_map(place);
-    others.any(|other| other.1 == line && other.0 != column)
+    // Mostly the next one is in the same line.
+    let mut others = (index + 1..nodes[row].end).chain(row + 1..index);
+    others.any(|it| place(it).is_some_and(|other| other.1 == line && other.0 != column))
+}
+
+/// On Windows, the cells of a sheet lie in it directly, without a row around each line.
+fn is_flat(sheet: &Node) -> bool {
+    cfg!(target_os = "windows") && sheet.role == Role::Table
 }
 
 /// The column and the line of "B2".
@@ -593,6 +599,7 @@ pub mod tests {
                 "entry" => (Role::Group, Part::Row),
                 "cell" => (Role::Cell, Part::Plain),
                 "list" => (Role::List, Part::Plain),
+                "table" => (Role::Table, Part::Plain),
                 "group" => (Role::Group, Part::Plain),
                 "image" => (Role::Image, Part::Plain),
                 other => panic!("no kind {other}"),
@@ -922,6 +929,22 @@ group
         let chosen = choose(&tree(&SHEET.replace("B2", "B2*")), 2).0;
         assert_eq!(chosen[0].1.name, "B2");
         assert!(chosen.iter().all(|it| it.1.row.is_none()));
+    }
+
+    #[cfg(target_os = "windows")]
+    #[test]
+    fn the_cells_of_a_sheet_without_rows_are_listed_one_by_one() {
+        let sheet = "
+group
+  table Grid
+    cell A1=Name
+    cell B1=Price
+    cell A2
+    cell B2*
+  button Bold";
+        assert_eq!(chosen(sheet, 150), ["B2", "Bold", "A1", "B1", "Grid", "A2"]);
+        let alone = tree("group\n  table Files\n    cell Q3\n    cell Q4");
+        assert!(!is_in_sheet(&alone, at(&alone, "Q3")));
     }
 
     /// Letters are commands in such a list.

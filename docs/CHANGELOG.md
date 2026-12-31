@@ -9,6 +9,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **On Windows, a song no longer gives commands in its quiet moments.** openctrl now listens to every program on every speaker, and
   knows for up to 3 seconds after the last sound that something plays. Before, it only measured the standard speaker at one instant.
 - **"Pause the music" on Windows pauses what plays.** Before, it pressed a key that could start another player instead.
+- **On Windows, openctrl reads and fills the cells of a spreadsheet app,** as it does on a Mac. Before, it saw only the names of the
+  cells and could not type there.
 - **"Open a new terminal" in a code editor finds the command on Windows, too,** also if the editor writes the shortcut behind the
   name.
 - **On Windows, nothing is left out any more because openctrl looked at the settings or the calculator.** What stands there comes from

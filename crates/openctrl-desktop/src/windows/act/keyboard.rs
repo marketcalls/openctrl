@@ -16,7 +16,7 @@ use super::super::tree::takes_text;
 use super::super::uia::{Element, Failed, flag};
 use super::super::watch::{Watch, listen};
 use super::field::{Chosen, Selected, content, is_at_end, is_whole, select, select_words};
-use super::{BUSY, Done, SIGN, after_sending, is_same_text, nobody_holds, wait_until};
+use super::{BUSY, Done, SIGN, after_sending, is_same_text, nobody_holds, sent, wait_until, ways};
 use crate::seen::focus::no_focus;
 use crate::seen::terminal;
 use crate::seen::typed::{NOT_SELECTED, ONLY_IN_FIELDS, holds, is_code};
@@ -31,6 +31,8 @@ use windows::Win32::UI::Accessibility::*;
 use windows::core::BSTR;
 
 const BACKSPACE: u16 = 0x08;
+const NOT_FINISHED: &str = "Something else in this window has the keyboard, perhaps a cell that is not finished yet. Press return or \
+    escape there first, and then go on with this cell.";
 /// An app that is slow, such as an editor on a page, pastes a long text in this time.
 const PASTES: Duration = Duration::from_secs(2);
 
@@ -145,6 +147,9 @@ impl Desk {
         if focus == *element || self.uia.is_inside(&focus, element) {
             return Ok(());
         }
+        if found.in_sheet && self.is_filled_in(element) {
+            return Ok(());
+        }
         let is_nowhere = Some(&focus) == found.root.as_ref();
         if anywhere && is_nowhere {
             return Ok(());
@@ -168,6 +173,9 @@ impl Desk {
         anywhere: bool,
         signal: &Signal,
     ) -> Result<bool, Trouble> {
+        if found.in_sheet {
+            return self.choose_cell(found, signal);
+        }
         let first = self.has_keys(found, anywhere);
         if !matches!(first, Err(Trouble::LostFocus(_))) {
             return first.map(|()| false);
@@ -193,6 +201,45 @@ impl Desk {
             }
             keys => keys.map(|()| true),
         }
+    }
+
+    /// The same for a cell of a spreadsheet app, which gets chosen and never the focus: as soon as such an app is asked for that, it
+    /// says that this cell has it, and the letters still go to the one that was chosen before.
+    fn choose_cell(&self, found: &Found, signal: &Signal) -> Result<bool, Trouble> {
+        let element = found.element()?;
+        let takes_keys = || {
+            self.has_keys(found, false)?;
+            let is_chosen = element.now(UIA_SelectionItemIsSelectedPropertyId)?;
+            Ok(flag(&is_chosen) == Some(true))
+        };
+        match takes_keys() {
+            Ok(true) => return Ok(false),
+            Ok(false) | Err(Trouble::LostFocus(_)) => {}
+            Err(trouble) => return Err(trouble),
+        }
+        // Only from one cell to the next. While another one is filled in, the app would write the name of this one into it.
+        let sheet = self.uia.parent(element).ok_or(Trouble::Gone)?;
+        let from = self.uia.focus().ok().and_then(|it| self.uia.parent(&it));
+        if from != Some(sheet) {
+            return Err(Trouble::Failed(NOT_FINISHED.into()));
+        }
+        let choose = ways::select(element)?;
+        found.ready(signal)?;
+        after_sending(sent(choose()), found.window()?)?;
+        match wait_until(SIGN, || takes_keys() == Ok(true)) {
+            true => Ok(true),
+            false => Err(no_focus(&found.control()?.name, "")),
+        }
+    }
+
+    /// While a cell is filled in, a window without a name beside the sheet has the focus, and only a field inside the cell says that
+    /// the letters go there.
+    fn is_filled_in(&self, cell: &Element) -> bool {
+        let has_it = |it: &Element| {
+            let answer = it.now(UIA_HasKeyboardFocusPropertyId);
+            answer.is_ok_and(|it| flag(&it) == Some(true))
+        };
+        self.uia.inside(cell).is_ok_and(|it| it.iter().any(has_it))
     }
 
     /// The same, but whatever is typed next adds to what is in the field. Many fields select all of their text when they get
@@ -466,11 +513,17 @@ impl Desk {
     pub fn type_text(&mut self, found: &Found, text: &str, signal: &Signal) -> Done {
         let element = found.element()?;
         let role = found.control()?.role;
-        if !takes_text(role) {
+        if !takes_text(role) && !found.in_sheet {
             return Err(Trouble::Failed("This control takes no text.".into()));
         }
         let pieces = pieces(text);
         if pieces.is_empty() {
+            return Ok(None);
+        }
+        if found.in_sheet {
+            // It shows the text only after Return, and nobody can wait for that. The next look tells what came of it.
+            self.take_focus(found, false, signal)?;
+            self.send_text(found, &pieces, None, "", signal)?;
             return Ok(None);
         }
         self.take_focus_at_end(found, false, signal)?;

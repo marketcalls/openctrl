@@ -218,7 +218,7 @@ is wrong or empty, too.
 | `list` | List, outline | List, tree |
 | `row` | Row, and what lies directly in a list or a table | List item, tree item, data item |
 | `table` | Table, grid | Table, data grid, calendar |
-| `cell` | Cell | The head of a column. Other cells come as `row` or `text` |
+| `cell` | Cell | The head of a column, and the cells of a sheet. Other cells come as `row` or `text` |
 | `heading` | Heading | Text that is marked as a heading |
 | `dialog` | Sheet, popover, dialog, alert | Dialog |
 | `group` | Group, window, scroll area, split group, tab group, radio group, menu, toolbar, page, form | Group, pane, window, tab bar, menu bar, status bar, title bar, menu, toolbar, page |
