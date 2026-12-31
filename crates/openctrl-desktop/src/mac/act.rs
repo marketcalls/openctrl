@@ -6,7 +6,7 @@ use super::dates;
 use super::files::FILE_MANAGER;
 use super::find::{Aim, Found, is_inside, switched_off, unknown_keyboard};
 use super::input::{self, Button, Event, Input, half_done, held, key, typing};
-use super::keys::{Piece, code, pieces, plain};
+use super::keys::{Piece, code, pieces, plain, position};
 use super::kind::Part;
 use super::page::overlap;
 use super::pixels::same_around;
@@ -1310,7 +1310,7 @@ fn type_text(found: &Found, text: &str, watch: Option<&Watch>, signal: &Signal) 
 
 fn press_keys(found: &Found, keys: &Keys, watch: Option<&Watch>, signal: &Signal) -> Done {
     let layout = layout::current().ok_or_else(unknown_keyboard)?;
-    let (code, needs_shift) = code(&keys.key, &layout)
+    let (code, needs_shift) = position(keys, &layout)
         .ok_or_else(|| Trouble::Failed("This keyboard does not have this key.".into()))?;
     if matches!(
         keys.key.to_lowercase().as_str(),

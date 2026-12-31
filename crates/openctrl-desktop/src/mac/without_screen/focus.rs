@@ -191,3 +191,22 @@ fn a_task_does_not_pause_in_the_middle_of_a_password() {
     assert_eq!(desk.run(&look, password), Ok(None));
     assert!(types.get());
 }
+
+/// As a chat app has it: called a text, says nothing about what is in it, and nothing can be put into it directly. It has the focus
+/// already, because it was pressed.
+#[test]
+fn a_search_field_that_calls_itself_a_text_takes_what_is_typed() {
+    for write in [Action::Type, Action::SetValue] {
+        let (mut desk, drawn) = Desk::new("AXStaticText Search");
+        fake::set(&drawn[0], "AXSubrole", fake::text("AXSearchField"));
+        let look = desk.look();
+        assert_eq!(look.controls[0].role, Role::TextField);
+        let result = desk.run(&look, write(id(&look, "Search"), "Kim".into()));
+        assert_eq!(result, Ok(None));
+        assert!(
+            desk.sent().iter().any(|it| it.contains("typed")),
+            "{:?}",
+            desk.sent()
+        );
+    }
+}

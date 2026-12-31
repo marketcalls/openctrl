@@ -49,7 +49,8 @@ wrong key could delete or send something, so openctrl does not guess.
 - To the control of the step. openctrl gives it the focus first and checks it again right before the key.
 - `return`, `tab` and `escape` also work if nothing has the focus, such as `escape` for an open menu.
 - If the control cannot have the focus: `“Save” cannot have the keyboard. “Message” has it. Name that one instead.`
-- `This keyboard does not have this key.` means that the layout in use has no such character. Use a menu or a button.
+- `This keyboard does not have this key.` means that the layout in use has no such character. Use a menu or a button. On a Mac some
+  layouts give a character only in shortcuts, and there it works.
 
 ### `key` or `type`
 

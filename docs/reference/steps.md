@@ -514,7 +514,8 @@ Chooses from the menu bar.
 - **On a Mac** nearly everything that an app can do is there, also if the look does not show it. The first menu is called `Apple`.
 - **On Windows** few apps have a menu bar. Classic ones are read as a whole. Newer apps draw their menus themselves, and then only
   the names in the bar are known until one is open.
-- Upper and lower case do not matter, and neither do the dots at the end of a name.
+- Upper and lower case do not matter, and neither do the dots at the end of a name. On a Mac some apps write a shortcut behind it,
+  such as `[⌘K]`. That does not matter either.
 
 | Fails with | |
 |---|---|

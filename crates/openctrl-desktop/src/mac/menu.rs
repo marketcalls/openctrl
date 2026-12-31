@@ -92,7 +92,7 @@ fn item(element: Element, answers: Vec<Answer>, path: &[String]) -> Item {
     let mut take = || answers.next()?.ok();
     let title = take().and_then(Value::text).unwrap_or_default();
     let mut path = path.to_vec();
-    path.push(tidy(&title, LONGEST));
+    path.push(without_keys(&tidy(&title, LONGEST)).into());
     let shortcut = Shortcut {
         character: take().and_then(Value::text).unwrap_or_default(),
         code: take().and_then(Value::number).map(|it| it as u16),
@@ -253,10 +253,20 @@ fn only(
 /// The dots at the end only say that a question follows, and nobody can hear or type them reliably.
 fn is_called(title: &str, name: &str) -> bool {
     let plain = |text: &str| {
-        let text = tidy(text, LONGEST).to_lowercase();
+        let text = without_keys(&tidy(text, LONGEST)).to_lowercase();
         text.trim_end_matches(['.', '\u{2026}', ' ']).to_string()
     };
     !name.trim().is_empty() && plain(title) == plain(name)
+}
+
+/// Where a menu cannot show the shortcut itself, some apps write it behind the name, such as "New Terminal [⌃⇧₹]".
+fn without_keys(title: &str) -> &str {
+    let parts = title.strip_suffix(']').and_then(|it| it.rsplit_once(" ["));
+    let are_keys = |keys: &str| keys.starts_with(['\u{2303}', '\u{2325}', '\u{21e7}', '\u{2318}']);
+    match parts {
+        Some((name, keys)) if are_keys(keys) && !name.trim().is_empty() => name.trim_end(),
+        _ => title,
+    }
 }
 
 /// Whether these names in the menu bar are English ones. One alone proves nothing: other languages say "File" or "Help" too.

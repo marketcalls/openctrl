@@ -15,6 +15,11 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   command or to the coding agent that you use there. It also opens one by itself if a command does your request best. What
   deletes, publishes or ends something happens only if you asked for it, and passwords stay yours. You can speak into a terminal,
   too. See [Terminals](guide/safety.md#terminals).
+- **Searching in a chat app on a Mac works** where the app calls its search field only a text. Before, openctrl saw the field and
+  refused to type into it.
+- **"Open a new terminal" in a code editor** works on a Mac with every keyboard. Some apps write the shortcut behind the name in
+  their menu, and openctrl then did not find the command. It also finds signs that a keyboard gives only for shortcuts, such as the
+  one beside 1 on an Indian keyboard.
 - **"Play a popular Tamil song"** opens a video site and plays one, also if you were on a website before and name no site.
 - **Everyday requests get further.** 1,000 of them were tried on a pretend computer, and what went wrong most often is repaired
   first. openctrl no longer holds back a search in a shop, on a map or on a travel site, or a command that only looks, because it
