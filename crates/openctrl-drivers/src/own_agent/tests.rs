@@ -241,6 +241,7 @@ fn a_reply_without_an_end_or_without_steps_is_no_answer() {
             (vec!["  "], true),
             (vec![r#"{"steps":[]}"#], true),
             (vec![r#"{"do":"done","text":"Saved."}"#], true),
+            (vec!["Saved.</parameter></invoke>"], true),
         ] {
             let (_, end) = ask(&agent(kind, &pieces));
             let right = match useless {

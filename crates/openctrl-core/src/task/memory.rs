@@ -89,6 +89,9 @@ pub struct Rest {
     pub(super) announced: bool,
     /// The AI has heard that its answer ended with a wish for a yes, and that nobody saw it.
     pub(super) wished: bool,
+    /// The question that the person did not answer, and whether the AI has asked something since.
+    pub(super) unanswered: String,
+    pub(super) asks_again: bool,
     /// Why the last step was left out, for a person who wants no questions. They hear it at the end.
     pub(super) left_out: Option<String>,
     /// The number of what was on the clipboard before the step under way, if that step copies.
@@ -295,6 +298,8 @@ impl Rest {
             waited: 0,
             announced: false,
             wished: false,
+            unanswered: String::new(),
+            asks_again: false,
             left_out: None,
             copied_before: None,
             must_be_read: false,

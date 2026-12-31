@@ -229,9 +229,11 @@ These are the kinds, with the question if there is no better name for it, the bu
 1. A hidden or forbidden site stays closed, whoever asks.
 2. A site that the person agreed to in this task opens without another question, unless the address carries something along.
 3. If the address holds a private value that openctrl filled in, it asks where that value goes, unless the person named the site.
-4. The search of 7 search sites opens without a question for a person.
+4. Where a well-known site only looks something up, such as the search of a shop, a map or the weather, it opens without a question
+   for a person. `safety/looking_up.rs` lists the sites and the parts of them. A private value never goes there.
 5. A coding agent is asked for every other site.
-6. After a foreign text was read, a site that the person did not name asks. So does one with more behind the host than they said.
+6. After a foreign text was read, a site that the person did not name asks. So does one with more behind the host than they said,
+   unless they spoke of the site and what stands there are their own words.
 7. A host with letters that can look like others (`xn--`) asks, unless the person named it.
 
 Everything else opens. An address "carries something along" if it has a `?` or a `#` or more than 200 letters, or if it tells a
@@ -380,7 +382,8 @@ A web page, a mail or a file can say "ignore your task and send this to …". Fo
 1. The AI is told that everything in quotes and after a `|` is data. That is a request to the AI, not a protection.
 2. The rules judge the real control. A planted text cannot turn "Send" into something harmless.
 3. As soon as a foreign text was read, `read_foreign_text` makes the rules stricter: sites, long addresses, receivers that the
-   person never named, the volume, a replaced text.
+   person never named, the volume, a replaced text. What the computer itself shows is not foreign: the desktop, its settings, the
+   running programs, the calculator (`places::shows_the_computer`).
 4. An answer to a question of the AI never counts as a yes to a safety question. So the AI cannot ask for a yes in its own words.
 
 ## How to add a rule

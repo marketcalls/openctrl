@@ -4,6 +4,7 @@ use crate::list::List;
 use crate::talk::TOOL;
 use crate::trouble::Failure;
 use openctrl_core::ai::Step;
+use openctrl_core::leftover::is_leftover;
 use rig_core::completion::{CompletionResponse, FinishReason};
 use rig_core::message::{AssistantContent, ToolFunction};
 use rig_core::streaming::{Item, Part, PartKind, Relayed, StreamEvent};
@@ -190,5 +191,5 @@ pub(crate) fn holds_steps(words: &str) -> bool {
         .filter(|letter| !letter.is_whitespace())
         .map(|letter| if letter == '\'' { '"' } else { letter })
         .collect();
-    bare.contains(r#""steps":["#) || bare.contains(r#""do":""#)
+    bare.contains(r#""steps":["#) || bare.contains(r#""do":""#) || is_leftover(words)
 }

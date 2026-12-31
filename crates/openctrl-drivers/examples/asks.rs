@@ -3,8 +3,12 @@
 //! `cargo run -p openctrl-drivers --example asks -- COMPUTER REQUESTS [AGENT MODEL TURNS]`
 //!
 //! COMPUTER is a file with one JSON object: the system, its apps, and what they and some sites show. REQUESTS has one JSON object
-//! in each line, with an `id` and `words`, and perhaps the `scene` in front and what they said `before`. Without an agent it says only what openctrl does without any AI. With one, the agent
-//! gets the rest, and is asked at most TURNS times for each. One line of JSON comes out for each request.
+//! in each line, with an `id` and `words`, and perhaps the `scene` in front and what they said `before`. Without an agent it says
+//! only what openctrl does without any AI. With one, the agent gets the rest, and is asked at most TURNS times for each. One line of
+//! JSON comes out for each request.
+//!
+//! In a scene, `{words}` stands for what was searched for. What the pretend computer cannot really do, it only says it did. So this
+//! shows whether the steps are the right ones, not whether they work.
 
 use openctrl_core::action::Action;
 use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
@@ -14,6 +18,7 @@ use openctrl_core::screen::{
     Trouble, Window, WindowId,
 };
 use openctrl_core::task::{Budget, Computer, Consent, Earlier, End, Person, Rest, System, Worker};
+use openctrl_core::touch::Touch;
 use openctrl_core::{
     App, Meaning, Scene, Wish, about_itself, asks_for_the_browser, meant, short, touch,
 };
@@ -47,19 +52,20 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     for line in std::fs::read_to_string(requests)?.lines() {
         let request: Value = serde_json::from_str(line)?;
         let wish = Wish::from(text(&request["words"]));
-        let mut found = json!({ "id": request["id"], "at_once": without_ai(&wish, &computer) });
+        let scene = request["scene"].as_str();
+        let shown = Pretend::new(&computer, scene);
+        let mut found = json!({ "id": request["id"], "at_once": without_ai(&wish, &shown) });
         if found["at_once"].is_null()
             && let Some((kind, program, model, turns)) = &agent
         {
             let ai = OwnAgent::new(*kind, program, Path::new(&folder), model);
-            let scene = request["scene"].as_str();
             let before = request["before"].as_str().map(|before| Earlier {
                 wish: Wish::from(before),
                 end: End::Done("That is done.".into()),
                 ago: Duration::from_secs(20),
             });
             let before = before.into_iter().collect();
-            found["ai"] = with_ai(&wish, before, &ai, *turns, Pretend::new(&computer, scene));
+            found["ai"] = with_ai(&wish, before, &ai, *turns, shown);
         }
         println!("{found}");
     }
@@ -71,8 +77,8 @@ fn text(value: &Value) -> &str {
 }
 
 /// Nothing if only an AI can do it.
-fn without_ai(wish: &Wish, computer: &Value) -> Value {
-    let list = computer["apps"].as_array().into_iter().flatten();
+fn without_ai(wish: &Wish, shown: &Pretend) -> Value {
+    let list = shown.computer["apps"].as_array().into_iter().flatten();
     let apps: Vec<_> = list
         .map(|app| App {
             name: text(&app[0]).into(),
@@ -99,6 +105,10 @@ fn without_ai(wish: &Wish, computer: &Value) -> Value {
     }
     match meant(wish, &apps) {
         Meaning::Unknown => Value::Null,
+        // If nothing on the screen has this name, the AI gets the words.
+        Meaning::Touch(Touch::Named(name, _) | Touch::Chosen { name, .. }) if !shown.has(&name) => {
+            Value::Null
+        }
         Meaning::Open(app) => format!("Open {}", app.name).into(),
         Meaning::Visit(address) => format!("Visit {}", address.as_str()).into(),
         meaning => format!("{meaning:?}").into(),
@@ -306,6 +316,11 @@ impl Pretend {
         let key = scenes.keys().filter(fits).max_by_key(|key| key.len());
         let empty = json!({ "controls": [["Text", "Loading is finished. This page has nothing else for this test."]] });
         let scene = key.map_or(&empty, |key| &scenes[key]);
+        let words = to.split_once("search_query=").or(to.split_once("q="));
+        let words = words.map(|(_, words)| words.split('&').next().unwrap_or_default());
+        let words = words.unwrap_or("Popular songs").replace('+', " ");
+        let words = percent_decoded(&words);
+        let filled = |text: &str| text.replace("{words}", &words);
         let browser = text(&self.computer["browser"]).to_owned();
         let name = match (scene["app"].as_str(), is_address) {
             (Some(name), _) => name.to_owned(),
@@ -323,7 +338,7 @@ impl Pretend {
         self.front = Window {
             id: WindowId(self.number),
             app: self.app(&name).unwrap_or_default(),
-            title: scene["title"].as_str().unwrap_or(&name).to_owned(),
+            title: filled(scene["title"].as_str().unwrap_or(&name)),
             place,
             address: (name == browser).then(|| Ok(address.unwrap_or("about:blank").to_owned())),
             ..Window::default()
@@ -335,8 +350,8 @@ impl Pretend {
             all.push(Control {
                 id: ControlId(self.number as u32 * 1000 + at as u32),
                 role: role(text(&control[0])),
-                name: text(&control[1]).into(),
-                value: control[2].as_str().map(Into::into),
+                name: filled(text(&control[1])),
+                value: control[2].as_str().map(filled),
                 enabled: true,
                 focused: control[4].as_bool().unwrap_or(false),
                 place: Place {
@@ -355,6 +370,75 @@ impl Pretend {
     fn at(&self, id: ControlId) -> Option<usize> {
         self.controls.iter().position(|control| control.id == id)
     }
+
+    /// The windows behind the one in front, each with the name of its app.
+    fn others(&self) -> Vec<Window> {
+        let open = self.computer["open"].as_array().into_iter().flatten();
+        let open = open.map(text).filter(|name| *name != self.front.app.name);
+        let window = |(at, name)| Window {
+            id: WindowId(900 + at as u64),
+            app: self.app(name).unwrap_or_default(),
+            title: text(&self.computer["scenes"][name]["title"]).into(),
+            place: self.front.place,
+            ..Window::default()
+        };
+        open.enumerate().map(window).collect()
+    }
+
+    fn has(&self, name: &str) -> bool {
+        let mut controls = self.controls.iter();
+        controls.any(|control| control.name.eq_ignore_ascii_case(name))
+    }
+
+    /// With what stands in the search field, or with an address in the one of a browser.
+    fn leads_to(&self, at: usize) -> Option<String> {
+        let searched = |it: &&Control| it.role == Role::TextField && it.value.is_some();
+        let field = self.controls.iter().find(searched);
+        let value = field.and_then(|it| it.value.clone()).unwrap_or_default();
+        if self.controls[at].name.starts_with("Address") {
+            let is_address = value.contains('.') && !value.contains(' ');
+            return Some(match value.contains("://") {
+                true => value,
+                false if is_address => format!("https://{value}"),
+                false => format!("https://www.google.com/search?q={value}"),
+            });
+        }
+        Some(self.leads[at].clone()?.replace("{words}", &value))
+    }
+
+    /// For what this computer cannot really do.
+    fn says(&mut self, what: String) {
+        let id = self.number as u32 * 1000 + self.controls.len() as u32;
+        self.controls.push(Control {
+            id: ControlId(id),
+            role: Role::Text,
+            name: what,
+            enabled: true,
+            place: self.front.place,
+            ..Control::default()
+        });
+        self.leads.push(None);
+    }
+}
+
+fn percent_decoded(text: &str) -> String {
+    let mut bytes = Vec::new();
+    let mut rest = text.as_bytes();
+    while let [first, after @ ..] = rest {
+        let hex = after.get(..2).and_then(|hex| std::str::from_utf8(hex).ok());
+        let byte = hex.and_then(|hex| u8::from_str_radix(hex, 16).ok());
+        match (first, byte) {
+            (b'%', Some(byte)) => {
+                bytes.push(byte);
+                rest = &after[2..];
+            }
+            _ => {
+                bytes.push(*first);
+                rest = after;
+            }
+        }
+    }
+    String::from_utf8_lossy(&bytes).into_owned()
 }
 
 fn role(name: &str) -> Role {
@@ -405,6 +489,7 @@ impl Desktop for Pretend {
             number: self.number,
             front: self.front.app.clone(),
             window: Some(self.front.clone()),
+            others: self.others(),
             controls: self.controls.clone(),
             ..Look::default()
         })
@@ -457,6 +542,12 @@ impl Desktop for Pretend {
         match (action, at) {
             (Action::OpenApp(name), _) => self.goes_to(name),
             (Action::OpenUrl(address), _) => self.goes_to(address.as_str()),
+            (Action::FocusWindow(id), _) => {
+                let to = self.others().into_iter().find(|window| window.id == *id);
+                if let Some(window) = to {
+                    self.goes_to(&window.app.name);
+                }
+            }
             (Action::SetValue(_, text), Some(at)) => self.controls[at].value = Some(text.clone()),
             (Action::Type(_, text), Some(at)) => {
                 let value = self.controls[at].value.get_or_insert_default();
@@ -467,15 +558,33 @@ impl Desktop for Pretend {
                 return Ok(Some(control.value.clone().unwrap_or(control.name.clone())));
             }
             (Action::Press(_) | Action::DoubleClick(_), Some(at)) => {
-                if let Some(to) = self.leads[at].clone() {
-                    self.goes_to(&to);
+                match self.leads_to(at).filter(|_| self.leads[at].is_some()) {
+                    Some(to) => self.goes_to(&to),
+                    None => self.says(format!("{}: done", self.controls[at].name)),
                 }
             }
             (Action::Key(_, keys), Some(at)) if keys.key == "return" => {
-                if let Some(to) = self.leads[at].clone() {
-                    self.goes_to(&to);
+                let value = self.controls[at].value.clone().unwrap_or_default();
+                match self.leads_to(at) {
+                    Some(to) => self.goes_to(&to),
+                    None if self.front.app.name == "Terminal" => {
+                        let after = "(This pretend computer does not show what the command says.)";
+                        self.controls[at].value = Some(format!("{value}\n{after}\nsam@mac ~ % "));
+                    }
+                    None => self.says("Return: done".into()),
                 }
             }
+            (Action::Key(_, keys), _) => {
+                let held = [
+                    (keys.main, "Command "),
+                    (keys.shift, "Shift "),
+                    (keys.alt, "Option "),
+                ];
+                let held = held.into_iter().filter(|(is_held, _)| *is_held);
+                let held: String = held.map(|(_, name)| name).collect();
+                self.says(format!("{held}{}: done", keys.key));
+            }
+            (Action::Menu(names), _) => self.says(format!("{}: done", names.join(", "))),
             _ => {}
         }
         Ok(None)

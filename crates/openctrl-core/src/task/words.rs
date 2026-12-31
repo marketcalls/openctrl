@@ -216,6 +216,19 @@ pub(super) fn asks(said: &str) -> bool {
         .any(|it| is_question(it))
 }
 
+/// Whether the last words of a task only say that the answer before them was given, such as "Told the time.". One short sentence,
+/// which asks nothing and does not say that something is missing.
+pub(super) fn only_closes(last: &str, answer: &str) -> bool {
+    const MISSING: &str = "not no nothing nobody without cannot cant couldnt didnt wasnt isnt but except only failed wrong still";
+    let all = plain_words(last);
+    let is_missing = |word: &String| MISSING.split(' ').any(|it| it == word);
+    all.len() <= 10
+        && last.trim().chars().count() <= answer.trim().chars().count()
+        && sentences(last.trim()).len() == 1
+        && !asks(last)
+        && !all.iter().any(is_missing)
+}
+
 const CLOSES: [char; 8] = ['"', '\'', '”', '’', '»', ')', ']', '*'];
 
 /// Each with what stands behind it. "31.5" and the name of a site stay in one piece.

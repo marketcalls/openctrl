@@ -7,6 +7,7 @@ use crate::Address;
 use crate::action::{Action, Click, Dial, Direction, Position};
 use crate::ai::{Step, Until};
 use crate::drawing::{Drawing, Words};
+use crate::leftover::is_leftover;
 use crate::projects::{At, Work};
 use crate::screen::{ControlId, WindowId};
 use serde::de::{Error, MapAccess, Visitor};
@@ -407,6 +408,9 @@ fn why(number: u64, json: &str) -> String {
         "key" => ABOUT_KEYS,
         "draw" => LINES_AGAIN,
         "show" => sketch::AGAIN,
+        "say" | "ask" | "done" => {
+            "Its text has to be only what the person is to read, without marks of a program."
+        }
         _ => "One of its values is empty, not allowed, or not of the right kind.",
     };
     hint.into()
@@ -453,7 +457,7 @@ fn meaning(mut parts: Parts) -> Option<Step> {
         "keep" => Step::Keep,
         "show" => Step::Show(sketch::read(&mut parts)?),
         "ask" => {
-            let question = parts.words("question")?;
+            let question = parts.for_the_person("question")?;
             let choices = match parts.0.get("choices") {
                 Some(choices) if choices != &json!([]) => parts.list("choices")?,
                 _ => vec![],
@@ -462,13 +466,13 @@ fn meaning(mut parts: Parts) -> Option<Step> {
             Step::Ask(question, choices)
         }
         "say" => {
-            let text = parts.words("text")?;
+            let text = parts.for_the_person("text")?;
             match parts.has("control") {
                 true => Step::Point(parts.control("control")?, text),
                 false => Step::Say(text),
             }
         }
-        "done" => Step::Done(parts.words("text")?),
+        "done" => Step::Done(parts.for_the_person("text")?),
         "write_file" | "change_file" | "read_file" | "list_files" | "open_project"
         | "save_picture" => Step::Project(work(&name, &mut parts)?),
         _ => Step::Do(action(&name, &mut parts)?),
@@ -734,6 +738,11 @@ impl Parts {
 
     fn words(&mut self, name: &str) -> Option<String> {
         self.text(name).filter(|text| !text.trim().is_empty())
+    }
+
+    /// What they read or hear.
+    fn for_the_person(&mut self, name: &str) -> Option<String> {
+        self.words(name).filter(|text| !is_leftover(text))
     }
 
     fn whole(&mut self, name: &str) -> Option<u64> {
@@ -1800,5 +1809,22 @@ mod tests {
         assert_eq!(read(3, third), Some(Step::Look));
         assert_eq!(read(2, third), None);
         assert_eq!(read(4, third), None);
+    }
+
+    /// An AI sometimes writes the marks of its call into the text, or a name for what it wanted to fill in later.
+    #[test]
+    fn nobody_reads_or_hears_what_was_meant_for_a_program() {
+        for step in [
+            r#"{"n":1,"do":"done","text":"_placeholder"}"#,
+            r#"{"n":1,"do":"say","text":"It is ten.</parameter>\n</invoke>"}"#,
+            r#"{"n":1,"do":"ask","question":"<parameter name=\"n\">1</parameter>"}"#,
+        ] {
+            assert_eq!(read(1, step), None, "{step}");
+            let why = what_is_wrong(1, step);
+            assert!(why.contains("only what the person is to read"), "{why}");
+        }
+        // What is typed can be about such marks.
+        let typed = r#"{"n":1,"do":"type","control":7,"text":"</invoke>"}"#;
+        assert!(read(1, typed).is_some());
     }
 }

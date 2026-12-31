@@ -51,3 +51,57 @@ fn a_text_that_was_read_chooses_no_video() {
         assert!(!happens(&case), "{address}");
     }
 }
+
+/// The address with the same words may be opened there, so the field may take them, too.
+#[test]
+fn the_search_field_of_a_search_site_takes_the_words() {
+    let words = "puneeth rajkumar haadu haaku";
+    let text = "puneeth rajkumar kannada songs";
+    let there = |case: Case, site: &str| {
+        let case = case.on(site).said(words);
+        case.after_reading_in("mail.example.com")
+    };
+    for site in [
+        SITE,
+        "https://www.google.com/search?q=kannada+songs",
+        "https://www.youtube.com/",
+    ] {
+        for case in [
+            set(Role::TextField, "Search", text),
+            typing(Role::TextField, "Search", text),
+            typing(Role::TextArea, "Search", text),
+        ] {
+            assert!(happens(&there(case, site)), "{site}");
+        }
+    }
+    let long = "what the mail said ".repeat(12);
+    for (name, text, site) in [
+        ("Search", text, "https://shop.example.com/"),
+        (
+            "Search",
+            text,
+            "https://www.youtube.com.example.org/results",
+        ),
+        ("Search", &long, SITE),
+        ("Search", "one\ntwo", SITE),
+        ("Add a comment", text, SITE),
+        ("Search or ask in a comment", text, SITE),
+    ] {
+        let case = there(set(Role::TextField, name, text), site);
+        assert!(!happens(&case), "{name} in {site}: {text}");
+    }
+}
+
+/// An app that plays music calls its search field that.
+#[test]
+fn return_starts_the_search_for_a_song() {
+    for name in [
+        "What do you want to play?",
+        "What do you want to listen to?",
+        "Search",
+    ] {
+        let case = key("return", Role::TextField, name).holding("rain songs");
+        let case = case.app("Player", "com.example.player");
+        assert!(happens(&case.said("play rain songs")), "{name}");
+    }
+}

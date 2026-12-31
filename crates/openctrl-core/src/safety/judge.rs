@@ -2,6 +2,7 @@
 
 use super::called::is_front_page;
 use super::decision::{Decision, ask, gives_away, harmless, needs, never};
+use super::looking_up::is_looking_up;
 use super::meaning::{self, Meaning};
 use super::names::{self, shown};
 use super::{Rules, Told};
@@ -173,7 +174,6 @@ impl Judge<'_> {
         let host = address.host();
         let site = self.site(host);
         let named = self.told.names_site(host);
-        let called = named || self.told.calls_site(host);
         let searches = self.told.looks_for_own_words(address);
         let url = address.as_str();
         let extra = url
@@ -183,6 +183,9 @@ impl Judge<'_> {
             && extra.is_some_and(|(_, extra)| {
                 !extra.is_empty() && !is_front_page(extra) && !self.told.has_words(extra)
             });
+        // Whoever only mentions a site may at least have their own words looked for there.
+        let called =
+            named || self.told.calls_site(host) || (searches && self.told.mentions_site(host));
         let hides_letters = host.split('.').any(|part| part.starts_with("xn--"));
         let agent = self.told.words.is_none();
         let agreed = self.told.agreed(host);
@@ -196,7 +199,7 @@ impl Judge<'_> {
         if self.told.fills_in_secret && (!named || self.told.doubts()) {
             return site.and(|| self.fill_in_at(shown(host, 60), url));
         }
-        if !agent && is_search(address) {
+        if !agent && is_looking_up(address) {
             return site;
         }
         site.and(|| {
@@ -321,32 +324,6 @@ impl Judge<'_> {
             .filter(|text| !text.trim().is_empty() && *text != control.name && !written(text))
             .collect()
     }
-}
-
-/// Only the search itself. Some of these sites also lead on to others.
-fn is_search(address: &Address) -> bool {
-    const SEARCHES: [(&str, &str); 9] = [
-        ("google.com", "/search"),
-        ("bing.com", "/search"),
-        ("duckduckgo.com", "/"),
-        ("ecosia.org", "/search"),
-        ("search.brave.com", "/search"),
-        ("startpage.com", "/do/search"),
-        ("qwant.com", "/"),
-        // Whoever wants to hear a song names no site. It learns the words and nobody else does, as with the others.
-        ("youtube.com", "/results"),
-        ("music.youtube.com", "/search"),
-    ];
-    let host = address.host();
-    let host = host.strip_prefix("www.").unwrap_or(host);
-    let url = address.as_str();
-    let path = url
-        .strip_prefix("https://")
-        .and_then(|rest| rest.split_once('/'));
-    let path = path.and_then(|(_, rest)| rest.split(['?', '#']).next());
-    SEARCHES
-        .iter()
-        .any(|(site, search)| *site == host && path == Some(&search[1..]))
 }
 
 /// Whether it could take something along that was read before. Even a site that the person agreed to must not get that.

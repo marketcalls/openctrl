@@ -207,6 +207,21 @@ pub fn is_terminal(id: &str) -> bool {
     app(id) == Some(Place::Commands)
 }
 
+/// Its own files, settings and programs, and nothing that somebody else has written.
+pub(super) fn shows_the_computer(id: &str) -> bool {
+    const SHOWS: [&str; 8] = [
+        "com.apple.finder",
+        "com.apple.dock",
+        "com.apple.systempreferences",
+        "com.apple.ActivityMonitor",
+        "explorer.exe",
+        "SystemSettings.exe",
+        "Taskmgr.exe",
+        "com.apple.calculator",
+    ];
+    SHOWS.iter().any(|it| is_app(id, it))
+}
+
 /// The one that comes with the system. Nothing goes out of it.
 pub fn is_calculator(id: &str) -> bool {
     const CALCULATORS: [&str; 3] = [

@@ -12,6 +12,9 @@ impl Run<'_, '_> {
             self.note(no_questions::NOT_SHOWN.into());
             return Ok(());
         }
+        if !self.memory.unanswered.is_empty() {
+            return self.ask_no_more(question);
+        }
         let masker = &self.memory.masker;
         let for_the_person = |text: &str| masker.for_the_person(&plain(text));
         let question = for_the_person(question);
@@ -43,8 +46,25 @@ impl Run<'_, '_> {
                 self.reply.answers.push(Turn::Person(masker.mask(&text)));
                 self.memory.learned = true;
             }
-            None => self.note("The person did not answer your question.".into()),
+            None => {
+                self.memory.unanswered = question;
+                self.note(NOT_ANSWERED.into());
+            }
         }
+        Ok(())
+    }
+
+    /// Whoever did not answer once is away or does not want to. The AI goes on with what is most likely, and if it only asks once
+    /// more, the task ends with the question, which the person can still answer then.
+    fn ask_no_more(&mut self, question: &str) -> Result<(), Outcome> {
+        if self.memory.asks_again {
+            let text = self.memory.masker.for_the_person(&plain(question));
+            self.memory.must_be_read = true;
+            self.memory.for_later = Some(self.memory.masker.in_plain_words(&text));
+            return Err(Outcome::Said(text));
+        }
+        self.memory.asks_again = true;
+        self.note(format!("Your question was not shown. {NOT_ANSWERED}"));
         Ok(())
     }
 
@@ -135,11 +155,16 @@ impl Run<'_, '_> {
             return Ok(());
         }
         self.about = heard.about;
-        self.finish(heard.said, heard.done)
+        self.finish(heard.said, heard.done, heard.only_closes)
     }
 
     /// Nobody hears "done" while there is a reason for doubt that the AI has not looked at.
-    fn finish(&mut self, mut said: Vec<String>, done: Option<String>) -> Result<(), Outcome> {
+    fn finish(
+        &mut self,
+        mut said: Vec<String>,
+        done: Option<String>,
+        only_closes: bool,
+    ) -> Result<(), Outcome> {
         // Whoever has looked is believed. So this is only for the AI, and only once for each step.
         if let Some(why) = self.memory.unfinished.take() {
             self.memory.remember(said);
@@ -179,6 +204,7 @@ impl Run<'_, '_> {
         let asks = done.as_deref().is_some_and(words::asks);
         memory.must_be_read = asks || !notices.is_empty() || !memory.said.is_empty();
         let said = std::mem::take(&mut memory.said);
+        let done = done.filter(|_| said.is_empty() || !only_closes);
         let ends: Vec<_> = done.into_iter().chain(notices).collect();
         let all = [&said[..], &ends].concat().join("\n");
         memory.for_later = Some(memory.masker.in_plain_words(&all));
@@ -233,6 +259,9 @@ impl Run<'_, '_> {
     }
 }
 
+const NOT_ANSWERED: &str = "The person did not answer, so ask nothing more in this task. Do what is most likely meant, and say at \
+    the end what you took for granted. If a wrong guess would reach somebody else or cost money, leave that step out and end with \
+    your question.";
 const NOT_DONE: &str = "So this is not finished yet. Look at the screen as it is now and do what is missing. If nothing is \
     missing, say again that it is done.";
 const ONLY_IN_THE_PICTURE: &str =

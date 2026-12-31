@@ -6,6 +6,7 @@ use super::decision::{
 };
 use super::judge::{Judge, is_secret, says};
 use super::known;
+use super::looking_up::is_field_for_it;
 use super::meaning::{self, Kind};
 use super::names::{self, capital, shown};
 use super::opening::types;
@@ -725,8 +726,15 @@ impl Judge<'_> {
                 keeps || (text.chars().count() < SHORT && !text.contains(is_break))
             });
         // What is no address goes to the search site that the person chose. An address is judged by itself.
-        let searches =
-            text.is_some() && control.is_some_and(|control| is_address_field(self, control));
+        let is_for_searching = |control: &Control| {
+            is_address_field(self, control)
+                // The address with the same words may be opened, too.
+                || (self.host().is_some_and(|host| is_field_for_it(&host, control))
+                    && text.is_some_and(|text| {
+                        text.chars().count() < SHORT && !text.contains(is_break)
+                    }))
+        };
+        let searches = text.is_some() && control.is_some_and(is_for_searching);
         if !self.told.read_foreign_text
             || named
             || own_words

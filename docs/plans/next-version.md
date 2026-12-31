@@ -12,8 +12,13 @@ while the documentation was checked against the code. None of the faults lets a 
 - [x] Terminals, also the ones inside code editors: openctrl types there, presses Return, waits and reads what comes. See
   [terminal.md](terminal.md). Tried in a real terminal of a Mac, not in an editor and not on Windows yet.
 - [x] A song without the name of a site: the results of a video site, and the first one that fits.
+- [ ] 1,000 everyday requests, such as playing music, the weather, a timer, a search in a shop, flights, food and messages to
+  friends. The first round on a pretend computer is done: 402 right, 177 partly, 97 wrong, and 324 that it could not show, because
+  a page or an app was missing there. Independent AI helpers judged them, not people. Open: the causes, a second round with whole
+  shops, travel sites and chats, and then a real screen.
 - [ ] A diagram that is thought out first, such as the architecture of a trading system: openctrl lays out the boxes itself and puts
-  them into the drawing tool as real shapes that can be changed, also into one that somebody hosts themselves.
+  them into the drawing tool as real shapes that can be changed, also into one that somebody hosts themselves. See
+  [diagrams.md](diagrams.md).
 - [ ] Whole commands while the computer plays music: openctrl takes the computer's own sound out of what the microphone hears. Now
   only short words such as "pause" and "next song" count then.
 - [ ] Production-grade code. The rules are in `CLAUDE.md` and checked, what is still too long is in

@@ -8,7 +8,7 @@ use super::decision::{Decision, ask, does, needs, never};
 use super::judge::{Judge, is_secret};
 use super::meaning::Kind;
 use super::ordered::{About, Verbs};
-use super::places::is_terminal;
+use super::places::{is_same, is_terminal};
 use super::unasked::Act;
 use crate::action::Action;
 use crate::address::Address;
@@ -120,9 +120,14 @@ impl Judge<'_> {
                 found = found.and(|| self.harm(line));
             }
         }
-        let is_read_elsewhere = || {
-            self.told.read_foreign_text && !self.reaches_only(|it| !self.told.read_elsewhere(it))
+        // What a terminal shows is mostly the answer to a command.
+        let is_foreign = |place: &str| {
+            let mut read_in = self.told.read_in.iter();
+            self.told.read_in.is_empty()
+                || read_in.any(|it| !is_same(it, place) && !is_terminal(it))
         };
+        let is_read_elsewhere =
+            || self.told.read_foreign_text && !self.reaches_only(|it| !is_foreign(it));
         let is_own = |text: &String| {
             let text = text.trim();
             !text.is_empty()
@@ -624,7 +629,14 @@ fn forge(first: &str, second: &str, rest: &[String]) -> Option<Harm> {
 /// Shows something and changes nothing.
 fn only_looks(text: &str) -> bool {
     const LOOKS: &str = "ls dir pwd cd whoami date echo cat less head tail type wc grep rg tree which where uname sw_vers clear cls \
-        man help ps top df du get-childitem gci get-content gc get-location get-process get-date hostname uptime exit";
+        man help ps top df du gci gc gps hostname uptime exit uniq cut column nl tr cal file stat arch lscpu lsblk free vm_stat \
+        lsof mdls mdfind system_profiler systeminfo tasklist netstat";
+    // With a block in braces they run what stands in it.
+    const SHOWS: &str =
+        "sort-object select-object where-object measure-object format-table format-list";
+    // They get what is nobody's business.
+    const PRIVATE: &str = "get-credential get-secret get-clipboard";
+    const LISTS: &str = "list ls outdated info search show view config";
     // Alone they only open and wait for the person.
     const AGENTS: &str = "claude codex opencode agy";
     let is_look = |command: &Vec<String>| {
@@ -641,6 +653,28 @@ fn only_looks(text: &str) -> bool {
             || rest.is_empty() && is_one_of(&name, AGENTS)
             || rest.len() == 1 && matches!(rest[0].as_str(), "--version" | "--help" | "-v" | "-h")
             || match name.as_str() {
+                it if it.starts_with("get-") => !is_one_of(it, PRIVATE),
+                it if is_one_of(it, SHOWS) => !rest.iter().any(|it| it.contains('{')),
+                "brew" | "winget" | "npm" | "pip" | "pip3" => is_one_of(first, LISTS),
+                "find" => !rest.iter().any(|it| {
+                    ["-delete", "-exec", "-ok", "-fprint", "-fls"]
+                        .iter()
+                        .any(|order| it.starts_with(order))
+                }),
+                "sort" => !rest.iter().any(|it| {
+                    it.starts_with("-o") || it.starts_with("--output") || it.starts_with("--comp")
+                }),
+                "pmset" => rest.first().is_some_and(|it| it == "-g"),
+                "defaults" => is_one_of(first, "read read-type find domains"),
+                "networksetup" => rest
+                    .first()
+                    .is_some_and(|it| it.starts_with("-get") || it.starts_with("-list")),
+                "sysctl" => !rest.iter().any(|it| it == "-w" || it.contains('=')),
+                "diskutil" => is_one_of(first, "list info"),
+                "ipconfig" => {
+                    rest.is_empty() || is_one_of(first, "getifaddr getsummary getoption /all")
+                }
+                "ifconfig" => plain.len() < 2,
                 "git" => is_one_of(first, "status log diff show blame fetch shortlog describe"),
                 "gh" | "glab" => is_one_of(second, "view checks list status diff watch"),
                 "docker" | "podman" => is_one_of(first, "ps images logs stats version info"),

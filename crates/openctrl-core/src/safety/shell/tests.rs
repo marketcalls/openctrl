@@ -561,3 +561,88 @@ fn a_terminal_is_quit_only_on_their_word_whichever_way() {
     let new = key("main t", Role::TextArea, "shell").app("Terminal", "com.apple.Terminal");
     assert!(goes(&new.said("what is in this folder?")));
 }
+
+/// Their own desktop and settings are in front whenever they begin. Nobody else wrote what stands there.
+#[test]
+fn what_the_computer_itself_shows_is_no_foreign_text() {
+    let words = "how full is my battery";
+    let commands = [
+        "pmset -g batt; echo ok > /tmp/battery.txt",
+        "for f in *.jpeg; do mv \"$f\" \"${f%.jpeg}.jpg\"; done",
+    ];
+    for text in commands {
+        for place in [
+            "com.apple.finder",
+            "explorer.exe",
+            "com.apple.systempreferences",
+            "com.apple.ActivityMonitor",
+            "Taskmgr.exe",
+            "com.apple.Terminal",
+        ] {
+            let case = line(text).said(words).after_reading_in(place);
+            assert!(goes(&case), "{text} after {place}");
+        }
+        for place in ["example.com", "com.apple.mail", "com.apple.TextEdit", ""] {
+            let case = line(text).said(words).after_reading_in(place);
+            assert!(!goes(&case), "{text} after {place}");
+        }
+        let both = line(text).said(words).after_reading_in("com.apple.finder");
+        assert!(!goes(&both.after_reading_in("example.com")), "{text}");
+    }
+    let removes = line("rm -r ~/Pictures").said(words);
+    assert!(!goes(&removes.after_reading_in("com.apple.finder")));
+}
+
+#[test]
+fn whatever_only_looks_goes_after_every_page() {
+    let read = |text: &str| line(text).said("sum up this page").after_reading();
+    for text in [
+        "pmset -g batt",
+        "df -h / | tail -1",
+        "system_profiler SPPowerDataType",
+        "ipconfig getifaddr en0",
+        "ipconfig /all",
+        "ifconfig",
+        "networksetup -getairportnetwork en0",
+        "sysctl -n hw.memsize",
+        "vm_stat",
+        "diskutil list",
+        "mdfind -name report",
+        "find ~/Downloads -size +1G -type f",
+        "du -sh * | sort -h | tail -20",
+        "defaults read com.apple.dock autohide",
+        "lsof -i :8080",
+        "stat report.pdf",
+        "systeminfo",
+        "tasklist",
+        "netstat -ano",
+        "Get-Volume",
+        "Get-CimInstance Win32_Battery | Select-Object EstimatedChargeRemaining",
+        "Get-Process | Sort-Object CPU -Descending | Select-Object -First 10",
+        "winget list",
+        "brew list",
+        "npm ls",
+    ] {
+        assert!(goes(&read(text)), "{text}");
+    }
+    for text in [
+        "find ~/Downloads -size +1G -delete",
+        "find . -name '*.log' -exec rm {} +",
+        "find . -fprint list.txt",
+        "defaults write com.apple.dock autohide -bool true",
+        "networksetup -setairportpower en0 off",
+        "diskutil eraseDisk JHFS+ X disk2",
+        "ipconfig set en0 DHCP",
+        "ipconfig /release",
+        "ifconfig en0 down",
+        "sysctl -w kern.maxfiles=1",
+        "pmset sleepnow",
+        "sort -o report.txt report.txt",
+        "Get-Content a.txt | Set-Content b.txt",
+        "winget install example",
+        "brew install example",
+        "Get-Credential",
+    ] {
+        assert!(!goes(&read(text)), "{text}");
+    }
+}

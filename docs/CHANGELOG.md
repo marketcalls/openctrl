@@ -16,6 +16,10 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   deletes, publishes or ends something happens only if you asked for it, and passwords stay yours. You can speak into a terminal,
   too. See [Terminals](guide/safety.md#terminals).
 - **"Play a popular Tamil song"** opens a video site and plays one, also if you were on a website before and name no site.
+- **Everyday requests get further.** 1,000 of them were tried on a pretend computer, and what went wrong most often is repaired
+  first. openctrl no longer holds back a search in a shop, on a map or on a travel site, or a command that only looks, because it
+  had seen your own desktop before. It answers in your language and letters up to the last word, says nothing twice, and asks
+  nothing more after a question that you did not answer: it does what is most likely, and says what it took for granted.
 - "Don't delete, publish or restart anything" counts for all of these. Before, the "don't" reached only the first one.
 - **Prompts for another AI go out.** "Draw a logo using" and the name of an AI writes the prompt there and sends it. Before,
   openctrl asked "Send this message?", or left it out with the questions off.

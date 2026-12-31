@@ -3,6 +3,7 @@
 mod ending;
 
 use super::earlier;
+use super::language;
 use super::memory::{Key, Last, Rest};
 use super::no_questions;
 use super::page::{self, CONTROLS, Hidden, Seen};
@@ -99,6 +100,8 @@ pub(super) struct Heard {
     /// Nothing came after the last answer of the AI.
     ends_with_answer: bool,
     done: Option<String>,
+    /// The last words only say that the answer right before them was given.
+    only_closes: bool,
     /// It asked for more of a text, and whatever else it sends knows nothing of that.
     reads_on: bool,
     /// Only after the reply, because no connection stays open that long.
@@ -179,8 +182,10 @@ fn with_remarks(
         )
     });
     let aloud = if spoken { "\n(I said this aloud.)" } else { "" };
-    let [english, translated] = [english, translated].map(Option::unwrap_or_default);
-    format!("{words}{english}{translated}{aloud}")
+    let language = translated_from.map_or_else(|| language::remark(words), |_| None);
+    let [english, translated, language] =
+        [english, translated, language].map(Option::unwrap_or_default);
+    format!("{words}{english}{translated}{language}{aloud}")
 }
 
 /// The next command would happen in the wrong place if this one did not work, and only the AI can tell.
@@ -460,6 +465,8 @@ impl<'w, 'a> Run<'w, 'a> {
             memory.progress.title = words::title(&last.words);
             memory.progress.said = None;
             memory.known.append(&mut memory.shown);
+            memory.unanswered.clear(); // they are there again
+            memory.asks_again = false;
         }
         let mut turns = Vec::new();
         for wish in &added {
@@ -719,7 +726,11 @@ impl<'w, 'a> Run<'w, 'a> {
                 self.say(&text);
                 return Ok(CONTINUE);
             }
-            Step::Done(text) => self.reply.done = Some(plain(&text)),
+            Step::Done(text) => {
+                let answer = self.reply.said.last().filter(|_| ended_with_answer);
+                self.reply.only_closes = answer.is_some_and(|it| words::only_closes(&text, it));
+                self.reply.done = Some(plain(&text));
+            }
         }
         Ok(BREAK)
     }

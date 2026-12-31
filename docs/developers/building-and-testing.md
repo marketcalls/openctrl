@@ -21,6 +21,7 @@ bash scripts/check.sh        # everything that has to pass before a commit
 | try it on a real screen | [Tests on a real screen](#tests-on-a-real-screen) |
 | know which tests you may not change | [Acceptance tests](#acceptance-tests) |
 | measure it | [The benchmark](#the-benchmark) |
+| see what it makes of many requests | [Many requests at once](#many-requests-at-once) |
 
 ## Setting up
 
@@ -296,6 +297,21 @@ cargo test --locked -p openctrl --features benchmark
 ```
 
 The options: [Command line](../reference/command-line.md#openctrl-bench).
+
+## Many requests at once
+
+`asks` shows what openctrl makes of a whole list of requests, with the real safety rules and a pretend computer. Nothing on your
+screen moves. Without an agent it says only what openctrl does without any AI:
+
+```bash
+cargo run -p openctrl-drivers --example asks -- computer.json requests.jsonl
+cargo run -p openctrl-drivers --example asks -- computer.json requests.jsonl "Claude Code" haiku 4
+```
+
+The second line gives the rest to an agent on your computer and asks it at most four times for each request. That counts toward its
+plan. `computer.json` holds the apps and what they show, `requests.jsonl` one request in each line. The comment at the top of
+`crates/openctrl-drivers/examples/asks.rs` says how both are written. The pretend computer only says that it did something, so this
+tells whether the steps are the right ones, not whether they work.
 
 ## Before you send a change
 

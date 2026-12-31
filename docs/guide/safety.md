@@ -111,6 +111,9 @@ It asks nothing there. These limits are left:
 | Saying yes to a program or a coding agent that wants to do one of these | Only if you asked for that, too |
 | Passwords, private keys, the keychain, the settings that protect the computer, and openctrl's own settings | Never |
 
+What your computer itself shows, such as your desktop, its settings, the list of running programs and the calculator, does not count
+as something of somebody else.
+
 **What this cannot do:** openctrl knows the common commands by their names. A script can do anything, and its name does not tell. So
 for work that matters, use a folder that is saved somewhere else, too, such as with git.
 
@@ -208,8 +211,8 @@ Say “yes 47”, “no”, or what to do instead            [Don’t send]  [Se
 
 - **Why a number?** It stands only on your screen. A video or a voice in the room cannot know it. It has two digits from 2 to 9 and
   is new for each question.
-- Without the number: "Say the number too: “yes 47”". With a wrong one: "That was another number. Now say “yes 52”". After two wrong
-  ones only a click or a key counts.
+- Without the number: "Say the number too: “yes 47”". With a wrong one: "That was another number. Now say “yes 52”". After two
+  wrong ones only a click or a key counts.
 - For opening a plain page, "yes" alone is enough.
 - A click or Return in the first second does not count, so that you cannot say yes to a question by accident.
 - While your computer plays sound, only the full answer and "stop" count: "Your computer plays sound, so I only hear “yes 47” and
