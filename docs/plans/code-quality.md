@@ -14,7 +14,7 @@ Counted on 2026-12-31:
 - The core depends on none of the other crates.
 - 13 functions of the program and one of the test app are longer than 100 lines. Each has a mark. A new one fails the check, and
   so does a mark that is no longer needed.
-- 12 files have more than 1,000 lines without their tests. No check counts that.
+- 11 files have more than 1,000 lines without their tests. No check counts that.
 
 ## Functions to split
 
@@ -49,7 +49,6 @@ Counted on 2026-12-31:
 | 1125 | `crates/openctrl-desktop/src/windows/act.rs` |
 | 1122 | `crates/openctrl-core/src/indian.rs` |
 | 1081 | `crates/openctrl/src/ears.rs` |
-| 1068 | `crates/openctrl-core/src/safety/reach.rs` |
 | 1067 | `crates/openctrl/src/job.rs` |
 
 ## How
