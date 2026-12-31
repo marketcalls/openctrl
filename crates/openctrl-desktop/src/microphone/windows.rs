@@ -9,14 +9,17 @@ use windows::Security::Authorization::AppCapabilityAccess::{
 use windows::Win32::Devices::FunctionDiscovery::{
     PKEY_Device_EnumeratorName, PKEY_Device_FriendlyName,
 };
-use windows::Win32::Media::Audio::Endpoints::IAudioMeterInformation;
 use windows::Win32::Media::Audio::{
-    AudioSessionStateActive, DEVICE_STATE_ACTIVE, IAudioSessionControl2, IAudioSessionManager2,
-    IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture, eMultimedia, eRender,
+    AudioSessionStateActive, DEVICE_STATE_ACTIVE, EDataFlow, IAudioSessionControl2,
+    IAudioSessionManager2, IMMDevice, IMMDeviceEnumerator, MMDeviceEnumerator, eCapture,
 };
 use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoIncrementMTAUsage, STGM_READ};
 use windows::Win32::UI::Shell::PropertiesSystem::IPropertyStore;
 use windows::core::{HSTRING, Interface, Result};
+
+mod plays;
+
+pub use plays::{computer_plays, it_was_paused};
 
 pub const SETTINGS: &str = "ms-settings:privacy-microphone";
 
@@ -52,57 +55,47 @@ fn properties(id: &str) -> Result<IPropertyStore> {
     }
 }
 
-/// How loud the speakers are at this moment. Below this nobody hears anything.
-const SILENT: f32 = 0.000_5;
-
-pub fn computer_plays() -> bool {
-    prepare();
-    // SAFETY: `prepare` made this part of the system ready for every thread, and only a number is read.
-    let peak = unsafe {
-        let devices: Result<IMMDeviceEnumerator> =
-            CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL);
-        devices
-            .and_then(|devices| devices.GetDefaultAudioEndpoint(eRender, eMultimedia))
-            .and_then(|speaker| speaker.Activate::<IAudioMeterInformation>(CLSCTX_ALL, None))
-            .and_then(|meter| meter.GetPeakValue())
-    };
-    peak.is_ok_and(|peak| peak > SILENT) // without speakers nothing plays
-}
-
 /// The programs that record right now, from any microphone. Windows knows no other name for them.
 pub fn recorders() -> Vec<(u32, Option<String>)> {
     prepare();
-    let microphones = || -> Result<Vec<IMMDevice>> {
+    let microphones = active_devices(eCapture);
+    // One that has just been pulled out must not hide the others.
+    let recorders = microphones
+        .iter()
+        .flat_map(|it| sessions_of(it).unwrap_or_default());
+    recorders.map(|(pid, _)| (pid, None)).collect()
+}
+
+/// All microphones or all speakers that are connected and switched on.
+fn active_devices(which: EDataFlow) -> Vec<IMMDevice> {
+    let all = || -> Result<Vec<IMMDevice>> {
         // SAFETY: `prepare` made this part of the system ready for every thread.
         unsafe {
             let devices: IMMDeviceEnumerator =
                 CoCreateInstance(&MMDeviceEnumerator, None, CLSCTX_ALL)?;
-            let all = devices.EnumAudioEndpoints(eCapture, DEVICE_STATE_ACTIVE)?;
+            let all = devices.EnumAudioEndpoints(which, DEVICE_STATE_ACTIVE)?;
             Ok((0..all.GetCount()?)
                 .filter_map(|at| all.Item(at).ok())
                 .collect())
         }
     };
-    let microphones = microphones().unwrap_or_default();
-    // One that has just been pulled out must not hide the others.
-    let recorders = microphones
-        .iter()
-        .flat_map(|it| recorders_of(it).unwrap_or_default());
-    recorders.map(|pid| (pid, None)).collect()
+    all().unwrap_or_default()
 }
 
-fn recorders_of(microphone: &IMMDevice) -> Result<Vec<u32>> {
+/// Whoever uses this device right now, with the process that it belongs to.
+fn sessions_of(device: &IMMDevice) -> Result<Vec<(u32, IAudioSessionControl2)>> {
     // SAFETY: as above, and it only reads.
     unsafe {
-        let manager: IAudioSessionManager2 = microphone.Activate(CLSCTX_ALL, None)?;
+        let manager: IAudioSessionManager2 = device.Activate(CLSCTX_ALL, None)?;
         let all = manager.GetSessionEnumerator()?;
-        let recorder = |at| {
+        let session = |at| {
             let session = all.GetSession(at).ok()?;
             let is_on = session.GetState().ok()? == AudioSessionStateActive;
             let session = session.cast::<IAudioSessionControl2>().ok()?;
-            session.GetProcessId().ok().filter(|_| is_on)
+            let process = session.GetProcessId().ok().filter(|_| is_on)?;
+            Some((process, session))
         };
-        Ok((0..all.GetCount()?).filter_map(recorder).collect())
+        Ok((0..all.GetCount()?).filter_map(session).collect())
     }
 }
 

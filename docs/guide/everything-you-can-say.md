@@ -109,7 +109,7 @@ and the grid need "See the screen". Windows has no such permissions.
 | "volume 40", "set the volume to forty percent" | Exactly that loud, from 0 to 100 |
 | "brighter", "darker", "dim the screen" | One step |
 | "set the brightness to 40 percent" | **Windows only,** and only if the display allows it. On a Mac say "brighter" or "darker" |
-| "play the music", "pause the music" | The key for play and pause. It goes to whatever played last |
+| "play the music", "pause the music" | The key for play and pause. It goes to whatever played last. On Windows, whatever plays now is paused |
 | "next song", "skip this song", "previous song" | The next one, or the one before |
 | "dark mode", "light mode", "turn off dark mode" | The colors of the whole system |
 

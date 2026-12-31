@@ -1,6 +1,7 @@
 //! The sound, the brightness, what plays, and the colors of Windows.
 
 use super::input::{self, Input, key};
+use super::media;
 use super::picture;
 use super::post::post;
 use super::show;
@@ -71,7 +72,10 @@ pub fn turn(dial: Dial, signal: &Signal) -> Result<Option<String>, Trouble> {
         Dial::Brighter => brightness(|now| now + STEP),
         Dial::Darker => brightness(|now| now - STEP),
         Dial::Brightness(percent) => brightness(|_| percent.into()),
-        Dial::PlayOrPause => press(key(PLAY), signal),
+        Dial::PlayOrPause => match media::play_or_pause(signal)? {
+            true => Ok(()),
+            false => press(key(PLAY), signal),
+        },
         Dial::NextTrack => press(key(NEXT), signal),
         Dial::PreviousTrack => press(key(PREVIOUS), signal),
         Dial::DarkMode => colors(false),

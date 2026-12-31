@@ -7,12 +7,12 @@ page](README.md). Paths begin at `crates/`, only `third-party/` lies beside it. 
 
 | No. | What goes wrong | How sure | Seen by the owner | Repaired and tried |
 |---|---|---|---|---|
-| [1](#1-music-starts-again-and-again) | Music starts again and again, because a song counts as a command | Cause proved, effect likely | Yes | [ ] |
-| [2](#2-spoken-words-appear-vanish-and-appear-again) | Spoken words appear, vanish and appear again | Cause proved, effect likely | Yes | [ ] |
+| [1](#1-music-starts-again-and-again) | Music starts again and again, because a song counts as a command | Cause proved, effect likely | Yes | [ ] Repaired, to try in the app |
+| [2](#2-spoken-words-appear-vanish-and-appear-again) | Spoken words appear, vanish and appear again | Cause proved, effect likely | Yes | [ ] The first kind is repaired with 1, to try in the app |
 | [3](#3-a-message-is-not-sent-in-a-chat-app) | A chat app can be searched, but no message goes out | To try | Yes | [ ] |
 | [4](#4-the-menu-of-a-code-editor-does-not-open-a-terminal) | A code editor opens no new terminal | Proved for the names, effect likely | Yes, system not known | [ ] |
 | [5](#5-cells-of-a-spreadsheet-app-can-be-neither-read-nor-filled) | Cells of a spreadsheet app can be neither read nor filled | Typing proved, reading likely |  | [ ] |
-| [6](#6-stop-the-music-and-continue-can-do-the-opposite) | "Stop the music" and "continue" can do the opposite | Proved, how often is open |  | [ ] |
+| [6](#6-stop-the-music-and-continue-can-do-the-opposite) | "Stop the music" and "continue" can do the opposite | Proved, how often is open |  | [ ] Repaired, to try in the app |
 | [7](#7-an-entry-of-a-list-is-only-selected-and-not-opened) | An entry of a list is only selected, and openctrl says it is open | Order proved, effect to try |  | [ ] |
 | [8](#8-steps-are-left-out-after-a-look-at-the-settings) | Steps are left out after a look at the settings or the calculator | Cause proved, effect likely |  | [ ] |
 | [9](#9-harmless-pages-of-the-settings-are-closed) | Harmless pages of the settings are closed | Proved |  | [ ] |
@@ -47,6 +47,10 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
 - **Repair:** go through the sound sessions of all active speakers, as `recorders_of` in the same file does for microphones. A
   session that is active and loud enough counts, except those of openctrl. Keep "it plays" for 2 to 3 seconds after the last
   sound.
+- **Done:** `openctrl-desktop/src/microphone/windows/plays.rs`. "It plays" holds for as long as the sound has lasted, between 1 and
+  3 seconds. A flat 3 seconds would have made the sound of a new message take away what the person is saying, because after 2
+  seconds it counts as a film (`SHORT_SOUND` in `openctrl/src/voice/hands_free.rs`). Tried with a tone of another program that
+  pauses for a second and a half: it was silent at 41 of 59 looks, and openctrl knew at each of them that it plays.
 
 ### 2. Spoken words appear, vanish and appear again
 
@@ -104,6 +108,8 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
 - **Repair:** first number 1. Better still, ask the media sessions of Windows
   (`GlobalSystemMediaTransportControlsSessionManager`), which know whether something plays and have separate commands to play and
   to pause.
+- **Done:** `openctrl-desktop/src/windows/media.rs`. Tried with a player of its own: begins, pauses, goes on. The key is left for
+  players that Windows does not know. For those, "stop the music" can still start something else that was paused.
 
 ### 7. An entry of a list is only selected and not opened
 

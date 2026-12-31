@@ -40,6 +40,8 @@ mod folders;
 #[cfg(target_os = "windows")]
 mod known;
 #[cfg(target_os = "windows")]
+mod media;
+#[cfg(target_os = "windows")]
 mod menu;
 #[cfg(all(test, target_os = "windows"))]
 mod on_screen;

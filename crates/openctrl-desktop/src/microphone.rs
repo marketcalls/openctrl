@@ -26,7 +26,7 @@ pub use device::{Recording, list, record};
 pub(crate) use others::{Program, records_the_screen};
 pub use recording::Event;
 #[cfg(target_os = "windows")]
-pub(crate) use windows::prepare;
+pub(crate) use windows::{it_was_paused, prepare};
 
 /// Opens the page of the system's settings with the switch for the microphone.
 pub const SETTINGS: &str = system::SETTINGS;

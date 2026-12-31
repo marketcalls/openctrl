@@ -297,6 +297,8 @@ more" is one step.
 | `[play] previous song \| track` | The key for the track before | "Previous song" |
 
 - The key goes to whatever played last. If nothing did, the system can start its own music app.
+- On Windows, openctrl first asks the players that Windows shows beside the volume. It pauses each one that plays. If none does,
+  the one that was used last goes on. Only if no player takes that, it presses the key.
 - `pause` alone is the short word [wait](#short-words). If nothing runs: "Nothing is running. Say “press space” to pause a video".
 - If playing or pausing was your last command, up to an hour ago, and nothing plays, then "continue", "resume" and "keep playing"
   press that key again. After "next song" they do not.
