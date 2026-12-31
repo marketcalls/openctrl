@@ -109,6 +109,8 @@ pub struct Rest {
     pub(super) learned: bool,
     /// The AI wants a picture, or has just clicked in one.
     pub(super) look_closer: bool,
+    /// It wanted one, and none could be taken.
+    pub(super) sees_none: bool,
     /// The picture that the AI wants to go on seeing.
     pub(super) kept: Option<MaskedPicture>,
     /// Where it drew, played or clicked on what an app paints itself, and the person let it.
@@ -311,6 +313,7 @@ impl Rest {
             opened: Vec::new(),
             learned: false,
             look_closer: false,
+            sees_none: false,
             kept: None,
             long_text: None,
             files: Files::default(),

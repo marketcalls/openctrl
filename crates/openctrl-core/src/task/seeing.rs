@@ -434,6 +434,23 @@ fn whoever_only_looks_again_and_again_comes_to_an_end() {
     assert!(stage.requests() < 6, "{}", stage.requests());
 }
 
+/// Without the permission for pictures, or when the system does not answer, there is none however often the AI looks.
+#[test]
+fn whoever_looks_again_and_again_without_getting_a_picture_comes_to_an_end() {
+    let mut stage = seeing(sheet(), []);
+    stage.world.borrow_mut().picture = None;
+    stage.ai.otherwise = Some(Box::new(|_| says([look()])));
+    let report = stage.play("switch it on");
+    assert!(matches!(report.outcome, Outcome::Stuck(_)), "{report:?}");
+    assert!(stage.requests() < 6, "{}", stage.requests());
+    assert!(
+        stage
+            .told_ai(1)
+            .contains("could not take one of this window")
+    );
+    assert!(stage.told_ai(2).contains("Do not use look again"));
+}
+
 // Where a click lands
 
 #[test]

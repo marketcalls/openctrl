@@ -20,7 +20,7 @@
 //! what an item of a menu, a shortcut and a line in the terminal lead to. What the pretend computer cannot really do, it only says it
 //! did. So this shows whether the steps are the right ones, not whether they work.
 
-use openctrl_core::action::{Action, Keys};
+use openctrl_core::action::{Action, Dial, Keys};
 use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
 use openctrl_core::folder::Folder;
 use openctrl_core::safety::{Approved, Question, Rules, Told, Verdict};
@@ -235,8 +235,9 @@ impl Ai for Asks<'_> {
         self.ai.used()
     }
 
+    /// Nobody can take a picture of a pretend window.
     fn sees(&self) -> bool {
-        self.ai.sees()
+        false
     }
 }
 
@@ -288,6 +289,8 @@ struct Pretend {
     /// Those that a filter has taken away.
     filtered: Vec<(Control, Option<String>)>,
     number: u64,
+    /// Since the last step. Whoever watches a window looks at it many times.
+    looks: u32,
     did: Vec<String>,
 }
 
@@ -305,6 +308,7 @@ impl Pretend {
             hidden: Vec::new(),
             filtered: Vec::new(),
             number: 0,
+            looks: 0,
             did: Vec::new(),
         };
         pretend.goes_to(scene.unwrap_or("start"));
@@ -579,6 +583,30 @@ impl Pretend {
         true
     }
 
+    /// Whatever loads is finished then.
+    fn time_passes(&mut self) {
+        for control in &mut self.controls {
+            if let Some((name, _)) = control.name.split_once(" percent,") {
+                let name = name.trim_end_matches(|letter: char| letter.is_numeric());
+                control.name = format!("{name}finished");
+            }
+        }
+    }
+
+    fn adjusts(&mut self, dial: Dial) {
+        match dial {
+            Dial::NextTrack => self.says("Now playing: the next song".into()),
+            Dial::PreviousTrack => self.says("Now playing: the song before".into()),
+            Dial::Volume(percent) => {
+                let sliders = self.controls.iter_mut();
+                for slider in sliders.filter(|it| it.name == "Output volume") {
+                    slider.value = Some(percent.to_string());
+                }
+            }
+            _ => {}
+        }
+    }
+
     /// A real file manager opens the places at its side with one press, and files and folders with two.
     fn only_selects(&self, at: usize) -> bool {
         const PLACES: [&str; 5] = [
@@ -689,6 +717,8 @@ impl Pretend {
 }
 
 const NOTHING_FOUND: &str = "No results found";
+/// So many looks without a step between them mean that somebody waits.
+const WATCHED: u32 = 10;
 /// How the lead of a choice begins. Behind it stand the number of its button and the choice itself.
 const CHOSEN: &str = "chosen:";
 
@@ -794,6 +824,10 @@ fn control_of(action: &Action) -> Option<ControlId> {
 impl Desktop for Pretend {
     fn look(&mut self, _picture: bool) -> Result<Look, Trouble> {
         self.number += 1;
+        self.looks += 1;
+        if self.looks > WATCHED {
+            self.time_passes();
+        }
         Ok(Look {
             number: self.number,
             front: self.front.app.clone(),
@@ -850,6 +884,7 @@ impl Desktop for Pretend {
 
     fn act(&mut self, approved: Approved, _signal: &Signal) -> Result<Option<String>, Trouble> {
         let action = approved.action();
+        self.looks = 0;
         self.did.push(shown(action, approved.target()));
         let at = control_of(action).and_then(|id| self.at(id));
         if let Action::Key(_, keys) = action
@@ -860,6 +895,7 @@ impl Desktop for Pretend {
         match (action, at) {
             (Action::OpenApp(name), _) => self.goes_to(name),
             (Action::OpenUrl(address), _) => self.goes_to(address.as_str()),
+            (Action::Adjust(dial), _) => self.adjusts(*dial),
             (Action::OpenFolder(Folder::Downloads), _) => self.goes_to("Finder"),
             (Action::OpenFolder(Folder::Desktop), _) => self.goes_to("start"),
             (Action::OpenFolder(folder), _) => {
