@@ -133,7 +133,7 @@ the address, such as `https://ai.example/v1`, and press Return.
 | It says | What to do |
 |---|---|
 | "You are signed in to {name}. That stays there, and openctrl never sees it." | Nothing |
-| "{name} is not on this computer. Install it and sign in there. I notice it by myself." | Install the agent |
+| "{name} is not on this computer. Install it and sign in there. I notice it by myself." | Install the agent. On Windows, install it in Windows and not only in WSL |
 | "Nobody is signed in to {name} yet. Its own page opens in your browser, and I notice it by myself." | Click "Sign in". Only Codex has this button |
 | "Nobody is signed in to {name} yet. Open it once and sign in there. I notice it by myself." | Open the agent and sign in |
 

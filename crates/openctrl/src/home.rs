@@ -284,7 +284,9 @@ impl<C: Computer> Home for FileHome<C> {
         if let Some(kind) = services::agent(&to.name, to.address.as_deref()) {
             let folder = services::agents_folder(&self.folder);
             let offers = move |program: &Path| kind.offers(program, &folder);
-            return Box::new(move || services::connect_agent(kind, kind.find(), offers));
+            return Box::new(move || {
+                services::connect_agent(kind, services::program_of(kind), offers)
+            });
         }
         Box::new(move || services::connect(&to, key, &Store, &Provider::offers))
     }
@@ -295,7 +297,11 @@ impl<C: Computer> Home for FileHome<C> {
         Box::new(move || {
             let kind = kind.ok_or("Nobody signs in to this with a page.")?;
             let start = |program: &Path| kind.sign_in(program, &folder);
-            services::sign_in(kind.find(), start, openctrl_desktop::apps::visit)
+            services::sign_in(
+                services::program_of(kind),
+                start,
+                openctrl_desktop::apps::visit,
+            )
         })
     }
 
@@ -379,7 +385,7 @@ impl<C: Computer> Home for FileHome<C> {
 }
 
 fn is_here(kind: AgentKind) -> bool {
-    kind.find().is_some()
+    services::program_of(kind).is_some()
 }
 
 /// In the list of what a person has to allow.

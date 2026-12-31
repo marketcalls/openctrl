@@ -130,7 +130,7 @@ back and click.
 
 | What is wrong | What the settings say |
 |---|---|
-| Not on this computer | "{name} is not on this computer. Install it and sign in there. I notice it by myself." |
+| Not on this computer | "{name} is not on this computer. Install it and sign in there. I notice it by myself." On Windows also: "One that is only in the Linux inside Windows (WSL) does not count." |
 | Not signed in | "Nobody is signed in to {name} yet. Open it once and sign in there. I notice it by myself." |
 | Not signed in, Codex | "Nobody is signed in to {name} yet. Its own page opens in your browser, and I notice it by myself." |
 | All is well | "You are signed in to {name}. That stays there, and openctrl never sees it." |

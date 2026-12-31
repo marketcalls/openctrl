@@ -193,9 +193,16 @@ pub fn agents_folder(folder: &Path) -> PathBuf {
     folder.join("agents")
 }
 
+/// The program of this agent. Also if it was installed a moment ago.
+pub fn program_of(kind: AgentKind) -> Option<PathBuf> {
+    #[cfg(target_os = "windows")]
+    openctrl_desktop::windows::programs::look_again();
+    kind.find()
+}
+
 /// Nothing if its program is not on this computer.
 pub fn own_agent(kind: AgentKind, choice: &AiChoice, folder: &Path) -> Option<OwnAgent> {
-    let program = kind.find()?;
+    let program = program_of(kind)?;
     let folder = agents_folder(folder);
     Some(OwnAgent::new(kind, &program, &folder, &choice.model))
 }

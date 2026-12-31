@@ -24,6 +24,12 @@ const LATE_COSTS: &str = "This AI tells what it costs only when it has finished.
                           request, but a day can get more expensive than you allowed.";
 const PLAN_PAYS: &str = "The plan that you have with this AI pays, so there is no price here and no limit to hold. When the plan \
                          has reached its own limit, openctrl says so.";
+/// Many use their agent in the Linux inside Windows, where openctrl cannot start it.
+const NOT_IN_LINUX: &str = if cfg!(target_os = "windows") {
+    " One that is only in the Linux inside Windows (WSL) does not count."
+} else {
+    ""
+};
 /// Somebody who installs an agent or signs in there does that somewhere else, and nobody should have to come back and click.
 const LOOK_AGAIN: Duration = Duration::from_secs(4);
 /// A quarter of an hour. Then it looks less often, but never stops: that openctrl notices it by itself has to stay true.
@@ -373,7 +379,7 @@ impl AiForm {
         let (words, signs_in) = match answer {
             Err(NotConnected::NotInstalled) => (
                 format!(
-                    "{name} is not on this computer. Install it and sign in there. I notice it by myself."
+                    "{name} is not on this computer. Install it and sign in there. I notice it by myself.{NOT_IN_LINUX}"
                 ),
                 false,
             ),
@@ -1365,6 +1371,7 @@ mod tests {
         desk.choose("Service", "Agent Two", cx);
         let (words, signs_in) = waits(cx);
         assert!(words.contains("Agent Two is not on this computer") && !signs_in);
+        assert_eq!(words.contains("WSL"), cfg!(target_os = "windows"));
         assert!(!desk.shows("Sign in", cx));
         // Now it is there, and openctrl may not start its sign-in.
         desk.answers(

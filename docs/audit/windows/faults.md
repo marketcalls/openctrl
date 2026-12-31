@@ -24,7 +24,7 @@ page](README.md). Paths begin at `crates/`, only `third-party/` lies beside it. 
 | [15](#15-full-screen-works-only-in-browsers-and-folders) | Full screen works only in browsers and folders | Proved |  | [ ] |
 | [16](#16-dates-and-times-cannot-be-set-in-fields-made-for-them) | Dates and times cannot be set in fields made for them | Proved |  | [x] On a page of our own, 24-hour clock, not yet by voice |
 | [17](#17-large-web-apps-may-be-too-slow) | Large web apps may be called too slow | To try |  | [ ] |
-| [18](#18-a-coding-agent-inside-wsl-is-not-found) | A coding agent inside WSL is not found | Proved |  | [ ] |
+| [18](#18-a-coding-agent-inside-wsl-is-not-found) | A coding agent inside WSL is not found | Proved |  | [ ] Said in the settings, and new folders are found, to try in the app |
 | [19](#19-smaller-ones) | Smaller ones | To try |  | [ ] |
 
 Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may be the cause of 3.
@@ -249,6 +249,8 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
 - **Try it:** `where claude` in the Command Prompt. If that finds nothing, the agent is only in WSL.
 - **Repair:** say in the settings that an agent inside WSL is not found. Read the `PATH` of Windows anew instead of only at the
   start.
+- **Done:** both. `openctrl-desktop/src/windows/programs.rs` adds the folders that have come since the start, each time before
+  openctrl looks for an agent.
 
 ### 19. Smaller ones
 

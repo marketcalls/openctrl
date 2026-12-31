@@ -662,7 +662,7 @@ If something goes wrong after you spoke, nothing is typed or started. The words 
 | `There is no internet connection.` | Go online |
 | `The answer of {name} broke off. Please try again.` | Try again |
 | `This version of openctrl does not know this service.` | Update openctrl, or enter the service by its address |
-| `{name} is not on this computer. Install it and sign in there. I notice it by myself.` | Your own agent |
+| `{name} is not on this computer. Install it and sign in there. I notice it by myself.` On Windows also: `One that is only in the Linux inside Windows (WSL) does not count.` | Your own agent |
 | `Nobody is signed in to {name} yet. Its own page opens in your browser, and I notice it by myself.` | Your own agent |
 | `Nobody is signed in to {name} yet. Open it once and sign in there. I notice it by myself.` | Your own agent |
 | `It is not on this computer any more.`, `Its page for this has an odd address.`, `Nobody signs in to this with a page.` | The sign-in of an agent could not begin. Open the agent itself |

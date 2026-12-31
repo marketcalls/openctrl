@@ -192,7 +192,9 @@ the sign-in.
 
 1. **Open the agent itself once** and ask it something. What does not work there does not work here either.
 2. **`{name} is not signed in`:** sign in there, then `Try again`.
-3. **`{name} is not on this computer`:** install it. openctrl looks in the usual places and in the `PATH`.
+3. **`{name} is not on this computer`:** install it. openctrl looks in the usual places and in the `PATH`. On Windows it also finds
+   folders that were added to the `PATH` while it was running. An agent that is only in the Linux inside Windows (WSL) does not
+   count, because openctrl cannot start it there: install it in Windows, too.
 4. **`{name} does not switch its own tools off here`:** update the agent. openctrl uses it only without tools of its own.
 5. **`{name} does not use a plan here`:** the agent is signed in with a key that costs money for every use. Sign in there with your
    plan, or enter your key in openctrl, which then holds your daily limit.

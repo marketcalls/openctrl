@@ -22,6 +22,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **Dates and times on web pages can be read and set on Windows,** such as the day of a flight: "2027-01-15 14:00", or only the day or
   only the time.
 - **On Windows, a control that did not take a number is no longer reported as done.**
+- **A coding agent that was installed on Windows while openctrl was running is found without a restart.** The settings also say that
+  one inside WSL does not count.
 - **openctrl listens on Windows while the live captions run or the screen is filmed** with the tools of Windows. Before, it took both
   for a call.
 - **Shortcuts with signs such as `,` and `/` work on Windows with keyboards without Latin letters,** such as some for Hindi or Tamil.
