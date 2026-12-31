@@ -306,6 +306,10 @@ impl SettingsWindow {
         cx.notify();
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/plans/code-quality.md"
+    )]
     pub(super) fn speech(&self, cx: &mut Context<Self>) -> Div {
         let theme = &self.theme;
         let Some(now) = &self.speech.now else {

@@ -159,6 +159,10 @@ impl Mac {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/plans/code-quality.md"
+    )]
     pub(super) fn search(&mut self, action: &Action, aim: Aim) -> Result<Found, Trouble> {
         match &aim {
             Aim::App(app) => {

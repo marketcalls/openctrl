@@ -81,6 +81,10 @@ pub fn listen_on<B: Body>(
 }
 
 /// Why it ended, if the person has to know that.
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/plans/code-quality.md"
+)]
 fn attend<B: Body>(
     body: &mut B,
     changes: &Receiver<Change>,

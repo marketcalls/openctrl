@@ -5,6 +5,11 @@
 //! `cargo test -p openctrl-desktop -- --ignored --test-threads 1`
 //!
 //! They read and touch only the window that a test has started itself, see `test_window`.
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "a test ends when something is missing"
+)]
 
 use super::act::bring;
 use super::clipboard::tests::{copied, copy, wide};

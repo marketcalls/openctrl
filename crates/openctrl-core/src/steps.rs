@@ -430,6 +430,10 @@ pub fn read_action(json: &Value) -> Option<Action> {
     }
 }
 
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/plans/code-quality.md"
+)]
 fn meaning(mut parts: Parts) -> Option<Step> {
     let action = match parts.words("do")?.as_str() {
         "open_app" => Action::OpenApp(parts.words("app")?),
@@ -860,6 +864,7 @@ mod tests {
     }
 
     /// Every step that there is, as the AI writes it and as openctrl understands it.
+    #[expect(clippy::too_many_lines, reason = "a list of cases")]
     fn all() -> Vec<(&'static str, Step)> {
         let seven = ControlId(7);
         vec![

@@ -7,6 +7,11 @@
 //! `OPENCTRL_PACKED_SPEECH` names another folder with them, such as the one in a finished app. `OPENCTRL_SPEECH_CLIPS` is a
 //! folder with recordings and a "list.tsv" that has the file, the language and the sentence in each line. Prints how many of
 //! the English ones came out right, how long it took and how much memory the helper had.
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "a test ends when something is missing"
+)]
 
 mod sounds;
 

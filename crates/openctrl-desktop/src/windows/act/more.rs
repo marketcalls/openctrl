@@ -32,11 +32,13 @@ impl Desk {
         }
         let before = self.uia.selected(&list)?;
         let of_list: IUIAutomationSelectionPattern = pattern(&list, UIA_SelectionPatternId)?;
+        // SAFETY: the element belongs to this thread.
         let takes_several = unsafe { of_list.CurrentCanSelectMultiple() };
         if !before.is_empty() && takes_several.is_ok_and(|it| !it.as_bool()) {
             return Err(not_kept());
         }
         found.ready(signal)?;
+        // SAFETY: the element belongs to this thread.
         after_sending(sent(unsafe { item.AddToSelection() }), found.window()?)?;
         // A list that takes only one lets go of the others.
         let has_all = || {

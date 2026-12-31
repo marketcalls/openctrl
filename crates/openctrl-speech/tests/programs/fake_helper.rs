@@ -1,4 +1,5 @@
 //! A helper with an engine that only counts, and that breaks on request.
+#![allow(clippy::unwrap_used, reason = "a test ends when something is missing")]
 
 use openctrl_speech::{Engine, Hearing, Language, serve};
 use std::fs::File;

@@ -1593,7 +1593,7 @@ pub mod tests {
 
         fn finish(&self, outcome: Outcome) {
             let then = self.engine.system.then.lock().unwrap().take();
-            then.unwrap()(outcome);
+            then.expect("a task began")(outcome);
         }
 
         fn opened(&self) -> Vec<String> {

@@ -16,6 +16,8 @@ while the documentation was checked against the code. None of the faults lets a 
   them into the drawing tool as real shapes that can be changed, also into one that somebody hosts themselves.
 - [ ] Whole commands while the computer plays music: openctrl takes the computer's own sound out of what the microphone hears. Now
   only short words such as "pause" and "next song" count then.
+- [ ] Production-grade code. The rules are in `CLAUDE.md` and checked, what is still too long is in
+  [code-quality.md](code-quality.md).
 
 Except for the terminal, none of it was tried on a real screen yet.
 

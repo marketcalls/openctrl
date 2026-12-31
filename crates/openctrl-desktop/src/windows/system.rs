@@ -119,39 +119,46 @@ pub fn is_on_a_display((x, y): (i32, i32)) -> bool {
 }
 
 pub fn exists(window: HWND) -> bool {
-    // SAFETY: any number is allowed here, as in all the calls below that only read a state.
+    // SAFETY: only reads a state, and any number is allowed.
     unsafe { IsWindow(Some(window)) }.as_bool()
 }
 
 pub fn is_visible(window: HWND) -> bool {
+    // SAFETY: only reads a state, and any number is allowed.
     unsafe { IsWindowVisible(window) }.as_bool()
 }
 
 pub fn is_minimized(window: HWND) -> bool {
+    // SAFETY: only reads a state, and any number is allowed.
     unsafe { IsIconic(window) }.as_bool()
 }
 
 pub fn is_enabled(window: HWND) -> bool {
+    // SAFETY: only reads a state, and any number is allowed.
     unsafe { IsWindowEnabled(window) }.as_bool()
 }
 
 pub fn owner(window: HWND) -> Option<HWND> {
+    // SAFETY: only reads a state, and any number is allowed.
     unsafe { GetWindow(window, GW_OWNER) }.ok()
 }
 
 /// The window that this one is a part of, or itself.
 pub fn root(window: HWND) -> HWND {
+    // SAFETY: only reads a state, and any number is allowed.
     let root = unsafe { GetAncestor(window, GA_ROOT) };
     if root.is_invalid() { window } else { root }
 }
 
 pub fn style(window: HWND) -> u32 {
+    // SAFETY: only reads a state, and any number is allowed.
     unsafe { GetWindowLongPtrW(window, GWL_STYLE) as u32 }
 }
 
 /// Its thread and its process.
 pub fn thread_and_process(window: HWND) -> (u32, u32) {
     let mut pid = 0;
+    // SAFETY: only reads a state, and `pid` is a valid place for the answer.
     let thread = unsafe { GetWindowThreadProcessId(window, Some(&mut pid)) };
     (thread, pid)
 }
@@ -159,17 +166,20 @@ pub fn thread_and_process(window: HWND) -> (u32, u32) {
 /// What the system has noted as its title. Asks not the app, which may hang.
 pub fn title(window: HWND) -> String {
     let mut text = [0; 512];
+    // SAFETY: only reads a state, and Windows is told how long `text` is.
     let length = unsafe { InternalGetWindowText(window, &mut text) };
     String::from_utf16_lossy(&text[..usize::try_from(length).unwrap_or(0)])
 }
 
 pub fn class(window: HWND) -> String {
     let mut text = [0; 256];
+    // SAFETY: only reads a state, and Windows is told how long `text` is.
     let length = unsafe { GetClassNameW(window, &mut text) };
     String::from_utf16_lossy(&text[..usize::try_from(length).unwrap_or(0)])
 }
 
 pub fn traits(window: HWND) -> Traits {
+    // SAFETY: only reads a state, and any number is allowed.
     let kind = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) as u32 };
     let has = |one: u32| kind & one != 0;
     Traits {
@@ -244,6 +254,7 @@ pub fn seen(window: HWND) -> Option<Area> {
 }
 
 pub fn display(window: HWND) -> HMONITOR {
+    // SAFETY: only reads a state, and any number is allowed.
     unsafe { MonitorFromWindow(window, MONITOR_DEFAULTTONEAREST) }
 }
 

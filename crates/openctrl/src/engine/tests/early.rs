@@ -438,7 +438,7 @@ fn what_openctrl_has_opened_is_not_what_they_began_to_speak_to() {
     engine.hears("", false);
     engine.hears("open calculator and make", false);
     let then = engine.system.then.lock().unwrap().take();
-    then.unwrap()(Ok(()));
+    then.expect("an app was opened")(Ok(()));
     drop(front);
     *tools.0.in_front.lock().unwrap() = Some(InFront { pid: 1, window: 1 });
     a_while();

@@ -292,6 +292,7 @@ impl Uia {
 fn list_of(found: &IUIAutomationElementArray, knows_children: bool) -> Vec<Element> {
     // SAFETY: only reads what has already arrived.
     let count = unsafe { found.Length() }.unwrap_or(0);
+    // SAFETY: only reads what has already arrived.
     let all = (0..count).filter_map(|it| unsafe { found.GetElement(it) }.ok());
     let element = |raw| Element {
         knows_children,

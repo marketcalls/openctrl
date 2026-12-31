@@ -2,6 +2,11 @@
 //!
 //! These open the settings, a console and a folder on the screen for a moment, so they run only when asked, like those in
 //! `on_screen`. They read these windows. Apart from selecting a file of their own, they send nothing except that they close.
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "a test ends when something is missing"
+)]
 
 use super::act::bring;
 use super::files::{self, Which};

@@ -291,6 +291,10 @@ impl Run<'_, '_> {
     }
 
     /// Everything is looked up again after a yes and after a pause, because seconds went by.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/plans/code-quality.md"
+    )]
     fn attempt(&mut self, action: &Action, key: &Key) -> Result<Fate, Outcome> {
         let mut agreed: Option<(Question, Target)> = None;
         let mut unasked = None;
@@ -742,6 +746,10 @@ impl Run<'_, '_> {
 
     /// Gives back whether a field now holds something else than what was written into it. The steps after that were planned for the
     /// right text.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/plans/code-quality.md"
+    )]
     fn see_what_came_of_it(
         &mut self,
         action: &Action,

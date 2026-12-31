@@ -853,6 +853,7 @@ fn only_codex_lets_openctrl_start_its_sign_in() {
 // What went wrong
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "a list of cases")]
 fn trouble_is_told_in_words_that_help() {
     let claude = |error: &str, text: &str| json!({"type": "assistant", "error": error, "message": {"content": [{"type": "text", "text": text}]}});
     let codex = |info: Value, text: &str| json!({"method": "error", "params": {"willRetry": false, "error": {"message": text, "codexErrorInfo": info}}});

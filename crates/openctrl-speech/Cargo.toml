@@ -13,6 +13,9 @@ publish.workspace = true
 # How to get it: cargo run -p openctrl-speech --example engine-files -- FOLDER
 engine = ["dep:sherpa-onnx"]
 
+[lints]
+workspace = true
+
 [dependencies]
 bzip2 = "0.6.1"
 flate2 = "1"

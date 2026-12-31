@@ -1158,6 +1158,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::too_many_lines, reason = "a list of cases")]
     fn understands_what_people_say() {
         use Dial::*;
         let all = [

@@ -275,8 +275,8 @@ mod tests {
             },
         ];
         for one in all {
-            // SAFETY: both are events of the keyboard.
             assert_eq!(
+                // SAFETY: both are events of the keyboard.
                 unsafe { event(one, displays()).Anonymous.ki }.dwExtraInfo,
                 marker()
             );
@@ -288,8 +288,8 @@ mod tests {
                 right: 0,
             },
         ] {
-            // SAFETY: both are events of the mouse.
             assert_eq!(
+                // SAFETY: both are events of the mouse.
                 unsafe { event(one, displays()).Anonymous.mi }.dwExtraInfo,
                 marker()
             );

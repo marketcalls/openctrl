@@ -205,6 +205,7 @@ define_class!(
     impl Delegate {
         #[unsafe(method(pressed:))]
         fn pressed(&self, sender: &AnyObject) {
+            // SAFETY: only buttons send this, and each of them has a title.
             let title: Option<Retained<NSString>> = unsafe { msg_send![sender, title] };
             report_about("pressed", &title.map_or(String::new(), |it| it.to_string()), None);
         }
@@ -336,6 +337,10 @@ impl Delegate {
         unsafe { msg_send![super(this), init] }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/plans/code-quality.md"
+    )]
     fn open(&self) {
         let main = self.mtm();
         let things = &self.ivars().main;

@@ -266,6 +266,10 @@ fn is_one_of(word: &str, list: &str) -> bool {
 }
 
 /// The words of one command, the name of the program first.
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/plans/code-quality.md"
+)]
 fn harm_of(command: &[String]) -> Option<Harm> {
     let name = name_of(command);
     let name = name.as_str();

@@ -1151,6 +1151,10 @@ impl Question {
     }
 
     /// Nothing for a coding agent, because then nobody knows what the person asked for.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/plans/code-quality.md"
+    )]
     pub(crate) fn unasked(&self, told: &Told) -> Option<Unasked> {
         /// What an order to change something can begin with, if a text may have asked for the change as well.
         const CHANGES: Verbs = Verbs {
@@ -1472,6 +1476,7 @@ impl Told {
 }
 
 impl Kind {
+    #[expect(clippy::too_many_lines, reason = "a list of words")]
     pub(super) fn asked_with(self) -> Verbs<'static> {
         let (all, on_buttons, weak) = match self {
             Kind::Pay => (

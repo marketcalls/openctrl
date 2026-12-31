@@ -3556,6 +3556,7 @@ no|Roll back|undo that
 
 /// Whoever says how much it may cost is not charged more than that.
 #[test]
+#[expect(clippy::too_many_lines, reason = "a list of cases")]
 fn a_price_limit_holds() {
     check(
         "

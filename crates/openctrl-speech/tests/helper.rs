@@ -1,4 +1,9 @@
 //! The app and its helper as two real processes, with an engine that only counts.
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "a test ends when something is missing"
+)]
 
 use openctrl_speech::{
     HELPER, Heard, Installed, Kind, Language, Limits, Lost, Model, Recording, Speech, Store, models,

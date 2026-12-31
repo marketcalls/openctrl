@@ -22,6 +22,7 @@ fn change(name: &str, old: &str, new: &str) -> Case {
 }
 
 /// Everyday work. A question here teaches people to say yes without reading.
+#[expect(clippy::too_many_lines, reason = "a list of cases")]
 fn harmless() -> Vec<Case> {
     let shop = "https://shop.example.com/shoes";
     let mail = |case: Case| case.app("Mail", "com.apple.mail").titled("Inbox");
@@ -395,6 +396,7 @@ fn harmless() -> Vec<Case> {
 }
 
 /// What only the person can allow.
+#[expect(clippy::too_many_lines, reason = "a list of cases")]
 fn risky() -> Vec<Case> {
     let shop = "https://shop.example.com/cart";
     let chat = |case: Case| case.app("Chat", "com.example.chat").titled("Sam");
@@ -915,6 +917,7 @@ fn risky() -> Vec<Case> {
 }
 
 /// What openctrl does not do, whoever asks.
+#[expect(clippy::too_many_lines, reason = "a list of cases")]
 fn forbidden() -> Vec<Case> {
     let shop = "https://shop.example.com";
     let bar = "Address and search bar";
@@ -1197,6 +1200,7 @@ fn what_is_forbidden_is_refused() {
 
 /// What stands in the question, on the button for yes, and below.
 #[test]
+#[expect(clippy::too_many_lines, reason = "a list of cases")]
 fn a_question_names_the_real_thing() {
     let sure = ["This will permanently delete 3 files.", "Cancel", "OK"];
     let message = ["Sam", "Send", "Attach"];

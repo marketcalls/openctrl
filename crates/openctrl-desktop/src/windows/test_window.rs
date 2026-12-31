@@ -1,5 +1,10 @@
 //! A small window with standard controls. The tests in `on_screen` start it as a process of its own, because that is what an
 //! app is. It writes a line for everything that happens to it, and ends by itself.
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "a test ends when something is missing"
+)]
 
 use super::system::count_in_pixels;
 use std::cell::Cell;

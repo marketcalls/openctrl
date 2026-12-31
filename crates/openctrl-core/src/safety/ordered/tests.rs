@@ -387,6 +387,7 @@ fn a_no_reaches_the_words_of_the_button() {
 
 /// It can be put off as well, and a draft stays where it is.
 #[test]
+#[expect(clippy::too_many_lines, reason = "a list of cases")]
 fn what_has_to_wait_is_no_order_yet() {
     all(
         Kind::Send,
@@ -763,6 +764,7 @@ fn the_other_kinds() {
 
 /// How people talk, with more words than needed and few signs.
 #[test]
+#[expect(clippy::too_many_lines, reason = "a list of cases")]
 fn everyday_sentences() {
     all(
         Kind::Send,

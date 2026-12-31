@@ -876,17 +876,19 @@ fn ways(role: Role) -> &'static [Way] {
 
 fn invoke(element: &Element) -> Result<Press, Failed> {
     let pattern: IUIAutomationInvokePattern = pattern(element, UIA_InvokePatternId)?;
-    // SAFETY: the element belongs to this thread, here and in the functions below.
+    // SAFETY: the element belongs to this thread.
     Ok(Box::new(move || unsafe { pattern.Invoke() }))
 }
 
 fn toggle(element: &Element) -> Result<Press, Failed> {
     let pattern: IUIAutomationTogglePattern = pattern(element, UIA_TogglePatternId)?;
+    // SAFETY: as in `invoke`.
     Ok(Box::new(move || unsafe { pattern.Toggle() }))
 }
 
 fn select(element: &Element) -> Result<Press, Failed> {
     let pattern: IUIAutomationSelectionItemPattern = pattern(element, UIA_SelectionItemPatternId)?;
+    // SAFETY: as in `invoke`.
     Ok(Box::new(move || unsafe { pattern.Select() }))
 }
 
@@ -894,12 +896,15 @@ fn select(element: &Element) -> Result<Press, Failed> {
 fn expand(element: &Element) -> Result<Press, Failed> {
     let pattern: IUIAutomationExpandCollapsePattern =
         pattern(element, UIA_ExpandCollapsePatternId)?;
+    // SAFETY: as in `invoke`.
     let state = unsafe { pattern.CurrentExpandCollapseState() };
     if state == Ok(ExpandCollapseState_LeafNode) {
         return Err(Failed::Unknown);
     }
     match state == Ok(ExpandCollapseState_Expanded) {
+        // SAFETY: as in `invoke`.
         true => Ok(Box::new(move || unsafe { pattern.Collapse() })),
+        // SAFETY: as in `invoke`.
         false => Ok(Box::new(move || unsafe { pattern.Expand() })),
     }
 }
@@ -996,6 +1001,7 @@ pub fn bring(window: HWND, signal: &Signal) -> Result<(), Trouble> {
         }
         take_part();
         // The question of a window that was minimized shows only now.
+        // SAFETY: a window that is gone only gives an error.
         let _ = unsafe { SetForegroundWindow(system::asking(window)) };
         wait_until(SIGN / 4, is_there);
     }
@@ -1010,6 +1016,7 @@ fn arrange(window: HWND, beside: Option<HWND>, position: Position, signal: &Sign
     // SAFETY: a window that is gone only gives an error, here and below.
     let is_full = || unsafe { IsZoomed(window) }.as_bool();
     let show = |how| {
+        // SAFETY: a window that is gone only gives an error.
         let _ = unsafe { ShowWindowAsync(window, how) };
     };
     match position {

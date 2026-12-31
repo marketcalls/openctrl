@@ -254,6 +254,10 @@ struct Understood {
 }
 
 /// What the answers mean. An error if nobody can see it, with the side on which it is scrolled out of view.
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/plans/code-quality.md"
+)]
 fn understand(next: &Next, answers: Vec<Answer>, all: bool) -> Result<Understood, Option<Beyond>> {
     let mut gap = answers.iter().find_map(|it| failure(it.as_ref().err()));
     let is_known = answers

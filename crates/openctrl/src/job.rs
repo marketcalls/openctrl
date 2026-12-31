@@ -355,6 +355,10 @@ impl Job {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/plans/code-quality.md"
+    )]
     fn try_to_run(
         &mut self,
         tools: &dyn Tools,

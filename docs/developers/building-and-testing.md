@@ -125,7 +125,7 @@ It runs all checks, also after one has failed, and lists at the end what failed.
 | Repository | `scripts/check-repo.sh` | Keys, e-mail addresses and personal paths in any file, and links between documents that lead nowhere |
 | Shell scripts | `shellcheck scripts/*.sh .claude/hooks/*.sh` | Mistakes in scripts. Only if `shellcheck` is there |
 | Format | `cargo fmt --all --check` | `cargo fmt --all` repairs it |
-| Lints | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Every warning counts as an error |
+| Lints | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Every warning counts as an error. `Cargo.toml` adds what we want beyond the usual: no `unwrap` or `panic` outside tests, a reason beside every `unsafe`, no function over 100 lines |
 | Tests | `cargo test --workspace --locked` | All tests that are not left out |
 
 `check-repo.sh` looks only at files that git knows, so add a new file first.
