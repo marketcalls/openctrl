@@ -1,96 +1,115 @@
-<img src="assets/logo/openctrl.svg" width="112" alt="openctrl logo: a pointer that moves in quick steps">
+<p align="center">
+  <img src="assets/logo/openctrl.svg" width="112" alt="openctrl logo: a pointer that moves in quick steps">
+</p>
 
-# openctrl
+<h1 align="center">openctrl</h1>
 
-[![Downloads](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmarketcalls%2Fopenctrl%2Fstats%2Fbadges%2Fdownloads.json)](https://github.com/marketcalls/openctrl/tree/stats)
-[![Downloads in the last 30 days](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmarketcalls%2Fopenctrl%2Fstats%2Fbadges%2Fdownloads-month.json)](https://github.com/marketcalls/openctrl/tree/stats)
+<p align="center">
+  <strong>Say what you want done, and your computer does it.</strong><br>
+  openctrl clicks and types for you, in the apps you already use.<br>
+  Free and open source, for Mac and Windows. Linux is next.
+</p>
 
-Tell your computer what you want done, and openctrl does it in the apps you already use.
+<p align="center">
+  <a href="https://github.com/marketcalls/openctrl/releases/latest"><strong>Download</strong></a>
+  &nbsp;·&nbsp; <a href="docs/guide/start-here.md">Start here</a>
+  &nbsp;·&nbsp; <a href="docs/guide/everything-you-can-say.md">Everything you can say</a>
+  &nbsp;·&nbsp; <a href="docs/README.md">Documentation</a>
+  &nbsp;·&nbsp; <a href="docs/CHANGELOG.md">What is new</a>
+</p>
 
-An open-source desktop app for **macOS and Windows**, with Linux to come, written entirely in Rust with a native interface.
+<p align="center">
+  <a href="https://github.com/marketcalls/openctrl/tree/stats"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmarketcalls%2Fopenctrl%2Fstats%2Fbadges%2Fdownloads.json" alt="Downloads"></a>
+  <a href="https://github.com/marketcalls/openctrl/tree/stats"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmarketcalls%2Fopenctrl%2Fstats%2Fbadges%2Fdownloads-month.json" alt="Downloads in the last 30 days"></a>
+</p>
 
-> **Status: early.** 0.2.0 works, but it came out before the full benchmark, so nobody knows yet how often it does the right thing
-> on a real computer. Watch it at first, and start with things that you can undo.
+> **This is an early version.** 0.2.0 works, but nobody has measured yet how often it gets things right. Watch it at first, and
+> start with things that you can undo. On Windows, some things that work on the Mac
+> [still need a repair](docs/audit/windows/README.md).
+
+## What it can do
+
+- **Work your apps:** open them, click, type, fill in forms, move files and arrange windows
+- **Listen to you:** just talk. Your voice becomes text on your own computer, unless you choose a cloud service
+- **Come when you call:** switch on its name in the settings, and say "Hey openctrl". You need no key and no mouse
+- **Start early:** it opens the app that you name while you are still speaking. It presses and sends nothing before you finish
+- **Do simple things at once:** "open calculator" or "dark mode" need no AI and cost nothing
+- **Answer questions** about what is on your screen, and draw on the screen to show you what it means
+- **Write messages,** or chat with somebody until something is agreed, if you ask for exactly that
+- **Build small programs and games,** and open them for you
+- **Tell you what is said in a video,** if you ask. It never listens to a call
+- **Remember what worked:** say the same thing a third time, and it often needs no AI any more
+
+The longer jobs are new, and few people have tried them. [What to expect](docs/guide/whole-jobs.md)
+
+## Five things to try
+
+1. **"Open calculator"**
+2. **"Side by side"** puts two windows next to each other
+3. **"Show numbers"** gives every button a number. Say the number, and openctrl clicks it
+4. **"What does this page say about the price?"**
+5. **"Make a folder called Test on the desktop"**
+
+The first three need no AI. To begin, press **Option + Space** on a Mac or **Alt + Space** on Windows. Then talk or type.
+
+## How to stop it
+
+- **Stop:** press **Esc twice**, or say **"stop"**
+- **Pause:** move the mouse, or say **"wait"**
+- **Take it back:** say **"undo that"**. A message that was sent stays sent
+
+openctrl does what you say without asking again, and leaves out what you did not ask for. Would you like a question before it pays,
+deletes or sends? Switch that on in the settings, under Safety. [More about safety](docs/guide/safety.md)
 
 ## Install
 
-Load the file for your system from the [release page](https://github.com/marketcalls/openctrl/releases/latest):
+[Download the newest version](https://github.com/marketcalls/openctrl/releases/latest), then:
 
-| System | File | Then |
+| | You need | Do this |
 |---|---|---|
-| Mac with Apple Silicon, macOS 14 or later | `openctrl-…-macos-arm64.dmg` | Open it, and pull openctrl into Applications |
-| Windows 10 or 11, 64 bit | `openctrl-…-windows-x64-setup.exe` | Open it. If Windows says that it protected your PC, choose "More info", then "Run anyway": it does not know openctrl yet |
+| **Mac** | Apple Silicon, macOS 14 or later | Open the file that ends in `.dmg`, and pull openctrl into Applications |
+| **Windows** | Windows 10 or 11, 64 bit | Open the file that ends in `setup.exe`. If Windows says that it protected your PC, choose **More info**, then **Run anyway**. It does not know openctrl yet |
 
-The first start shows which permissions openctrl needs and why, and lets you choose the AI. After that, Option + Space opens it on
-a Mac, and Alt + Space on Windows.
+The first start helps you with the rest. [Help with installing](docs/guide/install-and-update.md) ·
+[When something does not work](docs/guide/troubleshooting.md)
 
-The [documentation](docs/README.md) goes through everything: [start here](docs/guide/start-here.md),
-[everything you can say](docs/guide/everything-you-can-say.md), [when something does not work](docs/guide/troubleshooting.md).
-Coding agents begin with [AGENTS.md](AGENTS.md). What is new in each version: [changelog](docs/CHANGELOG.md).
+## Choose your AI
 
-## What it does
+- **One that you already have:** Claude Code, Codex, Antigravity or OpenCode. You need no key
+- **Any service with your own key:** openctrl knows about 90 of them by name
+- **A model on your own computer:** then nothing goes out to an AI
+- **None at all:** the simple commands work without one
 
-- **Work your apps for you:** open, click, type, fill in forms, move files, arrange windows
-- **Write small programs and games for you,** in a folder of their own, and open them in your code editor and your browser
-- **Chat with somebody until something is agreed,** if you ask for exactly that
-- **Answer questions** about what is on your screen, and draw on it to show you what it means
-- **Listen to a clip for you** if you ask what is said in it, and never to a call
-- **Do simple things instantly,** without AI and without cost: "open Calculator", "click Save", "go back", "type hello", "replace
-  five with six"
-- **Remember tasks that worked,** so repeating them needs no AI either
-- **Listen,** with speech recognized on your own computer unless you choose a cloud service. English, Spanish, Italian and
-  Portuguese are built in, so they need no download. openctrl begins while you still speak: the app that you name first opens, and
-  the AI already thinks. Nothing is pressed or sent before you have finished
-- **Work without questions.** Your words are the yes, and what you did not ask for is left out. Whoever wants to be asked before
-  something is paid, deleted or sent switches that on. Whoever comes from 0.1.0 keeps it on
-- **Stop at once** when you press Esc twice, and pause when you move the mouse
+It also works the other way round. Your coding agent can use openctrl to work the apps on your screen, through
+[MCP](docs/guide/mcp.md). [Help with choosing](docs/guide/choosing-your-ai.md)
 
-## Use the AI you already have
+## Your privacy
 
-- **Your own Claude Code, Codex, Antigravity or OpenCode.** openctrl uses it with the sign-in that it has. You enter no key and
-  set nothing up. Its own tools stay off, and every click and key goes through the safety rules of openctrl. To change it, say
-  for example "use Claude Code". The settings say who pays, and who keeps what it is sent.
-- **The other way round, through MCP:** ask in your coding agent, and it works the apps on your screen through openctrl. Switch the
-  MCP server on in the settings, under MCP, and copy the command for Claude Code or Codex, or the setup for any other app with MCP.
-- **Any model from any provider** with your own API key, or a model that runs on your own computer. openctrl knows about 90
-  services by name, with their newest models and prices, and any other works by its address.
+What is on your screen goes only to the AI that you chose, and only while a task needs it. Passwords, keys and card numbers that
+openctrl recognizes are covered first. It cannot recognize everything that is private. There is no account, and openctrl reports
+nothing about you. We only see how often each file was downloaded. [All the details](docs/guide/privacy.md)
 
-openctrl costs nothing and reports nothing about you or how you use it. We only see how often each file was downloaded, because
-the download page counts that.
+## What comes next
 
-## What we aim for
+1. A full [benchmark](docs/benchmarks/README.md) that anyone can run, and repairs of what it shows.
+   [What was measured so far](docs/benchmarks/0.2.0.md) is little
+2. Linux
+3. Spoken replies, and more languages for the commands without AI
+4. Skills, files, the calendar and the browser
 
-These are goals, not results. Real numbers will be published with a [benchmark](docs/benchmarks/README.md) that anyone can run.
-[What was measured so far](docs/benchmarks/0.2.0.md) is little.
+[All features and their stages](docs/design/feature-coverage.md)
 
-| | Goal |
-|---|---|
-| Memory while idle, before voice | 60 MB |
-| Ready to type after the shortcut | 50 ms |
-| Simple commands, from Return to action | 35 ms |
-| Repeating a learned task | 10x faster than its first run |
+## For developers
 
-A task done for the first time depends mostly on the speed of the AI model you choose.
+openctrl is written in Rust, with a native interface. Read [how it works](docs/developers/how-it-works.md) and
+[building and testing](docs/developers/building-and-testing.md). Coding agents begin with [AGENTS.md](AGENTS.md).
 
-## Plan
+Something is wrong, or missing? [Tell us](https://github.com/marketcalls/openctrl/issues).
 
-1. Core on macOS, with typed commands, coding agents, API keys and speech to text: done
-2. The same on Windows: done, and both came out with 0.1.0. Next comes the full benchmark, and repairs of what it shows
-3. Core on Linux
-4. The rest of voice: a name that wakes it (done, in 0.2.0), spoken replies, more languages for commands without AI
-5. Full desktop features: skills, files, calendar
-6. More connections: browser extension, more help for local models
-7. More ways to install and to update
+## Who makes it
 
-Details: [documentation](docs/README.md) · [design of the first version](docs/design/core.md) · [all features and their
-stages](docs/design/feature-coverage.md) · [changelog](docs/CHANGELOG.md)
-
-## Openflare Technologies Ecosystem
-
-This project is part of the **Openflare Technologies Ecosystem**, created by **Rajandran R** and developed and maintained by
-**Openflare Technologies**.
-
-Website: [openflare.in](https://openflare.in)
+openctrl is part of the **Openflare Technologies Ecosystem**, created by **Rajandran R** and developed and maintained by
+**Openflare Technologies**. Website: [openflare.in](https://openflare.in)
 
 ## License
 
