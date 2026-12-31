@@ -7,8 +7,18 @@
 //! only what openctrl does without any AI. With one, the agent gets the rest, and is asked at most TURNS times for each. One line of
 //! JSON comes out for each request.
 //!
-//! In a scene, `{words}` stands for what was searched for. What the pretend computer cannot really do, it only says it did. So this
-//! shows whether the steps are the right ones, not whether they work.
+//! A scene has a title and controls. Each control is a list: role, name, value, where it leads, and whether it has the keyboard. It
+//! leads to another scene or an address, or it begins with one of these:
+//!
+//! - `+Priya: {text}` adds a line with what was typed and empties the fields. `|` stands between several lines.
+//! - `=Play (k)` gives the control another name.
+//! - `choose:Small;Large` shows these two, and the one that is pressed becomes its value.
+//! - `live:found?q={words}` goes there while somebody types into it, and `filter` leaves only the lines with these words.
+//!
+//! A role with `?` behind it shows only when the filter finds it. `{words}` stands for what was searched for, `{fields}` for all that
+//! was filled in, and `{answer}` for the first of the `answers` whose words are in the search. `menus`, `keys` and `commands` say
+//! what an item of a menu, a shortcut and a line in the terminal lead to. What the pretend computer cannot really do, it only says it
+//! did. So this shows whether the steps are the right ones, not whether they work.
 
 use openctrl_core::action::Action;
 use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
@@ -272,6 +282,10 @@ struct Pretend {
     controls: Vec<Control>,
     /// Where a click on a control leads.
     leads: Vec<Option<String>>,
+    /// Those that show only when somebody searches for them.
+    hidden: Vec<(Control, Option<String>)>,
+    /// Those that a filter has taken away.
+    filtered: Vec<(Control, Option<String>)>,
     number: u64,
     did: Vec<String>,
 }
@@ -287,6 +301,8 @@ impl Pretend {
             front: Window::default(),
             controls: Vec::new(),
             leads: Vec::new(),
+            hidden: Vec::new(),
+            filtered: Vec::new(),
             number: 0,
             did: Vec::new(),
         };
@@ -309,23 +325,25 @@ impl Pretend {
         let scenes = self.computer["scenes"].as_object().cloned();
         let scenes = scenes.unwrap_or_default();
         let is_address = to.contains("://");
+        let words = searched_for(to);
+        let name = to.split('?').next().unwrap_or_default();
+        // "chat Kim" if there is one, or else "chat".
+        let own = format!("{name} {}", words.as_deref().unwrap_or_default());
         let fits = |key: &&String| match is_address {
             true => key.contains('.') && to.contains(key.as_str()),
-            false => key.eq_ignore_ascii_case(to),
+            false => key.eq_ignore_ascii_case(name) || key.eq_ignore_ascii_case(&own),
         };
         let key = scenes.keys().filter(fits).max_by_key(|key| key.len());
         let empty = json!({ "controls": [["Text", "Loading is finished. This page has nothing else for this test."]] });
         let scene = key.map_or(&empty, |key| &scenes[key]);
-        let words = to.split_once("search_query=").or(to.split_once("q="));
-        let words = words.map(|(_, words)| words.split('&').next().unwrap_or_default());
-        let words = words.unwrap_or("Popular songs").replace('+', " ");
-        let words = percent_decoded(&words);
-        let filled = |text: &str| text.replace("{words}", &words);
+        let words = words.unwrap_or_else(|| "Popular songs".into());
+        let answer = self.answer_to(&words);
+        let filled = |text: &str| text.replace("{words}", &words).replace("{answer}", &answer);
         let browser = text(&self.computer["browser"]).to_owned();
         let name = match (scene["app"].as_str(), is_address) {
             (Some(name), _) => name.to_owned(),
             (None, true) => browser.clone(),
-            (None, false) => to.to_owned(),
+            (None, false) => name.to_owned(),
         };
         let address = scene["address"].as_str().or(is_address.then_some(to));
         self.number += 1;
@@ -344,12 +362,13 @@ impl Pretend {
             ..Window::default()
         };
         let controls = scene["controls"].as_array().into_iter().flatten();
-        let (mut all, mut leads) = (Vec::new(), Vec::new());
+        let (mut all, mut leads, mut hidden) = (Vec::new(), Vec::new(), Vec::new());
         for (at, control) in controls.enumerate() {
             let line = at as f32;
-            all.push(Control {
+            let kind = text(&control[0]);
+            let new = Control {
                 id: ControlId(self.number as u32 * 1000 + at as u32),
-                role: role(text(&control[0])),
+                role: role(kind.trim_end_matches('?')),
                 name: filled(text(&control[1])),
                 value: control[2].as_str().map(filled),
                 enabled: true,
@@ -361,10 +380,199 @@ impl Pretend {
                     height: 24.0,
                 },
                 ..Control::default()
-            });
-            leads.push(control[3].as_str().map(Into::into));
+            };
+            let lead = control[3].as_str().map(filled_only_words(&words));
+            match kind.ends_with('?') {
+                true => hidden.push((new, lead)),
+                false => {
+                    all.push(new);
+                    leads.push(lead);
+                }
+            }
         }
-        (self.controls, self.leads) = (all, leads);
+        (self.controls, self.leads, self.hidden) = (all, leads, hidden);
+        self.filtered.clear();
+    }
+
+    /// What the web says about it.
+    fn answer_to(&self, words: &str) -> String {
+        let words = words.to_lowercase();
+        let mut answers = self.computer["answers"].as_array().into_iter().flatten();
+        let fits = |answer: &&Value| {
+            let mut all = text(&answer[0]).split(' ');
+            all.any(|word| words.contains(word))
+        };
+        let answer = answers.find(fits).map(|answer| text(&answer[1]));
+        let nothing = "From the web: the answer stands here in two sentences.";
+        answer.unwrap_or(nothing).to_owned()
+    }
+
+    /// Where an item of a menu or a shortcut leads, in this app or everywhere.
+    fn known(&self, list: &str, name: &str) -> Option<String> {
+        let here = &self.computer[list];
+        let places = [&here[self.front.app.name.as_str()], &here["*"]];
+        let all = places
+            .into_iter()
+            .filter_map(Value::as_object)
+            .flat_map(|all| all.iter());
+        let name = name.trim_end_matches(['\u{2026}', '.']).to_lowercase();
+        let mut all = all.filter(|(known, _)| known.to_lowercase() == name);
+        all.next().map(|(_, to)| text(to).to_owned())
+    }
+
+    /// Goes where a control, a menu or a key leads.
+    fn follows(&mut self, to: &str, at: Option<usize>) {
+        if let Some(lines) = to.strip_prefix('+') {
+            let is_field = |it: &&mut Control| is_field(it);
+            let value = |it: &Control| it.value.clone().unwrap_or_default();
+            let typed: Vec<_> = self
+                .controls
+                .iter()
+                .filter(|it| matches!(it.role, Role::TextField | Role::TextArea))
+                .filter(|it| !value(it).is_empty() && !it.name.starts_with("Address"))
+                .map(|it| (it.name.clone(), value(it)))
+                .collect();
+            let last = typed.last().map(|(_, text)| text.clone());
+            let fields: Vec<_> = typed
+                .iter()
+                .map(|(name, it)| format!("{name}: {it}"))
+                .collect();
+            let lines = lines
+                .replace("{text}", &last.unwrap_or_default())
+                .replace("{fields}", &fields.join(", "));
+            for field in self.controls.iter_mut().filter(is_field) {
+                field.value = Some(String::new());
+            }
+            for line in lines.split('|') {
+                self.says(line.into());
+            }
+        } else if let (Some(name), Some(at)) = (to.strip_prefix('='), at) {
+            self.controls[at].name = name.into();
+        } else if let (Some(choices), Some(at)) = (to.strip_prefix("choose:"), at) {
+            self.shows_choices(at, choices);
+        } else if let Some(chosen) = to.strip_prefix(CHOSEN) {
+            self.chooses(chosen);
+        } else {
+            self.goes_to(to);
+        }
+    }
+
+    /// The list of a pop-up button, open until one of them is pressed.
+    fn shows_choices(&mut self, at: usize, choices: &str) {
+        let id = self.controls[at].id.0;
+        for choice in choices.split(';') {
+            self.says(choice.into());
+            if let (Some(control), Some(lead)) = (self.controls.last_mut(), self.leads.last_mut()) {
+                control.role = Role::MenuItem;
+                *lead = Some(format!("{CHOSEN}{id}:{choice}"));
+            }
+        }
+    }
+
+    fn chooses(&mut self, chosen: &str) {
+        let (id, choice) = chosen.split_once(':').unwrap_or_default();
+        let button = id.parse().ok().and_then(|id| self.at(ControlId(id)));
+        if let Some(button) = button {
+            self.controls[button].value = Some(choice.into());
+        }
+        let is_choice =
+            |lead: &Option<String>| lead.as_ref().is_some_and(|lead| lead.starts_with(CHOSEN));
+        let all = self.controls.drain(..).zip(self.leads.drain(..));
+        let left: Vec<_> = all.filter(|(_, lead)| !is_choice(lead)).collect();
+        (self.controls, self.leads) = left.into_iter().unzip();
+    }
+
+    /// While somebody types into a field that searches at once.
+    fn typed_into(&mut self, at: usize) {
+        let words = self.controls[at].value.clone().unwrap_or_default();
+        let lead = self.leads[at].clone().unwrap_or_default();
+        if let Some(to) = lead.strip_prefix("live:") {
+            return self.goes_to(&to.replace("{words}", &words));
+        }
+        if lead != "filter" {
+            return;
+        }
+        let field = self.controls[at].id;
+        let sought = words.trim().to_lowercase();
+        let has = |it: &Control| it.name.to_lowercase().contains(&sought);
+        let shown: Vec<_> = self.controls.drain(..).zip(self.leads.drain(..)).collect();
+        let hidden = std::mem::take(&mut self.hidden);
+        let away = std::mem::take(&mut self.filtered);
+        let is_line = |it: &Control| matches!(it.role, Role::Row | Role::Text) && it.id != field;
+        let (mut lines, others): (Vec<_>, Vec<_>) = shown
+            .into_iter()
+            .filter(|(it, _)| it.name != NOTHING_FOUND)
+            .partition(|(it, _)| is_line(it));
+        lines.extend(away);
+        let mut found = false;
+        for (control, lead) in others {
+            self.controls.push(control);
+            self.leads.push(lead);
+        }
+        for (control, lead) in lines {
+            match has(&control) {
+                true => {
+                    found = true;
+                    self.controls.push(control);
+                    self.leads.push(lead);
+                }
+                false => self.filtered.push((control, lead)),
+            }
+        }
+        for (control, lead) in hidden {
+            match !sought.is_empty() && has(&control) {
+                true => {
+                    found = true;
+                    self.controls.push(control);
+                    self.leads.push(lead);
+                }
+                false => self.hidden.push((control, lead)),
+            }
+        }
+        if !found {
+            self.says(NOTHING_FOUND.into());
+        }
+    }
+
+    /// What a command answers, by how it begins.
+    fn command_says(&self, line: &str) -> String {
+        let nothing = "(This pretend computer does not show what the command says.)";
+        let commands = self.computer["commands"].as_array().into_iter().flatten();
+        let mut fits = commands.filter(|command| line.contains(text(&command[0])));
+        let says = fits.next().map(|command| text(&command[1]));
+        says.unwrap_or(nothing).to_owned()
+    }
+
+    fn presses(&mut self, at: usize) {
+        let lead = self.leads[at].clone();
+        let control = &mut self.controls[at];
+        let is_on = control.value.as_deref() == Some("on");
+        match (control.role, lead) {
+            (Role::Switch | Role::CheckBox, None) => {
+                control.value = Some(if is_on { "off" } else { "on" }.into());
+            }
+            (Role::RadioButton, None) => {
+                let is_radio = |it: &&mut Control| it.role == Role::RadioButton;
+                for other in self.controls.iter_mut().filter(is_radio) {
+                    other.value = Some("off".into());
+                }
+                self.controls[at].value = Some("on".into());
+            }
+            (Role::TextField | Role::TextArea, _) => {
+                for (number, other) in self.controls.iter_mut().enumerate() {
+                    other.focused = number == at;
+                }
+            }
+            (_, Some(_)) => {
+                if let Some(to) = self.leads_to(at) {
+                    self.follows(&to, Some(at));
+                }
+            }
+            (_, None) => {
+                let name = self.controls[at].name.clone();
+                self.says(format!("{name}: done"));
+            }
+        }
     }
 
     fn at(&self, id: ControlId) -> Option<usize> {
@@ -403,7 +611,15 @@ impl Pretend {
                 false => format!("https://www.google.com/search?q={value}"),
             });
         }
-        Some(self.leads[at].clone()?.replace("{words}", &value))
+        let own = self.controls[at]
+            .value
+            .clone()
+            .filter(|_| is_field(&self.controls[at]));
+        Some(
+            self.leads[at]
+                .clone()?
+                .replace("{words}", &own.unwrap_or(value)),
+        )
     }
 
     /// For what this computer cannot really do.
@@ -419,6 +635,47 @@ impl Pretend {
         });
         self.leads.push(None);
     }
+}
+
+const NOTHING_FOUND: &str = "No results found";
+/// How the lead of a choice begins. Behind it stand the number of its button and the choice itself.
+const CHOSEN: &str = "chosen:";
+
+fn is_field(control: &Control) -> bool {
+    matches!(control.role, Role::TextField | Role::TextArea)
+        && control.value.is_some()
+        && !control.name.starts_with("Address")
+}
+
+/// The address of a person's chat holds a name, and what was typed belongs to the time after that.
+fn filled_only_words(words: &str) -> impl Fn(&str) -> String {
+    move |lead| match lead.contains("://") || lead.starts_with("live:") {
+        true => lead.to_owned(),
+        false => lead.replace("{found}", words),
+    }
+}
+
+/// The words of a search in an address, or in what a control leads to.
+fn searched_for(address: &str) -> Option<String> {
+    const NAMES: [&str; 8] = [
+        "search_query",
+        "q",
+        "k",
+        "query",
+        "keyword",
+        "ss",
+        "text",
+        "_nkw",
+    ];
+    let place = address
+        .split_once("/maps/search/")
+        .or_else(|| address.split_once("/search/"));
+    let place = place.map(|(_, rest)| rest.split(['/', '?']).next().unwrap_or_default());
+    let (_, query) = address.split_once('?').unwrap_or_default();
+    let mut parts = query.split('&').filter_map(|part| part.split_once('='));
+    let named = parts.find(|(name, _)| NAMES.contains(name));
+    let words = named.map(|(_, words)| words).or(place)?;
+    Some(percent_decoded(&words.replace('+', " "))).filter(|words| !words.is_empty())
 }
 
 fn percent_decoded(text: &str) -> String {
@@ -451,6 +708,7 @@ fn role(name: &str) -> Role {
         "CheckBox" => Role::CheckBox,
         "Switch" => Role::Switch,
         "Slider" => Role::Slider,
+        "RadioButton" => Role::RadioButton,
         "PopUpButton" => Role::PopUpButton,
         "Tab" => Role::Tab,
         "Row" => Role::Row,
@@ -548,43 +806,67 @@ impl Desktop for Pretend {
                     self.goes_to(&window.app.name);
                 }
             }
-            (Action::SetValue(_, text), Some(at)) => self.controls[at].value = Some(text.clone()),
+            (Action::SetValue(_, text), Some(at)) => {
+                self.controls[at].value = Some(text.clone());
+                self.typed_into(at);
+            }
             (Action::Type(_, text), Some(at)) => {
                 let value = self.controls[at].value.get_or_insert_default();
                 value.push_str(text);
+                self.typed_into(at);
+            }
+            (Action::Replace { old, new, .. }, Some(at)) => {
+                let value = self.controls[at].value.get_or_insert_default();
+                *value = value.replacen(old.as_str(), new, 1);
             }
             (Action::ReadText(_), Some(at)) => {
                 let control = &self.controls[at];
                 return Ok(Some(control.value.clone().unwrap_or(control.name.clone())));
             }
-            (Action::Press(_) | Action::DoubleClick(_), Some(at)) => {
-                match self.leads_to(at).filter(|_| self.leads[at].is_some()) {
-                    Some(to) => self.goes_to(&to),
-                    None => self.says(format!("{}: done", self.controls[at].name)),
-                }
-            }
-            (Action::Key(_, keys), Some(at)) if keys.key == "return" => {
+            (Action::Press(_) | Action::DoubleClick(_), Some(at)) => self.presses(at),
+            (Action::Key(_, keys), Some(at))
+                if keys.key == "return" && self.front.app.name == "Terminal" =>
+            {
                 let value = self.controls[at].value.clone().unwrap_or_default();
-                match self.leads_to(at) {
-                    Some(to) => self.goes_to(&to),
-                    None if self.front.app.name == "Terminal" => {
-                        let after = "(This pretend computer does not show what the command says.)";
-                        self.controls[at].value = Some(format!("{value}\n{after}\nsam@mac ~ % "));
-                    }
-                    None => self.says("Return: done".into()),
+                let line = value.lines().last().unwrap_or_default();
+                let says = self.command_says(line);
+                self.controls[at].value = Some(format!("{value}\n{says}\nsam@mac ~ % "));
+            }
+            (Action::Key(_, keys), Some(at))
+                if keys.key == "return" && self.leads_to(at).is_some() =>
+            {
+                let to = self.leads_to(at).unwrap_or_default();
+                if to != "filter" && !to.starts_with("live:") {
+                    self.follows(&to, Some(at));
                 }
             }
-            (Action::Key(_, keys), _) => {
+            (Action::Key(_, keys), at) => {
                 let held = [
-                    (keys.main, "Command "),
-                    (keys.shift, "Shift "),
-                    (keys.alt, "Option "),
+                    (keys.main, "Command+"),
+                    (keys.shift, "Shift+"),
+                    (keys.alt, "Option+"),
+                    (keys.other, "Control+"),
                 ];
                 let held = held.into_iter().filter(|(is_held, _)| *is_held);
                 let held: String = held.map(|(_, name)| name).collect();
-                self.says(format!("{held}{}: done", keys.key));
+                let name = format!("{held}{}", keys.key);
+                // Players write the key behind the name of a button.
+                let behind = format!("({})", name.to_lowercase());
+                let has_it = |it: &Control| it.name.to_lowercase().ends_with(&behind);
+                let typed_in = at.is_some_and(|at| is_field(&self.controls[at]));
+                let button = self.controls.iter().position(has_it).filter(|_| !typed_in);
+                match (self.known("keys", &name), button) {
+                    (Some(to), _) => self.follows(&to, None),
+                    (None, Some(button)) => self.presses(button),
+                    (None, None) => self.says(format!("{name}: done")),
+                }
             }
-            (Action::Menu(names), _) => self.says(format!("{}: done", names.join(", "))),
+            (Action::Menu(names), _) => {
+                match self.known("menus", names.last().map_or("", String::as_str)) {
+                    Some(to) => self.follows(&to, None),
+                    None => self.says(format!("{}: done", names.join(", "))),
+                }
+            }
             _ => {}
         }
         Ok(None)

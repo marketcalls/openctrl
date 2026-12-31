@@ -50,7 +50,12 @@ const SITES: &[(&str, &str)] = &[
     ("openstreetmap.org", "search directions"),
     ("bookmyshow.com in.bookmyshow.com", "explore"),
     // To know something
-    ("wttr.in", "/"),
+    ("wttr.in accuweather.com", "/"),
+    ("weather.com", "weather"),
+    ("xe.com", "currencyconverter"),
+    ("x-rates.com goodreturns.in", "/"),
+    ("timeanddate.com", "weather worldclock"),
+    ("cricbuzz.com espncricinfo.com", "/"),
     ("imdb.com", "find"),
     ("stackoverflow.com", "search"),
     ("github.com", "search pulls issues"),

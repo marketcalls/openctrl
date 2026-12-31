@@ -630,7 +630,7 @@ fn forge(first: &str, second: &str, rest: &[String]) -> Option<Harm> {
 fn only_looks(text: &str) -> bool {
     const LOOKS: &str = "ls dir pwd cd whoami date echo cat less head tail type wc grep rg tree which where uname sw_vers clear cls \
         man help ps top df du gci gc gps hostname uptime exit uniq cut column nl tr cal file stat arch lscpu lsblk free vm_stat \
-        lsof mdls mdfind system_profiler systeminfo tasklist netstat";
+        lsof mdls mdfind system_profiler systeminfo tasklist netstat caffeinate";
     // With a block in braces they run what stands in it.
     const SHOWS: &str =
         "sort-object select-object where-object measure-object format-table format-list";

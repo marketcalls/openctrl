@@ -1,4 +1,5 @@
 mod conversation;
+mod everyday;
 mod letters;
 mod looking_up;
 mod playing;

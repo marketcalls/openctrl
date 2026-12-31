@@ -43,6 +43,12 @@ impl Told {
         }
     }
 
+    /// "Isko theek karo". Only for words that nobody translated.
+    pub(super) fn wants_a_change_in_their_language(&self) -> bool {
+        let own = self.words.as_deref().filter(|_| self.english.is_none());
+        own.is_some_and(orders::wants_a_change)
+    }
+
     /// The translation counts, because without it nobody who speaks another language could work like this.
     pub(in crate::safety) fn request(&self) -> Request {
         match (&self.english, &self.words) {
@@ -100,7 +106,7 @@ impl Kind {
             ),
             Kind::Share => (
                 "share, publish, post, send, invite, present, stream, broadcast, deploy, push, merge, tweet, repost, go live, \
-                 commit",
+                 commit, airdrop",
                 "share publish post send",
                 "",
             ),

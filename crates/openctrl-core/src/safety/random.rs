@@ -584,6 +584,11 @@ fn what_openctrl_does_not_understand_asks() {
                 case.with(control(role, &name)).language(language)
             }
         };
+        // A file can be called anything in any language.
+        let in_files = FILE_MANAGERS.contains(&case.target.app.id.as_str());
+        if round % 3 == 2 && role == Role::Image && in_files {
+            continue;
+        }
         assert!(strict(&case) > 0, "round {round}: {case:?}");
     }
 }

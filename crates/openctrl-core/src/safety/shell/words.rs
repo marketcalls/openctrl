@@ -131,61 +131,7 @@ fn end_of(letters: &[char], begin: usize, is_tick: bool) -> usize {
 
 /// Takes off what stands before the program, and looks into what another one is told to run.
 fn unwrap(mut words: Vec<String>, depth: usize, found: &mut Vec<Vec<String>>) {
-    const BEFORE: [&str; 26] = [
-        "sudo",
-        "doas",
-        "env",
-        "command",
-        "builtin",
-        "exec",
-        "nohup",
-        "time",
-        "nice",
-        "caffeinate",
-        "stdbuf",
-        "then",
-        "do",
-        "else",
-        "elif",
-        "if",
-        "while",
-        "until",
-        "!",
-        "{",
-        "call",
-        "start",
-        "winpty",
-        "timeout",
-        "xargs",
-        "parallel",
-    ];
-    /// Switches of these programs that have a value behind them.
-    const WITH_VALUE: [&str; 14] = [
-        "-u", "-g", "-h", "-p", "-C", "-T", "-n", "-I", "-L", "-P", "-d", "-s", "-E", "--user",
-    ];
-    while let Some(first) = words.first() {
-        let is_setting = first.split_once('=').is_some_and(|(name, _)| {
-            !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
-        });
-        let name = name_of(&words);
-        if is_setting || first.is_empty() {
-            words.remove(0);
-            continue;
-        }
-        if !BEFORE.contains(&name.as_str()) {
-            break;
-        }
-        words.remove(0);
-        while let Some(switch) = words.first().filter(|it| it.starts_with('-')).cloned() {
-            words.remove(0);
-            if WITH_VALUE.contains(&switch.as_str()) && words.len() > 1 {
-                words.remove(0);
-            }
-        }
-        if name == "timeout" && words.len() > 1 {
-            words.remove(0);
-        }
-    }
+    leave_out_what_starts_it(&mut words);
     let name = name_of(&words);
     if words.is_empty() {
         return;
@@ -225,4 +171,73 @@ fn unwrap(mut words: Vec<String>, depth: usize, found: &mut Vec<Vec<String>>) {
         take_apart(&told, depth - 1, found);
     }
     found.push(words);
+}
+
+/// Takes away what only starts another command: `sudo -u kim`, `env A=1`, `caffeinate -d`.
+fn leave_out_what_starts_it(words: &mut Vec<String>) {
+    const BEFORE: [&str; 26] = [
+        "sudo",
+        "doas",
+        "env",
+        "command",
+        "builtin",
+        "exec",
+        "nohup",
+        "time",
+        "nice",
+        "caffeinate",
+        "stdbuf",
+        "then",
+        "do",
+        "else",
+        "elif",
+        "if",
+        "while",
+        "until",
+        "!",
+        "{",
+        "call",
+        "start",
+        "winpty",
+        "timeout",
+        "xargs",
+        "parallel",
+    ];
+    /// Switches of these programs that have a value behind them.
+    const WITH_VALUE: [&str; 14] = [
+        "-u", "-g", "-h", "-p", "-C", "-T", "-n", "-I", "-L", "-P", "-d", "-s", "-E", "--user",
+    ];
+    while let Some(first) = words.first() {
+        let is_setting = first.split_once('=').is_some_and(|(name, _)| {
+            !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '_')
+        });
+        let name = name_of(words);
+        if is_setting || first.is_empty() {
+            words.remove(0);
+            continue;
+        }
+        if !BEFORE.contains(&name.as_str()) {
+            break;
+        }
+        let is_switch =
+            |it: &String| it.starts_with('-') || it.bytes().all(|it| it.is_ascii_digit());
+        if name == "caffeinate" && words[1..].iter().all(is_switch) {
+            break;
+        }
+        words.remove(0);
+        let has_value = |switch: &str| match name.as_str() {
+            // Its "-d" stands alone, and keeps the screen on.
+            "caffeinate" => matches!(switch, "-t" | "-w"),
+            _ => WITH_VALUE.contains(&switch),
+        };
+        while let Some(switch) = words.first().filter(|it| it.starts_with('-')).cloned() {
+            words.remove(0);
+            if has_value(&switch) && words.len() > 1 {
+                words.remove(0);
+            }
+        }
+        if name == "timeout" && words.len() > 1 {
+            words.remove(0);
+        }
+    }
 }

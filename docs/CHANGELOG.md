@@ -20,6 +20,10 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   first. openctrl no longer holds back a search in a shop, on a map or on a travel site, or a command that only looks, because it
   had seen your own desktop before. It answers in your language and letters up to the last word, says nothing twice, and asks
   nothing more after a question that you did not answer: it does what is most likely, and says what it took for granted.
+- **More orders in Indian languages count**, written in their own letters or in English ones: "laptop band kar do", "trash khali
+  karo", "isko theek karo", and a message in the middle of the sentence, such as "Kim kitta naalaikku varen nu sollu".
+- "Close this window" and "turn off the wifi" can never shut down the computer. A file called "Report" or "Delete me" is only a
+  file, so openctrl opens and selects it like any other. It also opens the downloads, the history and the settings of a browser.
 - "Don't delete, publish or restart anything" counts for all of these. Before, the "don't" reached only the first one.
 - **Prompts for another AI go out.** "Draw a logo using" and the name of an AI writes the prompt there and sends it. Before,
   openctrl asked "Send this message?", or left it out with the questions off.

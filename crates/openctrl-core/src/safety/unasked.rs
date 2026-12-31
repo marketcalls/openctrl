@@ -762,6 +762,7 @@ impl Question {
             // Whoever wants a message sent wants it alone in the field. What stood there is remembered for "undo that".
             _ if needs.led
                 && !request.orders(&CHANGES)
+                && !told.wants_a_change_in_their_language()
                 && !(needs.is_draft && told.asks_for(Kind::Send, request)) =>
             {
                 self.left_out(LED, "Say \u{201c}change it\u{201d}, and openctrl does it.")

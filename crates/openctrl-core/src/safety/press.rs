@@ -25,7 +25,12 @@ impl Judge<'_> {
         let Some(control) = control else {
             return self.nameless("Click here?");
         };
-        self.opened_by(control).and(|| self.pressed(control))
+        let opened = self.opened_by(control);
+        match self.is_a_file(control) {
+            // It can be called anything, and a click selects it.
+            true => opened,
+            false => opened.and(|| self.pressed(control)),
+        }
     }
 
     #[expect(

@@ -231,6 +231,8 @@ These are the kinds, with the question if there is no better name for it, the bu
 3. If the address holds a private value that openctrl filled in, it asks where that value goes, unless the person named the site.
 4. Where a well-known site only looks something up, such as the search of a shop, a map or the weather, it opens without a question
    for a person. `safety/looking_up.rs` lists the sites and the parts of them. A private value never goes there.
+   Of a browser's own pages, its downloads, history, bookmarks, a new tab and most settings can be typed as an address
+   (`is_own_page` in `safety/typing/addresses.rs`). Its flags, extensions, passwords and everything that acts at once cannot.
 5. A coding agent is asked for every other site.
 6. After a foreign text was read, a site that the person did not name asks. So does one with more behind the host than they said,
    unless they spoke of the site and what stands there are their own words.
@@ -433,7 +435,8 @@ Here `^vaporize` is new, and the rest stands there already.
 
 If the word is also part of harmless names, add those to `HARMLESS_ANYWAY`. If it is a word that people say for it, add it to
 `Kind::asked_with` in `safety/unasked/verbs.rs`, or a person without questions cannot order it. Words of other languages are in
-`safety/foreign.rs`. Then two lines in `tables.rs`, one for each side:
+`safety/foreign.rs`, and what people say in Indian languages is in `indian/orders.rs` and the files below it. Then two lines in
+`tables.rs`, one for each side:
 
 ```rust
 button("Vaporize"),                 // in risky()

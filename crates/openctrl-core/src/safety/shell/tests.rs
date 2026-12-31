@@ -622,6 +622,8 @@ fn whatever_only_looks_goes_after_every_page() {
         "winget list",
         "brew list",
         "npm ls",
+        "caffeinate -d -t 5400 &",
+        "caffeinate -dims",
     ] {
         assert!(goes(&read(text)), "{text}");
     }

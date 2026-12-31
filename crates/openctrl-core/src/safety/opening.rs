@@ -289,6 +289,15 @@ impl Judge<'_> {
         texts.find(|text| stands_for_one && !text.trim().is_empty())
     }
 
+    /// What a file manager shows in its lists: files, folders and places.
+    pub fn is_a_file(&self, control: &Control) -> bool {
+        let is_listed = matches!(control.role, Role::Row | Role::Cell | Role::Image);
+        self.in_files()
+            && is_listed
+            && !self.in_dialog()
+            && !names::read(&control.name).words.is_empty()
+    }
+
     /// Some file managers keep the name of a file in a field, and a double click there opens the file.
     fn is_name_of_a_file(&self, control: &Control) -> bool {
         let clicked = matches!(self.action, Action::DoubleClick(_));

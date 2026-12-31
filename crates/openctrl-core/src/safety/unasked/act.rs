@@ -166,6 +166,20 @@ const MORE_THAN_ONE_THING: &[(&str, &str)] = &[
     ),
 ];
 
+/// "Close it" and "stop it" are said of windows and songs, and "turn it off" of the lights. The computer itself needs a word on
+/// the right.
+const FOR_THE_COMPUTER: &[(&str, &str)] = &[
+    (
+        "shut shutdown",
+        "shutdown down power computer laptop mac macbook imac pc system machine",
+    ),
+    (
+        "restart reboot",
+        "restart reboot start update upgrade install reset",
+    ),
+    ("sleep hibernate", "sleep hibernate suspend"),
+];
+
 pub(super) const EVERYBODY: &str = "all everyone everybody";
 
 /// Whoever wants code repaired or tested wants to see it run. "Run workflow" can do more than show that.
@@ -477,6 +491,7 @@ impl Act {
                 let words = names::read(name).words;
                 words.iter().any(|word| is_in(EVERYBODY, word)) && request.spares(EVERYBODY)
             }
+            Kind::Power => is_beyond(FOR_THE_COMPUTER, name, request),
             _ => false,
         }
     }
@@ -537,21 +552,28 @@ pub(super) fn is_reaction(name: &str) -> bool {
 
 /// Whether this is about more than they spoke of.
 pub(super) fn names_more_than(name: &str, request: &Request) -> bool {
+    // "Delete all 3 files" says itself how many there are.
+    !name.contains(char::is_numeric) && is_beyond(MORE_THAN_ONE_THING, name, request)
+}
+
+/// Whether the name has a word on the left of the list, and the request none beside it on the right.
+fn is_beyond(list: &[(&str, &str)], name: &str, request: &Request) -> bool {
     let words = names::read(name).words;
     let has = |list: &str| words.iter().any(|word| is_in(list, word));
-    let mut large = MORE_THAN_ONE_THING.iter();
-    // "Delete all 3 files" says itself how many there are.
-    !name.contains(char::is_numeric)
-        && large.any(|(on_button, words)| has(on_button) && !request.has_any(words))
+    let mut large = list.iter();
+    large.any(|(on_button, words)| has(on_button) && !request.has_any(words))
 }
 
 /// "Delete all" and "Empty Trash" for whoever said "delete all mails from the shop". The trash is the only way back, and it holds
 /// more than that.
 fn names_all_of_some(name: &str, request: &Request) -> bool {
     const TRASH: &str = "trash bin recycle";
+    // "Trash" is also a word for "delete", but the first one in "trash dikhao" is the thing.
+    const EMPTIES: &str = "empty clear clean delete remove erase wipe purge throw take rid";
     let words = names::read(name).words;
     let has = |list: &str| words.iter().any(|word| is_in(list, word));
-    let empties_trash = has("empty") && has(TRASH) && !request.speaks_of_the_trash();
+    let empties_trash =
+        has("empty") && has(TRASH) && !(request.speaks_of_the_trash() && request.has_any(EMPTIES));
     // "Delete all selected", "Delete all 14"
     let says_which = has("selected chosen marked these") || name.contains(char::is_numeric);
     let is_all = has("all everything entire whole") && !says_which;
