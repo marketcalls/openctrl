@@ -1,0 +1,39 @@
+name: Try the Windows installer
+
+# Only on this branch: builds an installer for trying out what is not released yet. It has no signature and is no release.
+on:
+  push:
+    branches: [try-windows-installer]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: try-windows-installer
+  cancel-in-progress: true
+
+env:
+  CARGO_TERM_COLOR: always
+  CARGO_INCREMENTAL: 0
+
+jobs:
+  build:
+    runs-on: windows-latest
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build and package into dist/
+        shell: bash
+        run: bash scripts/package-windows.sh 0.1.0
+      - name: Install, update and remove it
+        shell: bash
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/try-setup.ps1 \
+            -Setup dist/openctrl-0.1.0-windows-x64-setup.exe -Version 0.1.0
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: openctrl-windows-test
+          path: dist/openctrl-0.1.0-windows-x64-setup.exe
+          retention-days: 14
