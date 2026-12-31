@@ -356,6 +356,8 @@ Three files at once:
 
 - **Which controls:** buttons, links, menu items, checkboxes, switches, radio buttons, tabs, pop-up buttons, and the entries of
   lists. In a text field it puts the caret at the end of the text.
+- **An entry of a list** is opened if the app does that at a single click, such as a chat. A file is only selected: open it with
+  [`double_click`](#double_click).
 - **A checkbox or a switch** is turned over by a press. To set it for certain, use [`set_value`](#set_value) with `on` or `off`.
 - **A pop-up button** opens its list. Then the list alone is in the next look, and you press the entry there.
 - **Not on frames:** `This is a whole window, page or bar. A click would hit whatever lies in its middle. Choose something in it.`

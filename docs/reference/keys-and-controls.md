@@ -210,7 +210,7 @@ is wrong or empty, too.
 | Kind | On a Mac, the system calls it | On Windows, the system calls it |
 |---|---|---|
 | `button` | Button, disclosure triangle, Dock item | Button, split button |
-| `pop-up button` | Pop-up button, menu button | Combo box that one cannot write in, a button that only opens something |
+| `pop-up button` | Pop-up button, menu button | Combo box that one cannot write in, also on a web page, a button that only opens something |
 | `slider` | Slider, incrementor | Slider, spinner |
 | `text field` | Text field, combo box, search, date and time field | Edit, combo box that one can write in |
 | `text area` | Text area | Edit with several lines, a document that one can write in |

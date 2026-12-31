@@ -90,10 +90,18 @@ impl Selected {
         let caret = letters(&self.before) + letters(&self.selected);
         (caret, caret + letters(&self.after))
     }
+}
 
-    /// What is still there after somebody has typed something.
-    pub fn stays(&self) -> String {
-        format!("{}{}", self.before, self.after)
+/// What is still there after somebody has typed something, and what the first letter replaces. `content` is what the field says is
+/// in it.
+///
+/// Some web pages give the name of an empty field as its text. As soon as something is typed, it is gone.
+pub fn stays_and_goes(content: Option<&str>, selected: Option<Selected>) -> (String, String) {
+    match (content, selected) {
+        (Some(""), _) => (String::new(), String::new()),
+        (_, Some(it)) => (it.before + &it.after, it.selected),
+        // Then all of it has to stay.
+        (content, None) => (content.unwrap_or_default().into(), String::new()),
     }
 }
 
@@ -236,9 +244,33 @@ mod tests {
         }
     }
 
+    /// Otherwise openctrl waits for the name among the letters, says that nobody knows whether they arrived, and never sends the
+    /// message.
+    #[test]
+    fn the_name_that_an_empty_field_gives_as_its_text_does_not_have_to_stay() {
+        let name = || Some(text("", "", "Type a message"));
+        let nothing = (String::new(), String::new());
+        assert_eq!(stays_and_goes(Some(""), name()), nothing);
+        assert_eq!(
+            stays_and_goes(Some(""), Some(text("", "Type a message", ""))),
+            nothing
+        );
+        assert_eq!(stays_and_goes(None, None), nothing);
+        let word = |it: &str| it.to_owned();
+        let half = text("Dear ", "Sam", ", hello");
+        let expected = (word("Dear , hello"), word("Sam"));
+        assert_eq!(
+            stays_and_goes(Some("Dear Sam, hello"), Some(half)),
+            expected
+        );
+        assert_eq!(stays_and_goes(Some("Dear"), None), (word("Dear"), word("")));
+    }
+
     #[test]
     fn a_letter_replaces_what_is_selected_and_nothing_else() {
-        assert_eq!(text("Dear ", "Sam", ", hello").stays(), "Dear , hello");
+        let half = text("Dear ", "Sam", ", hello");
+        let (stays, _) = stays_and_goes(Some("Dear Sam, hello"), Some(half));
+        assert_eq!(stays, "Dear , hello");
         assert!(text("Dear Sam", "", "\r\n").is_at_end());
         for not in [text("", "Dear Sam", ""), text("Dear", "", " Sam")] {
             assert!(!not.is_at_end());

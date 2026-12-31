@@ -15,6 +15,10 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   name.
 - **On Windows, nothing is left out any more because openctrl looked at the settings or the calculator.** What stands there comes from
   the computer and not from somebody else.
+- **Messages go out in chat apps on Windows that are made of web pages.** openctrl took the hint in the empty field, such as "Type a
+  message", for text that was missing afterwards. It then said that nobody knows whether the letters arrived, and stopped.
+- **On Windows, an entry of a list is opened and not only selected,** such as a chat or a song. Files are still only selected.
+- **Menus and lists to choose from on web pages inside of apps can be seen and pressed on Windows.**
 - **Shortcuts with signs such as `,` and `/` work on Windows with keyboards without Latin letters,** such as some for Hindi or Tamil.
 
 ## 0.2.0 (2026-12-31)

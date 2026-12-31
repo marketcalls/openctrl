@@ -101,7 +101,7 @@ pub fn kind(told: &Told, inside: i32) -> (Role, Part) {
         is::EDIT => Role::TextField,
         is::DOCUMENT if is_letter(told) => Role::TextArea,
         is::DOCUMENT => Role::Group,
-        is::COMBO_BOX if told.writable == Some(true) => {
+        is::COMBO_BOX if told.writable == Some(true) && !only_picks(told) => {
             let part = if finds_things(told) {
                 Part::Search
             } else {
@@ -171,6 +171,11 @@ pub fn is_password(told: &Told) -> bool {
     let name = told.name.to_lowercase();
     let mut words = name.split(|c: char| !c.is_alphanumeric());
     told.password || field && words.any(|it| matches!(it, "password" | "passcode" | "passphrase"))
+}
+
+/// Whether this is a list on a web page in which one can choose and not type. Only the fields of a page have a text of their own.
+fn only_picks(told: &Told) -> bool {
+    !told.aria.is_empty() && !told.offers_text
 }
 
 fn finds_things(told: &Told) -> bool {
@@ -380,6 +385,20 @@ mod tests {
         let combo = |writable| Told {
             writable: Some(writable),
             expands: true,
+            ..told(is::COMBO_BOX)
+        };
+        assert_eq!(kind(&combo(false), 0).0, Role::PopUpButton);
+        assert_eq!(kind(&combo(true), 0).0, Role::TextField);
+    }
+
+    /// Browsers say of every such list on a page that its value can be written, and nobody can type into it.
+    #[test]
+    fn a_list_to_choose_from_on_a_page_is_no_field_unless_it_has_a_text() {
+        let combo = |offers_text| Told {
+            writable: Some(true),
+            expands: true,
+            aria: "combobox".into(),
+            offers_text,
             ..told(is::COMBO_BOX)
         };
         assert_eq!(kind(&combo(false), 0).0, Role::PopUpButton);

@@ -9,16 +9,16 @@ page](README.md). Paths begin at `crates/`, only `third-party/` lies beside it. 
 |---|---|---|---|---|
 | [1](#1-music-starts-again-and-again) | Music starts again and again, because a song counts as a command | Cause proved, effect likely | Yes | [ ] Repaired, to try in the app |
 | [2](#2-spoken-words-appear-vanish-and-appear-again) | Spoken words appear, vanish and appear again | Cause proved, effect likely | Yes | [ ] The first kind is repaired with 1, to try in the app |
-| [3](#3-a-message-is-not-sent-in-a-chat-app) | A chat app can be searched, but no message goes out | To try | Yes | [ ] |
+| [3](#3-a-message-is-not-sent-in-a-chat-app) | A chat app can be searched, but no message goes out | Reproduced on a page of our own | Yes | [ ] Repaired, to try in the app |
 | [4](#4-the-menu-of-a-code-editor-does-not-open-a-terminal) | A code editor opens no new terminal | Proved for the names, effect likely | Yes, system not known | [ ] Repaired, to try in the app |
 | [5](#5-cells-of-a-spreadsheet-app-can-be-neither-read-nor-filled) | Cells of a spreadsheet app can be neither read nor filled | Both proved |  | [x] In one app, not yet by voice |
 | [6](#6-stop-the-music-and-continue-can-do-the-opposite) | "Stop the music" and "continue" can do the opposite | Proved, how often is open |  | [ ] Repaired, to try in the app |
-| [7](#7-an-entry-of-a-list-is-only-selected-and-not-opened) | An entry of a list is only selected, and openctrl says it is open | Order proved, effect to try |  | [ ] |
+| [7](#7-an-entry-of-a-list-is-only-selected-and-not-opened) | An entry of a list is only selected, and openctrl says it is open | Order proved, effect to try |  | [ ] Repaired, to try in the app |
 | [8](#8-steps-are-left-out-after-a-look-at-the-settings) | Steps are left out after a look at the settings or the calculator | Cause proved, effect likely |  | [ ] Repaired, to try in the app |
 | [9](#9-harmless-pages-of-the-settings-are-closed) | Harmless pages of the settings are closed | Proved |  | [ ] |
 | [10](#10-another-program-with-the-microphone-makes-openctrl-deaf) | Another program that uses the microphone makes openctrl deaf | Proved, whether there is one is open |  | [ ] |
 | [11](#11-shortcuts-with-signs-fail-on-some-keyboards) | Shortcuts with signs fail on keyboards without that sign, such as some for Hindi or Tamil | Proved |  | [ ] Repaired, to try in the app |
-| [12](#12-menus-of-apps-made-of-web-pages-can-be-invisible) | Menus of apps made of web pages can be invisible | Cause proved, effect likely |  | [ ] |
+| [12](#12-menus-of-apps-made-of-web-pages-can-be-invisible) | Menus of apps made of web pages can be invisible | Both proved |  | [x] On a page of our own in a window of our own, not yet by voice |
 | [13](#13-text-and-terminal-inside-a-code-editor-may-be-unreadable) | Text and terminal inside a code editor may be unreadable | To try |  | [ ] |
 | [14](#14-a-folder-cannot-be-opened-by-its-path) | A folder cannot be opened by its path | Proved |  | [ ] |
 | [15](#15-full-screen-works-only-in-browsers-and-folders) | Full screen works only in browsers and folders | Proved |  | [ ] |
@@ -82,6 +82,13 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
 - **Try it:** in a chat with yourself, one step at a time: "click" and the name of the chat, "click the message field", "type
   hello", "press enter". The first step that fails shows which place it is. Write down the exact words that openctrl shows.
 - **Repair:** depends on that. A rule must not be loosened for it.
+- **Found:** it is the third place. An empty field on such a page says that nothing is in it, but gives its name, such as "Type a
+  message", as its text. openctrl took that for something that has to stay, waited for it in vain, and said that nobody knows
+  whether the letters arrived, although all of them had. After that nothing is sent. Now a field that says it is empty is empty
+  (`stays_and_goes` in `windows/act/field.rs`).
+- **Tried:** with a page of our own that works like a chat, in a window of our own with the part of Windows that shows web pages.
+  Before, a second message ended after 1.2 seconds with "nobody knows". Now it takes 0.1 seconds, and the page got every message, with
+  Return and with the button. Not yet tried in a real chat app, where one of the other places can matter as well.
 
 ### 4. The menu of a code editor does not open a terminal
 
@@ -128,6 +135,8 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
   (`openctrl-desktop/src/windows/act.rs:870`, `ways`). The Mac presses first (`mac/act.rs:877`).
 - **Try it:** open a chat, a mail and a song from a list by saying its name.
 - **Repair:** press first where an entry can be pressed, but not in the file manager, where that would open the file.
+- **Done:** `ways` in `windows/act/ways.rs`. Also not in the windows for choosing a file, which use the same list, and not in
+  classic lists, where a press does what a double click does.
 
 ### 8. Steps are left out after a look at the settings
 
@@ -178,6 +187,11 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
 - **Why:** a window that opens beside counts only if it belongs to the same process (`openctrl-desktop/src/windows/window.rs:297`,
   `popups`). In these apps it belongs to the part of the browser that shows the page.
 - **Repair:** let a window count, too, whose owner is the window in front.
+- **Done:** `popups` in `windows/window.rs`, but only for the part of Windows that shows web pages. Other programs own hidden windows
+  of that kind, such as the console of a tool. Tried with a page of our own: without the repair no entry of the menu of a right click
+  is there, with it all of them are, and a menu inside the menu opens.
+- **Found with it:** a list to choose from on a web page counted as a field to type in, because browsers say that its value can be
+  written. Pressing it failed with "The text in this field would be replaced". Now it is a pop-up button (`windows/kind.rs`).
 
 ### 13. Text and terminal inside a code editor may be unreadable
 
@@ -226,8 +240,7 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
 ### 19. Smaller ones
 
 - The brightness of a laptop: there is only one way to set it (`openctrl-desktop/src/windows/dials.rs:220`).
-- A field that shows a hint in grey, such as "Type a message": is the hint taken for text? The Mac looks at that
-  (`mac/act.rs:1015`).
+- A field that shows a hint in grey, such as "Type a message": is the hint taken for text? It was, see number 3.
 - In an old web app with a low field for messages, the site may not notice a text that was set, and send the old one
   (`windows/habits.rs:209`).
 - The first "Hey openctrl" after a quiet minute may be missed, because the helper for speech has to start again

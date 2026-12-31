@@ -1,5 +1,6 @@
 //! How a control lets itself be pressed.
 
+use super::super::files::FILE_MANAGER;
 use super::super::uia::{Element, Failed};
 use openctrl_core::screen::Role;
 use windows::Win32::UI::Accessibility::*;
@@ -18,10 +19,20 @@ pub fn pattern<T: Interface>(element: &Element, id: UIA_PATTERN_ID) -> Result<T,
 type Press = Box<dyn Fn() -> Answer<()>>;
 type Way = fn(&Element) -> Result<Press, Failed>;
 
+/// Whether pressing an entry of a list is what a double click does. So it is with files, in folders and in every window for choosing
+/// one, and in classic lists. There a single click only selects. `lists` are the classes of what is around the entry.
+pub fn opens_by_press(app: &str, class: &str, lists: &[String]) -> bool {
+    let is_classic = |it: &String| matches!(it.as_str(), "SysListView32" | "SysTreeView32");
+    app == FILE_MANAGER || class == "UIItem" || lists.iter().any(is_classic)
+}
+
 /// How a control lets itself be pressed, the best way first. A way that it does not know does nothing.
-pub fn ways(role: Role) -> &'static [Way] {
+///
+/// Many apps only mark an entry of a list that gets selected, and open it when it is pressed.
+pub fn ways(role: Role, opens_by_press: bool) -> &'static [Way] {
     match role {
-        Role::Row => &[select, invoke],
+        Role::Row if opens_by_press => &[select, invoke],
+        Role::Row => &[invoke, select],
         Role::RadioButton | Role::Tab => &[select, invoke],
         Role::CheckBox | Role::Switch => &[toggle, invoke],
         Role::PopUpButton => &[expand, invoke, toggle],
@@ -70,4 +81,29 @@ pub fn sent(result: Answer<()>) -> Result<(), Failed> {
         Failed::Unknown => Failed::Other(0),
         failed => failed,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn an_entry_is_pressed_unless_that_would_open_a_file() {
+        let around = |classes: &[&str]| {
+            classes
+                .iter()
+                .map(|it| (*it).to_owned())
+                .collect::<Vec<_>>()
+        };
+        let files = |app, class, classes: &[&str]| opens_by_press(app, class, &around(classes));
+        assert!(files("explorer.exe", "UIItem", &["UIItemsView"]));
+        assert!(files("explorer.exe", "", &["SysListView32"]), "the desktop");
+        assert!(
+            files("letters.exe", "UIItem", &["UIItemsView"]),
+            "a window for choosing a file"
+        );
+        assert!(files("archive.exe", "", &["", "SysListView32"]));
+        assert!(!files("chat.exe", "", &["", "Chat list"]));
+        assert!(!files("music.exe", "ListViewItem", &["ListView"]));
+    }
 }

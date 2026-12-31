@@ -15,7 +15,9 @@ use super::super::system;
 use super::super::tree::takes_text;
 use super::super::uia::{Element, Failed, flag};
 use super::super::watch::{Watch, listen};
-use super::field::{Chosen, Selected, content, is_at_end, is_whole, select, select_words};
+use super::field::{
+    Chosen, Selected, content, is_at_end, is_whole, select, select_words, stays_and_goes,
+};
 use super::{BUSY, Done, SIGN, after_sending, is_same_text, nobody_holds, sent, wait_until, ways};
 use crate::seen::focus::no_focus;
 use crate::seen::terminal;
@@ -545,12 +547,7 @@ impl Desk {
         }
         let before = content(element)?;
         let selected = before.as_ref().and_then(|_| Selected::of(element));
-        let stays = match (&selected, &before) {
-            (Some(selected), _) => selected.stays(),
-            // Then all of it has to stay.
-            (None, before) => before.clone().unwrap_or_default(),
-        };
-        let replaced = selected.map_or(String::new(), |it| it.selected);
+        let (stays, replaced) = stays_and_goes(before.as_deref(), selected);
         self.send(found, text, before.as_deref(), &replaced, signal)?;
         // After Return the field may be empty again, because the message has gone.
         let is_text = |it: &Piece| matches!(it, Piece::Text(_));

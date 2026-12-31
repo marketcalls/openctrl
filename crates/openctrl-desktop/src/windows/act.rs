@@ -339,7 +339,8 @@ impl Desk {
         if takes_text(control.role) || found.in_sheet {
             return self.take_focus_at_end(found, false, signal).map(|()| None);
         }
-        for way in ways(control.role) {
+        let opens = control.role == Role::Row && self.opens_by_press(found, element);
+        for way in ways(control.role, opens) {
             let press = match way(element) {
                 Err(Failed::Unknown) => continue,
                 press => press?,
@@ -348,6 +349,14 @@ impl Desk {
             return after_sending(sent(press()), found.window()?);
         }
         self.click(found, Button::Left, 1, signal)
+    }
+
+    fn opens_by_press(&self, found: &Found, entry: &Element) -> bool {
+        let class = |it: &Element| it.text(UIA_ClassNamePropertyId);
+        // The entry can be in a group of the list.
+        let around = std::iter::successors(self.uia.parent(entry), |it| self.uia.parent(it));
+        let around: Vec<_> = around.take(3).map(|it| class(&it)).collect();
+        ways::opens_by_press(&found.target.app.id, &class(entry), &around)
     }
 
     /// The pixel in the middle of the part that can be seen, if a click there would reach it.
