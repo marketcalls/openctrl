@@ -1,3 +1,13 @@
 date,version,file,downloads_so_far
-2026-12-31,v0.1.0,openctrl-0.1.0-windows-x64-setup.exe,14
-2026-12-31,v0.1.0,SHA256SUMS.txt,4
+2026-12-31,v0.2.0,openctrl-0.2.0-macos-arm64.dmg,18
+2026-12-31,v0.2.0,openctrl-0.2.0-windows-x64-setup.exe,43
+2026-12-31,v0.2.0,openctrl-latest,39
+2026-12-31,v0.2.0,openctrl-update-0.2.0-macos-arm64.tar.gz,3
+2026-12-31,v0.2.0,openctrl-update-0.2.0-windows-x64.tar.gz,4
+2026-12-31,v0.2.0,SHA256SUMS.txt,5
+2026-12-31,v0.1.0,openctrl-0.1.0-macos-arm64.dmg,7
+2026-12-31,v0.1.0,openctrl-0.1.0-windows-x64-setup.exe,17
+2026-12-31,v0.1.0,openctrl-latest,5
+2026-12-31,v0.1.0,openctrl-update-0.1.0-macos-arm64.tar.gz,1
+2026-12-31,v0.1.0,openctrl-update-0.1.0-windows-x64.tar.gz,1
+2026-12-31,v0.1.0,SHA256SUMS.txt,3
