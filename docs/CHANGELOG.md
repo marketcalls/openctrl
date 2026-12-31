@@ -19,6 +19,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   message", for text that was missing afterwards. It then said that nobody knows whether the letters arrived, and stopped.
 - **On Windows, an entry of a list is opened and not only selected,** such as a chat or a song. Files are still only selected.
 - **Menus and lists to choose from on web pages inside of apps can be seen and pressed on Windows.**
+- **openctrl listens on Windows while the live captions run or the screen is filmed** with the tools of Windows. Before, it took both
+  for a call.
 - **Shortcuts with signs such as `,` and `/` work on Windows with keyboards without Latin letters,** such as some for Hindi or Tamil.
 
 ## 0.2.0 (2026-12-31)

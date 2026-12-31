@@ -23,11 +23,33 @@ const RECORD_THE_SCREEN: [&str; 4] = [
     "com.apple.QuickTimePlayerX",
 ];
 
+/// The parts of Windows that write along what is said, and that film the screen. Neither is a talk with others. Windows knows them
+/// only by their file, so it has to lie where nobody but Windows can put one. Whatever hears commands or a dictation is not among
+/// them, because it would carry out the same words.
+fn is_no_talk_on_windows(file: &Path) -> bool {
+    const WRITES_ALONG: &str = r"windows\system32\livecaptions.exe";
+    const FILMS: [&str; 3] = [
+        r"program files\windowsapps\microsoft.screensketch_",
+        "__8wekyb3d8bbwe",
+        r"snippingtool\snippingtool.exe",
+    ];
+    let file = file.to_string_lossy().to_lowercase();
+    let Some((_, place)) = file.split_once(r":\").filter(|it| it.0.len() == 1) else {
+        return false;
+    };
+    let in_package = place.strip_prefix(FILMS[0]);
+    let films = in_package.and_then(|it| it.split_once('\\'));
+    place == WRITES_ALONG
+        || films
+            .is_some_and(|(package, program)| package.ends_with(FILMS[1]) && program == FILMS[2])
+}
+
 /// Whether this is a program that the person may be talking to. In doubt it is one. `own` is openctrl.
 pub fn is_another(program: &Program, own: &Program) -> bool {
     program.pid != own.pid
         && !is_of_openctrl(program.file.as_deref(), own.file.as_deref())
         && program.id.as_deref() != Some(WAITS_FOR_ITS_WORD)
+        && !program.file.as_deref().is_some_and(is_no_talk_on_windows)
         && !records_the_screen(program)
 }
 
@@ -101,6 +123,28 @@ mod tests {
         assert!(!is_another(&system, &program(7, "/Apps/openctrl")));
         system.id = Some("com.apple.avconferenced".into());
         assert!(is_another(&system, &program(7, "/Apps/openctrl")), "a call");
+    }
+
+    #[test]
+    fn windows_writing_along_and_filming_the_screen_is_no_talk_with_others() {
+        const TOOL: &str = r"C:\Program Files\WindowsApps\Microsoft.ScreenSketch_11.2610.26.0_x64__8wekyb3d8bbwe\SnippingTool\SnippingTool.exe";
+        let own = program(7, r"C:\Apps\openctrl\openctrl.exe");
+        for file in [r"C:\Windows\System32\LiveCaptions.exe", TOOL] {
+            assert!(!is_another(&program(8, file), &own), "{file}");
+        }
+        for file in [
+            // Somebody else's program with such a name.
+            r"D:\Downloads\LiveCaptions.exe",
+            r"D:\Downloads\Windows\System32\LiveCaptions.exe",
+            &TOOL.replace("__8wekyb3d8bbwe", "__aaaaaaaaaaaaa"),
+            &TOOL.replace(r"C:\Program Files", r"D:\Downloads"),
+            // These would carry out what is said, or write it down.
+            r"C:\Windows\System32\VoiceAccess.exe",
+            r"C:\Windows\System32\Speech_OneCore\Common\SpeechRuntime.exe",
+            r"C:\Program Files\Chat\Chat.exe",
+        ] {
+            assert!(is_another(&program(8, file), &own), "{file}");
+        }
     }
 
     /// Whoever films what openctrl does speaks to openctrl, and to nobody else.

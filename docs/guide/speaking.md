@@ -263,6 +263,7 @@ within 4 seconds:
 - The bar tells you: "Your computer plays sound, so I only hear words like “pause”, “quieter” and “next”, and best in a quiet
   moment. Or hold ... while you speak."
 - In a call: "Another app uses the microphone, so I don’t listen. Hold ... while you speak."
+- A film of the screen made with the tools of the system is no call, and neither are the live captions of Windows.
 - **Hold the keys, and everything counts,** also with music and in a call.
 - A short sound, such as that of a new message, does not cut your sentence off. For that, it has to be shorter than 2 seconds,
   nothing played in the 5 seconds before, and you have to have spoken for a second already.

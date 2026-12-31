@@ -16,7 +16,7 @@ page](README.md). Paths begin at `crates/`, only `third-party/` lies beside it. 
 | [7](#7-an-entry-of-a-list-is-only-selected-and-not-opened) | An entry of a list is only selected, and openctrl says it is open | Order proved, effect to try |  | [ ] Repaired, to try in the app |
 | [8](#8-steps-are-left-out-after-a-look-at-the-settings) | Steps are left out after a look at the settings or the calculator | Cause proved, effect likely |  | [ ] Repaired, to try in the app |
 | [9](#9-harmless-pages-of-the-settings-are-closed) | Harmless pages of the settings are closed | Proved |  | [ ] |
-| [10](#10-another-program-with-the-microphone-makes-openctrl-deaf) | Another program that uses the microphone makes openctrl deaf | Proved, whether there is one is open |  | [ ] |
+| [10](#10-another-program-with-the-microphone-makes-openctrl-deaf) | Another program that uses the microphone makes openctrl deaf | Proved, whether there is one is open |  | [ ] Repaired, to try in the app |
 | [11](#11-shortcuts-with-signs-fail-on-some-keyboards) | Shortcuts with signs fail on keyboards without that sign, such as some for Hindi or Tamil | Proved |  | [ ] Repaired, to try in the app |
 | [12](#12-menus-of-apps-made-of-web-pages-can-be-invisible) | Menus of apps made of web pages can be invisible | Both proved |  | [x] On a page of our own in a window of our own, not yet by voice |
 | [13](#13-text-and-terminal-inside-a-code-editor-may-be-unreadable) | Text and terminal inside a code editor may be unreadable | To try |  | [ ] |
@@ -170,6 +170,9 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
 - **Try it:** look at the page about the microphone in the settings of Windows, which shows who uses it right now.
 - **Repair:** a list for Windows, by the file of the program, and only for those that are surely no call. In doubt it stays a
   call.
+- **Done:** the live captions of Windows and its tool for pictures and films of the screen no longer count (`is_no_talk_on_windows`
+  in `microphone/others.rs`). They are known by the folder that only Windows can write to. Voice access and the dictation of
+  Windows still count, because they would carry out or write down the same words. On the Mac nothing changes.
 
 ### 11. Shortcuts with signs fail on some keyboards
 
