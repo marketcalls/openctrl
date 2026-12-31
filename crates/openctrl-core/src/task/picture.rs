@@ -17,6 +17,8 @@ use std::ops::ControlFlow;
 
 pub(super) const NONE: &str = "There is no picture for you, so work with the list of controls.";
 const NOT_TAKEN: &str = "There is no picture, because openctrl could not take one of this window. Work with the list of controls.";
+const STILL_NOT_TAKEN: &str = "There was no picture the last time either. Do not use look again in this window. Work with the list of \
+    controls, or tell the person what you cannot see.";
 const NOT_CERTAIN: &str = "There is no picture, because openctrl could not make certain that everything private in it is covered. \
     Work with the list of controls.";
 const IS_THERE: &str = "The newest picture of this window came with the last message already. Scroll or open something to see more. If \
@@ -93,6 +95,7 @@ impl Run<'_, '_> {
         if seen.hidden.is_some() || !self.worker.ai.sees() {
             return None;
         }
+        self.memory.sees_none = asked && seen.look.picture.is_none();
         let Some(picture) = &seen.look.picture else {
             return asked.then(|| NOT_TAKEN.into());
         };
@@ -122,6 +125,9 @@ impl Run<'_, '_> {
         // Nothing new comes of it, so whoever only looks comes to an end.
         if self.picture.is_some() && !self.reply.ran {
             return self.note(IS_THERE.into());
+        }
+        if self.memory.sees_none && !self.reply.ran {
+            return self.note(STILL_NOT_TAKEN.into());
         }
         self.memory.learned = true;
     }

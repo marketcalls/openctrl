@@ -1,4 +1,5 @@
 //! Whether a program is one that people may get. In a build for the benchmark, a program can say yes for a person.
+#![allow(clippy::unwrap_used, reason = "a test ends when something is missing")]
 #![cfg(any(target_os = "macos", target_os = "windows"))]
 
 use std::fs;

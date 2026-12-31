@@ -50,6 +50,7 @@ You need an AI for all of this: your own agent or a key, see [Choosing your AI](
 | After 30 questions to the AI | It stops and says "This takes longer than usual". Press "Keep going" or say "go on". With questions switched off, it stops after 120 |
 | The same step fails twice | The task ends |
 | Three answers of the AI in a row change nothing | It ends with "I got stuck" |
+| The same step leads to the same screen for the third time | The AI hears that it goes round in circles, and thinks longer about another way |
 | It costs as much as you allowed | "This would cost more than you allowed". "Keep going" allows at most $1 more. At first, the limits are $5 for a day and $1 for one command. With your own agent there is no price and no limit |
 | No internet | It tries again for about a minute |
 | It ended in the middle | It says what the last steps were. Say "go on" |
@@ -91,7 +92,8 @@ pictures beside it.
 
 ### What it does not do
 
-- **It starts no program and types nothing into a terminal.** If yours needs that, it says at the end what you have to type.
+- **It does not run what it wrote behind your back.** If your program has to be started with a command, it does that in a terminal
+  that you see, and only if you asked for it to run. More: [Terminals](safety.md#terminals).
 - **It works only in its own folder.** Your other projects stay as they are. For those, a coding agent is better, and it can use
   openctrl [through MCP](mcp.md).
 - **If your editor asks whether it can trust the folder,** openctrl chooses the answer that does not. Only you decide that.
@@ -175,7 +177,7 @@ If you only want to understand something and need no file, ask for an explanatio
 > "Does this page look right?"
 
 For this, the AI gets a picture of the window in front. It needs a model that sees pictures. A model on your own computer or in your
-network gets none in 0.1.0, also if it could see them.
+network gets none in 0.2.0, also if it could see them.
 
 - **When a picture is sent:** if your words are about pictures, drawings or games, if a step failed or changed nothing, if the
   window tells the system nearly nothing about itself, or if the AI asks for one.
@@ -185,7 +187,7 @@ network gets none in 0.1.0, also if it could see them.
 - **What it cannot do:** change a photo by itself. It works the app that you have for that.
 - **Drawing a photo:** openctrl can keep one picture in view while it draws in another window. Do not expect it to look alike.
 
-**Through MCP,** a coding agent gets no pictures in 0.1.0.
+**Through MCP,** a coding agent gets no pictures in 0.2.0.
 
 ## Showing on the screen
 
@@ -295,7 +297,7 @@ openctrl watches the window, without questions to the AI and without costs. You 
 - **It goes on if the screen is locked,** but openctrl can press nothing until you unlock it.
 - **openctrl keeps the computer awake** while it works and waits. A laptop with a closed lid sleeps all the same.
 - **Say something meanwhile,** and the wait ends, because your words come first.
-- **It is no alarm clock.** "Do this at five o'clock" and "every morning" are not there in 0.1.0.
+- **It is no alarm clock.** "Do this at five o'clock" and "every morning" are not there in 0.2.0.
 
 ## Long texts
 

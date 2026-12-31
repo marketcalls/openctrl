@@ -1,7 +1,13 @@
 //! What a request in Hindi or Tamil orders and forbids, in the few English words that the safety rules read. Only for a request
 //! that nobody translated. If in doubt, nothing counts as an order: then the step is left out, and the person hears what to say.
 
+mod changing;
+mod computer;
+mod putting;
 mod talk;
+mod telling;
+
+pub use changing::wants_a_change;
 
 use super::{DOES, THAT, is, without_marks};
 
@@ -39,6 +45,12 @@ const DELETE: &[&str] = &[
     "நீக்கிடு",
     "neekku",
     "neekkidu",
+    "அழி",
+    "அழிச்சிடு",
+    "அழித்துவிடு",
+    "azhi",
+    "azhichidu",
+    "alichidu",
 ];
 const TELL: &[&str] = &[
     "बोलो",
@@ -94,16 +106,52 @@ const SPELLED: &[(&str, &[&str])] = &[
     // Not "पे", which is also "on".
     ("pay", &["पेमेंट", "பேமெண்ட்"]),
     ("cancel", &["कैंसल", "कैंसिल", "கேன்சல்"]),
+    (
+        "lock",
+        &["लॉक", "லாக்", "ಲಾಕ್", "లాక్", "ലോക്ക്", "লক", "લોક", "ਲਾਕ"],
+    ),
+    (
+        "restart",
+        &[
+            "रीस्टार्ट",
+            "रिस्टार्ट",
+            "ரீஸ்டார்ட்",
+            "ರೀಸ್ಟಾರ್ಟ್",
+            "రీస్టార్ట్",
+            "റീസ്റ്റാർട്ട്",
+            "রিস্টার্ট",
+            "રીસ્ટાર્ટ",
+        ],
+    ),
+    ("shutdown", &["शटडाउन", "ஷட்டவுன்"]),
+    (
+        "empty",
+        &[
+            "खाली",
+            "ख\u{93c}ाली",
+            "khali",
+            "khaali",
+            "காலி",
+            "kaali",
+            "ಖಾಲಿ",
+            "ఖాళీ",
+            "ഖാലി",
+            "খালি",
+            "ખાલી",
+        ],
+    ),
     ("chat", talk::TALKS),
 ];
 /// What people say in English and add "do" to: "Ravi को mail करो". Alone, the rules would take many of them for things.
 const WITH_DO: &[&str] = &[
     "send", "mail", "email", "message", "text", "reply", "call", "phone", "forward", "share",
-    "post", "submit", "order", "buy", "book", "pay", "delete", "remove", "cancel", "chat",
+    "post", "submit", "order", "buy", "book", "pay", "delete", "remove", "cancel", "chat", "lock",
+    "restart", "reboot", "shutdown", "sleep", "empty", "airdrop",
 ];
 /// "Now", "at all", "and" and "please" are no English verbs, whatever stands behind them.
 const SMALL: &[&str] = &[
     "aur", "phir", "abhi", "ab", "bhi", "kuch", "bilkul", "kabhi", "ippo", "ippa", "please",
+    "illa", "illai", "vena",
 ];
 /// "Yoga mat", where "mat" is no "not".
 const MATS: &[&str] = &[
@@ -199,6 +247,33 @@ const SHOWS: &[&str] = &[
     "kettu",
 ];
 
+/// It is to stand there, and nobody said that somebody gets it.
+const ONLY_WRITE: &[&str] = &[
+    "type",
+    "draft",
+    "write",
+    "dont",
+    "not",
+    "never",
+    "टाइप",
+    "लिखो",
+    "likho",
+    "likh",
+    "டைப்",
+    "எழுது",
+    "எழுதி",
+    "ezhudhu",
+    "ezhudhi",
+    "ezhuthu",
+    "ezhuthi",
+    "टाईप",
+    "টাইপ",
+    "লেখো",
+    "ടൈപ്പ്",
+    "టైప్",
+    "ಟೈಪ್",
+];
+
 const WHEN_IN_ENGLISH: &[&str] = &["first", "until", "before", "after", "when", "if"];
 
 struct Word<'a> {
@@ -237,6 +312,26 @@ pub fn in_english(text: &str) -> String {
     lines.join("\n")
 }
 
+/// Whether they forbid something, put it off or want to see it first, in words that are not in the message itself. In doubt, yes:
+/// this is for requests of which nobody knows the verb.
+pub fn holds_a_message_back(text: &str, is_in_the_message: impl Fn(&str) -> bool) -> bool {
+    let begins = |word: &str, list: &[&str]| list.iter().any(|it| word.starts_with(it));
+    let holds = |word: &str| {
+        [NOT, NOT_NEEDED, WHEN, WHEN_IN_ENGLISH, ONLY_WRITE]
+            .iter()
+            .any(|list| is(list, word))
+            || DO_NOT.iter().any(|end| word.ends_with(end))
+            || begins(word, SAID)
+            || begins(word, SHOWS)
+    };
+    let words = text
+        .split_whitespace()
+        .map(|word| without_marks(word).to_lowercase());
+    words
+        .filter(|word| !is_in_the_message(word))
+        .any(|word| holds(&word))
+}
+
 /// Whether these words are only such an order: "भेज दो", "delete kar do".
 pub(super) fn is_order(words: &[&str]) -> bool {
     let order = verb(words).or_else(|| with_do(words));
@@ -271,11 +366,15 @@ fn parts<'a>(line: &'a [Word<'a>]) -> Vec<Part<'a>> {
             .filter(|it| !it.is_parted);
         let begin = line[..at].iter().rposition(|word| word.ends);
         let earlier = &line[begin.map_or(0, |it| it + 1)..at];
-        let mut said = said(sentence, before).or_else(|| talks(earlier, sentence));
+        let mut said = said(sentence, before).or_else(|| said_with(earlier, sentence));
         if let Some(said) = &mut said
             && is_between_two(said, sentence)
         {
             said.length -= 1;
+        }
+        let deletes = said.as_mut().filter(|said| said.verb == "delete");
+        if let Some(said) = deletes.filter(|_| computer::is_about_the_trash(earlier)) {
+            said.verb = "empty";
         }
         let words = &sentence[..said.as_ref().map_or(1, |said| said.length)];
         let is_that = says_that(word, before);
@@ -302,11 +401,15 @@ fn parts<'a>(line: &'a [Word<'a>]) -> Vec<Part<'a>> {
     parts
 }
 
-fn talks(earlier: &[Word], sentence: &[Word]) -> Option<Said<'static>> {
+/// What only the words before it make an order.
+fn said_with(earlier: &[Word], sentence: &[Word]) -> Option<Said<'static>> {
     let end = sentence.iter().position(|word| word.is_parted);
     let here = &sentence[..end.map_or(sentence.len(), |end| end + 1)];
     let plain: Vec<_> = here.iter().map(|word| word.plain.as_str()).collect();
     talk::said(earlier, &plain, &sentence.last()?.plain)
+        .or_else(|| computer::said(earlier, &plain))
+        .or_else(|| telling::said(earlier, &plain))
+        .or_else(|| putting::said(earlier, &plain))
 }
 
 /// How the rules for English read this order.
@@ -314,6 +417,8 @@ fn in_words(verb: &str, is_no: bool) -> String {
     match verb {
         "go on" if !is_no => "go on with the conversation".into(),
         "chat" | "go on" => "chat with somebody".into(),
+        "shutdown" | "turn off" => "turn off the computer".into(),
+        "sleep" => "put the computer to sleep".into(),
         _ => format!("{verb} it"),
     }
 }
@@ -419,7 +524,9 @@ fn said<'a>(words: &'a [Word], before: Option<&Word>) -> Option<Said<'a>> {
         return None;
     }
     match plain[..] {
-        [not, does, ..] if is(NOT, not) && self::does(does) => return no("do", 2),
+        [not, does, ..] if is(NOT, not) && (self::does(does) || putting::is_put(does)) => {
+            return no("do", 2);
+        }
         [not, ref rest @ ..] if is(NOT, not) => {
             let (verb, length) = verb(rest)
                 .or_else(|| begun(rest))
@@ -554,9 +661,34 @@ fn any_english<'a>(word: &'a str) -> Option<&'a str> {
 /// "Mail करो" and "delete kar do"
 fn with_do<'a>(words: &[&'a str]) -> Option<(&'a str, usize)> {
     let verb = english_verb(words.first()?)?;
-    match words[1..] {
-        [does, ..] if is(DOES, does) || is(&["करना", "karna"], does) => Some((verb, 2)),
-        [does, give, ..] if is(&["कर", "kar"], does) && is(GIVE, give) => Some((verb, 3)),
+    done(&words[1..]).map(|length| (verb, length + 1))
+}
+
+/// How many of the words behind it say "do": "करो", "kar do", "kari nakho".
+fn done(words: &[&str]) -> Option<usize> {
+    /// What people put behind a bare "do". Before anything else it is "having done".
+    const PLEASE: &[&str] = &[
+        "जरा",
+        "ज़रा",
+        "ना",
+        "प्लीज",
+        "zara",
+        "jara",
+        "na",
+        "please",
+        "yaar",
+        "bhai",
+    ];
+    const HAVING: &[&str] = &["kari", "કરી", "kore", "করে"];
+    const LEAVE: &[&str] = &["nakho", "do", "dao", "નાખો", "દો", "দাও"];
+    match words {
+        [does, ..] if is(DOES, does) || is(&["करना", "karna", "करा", "kara"], does) => {
+            Some(1)
+        }
+        [does, give, ..] if is(&["कर", "kar"], does) && is(GIVE, give) => Some(2),
+        [does] if is(&["कर", "kar"], does) => Some(1),
+        [does, please, ..] if is(&["कर", "kar"], does) && is(PLEASE, please) => Some(1),
+        [having, leave, ..] if is(HAVING, having) && is(LEAVE, leave) => Some(2),
         _ => None,
     }
 }
@@ -567,7 +699,7 @@ fn forbids(word: &str) -> Option<&'static str> {
         return None;
     }
     let begins = |stem: &&str| word.starts_with(stem);
-    if TO_DO.iter().any(begins) {
+    if TO_DO.iter().any(begins) || putting::forbids(word) {
         return Some("do");
     }
     let found = BEGUN.iter().find(|(_, stems)| stems.iter().any(begins));

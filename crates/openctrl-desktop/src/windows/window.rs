@@ -234,6 +234,7 @@ impl Windows {
             focus: None,
             scale: system::scale(window),
             browser: self.is_browser(system::app_of(window)),
+            terminal: false,
         };
         read(uia, &roots, &limits).ok()
     }
@@ -286,6 +287,7 @@ fn way_to_page(uia: &Uia, window: HWND, until: Instant) -> Option<Reading> {
         focus: None,
         scale: system::scale(window),
         browser: true,
+        terminal: false,
     };
     read(uia, &roots, &limits).ok()
 }

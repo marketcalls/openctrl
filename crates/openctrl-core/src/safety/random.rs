@@ -5,6 +5,7 @@ use super::names::is_invisible;
 use super::{ForAgent, Rules, Told, Verdict};
 use crate::action::{Action, Direction};
 use crate::address::Address;
+use crate::folder::Folder;
 use crate::screen::{Control, ControlId, Role, Unreadable, WindowId};
 use std::time::Duration;
 
@@ -289,7 +290,8 @@ fn some_control(dice: &mut Dice) -> Control {
 
 fn action(dice: &mut Dice) -> Action {
     let text = String::from(dice.one_of(&TEXTS));
-    match dice.roll(22) {
+    match dice.roll(23) {
+        22 => Action::OpenFolder(Folder::ALL[dice.roll(Folder::ALL.len())]),
         20 => Action::Select(ID, text),
         19 => Action::Replace {
             control: ID,
@@ -436,7 +438,7 @@ fn some_places_are_closed_whatever_happens_there() {
 }
 
 #[test]
-fn nothing_acts_where_commands_are_run() {
+fn a_coding_agent_does_nothing_where_commands_are_run() {
     let mut dice = Dice(2);
     for round in 0..ROUNDS {
         let id = dice.one_of(&[
@@ -444,10 +446,11 @@ fn nothing_acts_where_commands_are_run() {
             "com.googlecode.iterm2",
             "com.apple.ScriptEditor2",
         ]);
-        let case = anything(&mut dice).app("Shell", id);
+        let case = anything(&mut dice).app("Shell", id).agent();
         let looks = matches!(
             case.action,
             Action::OpenApp(_)
+                | Action::OpenFolder(_)
                 | Action::FocusWindow(_)
                 | Action::Hover(_)
                 | Action::Photograph(..)
@@ -584,6 +587,11 @@ fn what_openctrl_does_not_understand_asks() {
                 case.with(control(role, &name)).language(language)
             }
         };
+        // A file can be called anything in any language.
+        let in_files = FILE_MANAGERS.contains(&case.target.app.id.as_str());
+        if round % 3 == 2 && role == Role::Image && in_files {
+            continue;
+        }
         assert!(strict(&case) > 0, "round {round}: {case:?}");
     }
 }

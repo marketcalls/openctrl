@@ -88,12 +88,13 @@ pub fn understand(text: &str, apps: &[App]) -> Meaning {
 }
 
 fn exact(text: &str, apps: &[App]) -> Meaning {
+    // An app can have this very name.
+    let app = || exactly(&plain(&split(text, &OPENING).1), apps).cloned();
     if let Some(local) = local::read(text) {
-        return Meaning::Do(local);
+        let app = matches!(local, Local::Open(_)).then(app).flatten();
+        return app.map_or(Meaning::Do(local), Meaning::Open);
     }
     if let Some(touch) = touch::read(text) {
-        // An app can have this very name.
-        let app = || exactly(&plain(&split(text, &OPENING).1), apps).cloned();
         let app = matches!(&touch, Touch::Keys(stroke, _) if stroke.opens_start()).then(app);
         return app.flatten().map_or(Meaning::Touch(touch), Meaning::Open);
     }
@@ -481,6 +482,7 @@ fn plain(words: &[&str]) -> String {
 mod tests {
     use super::*;
     use crate::action::Dial;
+    use crate::folder::Folder;
 
     fn apps() -> Vec<App> {
         [
@@ -852,6 +854,36 @@ mod tests {
         assert!(
             matches!(&app, Meaning::Open(app) if app.name == "Screenshot"),
             "{app:?}"
+        );
+    }
+
+    #[test]
+    fn opens_a_folder_of_the_person_without_ai() {
+        for (text, folder) in [
+            ("open my downloads", Folder::Downloads),
+            ("downloads folder ah thora", Folder::Downloads),
+            ("downloads kholo", Folder::Downloads),
+            ("documents folder open pannu", Folder::Documents),
+            ("open the recycle bin", Folder::Trash),
+        ] {
+            let meant = understand(text, &apps());
+            let is_it = matches!(&meant, Meaning::Do(Local::Open(it)) if *it == folder);
+            assert!(is_it, "{text}: {meant:?}");
+        }
+        let mut apps = apps();
+        apps.push(App {
+            name: "Documents".into(),
+            ..apps[0].clone()
+        });
+        let app = understand("open documents", &apps);
+        assert!(
+            matches!(&app, Meaning::Open(app) if app.name == "Documents"),
+            "{app:?}"
+        );
+        let folder = understand("open the documents folder", &apps);
+        assert!(
+            matches!(folder, Meaning::Do(Local::Open(Folder::Documents))),
+            "{folder:?}"
         );
     }
 

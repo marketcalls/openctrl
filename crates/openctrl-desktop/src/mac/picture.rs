@@ -70,8 +70,8 @@ fn take(content: &SCShareableContent, pids: &[u32], place: Place, send: Sender<S
     let Some(display) = displays.iter().find(shows) else {
         return;
     };
-    // SAFETY: only reads a number.
     let wanted = |app: &Retained<SCRunningApplication>| {
+        // SAFETY: only reads a number.
         pids.contains(&unsafe { app.processID() }.cast_unsigned())
     };
     let apps: Vec<_> = apps.iter().filter(wanted).collect();

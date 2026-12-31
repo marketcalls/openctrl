@@ -3,6 +3,7 @@
 //!     cargo test -p openctrl-ui pictures -- --ignored
 //!
 //! They land in `target/pictures/`.
+#![allow(clippy::unwrap_used, reason = "a test ends when something is missing")]
 
 mod sketches;
 
@@ -44,6 +45,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 /// The examples of the design.
+#[expect(clippy::too_many_lines, reason = "a list of cases")]
 fn scenes() -> Vec<(Scene, bool)> {
     let step = |text: &str, state| TaskStep {
         text: text.into(),
@@ -725,6 +727,7 @@ fn saved_tasks() -> Vec<SavedTask> {
 /// Every page of the settings, in light and in dark.
 #[test]
 #[ignore = "draws pictures to look at"]
+#[expect(clippy::too_many_lines, reason = "a list of cases")]
 fn settings_pages() {
     let text = Arc::new(AppleTextSystem::new());
     let renderer = gpui_platform::current_headless_renderer;

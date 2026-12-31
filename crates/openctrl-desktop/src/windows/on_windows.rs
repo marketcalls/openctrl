@@ -2,6 +2,11 @@
 //!
 //! These open the settings, a console and a folder on the screen for a moment, so they run only when asked, like those in
 //! `on_screen`. They read these windows. Apart from selecting a file of their own, they send nothing except that they close.
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "a test ends when something is missing"
+)]
 
 use super::act::bring;
 use super::files::{self, Which};
@@ -9,6 +14,7 @@ use super::on_screen::approve;
 use super::system::{self, FRAME, class, count_in_pixels};
 use super::{Windows, apps, names, window};
 use openctrl_core::action::{Action, Direction, Keys, Position};
+use openctrl_core::folder::Folder as Place;
 use openctrl_core::screen::{
     Control, ControlId, Desktop, Field, Look, Role, Signal, Trouble, Unreadable, Window, WindowId,
 };
@@ -936,6 +942,27 @@ fn an_app_is_brought_back_and_closed_by_its_name_in_the_start_menu() {
     let closed = windows.act(approve(&close, &target), &Signal::default());
     assert_eq!(closed, Ok(None));
     assert!(!system::is_visible(opened.0));
+}
+
+/// Whatever the language of Windows, one is for files that were loaded and the other for those that were deleted.
+#[test]
+#[ignore = "opens folders"]
+fn a_folder_of_the_person_opens_in_front_by_its_kind() {
+    let mut windows = Windows::new(&env::temp_dir());
+    let mut titles = Vec::new();
+    for place in [Place::Downloads, Place::Trash] {
+        let action = Action::OpenFolder(place);
+        let opened = open("CabinetWClass", || {
+            let target = windows.find(&action, &Look::default()).unwrap();
+            assert_eq!(target.app.id, "explorer.exe");
+            let done = windows.act(approve(&action, &target), &Signal::default());
+            assert_eq!(done, Ok(None), "{place:?}");
+        });
+        titles.push(system::title(opened.0));
+    }
+    println!("{titles:?}");
+    assert_ne!(titles[0], titles[1]);
+    assert!(titles.iter().all(|title| !title.is_empty()), "{titles:?}");
 }
 
 #[test]

@@ -2,6 +2,7 @@
 
 use crate::address::Address;
 use crate::drawing::{Drawing, Spot};
+use crate::folder::Folder;
 use crate::screen::{ControlId, WindowId};
 use std::time::Duration;
 
@@ -13,6 +14,8 @@ pub enum Action {
     /// Ends it without asking it, for a person whose app hangs. What is not saved in it is lost. No AI gets this step.
     EndApp(String),
     OpenUrl(Address),
+    /// In the file manager.
+    OpenFolder(Folder),
     FocusWindow(WindowId),
     Press(ControlId),
     /// Adds this one to what is selected in its list. Nothing if it is selected already.

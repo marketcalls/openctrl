@@ -26,6 +26,7 @@ use super::window::that_moves;
 use super::{known, system};
 use openctrl_core::action::{Action, Keys};
 use openctrl_core::drawing::Spot;
+use openctrl_core::safety::is_terminal;
 use openctrl_core::screen::{
     Control, ControlId, Look, Place, Role, Running, Target, Trouble, Unreadable, Window, WindowId,
 };
@@ -151,6 +152,7 @@ impl Desk {
                 Ok(Aim::Running(name.clone()))
             }
             Action::OpenUrl(_) => Ok(Aim::Page),
+            Action::OpenFolder(_) => Ok(Aim::App(apps::for_folders())),
             Action::Adjust(_) => Ok(Aim::Computer),
             Action::FocusWindow(id) | Action::Arrange(id, _) => Ok(Aim::Window(*id)),
             Action::Menu(names) => Ok(Aim::Menu(names.clone(), here)),
@@ -780,6 +782,7 @@ impl Front {
             focus: None,
             scale: self.scale,
             browser: self.browser,
+            terminal: is_terminal(&self.app.id),
         }
     }
 

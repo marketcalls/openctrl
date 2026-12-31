@@ -5,12 +5,22 @@ members = ["crates/*", "tests/acceptance"]
 exclude = ["third-party"]
 
 [workspace.package]
-version = "0.1.0"
+version = "0.2.0"
 edition = "2024"
 rust-version = "1.101"
 license = "Apache-2.0"
 repository = "https://github.com/marketcalls/openctrl"
 publish = false
+
+# See "Code" in CLAUDE.md. Warnings count as errors in `scripts/check.sh`.
+[workspace.lints.clippy]
+dbg_macro = "warn"
+panic = "warn"
+todo = "warn"
+too_many_lines = "warn"
+undocumented_unsafe_blocks = "warn"
+unimplemented = "warn"
+unwrap_used = "warn"
 
 [profile.dev]
 debug = "line-tables-only" # saves disk

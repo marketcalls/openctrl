@@ -6,7 +6,7 @@ use super::dates;
 use super::files::FILE_MANAGER;
 use super::find::{Aim, Found, is_inside, switched_off, unknown_keyboard};
 use super::input::{self, Button, Event, Input, half_done, held, key, typing};
-use super::keys::{Piece, code, pieces, plain};
+use super::keys::{Piece, code, pieces, plain, position};
 use super::kind::Part;
 use super::page::overlap;
 use super::pixels::same_around;
@@ -28,6 +28,7 @@ use crate::seen::focus::no_focus;
 use crate::seen::number::{is_between, number_in};
 use crate::seen::places::{in_full_screen, no_other_display, stays};
 use crate::seen::shown::{Wanted, settle, until_shown};
+use crate::seen::terminal;
 use crate::stop::TypingSecret;
 use openctrl_core::action::{Action, Click, Direction, Keys, Position};
 use openctrl_core::drawing::Spot;
@@ -69,6 +70,7 @@ impl Mac {
                 browser.map_or(Ok(()), |it| self.until_in_front(&it, signal))?;
                 Ok(None)
             }
+            Action::OpenFolder(folder) => self.open_folder(found, *folder, signal),
             Action::CloseApp(_) => self.close_app(found, signal),
             Action::EndApp(_) => end_app(found, signal),
             Action::FocusWindow(_) => self.focus_window(found, signal),
@@ -199,7 +201,7 @@ impl Mac {
                 let focus = found.app.one("AXFocusedUIElement");
                 let other = front.as_ref().filter(|it| Some(*it) != judged);
                 for window in other.into_iter().chain(judged) {
-                    if shows(window, focus.as_ref(), &words)? {
+                    if shows(&found.target.app.id, window, focus.as_ref(), &words)? {
                         return Ok(true);
                     }
                 }
@@ -392,7 +394,8 @@ impl Found {
             return Ok(());
         }
         let (element, role) = (self.element()?, self.control()?.role);
-        if !takes_text(role) || role == Role::PasswordField {
+        // What is typed in a terminal always goes to where its caret is, whatever is selected.
+        if !takes_text(role) || role == Role::PasswordField || terminal::is_in(&self.target) {
             return Ok(());
         }
         let end = Value::Range(length(&own_text(element)?), 0);
@@ -519,6 +522,14 @@ impl Found {
                 (0..20).find(|_| !wait(Duration::ZERO));
                 self.post_key(&typing(std::slice::from_ref(piece)), false, signal)?;
                 match (piece, before) {
+                    // It writes its lines anew, so only that something has come says anything.
+                    (Piece::Text(_), Some(before)) if terminal::is_in(&self.target) => {
+                        let has_come = || read().is_ok_and(|now| now.as_ref() != Some(&before));
+                        match wait_until(SIGN, has_come) {
+                            true => Ok(()),
+                            false => Err(Trouble::Unclear),
+                        }
+                    }
                     (Piece::Text(text), Some(before)) => {
                         let wanted = Wanted::new(&before, text, replaced);
                         until_shown(&wanted, read, wait, signal)
@@ -962,14 +973,21 @@ fn set_value(found: &Found, wanted: &str, watch: Option<&Watch>, signal: &Signal
 }
 
 /// Whether these words are somewhere in the window.
-fn shows(window: &Element, focus: Option<&Element>, words: &str) -> Result<bool, Failed> {
+fn shows(
+    app: &str,
+    window: &Element,
+    focus: Option<&Element>,
+    words: &str,
+) -> Result<bool, Failed> {
     let limits = Limits {
         until: Instant::now() + LOOK,
         most: MOST_NODES,
         all: false,
         by_row: false,
     };
-    Ok(tree::shows(&read(window, focus, &limits)?.nodes, words))
+    let mut read = read(window, focus, &limits)?;
+    terminal::to_watch(app, &mut read.nodes);
+    Ok(tree::shows(&read.nodes, words))
 }
 
 fn is_on(wanted: &str) -> Result<&'static str, Trouble> {
@@ -1276,7 +1294,9 @@ fn type_text(found: &Found, text: &str, watch: Option<&Watch>, signal: &Signal) 
         false => found.send(text, replaced, watch, signal)?,
     }
     // After Return the field may be empty again, because the message has gone.
-    let cannot_tell = before.is_none() || !pieces.iter().all(|it| matches!(it, Piece::Text(_)));
+    let is_told = terminal::is_in(&found.target);
+    let cannot_tell =
+        is_told || before.is_none() || !pieces.iter().all(|it| matches!(it, Piece::Text(_)));
     let has_worked = || {
         let now = read().ok().flatten();
         now.is_some_and(|now| Some(&now) != before.as_ref() && holds(&now, &stays))
@@ -1290,7 +1310,7 @@ fn type_text(found: &Found, text: &str, watch: Option<&Watch>, signal: &Signal) 
 
 fn press_keys(found: &Found, keys: &Keys, watch: Option<&Watch>, signal: &Signal) -> Done {
     let layout = layout::current().ok_or_else(unknown_keyboard)?;
-    let (code, needs_shift) = code(&keys.key, &layout)
+    let (code, needs_shift) = position(keys, &layout)
         .ok_or_else(|| Trouble::Failed("This keyboard does not have this key.".into()))?;
     if matches!(
         keys.key.to_lowercase().as_str(),
@@ -1315,7 +1335,10 @@ fn read_text(found: &Found) -> Result<String, Trouble> {
     }
     let text = if takes_text(control.role) {
         let text = content(element)?.unwrap_or_default();
-        around::beginning(&text, LONGEST_READ)
+        match terminal::is_in(&found.target) {
+            true => terminal::read(&text),
+            false => around::beginning(&text, LONGEST_READ),
+        }
     } else {
         let limits = Limits {
             by_row: true,

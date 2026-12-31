@@ -126,6 +126,8 @@ pub fn kind(told: &Told, inside: i32) -> (Role, Part) {
         is::LIST | is::TREE => Role::List,
         is::TABLE | is::DATA_GRID | is::CALENDAR => Role::Table,
         is::HEADER_ITEM => Role::Cell,
+        // The text of a terminal calls itself a plain one, but keys go to it.
+        is::TEXT if told.class == "TermControl" => Role::TextArea,
         is::TEXT if told.heading || told.aria == "heading" => Role::Heading,
         is::TEXT => Role::Text,
         is::IMAGE => Role::Image,

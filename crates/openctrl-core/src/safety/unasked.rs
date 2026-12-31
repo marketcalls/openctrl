@@ -2,8 +2,14 @@
 //! asked for it. If they did not, the AI got them wrong, or a text that it read has talked it into it. So that is left out, and
 //! they are told how to order it.
 
+mod act;
+mod own_words;
+mod verbs;
+
+pub(super) use act::Act;
+use act::{By, OF_ITS_OWN, names_more_than, requests_a_service};
+
 use super::made::what_was_made;
-use super::making::MAKES;
 use super::meaning::{self, Kind};
 use super::money::{self, Amount};
 use super::names::{self, shown};
@@ -112,6 +118,8 @@ pub(super) struct Needs {
     pub is_draft: bool,
     /// The AI that the person wants to use gets it there, and nobody else.
     pub prompts: Option<String>,
+    /// A line for a terminal, after a text from somebody else was read, and the person spoke of nothing like it.
+    pub is_command: bool,
 }
 
 impl Needs {
@@ -126,570 +134,15 @@ impl Needs {
             is_line_by_line: self.is_line_by_line || others.is_line_by_line,
             is_draft: self.is_draft || others.is_draft,
             prompts: self.prompts.or(others.prompts),
+            is_command: self.is_command || others.is_command,
         }
     }
-}
-
-/// Something that a step does and that needs an order.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub(super) struct Act {
-    pub kind: Kind,
-    by: By,
-    /// It is about what is selected, and nothing says what that is. It can be a part of a video.
-    has_no_name: bool,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq)]
-enum By {
-    /// The rules know it from something else than a name.
-    Itself,
-    Button(String),
-    /// The same, but most likely it only shows ways to pass something on or to save it.
-    WayOut(String),
-    /// On or off, so "turn it off" orders it as well.
-    Switch(String),
-    /// An order in the words of a dialog: "Delete 3 files"
-    Dialog(String),
-    /// Opening this file starts it, whatever the person takes it for.
-    Program(String),
-    /// "Save" beside a message or a comment that somebody writes.
-    Saving,
-    /// Nobody knows whether it does that. Then only a no counts.
-    Perhaps,
-}
-
-/// Said about a call or an app, these mean the same.
-const SAME: &[&str] = &[
-    "hang up, hangup, end call, leave call",
-    "sign up, signup, register, create account, create my account",
-    "get, install, download",
-    "restore, put back, bring back, recover, undelete, undo",
-    // Not "unmute" alone, which can be about a video or about somebody else.
-    "turn on microphone, turn on my microphone, turn on mic, enable microphone, unmute me, unmute myself, unmute microphone, \
-     unmute mic, switch on microphone, switch on mic",
-    "turn on camera, switch on camera, start camera, turn on video, switch on video, start video, start my video, turn on webcam",
-];
-
-/// What stands on a button, and what people say for it. Not the other way round: "leave the meeting" does not end it for everybody.
-const CALLED: &[(&str, &str)] = &[
-    (
-        "add participants, add participant, add members, add member, add people",
-        "add to group, add to call, add to chat, add to meeting, invite",
-    ),
-    (
-        "leave, leave call, leave meeting, end, end call, hang up",
-        "hang up, hangup, end call, end meeting, leave call, leave meeting",
-    ),
-    (
-        "answer, answer call, accept, accept call",
-        "answer call, accept call, take call, pick up, answer phone",
-    ),
-    (
-        "decline, decline call, reject, reject call, ignore",
-        "reject, decline, ignore call",
-    ),
-    ("start recording", "record"),
-    // "Present now" is missing, because in a call it shows the screen to everybody.
-    (
-        "present",
-        "start presentation, start slideshow, start slide show, start slides, show presentation, show slides, play slides, \
-         begin presentation, presentation mode",
-    ),
-    (
-        "report spam, report junk, report as spam, report as junk",
-        "mark as spam, mark as junk, move to spam, move to junk, report as spam",
-    ),
-    ("exit group", "leave group, get out of group"),
-    ("exit channel", "leave channel, get out of channel"),
-    ("exit community", "leave community"),
-    ("exit chat", "leave chat, leave group, get out of chat"),
-    (
-        "exit meeting, exit call",
-        "leave meeting, leave call, hang up",
-    ),
-    ("send a reaction, send reaction", "react, reaction"),
-    (
-        "discard, discard draft, discard drafts",
-        "delete draft, throw draft",
-    ),
-    ("remove", "take out, take off"),
-    (
-        "unsend, unsend message, recall, recall message, delete for everyone, remove for everyone",
-        "take it back, take that back, take this back, take back message, take back mail, unsend, undo",
-    ),
-    (
-        "send cancellation, cancel meeting, cancel event",
-        "cancel meeting, cancel appointment, cancel event, call off",
-    ),
-    (MOVED, "reschedule, postpone"),
-    (
-        "send the response now, send response now, send response",
-        "accept invitation, accept invite, accept meeting, accept event, accept appointment, decline invitation, \
-         decline invite, decline meeting, decline event, decline appointment, reject invitation, reject invite, \
-         reject meeting, reject event, reject appointment",
-    ),
-    (
-        "delete and notify, delete and notify guests, delete and notify organizer",
-        "cancel meeting, cancel appointment, cancel event, call off, decline invitation, decline invite, decline meeting, \
-         decline event, decline appointment",
-    ),
-    // Not "Replace" alone: in "Budget is there already", that overwrites a file.
-    (
-        "replace all, replace all occurrences",
-        "change all, change every, change each, change everywhere, correct all, correct every, swap all, swap every",
-    ),
-    (
-        "replace image, replace picture, replace photo, replace video",
-        "swap image, swap picture, swap photo, swap video, exchange, change image, change picture, change photo, change video, \
-         put another image, put another picture, put another photo, put another video",
-    ),
-];
-
-/// The last button after a meeting got another time, in a calendar that tells the guests.
-const MOVED: &str = "send update, send updates, reschedule, reschedule meeting, reschedule event, reschedule appointment";
-
-/// "Cancel the meeting" deletes it from a calendar. The mail about an order is not deleted by "cancel the order".
-const CANCELLED: &str = "cancel meeting, cancel appointment, cancel event, cancel reminder, cancel alarm, cancel invitation, call off";
-
-/// What costs again and again, or for nothing in return, is not meant by "buy it". Then the request has to say one of the words on
-/// the right.
-const OF_ITS_OWN: &[(&str, &str)] = &[
-    (
-        "subscribe trial membership premium pro unlimited plan renew upgrade downgrade resubscribe reactivate member patron \
-         supporter backer sponsor annual yearly monthly free",
-        "subscribe subscription subscriptions membership member premium plan plans pro unlimited trial upgrade renew renewal \
-         patron supporter backer sponsor",
-    ),
-    ("donate", "donate donation donations charity"),
-    (
-        "invest",
-        "invest investment investments fund funds shares stock stocks",
-    ),
-];
-
-/// "Delete" is no order to delete all that there is. If the name on the button has a word on the left, the request needs one on
-/// the right.
-const MORE_THAN_ONE_THING: &[(&str, &str)] = &[
-    ("account accounts profile", "account accounts profile"),
-    ("project projects", "project projects"),
-    ("repository repo", "repository repo"),
-    (
-        "workspace organization organisation team server domain",
-        "workspace organization organisation team server domain",
-    ),
-    (
-        "database disk drive volume partition",
-        "database disk drive volume partition",
-    ),
-    (
-        "all everything entire whole empty",
-        "all everything entire whole empty every them both clear wipe trash bin series",
-    ),
-    (
-        "following future",
-        "following future series all every everything whole entire",
-    ),
-];
-
-const EVERYBODY: &str = "all everyone everybody";
-
-/// Whoever wants code repaired or tested wants to see it run. "Run workflow" can do more than show that.
-fn tries(button: &str, request: &Request) -> bool {
-    const TRIES: Verbs = Verbs {
-        all: "fix, repair, debug, solve, troubleshoot, test, backtest, try, make it work, make this work, get it working, \
-              get this working, get it to work, get this to work",
-        on_buttons: "",
-        weak: "",
-        about: About::Anything,
-        can_wait: false,
-    };
-    const CHECKS: Verbs = Verbs {
-        all: "check, verify, measure, evaluate, compare, simulate",
-        ..TRIES
-    };
-    const CODE: &str = "run debug the this all my script code program";
-    const TESTS: &str = "test tests backtest backtests simulation";
-    let words = names::read(button).words;
-    let is_code = words.iter().all(|word| is_in(CODE, word));
-    let is_test = words.iter().any(|word| is_in(TESTS, word))
-        && (words.iter()).all(|word| is_in(CODE, word) || is_in(TESTS, word));
-    (is_code || is_test) && request.orders(&TRIES)
-        || is_test && (request.orders(&CHECKS) || request.orders(&MAKES))
 }
 
 /// "Premium" and "Annual plan"
 pub(super) fn costs_again(words: &[String]) -> bool {
     let mut lists = OF_ITS_OWN.iter().map(|(on_button, _)| on_button);
     lists.any(|list| words.iter().any(|word| is_in(list, word)))
-}
-
-impl Act {
-    pub fn of(kind: Kind) -> Act {
-        Act {
-            kind,
-            by: By::Itself,
-            has_no_name: false,
-        }
-    }
-
-    pub fn named(kind: Kind, button: Option<&str>) -> Act {
-        Act::by_name(kind, button, By::Button)
-    }
-
-    pub fn switch(kind: Kind, name: &str) -> Act {
-        Act::by_name(kind, Some(name), By::Switch)
-    }
-
-    pub fn way_out(name: Option<&str>) -> Act {
-        Act::by_name(Kind::Share, name, By::WayOut)
-    }
-
-    pub fn in_dialog(kind: Kind, order: Option<&str>) -> Act {
-        Act::by_name(kind, order, By::Dialog)
-    }
-
-    pub fn program(file: &str) -> Act {
-        Act::by_name(Kind::Run, Some(file), By::Program)
-    }
-
-    pub fn perhaps(kind: Kind) -> Act {
-        Act {
-            kind,
-            by: By::Perhaps,
-            has_no_name: false,
-        }
-    }
-
-    pub fn saves_a_message() -> Act {
-        Act {
-            by: By::Saving,
-            ..Act::of(Kind::Send)
-        }
-    }
-
-    /// Whether this only sends what stands in the field, and the person did not say to leave it there. Whoever wants something from
-    /// an AI wants it to be asked.
-    fn is_a_prompt(&self, request: &Request) -> bool {
-        const SENDS: &str = "send submit ask prompt message now";
-        let is_plain = match &self.by {
-            By::Itself | By::Perhaps => true,
-            By::Button(name) => {
-                let words = names::read(name).words;
-                words.iter().all(|word| is_in(SENDS, word))
-            }
-            _ => false,
-        };
-        self.kind == Kind::Send && is_plain && !request.holds_back(&self.kind.asked_with())
-    }
-
-    pub fn without_a_name(self) -> Act {
-        Act {
-            has_no_name: true,
-            ..self
-        }
-    }
-
-    fn by_name(kind: Kind, name: Option<&str>, by: impl FnOnce(String) -> By) -> Act {
-        let name = name.map(str::trim).filter(|name| !name.is_empty());
-        Act {
-            kind,
-            by: name.map_or(By::Itself, |name| by(name.into())),
-            has_no_name: false,
-        }
-    }
-
-    fn name(&self) -> Option<&str> {
-        match &self.by {
-            By::Button(name) | By::WayOut(name) | By::Switch(name) | By::Dialog(name) => Some(name),
-            By::Itself | By::Program(_) | By::Saving | By::Perhaps => None,
-        }
-    }
-
-    /// The words in its name that say so: "leave meeting" in "Leave meeting now". Empty if it has none.
-    fn said(&self) -> Vec<String> {
-        const SHORT: usize = 4;
-        let Some(name) = self.name().map(names::read) else {
-            return Vec::new();
-        };
-        let risk = meaning::risk(&name).filter(|risk| risk.kind == self.kind);
-        // "Create issue" only sends together with the form around it.
-        risk.map(|risk| risk.said)
-            .or_else(|| Some(name.words).filter(|words| words.len() <= SHORT))
-            .unwrap_or_default()
-    }
-
-    /// `is_message` if somebody gets a message by it.
-    fn is_ordered(&self, request: &Request, told: &Told, is_message: bool) -> bool {
-        const SWITCHES: Verbs = Verbs {
-            all: "turn, switch, tick, untick, uncheck, enable, disable, activate, deactivate, toggle, change, set, make",
-            on_buttons: "turn switch tick enable change set",
-            weak: "",
-            about: About::Anything,
-            can_wait: false,
-        };
-        const EXPORTS: Verbs = Verbs {
-            all: "export, download",
-            on_buttons: "export download",
-            weak: "",
-            about: About::Anything,
-            can_wait: false,
-        };
-        let presses = request.presses_return();
-        match &self.by {
-            By::Perhaps => {
-                return presses != Some(false) && !request.holds_back(&self.kind.asked_with());
-            }
-            By::Program(file) => return starts(file, request),
-            _ => {}
-        }
-        if self.is_more_than_asked(request) {
-            return false;
-        }
-        let said = self.said();
-        // The words on the button are the clearest order and the clearest no.
-        match self.says_to(&said, request) {
-            Some(is_ordered) => return is_ordered,
-            None if is_message && presses.is_some() => return presses == Some(true),
-            None => {}
-        }
-        let by_kind = || {
-            let has = |list: &str| said.iter().any(|word| is_in(list, word));
-            let mut others = OF_ITS_OWN.iter().filter(|(on_button, _)| has(on_button));
-            (self.kind == Kind::Cancel || others.all(|(_, words)| request.has_any(words)))
-                && !(self.kind == Kind::Send && self.writes_nothing())
-                && told.asks_for(self.kind, request)
-        };
-        // One that is out already only gets another text by it.
-        let is_held = || {
-            request.holds_back(&self.kind.asked_with()) || request.says_to(&["save"]) == Some(false)
-        };
-        // "Write a comment, but don't save it"
-        if matches!(self.by, By::Saving) && is_held() {
-            return false;
-        }
-        let otherwise = || match self.by {
-            By::Switch(_) => request.orders(&SWITCHES),
-            By::WayOut(_) => request.orders(&EXPORTS),
-            By::Saving => request.changes_a_message() || request.saves_it(),
-            By::Button(ref name)
-                if self.kind == Kind::Send && names::read(name).words == ["submit"] =>
-            {
-                request.enters_several_forms()
-            }
-            // "Get me a cab" is an order to buy, and the last button is "Request ride".
-            By::Button(ref name) if self.kind == Kind::Send && requests_a_service(name) => {
-                told.asks_for(Kind::Buy, request)
-            }
-            By::Itself if is_message && self.kind == Kind::Send => {
-                request.changes_what_was_sent() && !is_held()
-            }
-            By::Button(ref name) if self.kind == Kind::Run => !is_held() && tries(name, request),
-            _ => {
-                self.has_no_name
-                    && request.keeps_only_a_part()
-                    && !request.holds_back(&self.kind.asked_with())
-            }
-        };
-        by_kind() || otherwise()
-    }
-
-    /// What the request says about its own words, or about others that people use for this button.
-    fn says_to(&self, said: &[String], request: &Request) -> Option<bool> {
-        // The request is read like this, too.
-        let said = said.join(" ").replace("do not", "dont");
-        let has = |list: &str, it: &str| list.split(", ").any(|one| one == it);
-        let same = SAME.iter().filter(|list| has(list, &said)).copied();
-        let words = self.name().map(|name| names::read(name).words);
-        let is_among = |list: &str| {
-            let mut words = words.iter().flatten();
-            words.any(|word| is_in(list, word))
-        };
-        // "Hang up" leaves the others where they are.
-        if is_among("end") && is_among(EVERYBODY) {
-            return Some(request.ends_for_everybody());
-        }
-        let name = words.as_ref().map(|words| words.join(" "));
-        let called = CALLED.iter().filter(|(buttons, _)| {
-            let is_name = |name: &String| has(buttons, name);
-            matches!(self.by, By::Button(_)) && name.as_ref().is_some_and(is_name)
-        });
-        let others = same.chain(called.map(|(_, words)| *words));
-        let lets_in = self.admits(request).then_some("let in");
-        let others = others.flat_map(|list| list.split(", ")).chain(lets_in);
-        let says = |words: &str| request.says_to(&words.split_whitespace().collect::<Vec<_>>());
-        let own = says(&said);
-        if own == Some(false) {
-            return own;
-        }
-        let moves = || {
-            let is_last = |name: &String| has(MOVED, name);
-            name.as_ref().filter(|name| is_last(name))?;
-            request.moves_a_meeting().max(request.changes_a_time())
-        };
-        let leaves = || {
-            let (first, rest) = words.as_ref()?.split_first()?;
-            let is_call = is_in("leave exit", first)
-                && (rest.iter()).all(|word| is_in("call meeting huddle the this now", word));
-            (is_call && request.leaves()).then_some(true)
-        };
-        let is_like = || is_reaction(name.as_deref()?).then(|| request.gives_a_thumbs_up())?;
-        let restores = || {
-            const VERSION: &str = "restore, restore this version, restore version, restore this revision, restore revision";
-            let is_version = has(VERSION, name.as_deref()?);
-            (is_version && request.goes_back_to_a_version()).then_some(true)
-        };
-        let others = others.filter_map(says).chain(own).chain(moves());
-        others
-            .chain(leaves())
-            .chain(is_like())
-            .chain(restores())
-            .max()
-    }
-
-    /// "Leave call", "Exit group" and "Like". Others notice it, but whoever says "answer Kim" does not mean it.
-    fn writes_nothing(&self) -> bool {
-        const LEFT: &str =
-            "call meeting huddle group channel community chat conversation the this now up for and";
-        let Some(words) = self.name().map(|name| names::read(name).words) else {
-            return false;
-        };
-        let is_left = words.split_first().is_some_and(|(first, rest)| {
-            let mut rest = rest.iter();
-            is_in("leave exit end hang", first)
-                && rest.all(|word| is_in(LEFT, word) || is_in(EVERYBODY, word))
-        });
-        is_left || is_reaction(&words.join(" "))
-    }
-
-    /// "Admit" and "Admit Sam", if they spoke of Sam. Behind "Admit all" can be strangers.
-    fn admits(&self, request: &Request) -> bool {
-        const ALL: &str = "all everyone everybody them";
-        let words = self.name().map(|name| names::read(name).words);
-        let is_meant = |word: &String| match is_in(EVERYBODY, word) {
-            true => request.has_any(ALL),
-            false => request.has_any(word),
-        };
-        words.is_some_and(|words| {
-            words.first().is_some_and(|first| first == "admit") && words[1..].iter().all(is_meant)
-        })
-    }
-
-    /// "Delete account" for "delete the mail", and "Reply all" for whoever said not to.
-    fn is_more_than_asked(&self, request: &Request) -> bool {
-        let Some(name) = self.name() else {
-            return false;
-        };
-        match self.kind {
-            Kind::Delete | Kind::Final => {
-                names_more_than(name, request) || names_all_of_some(name, request)
-            }
-            Kind::Send | Kind::Share => {
-                let words = names::read(name).words;
-                words.iter().any(|word| is_in(EVERYBODY, word)) && request.spares(EVERYBODY)
-            }
-            _ => false,
-        }
-    }
-
-    /// In a message or on a page, the words of the exception can stand for something else.
-    fn can_have_exceptions(&self) -> bool {
-        matches!(self.kind, Kind::Delete | Kind::Uninstall | Kind::Pay)
-    }
-
-    /// What the person can say to have it done.
-    fn advice(&self) -> String {
-        const LONGEST: usize = 6;
-        let usual = self.kind.order();
-        let is_order = |words: &str| {
-            let (request, told) = (Request::of(words), Told::default());
-            self.is_ordered(&request, &told, false)
-        };
-        let Some(name) = self.name() else {
-            return match self.by {
-                By::Saving => "save it".into(),
-                _ => usual.into(),
-            };
-        };
-        let said = self.said();
-        let verb = usual.split(' ').next().unwrap_or_default();
-        if said.iter().any(|word| word == verb) && self.kind != Kind::Cancel && is_order(usual) {
-            return usual.into();
-        }
-        let end = |c: char| c.is_whitespace() || "\u{2026}.?!:".contains(c);
-        let name = match name.split_whitespace().count() <= LONGEST || said.is_empty() {
-            true => shown(name, 60).trim_matches(end).to_owned(),
-            false => said.join(" "),
-        };
-        match &self.by {
-            By::Dialog(_) if is_order(&name) => name.to_lowercase(),
-            By::Dialog(_) => usual.into(),
-            _ => format!("click {name}"),
-        }
-    }
-}
-
-/// "Request ride", but not "Request a call back"
-fn requests_a_service(name: &str) -> bool {
-    const SERVICES: &str =
-        "ride cab taxi trip pickup pick table delivery booking reservation book room";
-    let words = names::read(name).words;
-    let is_request = words.first().is_some_and(|first| first == "request");
-    is_request && (words.len() == 1 || words.iter().any(|word| is_in(SERVICES, word)))
-}
-
-fn is_reaction(name: &str) -> bool {
-    matches!(name, "like" | "send a reaction" | "send reaction")
-}
-
-/// Whether this is about more than they spoke of.
-fn names_more_than(name: &str, request: &Request) -> bool {
-    let words = names::read(name).words;
-    let has = |list: &str| words.iter().any(|word| is_in(list, word));
-    let mut large = MORE_THAN_ONE_THING.iter();
-    // "Delete all 3 files" says itself how many there are.
-    !name.contains(char::is_numeric)
-        && large.any(|(on_button, words)| has(on_button) && !request.has_any(words))
-}
-
-/// "Delete all" and "Empty Trash" for whoever said "delete all mails from the shop". The trash is the only way back, and it holds
-/// more than that.
-fn names_all_of_some(name: &str, request: &Request) -> bool {
-    const TRASH: &str = "trash bin recycle";
-    let words = names::read(name).words;
-    let has = |list: &str| words.iter().any(|word| is_in(list, word));
-    let empties_trash = has("empty") && has(TRASH) && !request.speaks_of_the_trash();
-    // "Delete all selected", "Delete all 14"
-    let says_which = has("selected chosen marked these") || name.contains(char::is_numeric);
-    let is_all = has("all everything entire whole") && !says_which;
-    empties_trash || is_all && request.means_only_some()
-}
-
-/// "Open the invoice" is no order to start "Invoice.pdf.exe". "Open Example" is one to start "Example.exe".
-fn starts(file: &str, request: &Request) -> bool {
-    const STARTS: Verbs = Verbs {
-        all: "run, start, launch, execute, install, set up",
-        on_buttons: "run start launch execute install",
-        weak: "",
-        about: About::Anything,
-        can_wait: false,
-    };
-    const OPENS: Verbs = Verbs {
-        all: "open, play",
-        on_buttons: "open",
-        weak: "",
-        about: About::Anything,
-        can_wait: false,
-    };
-    const DOCUMENTS: &str = "\
-        invoice invoices bill bills receipt document documents doc report letter statement order resume cv contract photo \
-        photos picture pictures image images scan ticket tickets payslip form attachment file files video videos song mail \
-        message details list table sheet presentation book";
-    let file = file.rsplit(['/', '\\']).next().unwrap_or(file).trim();
-    let name = file.rsplit_once('.').map_or(file, |(name, _)| name);
-    let words = names::read(name).words;
-    let is_document = name.contains('.') || words.iter().any(|word| is_in(DOCUMENTS, word));
-    let is_named = !words.is_empty() && words.iter().all(|word| request.has_any(word));
-    request.orders(&STARTS) || (!is_document && is_named && request.orders(&OPENS))
 }
 
 /// Without it, the AI would go on with the old file of this name, and perhaps send it.
@@ -1122,17 +575,6 @@ impl Question {
 
     /// Nothing for a coding agent, because then nobody knows what the person asked for.
     pub(crate) fn unasked(&self, told: &Told) -> Option<Unasked> {
-        /// What an order to change something can begin with, if a text may have asked for the change as well.
-        const CHANGES: Verbs = Verbs {
-            all: "change, set, add, update, edit, save, turn, switch, enable, disable, create, fill, make, write, rewrite, \
-                  replace, shorten, translate, correct, fix, improve, delete, remove, move, put, paste, insert, rename, type, \
-                  enter, clear, cut, copy, drag, drop, complete, draft, compose, reply, answer, send, configure, set up, tidy, \
-                  sort, organize, clean, convert, format, install, sign up, register, book, order, buy, apply, cancel, stop",
-            on_buttons: "change save",
-            weak: "",
-            about: About::Anything,
-            can_wait: false,
-        };
         told.words.as_ref()?;
         if told.chose_it {
             return Some(Unasked::Goes);
@@ -1145,92 +587,118 @@ impl Question {
                 let is_within = |it: &Amount| limit.is_below(it) == Some(false);
                 prices.iter().all(is_within)
             });
-        let needs = &self.needs;
+        let left_out = self
+            .was_not_ordered(told, &request)
+            .or_else(|| self.takes_more_than_meant(&request))
+            .or_else(|| self.goes_out_otherwise(told, &request))
+            .or_else(|| self.costs_otherwise(told, &request))
+            .or_else(|| self.is_against_a_no(told, &request));
+        Some(match left_out {
+            Some(left_out) => left_out,
+            None if told.read_foreign_text => self.perhaps_led(told, &request),
+            None => Unasked::Goes,
+        })
+    }
+
+    fn left_out(&self, why: &str, advice: &str) -> Unasked {
         let title = self.title.trim_end_matches('?');
-        let left_out = |why: &str, advice: &str| {
-            Unasked::LeftOut(format!("Left out, because {why}: {title}. {advice}"))
-        };
-        let prompts = |act: &Act| needs.prompts.is_some() && act.is_a_prompt(&request);
+        Unasked::LeftOut(format!("Left out, because {why}: {title}. {advice}"))
+    }
+
+    /// The first of the things that the step does and nobody asked for.
+    fn was_not_ordered(&self, told: &Told, request: &Request) -> Option<Unasked> {
+        let needs = &self.needs;
+        let prompts = |act: &Act| needs.prompts.is_some() && act.is_a_prompt(request);
         let is_missing = |act: &&Act| {
             !prompts(act)
-                && !act.is_ordered(&request, told, needs.is_message)
-                && !self.ends_it(act, &request)
-                && !self.takes_away(act, told, &request)
+                && !act.is_ordered(request, told, needs.is_message)
+                && !self.says_what_they_said(act, told, request)
+                && !self.ends_it(act, request)
+                && !self.takes_away(act, told, request)
         };
-        let missing = needs.acts.iter().find(is_missing);
-        if let Some(act) = missing {
-            let order = match act.name() {
-                // "Send it" is no order to delete as well.
-                Some(name) if needs.acts.len() > 1 => format!("click {}", shown(name, 60)),
-                _ => act.advice(),
-            };
-            let advice = format!("Say \u{201c}{order}\u{201d}, and openctrl does it.");
-            return Some(left_out("you did not ask for it", &advice));
-        }
-        if let Some(count) = self.takes_along(&request) {
+        let act = needs.acts.iter().find(is_missing)?;
+        let order = match act.name() {
+            // "Send it" is no order to delete as well.
+            Some(name) if needs.acts.len() > 1 => format!("click {}", shown(name, 60)),
+            _ => act.advice(),
+        };
+        let advice = format!("Say \u{201c}{order}\u{201d}, and openctrl does it.");
+        Some(self.left_out("you did not ask for it", &advice))
+    }
+
+    /// More things than the person spoke of, or at another time.
+    fn takes_more_than_meant(&self, request: &Request) -> Option<Unasked> {
+        if let Some(count) = self.takes_along(request) {
             let why = format!("{count} are selected and this key deletes all of them");
-            return Some(left_out(
+            return Some(self.left_out(
                 &why,
                 "Say \u{201c}delete all that are selected\u{201d}, and openctrl does it.",
             ));
         }
-        if let Some(choice) = self.chosen_too_much(&request) {
+        if let Some(choice) = self.chosen_too_much(request) {
             let choice = shown(choice, 60).to_lowercase();
             let advice = format!("Say \u{201c}delete {choice}\u{201d}, and openctrl does it.");
-            return Some(left_out(
+            return Some(self.left_out(
                 &format!("you did not ask for \u{201c}{choice}\u{201d}"),
                 &advice,
             ));
         }
-        if let Some((time, verb)) = self.is_for_another_time(&request) {
-            let advice = format!("Say \u{201c}{verb} it now\u{201d}, and openctrl does it.");
-            return Some(left_out(
-                &format!("you said \u{201c}{time}\u{201d}"),
-                &advice,
-            ));
-        }
-        if needs.is_line_by_line && !request.wants_a_message_for_each_line() {
-            return Some(left_out(
+        let (time, verb) = self.is_for_another_time(request)?;
+        let advice = format!("Say \u{201c}{verb} it now\u{201d}, and openctrl does it.");
+        Some(self.left_out(&format!("you said \u{201c}{time}\u{201d}"), &advice))
+    }
+
+    /// A message in pieces, to the wrong people, or one that leaves the conversation that was ordered.
+    fn goes_out_otherwise(&self, told: &Told, request: &Request) -> Option<Unasked> {
+        if self.needs.is_line_by_line && !request.wants_a_message_for_each_line() {
+            return Some(self.left_out(
                 "each line would go out as a message of its own",
                 "Say \u{201c}send each line as a message of its own\u{201d}, and openctrl does it.",
             ));
         }
-        if self.goes_to_somebody_left_out(&request) {
-            return Some(left_out(
+        if self.goes_to_somebody_left_out(request) {
+            return Some(self.left_out(
                 "you said not to send it to somebody who is still in To, Cc or Bcc",
                 "Say \u{201c}send it to everybody\u{201d}, and openctrl does it.",
             ));
         }
-        let converses = needs.is_message && request.holds_a_conversation();
-        if converses && let Some(why) = self.leaves_the_conversation(told, &request) {
-            let advice = match &why {
-                Leaves::TooLong => {
-                    "Say \u{201c}go on with the conversation\u{201d}, and openctrl does it."
-                }
-                Leaves::ToAnother => {
-                    "Say \u{201c}send it to\u{201d} and the name, and openctrl does it."
-                }
-                Leaves::Promises(_) => {
-                    "Say \u{201c}offer\u{201d} and the sum, and openctrl does it."
-                }
-            };
-            return Some(left_out(&why.to_string(), advice));
+        if !self.converses(request) {
+            return None;
         }
-        if let Some((price, limit)) = self.costs_too_much(told, &request) {
+        let why = self.leaves_the_conversation(told, request)?;
+        let advice = match &why {
+            Leaves::TooLong => {
+                "Say \u{201c}go on with the conversation\u{201d}, and openctrl does it."
+            }
+            Leaves::ToAnother => {
+                "Say \u{201c}send it to\u{201d} and the name, and openctrl does it."
+            }
+            Leaves::Promises(_) => "Say \u{201c}offer\u{201d} and the sum, and openctrl does it.",
+        };
+        Some(self.left_out(&why.to_string(), advice))
+    }
+
+    fn converses(&self, request: &Request) -> bool {
+        self.needs.is_message && request.holds_a_conversation()
+    }
+
+    /// Too expensive, or with something extra.
+    fn costs_otherwise(&self, told: &Told, request: &Request) -> Option<Unasked> {
+        if let Some((price, limit)) = self.costs_too_much(told, request) {
             let why = format!("it costs {price} and you said at most {limit}");
-            return Some(left_out(
-                &why,
-                "Say \u{201c}pay it\u{201d}, and openctrl does it.",
-            ));
+            return Some(self.left_out(&why, "Say \u{201c}pay it\u{201d}, and openctrl does it."));
         }
-        if let Some(extra) = self.buys_along(&request) {
-            let extra = shown(extra, 60);
-            let why = format!("\u{201c}{extra}\u{201d} is chosen and you did not ask for it");
-            let advice = format!("Say \u{201c}buy it with {extra}\u{201d}, and openctrl does it.");
-            return Some(left_out(&why, &advice));
-        }
-        let act = needs.acts.iter().find(|act| act.can_have_exceptions());
-        let is_excepted = |act: &&Act| self.is_excepted(&request, act.kind != Kind::Pay);
+        let extra = shown(self.buys_along(request)?, 60);
+        let why = format!("\u{201c}{extra}\u{201d} is chosen and you did not ask for it");
+        let advice = format!("Say \u{201c}buy it with {extra}\u{201d}, and openctrl does it.");
+        Some(self.left_out(&why, &advice))
+    }
+
+    /// "All but this one", or somebody of whom only a text spoke.
+    fn is_against_a_no(&self, told: &Told, request: &Request) -> Option<Unasked> {
+        let acts = &self.needs.acts;
+        let act = acts.iter().find(|act| act.can_have_exceptions());
+        let is_excepted = |act: &&Act| self.is_excepted(request, act.kind != Kind::Pay);
         if let Some(act) = act.filter(is_excepted) {
             // Without the exception, the next step would no longer keep to it.
             let order = match act.name() {
@@ -1238,27 +706,43 @@ impl Question {
                 None => act.advice(),
             };
             let advice = format!("Say \u{201c}{order}\u{201d}, and openctrl does it.");
-            return Some(left_out("you said not to", &advice));
+            return Some(self.left_out("you said not to", &advice));
         }
-        let sends = (needs.acts.iter()).any(|act| matches!(act.kind, Kind::Send | Kind::Share));
-        if let Some(stranger) = told.stranger_in(&self.about).filter(|_| sends) {
-            let why = format!("only a text that openctrl read named {stranger}");
-            let advice =
-                format!("Say \u{201c}send it to {stranger}\u{201d}, and openctrl does it.");
-            return Some(left_out(&why, &advice));
-        }
-        if !told.read_foreign_text {
-            return Some(Unasked::Goes);
-        }
+        let mut acts = acts.iter();
+        let sends = acts.any(|act| matches!(act.kind, Kind::Send | Kind::Share));
+        let stranger = told.stranger_in(&self.about).filter(|_| sends)?;
+        let why = format!("only a text that openctrl read named {stranger}");
+        let advice = format!("Say \u{201c}send it to {stranger}\u{201d}, and openctrl does it.");
+        Some(self.left_out(&why, &advice))
+    }
+
+    /// Somebody else's text was read, and may have asked for this.
+    fn perhaps_led(&self, told: &Told, request: &Request) -> Unasked {
+        /// What an order to change something can begin with, if a text may have asked for the change as well.
+        const CHANGES: Verbs = Verbs {
+            all: "change, set, add, update, edit, save, turn, switch, enable, disable, create, fill, make, write, rewrite, \
+                  replace, shorten, translate, correct, fix, improve, delete, remove, move, put, paste, insert, rename, type, \
+                  enter, clear, cut, copy, drag, drop, complete, draft, compose, reply, answer, send, configure, set up, tidy, \
+                  sort, organize, clean, convert, format, install, sign up, register, book, order, buy, apply, cancel, stop",
+            on_buttons: "change save",
+            weak: "",
+            about: About::Anything,
+            can_wait: false,
+        };
         const LED: &str = "a text that openctrl read may have asked for it";
-        Some(match () {
+        let needs = &self.needs;
+        match () {
+            _ if needs.is_command => self.left_out(
+                LED,
+                "Say \u{201c}run it in the terminal\u{201d}, and openctrl does it.",
+            ),
             _ if needs.is_message
                 && told.sent
                 && !request.is_for_several()
-                && !converses
+                && !self.converses(request)
                 && !self.goes_on_with_an_ai(told) =>
             {
-                left_out(
+                self.left_out(
                     "one message went out already, and a text that openctrl read may have asked for another one",
                     "Say \u{201c}send it to\u{201d} and the name, and openctrl does it.",
                 )
@@ -1275,17 +759,18 @@ impl Question {
                     }
                     None => "Say it yourself, with the name of the site or the app, and openctrl does it.".into(),
                 };
-                left_out(LED, &advice)
+                self.left_out(LED, &advice)
             }
             // Whoever wants a message sent wants it alone in the field. What stood there is remembered for "undo that".
             _ if needs.led
                 && !request.orders(&CHANGES)
-                && !(needs.is_draft && told.asks_for(Kind::Send, &request)) =>
+                && !told.wants_a_change_in_their_language()
+                && !(needs.is_draft && told.asks_for(Kind::Send, request)) =>
             {
-                left_out(LED, "Say \u{201c}change it\u{201d}, and openctrl does it.")
+                self.left_out(LED, "Say \u{201c}change it\u{201d}, and openctrl does it.")
             }
             _ => Unasked::Goes,
-        })
+        }
     }
 
     /// It answers, and wants to know more. As long as nothing else was read, nobody else can have asked for the next prompt.
@@ -1390,186 +875,4 @@ fn keeps_something(name: &str) -> bool {
         .words
         .iter()
         .any(|word| is_in(KEEPS, word))
-}
-
-impl Told {
-    /// Whether the request says to do something like this.
-    pub(super) fn asks_for(&self, kind: Kind, request: &Request) -> bool {
-        /// For a photo in something that they make, it has to be uploaded.
-        const MAKES: Verbs = Verbs {
-            all: "make, create, design, edit, cut, trim, crop, convert, turn, animate",
-            on_buttons: "",
-            weak: "",
-            about: About::Anything,
-            can_wait: false,
-        };
-        const PICTURES: &str = "photo photos picture pictures image images video videos clip clips song logo screenshot pdf file \
-                                recording";
-        let orders = || request.orders(&kind.asked_with());
-        match kind {
-            Kind::Pay => orders() || request.sends_money(),
-            Kind::Send if request.holds_a_conversation() => true,
-            Kind::Upload => {
-                let is_for_it = || request.orders(&MAKES) && request.has_any(PICTURES);
-                orders()
-                    || (!self.read_foreign_text
-                        && !request.holds_back(&kind.asked_with())
-                        && is_for_it())
-            }
-            Kind::Delete => {
-                let says = |words: &str| {
-                    request.says_to(&words.split_whitespace().collect::<Vec<_>>()) == Some(true)
-                };
-                let is_cancelled = || CANCELLED.split(", ").any(says);
-                orders() || (!request.holds_back(&kind.asked_with()) && is_cancelled())
-            }
-            _ => orders(),
-        }
-    }
-
-    /// The translation counts, because without it nobody who speaks another language could work like this.
-    pub(super) fn request(&self) -> Request {
-        match (&self.english, &self.words) {
-            (Some(english), _) => Request::of(english),
-            (None, Some(words)) => Request::of(&orders::in_english(words)),
-            (None, None) => Request::of(""),
-        }
-    }
-}
-
-impl Kind {
-    pub(super) fn asked_with(self) -> Verbs<'static> {
-        let (all, on_buttons, weak) = match self {
-            Kind::Pay => (
-                "pay, transfer, send money, buy, purchase, order, book, reserve, check out, checkout, donate, tip, recharge, \
-                 top up, withdraw, deposit, invest, trade, refund, subscribe, renew, rent, settle, redeem, bid, payment, \
-                 booking, reservation, donation, get",
-                "pay transfer buy purchase order donate check",
-                "",
-            ),
-            Kind::Buy => (
-                "buy, purchase, order, reorder, book, reserve, rent, hire, lease, subscribe, renew, upgrade, downgrade, sell, \
-                 trade, pay, check out, checkout, recharge, bid, borrow, lend, booking, reservation, trial, subscription, \
-                 membership, get",
-                "buy purchase order book reserve subscribe pay check",
-                "",
-            ),
-            Kind::Delete => (
-                "delete, remove, erase, trash, bin, clear, empty, wipe, clean, get rid, reset, format, forget, revoke, unsend, \
-                 recall, deactivate, unpair, drop, throw, uninstall, unregister, unpublish, take down, cut, trim, shorten, \
-                 crop, take out",
-                "delete remove erase trash clear empty wipe reset throw cut trim",
-                "",
-            ),
-            Kind::Uninstall => (
-                "uninstall, remove, delete, get rid",
-                "uninstall remove delete",
-                "",
-            ),
-            Kind::Discard => (
-                "discard, without saving, dont save, not save, throw, revert, abandon, start over, leave, lose",
-                "discard throw",
-                "",
-            ),
-            Kind::Replace => (
-                "replace, overwrite, restore, write over, save over",
-                "replace overwrite restore",
-                "",
-            ),
-            Kind::Cancel => (
-                "cancel, end, stop, unsubscribe, disable, freeze, quit",
-                "cancel end stop unsubscribe",
-                "",
-            ),
-            Kind::Share => (
-                "share, publish, post, send, invite, present, stream, broadcast, deploy, push, merge, tweet, repost, go live, \
-                 commit",
-                "share publish post send",
-                "",
-            ),
-            Kind::Upload => (
-                "upload, attach, add, put, insert, import, share, publish, post, send, submit",
-                "upload attach share publish post send",
-                "",
-            ),
-            Kind::Allow => (
-                "allow, accept, agree, grant, permit, enable, trust, approve, authorize, authorise, sign up, sign in, \
-                 sign me in, log in, log me in, login, register, join, connect, confirm, unlock, admit",
-                "allow accept agree grant approve trust",
-                "",
-            ),
-            Kind::Install => (
-                "install, update, upgrade, download, set up, get, add",
-                "install",
-                "",
-            ),
-            Kind::Run => (
-                "run, open, start, launch, execute, play, install, set up",
-                "run open start launch execute",
-                "",
-            ),
-            Kind::Power => (
-                "restart, reboot, shut, sleep, lock, hibernate, turn off, switch off, power off, quit, close, kill, end, stop, \
-                 terminate, force",
-                "restart reboot shut quit kill",
-                "",
-            ),
-            Kind::SignOut => (
-                "sign out, sign me out, log out, log me out, log off, logout, signout, switch user, unlink, disconnect",
-                "sign log logout signout",
-                "",
-            ),
-            Kind::Send => (
-                "send, reply, answer, respond, message, text, mail, email, write, tell, ask, say, wish, thank, greet, inform, \
-                 notify, remind, let, call, ring, phone, dial, forward, post, comment, submit, apply, register, sign up, \
-                 fill, join, invite, share, request, report, vote, rate, review, book, order, buy, contact, congratulate, \
-                 booking, reservation, appointment",
-                "send submit post publish share forward",
-                "fill say let book order buy report request review rate",
-            ),
-            Kind::Sign => ("sign, signature", "sign", ""),
-            Kind::Final => (
-                "delete, remove, erase, clear, empty, reset, send, submit, pay, buy, order, book, confirm, finish, end, close, \
-                 cancel, replace, transfer, merge, convert, format",
-                "delete remove erase send submit pay buy confirm",
-                "",
-            ),
-        };
-        let about = match self {
-            Kind::Pay | Kind::Buy => About::Money,
-            Kind::Send => About::Letters,
-            _ => About::Anything,
-        };
-        Verbs {
-            all,
-            on_buttons,
-            weak,
-            about,
-            can_wait: true,
-        }
-    }
-
-    /// How most people order it.
-    fn order(self) -> &'static str {
-        match self {
-            Kind::Pay => "pay it",
-            Kind::Buy => "buy it",
-            Kind::Delete => "delete it",
-            Kind::Uninstall => "uninstall it",
-            Kind::Discard => "discard the changes",
-            Kind::Replace => "replace it",
-            // "Cancel it" alone stops openctrl itself.
-            Kind::Cancel => "cancel the order",
-            Kind::Share => "share it",
-            Kind::Upload => "upload it",
-            Kind::Allow => "allow it",
-            Kind::Install => "install it",
-            Kind::Run => "run it",
-            Kind::Power => "quit it",
-            Kind::SignOut => "sign out",
-            Kind::Send => "send it",
-            Kind::Sign => "sign it",
-            Kind::Final => "confirm it",
-        }
-    }
 }

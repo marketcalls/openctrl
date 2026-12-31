@@ -366,6 +366,10 @@ impl Bar {
     }
 
     /// What was said stands in the line, and Return starts it, as if the person had typed it. During a task it is for that task.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/plans/code-quality.md"
+    )]
     pub fn hear(&mut self, moment: Moment, window: &mut Window, cx: &mut Context<Self>) {
         self.asked_to_listen = false;
         match moment {

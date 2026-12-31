@@ -1,17 +1,17 @@
 # Commands
 
 **In short:** openctrl carries out a fixed set of sentences by itself, without an AI, without costs and without the internet:
-opening and closing apps, opening websites, sound, brightness, music, screenshots, windows, scrolling, clicking by name or number,
+opening and closing apps, opening folders and websites, sound, brightness, music, screenshots, windows, scrolling, clicking by name or number,
 keys, typing, changing words, and short words such as "stop". A sentence counts only if **all** of its words fit a pattern on this
 page. Everything else goes to your AI, or gets a hint if you have none.
 
-This page is the complete list for version 0.1.0, taken from the code. The same commands, sorted by what you want to do and without
+This page is the complete list for version 0.2.0, taken from the code. The same commands, sorted by what you want to do and without
 the fine print: [Everything you can say](../guide/everything-you-can-say.md). How to speak: [Speaking](../guide/speaking.md).
 
 - [How to read the patterns](#how-to-read-the-patterns)
 - [Who gets a sentence first](#who-gets-a-sentence-first)
 - [Words around a command](#words-around-a-command)
-- [Open an app or a website](#open-an-app-or-a-website)
+- [Open an app, a folder or a website](#open-an-app-a-folder-or-a-website)
 - [Close or end an app](#close-or-end-an-app)
 - [Sound, brightness, music and colors](#sound-brightness-music-and-colors)
 - [Screenshots](#screenshots)
@@ -45,7 +45,7 @@ the fine print: [Everything you can say](../guide/everything-you-can-say.md). Ho
 - Capital letters never matter. A dot, an exclamation mark or a question mark at the end never matters.
 - "The front window" is the window in front of all others, in which you work. The bar of openctrl does not count.
 - Every command goes through the same [safety rules](../guide/safety.md) as a step of the AI. A command can ask you first, or be
-  refused, for example in a bank, a password manager or a terminal.
+  refused, for example in a bank or a password manager.
 - What openctrl answers stands in quotes. `X` in an answer is a name from your screen, ` / ` separates the title of a card from
   its text, and `\n` is a new line.
 
@@ -63,7 +63,7 @@ A sentence goes down this list and stops at the first place that knows it.
 | 6 | [Short words](#short-words): stop, wait, go on, no, try again, forget that | yes | yes |
 | 7 | [A number](#numbers-and-the-grid), while numbers are shown | yes | yes |
 | 8 | "Open the browser": the browser that you have chosen in your system | yes | yes |
-| 9 | [Sound, windows, screenshots, scrolling](#sound-brightness-music-and-colors) | yes | yes |
+| 9 | [Your folders](#your-folders), [sound, windows, screenshots, scrolling](#sound-brightness-music-and-colors) | yes | yes |
 | 10 | [Typing, changing, numbers, keys, choosing, clicking](#click-and-choose-by-name) | yes | yes |
 | 11 | [A screenshot of an app](#screenshots), [ending](#close-or-end-an-app), closing, opening | yes | yes |
 | 12 | [Which AI, and how hard it thinks](#which-ai-and-how-hard-it-thinks) | yes | yes |
@@ -103,13 +103,13 @@ Besides, some words are ignored anywhere in a sentence, but only in these groups
 
 | Group | Ignored anywhere |
 |---|---|
-| Sound, brightness, music, colors, whole screenshots, windows, scrolling | please, the, my |
+| Your folders, sound, brightness, music, colors, whole screenshots, windows, scrolling | please, the, my |
 | Clicks, choices, numbers, keys | please, the, now, just, um, uh |
 | openctrl's own windows and buttons | please, the |
 
 Example: "Hey, could you please turn the volume down for me?" is `turn volume down`.
 
-## Open an app or a website
+## Open an app, a folder or a website
 
 ```
 open | opening | bring up | pull up | start | launch | visit | go to | switch to   NAME or ADDRESS
@@ -145,6 +145,25 @@ How `NAME` is matched. The first line that finds something counts:
 - The next command waits until the app is there. After 10 seconds it begins anyway. If the app does not come: "NAME did not open",
   the reason, and "So I did not go on from there."
 - The list of your apps is read again if it is older than 30 seconds.
+
+### Your folders
+
+`open [up] | show [me]   FOLDER   [now] [in finder | in explorer | in file explorer | in file manager]`
+
+| `FOLDER` | What opens |
+|---|---|
+| `downloads`, `download \| downloads folder` | Downloads |
+| `documents`, `document \| documents folder` | Documents |
+| `trash`, `bin`, `trash can`, `trash bin`, `recycle bin`, `trash folder`, `recycle bin folder` | What you deleted: the Trash of a Mac, the Recycle Bin of Windows |
+| `desktop folder`, `picture \| pictures folder`, `music folder`, `video \| videos \| movie \| movies folder` | That folder |
+| `home folder`, `user folder` | The folder with your name |
+
+- The answer is "The folder is open", or "The trash is open". It opens in the Finder of a Mac or the Explorer of Windows, also if
+  you have moved the folder to another place on Windows.
+- `directory` counts like `folder`, and "the folder downloads" like "the downloads folder".
+- An app that is called just so comes first: "open documents" opens an app named Documents, if you have one.
+- "Open music", "open pictures" and "open the desktop" can mean something else, so they go to the AI, and so does "go to downloads",
+  which is also said in a window for choosing a file.
 
 ### Websites
 
@@ -943,6 +962,7 @@ the end.
 | `[one] screenshot TAKE` or `screenshot DO` | take a screenshot | "screenshot lo", "स्क्रीनशॉट लो" |
 | `NAME [of \| only] screenshot TAKE` | take a screenshot of NAME | "Mail ka screenshot lo", "Mail mattum screenshot edu" |
 | `screenshot OPEN` | open the screenshot | "screenshot kholo" |
+| `FOLDER OPEN` or `FOLDER open DO` | open one of [your folders](#your-folders) | "downloads kholo", "downloads folder ah thora" |
 | Any command for sound, windows or scrolling in English, and `DO` | That command | "scroll down करो", "volume up pannu" |
 | `type DO [that] TEXT` | type TEXT | "type karo hello", "type kar do ki hello" |
 | `MUSIC [CLOSED DO \| STOP]`, only while the computer plays sound | Presses the media key | "गाना बंद करो", "music stop pannu" |
@@ -973,7 +993,7 @@ Words for "open" (`OPEN`):
 | Punjabi | ਖੋਲ੍ਹੋ |
 | Odia | ଖୋଲ |
 | Urdu | کھولو |
-| Latin letters | kholo, khol, kholna, kholiye, thira, thiranga, teruvu |
+| Latin letters | kholo, khol, kholna, kholiye, thira, thiranga, thera, thora, teruvu |
 
 The English "open" and "close" in other letters:
 
@@ -1266,6 +1286,7 @@ A translated sentence is never typed as a text. Half a sentence is never carried
 |---|---|
 | `crates/openctrl-core/src/command.rs` | Opening, closing, ending, polite words, matching of app names |
 | `crates/openctrl-core/src/address.rs` | What is an address |
+| `crates/openctrl-core/src/folder.rs` | Your folders |
 | `crates/openctrl-core/src/local.rs` | Sound, brightness, music, colors, screenshots, windows, scrolling, the suggested commands |
 | `crates/openctrl-core/src/touch.rs`, `touch/` | Clicks, numbers, grid, menus, keys, typing, changing words, signs |
 | `crates/openctrl-core/src/short.rs` | Short words |

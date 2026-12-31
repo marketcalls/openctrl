@@ -60,6 +60,7 @@ and the grid need "See the screen". Windows has no such permissions.
 | "open the browser" | The browser that you have chosen in your system |
 | "open photo" | Also finds an app called Photos. A missing "s" at the end is no trouble |
 | "open code" with two apps that fit | openctrl asks "Which one?". Say the name, "the first one", or "cancel" |
+| "open my downloads", "show me the documents folder", "open the trash" | That folder, in the Finder or the Explorer. The same with desktop, pictures, music, videos and home, if you say "folder" |
 | "close mail", "quit mail", "exit mail" | The app closes, as if you had done it yourself: "Closed Mail" |
 | "close window", "close this window" | Only the window in front |
 | "close tab" | Only the tab |
@@ -274,6 +275,8 @@ Everything where somebody has to look at the screen, choose, think or write. Som
 | To change a text | "Make this paragraph shorter" |
 | To be shown the way | "Where do I change my password here?" |
 | To draw | "Draw a house with a red roof" |
+| To work in a terminal | "Open the terminal and start Claude", "Check pull request 12 and tell me if CI is green" |
+| To hear a song | "Play a popular Tamil song" |
 | To understand a clip | "What do they say in this video?" |
 | To wait for something | "Tell me when the download is done" |
 | To hold a conversation | "Ask Kim in the chat which day suits, and agree on one" |
@@ -283,10 +286,10 @@ Good to know:
 
 - It works in the app in front, or opens the one that is needed.
 - Drawings, conversations, long waits, software and clips are built and tested with made-up apps. Few or none of them were tried
-  with a real AI on a real screen before 0.1.0. More: [Whole jobs](whole-jobs.md).
+  with a real AI on a real screen before 0.2.0. More: [Whole jobs](whole-jobs.md).
 - openctrl cannot see well yet what is on a sheet already, so changing a drawing works worse than making a new one.
 - To hear what plays needs macOS 14.2 or later, or Windows. It never happens during a call.
-- openctrl never works in banks and password managers, and it types nothing into a terminal. See [Safety](safety.md).
+- openctrl never works in banks and password managers. See [Safety](safety.md).
 - openctrl keeps no calendar. "Send it tomorrow" or "every day at five" is not possible, and it says so.
 - How often it does the right thing: see the [benchmark](../benchmarks/README.md).
 
@@ -401,6 +404,7 @@ Punjabi, Odia and Urdu, also in Latin letters:
 | You say | What happens |
 |---|---|
 | "Calculator खोलो", "calculator open pannu", "Mail kholo" | Opens it |
+| "downloads kholo", "documents folder open pannu" | Opens that folder |
 | "Mail बंद करो", "Mail மூடு", "Mail close pannu" | Closes it |
 | "रुको", "நிறுத்து", "ఆపు", "ನಿಲ್ಲಿಸಿ", "থামো", "ruko" | Stop |
 | "एक मिनट", "இரு", "oru nimisham" | Wait |
@@ -409,7 +413,10 @@ Punjabi, Odia and Urdu, also in Latin letters:
 | "screenshot lo", "screenshot edu" | Takes a screenshot |
 | "volume up karo", "scroll down pannu" | An English command with "do" behind it |
 
-Everything else goes to your AI in your own words, and it answers in your language. The words are not checked by people who speak
+Everything else goes to your AI in your own words, and it answers in your language. The words for "send", "call", "delete" and the
+like are known in these languages, also with English in between: "Ravi ku call podu", "list se sugar nikal do". If you order a message
+with a word that openctrl does not know, it still goes out if at least half of it is what you just said, and if you did not say "not",
+"type", "write" or "show me first". The words are not checked by people who speak
 these languages yet. How well the speech is understood in your language: [Speaking](speaking.md#languages).
 
 ## If it did not work

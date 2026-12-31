@@ -2,6 +2,7 @@
 
 use crate::action::{Action, Click, Dial, Direction};
 use crate::ai::AiTrouble;
+use crate::folder::Folder;
 use crate::projects::Work;
 use crate::safety::is_calculator;
 use crate::screen::{Control, Field, Target, Trouble, shortened, visible};
@@ -16,6 +17,8 @@ pub(super) fn doing(action: &Action, target: &Target) -> String {
         Action::CloseApp(name) => format!("Closing {}", app(target, name)),
         Action::EndApp(name) => format!("Ending {}", app(target, name)),
         Action::OpenUrl(address) => format!("Opening {}", address.host()),
+        Action::OpenFolder(Folder::Trash) => "Opening the trash".into(),
+        Action::OpenFolder(folder) => format!("Opening the {} folder", folder.word()),
         Action::FocusWindow(_) => format!("Going to {}", window(target)),
         Action::Arrange(..) => format!("Moving {}", window(target)),
         Action::Adjust(dial) => adjusting(*dial).into(),
@@ -216,6 +219,19 @@ pub(super) fn asks(said: &str) -> bool {
         .any(|it| is_question(it))
 }
 
+/// Whether the last words of a task only say that the answer before them was given, such as "Told the time.". One short sentence,
+/// which asks nothing and does not say that something is missing.
+pub(super) fn only_closes(last: &str, answer: &str) -> bool {
+    const MISSING: &str = "not no nothing nobody without cannot cant couldnt didnt wasnt isnt but except only failed wrong still";
+    let all = plain_words(last);
+    let is_missing = |word: &String| MISSING.split(' ').any(|it| it == word);
+    all.len() <= 10
+        && last.trim().chars().count() <= answer.trim().chars().count()
+        && sentences(last.trim()).len() == 1
+        && !asks(last)
+        && !all.iter().any(is_missing)
+}
+
 const CLOSES: [char; 8] = ['"', '\'', '”', '’', '»', ')', ']', '*'];
 
 /// Each with what stands behind it. "31.5" and the name of a site stay in one piece.
@@ -409,6 +425,9 @@ mod tests {
         };
         assert_eq!(doing(&open, &target), "Opening Fake Notes");
         assert_eq!(doing(&open, &Target::default()), "Opening Notes");
+        let folder = |folder| doing(&Action::OpenFolder(folder), &target);
+        assert_eq!(folder(Folder::Downloads), "Opening the downloads folder");
+        assert_eq!(folder(Folder::Trash), "Opening the trash");
     }
 
     #[test]

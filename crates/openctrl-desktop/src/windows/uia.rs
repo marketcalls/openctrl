@@ -292,6 +292,7 @@ impl Uia {
 fn list_of(found: &IUIAutomationElementArray, knows_children: bool) -> Vec<Element> {
     // SAFETY: only reads what has already arrived.
     let count = unsafe { found.Length() }.unwrap_or(0);
+    // SAFETY: only reads what has already arrived.
     let all = (0..count).filter_map(|it| unsafe { found.GetElement(it) }.ok());
     let element = |raw| Element {
         knows_children,
@@ -399,6 +400,27 @@ impl Element {
             pattern
                 .DocumentRange()?
                 .GetText(i32::try_from(most).unwrap_or(-1))?
+        };
+        Ok(text.to_string())
+    }
+
+    /// What can be seen of the text of a terminal and some hundred lines above it. All of it can be very long, and some consoles
+    /// add thousands of empty lines at the end.
+    pub fn ending(&self) -> Result<String, Failed> {
+        const LINES: i32 = 300;
+        let pattern: IUIAutomationTextPattern = self.pattern(UIA_TextPatternId)?;
+        let (start, end) = (TextPatternRangeEndpoint_Start, TextPatternRangeEndpoint_End);
+        // SAFETY: only asks. What it moves is a range of its own.
+        let text = unsafe {
+            let visible = pattern.GetVisibleRanges()?;
+            let last = visible.Length()? - 1;
+            if last < 0 {
+                return Ok(String::new());
+            }
+            let range = visible.GetElement(0)?.Clone()?;
+            range.MoveEndpointByRange(end, &visible.GetElement(last)?, end)?;
+            range.MoveEndpointByUnit(start, TextUnit_Line, -LINES)?;
+            range.GetText(-1)?
         };
         Ok(text.to_string())
     }

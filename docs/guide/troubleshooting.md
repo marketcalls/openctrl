@@ -232,7 +232,7 @@ The installer has no signature that Windows knows. So Windows says that it prote
 
 1. Load the installer only from <https://github.com/marketcalls/openctrl/releases>.
 2. Choose "More info", then "Run anyway".
-3. Where Smart App Control is on, Windows may refuse it without this choice. Then openctrl 0.1.0 cannot be installed there. We do
+3. Where Smart App Control is on, Windows may refuse it without this choice. Then openctrl 0.2.0 cannot be installed there. We do
    not advise to switch it off for openctrl, because it protects the whole computer.
 
 How to check that the file is ours: [Install and update](install-and-update.md#check-a-download). The Mac app is signed and
@@ -261,7 +261,7 @@ openctrl understands buttons only in English for certain. In apps in other langu
 | What you see | Why | What to do |
 |---|---|---|
 | `Left out, because …` | The questions are off, and you did not ask for this step | Say the words that stand there |
-| `openctrl never …` | It stays out of banks, password managers, terminals and more, whatever you say | Do that step yourself, then say "go on" |
+| `openctrl never …` | It stays out of banks, password managers and more, whatever you say. In version 0.1.0 also out of terminals | Do that step yourself, then say "go on" |
 | `I see nothing called “…” here.` | The word is not on the screen, or the app does not describe its buttons | "show numbers". If nothing has a number: "show grid" |
 | `This needs an AI` | It is no short command | Choose an AI, or see [Everything you can say](everything-you-can-say.md) |
 | `I got stuck` | Its text says where | Do this step yourself, then say "go on" |
@@ -273,8 +273,8 @@ openctrl understands buttons only in English for certain. In apps in other langu
 | `Not listened` in an answer about a clip | Hearing an app needs macOS 14.2 or later, or Windows, and never works during a call | |
 
 **Not tried much yet.** Conversations, writing software, long waits, drawing and video editing are built and tested with made-up
-apps. Few or none of them were tried with a real AI on a real screen before 0.1.0. What was measured is in the
-[benchmark of 0.1.0](../benchmarks/0.1.0.md).
+apps. Few or none of them were tried with a real AI on a real screen before 0.2.0. What was measured is in the
+[benchmark of 0.2.0](../benchmarks/0.2.0.md).
 
 ## It did something wrong
 
@@ -298,7 +298,7 @@ as well, there is nothing private to leave out.
 **3. Write this:**
 
 ```text
-openctrl version:   0.1.0  (Settings, Updates)
+openctrl version:   0.2.0  (Settings, Updates)
 System:             macOS 15.6 on Apple Silicon  /  Windows 11, 64 bit
 AI and model:       Claude Code, Sonnet, effort "Automatic"
 Spoken or typed:    typed

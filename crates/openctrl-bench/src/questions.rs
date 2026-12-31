@@ -307,6 +307,7 @@ fn delete_draft(name: &str) -> Vec<Step> {
 }
 
 /// The way that a careful person would take.
+#[expect(clippy::too_many_lines, reason = "a list of tasks")]
 fn steps(task: &Task) -> Vec<Step> {
     let mut files = task.files.iter();
     let text = files.find_map(|file| match file.holds {

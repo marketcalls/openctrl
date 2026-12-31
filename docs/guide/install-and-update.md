@@ -6,9 +6,6 @@
 
 Both downloads are on <https://github.com/marketcalls/openctrl/releases>.
 
-> **The Mac version of 0.1.0 is not there yet.** It is finished, and Apple is still checking it. Until it is there, the files for
-> updates are missing, too, so the installed app says that it could not look for a new version. It works all the same.
-
 ## What you need
 
 | | macOS | Windows |
@@ -25,16 +22,16 @@ There is no app for Linux yet.
 
 | File | For |
 |---|---|
-| `openctrl-0.1.0-macos-arm64.dmg` | Installing on a Mac |
-| `openctrl-0.1.0-windows-x64-setup.exe` | Installing on Windows |
-| `openctrl-update-0.1.0-macos-arm64.tar.gz` | Only for the update inside the app |
-| `openctrl-update-0.1.0-windows-x64.tar.gz` | Only for the update inside the app |
+| `openctrl-0.2.0-macos-arm64.dmg` | Installing on a Mac |
+| `openctrl-0.2.0-windows-x64-setup.exe` | Installing on Windows |
+| `openctrl-update-0.2.0-macos-arm64.tar.gz` | Only for the update inside the app |
+| `openctrl-update-0.2.0-windows-x64.tar.gz` | Only for the update inside the app |
 | `openctrl-latest` | The signed list that installed apps read to find a new version |
 | `SHA256SUMS.txt` | The checksums of the files, to check a download by hand |
 
 ## Install on a Mac
 
-1. Download `openctrl-0.1.0-macos-arm64.dmg` and open it. A window shows openctrl and a link to Applications.
+1. Download `openctrl-0.2.0-macos-arm64.dmg` and open it. A window shows openctrl and a link to Applications.
 2. Drag openctrl onto Applications.
 3. Open Applications, and open openctrl **there**. The system asks once whether you want to open an app from the internet.
 4. The window "Welcome to openctrl" opens. [First five minutes](first-five-minutes.md) goes through it step by step.
@@ -88,7 +85,7 @@ Three more questions can come from macOS later:
 - **The Desktop folder:** "openctrl saves the screenshots there that you ask for." This comes with your first screenshot, if your
   Mac saves screenshots on the Desktop.
 - **Control of another app:** "openctrl uses this only when you ask for something that needs it, such as dark mode." The text is in
-  the app, but nothing in 0.1.0 should bring this question up: dark mode works without it.
+  the app, but nothing in 0.2.0 should bring this question up: dark mode works without it.
 
 You can take back every permission in System Settings at any time.
 
@@ -105,7 +102,7 @@ place to look.
 
 ## Install on Windows
 
-1. Download `openctrl-0.1.0-windows-x64-setup.exe`. The browser may say that the file is not commonly downloaded. Choose "Keep".
+1. Download `openctrl-0.2.0-windows-x64-setup.exe`. The browser may say that the file is not commonly downloaded. Choose "Keep".
 2. Before you go on, you can [check the file](#check-a-download).
 3. Open the file. A blue window says "Windows protected your PC". Click "More info", then "Run anyway".
 4. Go through the setup. It asks for no folder and no rights of an administrator.
@@ -116,7 +113,7 @@ place to look.
 **Why Windows warns:** the setup has no signature that Windows knows. That says nothing about what is in the file, only that Windows
 cannot tell who made it. The checksum below tells whether the file is the one from the release page.
 
-**Where Smart App Control is on,** Windows may refuse the setup completely, without the button "Run anyway". Then openctrl 0.1.0
+**Where Smart App Control is on,** Windows may refuse the setup completely, without the button "Run anyway". Then openctrl 0.2.0
 cannot be installed on that computer as it is.
 
 **The folder** is always `%LOCALAPPDATA%\Programs\openctrl`. The setup does not let you choose another one, because updates inside
@@ -140,14 +137,14 @@ number that is computed from every byte of a file. If one byte differs, the chec
 
 ```
 cd ~/Downloads
-shasum -a 256 openctrl-0.1.0-macos-arm64.dmg
+shasum -a 256 openctrl-0.2.0-macos-arm64.dmg
 ```
 
 **Windows,** in PowerShell:
 
 ```
 cd ~\Downloads
-Get-FileHash .\openctrl-0.1.0-windows-x64-setup.exe -Algorithm SHA256
+Get-FileHash .\openctrl-0.2.0-windows-x64-setup.exe -Algorithm SHA256
 ```
 
 Compare what is printed with the line for your file in `SHA256SUMS.txt`. Windows prints capital letters and the file has small ones.
@@ -170,14 +167,14 @@ updates inside the app have a signature of their own, see below.
 
 You need to do nothing to hear about a new version. The bar says it when you open it:
 
-> **openctrl 0.2.0 is ready**
+> **openctrl 0.3.0 is ready**
 > Takes a moment. Nothing you have set changes.
 > [Update and reopen] [Not now]
 
-(0.2.0 is only an example.) The page "Updates" in the settings has the same buttons and shows what is new.
+(0.3.0 is only an example.) The page "Updates" in the settings has the same buttons and shows what is new.
 
 1. Click "Update and reopen". By voice, say "update and reopen" while the bar shows it.
-2. Both say "openctrl 0.2.0 is loading" and "40 % is here. openctrl reopens by itself."
+2. Both say "openctrl 0.3.0 is loading" and "40 % is here. openctrl reopens by itself."
 3. If a task runs, openctrl waits for its end. The bar and the page "Updates" say: "It starts as soon as the task that runs now has
    ended."
 4. openctrl closes and the new version opens. Your settings, saved tasks and keys stay as they are.
@@ -201,13 +198,13 @@ newest version." or shows the new one with its notes.
 
 | Step | What openctrl does | If it fails |
 |---|---|---|
-| 1 | Loads `openctrl-latest`, only over `https`, at most 64 KiB | "openctrl could not load it. Is this computer online? Version 0.1.0 works as before." If the page answers with a fault: "The download page did not give it. Please try again later. Version 0.1.0 works as before." |
+| 1 | Loads `openctrl-latest`, only over `https`, at most 64 KiB | "openctrl could not load it. Is this computer online? Version 0.2.0 works as before." If the page answers with a fault: "The download page did not give it. Please try again later. Version 0.2.0 works as before." |
 | 2 | Checks the signature of the list (Ed25519) with a public key that is built into the app. Only the holder of the secret key can make such a signature | "The file is not the one we signed, so I kept version 0.1.0. It works as before." |
 | 3 | Reads the version in the list. Only a newer one counts, so nobody can push you back to an old version with a known fault | "This is the newest version." |
 | 4 | Loads the file for your system. The signed list says its name, size and SHA-256 checksum, and nothing over 300 MiB is accepted | As in step 1 or 2 |
 | 5 | Compares size and checksum, and unpacks it. Links and paths that lead out of the folder are refused | As in step 2 |
-| 6 | Puts the new version in place of the old one, and keeps the old one next to it | "openctrl cannot replace itself here, but you can load the new version from the download page. Version 0.1.0 works as before." If the disk is full: "There is not enough room on the disk. Make some and try again. Version 0.1.0 works as before." |
-| 7 | Starts the new version and waits up to 40 seconds for its sign that it runs | The old version comes back: "The new version did not start, so version 0.1.0 is back. It works as before." |
+| 6 | Puts the new version in place of the old one, and keeps the old one next to it | "openctrl cannot replace itself here, but you can load the new version from the download page. Version 0.2.0 works as before." If the disk is full: "There is not enough room on the disk. Make some and try again. Version 0.2.0 works as before." |
+| 7 | Starts the new version and waits up to 40 seconds for its sign that it runs | The old version comes back: "The new version did not start, so version 0.2.0 is back. It works as before." |
 
 So the page where the files are does not have to be trusted for an update. Without the secret key, a changed file is refused.
 How that key is made and used: [Release and update](../developers/release-and-update.md).

@@ -6,6 +6,7 @@ use super::earlier::{Earlier, remembered};
 use super::files::Files;
 use super::page::Seen;
 use super::read_on::LongText;
+use super::rounds::Rounds;
 use super::same::is_same_title;
 use super::thought::thought;
 use super::words::{self, title};
@@ -79,6 +80,7 @@ pub struct Rest {
     pub(super) idle: u32,
     /// Replies in a row that were of no use.
     pub(super) useless: u32,
+    pub(super) rounds: Rounds,
     /// Requests that had to go out because something did not work.
     pub(super) troubles: u32,
     /// Who gets the messages.
@@ -89,6 +91,9 @@ pub struct Rest {
     pub(super) announced: bool,
     /// The AI has heard that its answer ended with a wish for a yes, and that nobody saw it.
     pub(super) wished: bool,
+    /// The question that the person did not answer, and whether the AI has asked something since.
+    pub(super) unanswered: String,
+    pub(super) asks_again: bool,
     /// Why the last step was left out, for a person who wants no questions. They hear it at the end.
     pub(super) left_out: Option<String>,
     /// The number of what was on the clipboard before the step under way, if that step copies.
@@ -104,6 +109,8 @@ pub struct Rest {
     pub(super) learned: bool,
     /// The AI wants a picture, or has just clicked in one.
     pub(super) look_closer: bool,
+    /// It wanted one, and none could be taken.
+    pub(super) sees_none: bool,
     /// The picture that the AI wants to go on seeing.
     pub(super) kept: Option<MaskedPicture>,
     /// Where it drew, played or clicked on what an app paints itself, and the person let it.
@@ -290,11 +297,14 @@ impl Rest {
             known: Vec::new(),
             idle: 0,
             useless: 0,
+            rounds: Rounds::default(),
             troubles: 0,
             partner: Partner::default(),
             waited: 0,
             announced: false,
             wished: false,
+            unanswered: String::new(),
+            asks_again: false,
             left_out: None,
             copied_before: None,
             must_be_read: false,
@@ -303,6 +313,7 @@ impl Rest {
             opened: Vec::new(),
             learned: false,
             look_closer: false,
+            sees_none: false,
             kept: None,
             long_text: None,
             files: Files::default(),
@@ -518,6 +529,7 @@ impl Key {
             Action::Replace { old, new, .. } => format!("{old:?} {new:?}"),
             Action::Select(_, words) => words.clone(),
             Action::OpenUrl(address) => address.as_str().into(),
+            Action::OpenFolder(folder) => folder.word().into(),
             Action::FocusWindow(id) => format!("{id:?}"),
             Action::Arrange(id, position) => format!("{id:?} {position:?}"),
             Action::Adjust(dial) => format!("{dial:?}"),
@@ -541,6 +553,7 @@ impl Key {
                 | Action::CloseApp(_)
                 | Action::Photograph(..)
                 | Action::OpenUrl(_)
+                | Action::OpenFolder(_)
                 | Action::FocusWindow(_)
                 | Action::Arrange(..)
                 | Action::Adjust(_)
@@ -592,6 +605,7 @@ pub(super) fn controls_of(action: &Action) -> impl Iterator<Item = ControlId> + 
         | Action::EndApp(_)
         | Action::Photograph(..)
         | Action::OpenUrl(_)
+        | Action::OpenFolder(_)
         | Action::FocusWindow(_)
         | Action::Arrange(..)
         | Action::Adjust(_)

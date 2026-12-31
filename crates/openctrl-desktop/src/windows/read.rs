@@ -25,6 +25,8 @@ pub struct Roots<'a> {
     pub scale: Scale,
     /// Every document in a browser is a page, also one without an address.
     pub browser: bool,
+    /// Its text is read from the end.
+    pub terminal: bool,
 }
 
 /// An app that was too slow this often is not asked any more.
@@ -390,7 +392,7 @@ fn understand(next: &Next, roots: &Roots, all: bool) -> Result<Understood, Optio
     };
     let (mut name, mut hint, mut value) = (kind::name(&told, next.searches), hint, None);
     if role != Role::PasswordField && gap.is_none() {
-        let answer = value_of(element, role, &told);
+        let answer = value_of(element, role, &told, roots.terminal);
         gap = match (&answer, takes_text(role)) {
             // A field that cannot say what is in it is not an empty one.
             (Err(failed), true) => Some(*failed),
@@ -563,8 +565,16 @@ fn tell(element: &Element, scale: Scale, browser: bool) -> Telling {
 }
 
 /// What is in it or how it is set, in words. Never ask this of a password field.
-fn value_of(element: &Element, role: Role, told: &Told) -> Result<Option<String>, Failed> {
+fn value_of(
+    element: &Element,
+    role: Role,
+    told: &Told,
+    terminal: bool,
+) -> Result<Option<String>, Failed> {
     let set = |on: bool| if on { "on" } else { "off" }.to_string();
+    if terminal && role == Role::TextArea {
+        return element.ending().map(Some);
+    }
     if takes_text(role) {
         return element.content(LONGEST).map(|it| Some(up_to(it, LONGEST)));
     }

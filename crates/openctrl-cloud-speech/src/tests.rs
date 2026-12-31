@@ -84,6 +84,7 @@ fn service(way: Way) -> (Service, Receiver<Got>) {
 }
 
 #[allow(clippy::result_large_err)] // the library wants it like this
+#[expect(clippy::too_many_lines, reason = "one way to answer after the other")]
 async fn answer(stream: TcpStream, way: Way) -> Got {
     let mut got = Got::default();
     let look = |request: &Request, response: Response| {

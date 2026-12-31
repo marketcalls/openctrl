@@ -25,9 +25,18 @@ impl Judge<'_> {
         let Some(control) = control else {
             return self.nameless("Click here?");
         };
-        self.opened_by(control).and(|| self.pressed(control))
+        let opened = self.opened_by(control);
+        match self.is_a_file(control) {
+            // It can be called anything, and a click selects it.
+            true => opened,
+            false => opened.and(|| self.pressed(control)),
+        }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/plans/code-quality.md"
+    )]
     fn pressed(&self, control: &Control) -> Decision {
         let name = names::read(&control.name);
         let meaning = meaning::of(&name);
@@ -267,6 +276,10 @@ impl Judge<'_> {
     }
 
     /// A button, a link or a menu item in English that has none of the risky names.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/plans/code-quality.md"
+    )]
     fn press_named(&self, control: &Control, name: &Name, meaning: Meaning) -> Decision {
         let around = self.texts_around(control);
         let texts = || around.iter().copied();

@@ -232,3 +232,29 @@ fn a_menu_that_stays_open_is_not_waited_for_long() {
     assert_eq!(desk.run(&look, red), Ok(None));
     assert!(start.elapsed() < Duration::from_millis(1500));
 }
+
+/// Where a menu cannot show the shortcut itself, some apps write it behind the name.
+#[test]
+fn an_item_is_found_without_the_shortcut_behind_its_name() {
+    let (mut desk, _) = Desk::new("AXTextArea Code");
+    desk.app.menu_bar(
+        "AXMenuBarItem System\nAXMenuBarItem Terminal\n  AXMenu\n    AXMenuItem New Terminal [\u{2303}\u{21e7}\u{20b9}]\n    \
+         AXMenuItem Shortcuts [\u{2318}K \u{2318}S]\n    AXMenuItem Close [\u{2318}]]\n    AXMenuItem Notes [old]",
+    );
+    let look = desk.look();
+    let mut find = |name: &str| {
+        let names = vec!["Terminal".to_string(), name.to_string()];
+        let target = desk.mac.find(&Action::Menu(names), &look);
+        target.map(|it| it.menu_item[1].clone())
+    };
+    assert_eq!(find("New Terminal"), Ok("New Terminal".into()));
+    assert_eq!(
+        find("New Terminal [\u{2303}\u{21e7}\u{20b9}]"),
+        Ok("New Terminal".into())
+    );
+    assert_eq!(find("shortcuts"), Ok("Shortcuts".into()));
+    assert_eq!(find("Close"), Ok("Close".into()));
+    // That is a part of the name.
+    assert!(matches!(find("Notes"), Err(Trouble::NotInMenu(_))));
+    assert_eq!(find("Notes [old]"), Ok("Notes [old]".into()));
+}

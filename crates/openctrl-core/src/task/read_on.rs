@@ -364,10 +364,7 @@ mod tests {
         ])]);
         stage.ai.replies.borrow_mut().extend(replies);
         let report = stage.play("sum it up");
-        assert_eq!(
-            report.outcome,
-            Outcome::Said("It got better.\nRead.".into())
-        );
+        assert_eq!(report.outcome, Outcome::Said("It got better.".into()));
         assert!(!stage.told_ai(5).contains("| The very end"));
         has(
             &stage.told_ai(6),

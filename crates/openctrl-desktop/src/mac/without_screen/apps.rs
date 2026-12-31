@@ -4,6 +4,7 @@ use super::*;
 use crate::mac::system::Listed;
 use openctrl_core::Address;
 use openctrl_core::action::{Dial, Direction};
+use openctrl_core::folder::Folder;
 use std::fs;
 use std::os::unix::fs::symlink;
 use std::path::PathBuf;
@@ -49,7 +50,8 @@ fn nothing_is_read_or_done_while_the_computer_is_locked() {
         direction: Direction::Down,
         pages: 1.0,
     };
-    for action in [close.clone(), Action::OpenUrl(open), louder, scroll] {
+    let folder = Action::OpenFolder(Folder::Downloads);
+    for action in [close.clone(), Action::OpenUrl(open), folder, louder, scroll] {
         let found = desk.mac.find(&action, &look).map(|it| it.app.name);
         assert_eq!(found, Err(Trouble::Locked), "{action:?}");
     }

@@ -7,6 +7,8 @@ use crate::Address;
 use crate::action::{Action, Click, Dial, Direction, Position};
 use crate::ai::{Step, Until};
 use crate::drawing::{Drawing, Words};
+use crate::folder::Folder;
+use crate::leftover::is_leftover;
 use crate::projects::{At, Work};
 use crate::screen::{ControlId, WindowId};
 use serde::de::{Error, MapAccess, Visitor};
@@ -39,7 +41,7 @@ const USUAL_SIZE: f32 = 18.0;
 
 /// A step, what it does, and its parts. A part with a `?` can be left out.
 type Offer = (&'static str, &'static str, &'static [&'static str]);
-static OFFERS: [Offer; 39] = [
+static OFFERS: [Offer; 40] = [
     (
         "open_app",
         "Opens an app or brings it to the front.",
@@ -47,6 +49,11 @@ static OFFERS: [Offer; 39] = [
     ),
     ("close_app", "Closes an app.", &["app"]),
     ("open_url", "Opens a web page in the browser.", &["address"]),
+    (
+        "open_folder",
+        "Opens one of the person's own folders in the file manager.",
+        &["folder"],
+    ),
     ("focus_window", "Brings a window to the front.", &["window"]),
     (
         "press",
@@ -331,6 +338,7 @@ fn kind(step: &str, part: &str) -> Value {
             let words: Vec<_> = words.chain(DIALS.map(|(word, _)| word)).collect();
             json!({"type": "string", "enum": words})
         }
+        "folder" => json!({"type": "string", "enum": Folder::ALL.map(Folder::word)}),
         "percent" => json!({"type": "number"}),
         "marks" => sketch::marks(),
         "board" => sketch::board(),
@@ -407,6 +415,9 @@ fn why(number: u64, json: &str) -> String {
         "key" => ABOUT_KEYS,
         "draw" => LINES_AGAIN,
         "show" => sketch::AGAIN,
+        "say" | "ask" | "done" => {
+            "Its text has to be only what the person is to read, without marks of a program."
+        }
         _ => "One of its values is empty, not allowed, or not of the right kind.",
     };
     hint.into()
@@ -431,9 +442,60 @@ pub fn read_action(json: &Value) -> Option<Action> {
 }
 
 fn meaning(mut parts: Parts) -> Option<Step> {
-    let action = match parts.words("do")?.as_str() {
+    let name = parts.words("do")?;
+    let step = match name.as_str() {
+        "read_on" => Step::ReadOn(parts.words_if_any("about")?),
+        "watch" => {
+            let until = Until {
+                appears: parts.words_if_any("appears")?,
+                gone: parts.words_if_any("gone")?,
+                news: parts.has("news") && parts.yes("news")?,
+            };
+            let minutes = parts.number_up_to("minutes", MOST_MINUTES)?;
+            let time = Duration::from_secs_f64(minutes * 60.0);
+            Step::Watch(until, time)
+        }
+        "listen" => {
+            let minutes = parts.number_up_to("minutes", MOST_HEARD)?;
+            let time = Duration::from_secs_f64(minutes * 60.0);
+            Step::Listen(time)
+        }
+        "look" => Step::Look,
+        "keep" => Step::Keep,
+        "show" => Step::Show(sketch::read(&mut parts)?),
+        "ask" => {
+            let question = parts.for_the_person("question")?;
+            let choices = match parts.0.get("choices") {
+                Some(choices) if choices != &json!([]) => parts.list("choices")?,
+                _ => vec![],
+            };
+            parts.0.remove("choices");
+            Step::Ask(question, choices)
+        }
+        "say" => {
+            let text = parts.for_the_person("text")?;
+            match parts.has("control") {
+                true => Step::Point(parts.control("control")?, text),
+                false => Step::Say(text),
+            }
+        }
+        "done" => Step::Done(parts.for_the_person("text")?),
+        "write_file" | "change_file" | "read_file" | "list_files" | "open_project"
+        | "save_picture" => Step::Project(work(&name, &mut parts)?),
+        _ => Step::Do(action(&name, &mut parts)?),
+    };
+    parts.nothing_else(step)
+}
+
+/// What is done on the screen.
+fn action(name: &str, parts: &mut Parts) -> Option<Action> {
+    Some(match name {
         "open_app" => Action::OpenApp(parts.words("app")?),
         "close_app" => Action::CloseApp(parts.words("app")?),
+        "open_folder" => {
+            let word = parts.words("folder")?;
+            Action::OpenFolder(Folder::ALL.into_iter().find(|it| it.word() == word)?)
+        }
         "open_url" => Action::OpenUrl(Address::read(&parts.words("address")?)?.ok()?),
         "focus_window" => Action::FocusWindow(WindowId(parts.whole("window")?)),
         "press" => {
@@ -470,10 +532,7 @@ fn meaning(mut parts: Parts) -> Option<Step> {
                 true => Some(parts.point("fill")?),
                 false => None,
             };
-            Action::Draw(
-                control,
-                Drawing::with(lines, pen, &read_labels(&mut parts)?)?,
-            )
+            Action::Draw(control, Drawing::with(lines, pen, &read_labels(parts)?)?)
         }
         "scroll" => Action::Scroll {
             control: match parts.has("control") {
@@ -522,57 +581,33 @@ fn meaning(mut parts: Parts) -> Option<Step> {
             parts.words("text")?,
             Duration::from_secs_f64(parts.number_up_to("seconds", MOST_SECONDS)?),
         ),
-        "read_on" => {
-            let about = parts.words_if_any("about")?;
-            return parts.nothing_else(Step::ReadOn(about));
-        }
-        "watch" => {
-            let until = Until {
-                appears: parts.words_if_any("appears")?,
-                gone: parts.words_if_any("gone")?,
-                news: parts.has("news") && parts.yes("news")?,
-            };
-            let minutes = parts.number_up_to("minutes", MOST_MINUTES)?;
-            let time = Duration::from_secs_f64(minutes * 60.0);
-            return parts.nothing_else(Step::Watch(until, time));
-        }
-        "listen" => {
-            let minutes = parts.number_up_to("minutes", MOST_HEARD)?;
-            let time = Duration::from_secs_f64(minutes * 60.0);
-            return parts.nothing_else(Step::Listen(time));
-        }
-        "look" => return parts.nothing_else(Step::Look),
-        "keep" => return parts.nothing_else(Step::Keep),
-        "show" => {
-            let sketch = sketch::read(&mut parts)?;
-            return parts.nothing_else(Step::Show(sketch));
-        }
-        "write_file" => {
-            let work = Work::Write(parts.file()?, parts.text("text")?);
-            return parts.nothing_else(Step::Project(work));
-        }
-        "change_file" => {
-            let work = Work::Change {
-                at: parts.file()?,
-                old: parts.text("old").filter(|old| !old.trim().is_empty())?,
-                new: parts.text("text")?,
-            };
-            return parts.nothing_else(Step::Project(work));
-        }
+        _ => return None,
+    })
+}
+
+/// What is done with the files of a project.
+fn work(name: &str, parts: &mut Parts) -> Option<Work> {
+    Some(match name {
+        "write_file" => Work::Write(parts.file()?, parts.text("text")?),
+        "change_file" => Work::Change {
+            at: parts.file()?,
+            old: parts.text("old").filter(|old| !old.trim().is_empty())?,
+            new: parts.text("text")?,
+        },
         "read_file" => {
             let at = parts.file()?;
             let line = match parts.has("line") {
                 true => parts.whole("line")?.try_into().ok().filter(|it| *it > 0)?,
                 false => 1,
             };
-            return parts.nothing_else(Step::Project(Work::Read(at, line)));
+            Work::Read(at, line)
         }
         "list_files" => {
             let project = match parts.has("project") {
                 true => Some(parts.words("project")?),
                 false => None,
             };
-            return parts.nothing_else(Step::Project(Work::List(project)));
+            Work::List(project)
         }
         "open_project" => {
             let project = parts.words("project")?;
@@ -580,40 +615,15 @@ fn meaning(mut parts: Parts) -> Option<Step> {
                 true => Some(parts.words("file")?),
                 false => None,
             };
-            return parts.nothing_else(Step::Project(Work::Open(project, page)));
+            Work::Open(project, page)
         }
-        "save_picture" => {
-            let work = Work::Picture {
-                at: parts.file()?,
-                from: (parts.point("x")?, parts.point("y")?),
-                to: (parts.point("to_x")?, parts.point("to_y")?),
-            };
-            return parts.nothing_else(Step::Project(work));
-        }
-        "ask" => {
-            let question = parts.words("question")?;
-            let choices = match parts.0.get("choices") {
-                Some(choices) if choices != &json!([]) => parts.list("choices")?,
-                _ => vec![],
-            };
-            parts.0.remove("choices");
-            return parts.nothing_else(Step::Ask(question, choices));
-        }
-        "say" => {
-            let text = parts.words("text")?;
-            let step = match parts.has("control") {
-                true => Step::Point(parts.control("control")?, text),
-                false => Step::Say(text),
-            };
-            return parts.nothing_else(step);
-        }
-        "done" => {
-            let text = parts.words("text")?;
-            return parts.nothing_else(Step::Done(text));
-        }
+        "save_picture" => Work::Picture {
+            at: parts.file()?,
+            from: (parts.point("x")?, parts.point("y")?),
+            to: (parts.point("to_x")?, parts.point("to_y")?),
+        },
         _ => return None,
-    };
-    parts.nothing_else(Step::Do(action))
+    })
 }
 
 fn labels() -> Value {
@@ -741,6 +751,11 @@ impl Parts {
         self.text(name).filter(|text| !text.trim().is_empty())
     }
 
+    /// What they read or hear.
+    fn for_the_person(&mut self, name: &str) -> Option<String> {
+        self.words(name).filter(|text| !is_leftover(text))
+    }
+
     fn whole(&mut self, name: &str) -> Option<u64> {
         self.0.remove(name)?.as_u64()
     }
@@ -860,6 +875,7 @@ mod tests {
     }
 
     /// Every step that there is, as the AI writes it and as openctrl understands it.
+    #[expect(clippy::too_many_lines, reason = "a list of cases")]
     fn all() -> Vec<(&'static str, Step)> {
         let seven = ControlId(7);
         vec![
@@ -874,6 +890,10 @@ mod tests {
             (
                 r#"{"n":1,"do":"open_url","address":"https://example.com/a?b=c"}"#,
                 Step::Do(Action::OpenUrl(address("https://example.com/a?b=c"))),
+            ),
+            (
+                r#"{"n":1,"do":"open_folder","folder":"downloads"}"#,
+                Step::Do(Action::OpenFolder(Folder::Downloads)),
             ),
             (
                 r#"{"n":1,"do":"focus_window","window":4294967296}"#,
@@ -1449,6 +1469,12 @@ mod tests {
             let step = json!({"do": "adjust", "what": word});
             assert_eq!(read_action(&step), Some(Action::Adjust(dial)));
         }
+        for folder in Folder::ALL {
+            let step = json!({"do": "open_folder", "folder": folder.word()});
+            assert_eq!(read_action(&step), Some(Action::OpenFolder(folder)));
+        }
+        let elsewhere = json!({"do": "open_folder", "folder": "/etc"});
+        assert_eq!(read_action(&elsewhere), None);
         let level = |what: &str, percent: Value| {
             read_action(&json!({"do": "adjust", "what": what, "percent": percent}))
         };
@@ -1804,5 +1830,22 @@ mod tests {
         assert_eq!(read(3, third), Some(Step::Look));
         assert_eq!(read(2, third), None);
         assert_eq!(read(4, third), None);
+    }
+
+    /// An AI sometimes writes the marks of its call into the text, or a name for what it wanted to fill in later.
+    #[test]
+    fn nobody_reads_or_hears_what_was_meant_for_a_program() {
+        for step in [
+            r#"{"n":1,"do":"done","text":"_placeholder"}"#,
+            r#"{"n":1,"do":"say","text":"It is ten.</parameter>\n</invoke>"}"#,
+            r#"{"n":1,"do":"ask","question":"<parameter name=\"n\">1</parameter>"}"#,
+        ] {
+            assert_eq!(read(1, step), None, "{step}");
+            let why = what_is_wrong(1, step);
+            assert!(why.contains("only what the person is to read"), "{why}");
+        }
+        // What is typed can be about such marks.
+        let typed = r#"{"n":1,"do":"type","control":7,"text":"</invoke>"}"#;
+        assert!(read(1, typed).is_some());
     }
 }

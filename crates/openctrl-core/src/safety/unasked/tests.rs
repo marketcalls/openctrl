@@ -1,5 +1,9 @@
 mod conversation;
+mod everyday;
 mod letters;
+mod looking_up;
+mod own_words;
+mod playing;
 mod prices;
 mod prompts;
 mod times;
@@ -3555,6 +3559,7 @@ no|Roll back|undo that
 
 /// Whoever says how much it may cost is not charged more than that.
 #[test]
+#[expect(clippy::too_many_lines, reason = "a list of cases")]
 fn a_price_limit_holds() {
     check(
         "

@@ -161,6 +161,7 @@ mod system {
                 // SAFETY: the system gives a dictionary of its own, or nothing.
                 let found = unsafe { IOPMAssertionCopyProperties(number) };
                 found
+                    // SAFETY: whoever copies something owns it.
                     .map(|it| unsafe { CFRetained::from_raw(it) })
                     .is_some()
             };

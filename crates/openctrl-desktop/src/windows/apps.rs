@@ -1,6 +1,6 @@
 //! The apps on this computer, and opening them and web pages.
 
-use super::names::{id_of_entry, is_from_store, opens_a_part, program_id, started_by};
+use super::names::{FOLDERS, id_of_entry, is_from_store, opens_a_part, program_id, started_by};
 use super::show;
 use super::system::{self, Programs};
 use openctrl_core::projects::EDITORS_ON_WINDOWS;
@@ -110,7 +110,7 @@ fn behind(entry: &str) -> Option<(String, String)> {
 /// Deeper than every real one.
 const MOST_PARENTS: usize = 20;
 /// Starts everything that the person opens, so it is the app of nothing.
-const SHELL: &str = "explorer.exe";
+pub const SHELL: &str = "explorer.exe";
 
 /// The app that a process runs in: the first one with a window among itself and those that started it.
 ///
@@ -271,6 +271,14 @@ pub fn file_manager() -> Option<Running> {
         id: SHELL.into(),
         pid: 0,
     })
+}
+
+/// The same as an app that can be opened.
+pub fn for_folders() -> App {
+    App {
+        name: "File Explorer".into(),
+        path: FOLDERS.into(),
+    }
 }
 
 /// The browser that the person chose.

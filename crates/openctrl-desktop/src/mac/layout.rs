@@ -8,6 +8,7 @@ use std::ptr::{self, NonNull};
 /// The keys that write something. The others have names.
 const KEYS: std::ops::Range<u16> = 0..51;
 const PLAIN: u32 = 0;
+const COMMAND: u32 = 1;
 const SHIFT: u32 = 2;
 
 /// What the system calls "only show what the key would give", and "without dead keys".
@@ -82,7 +83,8 @@ fn read() -> Option<Layout> {
         let keys = keys.flat_map(|(held, shift)| {
             KEYS.filter_map(move |key| Some((character(data, key, held)?, key, shift)))
         });
-        Layout::new(keys)
+        let with_command = KEYS.filter_map(|key| Some((character(data, key, COMMAND)?, key)));
+        Layout::new(keys).with_command(with_command)
     });
     // SAFETY: this function owns it and does not use it any more.
     unsafe { CFRelease(source.as_ptr()) };

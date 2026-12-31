@@ -5,11 +5,49 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 
 ## Not released yet
 
-- **No more questions.** openctrl does what you say without asking for a yes, from the first start. What you did not ask for is left
-  out. Whoever wants the questions switches them on under Settings, Safety. **If you come from 0.1.0,** they stay as they are: switch
-  "Ask before paying, deleting and sending" off there.
+- Next: the full [benchmark](benchmarks/README.md), and repairs of what it shows.
+
+## 0.2.0 (2026-12-31)
+
+It does what you say without asking first, and it works in chat apps and terminals.
+[Notes](releases/0.2.0.md) · [What was measured, and what was not](benchmarks/0.2.0.md)
+
+- **No more questions.** openctrl does what you say without asking for a yes, from the first start. What you did not ask for is
+  left out. Whoever wants the questions switches them on under Settings, Safety. **If you come from 0.1.0,** they stay as they
+  are: switch "Ask before paying, deleting and sending" off there.
 - **Chat apps are open to you** like any other app. openctrl no longer asks "Allow …?", no longer calls them private, and you can
   speak into them. Only a coding agent that uses openctrl over MCP still needs your permission for each one, in Settings, Safety.
+- **Terminals are open to you**, on Macs and on Windows, also the one in a code editor. openctrl types the command, presses
+  Return, waits until it has finished and tells you what came. "Check pull request 12 and tell me if CI is green" can go to a
+  command or to the coding agent that you use there. It also opens one by itself if a command does your request best. What
+  deletes, publishes or ends something happens only if you asked for it, and passwords stay yours. You can speak into a terminal,
+  too. See [Terminals](guide/safety.md#terminals).
+- **Searching in a chat app on a Mac works** where the app calls its search field only a text. Before, openctrl saw the field and
+  refused to type into it.
+- **"Open a new terminal" in a code editor** works on a Mac with every keyboard. Some apps write the shortcut behind the name in
+  their menu, and openctrl then did not find the command. It also finds signs that a keyboard gives only for shortcuts, such as the
+  one beside 1 on an Indian keyboard.
+- **"Play a popular Tamil song"** opens a video site and plays one, also if you were on a website before and name no site.
+- **Everyday requests get further.** 1,000 of them were tried on a pretend computer, and what went wrong most often is repaired
+  first. openctrl no longer holds back a search in a shop, on a map or on a travel site, or a command that only looks, because it
+  had seen your own desktop before. It answers in your language and letters up to the last word, says nothing twice, and asks
+  nothing more after a question that you did not answer: it does what is most likely, and says what it took for granted.
+  Before it asks which one you mean, it looks in the calendar, the mails and the contacts. A letter or a list goes into a document
+  of its own, and words that were heard wrong, such as "the wife i" for the Wi-Fi, are understood more often. If the same step
+  leads to the same screen for the third time, it notices that it goes round in circles and looks for another way.
+- **"Open my downloads" works at once and without AI**, and so do the documents, the trash and, with the word "folder", the desktop,
+  pictures, music, videos and your home folder. Before, only the AI could do it, and it sometimes said that the folder was open when
+  it was only selected.
+- **More orders in Indian languages count**, written in their own letters or in English ones: "laptop band kar do", "trash khali
+  karo", "isko theek karo", and a message in the middle of the sentence, such as "Kim kitta naalaikku varen nu sollu".
+- **A message ordered in an Indian language is sent, and not only typed.** openctrl knew too few words for "send" and "ask", and
+  left the message in the field. Now it goes out if it consists of what you just said, whatever word you used for sending. "Ravi
+  ku call podu", "list se sugar nikal do" and "schedule this mail for Monday" work, too.
+- "Close this window" and "turn off the wifi" can never shut down the computer. A file called "Report" or "Delete me" is only a
+  file, so openctrl opens and selects it like any other. It also opens the downloads, the history and the settings of a browser.
+- **Bluetooth, Focus, Accessibility and Network** in the settings of a Mac are open to openctrl, so "connect my headphones" and
+  "make the text bigger" get there. The pages about privacy with the same names stay closed.
+- "Don't delete, publish or restart anything" counts for all of these. Before, the "don't" reached only the first one.
 - **Prompts for another AI go out.** "Draw a logo using" and the name of an AI writes the prompt there and sends it. Before,
   openctrl asked "Send this message?", or left it out with the questions off.
 - **"Hey openctrl"** opens the bar, and what you say in the same breath is the first command. Switch it on under Settings, Speech,
@@ -29,12 +67,11 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - In the hands-free bar, a missing permission is named in full.
 - MCP: an agent hears that nobody answered a question, instead of a no that nobody gave. `see` no longer offers a picture that never
   comes, too many choices are refused instead of cut off, and the messages name the right switch.
-- Next: the full [benchmark](benchmarks/README.md), and repairs of what it shows.
 
 ## 0.1.0 (2026-12-31)
 
-The first release, for Macs with Apple Silicon (macOS 14 or later) and for Windows 10 and 11. Windows came first: Apple is still
-checking the Mac version, which follows under the same number.
+The first release, for Macs with Apple Silicon (macOS 14 or later) and for Windows 10 and 11. Windows came first, and the Mac
+version a few hours later under the same number, once Apple had checked it.
 [Notes](releases/0.1.0.md) · [What was measured, and what was not](benchmarks/0.1.0.md)
 
 **What it can do**

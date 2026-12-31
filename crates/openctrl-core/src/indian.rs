@@ -3,6 +3,7 @@
 
 pub mod asks;
 pub mod hearing;
+pub mod language;
 pub mod orders;
 
 use crate::short::Short;
@@ -520,6 +521,8 @@ pub const OPEN: &[&str] = &[
     "தெறங்க",
     "திறக்கவும்",
     "thira",
+    "thera",
+    "thora",
     "thiranga",
     "తెరువు",
     "తెరవండి",

@@ -129,6 +129,9 @@ impl Mac {
                 Ok(Aim::Running(name.clone()))
             }
             Action::OpenUrl(_) => Ok(Aim::Page),
+            Action::OpenFolder(_) => crate::apps::for_folders()
+                .map(Aim::App)
+                .ok_or(Trouble::Gone),
             Action::FocusWindow(id) | Action::Arrange(id, _) => Ok(Aim::Window(*id)),
             Action::Adjust(_) => Ok(Aim::Computer),
             Action::Menu(names) => Ok(Aim::Menu(names.clone(), here)),
@@ -159,6 +162,10 @@ impl Mac {
         }
     }
 
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/plans/code-quality.md"
+    )]
     pub(super) fn search(&mut self, action: &Action, aim: Aim) -> Result<Found, Trouble> {
         match &aim {
             Aim::App(app) => {

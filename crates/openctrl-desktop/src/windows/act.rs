@@ -27,9 +27,10 @@ use super::system::{self, app_of, front_window};
 use super::tree::{self, above, takes_text};
 use super::uia::{ANSWER, Element, Failed, number};
 use super::watch::listen;
-use super::{dials, show};
+use super::{dials, folders, show};
 use crate::seen::number::{is_between, number_in};
 use crate::seen::places::in_full_screen;
+use crate::seen::terminal;
 use openctrl_core::action::{Action, Click, Direction, Position};
 use openctrl_core::drawing::{Drawing, Spot};
 use openctrl_core::screen::{Control, Role, Signal, Trouble};
@@ -64,6 +65,9 @@ impl Desk {
             Action::OpenUrl(address) => {
                 let browser = &found.target.app.id;
                 show::page(&mut self.windows.programs, address, browser, signal).map(|()| None)
+            }
+            Action::OpenFolder(folder) => {
+                folders::open(&mut self.windows.programs, *folder, signal).map(|()| None)
             }
             Action::CloseApp(_) => self.close_app(found, signal),
             Action::EndApp(_) => self.end_app(found, signal),
@@ -141,8 +145,12 @@ impl Desk {
                 false => Err(Trouble::LostFocus(front.app.name)),
             });
             match read {
-                Ok(read) if tree::shows(&read.nodes, &words) => return Ok(None),
-                Ok(_) => {}
+                Ok(mut read) => {
+                    terminal::to_watch(&found.target.app.id, &mut read.nodes);
+                    if tree::shows(&read.nodes, &words) {
+                        return Ok(None);
+                    }
+                }
                 // Busy with exactly what the person waits for.
                 Err(Trouble::NoAnswer | Trouble::Gone) => {}
                 Err(trouble) => return Err(trouble),
@@ -622,6 +630,9 @@ impl Desk {
         if control.role == Role::PasswordField {
             return Err(Trouble::Failed("openctrl does not read passwords.".into()));
         }
+        if terminal::is_in(&found.target) {
+            return Ok(terminal::read(&element.ending()?));
+        }
         if takes_text(control.role) {
             let text = field::content_up_to(element, LONGEST_READ)?.ok_or(Failed::Unknown)?;
             return Ok(around::beginning(&text, LONGEST_READ));
@@ -636,6 +647,7 @@ impl Desk {
             focus: None,
             scale: system::scale(found.window()?),
             browser: false,
+            terminal: false,
         };
         let read = read(&self.uia, &roots, &limits)?;
         Ok(around::passage(&read, LONGEST_READ))
@@ -867,17 +879,19 @@ fn ways(role: Role) -> &'static [Way] {
 
 fn invoke(element: &Element) -> Result<Press, Failed> {
     let pattern: IUIAutomationInvokePattern = pattern(element, UIA_InvokePatternId)?;
-    // SAFETY: the element belongs to this thread, here and in the functions below.
+    // SAFETY: the element belongs to this thread.
     Ok(Box::new(move || unsafe { pattern.Invoke() }))
 }
 
 fn toggle(element: &Element) -> Result<Press, Failed> {
     let pattern: IUIAutomationTogglePattern = pattern(element, UIA_TogglePatternId)?;
+    // SAFETY: as in `invoke`.
     Ok(Box::new(move || unsafe { pattern.Toggle() }))
 }
 
 fn select(element: &Element) -> Result<Press, Failed> {
     let pattern: IUIAutomationSelectionItemPattern = pattern(element, UIA_SelectionItemPatternId)?;
+    // SAFETY: as in `invoke`.
     Ok(Box::new(move || unsafe { pattern.Select() }))
 }
 
@@ -885,12 +899,15 @@ fn select(element: &Element) -> Result<Press, Failed> {
 fn expand(element: &Element) -> Result<Press, Failed> {
     let pattern: IUIAutomationExpandCollapsePattern =
         pattern(element, UIA_ExpandCollapsePatternId)?;
+    // SAFETY: as in `invoke`.
     let state = unsafe { pattern.CurrentExpandCollapseState() };
     if state == Ok(ExpandCollapseState_LeafNode) {
         return Err(Failed::Unknown);
     }
     match state == Ok(ExpandCollapseState_Expanded) {
+        // SAFETY: as in `invoke`.
         true => Ok(Box::new(move || unsafe { pattern.Collapse() })),
+        // SAFETY: as in `invoke`.
         false => Ok(Box::new(move || unsafe { pattern.Expand() })),
     }
 }
@@ -987,6 +1004,7 @@ pub fn bring(window: HWND, signal: &Signal) -> Result<(), Trouble> {
         }
         take_part();
         // The question of a window that was minimized shows only now.
+        // SAFETY: a window that is gone only gives an error.
         let _ = unsafe { SetForegroundWindow(system::asking(window)) };
         wait_until(SIGN / 4, is_there);
     }
@@ -1001,6 +1019,7 @@ fn arrange(window: HWND, beside: Option<HWND>, position: Position, signal: &Sign
     // SAFETY: a window that is gone only gives an error, here and below.
     let is_full = || unsafe { IsZoomed(window) }.as_bool();
     let show = |how| {
+        // SAFETY: a window that is gone only gives an error.
         let _ = unsafe { ShowWindowAsync(window, how) };
     };
     match position {

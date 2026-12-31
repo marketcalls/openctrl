@@ -346,6 +346,10 @@ impl Touch {
     }
 
     /// By the same rules as everything else. Blocks, so never on the UI thread. `last` is what was typed a moment ago.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/plans/code-quality.md"
+    )]
     pub fn carry_out(
         &self,
         told: &Told,

@@ -21,6 +21,7 @@ bash scripts/check.sh        # everything that has to pass before a commit
 | try it on a real screen | [Tests on a real screen](#tests-on-a-real-screen) |
 | know which tests you may not change | [Acceptance tests](#acceptance-tests) |
 | measure it | [The benchmark](#the-benchmark) |
+| see what it makes of many requests | [Many requests at once](#many-requests-at-once) |
 
 ## Setting up
 
@@ -125,7 +126,7 @@ It runs all checks, also after one has failed, and lists at the end what failed.
 | Repository | `scripts/check-repo.sh` | Keys, e-mail addresses and personal paths in any file, and links between documents that lead nowhere |
 | Shell scripts | `shellcheck scripts/*.sh .claude/hooks/*.sh` | Mistakes in scripts. Only if `shellcheck` is there |
 | Format | `cargo fmt --all --check` | `cargo fmt --all` repairs it |
-| Lints | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Every warning counts as an error |
+| Lints | `cargo clippy --workspace --all-targets --locked -- -D warnings` | Every warning counts as an error. `Cargo.toml` adds what we want beyond the usual: no `unwrap` or `panic` outside tests, a reason beside every `unsafe`, no function over 100 lines |
 | Tests | `cargo test --workspace --locked` | All tests that are not left out |
 
 `check-repo.sh` looks only at files that git knows, so add a new file first.
@@ -276,8 +277,8 @@ The later steps have no file there. What they do is tested in the crates.
 
 ## The benchmark
 
-It measures from outside whether openctrl does what it was asked, and how long that takes. **0.1.0 was released without the full
-benchmark.** What was run, and what was not, is in [its results](../benchmarks/0.1.0.md).
+It measures from outside whether openctrl does what it was asked, and how long that takes. **0.1.0 and 0.2.0 were released
+without the full benchmark.** What was run, and what was not, is in [the results](../benchmarks/0.2.0.md).
 
 ```sh
 cargo run -p openctrl-bench -- prove                              # are the checks any good? Needs no screen
@@ -296,6 +297,21 @@ cargo test --locked -p openctrl --features benchmark
 ```
 
 The options: [Command line](../reference/command-line.md#openctrl-bench).
+
+## Many requests at once
+
+`asks` shows what openctrl makes of a whole list of requests, with the real safety rules and a pretend computer. Nothing on your
+screen moves. Without an agent it says only what openctrl does without any AI:
+
+```bash
+cargo run -p openctrl-drivers --example asks -- computer.json requests.jsonl
+cargo run -p openctrl-drivers --example asks -- computer.json requests.jsonl "Claude Code" haiku 4
+```
+
+The second line gives the rest to an agent on your computer and asks it at most four times for each request. That counts toward its
+plan. `computer.json` holds the apps and what they show, `requests.jsonl` one request in each line. The comment at the top of
+`crates/openctrl-drivers/examples/asks.rs` says how both are written. The pretend computer only says that it did something, so this
+tells whether the steps are the right ones, not whether they work.
 
 ## Before you send a change
 

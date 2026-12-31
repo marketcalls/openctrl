@@ -241,6 +241,7 @@ fn a_reply_without_an_end_or_without_steps_is_no_answer() {
             (vec!["  "], true),
             (vec![r#"{"steps":[]}"#], true),
             (vec![r#"{"do":"done","text":"Saved."}"#], true),
+            (vec!["Saved.</parameter></invoke>"], true),
         ] {
             let (_, end) = ask(&agent(kind, &pieces));
             let right = match useless {
@@ -853,6 +854,7 @@ fn only_codex_lets_openctrl_start_its_sign_in() {
 // What went wrong
 
 #[test]
+#[expect(clippy::too_many_lines, reason = "a list of cases")]
 fn trouble_is_told_in_words_that_help() {
     let claude = |error: &str, text: &str| json!({"type": "assistant", "error": error, "message": {"content": [{"type": "text", "text": text}]}});
     let codex = |info: Value, text: &str| json!({"method": "error", "params": {"willRetry": false, "error": {"message": text, "codexErrorInfo": info}}});

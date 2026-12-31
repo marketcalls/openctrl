@@ -133,6 +133,7 @@ fn command(place: &Path, options: &[&OsStr], stays: bool) -> Command {
 }
 
 #[cfg(all(test, unix))]
+#[allow(clippy::unwrap_used, reason = "a test ends when something is missing")]
 mod tests {
     use super::*;
     use crate::place::tests::{computer, new_version, running};

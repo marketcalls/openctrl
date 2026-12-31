@@ -2,9 +2,13 @@
 
 use openctrl_core::action::Keys;
 
-/// Which character each key gives, without and with Shift.
 #[derive(Clone, Debug, PartialEq, Eq)]
-pub struct Layout(Vec<(char, u16, bool)>);
+pub struct Layout {
+    /// Which character each key gives, without and with Shift.
+    keys: Vec<(char, u16, bool)>,
+    /// And while Command is held. Some keyboards have a sign only there, for the shortcuts that need it.
+    with_command: Vec<(char, u16)>,
+}
 
 /// The shortcut of a menu item, as macOS tells it.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -26,7 +30,15 @@ pub enum Piece {
 
 impl Layout {
     pub fn new(keys: impl IntoIterator<Item = (char, u16, bool)>) -> Layout {
-        Layout(keys.into_iter().collect())
+        Layout {
+            keys: keys.into_iter().collect(),
+            with_command: Vec::new(),
+        }
+    }
+
+    pub fn with_command(mut self, keys: impl IntoIterator<Item = (char, u16)>) -> Layout {
+        self.with_command = keys.into_iter().collect();
+        self
     }
 
     /// The key for this character, and whether it needs Shift. Shortcuts work by the Latin letters also where the keyboard has
@@ -37,8 +49,9 @@ impl Layout {
             let key = keys.iter().find(|key| key.0 == small);
             key.map(|key| (key.1, key.2))
         };
-        let has_latin = || self.0.iter().any(|key| key.0.is_ascii_alphabetic());
-        on(&self.0).or_else(|| on(&LATIN).filter(|_| small.is_ascii_alphanumeric() || !has_latin()))
+        let has_latin = || self.keys.iter().any(|key| key.0.is_ascii_alphabetic());
+        on(&self.keys)
+            .or_else(|| on(&LATIN).filter(|_| small.is_ascii_alphanumeric() || !has_latin()))
     }
 }
 
@@ -186,13 +199,27 @@ pub fn code(key: &str, layout: &Layout) -> Option<(u16, bool)> {
         .or_else(|| layout.find(character))
 }
 
+/// The same for a shortcut. Without Command or Control the key would write what stands on it.
+pub fn position(keys: &Keys, layout: &Layout) -> Option<(u16, bool)> {
+    let in_a_shortcut = keys.main || keys.other;
+    code(&keys.key, layout)
+        .or_else(|| only_with_command(&keys.key, layout).filter(|_| in_a_shortcut))
+}
+
+fn only_with_command(key: &str, layout: &Layout) -> Option<(u16, bool)> {
+    let mut keys = layout.with_command.iter();
+    let (_, code) = keys.find(|it| key.chars().eq([it.0]))?;
+    Some((*code, false))
+}
+
 /// Whether pressing these keys is pressing this shortcut.
 pub fn is_shortcut(keys: &Keys, shortcut: &Shortcut, layout: &Layout) -> bool {
     let meant = match shortcut.code {
         Some(code) => Some((code, false)),
-        None => code(&shortcut.character, layout),
+        None => code(&shortcut.character, layout)
+            .or_else(|| only_with_command(&shortcut.character, layout)),
     };
-    let (Some(pressed), Some(meant)) = (code(&keys.key, layout), meant) else {
+    let (Some(pressed), Some(meant)) = (position(keys, layout), meant) else {
         return false;
     };
     let held = |bit: u32| shortcut.held & bit != 0;
@@ -314,6 +341,27 @@ mod tests {
         }
         // A digit can be missing, too, and its place is the same everywhere.
         assert_eq!(code("5", &german()), Some((23, false)));
+    }
+
+    /// As in India: the key beside 1 gives a rupee sign, and what apps expect there only with Command.
+    #[test]
+    fn a_sign_that_a_key_gives_only_with_command_works_in_shortcuts_and_nowhere_else() {
+        let keyboard = [('a', 0, false), ('\u{20b9}', 50, false), ('~', 50, true)];
+        let indian = Layout::new(keyboard).with_command([('a', 0), ('`', 50)]);
+        for shortcut in ["main+`", "other+`", "other+shift+`"] {
+            assert_eq!(position(&keys(shortcut), &indian), Some((50, false)));
+        }
+        // They would write something else.
+        for writes in ["`", "shift+`", "alt+`"] {
+            assert_eq!(position(&keys(writes), &indian), None, "{writes}");
+        }
+        assert!(is_shortcut(&keys("main+`"), &item("`", None, 0), &indian));
+        assert!(is_shortcut(
+            &keys("main+\u{20b9}"),
+            &item("`", None, 0),
+            &indian
+        ));
+        assert!(!is_shortcut(&keys("main+`"), &item("`", None, 1), &indian));
     }
 
     #[test]

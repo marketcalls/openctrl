@@ -49,7 +49,9 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | After finishing, looks at the result once more if there is a sign that something was missed (built) | 1 |
 | Very long tasks pause, say what is left and offer Continue | 1 |
 | Several displays: sees and acts on the one in use; moves a window or the bar to the other one, puts two windows side by side on one, and tells the AI on which side the others are (built) | 1 |
+| Works in the person's terminal, also in the one of a code editor: types a command, presses Return, waits, reads the end, and hands a request to the coding agent that runs there (built) | 1 |
 | Find in page; web videos: jump forward and back, captions, full screen | 5 |
+| Open the folders that everybody has, such as Downloads and the trash, by voice and without AI (built) | 1 |
 | Find, read, move and reveal files; create folders; screenshots of an area; open and save dialogs | 5 |
 | Shell commands and system scripts, always behind the safety rules; long ones keep running while work goes on | 5 |
 | Calendar events, reminders and contacts on all three systems; the system's own shortcuts (Mac only) | 5 |

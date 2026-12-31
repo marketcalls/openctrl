@@ -132,6 +132,10 @@ fn tells_what_follows_the_name(
 }
 
 /// The last moment, or the problem that ended it.
+#[expect(
+    clippy::too_many_lines,
+    reason = "to be split, see docs/plans/code-quality.md"
+)]
 fn attend<B: Body>(
     body: &mut B,
     aim: Aim,

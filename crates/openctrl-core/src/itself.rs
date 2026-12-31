@@ -78,6 +78,7 @@ fn without<'a, 'b>(words: &'a [&'b str]) -> &'a [&'b str] {
         words = match words {
             [rest @ .., last] if AFTER.contains(last) => rest,
             [rest @ .., one, two, three] if [*one, *two, *three] == FROM_NOW_ON => rest,
+            [rest @ .., "for", "this" | "that" | "it" | "everything"] => rest,
             _ => return words,
         }
     }
@@ -205,6 +206,8 @@ mod tests {
     fn a_name_that_was_heard_wrong_counts_too() {
         for (words, place) in [
             ("Use cloud code.", 0),
+            ("use cloud code for this", 0),
+            ("Please use Claude Code for everything.", 0),
             ("Use Claud code.", 0),
             ("Use clod code.", 0),
             ("Use codecs.", 1),

@@ -1,4 +1,5 @@
 //! What openctrl draws over the screen, in light and in dark.
+#![allow(clippy::unwrap_used, reason = "a test ends when something is missing")]
 
 use super::save;
 use crate::place::Display;

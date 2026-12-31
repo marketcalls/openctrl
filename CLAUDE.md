@@ -2,7 +2,7 @@
 
 A desktop app for macOS, Windows and Linux that carries out what a person asks by working the apps on their computer.
 
-**Status: 0.1.0, the first version, for macOS and Windows.** Linux is next. The owner approved `docs/design/core.md`, which holds
+**Status: 0.2.0, for macOS and Windows.** Linux is next. The owner approved `docs/design/core.md`, which holds
 the design, the limits and the order of work. Each step of that order gets its own plan in `docs/plans/`, and the owner sees it
 before the code. `docs/design/feature-coverage.md` lists every feature and its stage.
 
@@ -49,6 +49,22 @@ openctrl can send, delete and buy, so a mistake here costs a real person somethi
 - API keys stay in the system's key store. Logs hold timings, sizes and counts, not what was typed or shown.
 - Another app's sign-in is never read or passed on, and an agent is not started on a subscription unless its company allows
   that. Users could lose their account.
+
+## Code
+
+The owner wants production-grade software: modular, readable, and safe to change for somebody who sees it for the first time.
+
+- **One module, one job.** The core decides, the desktop crates act, the UI shows. Dependencies point to the core and never back.
+  What a module offers to others is small, everything else stays private.
+- **Short enough to read at once.** A function has at most 100 lines, a file about 1,000 without its tests. What is longer today
+  is listed in `docs/plans/code-quality.md`: split it before adding to it.
+- **Names say what, comments say why.** No dead code, no commented-out code, no "to do" without a row in a plan.
+- **An error is handled or passed on**, in words that tell the person what they can do. The app never ends because of one: no
+  `unwrap` or `panic` outside tests, and `expect` only with the reason why it cannot happen.
+- **Nothing twice.** Look for what is there before writing something new. A new dependency needs a reason and a license that fits.
+- **A fault gets a failing test first**, then the repair of its cause and not of what it looks like.
+- Tidying up and new behaviour are separate commits. Read the whole change once as a reviewer before the commit, and let somebody
+  with fresh eyes review every larger feature.
 
 ## Speed
 

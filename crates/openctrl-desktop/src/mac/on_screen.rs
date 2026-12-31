@@ -13,12 +13,15 @@ use openctrl_core::safety::{Rules, Told, Verdict};
 use openctrl_core::screen::Role;
 use std::env;
 use std::io::{BufRead, BufReader};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::process::{Child, Command, Stdio};
 use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, channel};
 
 mod files;
+mod folders;
+mod settings;
+mod terminal;
 mod typing;
 
 const PATIENCE: Duration = Duration::from_secs(5);

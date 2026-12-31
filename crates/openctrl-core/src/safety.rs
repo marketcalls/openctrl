@@ -15,6 +15,7 @@ mod given;
 mod judge;
 mod known;
 mod listening;
+mod looking_up;
 mod made;
 mod making;
 mod meaning;
@@ -33,6 +34,7 @@ mod random;
 mod reach;
 mod refused;
 mod said;
+mod shell;
 mod strangers;
 #[cfg(test)]
 mod tables;
@@ -52,7 +54,8 @@ use judge::Judge;
 pub use judge::is_postal_code;
 pub(crate) use money::currency;
 pub(crate) use places::asks_for_the_system;
-pub use places::{is_calculator, is_messenger, messenger_site, messenger_sites};
+pub use places::{is_calculator, is_messenger, is_terminal, messenger_site, messenger_sites};
+pub use shell::is_at_the_same;
 pub(crate) use unasked::{
     Deed, Unasked, is_for_people, names_something_for_good, orders_to_pay, recipients, words_of,
 };
@@ -217,8 +220,11 @@ impl Told {
         self.visited = visited;
     }
 
-    /// Without a place, it may have been anywhere.
+    /// Without a place, it may have been anywhere. Nobody else wrote what the computer itself shows.
     pub(crate) fn has_read(&mut self, place: Option<String>) {
+        if place.as_deref().is_some_and(places::shows_the_computer) {
+            return;
+        }
         self.read_foreign_text = true;
         let place = place.unwrap_or_default();
         if !self.read_in.contains(&place) {
@@ -378,6 +384,29 @@ mod tests {
             fake::go(&action, &target),
             Verdict::Go(question.person_said_yes())
         );
+    }
+
+    /// It is in front whenever somebody begins, so otherwise every task would begin with a doubt.
+    #[test]
+    fn what_the_computer_itself_shows_was_written_by_nobody_else() {
+        for own in ["com.apple.finder", "explorer.exe", "SystemSettings.exe"] {
+            let mut told = Told::default();
+            told.has_read(Some(own.into()));
+            assert_eq!(told, Told::default(), "{own}");
+        }
+        // A page, a program in a terminal, or nobody knows where.
+        for other in [
+            Some("example.com"),
+            Some("com.apple.Terminal"),
+            Some("com.example.finder"),
+            Some(""),
+            None,
+        ] {
+            let mut told = Told::default();
+            told.has_read(other.map(Into::into));
+            assert!(told.read_foreign_text, "{other:?}");
+            assert_eq!(told.read_in, [other.unwrap_or_default()]);
+        }
     }
 
     /// The files below this one could make an approval, because they can see its private fields. None of them may.

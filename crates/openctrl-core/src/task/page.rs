@@ -11,8 +11,8 @@ use crate::clock::is_the_same_but_for_clocks;
 use crate::drawing::Spot;
 use crate::pixels::{BLOCK, differ};
 use crate::privacy::{Masked, Masker};
-use crate::safety::is_painted;
 use crate::safety::typing::is_in_sheet;
+use crate::safety::{is_painted, is_terminal};
 use crate::screen::{Beyond, Control, Look, Place, Role, Target, Trouble, visible};
 use std::cmp::Ordering;
 use std::collections::{HashMap, HashSet};
@@ -23,6 +23,8 @@ pub(super) const CONTROLS: usize = 150;
 
 pub(super) const NAME: usize = 200;
 const VALUE: usize = 500;
+/// Of a terminal, about as many as its window has. Whatever was written there last stands at the end.
+const LAST_LINES: usize = 40;
 const SELECTION: usize = 2_000;
 pub(super) const READ: usize = 20_000;
 
@@ -261,7 +263,7 @@ fn written(seen: &Seen, quote: &mut Quote) -> String {
             if !look.controls.is_empty() {
                 lines.push(WAYS_OUT.into());
             }
-            lines.extend(all_lines(&look.controls, false, quote));
+            lines.extend(all_lines(&look.controls, Ways::default(), quote));
         }
         Some(Hidden::NoAddress) => lines.push(NO_ADDRESS.into()),
         Some(Hidden::Asks(_)) => lines.push(ASKS.into()),
@@ -335,7 +337,11 @@ fn front(look: &Look, quote: &mut Quote, lines: &mut Vec<String>) {
     });
     let shown = for_ai(&look.controls);
     let at_start = look.before_caret.as_deref() == Some("") && look.selection.is_none();
-    lines.extend(all_lines(shown, at_start, quote));
+    let ways = Ways {
+        at_start,
+        terminal: is_terminal(&look.front.id),
+    };
+    lines.extend(all_lines(shown, ways, quote));
     if shown.len() > CONTROLS {
         lines.push(ONLY_THE_MENU.into());
     } else if look.cut || look.controls.len() > shown.len() {
@@ -371,11 +377,11 @@ fn selected_cells(controls: &[Control]) -> Option<String> {
 }
 
 /// If nothing tells two of them apart, the AI has to know that it cannot tell either.
-fn all_lines(controls: &[Control], at_start: bool, quote: &mut Quote) -> Vec<String> {
+fn all_lines(controls: &[Control], ways: Ways, quote: &mut Quote) -> Vec<String> {
     let mut seen = HashMap::new();
     let mut lines = Vec::with_capacity(controls.len());
     for control in controls {
-        let mut line = line(control, at_start, quote);
+        let mut line = line(control, ways, quote);
         let is_worked = matches!(
             control.role,
             Role::Button
@@ -402,8 +408,15 @@ fn all_lines(controls: &[Control], at_start: bool, quote: &mut Quote) -> Vec<Str
     lines
 }
 
-/// `at_start` if the caret is known to be at the start of the text that has the focus.
-fn line(control: &Control, at_start: bool, quote: &mut Quote) -> String {
+/// What is known about all of them.
+#[derive(Clone, Copy, Default)]
+struct Ways {
+    /// The caret is known to be at the start of the text that has the focus.
+    at_start: bool,
+    terminal: bool,
+}
+
+fn line(control: &Control, ways: Ways, quote: &mut Quote) -> String {
     let mut line = format!("[{}] {}", control.id.0, role(control.role));
     match control.name.trim() {
         "" => line += " without a name",
@@ -411,7 +424,8 @@ fn line(control: &Control, at_start: bool, quote: &mut Quote) -> String {
     }
     // Never given out, whatever the system says about it.
     let secret = control.role == Role::PasswordField;
-    if let Some(value) = control.value.as_ref().filter(|_| !secret) {
+    let by_its_end = ways.terminal && control.role == Role::TextArea;
+    if let Some(value) = control.value.as_ref().filter(|_| !secret && !by_its_end) {
         line += &format!(" = {}", quote(value, VALUE));
         if value.trim().contains('\n') {
             line += ", several lines, shown here as one: read_text gives them";
@@ -448,7 +462,11 @@ fn line(control: &Control, at_start: bool, quote: &mut Quote) -> String {
     if control.focused {
         line += ", has the focus";
         let is_text = matches!(control.role, Role::TextField | Role::TextArea);
-        if at_start && is_text && control.value.as_deref().is_some_and(|it| !it.is_empty()) {
+        if ways.at_start
+            && is_text
+            && !by_its_end
+            && control.value.as_deref().is_some_and(|it| !it.is_empty())
+        {
             line += ", with the caret at the start of its text";
         }
     }
@@ -461,6 +479,15 @@ fn line(control: &Control, at_start: bool, quote: &mut Quote) -> String {
             _ => "read_text on it also gives what is not in view",
         };
         line += &format!(", goes on {side}: {rest}");
+    }
+    let text = control.value.as_deref().filter(|_| by_its_end);
+    let written = text.unwrap_or_default().lines();
+    let written: Vec<_> = written.filter(|it| !it.trim().is_empty()).collect();
+    if !written.is_empty() {
+        line += ". The end of its text, line by line:";
+        for written in &written[written.len().saturating_sub(LAST_LINES)..] {
+            line += &format!("\n{}", quote(written.trim_end(), VALUE));
+        }
     }
     line
 }
@@ -699,6 +726,30 @@ mod tests {
             "[window ] \"Sam\" of \"Chat\"",
         ];
         assert_eq!(lines, expected);
+    }
+
+    /// What a command said stands at the end, and it has lines.
+    #[test]
+    fn a_terminal_is_shown_by_its_last_lines() {
+        let mut shell = control(2, Role::TextArea, "shell");
+        let lines = (1..=300).map(|at| format!("line {at} is here"));
+        let text = lines.collect::<Vec<_>>().join("\n\n") + "\n\nCI is \"green\"\n% \n\n";
+        (shell.value, shell.focused) = (Some(text), true);
+        let mut seen = seen(vec![shell]);
+        let is_shown_as_one = |seen: &Seen| told(seen).contains("shown here as one");
+        assert!(is_shown_as_one(&seen));
+        for id in ["com.apple.Terminal", "windowsterminal.exe"] {
+            seen.look.front.id = id.into();
+            let told = told(&seen);
+            assert!(!is_shown_as_one(&seen), "{told}");
+            let head = "text area \"shell\", has the focus. The end of its text, line by line:\n";
+            assert!(told.contains(head), "{told}");
+            assert!(told.ends_with("\n\"CI is 'green'\"\n\"%\""), "{told}");
+            let count = told.lines().filter(|it| it.contains("is here")).count();
+            assert_eq!(count, LAST_LINES - 2);
+        }
+        seen.look.controls[0].value = Some(" \n".into());
+        assert!(!self::told(&seen).contains("The end of"));
     }
 
     /// "Call the dentist" must not land one line too low.

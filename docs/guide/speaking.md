@@ -208,9 +208,9 @@ This only types what you say. No AI is asked, and nothing is carried out.
   [Commands](../reference/commands.md#signs-by-name).
 - In a sheet, the words go into the chosen cell, but not in sheets on websites, and on Windows not in all apps.
 
-**It refuses to listen** in password, PIN and one-time code fields, in terminals, password managers and banks, in apps and on
-sites that you hide from openctrl, and where it cannot read the address of the page. In encrypted messaging apps it refuses until
-you [allow the app](settings.md#encrypted-mail-and-messaging-apps). It looks again every half second while you speak.
+**It refuses to listen** in password, PIN and one-time code fields, in password managers and banks, in apps and on sites that you
+hide from openctrl, and where it cannot read the address of the page. Into a terminal and into encrypted messaging apps you can
+speak, except in version 0.1.0. It looks again every half second while you speak.
 
 **If the caret is in no text field,** the bubble says at once "Your words have nowhere to go" and "There is no text field with the
 caret." Click into a field first. In a sheet that it cannot use, it says "This is a cell of a sheet, and I cannot write into it

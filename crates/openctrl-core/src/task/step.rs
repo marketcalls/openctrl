@@ -117,6 +117,7 @@ impl Run<'_, '_> {
                 }
                 let asks = matches!(action, Action::CloseApp(_)) && text.is_some();
                 let differs = self.see_what_came_of_it(&action, &known, text)?;
+                self.notice_a_circle(&action, key);
                 if asks || differs {
                     self.note(NOTHING_AFTER.into());
                     return Ok(ControlFlow::Break(()));
@@ -291,6 +292,10 @@ impl Run<'_, '_> {
     }
 
     /// Everything is looked up again after a yes and after a pause, because seconds went by.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/plans/code-quality.md"
+    )]
     fn attempt(&mut self, action: &Action, key: &Key) -> Result<Fate, Outcome> {
         let mut agreed: Option<(Question, Target)> = None;
         let mut unasked = None;
@@ -641,7 +646,9 @@ impl Run<'_, '_> {
                 self.reply.may_be_elsewhere =
                     settled == Settled::StillMoving || last != Last::Changed && !is_open();
             }
-            Action::OpenApp(_) | Action::OpenUrl(_) | Action::Menu(_) => self.reply.wrote.clear(),
+            Action::OpenApp(_) | Action::OpenUrl(_) | Action::OpenFolder(_) | Action::Menu(_) => {
+                self.reply.wrote.clear()
+            }
             _ if last == Last::Changed && settled != Settled::StillMoving => {
                 self.reply.may_be_elsewhere = false;
             }
@@ -742,6 +749,10 @@ impl Run<'_, '_> {
 
     /// Gives back whether a field now holds something else than what was written into it. The steps after that were planned for the
     /// right text.
+    #[expect(
+        clippy::too_many_lines,
+        reason = "to be split, see docs/plans/code-quality.md"
+    )]
     fn see_what_came_of_it(
         &mut self,
         action: &Action,
@@ -864,6 +875,17 @@ impl Run<'_, '_> {
         }
         self.tell_step(known, &result);
         Ok(is_different)
+    }
+
+    /// Not for what only a picture shows, such as a game: there the lists stay the same while a lot happens.
+    fn notice_a_circle(&mut self, action: &Action, step: Key) {
+        let memory = &mut self.memory;
+        let is_shown = matches!(memory.last, Last::Changed | Last::Unchanged);
+        if only_looks(action) || !is_shown || !memory.touched.is_empty() {
+            return;
+        }
+        let note = memory.rounds.came_to(step, &memory.newest, memory.turns);
+        memory.notes.extend(note);
     }
 
     /// Many fields rewrite a day or a number only once something else has the focus, or when a button is pressed. Each of them is
@@ -1341,6 +1363,7 @@ pub(crate) fn can_commit(action: &Action) -> bool {
     match action {
         Action::OpenApp(_)
         | Action::OpenUrl(_)
+        | Action::OpenFolder(_)
         | Action::FocusWindow(_)
         | Action::Arrange(..)
         | Action::Adjust(_)

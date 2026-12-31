@@ -437,7 +437,7 @@ How an update is checked: [Update inside the app](install-and-update.md#update-i
 
 | Control | What it does |
 |---|---|
-| "openctrl 0.1.0" with "Check now" | Looks at once: "Looking for a newer version.", then "This is the newest version." or the news |
+| "openctrl 0.2.0" with "Check now" | Looks at once: "Looking for a newer version.", then "This is the newest version." or the news |
 | "Check once a day" (switch, on at first) | "Sends nothing about you or your computer." |
 | "openctrl {version} is ready" | Appears if there is one, with its notes and the buttons "Update and reopen" and "Not now" |
 | "More on the download page" | Appears if the notes are longer than what fits here |

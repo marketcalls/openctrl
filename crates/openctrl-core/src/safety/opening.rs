@@ -70,6 +70,11 @@ impl Judge<'_> {
         self.ask_to_open(&program.into_iter().collect::<Vec<_>>(), &[])
     }
 
+    /// These files, in an app that runs them.
+    pub fn starts(&self, files: &[&str]) -> Decision {
+        self.ask_to_open(files, &[])
+    }
+
     /// `unclear` may start something as well. An empty name there stands for something without a name.
     fn ask_to_open(&self, programs: &[&str], unclear: &[&str]) -> Decision {
         let all = programs.iter().chain(unclear);
@@ -282,6 +287,15 @@ impl Judge<'_> {
         let texts = [control.row.as_deref(), value, Some(control.name.as_str())];
         let mut texts = texts.into_iter().flatten();
         texts.find(|text| stands_for_one && !text.trim().is_empty())
+    }
+
+    /// What a file manager shows in its lists: files, folders and places.
+    pub fn is_a_file(&self, control: &Control) -> bool {
+        let is_listed = matches!(control.role, Role::Row | Role::Cell | Role::Image);
+        self.in_files()
+            && is_listed
+            && !self.in_dialog()
+            && !names::read(&control.name).words.is_empty()
     }
 
     /// Some file managers keep the name of a file in a field, and a double click there opens the file.

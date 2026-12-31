@@ -18,8 +18,10 @@ use super::super::watch::{Watch, listen};
 use super::field::{Chosen, Selected, content, is_at_end, is_whole, select, select_words};
 use super::{BUSY, Done, SIGN, after_sending, is_same_text, nobody_holds, wait_until};
 use crate::seen::focus::no_focus;
+use crate::seen::terminal;
 use crate::seen::typed::{NOT_SELECTED, ONLY_IN_FIELDS, holds, is_code};
 use openctrl_core::action::Keys;
+use openctrl_core::safety::is_terminal;
 use openctrl_core::screen::{Role, Signal, Trouble};
 use std::cell::Cell;
 use std::time::Duration;
@@ -206,7 +208,8 @@ impl Desk {
             return Ok(());
         }
         let (element, role) = (found.element()?, found.control()?.role);
-        if !takes_text(role) || role == Role::PasswordField {
+        // What is typed in a terminal always goes to where its caret is, whatever is selected.
+        if !takes_text(role) || role == Role::PasswordField || terminal::is_in(&found.target) {
             return Ok(());
         }
         if content(element)?.is_none_or(|it| it.is_empty()) || is_at_end(element) {
@@ -477,6 +480,16 @@ impl Desk {
                 .send_text(found, &pieces, None, "", signal)
                 .map(|()| None);
         }
+        // A terminal writes its lines anew, so only that something has come says anything.
+        if terminal::is_in(&found.target) {
+            let before = element.ending()?;
+            self.send(found, text, None, "", signal)?;
+            let has_come = || element.ending().is_ok_and(|now| now != before);
+            return match wait_until(SIGN, has_come) {
+                true => Ok(None),
+                false => Err(Trouble::Unclear),
+            };
+        }
         let before = content(element)?;
         let selected = before.as_ref().and_then(|_| Selected::of(element));
         let stays = match (&selected, &before) {
@@ -580,6 +593,7 @@ impl Desk {
             focus: None,
             scale: system::scale(window),
             browser: self.windows.is_browser(found.target.app.pid),
+            terminal: is_terminal(&found.target.app.id),
         };
         let selects_the_same = || {
             let focus = self.uia.focus().ok();

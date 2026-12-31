@@ -1,4 +1,9 @@
 //! Sounds for the tests with a real engine, and what a real helper makes of them. No text here is from a person.
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "a test ends when something is missing"
+)]
 #![allow(dead_code)] // no test needs all of it
 
 use openctrl_speech::{Heard, Installed, Language, Limits, SAMPLES_A_SECOND, Speech};

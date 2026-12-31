@@ -632,6 +632,7 @@ group
 
     /// Without that, the AI would have to scroll through all of it, or it puts a number into the wrong column.
     #[test]
+    #[expect(clippy::too_many_lines, reason = "a list of cases")]
     fn a_table_is_read_with_its_columns() {
         let read = |drawing: &str| reading(&named(drawing), 0);
         let sheet = "

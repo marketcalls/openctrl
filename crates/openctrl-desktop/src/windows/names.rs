@@ -59,7 +59,7 @@ pub fn id_of_entry(entry: &str, started: Option<&str>) -> String {
 }
 
 /// What the Start menu calls the file manager.
-const FOLDERS: &str = "Microsoft.Windows.Explorer";
+pub const FOLDERS: &str = "Microsoft.Windows.Explorer";
 
 /// Whether this looks like the id of an app from the store: the name of its package, 13 letters that stand for who signed it,
 /// and the app in it. Any program can give itself such an id, so this alone proves nothing.

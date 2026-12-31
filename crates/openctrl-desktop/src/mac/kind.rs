@@ -19,7 +19,7 @@ pub fn kind(role: &str, subrole: &str, inside: &str) -> (Role, Part) {
         ("AXToolbar", _) => return (Role::Group, Part::Toolbar),
         ("AXWebArea", _) => return (Role::Group, Part::Page),
         ("AXForm", _) | (_, "AXLandmarkForm" | "AXForm") => return (Role::Group, Part::Form),
-        ("AXTextField", "AXSearchField") => return (Role::TextField, Part::Search),
+        (_, "AXSearchField") => return (Role::TextField, Part::Search),
         (_, "AXSwitch") => Role::Switch,
         (_, "AXTabButton") => Role::Tab,
         (_, "AXSecureTextField") => Role::PasswordField,
@@ -163,7 +163,11 @@ mod tests {
     fn special_buttons_are_told_apart() {
         assert_eq!(kind("AXCheckBox", "AXSwitch", "").0, Role::Switch);
         assert_eq!(kind("AXRadioButton", "AXTabButton", "").0, Role::Tab);
-        assert_eq!(kind("AXTextField", "AXSearchField", "").1, Part::Search);
+        // Some chat apps call theirs only a text.
+        for role in ["AXTextField", "AXStaticText"] {
+            let search = (Role::TextField, Part::Search);
+            assert_eq!(kind(role, "AXSearchField", ""), search, "{role}");
+        }
         assert_eq!(
             kind("AXTextField", "AXSecureTextField", "").0,
             Role::PasswordField

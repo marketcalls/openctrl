@@ -1,4 +1,6 @@
-//! From turn to turn: look, ask the AI, let its steps run while they arrive, and decide whether that was the end.
+//! From turn to turn: look, ask the AI and let its steps run while they arrive.
+
+mod ending;
 
 use super::earlier;
 use super::memory::{Key, Last, Rest};
@@ -13,6 +15,7 @@ use super::{Hands, Outcome, Report, SoFar, Worker};
 use crate::Wish;
 use crate::action::{Action, Dial};
 use crate::ai::{AiTrouble, Reply, Request, Step, Turn, Until, Usage};
+use crate::indian::language;
 use crate::learned::Expected;
 use crate::local;
 use crate::privacy::{Masked, MaskedPicture};
@@ -97,6 +100,8 @@ pub(super) struct Heard {
     /// Nothing came after the last answer of the AI.
     ends_with_answer: bool,
     done: Option<String>,
+    /// The last words only say that the answer right before them was given.
+    only_closes: bool,
     /// It asked for more of a text, and whatever else it sends knows nothing of that.
     reads_on: bool,
     /// Only after the reply, because no connection stays open that long.
@@ -155,6 +160,7 @@ fn is_about_windows(action: &Action) -> bool {
         Action::OpenApp(_)
             | Action::CloseApp(_)
             | Action::OpenUrl(_)
+            | Action::OpenFolder(_)
             | Action::FocusWindow(_)
             | Action::Arrange(..)
             | Action::Menu(_)
@@ -177,8 +183,10 @@ fn with_remarks(
         )
     });
     let aloud = if spoken { "\n(I said this aloud.)" } else { "" };
-    let [english, translated] = [english, translated].map(Option::unwrap_or_default);
-    format!("{words}{english}{translated}{aloud}")
+    let language = translated_from.map_or_else(|| language::remark(words), |_| None);
+    let [english, translated, language] =
+        [english, translated, language].map(Option::unwrap_or_default);
+    format!("{words}{english}{translated}{language}{aloud}")
 }
 
 /// The next command would happen in the wrong place if this one did not work, and only the AI can tell.
@@ -430,8 +438,12 @@ impl<'w, 'a> Run<'w, 'a> {
         } else {
             memory.idle + 1
         };
-        let stumbled =
-            memory.last == Last::Failed || memory.idle > 0 || memory.useless > 0 || memory.doubted;
+        let in_a_circle = std::mem::take(&mut memory.rounds.in_a_circle);
+        let stumbled = memory.last == Last::Failed
+            || memory.idle > 0
+            || memory.useless > 0
+            || memory.doubted
+            || in_a_circle;
         memory.troubles += u32::from(stumbled);
         if memory.idle < IDLE {
             return Ok(());
@@ -458,6 +470,8 @@ impl<'w, 'a> Run<'w, 'a> {
             memory.progress.title = words::title(&last.words);
             memory.progress.said = None;
             memory.known.append(&mut memory.shown);
+            memory.unanswered.clear(); // they are there again
+            memory.asks_again = false;
         }
         let mut turns = Vec::new();
         for wish in &added {
@@ -717,7 +731,11 @@ impl<'w, 'a> Run<'w, 'a> {
                 self.say(&text);
                 return Ok(CONTINUE);
             }
-            Step::Done(text) => self.reply.done = Some(plain(&text)),
+            Step::Done(text) => {
+                let answer = self.reply.said.last().filter(|_| ended_with_answer);
+                self.reply.only_closes = answer.is_some_and(|it| words::only_closes(&text, it));
+                self.reply.done = Some(plain(&text));
+            }
         }
         Ok(BREAK)
     }
@@ -741,235 +759,6 @@ impl<'w, 'a> Run<'w, 'a> {
         let look = &self.shown.look;
         let found = self.worker.desktop.find(&Action::ReadText(control), look);
         found.ok()?.control.map(|control| control.place)
-    }
-
-    /// The answer is new for the AI, so the reply ends here. It is no word of the request: the AI must not be able to ask for a
-    /// yes in its own words.
-    fn ask_person(&mut self, question: &str, choices: &[String]) -> Result<(), Outcome> {
-        self.memory.record.spoil();
-        if self.worker.person.wants_no_questions() && no_questions::is_yes_or_no(question, choices)
-        {
-            self.note(no_questions::NOT_SHOWN.into());
-            return Ok(());
-        }
-        let masker = &self.memory.masker;
-        let for_the_person = |text: &str| masker.for_the_person(&plain(text));
-        let question = for_the_person(question);
-        let choices: Vec<_> = choices.iter().map(|it| for_the_person(it)).collect();
-        // It belongs to the question, and whoever has seen it there does not need it at the end.
-        let about = std::mem::take(&mut self.reply.said).join("\n");
-        let about = masker.for_the_person(&about);
-        let place = self.memory.place();
-        let person = &mut self.worker.person;
-        let answer = person.answers(&question, &about, &choices, self.worker.signal);
-        // The question is over, and whatever is said from now on is no answer to it.
-        self.show();
-        self.settle()?;
-        match answer {
-            Some(answer) => {
-                self.memory.told.gave.push(Gave {
-                    place,
-                    words: answer.words.clone(),
-                    is_answer: true,
-                });
-                let masker = &mut self.memory.masker;
-                let known = masker.person_answered(&question, &answer.words);
-                // What is private in one language is private in the other.
-                let english = answer.english.as_deref();
-                let english = english.filter(|_| known.as_str() == answer.words);
-                let from = answer.translated_from.as_deref();
-                let text = with_remarks(known.as_str(), english, from, answer.spoken);
-                let text = format!("My answer to your question: {text}");
-                self.reply.answers.push(Turn::Person(masker.mask(&text)));
-                self.memory.learned = true;
-            }
-            None => self.note("The person did not answer your question.".into()),
-        }
-        Ok(())
-    }
-
-    fn broke_off(&mut self) {
-        let steps = std::mem::take(&mut self.reply.steps);
-        if !steps.is_empty() {
-            self.note(BROKE_OFF.into());
-        }
-        self.memory.broke_off_after(steps);
-        if self.reply.ran {
-            self.memory.said.append(&mut self.reply.said);
-        }
-    }
-
-    /// Decides whether a reply that has ended was the end of the task.
-    fn weigh(&mut self, reply: Reply) -> Result<(), Outcome> {
-        let mut heard = std::mem::take(&mut self.reply);
-        let memory = &mut self.memory;
-        memory.broken.clear();
-        memory.useless = 0;
-        if !reply.text.is_empty() {
-            memory.talk.push(Turn::Ai(memory.masker.mask(&reply.text)));
-        }
-        let had_answers = !heard.answers.is_empty();
-        memory.talk.extend(heard.answers);
-        if let Some((until, time)) = heard.watches {
-            memory.remember(heard.said);
-            return self.watch(&until, time);
-        }
-        if let Some(time) = heard.listens {
-            memory.remember(heard.said);
-            return self.listen(time);
-        }
-        // Whoever only wanted to know something gets the answer in a reply of its own, after a look.
-        let is_comment = heard.ran && heard.ends_with_answer && heard.done.is_none();
-        if is_comment {
-            heard.said.pop();
-        }
-        if is_comment {
-            memory.remember(heard.said);
-            self.note(ONLY_A_COMMENT.into());
-            return Ok(());
-        }
-        if heard.done.is_some() && heard.passed_over {
-            memory.remember(heard.said);
-            self.note(PASSED_OVER.into());
-            return Ok(());
-        }
-        if heard.done.is_none() && !heard.ends_with_answer {
-            memory.remember(heard.said);
-            if memory.notes.is_empty() && !had_answers {
-                self.note("Your reply had no steps.".into());
-            }
-            return Ok(());
-        }
-        if self.hear_added() {
-            if !heard.said.is_empty() {
-                self.note(NOT_SEEN.into());
-            }
-            return Ok(());
-        }
-        let announces = heard.said.last().is_some_and(|said| words::announces(said));
-        if heard.done.is_none() && announces && !self.memory.announced {
-            self.memory.announced = true;
-            self.note(ONLY_ANNOUNCED.into());
-            return Ok(());
-        }
-        let answer = heard.done.as_ref().or(heard.said.last());
-        let wishes = answer.is_some_and(|answer| no_questions::wishes_for_a_yes(answer));
-        if wishes && !self.memory.wished && self.worker.person.wants_no_questions() {
-            self.memory.wished = true;
-            if heard.done.is_none() {
-                heard.said.pop();
-            }
-            self.memory.remember(heard.said);
-            self.note(format!(
-                "{} {}",
-                no_questions::NOT_SHOWN,
-                no_questions::ONLY_ASKED
-            ));
-            return Ok(());
-        }
-        // It may have answered only what the person asked in between.
-        let added_between = std::mem::take(&mut self.memory.added_between);
-        if heard.done.is_none() && added_between {
-            self.memory.remember(heard.said);
-            self.note(ANSWERED_BETWEEN.into());
-            return Ok(());
-        }
-        self.about = heard.about;
-        self.finish(heard.said, heard.done)
-    }
-
-    /// Nobody hears "done" while there is a reason for doubt that the AI has not looked at.
-    fn finish(&mut self, mut said: Vec<String>, done: Option<String>) -> Result<(), Outcome> {
-        // Whoever has looked is believed. So this is only for the AI, and only once for each step.
-        if let Some(why) = self.memory.unfinished.take() {
-            self.memory.remember(said);
-            self.note(format!("{why} {NOT_DONE}"));
-            return Ok(());
-        }
-        let has_said = !said.is_empty() || !self.memory.said.is_empty();
-        let doubt = self.doubt(done.is_some() && !has_said);
-        let memory = &mut self.memory;
-        if let Some((why, _)) = doubt
-            && !memory.doubted
-        {
-            memory.doubted = true;
-            // It says again what it said last. What it found out on the way stays.
-            if done.is_none() {
-                said.pop();
-            }
-            memory.remember(said);
-            let what_now = match memory.last {
-                Last::Repainted => SAY_AGAIN,
-                _ => NOT_DONE,
-            };
-            self.note(format!("{why} {what_now}"));
-            return Ok(());
-        }
-        memory.remember(said);
-        // Whoever wanted something drawn has it.
-        let is_drawn = memory.last == Last::Nothing && self.stands != Stands::Nothing;
-        let is_done = is_drawn || matches!(memory.last, Last::Changed | Last::Repainted);
-        let is_done = is_done && done.is_some();
-        // An AI that only insists does not count as sure.
-        memory
-            .record
-            .end(is_done && doubt.is_none() && !memory.doubted);
-        let notice = doubt.and_then(|(_, notice)| Some(notice?.to_owned()));
-        let notices: Vec<_> = notice.into_iter().chain(memory.left_out.take()).collect();
-        let asks = done.as_deref().is_some_and(words::asks);
-        memory.must_be_read = asks || !notices.is_empty() || !memory.said.is_empty();
-        let said = std::mem::take(&mut memory.said);
-        let ends: Vec<_> = done.into_iter().chain(notices).collect();
-        let all = [&said[..], &ends].concat().join("\n");
-        memory.for_later = Some(memory.masker.in_plain_words(&all));
-        // What they went on from would look like the answer to what they said last.
-        let new = said.iter().filter(|it| !memory.known.contains(it));
-        let new: Vec<_> = new.chain(&ends).map(String::as_str).collect();
-        let text = match new.is_empty() {
-            true => all,
-            false => new.join("\n"),
-        };
-        let text = memory.masker.for_the_person(&text);
-        Err(match is_done {
-            true => Outcome::Done(text),
-            false => Outcome::Said(text),
-        })
-    }
-
-    /// Why the task may not be finished: for the AI, and for the person if the AI insists.
-    fn doubt(&self, only_done: bool) -> Option<(&'static str, Option<&'static str>)> {
-        let window = |seen: &Seen| seen.look.window.clone();
-        let new_dialog = window(&self.memory.newest)
-            .filter(|new| new.dialog && window(&self.shown).is_none_or(|old| old.id != new.id));
-        let asks = |seen: &Seen| matches!(seen.hidden, Some(Hidden::Asks(_)));
-        let (why, notice) = match self.memory.last {
-            Last::Changed if asks(&self.memory.newest) && !asks(&self.shown) => (
-                "After the last step the system asked something.",
-                "The system asks something that only you can answer.",
-            ),
-            Last::Nothing if self.stands != Stands::Nothing => return None,
-            Last::Nothing if only_done && self.memory.left_out.is_none() => (
-                "Nothing has been done in this task yet.",
-                "openctrl changed nothing.",
-            ),
-            // The AI has to look once. The person sees for themselves that something is different.
-            Last::Repainted => return Some((ONLY_IN_THE_PICTURE, None)),
-            Last::Unchanged => (
-                "The last step changed nothing on the screen.",
-                "openctrl saw no change on the screen after the last step.",
-            ),
-            Last::Unseen => (
-                "Nobody could see what came of the last step.",
-                "openctrl could not see what came of the last step.",
-            ),
-            Last::Failed => ("The last step did not work.", "The last step did not work."),
-            Last::Changed if new_dialog.is_some() => (
-                "After the last step a dialog opened that you have not seen.",
-                "A dialog is open.",
-            ),
-            _ => return None,
-        };
-        Some((why, Some(notice)))
     }
 
     pub(super) fn note(&mut self, text: String) {
@@ -1203,23 +992,5 @@ fn has_no_address(window: &Window) -> bool {
     matches!(window.address, Some(Err(_)))
 }
 
-const NOT_DONE: &str = "So this is not finished yet. Look at the screen as it is now and do what is missing. If nothing is \
-    missing, say again that it is done.";
-const ONLY_IN_THE_PICTURE: &str =
-    "What came of the last step shows only in the picture, so look at it.";
-const SAY_AGAIN: &str =
-    "If something is missing, do that. If nothing is missing, say again that it is done.";
-const ONLY_A_COMMENT: &str = "You told the person something after a step, but not that the task is done. They did not see it. Do \
-    what is missing. If nothing is missing, answer with done, or with the answer alone if they wanted to know something.";
-const ANSWERED_BETWEEN: &str = "The person gets your answer. They added that while you were doing something else for them. If \
-    anything of what they asked for before is still missing, do it now. If nothing is missing, answer with done.";
-const ONLY_ANNOUNCED: &str = "You only said what comes next, and nothing was done. The person did not see it. Do it now with \
-    steps. If that was your answer, give it again.";
-const PASSED_OVER: &str = "A step of your last reply was passed over, because the reply before had begun with the same one. Look \
-    whether it is missing now, and do it if it is. If nothing is missing, say again that it is done.";
 const NOT_ASKED: &str =
     "Your question was not asked, because the person has just added something. Read it first.";
-const NOT_SEEN: &str = "The person has not seen your answer, because they added something at the same moment. Answer all of it \
-    anew.";
-const BROKE_OFF: &str = "Your reply broke off here. The steps above have run. Send only what is left. If your next reply \
-    begins with the same steps again, they are passed over.";

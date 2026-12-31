@@ -5,6 +5,7 @@ use super::sight::{mark, mark_all, place};
 use super::spot::{Spot, state};
 use crate::action::{Action, Dial, Direction, Keys};
 use crate::address::Address;
+use crate::folder::Folder;
 use crate::screen::{Look, Target, Window};
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
@@ -15,6 +16,7 @@ pub(super) enum Deed {
     OpenApp(String),
     CloseApp(String),
     OpenUrl(String),
+    OpenFolder(Folder),
     FocusWindow {
         app: String,
         title: String,
@@ -58,6 +60,7 @@ impl Deed {
             Action::OpenApp(name) => Deed::OpenApp(name.clone()),
             Action::CloseApp(name) => Deed::CloseApp(name.clone()),
             Action::OpenUrl(address) => Deed::OpenUrl(address.as_str().into()),
+            Action::OpenFolder(folder) => Deed::OpenFolder(*folder),
             Action::FocusWindow(_) => {
                 let window = window?;
                 the_only_window(look, &window.app.name, &window.title)?;
@@ -138,6 +141,7 @@ impl Deed {
             Deed::OpenApp(name) => Action::OpenApp(name.clone()),
             Deed::CloseApp(name) => Action::CloseApp(name.clone()),
             Deed::OpenUrl(address) => Action::OpenUrl(Address::read(address)?.ok()?),
+            Deed::OpenFolder(folder) => Action::OpenFolder(*folder),
             Deed::FocusWindow { app, title } => {
                 Action::FocusWindow(the_only_window(look, app, title)?.id)
             }
@@ -196,6 +200,7 @@ impl Deed {
             self,
             Deed::OpenApp(_)
                 | Deed::OpenUrl(_)
+                | Deed::OpenFolder(_)
                 | Deed::FocusWindow { .. }
                 | Deed::Adjust(_)
                 | Deed::WaitFor { .. }
@@ -218,7 +223,7 @@ pub(super) fn aim(action: &Action, target: &Target) -> u64 {
     match action {
         // They do not reach into the window that happens to be in front.
         Action::OpenUrl(_) | Action::Adjust(_) | Action::WaitFor(..) => return 0,
-        Action::OpenApp(_) => return app,
+        Action::OpenApp(_) | Action::OpenFolder(_) => return app,
         Action::FocusWindow(_) => return mark_all([app, which]),
         _ => {}
     }

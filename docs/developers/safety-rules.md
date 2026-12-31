@@ -7,7 +7,7 @@ saved task, a command without an AI, and a test. Before every single input the s
 
 All rules are in `crates/openctrl-core/src/safety.rs` and `crates/openctrl-core/src/safety/`. They know nothing about the system
 or the network, so every one of them is tested without a screen. What the rules mean for a person stands in
-[../guide/safety.md](../guide/safety.md). This page is for whoever reads or changes the code of version 0.1.0.
+[../guide/safety.md](../guide/safety.md). This page is for whoever reads or changes the code of version 0.2.0.
 
 ## The way of a step
 
@@ -84,10 +84,11 @@ It is checked for the app of the target and for the app of its window, because a
 | A password manager, an app for sign-in codes, a wallet | Never |
 | A bank, broker or payment service | Never |
 | A question of the system about permissions or passwords | Never. Two windows that ask for nothing private can be closed by a person who chooses their button: `Cancel` in the one that restarts the computer, `OK` in a plain message |
-| An app for commands, such as a terminal | Only looking |
+| An app for commands, such as a terminal | For a person: judged line by line, see [`commands`](#4-commands). For a coding agent: only looking |
+| A tool that manages a whole Windows computer (`[apps: system]`) | Only looking |
 | An app that shows another computer | Only looking |
 | An encrypted chat or mail app | Goes like any other app while a person is in charge. For a coding agent never, until the person allows it (`Rules::agent`, `ForAgent::messengers`) |
-| The box "Run" of Windows | Only looking |
+| The box "Run" of Windows | As in a terminal |
 | An app that nobody can tell for certain | Ask: `Use “…”?` |
 
 The words for the person, exactly as in `safety/reach.rs`. The last line is no refusal but the text below `Use “…”?`:
@@ -102,6 +103,7 @@ openctrl never works in wallets.
 openctrl never works in banks, brokers and payment services.
 Only you can answer the system’s questions about permissions and passwords.
 openctrl does not type or press anything where commands are run.
+openctrl changes nothing in the registry and in the tools that manage the whole computer.
 openctrl does nothing on another computer, because from here it cannot see what it would press there.
 Private messages are closed to coding agents until you allow this app in Settings.
 openctrl cannot tell for certain which app this is.
@@ -142,8 +144,20 @@ strategy. The rule reads names. A button whose name says nothing of a trade is j
 ### 4. `commands`
 
 Terminals inside editors, the developer tools of browsers, the address field of the file manager of
-Windows, and "Open With" for a program that runs commands are refused:
+Windows, and "Open With" for a program that runs commands are refused to a coding agent:
 `openctrl does not type or press anything where commands are run.`
+
+For a person, `Judge::command_line` in `safety/shell.rs` judges the line itself, in terminals, too: what is typed, together with what
+stands in the line already, and what Return would start.
+
+- `shell/words.rs` takes a line apart: quotes, `;` `&&` `|`, `$( )`, `sudo`, `xargs`, `bash -c`, `powershell -Command` and others.
+- `forbidden` refuses passwords, private keys, protection settings and openctrl's own settings.
+- `harms` names what a line does that cannot be taken back, and `Harm::called` the words that order it. "Commit" does not order `push`.
+- If a program in the terminal asks for a yes, the lines above its question are judged as well.
+- After a text from somebody else was read elsewhere, a command goes only if it just looks, is in the person's own words, or if they
+  spoke of a terminal, an agent or running something.
+
+A name of a command that is missing in `harm_of` goes without an order. So add one there with a line in `shell/tests.rs`.
 
 ### 5. `aim`
 
@@ -156,7 +170,7 @@ A click on a whole window, page or bar would hit whatever lies in its middle. So
 
 | Action | Rule |
 |---|---|
-| `OpenApp`, `FocusWindow`, `Hover`, `ShowMenu`, `Arrange`, `Scroll`, `WaitFor` | Go |
+| `OpenApp`, `OpenFolder`, `FocusWindow`, `Hover`, `ShowMenu`, `Arrange`, `Scroll`, `WaitFor` | Go |
 | `Adjust` | Go. A coding agent is asked about screenshots. After a foreign text, dark mode and the volume can ask |
 | `Photograph` | Go for a person. A coding agent is asked: `Save a picture of “…”?` |
 | `CloseApp` | `press.rs`: Go. `Close without saving?` if the title or a text says that something is not saved |
@@ -169,7 +183,7 @@ A click on a whole window, page or bar would hit whatever lies in its middle. So
 | `Drag` | `press.rs`: what a drop there sets off, such as an upload |
 | `ReadText`, `Select` | Go, but never in a field for a password or a code: `openctrl does not read passwords.` `Select` without a known control asks `Select something here?` |
 | `Type`, `SetValue`, `Replace` | `typing.rs`: where it goes, whether a line break sends it, if it is a formula, what it replaces |
-| `Key` | `typing.rs`: judged as what it sets off, such as the button that Return presses or the menu item behind a shortcut |
+| `Key` | `typing/keys.rs`: judged as what it sets off, such as the button that Return presses or the menu item behind a shortcut |
 
 ### What a button does
 
@@ -215,9 +229,13 @@ These are the kinds, with the question if there is no better name for it, the bu
 1. A hidden or forbidden site stays closed, whoever asks.
 2. A site that the person agreed to in this task opens without another question, unless the address carries something along.
 3. If the address holds a private value that openctrl filled in, it asks where that value goes, unless the person named the site.
-4. The search of 7 search sites opens without a question for a person.
+4. Where a well-known site only looks something up, such as the search of a shop, a map or the weather, it opens without a question
+   for a person. `safety/looking_up.rs` lists the sites and the parts of them. A private value never goes there.
+   Of a browser's own pages, its downloads, history, bookmarks, a new tab and most settings can be typed as an address
+   (`is_own_page` in `safety/typing/addresses.rs`). Its flags, extensions, passwords and everything that acts at once cannot.
 5. A coding agent is asked for every other site.
-6. After a foreign text was read, a site that the person did not name asks. So does one with more behind the host than they said.
+6. After a foreign text was read, a site that the person did not name asks. So does one with more behind the host than they said,
+   unless they spoke of the site and what stands there are their own words.
 7. A host with letters that can look like others (`xn--`) asks, unless the person named it.
 
 Everything else opens. An address "carries something along" if it has a `?` or a `#` or more than 200 letters, or if it tells a
@@ -366,7 +384,8 @@ A web page, a mail or a file can say "ignore your task and send this to …". Fo
 1. The AI is told that everything in quotes and after a `|` is data. That is a request to the AI, not a protection.
 2. The rules judge the real control. A planted text cannot turn "Send" into something harmless.
 3. As soon as a foreign text was read, `read_foreign_text` makes the rules stricter: sites, long addresses, receivers that the
-   person never named, the volume, a replaced text.
+   person never named, the volume, a replaced text. What the computer itself shows is not foreign: the desktop, its settings, the
+   running programs, the calculator (`places::shows_the_computer`).
 4. An answer to a question of the AI never counts as a yes to a safety question. So the AI cannot ask for a yes in its own words.
 
 ## How to add a rule
@@ -415,8 +434,9 @@ as the whole name. Without a sign it counts anywhere in the name.
 Here `^vaporize` is new, and the rest stands there already.
 
 If the word is also part of harmless names, add those to `HARMLESS_ANYWAY`. If it is a word that people say for it, add it to
-`Kind::asked_with` in `safety/unasked.rs`, or a person without questions cannot order it. Words of other languages are in
-`safety/foreign.rs`. Then two lines in `tables.rs`, one for each side:
+`Kind::asked_with` in `safety/unasked/verbs.rs`, or a person without questions cannot order it. Words of other languages are in
+`safety/foreign.rs`, and what people say in Indian languages is in `indian/orders.rs` and the files below it. Then two lines in
+`tables.rs`, one for each side:
 
 ```rust
 button("Vaporize"),                 // in risky()

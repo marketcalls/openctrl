@@ -2,6 +2,11 @@
 //! itself what came of it. The program is this test program once more. It has everything of openctrl but the bar, with a pretend
 //! app and written replies in the place of the screen and the AI. What only a real screen can show stands in
 //! docs/benchmarks/README.md.
+#![allow(
+    clippy::panic,
+    clippy::unwrap_used,
+    reason = "a test ends when something is missing"
+)]
 
 use super::tests::{Folder, Quick};
 use super::{Event, engine, forget_tasks};

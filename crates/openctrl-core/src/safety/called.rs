@@ -43,16 +43,9 @@ const PRETENDS: &str = "\
 impl Told {
     /// Whether the request says to go to this site, by its name alone. Good for opening it, and for nothing more.
     pub(super) fn calls_site(&self, host: &str) -> bool {
-        // Many sites have a page of their own for phones.
-        let mut before = ["www.", "m."].iter();
-        let host = before.find_map(|it| host.strip_prefix(it)).unwrap_or(host);
-        let Some((name, ending)) = host.split_once('.') else {
+        let Some((name, ending)) = known_by(host) else {
             return false;
         };
-        let plain = name.len() > 2 && name.bytes().all(|it| it.is_ascii_alphanumeric());
-        if !plain || !is_in(ENDINGS, ending) || is_in(ORDINARY, name) {
-            return false;
-        }
         self.wants(|text| {
             let words = pieces(text);
             (0..words.len()).any(|at| {
@@ -60,6 +53,15 @@ impl Told {
                 after.is_some_and(|rest| begins_with(rest, name, ending))
             })
         })
+    }
+
+    /// Whether the name of this site stands anywhere in the request: "search Example for shoes". In many languages nothing in
+    /// front of the name says what it is.
+    pub(super) fn mentions_site(&self, host: &str) -> bool {
+        const SHORTEST: usize = 5;
+        let name = known_by(host).map(|(name, _)| name);
+        let name = name.filter(|name| name.len() >= SHORTEST);
+        name.is_some_and(|name| self.wants(|text| pieces(text).iter().any(|word| word == name)))
     }
 
     /// Whether the request calls this app by the last word of its name, or by its name in two words: "in Word", "in text edit".
@@ -110,6 +112,16 @@ impl Told {
                 is_in(WHAT, &key) && (1..=MOST).contains(&words) && value.split(' ').all(is_said)
             })
     }
+}
+
+/// The name by which people call this site, and its ending. Nothing if the name is an ordinary word or the ending a rare one.
+fn known_by(host: &str) -> Option<(&str, &str)> {
+    // Many sites have a page of their own for phones.
+    let mut before = ["www.", "m."].iter();
+    let host = before.find_map(|it| host.strip_prefix(it)).unwrap_or(host);
+    let (name, ending) = host.split_once('.')?;
+    let plain = name.len() > 2 && name.bytes().all(|it| it.is_ascii_alphanumeric());
+    (plain && is_in(ENDINGS, ending) && !is_in(ORDINARY, name)).then_some((name, ending))
 }
 
 /// The first page of a site, which many lead to by themselves: "/en/" or "/index.html".

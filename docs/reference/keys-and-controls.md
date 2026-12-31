@@ -49,7 +49,8 @@ wrong key could delete or send something, so openctrl does not guess.
 - To the control of the step. openctrl gives it the focus first and checks it again right before the key.
 - `return`, `tab` and `escape` also work if nothing has the focus, such as `escape` for an open menu.
 - If the control cannot have the focus: `“Save” cannot have the keyboard. “Message” has it. Name that one instead.`
-- `This keyboard does not have this key.` means that the layout in use has no such character. Use a menu or a button.
+- `This keyboard does not have this key.` means that the layout in use has no such character. Use a menu or a button. On a Mac some
+  layouts give a character only in shortcuts, and there it works.
 
 ### `key` or `type`
 
@@ -128,10 +129,10 @@ In the questions, the keys have the names of the system: `Control + Option + Shi
 
 | Keys | Why |
 |---|---|
-| In a browser: `f12`, `main+alt+` `i` `j` `c` `u` `k`, `main+shift+` `i` `j` `c` `k`, `shift+f5`, `shift+f7` | They open the console: `openctrl does not type or press anything where commands are run.` |
-| In a code editor: ``other+` `` | It opens the terminal |
-| On Windows: `other+r` | It opens the window that runs commands |
-| Everything in a terminal | The same reason |
+| In a browser: `f12`, `main+alt+` `i` `j` `c` `u` `k`, `main+shift+` `i` `j` `c` `k`, `shift+f5`, `shift+f7` | For a coding agent only. They open the console: `openctrl does not type or press anything where commands are run.` |
+| In a code editor: ``other+` `` | For a coding agent only. It opens the terminal |
+| On Windows: `other+r` | For a coding agent only. It opens the window that runs commands |
+| Everything in a terminal | For a coding agent only, the same reason. For a person: [Terminals](../guide/safety.md#terminals) |
 | `main+c`, `main+x` in a password field | `openctrl does not read passwords.` |
 | On a chart: a single capital letter, such as `shift+b` | `On a chart, a capital letter alone can place an order. …` |
 

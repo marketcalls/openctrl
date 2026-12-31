@@ -418,17 +418,21 @@ Rules live in `core` and judge the real control found on screen, never the model
   - system security and permission dialogs, and the security, privacy, password and account pages of system settings. Two windows
     of a Mac are no such question, so the person can say "click cancel" to the one that restarts the computer by itself after a
     minute, and "click OK" to one that only says something
-  - in 0.1, any input in terminals (also those inside editors), script editors and developer consoles: no typing, keys, paste,
-    menus, drops or presses
+  - for a coding agent, any input in terminals (also those inside editors), script editors and developer consoles: no typing, keys,
+    paste, menus, drops or presses. For the person they are open since 0.2.0, without a question: the owner
+    decided that on 2026-12-31. What a command deletes, publishes, ends or loads and runs has to be in the request, see
+    [terminal.md](../plans/terminal.md)
+  - reading passwords and private keys with a command, switching off protection, changing openctrl itself, and the tools that
+    manage a whole Windows computer
   - addresses that are not http or https, whether opened or typed into a browser, except a fixed list of system settings pages
     built into openctrl
   - anything in bank, investment, payment and crypto apps or sites, and in apps and sites the user hides. If one is in front, the
     task pauses and says why
   - trading on sites and in apps for charts: whatever buys, sells or changes an order, and whatever belongs to a broker, also if
     the person asks for it. Looking, drawing, indicators and scripts work there
-- **Off for coding agents until allowed:** encrypted mail and messaging apps. The user can allow each one in Settings. For the user
-  they are open like any other app, without a question: the owner decided that on 2026-12-31. With the questions switched on, sending
-  there always asks. Without them, only what the user ordered goes out.
+- **Off for coding agents until allowed:** encrypted mail and messaging apps. The user can allow each one in Settings. For the
+  user they are open like any other app, without a question: the owner decided that on 2026-12-31. With the questions switched on,
+  sending there always asks. Without them, only what the user ordered goes out.
 - **Always ask:** pay, buy, delete, erase, empty, discard, replace or overwrite a file, uninstall, share or publish, sign out,
   lock, sleep, restart, shut down, force an app to quit, close with unsaved changes. Also when the button only says "OK" and the
   dialog is about one of these.
@@ -464,7 +468,7 @@ Rules live in `core` and judge the real control found on screen, never the model
   as well. Everything else takes a yes only with a number that is new for every question and stands nowhere but there, so that no
   video in the room can say it. After two wrong numbers, and for whatever a coding agent wants, only a hand can say yes. Other words
   end the question, go to the task, and are never a yes to that step.
-- **Without questions,** which is how openctrl begins since the version after 0.1.0. The owner decided that on 2026-12-31, and
+- **Without questions,** which is how openctrl begins since 0.2.0. The owner decided that on 2026-12-31, and
   more protection may come later. A person can switch the questions on in Settings. Without them, their own words are the yes to
   everything that they ask for, also if openctrl heard them wrong. Nothing on the screen can order more than they did: what sends,
   deletes, pays, shares or signs something that their request does not name is left out, and openctrl says so and how to order it.
@@ -522,7 +526,8 @@ Rules live in `core` and judge the real control found on screen, never the model
   - Names lead to no other place: no `..`, nothing hidden, no links, no names of devices. Kinds that start something when they are
     opened, or that make an editor run something, are refused, and no file may be run.
   - openctrl runs none of it. It only opens the folder in the code editor, or in the file manager if there is none, and a page
-    in the browser. If a program needs a terminal, the AI says what to type there. A page does run in the browser.
+    in the browser. If a program needs a terminal, the AI starts it there, where the person sees it. A page does run in the
+    browser.
   - A file that the AI has not read, or that has changed since, is not written over. Neither is a project that was there before.
   - Only a request of the person writes. After a text from somebody else was read, they must have asked for something to be made
     or named the project, or the task was writing in it already. Then a page opens only without an address of a site that they did

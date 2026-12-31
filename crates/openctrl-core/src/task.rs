@@ -12,6 +12,7 @@ mod picture;
 mod plain;
 mod read_on;
 mod replay;
+mod rounds;
 mod rules;
 mod run;
 mod same;
@@ -31,6 +32,8 @@ pub(crate) mod fake;
 #[cfg(test)]
 mod forms;
 #[cfg(test)]
+mod last_words;
+#[cfg(test)]
 mod mistaken;
 #[cfg(test)]
 mod patience;
@@ -48,6 +51,8 @@ mod slips;
 mod software;
 #[cfg(test)]
 pub(crate) mod stage;
+#[cfg(test)]
+mod terminal;
 #[cfg(test)]
 mod tests;
 
