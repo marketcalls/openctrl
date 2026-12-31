@@ -334,10 +334,15 @@ knows, and stays away from security, privacy, passwords and accounts."
 | Sound, Headphones, Notifications | Apps |
 | Keyboard, Mouse, Trackpad, Game Controllers, Printers & Scanners | Time & language |
 | Spotlight, Siri, Wi-Fi, AirDrop, Time Machine, CDs & DVDs | Network & internet, Gaming, Accessibility, Windows Update |
+| Bluetooth, Accessibility, Focus, Network, since the version after 0.1.0 | |
 
 - **macOS, closed on purpose:** Privacy & Security, Passwords, Touch ID, Lock Screen, Users & Groups, Internet Accounts, Apple
   Account, Family, Wallet & Apple Pay, Screen Time, Device Management, Sharing, Login Items & Extensions.
-- **macOS, closed because pages about privacy have the same name:** Accessibility, Bluetooth and Focus.
+- **macOS, two pages with one name:** Bluetooth, Accessibility and Focus also stand below Privacy & Security, where they say which
+  apps may use what. openctrl looks at the list on the left to tell them apart: the page itself is open, the one about privacy
+  stays closed. If it cannot read that list, both are closed.
+- **macOS, below the open pages:** what belongs to an open page is open, such as the notifications of one app. Below General and
+  Network only what the table names is open, so VPN, Firewall, Startup Disk and Transfer or Reset stay closed.
 - **Windows, closed:** accounts, privacy and security, and the whole old control panel.
 - **Windows, closed inside the open ones:** everything that openctrl does not know to be harmless. In "Network & internet" only
   Wi‑Fi and airplane mode are open. Closed are for example VPN, mobile hotspot, remote desktop, nearby sharing, phone link and the

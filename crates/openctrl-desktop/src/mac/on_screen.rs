@@ -19,6 +19,7 @@ use std::sync::OnceLock;
 use std::sync::mpsc::{Receiver, channel};
 
 mod files;
+mod settings;
 mod terminal;
 mod typing;
 

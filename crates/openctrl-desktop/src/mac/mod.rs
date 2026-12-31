@@ -27,6 +27,7 @@ mod pixels;
 mod pointer;
 mod read;
 mod selected;
+mod settings;
 pub(crate) mod system;
 mod text;
 mod wake;

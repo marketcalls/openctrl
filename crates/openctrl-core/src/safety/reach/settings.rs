@@ -46,16 +46,19 @@ impl Judge<'_> {
         };
         let goes_to = self.named_in_action();
         let closed = |name: &&str| match settings {
-            Settings::Mac => is_settings_page(&CLOSED_PAGES, name),
+            Settings::Mac => is_closed_on_a_mac(name),
             _ => is_closed_on_windows(name),
         };
         let leads_out = |name: &&str| match settings {
-            Settings::Mac => is_settings_page(&OPEN_PAGES, name),
+            // A row there is one of the list at the side. What the page about privacy offers are buttons.
+            Settings::Mac => {
+                is_settings_page(&OPEN_PAGES, name) || is_settings_page(&SHARED_NAMES, name)
+            }
             Settings::Windows => is_settings_page(&WINDOWS_CATEGORIES, name),
             Settings::ControlPanel => false,
         };
         let open = match settings {
-            Settings::Mac => is_settings_page(&OPEN_PAGES, title),
+            Settings::Mac => is_open_on_a_mac(title),
             Settings::Windows => is_open_on_windows(title),
             Settings::ControlPanel => false,
         };
@@ -92,6 +95,38 @@ impl Judge<'_> {
 fn is_settings_page(pages: &[&str], title: &str) -> bool {
     let title = names::read(title).words.join(" ");
     pages.contains(&title.as_str())
+}
+
+/// The title holds the way down, such as "System Settings > Privacy & Security > Bluetooth", if the list at the side of the window
+/// told it. Without that, a page with the name of one about privacy stays closed.
+fn is_open_on_a_mac(title: &str) -> bool {
+    let path = headings(title);
+    let [whole, category, pages @ ..] = path.as_slice() else {
+        return is_settings_page(&OPEN_PAGES, title);
+    };
+    let is_open = |page: &String| OPEN_PAGES.contains(&page.as_str());
+    let shares_its_name = SHARED_NAMES.contains(&category.as_str());
+    whole == "system settings"
+        && (is_open(category) || shares_its_name)
+        && match category.as_str() {
+            // Below these stand pages about starting programs, erasing the computer, and who gets in from outside.
+            "general" | "network" => pages.iter().all(is_open),
+            _ => !pages.iter().any(|page| is_closed_on_a_mac(page)),
+        }
+}
+
+fn is_closed_on_a_mac(name: &str) -> bool {
+    const ABOUT: [&str; 6] = [
+        "privacy",
+        "security",
+        "password",
+        "passwords",
+        "passcode",
+        "firewall",
+    ];
+    let words = names::read(name).words;
+    CLOSED_PAGES.contains(&words.join(" ").as_str())
+        || words.iter().any(|word| ABOUT.contains(&word.as_str()))
 }
 
 /// The title holds the headings of the window from the top down, such as "Settings > System > Display". The upper ones count as
@@ -152,8 +187,7 @@ fn headings(title: &str) -> Vec<String> {
         .collect()
 }
 
-/// As the system settings of macOS 26 name them. "Accessibility", "Bluetooth" and "Focus" are missing on purpose: pages about
-/// privacy have the same names.
+/// As the system settings of macOS 26 name them.
 const OPEN_PAGES: [&str; 32] = [
     "general",
     "appearance",
@@ -188,6 +222,9 @@ const OPEN_PAGES: [&str; 32] = [
     "headphones",
     "night shift",
 ];
+
+/// Harmless as well, but pages about privacy have the same names. "Network" is the name of a list of such pages.
+const SHARED_NAMES: [&str; 4] = ["accessibility", "bluetooth", "focus", "network"];
 
 const CLOSED_PAGES: [&str; 20] = [
     "privacy security",
@@ -476,6 +513,7 @@ mod tests {
     fn is_closed(case: &Case) -> bool {
         case.answer().starts_with("never")
     }
+
     #[test]
     fn harmless_pages_of_the_windows_settings_are_open() {
         for page in [
@@ -677,6 +715,78 @@ mod tests {
         ] {
             let case = button("Back").app("Explorer", "explorer.exe").titled(title);
             assert!(goes(&case), "{title}: {}", case.answer());
+        }
+    }
+
+    fn mac(case: Case, page: &str) -> Case {
+        case.app("System Settings", SETTINGS).titled(page)
+    }
+
+    /// The list at the side says where a page belongs. "Bluetooth" is also the name of a page about privacy.
+    #[test]
+    fn a_page_of_the_mac_settings_is_open_where_the_list_beside_it_says_so() {
+        for page in [
+            "System Settings > Bluetooth",
+            "System Settings > Bluetooth > Sam's Headphones",
+            "System Settings > Accessibility",
+            "System Settings > Accessibility > Display",
+            "System Settings > Focus",
+            "System Settings > Focus > Do Not Disturb",
+            "System Settings > Network",
+            "System Settings > Network > Wi\u{2011}Fi",
+            "System Settings > Notifications > Mail",
+            "System Settings > Sound",
+            "System Settings > General",
+            "System Settings > General > About",
+            "System Settings > General > Date & Time",
+        ] {
+            let case = mac(press(Role::Switch, "Show more"), page);
+            assert!(goes(&case), "{page}: {}", case.answer());
+        }
+    }
+
+    #[test]
+    fn a_private_or_unknown_page_of_the_mac_settings_is_closed() {
+        for page in [
+            "",
+            "System Settings",
+            "System Settings > Something new",
+            "System Settings > Privacy & Security",
+            "System Settings > Privacy & Security > Bluetooth",
+            "System Settings > Privacy & Security > Accessibility",
+            "System Settings > Privacy & Security > Focus",
+            "System Settings > Lock Screen",
+            "System Settings > Users & Groups",
+            "System Settings > General > Sharing",
+            "System Settings > General > Login Items & Extensions",
+            "System Settings > General > Transfer or Reset",
+            "System Settings > General > Something new",
+            "System Settings > Network > VPN",
+            "System Settings > Network > Firewall",
+            "System Settings > Network > Something new",
+            "System Settings > Notifications > Passwords",
+            "System Settings > Accessibility > Privacy & Security",
+            // Nobody knows whether these are about privacy.
+            "Bluetooth",
+            "Accessibility",
+            "Focus",
+            "Privacy & Security > Bluetooth",
+            "Notifications > Mail",
+        ] {
+            let case = mac(press(Role::Switch, "Show more"), page);
+            assert!(is_closed(&case), "{page}: {}", case.answer());
+        }
+        // The list at the side has rows. What stands on the page itself are buttons.
+        let private = "System Settings > Privacy & Security";
+        for name in ["Bluetooth", "Accessibility", "Sound"] {
+            let row = mac(press(Role::Row, name), private);
+            assert!(goes(&row), "{name}: {}", row.answer());
+            let entry = mac(press(Role::Button, name), private);
+            assert!(is_closed(&entry), "{name}: {}", entry.answer());
+        }
+        for name in ["Privacy & Security", "Passwords", "Users & Groups"] {
+            let row = mac(press(Role::Row, name), "System Settings > Sound");
+            assert!(is_closed(&row), "{name}: {}", row.answer());
         }
     }
 

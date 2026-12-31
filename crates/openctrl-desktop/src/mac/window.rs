@@ -4,6 +4,7 @@ use super::ax::{ANSWER, Element, Failed, Names, Value, is_late};
 use super::kind::{Part, kind};
 use super::page;
 use super::read::{Limits, Reading, place, read};
+use super::settings;
 use super::system::{Listed, app_of, apps, program, running, windows};
 use super::tree::{Node, above, takes_text};
 use super::wake::shows_pages_late;
@@ -71,10 +72,14 @@ impl Windows {
         let (role, subrole, mut title) = (text(), text(), text());
         let modal = take().and_then(Value::flag) == Some(true);
         let place = place(take(), take());
-        if title.is_empty() && role == "AXSheet" {
-            // It hangs on a window, and that is what the person knows it by.
-            let parent = take().and_then(Value::one);
-            title = parent.and_then(|it| it.text("AXTitle")).unwrap_or_default();
+        // It hangs on a window, and that is what the person knows it by.
+        let behind = take().and_then(Value::one);
+        let behind = behind.filter(|_| title.is_empty() && role == "AXSheet");
+        if let Some(window) = &behind {
+            title = window.text("AXTitle").unwrap_or_default();
+        }
+        if app.id == settings::APP {
+            title = settings::way_down(behind.as_ref().unwrap_or(window), &title);
         }
         let owner = window.pid().filter(|pid| *pid != app.pid);
         Ok(Window {
