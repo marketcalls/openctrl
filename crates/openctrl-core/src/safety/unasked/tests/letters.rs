@@ -37,7 +37,7 @@ fn whoever_is_in_to_can_be_taken_out() {
 fn somebody_is_taken_out_of_a_group() {
     let group = |name: &str| {
         let app = "net.whatsapp.WhatsApp";
-        button(name).app("Chat", app).allowed(app)
+        button(name).app("Chat", app)
     };
     for (is_right, name, words) in [
         (true, "Remove from group", "take Ravi out of the group"),

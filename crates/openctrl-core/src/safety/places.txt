@@ -68,6 +68,10 @@ com.todesktop.230313mzl4w4u92 com.exafunction.windsurf
 [apps: launchers]
 com.apple.spotlight com.raycast.macos com.runningwithcrayons.alfred at.obdev.launchbar
 
+# Who writes there writes to an AI and not to a person.
+[apps: assistants]
+com.openai.chat ai.perplexity
+
 [apps: messengers]
 com.apple.mobilesms net.whatsapp.whatsapp org.whispersystems.signal-desktop ru.keepcoder.telegram org.telegram.desktop
 com.tdesktop.telegram ch.protonmail.desktop de.tutao.tutanota threema-consumer-web com.wearezeta.zclient.mac im.riot.app
@@ -85,6 +89,10 @@ authy.com auth.ente.com auth.ente.io
 [sites: messengers]
 web.whatsapp.com web.telegram.org web.threema.com web.threema.ch app.wire.com app.element.io messages.google.com
 mail.proton.me app.tuta.com mail.tutanota.com messenger.com
+
+[sites: assistants]
+chatgpt.com chat.openai.com claude.ai gemini.google.com aistudio.google.com notebooklm.google.com notebook.google.com
+copilot.microsoft.com copilot.com perplexity.ai chat.deepseek.com chat.mistral.ai grok.com chat.qwen.ai kimi.com meta.ai poe.com duck.ai chat.z.ai manus.im
 
 [sites: remote]
 remotedesktop.google.com windows.cloud.microsoft client.wvd.microsoft.com

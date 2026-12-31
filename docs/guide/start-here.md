@@ -87,14 +87,15 @@ under Safety in the settings, but you cannot take one of these away:
 - terminals and other places where commands are run. It may open and read them, and quit one after asking you,
 - the windows in which the system asks for a password or a permission.
 
-Encrypted mail and messaging apps are closed as well, until you allow each one. All rules and the exact limits are in
-[Safety](safety.md).
+Mail and messaging apps are open to you like any other app. In version 0.1.0 the encrypted ones ask once. All rules and the exact
+limits are in [Safety](safety.md).
 
 ## Before you begin: three things to know
 
 1. **It can make mistakes.** Start with things that you can undo. Pressing Esc twice stops it, and moving the mouse pauses it.
-2. **It asks before it pays, deletes or sends something that it wrote itself.** You can switch these questions off. Then your
-   words are the yes, also if it heard you wrong.
+2. **It does what you say without asking again,** also if it heard you wrong. What you did not ask for is left out. If you want a
+   question before it pays, deletes or sends something, switch that on in the settings, on the page "Safety". In version 0.1.0 it
+   is on at first.
 3. **What it sees goes to the AI that you chose.** Keys, tokens, ID and card numbers that openctrl recognizes are masked first.
    See [Privacy](privacy.md).
 

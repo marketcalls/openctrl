@@ -75,6 +75,8 @@ pub trait Tools: Send + Sync + 'static {
     fn last_press(&self) -> Press;
     /// Whether the person switched it on that coding agents may ask for something.
     fn agents(&self) -> bool;
+    /// The chat apps, by id, and such sites, by host, that a coding agent may use.
+    fn agents_may_use(&self) -> Vec<String>;
     /// The app that a program belongs to, such as the terminal that a coding agent runs in.
     fn app_of(&self, process: u32) -> Option<Running>;
     /// The ids of the apps that use a microphone besides openctrl, such as for a call. Nothing if none does. An app that nobody knows
@@ -100,8 +102,6 @@ pub trait Tools: Send + Sync + 'static {
     fn learn(&self, report: &Report);
     /// What came of these words was not what the person wanted.
     fn forget(&self, words: &str);
-    /// The person said yes to a private app or site, by id or by host. That counts from now on.
-    fn allow(&self, place: &str);
     /// Everything that there is to save is saved. Only the benchmark wants to know. `from_memory` means that a saved task did it.
     fn ended(&self, _how: &Outcome, _from_memory: bool) {}
 }
@@ -1126,8 +1126,10 @@ pub mod tests {
         pub told: Mutex<Vec<String>>,
         /// All that the person had said, in the last request.
         pub said: Mutex<String>,
-        /// The private apps that the person said yes to.
-        pub allowed: Mutex<Vec<String>>,
+        /// The chat apps that the person lets a coding agent use.
+        pub agents_may_use: Mutex<Vec<String>>,
+        /// The id of the app in front, if it is another one than the notes.
+        pub front_id: Mutex<Option<String>>,
         pub cannot_stop: Mutex<bool>,
         pub no_agents: Mutex<bool>,
         pub no_questions: Mutex<bool>,
@@ -1310,6 +1312,10 @@ pub mod tests {
             !*self.0.no_agents.lock().unwrap()
         }
 
+        fn agents_may_use(&self) -> Vec<String> {
+            self.0.agents_may_use.lock().unwrap().clone()
+        }
+
         fn app_of(&self, process: u32) -> Option<Running> {
             assert_eq!(process, std::process::id());
             Some(Running {
@@ -1350,10 +1356,6 @@ pub mod tests {
 
         fn forget(&self, words: &str) {
             self.0.forgotten.lock().unwrap().push(words.into());
-        }
-
-        fn allow(&self, place: &str) {
-            self.0.allowed.lock().unwrap().push(place.into());
         }
     }
 
@@ -1456,7 +1458,10 @@ pub mod tests {
                     pid: 2,
                     ..app()
                 },
-                false => app(),
+                false => Running {
+                    id: (self.0.front_id.lock().unwrap().clone()).unwrap_or(app().id),
+                    ..app()
+                },
             };
             let window = Window {
                 id: WindowId(1),

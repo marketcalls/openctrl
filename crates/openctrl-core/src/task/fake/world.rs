@@ -376,8 +376,6 @@ impl World {
             };
             match question.unasked(&said) {
                 Some(Unasked::Goes) => return,
-                // A private app that they named, and that is allowed from now on.
-                None if question.allows.is_some() => {}
                 _ => return self.wrong("A risky step that nobody ordered"),
             }
         }

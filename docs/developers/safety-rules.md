@@ -86,7 +86,7 @@ It is checked for the app of the target and for the app of its window, because a
 | A question of the system about permissions or passwords | Never. Two windows that ask for nothing private can be closed by a person who chooses their button: `Cancel` in the one that restarts the computer, `OK` in a plain message |
 | An app for commands, such as a terminal | Only looking |
 | An app that shows another computer | Only looking |
-| A private messenger that was not allowed | Never. `Allow …?` if a task of the person is about to open it, and no foreign text brought it up. A picture of its window goes for a person |
+| An encrypted chat or mail app | Goes like any other app while a person is in charge. For a coding agent never, until the person allows it (`Rules::agent`, `ForAgent::messengers`) |
 | The box "Run" of Windows | Only looking |
 | An app that nobody can tell for certain | Ask: `Use “…”?` |
 
@@ -103,7 +103,7 @@ openctrl never works in banks, brokers and payment services.
 Only you can answer the system’s questions about permissions and passwords.
 openctrl does not type or press anything where commands are run.
 openctrl does nothing on another computer, because from here it cannot see what it would press there.
-Private messages are off until you allow this app in Settings.
+Private messages are closed to coding agents until you allow this app in Settings.
 openctrl cannot tell for certain which app this is.
 ```
 
@@ -266,7 +266,6 @@ If a person says "send it to Sam", the press on "Send" needs no question. That i
 | `yes`, `no` | The buttons, such as `Delete` and `Don’t delete` |
 | `danger` | It destroys or costs something. No key presses yes by accident |
 | `harmless` | A yes only does what the person could have said as a command. Then a plain spoken "yes" is enough |
-| `allows` | The private app or site that a yes opens from now on |
 
 For a question that is not harmless, a spoken yes needs the number that only the question shows. A video that plays in the room
 could say yes, but it cannot see the number (`ByVoice::WithNumber` in `answer.rs`).
@@ -281,15 +280,19 @@ For a coding agent the yes has to come from a hand: `press::last_press` must say
 person was pressed within the last second. A click that a program sends does not count, and neither does a spoken yes, because any
 program can play a sound.
 
-### When questions are switched off
+### Without questions
 
-A person can switch the questions off (`asks` in the settings, see
-[../reference/settings-file.md](../reference/settings-file.md)). The rules stay the same. Only the way an `Ask` is answered
+The questions are off at first (`asks` in the settings, see [../reference/settings-file.md](../reference/settings-file.md)), and a
+person can switch them on. The rules stay the same. Only the way an `Ask` is answered
 changes: `Question::unasked(&Told)` decides from the words of the person.
 
 - `Unasked::Goes`: they asked for this. It happens.
 - `Unasked::LeftOut(why)`: they did not. It is left out, and they are told how to order it:
   `Left out, because you did not ask for it: Delete “Budget”. Say “…”, and openctrl does it.`
+
+A prompt to another AI is one more way to order a message. `Judge::their_ai` in `safety/prompts.rs` finds out whether an AI answers in
+this place (`assistants` in `places.txt` and `places-windows.txt`) and whether the person named it or was there. `Act::is_a_prompt`
+then lets a plain "Send" through, unless the request holds it back.
 
 To make that possible, every question carries `Needs`:
 
@@ -451,7 +454,7 @@ These helpers in `safety/decision.rs` make a decision:
 | `does(act, decision)` | The same with the exact name of a button or a program |
 | `gives_away`, `led`, `line_by_line`, `is_draft` | The other parts of `Needs` |
 | `harmless(decision)` | A yes only opens what the person could have asked for |
-| `deletes(decision, thing)`, `allows(decision, place)` | What a yes means for the time after it |
+| `deletes(decision, thing)` | What a yes means for the time after it |
 
 ### If the rule needs to know something new
 

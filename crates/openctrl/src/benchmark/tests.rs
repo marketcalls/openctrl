@@ -41,10 +41,6 @@ impl System for Quick {
 
     fn not_understood(&self) {}
 
-    fn private(&self, _: &App) -> Option<String> {
-        None
-    }
-
     fn plays(&self) -> bool {
         false
     }

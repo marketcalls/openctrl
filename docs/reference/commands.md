@@ -653,8 +653,8 @@ For 60 seconds after `type`, with the caret still there, the next **spoken** sen
 
 | Setting "Ask before paying, deleting and sending" | What happens with the next sentence |
 |---|---|
-| On (as it comes) | openctrl asks: "Write it", "Do it" or "Neither" |
-| Off | It is written, unless it sounds like an order |
+| On | openctrl asks: "Write it", "Do it" or "Neither" |
+| Off (as it comes) | It is written, unless it sounds like an order |
 
 It sounds like an order if, after "please", "now", "then", "and", "ok", "okay", "so", "also" or "hey", it begins with:
 

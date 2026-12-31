@@ -181,6 +181,12 @@ quicklauncher.quickapplauncher_f5wsxveveg30j, samsungelectronicsco.ltd.samsungqu
 18910softikusworx.simplestartmenu_3gynsb9qeen6r, 23361blossom.verysearchtool_kdm7mxzqnyqzw
 4789zerobyte.anythingsearch_gvheqymwk6zrr
 
+[apps: assistants]
+# maker
+chatgpt.exe, perplexity.exe
+# store
+openai.chatgpt-desktop_2p2nqsd0c76g0
+
 [apps: messengers]
 # packages
 signal.exe, whatsapp.exe, telegram.exe, ayugram.exe, 64gram.exe, kotatogram.exe, materialgram.exe, altus.exe, threema-web.exe

@@ -36,11 +36,11 @@ no API key.
 | `ais_before` | A list of [AIs](#an-ai) | `[]` | The ones before it, the last one first. Going back to one with "use NAME" in the bar or in the settings window takes its model from here. At most 8 are kept, one for each service | none |
 | `thinks` | null, `"little"`, `"more"`, `"much"`, `"very_much"`, `"most"` | `null` | How long the AI thinks. `null` means that openctrl decides | Your AI, Effort |
 | `daily_limit` | null, or a whole number of cents from 0 to 4294967295 | `500` | openctrl asks before a day costs more. `500` is $5.00. `null` means no limit | Your AI, Daily limit |
-| `asks` | true or false | `true` | Whether openctrl asks before it pays, deletes or sends | Safety, Ask before paying, deleting and sending |
+| `asks` | true or false | `false` (`true` in 0.1.0) | Whether openctrl asks before it pays, deletes or sends | Safety, Ask before paying, deleting and sending |
 | `hides_from_others` | true or false | `true` | Hides openctrl on a shared screen. It has an effect on Windows only | Privacy, Hide openctrl while you share your screen |
 | `agents` | true or false | `false` | Coding agents may work through openctrl | MCP, MCP server for coding agents |
 | `hidden` | A list of [apps and sites](#apps-and-sites) | `[]` | What openctrl stays out of, besides those that it always stays out of | Safety, Apps and Sites openctrl stays out of |
-| `messengers` | A list of [apps and sites](#apps-and-sites) | `[]` | Encrypted mail and messaging apps that openctrl may use | Safety, Encrypted mail and messaging apps |
+| `messengers` | A list of [apps and sites](#apps-and-sites) | `[]` | Encrypted mail and messaging apps that a coding agent may use. In 0.1.0 also the ones that openctrl itself may use | Safety, Encrypted mail and messaging apps |
 | `learn` | true or false | `true` | Saves tasks that worked, and does them again without the AI | Saved tasks, Do them again without the AI |
 | `check_for_updates` | true or false | `true` | Looks for a new version once a day | Updates, Check once a day |
 | `speech` | An object, see below | see below | How you speak to openctrl | Speech |

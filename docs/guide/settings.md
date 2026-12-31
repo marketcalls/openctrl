@@ -45,9 +45,9 @@ there.
 | | Microphone | Like the system | `speech.microphone` |
 | | Sites you say often | none | `speech.sites` |
 | Saved tasks | Do them again without the AI | on | `learn` |
-| Safety | Ask before paying, deleting and sending | on | `asks` |
+| Safety | Ask before paying, deleting and sending | off | `asks` |
 | | Apps and sites openctrl stays out of | none added | `hidden` |
-| | Encrypted mail and messaging apps | none allowed | `messengers` |
+| | Encrypted mail and messaging apps, for coding agents | none allowed | `messengers` |
 | Privacy | Hide openctrl while you share your screen (Windows) | on | `hides_from_others` |
 | Updates | Check once a day | on | `check_for_updates` |
 
@@ -387,7 +387,9 @@ If there is none: "Nothing is saved yet. Only tasks that are the same every time
 
 What openctrl never does, whatever you set here: [Safety](safety.md).
 
-### Ask before paying, deleting and sending (switch, on at first)
+### Ask before paying, deleting and sending (switch, off at first)
+
+In version 0.1.0 it is on at first. An update leaves it as it is.
 
 | | |
 |---|---|
@@ -409,13 +411,13 @@ openctrl does not open, read or work in such an app.
 
 ### Encrypted mail and messaging apps
 
-"Off until you allow one. Sending there always asks." The button "Allow one" leads to a page with two lists, "Apps" (those on this
-computer) and "Websites" (11 sites), with a switch for each. All are off at first.
+"openctrl uses them for you like any other app. Coding agents may use none." There is nothing to switch on for yourself.
 
-- With the questions on: "What you allow here can be read and used, and sending still always asks."
-- With the questions off: "What you allow here can be read and used. openctrl sends there what you ask for, without a question."
+The button "Allow one" is about coding agents that use openctrl over MCP. It leads to a page with two lists, "Apps" (those on this
+computer) and "Websites" (11 sites), with a switch for each. All are off at first: "What you ask for works in all of them. A coding
+agent that uses openctrl over MCP can read and use only what you allow here, and it still asks before it sends."
 
-You also land on this list if you say yes when openctrl asks whether it may use such an app.
+In version 0.1.0 the list counts for you, too, and openctrl asks before it uses such an app for the first time.
 
 ## Privacy
 

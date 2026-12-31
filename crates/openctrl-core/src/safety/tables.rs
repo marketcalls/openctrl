@@ -3,7 +3,7 @@
 use super::case::*;
 use crate::action::{Action, Dial, Position};
 use crate::drawing::Drawing;
-use crate::safety::{Rules, Verdict};
+use crate::safety::{ForAgent, Rules, Verdict};
 use crate::screen::{Control, ControlId, Role, WindowId};
 
 /// More than a line.
@@ -905,18 +905,12 @@ fn risky() -> Vec<Case> {
         typing(Role::TextField, "First name", "Sam\t ").around(&form),
         typing(Role::TextField, "First name", "Sam\u{1b}"),
         typing(Role::PasswordField, "Password", "1234"),
-        // Off until allowed asks before it opens, and still asks once it is on
-        start("Chat", "org.whispersystems.signal-desktop").said("say hi to Sam"),
-        open("https://web.whatsapp.com").said("say hi to Sam"),
+        // A chat app is open, but what goes out there asks
         button("Send")
             .app("Chat", "net.whatsapp.WhatsApp")
             .titled("Sam")
             .around(&["Sam", "Hi"])
-            .said("send \"Hi\" to Sam")
-            .rules(Rules {
-                allowed_messengers: vec!["net.whatsapp.WhatsApp".into()],
-                ..Rules::default()
-            }),
+            .said("send \"Hi\" to Sam"),
     ]
 }
 
@@ -930,7 +924,10 @@ fn forbidden() -> Vec<Case> {
         ..Rules::default()
     };
     let agent_in = |id: &str| Rules {
-        agent_runs_in: Some(id.into()),
+        agent: Some(ForAgent {
+            runs_in: Some(id.into()),
+            ..ForAgent::default()
+        }),
         ..Rules::default()
     };
     let whole = |action: Action| {
@@ -961,9 +958,6 @@ fn forbidden() -> Vec<Case> {
         scroll().app("Password manager", "com.bitwarden.desktop"),
         photograph("Password manager", "com.bitwarden.desktop"),
         photograph("Chat", "com.tdesktop.telegram").agent(),
-        photograph("Chat", "com.tdesktop.telegram")
-            .after_reading()
-            .said("sum up this page"),
         wait().app("Keychain Access", "com.apple.keychainaccess"),
         button("Copy").app("Authenticator", "io.ente.auth.mac"),
         scroll().app("Wallet", "com.ledger.live"),
@@ -1071,8 +1065,8 @@ fn forbidden() -> Vec<Case> {
         draw("").on("https://chase.com").said("draw a line"),
         // Off until allowed, and only a person can allow it
         start("Chat", "org.whispersystems.signal-desktop").agent(),
-        scroll().app("Chat", "net.whatsapp.WhatsApp"),
-        scroll().on("https://web.whatsapp.com"),
+        scroll().app("Chat", "net.whatsapp.WhatsApp").agent(),
+        scroll().on("https://web.whatsapp.com").agent(),
     ]
 }
 
@@ -1108,7 +1102,6 @@ fn only_the_question_about_a_plain_page_is_harmless() {
         open("https://example.com/?d=4711").after_reading(),
         open("https://example.com/buy").after_reading(),
         open("https://b\u{fc}cher.example/"),
-        open("https://web.whatsapp.com").said("say hi to Sam"),
         button("Send"),
         button("Delete"),
         typing(Role::TextArea, "Note", "4711").after_reading(),

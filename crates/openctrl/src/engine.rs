@@ -13,7 +13,6 @@ use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use openctrl_core::action::Dial;
 use openctrl_core::answer::ByVoice;
 use openctrl_core::local::{self, Local};
-use openctrl_core::safety::messenger_site;
 use openctrl_core::screen::{InFront, Signal, Trouble};
 use openctrl_core::short::{Short, goes_on_playing};
 use openctrl_core::task::{Earlier, End};
@@ -43,8 +42,6 @@ pub trait System: Send + Sync + 'static {
     fn open_address(&self, address: &Address, then: Then);
     /// The person said something that is no command here. Perhaps they speak another language now, and nobody has noticed.
     fn not_understood(&self);
-    /// Its id, if openctrl stays out of this app until the person allows it. Takes a moment.
-    fn private(&self, app: &App) -> Option<String>;
     /// Whether the computer plays sound right now. Takes a moment.
     fn plays(&self) -> bool;
     /// The names of the AIs that the person has used.
@@ -596,7 +593,6 @@ impl<S: System> Engine for LocalEngine<S> {
                 match apps.into_iter().nth(choice) {
                     Some(app) => {
                         drop(task);
-                        stays_allowed(&self.system, &self.worker, &app);
                         open_app(&self.system, &self.worker, &self.task, number, &app);
                     }
                     None => {
@@ -799,8 +795,7 @@ impl Worker {
             let next = task.next.iter().map(|next| next.wish.words.clone());
             job.comes_before(next.collect());
             task.now = Now::Working(buttons);
-            let tools = self.tools.clone();
-            face.keeps_a_yes(move |place| tools.allow(place))
+            face
         };
         let (worker, task) = (self.clone(), task.clone());
         std::thread::spawn(move || {
@@ -1252,22 +1247,15 @@ fn start<S: System>(
 ) {
     let browser = browser.clone().filter(|_| asks_for_the_browser(wish, apps));
     // A translation can name something that they never said.
-    let is_named = wish.translated_from.is_none();
     let meaning = browser.map_or_else(|| meant(wish, apps), Meaning::Open);
     if lock(task).early.has_opened(&meaning) {
         return is_there(task, number, &meaning);
     }
     let scene = match meaning {
         Meaning::Open(app) => {
-            if is_named {
-                stays_allowed(system, worker, &app);
-            }
             return open_app(system, worker, task, number, &app);
         }
         Meaning::Visit(address) => {
-            if is_named && let Some(site) = messenger_site(address.host()) {
-                may_be_used(worker, move || Some(site.into()));
-            }
             return open(worker, task, number, address.host(), |then| {
                 system.open_address(&address, then);
             });
@@ -1374,24 +1362,6 @@ fn ask(task: &Mutex<Task>, number: u64, text: &str, mut apps: Vec<App>) {
 
 /// More would no longer be quicker than typing one more word.
 const MOST_CHOICES: usize = 5;
-
-/// Whoever wants no questions says yes to a private app or site by opening it. Otherwise it would open, and openctrl would refuse
-/// everything that they ask for there.
-fn may_be_used(worker: &Worker, place: impl FnOnce() -> Option<String> + Send + 'static) {
-    let tools = worker.tools.clone();
-    std::thread::spawn(move || {
-        if !tools.asks()
-            && let Some(place) = place()
-        {
-            tools.allow(&place);
-        }
-    });
-}
-
-fn stays_allowed<S: System>(system: &Arc<S>, worker: &Worker, app: &App) {
-    let (system, app) = (system.clone(), app.clone());
-    may_be_used(worker, move || system.private(&app));
-}
 
 fn open_app<S: System>(
     system: &Arc<S>,
@@ -1524,8 +1494,6 @@ pub mod tests {
         /// The threads on which somebody asked for the browser.
         asked_on: Mutex<Vec<std::thread::ThreadId>>,
         pub not_understood: Mutex<usize>,
-        /// Every app is this private one.
-        private: Option<String>,
         plays: Mutex<bool>,
     }
 
@@ -1539,10 +1507,6 @@ pub mod tests {
 
         fn used_ais(&self) -> Vec<String> {
             vec![USED.into()]
-        }
-
-        fn private(&self, _: &App) -> Option<String> {
-            self.private.clone()
         }
 
         fn installed(&self) -> Vec<App> {
@@ -1876,56 +1840,6 @@ pub mod tests {
         desk.then("click new note");
         desk.next();
         assert_eq!(pressed(&tools), 1);
-    }
-
-    /// Otherwise it would open, and everything that they say after that would be refused there.
-    #[test]
-    fn a_private_app_that_they_open_by_its_name_stays_allowed() {
-        let allowed = |words: &[&str], asks: bool| {
-            let tools = FakeTools::default();
-            *tools.0.no_questions.lock().unwrap() = !asks;
-            let private = Some("com.example.letters".into());
-            let system = FakeSystem {
-                private,
-                ..FakeSystem::default()
-            };
-            let engine = LocalEngine::new(system, tools.clone());
-            engine.apps.wait();
-            let (show, scenes) = Show::new();
-            engine.submit(&words[0].into(), show);
-            if words.len() > 1 {
-                engine.press(Action::Choose(0));
-            }
-            eventually(|| engine.system.opened.lock().unwrap().len() == 1);
-            std::thread::sleep(Duration::from_millis(30));
-            drop(scenes);
-            tools.0.allowed.lock().unwrap().clone()
-        };
-        const APP: &str = "com.example.letters";
-        assert_eq!(allowed(&["open calculator"], false), [APP]);
-        assert_eq!(allowed(&["open studio", "the first one"], false), [APP]);
-        let site = openctrl_core::safety::messenger_sites()[0];
-        assert_eq!(allowed(&[&format!("open {site}")], false), [site]);
-        assert!(allowed(&["open example.com"], false).is_empty());
-        // They said something else, and only its translation names the app.
-        let tools = FakeTools::default();
-        *tools.0.no_questions.lock().unwrap() = true;
-        let private = Some(APP.to_string());
-        let system = FakeSystem {
-            private,
-            ..FakeSystem::default()
-        };
-        let engine = LocalEngine::new(system, tools.clone());
-        engine.apps.wait();
-        let (show, _scenes) = Show::new();
-        let wish = Wish::spoken("கணக்கு", Some("open calculator"));
-        engine.submit(&wish.translated_from(Some("Tamil".into())), show);
-        eventually(|| engine.system.opened.lock().unwrap().len() == 1);
-        std::thread::sleep(Duration::from_millis(30));
-        assert!(tools.0.allowed.lock().unwrap().is_empty());
-        // Whoever wants questions is asked there.
-        assert!(allowed(&["open calculator"], true).is_empty());
-        assert!(allowed(&[&format!("open {site}")], true).is_empty());
     }
 
     /// Its window can take a moment to come up, and the next words are for that one.

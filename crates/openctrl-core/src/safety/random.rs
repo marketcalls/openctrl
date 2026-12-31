@@ -2,7 +2,7 @@
 
 use super::case::*;
 use super::names::is_invisible;
-use super::{Rules, Told, Verdict};
+use super::{ForAgent, Rules, Told, Verdict};
 use crate::action::{Action, Direction};
 use crate::address::Address;
 use crate::screen::{Control, ControlId, Role, Unreadable, WindowId};
@@ -423,7 +423,10 @@ fn some_places_are_closed_whatever_happens_there() {
             _ => {
                 let id = Some("com.apple.Notes".to_owned());
                 case = case.app("Notes", "com.apple.Notes").rules(Rules {
-                    agent_runs_in: id,
+                    agent: Some(ForAgent {
+                        runs_in: id,
+                        ..ForAgent::default()
+                    }),
                     ..Rules::default()
                 })
             }
@@ -605,8 +608,10 @@ fn more_doubt_never_makes_it_easier() {
             case.clone().language(None),
             case.clone().rules(Rules {
                 hidden: vec!["com.example.other".into()],
-                agent_runs_in: Some("com.example.shell".into()),
-                ..Rules::default()
+                agent: Some(ForAgent {
+                    runs_in: Some("com.example.shell".into()),
+                    ..ForAgent::default()
+                }),
             }),
         ];
         for doubt in doubts {

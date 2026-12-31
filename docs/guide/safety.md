@@ -1,8 +1,9 @@
 # Safety
 
-**The short answer:** press Esc twice and openctrl stops at once. Move the mouse and it pauses. It asks before it pays, deletes, or
-sends something it wrote. It never works in password managers, wallets, banks, terminals and the security pages of your system, also
-if you ask it to. Private chat apps stay closed until you allow each one.
+**The short answer:** press Esc twice and openctrl stops at once. Move the mouse and it pauses. It does what you say
+without asking again, and leaves out what you did not ask for. If you want a question before it pays, deletes or sends something,
+switch that on. It never works in password managers, wallets, banks, terminals and the security pages of your system, also if you
+ask it to. Your chats are open to you, and closed to coding agents until you allow them.
 
 These rules are part of openctrl, not of the AI. They look at the real button on the screen, and not at what the AI says about it.
 They count for everybody who wants something done: you, your AI, a saved task or a coding agent.
@@ -81,7 +82,7 @@ A few things are allowed in these places, because they only look or lead out:
   order.
 - **The window of a Mac that restarts it after a minute:** if you say "click Cancel" yourself, openctrl does it. The same for "OK"
   under a mere message.
-- **Screenshots** that you ask for: also of a private chat app, but not of a password manager or an app that you hid. A picture of
+- **Screenshots** that you ask for, but not of a password manager or an app that you hid. A picture of
   the whole screen shows whatever is on it. No AI gets these pictures.
 
 "Where commands are run" means: terminals, script editors, the Run window of Windows, consoles for developers in browsers, terminals
@@ -92,7 +93,8 @@ opens in the browser: [Whole jobs](whole-jobs.md).
 
 ## What it asks
 
-With the questions on, which they are at first, openctrl asks before these. **Red** means that the yes button is red and has no key.
+This is for whoever switched the questions on. They are off at first, except in version 0.1.0. openctrl then asks before these.
+**Red** means that the yes button is red and has no key.
 
 | What | Such as | Button for yes | Red |
 |---|---|---|---|
@@ -130,7 +132,7 @@ the yes button takes that name.
 | "Press “{name}”?" | "openctrl only understands English for certain." The window is in another language |
 | "Press {keys}?" | "openctrl does not know what these keys do here." |
 | "Use “{app}”?" | "openctrl cannot tell for certain which app this is." |
-| "Allow {app}?" | A private app, see [below](#private-chat-apps-and-mail) |
+| "Allow {app}?" | Only in version 0.1.0: a private app, see [below](#private-chat-apps-and-mail) |
 | "Type into a password field?" | |
 | "Type this formula?" | A formula in a sheet that can fetch or send something. The yes button is red |
 | "Press Return?" | In a field with several lines: "In a chat, this sends the text." Or openctrl cannot tell what Return does there |
@@ -198,7 +200,8 @@ answer never counts as a yes to a step that needs one.
 
 ## Without questions
 
-The switch is in the settings, on the page "Safety": "Ask before paying, deleting and sending". Off means: "openctrl does what you
+This is how openctrl works at first. The switch is in the settings, on the page "Safety": "Ask before paying, deleting and sending".
+Off means: "openctrl does what you
 say at once, also if it heard you wrong. What you did not ask for is left out. Coding agents still have to ask."
 
 Then **your words are the yes.** If you say "delete the old draft", it is deleted without a question. What you did not ask for is
@@ -224,8 +227,9 @@ left out, and the card tells you why and what to say:
 | "10 messages went out already" | "go on with the conversation" |
 | "it says {sum} and you did not name that sum" | "offer" and the sum |
 
-A private app or site that you did not name stays closed: "Left out, because {name} is private and you did not name it. Say it once
-more and add “with {name}”."
+**Prompts for another AI** need no order of their own. If you say "draw a logo using" and the name of an AI, openctrl writes the
+prompt there and sends it. The same goes if you were on its page when you spoke. "Write a prompt, but don't send it" leaves it in the
+field.
 
 Two more are for your protection:
 
@@ -238,7 +242,7 @@ mouse, the limit for a day, and the questions to coding agents. If a file with t
 unless you asked to replace it.
 
 **What gets riskier:** if openctrl hears you wrong, it does the wrong thing at once. If the AI misunderstands you, nobody looks
-before it is sent. So leave the questions on until you know how well it works for you.
+before it is sent. If that worries you, switch the questions on until you know how well it works for you.
 
 ## Apps and sites that stay closed
 
@@ -252,7 +256,7 @@ before it is sent. So leave the questions on until you know how well it works fo
 | Remote control of other computers | A list of apps and sites |
 | Terminals and script editors | A list of apps, and the names of fields and windows |
 | Charts | A list. Open, but without trading |
-| Private chat and mail | A list. Closed until you allow one |
+| Encrypted chat and mail | A list. Open to you, and closed to a coding agent until you allow one |
 
 The lists name more than 170 apps for the Mac, more than 480 programs for Windows and more than 600 websites. Anyone can read them:
 
@@ -278,21 +282,15 @@ openctrl does that, add the bank yourself.
 
 ### Private chat apps and mail
 
-Encrypted messengers and mail stay closed at first. On a Mac that includes Messages, and on Windows the messages of a connected
-phone. "Private messages are off until you allow this app in Settings."
+openctrl opens, reads and uses them for you like any other app, without asking. What is on the screen there goes to the AI that you
+chose, as in every other app. If you do not want that for one of them, [hide it](#adding-your-own).
 
-There are two ways to allow one:
-
-- **When you first need it.** You say "tell Sam in the chat app that I am late", and openctrl asks "Allow {app}?": "openctrl can
-  then read what is open there, and your AI gets to see it. It still asks before every message. You can take this back in Settings."
-- **In the settings.** "Safety", "Encrypted mail and messaging apps", "Allow one".
-
-Then this counts:
-
-- **With questions,** sending there always asks, also if it is exactly your text.
-- **Without questions,** naming the app allows it, and it stays allowed. openctrl then sends there what you ask for.
-- If only a text that openctrl read brought the app up, it stays closed. A coding agent cannot have it opened either.
-- To take it back, switch it off in the same list.
+- **It sends there what you asked for.** What you did not ask for is left out, also if a text on the screen asks for it.
+- **With the questions switched on,** sending there always asks, also if it is exactly your text.
+- **A coding agent** that uses openctrl over MCP gets none of them until you allow it: "Safety", "Encrypted mail and messaging apps",
+  "Allow one". It hears: "Private messages are closed to coding agents until you allow this app in Settings." On a Mac the list
+  includes Messages, and on Windows the messages of a connected phone.
+- **In version 0.1.0** openctrl asks "Allow {app}?" the first time. With the questions off, it is enough to name the app.
 
 ### The settings of your system
 

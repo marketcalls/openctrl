@@ -453,7 +453,6 @@ impl Run<'_, '_> {
             let key = agreed.as_ref();
             let key = key.and_then(|(_, target)| key_there(action, target));
             self.memory.told.agreed_keys.extend(key);
-            let allows = agreed.as_ref().and_then(|(yes, _)| yes.allows.clone());
             if let Action::OpenUrl(address) = action {
                 self.memory.told.opens(address, agreed.is_some());
             }
@@ -466,8 +465,7 @@ impl Run<'_, '_> {
                 self.memory.told.agreed_to_delete = deletes;
             }
             // That yes counts from now on, so a saved task needs none of its own.
-            let asked = (agreed.is_some() || was_a_question) && allows.is_none();
-            self.memory.told.allowed.extend(allows);
+            let asked = agreed.is_some() || was_a_question;
             let harmless = !commits_late(action) || only_shows(action, approved.target());
             let memory = &mut self.memory;
             let here = place_of(&approved.target().app, approved.target().window.as_ref());
@@ -727,7 +725,6 @@ impl Run<'_, '_> {
             nobody_said.agreed_sites = told.agreed_sites.clone();
             nobody_said.agreed_keys = told.agreed_keys.clone();
             nobody_said.around_a_sheet = told.around_a_sheet;
-            nobody_said.allowed = told.allowed.clone();
             nobody_said.agreed_to_delete = told.agreed_to_delete.clone();
             nobody_said.canvas = told.canvas();
             nobody_said.painted = told.painted.clone();

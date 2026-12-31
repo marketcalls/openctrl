@@ -1,6 +1,6 @@
 //! Where an action would land: which app, which website, which page of the settings, and whether commands are run there.
 
-use super::decision::{Decision, allows, ask, never, of_kind};
+use super::decision::{Decision, ask, never, of_kind};
 use super::judge::{Judge, says};
 use super::meaning::{self, Kind, Meaning};
 use super::names::{self, Name, shown};
@@ -27,7 +27,7 @@ impl Judge<'_> {
         let window = self.target.window.as_ref().map(|window| &window.app);
         let mut decision = Decision::Go;
         for app in [Some(&self.target.app), window].into_iter().flatten() {
-            decision = decision.and(|| self.app_with(&app.id, &app.name));
+            decision = decision.and(|| self.app_with(&app.id));
         }
         decision.and(|| self.run_window()).and(|| self.known_app())
     }
@@ -43,13 +43,14 @@ impl Judge<'_> {
         }
     }
 
-    fn app_with(&self, id: &str, name: &str) -> Decision {
+    fn app_with(&self, id: &str) -> Decision {
         // Also openctrl.dev and whatever else begins with it.
         if id.trim().to_lowercase().starts_with(OWN) {
             return never("openctrl does not touch its own windows.");
         }
-        let agent = self.rules.agent_runs_in.as_deref();
-        if agent.is_some_and(|agent| places::is_app(id, agent)) {
+        let agent = self.rules.agent.as_ref();
+        let its_own = agent.and_then(|agent| agent.runs_in.as_deref());
+        if its_own.is_some_and(|its_own| places::is_app(id, its_own)) {
             return never(
                 "The app that your coding agent runs in is off limits, so that it cannot approve itself.",
             );
@@ -78,11 +79,7 @@ impl Judge<'_> {
                 Action::EndApp(_) => Decision::Go,
                 _ => refused(place),
             },
-            Some(Place::Messengers) if self.allowed().any(|it| places::is_app(id, it)) => {
-                Decision::Go
-            }
-            Some(Place::Messengers) if self.may_photograph(name) => Decision::Go,
-            Some(Place::Messengers) if self.may_ask_for(name) => ask_to_allow(name, id),
+            Some(Place::Messengers) if self.may_use(|it| places::is_app(id, it)) => Decision::Go,
             Some(Place::Security) if self.only_closes_it(id) => Decision::Go,
             place => refused(place),
         }
@@ -122,30 +119,10 @@ impl Judge<'_> {
             }
     }
 
-    /// In the settings, or a moment ago.
-    fn allowed(&self) -> impl Iterator<Item = &String> {
-        let settings = self.rules.allowed_messengers.iter();
-        settings.chain(&self.told.allowed)
-    }
-
-    /// Whether the person gets to decide now about a private app or site. Only when a task of theirs is about to open it. A text
-    /// that was read on the way must not bring it up, and a coding agent has nobody to ask here.
-    fn may_ask_for(&self, name: &str) -> bool {
-        let opens = matches!(self.action, Action::OpenApp(_) | Action::OpenUrl(_));
-        opens && self.told.words.is_some() && !self.is_planted(name)
-    }
-
-    /// Whether something else than the person may have brought this app or site up. "chat" is "Chat", because nobody says a
-    /// capital letter aloud.
-    fn is_planted(&self, name: &str) -> bool {
-        let is_named = self.told.has_words(name) || self.told.names(name);
-        self.told.read_foreign_text && !is_named
-    }
-
-    /// The person gets a file, and no AI sees it. A text that was read on the way must not bring it up.
-    fn may_photograph(&self, name: &str) -> bool {
-        let takes = matches!(self.action, Action::Photograph(..));
-        takes && self.told.words.is_some() && !self.is_planted(name)
+    /// Chats belong to the person, so whatever they ask for may open and read them. A coding agent needs their yes first.
+    fn may_use(&self, is_there: impl Fn(&str) -> bool) -> bool {
+        let agent = self.rules.agent.as_ref();
+        agent.is_none_or(|agent| agent.messengers.iter().any(|it| is_there(it)))
     }
 
     /// An app that the system knows no id of may be anything.
@@ -254,16 +231,7 @@ impl Judge<'_> {
             return never("You hid this website from openctrl.");
         }
         match places::site(host) {
-            Some(Place::Messengers) if self.allowed().any(|it| places::is_site(host, it)) => {
-                Decision::Go
-            }
-            Some(Place::Messengers) if self.may_ask_for(host) => {
-                // As the settings list it, so that it can be taken back there.
-                places::messenger_site(host).map_or_else(
-                    || refused(Some(Place::Messengers)),
-                    |it| ask_to_allow(it, it),
-                )
-            }
+            Some(Place::Messengers) if self.may_use(|it| places::is_site(host, it)) => Decision::Go,
             place => refused(place),
         }
     }
@@ -567,18 +535,6 @@ impl Judge<'_> {
 }
 
 /// Why nothing happens there.
-fn ask_to_allow(name: &str, place: &str) -> Decision {
-    let question = ask(
-        format!("Allow {}?", shown(name, 40)),
-        "openctrl can then read what is open there, and your AI gets to see it. It still asks before every message. You can \
-         take this back in Settings."
-            .into(),
-        "Allow",
-        false,
-    );
-    allows(question, place)
-}
-
 fn refused(place: Option<Place>) -> Decision {
     let why = match place {
         Some(Place::Passwords) => "openctrl never works in password managers.",
@@ -592,8 +548,12 @@ fn refused(place: Option<Place>) -> Decision {
         Some(Place::Remote) => {
             "openctrl does nothing on another computer, because from here it cannot see what it would press there."
         }
-        Some(Place::Messengers) => "Private messages are off until you allow this app in Settings.",
-        Some(Place::Charts | Place::Editors | Place::Launchers) | None => return Decision::Go,
+        Some(Place::Messengers) => {
+            "Private messages are closed to coding agents until you allow this app in Settings."
+        }
+        Some(Place::Charts | Place::Editors | Place::Launchers | Place::Assistants) | None => {
+            return Decision::Go;
+        }
     };
     never(why)
 }

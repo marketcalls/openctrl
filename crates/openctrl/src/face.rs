@@ -36,13 +36,9 @@ pub struct Face {
     away: Duration,
     /// Tells who pressed last, if only a person may say yes.
     who: Option<Box<dyn Fn() -> Press + Send>>,
-    /// Keeps a yes to a private app or site.
-    keep: Option<Keep>,
     /// Off for a person whose words are the yes to everything that they asked for.
     asks: bool,
 }
-
-type Keep = Box<dyn Fn(&str) + Send>;
 
 /// The side of the bar.
 #[derive(Clone)]
@@ -114,7 +110,6 @@ pub fn face(show: Show, signal: &Signal, patience: Duration) -> (Face, Buttons) 
         patience,
         away: AWAY,
         who: None,
-        keep: None,
         asks: true,
     };
     (face, buttons)
@@ -294,11 +289,6 @@ impl Face {
         self
     }
 
-    pub fn keeps_a_yes(mut self, keep: impl Fn(&str) + Send + 'static) -> Face {
-        self.keep = Some(Box::new(keep));
-        self
-    }
-
     fn ask(&mut self, mut question: Asked, signal: &Signal) -> Option<Answer> {
         let about = question.about.clone();
         loop {
@@ -399,15 +389,6 @@ impl Person for Face {
     }
 
     fn allows(&mut self, question: &Question, again: bool, signal: &Signal) -> Consent {
-        // They named the private app or site themselves, or the rules would not have asked.
-        if let Some(place) = &question.allows
-            && self.wants_no_questions()
-        {
-            if let Some(keep) = &self.keep {
-                keep(place);
-            }
-            return Consent::Yes;
-        }
         let about = &question.about;
         let about = match (again, about.is_empty()) {
             (false, _) => about.clone(),
@@ -437,12 +418,7 @@ impl Person for Face {
             is_a_yes: true,
         };
         match self.ask(asked, signal) {
-            Some(Answer::Choice(0)) => {
-                if let (Some(place), Some(keep)) = (&question.allows, &self.keep) {
-                    keep(place);
-                }
-                Consent::Yes
-            }
+            Some(Answer::Choice(0)) => Consent::Yes,
             Some(Answer::Wish) => Consent::Instead,
             None if signal.check().is_ok() => Consent::NoAnswer,
             _ => Consent::No,
@@ -570,69 +546,13 @@ mod tests {
         assert!(desk.buttons.finishes());
     }
 
+    /// Whatever a coding agent wants still needs a person.
     #[test]
-    fn a_yes_to_a_private_app_is_kept_and_a_no_is_not() {
-        let app = Running {
-            name: "Letters".into(),
-            id: "com.tdesktop.telegram".into(),
-            pid: 1,
-        };
-        let target = Target {
-            app,
-            ..Target::default()
-        };
-        let told = Told {
-            words: Some("open Letters".into()),
-            ..Told::default()
-        };
-        let open = action::Action::OpenApp("Letters".into());
-        for (answer, kept) in [(0, &["com.tdesktop.telegram"][..]), (1, &[])] {
-            let Verdict::Ask(question) = Rules::default().judge(&open, &target, &told) else {
-                panic!("no question")
-            };
-            let mut desk = Desk::new(PATIENCE);
-            desk.then(move |buttons, _| buttons.press(Action::Choose(answer)));
-            let signal = desk.signal.clone();
-            let said = Arc::<Mutex<Vec<String>>>::default();
-            let list = said.clone();
-            let keep = move |place: &str| list.lock().unwrap().push(place.into());
-            let mut face = desk.face.keeps_a_yes(keep);
-            let yes = face.allows(&question, false, &signal) == Consent::Yes;
-            assert_eq!(yes, answer == 0);
-            assert_eq!(*said.lock().unwrap(), kept);
-        }
-    }
-
-    /// They named it themselves, and wanted no questions. Whatever a coding agent wants still needs a person.
-    #[test]
-    fn a_private_app_opens_at_once_for_whoever_wants_no_questions() {
-        let app = Running {
-            name: "Letters".into(),
-            id: "com.tdesktop.telegram".into(),
-            pid: 1,
-        };
-        let target = Target {
-            app,
-            ..Target::default()
-        };
-        let told = Told {
-            words: Some("open Letters".into()),
-            ..Told::default()
-        };
-        let open = action::Action::OpenApp("Letters".into());
-        let Verdict::Ask(question) = Rules::default().judge(&open, &target, &told) else {
-            panic!("no question")
-        };
-        let desk = Desk::new(PATIENCE);
-        let said = Arc::<Mutex<Vec<String>>>::default();
-        let list = said.clone();
-        let keep = move |place: &str| list.lock().unwrap().push(place.into());
-        let mut face = desk.face.keeps_a_yes(keep);
+    fn only_a_person_can_do_without_questions() {
+        let mut face = Desk::new(PATIENCE).face;
         assert!(!face.wants_no_questions());
         face.asks(false);
         assert!(face.wants_no_questions());
-        assert_eq!(face.allows(&question, false, &desk.signal), Consent::Yes);
-        assert_eq!(*said.lock().unwrap(), ["com.tdesktop.telegram"]);
         let mut agents = face.only_from_a_person(|| Press::Person);
         agents.asks(false);
         assert!(!agents.wants_no_questions());

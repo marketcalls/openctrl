@@ -138,17 +138,6 @@ fn keep(
     Ok(())
 }
 
-/// The person said yes to a private app or site in the middle of a task. If it cannot be kept, they are asked again next time.
-pub fn allow(folder: &Path, place: &str) {
-    let Some(mut settings) = look(folder) else {
-        return;
-    };
-    if !settings.messengers.iter().any(|it| it == place) {
-        settings.messengers.push(place.into());
-        let _ = write(folder, &settings);
-    }
-}
-
 /// The person said that openctrl should use this AI from now on.
 pub fn think_with(folder: &Path, ai: AiChoice) -> io::Result<()> {
     let mut settings = look_closely(folder)?;
@@ -591,22 +580,6 @@ mod tests {
     }
 
     #[test]
-    fn a_yes_to_a_private_app_is_added_to_what_is_there() {
-        let folder = Folder::new("allow");
-        write(&folder.0, &dark()).unwrap();
-        for _ in 0..2 {
-            allow(&folder.0, "com.example.letters");
-        }
-        let (settings, _) = read(&folder.0);
-        assert_eq!(settings.messengers, ["com.example.letters"]);
-        assert_eq!(settings.hidden, dark().hidden);
-        // Nobody can tell what the person wanted, so nothing is written over it.
-        folder.put("{ half a fi");
-        allow(&folder.0, "com.example.letters");
-        assert_eq!(folder.file(FILE), "{ half a fi");
-    }
-
-    #[test]
     fn a_damaged_file_is_kept_and_the_person_hears_about_it() {
         let folder = Folder::new("damaged");
         folder.put("{ half a fi");
@@ -643,18 +616,13 @@ mod tests {
             assert!(why.contains("daily_limit"), "{why}");
             assert_eq!(folder.file(FILE), wrong);
         }
-        // A click in the window and a yes during a task count, and the old file stays beside the new one.
-        allow(&folder.0, "com.example.chat");
-        assert_eq!(folder.file(DAMAGED), wrong);
+        // A click in the window counts, and the old file stays beside the new one.
         let now = look(&folder.0).unwrap();
-        assert_eq!(now.messengers, ["com.example.chat"]);
         assert!(!now.asks);
-        let wrong = r#"{"appearance": 7}"#;
-        folder.put(wrong);
         keep(&folder.0, &now, &Cell::new(false), &LastAgent::default()).unwrap();
         assert_eq!(folder.file(DAMAGED), wrong);
         // What is in order leaves the last copy alone.
-        allow(&folder.0, "com.example.letters");
+        keep(&folder.0, &now, &Cell::new(false), &LastAgent::default()).unwrap();
         assert_eq!(folder.file(DAMAGED), wrong);
     }
 

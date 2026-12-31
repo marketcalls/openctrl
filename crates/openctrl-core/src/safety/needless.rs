@@ -940,9 +940,7 @@ fn letters_still_ask_everywhere_else_while_a_game_is_wanted() {
             .app("Mail", "com.apple.mail")
             .said("play chess")
             .around_a_sheet(),
-        in_the_game("e")
-            .on("https://web.whatsapp.com/")
-            .allowed("web.whatsapp.com"),
+        in_the_game("e").on("https://web.whatsapp.com/"),
         // Another app
         key("e", Role::List, "Files")
             .app("Files", "com.apple.finder")
@@ -994,7 +992,6 @@ fn a_yes_to_a_letter_holds_for_this_letter_in_this_place() {
             .agreed_to_key("mail.example.com", "e"),
         on_the_page("e")
             .on("https://web.whatsapp.com/")
-            .allowed("web.whatsapp.com")
             .agreed_to_key("web.whatsapp.com", "e"),
         // It is no yes to typing there, and none to a sign.
         agreed(typing(Role::TextArea, "Note", "w").on(CLUB)).after_reading(),
@@ -1118,10 +1115,7 @@ fn what_is_more_than_a_move_still_asks_in_a_game() {
     asks(card().map(|case| case.said("go on").played_in("example.com")));
     asks(card().map(|case| case.agent()));
     // A picture goes to the person whose name is there.
-    asks(card().map(|case| {
-        case.on("https://web.whatsapp.com/")
-            .allowed("web.whatsapp.com")
-    }));
+    asks(card().map(|case| case.on("https://web.whatsapp.com/")));
     asks(card().map(|case| case.on("https://mail.example.com/")));
     asks(card().map(|case| case.titled("Inbox (3)")));
 }

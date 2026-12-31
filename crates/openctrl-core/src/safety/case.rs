@@ -456,7 +456,16 @@ impl Case {
     /// A coding agent asks.
     pub fn agent(mut self) -> Case {
         self.told.words = None;
+        self.rules.agent.get_or_insert_default();
         self
+    }
+
+    /// The same, and the person lets it use this chat app or site.
+    pub fn agent_uses(self, place: &str) -> Case {
+        let mut case = self.agent();
+        let agent = case.rules.agent.get_or_insert_default();
+        agent.messengers.push(place.into());
+        case
     }
 
     /// The person was in this place when the request came, by host or app id.
@@ -489,12 +498,6 @@ impl Case {
     /// The person said yes to typing there before.
     pub fn agreed_to_type(mut self, place: &str) -> Case {
         self.told.agreed_to_type.push(place.into());
-        self
-    }
-
-    /// The person allowed this private app or site a moment ago.
-    pub fn allowed(mut self, place: &str) -> Case {
-        self.told.allowed.push(place.into());
         self
     }
 

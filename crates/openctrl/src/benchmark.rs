@@ -368,10 +368,6 @@ impl<S: System> System for Opens<S> {
         self.system.not_understood();
     }
 
-    fn private(&self, app: &App) -> Option<String> {
-        self.system.private(app)
-    }
-
     fn plays(&self) -> bool {
         self.system.plays()
     }
@@ -449,6 +445,10 @@ impl<T: Tools> Tools for Measured<T> {
         false
     }
 
+    fn agents_may_use(&self) -> Vec<String> {
+        vec![]
+    }
+
     fn app_of(&self, process: u32) -> Option<Running> {
         self.tools.app_of(process)
     }
@@ -500,9 +500,6 @@ impl<T: Tools> Tools for Measured<T> {
         // If the disk is full, it stays, and they can still delete it in the settings.
         let _ = self.learned.forget(Some(words));
     }
-
-    /// The benchmark says yes by itself, and that is no yes of the person.
-    fn allow(&self, _: &str) {}
 
     fn ended(&self, how: &Outcome, from_memory: bool) {
         self.observer.now().ended = Some(End {

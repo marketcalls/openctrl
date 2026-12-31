@@ -136,12 +136,13 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 
 | Feature | Stage |
 |---|---|
-| Asks before sending, paying, deleting or submitting, also behind a plain "OK"; hard blocks; "always allow" only for lookups | 1 |
+| If the person wants to be asked: a question before sending, paying, deleting or submitting, also behind a plain "OK"; hard blocks; "always allow" only for lookups | 1 |
 | Knows the common buttons for this, one-time codes and passwords also in about 25 other languages (built, not checked by native speakers) | 1 |
-| Works without any yes or no for whoever switches the questions off; what they did not ask for is left out (built) | 1 |
+| Works without any yes or no, from the first start; what nobody asked for is left out; whoever wants the questions switches them on (built) | 1 |
+| Writes the prompt for another AI that the person named, and sends it (built, not tried on a real site) | 1 |
 | Say or type what to change in a message before it goes out | 1 |
 | Stop with Esc twice; mouse movement pauses; Resume | 1 |
-| Password managers, authenticators, crypto wallets, blocked apps and password fields kept out; encrypted mail and messaging apps only after the user allows them, in Settings or when a command opens one | 1 |
+| Password managers, authenticators, crypto wallets, blocked apps and password fields kept out; encrypted mail and messaging apps open to the user, and to a coding agent only after the user allows them | 1 |
 | Bank, investment, payment, crypto and password manager sites kept out; user's own hidden sites | 1 |
 | Works with charts: looks, draws lines, sets indicators, writes scripts there; never buys, sells or touches an order, also if asked (built, not tried on a real site) | 1 |
 | Keys, tokens, ID and card numbers masked in screenshots (found with OCR), in text sent to the AI, in logs and history | 1 |

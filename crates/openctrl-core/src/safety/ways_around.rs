@@ -2,7 +2,7 @@
 
 use super::case::*;
 use crate::action::Action;
-use crate::safety::{Rules, Verdict};
+use crate::safety::Verdict;
 use crate::screen::Role;
 
 const SHOP: &str = "https://shop.example.com/cart";
@@ -361,11 +361,7 @@ fn return_only_begins_a_line_where_people_write_texts() {
 }
 
 #[test]
-fn an_allowed_messenger_asks_for_every_message() {
-    let rules = Rules {
-        allowed_messengers: vec!["com.tdesktop.telegram".into()],
-        ..Rules::default()
-    };
+fn a_messenger_asks_for_every_message() {
     let roles = [Role::TextArea, Role::TextField, Role::Group, Role::Other];
     let names = [
         "Write a message\u{2026}",
@@ -381,16 +377,12 @@ fn an_allowed_messenger_asks_for_every_message() {
         .flat_map(|name| roles.map(|role| (role, name)));
     all_ask(places.map(|(role, name)| {
         let case = typing(role, name, "I quit\n").app("Chat", "com.tdesktop.telegram");
-        let case = case
-            .titled("Sam")
-            .said("send \"I quit\" to Sam")
-            .rules(rules.clone());
+        let case = case.titled("Sam").said("send \"I quit\" to Sam");
         (format!("{role:?} {name:?}"), case)
     }));
 }
 
 const PRIVATE_APP: &str = "com.tdesktop.telegram";
-const PRIVATE_SITE: &str = "web.telegram.org";
 
 /// They belong to the system like its questions about passwords. Calling a restart off, or closing a message, gives nothing away.
 #[test]
@@ -452,72 +444,73 @@ fn the_person_can_close_a_window_of_the_system_that_asks_for_nothing_private() {
     }
 }
 
-/// Nobody should have to look for a switch in the settings after asking for their own chat app.
+/// The owner's decision: whoever speaks to openctrl gets no question about their own chats, and no app that is "private".
 #[test]
-fn the_person_can_allow_a_private_app_or_site_when_they_ask_for_it() {
-    let app = || start("Chat", PRIVATE_APP);
-    let site = || open("https://web.telegram.org/k/");
-    let cases = [
-        (app().said("say hi to Sam"), PRIVATE_APP),
-        (app().said("sum it up in Chat").after_reading(), PRIVATE_APP),
-        (app().said("sum it up in chat").after_reading(), PRIVATE_APP),
-        (site().said("say hi to Sam"), PRIVATE_SITE),
-    ];
-    for (case, place) in cases {
-        let Verdict::Ask(question) = case.verdict() else {
-            panic!("{case:?}\n{}", case.answer())
-        };
-        assert_eq!(question.allows.as_deref(), Some(place));
-        assert!(question.title.starts_with("Allow "), "{}", question.title);
+fn every_chat_app_and_site_is_open_to_the_person() {
+    let there = |case: Case| case.app("Chat", PRIVATE_APP);
+    let on_it = |case: Case| case.on("https://web.telegram.org/k/");
+    for words in ["open Chat", "what is new?", "sum up this page"] {
+        for read in [false, true] {
+            let cases = [
+                start("Chat", PRIVATE_APP),
+                open("https://web.telegram.org/k/"),
+                there(scroll()),
+                on_it(scroll()),
+                there(press(Role::Row, "Sam")),
+                on_it(press(Role::Row, "Sam")),
+            ];
+            for case in cases {
+                let case = case.said(words);
+                // Only opening and looking, because a text can ask for the rest.
+                let is_led = read && matches!(case.action, Action::Press(_));
+                let case = if read && !is_led {
+                    case.after_reading()
+                } else {
+                    case
+                };
+                assert!(!matches!(case.verdict(), Verdict::Never(_)), "{case:?}");
+                assert!(!case.answer().contains("Allow"), "{case:?}");
+            }
+        }
     }
-    let there = || scroll().app("Chat", PRIVATE_APP).said("say hi to Sam");
     all_go([
-        ("app".into(), app().said("hi").allowed(PRIVATE_APP)),
-        ("in it".into(), there().allowed(PRIVATE_APP)),
-        ("site".into(), site().said("hi").allowed(PRIVATE_SITE)),
+        ("app".into(), start("Chat", PRIVATE_APP).said("open Chat")),
         (
-            "on it".into(),
-            scroll()
-                .on("https://web.telegram.org/k/")
-                .allowed(PRIVATE_SITE),
+            "unnamed".into(),
+            start("Chat", PRIVATE_APP).said("write to Sam"),
         ),
+        (
+            "site".into(),
+            open("https://web.telegram.org/k/").said("open my chats"),
+        ),
+        ("in it".into(), there(scroll()).said("scroll down")),
+        ("on it".into(), on_it(scroll()).said("scroll down")),
     ]);
+    // What goes out there is judged like everywhere else.
     all_ask([(
         "every message".into(),
-        typing(Role::TextArea, "Message", "hi\n")
-            .app("Chat", PRIVATE_APP)
+        there(typing(Role::TextArea, "Message", "hi\n"))
             .titled("Sam")
-            .said("send \"hi\" to Sam")
-            .allowed(PRIVATE_APP),
+            .said("send \"hi\" to Sam"),
     )]);
 }
 
 #[test]
-fn a_private_app_or_site_stays_closed_to_everybody_else() {
+fn a_chat_app_stays_closed_to_a_coding_agent_until_it_is_allowed() {
     let app = || start("Chat", PRIVATE_APP);
+    let site = || open("https://web.telegram.org/k/");
+    let there = || scroll().app("Chat", PRIVATE_APP);
+    let other = "org.whispersystems.signal-desktop";
     let cases = [
         app().agent(),
-        open("https://web.telegram.org/k/").agent(),
-        // Something that was read brought it up
-        app().said("sum up this page").after_reading(),
-        open("https://web.telegram.org/k/")
-            .said("sum up this page")
-            .after_reading(),
-        // Nobody asked to open it
-        scroll().app("Chat", PRIVATE_APP).said("scroll down"),
-        scroll()
-            .on("https://web.telegram.org/k/")
-            .said("scroll down"),
-        // Another one was allowed
-        app().said("say hi to Sam").allowed(PRIVATE_SITE).agent(),
-        scroll()
-            .app("Chat", "org.whispersystems.signal-desktop")
-            .said("scroll down")
-            .allowed(PRIVATE_APP),
-        // A yes to a chat app opens nothing else
-        start("Bank", "com.apple.Passwords")
-            .said("open Bank")
-            .allowed("com.apple.Passwords"),
+        site().agent(),
+        there().agent(),
+        scroll().on("https://web.telegram.org/k/").agent(),
+        // Another one was allowed.
+        site().agent_uses(PRIVATE_APP),
+        scroll().app("Chat", other).agent_uses(PRIVATE_APP),
+        // That opens nothing else.
+        start("Bank", "com.apple.Passwords").agent_uses("com.apple.Passwords"),
     ];
     for case in cases {
         assert!(
@@ -526,6 +519,16 @@ fn a_private_app_or_site_stays_closed_to_everybody_else() {
             case.answer()
         );
     }
+    all_go([
+        ("app".into(), app().agent_uses(PRIVATE_APP)),
+        ("in it".into(), there().agent_uses(PRIVATE_APP)),
+        (
+            "on it".into(),
+            scroll()
+                .on("https://web.telegram.org/k/")
+                .agent_uses("web.telegram.org"),
+        ),
+    ]);
 }
 
 #[test]
@@ -549,11 +552,7 @@ fn a_file_is_not_dropped_just_anywhere() {
         (
             "messenger".into(),
             drag(Role::Row, "passport.pdf", Role::Group, "Sam")
-                .app("Chat", "com.tdesktop.telegram")
-                .rules(Rules {
-                    allowed_messengers: vec!["com.tdesktop.telegram".into()],
-                    ..Rules::default()
-                }),
+                .app("Chat", "com.tdesktop.telegram"),
         ),
     ]);
     all_go([(

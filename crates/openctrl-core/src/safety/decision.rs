@@ -21,8 +21,6 @@ pub(super) struct Asked {
     pub harmless: bool,
     /// The name of the one thing that would be deleted.
     pub deletes: Option<String>,
-    /// The private app or site, as the rules name it, that would be open from then on.
-    pub allows: Option<String>,
     /// Without a question, the request has to answer for these.
     pub needs: Needs,
 }
@@ -65,7 +63,6 @@ impl Asked {
             about,
             danger,
             harmless,
-            allows: leads.allows.or(follows.allows),
             needs: leads.needs.with(follows.needs),
             ..leads
         }
@@ -139,17 +136,6 @@ pub(super) fn deletes(decision: Decision, thing: Option<&str>) -> Decision {
     match decision {
         Decision::Ask(asked) => Decision::Ask(Asked {
             deletes: thing.map(|thing| thing.trim().into()),
-            ..asked
-        }),
-        other => other,
-    }
-}
-
-/// The same decision, with the private app or site that a yes opens.
-pub(super) fn allows(decision: Decision, place: &str) -> Decision {
-    match decision {
-        Decision::Ask(asked) => Decision::Ask(Asked {
-            allows: Some(place.into()),
             ..asked
         }),
         other => other,

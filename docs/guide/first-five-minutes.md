@@ -180,11 +180,14 @@ recognizes are covered first. See [Privacy](privacy.md).
 
 ## When it asks
 
-Before it pays, deletes, or sends something that you did not say word for word, openctrl asks. The question has buttons and says
-what will happen, such as "Send this to Sam?". Return takes the main button, and Esc means no.
+openctrl does what you say without asking again. It asks only if you switch that on: Settings, Safety, "Ask before paying, deleting
+and sending". In version 0.1.0 it is on at first, and you can switch it off there.
+
+With the questions on, openctrl asks before it pays, deletes, or sends something that you did not say word for word. The question has
+buttons and says what will happen, such as "Send this to Sam?". Return takes the main button, and Esc means no.
 
 By voice, say "yes" or "no". If the bar says "Say “yes 47”", say the number as well, so that a yes in a film does not count for you.
-To switch the questions off: Settings, Safety, "Ask before paying, deleting and sending". Read [Safety](safety.md) first.
+More about it: [Safety](safety.md).
 
 ## Where to go next
 

@@ -27,6 +27,8 @@ pub(super) enum Place {
     Launchers,
     /// Encrypted mail and messages
     Messengers,
+    /// An AI answers there, and no person
+    Assistants,
 }
 
 struct Lists {
@@ -89,6 +91,7 @@ fn named(section: &str) -> Place {
         "editors" => Place::Editors,
         "launchers" => Place::Launchers,
         "messengers" => Place::Messengers,
+        "assistants" => Place::Assistants,
         // Also the answer to a section with a typing mistake: the strictest one.
         _ => Place::Security,
     }
@@ -631,6 +634,7 @@ mod tests {
             Place::Editors,
             Place::Launchers,
             Place::Messengers,
+            Place::Assistants,
         ] {
             for apps in [&lists().apps, &lists().windows] {
                 assert!(apps.values().any(|&listed| listed == place), "{place:?}");

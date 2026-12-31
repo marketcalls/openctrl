@@ -1,7 +1,7 @@
 //! Goes through the rules for one action. Each rule looks for a reason to ask or to refuse, and the strictest one counts.
 
 use super::called::is_front_page;
-use super::decision::{Decision, ask, gives_away, harmless, never};
+use super::decision::{Decision, ask, gives_away, harmless, needs, never};
 use super::meaning::{self, Meaning};
 use super::names::{self, shown};
 use super::{Rules, Told};
@@ -24,7 +24,10 @@ impl Judge<'_> {
             .and(|| self.charts())
             .and(|| self.commands())
             .and(|| self.aim())
-            .and(|| self.effect())
+            .and(|| match self.their_ai() {
+                None => self.effect(),
+                ai => needs(self.effect(), |needs| needs.prompts = ai),
+            })
     }
 
     /// The name of a page says nothing about the button in its middle.

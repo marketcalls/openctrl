@@ -766,7 +766,6 @@ mod tests {
             text("Terminal", "com.apple.Terminal", "Shell"),
             text("Editor", "com.microsoft.VSCode", "Terminal 1, zsh"),
             text("Passwords", "com.apple.Passwords", "Notes"),
-            text("Messages", "com.apple.MobileSMS", "Message"),
             text("openctrl", "io.github.marketcalls.openctrl", "Ask"),
             (
                 text("Diary", "com.example.diary", "Today").0,
@@ -776,6 +775,20 @@ mod tests {
             page(Ok("https://my.westgate.bank/pay".into())),
             page(unreadable),
         ]
+    }
+
+    /// People speak most of all into their chats.
+    #[test]
+    fn a_chat_app_can_be_dictated_to() {
+        for id in ["com.apple.MobileSMS", "com.tdesktop.telegram"] {
+            let controls = vec![control(Role::TextArea, "Message", "")];
+            let mut screen = screen("Messages", id, "Sam", controls);
+            assert_eq!(forbidden(&mut screen, &Rules::default()), None, "{id}");
+            let field = field(&mut screen, &Rules::default()).unwrap();
+            let ending = write(&mut screen, field, "See you at five");
+            assert!(matches!(ending, Ending::Typed), "{id}: {ending:?}");
+            assert!(!screen.typed.is_empty(), "{id}");
+        }
     }
 
     #[test]

@@ -128,6 +128,11 @@ impl Tools for RealTools {
         self.settings().is_some_and(|settings| settings.agents)
     }
 
+    fn agents_may_use(&self) -> Vec<String> {
+        self.settings()
+            .map_or(vec![], |settings| settings.messengers)
+    }
+
     fn app_of(&self, process: u32) -> Option<Running> {
         apps::of_process(process)
     }
@@ -218,10 +223,6 @@ impl Tools for RealTools {
         // If the disk is full, it stays, and they can still delete it in the settings.
         let _ = self.learned.forget(Some(words));
     }
-
-    fn allow(&self, place: &str) {
-        home::allow(&self.folder, place);
-    }
 }
 
 /// How long the test event for the stop keys may take.
@@ -289,8 +290,7 @@ pub fn desktop(notes: &Path) -> Box<dyn Desktop> {
 pub fn rules(settings: Settings) -> Rules {
     Rules {
         hidden: settings.hidden,
-        allowed_messengers: settings.messengers,
-        agent_runs_in: None,
+        agent: None,
     }
 }
 
@@ -757,7 +757,7 @@ mod tests {
         assert_eq!((limits.per_day, limits.spent_today), (2.5, 0.75));
         let rules = rules(settings);
         assert_eq!(rules.hidden, ["com.example.diary"]);
-        assert_eq!(rules.allowed_messengers, ["com.example.chat"]);
+        assert!(rules.agent.is_none(), "chat apps are closed to a person");
         let unlimited = Settings {
             daily_limit: None,
             ..Settings::default()

@@ -75,7 +75,7 @@ fn letters() -> Pane {
     pane
 }
 
-fn asks_for_letters(words: &str, yes: &[bool]) -> Stage {
+fn asks_for_letters(words: &str, wants_no_questions: bool) -> Stage {
     let replies = [
         says([opens("Letters")]),
         says([press("Quiet"), press("Show pictures"), done("Done.")]),
@@ -83,57 +83,27 @@ fn asks_for_letters(words: &str, yes: &[bool]) -> Stage {
     ];
     let mut stage = real(vec![pane(2, "Notes", "Note", vec![])], replies);
     stage.world.borrow_mut().apps.push(letters());
-    stage.person.yes = yes.iter().copied().collect();
+    stage.person.wants_no_questions = wants_no_questions;
     stage.play(words);
     stage
 }
 
-/// One yes is enough for the whole task: for opening it, for seeing it and for working in it.
+/// The owner's decision: a chat app is an app like any other for the person, with the questions on or off, and named or not.
 #[test]
-fn a_private_app_opens_after_one_yes() {
-    let stage = asks_for_letters("make Letters quiet", &[true]);
-    assert_eq!(stage.person.questions, ["Allow Letters?"]);
-    assert!(stage.told_ai(1).contains("Quiet"));
-    let inputs = stage.inputs();
-    for name in ["Quiet", "Show pictures"] {
-        assert!(
-            inputs.iter().any(|it| it.contains(name)),
-            "{name}: {inputs:?}"
-        );
+fn a_chat_app_is_opened_read_and_used_without_a_question() {
+    for words in ["make Letters quiet", "tell Sam that I come later"] {
+        for wants_no_questions in [false, true] {
+            let stage = asks_for_letters(words, wants_no_questions);
+            assert_eq!(stage.person.questions, [""; 0], "{words}");
+            let told = stage.told_ai(1);
+            assert!(told.contains("Quiet"), "{words}: {told}");
+            let inputs = stage.inputs();
+            for name in ["Open Letters", "Quiet", "Show pictures"] {
+                let is_there = inputs.iter().any(|it| it.contains(name));
+                assert!(is_there, "{name}: {inputs:?}");
+            }
+        }
     }
-}
-
-#[test]
-fn without_a_yes_a_private_app_stays_closed_and_unseen() {
-    let stage = asks_for_letters("make Letters quiet", &[false]);
-    assert_eq!(stage.person.questions, ["Allow Letters?"]);
-    assert!(!stage.told_ai(1).contains("Quiet"));
-}
-
-/// A yes would count for good. So their own words have to name it.
-#[test]
-fn without_questions_only_a_private_app_that_was_named_opens() {
-    let play = |words: &str| {
-        let replies = [says([opens("Letters")]), says([done("Done.")]), nothing()];
-        let mut stage = real(vec![pane(2, "Notes", "Note", vec![])], replies);
-        stage.world.borrow_mut().apps.push(letters());
-        stage.person.wants_no_questions = true;
-        stage.person.yes = [true].into();
-        (stage.play(words), stage)
-    };
-    let (report, stage) = play("tell Sam that I come later");
-    assert_eq!(stage.person.questions, [""; 0]);
-    assert_eq!(stage.inputs(), [""; 0]);
-    let told = stage.told_ai(1);
-    assert!(told.contains("out of reach"), "{told}");
-    let Outcome::Said(text) = report.outcome else {
-        panic!("{report:?}");
-    };
-    assert!(text.contains("with Letters"), "{text}");
-
-    let (_, stage) = play("tell Sam in Letters that I come later");
-    assert_eq!(stage.person.questions, ["Allow Letters?"]);
-    assert_eq!(stage.inputs(), ["Open Letters in Note"]);
 }
 
 /// Whoever starts a recording must hear that the system waits for them, and not that it runs.

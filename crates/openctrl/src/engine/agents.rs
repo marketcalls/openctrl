@@ -8,7 +8,7 @@ use crate::services::LastAgent;
 use openctrl_core::Scene;
 use openctrl_core::agent::{Call, Reply, SHOW, SPEAKS, Wants};
 use openctrl_core::ai::Step;
-use openctrl_core::safety::Rules;
+use openctrl_core::safety::{ForAgent, Rules};
 use openctrl_core::screen::{Running, Signal};
 use openctrl_core::steps::read_step;
 use openctrl_core::task::{Hands, Heard, Limit, Visit};
@@ -302,8 +302,11 @@ impl Agents {
         self.ask_whether(guest, app.as_ref(), face, signal)?;
         let mut desktop = tools.desktop()?;
         let rules = Rules {
-            // Otherwise it could press Allow for itself in its own window.
-            agent_runs_in: app.map(|app| app.id),
+            agent: Some(ForAgent {
+                // Otherwise it could press Allow for itself in its own window.
+                runs_in: app.map(|app| app.id),
+                messengers: tools.agents_may_use(),
+            }),
             ..tools.rules()?
         };
         let mut hands = Hands {
@@ -1111,6 +1114,23 @@ mod tests {
         assert_eq!(desk.pressed(), 2);
         // There is time for a question at the end of a short list.
         const { assert!(LONGEST.as_secs() >= PATIENCE.as_secs() + 5 && LONGEST.as_secs() < 60) }
+    }
+
+    /// For the person they are open. A program that controls openctrl gets to see only the ones that they chose for it.
+    #[test]
+    fn it_sees_only_the_chat_apps_that_the_person_lets_it_use() {
+        const CHAT: &str = "com.tdesktop.telegram";
+        let desk = Desk::allowed();
+        *desk.tools.0.front_id.lock().unwrap() = Some(CHAT.into());
+        let looks = || desk.call(Wants::See { picture: false }).join().unwrap();
+        assert!(!looks().text.contains("New note"));
+        assert!(desk.call(steps([press()])).join().unwrap().failed);
+        assert_eq!(desk.pressed(), 0);
+        *desk.tools.0.agents_may_use.lock().unwrap() = vec![CHAT.into()];
+        let sees = looks().text;
+        assert!(sees.contains("New note"), "{sees}");
+        assert!(!desk.call(steps([press()])).join().unwrap().failed);
+        assert_eq!(desk.pressed(), 1);
     }
 
     #[test]

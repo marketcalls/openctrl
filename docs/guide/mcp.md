@@ -204,7 +204,8 @@ A yes to typing counts there for further short texts too, so that a form does no
 - **The app in which the agent itself runs,** and the windows of openctrl, so that it cannot allow itself anything
 - **Password managers, apps for sign-in codes, wallets, banks, brokers and payment services**
 - **Questions of the system** about permissions and passwords, and the settings for security, privacy, passwords and accounts
-- **Encrypted mail and messaging apps,** until you allow the app in the settings, page "Safety"
+- **Encrypted mail and messaging apps,** until you allow the app in the settings, page "Safety". To you they are open, only
+  a coding agent needs this yes
 - **Apps and sites that you hid** from openctrl
 - **Another computer** that is shown in a window
 - **Buying and selling on charts**

@@ -2,7 +2,16 @@
 
 Date: 2026-12-31. Status: the repairs are built except for the open rows, the benchmark is next. The owner wants it right after
 0.1.0, and then a version with its results and with repairs of what it shows. This list holds what was found already, most of it
-while the documentation was checked against the code. None of it lets a step past the safety rules.
+while the documentation was checked against the code. None of the faults lets a step past the safety rules.
+
+## What the owner asked for after trying 0.1.0
+
+- [x] No question before anything, from the first start. More protection may come later.
+- [x] A prompt for another AI goes out without a question and without an order of its own.
+- [x] Chat apps are open like any other app: no "Allow …?", nothing "private", and dictation works there.
+- [ ] Terminals, also the ones inside code editors: openctrl types there, presses Return, waits and reads what comes.
+
+None of it was tried on a real screen yet.
 
 ## What a person would notice
 

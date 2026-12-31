@@ -43,8 +43,8 @@ Coding agents begin with [AGENTS.md](AGENTS.md). What is new in each version: [c
 - **Listen,** with speech recognized on your own computer unless you choose a cloud service. English, Spanish, Italian and
   Portuguese are built in, so they need no download. openctrl begins while you still speak: the app that you name first opens, and
   the AI already thinks. Nothing is pressed or sent before you have finished
-- **Ask first** before it pays, deletes, or sends something it wrote. You can switch the questions off, and then your words are
-  the yes
+- **Work without questions.** Your words are the yes, and what you did not ask for is left out. Whoever wants to be asked before
+  something is paid, deleted or sent switches that on. Version 0.1.0 still begins with it on
 - **Stop at once** when you press Esc twice, and pause when you move the mouse
 
 ## Use the AI you already have

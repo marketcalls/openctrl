@@ -5,6 +5,13 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 
 ## Not released yet
 
+- **No more questions.** openctrl does what you say without asking for a yes, from the first start. What you did not ask for is left
+  out. Whoever wants the questions switches them on under Settings, Safety. **If you come from 0.1.0,** they stay as they are: switch
+  "Ask before paying, deleting and sending" off there.
+- **Chat apps are open to you** like any other app. openctrl no longer asks "Allow …?", no longer calls them private, and you can
+  speak into them. Only a coding agent that uses openctrl over MCP still needs your permission for each one, in Settings, Safety.
+- **Prompts for another AI go out.** "Draw a logo using" and the name of an AI writes the prompt there and sends it. Before,
+  openctrl asked "Send this message?", or left it out with the questions off.
 - **"Hey openctrl"** opens the bar, and what you say in the same breath is the first command. Switch it on under Settings, Speech,
   "Listen for its name". It is off at first, because the microphone then stays on. Only your computer looks for the name, and what
   is said without it is forgotten. Your keyboard stays in the app in which you type, and the bar leaves again after 10 seconds

@@ -100,7 +100,7 @@ list there are similar sentences. The names of your other windows that are not p
 
 - Password managers, apps for sign-in codes, wallets
 - Banks, brokers and payment services, as app or as website
-- Encrypted mail and messaging apps that you have not allowed
+- For a coding agent also encrypted mail and messaging apps that you have not allowed. Your own AI sees them like any other app
 - Apps and sites that you added to the list
 - Pages of the system settings about privacy, security, passwords and accounts, and all pages that openctrl does not know. The AI
   hears only of the buttons that lead out of them

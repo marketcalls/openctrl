@@ -437,7 +437,7 @@ openctrl asks before it does something that cannot be taken back, or that it can
 | `Sign this?`, `Draw a signature?`, `Click in this field?` | `Sign`, `Click` | A signature: `A drawn signature can count as much as one on paper.` or `A click can count as much as a signature on paper.` |
 | `Go on? It cannot be undone.` | `Go on` | A last step without a better name |
 | `Open {site}?` | `Open` | A site that you did not name, after openctrl read a text of somebody else. Always for a coding agent |
-| `Allow {app or site}?` | `Allow` | A private chat or mail app: `openctrl can then read what is open there, and your AI gets to see it. It still asks before every message. You can take this back in Settings.` |
+| `Allow {app or site}?` | `Allow` | Only in 0.1.0. A private chat or mail app: `openctrl can then read what is open there, and your AI gets to see it. It still asks before every message. You can take this back in Settings.` |
 | `Type this into {place}?`, `Paste into {place}?` | `Go on` | Text that comes from somewhere else and not from you |
 | `Fill in your own data in {place}?` | `Fill in` | `It is something that openctrl hides from the AI, such as a card number or a password.` |
 | `Type into a password field?` | `Type` | Any password field |
@@ -534,11 +534,11 @@ These three you can change in the settings, under Safety:
 |---|---|
 | `You hid this app from openctrl.` | `Apps openctrl stays out of` |
 | `You hid this website from openctrl.` | `Sites openctrl stays out of` |
-| `Private messages are off until you allow this app in Settings.` | `Encrypted mail and messaging apps` |
+| `Private messages are closed to coding agents until you allow this app in Settings.` | `Encrypted mail and messaging apps` |
 
 ## Left out
 
-If `Ask before paying, deleting and sending` is off, openctrl asks nothing. It does what you said, leaves out what you did not say,
+If `Ask before paying, deleting and sending` is off, as it is at first, openctrl asks nothing. It does what you said, leaves out what you did not say,
 and tells you. The form is `Left out, because {why}: {step}. {advice}`. Say the words of the advice if you want it after all.
 
 | `{why}` | `{advice}` |
@@ -563,7 +563,7 @@ Three more have a form of their own:
 
 | Text | What to do |
 |---|---|
-| `Left out, because {name} is private and you did not name it. Say it once more and add “with {name}”.` | Do that. From then on this app is allowed, until you take it back under Safety |
+| `Left out, because {name} is private and you did not name it. Say it once more and add “with {name}”.` | Only in 0.1.0. Do that. From then on this app is allowed, until you take it back under Safety |
 | `Left out, because openctrl has just done exactly this, and nothing has changed since. If it is to be done twice, say it once more.` | Look first |
 | `Left out, because it may have been paid already. Look at your payments, and say it once more if not.` | Look first |
 

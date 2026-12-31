@@ -1,6 +1,7 @@
 mod conversation;
 mod letters;
 mod prices;
+mod prompts;
 mod times;
 mod trying;
 
@@ -1369,64 +1370,6 @@ fn every_order_that_openctrl_suggests_is_one() {
         );
         assert!(goes(button(name).said(words)), "{name}");
     }
-}
-
-/// Naming it is the yes, and it counts from then on. So nothing else may stand for it.
-#[test]
-fn a_private_app_that_nobody_named_is_left_out() {
-    const APP: &str = "com.tdesktop.telegram";
-    let app = |name: &str, words: &str| unasked(start(name, APP).said(words));
-    let site = |address: &str, words: &str| unasked(open(address).said(words));
-    let left_out = |name: &str| {
-        Some(Unasked::LeftOut(format!(
-            "Left out, because {name} is private and you did not name it. Say it once more and add \u{201c}with \
-             {name}\u{201d}."
-        )))
-    };
-    let words = "tell Sam I come ten minutes later";
-    assert_eq!(app("Chat", words), left_out("Chat"));
-    let page = "https://web.telegram.org/k/";
-    let name = page.split('.').nth(1).unwrap();
-    assert_eq!(site(page, words), left_out(name));
-    let two = "https://messages.google.com/web";
-    let whose = two.split('.').nth(1).unwrap();
-    let both = left_out(&format!("messages {whose}"));
-    for some in [words, "read my messages", &format!("ask {whose} about it")] {
-        assert_eq!(site(two, some), both, "{some}");
-    }
-    // Then whoever writes it down is asked, and says yes for them.
-    for words in ["say hi to Sam in Chat", "say hi to Sam with chat"] {
-        assert_eq!(app("Chat", words), None, "{words}");
-        assert_eq!(app("Chat Desktop", words), None, "{words}");
-    }
-    assert_eq!(app("FamilyChat", "open my family chat"), None);
-    // "In Chat", with the ending of the language.
-    let tamil = "Chat\u{0bb2} Sam\u{0b95}\u{0bcd}\u{0b95}\u{0bc1} hi anuppu";
-    assert_eq!(app("Chat", tamil), None);
-    assert_eq!(app("Notes", tamil), left_out("Notes"));
-    assert_eq!(site(page, &format!("say hi to Sam on {name}")), None);
-    assert_eq!(site(two, &format!("open {whose} messages")), None);
-    // An app can be called like what is left out here.
-    assert_eq!(app("Desktop", "open the desktop app"), None);
-    assert_eq!(app("Desktop", words), left_out("Desktop"));
-    // Whatever it is written with.
-    for name in [
-        "\u{2708}",
-        "\u{5fae}\u{4fe1}",
-        "\u{0c9a}\u{0cbe}\u{0c9f}\u{0ccd}",
-        "+",
-        "7",
-    ] {
-        assert_eq!(app(name, words), left_out(name), "{name}");
-        let named = format!("say hi to Sam in {name}");
-        assert_ne!(app(name, "say hi to Sam"), None, "{name}");
-        if name != "+" && name != "\u{2708}" {
-            assert_eq!(app(name, &named), None, "{name}");
-        }
-    }
-    let mut chosen = start("Chat", APP).said("number 4");
-    chosen.told.chose_it = true;
-    assert_eq!(unasked(chosen), None);
 }
 
 #[test]

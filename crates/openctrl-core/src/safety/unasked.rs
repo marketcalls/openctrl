@@ -10,7 +10,7 @@ use super::names::{self, shown};
 use super::ordered::{About, Limit, Request, Verbs, WEEKDAYS, is_in};
 use super::{Gave, Question, Told};
 use crate::action::Action;
-use crate::indian::{self, orders};
+use crate::indian::orders;
 use crate::screen::{Field, Role, Target};
 use std::fmt;
 
@@ -110,6 +110,8 @@ pub(super) struct Needs {
     pub is_line_by_line: bool,
     /// Only a text that nobody sent makes room for another one.
     pub is_draft: bool,
+    /// The AI that the person wants to use gets it there, and nobody else.
+    pub prompts: Option<String>,
 }
 
 impl Needs {
@@ -123,6 +125,7 @@ impl Needs {
             is_message: self.is_message || others.is_message,
             is_line_by_line: self.is_line_by_line || others.is_line_by_line,
             is_draft: self.is_draft || others.is_draft,
+            prompts: self.prompts.or(others.prompts),
         }
     }
 }
@@ -362,6 +365,21 @@ impl Act {
             by: By::Saving,
             ..Act::of(Kind::Send)
         }
+    }
+
+    /// Whether this only sends what stands in the field, and the person did not say to leave it there. Whoever wants something from
+    /// an AI wants it to be asked.
+    fn is_a_prompt(&self, request: &Request) -> bool {
+        const SENDS: &str = "send submit ask prompt message now";
+        let is_plain = match &self.by {
+            By::Itself | By::Perhaps => true,
+            By::Button(name) => {
+                let words = names::read(name).words;
+                words.iter().all(|word| is_in(SENDS, word))
+            }
+            _ => false,
+        };
+        self.kind == Kind::Send && is_plain && !request.holds_back(&self.kind.asked_with())
     }
 
     pub fn without_a_name(self) -> Act {
@@ -1116,9 +1134,6 @@ impl Question {
             can_wait: false,
         };
         told.words.as_ref()?;
-        if let Some(place) = &self.allows {
-            return self.stays_private(place, told);
-        }
         if told.chose_it {
             return Some(Unasked::Goes);
         }
@@ -1135,8 +1150,10 @@ impl Question {
         let left_out = |why: &str, advice: &str| {
             Unasked::LeftOut(format!("Left out, because {why}: {title}. {advice}"))
         };
+        let prompts = |act: &Act| needs.prompts.is_some() && act.is_a_prompt(&request);
         let is_missing = |act: &&Act| {
-            !act.is_ordered(&request, told, needs.is_message)
+            !prompts(act)
+                && !act.is_ordered(&request, told, needs.is_message)
                 && !self.ends_it(act, &request)
                 && !self.takes_away(act, told, &request)
         };
@@ -1235,7 +1252,12 @@ impl Question {
         }
         const LED: &str = "a text that openctrl read may have asked for it";
         Some(match () {
-            _ if needs.is_message && told.sent && !request.is_for_several() && !converses => {
+            _ if needs.is_message
+                && told.sent
+                && !request.is_for_several()
+                && !converses
+                && !self.goes_on_with_an_ai(told) =>
+            {
                 left_out(
                     "one message went out already, and a text that openctrl read may have asked for another one",
                     "Say \u{201c}send it to\u{201d} and the name, and openctrl does it.",
@@ -1266,35 +1288,10 @@ impl Question {
         })
     }
 
-    /// Only their own words open a private app or site, because it stays allowed after that. Nothing if they named it: then
-    /// whoever writes that down still has to hear of it.
-    fn stays_private(&self, place: &str, told: &Told) -> Option<Unasked> {
-        // An app called "Chat Desktop" and its website web.chat.example have the same name for everybody.
-        const ADDED: &str = "web www m app apps desktop beta lite client mail for mac windows pc";
-        let (called, name) = match &self.pending.action {
-            Action::OpenApp(name) => (Some(shown(name, 40)), name.clone()),
-            _ => {
-                let host = place.rsplit_once('.').map_or(place, |(host, _)| host);
-                (None, host.replace('.', " "))
-            }
-        };
-        let words = names::read(&name).words;
-        let (added, own): (Vec<_>, Vec<_>) = words.into_iter().partition(|word| is_in(ADDED, word));
-        let words = if own.is_empty() { added } else { own };
-        // "Chatல" is one word.
-        let told = &Told {
-            words: told.words.as_deref().map(indian::without_endings),
-            ..told.clone()
-        };
-        let is_named = |word: &String| told.names(word) || told.calls_app(word);
-        if told.chose_it || !words.is_empty() && words.iter().all(is_named) {
-            return None;
-        }
-        let name = called.unwrap_or_else(|| words.join(" ")); // it can be only a sign, and then nobody can say it
-        Some(Unasked::LeftOut(format!(
-            "Left out, because {name} is private and you did not name it. Say it once more and add \u{201c}with \
-             {name}\u{201d}."
-        )))
+    /// It answers, and wants to know more. As long as nothing else was read, nobody else can have asked for the next prompt.
+    fn goes_on_with_an_ai(&self, told: &Told) -> bool {
+        let ai = self.needs.prompts.as_deref();
+        ai.is_some_and(|ai| !told.read_elsewhere(ai)) && told.conversation.messages < MOST_MESSAGES
     }
 
     /// "All events" above a button that is only called "OK" or "Delete".

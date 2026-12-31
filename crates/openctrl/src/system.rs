@@ -37,10 +37,6 @@ impl System for ThisComputer {
         self.spoken.not_understood();
     }
 
-    fn private(&self, app: &App) -> Option<String> {
-        apps::id(&app.path).filter(|id| is_messenger(id))
-    }
-
     fn plays(&self) -> bool {
         microphone::computer_plays()
     }

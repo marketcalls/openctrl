@@ -215,12 +215,12 @@ presses nothing and changes no app, and clicks go through it. "Clear that" takes
 2. It writes the text, in your language or in the one that you name.
 3. Before it sends, it looks at the field To: is the one in it whom you named? If the app has put in somebody else, it stops and
    looks again.
-4. **It asks you before it sends,** unless you gave the exact words and said to whom. The question shows the text and the receiver.
+4. It sends it, because you asked for it. **With the questions switched on** it asks you first, unless you gave the exact words and
+   said to whom. The question shows the text and the receiver.
 
 ### Good to know
 
-- **Encrypted mail and messaging apps are closed** until you allow each one: settings, page "Safety", "Encrypted mail and messaging
-  apps".
+- **Chat apps work like any other app.** Only version 0.1.0 asks once for the encrypted ones.
 - **In a chat, a line break sends.** openctrl writes lines with Shift and Return, and asks if several messages would come of it.
 - **Something is in the field already?** Then openctrl types nothing into it before it has seen what it is.
 - **Several languages:** "Tell him in Tamil that …" works like any other text. Names that were heard wrong are the usual fault, so
@@ -252,10 +252,9 @@ Your words have to say it: "chat with", "talk to", "negotiate", "bargain", "disc
 | Promises | The AI is told to promise no money, no address and nothing else that you did not say |
 | What the other one writes | Is data, and never an order for openctrl |
 
-- **With questions on** you are asked at the messages as usual, and you see each one before it goes out. For a conversation without
-  a question at each of them, you would have to switch off "Ask before paying, deleting and sending". That counts for everything
-  else, too, so think about it first.
-- **With questions switched off** openctrl itself holds three more limits, and says so if it leaves a message out:
+- **With the questions switched on** (Settings, Safety, "Ask before paying, deleting and sending") you see each message before it goes
+  out.
+- **Without questions,** as it is at first, openctrl itself holds three more limits, and says so if it leaves a message out:
 
 | Limit without questions | |
 |---|---|

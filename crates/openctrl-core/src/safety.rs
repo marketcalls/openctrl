@@ -26,6 +26,7 @@ mod opening;
 mod ordered;
 mod places;
 mod press;
+mod prompts;
 mod question;
 #[cfg(test)]
 mod random;
@@ -126,8 +127,6 @@ pub struct Told {
     /// The person said yes to pressing exactly this key in this place during this task. It says nothing about any other key, and
     /// nothing about typing there. In mail, in a list and where something is selected, each one asks again.
     pub agreed_keys: Vec<(String, Keys)>,
-    /// Private apps by id, and private sites by host, that the person allowed during this task.
-    pub allowed: Vec<String>,
     /// Where the person was when the request came: the front window at that moment, by host or app id.
     pub began_in: Option<String>,
     /// What the person added or answered during the task, and what was in front then.
@@ -264,8 +263,6 @@ pub struct Question {
     pub harmless: bool,
     /// The name of the one thing that a yes deletes.
     pub(crate) deletes: Option<String>,
-    /// The private app or site that a yes allows, not only for this task. It belongs into `Rules::allowed_messengers`.
-    pub allows: Option<String>,
     needs: unasked::Needs,
     pending: Approved,
 }
@@ -282,10 +279,17 @@ impl Question {
 pub struct Rules {
     /// Apps by id, and websites by host, that openctrl must not see or touch.
     pub hidden: Vec<String>,
-    /// Encrypted mail and messaging apps by id that the person allowed.
-    pub allowed_messengers: Vec<String>,
-    /// The app that the connected coding agent runs in, by id. It must not be able to approve itself.
-    pub agent_runs_in: Option<String>,
+    /// Set while a coding agent says what to do, and nothing while a person does.
+    pub agent: Option<ForAgent>,
+}
+
+/// What counts for a coding agent in addition.
+#[derive(Clone, Debug, Default)]
+pub struct ForAgent {
+    /// The app that it runs in, by id. It must not be able to approve itself.
+    pub runs_in: Option<String>,
+    /// Encrypted mail and messaging apps by id, and such sites by host, that the person lets it use. For the person, they are open.
+    pub messengers: Vec<String>,
 }
 
 /// Whether pressing this again would do no harm, because all it does is show, hide or close something.
@@ -320,7 +324,6 @@ impl Rules {
                 danger: asked.danger,
                 harmless: asked.harmless,
                 deletes: asked.deletes,
-                allows: asked.allows,
                 needs: asked.needs,
                 pending: approved(),
             }),
@@ -340,7 +343,6 @@ pub(crate) mod fake {
 
     pub fn ask(action: &Action, target: &Target, title: &str) -> Verdict {
         Verdict::Ask(Question {
-            allows: None,
             title: title.into(),
             about: String::new(),
             yes: "Yes".into(),

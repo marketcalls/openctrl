@@ -416,12 +416,15 @@ impl SettingsWindow {
     }
 }
 
-/// About private apps and sites.
-fn what_allowing_means(asks: bool) -> &'static str {
-    match asks {
-        true => "What you allow here can be read and used, and sending still always asks.",
-        false => {
-            "What you allow here can be read and used. openctrl sends there what you ask for, without a question."
+/// About chat apps and sites.
+const WHAT_ALLOWING_MEANS: &str = "What you ask for works in all of them. A coding agent that uses openctrl over MCP can read and use \
+    only what you allow here, and it still asks before it sends.";
+
+fn chat_apps(allowed: usize) -> String {
+    match allowed {
+        0 => "openctrl uses them for you like any other app. Coding agents may use none.".into(),
+        count => {
+            format!("openctrl uses them for you like any other app. Coding agents may use {count}.")
         }
     }
 }
@@ -531,10 +534,6 @@ impl SettingsWindow {
             0 => "You added none.".to_string(),
             count => format!("You added {count} more."),
         };
-        let allowed = match messengers {
-            0 => "Off until you allow one.".to_string(),
-            count => format!("You allowed {count}."),
-        };
         let list = vec![
             row(
                 "Apps openctrl stays out of",
@@ -553,10 +552,7 @@ impl SettingsWindow {
             ),
             row(
                 "Encrypted mail and messaging apps",
-                match asks {
-                    true => format!("{allowed} Sending there always asks."),
-                    false => allowed,
-                },
+                chat_apps(messengers),
                 theme,
                 self.leads_to("Allow one", "Allow one", View::Messengers, cx),
             ),
@@ -743,10 +739,7 @@ impl SettingsWindow {
             .flex()
             .flex_col()
             .gap(px(4.0))
-            .child(small(
-                what_allowing_means(self.preferences.read(cx).settings().asks),
-                theme,
-            ))
+            .child(small(WHAT_ALLOWING_MEANS, theme))
             .child(heading("Apps"))
             .children(found)
             .child(rows(apps, theme))
@@ -1695,15 +1688,15 @@ pub mod tests {
     }
 
     #[gpui::test]
-    fn a_person_can_switch_the_questions_off(cx: &mut TestAppContext) {
+    fn a_person_can_switch_the_questions_on(cx: &mut TestAppContext) {
         const SWITCH: &str = "Ask before paying, deleting and sending";
         let desk = Desk::new(cx);
         desk.click("Safety", cx);
-        assert!(desk.settings(cx).asks);
-        desk.click(SWITCH, cx);
         assert!(!desk.settings(cx).asks);
         desk.click(SWITCH, cx);
         assert!(desk.settings(cx).asks);
+        desk.click(SWITCH, cx);
+        assert!(!desk.settings(cx).asks);
     }
 
     #[gpui::test]
@@ -1910,13 +1903,15 @@ pub mod tests {
         assert_eq!(desk.settings(cx).speech.service_language, None);
     }
 
-    /// Here somebody decides whether openctrl may use their private messages.
+    /// Nobody should look for a switch here because they want to use their own chats.
     #[test]
-    fn whoever_allows_a_private_app_learns_what_happens_there() {
-        assert!(what_allowing_means(true).contains("always asks"));
-        let without = what_allowing_means(false);
-        assert!(without.contains("without a question"), "{without}");
-        assert!(!without.contains("always asks"), "{without}");
+    fn the_list_of_chat_apps_is_only_about_coding_agents() {
+        for (count, allowed) in [(0, "may use none."), (2, "may use 2.")] {
+            let text = chat_apps(count);
+            assert!(text.contains("for you like any other app"), "{text}");
+            assert!(text.ends_with(allowed), "{text}");
+        }
+        assert!(WHAT_ALLOWING_MEANS.contains("What you ask for works in all of them"));
     }
 
     /// Many people use their messages in the browser.

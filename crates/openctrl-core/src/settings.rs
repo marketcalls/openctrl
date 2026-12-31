@@ -138,7 +138,7 @@ impl Default for Settings {
             ais_before: Vec::new(),
             thinks: None,
             daily_limit: Some(500),
-            asks: true,
+            asks: false,
             hides_from_others: true,
             agents: false,
             hidden: Vec::new(),
@@ -355,6 +355,14 @@ mod tests {
         let (settings, lost) = Settings::read(r#"{"voice": {"on": true}}"#);
         assert!(lost.is_empty());
         assert!(settings.write().contains(r#""voice""#));
+    }
+
+    /// The owner wants it so: whoever installs openctrl works without questions. What nobody asked for is still left out.
+    #[test]
+    fn nobody_is_asked_for_a_yes_at_first() {
+        assert!(!Settings::default().asks);
+        let on = r#"{"asks": true}"#;
+        assert!(Settings::read(on).0.asks, "whoever wants them keeps them");
     }
 
     #[test]

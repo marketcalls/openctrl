@@ -1400,12 +1400,12 @@ mod tests {
         let desk = Desk { overlay, engine };
         desk.submit(cx);
         *home.changed.borrow_mut() = Some(Settings {
-            asks: false,
+            asks: true,
             ..Settings::default()
         });
         desk.show(working(), cx);
         let asks = |cx: &TestAppContext| seen.read_with(cx, |it, _| it.settings().asks);
-        assert!(asks(cx), "the file is not read at every step");
+        assert!(!asks(cx), "the file is not read at every step");
         let answer = Scene::Answer {
             title: "Changed it".into(),
             text: String::new(),
@@ -1413,7 +1413,7 @@ mod tests {
             it: It::Hint,
         };
         desk.show(answer, cx);
-        assert!(!asks(cx));
+        assert!(asks(cx));
     }
 
     /// An answer is there to be read. It must not stand in the way of the next command.

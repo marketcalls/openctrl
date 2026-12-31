@@ -534,6 +534,10 @@ impl Tools for Stage {
         true
     }
 
+    fn agents_may_use(&self) -> Vec<String> {
+        vec![]
+    }
+
     fn app_of(&self, _: u32) -> Option<Running> {
         None
     }
@@ -579,6 +583,4 @@ impl Tools for Stage {
     fn forget(&self, _: &str) {
         panic!("these are the tasks of the person")
     }
-
-    fn allow(&self, _: &str) {}
 }

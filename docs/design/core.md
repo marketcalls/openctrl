@@ -426,10 +426,9 @@ Rules live in `core` and judge the real control found on screen, never the model
     task pauses and says why
   - trading on sites and in apps for charts: whatever buys, sells or changes an order, and whatever belongs to a broker, also if
     the person asks for it. Looking, drawing, indicators and scripts work there
-- **Off until allowed:** encrypted mail and messaging apps. The user can allow each one in Settings. If their own command opens one,
-  openctrl asks, and a yes counts from then on. It does not ask if a text that was read brought it up, or for a coding agent. Then
-  the app stays closed. Whoever switched the questions off has to name it, as in "tell Sam in Chat" or "open
-  Chat", and it stays allowed. Sending there always asks, unless the questions are switched off: then their order is the yes. [Call]
+- **Off for coding agents until allowed:** encrypted mail and messaging apps. The user can allow each one in Settings. For the user
+  they are open like any other app, without a question: the owner decided that on 2026-12-31. With the questions switched on, sending
+  there always asks. Without them, only what the user ordered goes out.
 - **Always ask:** pay, buy, delete, erase, empty, discard, replace or overwrite a file, uninstall, share or publish, sign out,
   lock, sleep, restart, shut down, force an app to quit, close with unsaved changes. Also when the button only says "OK" and the
   dialog is about one of these.
@@ -465,12 +464,15 @@ Rules live in `core` and judge the real control found on screen, never the model
   as well. Everything else takes a yes only with a number that is new for every question and stands nowhere but there, so that no
   video in the room can say it. After two wrong numbers, and for whatever a coding agent wants, only a hand can say yes. Other words
   end the question, go to the task, and are never a yes to that step.
-- **A person can switch the questions off** in Settings. Then their own words are the yes to everything that they ask for, also if
-  openctrl heard them wrong. Nothing on the screen can order more than they did: what sends, deletes, pays, shares or signs
-  something that their request does not name is left out, and openctrl says so and how to order it. The same such step is not done
-  twice while nothing has changed, and the same payment not even after that. Yes or no questions of the AI are not shown either,
-  only those with something to choose from. What is never done stays so, Stop works as always, and coding agents still have to
-  ask. Until somebody switches them off, openctrl asks.
+- **Without questions,** which is how openctrl begins since the version after 0.1.0. The owner decided that on 2026-12-31, and
+  more protection may come later. A person can switch the questions on in Settings. Without them, their own words are the yes to
+  everything that they ask for, also if openctrl heard them wrong. Nothing on the screen can order more than they did: what sends,
+  deletes, pays, shares or signs something that their request does not name is left out, and openctrl says so and how to order it.
+  The same such step is not done twice while nothing has changed, and the same payment not even after that. Yes or no questions of
+  the AI are not shown either, only those with something to choose from. What is never done stays so, Stop works as always, and
+  coding agents still have to ask.
+  - A prompt to another AI goes to nobody. So whoever names that AI, or was on its page, has ordered the prompt with what they want
+    from it. After a text from elsewhere was read, only the first one, and none in an app that can also change files.
   - The request is read sentence by sentence. What it only mentions, asks about, tells somebody else or puts off ("don't send it
     yet", "once I have checked it", "read me the draft", "actually, don't") is no order, and a later "send it now" is one. A wish
     behind a message counts, too: "tell Sam I'm late, but show it to me first". When in doubt whom such a wish is for, the message
@@ -576,7 +578,7 @@ Rules live in `core` and judge the real control found on screen, never the model
   the clipboard asks, unless openctrl filled it.
 - Password managers, bank and payment apps and sites, and whatever the user hides are left out of lists and screenshots.
 - A screenshot that the person asks for is a file on this computer. It shows the whole screen or the window of the one app that
-  they named, also of a private chat app, and no AI gets it. A coding agent
+  they named, and no AI gets it. A coding agent
   needs a yes for each one, because it could open the file.
 - openctrl's own windows are left out of its screenshots. On Windows they are also hidden while a person shares the screen, unless
   they switch that off in Settings. Then they are missing in the person's own screenshots and recordings as well. macOS offers no

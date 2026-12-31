@@ -798,7 +798,7 @@ pub mod tests {
 
     /// Otherwise the next click in the settings would take it back.
     #[gpui::test]
-    fn what_a_task_was_allowed_is_not_lost(cx: &mut TestAppContext) {
+    fn what_changed_somewhere_else_is_not_lost(cx: &mut TestAppContext) {
         let home = Rc::new(FakeHome::default());
         let preferences = cx.update(|cx| preferences(home.clone(), cx));
         let allowed = |one: &str| Settings {

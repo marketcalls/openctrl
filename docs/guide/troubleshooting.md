@@ -240,18 +240,21 @@ checked by Apple. If a Mac says that it cannot check openctrl, do not open it, a
 
 ## It asks too often
 
-It asks before it pays, deletes, or sends something that you did not say word for word. It also asks about what it does not
-understand, such as a button without a name.
+Then the questions are switched on. Version 0.1.0 begins like that, and an update leaves it as it is. openctrl then asks before it
+pays, deletes, or sends something that you did not say word for word, also before a prompt goes to another AI. It also asks about
+what it does not understand, such as a button without a name.
+
+**To end all of it:** Settings, Safety, switch off "Ask before paying, deleting and sending". openctrl then does what you said at
+once, also if it heard you wrong. What you did not ask for is left out and named. Coding agents still have to ask.
+
+If you want to keep the questions, but fewer of them:
 
 | Try | Then |
 |---|---|
 | 1. Say the exact words and the name: "write to Sam: I am ten minutes late" | A message that you said word for word, to a person you named, goes out without a question |
 | 2. Name what is to be deleted or replaced | A step that you asked for by name needs fewer questions |
-| 3. Switch off Settings, Safety, "Ask before paying, deleting and sending" | It does what you said at once, also if it heard you wrong. What you did not say is left out and named. Coding agents still have to ask |
-| 4. Encrypted mail and chat apps: allow the app in Settings, Safety | Sending there still asks, unless you switched the questions off |
 
-openctrl understands buttons only in English for certain. In apps in other languages it asks more. Read [Safety](safety.md) before
-you switch the questions off.
+openctrl understands buttons only in English for certain. In apps in other languages it asks more.
 
 ## It does too little
 
