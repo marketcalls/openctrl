@@ -50,6 +50,7 @@ You need an AI for all of this: your own agent or a key, see [Choosing your AI](
 | After 30 questions to the AI | It stops and says "This takes longer than usual". Press "Keep going" or say "go on". With questions switched off, it stops after 120 |
 | The same step fails twice | The task ends |
 | Three answers of the AI in a row change nothing | It ends with "I got stuck" |
+| The same step leads to the same screen for the third time | The AI hears that it goes round in circles, and thinks longer about another way |
 | It costs as much as you allowed | "This would cost more than you allowed". "Keep going" allows at most $1 more. At first, the limits are $5 for a day and $1 for one command. With your own agent there is no price and no limit |
 | No internet | It tries again for about a minute |
 | It ended in the middle | It says what the last steps were. Say "go on" |

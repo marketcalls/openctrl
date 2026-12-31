@@ -21,7 +21,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   had seen your own desktop before. It answers in your language and letters up to the last word, says nothing twice, and asks
   nothing more after a question that you did not answer: it does what is most likely, and says what it took for granted.
   Before it asks which one you mean, it looks in the calendar, the mails and the contacts. A letter or a list goes into a document
-  of its own, and words that were heard wrong, such as "the wife i" for the Wi-Fi, are understood more often.
+  of its own, and words that were heard wrong, such as "the wife i" for the Wi-Fi, are understood more often. If the same step
+  leads to the same screen for the third time, it notices that it goes round in circles and looks for another way.
 - **"Open my downloads" works at once and without AI**, and so do the documents, the trash and, with the word "folder", the desktop,
   pictures, music, videos and your home folder. Before, only the AI could do it, and it sometimes said that the folder was open when
   it was only selected.

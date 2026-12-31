@@ -438,8 +438,12 @@ impl<'w, 'a> Run<'w, 'a> {
         } else {
             memory.idle + 1
         };
-        let stumbled =
-            memory.last == Last::Failed || memory.idle > 0 || memory.useless > 0 || memory.doubted;
+        let in_a_circle = std::mem::take(&mut memory.rounds.in_a_circle);
+        let stumbled = memory.last == Last::Failed
+            || memory.idle > 0
+            || memory.useless > 0
+            || memory.doubted
+            || in_a_circle;
         memory.troubles += u32::from(stumbled);
         if memory.idle < IDLE {
             return Ok(());

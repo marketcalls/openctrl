@@ -117,6 +117,7 @@ impl Run<'_, '_> {
                 }
                 let asks = matches!(action, Action::CloseApp(_)) && text.is_some();
                 let differs = self.see_what_came_of_it(&action, &known, text)?;
+                self.notice_a_circle(&action, key);
                 if asks || differs {
                     self.note(NOTHING_AFTER.into());
                     return Ok(ControlFlow::Break(()));
@@ -874,6 +875,17 @@ impl Run<'_, '_> {
         }
         self.tell_step(known, &result);
         Ok(is_different)
+    }
+
+    /// Not for what only a picture shows, such as a game: there the lists stay the same while a lot happens.
+    fn notice_a_circle(&mut self, action: &Action, step: Key) {
+        let memory = &mut self.memory;
+        let is_shown = matches!(memory.last, Last::Changed | Last::Unchanged);
+        if only_looks(action) || !is_shown || !memory.touched.is_empty() {
+            return;
+        }
+        let note = memory.rounds.came_to(step, &memory.newest, memory.turns);
+        memory.notes.extend(note);
     }
 
     /// Many fields rewrite a day or a number only once something else has the focus, or when a button is pressed. Each of them is

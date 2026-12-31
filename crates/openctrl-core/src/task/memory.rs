@@ -6,6 +6,7 @@ use super::earlier::{Earlier, remembered};
 use super::files::Files;
 use super::page::Seen;
 use super::read_on::LongText;
+use super::rounds::Rounds;
 use super::same::is_same_title;
 use super::thought::thought;
 use super::words::{self, title};
@@ -79,6 +80,7 @@ pub struct Rest {
     pub(super) idle: u32,
     /// Replies in a row that were of no use.
     pub(super) useless: u32,
+    pub(super) rounds: Rounds,
     /// Requests that had to go out because something did not work.
     pub(super) troubles: u32,
     /// Who gets the messages.
@@ -293,6 +295,7 @@ impl Rest {
             known: Vec::new(),
             idle: 0,
             useless: 0,
+            rounds: Rounds::default(),
             troubles: 0,
             partner: Partner::default(),
             waited: 0,

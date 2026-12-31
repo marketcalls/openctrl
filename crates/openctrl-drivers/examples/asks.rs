@@ -20,7 +20,7 @@
 //! what an item of a menu, a shortcut and a line in the terminal lead to. What the pretend computer cannot really do, it only says it
 //! did. So this shows whether the steps are the right ones, not whether they work.
 
-use openctrl_core::action::Action;
+use openctrl_core::action::{Action, Keys};
 use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
 use openctrl_core::folder::Folder;
 use openctrl_core::safety::{Approved, Question, Rules, Told, Verdict};
@@ -544,6 +544,56 @@ impl Pretend {
         says.unwrap_or(nothing).to_owned()
     }
 
+    /// The keys that open, rename and delete what is selected in the file manager. False if the key is another one.
+    fn works_with_files(&mut self, keys: &Keys) -> bool {
+        let is_selected = |it: &Control| it.value.as_deref() == Some("selected");
+        let selected = self.controls.iter().position(is_selected);
+        let Some(at) = selected.filter(|_| self.front.app.name == "Finder") else {
+            return false;
+        };
+        let name = self.controls[at].name.split(',').next();
+        let name = name.unwrap_or_default().to_owned();
+        match (keys.main, keys.key.as_str()) {
+            (true, "down" | "o") => self.presses(at),
+            (true, "backspace" | "delete") => {
+                self.controls.remove(at);
+                self.leads.remove(at);
+                self.says(format!("{name} is in the Trash now"));
+            }
+            (false, "return") => {
+                self.controls[at].value = None;
+                self.says(format!("New name for {name}"));
+                self.leads.pop();
+                self.leads.push(Some("+The name is now: {text}".into()));
+                for control in &mut self.controls {
+                    control.focused = false;
+                }
+                if let Some(field) = self.controls.last_mut() {
+                    field.role = Role::TextField;
+                    field.value = Some(name);
+                    field.focused = true;
+                }
+            }
+            _ => return false,
+        }
+        true
+    }
+
+    /// A real file manager opens the places at its side with one press, and files and folders with two.
+    fn only_selects(&self, at: usize) -> bool {
+        const PLACES: [&str; 5] = [
+            "Desktop",
+            "Documents",
+            "Downloads",
+            "Applications",
+            "Recents",
+        ];
+        let control = &self.controls[at];
+        let is_file = matches!(control.role, Role::Row | Role::Image);
+        let is_place = control.role == Role::Row && PLACES.contains(&control.name.as_str());
+        self.front.app.name == "Finder" && is_file && !is_place
+    }
+
     fn presses(&mut self, at: usize) {
         let lead = self.leads[at].clone();
         let control = &mut self.controls[at];
@@ -802,6 +852,11 @@ impl Desktop for Pretend {
         let action = approved.action();
         self.did.push(shown(action, approved.target()));
         let at = control_of(action).and_then(|id| self.at(id));
+        if let Action::Key(_, keys) = action
+            && self.works_with_files(keys)
+        {
+            return Ok(None);
+        }
         match (action, at) {
             (Action::OpenApp(name), _) => self.goes_to(name),
             (Action::OpenUrl(address), _) => self.goes_to(address.as_str()),
@@ -833,6 +888,14 @@ impl Desktop for Pretend {
                 let control = &self.controls[at];
                 return Ok(Some(control.value.clone().unwrap_or(control.name.clone())));
             }
+            (Action::Press(_), Some(at)) if self.only_selects(at) => {
+                let is_selected = |it: &&mut Control| it.value.as_deref() == Some("selected");
+                for other in self.controls.iter_mut().filter(is_selected) {
+                    other.value = None;
+                }
+                self.controls[at].value = Some("selected".into());
+            }
+            (Action::Also(_), Some(at)) => self.controls[at].value = Some("selected".into()),
             (Action::Press(_) | Action::DoubleClick(_), Some(at)) => self.presses(at),
             (Action::Key(_, keys), Some(at))
                 if keys.key == "return" && self.front.app.name == "Terminal" =>

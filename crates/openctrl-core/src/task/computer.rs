@@ -53,8 +53,8 @@ there are.
 never look for its file.
 - The first menu, called Apple, has Lock Screen, Sleep, Restart and Shut Down.
 - Settings: `main+,` for those of an app. Those of the Mac are in the app System Settings, with its pages in the list on the left.
-- Files are in the app Finder. Its menu Go has Downloads, Documents and the other folders. `main+shift+g` goes to a folder by its \
-path, `main+down` opens what is selected, `main+up` goes one folder up, `return` renames, `space` shows a preview, `main+shift+n` \
+- Files are in the app Finder. The step open_folder opens Downloads, Documents and the other folders of the person. One press only \
+selects a file or a folder, a double click or `main+down` opens it. `main+shift+g` goes to a folder by its path, `main+up` goes one folder up, `return` renames, `space` shows a preview, `main+shift+n` \
 makes a folder, `main+i` tells the size, and `main+backspace` puts into the Trash. Files are never dragged and never cut. To \
 move some, select them, copy them with `main+c`, open the other folder and press `main+alt+v` there. `main+v` puts copies there.
 - In nearly every app: `main+n` new, `main+o` open, `main+s` save, `main+w` close the tab or window, `main+z` undo, \
@@ -80,8 +80,8 @@ never look for its file.
 or in File, Options.
 - `main+escape` opens Start, where the button Power has Sleep, Shut down and Restart. `other+l` locks the computer. `other+t` goes \
 to the taskbar, `other+b` to the icons beside the clock, and `other+a` opens the quick settings.
-- Files are in the app File Explorer. Downloads, Documents and the other folders of the person are in the list on the left. Any \
-other folder opens with a double click, or is found with the search field. Nothing can be typed into the address field. `return` \
+- Files are in the app File Explorer. The step open_folder opens Downloads, Documents and the other folders of the person. One \
+press only selects a file or a folder, a double click opens it. The search field finds others. Nothing can be typed into the address field. `return` \
 opens what is selected, `alt+up` goes one folder up, `alt+left` back, `f2` renames, `main+shift+n` makes a \
 folder, `alt+return` tells the size, and `delete` puts into the Recycle Bin.
 - In nearly every app: `main+n` new, `main+o` open, `main+s` save, `f12` save under another name, `main+w` close the tab, `alt+f4` \
@@ -191,7 +191,7 @@ mod tests {
             .find(|line| line.contains("app File Explorer"))
             .unwrap();
         assert!(!line.contains("alt+d"), "{line}");
-        assert!(line.contains("list on the left"), "{line}");
+        assert!(line.contains("The step open_folder"), "{line}");
         assert!(
             line.contains("Nothing can be typed into the address field"),
             "{line}"

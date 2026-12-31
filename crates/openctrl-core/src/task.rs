@@ -13,6 +13,7 @@ mod picture;
 mod plain;
 mod read_on;
 mod replay;
+mod rounds;
 mod rules;
 mod run;
 mod same;
