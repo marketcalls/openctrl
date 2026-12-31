@@ -32,7 +32,7 @@ use windows::Win32::System::Shutdown::LockWorkStation;
 use windows::Win32::UI::Accessibility::*;
 use windows::core::BSTR;
 
-const BACKSPACE: u16 = 0x08;
+pub const BACKSPACE: u16 = 0x08;
 const NOT_FINISHED: &str = "Something else in this window has the keyboard, perhaps a cell that is not finished yet. Press return or \
     escape there first, and then go on with this cell.";
 /// An app that is slow, such as an editor on a page, pastes a long text in this time.

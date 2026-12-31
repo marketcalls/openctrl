@@ -228,6 +228,8 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
   - It says that a value was set in a small field, and nothing happens. So the digits are typed.
   - It goes on to the next small field when one is full. If that one is asked to take the focus as well, it loses its digits.
   - It says the old date for the whole field after it was changed. So openctrl reads the small fields.
+  - Once in about 80 tries the hour did not arrive, and nobody knows why. So each small field is read after its digits, and filled
+    once more if they are missing. On a page that loses every seventh key, 1 of 10 dates failed after that instead of 6 of 10.
 - **Still open:** a clock with 12 hours is written and covered by tests, but this computer has one with 24 hours, so it was not tried
   on the screen. The calendar of Windows and date fields of classic apps have other fields, and nothing was done for them.
 

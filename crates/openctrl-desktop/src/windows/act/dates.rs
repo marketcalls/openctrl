@@ -6,6 +6,7 @@ use super::super::desk::Desk;
 use super::super::find::Found;
 use super::super::input::{half_done, key};
 use super::super::uia::Element;
+use super::keyboard::BACKSPACE;
 use super::{Done, SIGN, wait_until};
 use openctrl_core::moment::Moment;
 use openctrl_core::screen::{Role, Signal, Trouble};
@@ -23,7 +24,8 @@ const NOT_TAKEN: &str =
 /// What to do in one of them.
 #[derive(Clone, Debug, PartialEq, Eq)]
 enum Fill {
-    Digits(String),
+    /// With so many digits.
+    Number(u32, usize),
     /// The first or the second choice. Its name is in the language of the computer, so it is chosen with an arrow.
     Choice(u32),
 }
@@ -38,9 +40,9 @@ fn fills(parts: &[Part], wanted: &Moment) -> Option<Vec<Option<Fill>>> {
     if wanted.day.is_some() && !has_day || wanted.time.is_some() && !has_time {
         return None;
     }
-    let two = |number: u32| Fill::Digits(format!("{number:02}"));
+    let two = |number: u32| Fill::Number(number, 2);
     let fill = |part: &Part| match part {
-        Part::Year => wanted.day.map(|it| Fill::Digits(format!("{:04}", it[0]))),
+        Part::Year => wanted.day.map(|it| Fill::Number(it[0], 4)),
         Part::Month => wanted.day.map(|it| two(it[1])),
         Part::Day => wanted.day.map(|it| two(it[2])),
         Part::Hour => wanted.time.map(|it| two(it.0)),
@@ -54,12 +56,10 @@ fn fills(parts: &[Part], wanted: &Moment) -> Option<Vec<Option<Fill>>> {
 }
 
 impl Fill {
-    fn is_in(&self, part: &Element) -> bool {
-        let wanted = match self {
-            Fill::Digits(digits) => digits.parse().ok(),
-            Fill::Choice(choice) => Some(*choice),
-        };
-        wanted.is_some() && number_in(part) == wanted
+    fn number(&self) -> u32 {
+        match self {
+            Fill::Number(number, _) | Fill::Choice(number) => *number,
+        }
     }
 }
 
@@ -89,20 +89,28 @@ impl Desk {
             .and_then(Moment::read)
             .and_then(|it| fills(&kinds, &it));
         let fills = fills.ok_or_else(|| Trouble::Failed(HOLDS_A_DATE.into()))?;
-        // What the field itself says stays the old one.
-        let is_there = || {
-            let mut filled = parts.iter().zip(&fills);
-            filled.all(|((_, part), fill)| fill.as_ref().is_none_or(|it| it.is_in(part)))
-        };
+        // What the field itself says stays the old one. What nobody named must not change either.
+        let numbers = || parts.iter().map(|(_, it)| number_in(it));
+        let wanted = numbers().zip(&fills);
+        let wanted: Vec<_> = wanted
+            .map(|(now, fill)| fill.as_ref().map_or(now, |it| Some(it.number())))
+            .collect();
+        let is_there = || numbers().eq(wanted.iter().copied());
         if is_there() {
             return Ok(None);
         }
         let mut begun = false;
         for ((_, part), fill) in parts.iter().zip(&fills) {
             let Some(fill) = fill else { continue };
-            let done = self.fill_part(found, part, fill, signal);
-            done.map_err(|trouble| half_done(begun, trouble))?;
-            begun = true;
+            // Now and then a page misses a digit. Typing them once more only replaces what is there.
+            for again in [false, true] {
+                let done = self.fill_part(found, part, fill, again, signal);
+                done.map_err(|trouble| half_done(begun, trouble))?;
+                begun = true;
+                if wait_until(SIGN / 2, || number_in(part) == Some(fill.number())) {
+                    break;
+                }
+            }
         }
         match wait_until(SIGN, is_there) {
             true => Ok(None),
@@ -115,6 +123,7 @@ impl Desk {
         found: &Found,
         part: &Element,
         fill: &Fill,
+        again: bool,
         signal: &Signal,
     ) -> Result<(), Trouble> {
         found.ready(signal)?;
@@ -127,10 +136,18 @@ impl Desk {
                 return Err(Trouble::LostFocus(String::new()));
             }
         }
+        if again {
+            // Otherwise the new digits are added to those that did arrive.
+            self.keyboard(found, false, signal)?
+                .send_key(&key(BACKSPACE), || Ok(()))?;
+        }
         match fill {
-            Fill::Digits(digits) => self.send(found, digits, None, "", signal),
-            Fill::Choice(_) => {
-                let is_chosen = || fill.is_in(part);
+            Fill::Number(number, digits) => {
+                let digits = format!("{number:0digits$}");
+                self.send(found, &digits, None, "", signal)
+            }
+            Fill::Choice(choice) => {
+                let is_chosen = || number_in(part) == Some(*choice);
                 // An empty one starts with the first.
                 for _ in 0..2 {
                     if is_chosen() {
@@ -153,25 +170,25 @@ mod tests {
     #[test]
     fn only_what_the_words_name_is_filled_in() {
         use Part::{Day, Half, Hour, HourOfHalf, Minute, Month, Year};
-        let digits = |it: &str| Some(Fill::Digits(it.into()));
+        let two = |it| Some(Fill::Number(it, 2));
         let filled = |parts: &[Part], words: &str| fills(parts, &Moment::read(words).unwrap());
         let day = [Day, Month, Year];
-        let expected = vec![digits("05"), digits("03"), digits("2027")];
+        let expected = vec![two(5), two(3), Some(Fill::Number(2027, 4))];
         assert_eq!(filled(&day, "2027-03-05"), Some(expected));
         assert_eq!(filled(&day, "14:30"), None);
         assert_eq!(filled(&day, "2027-03-05 14:30"), None);
         assert_eq!(filled(&[Month, Year], "2027-03-05"), None);
         let both = [Day, Month, Year, Hour, Minute];
-        let expected = vec![None, None, None, digits("14"), digits("30")];
+        let expected = vec![None, None, None, two(14), two(30)];
         assert_eq!(filled(&both, "2:30 pm"), Some(expected));
         let half = [HourOfHalf, Minute, Half];
         for (words, hour, choice) in [
-            ("00:30", "12", 1),
-            ("11:30", "11", 1),
-            ("12:30", "12", 2),
-            ("14:30", "02", 2),
+            ("00:30", 12, 1),
+            ("11:30", 11, 1),
+            ("12:30", 12, 2),
+            ("14:30", 2, 2),
         ] {
-            let expected = vec![digits(hour), digits("30"), Some(Fill::Choice(choice))];
+            let expected = vec![two(hour), two(30), Some(Fill::Choice(choice))];
             assert_eq!(filled(&half, words), Some(expected), "{words}");
         }
     }
