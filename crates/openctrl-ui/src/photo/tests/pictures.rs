@@ -281,14 +281,16 @@ fn pixmap(cx: &mut HeadlessAppContext, window: AnyWindowHandle) -> Arc<Pixmap> {
     Arc::new(picture)
 }
 
-fn page(cx: &mut HeadlessAppContext) -> Arc<Pixmap> {
+/// 780 x 520 points of the made-up page, with two pixels for each.
+pub fn page(cx: &mut HeadlessAppContext) -> Arc<Pixmap> {
     let window = cx
         .open_window(size(px(780.0), px(520.0)), |_, cx| cx.new(|_| Page))
         .unwrap();
     pixmap(cx, window.into())
 }
 
-fn last_pictures(cx: &mut HeadlessAppContext, dark: bool) -> Vec<LastPicture> {
+/// The row below, with the first one on the desk.
+pub fn last_pictures(cx: &mut HeadlessAppContext, dark: bool) -> Vec<LastPicture> {
     let first = match dark {
         true => ("Four steps", "Just now", "", LAKE),
         false => ("Heron cabin", "Today, 10:42", "", LAKE),

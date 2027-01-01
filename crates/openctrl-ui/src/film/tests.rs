@@ -1,12 +1,25 @@
 //! The window for cutting, with an app that writes down what it was asked for, and a video that is only numbers.
 
+mod cutting;
 mod fake;
+mod hiding;
+#[cfg(target_os = "macos")]
+mod pictures;
+mod playing;
+mod settings;
+mod speed;
+mod telling;
 
 use super::*;
 use crate::home::tests::preferences;
 pub use fake::{FakeHost, Played, to_cut};
-use gpui::{TestAppContext, px, size};
-use openctrl_core::film::{Moment, Said, understand};
+use fake::{cut_before, recorded};
+use gpui::{
+    AnyWindowHandle, Modifiers, MouseButton, Pixels, Point as Place, TestAppContext,
+    VisualTestContext, point, px, size,
+};
+use openctrl_core::film::{By, Changes, Cut, Hidden, Moment, Order, Part, Said, understand};
+use openctrl_picture::film::{Done, NotDone};
 
 struct Desk {
     host: Rc<FakeHost>,
@@ -14,20 +27,49 @@ struct Desk {
     window: WindowHandle<FilmWindow>,
 }
 
+fn part(from: u64, to: u64) -> Part {
+    Part::between(Millis(from), Millis(to))
+}
+
 impl Desk {
+    /// As large as in the design, on a display with one pixel for a point.
     fn new(cx: &mut TestAppContext) -> Desk {
-        let (host, played) = (Rc::new(FakeHost::default()), Played::default());
-        let (film, for_it) = (to_cut("Our cabin", &played), host.clone());
+        let played = Played::default();
+        Desk::with(to_cut("Our cabin", &played), played, cx)
+    }
+
+    /// One that somebody has changed before.
+    fn changed(
+        recorded: Recorded,
+        change: impl FnOnce(&mut Changes),
+        cx: &mut TestAppContext,
+    ) -> Desk {
+        let played = Played::default();
+        let mut changes = Changes::first(&recorded);
+        change(&mut changes);
+        let film = cut_before("Our cabin", recorded, changes, &played);
+        Desk::with(film, played, cx)
+    }
+
+    fn with(film: ToCut, played: Played, cx: &mut TestAppContext) -> Desk {
+        let host = Rc::new(FakeHost::default());
+        let for_it = host.clone();
         let home = cx.update(|cx| preferences(Rc::default(), cx));
         let window = cx.open_window(size(px(1440.0), px(900.0)), |window, cx| {
             FilmWindow::new(film, for_it, home, window, cx)
         });
-        cx.run_until_parked();
+        let view = VisualTestContext::from_window(window.into(), cx);
+        view.simulate_scale_factor_change(1.0);
+        view.run_until_parked();
         Desk {
             host,
             played,
             window,
         }
+    }
+
+    fn view(&self, cx: &mut TestAppContext) -> VisualTestContext {
+        VisualTestContext::from_window(AnyWindowHandle::from(self.window), cx)
     }
 
     /// As the part of the studio does it that hears the sentences.
@@ -41,6 +83,124 @@ impl Desk {
         });
         cx.run_until_parked();
         done.unwrap()
+    }
+
+    fn read<R>(&self, cx: &mut TestAppContext, read: impl FnOnce(&FilmWindow) -> R) -> R {
+        self.window.read_with(cx, |film, _| read(film)).unwrap()
+    }
+
+    fn cuts(&self, cx: &mut TestAppContext) -> Vec<Part> {
+        let out = |it: &&Cut| it.is_out();
+        self.read(cx, |film| {
+            let cuts = film.cutter.changes().cuts.iter().filter(out);
+            cuts.map(|it| it.part).collect()
+        })
+    }
+
+    fn hidden(&self, cx: &mut TestAppContext) -> Vec<Hidden> {
+        self.read(cx, |film| film.cutter.changes().hidden.to_vec())
+    }
+
+    fn chosen(&self, cx: &mut TestAppContext) -> Option<Part> {
+        self.read(cx, |film| film.cutter.chosen())
+    }
+
+    fn time(&self) -> Millis {
+        self.played.lock().time
+    }
+
+    fn goes_to(&self, seconds: u64, cx: &mut TestAppContext) {
+        self.gives(Order::GoTo(Moment::At(Millis(seconds * 1_000))), cx);
+    }
+
+    fn gives(&self, order: Order, cx: &mut TestAppContext) {
+        self.window
+            .update(cx, |film, window, cx| film.give(&[order], window, cx))
+            .unwrap();
+        cx.run_until_parked();
+    }
+
+    fn middle(&self, name: &'static str, cx: &mut TestAppContext) -> Place<Pixels> {
+        let bounds = self.view(cx).debug_bounds(name);
+        bounds
+            .unwrap_or_else(|| panic!("{name} is not there"))
+            .center()
+    }
+
+    fn shows(&self, name: &'static str, cx: &mut TestAppContext) -> bool {
+        self.view(cx).debug_bounds(name).is_some()
+    }
+
+    fn click(&self, name: &'static str, cx: &mut TestAppContext) {
+        let middle = self.middle(name, cx);
+        let mut view = self.view(cx);
+        view.simulate_click(middle, Modifiers::default());
+        view.run_until_parked();
+    }
+
+    fn keys(&self, keys: &str, cx: &mut TestAppContext) {
+        let mut view = self.view(cx);
+        view.simulate_keystrokes(keys);
+        view.run_until_parked();
+    }
+
+    /// Where a moment of the recording is in the timeline, in the middle of the small pictures.
+    fn at(&self, millis: u64, cx: &mut TestAppContext) -> Place<Pixels> {
+        let at = self.window.update(cx, |film, window, _| {
+            let tracks = film.tracks(window);
+            let x = film.scope(&tracks).x(Millis(millis));
+            point(px(tracks.left + x), px(tracks.top + 40.0))
+        });
+        at.unwrap()
+    }
+
+    /// Where a pixel of the recording is in the window.
+    fn on_picture(&self, x: f32, y: f32, cx: &mut TestAppContext) -> Place<Pixels> {
+        let at = self.window.update(cx, |film, window, _| {
+            let at = openctrl_core::editor::Point { x, y };
+            film.place(window).on_desk(at)
+        });
+        let (x, y) = at.unwrap();
+        point(px(x + editors::TOOLS), px(y + editors::TITLE))
+    }
+
+    fn down(&self, at: Place<Pixels>, keys: Modifiers, cx: &mut TestAppContext) {
+        let mut view = self.view(cx);
+        view.simulate_mouse_move(at, None, keys);
+        view.simulate_mouse_down(at, MouseButton::Left, keys);
+        view.run_until_parked();
+    }
+
+    fn pull(&self, at: Place<Pixels>, cx: &mut TestAppContext) {
+        let mut view = self.view(cx);
+        view.simulate_mouse_move(at, MouseButton::Left, Modifiers::default());
+        view.run_until_parked();
+    }
+
+    fn up(&self, at: Place<Pixels>, cx: &mut TestAppContext) {
+        let mut view = self.view(cx);
+        view.simulate_mouse_up(at, MouseButton::Left, Modifiers::default());
+        view.run_until_parked();
+    }
+
+    /// From one place to another, with a stop between them.
+    fn drag(&self, from: Place<Pixels>, to: Place<Pixels>, cx: &mut TestAppContext) {
+        self.down(from, Modifiers::default(), cx);
+        self.pull(point((from.x + to.x) / 2.0, (from.y + to.y) / 2.0), cx);
+        self.pull(to, cx);
+        self.up(to, cx);
+    }
+
+    fn click_at(&self, at: Place<Pixels>, cx: &mut TestAppContext) {
+        self.down(at, Modifiers::default(), cx);
+        self.up(at, cx);
+    }
+
+    /// Where a slider has this value, from 0 for its beginning to 1 for its end.
+    fn on_slide(&self, name: &'static str, part: f32, cx: &mut TestAppContext) -> Place<Pixels> {
+        let bounds = self.view(cx).debug_bounds(name);
+        let bounds = bounds.unwrap_or_else(|| panic!("{name} is not there"));
+        point(bounds.left() + bounds.size.width * part, bounds.center().y)
     }
 }
 

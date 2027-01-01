@@ -89,6 +89,12 @@ pub enum Moment {
     MarkBefore,
 }
 
+impl Moment {
+    /// One picture of the video, in thousandths of a second. It is a little more than a thirtieth, because too little would be the same
+    /// picture.
+    pub const ONE_PICTURE: i64 = 34;
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Stretch {
     /// The part that is chosen in the timeline.

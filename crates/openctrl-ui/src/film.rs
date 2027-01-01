@@ -8,8 +8,17 @@
 //! - [`Host`] is the app around it. Each call returns at once.
 //! - `editors.rs` has the title bar, the tools, the rows of the settings, the sliders and the last pictures, as the editor for
 //!   pictures shows them. How that one is divided is the pattern for this folder, see `photo.rs`.
-//! - [`Cutter::finished`] and [`Cutter::in_recording`] are the only way between the time of the recording, which all orders mean, and
-//!   the time that stands under the picture.
+//! - [`Cutter::finished`] and [`Cutter::in_recording`] are the only way between the time of the recording and that of the finished
+//!   video. Everything in the window shows the first one, as all orders mean it. So a moment keeps its time after a cut, and what stands
+//!   under the picture is what one can say. Only "After the cut" is a length of the finished video.
+//!
+//! What each file does:
+//!
+//! - `give.rs` is where every order comes through, whoever gives it, and `pull.rs` tries out what somebody pulls until they let go.
+//! - `desk.rs` has the picture, `place.rs` says where it lies, and `screen.rs` gets one after the other from the player.
+//! - `timeline.rs` and its folder are the card below it, `mouse.rs` and `keys.rs` what somebody does with it.
+//! - `tools.rs` are the tools on the left, `rows.rs` says what stands in the settings on the right, and `panel.rs` draws that.
+//! - `title.rs` is the bar at the top, and `tip.rs` shows what one can say instead of pressing something.
 //!
 //! What the others rely on:
 //!
@@ -22,9 +31,22 @@
 //! [`speaks_since`]: FilmWindow::speaks_since
 //! [`speaks_no_more`]: FilmWindow::speaks_no_more
 
+mod desk;
+mod give;
 mod host;
+mod keys;
+mod mouse;
+mod panel;
+mod place;
+mod pull;
+mod rows;
+mod screen;
 #[cfg(test)]
 pub mod tests;
+mod timeline;
+mod tip;
+mod title;
+mod tools;
 
 pub use host::{Files, Frame, Host, HowLarge, Player, Read, Strip, StripNow, ToCut};
 
@@ -35,16 +57,26 @@ use crate::window_bar;
 use futures::channel::oneshot;
 use gpui::{
     App, AppContext, ClickEvent, Context, DisplayId, Entity, FocusHandle, InteractiveElement,
-    IntoElement, ParentElement, Render, StatefulInteractiveElement, Styled, Subscription, Task,
-    Window, WindowHandle, div,
+    IntoElement, ParentElement, Render, Styled, Subscription, Task, Window, WindowHandle, div,
 };
-use openctrl_core::film::{By, Millis, Order, Seen, Use};
-use openctrl_picture::film::{Cutter, Done, NotDone, Watch};
+use mouse::Mouse;
+use openctrl_core::film::{Millis, Recorded, Seen};
+use openctrl_picture::film::Cutter;
+use pull::Trial;
+use rows::Ways;
+use screen::Screen;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
+use timeline::Timeline;
+use tools::Tool;
 
 pub struct FilmWindow {
     cutter: Cutter,
+    /// The same one that the cutter has.
+    recorded: Arc<Recorded>,
+    /// What somebody pulls at the moment, on a copy.
+    trial: Option<Trial>,
     name: String,
     taken: [i32; 6],
     /// Nothing once they were let go, because the recording goes away.
@@ -55,6 +87,14 @@ pub struct FilmWindow {
     began: Option<Began>,
     /// What can be read in the picture that stands still now.
     reads: Option<Task<()>>,
+    screen: Screen,
+    timeline: Timeline,
+    tool: Tool,
+    ways: Ways,
+    mouse: Mouse,
+    /// How large the saved file will be, in words, if somebody knows it already.
+    large: Option<String>,
+    asks_size: Option<Task<()>>,
     host: Rc<dyn Host>,
     preferences: Entity<Preferences>,
     theme: Theme,
@@ -103,7 +143,10 @@ impl FilmWindow {
             }),
             cx.observe_window_appearance(window, |this, window, cx| this.follow(window, cx)),
             cx.on_release(|this, cx| {
+                this.settle_for_good();
                 drop_all(&mut this.last, cx);
+                this.screen.clear(cx);
+                this.timeline.clear(cx);
                 if let Some(files) = this.files.take() {
                     this.host.closed(files);
                 }
@@ -111,7 +154,9 @@ impl FilmWindow {
         ];
         let last = small_pictures(host.last_pictures());
         let mut it = FilmWindow {
-            cutter: Cutter::new(film.recorded, film.changes, film.steps),
+            cutter: Cutter::new(film.recorded.clone(), film.changes, film.steps),
+            recorded: film.recorded,
+            trial: None,
             name: film.name,
             taken: film.taken,
             files: Some(Files {
@@ -121,6 +166,13 @@ impl FilmWindow {
             speed: 1.0,
             began: None,
             reads: None,
+            screen: Screen::default(),
+            timeline: Timeline::default(),
+            tool: Tool::default(),
+            ways: Ways::default(),
+            mouse: Mouse::default(),
+            large: None,
+            asks_size: None,
             host,
             preferences,
             theme,
@@ -129,8 +181,16 @@ impl FilmWindow {
             focus,
             _subscriptions: subscriptions,
         };
-        it.looks(cx);
+        it.begins(cx);
         it
+    }
+
+    /// A video that was not shown before.
+    fn begins(&mut self, cx: &mut Context<Self>) {
+        self.look(cx);
+        self.looks(cx);
+        self.follows_strip(cx);
+        self.asks_how_large(cx);
     }
 
     /// Another video in the same window. The app gets the files of the one before as if its window was closed.
@@ -139,15 +199,20 @@ impl FilmWindow {
             player: film.player,
             strip: film.strip,
         };
+        self.settle_for_good();
         if let Some(before) = self.files.replace(files) {
             self.host.closed(before);
         }
-        self.cutter = Cutter::new(film.recorded, film.changes, film.steps);
+        self.screen.clear(cx);
+        self.timeline.clear(cx);
+        self.cutter = Cutter::new(film.recorded.clone(), film.changes, film.steps);
+        self.recorded = film.recorded;
         (self.name, self.taken) = (film.name, film.taken);
         self.host = host;
         (self.speed, self.began) = (1.0, None);
+        (self.ways, self.mouse) = (Ways::default(), Mouse::Free);
         self.state = State::default();
-        self.looks(cx);
+        self.begins(cx);
         self.look_again(cx);
     }
 
@@ -163,35 +228,6 @@ impl FilmWindow {
     pub fn seen(&self) -> Seen {
         let plays = self.files.as_ref().is_some_and(|it| it.player.plays());
         self.cutter.seen(self.here(), plays)
-    }
-
-    /// Carries out what the person said or an AI answered, all of it or nothing. `here` is that of the [`seen`](FilmWindow::seen) with
-    /// which the words were understood. What comes back is for the line of the bar. Only a "close it" ends the window.
-    pub fn hear(
-        &mut self,
-        orders: &[Order],
-        here: Millis,
-        by: By,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Result<Vec<Done>, NotDone> {
-        let done = self.cutter.carry_out_all(orders, here, by)?;
-        self.began = None;
-        if !self.cutter.is_kept() {
-            self.changed(cx);
-        }
-        for done in &done {
-            match done {
-                Done::Watch(watch) => self.watch(*watch),
-                Done::Picture(at) => self.host.as_picture(*at, self.answered(cx)),
-                Done::ForTheApp(Use::Close) => window.remove_window(),
-                Done::ForTheApp(what) => self.host.use_it(what.clone(), self.answered(cx)),
-                Done::Changed(_) | Done::Not(_) => {}
-            }
-        }
-        self.looks(cx);
-        cx.notify();
-        Ok(done)
     }
 
     /// The person began to speak then, and the next words are about what they saw at that moment. So it makes no sound any more. If it
@@ -222,6 +258,7 @@ impl FilmWindow {
                     at,
                     played,
                 });
+                self.look(cx);
                 self.looks(cx);
                 cx.notify();
             }
@@ -237,12 +274,14 @@ impl FilmWindow {
         if let Some(files) = self.files.as_mut().filter(|_| began.played) {
             files.player.play();
         }
+        self.look(cx);
         cx.notify();
     }
 
     /// Closes the files, because their folder goes away or changes its place. The window shows nothing any more, so it has to go, too.
     /// Wait for the answer in the background.
     pub fn lets_go(&mut self) -> Option<Files> {
+        self.settle_for_good();
         self.files.take()
     }
 
@@ -257,7 +296,9 @@ impl FilmWindow {
     /// Asks what can be read where it stands still, so that "hide the address" finds it.
     fn looks(&mut self, cx: &mut Context<Self>) {
         let plays = |files: &Files| files.player.plays();
-        if self.files.as_ref().is_none_or(plays) {
+        let pulls = self.trial.is_some() || !matches!(self.mouse, Mouse::Free);
+        // Without knowing what is hidden, nobody else gets to see the picture, and nothing could be done with the answer.
+        if pulls || self.unclear().is_some() || self.files.as_ref().is_none_or(plays) {
             self.reads = None;
             return;
         }
@@ -269,33 +310,6 @@ impl FilmWindow {
                 let _ = this.update(cx, |this, _| this.cutter.sees(things));
             }
         }));
-    }
-
-    fn changed(&mut self, cx: &mut Context<Self>) {
-        let (changes, steps) = (self.cutter.changes(), self.cutter.steps());
-        self.host.keep(changes.clone(), steps);
-        if let Some(files) = &mut self.files {
-            files.player.change(changes);
-        }
-        self.cutter.keep();
-        self.state = State::changed(self.host.now(), cx);
-    }
-
-    fn watch(&mut self, watch: Watch) {
-        let Some(Files { player, .. }) = &mut self.files else {
-            return;
-        };
-        match watch {
-            Watch::Play => player.play(),
-            Watch::Pause => player.pause(),
-            Watch::GoTo(time) => player.go_to(time),
-            Watch::Listen(part) => player.listen(part),
-            Watch::Speed(speed) => match player.set_speed(speed) {
-                Ok(()) => self.speed = speed,
-                Err(why) => self.host.tell(&why),
-            },
-            Watch::Chosen(_) => {}
-        }
     }
 
     /// Says in the bar why something did not begin.
@@ -319,31 +333,27 @@ impl FilmWindow {
 impl Render for FilmWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        let detail = self.state.in_words(&self.taken, &self.host.now());
         let strip = editors::strip(&self.last, &theme, |number| {
             cx.listener(move |this: &mut Self, _: &ClickEvent, _, _| this.host.open_picture(number))
         });
-        let library = window_bar::quiet("Library", editors::Sign::Library, true, &theme)
-            .on_click(cx.listener(|this, _, _, _| this.host.show_library()));
-        let take = window_bar::quiet("Take", editors::Sign::Camera, true, &theme)
-            .on_click(cx.listener(|this, _, _, _| this.host.take_another()));
+        let middle = div()
+            .flex_1()
+            .min_h_0()
+            .flex()
+            .child(self.tools(cx))
+            .child(self.desk(window, cx))
+            .child(self.panel(cx));
         div()
             .id("film")
             .track_focus(&self.focus)
+            .on_key_down(cx.listener(Self::key))
             .size_full()
             .flex()
             .flex_col()
             .bg(theme.surface)
             .text_color(theme.text)
-            .child(editors::title_bar(
-                vec![library.into_any_element(), take.into_any_element()],
-                &self.name,
-                detail.unwrap_or_default(),
-                Vec::new(),
-                window,
-                &theme,
-            ))
-            .child(div().flex_1().min_h_0().bg(theme.desk))
+            .child(self.title_bar(window, cx))
+            .child(middle)
             .child(strip)
     }
 }

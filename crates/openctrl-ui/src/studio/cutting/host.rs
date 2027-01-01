@@ -21,7 +21,6 @@ enum Asks {
     Use(Use, Answer),
     AsPicture(Millis, Answer),
     Read(Millis, Changes, Read),
-    #[expect(dead_code, reason = "the settings of “Save” are not drawn yet")]
     HowLarge(Format, Size, HowLarge),
     Library,
     Another,

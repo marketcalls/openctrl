@@ -5,6 +5,7 @@
 //! Nothing here knows a picture or a video. Each part only draws, and the window adds what a press does. So the two windows cannot
 //! begin to look different, and what one of them needs besides stays in its own folder.
 
+mod mark;
 mod panel;
 mod sign;
 mod slide;
@@ -12,6 +13,7 @@ mod strip;
 mod title;
 mod tools;
 
+pub use mark::{badge, dashed, numbered};
 pub use panel::{
     INSIDE, LABEL, act, action, between, choice, choices, heading, labeled, settings, switches,
     toggled,

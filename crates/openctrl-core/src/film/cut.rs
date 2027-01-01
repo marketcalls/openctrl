@@ -169,8 +169,9 @@ impl Changes {
         let mut left = vec![part];
         for cut in cuts {
             left = left.iter().flat_map(|it| it.without(&cut.part)).collect();
+            // At once and not at the end, or each cut would make the list twice as long, and thirty of them fill the memory.
+            left.retain(|it| !it.is_empty());
         }
-        left.retain(|it| !it.is_empty());
         left
     }
 
@@ -258,6 +259,20 @@ mod tests {
         changes.set_cut(5, CutState::Back);
         assert_eq!(changes.first_over(part(20, 25)), None);
         assert_eq!(changes.first_over(part(5, 65)), Some(2));
+    }
+
+    /// Somebody who cuts out every pause of an hour has hundreds of cuts, and each new one asks what is left of it.
+    #[test]
+    fn hundreds_of_cuts_are_no_more_work_than_one_each() {
+        let mut changes = Changes::default();
+        for at in 0..300 {
+            let next = part(at * 100, at * 100 + 50);
+            assert_eq!(changes.not_cut_yet(next), [next]);
+            changes.cut_out(next);
+        }
+        let left = changes.not_cut_yet(part(0, 30_000));
+        assert_eq!(left.len(), 300);
+        assert_eq!(left[299], part(29_950, 30_000));
     }
 
     #[test]
