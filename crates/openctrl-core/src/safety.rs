@@ -44,6 +44,7 @@ mod unasked;
 mod visited;
 #[cfg(test)]
 mod ways_around;
+mod writing;
 
 use crate::action::{Action, Dial, Keys};
 use crate::address::Address;
@@ -64,6 +65,7 @@ pub(crate) use unasked::{
     recipients, words_of,
 };
 pub use visited::Visited;
+pub(crate) use writing::{Wanted, wanted_to_hear_one};
 
 /// Whether a window is one for mail or chats, as far as its app, its title and its address tell.
 pub(crate) fn is_for_messages(app: &Running, window: Option<&Window>) -> bool {

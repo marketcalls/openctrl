@@ -8,6 +8,7 @@ use super::no_questions;
 use super::page::{self, CONTROLS, Hidden, Seen};
 use super::picture;
 use super::plain::plain;
+use super::questions;
 use super::sketching::Stands;
 use super::visit::Limit;
 use super::words;
@@ -291,6 +292,7 @@ impl<'w, 'a> Run<'w, 'a> {
             self.memory.record.spoil();
         }
         self.count();
+        self.memory.bring_back_the_draft();
         let goes_on = goes_on(&outcome);
         let found_out = Some(self.memory.said.join("\n"))
             .filter(|text| !text.is_empty() && outcome != Outcome::Stopped);

@@ -26,6 +26,7 @@ page](README.md). Paths begin at `crates/`, only `third-party/` lies beside it. 
 | [17](#17-large-web-apps-may-be-too-slow) | Large web apps may be called too slow | Both proved |  | [x] On a page of our own, not yet by voice |
 | [18](#18-a-coding-agent-inside-wsl-is-not-found) | A coding agent inside WSL is not found | Proved |  | [ ] Said in the settings, and new folders are found, to try in the app |
 | [19](#19-smaller-ones) | Smaller ones | To try |  | [ ] |
+| [20](#20-a-long-story-is-written-and-then-openctrl-asks-whether-to-paste-it) | A long story is written, and then openctrl asks whether to paste it | Questions proved, which one it was is not known | Yes | [ ] Repaired, to try in the app |
 
 Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may be the cause of 3.
 
@@ -318,6 +319,48 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
   (`openctrl-core/src/safety/places-windows.txt:190`), so a prompt for it may be taken for a message to a person.
 - A program that registered itself for web links counts as a browser, and a browser without a readable address is refused
   (`openctrl-desktop/src/windows/system.rs:646`).
+
+### 20. A long story is written, and then openctrl asks whether to paste it
+
+- **What happens:** the owner asked for a very long story in a word processor, with 0.3.0. The AI wrote it, and then a card asked
+  whether it may be pasted. They want no such question.
+- **Why:** not known for certain, because nobody has the words of the card. Three ways lead to one:
+  1. With the questions off, openctrl looked at the first word of a question of the AI. "Shall I paste it?" was held back. "Paste it
+     into the document?", "Ready to paste it?" and "How would you like to proceed?" came through. Tests show that.
+  2. "Ask before paying, deleting and sending" is still on from 0.1.0.
+  3. A coding agent worked over MCP. In 0.3.0 openctrl asked "Paste into …?" for it.
+- **What else would have stopped the story** (proved by reading and with made-up apps):
+  - After 2,000 letters, each further part looked as if nothing had changed. The task ended after three of them.
+  - Every line break was a press of Return, and the letters came one after the other.
+  - In a document of more than about 20,000 letters, openctrl did not see that a pasted text had arrived.
+  - After a press of Return in a long document, "done" was no end: the AI heard that a form is still there. A small model wrote a new
+    part four times because of that, until the play was cut off.
+- **Repair:** `openctrl-core/src/task/questions.rs` shows only what the person alone knows. `task/drafts.rs` notices a story that
+  stands only in the answer, and an answer before anything was typed. `in_one_piece` in `openctrl-desktop/src/seen/typed.rs` pastes
+  long texts, and `arrival` in `windows/act/keyboard.rs` looks whether their end is there. Return in a text of several lines sends
+  nothing, except in a chat and in a terminal (`only_breaks_a_line` in `task/drafts.rs`).
+- **Tried on a Mac with a small model and a made-up document:** "write a very long story about a lighthouse in the document" gave
+  3,300 words in 10 parts and, the second time, 2,600 words in 7 parts. "Make it longer" was played three times. It added to the end
+  each time. One of them never ended and showed the fault with Return, and after the repair it ended at once. No question came up.
+  That shows what the AI does, and nothing about typing on Windows.
+- **Try it**, with the word processor of Windows and with one in a browser. First look in Settings, Safety, whether "Ask before
+  paying, deleting and sending" is off. Write down the words of every card that comes up.
+  1. Empty document, "write a very long story about a lighthouse in the document". No card, and the story stands in the document, in
+     the right order, with line breaks and quotation marks.
+  2. "Make it longer." The new part stands behind the old one, and nothing is gone or there twice.
+  3. A document with a line of your own and the caret at its beginning, and another window in front. "Write a long story about a
+     lighthouse behind it." Your line is still there, before the story.
+  4. Copy a word before it, and paste after it. It is still that word.
+  5. Say "stop" in the middle. At most the part that is being pasted still arrives.
+  6. The same in Hindi or Tamil, by voice.
+  7. "Tell me a story about a lighthouse." It stands in the bar, and nothing is typed. Then "make it longer": the longer one stands in
+     the bar as well, and the document is as it was.
+  8. Ask for 10,000 words. Above 20,000 letters openctrl looks at what stands before the caret.
+  9. In an app that does not say where the keyboard is, openctrl types one line in each step and pastes nothing. See how far a story
+     gets there.
+  10. In a chat app, with yourself as the other one: "write to me that I am late, and tell me what is in my calendar today". One message
+      goes out, the calendar stands in the bar, and nothing of it in the chat.
+- **On the server first:** `a_long_story_is_pasted_part_by_part` in `windows/on_screen.rs` needs a screen and has never run.
 
 ## Never tried on Windows
 

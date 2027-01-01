@@ -35,12 +35,13 @@ Shows the app in front, its windows, and the controls of the front window with t
 const DO_STEPS: &str = "\
 Works the apps, step by step, in the order of the list. The first step that fails stops the rest. The answer says what happened \
 and has the new controls, so there is no need for `see` afterwards. A long list can end before its last step. Then send the \
-rest in a new call. If a call was cut off, use `see` first. It says which steps ran. A step that sends, pays, shares or deletes \
-may run at once, so send only what the person asked you for.";
+rest in a new call. If a call was cut off, use `see` first. It says which steps ran. Type a long text part by part, each in a step \
+behind the one before. A step that sends, pays, shares or deletes may run at once, so send only what the person asked you for.";
 
 const ASK_USER: &str = "\
 Asks the person something that only they know, in openctrl's window. Not for permission: an answer given here allows nothing, and \
-a question that only needs yes or no may not be shown. Decide that yourself by what the person asked you for.";
+a question that only needs yes or no, or asks where, how or in which style, may not be shown. Decide that yourself by what the \
+person asked you for.";
 
 const NOT_OPEN: &str = "\
 openctrl is not open, or coding agents may not use it. Ask the person to open openctrl and to turn on “MCP server for \

@@ -1,5 +1,6 @@
 //! One step: find what it would reach, let the rules judge that, perhaps ask the person, do it, and see what came of it.
 
+use super::drafts;
 use super::memory::{Filled, Key, Last, Whose, control, controls_of, found_again};
 use super::page::{self, Hidden};
 use super::read_on::LongText;
@@ -284,6 +285,9 @@ impl Run<'_, '_> {
             Fate::Unclear(whose) => {
                 let in_part = action.typed().is_some() || matches!(action, Action::Draw(..));
                 self.ask_what_came_of_it(&doing, in_part, known, (key, whose))?;
+                if action.typed().is_some_and(page::is_cut) {
+                    self.note(drafts::READ_ITS_END.into());
+                }
             }
         }
         self.note(NOTHING_AFTER.into());
@@ -466,9 +470,11 @@ impl Run<'_, '_> {
             }
             if may_have_run {
                 self.memory.partner.has_done(action, &to);
+                self.memory.drafts.has_done(action, &to);
             }
             if is_message && may_have_run {
                 self.memory.partner.has_sent(&to);
+                self.memory.drafts.is_there();
                 self.memory.told.sent = true;
                 self.memory.told.conversation.messages += 1;
             }
@@ -741,7 +747,6 @@ impl Run<'_, '_> {
         let is_adjusted = matches!(action, Action::Adjust(_) | Action::Photograph(..));
         let is_drawn = matches!(action, Action::Draw(..));
         let is_selected = matches!(action, Action::Select(..));
-        // Of a long text, the list shows only the beginning.
         let is_replaced = matches!(action, Action::Replace { .. });
         let (place, text, asks) = match action {
             _ if is_adjusted => (text, None, false),
@@ -779,6 +784,8 @@ impl Run<'_, '_> {
         }
         let settled = self.settle()?;
         let seen = self.look_after(action)?;
+        // The desktop looked at the end of it. A document that grows part by part would else count as one that stands still.
+        let is_longer = drafts::goes_out_of_sight(action, &self.shown.look, &seen.look);
         self.end_step(State::Done(self.began.elapsed()));
         // Then the next turn needs a picture, too, to see what came of the next step.
         let mut only_painted = is_drawn;
@@ -786,7 +793,9 @@ impl Run<'_, '_> {
             _ if copies_or_saves(action, &self.shown.look) => Last::Changed,
             Some(Hidden::Unreadable(_) | Hidden::OutOfReach(_) | Hidden::NoAddress) => Last::Unseen,
             // No window shows how loud it is, and no control what is drawn or selected. The system said that it worked.
-            _ if is_adjusted || is_drawn || is_selected || is_replaced => Last::Changed,
+            _ if is_adjusted || is_drawn || is_selected => Last::Changed,
+            // Of a long text, the list shows only the beginning.
+            _ if is_replaced || is_longer => Last::Changed,
             _ if !seen.same_after(&self.memory.newest, action, &[]) => Last::Changed,
             _ if !seen.same_after(&self.memory.newest, action, &self.memory.touched) => {
                 only_painted = true;
@@ -813,7 +822,7 @@ impl Run<'_, '_> {
         self.memory.see(seen);
         self.memory.look_closer |= only_painted;
         // Without this, a drawing in many replies would look like a task that stands still.
-        self.memory.learned |= is_drawn || is_replaced;
+        self.memory.learned |= is_drawn || is_replaced || is_longer;
         if last == Last::Changed {
             self.memory.is_another_screen();
         }
@@ -833,7 +842,8 @@ impl Run<'_, '_> {
             Last::Unseen => "done, but the screen could not be read afterwards.",
             // Otherwise the AI could think that nothing came of it, and draw it a second time.
             _ if is_drawn => "done. The list of controls does not show what is drawn.",
-            _ if is_selected => "done. The list of controls does not show what is selected.",
+            _ if is_selected => IS_SELECTED,
+            _ if is_longer => drafts::ONLY_THE_BEGINNING,
             _ => "done.",
         }
         .to_owned();
@@ -1249,6 +1259,8 @@ const DID_NOT: &str = "No, it did not";
 
 const ONLY_THE_PICTURE: &str = "done. The list of controls shows no change, but the picture does. Look at it before you do this \
     again.";
+/// An AI that makes a heading bold and then goes on with the text would write over the heading.
+const IS_SELECTED: &str = "done. The list of controls does not show what is selected. A text that you type now takes its place.";
 const ASKS_FIRST: &str =
     "not closed yet, because it asks something first. The question is on the screen now.";
 pub(super) const ADDED: &str =
@@ -1381,6 +1393,7 @@ fn finishes(action: &Action, look: &Look, risky: bool) -> bool {
     };
     match action {
         Action::Press(id) => risky || control(look, *id).is_some_and(is_named_so),
+        Action::Key(..) if drafts::only_breaks_a_line(action, look) => false,
         Action::DoubleClick(_) | Action::Key(..) | Action::Menu(_) | Action::ClickAt { .. } => {
             risky
         }
@@ -1447,7 +1460,7 @@ fn loses_lines(action: &Action, look: &Look) -> bool {
 }
 
 /// The field with this name, and the one at this place if there are several.
-fn the_same<'l>(field: &Key, place: Place, now: &'l Look) -> Option<&'l Control> {
+pub(super) fn the_same<'l>(field: &Key, place: Place, now: &'l Look) -> Option<&'l Control> {
     let is_it = |it: &&Control| Key::of(&Action::ReadText(it.id), now) == *field;
     let same: Vec<_> = now.controls.iter().filter(is_it).collect();
     match same[..] {

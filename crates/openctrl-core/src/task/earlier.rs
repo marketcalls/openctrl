@@ -1,10 +1,11 @@
 //! What the person asked for a moment ago, so that the next words can go on from there: "18 - 23", and then "add 11 to that".
 
+use super::drafts::is_text;
 use super::page::{lines, passage, quote};
 use super::{Outcome, Report, SoFar, words};
 use crate::Wish;
 use crate::privacy::Masker;
-use crate::safety::Painted;
+use crate::safety::{Painted, wanted_to_hear_one};
 use crate::scene::{Progress, State};
 use crate::screen::shortened;
 use crate::touch::{HOW_TO_ANSWER, IF_THIS_WINDOW};
@@ -221,6 +222,27 @@ fn steps_of(so_far: &SoFar) -> Vec<String> {
         .collect();
     let for_good: Vec<_> = for_good.iter().map(ToString::to_string).collect();
     [cut_to(&for_good, FOR_GOOD), cut_to(&others, STEPS)].concat()
+}
+
+/// Whether the last text that they got stood only in an answer, and no app has it.
+pub(super) fn was_only_told(earlier: &[Earlier]) -> bool {
+    for Earlier { wish, end, .. } in earlier.iter().rev() {
+        let words = end.words();
+        let has_typed = match end {
+            // Its steps are the text.
+            End::NotDone(_) => words.text.lines().any(words::has_typed),
+            _ => words.did.iter().any(|it| words::has_typed(it)),
+        };
+        // A joke is short.
+        let is_told = || end.did_nothing() && wanted_to_hear_one(wish);
+        match end {
+            _ if has_typed => return false,
+            End::NotDone(_) => {}
+            _ if is_text(&words.text) || is_told() => return true,
+            _ => {}
+        }
+    }
+    false
 }
 
 /// The last ones, and how many are missing before them.

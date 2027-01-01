@@ -19,7 +19,8 @@ measured is in [the benchmark](../benchmarks/README.md).
 | A message or a mail | "Write to Kim that I come at eight" | [Messages and mail](#messages-and-mail) |
 | An agreement | "Chat with Sam until we have a time for Sunday" | [Conversations](#conversations) |
 | To wait for something | "Tell me when the download is finished" | [Waiting](#waiting) |
-| A long text | "Did their profit grow? It is in this report" | [Long texts](#long-texts) |
+| Something from a long text | "Did their profit grow? It is in this report" | [Long texts](#long-texts) |
+| A story or a report in a document | "Write a very long story about a lighthouse in the document" | [Writing a long text](#writing-a-long-text) |
 | What is said in a clip | "Explain what they say in this video" | [Clips and voice messages](#clips-and-voice-messages) |
 | A chart | "Draw the support lines into this chart" | [Charts](#charts) |
 
@@ -325,6 +326,31 @@ openctrl reads the whole text of a page, a document or a table at once, without 
 **Changing a long text:** say what should change, "replace Monday by Tuesday" or "make the second paragraph shorter". openctrl
 then changes only these words and leaves the rest, so bold words stay bold.
 
+## Writing a long text
+
+> "Write a very long story about a lighthouse in the document."
+>
+> "Make it longer."
+
+1. **Open the document or name the app.** Otherwise openctrl takes a new document, so that nothing is written over what you have.
+2. **The text goes straight into the app, part by part.** You are not asked whether, where or in which style. Say it with the order if
+   it matters: "a funny story, about three pages, in Hindi".
+3. **A long part is pasted,** because that is faster than letter by letter. What you had on the clipboard comes back.
+4. **If you only want to hear or read it,** say "tell me a story" or "write a poem and read it to me". Then it stands in the bar, and
+   "make it longer" changes it there. To get it into an app after that, say "put it into the document".
+
+| What you see | What it means |
+|---|---|
+| The story stands in the bar and not in the document | The AI was told to type it and did not. Say "put it into the document", or "copy that" |
+| It ends in the middle | Say "go on from where the story ends" |
+| openctrl does not know whether a part arrived | The app shows nothing of its text, or only a part came. openctrl does not write that part a second time. Look at its end |
+
+**Not tried yet** with a real word processor, neither on Windows nor on a Mac, and not in a browser. A text of 5,000 words in 14
+parts was played with a made-up app. A small model wrote 3,300 and 2,600 words into a made-up document without a question, and
+added to their end when it was told to make them longer. Once it did that without reading the story to its end, and the new part did
+not fit. Some web pages paint a document as a picture, and openctrl may see nothing of it there. Their setting for screen readers can
+help.
+
 ## Clips and voice messages
 
 > "Explain what they say in this video."
@@ -374,7 +400,7 @@ openctrl can work such an app like any other: menus, buttons, and with a model t
 | It does the wrong thing | Say "stop", then what is wrong. It remembers what was said before |
 | It does not see the drawing, the board or the video | Choose a model that sees pictures, see [Choosing your AI](choosing-your-ai.md) |
 | It tries the same thing again and again | Say "stop", and name the way: "use the menu File, Export" |
-| It asks too often | See [Safety](safety.md). Read there first what you give up |
+| It asks too often | See [It asks too often](troubleshooting.md#it-asks-too-often) |
 | It says that it is done, and it is not | Tell it what you see. This can happen with every AI, so look at what matters |
 
 More is in [When something does not work](troubleshooting.md).

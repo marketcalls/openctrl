@@ -107,7 +107,8 @@ Each step gets one line: what it did in quotes, a colon, and the result. If the 
 | `done, but nothing changed on the screen.` | It ran, and the look is the same as before. Do not simply repeat it |
 | `done, but the screen could not be read afterwards.` | It ran. Nobody can see what came of it |
 | `done. The list of controls does not show what is drawn.` | After `draw` |
-| `done. The list of controls does not show what is selected.` | After `select_text` |
+| `done. The list of controls does not show what is selected. A text that you type now takes its place.` | After `select_text`. To go on behind the text instead, move the caret there with a key first |
+| `done. The text is there, but the list of controls shows only the beginning of it. If there is a next part, type it now.` | After `type` into a text of more than 2,000 letters |
 | `… The file is in the folder Desktop.` | Behind `done.` after a screenshot, with the name of the folder |
 | `… Something on the screen is still moving.` | Behind the result if the window was not quiet after 4 seconds |
 
@@ -650,6 +651,11 @@ Adds text where the caret is in a field. What is there stays.
 ```
 
 - **It goes in pieces** of at most 20 letters. Each next piece waits until the field shows the one before.
+- **A long text with several lines goes in one piece,** if it has more than 1,000 letters and the control is a text area. openctrl
+  lends the clipboard for a moment, pastes the text, and gives back what the person had there. Then it looks whether the end of the
+  text has arrived. Line breaks at its very end are still keys. In a terminal, every text is typed.
+- **A very long text in several steps:** give a few hundred words in each, one step behind the other. As long as the field keeps the
+  keyboard, each goes where the caret is, so behind the one before. If something else had the keyboard, it goes to the end.
 - **Some apps on Windows do not say where the keyboard is,** such as chat apps that paint their page themselves. There the field has to
   show what is typed, and `\n` or `\t` can only be the last sign of a step.
 - **In a chat, Return sends.** Type the first line, press `shift+return`, type the next one. A text with line breaks is asked about:

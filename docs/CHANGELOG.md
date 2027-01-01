@@ -5,6 +5,24 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 
 ## Not released yet
 
+- **No question any more about what you have ordered already.** With the questions off, the AI could still ask "Paste it into the
+  document?", "How would you like to proceed?" or "Which style?". Now only a question for something that you alone know gets to you,
+  such as which of two people called Sam you mean, a code that was sent to your phone, or since when the heating in your letter has
+  been broken. For everything else the AI hears that it has to decide itself and go on. This also holds in Hindi, Tamil and, with the
+  common words, in other languages of India. openctrl judges by the words, so in rare wordings it can take one for the other.
+- **A text that you order goes into the app.** If the AI writes your story into its answer, or ends before it has typed anything, in
+  whatever words, openctrl tells it that nothing is in the document yet, and it goes on. An AI that asks after every part whether it
+  may continue hears each time that it has to. If it types nothing even then, you get the text in the bar, and nothing is lost.
+  Whoever only asks for a story or an explanation still gets it in the bar, also with "write a poem and read it to me", and "make it
+  longer" after that changes it there.
+- **A long document no longer stops the work.** The AI gets only the beginning of a text of more than 2,000 letters. So every further
+  part of a long story looked as if nothing had changed, and after three of them the task ended. Now a part that the app has taken
+  counts as done, and the AI hears that only the beginning is shown. An AI that pressed Return between two paragraphs was told that
+  a form may have been refused, and wrote one more part after each "done". In a document, Return now only breaks the line.
+- **Long texts go in by part, not by letter.** More than 1,000 letters with line breaks are pasted in one piece, and what you had on
+  the clipboard comes back. Before, openctrl typed them letter by letter, which took long, and every line break was a press of Return.
+  openctrl also looks whether the end of the text has arrived. If only half of it is there, it says so and does not write it twice.
+  Tried with made-up apps, not yet with a word processor on Windows or a Mac.
 - **A Codex that is too old says so.** openctrl now asks you to update it. Before, the card only said "failed to load configuration".
 - **"Open" finds an app without the year or the version in its name.** Before, a number in the middle of the name had to be said, too. If
   two years of the same app are there, openctrl asks which one.

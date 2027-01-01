@@ -152,9 +152,10 @@ The description that the agent gets:
 
 > Works the apps, step by step, in the order of the list. The first step that fails stops the rest. The answer says what happened
 > and has the new controls, so there is no need for `see` afterwards. A long list can end before its last step. Then send the rest
-> in a new call. If a call was cut off, use `see` first. It says which steps ran. A step that sends, pays, shares or deletes may
-> run at once, so send only what the person asked you for. In `keys`, `main` is Command on a Mac and Control elsewhere, `alt` is
-> Option on a Mac, and `other` is Control on a Mac and the Windows key on Windows, such as `main+shift+t`, `return` or `page down`.
+> in a new call. If a call was cut off, use `see` first. It says which steps ran. Type a long text part by part, each in a step
+> behind the one before. A step that sends, pays, shares or deletes may run at once, so send only what the person asked you for. In
+> `keys`, `main` is Command on a Mac and Control elsewhere, `alt` is Option on a Mac, and `other` is Control on a Mac and the
+> Windows key on Windows, such as `main+shift+t`, `return` or `page down`.
 
 | Argument | Type | |
 |---|---|---|
@@ -256,7 +257,8 @@ Asks the person something that only they know, in the bar of openctrl.
 The description that the agent gets:
 
 > Asks the person something that only they know, in openctrl's window. Not for permission: an answer given here allows nothing, and
-> a question that only needs yes or no may not be shown. Decide that yourself by what the person asked you for.
+> a question that only needs yes or no, or asks where, how or in which style, may not be shown. Decide that yourself by what the
+> person asked you for.
 
 | Argument | Type | |
 |---|---|---|
@@ -266,8 +268,12 @@ The description that the agent gets:
 - **Without `choices`** the person gets a field to write in. **With them** they get the buttons and `Skip`, and no field.
 - They can also answer aloud.
 - They have **45 seconds**.
-- **A question that only yes or no would answer is not shown** if the person wants no questions, such as "Shall I delete it?", also
-  with `choices` such as "Yes" and "No". Questions with something to choose from, or that need words, are always shown.
+- **If the person wants no questions, only one for something that they alone know is shown,** such as "Which Sam?", "What is the
+  order number?" or "Please approve it on your phone". Ask for it with which, who, what, when or where. Two or more things in
+  `choices`, such as two names, help openctrl to see that it is such a question.
+- **What you can decide yourself is not shown,** whatever stands in `choices`: "Shall I delete it?", "Paste it into the document?",
+  "Where should I paste it?", "Which app should I use?", "How would you like to proceed?" and "How does it look?". `choices` such as
+  "Yes" and "No", or "Paste it" and "Show it first", are ways to go on and no things.
 
 ```json
 {"name": "ask_user", "arguments": {"question": "Which folder is meant?", "choices": ["Invoices", "Receipts"]}}
@@ -289,7 +295,7 @@ My answer to your question: டிசம்பர்
 |---|---|---|
 | `My answer to your question: …` | false | Without a look at the screen |
 | `The person did not answer.` | true | 45 seconds are over, or they chose `Skip` |
-| `Nobody was asked. The person wants no questions that yes or no would answer, so openctrl does not show this one, and that is neither a yes nor a no. Decide it yourself by what they asked you for. What they asked for they also allowed. What they did not ask for, leave out, and tell them so.` | true | It was a question for yes or no, and the questions are off |
+| `Nobody was asked. The person wants no questions that you can decide yourself, so openctrl does not show this one, and that is neither a yes nor a no. Decide it by what they asked you for. What they asked for they also allowed. What they did not ask for, leave out, and tell them so. Only something that they alone know can be asked: which one, who, when or where.` | true | You can decide that yourself, and the questions are off |
 
 **A private answer is covered.** If they give a card number, you read a word such as `HIDDEN_CARD_1_KQXTBM`. Write that word into
 the field, and openctrl puts in the real value, see [private values](steps.md#private-values).
@@ -424,13 +430,13 @@ fields of its own around them. Without the long schema of `do_steps`, this is al
     },
     {
       "name": "do_steps",
-      "description": "Works the apps, step by step, in the order of the list. The first step that fails stops the rest. The answer says what happened and has the new controls, so there is no need for `see` afterwards. A long list can end before its last step. Then send the rest in a new call. If a call was cut off, use `see` first. It says which steps ran. A step that sends, pays, shares or deletes may run at once, so send only what the person asked you for. In `keys`, `main` is Command on a Mac and Control elsewhere, `alt` is Option on a Mac, and `other` is Control on a Mac and the Windows key on Windows, such as `main+shift+t`, `return` or `page down`.",
+      "description": "Works the apps, step by step, in the order of the list. The first step that fails stops the rest. The answer says what happened and has the new controls, so there is no need for `see` afterwards. A long list can end before its last step. Then send the rest in a new call. If a call was cut off, use `see` first. It says which steps ran. Type a long text part by part, each in a step behind the one before. A step that sends, pays, shares or deletes may run at once, so send only what the person asked you for. In `keys`, `main` is Command on a Mac and Control elsewhere, `alt` is Option on a Mac, and `other` is Control on a Mac and the Windows key on Windows, such as `main+shift+t`, `return` or `page down`.",
       "inputSchema": {"type": "object", "properties": {"steps": "…"}, "required": ["steps"], "additionalProperties": false},
       "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": true}
     },
     {
       "name": "ask_user",
-      "description": "Asks the person something that only they know, in openctrl's window. Not for permission: an answer given here allows nothing, and a question that only needs yes or no may not be shown. Decide that yourself by what the person asked you for.",
+      "description": "Asks the person something that only they know, in openctrl's window. Not for permission: an answer given here allows nothing, and a question that only needs yes or no, or asks where, how or in which style, may not be shown. Decide that yourself by what the person asked you for.",
       "inputSchema": {
         "type": "object",
         "properties": {"question": {"type": "string"}, "choices": {"type": "array", "items": {"type": "string"}}},

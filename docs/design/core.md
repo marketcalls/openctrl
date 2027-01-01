@@ -320,9 +320,10 @@ These were the first names. The steps as they are called today: [Steps](../refer
   row must match too, because rows move up when one goes away. Gone, changed, or more than one match: the step fails. The position
   of a slider may change meanwhile, because it moves by itself while something plays.
 - *Text and keys:* every such step names its app, window and control. If these do not have the focus, the list stops. A step
-  never takes its target from whatever happens to be in front. Long text is checked again while it is being typed. One key can
+  never takes its target from whatever happens to be in front. Typed text is checked again while it goes in. One key can
   already be on its way when another window jumps to the front, and nobody can call it back: up to 20 letters on a Mac, one on
-  Windows 11 and up to three on Windows 10. openctrl notices it, stops and says so.
+  Windows 11 and up to three on Windows 10. openctrl notices it, stops and says so. Code and long texts that are pasted are one
+  key, so if it comes to that, the whole part gets there.
 - *`click_at` and `press_text`:* the screenshot was taken after the last action that ran, and the area around the point still
   looks the same.
 - *Spoken commands* without AI count for the window that was in front when the person began to speak. If another app or a new
@@ -344,8 +345,8 @@ control has not appeared by then fails.
 
 **At the end,** the AI has to look at the screen once more if there is a sign that something was missed: the last step failed or
 changed nothing, a dialog came up, also one inside a page, the page was still loading after a button that finishes something, or
-the form is still there with what was written into it. Without such a sign, "done" counts at once, because a second look costs
-another AI call.
+the form is still there with what was written into it. Return in a document sends no form. Without such a sign, "done" counts at
+once, because a second look costs another AI call.
 
 **A field that changes the text.** Some fields cut a number or read a date in their own way. If a field with one line holds
 something else than what was written, the reply ends there, and the AI hears what the field holds now. Many fields change a text
@@ -372,11 +373,14 @@ It ends when the clip is over, when nothing plays, at "stop", or when the person
 It gets the words, and a gap says so. On this computer the clip has to be in the language that the person set for speech; the
 speech service notices the language by itself. Built, not tried with a real clip.
 
-**Code.** An editor adds brackets and spaces to code that comes letter by letter. So code of several lines goes into a field in
-one piece: openctrl puts it on the clipboard for a moment, pastes it and gives back what the person had there. That is kept in
-memory as it is and never looked at, and the text of openctrl carries the marks that keep it out of clipboard histories and off
-other devices. If what is there cannot be given back, such as a password of a password manager or cells that an app hands over
-only later, or if the system would ask the person, openctrl types the code instead.
+**Code and long texts.** An editor adds brackets and spaces to code that comes letter by letter. In a long text every line break
+would be a Return, and that can press the button of a question that comes up. So code of several lines, and a text of more than
+1,000 letters with line breaks, goes into a field in one piece: openctrl puts it on the clipboard for a moment, pastes it and
+gives back what the person had there. That is kept in memory as it is and never looked at, and the text of openctrl carries the
+marks that keep it out of clipboard histories and off other devices. If what is there cannot be given back, such as a password of
+a password manager or cells that an app hands over only later, or if the system would ask the person, openctrl types the text
+instead. Afterwards it looks whether the end of a long text is in the field, and in a document that is too long to read, whether
+it stands before the caret. If not, nobody knows how much of it is there, and it is not written a second time.
 
 **Sheets.** A sheet reads what was typed only when another cell is chosen, and can make a date of "10.5" or drop a zero in front. So
 openctrl looks at the cell afterwards. Fewer decimals, a percent sign or a currency are no difference. A cell shows only what came

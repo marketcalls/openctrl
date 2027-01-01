@@ -789,10 +789,10 @@ The cards of [Before a task begins](#before-a-task-begins) come here, too, as `{
 
 `My answer to your question: {words}` or `The person did not answer.`
 
-If the person wants no questions, one that only yes or no would answer is not shown. The agent gets: `Nobody was asked. The person
-wants no questions that yes or no would answer, so openctrl does not show this one, and that is neither a yes nor a no. Decide it
-yourself by what they asked you for. What they asked for they also allowed. What they did not ask for, leave out, and tell them
-so.`
+If the person wants no questions, only one for something that they alone know is shown. For any other, the agent gets: `Nobody was
+asked. The person wants no questions that you can decide yourself, so openctrl does not show this one, and that is neither a yes nor
+a no. Decide it by what they asked you for. What they asked for they also allowed. What they did not ask for, leave out, and tell
+them so. Only something that they alone know can be asked: which one, who, when or where.`
 
 ### Results of single steps
 
@@ -804,7 +804,8 @@ stands in one line, `Step {n}: {step}: {result}` or with the step alone in front
 | `done.` | It worked, and the screen shows a change |
 | `done, but nothing changed on the screen.` | It ran. Look before you repeat it |
 | `done, but the screen could not be read afterwards.` | Use `see` |
-| `done. The list of controls does not show what is drawn.`, `done. The list of controls does not show what is selected.` | It cannot be checked by the list |
+| `done. The text is there, but the list of controls shows only the beginning of it. If there is a next part, type it now.` | After `type` into a text of more than 2,000 letters |
+| `done. The list of controls does not show what is drawn.`, `done. The list of controls does not show what is selected. A text that you type now takes its place.` | It cannot be checked by the list |
 | `done. The list of controls shows no change, but the picture does. Look at it before you do this again.` | Look at the picture |
 | `done. It is empty.` | The field was read |
 | `done. This is the text:` | The text follows |
@@ -838,7 +839,8 @@ stands in one line, `Step {n}: {step}: {result}` or with the step alone in front
 | `nobody can tell whether it worked. The person says: {answer}` | openctrl asked the person. The answers are `Yes, it worked`, `No, it did not`, `Yes, all of it` and `No, only a part` |
 | `Part of it may have run, so look at what is there now.` | Behind the reason why a longer step ended |
 | `Look at the screen, and do it again only if it shows that it did not work.` | A harmless step |
-| `it ended after the first part, because nobody can see whether it arrives. Look at what is there, and if you cannot see it either, do not write the beginning again.` | A long text into an app that shows nothing of it |
+| `it ended after the first part, because nobody can see whether it arrives. Look at what is there, and if you cannot see it either, do not write the beginning again.` | A long text into an app that shows nothing of it, or only a part of it |
+| `The list shows only the beginning of a long text. Read it to its end with read_text and read_on, and type only what is missing there.` | The same, for a text of more than 500 letters |
 | `It may have been done already, and openctrl cannot tell the two apart, so it is left out. Do the rest, and name at the end what is missing.` | For a coding agent it ends with `Go on with the rest, and tell the person what may be missing.` |
 | `Nothing after that step was carried out.` | The first step that fails ends the list |
 
@@ -907,7 +909,7 @@ After the third time in a row the task ends with `The AI gave no answer that I c
 
 | Text | When |
 |---|---|
-| `Your reply was too long, so its end was cut off. Send fewer steps in one reply, and go on in the next one.` | The limit of a reply |
+| `Your reply was too long, so its end was cut off. Send fewer steps in one reply, and go on in the next one. If a single text was too long, divide it: type only its next part, a few hundred words, and send the one after it in the next reply.` | The limit of a reply |
 | `Your reply was empty. If everything that the person asked for is done, answer with done. If not, send the next steps.` | |
 | `You called do_steps without any steps, so nothing ran. Send the steps with it, or answer the person in words without calling it.` | |
 | `You called do_steps more than once in one reply, and nothing after the first call ran. The person has not seen your answer yet. Put all steps into one list, also say and done.` | |
@@ -944,10 +946,12 @@ After the third time in a row the task ends with `The AI gave no answer that I c
 | `So this is not finished yet. Look at the screen as it is now and do what is missing. If nothing is missing, say again that it is done.` | It has to look once more |
 | `After the last step the system asked something.` | Before the line above |
 | `After the last step a dialog opened that you have not seen.`, `After the last step the page asks something that you have not seen, so it may not be done yet.` | The same |
-| `After the last step the form is still there, with what you wrote into it. It may have been refused, so look for a message about that.` | The same |
+| `After the last step the form is still there, with what you wrote into it. It may have been refused, so look for a message about that.` | The same. Not after Return in a document, where it only breaks the line |
 | `What came of the last step shows only in the picture, so look at it.` | The same |
 | `You told the person something after a step, but not that the task is done. They did not see it. Do what is missing. If nothing is missing, answer with done, or with the answer alone if they wanted to know something.` | |
 | `A step of your last reply was passed over, because the reply before had begun with the same one. Look whether it is missing now, and do it if it is. If nothing is missing, say again that it is done.` | |
+| `The person did not see this answer. They ordered a text in an app, and it is not there yet. Type it there now, a long one in several steps, each part behind the one before, and ask nothing about it. If they only wanted to hear it, answer with "only to hear", and if you cannot type it there, say just that. Do not write the text again for that, because openctrl has kept it and shows it to them.` | The text that was ordered stands in the answer, and nothing like it was typed. After that the person gets the text in the bar, without the words "only to hear" |
+| `The person did not see this answer. They ordered a text in an app, and openctrl has typed nothing of it so far. Type it now, a long one in several steps, each part behind the one before, and decide yourself where and how. If it is there already, or if you cannot type it, say that in a few words.` | A short answer, before anything was typed. Not if it ends with something that only the person can say, and not if they want questions. The AI hears this row and the one before it twice at most, and the second time only if it asks or offers something again |
 | `You only said what comes next, and nothing was done. The person did not see it. Do it now with steps. If that was your answer, give it again.` | It announced instead of doing |
 
 ### The person speaks or answers
@@ -982,12 +986,12 @@ What openctrl puts around the request:
 
 | Text | When |
 |---|---|
-| `The person wants no questions that yes or no would answer. What they asked for, they also allowed, and openctrl does it without asking them, also if it sends, buys, shares or deletes something.` | At the start. More about what to leave out follows |
-| `The person wants no questions that yes or no would answer, so this one was not shown. Decide it yourself, the way they most likely meant it, and go on. If they did not ask for something, leave it out and say so at the end.` | The AI asked for permission |
+| `The person wants no questions that you can decide yourself. What they asked for, they also allowed, and openctrl does it without asking them, also if it sends, buys, shares or deletes something.` | At the start. More about what to leave out follows |
+| `This was not shown, because the person wants no questions that you can decide yourself. Do it the way they most likely meant it, and go on. If they did not ask for something, leave it out and say so at the end. Only if you cannot go on without something that they alone know, ask for just that: which one, who, when or where, or with the things to choose from.` | The AI asked whether, where or how it is to do something, or offered to do it |
 | `It stays undone, so do not try it again. Do the rest, and say at the end what was left out.` | After [Left out](#left-out), if nothing in the next table fits |
 | `openctrl has just done exactly this, and nothing has changed since. Do not try it again. If nothing else is missing, answer with done.` | The same step a second time |
 | `openctrl has done exactly this before in this task, and it may have been paid already. Do not try it again, and say at the end that the person should look at their payments.` | The same step on a page that paid something |
-| `If nothing is left to do, give your answer again without the question.` | The answer ended with a question that yes or no would answer |
+| `If nothing is left to do, give your answer again without the question.` | The answer ended with such a question or offer |
 
 What it can do in place of a step that was left out:
 

@@ -1,13 +1,16 @@
 //! What the AI asks and says, and whether that was the end of the task.
 
+use super::super::drafts::{is_only_to_hear, is_text};
 use super::*;
+use crate::safety::Wanted;
 
 impl Run<'_, '_> {
     /// The answer is new for the AI, so the reply ends here. It is no word of the request: the AI must not be able to ask for a
     /// yes in its own words.
     pub(super) fn ask_person(&mut self, question: &str, choices: &[String]) -> Result<(), Outcome> {
         self.memory.record.spoil();
-        if self.worker.person.wants_no_questions() && no_questions::is_yes_or_no(question, choices)
+        if self.worker.person.wants_no_questions()
+            && !questions::needs_the_person(question, choices, self.memory.wanted())
         {
             self.note(self.hints().not_shown.into());
             return Ok(());
@@ -101,9 +104,10 @@ impl Run<'_, '_> {
         // Whoever only wanted to know something gets the answer in a reply of its own, after a look.
         let is_comment = heard.ran && heard.ends_with_answer && heard.done.is_none();
         if is_comment {
-            heard.said.pop();
-        }
-        if is_comment {
+            let comment = heard.said.pop();
+            if let Some(comment) = comment.filter(|_| memory.wants_a_text()) {
+                memory.drafts.keeps(&comment);
+            }
             memory.remember(heard.said);
             self.note(ONLY_A_COMMENT.into());
             return Ok(());
@@ -114,7 +118,7 @@ impl Run<'_, '_> {
             return Ok(());
         }
         if heard.done.is_none() && !heard.ends_with_answer {
-            memory.remember(heard.said);
+            memory.set_aside(heard.said);
             if memory.notes.is_empty() && !had_answers {
                 self.note("Your reply had no steps.".into());
             }
@@ -132,19 +136,9 @@ impl Run<'_, '_> {
             self.note(ONLY_ANNOUNCED.into());
             return Ok(());
         }
-        let answer = heard.done.as_ref().or(heard.said.last());
-        let wishes = answer.is_some_and(|answer| no_questions::wishes_for_a_yes(answer));
-        if wishes && !self.memory.wished && self.worker.person.wants_no_questions() {
-            self.memory.wished = true;
-            if heard.done.is_none() {
-                heard.said.pop();
-            }
-            self.memory.remember(heard.said);
-            self.note(format!(
-                "{} {}",
-                self.hints().not_shown,
-                no_questions::ONLY_ASKED
-            ));
+        if let Some(why) = self.is_no_end(heard.done.as_deref(), &mut heard.said) {
+            self.memory.set_aside(heard.said);
+            self.note(why);
             return Ok(());
         }
         // It may have answered only what the person asked in between.
@@ -158,11 +152,46 @@ impl Run<'_, '_> {
         self.finish(heard.said, heard.done, heard.only_closes)
     }
 
+    /// What the AI hears if its answer only holds or offers what the person wanted done.
+    fn is_no_end(&mut self, done: Option<&str>, said: &mut Vec<String>) -> Option<String> {
+        let answer = done.or(said.last().map(String::as_str))?.to_owned();
+        let wants_none = self.worker.person.wants_no_questions();
+        let memory = &mut self.memory;
+        let wanted = memory.wanted();
+        let is_missing = wanted != Wanted::Nothing && memory.drafts.is_missing(&answer);
+        let request = memory.told.english.as_ref().or(memory.told.words.as_ref());
+        let request = request.map_or("", String::as_str);
+        let is_open = questions::offers(&answer, request, wanted, is_missing);
+        // A text in an answer is not in the app, whatever they think of questions. A few words can be one.
+        let is_question =
+            || !wants_none || questions::ends_with_a_question_for_them(&answer, wanted);
+        let can_end = memory.left_out.is_some() || is_question();
+        let why = if is_missing
+            && (is_text(&answer) || !can_end)
+            && let Some(why) = memory.drafts.holds_back(&answer, is_open)
+        {
+            // That was the reason for doubt, and nobody needs two of them.
+            memory.doubted = true;
+            why.to_owned()
+        } else {
+            let gives_up = is_missing && memory.drafts.has_given_up();
+            if memory.wished || gives_up || !wants_none || !is_open {
+                return None;
+            }
+            memory.wished = true;
+            format!("{} {}", self.hints().not_shown, no_questions::ONLY_ASKED)
+        };
+        if done.is_none() {
+            said.pop();
+        }
+        Some(why)
+    }
+
     /// Nobody hears "done" while there is a reason for doubt that the AI has not looked at.
     fn finish(
         &mut self,
         mut said: Vec<String>,
-        done: Option<String>,
+        mut done: Option<String>,
         only_closes: bool,
     ) -> Result<(), Outcome> {
         // Whoever has looked is believed. So this is only for the AI, and only once for each step.
@@ -171,7 +200,8 @@ impl Run<'_, '_> {
             self.note(format!("{why} {NOT_DONE}"));
             return Ok(());
         }
-        let has_said = !said.is_empty() || !self.memory.said.is_empty();
+        let has_said =
+            !said.is_empty() || !self.memory.said.is_empty() || self.memory.drafts.has_kept_one();
         let doubt = self.doubt(done.is_some() && !has_said);
         let memory = &mut self.memory;
         if let Some((why, _)) = doubt
@@ -189,6 +219,13 @@ impl Run<'_, '_> {
             };
             self.note(format!("{why} {what_now}"));
             return Ok(());
+        }
+        let ends = done.as_ref().or(said.last()).cloned().unwrap_or_default();
+        if let Some(text) = memory.drafts.take(&ends) {
+            if is_only_to_hear(&ends) && done.take().is_none() {
+                said.pop();
+            }
+            said.insert(0, text);
         }
         memory.remember(said);
         // Whoever wanted something drawn has it.

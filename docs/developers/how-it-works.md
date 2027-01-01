@@ -517,6 +517,7 @@ the place with those of the picture. If they differ, nothing is clicked.
 | Pressing a button | `AXPress` where the app offers it, otherwise a click | `Invoke` where the app offers it, otherwise a click |
 | Keys and clicks go to | One process and window (`post_to_pid`) | Whatever is in front (`SendInput`) |
 | Typing a long text | In pieces of at most 20 letters | Letter by letter. At most 20 are on their way to a field, or 4 where nobody says that the focus moves |
+| Code of several lines, and more than 1,000 letters with line breaks (`seen/typed.rs`, `in_one_piece`) | Pasted with one key, then the end has to be in the field (`has_arrived`) | The same. In a document of more than about 20,000 letters, the end has to stand before the caret (`ends_with`) |
 | Before each input | Signal, focus, signal | Signal, focus, signal |
 
 A key press that is already on its way when another window jumps to the front cannot be called back. That is a limit of both
