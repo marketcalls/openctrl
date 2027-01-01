@@ -28,6 +28,8 @@ pub enum Sign {
     Rotate,
     Trim,
     Resize,
+    Window,
+    LongPage,
     Canvas,
     Combine,
     Snap,
@@ -81,6 +83,10 @@ impl Sign {
             Sign::Rotate => "M12.8 8A4.8 4.8 0 1 1 10.6 4M10.8 1.6V4.2H8.2",
             Sign::Trim => "M2 2H14V14H2ZM5.5 5.5H10.5V10.5H5.5Z",
             Sign::Resize => "M9 2.5H13.5V7M13.5 2.5L9 7M7 13.5H2.5V9M2.5 13.5L7 9",
+            Sign::Window => "M2 3H14V13H2ZM2 6H14M4 4.5H4.2M6 4.5H6.2",
+            Sign::LongPage => {
+                "M4 1.8H12V5M4 1.8V5M4 11V14.2H12V11M2.2 8H13.8M8 5.2V10.8M6.4 6.6L8 5L9.6 6.6M6.4 9.4L8 11L9.6 9.4"
+            }
             Sign::Canvas => "M4.5 4.5H11.5V11.5H4.5ZM8 1.6V2.8M8 13.2V14.4M1.6 8H2.8M13.2 8H14.4",
             Sign::Combine => "M2 4H7V12H2ZM9 4H14V12H9Z",
             Sign::Snap => {

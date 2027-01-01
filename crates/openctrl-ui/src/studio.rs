@@ -148,7 +148,7 @@ impl Studio {
         };
         match part {
             Part::Editor => self.editor_takes_back(cx),
-            Part::Area => {} // it changes nothing
+            Part::Area => self.area_leaves(cx), // the button says "Stop"
             Part::Library => self.library_takes_back(cx),
         }
         true

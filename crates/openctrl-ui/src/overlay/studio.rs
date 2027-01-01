@@ -1,9 +1,10 @@
 //! Brings the bar and the windows for pictures together.
 
 use super::{Overlay, Slot};
+use crate::place::{self, Display};
 use crate::studio::{InFront, Studio};
 use futures::StreamExt;
-use gpui::{Context, Entity};
+use gpui::{App, Context, Entity, Pixels, Point};
 use openctrl_core::ForStudio;
 use openctrl_core::album::{Does, Find, Search};
 use openctrl_core::taking::{Take, What};
@@ -13,6 +14,10 @@ impl Overlay {
     pub fn works_with(&mut self, studio: Entity<Studio>, cx: &mut Context<Self>) {
         cx.subscribe(&studio, |this, _, _: &InFront, cx| {
             this.settings_are_in_front(cx);
+            // Whoever speaks without a key keeps the bar, and the dark window would lie over it.
+            if let Some(corner) = this.corner_over_area(cx) {
+                this.place_after(move |this, _, _| this.corner = corner, cx);
+            }
         })
         .detach();
         if let Some(lines) = studio.update(cx, |studio, _| studio.lines()) {
@@ -26,6 +31,21 @@ impl Overlay {
         if let (Slot::Open { window, .. }, Some(studio)) = (&self.slot, self.studio.clone()) {
             let _ = window.update(cx, |bar, _, _| bar.works_with(studio));
         }
+    }
+
+    fn corner_over_area(&self, cx: &App) -> Option<Point<Pixels>> {
+        self.studio.as_ref()?.read(cx).corner_of_bar(cx)
+    }
+
+    /// Where the bar comes: where it always does, or above the bar for taking while an area is chosen.
+    pub(super) fn opens_at(
+        &self,
+        displays: &[Display],
+        pointer: Point<Pixels>,
+        cx: &App,
+    ) -> Point<Pixels> {
+        let over_area = self.corner_over_area(cx);
+        over_area.unwrap_or_else(|| place::open_at(displays, pointer, self.moved))
     }
 
     /// The bar stays until its window is in front. Otherwise the app from before would come back in front of it.

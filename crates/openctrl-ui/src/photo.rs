@@ -16,7 +16,7 @@ mod draw;
 mod fields;
 mod hear;
 mod host;
-mod icon;
+pub(crate) mod icon;
 mod keys;
 mod known;
 mod lining;
@@ -346,7 +346,7 @@ impl PhotoWindow {
     }
 
     fn is_dark(&self) -> bool {
-        self.theme.desk == Theme::new(true, None).desk
+        self.theme.is_dark()
     }
 
     /// Which tool the person sees as the chosen one. A style of their own belongs to another tool, but they are in "My styles".

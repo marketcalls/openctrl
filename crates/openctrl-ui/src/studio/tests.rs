@@ -36,6 +36,7 @@ impl Desk {
             let options = Options { events: false };
             let overlay = cx.new(|cx| Overlay::new(&options, for_bar, home.clone(), Ok(()), cx));
             let studio = cx.new(|_| Studio::new(store, for_studio, home));
+            studio.update(cx, |studio, _| area::tests::has_one_display(studio));
             let for_overlay = studio.clone();
             overlay.update(cx, |overlay, cx| overlay.works_with(for_overlay, cx));
             (studio, overlay)
@@ -119,7 +120,7 @@ fn what_was_taken_goes_from_the_engine_into_the_library(cx: &mut TestAppContext)
 
 /// Nobody may wait for a window that never comes.
 #[gpui::test]
-fn everything_for_the_studio_ends_with_a_word(cx: &mut TestAppContext) {
+fn everything_for_the_studio_ends_with_a_word_or_a_window(cx: &mut TestAppContext) {
     let desk = Desk::new(cx);
     let find = Find {
         does: Does::Show(Search::default()),
@@ -135,6 +136,11 @@ fn everything_for_the_studio_ends_with_a_word(cx: &mut TestAppContext) {
     ] {
         desk.says("do it", cx);
         desk.engine_shows(Scene::Studio(what.clone()), cx);
+        if matches!(what, ForStudio::ChooseArea { .. }) {
+            assert!(desk.studio.update(cx, |studio, cx| studio.is_in_use(cx)));
+            desk.hears("cancel", cx);
+            continue;
+        }
         assert!(!desk.line(cx).is_empty(), "{what:?}");
     }
 }
@@ -218,9 +224,10 @@ fn half_a_sentence_is_kept_for_the_window_in_use(cx: &mut TestAppContext) {
     };
     assert!(begins(&desk, cx));
     assert!(suggested(&desk, cx), "the calculator");
-    let window = cx.add_window(|_, _| AreaWindow);
-    desk.studio
-        .update(cx, |studio, _| studio.area.opened(window));
+    desk.studio.update(cx, |studio, cx| {
+        studio.chooses_area(Take::of(What::AreaByHand), String::new(), cx);
+    });
+    cx.run_until_parked();
     assert!(desk.studio.update(cx, |studio, cx| studio.is_in_use(cx)));
     assert!(!begins(&desk, cx));
     assert!(!suggested(&desk, cx), "Return would take it");

@@ -755,7 +755,7 @@ impl Overlay {
                             let displays = panel::displays();
                             let place = this.update(cx, |this, cx| {
                                 let pointer = place::pointer(&displays, panel::pointer(), cx);
-                                this.corner = place::open_at(&displays, pointer, this.moved);
+                                this.corner = this.opens_at(&displays, pointer, cx);
                                 let place = place::fit(&displays, this.corner, size);
                                 this.placed = place.origin;
                                 place
