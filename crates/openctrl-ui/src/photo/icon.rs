@@ -10,6 +10,11 @@ pub enum Sign {
     Redo,
     Library,
     Camera,
+    Video,
+    Moving,
+    Window,
+    Tag,
+    Search,
     Left,
     Center,
     Right,
@@ -61,6 +66,11 @@ impl Sign {
             Sign::Camera => {
                 "M2.2 4.8H5L6 3H10L11 4.8H13.8V12.8H2.2ZM5.7 8.6a2.3 2.3 0 1 0 4.6 0a2.3 2.3 0 1 0 -4.6 0"
             }
+            Sign::Video => "M2 4.5H10V11.5H2ZM10 7.2L14 4.9V11.1L10 8.8",
+            Sign::Moving => "M8 2.5V9.5M5 7L8 10L11 7M3 13H13",
+            Sign::Window => "M2 3H14V13H2ZM2 6H14M4 4.5H4.2M6 4.5H6.2",
+            Sign::Tag => "M2.5 2.5H8L13.7 8.2L8.2 13.7L2.5 8ZM5.2 5.2H5.4",
+            Sign::Search => "M2.6 6.9a4.3 4.3 0 1 0 8.6 0a4.3 4.3 0 1 0 -8.6 0M10.1 10.1L13.6 13.6",
             Sign::Left => "M2.5 2V14M5 4.5H13M5 9H10M5 9V11.5H10V9M5 4.5V7H13V4.5",
             Sign::Center => "M8 2V14M3.5 4.5H12.5V7H3.5ZM5 9H11V11.5H5Z",
             Sign::Right => "M13.5 2V14M3 4.5H11V7H3ZM6 9H11V11.5H6Z",

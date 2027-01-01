@@ -37,6 +37,11 @@ pub fn taken() -> Taken {
     }
 }
 
+/// The same as it lies in the library.
+pub fn sheet() -> Sheet {
+    Sheet::of(&taken()).unwrap()
+}
+
 /// Loading the fonts takes a moment, so all tests share them.
 pub fn letters() -> Letters {
     static LETTERS: OnceLock<Letters> = OnceLock::new();
@@ -59,6 +64,14 @@ pub struct FakePictures {
     pub shown: Mutex<Shown>,
     pub styles: Mutex<String>,
     pub own: Mutex<Vec<String>>,
+    /// This computer does not know the language, and says this.
+    pub cannot_read: Mutex<Option<String>>,
+    /// What is written in them.
+    pub written: Mutex<Vec<(Id, String)>>,
+    /// How they look. Without one, a card is empty.
+    pub small: Mutex<Vec<(Id, Arc<Pixmap>)>>,
+    /// These have no small picture.
+    pub without_small: Mutex<Vec<Id>>,
 }
 
 impl Default for FakePictures {
@@ -86,6 +99,10 @@ impl Default for FakePictures {
             shown: Mutex::new(shown),
             styles: Mutex::default(),
             own: Mutex::default(),
+            cannot_read: Mutex::default(),
+            written: Mutex::default(),
+            small: Mutex::default(),
+            without_small: Mutex::default(),
         }
     }
 }
@@ -224,12 +241,21 @@ impl Pictures for FakePictures {
         Ok("Sent to the printer".into())
     }
 
-    /// Only by the words in its name, its app and its own words. The real one reads more.
+    /// By its kind, its day, and the words in its name, its app, its own words and the picture.
     fn search(&self, search: &Search) -> Result<Vec<Card>, String> {
         self.does("search")?;
         let cards = self.cards.lock().unwrap();
+        let span = search.when.map(|when| when.span(self.now()));
         let fits = |card: &&Card| {
-            let text = format!("{} {} {:?}", card.name, card.app, card.own_words).to_lowercase();
+            let is_then = span.is_none_or(|(from, to)| from <= card.taken && card.taken < to);
+            if !is_then || search.kind.is_some_and(|kind| kind != card.kind) {
+                return false;
+            }
+            let written = self.written.lock().unwrap();
+            let written = written.iter().find(|(id, _)| *id == card.id);
+            let written = written.map_or("", |(_, text)| text);
+            let names = format!("{} {} {:?}", card.name, card.app, card.own_words);
+            let text = format!("{names} {written}").to_lowercase();
             let mut words = search
                 .words
                 .iter()
@@ -243,20 +269,41 @@ impl Pictures for FakePictures {
 
     fn counts(&self) -> Result<Counts, String> {
         self.does("counts")?;
-        let pictures = self.cards.lock().unwrap().len();
+        let cards = self.cards.lock().unwrap();
+        let of = |kind| cards.iter().filter(|card| card.kind == kind).count();
+        let several = |names: Vec<&String>| {
+            let mut counts: Vec<(String, usize)> = Vec::new();
+            for name in names {
+                match counts.iter_mut().find(|(it, _)| it == name) {
+                    Some((_, count)) => *count += 1,
+                    None => counts.push((name.clone(), 1)),
+                }
+            }
+            counts.sort_by_key(|(_, count)| std::cmp::Reverse(*count));
+            counts
+        };
         Ok(Counts {
-            pictures,
-            ..Counts::default()
+            pictures: of(Kind::Picture),
+            videos: of(Kind::Video),
+            moving: of(Kind::Moving),
+            apps: several(cards.iter().map(|card| &card.app).collect()),
+            own_words: several(cards.iter().flat_map(|card| &card.own_words).collect()),
         })
     }
 
     fn cannot_read(&self) -> Option<String> {
-        None
+        self.cannot_read.lock().unwrap().clone()
     }
 
     fn small(&self, id: &Id) -> Option<Arc<Pixmap>> {
         self.does(format!("small {id}")).ok()?;
-        Some(Arc::new(Pixmap::new(200, 100).unwrap()))
+        if self.without_small.lock().unwrap().contains(id) {
+            return None;
+        }
+        let small = self.small.lock().unwrap();
+        let small = small.iter().find(|(it, _)| it == id);
+        let empty = || Arc::new(Pixmap::new(200, 100).unwrap());
+        Some(small.map_or_else(empty, |(_, small)| small.clone()))
     }
 
     fn finished(&self, id: &Id) -> Result<Finished, String> {

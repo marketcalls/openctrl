@@ -58,7 +58,6 @@ pub type Lines = UnboundedReceiver<UnboundedReceiver<Scene>>;
 pub struct Studio {
     pictures: Arc<dyn Pictures>,
     engine: Rc<dyn Engine>,
-    #[expect(dead_code, reason = "for the windows, which do not open yet")]
     preferences: Entity<Preferences>,
     /// As long as somebody needs them. Nothing came of it if there was a fault.
     letters: Option<Shared<Task<Option<Letters>>>>,
@@ -180,10 +179,6 @@ impl Studio {
 impl Studio {
     /// Takes a picture, as if the person had said it. `more` is what they have said for the editor already, from
     /// [`ForStudio::ChooseArea`]. A button has nothing of that.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "for the buttons, which are not there yet")
-    )]
     pub(crate) fn takes(&self, take: &Take, more: &str) {
         self.engine.take(take, more, self.show());
     }
@@ -194,18 +189,10 @@ impl Studio {
         work: impl FnOnce(&dyn Pictures) -> Result<T, String> + Send + 'static,
         cx: &App,
     ) -> Task<Result<T, String>> {
-        let pictures = self.pictures.clone();
-        cx.background_spawn(async move {
-            let done = catch_unwind(AssertUnwindSafe(|| work(&*pictures)));
-            done.unwrap_or_else(|_| Err(A_FAULT.into()))
-        })
+        in_background(&self.pictures, work, cx)
     }
 
     /// The fonts. They are there at once if somebody needed them before, and stay until the last window is closed.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "for the editor, which does not open yet")
-    )]
     pub(crate) fn letters(&mut self, cx: &App) -> Shared<Task<Option<Letters>>> {
         if let Some(letters) = &self.letters {
             return letters.clone();
@@ -230,10 +217,6 @@ impl Studio {
     }
 
     /// The same with a button that takes it back. Then `press` comes to this part.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "for what can be taken back, which is nothing yet")
-    )]
     pub(crate) fn offers(&mut self, text: impl Into<String>, undo: &str, part: Part) {
         self.line(text.into(), Some(undo.into()));
         self.offered = Some(part);
@@ -278,10 +261,6 @@ impl Studio {
     }
 
     /// The window of a part is gone. With the last one, the memory goes.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "for the windows, which do not open yet")
-    )]
     pub(crate) fn window_left(&mut self, cx: &App) {
         if self.editor.is_open() || self.area.is_open() || self.library.is_open() {
             return;
@@ -296,4 +275,17 @@ impl Studio {
         );
         rests.detach();
     }
+}
+
+/// The same for a window, which cannot call the studio while that does something with it.
+fn in_background<T: Send + 'static>(
+    pictures: &Arc<dyn Pictures>,
+    work: impl FnOnce(&dyn Pictures) -> Result<T, String> + Send + 'static,
+    cx: &App,
+) -> Task<Result<T, String>> {
+    let pictures = pictures.clone();
+    cx.background_spawn(async move {
+        let done = catch_unwind(AssertUnwindSafe(|| work(&*pictures)));
+        done.unwrap_or_else(|_| Err(A_FAULT.into()))
+    })
 }

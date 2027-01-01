@@ -65,13 +65,11 @@ impl Studio {
     }
 
     /// One from the library.
-    #[expect(dead_code, reason = "for the library, which shows none yet")]
     pub(super) fn opens_kept(&mut self, _id: Id, _: &mut Context<Self>) {
         self.says(NOT_OPENED);
     }
 
     /// Any picture of the person. The library knows nothing of it.
-    #[expect(dead_code, reason = "for the library, which shows none yet")]
     pub(super) fn opens_file(&mut self, _file: PathBuf, _: &mut Context<Self>) {
         self.says(NOT_OPENED);
     }

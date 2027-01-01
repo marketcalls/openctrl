@@ -34,8 +34,10 @@ mod view;
 mod words;
 mod work;
 
+pub(crate) use draw::for_the_screen;
 pub use host::{Answer, Host, KeptStyle, LastPicture};
 pub(crate) use icon::Sign;
+pub(crate) use keys::main_key;
 
 use crate::home::{Changed, Preferences};
 use crate::theme::Theme;
