@@ -21,6 +21,7 @@ use openctrl_core::editor::{
     At, Order, Said, Seen, Use, answer, answered_number, is_for_others, is_harmless, misses, place,
     shows_numbers, understand, wants_the_other,
 };
+use openctrl_core::indian::library;
 use openctrl_core::short::Short;
 use openctrl_core::spoken::plain_words;
 use openctrl_picture::{Done, MarkId};
@@ -95,18 +96,17 @@ fn meant(wish: &Wish, now: &Now) -> Option<Meant> {
     if let Some(act) = texts().find_map(|text| notes_a_word(text)) {
         return Some(Meant::InLibrary(act));
     }
-    let said: Vec<Said> = texts().map(|text| understand(text, seen)).collect();
+    // "மூடு" alone is "close it" here, and elsewhere it needs the name of an app.
+    let of_window = texts().filter_map(|text| library::in_english(text));
+    let of_window = of_window.filter(|it| ["close it", "save it"].contains(&it.as_str()));
+    let all = texts().cloned().chain(of_window);
+    let said: Vec<Said> = all.map(|text| understand(&text, seen)).collect();
     let asks = said.contains(&Said::ForTheAi);
     let orders = said.into_iter().find_map(|said| match said {
         Said::Orders(orders) => Some(orders),
         Said::ForTheAi | Said::NotForTheEditor => None,
     });
     if let Some(orders) = orders {
-        return Some(Meant::Orders(orders));
-    }
-    if let Some(half) = &now.half
-        && let Said::Orders(orders) = understand(&format!("{half} {}", wish.words), seen)
-    {
         return Some(Meant::Orders(orders));
     }
     if let Some(sending) = Sending::read(wish) {
@@ -120,6 +120,11 @@ fn meant(wish: &Wish, now: &Now) -> Option<Meant> {
         return of_the_library(find.does)
             .filter(|_| find.only_here)
             .map(Meant::InLibrary);
+    }
+    if let Some(half) = &now.half
+        && let Said::Orders(orders) = understand(&format!("{half} {}", wish.words), seen)
+    {
+        return Some(Meant::Orders(orders));
     }
     if let Some(what) = texts().find_map(|text| misses(text)) {
         return Some(Meant::Half(what));

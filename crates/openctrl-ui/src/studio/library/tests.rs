@@ -1030,3 +1030,45 @@ fn a_task_keeps_its_bar(cx: &mut TestAppContext) {
     library.click("Undo");
     assert_eq!(library.did(), ["bring back"]);
 }
+
+/// An AI would get what nobody here understood, and it cannot turn a page.
+#[gpui::test]
+fn the_window_understands_hindi_and_tamil(cx: &mut TestAppContext) {
+    let mut library = Library::new(cx);
+    for choose in ["दूसरी वाली चुनो", "இரண்டாவதை தேர்ந்தெடு"]
+    {
+        library.hears(choose);
+        library.hears("इसे सेव करो");
+        let did = library.did();
+        assert!(did.iter().any(|it| it.starts_with("save")), "{did:?}");
+        library.hears("let go");
+    }
+    for page in [
+        "अगला पेज",
+        "पिछला पेज दिखाओ",
+        "அடுத்த பக்கம்",
+        "முந்தைய பக்கம்",
+        "नीचे जाओ",
+    ] {
+        library.hears(page);
+    }
+    let before = library.numbered();
+    for (delete, back) in [
+        ("दूसरी वाली हटाओ", "वापस लाओ"),
+        ("இரண்டாவதை அழி", "திரும்ப கொண்டு வா"),
+    ] {
+        library.hears(delete);
+        assert_eq!(library.numbered().len(), before.len() - 1, "{delete}");
+        library.hears(back);
+        assert_eq!(library.numbered(), before, "{back}");
+    }
+    library.hears("बंद करो");
+    assert!(window_of(&library.cx).is_none());
+}
+
+#[gpui::test]
+fn the_window_closes_in_tamil(cx: &mut TestAppContext) {
+    let mut library = Library::new(cx);
+    library.hears("மூடு");
+    assert!(window_of(&library.cx).is_none());
+}

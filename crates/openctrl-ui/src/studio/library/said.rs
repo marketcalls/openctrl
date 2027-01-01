@@ -6,6 +6,7 @@ use crate::studio::sending::Sending;
 use openctrl_core::action::Direction;
 use openctrl_core::album::{self, Does, Search, Which};
 use openctrl_core::editor::{self, Order, Seen, Use};
+use openctrl_core::indian::library;
 use openctrl_core::local::{self, Local};
 use openctrl_core::spoken::plain_words;
 use openctrl_core::touch::takes_back;
@@ -41,7 +42,10 @@ pub enum Turn {
 /// Nothing if it is about something else. Their own words count first, and then what those mean in English.
 pub fn read(wish: &Wish) -> Option<Said> {
     texts(wish)
-        .find_map(|text| of_window(&text).or_else(|| of_pictures(&text)))
+        .find_map(|text| {
+            let reads = |text: &str| of_window(text).or_else(|| of_pictures(text));
+            reads(&text).or_else(|| reads(&library::in_english(&text)?))
+        })
         .or_else(|| sends(wish))
 }
 

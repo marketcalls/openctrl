@@ -6,6 +6,7 @@ pub mod asks;
 pub(crate) mod choosing;
 pub mod hearing;
 pub mod language;
+pub mod library;
 pub mod orders;
 pub(crate) mod pictures;
 pub(crate) mod taking;

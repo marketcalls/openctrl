@@ -74,6 +74,18 @@ fn in_tamil(cx: &mut TestAppContext) {
     );
 }
 
+/// One word, which has the name of an app before it everywhere else.
+#[gpui::test]
+fn in_tamil_a_word_saves_and_a_word_closes(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.did();
+    story.hears("இதை சேமி", cx);
+    let did = story.did();
+    assert!(did.iter().any(|it| it.starts_with("save")), "{did:?}");
+    story.hears("மூடு", cx);
+    assert!(Story::windows(cx).is_empty());
+}
+
 /// A service for speech often says what they mean in English, and the words that are written stay their own.
 #[gpui::test]
 fn with_what_it_means_in_english(cx: &mut TestAppContext) {
