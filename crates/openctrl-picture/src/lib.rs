@@ -5,10 +5,12 @@
 //! - [`Painter`] draws a sheet. The screen and the saved file get the same drawing in another size, so a mark is never somewhere
 //!   else in the file than it was on the screen.
 //! - [`file`] makes the bytes of a saved picture.
+//! - [`film`] does the same for a video: it changes one by orders, and draws what lies over its pictures.
 
 mod draw;
 mod editor;
 pub mod file;
+pub mod film;
 mod mark;
 mod pixels;
 mod sheet;
