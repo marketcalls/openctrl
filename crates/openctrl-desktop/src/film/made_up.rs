@@ -138,8 +138,10 @@ impl MadeUp {
     pub fn move_for_a_moment(&self, points: f32) {
         let pieces = self.0.pieces.lock().unwrap();
         let pieces = pieces.as_ref().unwrap();
+        let now = pieces.clock().now();
         pieces.give(Piece::Screen(Frame {
-            picture: draw(pieces.clock().now(), None),
+            picture: draw(now, None),
+            drawn: now,
             place: Place {
                 x: PLACE.x + points,
                 ..PLACE
@@ -288,6 +290,7 @@ impl Sources for MadeUp {
             let picture = draw(time, seen);
             pieces.give(Piece::Screen(Frame {
                 picture,
+                drawn: time,
                 place: PLACE,
                 without,
             }));

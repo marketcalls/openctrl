@@ -20,6 +20,10 @@ const PATIENCE_FOR_OTHERS: Duration = Duration::from_millis(150);
 /// whose page is unknown, and the others can be seen again.
 const PATIENT: Duration = Duration::from_millis(900);
 
+/// So long after its address has changed a page may still not be painted, and one sees the one before. The browser says the new address
+/// as soon as it begins to open it.
+const PAINTS: Duration = Duration::from_secs(1);
+
 /// A window of a browser.
 pub(super) struct Browser {
     pub window: ShownWindow,
@@ -42,10 +46,12 @@ struct Ask {
 }
 
 /// What was heard of one window.
-struct Known {
+pub(super) struct Known {
     /// Where it was at the last look.
     place: Place,
     last: Option<String>,
+    /// Those before it, and up to when one may still see them.
+    before: Vec<(Instant, String)>,
     /// Since when nobody can tell its page although it matters.
     silent: Option<Instant>,
     /// That lasts so long already that the page counts as unknown.
@@ -155,10 +161,11 @@ impl Pages {
 }
 
 impl Known {
-    fn new(place: Place) -> Known {
+    pub fn new(place: Place) -> Known {
         Known {
             place,
             last: None,
+            before: Vec::new(),
             silent: None,
             is_missing: false,
         }
@@ -166,17 +173,34 @@ impl Known {
 
     /// What the rules get to hear about this window. All of it counts, so if one of several pages must not be seen, the window goes.
     /// Nothing means that there must be no picture now.
-    fn hear(
+    pub fn hear(
         &mut self,
         now: Instant,
         browser: &Browser,
         has_hidden: bool,
         answer: Option<Result<String, Unreadable>>,
     ) -> Option<Vec<Result<String, Unreadable>>> {
-        let has_moved = std::mem::replace(&mut self.place, browser.window.place) != self.place;
+        let mut found = self.now(now, browser, has_hidden, answer)?;
+        self.before.retain(|it| it.0 > now);
+        found.extend(self.before.iter().map(|it| Ok(it.1.clone())));
+        Some(found)
+    }
+
+    /// The same without the pages before.
+    fn now(
+        &mut self,
+        now: Instant,
+        browser: &Browser,
+        has_hidden: bool,
+        answer: Option<Result<String, Unreadable>>,
+    ) -> Option<Vec<Result<String, Unreadable>>> {
+        let place = browser.window.place;
+        let has_moved = std::mem::replace(&mut self.place, place) != place;
         if let Some(Ok(address)) = answer {
-            self.last = Some(address.clone());
             (self.silent, self.is_missing) = (None, false);
+            let last = self.last.replace(address.clone());
+            let last = last.filter(|it| *it != address);
+            self.before.extend(last.map(|it| (now + PAINTS, it)));
             return Some(vec![Ok(address)]);
         }
         let last = self.last.clone().map(Ok);
@@ -283,6 +307,22 @@ mod tests {
             assert_eq!(made.hears(1_400, Some(Ok(NEWS))), Some(vec![news()]));
             assert!(!made.known.is_missing);
         }
+    }
+
+    /// A browser says the new address as soon as it begins to open the page, and until it has painted that, one sees the one before.
+    #[test]
+    fn the_page_before_counts_until_the_new_one_is_painted() {
+        let bank = "https://bank.example.com/";
+        let mut made = Made::new(true, true);
+        made.hears(0, Some(Ok(bank)));
+        let both = Some(vec![news(), Ok(bank.into())]);
+        assert_eq!(made.hears(100, Some(Ok(NEWS))), both);
+        assert_eq!(made.hears(500, Some(Ok(NEWS))), both);
+        let third = "https://example.com/";
+        let all = made.hears(600, Some(Ok(third))).unwrap();
+        assert_eq!(all, [Ok(third.into()), Ok(bank.into()), news()]);
+        let late = made.hears(3_000, Some(Ok(third)));
+        assert_eq!(late, Some(vec![Ok(third.into())]));
     }
 
     /// Or the video would stand still whenever somebody changes to another app or drags a window.

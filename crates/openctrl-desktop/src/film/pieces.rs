@@ -40,6 +40,8 @@ pub(super) enum Piece {
 pub(super) struct Frame {
     /// Its time is when the screen looked like this, and not when the picture arrived.
     pub picture: Picture,
+    /// When the system drew it. That is earlier if nothing has changed since and the same picture comes again.
+    pub drawn: Duration,
     /// The part of the screen that the whole picture shows, in points. A window that moves takes it along. If a window became smaller
     /// and the rest of the picture is empty, the empty part counts as well.
     pub place: Place,

@@ -318,7 +318,7 @@ fn no_picture_shows_a_hidden_window_that_opens_moves_and_closes() {
         let now = Duration::from_millis(ms);
         if ms % 33 < 5 {
             of_picture += 1;
-            guard.add(now, Vec::new(), ms);
+            guard.add(now, now, Vec::new(), ms);
         }
         // Not quite regular, as on a busy computer.
         if ms >= last_look + 90 + ms % 7 * 20 {

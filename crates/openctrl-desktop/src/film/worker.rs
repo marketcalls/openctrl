@@ -358,7 +358,8 @@ impl Worker {
                 self.point(event);
                 // Nobody needs those from before the beginning and from a pause.
                 if recorded.is_some() {
-                    self.guard.add(at, frame.without.clone(), frame);
+                    self.guard
+                        .add(at, frame.drawn, frame.without.clone(), frame);
                 }
             }
             Piece::Looked(Some(check)) => {

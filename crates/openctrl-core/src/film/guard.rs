@@ -11,7 +11,7 @@
 use crate::safety::Rules;
 use crate::screen::{Look, Place, Running, Window};
 use crate::taking::{self, Shown};
-use std::collections::VecDeque;
+use std::collections::{BTreeMap, VecDeque};
 use std::time::Duration;
 
 /// The numbers of the windows that must be in no video, by the same rules as for a picture. `look` tells the addresses of open pages.
@@ -62,6 +62,7 @@ pub struct Allowed<F> {
 
 struct Waiting<F> {
     at: Duration,
+    drawn: Duration,
     without: Vec<u64>,
     frame: F,
 }
@@ -69,6 +70,8 @@ struct Waiting<F> {
 /// Holds every picture back until it is certain.
 pub struct Guard<F> {
     checks: VecDeque<Check>,
+    /// When somebody looked the last time who still saw something of these windows, for every one that ever had to be hidden.
+    last_seen: BTreeMap<u64, Duration>,
     waiting: VecDeque<Waiting<F>>,
     most: usize,
     left_out: u64,
@@ -79,23 +82,33 @@ impl<F> Guard<F> {
     pub fn new(most: usize) -> Guard<F> {
         Guard {
             checks: VecDeque::new(),
+            last_seen: BTreeMap::new(),
             waiting: VecDeque::new(),
             most: most.max(1),
             left_out: 0,
         }
     }
 
-    /// A picture of this moment. `without` are the windows that the system did not draw in it.
-    pub fn add(&mut self, at: Duration, without: Vec<u64>, frame: F) {
+    /// A picture of this moment. It can be an older one, if nothing has changed since it was `drawn`. `without` are the windows that
+    /// the system did not draw in it.
+    pub fn add(&mut self, at: Duration, drawn: Duration, without: Vec<u64>, frame: F) {
         if self.waiting.len() >= self.most {
             self.waiting.pop_front();
             self.left_out += 1;
         }
-        self.waiting.push_back(Waiting { at, without, frame });
+        self.waiting.push_back(Waiting {
+            at,
+            drawn,
+            without,
+            frame,
+        });
     }
 
     /// Gives back the pictures about which this look makes certain that they may be in the video. They come in the order of `add`.
     pub fn checked(&mut self, check: Check) -> Vec<Allowed<F>> {
+        let seen = check.hidden.iter().filter(|it| !it.seen.is_empty());
+        self.last_seen
+            .extend(seen.map(|it| (it.number, check.from)));
         self.checks.push_back(check);
         let last = self.checks.back().map_or(Duration::ZERO, |it| it.from);
         let mut allowed = Vec::new();
@@ -152,8 +165,14 @@ impl<F> Guard<F> {
         let mut all = checks.map(must_go);
         let first = all.next()?;
         // One that came, went or moved between two looks was in the picture at a place that nobody knows.
-        all.all(|it| it == first)
-            .then(|| first.into_iter().flat_map(|it| it.seen).collect())
+        if !all.all(|it| it == first) {
+            return None;
+        }
+        // And one that was still seen after the picture was drawn is in it, although it has gone meanwhile.
+        let is_covered = |number: &u64| first.iter().any(|it| it.number == *number);
+        let mut still_there = self.last_seen.iter().filter(|it| *it.1 >= picture.drawn);
+        let is_known = still_there.all(|(it, _)| picture.without.contains(it) || is_covered(it));
+        is_known.then(|| first.into_iter().flat_map(|it| it.seen).collect())
     }
 }
 
@@ -197,10 +216,10 @@ mod tests {
     #[test]
     fn a_picture_waits_until_somebody_looked_after_it() {
         let mut guard = Guard::new(9);
-        guard.add(MILLI(5), vec![], "before the first look");
+        guard.add(MILLI(5), MILLI(5), vec![], "before the first look");
         assert_eq!(guard.checked(check(0, &[])), []);
-        guard.add(MILLI(50), vec![], "one");
-        guard.add(MILLI(60), vec![], "two");
+        guard.add(MILLI(50), MILLI(50), vec![], "one");
+        guard.add(MILLI(60), MILLI(60), vec![], "two");
         let allowed = guard.checked(check(100, &[]));
         assert_eq!(frames(&allowed), ["one", "two"]);
         assert!(allowed.iter().all(|it| it.cover.is_empty()));
@@ -212,13 +231,13 @@ mod tests {
     fn a_picture_from_during_a_look_needs_the_next_one() {
         let mut guard = Guard::new(9);
         guard.checked(check(0, &[]));
-        guard.add(MILLI(105), vec![], "during");
+        guard.add(MILLI(105), MILLI(105), vec![], "during");
         assert_eq!(guard.checked(check(100, &[])), []);
         let allowed = guard.checked(check(200, &[(7, 0.0)]));
         assert_eq!(allowed, [], "the hidden window may have been there already");
         assert_eq!(guard.left_out(), 1);
         guard.checked(check(300, &[]));
-        guard.add(MILLI(405), vec![], "during");
+        guard.add(MILLI(405), MILLI(405), vec![], "during");
         assert_eq!(guard.checked(check(400, &[])), []);
         let allowed = guard.checked(check(500, &[]));
         assert_eq!(frames(&allowed), ["during"], "it only had to wait");
@@ -228,7 +247,7 @@ mod tests {
     fn a_hidden_window_that_stands_still_is_covered() {
         let mut guard = Guard::new(9);
         guard.checked(check(0, &[(7, 5.0)]));
-        guard.add(MILLI(50), vec![], "one");
+        guard.add(MILLI(50), MILLI(50), vec![], "one");
         let allowed = guard.checked(check(100, &[(7, 5.0)]));
         assert_eq!(allowed[0].cover, [place(5.0)]);
     }
@@ -243,8 +262,8 @@ mod tests {
         ] {
             let mut guard = Guard::new(9);
             guard.checked(check(0, &before));
-            guard.add(MILLI(50), vec![], "one");
-            guard.add(MILLI(60), vec![7, 8], "without both");
+            guard.add(MILLI(50), MILLI(50), vec![], "one");
+            guard.add(MILLI(60), MILLI(60), vec![7, 8], "without both");
             let allowed = guard.checked(check(100, &after));
             assert_eq!(frames(&allowed), ["without both"], "{before:?} {after:?}");
             assert!(allowed[0].cover.is_empty());
@@ -256,10 +275,32 @@ mod tests {
         let mut guard = Guard::new(2);
         guard.checked(check(0, &[]));
         for (at, name) in [(20, "one"), (30, "two"), (40, "three")] {
-            guard.add(MILLI(at), vec![], name);
+            guard.add(MILLI(at), MILLI(at), vec![], name);
         }
         assert_eq!(frames(&guard.checked(check(100, &[]))), ["two", "three"]);
         assert_eq!(guard.left_out(), 1);
+    }
+
+    /// The browser says another address already, and has not painted its page yet. What was drawn while the page had to be hidden shows
+    /// that one, however long ago it was.
+    #[test]
+    fn a_picture_that_stands_still_shows_what_was_hidden_when_it_was_drawn() {
+        let mut guard = Guard::new(9);
+        guard.checked(check(0, &[(7, 5.0)]));
+        for turn in 1..200 {
+            guard.add(MILLI(turn * 100 - 50), MILLI(50), vec![], "hidden");
+            let hidden = match turn {
+                ..10 => vec![(7, 5.0)],
+                _ => vec![],
+            };
+            let allowed = guard.checked(check(turn * 100, &hidden));
+            assert_eq!(allowed.len(), usize::from(turn < 10), "{turn}");
+            assert!(allowed.iter().all(|it| it.cover == [place(5.0)]));
+        }
+        guard.add(MILLI(19_950), MILLI(19_940), vec![], "the next page");
+        guard.add(MILLI(19_960), MILLI(50), vec![7], "without it");
+        let allowed = guard.checked(check(20_000, &[]));
+        assert_eq!(frames(&allowed), ["the next page", "without it"]);
     }
 
     /// Nobody can look any more, for example because the system does not answer. Then there is no picture either.
@@ -287,7 +328,7 @@ mod tests {
         let mut guard = Guard::new(3);
         guard.checked(check(0, &[]));
         for at in 20..90 {
-            guard.add(MILLI(at), vec![], "one");
+            guard.add(MILLI(at), MILLI(at), vec![], "one");
         }
         assert_eq!(guard.left_out(), 67);
     }
@@ -297,13 +338,13 @@ mod tests {
     fn a_picture_from_a_long_gap_is_not_used() {
         let mut guard = Guard::new(9);
         guard.checked(check(0, &[]));
-        guard.add(MILLI(500), vec![], "in the gap");
+        guard.add(MILLI(500), MILLI(500), vec![], "in the gap");
         assert_eq!(guard.checked(check(1_200, &[])), []);
-        guard.add(MILLI(1_250), vec![], "before nobody knew");
+        guard.add(MILLI(1_250), MILLI(1_250), vec![], "before nobody knew");
         guard.unknown();
-        guard.add(MILLI(1_270), vec![], "after it");
+        guard.add(MILLI(1_270), MILLI(1_270), vec![], "after it");
         assert_eq!(guard.checked(check(1_300, &[])), []);
-        guard.add(MILLI(1_350), vec![], "good again");
+        guard.add(MILLI(1_350), MILLI(1_350), vec![], "good again");
         let allowed = guard.checked(check(1_400, &[]));
         assert_eq!(frames(&allowed), ["good again"]);
         assert_eq!(guard.left_out(), 3);

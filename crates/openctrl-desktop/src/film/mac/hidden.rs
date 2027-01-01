@@ -139,9 +139,12 @@ fn of_hidden_apps(rules: &Rules, others: Vec<(u64, Running)>) -> Vec<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::film::pages::{Browser, Known};
     use crate::mac::system::Listed;
     use crate::mac::taking::shown;
+    use openctrl_core::film::{Check, Guard};
     use openctrl_core::screen::Unreadable;
+    use std::time::{Duration, Instant};
 
     const PLACE: Place = Place {
         x: 100.0,
@@ -330,6 +333,58 @@ mod tests {
         };
         assert!(of(Ok("https://example.org/")).is_empty());
         assert_eq!(of(Err(Unreadable)), [8]);
+    }
+
+    /// The browser says the new address at once, and paints the new page a little later. Nobody sees the one before in the video, also if
+    /// the browser takes very long and the system gives the old picture again and again meanwhile.
+    #[test]
+    fn a_hidden_page_that_was_left_is_in_no_picture_until_the_next_one_is_painted() {
+        let (began, hides) = (Instant::now(), rules(&["private.example.com"]));
+        let milli = Duration::from_millis;
+        // Something else can move on it all the time, such as a sign that it loads.
+        for (paints, moves) in [(1_000, false), (1_300, true), (4_000, false)] {
+            let browser = Browser {
+                window: window(8, app("Browser", 40), PLACE),
+                is_in_front: true,
+            };
+            let mut known = Known::new(PLACE);
+            let (mut guard, mut allowed) = (Guard::new(9), Vec::new());
+            for now in (0..7_000).step_by(10) {
+                let is_new = moves || now >= paints;
+                if now % 30 == 0 && (is_new || now % 420 == 0) {
+                    let drawn = if is_new { now } else { 0 };
+                    guard.add(milli(now), milli(drawn), Vec::new(), now >= paints);
+                }
+                if now % 100 != 0 {
+                    continue;
+                }
+                let address = match now {
+                    ..1_000 => "https://private.example.com/a",
+                    _ => "https://example.org/",
+                };
+                let answer = Some(Ok(address.to_string()));
+                let heard = known.hear(began + milli(now), &browser, true, answer);
+                let pages = heard.unwrap().into_iter().map(|it| (8, it)).collect();
+                let all = All {
+                    shown: vec![browser.window.clone()],
+                    pages,
+                    ..All::default()
+                };
+                let hidden = must_go(&hides, Of::Window(8), PLACE, all);
+                allowed.extend(guard.checked(Check {
+                    from: milli(now),
+                    to: milli(now + 5),
+                    hidden,
+                }));
+            }
+            let (open, covered): (Vec<_>, Vec<_>) =
+                allowed.into_iter().partition(|it| it.cover.is_empty());
+            assert!(open.iter().all(|it| it.frame), "{paints}");
+            assert!(!covered.is_empty() && !open.is_empty(), "{paints}");
+            let first = open[0].at;
+            println!("painted after {paints} ms, seen from {first:?} on");
+            assert!(first < milli(paints.max(2_000) + 200), "{first:?}");
+        }
     }
 
     /// It was hidden before, and goes to another desktop. Its last picture must not come back.

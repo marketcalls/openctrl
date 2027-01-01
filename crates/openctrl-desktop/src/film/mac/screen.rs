@@ -383,8 +383,10 @@ impl Drawing {
         if now.filters.is_changing(at) {
             return;
         }
-        let without = now.stills.taken().and_then(|it| now.filters.without(it));
-        let Some((without, (pixels, place))) = without.zip(now.newest.as_ref()) else {
+        let Some((drawn, (pixels, place))) = now.stills.taken().zip(now.newest.as_ref()) else {
+            return;
+        };
+        let Some(without) = now.filters.without(drawn) else {
             return;
         };
         let (pixels, place) = (Pixels(pixels.0.clone()), *place);
@@ -394,6 +396,7 @@ impl Drawing {
         if let Some(picture) = picture.filter(|it| (it.width, it.height) == self.size) {
             self.pieces.give(Piece::Screen(Frame {
                 picture,
+                drawn,
                 place,
                 without,
             }));

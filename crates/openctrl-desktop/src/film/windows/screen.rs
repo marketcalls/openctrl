@@ -314,6 +314,8 @@ impl Film {
                     height,
                     pixels: drawn.pixels,
                 },
+                // After every change of something hidden Windows draws a new one, see `Between::stirred`.
+                drawn: time,
                 place: drawn.place,
                 // Only the windows of openctrl are left out, and nobody asks for those.
                 without: Vec::new(),
