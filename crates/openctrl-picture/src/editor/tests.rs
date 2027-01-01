@@ -2,6 +2,7 @@
 
 mod anything;
 mod arranging;
+mod covering;
 mod effects;
 mod finding;
 mod mouse;

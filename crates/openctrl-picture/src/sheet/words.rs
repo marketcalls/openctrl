@@ -1,7 +1,7 @@
 //! What can be read in a picture, for whoever looks for it later or passes it on. What a mark hides is never in it.
 
 use super::{Sheet, Thing, ThingKind};
-use crate::mark::{Kind, Mark};
+use crate::mark::Kind;
 use openctrl_core::editor::{Area, Symbol};
 use std::collections::HashSet;
 
@@ -14,7 +14,7 @@ impl Sheet {
 
     /// The hidden things, and those that can be seen.
     fn sorted(&self) -> (Vec<&Thing>, Vec<&Thing>) {
-        let hidden: Vec<Area> = self.marks.iter().flat_map(|mark| hides(mark)).collect();
+        let hidden: Vec<Area> = self.marks.iter().flat_map(|mark| mark.hides()).collect();
         // The lines of a text lie close together, so a hair of a neighbor does not count.
         let is_hidden = |thing: &&Thing| {
             let shared = hidden
@@ -30,9 +30,7 @@ impl Sheet {
     /// All words of the finished picture, line by line: those of the screen, and those that the person wrote on it.
     pub fn words(&self) -> String {
         let mut words = in_words(self.sorted().1);
-        // What lies below a cover is hidden, and only the fonts could tell where exactly a text ends.
-        let on_top = self.marks.iter().rposition(|mark| !hides(mark).is_empty());
-        for mark in self.marks.iter().skip(on_top.map_or(0, |it| it + 1)) {
+        for mark in self.marks.iter().skip(self.above_all_covers()) {
             if matches!(mark.kind, Kind::Text { .. } | Kind::Bubble { .. }) {
                 add(&mut words, '\n', &mark.style.words);
             }
@@ -41,6 +39,13 @@ impl Sheet {
             add(&mut words, '\n', &caption.words);
         }
         words
+    }
+
+    /// The place of the first mark above everything that hides something. What lies below a cover is hidden, and only the fonts could
+    /// tell where exactly a text ends.
+    pub(crate) fn above_all_covers(&self) -> usize {
+        let highest = self.marks.iter().rposition(|mark| !mark.hides().is_empty());
+        highest.map_or(0, |it| it + 1)
     }
 
     /// Of the window, or nothing if it has a word in it that is hidden in the picture. Who hides a name does not want it in the
@@ -102,19 +107,11 @@ fn split(text: &str) -> impl Iterator<Item = String> {
         .map(str::to_lowercase)
 }
 
-/// The places that nobody may see any more because of this mark.
-fn hides(mark: &Mark) -> Vec<Area> {
-    match &mark.kind {
-        Kind::Hide(areas) => areas.clone(),
-        Kind::Simplify { words, pictures } => [&words[..], pictures].concat(),
-        _ => Vec::new(),
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::draw::samples::{area, at, mark, paper, styled};
+    use crate::mark::Mark;
     use crate::sheet::{About, Caption, Whole};
     use openctrl_core::editor::Color;
     use std::sync::Arc;

@@ -75,6 +75,7 @@ fn has_a_look(tool: Tool) -> bool {
     tool.leaves_a_mark() || matches!(tool, Tool::Fill | Tool::Eraser)
 }
 
+#[derive(Clone)]
 pub struct OwnStyles {
     all: Vec<OwnStyle>,
     /// Where new ones go.

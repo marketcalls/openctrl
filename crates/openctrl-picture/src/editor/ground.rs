@@ -1,13 +1,15 @@
 //! Changes the size and the form of the picture itself. Everything on it and in it keeps its place, and what lies wholly outside
 //! afterwards is gone.
 
+use super::covering::has_something_in_it;
 use super::look;
 use super::shape::{Ruler, box_of, corners, full_turns_off, moved, sized, turned};
+use super::stays_hidden::covered_again;
 use super::{Editor, Stop};
 use crate::draw::Painter;
 use crate::mark::{Kind, Mark};
 use crate::pixels;
-use crate::sheet::Whole;
+use crate::sheet::{Thing, Whole};
 use openctrl_core::editor::{Across, Area, At, Color, Crop, EdgeForm, Point, Ratio, Tool, Turn};
 use std::sync::Arc;
 use tiny_skia::Pixmap;
@@ -53,9 +55,9 @@ impl Editor {
         }
         let ground = pixels::crop(&self.now.sheet.ground, whole).ok_or_else(no_room)?;
         let map = |point: Point| moved(point, -left, -top);
-        self.remake(ground, (whole.width, whole.height), &map, &|ruler, mark| {
-            Some(ruler.mapped(mark, &map))
-        });
+        let new = |ruler: &Ruler, mark: &Mark| Some(ruler.mapped(mark, &map));
+        let size = (whole.width, whole.height);
+        self.remake(ground, size, &map, &new, |_| false);
         Ok("Cropped".into())
     }
 
@@ -88,14 +90,21 @@ impl Editor {
         } else {
             (area.x, area.right(), picture.width)
         };
-        let (from, to) = (from.round(), to.round());
+        // A mark can hang over the edge, and there is nothing to cut out beside the picture.
+        let (from, to) = (from.round().max(0.0), to.round().min(size));
         if to - from < 1.0 {
             return Err(Stop::Not("This strip is too narrow to cut out.".into()));
         }
         if to - from >= size {
             return Err(Stop::Not("Nothing of the picture would be left.".into()));
         }
-        let gap = if gap.is_finite() { gap } else { 0.0 };
+        // At the edge of the picture there is no second side, so there is no gap either.
+        let has_two_sides = from >= 1.0 && to <= size - 1.0;
+        let gap = if has_two_sides && gap.is_finite() {
+            gap
+        } else {
+            0.0
+        };
         let gap = (gap.clamp(0.0, WIDEST_GAP) * self.now.sheet.scale).round();
         let ground = &self.now.sheet.ground;
         let ground = pixels::cut_out(ground, (from, to), across, edge, gap).ok_or_else(no_room)?;
@@ -137,16 +146,32 @@ impl Editor {
         };
         let things = self.now.sheet.things.iter();
         let things = things.filter(|thing| !is_cut(&thing.area)).cloned();
-        self.now.sheet.things = things.collect();
-        self.remake(ground, (width, height), &map, &|ruler, mark| {
+        let things: Arc<[Thing]> = things.collect();
+        self.watch_through(&things, <[_]>::to_vec);
+        self.now.sheet.things = things;
+        let new = |ruler: &Ruler, mark: &Mark| {
             let bounds = ruler.bounds(mark);
-            (!is_cut(&bounds)).then(|| closed_up(ruler, mark, bounds.center(), &map))
-        });
+            match is_cut(&bounds) {
+                // What it hides can lie on something that keeps its size, so it may still be needed there.
+                true if !mark.hides().is_empty() => Some(Mark {
+                    kind: Kind::Hide(Vec::new()),
+                    ..mark.clone()
+                }),
+                true => None,
+                false => Some(closed_up(ruler, mark, bounds.center(), &map)),
+            }
+        };
+        self.remake(ground, (width, height), &map, &new, has_something_in_it);
         Ok("Strip is cut out".into())
     }
 
     pub(super) fn turn_picture(&mut self, turn: Turn) -> Result<String, Stop> {
         let old = self.picture();
+        // A million turns are hard to count exactly, and then the covers would not lie where the picture does.
+        let turn = match turn {
+            Turn::Degrees(degrees) if degrees.is_finite() => Turn::Degrees(full_turns_off(degrees)),
+            turn => turn,
+        };
         let degrees = match turn {
             Turn::Right => 90.0,
             Turn::Left => -90.0,
@@ -204,7 +229,7 @@ impl Editor {
             }
             Some(new)
         };
-        self.remake(ground, (width, height), &map, &new);
+        self.remake(ground, (width, height), &map, &new, |_| false);
         Ok("Picture is turned".into())
     }
 
@@ -232,7 +257,9 @@ impl Editor {
             }
             Some(new)
         };
-        self.remake(ground, (old.width, old.height), &map, &new);
+        let can_be_read =
+            |mark: &Mark| matches!(mark.kind, Kind::Text { .. } | Kind::Bubble { .. });
+        self.remake(ground, (old.width, old.height), &map, &new, can_be_read);
         Ok("Picture is mirrored".into())
     }
 
@@ -283,7 +310,7 @@ impl Editor {
             Some(new)
         };
         scale_effects(&mut self.now.sheet.whole, by);
-        self.remake(ground, (width, height), &map, &new);
+        self.remake(ground, (width, height), &map, &new, has_something_in_it);
         Ok(format!("Picture is {width} by {height} pixels"))
     }
 
@@ -315,9 +342,9 @@ impl Editor {
         let ground = &self.now.sheet.ground;
         let ground = pixels::on_canvas(ground, size, at, color).ok_or_else(no_room)?;
         let map = move |point: Point| moved(point, at.x, at.y);
-        self.remake(ground, (new_width, new_height), &map, &|ruler, mark| {
-            Some(ruler.mapped(mark, &map))
-        });
+        let new = |ruler: &Ruler, mark: &Mark| Some(ruler.mapped(mark, &map));
+        let size = (new_width, new_height);
+        self.remake(ground, size, &map, &new, |_| false);
         Ok(format!("Canvas is {new_width} by {new_height} pixels"))
     }
 
@@ -352,13 +379,14 @@ impl Editor {
         Ok("Picture is beside this one".into())
     }
 
-    /// The new ground, and everything at its new place on it.
+    /// The new ground, and everything at its new place on it. `has_its_way` tells which marks do not change as the picture does.
     fn remake(
         &mut self,
         ground: Pixmap,
         (width, height): (f32, f32),
         map: &dyn Fn(Point) -> Point,
         new: &dyn Fn(&Ruler, &Mark) -> Option<Mark>,
+        has_its_way: fn(&Mark) -> bool,
     ) {
         let picture = Area {
             x: 0.0,
@@ -375,21 +403,31 @@ impl Editor {
             thing.area = area(&thing.area)?;
             Some(thing)
         });
-        let things = things.collect();
+        let things: Arc<[Thing]> = things.collect();
         let letters = self.letters.clone();
         let ruler = Ruler {
             scale: self.now.sheet.scale,
             letters: &letters,
         };
         let is_seen = |mark: &Mark| {
+            let is_cover = matches!(mark.kind, Kind::Hide(_) | Kind::Simplify { .. });
+            if is_cover && mark.hides().is_empty() {
+                return false;
+            }
             // A line that lies flat has no height, but can be seen.
             let half = (mark.style.width * ruler.scale / 2.0).max(0.5);
             let bounds = ruler.bounds(mark).grown(half);
             bounds.shared_with(&picture).is_some()
         };
-        let marks = self.now.sheet.marks.iter();
-        let marks = marks.filter_map(|mark| new(&ruler, mark)).filter(is_seen);
-        let marks: Vec<Arc<Mark>> = marks.map(Arc::new).collect();
+        let moved = |marks: &[Arc<Mark>]| {
+            let all = marks.iter().filter_map(|mark| new(&ruler, mark));
+            let all = all.map(Arc::new).collect();
+            let mut all = covered_again(marks, all, &ruler, has_its_way);
+            all.retain(|mark| is_seen(mark));
+            all
+        };
+        let marks = moved(&self.now.sheet.marks);
+        self.watch_through(&things, moved);
         let sheet = &mut self.now.sheet;
         sheet.ground = Arc::new(ground);
         sheet.things = things;

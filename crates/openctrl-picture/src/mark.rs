@@ -86,6 +86,17 @@ fn no_pixels() -> Arc<Pixmap> {
     Arc::new(Pixmap::new(1, 1).expect("one pixel is a picture"))
 }
 
+impl Mark {
+    /// The places that nobody may see any more because of this mark, before it is turned.
+    pub(crate) fn hides(&self) -> Vec<Area> {
+        match &self.kind {
+            Kind::Hide(areas) => areas.clone(),
+            Kind::Simplify { words, pictures } => [&words[..], pictures].concat(),
+            _ => Vec::new(),
+        }
+    }
+}
+
 impl Kind {
     /// The tool that puts it. A piece belongs to the one that chooses an area.
     pub fn tool(&self) -> Tool {

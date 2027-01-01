@@ -18,6 +18,7 @@ use crate::draw::part::{self, Part};
 use crate::draw::trace::around;
 use crate::mark::{Kind, Mark, Style};
 use bubbles::Talk;
+pub use covers::washed;
 use lines::Course;
 use magnify::Lens;
 use openctrl_core::editor::{Area, Color, Cover, Point, Symbol};

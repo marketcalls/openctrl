@@ -1,6 +1,7 @@
 //! Changes a sheet by orders and with the mouse, and takes changes back.
 
 mod arrange;
+mod covering;
 mod effects;
 mod find;
 mod ground;
@@ -17,6 +18,7 @@ mod restyle;
 mod room;
 mod series;
 mod shape;
+mod stays_hidden;
 mod target;
 #[cfg(test)]
 mod tests;
@@ -26,6 +28,7 @@ mod words;
 use crate::draw::Letters;
 use crate::mark::{MarkId, Style};
 use crate::sheet::{SharedPicture, Sheet};
+use covering::Watched;
 use history::{History, Moment};
 use mouse::Hand;
 use openctrl_core::editor::{
@@ -73,6 +76,8 @@ pub struct Editor {
     grid: bool,
     snap: bool,
     warned_of_blur: bool,
+    /// As long as somebody works on the picture who does not see it.
+    watched: Option<Box<Watched>>,
     last_id: u32,
     last_group: u32,
 }
@@ -204,6 +209,7 @@ impl Editor {
             grid: false,
             snap: true,
             warned_of_blur: false,
+            watched: None,
             last_id: last_id.unwrap_or(0),
             last_group: last_group.unwrap_or(0),
         }

@@ -1,19 +1,15 @@
 //! What a mark hides must not show up again beside it, only because the spotlight makes the picture below the mark bigger.
 
-use crate::mark::{Kind, Mark};
+use crate::mark::Kind;
 use crate::sheet::Sheet;
 use openctrl_core::editor::{Area, Color, Cover};
 use tiny_skia::{FillRule, Paint, PathBuilder, Pixmap, Rect, Transform};
 
 /// The picture without what is hidden in this area. Nothing if nothing is.
 pub(super) fn covered(full: &Pixmap, sheet: &Sheet, area: &Area) -> Option<Pixmap> {
-    let hiding = sheet
-        .marks
-        .iter()
-        .filter_map(|mark| Some((mark, hidden_by(mark)?)));
-    let hiding: Vec<_> = hiding.collect();
     let mut new = None;
-    for (mark, areas) in hiding {
+    for mark in &sheet.marks {
+        let areas = mark.hides();
         let around = areas.iter().copied().reduce(|one, other| one.with(&other));
         let Some(around) = around else { continue };
         // Turned around its middle, it reaches at most this far.
@@ -39,14 +35,6 @@ pub(super) fn covered(full: &Pixmap, sheet: &Sheet, area: &Area) -> Option<Pixma
         }
     }
     new
-}
-
-fn hidden_by(mark: &Mark) -> Option<Vec<Area>> {
-    match &mark.kind {
-        Kind::Hide(areas) => Some(areas.clone()),
-        Kind::Simplify { words, pictures } => Some([words.as_slice(), pictures].concat()),
-        _ => None,
-    }
 }
 
 fn cover(picture: &mut Pixmap, area: &Area, color: Color, turned: Transform) {

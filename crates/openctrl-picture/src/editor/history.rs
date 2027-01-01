@@ -53,6 +53,7 @@ fn is_same(one: &Mark, other: &Mark) -> bool {
     kind && look(one) == look(other) && one.style == other.style
 }
 
+#[derive(Clone)]
 pub struct History {
     before: VecDeque<Moment>,
     /// The last one is the next to come again.
@@ -141,6 +142,12 @@ impl History {
             done += 1;
         }
         done
+    }
+
+    /// Whether this is so in any state that can come back.
+    pub fn knows(&self, is_so: impl Fn(&Sheet) -> bool) -> bool {
+        let all = self.before.iter().chain(&self.after);
+        all.map(|moment| &moment.sheet).any(is_so)
     }
 
     pub fn can_go_back(&self) -> bool {

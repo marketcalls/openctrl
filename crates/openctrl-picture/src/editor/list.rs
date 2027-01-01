@@ -34,7 +34,12 @@ impl Editor {
 
     /// The same for everybody else, such as an AI. Like [`Editor::readable`], it knows nothing of what is hidden.
     pub fn readable_list(&self) -> Vec<Listed> {
-        self.listed(&self.readable())
+        let mut all = self.listed(&self.readable());
+        let covered = self.now.sheet.above_all_covers();
+        let texts = all.iter_mut().take(covered);
+        let texts = texts.filter(|it| matches!(it.tool, Tool::Text | Tool::Bubble));
+        texts.for_each(|it| it.name.clear());
+        all
     }
 
     fn listed(&self, things: &[Thing]) -> Vec<Listed> {
