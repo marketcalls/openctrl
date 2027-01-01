@@ -231,7 +231,8 @@ impl Studio {
                 self.saves(desk, sheet, finished, how, answer, cx);
             }
             Use::Insert => {
-                (self.editor.inserted, self.inserted) = (Rc::downgrade(desk), desk.id());
+                (self.editor.inserted, self.inserted) =
+                    (Rc::downgrade(desk), desk.id().map(|id| (id, Kind::Picture)));
                 let show = self.show();
                 self.engine.insert(&finished, show);
             }
@@ -244,7 +245,8 @@ impl Studio {
     pub(in crate::studio) fn editor_inserts_again(&mut self, cx: &mut Context<Self>) -> bool {
         let desk = self.editor.inserted.upgrade();
         // One of the library may have gone there since.
-        let is_last = |desk: &OnDesk| self.inserted.is_none() || desk.id() == self.inserted;
+        let inserted = self.inserted.as_ref().map(|(id, _)| id);
+        let is_last = |desk: &OnDesk| inserted.is_none() || desk.id().as_ref() == inserted;
         let is_it = |desk: &Rc<OnDesk>| self.is_on_desk(desk) && is_last(desk);
         if !desk.as_ref().is_some_and(is_it) {
             return false;

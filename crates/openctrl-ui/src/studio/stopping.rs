@@ -15,7 +15,7 @@ impl Studio {
 
     /// Something is on its way, or still waits for its turn.
     fn is_leaving(&self, cx: &App) -> bool {
-        self.leaving.is_any() || self.editor_goes_on(cx)
+        self.leaving.is_any() || self.editor_goes_on(cx) || self.cutting_goes_on()
     }
 
     /// Whether the person took back what has not happened yet. It does not matter which window is in front: they have said it a
@@ -27,6 +27,7 @@ impl Studio {
         }
         self.leaving.stops();
         self.editor_forgets_the_rest(cx);
+        self.cutting_forgets_the_rest();
         self.says(STOPPED);
         true
     }

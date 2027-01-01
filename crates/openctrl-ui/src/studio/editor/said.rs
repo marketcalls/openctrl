@@ -11,19 +11,18 @@ use super::Studio;
 use super::keep::OnDesk;
 use crate::engine::AskedOfEditor;
 use crate::photo::{Author, PhotoWindow};
-use crate::studio::library::Act;
+use crate::studio::InFront;
+use crate::studio::library::{Act, open_one};
 use crate::studio::sending::Sending;
-use crate::studio::{InFront, Pictures};
 use gpui::{App, Context};
 use openctrl_core::Wish;
-use openctrl_core::album::{self, Does, NOT_THERE, Search, Which};
+use openctrl_core::album::{self, Does, Which};
 use openctrl_core::editor::{
     At, Order, Said, Seen, Use, answer, answered_number, is_for_others, is_harmless, misses, place,
     shows_numbers, understand, wants_the_other,
 };
 use openctrl_core::indian::library;
 use openctrl_core::short::Short;
-use openctrl_core::spoken::plain_words;
 use openctrl_picture::{Done, MarkId};
 use std::rc::Rc;
 
@@ -93,7 +92,7 @@ fn meant(wish: &Wish, now: &Now) -> Option<Meant> {
         return Some(Meant::ForgetOriginal);
     }
     // And "add the word tax to it" would write "tax to it".
-    if let Some(act) = texts().find_map(|text| notes_a_word(text)) {
+    if let Some(act) = texts().find_map(|text| open_one::notes_a_word(text)) {
         return Some(Meant::InLibrary(act));
     }
     // "மூடு" alone is "close it" here, and elsewhere it needs the name of an app.
@@ -117,7 +116,7 @@ fn meant(wish: &Wish, now: &Now) -> Option<Meant> {
     }
     if let Some(find) = texts().find_map(|text| album::read(text)) {
         // "Delete my last picture" says which one, and is understood wherever somebody is.
-        return of_the_library(find.does)
+        return open_one::can_do(find.does)
             .filter(|_| find.only_here)
             .map(Meant::InLibrary);
     }
@@ -130,55 +129,6 @@ fn meant(wish: &Wish, now: &Now) -> Option<Meant> {
         return Some(Meant::Half(what));
     }
     asks.then(|| Meant::Ask(wish.clone()))
-}
-
-/// "Add the word tax to it" and "take the word tax off it". Without "it", they are words to write, or to take out of the picture.
-fn notes_a_word(text: &str) -> Option<Act> {
-    const IT: [&str; 7] = [
-        "it",
-        "this",
-        "that",
-        "picture",
-        "image",
-        "screenshot",
-        "photo",
-    ];
-    let words = plain_words(text);
-    let names = |all: &[&str], word: Option<&String>| word.is_some_and(|it| all.contains(&&**it));
-    let is_named = words
-        .iter()
-        .take(3)
-        .any(|it| names(&["word", "words", "tag", "tags"], Some(it)));
-    if !is_named || !names(&IT, words.last()) {
-        return None;
-    }
-    match album::read(text)?.does {
-        Does::Add(own, Which::It) => Some(Act::Add(own)),
-        Does::TakeOff(own, Which::It) => Some(Act::TakeOff(own)),
-        _ => None,
-    }
-}
-
-/// What the library does with the picture that is open, and the editor knows nothing of.
-fn of_the_library(does: Does) -> Option<Act> {
-    let is_open_one = |which: &Which| match which {
-        Which::It => true,
-        Which::Found(search) => {
-            let without_kind = Search {
-                kind: None,
-                ..search.clone()
-            };
-            without_kind.is_everything()
-        }
-        Which::Numbers(_) | Which::Shown => false,
-    };
-    match does {
-        Does::Delete(which) if is_open_one(&which) => Some(Act::Delete),
-        Does::ShowFile(which) if is_open_one(&which) => Some(Act::ShowFile),
-        Does::Add(own, which) if is_open_one(&which) => Some(Act::Add(own)),
-        Does::TakeOff(own, which) if is_open_one(&which) => Some(Act::TakeOff(own)),
-        _ => None,
-    }
 }
 
 /// Only of the one that is open. "The original of number 2" is for the library.
@@ -377,21 +327,7 @@ impl Studio {
         cx.spawn(async move |this, cx| {
             let _ = left.await; // what could not be kept is told elsewhere, and the picture itself may be there all the same
             let Some(id) = desk.id() else { return };
-            let card = this.update(cx, |this, cx| {
-                let all = |pictures: &dyn Pictures| pictures.search(&Search::default());
-                this.ask(all, cx)
-            });
-            let Ok(card) = card else { return };
-            let card = card.await;
-            let _ = this.update(cx, |this, cx| {
-                let card = card
-                    .ok()
-                    .and_then(|all| all.into_iter().find(|it| it.id == id));
-                match card {
-                    Some(card) => this.library_does(act, vec![card], cx),
-                    None => this.says(NOT_THERE),
-                }
-            });
+            let _ = this.update(cx, |this, cx| this.library_does_with(act, id, cx));
         })
         .detach();
     }

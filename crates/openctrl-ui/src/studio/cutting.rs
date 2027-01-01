@@ -2,6 +2,7 @@
 //!
 //! - This file brings a video into the window and takes it out again. There is one window at a time: another video takes the place of the
 //!   one before.
+//! - `cutting/keep.rs` writes down what was done with a video, and lets nobody use it before.
 //! - `cutting/host.rs` does what the window asks the app for.
 //! - `cutting/said.rs` is what the person says while the window is in front.
 //!
@@ -20,22 +21,26 @@
 //! - A video of the library always opens here, and never in the editor for pictures.
 
 mod host;
+mod keep;
 mod said;
 #[cfg(test)]
 mod tests;
 
-use super::{InFront, Studio};
+use super::{InFront, Part, Studio};
 use crate::film::{self, Files, FilmWindow, ToCut};
 use crate::own;
 use futures::FutureExt;
-use futures::future::Shared;
+use futures::channel::oneshot;
+use futures::future::{Shared, join_all};
 use gpui::{AnyWindowHandle, App, AppContext, Context, Task, Window, WindowHandle};
+use keep::NotKept;
 use openctrl_core::album::Id;
-use said::Asked;
+use said::Hearing;
 use std::time::Instant;
 
 const NOT_OPENED: &str = "I could not open this video";
 const NO_WINDOW: &str = "The window for cutting did not open. Say it once more.";
+const CLOSED: &str = "Closed. It is in your pictures";
 
 /// What the studio remembers of the window for cutting.
 #[derive(Default)]
@@ -43,17 +48,33 @@ pub(super) struct Cutting {
     window: Option<WindowHandle<FilmWindow>>,
     /// The video in it.
     id: Option<Id>,
+    /// Which of the openings that was. The app hears a moment later that a window was closed, and by then the same video may be open
+    /// again.
+    shown: usize,
     /// How often one was to be opened, so that only the last one of them comes.
     times: usize,
-    opening: bool,
+    opening: Option<Opening>,
     /// The files of those that were closed, until they are free.
     closing: Option<Shared<Task<()>>>,
-    asked: Option<Asked>,
+    not_kept: NotKept,
+    /// One after the other, or an older state could take the place of a newer one.
+    keeping: Option<Shared<Task<()>>>,
+    hearing: Hearing,
+    /// The person said that it should close, so they hear that it did.
+    closes_by_word: bool,
+    /// For the button that opens it again.
+    closed: Option<Id>,
+}
+
+struct Opening {
+    id: Id,
+    /// Nobody opens its files any more, whatever came of it.
+    over: Shared<oneshot::Receiver<()>>,
 }
 
 impl Cutting {
     pub fn is_open(&self) -> bool {
-        self.window.is_some() || self.opening
+        self.window.is_some() || self.opening.is_some()
     }
 
     pub fn has(&self, window: AnyWindowHandle) -> bool {
@@ -63,17 +84,31 @@ impl Cutting {
 }
 
 impl Studio {
-    /// The window opens with this video of the library.
+    /// The window opens with this video of the library, as it was left.
     pub(super) fn cuts(&mut self, id: Id, cx: &mut Context<Self>) {
-        if self.cutting.id.as_ref() == Some(&id) && self.cutting.window.is_some() {
-            return self.cutting_comes_to_front(cx);
+        let is_on_its_way = |opening: &Opening| opening.id == id;
+        if self.cutting.opening.as_ref().is_some_and(is_on_its_way) {
+            return;
         }
         self.cutting.times += 1;
-        self.cutting.opening = true;
+        self.cutting.opening = None;
+        if self.cutting.id.as_ref() == Some(&id) && self.has_film_window(cx) {
+            return self.cutting_comes_to_front(cx);
+        }
         let time = self.cutting.times;
-        let wanted = id.clone();
-        let opens = self.ask_films(move |films| films.open(&wanted), cx);
+        let (is_over, over) = oneshot::channel();
+        self.cutting.opening = Some(Opening {
+            id: id.clone(),
+            over: over.shared(),
+        });
+        let kept = self.keeps_video(&id, cx);
         cx.spawn(async move |this, cx| {
+            let _ = kept.await; // what could not be kept is still here, see `as_left`
+            let wanted = id.clone();
+            let opens = this.update(cx, |this, cx| {
+                this.ask_films(move |films| films.open(&wanted), cx)
+            });
+            let Ok(opens) = opens else { return };
             let film = opens.await;
             let window = this.update(cx, |this, cx| {
                 if this.cutting.times != time {
@@ -87,8 +122,9 @@ impl Studio {
             });
             if let Ok(Some(window)) = window {
                 let window = window.await;
-                let _ = this.update(cx, |this, cx| this.cutting_opened(id, window, cx));
+                let _ = this.update(cx, |this, cx| this.cutting_opened(id, time, window, cx));
             }
+            drop(is_over);
         })
         .detach();
     }
@@ -101,16 +137,19 @@ impl Studio {
         cx: &mut Context<Self>,
     ) -> Option<Task<gpui::Result<WindowHandle<FilmWindow>>>> {
         let film = match film {
-            Ok(film) => film,
+            Ok(film) => self.as_left(id, film),
             Err(why) => {
-                self.cutting.opening = false;
+                self.cutting.opening = None;
                 self.regrets(NOT_OPENED, why, cx);
                 self.window_left(cx);
                 return None;
             }
         };
-        let host = self.host_of_video(id, cx);
-        if let Some(window) = self.cutting.window {
+        let time = self.cutting.times;
+        let host = self.host_of_video(id, time, cx);
+        if let Some(window) = self.cutting.window
+            && self.has_film_window(cx)
+        {
             let shown = window.update(cx, |window, _, cx| window.show(film, host, cx));
             if shown.is_ok() {
                 self.cutting_is_on_screen(id.clone(), cx);
@@ -127,30 +166,54 @@ impl Studio {
         ))
     }
 
+    /// With the last changes, also if they could not be written down.
+    fn as_left(&self, id: &Id, mut film: ToCut) -> ToCut {
+        if let Some(last) = self.cutting.not_kept.of(id) {
+            (film.changes, film.steps) = (last.changes.clone(), last.steps.clone());
+            film.player.change(&film.changes);
+        }
+        film
+    }
+
     fn cutting_opened(
         &mut self,
         id: Id,
+        time: usize,
         window: gpui::Result<WindowHandle<FilmWindow>>,
         cx: &mut Context<Self>,
     ) {
         match window {
+            // Another one was wanted while it opened, and that one brings its own window.
+            Ok(window) if self.cutting.times != time => {
+                let files = window.update(cx, |film, window, _| {
+                    window.remove_window();
+                    film.lets_go()
+                });
+                if let Ok(Some(files)) = files {
+                    self.closes(files, cx);
+                }
+            }
             Ok(window) => {
                 self.cutting.window = Some(window);
                 self.cutting_is_on_screen(id, cx);
             }
             Err(error) => {
                 eprintln!("openctrl could not open its window for cutting: {error}");
-                self.cutting.opening = false;
-                self.regrets(NOT_OPENED, NO_WINDOW.into(), cx);
+                if self.cutting.times == time {
+                    self.cutting.opening = None;
+                    self.regrets(NOT_OPENED, NO_WINDOW.into(), cx);
+                }
                 self.window_left(cx);
             }
         }
     }
 
     fn cutting_is_on_screen(&mut self, id: Id, cx: &mut Context<Self>) {
-        self.cutting.opening = false;
+        self.cutting.opening = None;
         self.cutting.id = Some(id);
-        self.cutting.asked = None;
+        self.cutting.shown = self.cutting.times;
+        self.cutting.hearing.forgets();
+        (self.cutting.closes_by_word, self.cutting.closed) = (false, None);
         self.cutting_comes_to_front(cx);
     }
 
@@ -161,14 +224,37 @@ impl Studio {
         }
     }
 
-    /// The window is gone, or another video is in it. `id` is the one that was in it.
-    fn cutting_left(&mut self, id: &Id, files: Files, cx: &mut Context<Self>) {
+    /// The window is gone, or another video is in it. `time` says which opening of this video that was.
+    fn cutting_left(&mut self, id: &Id, time: usize, files: Files, cx: &mut Context<Self>) {
         self.closes(files, cx);
-        if self.cutting.id.as_ref() == Some(id) {
-            (self.cutting.window, self.cutting.id) = (None, None);
-            self.cutting.asked = None;
-            self.window_left(cx);
+        let was_open = self.cutting.window.is_some() && self.cutting.shown == time;
+        if was_open {
+            self.forgets_film_window(cx);
         }
+        let by_word = std::mem::take(&mut self.cutting.closes_by_word) && was_open;
+        if self.cutting.not_kept.of(id).is_none() && !by_word {
+            return;
+        }
+        let kept = self.keeps_video(id, cx);
+        let id = id.clone();
+        cx.spawn(async move |this, cx| {
+            let kept = kept.await;
+            let _ = this.update(cx, |this, cx| match kept {
+                Ok(()) if by_word && !this.cutting.is_open() => {
+                    this.cutting.closed = Some(id);
+                    this.offers(CLOSED, "Open again", Part::Cutting);
+                }
+                Ok(()) => {}
+                Err(why) => this.tells_not_kept(&why, cx),
+            });
+        })
+        .detach();
+    }
+
+    fn forgets_film_window(&mut self, cx: &mut Context<Self>) {
+        (self.cutting.window, self.cutting.id) = (None, None);
+        self.cutting.hearing.forgets();
+        self.window_left(cx);
     }
 
     fn closes(&mut self, files: Files, cx: &mut Context<Self>) {
@@ -182,25 +268,42 @@ impl Studio {
         self.cutting.closing = Some(closes.shared());
     }
 
-    /// The folders of these go away. What comes back is over when none of their files is open any more.
+    /// The folders of these go away. What comes back is over when their last changes are written down and none of their files is open any
+    /// more.
     pub(super) fn cutting_lets_go_of(&mut self, ids: &[Id], cx: &mut Context<Self>) -> Task<()> {
+        let keeps: Vec<_> = ids.iter().map(|id| self.keeps_video(id, cx)).collect();
+        let opening = self.cutting.opening.take_if(|it| ids.contains(&it.id));
+        if opening.is_some() {
+            self.cutting.times += 1; // it does not come any more
+        }
         if self.cutting.id.as_ref().is_some_and(|id| ids.contains(id)) {
             let files = self.in_film_window(cx, |film, window, _| {
                 window.remove_window();
                 film.lets_go()
             });
-            (self.cutting.window, self.cutting.id) = (None, None);
             if let Some(files) = files.flatten() {
                 self.closes(files, cx);
             }
-            self.window_left(cx);
+            self.forgets_film_window(cx);
         }
-        let closing = self.cutting.closing.clone();
-        cx.background_spawn(async move {
-            if let Some(closing) = closing {
+        cx.spawn(async move |this, cx| {
+            join_all(keeps).await; // what does not work now works when it is brought back
+            if let Some(opening) = opening {
+                let _ = opening.over.await;
+            }
+            let closing = this.read_with(cx, |this, _| this.cutting.closing.clone());
+            if let Ok(Some(closing)) = closing {
                 closing.await;
             }
         })
+    }
+
+    /// The button below what was done last.
+    pub(super) fn cutting_takes_back(&mut self, cx: &mut Context<Self>) {
+        match self.cutting.closed.take() {
+            Some(id) => self.cuts(id, cx),
+            None => self.takes_back_last_cut(cx),
+        }
     }
 
     /// The person began to speak then, so a video that plays becomes silent.
@@ -210,6 +313,10 @@ impl Studio {
 
     pub(super) fn cutting_listens_no_more(&mut self, cx: &mut Context<Self>) {
         self.in_film_window(cx, |film, _, cx| film.speaks_no_more(cx));
+    }
+
+    fn has_film_window(&self, cx: &mut App) -> bool {
+        self.in_film_window(cx, |_, _, _| ()).is_some()
     }
 
     /// Nothing if there is no window.

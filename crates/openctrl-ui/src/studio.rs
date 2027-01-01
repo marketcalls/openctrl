@@ -62,7 +62,7 @@ use futures::FutureExt;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures::future::Shared;
 use gpui::{App, AppContext, Context, DisplayId, Entity, EventEmitter, PathPromptOptions, Task};
-use openctrl_core::album::Id;
+use openctrl_core::album::{Id, Kind};
 use openctrl_core::film::Record;
 use openctrl_core::taking::Take;
 use openctrl_core::{Action, ForStudio, Progress, Scene, Wish};
@@ -100,8 +100,8 @@ pub struct Studio {
     shown: Option<Lines>,
     /// What goes to somebody, into another app, or to the printer.
     leaving: Leaving,
-    /// The picture that went to another app last, if the library has it.
-    inserted: Option<Id>,
+    /// The picture or the video that went to another app last, if the library has it.
+    inserted: Option<(Id, Kind)>,
     /// Which part has offered to take back what it did last, and when.
     offered: Option<(Part, SystemTime)>,
     /// Which part gets the button that the person presses below [`Scene::Offer`].
@@ -117,7 +117,7 @@ pub struct InFront;
 
 impl EventEmitter<InFront> for Studio {}
 
-/// The five parts, for what only one of them can answer.
+/// For what only one of them can answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Part {
     Editor,
@@ -125,6 +125,7 @@ pub(crate) enum Part {
     Library,
     Filming,
     Cutting,
+    Saving,
 }
 
 /// For the bar. The rest of openctrl needs no more than this.
@@ -198,7 +199,7 @@ impl Studio {
             Some(Part::Area) => self.area_hears(wish, cx),
             Some(Part::Library) => self.library_hears(wish, cx),
             Some(Part::Cutting) => self.cutting_hears(wish, cx),
-            Some(Part::Filming) | None => false,
+            Some(Part::Filming | Part::Saving) | None => false,
         };
         is_heard || self.savings_hear(wish)
     }
@@ -229,7 +230,7 @@ impl Studio {
             Some(Part::Library) => self.library_needs_engine(wish),
             Some(Part::Cutting) => self.cutting_needs_engine(wish, cx),
             // The engine takes the picture.
-            Some(Part::Area | Part::Filming) | None => true,
+            Some(Part::Area | Part::Filming | Part::Saving) | None => true,
         };
         !needs_engine && self.hear(wish, cx)
     }
@@ -259,6 +260,7 @@ impl Studio {
             Part::Library => self.library_takes_back(cx),
             Part::Filming => self.filming_takes_back(cx),
             Part::Cutting => self.cutting_takes_back(cx),
+            Part::Saving => self.savings_stop(), // the button says "Stop", too
         }
         true
     }
@@ -277,16 +279,15 @@ impl Studio {
     /// and what is half saved stops.
     pub fn keeps(&mut self, cx: &mut Context<Self>) -> Task<()> {
         let kept = self.editor_keeps(cx);
-        let films = self.ask_films(
-            |films| {
-                films.ends();
-                Ok(())
-            },
-            cx,
-        );
+        let videos = self.videos_keep_first(cx);
+        let films = self.films.clone();
         cx.background_spawn(async move {
             kept.await;
-            let _ = films.await;
+            videos.await;
+            let _ = caught(|| {
+                films.ends();
+                Ok(())
+            });
         })
     }
 
@@ -350,7 +351,8 @@ impl Studio {
             return;
         }
         match self.inserted.clone() {
-            Some(id) => self.library_inserts(id, cx),
+            Some((id, Kind::Video)) => self.hands_over_video(None, id, cx),
+            Some((id, _)) => self.library_inserts(id, cx),
             None => self.regrets("I could not insert it", NOT_KNOWN.into(), cx),
         }
     }
@@ -446,16 +448,30 @@ impl Studio {
         }
     }
 
-    /// Something did not work. The person has to know that, so it waits until no task needs the bar. `why` says what they can do.
+    /// Something that the person waits for, such as a file that is there now. It waits until no task needs the bar.
+    pub(crate) fn says_surely(&mut self, text: String, cx: &mut Context<Self>) {
+        let done = Scene::Done {
+            progress: Progress::default(),
+            text,
+            undo: None,
+        };
+        self.as_soon_as_free(done, cx);
+    }
+
+    /// Something did not work, and the person has to know that, too. `why` says what they can do.
     pub(crate) fn regrets(&mut self, title: &str, why: String, cx: &mut Context<Self>) {
         let problem = Scene::Problem {
             title: title.into(),
             text: why,
             fix: None,
         };
+        self.as_soon_as_free(problem, cx);
+    }
+
+    fn as_soon_as_free(&mut self, scene: Scene, cx: &mut Context<Self>) {
         self.offered = None;
         if !self.engine.is_working() {
-            self.show().scene(problem);
+            self.show().scene(scene);
             return;
         }
         cx.spawn(async move |this, cx| {
@@ -468,7 +484,7 @@ impl Studio {
                     Err(_) => return,
                 }
             }
-            let _ = this.update(cx, |this, _| this.show().scene(problem));
+            let _ = this.update(cx, |this, _| this.show().scene(scene));
         })
         .detach();
     }
@@ -516,8 +532,11 @@ fn runs<T: Send + 'static>(
     work: impl FnOnce() -> Result<T, String> + Send + 'static,
     cx: &App,
 ) -> Task<Result<T, String>> {
-    cx.background_spawn(async move {
-        let done = catch_unwind(AssertUnwindSafe(work));
-        done.unwrap_or_else(|_| Err(A_FAULT.into()))
-    })
+    cx.background_spawn(async move { caught(work) })
+}
+
+/// For the background: a fault is an error like any other.
+fn caught<T>(work: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+    let done = catch_unwind(AssertUnwindSafe(work));
+    done.unwrap_or_else(|_| Err(A_FAULT.into()))
 }

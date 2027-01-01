@@ -11,6 +11,7 @@ use openctrl_core::film::{
 };
 use openctrl_core::safety::Rules;
 use openctrl_picture::Thing;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -24,8 +25,15 @@ pub struct FakeFilms {
     pub played: Played,
     /// What is being made now. It goes on until the test ends it.
     pub saving: Mutex<Option<Arc<FakeSaving>>>,
+    /// Which video it is, and how.
+    pub saved: Mutex<Vec<(Id, SaveFilm)>>,
     /// What can go wrong goes wrong, and this is why.
     pub fails: Mutex<Option<String>>,
+    /// What stands in each picture of every video, and of which moments somebody wanted to know it.
+    pub things: Mutex<Vec<Thing>>,
+    /// Everything can be read, but nothing more can be written down.
+    pub is_full: AtomicBool,
+    pub read: Mutex<Vec<Millis>>,
     pub unfinished: Mutex<Vec<Unfinished>>,
 }
 
@@ -108,16 +116,27 @@ impl Films for FakeFilms {
         Ok(to_cut("Our cabin", &self.played))
     }
 
-    fn read(&self, _: &Id, _: &Changes, _: Millis) -> Result<Vec<Thing>, String> {
-        Ok(Vec::new()) // the window asks for that whenever it stands still
+    /// The window asks for that whenever it stands still, so it is not in `did`.
+    fn read(&self, _: &Id, _: &Changes, at: Millis) -> Result<Vec<Thing>, String> {
+        self.read.lock().unwrap().push(at);
+        match &*self.fails.lock().unwrap() {
+            Some(why) => Err(why.clone()),
+            None => Ok(self.things.lock().unwrap().clone()),
+        }
     }
 
     fn keep_changes(&self, _: &Id, changes: &Changes, _: &Steps) -> Result<(), String> {
-        self.does(&format!("keep {} cuts", changes.cuts.len()))
+        self.does(&format!("keep {} cuts", changes.cuts.len()))?;
+        match self.is_full.load(Ordering::Relaxed) {
+            true => Err("The disk is full.".into()),
+            false => Ok(()),
+        }
     }
 
-    fn save(&self, _: &Id, _: &SaveFilm) -> Result<Arc<dyn Saving>, String> {
-        self.makes("save")
+    fn save(&self, id: &Id, how: &SaveFilm) -> Result<Arc<dyn Saving>, String> {
+        let saving = self.makes("save")?;
+        self.saved.lock().unwrap().push((id.clone(), how.clone()));
+        Ok(saving)
     }
 
     fn copy(&self, _: &Id) -> Result<Arc<dyn Saving>, String> {
@@ -197,12 +216,13 @@ impl RunningFilm for FakeFilm {
     }
 }
 
+/// What came of it, and how far it is.
 #[derive(Default)]
-pub struct FakeSaving(pub Mutex<Option<Made>>);
+pub struct FakeSaving(pub Mutex<Option<Made>>, pub Mutex<f32>);
 
 impl Saving for FakeSaving {
     fn progress(&self) -> f32 {
-        0.5
+        *self.1.lock().unwrap()
     }
 
     fn stop(&self) {

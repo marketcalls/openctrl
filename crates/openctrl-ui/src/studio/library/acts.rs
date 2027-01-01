@@ -276,7 +276,7 @@ impl Studio {
     /// To the engine, which goes on with it in another app.
     fn hands_over(&mut self, act: Act, id: Id, cx: &mut Context<Self>) {
         if act == Act::Insert {
-            self.inserted = Some(id.clone());
+            self.inserted = Some((id.clone(), Kind::Picture));
         }
         let way = self.leaving.begins();
         let finished = self.ask_as_left(move |library| library.finished(&id), cx);
@@ -308,17 +308,29 @@ fn each(cards: &[Card], goes_on: impl Fn() -> bool, work: impl Fn(&Id) -> Told) 
     for card in cards.iter().take_while(|_| goes_on()) {
         match work(&card.id) {
             Ok(it) => (done, told) = (done + 1, it),
-            Err(why) => failed = failed.or(Some((&card.name, why))),
+            Err(why) => failed = failed.or(Some((card.name.as_str(), why))),
         }
     }
-    let all = super::words::pictures(cards.len());
+    came_of(Kind::Picture, cards.len(), done, told, failed)
+}
+
+/// What was done with so many of all these, in one line. `told` is what was said about the last of them, and `failed` is the first that did
+/// not work, with its name.
+pub(in crate::studio) fn came_of(
+    kind: Kind,
+    all: usize,
+    done: usize,
+    told: String,
+    failed: Option<(&str, String)>,
+) -> Told {
+    let in_words = super::words::so_many(kind, all);
     match failed {
         Some((_, why)) if done == 0 => Err(why),
-        Some((name, why)) => Ok(format!("Done with {done} of {all}.\n“{name}”: {why}")),
+        Some((name, why)) => Ok(format!("Done with {done} of {in_words}.\n“{name}”: {why}")),
         None if done == 0 => Err("It was stopped before it began.".into()),
-        None if done < cards.len() => Ok(format!("Stopped. Done with {done} of {all}")),
+        None if done < all => Ok(format!("Stopped. Done with {done} of {in_words}")),
         None if done == 1 => Ok(told),
-        None => Ok(format!("Done with {all}")),
+        None => Ok(format!("Done with {in_words}")),
     }
 }
 

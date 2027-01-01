@@ -68,10 +68,14 @@ pub fn how_many(count: usize) -> String {
 }
 
 /// For a person who works with several at once.
-pub fn pictures(count: usize) -> String {
+pub fn so_many(kind: Kind, count: usize) -> String {
+    let one = match kind {
+        Kind::Picture | Kind::Moving => "picture",
+        Kind::Video => "video",
+    };
     match count {
-        1 => "1 picture".into(),
-        _ => format!("{count} pictures"),
+        1 => format!("1 {one}"),
+        _ => format!("{count} {one}s"),
     }
 }
 
@@ -137,7 +141,7 @@ mod tests {
         assert_eq!(title("yesterday", 1, true), "From yesterday");
         assert_eq!(title("invoice", 0, true), "Nothing found for “invoice”");
         assert_eq!(how_many(1), "1 found");
-        assert_eq!(pictures(1), "1 picture");
-        assert_eq!(pictures(3), "3 pictures");
+        assert_eq!(so_many(Kind::Picture, 1), "1 picture");
+        assert_eq!(so_many(Kind::Video, 3), "3 videos");
     }
 }

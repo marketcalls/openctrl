@@ -13,6 +13,7 @@
 
 mod acts;
 mod choice;
+pub(super) mod open_one;
 mod rows;
 mod said;
 mod shown;
@@ -26,8 +27,8 @@ pub use window::LibraryWindow;
 
 use super::{Card, InFront, Part, Studio};
 use crate::{bar, own, window_bar};
-pub(super) use acts::Act;
 use acts::Step;
+pub(super) use acts::{Act, came_of};
 use gpui::{AnyWindowHandle, App, AppContext, Context, Entity, Subscription, Window, WindowHandle};
 use openctrl_core::album::{Does, Find, Search, Which};
 use openctrl_core::editor::Use;

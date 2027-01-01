@@ -23,6 +23,7 @@
 //! [`speaks_no_more`]: FilmWindow::speaks_no_more
 
 mod host;
+mod reading;
 #[cfg(test)]
 pub mod tests;
 
@@ -194,8 +195,8 @@ impl FilmWindow {
         Ok(done)
     }
 
-    /// The person began to speak then, and the next words are about what they saw at that moment. So it makes no sound any more. If it
-    /// is called again with an earlier time, somebody knows it better.
+    /// The person began to speak then, and the next words are about what they saw at that moment. So it makes no sound any more, and goes
+    /// back to there. If it is called again with an earlier time, somebody knows it better.
     pub fn speaks_since(&mut self, began: Instant, cx: &mut Context<Self>) {
         let Some(files) = &mut self.files else { return };
         let back = |at: Millis, by: Duration| {
@@ -208,7 +209,7 @@ impl FilmWindow {
                 }
                 before.since = began;
             }
-            Some(_) => {}
+            Some(_) => return,
             None => {
                 let played = files.player.plays();
                 let (now, _) = files.player.finished();
@@ -222,22 +223,29 @@ impl FilmWindow {
                     at,
                     played,
                 });
-                self.looks(cx);
-                cx.notify();
             }
+        }
+        if let Some(Began {
+            at, played: true, ..
+        }) = self.began
+        {
+            files.player.go_to(self.cutter.in_recording(at));
+            self.looks(cx);
+            cx.notify();
         }
     }
 
-    /// What they said is carried out, or it was for somebody else, or nothing but a noise. If nobody gave an order meanwhile, it goes on
-    /// playing.
+    /// What they said is carried out, or it was for somebody else, or nothing but a noise. It plays on only when they say so.
     pub fn speaks_no_more(&mut self, cx: &mut Context<Self>) {
-        let Some(began) = self.began.take() else {
-            return;
-        };
-        if let Some(files) = self.files.as_mut().filter(|_| began.played) {
-            files.player.play();
+        if self.began.take().is_some() {
+            cx.notify();
         }
-        cx.notify();
+    }
+
+    /// Whether it plays, or did until they began to speak. "Stop" is for that then, and for nothing else.
+    pub fn was_playing(&self) -> bool {
+        let plays = self.files.as_ref().is_some_and(|it| it.player.plays());
+        plays || self.began.as_ref().is_some_and(|began| began.played)
     }
 
     /// Closes the files, because their folder goes away or changes its place. The window shows nothing any more, so it has to go, too.

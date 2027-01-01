@@ -1,5 +1,5 @@
-//! What the editor and the library need from each other. The same picture can be in both: open in the editor, and as a card in the
-//! library.
+//! What the windows for one picture or one video and the library need from each other. The same one can be in both: open there, and as a
+//! card in the library. What is made of a video goes through [`Studio::ask_films_as_left`] instead.
 //!
 //! - Whoever uses a picture without the editor gets it through [`AsLeft`], never straight from [`Pictures`]. Somebody may have hidden
 //!   something in it a moment ago, and the library does not know that yet.
@@ -9,7 +9,7 @@ use super::{A_FAULT, Finished, Pictures, Studio, Told};
 use gpui::{Context, Task};
 use openctrl_core::album::Id;
 
-const NOT_KEPT_YET: &str = "I could not keep what you did with this picture last, and without that it may show what you have hidden.\n\
+const NOT_KEPT_YET: &str = "I could not keep what you did with this one last, and without that it may show what you have hidden.\n\
                             Say “open it”, and use it from there.";
 
 /// The library, as somebody has left the pictures in it.
@@ -46,15 +46,16 @@ impl AsLeft<'_> {
 }
 
 impl Studio {
-    /// As [`Studio::ask`], after everything that is in the editor now, or was a moment ago, is in the library.
+    /// As [`Studio::ask`], after everything that is in the editor or in the window for cutting now, or was a moment ago, is in the library.
     pub(super) fn ask_as_left<T: Send + 'static>(
         &mut self,
         work: impl FnOnce(&AsLeft) -> Result<T, String> + Send + 'static,
         cx: &mut Context<Self>,
     ) -> Task<Result<T, String>> {
-        let behind = self.editor_keeps_first(cx);
+        let (pictures, videos) = (self.editor_keeps_first(cx), self.videos_keep_first(cx));
         cx.spawn(async move |this, cx| {
-            let behind = behind.await;
+            let mut behind = pictures.await;
+            behind.extend(videos.await);
             let works = move |pictures: &dyn Pictures| {
                 let behind = &behind;
                 work(&AsLeft { pictures, behind })
