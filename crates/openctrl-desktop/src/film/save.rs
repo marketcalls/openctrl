@@ -3,6 +3,7 @@
 //! It is written beside its place under a name that nobody looks for, and gets its real one when it is complete. So nobody ever finds
 //! half a video, and stopping leaves nothing.
 
+mod all;
 mod gif;
 mod mp4;
 #[cfg(test)]
@@ -10,14 +11,14 @@ mod tests;
 
 use super::Trouble;
 use super::disk;
-use crate::keep::{self, Saved, Where};
+use crate::keep::{self, Beside, Saved, Where};
 use crate::video::About;
-use openctrl_core::film::{Changes, Format, Recording, Size};
+use all::ALL;
+use openctrl_core::film::{Changes, Format, Recording, Size, Unfinished};
 use openctrl_core::screen;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
-use std::sync::{Arc, Mutex, PoisonError};
-use std::thread;
+use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
 /// A file that is being made on a thread of its own, so all of this returns at once. If it is dropped, it goes on, because the person
@@ -45,24 +46,17 @@ struct Shared {
     /// From 0 to 1,000,000.
     done: AtomicU32,
     is_stopped: AtomicBool,
+    /// openctrl ends, and nobody said that they do not want the video any more.
+    is_cut_short: AtomicBool,
     result: Mutex<Option<Result<Saved, Trouble>>>,
+    has_result: Condvar,
+    /// The folder of the recording.
+    recording: PathBuf,
 }
 
 impl Saving {
     pub fn start(job: Job) -> Result<Saving, Trouble> {
-        let shared = Arc::new(Shared::default());
-        let work = {
-            let ends = Ends(shared.clone());
-            move || {
-                let result = save(&job, &ends.0);
-                ends.0.end(result);
-            }
-        };
-        let thread = thread::Builder::new().name("saving a video".into());
-        thread
-            .spawn(work)
-            .map_err(|why| Trouble::Failed(why.to_string()))?;
-        Ok(Saving { shared })
+        ALL.start(job)
     }
 
     /// From 0 to 1.
@@ -77,8 +71,7 @@ impl Saving {
 
     /// Nothing as long as it goes on. Then where the file is, and how to tell the person.
     pub fn result(&self) -> Option<Result<Saved, Trouble>> {
-        let result = self.shared.result.lock();
-        result.unwrap_or_else(PoisonError::into_inner).clone()
+        self.shared.result().clone()
     }
 }
 
@@ -94,10 +87,24 @@ impl Drop for Ends {
 }
 
 impl Shared {
+    fn result(&self) -> MutexGuard<'_, Option<Result<Saved, Trouble>>> {
+        self.result.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
     /// Only the first result counts.
     fn end(&self, result: Result<Saved, Trouble>) {
-        let mut all = self.result.lock().unwrap_or_else(PoisonError::into_inner);
-        all.get_or_insert(result);
+        self.result().get_or_insert(result);
+        self.has_result.notify_all();
+    }
+
+    /// Until nothing is left of a half file, but not longer than this.
+    fn wait_until(&self, limit: Instant) {
+        let left = limit.saturating_duration_since(Instant::now());
+        let goes_on = |result: &mut Option<_>| result.is_none();
+        drop(
+            self.has_result
+                .wait_timeout_while(self.result(), left, goes_on),
+        );
     }
 
     /// Say this after each picture, with how much is done from 0 to 1. Ends the work if the person stopped it.
@@ -152,6 +159,20 @@ fn save(job: &Job, shared: &Shared) -> Result<Saved, Trouble> {
         return Err(Trouble::Failed(NOTHING_LEFT.into()));
     }
     let beside = keep::beside(&job.place).map_err(in_words)?;
+    // Without a note it can be saved all the same. Only the next start does not know of it then.
+    let note = job.recording.begin_file(beside.path(), &job.name).ok();
+    let saved = write(job, beside, shared);
+    if saved.is_err()
+        && shared.is_cut_short.load(Ordering::Relaxed)
+        && let Some(note) = note
+    {
+        note.stays();
+    }
+    saved
+}
+
+/// Nothing is left of the half file when this comes back, whatever happened.
+fn write(job: &Job, beside: Beside, shared: &Shared) -> Result<Saved, Trouble> {
     if disk::room(beside.folder()).is_some_and(|it| it < LEAST_ROOM) {
         return Err(Trouble::NoRoom);
     }
@@ -168,6 +189,27 @@ fn save(job: &Job, shared: &Shared) -> Result<Saved, Trouble> {
     // It may take a moment, and then a pulled plug does no harm.
     disk::secure(beside.path())?;
     keep::put(beside, &job.name, ending, job.replaces).map_err(in_words)
+}
+
+/// Before openctrl ends: nothing is left of any half file when this comes back. Nobody has to hear of it now, because the next start
+/// says it, see [`unfinished`].
+pub fn end_all_savings() {
+    /// A disk that needs longer is stuck. The next start takes the rest away.
+    const AT_MOST: Duration = Duration::from_secs(5);
+    ALL.end(AT_MOST);
+}
+
+/// For the start of openctrl, with the folder of all recordings: what was being saved when it ended, also after a crash. Takes away what
+/// is left of that, and says each only once.
+pub fn unfinished(among: &Path) -> Vec<Unfinished> {
+    Recording::unfinished(among, keep::take_half_away)
+}
+
+/// Whether a file is being made of the recording in this folder. What the person has stopped already may take a moment to end.
+pub(super) fn is_being_saved(recording: &Path) -> bool {
+    /// It looks after every picture whether it has to end.
+    const AT_MOST: Duration = Duration::from_secs(2);
+    ALL.has(recording, AT_MOST)
 }
 
 /// How many bytes the file will have, roughly. For a GIF some of it is made and thrown away, so this can take a second and belongs on

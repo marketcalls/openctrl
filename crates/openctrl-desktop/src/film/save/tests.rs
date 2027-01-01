@@ -7,6 +7,7 @@ mod borders;
 use super::super::page::Page;
 use super::super::sample::{COMPUTER, RATE, SIZE, Sample, VOICE};
 use super::super::{Preview, Strip, picture_at};
+use super::all::Savings;
 use super::*;
 use crate::video::tests::{Folder, number, strength, time_of};
 use crate::video::{self, Picture, Reader};
@@ -17,6 +18,7 @@ use openctrl_core::film::{
 };
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::thread;
 use std::time::{Duration, Instant};
 
 /// For a computer that is very slow. Nothing takes so long on a usual one.
@@ -406,6 +408,94 @@ fn stopping_leaves_nothing() {
         assert_eq!(wait(&saving), Err(Trouble::Stopped));
         assert!(files(&folder).is_empty());
     }
+}
+
+/// Long enough that nobody is done before somebody stops it.
+fn long(folder: &Folder) -> Option<(Recording, Changes)> {
+    let sample = Sample {
+        seconds: 20,
+        ..Sample::default()
+    };
+    let recording = sample.record(folder)?;
+    let changes = cut(&recording, &[]);
+    Some((recording, changes))
+}
+
+fn until_it_writes(saving: &Saving) {
+    let since = Instant::now();
+    while saving.progress() == 0.0 && saving.result().is_none() {
+        assert!(since.elapsed() < LIMIT);
+        thread::yield_now();
+    }
+}
+
+/// The person has closed the window and then quits openctrl, or an update starts it anew.
+#[test]
+fn quitting_leaves_no_half_file_and_the_next_start_says_so() {
+    let folder = Folder::new();
+    let Some((recording, changes)) = long(&folder) else {
+        return;
+    };
+    let all: Arc<Savings> = Arc::default();
+    let saving = all.start(job(&recording, &changes, &folder)).unwrap();
+    until_it_writes(&saving);
+    all.end(LIMIT);
+    let result = saving.result().expect("it waits until the thread is done");
+    let recordings = folder.file("recordings");
+    let told = unfinished(&recordings);
+    println!("{result:?} at {}, then {told:?}", saving.progress());
+    match result {
+        Ok(saved) => assert!(files(&folder) == [saved.file] && told.is_empty()),
+        Err(_) => {
+            assert!(files(&folder).is_empty());
+            assert_eq!(told.len(), 1);
+            assert_eq!(
+                (&*told[0].name, &*told[0].recording),
+                ("My video", recording.folder())
+            );
+        }
+    }
+    assert!(unfinished(&recordings).is_empty(), "it is said once");
+}
+
+/// Nobody could tell openctrl before.
+#[test]
+fn the_next_start_takes_away_what_a_crash_left() {
+    let folder = Folder::new();
+    let recording = Recording::create(&folder.file("recordings"), Default::default()).unwrap();
+    let half = keep::beside(&Where::Path(folder.file(""))).unwrap();
+    fs::write(half.path(), "half a video").unwrap();
+    let mine = folder.file("letter.part");
+    fs::write(&mine, "mine").unwrap();
+    for file in [half.path(), &mine] {
+        recording.begin_file(file, "My video").unwrap().stays();
+    }
+    assert_eq!(unfinished(&folder.file("recordings")).len(), 2);
+    assert_eq!(files(&folder), [mine], "nobody else's file is touched");
+}
+
+/// A saving begins to read the files anew after each cut, so it would end in the middle, and nobody could say why.
+#[test]
+fn a_video_that_is_being_saved_is_not_deleted() {
+    let folder = Folder::new();
+    let Some((recording, changes)) = long(&folder) else {
+        return;
+    };
+    let all: Arc<Savings> = Arc::default();
+    let saving = all.start(job(&recording, &changes, &folder)).unwrap();
+    let is_saved = all.has(recording.folder(), LIMIT);
+    assert!(is_saved || saving.result().is_some());
+    assert!(!all.has(Path::new("another one"), LIMIT));
+    saving.stop();
+    assert!(!all.has(recording.folder(), LIMIT), "it waits for the end");
+    assert!(saving.result().is_some());
+
+    let saving = all.start(job(&recording, &changes, &folder)).unwrap();
+    until_it_writes(&saving);
+    saving.stop();
+    all.end(LIMIT);
+    let told = unfinished(&folder.file("recordings"));
+    assert!(told.is_empty(), "the person did not want it");
 }
 
 #[test]

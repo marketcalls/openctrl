@@ -36,6 +36,7 @@ mod state;
 mod steps;
 mod timeline;
 mod trail;
+mod unfinished;
 mod unknown;
 mod words;
 
@@ -64,6 +65,7 @@ pub use state::{End, Note, Over, Phase, State, Warning};
 pub use steps::Steps;
 pub use timeline::{Pause, Piece, Timeline};
 pub use trail::{Button, Event, Pointed, Shape, Trail, TrailFile};
+pub use unfinished::{Making, Unfinished};
 pub use unknown::{List, Unclear};
 
 /// What the person wants to record, and what happens with it.

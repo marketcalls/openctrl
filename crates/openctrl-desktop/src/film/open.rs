@@ -1,6 +1,7 @@
 //! Opens a recording, also one that nobody ended, and puts one into the trash.
 
 use super::Trouble;
+use super::save::is_being_saved;
 use crate::keep::{self, Trashed};
 use crate::video::Reader;
 use openctrl_core::film::{End, NotOpened, Recording, Tracks};
@@ -29,14 +30,17 @@ pub fn open(folder: &Path) -> Result<Recording, Trouble> {
 /// The whole folder of a recording into the trash of the system, whatever lies in it: also its small pictures, and one that nobody can
 /// open. Keep what this gives back as long as the person can say "undo". An error says why it is still there.
 ///
-/// Close its [`Preview`](super::Preview) and its [`Strip`](super::Strip) before, because Windows does not move a file that is open.
-/// This can take a moment, so not on the UI thread.
+/// Close its [`Preview`](super::Preview) and its [`Strip`](super::Strip) before, because Windows does not move a file that is open. While
+/// a [`Saving`](super::Saving) makes a file of it, it stays. This can take a moment, so not on the UI thread.
 pub fn to_trash(folder: &Path) -> Result<Trashed, Trouble> {
     if in_use().iter().any(|it| it == folder) {
         return Err(Trouble::StillRecords);
     }
     if !Recording::is_one(folder) {
         return Err(NotOpened::NotThere.into());
+    }
+    if is_being_saved(folder) {
+        return Err(Trouble::StillSaves);
     }
     keep::folder_to_trash(folder).map_err(|why| match why {
         screen::Trouble::Failed(why) => Trouble::Failed(why),

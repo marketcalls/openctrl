@@ -118,6 +118,8 @@ hour in one pause the recording ends and is kept, with a warning ten minutes bef
 - **In the picture:** pointer and clicks, and the camera, small or big. This can still be changed afterwards, so the camera and the
   pointer are kept beside the video and are drawn in only when it is saved.
 - **Save as** a video or a moving GIF, or this moment as a picture.
+- **Saving goes on** after the window was closed. If openctrl ends before the file is finished, nothing half is left of it, and the
+  next start says which video was not saved. A recording is not deleted while a file is made of it.
 
 ## Library
 

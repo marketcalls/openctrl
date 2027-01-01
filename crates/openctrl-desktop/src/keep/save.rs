@@ -143,15 +143,25 @@ fn hand_over(_: &File) -> io::Result<()> {
     Ok(())
 }
 
+fn is_half(file: &Path) -> bool {
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    name.starts_with(FIRST) && name.ends_with(LAST)
+}
+
+/// For one that nobody writes any more. If it is not there, all is well, and a file that is not one of these stays.
+pub(crate) fn take_half_away(file: &Path) -> io::Result<()> {
+    match is_half(file).then(|| fs::remove_file(file)) {
+        Some(Err(why)) if why.kind() != ErrorKind::NotFound => Err(why),
+        _ => Ok(()),
+    }
+}
+
 /// Deletes what a crash left in this folder. Half of a long video can be large, and nobody would ever find it.
 fn sweep(folder: &Path) {
     let files = fs::read_dir(folder).into_iter().flatten().flatten();
     for file in files {
-        let name = file.file_name();
-        let name = name.to_string_lossy();
-        let is_ours = name.starts_with(FIRST) && name.ends_with(LAST);
         let age = || file.metadata().ok()?.modified().ok()?.elapsed().ok();
-        if is_ours && age().is_some_and(|it| it > OLD) {
+        if is_half(&file.path()) && age().is_some_and(|it| it > OLD) {
             let _ = fs::remove_file(file.path()); // the next time then
         }
     }

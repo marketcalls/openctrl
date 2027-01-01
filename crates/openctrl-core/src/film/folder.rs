@@ -8,6 +8,7 @@
 //! | `pointer.trail` | Where the pointer was, see [`super::Trail`] |
 //! | `changes.json` | [`Changes`]: how the person cut it |
 //! | `steps.json` | [`Steps`]: what "undo" goes back to |
+//! | `saving-….json` | Only while a file is made of it: where the half of that one lies, see `unfinished.rs` |
 //! | `made/strip.bin` | Small pictures and the loudness for the timeline, as they were recorded |
 //! | `made/small.jpg` | One finished picture for the library, see `listed.rs` |
 //!

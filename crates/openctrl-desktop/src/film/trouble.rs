@@ -24,6 +24,8 @@ pub enum Trouble {
     NoRoom,
     /// Nobody can open or delete it now.
     StillRecords,
+    /// A file is being made of it, so nobody can delete it now.
+    StillSaves,
     /// The person did not want it any more.
     Stopped,
     Folder(NotOpened),
@@ -50,6 +52,9 @@ impl fmt::Display for Trouble {
             Trouble::Missing(_) => "What you want to record is not there any more",
             Trouble::NoRoom => "The disk is nearly full. Make some room on it and try again",
             Trouble::StillRecords => "This video is still being recorded",
+            Trouble::StillSaves => {
+                "A file is still being made of this video, so I did not delete it. Stop that or wait for it, and say it again"
+            }
             Trouble::Stopped => "Stopped",
             Trouble::Folder(why) => return why.fmt(f),
             Trouble::Unclear(why) => return why.fmt(f),

@@ -6,6 +6,7 @@
 //!   what the sign on the screen shows.
 //! - [`open`] opens such a folder, also after a crash. [`Preview`] plays it as it will be, [`Strip`] is what its timeline shows, and
 //!   [`Saving`] makes a file of it. [`to_trash`] takes the whole folder away.
+//! - Whoever ends openctrl calls [`end_all_savings`] before, and [`unfinished`] at the next start.
 //!
 //! How a recording works, from the system to the disk:
 //!
@@ -65,7 +66,7 @@ pub use finished::picture_at;
 pub use open::{open, to_trash};
 pub use preview::Preview;
 pub use recorder::{Devices, Recorder};
-pub use save::{Job, Saving, about_how_large};
+pub use save::{Job, Saving, about_how_large, end_all_savings, unfinished};
 pub use strip::{Strip, StripNow};
 pub use there::{Camera, May, There, ask_for_the_camera, what_is_there};
 pub use trouble::Trouble;
