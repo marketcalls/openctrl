@@ -2,14 +2,21 @@
 //!
 //! - [`Writer`] makes an MP4 from pictures and up to two tracks of sound.
 //! - [`Reader`] says what is in a video, and gives its pictures and its sound.
+//! - [`Player`] knows what is heard and seen at which moment, also if parts are cut out. It knows no system and no file.
+//! - [`Show`] plays a file with it: it reads ahead, and hands the sound to the loudspeaker.
 //!
-//! All of it can take a moment, so none of it may run on the UI thread.
+//! Writing and reading can take a moment, so they never run on the UI thread. Only a [`Show`] is made for it.
 
+mod cuts;
+mod feed;
 mod line;
 #[cfg(target_os = "macos")]
 mod mac;
+mod player;
 mod reader;
 mod shape;
+mod show;
+mod speaker;
 #[cfg(test)]
 mod tests;
 mod track;
@@ -22,8 +29,11 @@ use mac as system;
 use std::fmt;
 use std::time::Duration;
 
+pub use cuts::Cuts;
+pub use player::Player;
 pub use reader::{About, Pictures, Reader, Sounds};
 pub use shape::fitting;
+pub use show::Show;
 pub use trouble::Trouble;
 pub use writer::Writer;
 

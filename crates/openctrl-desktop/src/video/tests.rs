@@ -13,13 +13,13 @@ use std::{env, fs, process, thread};
 const RATE_OF_PICTURES: u32 = 30;
 const ONE: Duration = Duration::from_nanos(33_333_333);
 const FIELD: u32 = 32;
-const SIZE: (u32, u32) = (320, 240);
+pub(super) const SIZE: (u32, u32) = (320, 240);
 
 /// A folder that vanishes again.
-struct Folder(PathBuf);
+pub(super) struct Folder(PathBuf);
 
 impl Folder {
-    fn new() -> Folder {
+    pub(super) fn new() -> Folder {
         static COUNT: AtomicU32 = AtomicU32::new(0);
         let count = COUNT.fetch_add(1, Ordering::Relaxed);
         let name = format!("openctrl video {} {count}", process::id());
@@ -28,7 +28,7 @@ impl Folder {
         Folder(folder)
     }
 
-    fn file(&self, name: &str) -> PathBuf {
+    pub(super) fn file(&self, name: &str) -> PathBuf {
         self.0.join(name)
     }
 }
@@ -61,7 +61,7 @@ fn format((width, height): (u32, u32), sounds: &[u16], pace: Pace) -> Format {
     }
 }
 
-fn time_of(index: u32) -> Duration {
+pub(super) fn time_of(index: u32) -> Duration {
     Duration::from_secs(1) * index / RATE_OF_PICTURES
 }
 
@@ -89,7 +89,7 @@ fn gray(picture: &Picture, x: u32, y: u32) -> u8 {
 }
 
 /// The number that is seen in a picture, also if it is smaller than it was.
-fn number(picture: &Picture, (width, _): (u32, u32)) -> u32 {
+pub(super) fn number(picture: &Picture, (width, _): (u32, u32)) -> u32 {
     let smaller = f64::from(picture.width) / f64::from(width);
     let place = |at: u32| (f64::from(at * FIELD + FIELD / 2) * smaller) as u32;
     let bit = |bit: u32| u32::from(gray(picture, place(bit % 5), place(bit / 5)) > 128) << bit;
@@ -145,7 +145,7 @@ fn sound(reader: &Reader, track: usize, from: Duration) -> Vec<f32> {
 
 /// `seconds` of numbers, with a tone of 440 Hz on one channel and one of 1,000 Hz on two. Says how many pictures were left out, or
 /// nothing if there is no part for videos.
-fn write(file: &Path, pace: Pace, seconds: u32) -> Option<u32> {
+pub(super) fn write(file: &Path, pace: Pace, seconds: u32) -> Option<u32> {
     let writer = writer(file, &format(SIZE, &[1, 2], pace))?;
     for index in 0..seconds * RATE_OF_PICTURES {
         let time = time_of(index);
