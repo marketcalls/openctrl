@@ -229,17 +229,20 @@ You can write code for Windows on a Mac, but hardly try it there.
 | What | On a Mac |
 |---|---|
 | The parts that only decide: `habits`, `input`, `keys`, `kind`, `names`, `notice`, `pages`, `pixels`, `points`, `same`, `sheet` | `scripts/check.sh` tests them. That is about a quarter of `crates/openctrl-desktop/src/windows` |
-| Everything else there, and what is behind `cfg(target_os = "windows")` | Not even compiled, so `check.sh` passes with any mistake in it |
+| Everything else there, and what is behind `cfg(target_os = "windows")` | Not compiled by `check.sh`, which passes with any mistake in it. `scripts/lint-windows.sh` compiles it, and runs nothing |
 | The tests on the screen of Windows | Only on a Windows computer, or in the job `check-windows` |
 | The setup for Windows | CircleCI builds and tries it: `circleci run trigger --branch main --param run=try` |
 
-So put what can be decided without Windows into one of the parts above, where a quick test on any computer reaches it. This should
-find mistakes that the compiler can see, because the crate needs no compiler for C. Nobody has tried it on a Mac yet:
+So put what can be decided without Windows into one of the parts above, where a quick test on any computer reaches it. This finds
+the mistakes that the compiler can see, in the code for Windows of all crates:
 
 ```sh
-rustup target add x86_64-pc-windows-msvc
-cargo clippy -p openctrl-desktop --target x86_64-pc-windows-msvc --all-targets --locked -- -D warnings
+bash scripts/lint-windows.sh                   # everything, one to two minutes
+bash scripts/lint-windows.sh openctrl-desktop  # one crate, some seconds
 ```
+
+Nothing is linked and nothing runs, so it says nothing about what openctrl does there. Parts in C are left out: small stand-ins
+write empty files in place of a compiler.
 
 **What is different on the computer of the checks.** It is a server with the windows of Windows 10, and it is slower than yours:
 
