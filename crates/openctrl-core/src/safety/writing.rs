@@ -44,6 +44,8 @@ pub(crate) enum Wanted {
     Text,
     /// Nobody has to know how it goes on.
     Story,
+    /// A presentation, or something else about its slides. Only whoever knows that openctrl writes some there says so.
+    Slides,
 }
 
 impl Told {

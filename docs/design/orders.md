@@ -19,6 +19,7 @@ This page says for each one which tests hold it, so that no release loses it aga
 | No confirmations | In YOLO mode, a coding agent over MCP is asked about nothing | `without_questions_an_agent_begins_at_once_and_is_asked_about_nothing`, `without_questions_an_agent_is_not_asked_about_either` |
 | No confirmations | If the AI asks anything before something of an ordered story or poem is in the app, it is sent back to write it, in any wording, twice at most. Only a sign-in, a code and which of two people they mean get through | `no_question_about_a_story_gets_through_while_nothing_was_typed`, `nothing_ends_the_task_while_nothing_was_typed`, `a_story_that_was_ordered_is_typed_without_a_question`, `a_question_about_a_story_that_only_they_can_answer_gets_through` |
 | No confirmations | An AI that asks after every part whether it may continue writes all of them | `an_ai_that_asks_after_every_part_still_writes_all_of_them` |
+| No confirmations | In both modes, nobody is asked how many slides a presentation is to have, in which style, whether to go on or whether it looks good. An AI that asks that, or writes only an outline, is sent back to make it, twice at most for each portion. Only a sign-in, a code, which of two people they mean and a topic that they have not named get through | `no_question_about_a_presentation_gets_through`, `an_outline_is_not_the_work`, `an_ai_that_asks_after_every_portion_still_writes_all_of_them`, `nobody_is_asked_whether_it_is_good`, `an_ai_that_only_ever_asks_about_the_slides_ends_without_a_question`, `what_only_they_know_gets_through`, `an_agent_cannot_have_the_person_asked_about_slides` |
 | No confirmations | In a letter or a report, what the person alone knows gets through | `what_only_the_person_knows_ends_it_at_once_although_nothing_was_typed` |
 | No confirmations | The AI never asks whether to paste, go on or how to proceed, in any wording | open |
 | No confirmations | Safe mode asks once before it sends, pays, deletes or changes access, also for a coding agent, and takes the answer by voice | open |
@@ -58,8 +59,8 @@ Only where a part is there already. The other open rows have no test yet, or nob
 - **Safe mode:** the same switch does a part of it, also for coding agents. But it asks about more than these four, such as a loud
   volume or a button without a name, and a coding agent goes on only after a click or a key, not after a yes by voice.
 - **Changing the mode by voice:** nothing that is said moves a switch on the page "Safety" yet.
-- **No question of the AI, in any wording:** only before the first words of an ordered story or poem does openctrl hold a question
-  back whatever its words are, twice at most. Everywhere else, also between two parts of a story and in a letter or a report,
+- **No question of the AI, in any wording:** only before the first words of an ordered story or poem and before the last slide of an
+  ordered presentation does openctrl hold a question back whatever its words are, twice at most. Everywhere else, also between two parts of a story and in a letter or a report,
   whose facts only the person may know, it tells a needless question by its words. It knows those of English, Hindi and Tamil and
   the common ones of other languages of India. In all others, and in rare wordings, one can come through.
 - **Nothing lands in the wrong place because of the mouse:** on Windows a hand that begins to move in the middle of a drag or a line

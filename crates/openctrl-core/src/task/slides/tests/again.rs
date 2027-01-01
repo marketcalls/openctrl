@@ -77,6 +77,8 @@ fn an_unfinished_one_is_not_begun_anew() {
             order(portion("Maps", 1..=10, true)),
             done("The first ten are there."),
         ]),
+        // It insists, for whatever reason.
+        says([done("The first ten are there.")]),
         says([order(portion("Maps", 11..=20, false))]),
         says([
             order(change(None, vec![adds(10, "Fact 11")])),
@@ -89,7 +91,7 @@ fn an_unfinished_one_is_not_begun_anew() {
         ["write 10 into Maps", "open Maps in Slides"]
     );
     stage.play("go on with the presentation about maps");
-    let told = stage.told_ai(2);
+    let told = stage.told_ai(3);
     contains(
         &told,
         "There is an unfinished one with this name, with 10 slides.",

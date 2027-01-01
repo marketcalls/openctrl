@@ -632,6 +632,25 @@ pub(super) const HOW: &[&str] = &[
     "eppadi",
     "eppo",
 ];
+pub(super) const HOW_MANY: &[&str] = &[
+    "कितनी",
+    "कितने",
+    "kitni",
+    "kitne",
+    "எத்தனை",
+    "ethanai",
+    "ethana",
+    "ఎన్ని",
+    "ಎಷ್ಟು",
+    "എത്ര",
+    "কতগুলো",
+    "কয়টা",
+    "কয়টি",
+    "કેટલી",
+    "ਕਿੰਨੀਆਂ",
+    "किती",
+    "کتنی",
+];
 /// Somebody else is to do it, or it is only to be noted: "राम को बोलो कि …"
 pub(super) const TELLS: &[&str] = &[
     "बोलो",

@@ -2,12 +2,15 @@
 //! stands nowhere and that nobody but the person knows. Whatever is not recognized as such stays with the AI. It hears that, and how
 //! it can ask if it really cannot go on.
 
+mod slides;
 mod text;
 
 use super::words::{is_question, sentences};
 use crate::indian::asks;
 use crate::safety::Wanted;
 use crate::spoken::plain_words;
+use slides::asks_for_the_topic;
+pub(super) use slides::speaks_of_slides;
 use text::{asks_for_an_opinion, is_up_to_the_ai, places_a_text};
 
 /// Not "why", because nothing needs the answer to that.
@@ -95,8 +98,12 @@ pub(super) fn needs_the_person(question: &str, choices: &[String], wanted: Wante
     }
 }
 
-/// Whether it can only be about the person, whatever they ordered: a sign-in, a code, or which of two people they mean.
-pub(super) fn is_about_them(question: &str, request: &str) -> bool {
+/// Whether it can only be about the person, whatever they ordered: a sign-in, a code, which of two people they mean, or what a
+/// presentation is to be about if they have not said it.
+pub(super) fn is_about_them(question: &str, request: &str, wanted: Wanted) -> bool {
+    if wanted == Wanted::Slides && asks_for_the_topic(question, request) {
+        return true;
+    }
     let request = plain_words(request);
     let gets_it = |name: &str| {
         let mut pairs = request.windows(2);

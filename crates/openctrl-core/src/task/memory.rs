@@ -425,6 +425,9 @@ impl Rest {
 
     /// The text that they ordered in an app. "Make it longer" is no such order if the text before stood only in an answer.
     pub(super) fn wanted(&self) -> Wanted {
+        if self.shelf.is_what_they_want() {
+            return Wanted::Slides;
+        }
         match self.told.is_about_an_earlier_text() && earlier::was_only_told(&self.earlier) {
             true => Wanted::Nothing,
             false => self.told.wanted(),

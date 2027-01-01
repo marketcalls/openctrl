@@ -261,6 +261,13 @@ pub fn is_about_its_looks(words: &[&str]) -> bool {
     has(words, LOOKS)
 }
 
+/// "किस विषय पर", "எதைப் பத்தி"
+pub fn asks_for_a_topic(words: &[&str]) -> bool {
+    const TOPICS: &str = "विषय टॉपिक बारे vishay topic baare தலைப்பு தலைப்புல பத்தி பற்றி patti pathi విషయం ವಿಷಯ വിഷയം বিষয় বিষয়ে વિષય ਵਿਸ਼ਾ \
+                          ਵਿਸ਼ੇ موضوع";
+    has(words, TOPICS)
+}
+
 /// Whether a choice is only a way to go on, such as "paste it" and "show it first".
 pub fn is_a_way(choice: &[&str]) -> bool {
     [PUTS, WAYS, DOCUMENTS].iter().any(|list| has(choice, list)) || orders::is_order(choice)

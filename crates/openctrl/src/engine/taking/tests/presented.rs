@@ -139,21 +139,23 @@ fn the_ai_hears_of_presentations_only_if_openctrl_can_make_them() {
         let computer = Computer::default();
         let mut desk = Desk::new();
         *desk.tools.0.slides.lock().unwrap() = can.then(|| computer.slides());
-        let says = || Ok(vec![Step::Say("Which one?".into())]);
+        // A question, because an order would be sent back until there is a presentation.
+        let asks = "what is water made of";
+        let says = || Ok(vec![Step::Say("Of two gases.".into())]);
         desk.tools
             .0
             .replies
             .lock()
             .unwrap()
             .extend([says(), says()]);
-        let job = Job::new("make a presentation about water");
+        let job = Job::new(asks);
         job.think_ahead(
             &desk.tools,
             &desk.tools,
             &Signal::default(),
             Default::default(),
         );
-        desk.says("make a presentation about water");
+        desk.says(asks);
         assert_eq!(*desk.tools.0.presents.lock().unwrap(), [can, can]);
     }
 }

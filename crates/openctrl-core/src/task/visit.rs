@@ -3,7 +3,7 @@
 
 use super::done::Done;
 use super::memory::Rest;
-use super::no_questions::FOR_AN_AGENT;
+use super::no_questions::{FOR_AN_AGENT, NOT_ABOUT_SLIDES};
 use super::page::Seen;
 use super::run::Run;
 use super::{Budget, Computer, Outcome, Person, Worker, words};
@@ -247,12 +247,11 @@ impl Run<'_, '_> {
         let answer = self.reply.answers.pop();
         let answered = answer.is_some();
         let notes = self.memory.notes.split_off(before);
+        let mut not_shown = [FOR_AN_AGENT.not_shown, NOT_ABOUT_SLIDES].into_iter();
+        let why = not_shown.find(|why| notes.iter().any(|it| it == why));
         let text = match answer {
             Some(Turn::Person(text)) => text,
-            _ if notes.iter().any(|it| it == FOR_AN_AGENT.not_shown) => {
-                Masked::fixed(FOR_AN_AGENT.not_shown)
-            }
-            _ => Masked::fixed("The person did not answer."),
+            _ => Masked::fixed(why.unwrap_or("The person did not answer.")),
         };
         self.memory.talk.push(Turn::Screen(text));
         Ok(answered)

@@ -145,6 +145,42 @@ fn what_was_taken_back_can_be_made_again() {
     assert_eq!(presents.titles("Maps"), expected);
 }
 
+/// Nobody has heard its person, so here only the words of the question count.
+#[test]
+fn an_agent_cannot_have_the_person_asked_about_slides() {
+    for wants_no_questions in [false, true] {
+        let ask = |question: &str, choices: &[&str]| {
+            let (mut agent, _) = Agent::new();
+            agent.stage.person.wants_no_questions = wants_no_questions;
+            agent.stage.person.answers.push_back(Wish::default());
+            let choices = choices.iter().map(|it| (*it).into()).collect();
+            let visit = &mut agent.visit;
+            let heard = (agent.stage).hands(|hands| hands.ask(visit, question.into(), choices));
+            (heard, agent.stage.person.questions.len())
+        };
+        for (question, choices) in [
+            ("How many slides should the presentation have?", &[][..]),
+            (
+                "Which style should the slides have?",
+                &["Modern", "Classic"][..],
+            ),
+            ("Shall I make the presentation now?", &["Yes", "No"][..]),
+            ("Does the presentation look good?", &[][..]),
+            ("प्रेजेंटेशन में कितनी स्लाइड चाहिए?", &[][..]),
+            ("எத்தனை ஸ்லைடு வேணும்?", &[][..]),
+        ] {
+            let (heard, asked) = ask(question, choices);
+            assert_eq!(asked, 0, "{question}");
+            contains(heard.text.as_str(), "nobody is asked about them");
+        }
+        let (_, asked) = ask(
+            "Which Sam is the presentation for?",
+            &["Sam Lee", "Sam Roy"],
+        );
+        assert_eq!(asked, 1);
+    }
+}
+
 #[test]
 fn an_agent_hears_that_there_is_no_app() {
     let (mut agent, presents) = Agent::new();

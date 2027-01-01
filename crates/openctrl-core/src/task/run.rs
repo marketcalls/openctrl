@@ -531,6 +531,7 @@ impl<'w, 'a> Run<'w, 'a> {
             });
             if orders_another_text(wish) {
                 memory.drafts.begin_anew();
+                memory.shelf.gives_way(wish);
                 memory.wished = false;
             }
             // To openctrl itself, "pay the electricity bill" is an order that it carries out. Beside an agent, which may have paid
@@ -593,6 +594,7 @@ impl<'w, 'a> Run<'w, 'a> {
     }
 
     fn ask(&mut self) -> Result<(), Outcome> {
+        self.hears_of_slides();
         let asks = !self.worker.person.wants_no_questions();
         let presents = self.worker.presenter.is_some();
         let mut request = Request {

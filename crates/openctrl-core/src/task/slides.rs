@@ -57,8 +57,10 @@ impl Run<'_, '_> {
         let sent = order.clone();
         let next = self.beside_the_screen(&doing, only_looks, |run| {
             let tried = run.carries_out(order, presenter)?;
-            if tried.is_ok() {
-                run.memory.shelf.has_done(sent);
+            match &tried {
+                Ok(_) => run.memory.shelf.has_done(sent),
+                Err(_) if only_looks => {}
+                Err(_) => run.memory.drafts.has_no_slides(),
             }
             Ok(tried)
         })?;
@@ -66,6 +68,19 @@ impl Run<'_, '_> {
         let is_over = is_last && next.is_break() && self.memory.told.words.is_none();
         let shown = self.opens_what_waits(presenter, is_over)?;
         Ok(if next.is_break() { next } else { shown })
+    }
+
+    /// Looks whether the person ordered slides, as often as they say something, and only if somebody can write them here. Nobody knows
+    /// that of a coding agent.
+    pub(super) fn hears_of_slides(&mut self) {
+        let memory = &mut self.memory;
+        let (Some(presenter), Some(words)) = (self.worker.presenter, &memory.told.words) else {
+            return;
+        };
+        if memory.shelf.heard != *words {
+            memory.shelf.heard.clone_from(words);
+            memory.shelf.ordered = memory.told.slides(&names_of_apps(presenter, None));
+        }
     }
 
     fn carries_out(
@@ -249,6 +264,7 @@ impl Run<'_, '_> {
             told += &format!(" {NAME_WAS_TAKEN}");
         }
         told += &all_divided(&written);
+        self.memory.drafts.has_slides(more);
         self.memory.shelf.put(Work {
             grows: more,
             app,

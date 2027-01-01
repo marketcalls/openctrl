@@ -6,7 +6,7 @@ use super::memory::{Key, control};
 use super::step::the_same;
 use crate::action::Action;
 use crate::safety::typing::is_cut;
-use crate::safety::{is_for_messages, is_terminal, pastes};
+use crate::safety::{Wanted, is_for_messages, is_terminal, pastes};
 use crate::screen::{Control, Look, Role, Target};
 use crate::spoken::plain_words;
 
@@ -25,6 +25,16 @@ const ONLY_IN_THE_ANSWER: &str = "The person did not see this answer. They order
     it there now, a long one in several steps, each part behind the one before, and ask nothing about it. If they only wanted to \
     hear it, answer with \"only to hear\", and if you cannot type it there, say just that. Do not write the text again for that, \
     because openctrl has kept it and shows it to them.";
+const ONLY_AN_OUTLINE: &str = "The person did not see this answer. They ordered a presentation, and an outline in an answer is none. \
+    Make it now with make_slides, and ask nothing about it: you decide how many slides, the look and what stands on each. If they only \
+    wanted to hear this, answer with \"only to hear\", and if it cannot be made, say just that. Do not write the outline again for \
+    that, because openctrl has kept it and shows it to them.";
+const NOTHING_MADE: &str = "The person did not see this answer. They ordered a presentation, and none was made so far. Make it now with \
+    make_slides, and ask nothing about it: you decide how many slides, the look and what stands on each. If you have made it in an app, \
+    or if it cannot be made, say that in a few words.";
+const MORE_TO_COME: &str = "The person did not see this answer. You announced more slides, and they have not come yet. Send them now with \
+    make_slides and the same name, the last ones without more, and ask nothing in between. If no more are missing, say again that it is \
+    done.";
 const NOTHING_TYPED: &str = "The person did not see this answer. They ordered a text in an app, and openctrl has typed nothing of it \
     so far. Type it now, a long one in several steps, each part behind the one before, and decide yourself where and how. If it is \
     there already, or if you cannot type it, say that in a few words.";
@@ -40,6 +50,10 @@ pub(super) struct Drafts {
     /// The answer that the person did not see, and how many of them there were.
     held: String,
     told: u32,
+    /// The AI has announced more slides than are there.
+    waits_for_more: bool,
+    /// It has heard why no slides could be written, so it is believed if it says that.
+    could_not: bool,
 }
 
 impl Drafts {
@@ -71,14 +85,36 @@ impl Drafts {
         self.is_written = true;
     }
 
+    /// Slides were written, and the AI has said whether more will come. Each time it may be told anew that it is not done.
+    pub(super) fn has_slides(&mut self, more: bool) {
+        self.is_there();
+        (self.waits_for_more, self.could_not, self.told) = (more, false, 0);
+    }
+
+    pub(super) fn has_no_slides(&mut self) {
+        self.could_not = true;
+    }
+
+    pub(super) fn waits_for_more(&self) -> bool {
+        self.waits_for_more
+    }
+
     /// Whether nothing like an ordered text was typed yet, for an answer that may hold it.
     pub(super) fn is_missing(&self, answer: &str) -> bool {
-        !self.is_written && self.typed * 2 < letters(answer).max(1)
+        self.waits_for_more || !self.is_written && self.typed * 2 < letters(answer).max(1)
     }
 
     /// What the AI has to hear if its answer is no end, because the text that was ordered is not in the app. `is_open` if it asks or
     /// offers something: whoever says plainly that it cannot be typed, or gives the same answer again, is believed.
-    pub(super) fn holds_back(&mut self, answer: &str, is_open: bool) -> Option<&'static str> {
+    pub(super) fn holds_back(
+        &mut self,
+        answer: &str,
+        is_open: bool,
+        wanted: Wanted,
+    ) -> Option<&'static str> {
+        if self.could_not && !is_open {
+            return None;
+        }
         let holds_it = self.keeps(answer);
         let is_missing = holds_it || self.has_typed_nothing();
         let is_new = self.told == 0 || holds_it && !is_nearly(answer, &self.held);
@@ -88,6 +124,9 @@ impl Drafts {
         self.told += 1;
         self.held = answer.into();
         Some(match holds_it {
+            _ if self.waits_for_more => MORE_TO_COME,
+            true if wanted == Wanted::Slides => ONLY_AN_OUTLINE,
+            false if wanted == Wanted::Slides => NOTHING_MADE,
             true => ONLY_IN_THE_ANSWER,
             false => NOTHING_TYPED,
         })
@@ -114,8 +153,9 @@ impl Drafts {
         self.told == MOST && self.has_typed_nothing()
     }
 
-    fn has_typed_nothing(&self) -> bool {
-        !self.is_written && self.typed == 0
+    /// Nothing of it is there, or the AI has said that the rest is still to come.
+    pub(super) fn has_typed_nothing(&self) -> bool {
+        self.waits_for_more || !self.is_written && self.typed == 0
     }
 
     /// Whether this is such a text. Then it stays here until it is typed, because it may be the only one.

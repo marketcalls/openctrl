@@ -2,15 +2,27 @@
 
 use super::super::drafts::{is_only_to_hear, is_text};
 use super::*;
-use crate::safety::Wanted;
+use crate::safety::{Slides, Wanted};
 
 impl Run<'_, '_> {
     /// The answer is new for the AI, so the reply ends here. It is no word of the request: the AI must not be able to ask for a
     /// yes in its own words.
     pub(super) fn ask_person(&mut self, question: &str, choices: &[String]) -> Result<(), Outcome> {
         self.memory.record.spoil();
-        if self.worker.person.wants_no_questions() && !self.is_for_them(question, choices) {
-            self.note(self.hints().not_shown.into());
+        let is_for_an_agent = self.memory.told.words.is_none() && self.worker.presenter.is_some();
+        let wanted = match is_for_an_agent && questions::speaks_of_slides(question) {
+            true => Wanted::Slides,
+            false => self.memory.wanted(),
+        };
+        // A presentation is made without a question in every mode, because it sends, pays and deletes nothing.
+        let wants_none = self.worker.person.wants_no_questions() || wanted == Wanted::Slides;
+        if wants_none && !self.is_for_them(question, choices, wanted) {
+            let is_to_come = is_for_an_agent || self.memory.drafts.has_typed_nothing();
+            let why = match wanted == Wanted::Slides && is_to_come {
+                true => no_questions::NOT_ABOUT_SLIDES,
+                false => self.hints().not_shown,
+            };
+            self.note(why.into());
             return Ok(());
         }
         if !self.memory.unanswered.is_empty() {
@@ -56,14 +68,20 @@ impl Run<'_, '_> {
         Ok(())
     }
 
-    /// Whether a question gets through to somebody who wants none. Nobody has to know how a story goes on that they ordered. So while
-    /// nothing of it was typed, the words of the question do not count, unless it can only be about them.
-    fn is_for_them(&mut self, question: &str, choices: &[String]) -> bool {
-        let wanted = self.memory.wanted();
-        let is_held = wanted == Wanted::Story
-            && !questions::is_about_them(question, self.memory.request())
-            && self.memory.drafts.holds_a_question_back();
-        !is_held && questions::needs_the_person(question, choices, wanted)
+    /// Whether a question gets through to somebody who wants none. Nobody has to know how a story goes on that they ordered, or how a
+    /// presentation is to be. So while nothing of it is there, the words of the question do not count, unless it can only be about
+    /// them.
+    fn is_for_them(&mut self, question: &str, choices: &[String], wanted: Wanted) -> bool {
+        let memory = &mut self.memory;
+        let is_about_them = questions::is_about_them(question, memory.request(), wanted);
+        let is_made_up = match wanted {
+            Wanted::Story => true,
+            Wanted::Slides => memory.shelf.ordered == Slides::Makes,
+            Wanted::Text | Wanted::Nothing => false,
+        };
+        let is_held = is_made_up && !is_about_them && memory.drafts.holds_a_question_back();
+        let is_about_slides = wanted == Wanted::Slides && is_about_them;
+        !is_held && (is_about_slides || questions::needs_the_person(question, choices, wanted))
     }
 
     /// Whoever did not answer once is away or does not want to. The AI goes on with what is most likely, and if it only asks once
@@ -169,20 +187,27 @@ impl Run<'_, '_> {
         let wants_none = self.worker.person.wants_no_questions();
         let memory = &mut self.memory;
         let wanted = memory.wanted();
-        let is_missing = wanted != Wanted::Nothing && memory.drafts.is_missing(&answer);
+        let wants_none = wants_none || wanted == Wanted::Slides;
+        // What the AI changes in a presentation of somebody else, it does in the app.
+        let is_there = wanted == Wanted::Slides
+            && memory.shelf.ordered != Slides::Makes
+            && !memory.drafts.waits_for_more();
+        let is_missing =
+            wanted != Wanted::Nothing && !is_there && memory.drafts.is_missing(&answer);
         let request = memory.request();
-        // Nobody has to know how a story goes on.
-        let asks_about_it = is_missing && wanted == Wanted::Story && words::asks(&answer);
+        // Nobody has to know how a story goes on, or how a presentation is to be.
+        let is_made_up = matches!(wanted, Wanted::Story | Wanted::Slides);
+        let asks_about_it = is_missing && is_made_up && words::asks(&answer);
         let is_open = asks_about_it || questions::offers(&answer, request, wanted, is_missing);
         // A text in an answer is not in the app, whatever they think of questions. A few words can be one.
         let is_question = || match asks_about_it && wants_none {
-            true => questions::is_about_them(&answer, request),
+            true => questions::is_about_them(&answer, request, wanted),
             false => !wants_none || questions::ends_with_a_question_for_them(&answer, wanted),
         };
         let can_end = memory.left_out.is_some() || is_question();
         let why = if is_missing
             && (is_text(&answer) || !can_end)
-            && let Some(why) = memory.drafts.holds_back(&answer, is_open)
+            && let Some(why) = memory.drafts.holds_back(&answer, is_open, wanted)
         {
             // That was the reason for doubt, and nobody needs two of them.
             memory.doubted = true;

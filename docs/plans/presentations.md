@@ -86,8 +86,9 @@ could not be opened, the person hears in one sentence where it is, and nothing s
 - [x] **5. Wiring.** The app writes the file, keeps the content of the last 20 and gives the steps to every task and every coding agent.
       "Undo that" and "do it again" take one whole command back and do it again, also after a coding agent did it. They leave a file
       alone that somebody has worked on. Switched on since 2027-01-02, and tried with pretend apps only.
-- [ ] **6. No questions.** How many slides, which style and "does this look good?" stay with the AI. An outline in the answer is not
-      the work.
+- [x] **6. No questions.** How many slides, which style and "does this look good?" stay with the AI, in both modes. An outline in
+      the answer is not the work, and neither are ten slides of sixty. The AI is sent back like for a story, twice at most for each
+      portion.
 - [ ] **7. Typing into slides on Windows**, for presentations that openctrl did not make. Only after a look at the real app.
 - [ ] **8. The pages** for users and agents, the row in the coverage list, a whole job in the benchmark.
 
