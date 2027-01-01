@@ -753,11 +753,12 @@ the folder           screen.mp4, camera.mp4, pointer.trail, recording.json
   whether the sign can be seen. No step, saved task or coding agent gets there.
 - **A picture waits for a second look.** `Guard` lets one in only if the windows before and after it were the same. On a Mac the
   system leaves hidden windows out. Windows leaves out only the windows of openctrl, so there the others are painted over.
-- **The voice** comes from the microphone of the ears, and `voice/filming.rs` decides for whom a sentence is. A command is cut out
-  of the sound by its time. `voice/alone.rs` listens for the few words while the bar is closed, `voice/after.rs` for a while after
-  the end, and `voice/aside.rs` counts less if something plays.
+- **The voice** of the video has a microphone of its own (`openctrl-desktop/src/film/voice.rs`), beside the one that listens for
+  commands. `openctrl/src/voice/filming.rs` decides for whom a sentence is, and a command is cut out of the video by its time.
+  `voice/alone.rs` listens for the few words while the bar is closed, `voice/after.rs` for a while after the end, and
+  `voice/aside.rs` counts less if something plays.
 - **The sign** is `openctrl-ui/src/studio/filming.rs`. What it says comes from `film::State`.
-- **A crash loses at most the last moment,** because the files only grow. `films/starting.rs` finds the recording at the next start.
+- **A crash loses only the last seconds,** because the files only grow. `films/starting.rs` finds the recording at the next start.
 
 ### Cutting and saving a video
 

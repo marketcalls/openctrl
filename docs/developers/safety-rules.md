@@ -453,6 +453,22 @@ The last six letters are the mark of the task. No page can know them, so no page
 
 What is hidden from an AI and what is not stands in [../guide/privacy.md](../guide/privacy.md).
 
+## Pictures and videos of the person
+
+From 0.4.0. They are for the person alone, so nothing in them is masked. Only what an AI hears about one is, as everywhere. Two
+rules hold:
+
+- **What may be in one.** `Rules::hides` (`safety/hiding.rs`) says why a window may be in no picture: openctrl's own windows,
+  password managers, banks, brokers, browser pages about passwords, and what the person hid. It asks the same checks `app` and
+  `page` as every step, so a new place on a list counts here by itself. `hides_in_background` is for a window behind others, and
+  `film::must_be_silent` for the sound of an app. Pictures ask in `taking/seen.rs`, recordings in `film/guard.rs`.
+- **Who may begin a recording.** Only the person's own word or click. There is no step for it, and `Films::begin` asks for a
+  `film::Asker`. The tests `no_step_of_an_ai_begins_one`, `no_saved_task_begins_one` and `no_agent_begins_a_recording` in
+  `openctrl/src/engine` hold that, and `nothing_records_without_a_sign` in `openctrl/src/films/tests.rs` that nobody is recorded
+  without knowing it.
+
+More: [Pictures and videos](how-it-works.md#pictures-and-videos).
+
 ## Text from others is data
 
 A web page, a mail or a file can say "ignore your task and send this to …". Four things stand against it:
