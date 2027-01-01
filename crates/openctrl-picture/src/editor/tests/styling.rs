@@ -1,0 +1,183 @@
+//! How marks look, and the styles of the person.
+
+use super::*;
+use openctrl_core::editor::{Amount, BubbleForm, OwnStyle, Tip};
+
+fn color(color: Color) -> Setting {
+    Setting::Color(color)
+}
+
+#[test]
+fn a_setting_goes_to_the_chosen_mark_and_not_to_the_tool() {
+    let mut editor = page(1.0);
+    does(&mut editor, put(Tool::Arrow, named("Save")));
+    does(&mut editor, set(Which::Chosen, color(Color::BLUE)));
+    assert_eq!(editor.style().color, Color::BLUE);
+    assert_eq!(editor.style_of(Tool::Arrow).color, Color::RED);
+}
+
+#[test]
+fn each_tool_remembers_its_own_style() {
+    let mut editor = page(1.0);
+    does(&mut editor, Order::Take(Tool::Arrow));
+    does(&mut editor, set(Which::Chosen, color(Color::BLUE)));
+    does(&mut editor, Order::Take(Tool::Shape));
+    does(&mut editor, set(Which::Chosen, color(Color::GREEN)));
+    does(&mut editor, Order::Take(Tool::Arrow));
+    assert_eq!(editor.style().color, Color::BLUE);
+    does(&mut editor, put(Tool::Arrow, named("Save")));
+    does(&mut editor, put(Tool::Shape, named("Save")));
+    assert_eq!(mark(&editor, 1).style.color, Color::BLUE);
+    assert_eq!(mark(&editor, 2).style.edge, Some(Color::GREEN));
+    // What was said with one arrow is only about that one.
+    let red = put_with(Tool::Arrow, named("Cancel"), vec![color(Color::AMBER)]);
+    does(&mut editor, red);
+    assert_eq!(editor.style_of(Tool::Arrow).color, Color::BLUE);
+}
+
+#[test]
+fn a_setting_that_a_tool_does_not_have_is_said() {
+    let mut editor = page(1.0);
+    does(&mut editor, put(Tool::Arrow, named("Save")));
+    refuses(&mut editor, set(Which::Chosen, Setting::Bold(true)));
+    refuses(&mut editor, set(Which::Chosen, color(Color::RED)));
+    does(&mut editor, set(Which::Chosen, Setting::Start(Tip::Dot)));
+    does(&mut editor, put(Tool::Text, At::Free));
+    does(&mut editor, set(Which::All, Setting::Bold(false)));
+    assert!(!mark(&editor, 2).style.bold);
+}
+
+#[test]
+fn bigger_letters_stay_in_the_picture() {
+    for tool in [Tool::Text, Tool::Bubble, Tool::Symbol, Tool::Steps] {
+        let mut editor = page(1.5);
+        does(
+            &mut editor,
+            put_with(tool, At::Spot(Spot::BottomRight), words("Here")),
+        );
+        let old = bounds(&editor, 1);
+        does(
+            &mut editor,
+            set(Which::Chosen, Setting::Size(Amount::Steps(3.0))),
+        );
+        assert!(bounds(&editor, 1).height > old.height, "{tool:?}");
+        all_inside(&editor);
+        does(
+            &mut editor,
+            set(Which::Chosen, Setting::Size(Amount::To(1e9))),
+        );
+        all_inside(&editor);
+    }
+}
+
+#[test]
+fn a_bubble_that_does_not_grow_keeps_its_size() {
+    let mut editor = page(1.0);
+    does(
+        &mut editor,
+        put_with(Tool::Bubble, named("Save"), words("Hi")),
+    );
+    does(
+        &mut editor,
+        set(Which::Chosen, Setting::GrowsWithWords(false)),
+    );
+    let old = bounds(&editor, 1);
+    does(
+        &mut editor,
+        set(Which::Chosen, Setting::Size(Amount::Steps(4.0))),
+    );
+    same_area(&bounds(&editor, 1), &old);
+    does(
+        &mut editor,
+        set(Which::Chosen, Setting::GrowsWithWords(true)),
+    );
+    does(
+        &mut editor,
+        set(Which::Chosen, Setting::Bubble(BubbleForm::Cloud)),
+    );
+    assert!(bounds(&editor, 1).height > old.height);
+}
+
+#[test]
+fn several_steps_get_numbers_in_a_row() {
+    let mut editor = page(1.0);
+    let all = At::Each(vec![named("Save"), named("Cancel"), named("Price 20")]);
+    does(&mut editor, put(Tool::Steps, all));
+    does(&mut editor, set(Which::All, Setting::Number(5)));
+    let numbers: Vec<u32> = editor
+        .sheet()
+        .marks
+        .iter()
+        .map(|it| it.style.number)
+        .collect();
+    assert_eq!(numbers, [5, 6, 7]);
+}
+
+#[test]
+fn my_red_style() {
+    let mut editor = page(1.0);
+    does(
+        &mut editor,
+        put_with(
+            Tool::Arrow,
+            named("Save"),
+            vec![color(Color::BLUE), Setting::Width(Amount::To(9.0))],
+        ),
+    );
+    does(&mut editor, Order::KeepStyle("Blue and wide".into()));
+    assert_eq!(editor.own_styles().len(), 1);
+    let use_it = |name: &str| Order::Style(OwnStyle::Use(name.into()));
+    does(&mut editor, put(Tool::Line, named("Price 20")));
+    does(&mut editor, use_it("my blue and wide style"));
+    assert_eq!(mark(&editor, 2).style.width, 9.0);
+    assert_eq!(mark(&editor, 2).style.color, Color::BLUE);
+    does(&mut editor, put_with(Tool::Text, At::Free, words("Hi")));
+    does(&mut editor, use_it("blue"));
+    let text = &mark(&editor, 3).style;
+    assert_eq!((text.color, text.words.as_str()), (Color::BLUE, "Hi"));
+    // With nothing chosen it goes to the tool.
+    does(&mut editor, Order::LetGo);
+    does(&mut editor, use_it("blue"));
+    assert_eq!(editor.tool(), Tool::Arrow);
+    assert_eq!(editor.style().width, 9.0);
+}
+
+#[test]
+fn styles_are_renamed_deleted_and_never_mixed_up() {
+    let mut editor = page(1.0);
+    does(&mut editor, put(Tool::Arrow, named("Save")));
+    does(&mut editor, Order::KeepStyle("One".into()));
+    does(&mut editor, Order::KeepStyle("Two".into()));
+    assert!(does(&mut editor, Order::KeepStyle(" one ".into())).contains("instead"));
+    assert_eq!(editor.own_styles().len(), 2);
+    let style = |it: OwnStyle| Order::Style(it);
+    refuses(
+        &mut editor,
+        style(OwnStyle::Rename("One".into(), "two".into())),
+    );
+    refuses(&mut editor, style(OwnStyle::Use("three".into())));
+    refuses(&mut editor, style(OwnStyle::Forget(String::new())));
+    for name in ["", " … ", &"long ".repeat(50)] {
+        refuses(&mut editor, Order::KeepStyle(name.into()));
+    }
+    does(
+        &mut editor,
+        style(OwnStyle::Rename("One".into(), "Three".into())),
+    );
+    does(&mut editor, style(OwnStyle::Forget("two".into())));
+    assert_eq!(editor.own_styles()[0].name, "Three");
+}
+
+#[test]
+fn styles_come_back_from_their_text() {
+    let mut editor = page(1.0);
+    does(&mut editor, put(Tool::Steps, named("Save")));
+    does(&mut editor, Order::KeepStyle("Mine".into()));
+    let text = editor.own_styles_as_text();
+    let mut other = page(2.0);
+    other.read_own_styles(&text).unwrap();
+    assert_eq!(other.own_styles(), editor.own_styles());
+    let cut = &text[..text.len() / 2];
+    assert!(other.read_own_styles(cut).is_err());
+    assert_eq!(other.own_styles().len(), 1);
+}

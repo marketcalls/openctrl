@@ -1,0 +1,163 @@
+//! The list "On this picture": every mark with its number.
+
+use super::Editor;
+use super::look::main_color;
+use super::shape::to_area;
+use super::words::short;
+use crate::mark::{Kind, Mark, MarkId};
+use openctrl_core::editor::{Color, Count, Cover, Form, Point, Symbol, Tool};
+
+/// "3 Text Click here"
+#[derive(Clone, Debug, PartialEq)]
+pub struct Listed {
+    /// From 1, and the front one has the highest. It is what the person says.
+    pub number: usize,
+    pub id: MarkId,
+    pub tool: Tool,
+    /// What it says or what it is on. Empty if there is nothing to tell.
+    pub name: String,
+    /// Nothing for a piece of a picture, which has many.
+    pub color: Option<Color>,
+    pub chosen: bool,
+    pub fixed: bool,
+    pub group: Option<u32>,
+}
+
+impl Editor {
+    /// Every mark, from the back to the front.
+    pub fn list(&self) -> Vec<Listed> {
+        let marks = self.now.sheet.marks.iter().enumerate();
+        let listed = marks.map(|(at, mark)| {
+            let tool = mark.kind.tool();
+            let has_colors =
+                tool == Tool::Area || (tool == Tool::Simplify && mark.style.colors_from_picture);
+            Listed {
+                number: at + 1,
+                id: mark.id,
+                tool,
+                name: self.name_of(mark),
+                color: (!has_colors).then(|| main_color(&mark.style, tool)),
+                chosen: self.now.chosen.contains(&mark.id),
+                fixed: mark.fixed,
+                group: mark.group,
+            }
+        });
+        listed.collect()
+    }
+
+    fn name_of(&self, mark: &Mark) -> String {
+        let style = &mark.style;
+        match &mark.kind {
+            Kind::Text { .. } | Kind::Bubble { .. } => short(&style.words),
+            Kind::Arrow { to, .. } => self.thing_at(*to),
+            Kind::Shape(area) => {
+                let on = self.thing_at(area.center());
+                if on.is_empty() {
+                    form(style.form).into()
+                } else {
+                    on
+                }
+            }
+            Kind::Symbol(_) => match &style.symbol {
+                Symbol::Own(name) => short(name),
+                other => sign(other),
+            },
+            Kind::Step(_) => step(style.number, style.count),
+            Kind::Magnify { from, .. } => self.thing_at(from.center()),
+            // Never what is below it.
+            Kind::Hide(_) => match style.cover {
+                Cover::BlackOut => "Black out",
+                Cover::Blur => "Blur",
+                Cover::Squares => "Squares",
+            }
+            .into(),
+            Kind::Line { .. }
+            | Kind::Pen(_)
+            | Kind::Marker(_)
+            | Kind::Simplify { .. }
+            | Kind::Piece { .. } => String::new(),
+        }
+    }
+
+    /// The smallest thing with a name at this place, or right beside it.
+    fn thing_at(&self, point: Point) -> String {
+        let near = 2.0 * self.now.sheet.scale;
+        let things =
+            self.now.sheet.things.iter().filter(|thing| {
+                !thing.name.trim().is_empty() && to_area(&thing.area, point) <= near
+            });
+        let size = |thing: &&crate::sheet::Thing| thing.area.width * thing.area.height;
+        let smallest = things.min_by(|one, other| size(one).total_cmp(&size(other)));
+        smallest.map_or_else(String::new, |thing| short(&thing.name))
+    }
+}
+
+/// "Thumb up"
+fn sign(symbol: &Symbol) -> String {
+    let mut words = String::new();
+    for letter in format!("{symbol:?}").chars() {
+        if letter.is_uppercase() && !words.is_empty() {
+            words.push(' ');
+            words.extend(letter.to_lowercase());
+        } else {
+            words.push(letter);
+        }
+    }
+    words
+}
+
+fn form(form: Form) -> &'static str {
+    match form {
+        Form::Box => "Box",
+        Form::Circle => "Circle",
+        Form::RoundedBox => "Rounded box",
+        Form::Triangle => "Triangle",
+        Form::Star => "Star",
+        Form::Hexagon => "Hexagon",
+        Form::Diamond => "Diamond",
+    }
+}
+
+/// What stands in the circle of a step: 3, C or c. After Z comes AA.
+pub fn step(number: u32, count: Count) -> String {
+    let first = match count {
+        Count::Numbers => return number.to_string(),
+        Count::Capitals => b'A',
+        Count::Letters => b'a',
+    };
+    if number == 0 {
+        return "0".into();
+    }
+    let mut letters = Vec::new();
+    let mut rest = number;
+    while rest > 0 {
+        rest -= 1;
+        letters.push(char::from(first + (rest % 26) as u8));
+        rest /= 26;
+    }
+    letters.iter().rev().collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn signs_have_names_that_can_be_said() {
+        assert_eq!(sign(&Symbol::ThumbUp), "Thumb up");
+        assert_eq!(sign(&Symbol::Check), "Check");
+    }
+
+    #[test]
+    fn letters_count_on_after_the_last_one() {
+        let capital = |number| step(number, Count::Capitals);
+        assert_eq!(
+            [1, 2, 26, 27, 52, 53, 703].map(capital),
+            ["A", "B", "Z", "AA", "AZ", "BA", "AAA"]
+        );
+        assert_eq!(step(3, Count::Letters), "c");
+        assert_eq!(step(12, Count::Numbers), "12");
+        assert_eq!(step(0, Count::Letters), "0");
+        assert!(!step(u32::MAX, Count::Capitals).is_empty());
+    }
+}

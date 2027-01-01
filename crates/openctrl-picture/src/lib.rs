@@ -10,12 +10,14 @@ mod draw;
 mod editor;
 pub mod file;
 mod mark;
-#[allow(dead_code, reason = "the editor begins to use it in the next commit")]
 mod pixels;
 mod sheet;
 
 pub use draw::{Layout, Letters, Painter};
-pub use editor::{Done, Editor, Frame, Grip, Hit};
+pub use editor::{
+    AreaBy, Done, Editor, Frame, Grip, Hit, Listed, OwnStyle, bubble_room, bubble_stretch,
+    step_sign, tool_has,
+};
 pub use mark::{Kind, Mark, MarkId, Shadow, Style};
 pub use sheet::{
     About, Background, Border, Caption, Curl, Edges, Filter, Light, Replaced, SharedPicture, Sheet,
