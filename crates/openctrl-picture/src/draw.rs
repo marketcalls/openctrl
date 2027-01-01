@@ -4,14 +4,24 @@
 //! 2. the marks from the back to the front, so an arrow stays red in a gray picture,
 //! 3. what goes around it: watermark, caption, edges, border, page curl, slant, shadow and background.
 
+mod fit;
+#[allow(dead_code, reason = "the marks use the rest in the next commit")]
+mod layer;
 mod letters;
+#[cfg(test)]
+mod look;
 mod marks;
+#[allow(dead_code, reason = "the marks use the rest in the next commit")]
+mod part;
+#[allow(dead_code, reason = "the marks use the rest in the next commit")]
+mod soft;
 mod under;
 mod whole;
 
 use crate::sheet::Sheet;
-use openctrl_core::editor::Point;
-use tiny_skia::{FilterQuality, IntSize, Pixmap, PixmapPaint, Transform};
+use layer::Region;
+use openctrl_core::editor::{Area, Point};
+use tiny_skia::Pixmap;
 
 pub use letters::Letters;
 
@@ -51,18 +61,12 @@ impl Painter {
 /// So many times as big. Never without any pixel.
 fn scaled(picture: &Pixmap, zoom: f32) -> Pixmap {
     let side = |pixels: u32| ((pixels as f32 * zoom).round() as u32).max(1);
-    let size = IntSize::from_wh(side(picture.width()), side(picture.height()));
-    let Some(mut new) = size.and_then(|size| Pixmap::new(size.width(), size.height())) else {
-        return picture.clone();
+    let (width, height) = (side(picture.width()), side(picture.height()));
+    let area = Area {
+        x: 0.0,
+        y: 0.0,
+        width: width as f32,
+        height: height as f32,
     };
-    let transform = Transform::from_scale(
-        new.width() as f32 / picture.width() as f32,
-        new.height() as f32 / picture.height() as f32,
-    );
-    let paint = PixmapPaint {
-        quality: FilterQuality::Bilinear,
-        ..PixmapPaint::default()
-    };
-    new.draw_pixmap(0, 0, picture.as_ref(), &paint, transform, None);
-    new
+    fit::part(picture, area, Region::new(width, height)).unwrap_or_else(|| picture.clone())
 }
