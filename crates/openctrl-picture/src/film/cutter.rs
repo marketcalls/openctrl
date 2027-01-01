@@ -2,8 +2,8 @@
 
 use openctrl_core::editor::{Amount, Area, At, Corner, Spot};
 use openctrl_core::film::{
-    Back, Changes, Cuts, Hidden, Loudness, Millis, Moment, Order, Part, Recorded, Speed, Stretch,
-    Track, Use,
+    Back, Changes, Cuts, Grow, Hidden, Loudness, Millis, Moment, Order, Part, Recorded, Speed,
+    Stretch, Track, Use,
 };
 use std::sync::Arc;
 
@@ -217,7 +217,7 @@ impl Cutter {
             Order::Sound(track, is_on) => {
                 self.change_loudness(*track, |loudness| loudness.is_on = *is_on)?
             }
-            Order::Camera(_) | Order::CameraIn(_) | Order::CameraBig(_) => {
+            Order::Camera(_) | Order::CameraIn(_) | Order::CameraSize(_) | Order::CameraForm(_) => {
                 self.change_camera(order)?
             }
             Order::Pointer(_) if !self.recorded.tracks.pointer => {
@@ -389,7 +389,15 @@ impl Cutter {
                 return Err("The camera goes into a corner.".into());
             }
             Order::CameraIn(corner) => (camera.corner, camera.is_on) = (*corner, true),
-            Order::CameraBig(is_big) => (camera.is_big, camera.is_on) = (*is_big, true),
+            Order::CameraSize(grow) => {
+                camera.is_on = true;
+                camera.size = match grow {
+                    Grow::Bigger => camera.size.bigger(),
+                    Grow::Smaller => camera.size.smaller(),
+                    Grow::To(size) => *size,
+                };
+            }
+            Order::CameraForm(form) => (camera.form, camera.is_on) = (*form, true),
             _ => {}
         }
         Ok(Done::Changed(on_or_off("The camera", camera.is_on)))

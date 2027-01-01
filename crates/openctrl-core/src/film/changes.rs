@@ -63,13 +63,49 @@ impl Default for Loudness {
     }
 }
 
-/// The round picture of the camera. Only of use if the camera was recorded.
+/// The picture of the camera in the finished video. Only of use if the camera was recorded.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Camera {
     pub is_on: bool,
     pub corner: Corner,
-    pub is_big: bool,
+    pub size: CameraSize,
+    pub form: CameraForm,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CameraSize {
+    #[default]
+    Small,
+    Medium,
+    Big,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum CameraForm {
+    #[default]
+    Round,
+    /// With round corners, and as wide as the camera shows it.
+    Box,
+}
+
+impl CameraSize {
+    /// One step further, or the same if there is none.
+    pub fn bigger(self) -> CameraSize {
+        match self {
+            CameraSize::Small => CameraSize::Medium,
+            CameraSize::Medium | CameraSize::Big => CameraSize::Big,
+        }
+    }
+
+    pub fn smaller(self) -> CameraSize {
+        match self {
+            CameraSize::Small | CameraSize::Medium => CameraSize::Small,
+            CameraSize::Big => CameraSize::Medium,
+        }
+    }
 }
 
 impl Default for Camera {
@@ -78,7 +114,8 @@ impl Default for Camera {
         Camera {
             is_on: true,
             corner: Corner::TopRight,
-            is_big: false,
+            size: CameraSize::Small,
+            form: CameraForm::Round,
         }
     }
 }

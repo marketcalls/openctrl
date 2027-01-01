@@ -1,6 +1,6 @@
 //! What a person can say or press while it records, and afterwards to cut it. All times are those of the recording.
 
-use super::{Millis, Track};
+use super::{CameraForm, CameraSize, Millis, Track};
 use crate::editor::{Amount, At, Corner};
 
 /// While it records.
@@ -42,7 +42,8 @@ pub enum Order {
     Sound(Option<Track>, bool),
     Camera(bool),
     CameraIn(Corner),
-    CameraBig(bool),
+    CameraSize(Grow),
+    CameraForm(CameraForm),
     /// Pointer and clicks.
     Pointer(bool),
     /// Blacks out an area for a time.
@@ -103,6 +104,14 @@ pub enum Speed {
     Slower,
     /// 1 is as usual.
     Times(f32),
+}
+
+/// How large the camera becomes.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Grow {
+    Bigger,
+    Smaller,
+    To(CameraSize),
 }
 
 /// What happens with the finished video. The state of the video does nothing with it, the app does.
