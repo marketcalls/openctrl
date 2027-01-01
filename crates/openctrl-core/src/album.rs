@@ -11,12 +11,14 @@ mod day;
 mod disk;
 mod large;
 mod limit;
+mod recordings;
 mod said;
 mod search;
 mod told;
 
 pub use day::{Stretch, Time, When};
 pub use limit::{DAYS_KEPT, MOST_BYTES, MOST_ENTRIES, Tidied};
+pub use recordings::{DAYS_RECORDED, MOST_RECORDED, SURE_DAYS};
 pub use said::{Does, Find, Which, read, typed};
 pub use search::Search;
 
@@ -74,6 +76,8 @@ pub struct Entry {
     pub seconds: f32,
     /// The name of its folder among the recordings, as long as it can go on being cut. See [`crate::film::Recording`].
     pub recording: Option<String>,
+    /// How large that is, and when the video was last opened or changed. See `recordings.rs`.
+    pub held: Option<Kept>,
     /// As long as it can go on being edited.
     pub original: Option<Kept>,
     /// Two pictures with the same text here look the same. Nothing as long as nobody has changed or saved it.
@@ -85,7 +89,7 @@ pub struct Entry {
     pub unknown: Map<String, Value>,
 }
 
-/// What the album holds of an original.
+/// What is held of an original, or of a recording.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Kept {
