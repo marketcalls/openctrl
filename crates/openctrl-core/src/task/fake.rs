@@ -2,9 +2,11 @@
 
 mod ai;
 mod person;
+mod presents;
 mod rules;
 mod world;
 
 pub use ai::*;
 pub use person::*;
+pub use presents::*;
 pub use world::*;

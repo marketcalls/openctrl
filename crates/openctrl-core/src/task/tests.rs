@@ -2797,7 +2797,7 @@ impl Presenter for Writes {
 fn an_ai_is_told_of_presentations_only_where_somebody_writes_them() {
     for writes in [false, true] {
         let mut stage = stage(page(), [says([press("Light"), done("On.")])]);
-        stage.presenter = writes.then(|| Box::new(Writes) as Box<dyn Presenter>);
+        stage.presenter = writes.then(|| Rc::new(Writes) as Rc<dyn Presenter>);
         assert_eq!(stage.play("light").outcome, done_with("On."));
         assert_eq!(*stage.ai.presents.borrow(), [writes]);
     }
