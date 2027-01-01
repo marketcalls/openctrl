@@ -7,9 +7,8 @@ use crate::bar::tests::FakeEngine;
 use crate::home::tests::preferences;
 use crate::overlay::{Options, Overlay};
 use crate::voice::{Listening, Moment};
-pub use fake::{FakePictures, letters, taken};
+pub use fake::{FakePictures, letters, sheet, taken};
 use gpui::TestAppContext;
-use openctrl_core::album::{Does, Find, Search};
 use openctrl_core::editor::{Area, At, Order, Tool};
 use openctrl_core::taking::What;
 use openctrl_picture::{Editor, Sheet};
@@ -66,7 +65,7 @@ impl Desk {
         }
     }
 
-    fn hear(&self, moment: Moment, cx: &mut TestAppContext) {
+    pub fn hear(&self, moment: Moment, cx: &mut TestAppContext) {
         self.overlay.update(cx, |overlay, cx| {
             assert!(overlay.hear(moment, cx));
         });
@@ -118,20 +117,15 @@ fn what_was_taken_goes_from_the_engine_into_the_library(cx: &mut TestAppContext)
     assert_eq!(desk.line(cx), "The disk is full.");
 }
 
-/// Nobody may wait for a window that never comes.
+/// Nobody may wait for a window that never comes. What the library does stands in its own tests.
 #[gpui::test]
 fn everything_for_the_studio_ends_with_a_word_or_a_window(cx: &mut TestAppContext) {
     let desk = Desk::new(cx);
-    let find = Find {
-        does: Does::Show(Search::default()),
-        only_here: false,
-    };
     for what in [
         ForStudio::ChooseArea {
             take: Take::of(What::AreaByHand),
             more: String::new(),
         },
-        ForStudio::Find(find),
         ForStudio::Orders("put an arrow on Save".into()), // nobody has asked for it
     ] {
         desk.says("do it", cx);

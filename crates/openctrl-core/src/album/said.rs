@@ -27,6 +27,8 @@ pub enum Does {
     Delete(Which),
     /// Copy, print or insert it, without opening it.
     Use(Use, Which),
+    /// Where the system shows its file.
+    ShowFile(Which),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -56,6 +58,7 @@ pub fn read(text: &str) -> Option<Find> {
         .or_else(|| take_off(words))
         .or_else(|| delete(words))
         .or_else(|| use_it(words))
+        .or_else(|| show_file(words))
         .or_else(|| open(words))
         .or_else(|| show(words))
 }
@@ -111,12 +114,17 @@ fn without_manners(words: &[Word]) -> &[Word] {
     &words[from..to]
 }
 
-/// "Add the word tax to it", "tag number 2 with tax".
+/// "Add the word tax to it", "add the word tax", "tag number 2 with tax".
 fn add(words: &[Word]) -> Option<Find> {
     let all = plain(words);
     let (own, which) = match *all.first()? {
         "add" => {
-            let to = all.iter().rposition(|word| *word == "to")?;
+            let Some(to) = all.iter().rposition(|word| *word == "to") else {
+                // Without its name it can be anything: "add milk".
+                let is_named = all.iter().any(|word| NAMES.contains(word));
+                let own = own_words(&words[1..]).filter(|_| is_named)?;
+                return here(Does::Add(own, Which::It));
+            };
             (own_words(&words[1..to])?, &words[to + 1..])
         }
         "give" => {
@@ -135,7 +143,7 @@ fn add(words: &[Word]) -> Option<Find> {
     here(Does::Add(own, which))
 }
 
-/// "Take the word tax off number 2", "remove the word tax from it".
+/// "Take the word tax off number 2", "remove the word tax from it", "take the word tax off".
 fn take_off(words: &[Word]) -> Option<Find> {
     let all = plain(words);
     let between = match *all.first()? {
@@ -143,11 +151,15 @@ fn take_off(words: &[Word]) -> Option<Find> {
         "take" => "off",
         _ => return None,
     };
-    let at = all.iter().rposition(|word| *word == between)?;
+    let at = all.iter().rposition(|word| *word == between);
+    let at = at.or((between == "from").then_some(all.len()))?;
     if !all[..at].iter().any(|word| NAMES.contains(word)) {
         return None;
     }
-    let (which, _) = which(&words[at + 1..])?;
+    let which = match words.get(at + 1..) {
+        None | Some([]) => Which::It,
+        Some(which) => self::which(which)?.0,
+    };
     here(Does::TakeOff(own_words(&words[1..at])?, which))
 }
 
@@ -220,6 +232,35 @@ fn use_it(words: &[Word]) -> Option<Find> {
     let (which, is_certain) = self::which(&words[which..])?;
     Some(Find {
         does: Does::Use(used, which),
+        only_here: !is_certain,
+    })
+}
+
+/// "Show it in the folder", "open its folder", "where is number 2 saved".
+fn show_file(words: &[Word]) -> Option<Find> {
+    let all = plain(words);
+    let (which, is_certain) = match &all[..] {
+        ["show" | "open", "its", "folder"] => (Which::It, false),
+        [
+            "show" | "open",
+            ..,
+            "in",
+            "the" | "its" | "my",
+            "folder" | "finder" | "explorer",
+        ] => {
+            let from = 1 + usize::from(all[1] == "me");
+            self::which(words.get(from..words.len() - 3)?)?
+        }
+        ["where", "is" | "are", .., last] => {
+            let to = words.len() - usize::from(*last == "saved");
+            // "Where is the picture with the invoice" asks to find it.
+            let it = self::which(&words[2..to])?;
+            Some(it).filter(|(which, _)| !matches!(which, Which::Found(_)))?
+        }
+        _ => return None,
+    };
+    Some(Find {
+        does: Does::ShowFile(which),
         only_here: !is_certain,
     })
 }
@@ -334,7 +375,12 @@ fn numbers(words: &[&str]) -> Option<Vec<usize>> {
             ([.., _], _) if says_number => {
                 let bare = part.strip_prefix(&["number"]).unwrap_or(part);
                 let bare = bare.strip_prefix(&["numbers"]).unwrap_or(bare);
-                answer::only_number(bare)?
+                // In a large library they are longer than those on a screen.
+                let in_one_word = match bare {
+                    [word] => answer::one_number(word),
+                    _ => None,
+                };
+                in_one_word.or_else(|| answer::only_number(bare))?
             }
             _ => return None,
         };
@@ -584,7 +630,8 @@ impl Phrase {
             }
             ["taken" | "made" | "recorded" | "saved", ..] if self.has_noun => 1,
             [
-                "a" | "an" | "any" | "some" | "all" | "and" | "again" | "one" | "ones" | "me",
+                "a" | "an" | "any" | "some" | "all" | "and" | "again" | "one" | "ones" | "me"
+                | "those",
                 ..,
             ] => 1,
             _ => return None,
@@ -781,6 +828,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::too_many_lines, reason = "a list of cases")]
     fn what_to_do_with_one_is_understood() {
         let second = || Which::Numbers(vec![2]);
         for (said, meant) in [
@@ -842,6 +890,45 @@ mod tests {
             ),
             ("show only videos", Does::Narrow(of(Kind::Video))),
             ("only videos", Does::Narrow(of(Kind::Video))),
+            ("show it in the folder", Does::ShowFile(Which::It)),
+            ("Show me number 2 in its folder", Does::ShowFile(second())),
+            (
+                "open the second one in its folder",
+                Does::ShowFile(second()),
+            ),
+            ("open its folder", Does::ShowFile(Which::It)),
+            ("where is it saved?", Does::ShowFile(Which::It)),
+            (
+                "show my last screenshot in its folder",
+                Does::ShowFile(Which::Found(Search {
+                    most: Some(1),
+                    ..of(Kind::Picture)
+                })),
+            ),
+            (
+                "only those from yesterday",
+                Does::Narrow(Search {
+                    when: Some(When {
+                        stretch: Stretch::Days { ago: 1, count: 1 },
+                        since: false,
+                    }),
+                    ..Search::default()
+                }),
+            ),
+            ("add the word tax", Does::Add(vec!["tax".into()], Which::It)),
+            (
+                "take the word tax off",
+                Does::TakeOff(vec!["tax".into()], Which::It),
+            ),
+            (
+                "remove the tag tax",
+                Does::TakeOff(vec!["tax".into()], Which::It),
+            ),
+            ("open number 1204", Does::Open(Which::Numbers(vec![1_204]))),
+            (
+                "delete numbers two and three",
+                Does::Delete(Which::Numbers(vec![2, 3])),
+            ),
             ("दूसरी वाली खोलो", Does::Open(second())),
             ("இதை நீக்கு", Does::Delete(Which::It)),
             ("सिर्फ वीडियो दिखाओ", Does::Narrow(of(Kind::Video))),
@@ -874,6 +961,12 @@ mod tests {
             "from yesterday",
             "add the word tax to it",
             "copy it",
+            "show it in the folder",
+            "open its folder",
+            "where is it saved",
+            "add the word tax",
+            "take the word tax off",
+            "only those from yesterday",
             "show pictures of cats",
             "show pictures from Goa",
             "show my photos",
@@ -908,6 +1001,12 @@ mod tests {
             "add an arrow to it",
             "add it to my list",
             "add milk to my shopping list",
+            "add milk",
+            "take off",
+            "remove the word",
+            "open the folder",
+            "show my tax folder",
+            "where is my phone",
             "find cats",
             "find a flight to Goa",
             "show me the weather",

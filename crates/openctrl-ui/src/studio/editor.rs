@@ -17,9 +17,8 @@ mod said;
 mod tests;
 
 use super::Studio;
-use crate::panel;
 use crate::photo::{self, PhotoWindow};
-use crate::{own, place};
+use crate::{own, panel, place};
 use futures::future::Shared;
 use gpui::{AnyWindowHandle, App, AppContext, Context, DisplayId, Task, Window, WindowHandle};
 use keep::{Keeping, OnDesk, Place};
@@ -128,22 +127,18 @@ impl Studio {
         let next = Next {
             place: Arc::new(Mutex::new(Place::Kept(id))),
             sheet,
-            display: with_pointer(),
+            display: super::with_pointer(),
             more: None,
         };
         self.brings_to_desk(next, cx);
     }
 
     /// Any picture of the person. The library knows nothing of it.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "see the library, which shows none yet")
-    )]
     pub(super) fn opens_file(&mut self, file: PathBuf, cx: &mut Context<Self>) {
         let next = Next {
             place: Arc::new(Mutex::new(Place::File)),
             sheet: self.ask(move |pictures| pictures.open_file(&file), cx),
-            display: with_pointer(),
+            display: super::with_pointer(),
             more: None,
         };
         self.brings_to_desk(next, cx);
@@ -309,10 +304,4 @@ impl Studio {
     ) -> Option<R> {
         self.editor.window?.update(cx, does).ok()
     }
-}
-
-/// Where the bar opens, too.
-fn with_pointer() -> Option<DisplayId> {
-    let displays = panel::numbered_displays();
-    place::display_at(&displays, panel::pointer()).map(DisplayId::new)
 }

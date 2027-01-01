@@ -1,20 +1,18 @@
 //! The bar at the top: where pictures come from, what this one is, and what to do with it. It is the title bar of the window, too.
 
-use crate::parts::{Button, Kind, SEMIBOLD, pressable, reachable};
+use crate::day::{self, Named};
+use crate::parts::{Button, Kind, SEMIBOLD};
 use crate::photo::icon::Sign;
 use crate::photo::{MAC, PhotoWindow, TITLE};
+use crate::window_bar::{
+    BESIDE_THE_BUTTONS, has_buttons_before, moves_the_window, quiet, window_buttons,
+};
 use gpui::{
-    AnyElement, ClickEvent, Context, FontWeight, InteractiveElement, IntoElement, MouseButton,
-    MouseDownEvent, ParentElement, Role, StatefulInteractiveElement, Styled, Task, Window,
-    WindowControlArea, div, prelude::FluentBuilder, px, svg,
+    ClickEvent, Context, InteractiveElement, IntoElement, ParentElement,
+    StatefulInteractiveElement, Styled, Task, Window, div, prelude::FluentBuilder, px,
 };
 use openctrl_core::editor::{Order, Use};
 use std::time::Duration;
-
-/// The three buttons of a Mac stand before the first one of the editor.
-const BESIDE_THE_BUTTONS: f32 = 78.0;
-/// Each of the three buttons of Windows, so that they stand as the design shows them.
-const WINDOW_BUTTON: f32 = 38.0;
 
 /// Whether the person has changed it since it was opened.
 #[derive(Default)]
@@ -116,7 +114,7 @@ impl PhotoWindow {
             .child(button("Copy", Kind::Quiet, Use::Copy))
             .child(button("Send", Kind::Quiet, Use::Insert))
             .child(button("Save", Kind::Main, Use::Save(None)));
-        let begins = if MAC && !window.is_fullscreen() {
+        let begins = if has_buttons_before(window) {
             BESIDE_THE_BUTTONS
         } else {
             8.0
@@ -132,115 +130,25 @@ impl PhotoWindow {
             .border_b_1()
             .border_color(theme.line)
             .child(
-                self.quiet("Library", Sign::Library, true)
+                quiet("Library", Sign::Library, true, &theme)
                     .on_click(cx.listener(|this, _, _, _| this.host.show_library())),
             )
             .child(
-                self.quiet("Take", Sign::Camera, true)
+                quiet("Take", Sign::Camera, true, &theme)
                     .on_click(cx.listener(|this, _, _, _| this.host.take_another())),
             )
             .child(words)
             .child(
-                self.quiet("Undo", Sign::Undo, self.work.can_undo())
+                quiet("Undo", Sign::Undo, self.work.can_undo(), &theme)
                     .on_click(order(Order::Undo(1))),
             )
             .child(
-                self.quiet("Redo", Sign::Redo, self.work.can_redo())
+                quiet("Redo", Sign::Redo, self.work.can_redo(), &theme)
                     .on_click(order(Order::Redo(1))),
             )
             .child(actions)
-            .children((!MAC).then(|| self.window_buttons(window)))
+            .children((!MAC).then(|| window_buttons(window, &theme)))
     }
-
-    /// A button without a ground of its own. It stays readable when there is nothing to take back.
-    fn quiet(&self, name: &'static str, sign: Sign, works: bool) -> gpui::Stateful<gpui::Div> {
-        let theme = self.theme;
-        reachable(pressable(name, name), &theme)
-            .debug_selector(move || name.into())
-            .h(px(34.0))
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(7.0))
-            .pl(px(10.0))
-            .pr(px(11.0))
-            .rounded(px(6.0))
-            .when(works, |button| {
-                button
-                    .hover(|button| button.bg(theme.quiet))
-                    .active(|button| button.opacity(0.85))
-            })
-            .when(!works, |button| button.opacity(0.5))
-            .text_size(px(14.0))
-            .line_height(px(20.0))
-            .font_weight(FontWeight::MEDIUM)
-            .whitespace_nowrap()
-            .child(sign.draw(px(17.0), theme.text))
-            .child(name)
-    }
-
-    /// Windows itself does what they say, and shows its menu for snapping at the middle one.
-    fn window_buttons(&self, window: &Window) -> AnyElement {
-        let theme = self.theme;
-        let button = |name: &'static str, path: &str, area: WindowControlArea| {
-            let source = format!(
-                r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="{path}" fill="none" stroke="black" stroke-width="1.3"/></svg>"#
-            );
-            let hover = match area {
-                WindowControlArea::Close => theme.danger,
-                _ => theme.quiet_hover,
-            };
-            div()
-                .id(name)
-                .role(Role::Button)
-                .aria_label(name)
-                .debug_selector(move || name.into())
-                .window_control_area(area)
-                .w(px(WINDOW_BUTTON))
-                .h_full()
-                .flex()
-                .items_center()
-                .justify_center()
-                .hover(move |button| button.bg(hover))
-                .child(
-                    svg()
-                        .data(source.as_bytes())
-                        .size(px(16.0))
-                        .text_color(theme.text),
-                )
-        };
-        let larger = match window.is_maximized() {
-            true => "M3.5 5.5H10.5V12.5H3.5ZM5.5 5.5V3.5H12.5V10.5H10.5",
-            false => "M3 3H13V13H3Z",
-        };
-        div()
-            .h_full()
-            .flex_none()
-            .flex()
-            .pl(px(15.0))
-            .child(button("Minimize", "M3 8H13", WindowControlArea::Min))
-            .child(button("Maximize", larger, WindowControlArea::Max))
-            .child(button(
-                "Close",
-                "M3 3L13 13M13 3L3 13",
-                WindowControlArea::Close,
-            ))
-            .into_any_element()
-    }
-}
-
-/// On Windows the system moves it. On a Mac the window has to ask for it.
-fn moves_the_window(bar: gpui::Stateful<gpui::Div>) -> gpui::Stateful<gpui::Div> {
-    if !MAC {
-        return bar.window_control_area(WindowControlArea::Drag);
-    }
-    bar.on_mouse_down(
-        MouseButton::Left,
-        |event: &MouseDownEvent, window, _| match event.click_count {
-            2 => window.titlebar_double_click(),
-            _ => window.start_window_move(),
-        },
-    )
 }
 
 /// Once more when "just now" is over.
@@ -253,99 +161,22 @@ fn look_later(cx: &mut Context<PhotoWindow>) -> Task<()> {
     })
 }
 
-const MONTHS: [&str; 12] = [
-    "January",
-    "February",
-    "March",
-    "April",
-    "May",
-    "June",
-    "July",
-    "August",
-    "September",
-    "October",
-    "November",
-    "December",
-];
-const DAYS: [&str; 7] = [
-    "Monday",
-    "Tuesday",
-    "Wednesday",
-    "Thursday",
-    "Friday",
-    "Saturday",
-    "Sunday",
-];
-
 /// As a person says it. Nothing if nobody knows when it was.
 fn when(at: &[i32; 6], now: &[i32; 6]) -> Option<String> {
-    let [year, month, day, hour, minute, _] = *at;
-    let name = MONTHS.get(usize::try_from(month - 1).ok()?)?;
-    let days = day_number(now) - day_number(at);
-    let minutes = days * 1440 + i64::from((now[3] - hour) * 60 + now[4] - minute);
-    Some(match days {
-        0 if (0..1).contains(&minutes) => "just now".into(),
-        0 => format!("today at {hour:02}:{minute:02}"),
-        1 => format!("yesterday at {hour:02}:{minute:02}"),
-        2..7 => {
-            // The first day that is counted was a Thursday.
-            let weekday = (day_number(at) + 3).rem_euclid(7) as usize;
-            format!("on {} at {hour:02}:{minute:02}", DAYS[weekday])
-        }
-        _ if year == now[0] => format!("on {day} {name}"),
-        _ => format!("on {day} {name} {year}"),
+    let [.., hour, minute, _] = *at;
+    let minutes = (now[3] - hour) * 60 + now[4] - minute;
+    Some(match day::named(at, now)? {
+        Named::Today if minutes == 0 => "just now".into(),
+        Named::Today => format!("today at {hour:02}:{minute:02}"),
+        Named::Yesterday => format!("yesterday at {hour:02}:{minute:02}"),
+        Named::Weekday(name) => format!("on {name} at {hour:02}:{minute:02}"),
+        Named::Date(date) => format!("on {date}"),
     })
-}
-
-/// The same where it stands alone, such as "Today, 10:42".
-pub fn day_and_time(at: &[i32; 6], now: &[i32; 6]) -> String {
-    let when = when(at, now).unwrap_or_default().replace(" at ", ", ");
-    let when = when.strip_prefix("on ").unwrap_or(&when);
-    let mut letters = when.chars();
-    let first = letters.next().map(|first| first.to_uppercase());
-    first.into_iter().flatten().chain(letters).collect()
-}
-
-/// Counted from the first day of 1970. A year begins in March here, so that the day that some years have more is its last one.
-fn day_number([year, month, day, ..]: &[i32; 6]) -> i64 {
-    let (year, month, day) = (i64::from(*year), i64::from(*month), i64::from(*day));
-    let year = if month <= 2 { year - 1 } else { year };
-    let month = (month + 9).rem_euclid(12);
-    let era = year.div_euclid(400);
-    let in_era = year.rem_euclid(400);
-    let in_year = (153 * month + 2) / 5 + day - 1;
-    era * 146_097 + in_era * 365 + in_era / 4 - in_era / 100 + in_year - 719_468
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn below_a_picture_it_begins_with_a_capital() {
-        let now = [2027, 1, 20, 11, 0, 0];
-        for (at, expected) in [
-            ([2027, 1, 20, 11, 0, 0], "Just now"),
-            ([2027, 1, 20, 10, 42, 0], "Today, 10:42"),
-            ([2027, 1, 19, 9, 5, 0], "Yesterday, 09:05"),
-            ([2027, 1, 18, 9, 5, 0], "Monday, 09:05"),
-            ([2027, 1, 3, 9, 5, 0], "3 January"),
-            ([2026, 1, 3, 9, 5, 0], "3 January 2026"),
-            ([0, 0, 0, 0, 0, 0], ""),
-        ] {
-            assert_eq!(day_and_time(&at, &now), expected);
-        }
-    }
-
-    #[test]
-    fn days_are_counted_as_a_calendar_does() {
-        let day = |year, month, day| day_number(&[year, month, day, 0, 0, 0]);
-        assert_eq!(day(1970, 1, 1), 0);
-        assert_eq!(day(2024, 3, 1) - day(2024, 2, 28), 2);
-        assert_eq!(day(2025, 3, 1) - day(2025, 2, 28), 1);
-        assert_eq!(day(2027, 1, 1) - day(2026, 12, 31), 1);
-        assert_eq!(day(2000, 3, 1) - day(2000, 2, 28), 2);
-    }
 
     #[test]
     fn a_time_is_told_as_people_do() {

@@ -2,15 +2,15 @@
 //! the UI thread, so it is fetched before, in the background.
 
 use super::Studio;
-use crate::photo::{self, Fonts, KeptStyle, LastPicture, OwnPicture};
+use crate::day;
+use crate::photo::{Fonts, KeptStyle, LastPicture, OwnPicture};
 use crate::studio::{Card, Pictures};
 use futures::FutureExt;
 use futures::future::Shared;
-use gpui::{AppContext, Context, Task};
+use gpui::{Context, Task};
 use openctrl_core::album::{Id, Kind, Search, Time};
 use openctrl_picture::{Pixmap, read_styles};
 use std::collections::HashMap;
-use std::path::PathBuf;
 use std::sync::Arc;
 
 /// So many fit into the row below the picture.
@@ -81,7 +81,7 @@ impl Known {
             Some(LastPicture {
                 number: u64::try_from(number).ok()?,
                 name: card.name.clone(),
-                when: photo::day_and_time(&card.taken, now),
+                when: day::with_time(&card.taken, now),
                 length: None,
                 small: small.clone(),
                 open: open == Some(&card.id),
@@ -185,22 +185,6 @@ impl Studio {
             }
         })
         .detach();
-    }
-
-    /// In the window of the system. Nothing if the person wants none.
-    pub(super) fn chooses_file(button: &'static str, cx: &Context<Self>) -> Task<Option<PathBuf>> {
-        let files = cx.prompt_for_paths(gpui::PathPromptOptions {
-            files: true,
-            directories: false,
-            multiple: false,
-            prompt: Some(button.into()),
-        });
-        cx.background_spawn(async move {
-            let Ok(Ok(Some(files))) = files.await else {
-                return None;
-            };
-            files.into_iter().next()
-        })
     }
 
     /// The person chooses a file, which is then there for symbols and watermarks.

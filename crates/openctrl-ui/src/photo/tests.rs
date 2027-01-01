@@ -5,7 +5,7 @@ mod desk;
 mod fake;
 mod large;
 #[cfg(target_os = "macos")]
-mod pictures;
+pub mod pictures;
 mod said;
 mod settings;
 mod speed;

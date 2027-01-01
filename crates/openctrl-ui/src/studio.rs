@@ -35,15 +35,16 @@ pub use pictures::{Card, Counts, Finished, Left, Pictures, SaveAs, Told};
 
 use crate::engine::{Engine, Show};
 use crate::home::Preferences;
-use crate::own;
+use crate::{own, panel, place};
 use futures::FutureExt;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures::future::Shared;
-use gpui::{App, AppContext, Context, Entity, EventEmitter, Task};
+use gpui::{App, AppContext, Context, DisplayId, Entity, EventEmitter, PathPromptOptions, Task};
 use openctrl_core::taking::Take;
 use openctrl_core::{Action, ForStudio, Progress, Scene, Wish};
 use openctrl_picture::Letters;
 use std::panic::{AssertUnwindSafe, catch_unwind};
+use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
@@ -201,11 +202,7 @@ impl Studio {
         work: impl FnOnce(&dyn Pictures) -> Result<T, String> + Send + 'static,
         cx: &App,
     ) -> Task<Result<T, String>> {
-        let pictures = self.pictures.clone();
-        cx.background_spawn(async move {
-            let done = catch_unwind(AssertUnwindSafe(|| work(&*pictures)));
-            done.unwrap_or_else(|_| Err(A_FAULT.into()))
-        })
+        in_background(&self.pictures, work, cx)
     }
 
     /// The fonts. They are there at once if somebody needed them before, and stay until the last window is closed.
@@ -218,6 +215,22 @@ impl Studio {
         let letters = letters.shared();
         self.letters = Some(letters.clone());
         letters
+    }
+
+    /// The person chooses a file in the window of the system. Nothing if they want none.
+    pub(crate) fn chooses_file(button: &'static str, cx: &App) -> Task<Option<PathBuf>> {
+        let files = cx.prompt_for_paths(PathPromptOptions {
+            files: true,
+            directories: false,
+            multiple: false,
+            prompt: Some(button.into()),
+        });
+        cx.background_spawn(async move {
+            let Ok(Ok(Some(files))) = files.await else {
+                return None;
+            };
+            files.into_iter().next()
+        })
     }
 
     /// Where something goes that the bar shows, also several scenes one after the other: give it to the engine.
@@ -291,4 +304,23 @@ impl Studio {
         );
         rests.detach();
     }
+}
+
+/// Where a window comes that is about no place on the screen. The bar opens there, too.
+fn with_pointer() -> Option<DisplayId> {
+    let displays = panel::numbered_displays();
+    place::display_at(&displays, panel::pointer()).map(DisplayId::new)
+}
+
+/// What [`Studio::ask`] does, for a window: it cannot call the studio while that does something with it.
+fn in_background<T: Send + 'static>(
+    pictures: &Arc<dyn Pictures>,
+    work: impl FnOnce(&dyn Pictures) -> Result<T, String> + Send + 'static,
+    cx: &App,
+) -> Task<Result<T, String>> {
+    let pictures = pictures.clone();
+    cx.background_spawn(async move {
+        let done = catch_unwind(AssertUnwindSafe(|| work(&*pictures)));
+        done.unwrap_or_else(|_| Err(A_FAULT.into()))
+    })
 }

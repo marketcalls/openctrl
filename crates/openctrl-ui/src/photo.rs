@@ -16,7 +16,7 @@ mod draw;
 mod fields;
 mod hear;
 mod host;
-pub(crate) mod icon;
+mod icon;
 mod keys;
 mod known;
 mod lining;
@@ -37,22 +37,24 @@ mod view;
 mod words;
 mod work;
 
+pub(crate) use draw::for_the_screen;
 pub use hear::Author;
 pub use host::{Another, Answer, Brought, Host, KeptStyle, LastPicture, OwnPicture};
+pub(crate) use icon::Sign;
+pub(crate) use keys::main_key;
 pub use known::in_words;
-pub use title::day_and_time;
 pub use work::is_the_same;
 
 use crate::home::{Changed, Preferences};
 use crate::theme::Theme;
+use crate::window_bar;
 use draw::Drawing;
 use fields::Fields;
 use futures::FutureExt;
 use futures::future::Shared;
 use gpui::{
-    App, AppContext, Bounds, Context, DisplayId, Entity, FocusHandle, InteractiveElement,
-    IntoElement, ParentElement, Render, Styled, Subscription, Task, TitlebarOptions, Window,
-    WindowBounds, WindowHandle, WindowOptions, div, point, px, size,
+    App, AppContext, Context, DisplayId, Entity, FocusHandle, InteractiveElement, IntoElement,
+    ParentElement, Render, Styled, Subscription, Task, Window, WindowHandle, div,
 };
 use hear::{Asked, Later, Missing};
 use mouse::Mouse;
@@ -69,14 +71,8 @@ use work::Work;
 
 const MAC: bool = cfg!(target_os = "macos");
 
-/// As the design shows it, or as much of it as fits on the display.
-const WIDTH: f32 = 1440.0;
-const HEIGHT: f32 = 900.0;
-const LEAST_WIDTH: f32 = 900.0;
-const LEAST_HEIGHT: f32 = 600.0;
-
 /// The parts around the desk, in points.
-const TITLE: f32 = 52.0;
+const TITLE: f32 = window_bar::BAR;
 const TOOLS: f32 = 148.0;
 const PANEL: f32 = 292.0;
 const STRIP: f32 = 124.0;
@@ -133,7 +129,7 @@ pub fn open(
     display: Option<DisplayId>,
     cx: &mut App,
 ) -> Task<gpui::Result<WindowHandle<PhotoWindow>>> {
-    let options = window_options(display, cx);
+    let options = window_bar::options("openctrl picture", display, cx);
     cx.open_window(options, move |window, cx| {
         let work = ready_to_work(sheet, Letters::none());
         cx.new(|cx| PhotoWindow::new(work, fonts, host, preferences, window, cx))
@@ -151,33 +147,6 @@ pub fn painter(letters: Letters, own: &[OwnPicture]) -> Painter {
         painter.keep_symbol(name, picture.clone());
     }
     painter
-}
-
-fn window_options(display: Option<DisplayId>, cx: &App) -> WindowOptions {
-    let shown = display.and_then(|id| cx.find_display(id));
-    let shown = shown.or_else(|| cx.primary_display());
-    let room = shown.map(|display| display.bounds().size);
-    let side = |wanted: f32, least: f32, room: Option<gpui::Pixels>| {
-        let most = room.map_or(wanted, |room| f32::from(room) - 80.0);
-        px(wanted.min(most).max(least))
-    };
-    let size_of_it = size(
-        side(WIDTH, LEAST_WIDTH, room.map(|room| room.width)),
-        side(HEIGHT, LEAST_HEIGHT, room.map(|room| room.height)),
-    );
-    WindowOptions {
-        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-            display, size_of_it, cx,
-        ))),
-        display_id: display,
-        titlebar: Some(TitlebarOptions {
-            title: Some("openctrl picture".into()),
-            appears_transparent: true, // the bar of the editor is the title bar
-            traffic_light_position: Some(point(px(18.0), px(19.0))),
-        }),
-        window_min_size: Some(size(px(LEAST_WIDTH), px(LEAST_HEIGHT))),
-        ..Default::default()
-    }
 }
 
 impl PhotoWindow {

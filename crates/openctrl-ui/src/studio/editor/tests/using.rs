@@ -1,6 +1,7 @@
 //! What happens with the finished picture, by voice and by the buttons.
 
 use super::*;
+use crate::studio::LibraryWindow;
 
 #[gpui::test]
 fn save_print_and_insert_each_end_with_one_line(cx: &mut TestAppContext) {
@@ -200,7 +201,10 @@ fn the_buttons_lead_to_the_rest_of_openctrl(cx: &mut TestAppContext) {
     story.click("Take", cx);
     assert_eq!(story.engine().takes.borrow().len(), 1);
     story.click("Library", cx);
-    assert!(!story.lines(cx).is_empty(), "the library says something");
+    let libraries = cx.windows().into_iter();
+    let libraries = libraries.filter(|window| window.downcast::<LibraryWindow>().is_some());
+    assert_eq!(libraries.count(), 1);
+    assert_eq!(Story::windows(cx).len(), 1, "the editor stays open");
 }
 
 #[gpui::test]

@@ -5,10 +5,9 @@ mod marks;
 use super::{FakeHost, fonts, letters, preferences};
 use crate::photo::color::Ink;
 use crate::photo::rows::Part;
-use crate::photo::{
-    HEIGHT, KeptStyle, LEAST_HEIGHT, LEAST_WIDTH, LastPicture, PhotoWindow, WIDTH, ready_to_work,
-};
+use crate::photo::{KeptStyle, LastPicture, PhotoWindow, ready_to_work};
 use crate::pictures::save;
+use crate::window_bar::{HEIGHT, LEAST_HEIGHT, LEAST_WIDTH, WIDTH};
 use gpui::{
     AnyWindowHandle, App, AppContext, Div, FontWeight, HeadlessAppContext, IntoElement,
     ParentElement, Render, Styled, Window, WindowHandle, div, px, rgb, size, svg,
@@ -22,8 +21,10 @@ use openctrl_picture::{About, Kind, Mark, MarkId, Pixmap, Sheet, Style, Thing, T
 use std::rc::Rc;
 use std::sync::Arc;
 
-/// Small pictures on a grid of 800 by 320, each layer with its color.
-const LAKE: &[(u32, &str)] = &[
+/// A small picture on a grid of 800 by 320, each layer with its color.
+type Layers = &'static [(u32, &'static str)];
+
+pub const LAKE: Layers = &[
     (0xf3d9b6, "M0 0H800V320H0Z"),
     (0xf9ebd2, "M0 70H800V150H0Z"),
     (0xfff8ea, "M560 92a34 34 0 1 0 68 0a34 34 0 1 0 -68 0"),
@@ -54,7 +55,7 @@ const LAKE: &[(u32, &str)] = &[
     (0xffc765, "M168 238H190V258H168ZM212 238H234V276H212Z"),
     (0x5b2a22, "M232 186H242V212H232Z"),
 ];
-const MAP: &[(u32, &str)] = &[
+pub const MAP: Layers = &[
     (0xe6ebdd, "M0 0H800V320H0Z"),
     (0xb9d2e2, "M520 0H800V200C700 220 640 120 520 110Z"),
     (0xcfe0c0, "M60 180H260V300H60ZM360 30H470V120H360Z"),
@@ -67,7 +68,7 @@ const MAP: &[(u32, &str)] = &[
         "M430 150C430 122 474 122 474 150C474 168 452 190 452 190C452 190 430 168 430 150Z",
     ),
 ];
-const CHART: &[(u32, &str)] = &[
+pub const CHART: Layers = &[
     (0xffffff, "M0 0H800V320H0Z"),
     (
         0xe3dfe5,
@@ -79,7 +80,7 @@ const CHART: &[(u32, &str)] = &[
     ),
     (0xd98324, "M610 70H670V270H610Z"),
 ];
-const INVOICE: &[(u32, &str)] = &[
+pub const INVOICE: Layers = &[
     (0xffffff, "M0 0H800V320H0Z"),
     (0x1f1126, "M90 50H300V74H90Z"),
     (
@@ -88,12 +89,12 @@ const INVOICE: &[(u32, &str)] = &[
     ),
     (0x1b7a4b, "M560 256H710V282H560Z"),
 ];
-const CHAT: &[(u32, &str)] = &[
+pub const CHAT: Layers = &[
     (0xeef0f2, "M0 0H800V320H0Z"),
     (0xffffff, "M70 50H430V120H70ZM70 220H360V280H70Z"),
     (0xbfd9c4, "M380 138H730V202H380Z"),
 ];
-const PLAN: &[(u32, &str)] = &[
+pub const PLAN: Layers = &[
     (0xf7f4ec, "M0 0H800V320H0Z"),
     (
         0x4d4453,
@@ -101,7 +102,7 @@ const PLAN: &[(u32, &str)] = &[
     ),
     (0xd9c9a8, "M130 90H250V170H130ZM450 200H560V240H450Z"),
 ];
-const GARDEN: &[(u32, &str)] = &[
+pub const GARDEN: Layers = &[
     (0xdde8ee, "M0 0H800V320H0Z"),
     (0x8fb07b, "M0 170C200 130 500 150 800 190V320H0Z"),
     (0x587c4a, "M0 230C250 200 420 250 800 240V320H0Z"),
@@ -254,12 +255,22 @@ impl Render for Page {
     }
 }
 
-struct Small(&'static [(u32, &'static str)]);
+struct Small(Layers, f32, f32);
 
 impl Render for Small {
     fn render(&mut self, _: &mut Window, _: &mut gpui::Context<Self>) -> impl IntoElement {
-        scene(self.0, 104.0, 58.0)
+        scene(self.0, self.1, self.2)
     }
+}
+
+/// So large in points, and twice that in pixels.
+pub fn small(cx: &mut HeadlessAppContext, layers: Layers, width: f32, height: f32) -> Arc<Pixmap> {
+    let window = cx
+        .open_window(size(px(width), px(height)), |_, cx| {
+            cx.new(|_| Small(layers, width, height))
+        })
+        .unwrap();
+    pixmap(cx, window.into())
 }
 
 fn pixmap(cx: &mut HeadlessAppContext, window: AnyWindowHandle) -> Arc<Pixmap> {
@@ -297,18 +308,13 @@ fn last_pictures(cx: &mut HeadlessAppContext, dark: bool) -> Vec<LastPicture> {
     ];
     all.iter()
         .enumerate()
-        .map(|(place, (name, when, length, layers))| {
-            let window = cx
-                .open_window(size(px(104.0), px(58.0)), |_, cx| cx.new(|_| Small(layers)))
-                .unwrap();
-            LastPicture {
-                number: place as u64,
-                name: (*name).into(),
-                when: (*when).into(),
-                length: (!length.is_empty()).then(|| (*length).into()),
-                small: pixmap(cx, window.into()),
-                open: place == 0,
-            }
+        .map(|(place, (name, when, length, layers))| LastPicture {
+            number: place as u64,
+            name: (*name).into(),
+            when: (*when).into(),
+            length: (!length.is_empty()).then(|| (*length).into()),
+            small: small(cx, layers, 104.0, 58.0),
+            open: place == 0,
         })
         .collect()
 }
@@ -552,7 +558,7 @@ fn host(cx: &mut HeadlessAppContext, dark: bool) -> Rc<FakeHost> {
     Rc::new(host)
 }
 
-fn screens() -> HeadlessAppContext {
+pub fn screens() -> HeadlessAppContext {
     let text = Arc::new(AppleTextSystem::new());
     let renderer = gpui_platform::current_headless_renderer;
     HeadlessAppContext::with_platform(text, Arc::new(()), renderer)
