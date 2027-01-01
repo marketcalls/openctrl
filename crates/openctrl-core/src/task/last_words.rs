@@ -72,6 +72,25 @@ fn a_short_answer_keeps_what_explains_it() {
     assert_eq!(outcome, Outcome::Said("Yes.\nThe shop is open.".into()));
 }
 
+/// A weak AI sometimes sends only a word like this. Nobody wants to hear it, and nothing has been done.
+#[test]
+fn the_name_of_a_step_said_twice_is_no_answer() {
+    for piece in [say as fn(&str) -> Cue, done] {
+        let replies = [
+            says([piece("check check")]),
+            says([press("Light"), done("On.")]),
+        ];
+        let mut stage = stage(page(), replies);
+        let report = stage.play("switch on the light");
+        assert_eq!(report.outcome, Outcome::Done("On.".into()));
+        let told = stage.told_ai(1);
+        assert!(told.contains("only a piece of a step"), "{told}");
+    }
+    let mut stage = stage(page(), [says([say("check check")])]);
+    let report = stage.play("say check check");
+    assert_eq!(report.outcome, Outcome::Said("check check".into()));
+}
+
 /// An AI that gets no answer likes to ask the same in other words. The person did not want to answer it the first time.
 #[test]
 fn nobody_is_asked_again_and_again() {

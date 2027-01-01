@@ -20,6 +20,7 @@ use crate::action::{Action, Dial};
 use crate::ai::{AiTrouble, Reply, Request, Step, Turn, Until, Usage};
 use crate::indian::language;
 use crate::learned::Expected;
+use crate::leftover::only_names_a_step;
 use crate::local;
 use crate::privacy::{Masked, MaskedPicture};
 use crate::safety::{
@@ -745,6 +746,13 @@ impl<'w, 'a> Run<'w, 'a> {
             self.note(super::step::NOTHING_AFTER.into());
             return Ok(BREAK);
         }
+        if let Step::Say(text) | Step::Point(_, text) | Step::Ask(text, _) | Step::Done(text) =
+            &step
+            && only_names_a_step(self.memory.request(), text)
+        {
+            self.note(ONLY_A_PIECE.into());
+            return Ok(CONTINUE);
+        }
         let ended_with_answer = std::mem::take(&mut self.reply.ends_with_answer);
         if ended_with_answer
             && matches!(
@@ -864,5 +872,7 @@ impl<'w, 'a> Run<'w, 'a> {
 
 pub(super) const KEYS_HIDDEN: &str = "The person is typing a password, or an app keeps the keyboard for itself. Until that is over, they \
     could not stop openctrl with Esc, so nothing more was done in this call. Try it again in a moment, and tell them if it does not end.";
+const ONLY_A_PIECE: &str = "What you wrote for the person was only a piece of a step, so they did not get it. Send the steps that are \
+    missing. If nothing is missing, answer them or end with done, in words of their language.";
 const NOT_ASKED: &str =
     "Your question was not asked, because the person has just added something. Read it first.";

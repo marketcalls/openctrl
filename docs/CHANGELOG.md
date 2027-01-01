@@ -85,6 +85,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   also no longer leaves while the pointer is over its right or lower part, on a display where Windows shows everything larger.
 - **After you have pulled the bar or clicked beside its text, you can type on.** Before, the letters went nowhere until you clicked
   into the text. On a Mac, too.
+- **Nobody reads a broken piece of a step as an answer.** A small AI sometimes sends only an empty tag, or the same word twice, instead
+  of a step. openctrl now tells it so and goes on. What you asked for still reaches you, also if it looks odd, such as `<title></title>`.
 - Next: the full [benchmark](benchmarks/README.md), and repairs of what it shows.
 
 ## 0.3.0 (2027-01-01)
