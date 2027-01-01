@@ -13,6 +13,7 @@ use openctrl_core::{Action, ForStudio, Progress};
 use openctrl_picture::{Kind, Mark};
 use std::time::Duration;
 
+mod forgetting;
 mod keeping;
 mod languages;
 mod library;

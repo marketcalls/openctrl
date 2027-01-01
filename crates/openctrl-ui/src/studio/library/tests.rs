@@ -4,7 +4,7 @@
 mod pictures;
 
 use super::*;
-use crate::studio::tests::{Desk, sheet};
+use crate::studio::tests::{Desk, FORGOTTEN, sheet};
 use crate::voice::Moment;
 use gpui::{Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px, size};
 use openctrl_core::album::{Id, Kind, Time, read};
@@ -397,6 +397,30 @@ fn the_chosen_one_can_be_sent(cx: &mut TestAppContext) {
     library.hears("send the picture with the floor plan to Mara");
     assert_eq!(sent(&library), ["send it to Mara"]);
     assert_eq!(which(&library), ["20270101-104207-5"]);
+}
+
+/// Nobody can take it back, so it is one at a time, and always one that they see.
+#[gpui::test]
+fn the_original_of_the_chosen_one_can_be_forgotten(cx: &mut TestAppContext) {
+    let mut library = Library::new(cx);
+    library.hears("forget the original");
+    assert_eq!(library.line(), WHICH);
+    library.hears("two");
+    assert_eq!(library.line(), FORGOTTEN);
+    assert_eq!(library.chosen(), ["Way to the lake"]);
+    let forgets = |library: &Library| {
+        let did = library.did().into_iter();
+        did.filter(|it| it.starts_with("forget")).count()
+    };
+    assert_eq!(forgets(&library), 1);
+    library.hears("undo");
+    assert_eq!(library.line(), NOTHING_TO_UNDO);
+    library.hears("forget the originals of numbers 1 and 2");
+    assert_eq!(library.line(), ONE_AT_A_TIME);
+    assert_eq!(forgets(&library), 0);
+    library.hears("forget the original of the picture with the floor plan");
+    assert_eq!(library.line(), FORGOTTEN);
+    assert_eq!(forgets(&library), 1);
 }
 
 /// The bar waits after every sentence that was not said to the library itself.

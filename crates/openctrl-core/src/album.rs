@@ -366,6 +366,14 @@ impl Album {
         self.change(id, |entry| entry.original = None)
     }
 
+    /// How it looks now takes the place of the original, as if it had been taken like that. Nothing of the old one is left.
+    pub fn replace_original(&mut self, id: &Id, new: &Original, now: Time) -> Result<(), String> {
+        self.still_there(id)?;
+        let bytes = self.disk.replace_original(id, new);
+        let bytes = bytes.map_err(|it| reason(&it))?;
+        self.change(id, |entry| entry.original = Some(Kept { bytes, used: now }))
+    }
+
     /// How it looks now, in the size for a list. Nothing if there is none, and then somebody can make one again.
     pub fn small(&self, id: &Id) -> Option<Vec<u8>> {
         self.disk.small(id)

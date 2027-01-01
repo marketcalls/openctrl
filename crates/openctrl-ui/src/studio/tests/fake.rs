@@ -4,7 +4,7 @@ use crate::studio::{Card, Counts, Finished, Left, Pictures, SaveAs, Told};
 use openctrl_core::album::{Id, Kind, Search, Time};
 use openctrl_core::screen::{Place, Role, Signal};
 use openctrl_core::taking::{Display, Seen, Shown, Taken};
-use openctrl_picture::{Letters, Pixmap, Sheet};
+use openctrl_picture::{Letters, Pixmap, Sheet, Whole};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -48,13 +48,15 @@ pub fn letters() -> Letters {
     LETTERS.get_or_init(Letters::new).clone()
 }
 
+pub const FORGOTTEN: &str = "The original is gone for good. The picture stays as it looks now.";
+
 pub struct FakePictures {
     /// The newest first. A test can put its own in here.
     pub cards: Mutex<Vec<Card>>,
     /// How each was left.
     pub sheets: Mutex<Vec<(Id, Sheet)>>,
     /// How those were taken that came with [`Pictures::keep`].
-    originals: Mutex<Vec<(Id, Sheet)>>,
+    pub originals: Mutex<Vec<(Id, Sheet)>>,
     /// Each step that can be brought back.
     deleted: Mutex<Vec<Vec<Card>>>,
     /// Such as "keep" and "copy 200 x 100", in the order in which it was asked.
@@ -198,12 +200,22 @@ impl Pictures for FakePictures {
 
     fn forget_original(&self, ids: &[Id]) -> Told {
         self.does(format!("forget {} originals", ids.len()))?;
-        self.change(ids, |card| card.has_marks = false);
-        self.originals
-            .lock()
-            .unwrap()
-            .retain(|(id, _)| !ids.contains(id));
-        Ok("Done".into())
+        for id in ids {
+            let own = |name: &str| self.own_picture(name);
+            let flat = Left::drawn(self.sheet(id)?, &letters(), own);
+            let flat = Sheet {
+                ground: flat.finished.picture,
+                marks: Vec::new(),
+                whole: Whole::default(),
+                ..flat.sheet
+            };
+            for kept in [&self.sheets, &self.originals] {
+                let mut kept = kept.lock().unwrap();
+                kept.retain(|(it, _)| it != id);
+                kept.push((id.clone(), flat.clone()));
+            }
+        }
+        Ok(FORGOTTEN.into())
     }
 
     fn open_file(&self, _: &Path) -> Result<Sheet, String> {

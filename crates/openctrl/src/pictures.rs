@@ -3,8 +3,8 @@
 //!
 //! - `library` has the album, `marks` writes a sheet into it, and `small` holds the small pictures that are shown. What is large goes
 //!   out of memory with `idle`.
-//! - `saved` notes a screenshot that is a file already, `deleted` brings back what was deleted, `own` has the styles and the pictures
-//!   of the person, and `files` opens any picture.
+//! - `saved` notes a screenshot that is a file already, `deleted` brings back what was deleted, and `forgets` lets an original go for
+//!   good. `own` has the styles and the pictures of the person, and `files` opens any picture.
 //! - `desk` is the computer around it.
 //!
 //! What this part may rely on:
@@ -26,6 +26,7 @@
 mod deleted;
 mod desk;
 mod files;
+mod forgets;
 mod idle;
 mod library;
 mod marks;
@@ -217,12 +218,16 @@ impl Store {
         let results = ids
             .iter()
             .map(|id| self.library.with(|album| work(album, id)));
-        let results: Vec<_> = results.collect();
-        let why = results.iter().find_map(|it| it.as_ref().err()).cloned();
-        match results.iter().any(Result::is_ok) {
-            true => Ok(why),
-            false => Err(why.unwrap_or_else(|| NOT_THERE.into())),
-        }
+        first_reason(&results.collect::<Vec<_>>())
+    }
+}
+
+/// Why one of several did not work, and an error if none did.
+fn first_reason<T>(results: &[Result<T, String>]) -> Result<Option<String>, String> {
+    let why = results.iter().find_map(|it| it.as_ref().err()).cloned();
+    match results.iter().any(Result::is_ok) {
+        true => Ok(why),
+        false => Err(why.unwrap_or_else(|| NOT_THERE.into())),
     }
 }
 
@@ -363,8 +368,7 @@ impl Pictures for Store {
     }
 
     fn forget_original(&self, ids: &[Id]) -> Told {
-        let why = self.each(ids, |album, id| album.forget_original(id))?;
-        Ok(told("The original is gone for good".into(), why))
+        self.forgets(ids)
     }
 
     fn open_file(&self, file: &Path) -> Result<Sheet, String> {

@@ -22,6 +22,8 @@ pub enum Act {
     Print,
     Save(SaveAs),
     ShowFile,
+    /// Nobody can take it back, so it is only done with one at a time.
+    ForgetOriginal,
     Add(Vec<String>),
     TakeOff(Vec<String>),
     Delete,
@@ -60,6 +62,7 @@ impl Act {
             Act::Print => "I could not print it",
             Act::Save(_) => "I could not save it",
             Act::ShowFile => "I could not show its file",
+            Act::ForgetOriginal => "I could not forget its original",
             Act::Add(_) | Act::TakeOff(_) => "I could not change its words",
             Act::Delete => "I could not delete it",
         }
@@ -110,6 +113,7 @@ impl Studio {
         match act.clone() {
             Act::Open => self.opens_kept(first, cx),
             Act::Insert | Act::Send(_) => self.hands_over(act, first, cx),
+            Act::ForgetOriginal => self.forgets_original(first, cx),
             Act::CopyWords => self.library_tells(
                 act,
                 move |library| match library.words(&first)?.as_str() {

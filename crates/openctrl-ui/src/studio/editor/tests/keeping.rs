@@ -105,8 +105,7 @@ fn a_picture_without_its_original_can_be_opened(cx: &mut TestAppContext) {
     let story = Story::begins(cx);
     story.hears("hide the price", cx);
     story.hears("close it", cx);
-    let id = story.pictures().cards.lock().unwrap()[0].id.clone();
-    story.pictures().forget_original(&[id]).unwrap();
+    story.pictures().originals.lock().unwrap().clear();
     story.desk.hears("open again", cx);
     assert_eq!(story.marks(cx), ["Hide Black out"]);
 }

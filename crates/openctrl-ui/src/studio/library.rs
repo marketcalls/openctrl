@@ -108,6 +108,7 @@ impl Studio {
             Does::TakeOff(words, which) => self.acts(Act::TakeOff(words), which, cx),
             Does::Delete(which) => self.acts(Act::Delete, which, cx),
             Does::ShowFile(which) => self.acts(Act::ShowFile, which, cx),
+            Does::ForgetOriginal(which) => self.acts(Act::ForgetOriginal, which, cx),
             Does::Use(used, which) => match Act::of(used) {
                 Some(act) => self.acts(act, which, cx),
                 None => self.library_closes(cx),

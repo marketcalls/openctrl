@@ -459,6 +459,38 @@ fn the_original_can_be_forgotten_if_something_else_is_left() {
     assert_eq!(count(&inside.join("deleted")), 0);
 }
 
+/// It was never saved, or looks different by now. Then how it looks now takes the place of the original.
+#[test]
+fn nothing_of_an_original_is_left_behind_the_one_in_its_place() {
+    let folder = Folder::new("instead");
+    let mut album = folder.album();
+    let id = album
+        .add(entry(NOW, "", ""), Some(&original(b"all of it")))
+        .unwrap();
+    let parts = [part("first", Some(b"its words")), part("cut", Some(b"cut"))];
+    album
+        .keep_marks(&id, &changed("hidden", &parts), NOW, |_| {})
+        .unwrap();
+    let flat = Original {
+        picture: b"flat".to_vec(),
+        marks: "none".into(),
+        parts: vec![("first".into(), b"none".to_vec())],
+    };
+    album.replace_original(&id, &flat, NOW).unwrap();
+    for album in [&album, &folder.album()] {
+        assert_eq!(album.original(&id).as_ref(), Some(&flat));
+        let kept = album.get(&id).unwrap().original.unwrap();
+        assert_eq!(kept.bytes, 4 + 4 + 4);
+    }
+    let inside = folder.0.join("album").join("originals");
+    assert_eq!(count(&inside.join(id.to_string())), 3);
+    // One that somebody deleted does not come back with that.
+    let gone = album.remove(&id).unwrap();
+    assert!(album.replace_original(&id, &flat, NOW).is_err());
+    album.forget(gone);
+    assert_eq!(count(&inside), 0);
+}
+
 #[test]
 fn a_small_picture_is_the_last_one_or_none() {
     let folder = Folder::new("small");

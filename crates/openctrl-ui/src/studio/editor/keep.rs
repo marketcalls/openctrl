@@ -61,6 +61,8 @@ pub struct OnDesk {
     times: Cell<u64>,
     /// The person knows that it could not be kept while they worked. Once is enough, until they close it.
     told: Cell<bool>,
+    /// The person wants nothing to be left of the original. So whatever is kept from now on, the original goes with it.
+    forgets: Cell<bool>,
 }
 
 impl OnDesk {
@@ -70,6 +72,7 @@ impl OnDesk {
             kept: RefCell::new(Kept::No),
             times: Cell::new(0),
             told: Cell::new(false),
+            forgets: Cell::new(false),
         }
     }
 
@@ -101,6 +104,10 @@ impl OnDesk {
     /// So it was opened, or the person has saved a file with its marks.
     pub fn is_like(&self, sheet: Sheet) {
         *self.kept.borrow_mut() = Kept::Like(sheet);
+    }
+
+    pub fn forgets(&self, forgets: bool) {
+        self.forgets.set(forgets);
     }
 
     /// Gives back a number for [`OnDesk::came_back`].
@@ -217,13 +224,20 @@ impl Studio {
         }
         let fonts = self.letters(cx);
         let (pictures, in_library) = (self.pictures.clone(), desk.in_library());
+        let forgets = desk.forgets.get();
         let left = self.in_turn(
             async move {
                 let id = in_library(&*pictures)?;
                 let letters = fonts.await.unwrap_or_else(Letters::none);
                 let left = Left::drawn(sheet, &letters, |name| pictures.own_picture(name));
                 match id {
-                    Some(id) => pictures.leave(&id, &left).map(|()| None),
+                    Some(id) => {
+                        pictures.leave(&id, &left)?;
+                        if forgets {
+                            pictures.forget_original(&[id])?;
+                        }
+                        Ok(None)
+                    }
                     None => pictures
                         .save(None, &left.finished, &SaveAs::default())
                         .map(Some),

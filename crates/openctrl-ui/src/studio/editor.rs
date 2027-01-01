@@ -2,6 +2,7 @@
 //!
 //! - This file brings a picture to the desk. There is one editor at a time: another picture takes the place of the one before.
 //! - `editor/keep.rs` keeps every picture, so that nothing is ever lost and nobody is asked.
+//! - `editor/forget.rs` lets go of the original of a picture for good.
 //! - `editor/host.rs` does what the window asks the app for: copy, save, print, insert, the library.
 //! - `editor/known.rs` fetches what the window shows besides the picture: the last ones, and what the person keeps for it.
 //! - `editor/said.rs` is what the person says while the editor is in front.
@@ -9,6 +10,7 @@
 //! What the others rely on: after [`Studio::edits`] and [`Studio::editor_gets`] comes either [`InFront`](super::InFront), also if
 //! the window was there already, or a line. Otherwise the bar waits for ever.
 
+mod forget;
 mod host;
 mod keep;
 mod known;

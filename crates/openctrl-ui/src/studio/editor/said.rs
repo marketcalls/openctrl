@@ -14,6 +14,7 @@ use crate::studio::InFront;
 use crate::studio::sending::Sending;
 use gpui::{App, Context};
 use openctrl_core::Wish;
+use openctrl_core::album::{self, Does, Which};
 use openctrl_core::editor::{
     At, Order, Said, Seen, Use, answer, answered_number, place, shows_numbers, understand,
 };
@@ -39,6 +40,7 @@ enum Meant {
     Place(At),
     Orders(Vec<Order>),
     Send(Sending),
+    ForgetOriginal,
     /// Only an AI can know what to do.
     Ask(Wish),
 }
@@ -74,6 +76,10 @@ fn meant(wish: &Wish, now: &Now) -> Option<Meant> {
     {
         return Some(Meant::Place(place));
     }
+    // "Delete the original" would otherwise be for a mark with this name.
+    if texts().any(|text| forgets_original(text)) {
+        return Some(Meant::ForgetOriginal);
+    }
     let said: Vec<Said> = texts().map(|text| understand(text, seen)).collect();
     let asks = said.contains(&Said::ForTheAi);
     let orders = said.into_iter().find_map(|said| match said {
@@ -87,6 +93,12 @@ fn meant(wish: &Wish, now: &Now) -> Option<Meant> {
         return Some(Meant::Send(sending));
     }
     asks.then(|| Meant::Ask(wish.clone()))
+}
+
+/// Only of the one that is open. "The original of number 2" is for the library.
+fn forgets_original(text: &str) -> bool {
+    let does = album::read(text).map(|find| find.does);
+    does == Some(Does::ForgetOriginal(Which::It))
 }
 
 /// The AI was asked about this picture, and the numbers that it knows mean these marks.
@@ -181,6 +193,7 @@ impl Studio {
                 self.gives(orders, None, Author::Person, cx);
             }
             Meant::Send(sending) => self.does_and_sends(sending, cx),
+            Meant::ForgetOriginal => self.editor_forgets_original(cx),
             Meant::Ask(wish) => self.asks_the_ai(wish.words, None, cx),
         }
     }

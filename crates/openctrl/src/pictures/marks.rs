@@ -32,6 +32,12 @@ pub fn first(sheet: &Sheet, picture: Vec<u8>) -> Original {
     }
 }
 
+/// Whether nothing was done with it, or nothing of that is left. Then there is nothing behind the picture.
+pub fn is_untouched(original: &Original) -> bool {
+    let first = [(FIRST.to_owned(), original.marks.clone().into_bytes())];
+    original.parts == first
+}
+
 /// Each picture gets its name from its pixels, so the same one is never written twice. Finding the name of a large one takes a moment,
 /// so it is known as long as somebody holds the picture.
 #[derive(Default)]

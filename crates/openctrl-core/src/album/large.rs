@@ -1,7 +1,7 @@
 //! What is large, apart from the entries, so that listing those stays quick:
 //!
-//! - `originals/ID/picture` is what was taken, and never changes. `marks` beside it is what was put on it, and each `NAME.part` is a
-//!   picture that the marks need. A part never changes either: another picture gets another name.
+//! - `originals/ID/picture` is what was taken, and never changes, unless nothing of it should be left. `marks` beside it is what was
+//!   put on it, and each `NAME.part` is a picture that the marks need. A part never changes either: another picture gets another name.
 //! - `small/ID` is how the picture looks now, for a list of many.
 //! - `deleted/NUMBER` holds all of this of one entry that was taken out, as long as it can come back. Nothing is copied for that, so
 //!   it also works on a full disk.
@@ -82,6 +82,27 @@ impl Disk {
             }
         }
         Ok(())
+    }
+
+    /// Everything of it at once is not possible, so what was taken goes first. Whatever ends this in the middle, no more of it can be
+    /// seen than before. What cannot be deleted is an error here, because nobody would know of it.
+    pub fn replace_original(&self, id: &Id, new: &Original) -> io::Result<u64> {
+        let folder = self.original_of(id);
+        replace(&folder.join(PICTURE), &new.picture)?;
+        let mut stays = vec![folder.join(PICTURE), folder.join(MARKS)];
+        for (name, bytes) in &new.parts {
+            let file = self.part_of(id, name);
+            let file = file.ok_or(io::ErrorKind::InvalidFilename)?;
+            replace(&file, bytes)?;
+            stays.push(file);
+        }
+        replace(&folder.join(MARKS), new.marks.as_bytes())?;
+        for file in entries(&folder) {
+            if !stays.contains(&file.path()) {
+                gone(&file.path())?;
+            }
+        }
+        self.size_of(id)
     }
 
     /// And then the pictures go that no mark needs any more.

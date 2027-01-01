@@ -526,6 +526,16 @@ const WORD: &[&str] = &[
     "vaarthai",
     "varthai",
 ];
+/// The picture as it was taken, which can be deleted alone.
+const ORIGINAL: &[&str] = &[
+    "original",
+    "originals",
+    "ओरिजिनल",
+    "मूल",
+    "ஒரிஜினல்",
+    "ஒரிஜினலை",
+    "அசலை",
+];
 /// They say nothing here: "one", "that I took", "was", "from", "give", "called".
 const NOTHING: &[&str] = &[
     "वह",
@@ -683,7 +693,7 @@ pub(crate) fn what_to_take(text: &str) -> Option<String> {
 }
 
 /// The sentence in pieces, which stand in another order in English.
-#[derive(Default)]
+#[derive(Default, PartialEq)]
 struct Parts<'a> {
     noun: Option<&'static str>,
     place: Option<&'static str>,
@@ -741,7 +751,23 @@ impl<'a> Parts<'a> {
         (!words.is_empty() && is_clear).then(|| format!("add the word {words} to {to}"))
     }
 
+    /// Nobody can take that back, so there may be nothing in the sentence besides.
+    fn deletes_original(self) -> Option<String> {
+        let only_that = Parts {
+            others: self.others.clone(),
+            this: self.this,
+            ..Parts::default()
+        };
+        (self == only_that).then(|| "delete the original".into())
+    }
+
     fn with(self, verb: &str) -> Option<String> {
+        if let [only] = self.others[..]
+            && is(ORIGINAL, only)
+            && verb == "delete"
+        {
+            return self.deletes_original();
+        }
         if !self.others.is_empty() {
             return None;
         }
@@ -813,6 +839,12 @@ mod tests {
             ("आखिरी स्क्रीनशॉट खोलो", "open the last screenshot"),
             ("इसमें tax शब्द जोड़ो", "add the word tax to it"),
             ("Mail के screenshots दिखाओ", "show the screenshots from Mail"),
+            ("original हटा दो", "delete the original"),
+            ("ओरिजिनल को डिलीट करो", "delete the original"),
+            (
+                "original वाली तस्वीर हटाओ",
+                "delete the picture with original",
+            ),
         ] {
             assert_eq!(in_english(said).as_deref(), Some(english), "{said}");
         }
@@ -838,6 +870,7 @@ mod tests {
             ("வீடியோ மட்டும் காட்டு", "show only video"),
             ("கடைசி ஸ்கிரீன்ஷாட்டை காட்டு", "show the last screenshot"),
             ("இதில் tax என்ற வார்த்தையை சேர்", "add the word tax to it"),
+            ("ஒரிஜினலை நீக்கு", "delete the original"),
         ] {
             assert_eq!(in_english(said).as_deref(), Some(english), "{said}");
         }
@@ -857,6 +890,8 @@ mod tests {
             "मौसम दिखाओ",
             "दिल्ली का मौसम दिखाओ",
             "நல்ல படம்",
+            "मेरी मूल बिल हटाओ",
+            "original दिखाओ",
         ] {
             assert_eq!(in_english(said), None, "{said}");
         }

@@ -5,7 +5,7 @@
 //!   something in it a moment ago, and the library does not know that yet.
 //! - After something has changed in the library, [`Studio::pictures_have_changed`] tells both windows.
 
-use super::{A_FAULT, Finished, Pictures, Studio};
+use super::{A_FAULT, Finished, Pictures, Studio, Told};
 use gpui::{Context, Task};
 use openctrl_core::album::Id;
 
@@ -29,6 +29,12 @@ impl AsLeft<'_> {
     pub fn words(&self, id: &Id) -> Result<String, String> {
         self.is_kept(id)?;
         self.pictures.words(id)
+    }
+
+    /// What somebody did last has to be in there, because that is all that is left.
+    pub fn forget_original(&self, id: &Id) -> Told {
+        self.is_kept(id)?;
+        self.pictures.forget_original(std::slice::from_ref(id))
     }
 
     fn is_kept(&self, id: &Id) -> Result<(), String> {

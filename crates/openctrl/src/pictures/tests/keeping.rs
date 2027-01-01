@@ -374,6 +374,8 @@ fn without_an_original_the_saved_file_opens() {
     let sheet = room.store().open(&id).unwrap();
     assert_eq!((sheet.marks.len(), sheet.ground.width()), (1, 200));
     // Without a file there is nothing any more, and that is said.
+    let now = store.finished(&id).unwrap();
+    store.save(Some(&id), &now, &SaveAs::default()).unwrap();
     store.forget_original(std::slice::from_ref(&id)).unwrap();
     assert!(!store.is_gone(&id));
     for file in room.desk.screenshots() {
@@ -386,18 +388,93 @@ fn without_an_original_the_saved_file_opens() {
     assert!(store.small(&id).is_some(), "one can still see what it was");
 }
 
+/// Whether it was never saved, before something was hidden, or in a way that openctrl cannot open. Nobody can take it back, so the
+/// picture that is left has to be the one that they see.
 #[test]
-fn an_original_that_is_the_only_picture_cannot_be_forgotten() {
+fn without_its_original_a_picture_stays_as_it_looks_now() {
+    let saves = |format| SaveAs {
+        name: None,
+        format: Some(format),
+    };
+    for (number, before, after) in [
+        (1, None, None),
+        (2, Some(saves(Format::Png)), None),
+        (3, None, Some(saves(Format::Pdf))),
+        (4, None, Some(saves(Format::Jpeg))),
+    ] {
+        let room = Room::new(&format!("flat-{number}"));
+        let store = room.store();
+        let id = store.keep(&taken()).unwrap();
+        let save = |how: &Option<SaveAs>| {
+            if let Some(how) = how {
+                let now = store.finished(&id).unwrap();
+                store.save(Some(&id), &now, how).unwrap();
+            }
+        };
+        save(&before);
+        let sheet = store.open(&id).unwrap();
+        let marks = vec![cover(1), arrow(2)];
+        leave(&store, &id, Sheet { marks, ..sheet });
+        save(&after);
+        let look = store.finished(&id).unwrap();
+        let has = |store: &Store| (found(store, "save"), found(store, "4711"));
+        assert_eq!(has(&store), (1, 0));
+
+        let told = store.forget_original(std::slice::from_ref(&id)).unwrap();
+        assert!(told.contains("gone for good"), "{number}: {told}");
+        assert!(told.contains("stays as it looks now"), "{number}: {told}");
+        let has_file = before.is_some() || after.is_some();
+        assert_eq!(told.contains("still as it was"), has_file, "{number}");
+        for store in [&store, &room.store()] {
+            let now = store.finished(&id).unwrap();
+            assert_eq!(now.picture.data(), look.picture.data(), "{number}");
+            assert_eq!(has(store), (1, 0), "{number}");
+            assert!(!is_pink(&store.small(&id).unwrap()), "{number}");
+            let opened = store.open(&id).unwrap();
+            assert!(
+                opened.marks.is_empty(),
+                "{number}: they are in the picture now"
+            );
+            let first = store.original(&id).unwrap().unwrap();
+            assert_eq!(first.ground.data(), look.picture.data(), "{number}");
+        }
+        for (name, bytes) in room.kept() {
+            let text = String::from_utf8_lossy(&bytes);
+            assert!(!text.contains("4711"), "{number}: {name}");
+            let picture = file::read(&bytes);
+            assert!(!picture.is_some_and(|it| is_pink(&it)), "{number}: {name}");
+        }
+        // It can be worked on as always, and a second time there is nothing to forget.
+        let told = store.forget_original(std::slice::from_ref(&id)).unwrap();
+        assert!(told.contains("nothing behind"), "{number}: {told}");
+        let sheet = store.open(&id).unwrap();
+        let marks = vec![arrow(5)];
+        leave(&store, &id, Sheet { marks, ..sheet });
+        assert_eq!(room.store().open(&id).unwrap().marks.len(), 1);
+    }
+}
+
+/// Several at once, and one of them is gone.
+#[test]
+fn what_could_not_be_forgotten_is_said() {
     let room = Room::new("only");
     let store = room.store();
     let ids = [taken_at(1, "one"), taken_at(2, "two")].map(|it| store.keep(&it).unwrap());
-    is_plain(&store.forget_original(&ids).unwrap_err());
-    assert!(ids.iter().all(|id| store.open(id).is_ok()));
-    let one = store.finished(&ids[0]).unwrap();
-    store.save(Some(&ids[0]), &one, &SaveAs::default()).unwrap();
-    // One of two.
+    for id in &ids {
+        let sheet = store.open(id).unwrap();
+        let marks = vec![cover(1)];
+        leave(&store, id, Sheet { marks, ..sheet });
+    }
+    store.delete(&ids[1..]).unwrap();
     let told = store.forget_original(&ids).unwrap();
-    assert!(told.contains("never saved"), "{told}");
+    assert!(told.contains("but not for all"), "{told}");
+    assert!(!is_pink(&store.original(&ids[0]).unwrap().unwrap().ground));
+    is_plain(&store.forget_original(&ids[1..]).unwrap_err());
+    // What is damaged hides nothing, so it may not become the only one that is left.
+    store.bring_back().unwrap();
+    fs::write(marks_file(&room, &ids[1]), "").unwrap();
+    is_plain(&store.forget_original(&ids[1..]).unwrap_err());
+    assert!(store.original(&ids[1]).unwrap().is_some());
 }
 
 #[test]

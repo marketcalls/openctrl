@@ -29,6 +29,8 @@ pub enum Does {
     Use(Use, Which),
     /// Where the system shows its file.
     ShowFile(Which),
+    /// Nothing may be left behind what is hidden in it. Nobody can take that back.
+    ForgetOriginal(Which),
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -56,6 +58,7 @@ pub fn read(text: &str) -> Option<Find> {
     }
     add(words)
         .or_else(|| take_off(words))
+        .or_else(|| forget_original(words))
         .or_else(|| delete(words))
         .or_else(|| use_it(words))
         .or_else(|| show_file(words))
@@ -216,6 +219,41 @@ fn delete(words: &[Word]) -> Option<Find> {
     let (which, is_certain) = self::which(which)?;
     Some(Find {
         does: Does::Delete(which),
+        only_here: !is_certain,
+    })
+}
+
+/// "Forget the original", "delete the originals of numbers 2 and 3 for good". It is never what is meant by chance, because it cannot
+/// be taken back: without the word for it, nothing is forgotten.
+fn forget_original(words: &[Word]) -> Option<Find> {
+    let all = plain(words);
+    let to = match &all[..] {
+        [.., "for", "good"] => all.len() - 2,
+        [.., "forever"] => all.len() - 1,
+        _ => all.len(),
+    };
+    let is_it = |word: &str| ["original", "originals"].contains(&word);
+    let rest = match &all[..to] {
+        // "Delete the original picture" can mean one with this word in it.
+        ["forget", "the", "original", "picture" | "version"] => 4,
+        [
+            "forget" | "delete" | "remove" | "erase",
+            "the" | "its",
+            it,
+            ..,
+        ] if is_it(it) => 3,
+        ["throw", "away", "the" | "its", it, ..] if is_it(it) => 4,
+        ["get", "rid", "of", "the" | "its", it, ..] if is_it(it) => 5,
+        ["throw", "the" | "its", it, "away"] if is_it(it) => 4,
+        _ => return None,
+    };
+    let (which, is_certain) = match all[rest..to] {
+        [] => (Which::It, false),
+        ["of" | "from" | "behind", ..] => self::which(&words[rest + 1..to])?,
+        _ => return None,
+    };
+    Some(Find {
+        does: Does::ForgetOriginal(which),
         only_here: !is_certain,
     })
 }
@@ -762,6 +800,48 @@ mod tests {
         Search {
             kind: Some(kind),
             ..Search::default()
+        }
+    }
+
+    #[test]
+    fn forgetting_an_original_is_understood() {
+        for text in [
+            "Forget the original.",
+            "please forget the original",
+            "delete the original",
+            "delete its original for good",
+            "forget the original of it",
+            "erase the original forever",
+            "throw the original away",
+            "throw away the original",
+            "get rid of the original",
+            "forget the original picture",
+            "delete the original of this picture",
+        ] {
+            let find = read(text).unwrap_or_else(|| panic!("{text}"));
+            assert_eq!(find.does, Does::ForgetOriginal(Which::It), "{text}");
+            assert!(find.only_here, "{text}");
+        }
+        let numbers = Which::Numbers(vec![2, 3]);
+        let text = "forget the originals of numbers 2 and 3";
+        assert_eq!(does(text), Does::ForgetOriginal(numbers));
+        let found = read("forget the original of the picture with the invoice").unwrap();
+        let invoice = Which::Found(with(&["invoice"]));
+        assert_eq!(found.does, Does::ForgetOriginal(invoice));
+        assert!(!found.only_here, "it says which one");
+        // It cannot be taken back, so nothing else may be taken for it.
+        for text in [
+            "back to the original",
+            "show the original",
+            "forget it",
+            "forget the picture",
+            "delete the original invoice",
+            "delete the picture with the original invoice",
+            "forget the original plan",
+            "forget original",
+        ] {
+            let is_it = |it: &Find| matches!(it.does, Does::ForgetOriginal(_));
+            assert!(!read(text).as_ref().is_some_and(is_it), "{text}");
         }
     }
 

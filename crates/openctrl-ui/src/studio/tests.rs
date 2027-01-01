@@ -7,7 +7,7 @@ use crate::bar::tests::FakeEngine;
 use crate::home::tests::preferences;
 use crate::overlay::{Options, Overlay};
 use crate::voice::{Listening, Moment};
-pub use fake::{FakePictures, letters, sheet, taken};
+pub use fake::{FORGOTTEN, FakePictures, letters, sheet, taken};
 use gpui::TestAppContext;
 use openctrl_core::editor::{Area, At, Order, Tool};
 use openctrl_core::taking::What;

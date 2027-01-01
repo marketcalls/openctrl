@@ -125,8 +125,8 @@ pub trait Pictures: Send + Sync {
     /// then that is all there is.
     fn original(&self, id: &Id) -> Result<Option<Sheet>, String>;
 
-    /// From now on, nothing is left of what is hidden in these pictures, and their marks stay for good. Only for those that were
-    /// saved, because of the others it is the only picture that there is.
+    /// From now on, nothing is left of what is hidden in these pictures, and their marks stay for good. They look as before. Nobody can
+    /// take it back.
     fn forget_original(&self, ids: &[Id]) -> Told;
 
     /// A file of the person that is not in the library. It can be anything, also something that is no picture or a huge one.
