@@ -82,7 +82,8 @@ Shows `esc esc`: "From any app. This one can’t be changed." See [How to stop](
 ### Keep the bar visible (switch, off at first)
 
 "Otherwise it goes away 6 seconds after the work is done." A longer text stays longer: one second more for every 15
-characters beyond the first 40, and at most 60 seconds. The bar also stays while the pointer is over it, and while it listens.
+characters beyond the first 40, and at most 60 seconds. The bar also stays while the pointer is over it or holds it, and while it
+listens.
 
 ### Appearance (menu)
 

@@ -28,6 +28,7 @@ page](README.md). Paths begin at `crates/`, only `third-party/` lies beside it. 
 | [19](#19-smaller-ones) | Smaller ones | To try |  | [ ] |
 | [20](#20-a-long-story-is-written-and-then-openctrl-asks-whether-to-paste-it) | A long story is written, and then openctrl asks whether to paste it | Questions proved, which one it was is not known | Yes | [ ] Repaired, to try in the app |
 | [21](#21-a-hand-at-the-mouse-stops-the-work) | A hand at the mouse stops the work | Proved | Yes | [ ] Repaired, to try in the app |
+| [22](#22-the-bar-cannot-be-pulled-with-the-mouse) | The bar cannot be pulled with the mouse | Cause proved | Yes, in 0.3.0 | [ ] Repaired, to try in the app |
 
 Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may be the cause of 3.
 
@@ -402,6 +403,34 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
 - **How sure:** written and checked on a Mac. The tests with a real pointer are in `windows/on_screen/hands.rs`. Not tried on
   Windows yet.
 
+### 22. The bar cannot be pulled with the mouse
+
+- **What happens:** the person takes hold of the bar at its edge, and it stays where it is. On a Mac it goes along.
+- **Why:** openctrl asks GPUI to let the system move the window (`start_window_move`). GPUI 0.3.0 has that for macOS and Linux only.
+  On Windows the call does nothing and says nothing. The other windows are not affected: Windows moves them itself. Where openctrl
+  draws the title bar, as in the windows for pictures and videos, it tells Windows which part that is (`openctrl-ui/src/window_bar.rs`).
+- **Repair:** on Windows, openctrl moves the bar itself as long as the button is held: `openctrl-ui/src/bar/drag.rs` hears the mouse,
+  and `under_pointer` in `openctrl-ui/src/place.rs` says where the bar belongs. It is always whole on the display with the pointer.
+- **Repaired with it, found in the code:** after a finished task, the bar stays while the pointer is over it. But openctrl compared
+  pixels with points, so at 150 percent only the left and upper two thirds of it counted. And a bar that somebody holds stays, too.
+- **Not known, and only a computer with Windows can tell:**
+  - Whether the bar hears a fast mouse that has left it while another app is in front. The documentation of Windows on `SetCapture`
+    says both. If it does not, the bar waits until the pointer is over it again, and goes on if the button is still down.
+  - What Windows does at the border to a display with more than twice the scale, to the left or above. By the code, the bar could get
+    larger and smaller there without an end. So it now arrives small, and Windows makes it larger (`arriving` in `place.rs`). On a Mac,
+    only a model of it was tried.
+- **Try it:**
+  1. With another app in front, pull the bar very fast and let go far away from it. Do it on Windows 10 and 11.
+  2. Pull it at its left and right edge, slowly and fast, while you type, while a task works, and with a long answer open. Hide it and
+     open it again: it is where you left it.
+  3. Take it to a second display with another scale and back: 100 percent on the right, and 150, 200, 225 and 250 percent on the left.
+     Then the same with one display above the other, and with the 100 percent on the left. Leave the bar at the border between them.
+  4. Hold the card of a finished task at its right edge for ten seconds, and once over the task bar. It stays. Let go and take the
+     mouse away: it leaves.
+  5. Pull it with a finger and with a pen. Press the right button for a moment while you pull.
+  6. Buttons, suggestions and the text do what they did before, also if the hand shakes a little.
+  7. Type a few words, pull the bar or click right above or below the words, and type on: nothing is selected or replaced.
+
 ## Never tried on Windows
 
 These have no known fault, but no test and no note shows that they work there. Go through them once and make a row of whatever fails:
@@ -411,6 +440,8 @@ These have no known fault, but no test and no note shows that they work there. G
 - The own agents as the AI of openctrl: every measurement comes from a Mac
 - The packed speech model: how fast it is and how much memory it takes. Also the name "Hey openctrl"
 - Asking what is said in a clip that plays
+- "Move this window to the other screen". openctrl presses the keys that Windows has for it, and the only test there is for a computer
+  with one display. Try an ordinary window, a maximized one, and two displays with another scale
 - The update from 0.1.0 to 0.2.0 inside the app, and the installer on a computer that people use
 - Work while the display is off
 - `openctrl --help` in a terminal

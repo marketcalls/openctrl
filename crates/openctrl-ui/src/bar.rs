@@ -1,6 +1,7 @@
 //! The bar: a line to type into, and in its place whatever a task has to show.
 
 mod asked;
+mod drag;
 mod look;
 mod meant;
 mod studio;
@@ -21,11 +22,12 @@ use crate::voice::{
     PLAYS_BUT_STOP, SPEAK_NOW, TAKEN, TAKEN_BUT_STOP, THE_KEYS,
 };
 use asked::Asked;
+use drag::Drag;
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
     App, AppContext, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, KeyDownEvent,
-    Pixels, ScrollHandle, Size, Task, Window,
+    Pixels, Point, ScrollHandle, Size, Task, Window,
 };
 pub(crate) use meant::is_still_meant;
 use meant::leaves;
@@ -81,6 +83,8 @@ pub enum BarEvent {
     Over(Over),
     /// To where it was before that.
     MoveBack,
+    /// The person pulls it with the mouse, and has taken hold of it here: in points from its top left corner.
+    Dragged(Point<Pixels>),
     /// What is shown got higher or lower.
     Resized,
 }
@@ -108,6 +112,7 @@ pub struct Bar {
     /// Receives the scenes of the last command. A new command ends it.
     task: Option<Task<()>>,
     size: Size<Pixels>,
+    drag: Drag,
     /// Shown, but not yet reported as ready.
     getting_ready: bool,
     /// Below the empty line. Never in the way of what the person wants to do.
@@ -259,6 +264,7 @@ impl Bar {
             focus: cx.focus_handle(),
             task: None,
             size: SMALLEST,
+            drag: Drag::default(),
             getting_ready: false,
             news: None,
             listening: None,
@@ -890,6 +896,7 @@ impl Bar {
     /// Call it when the window is gone. Nothing that was typed stays.
     pub fn hidden(&mut self, cx: &mut Context<Self>) {
         self.put_away(cx);
+        self.drag.let_go();
         self.leaves = false;
         self.starting = false;
         self.begins_to_type = None;

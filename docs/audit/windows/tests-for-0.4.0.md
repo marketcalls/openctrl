@@ -126,6 +126,8 @@ Both stopped the owner's own work, so they matter as much as part 2.
 - [ ] Say "stop" directly after a part of the long story was pasted into a page that openctrl cannot read. It stops at once.
 - [ ] Move the mouse over the dark screen after "take a picture of an area" and "window one": what you chose stays chosen.
 - [ ] Record a window and move, click and turn the wheel all the time. The recording neither pauses nor ends.
+- [ ] Pull the bar to another place with the mouse, and to another display if there is one: everything under "Try it" in
+      [number 22](faults.md#22-the-bar-cannot-be-pulled-with-the-mouse). (10)
 
 The tests of number 3 in part 1 that belong to this have never run: `a_long_story_is_pasted_part_by_part` in
 `windows/on_screen.rs`, and all of `windows/on_screen/hands.rs`. They have to pass several times in a small job on the server before

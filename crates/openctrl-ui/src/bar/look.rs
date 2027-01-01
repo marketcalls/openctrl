@@ -1,6 +1,6 @@
 //! How the bar looks.
 
-use super::{Bar, BarEvent};
+use super::{Bar, BarEvent, drag};
 use crate::engine::Suggestion;
 use crate::icon::{self, Icon};
 use crate::parts::{Button, Kind, SEMIBOLD, pressable, surface};
@@ -24,6 +24,7 @@ impl Bar {
             (theme.quiet, theme.muted)
         };
         let go = pressable("go", "Do it")
+            .debug_selector(|| "Do it".into())
             .size(px(34.0))
             .flex_none()
             .flex()
@@ -57,6 +58,7 @@ impl Bar {
             .child(pointer)
             .child(
                 div()
+                    .debug_selector(|| "the text".into())
                     .flex_1()
                     .min_w_0()
                     .pl(px(4.0))
@@ -315,6 +317,7 @@ impl Bar {
         let theme = &self.theme;
         let selected = self.selected == Some(place);
         let row = pressable(format!("suggestion {place}"), suggestion.label.clone())
+            .debug_selector(|| format!("suggestion {place}"))
             .aria_selected(selected)
             .h(px(30.0))
             .flex()
@@ -348,12 +351,6 @@ impl Bar {
                 .text_color(theme.muted)
                 .child(suggestion.note.clone()),
         )
-    }
-
-    fn drag(&mut self, _: &MouseDownEvent, window: &mut Window, _: &mut Context<Self>) {
-        if !window.default_prevented() {
-            window.start_window_move();
-        }
     }
 }
 
@@ -412,5 +409,6 @@ impl Render for Bar {
                 });
             })
             .child(content)
+            .child(drag::follow_the_mouse(cx.entity()))
     }
 }
