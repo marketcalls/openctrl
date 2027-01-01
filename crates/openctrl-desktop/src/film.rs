@@ -4,7 +4,8 @@
 //! - [`what_is_there`] says what can be recorded on this computer, and asks nobody for anything.
 //! - [`Recorder`] records into a folder, until the person ends it or something else does. Its [`State`](openctrl_core::film::State) is
 //!   what the sign on the screen shows.
-//! - [`open`] opens such a folder, also after a crash. [`Preview`] plays it as it will be, and [`Saving`] makes a file of it.
+//! - [`open`] opens such a folder, also after a crash. [`Preview`] plays it as it will be, [`Strip`] is what its timeline shows, and
+//!   [`Saving`] makes a file of it.
 //!
 //! How a recording works, from the system to the disk:
 //!
@@ -39,6 +40,7 @@ mod recorder;
 mod sample;
 mod save;
 mod source;
+mod strip;
 #[cfg(test)]
 mod tests;
 mod there;
@@ -58,5 +60,6 @@ pub use open::open;
 pub use preview::Preview;
 pub use recorder::{Devices, Recorder};
 pub use save::{Job, Saving, about_how_large};
+pub use strip::{Strip, StripNow};
 pub use there::{Camera, May, There, what_is_there};
 pub use trouble::Trouble;
