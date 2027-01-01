@@ -108,6 +108,18 @@ mod tests {
         assert!(rules(&[]).hides(&own, None).is_some());
     }
 
+    /// The guide promises it.
+    #[test]
+    fn banks_and_brokers_are_in_no_picture() {
+        let list = include_str!("places.txt");
+        let bank = app("Some", of_kind("[apps: money]", list));
+        assert!(rules(&[]).hides(&bank, None).is_some());
+        let page = format!("https://{}/", of_kind("[sites: money]", list));
+        let window = browser(Ok(&page));
+        assert!(rules(&[]).hides(&window.app, Some(&window)).is_some());
+        assert!(rules(&[]).hides_in_background(&window).is_some());
+    }
+
     #[test]
     fn what_the_person_hid_is_in_no_picture() {
         let hidden = rules(&["com.example.diary", "private.example.com"]);
