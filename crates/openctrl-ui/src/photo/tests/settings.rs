@@ -326,6 +326,21 @@ fn a_look_can_be_kept_used_renamed_and_forgotten(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_kept_look_is_called_after_the_color_that_one_sees_first(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    for tool in [Tool::Bubble, Tool::Shape, Tool::Steps, Tool::Magnify] {
+        desk.take(tool, cx);
+        desk.click("Keep as my style", cx);
+    }
+    let styles = desk.host.styles.borrow();
+    let names: Vec<&str> = styles.iter().map(|style| &style.name[..]).collect();
+    assert_eq!(
+        names,
+        ["Red bubble", "Red shape", "Red steps", "Red magnify"]
+    );
+}
+
+#[gpui::test]
 fn a_style_that_could_not_be_kept_is_not_shown(cx: &mut TestAppContext) {
     let desk = Desk::new(cx);
     *desk.host.keeps.borrow_mut() = Err("It could not be saved.".into());

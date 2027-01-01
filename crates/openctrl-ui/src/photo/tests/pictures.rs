@@ -15,7 +15,7 @@ use gpui::{
 };
 use gpui_platform_apple::AppleTextSystem;
 use openctrl_core::editor::{
-    Area, Color, Effect, Form, Order, OwnStyle, Point, Setting, ShadowSetting, Tool, Which,
+    Amount, Area, Color, Effect, Form, Order, OwnStyle, Point, Setting, ShadowSetting, Tool, Which,
 };
 use openctrl_core::settings::Appearance;
 use openctrl_picture::{About, Kind, Mark, MarkId, Pixmap, Sheet, Style, Thing, ThingKind, Whole};
@@ -427,7 +427,7 @@ fn cabin(ground: Arc<Pixmap>) -> Sheet {
         (
             Kind::Bubble {
                 area: area(360.0, 474.0, 178.0, 40.0),
-                tip: at(449.0, 440.0),
+                tip: at(449.0, 494.0), // in the bubble, so it has none
             },
             bubble,
         ),
@@ -447,7 +447,7 @@ fn cabin(ground: Arc<Pixmap>) -> Sheet {
 fn steps(ground: Arc<Pixmap>) -> Sheet {
     let text = of(Tool::Text, |style| {
         (style.words, style.size) = ("Four steps to the lake".into(), 22.0);
-        style.color = Color::INK;
+        (style.color, style.bold) = (Color::INK, true);
     });
     let stroke = |x: f32| vec![at(x, 352.0), at(x + 62.0, 352.0)];
     let marker = of(Tool::Marker, |style| style.width = 22.0);
@@ -608,6 +608,22 @@ fn unfolded(cx: &mut HeadlessAppContext, sheet: Sheet, host: Rc<FakeHost>) {
     save(cx, one.into(), "editor-tool-my-styles-chosen.png");
 }
 
+/// The whole picture with the grid, in a window that is high enough for every row. And the same, looked at closely.
+fn all_about_the_picture(cx: &mut HeadlessAppContext, sheet: Sheet, host: Rc<FakeHost>) {
+    let one = window_of(cx, (1440.0, 1500.0), sheet, host, false);
+    one.update(cx, |editor, _, cx| {
+        editor.ways.whole = true;
+        editor.ways.open = Some(Part::Another);
+        cx.notify();
+    })
+    .unwrap();
+    hear(cx, one, vec![Order::Grid(true)]);
+    save(cx, one.into(), "editor-whole-picture.png");
+    let closer = Order::Zoom(Some(Amount::To(4.0)));
+    hear(cx, one, vec![Order::Grid(false), closer]);
+    save(cx, one.into(), "editor-closer.png");
+}
+
 /// The settings of every tool, beside each other in one picture would be too wide, so each window is its own.
 #[test]
 #[ignore = "draws pictures to look at"]
@@ -623,6 +639,7 @@ fn editor_settings() {
         save(&mut cx, one.into(), &format!("editor-tool-{name}.png"));
     }
     unfolded(&mut cx, plain(), host.clone());
+    all_about_the_picture(&mut cx, plain(), host.clone());
     let whole = window(&mut cx, plain(), host, true);
     for effect in Effect::ALL {
         whole

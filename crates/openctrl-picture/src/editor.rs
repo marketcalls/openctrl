@@ -38,7 +38,7 @@ use std::sync::Arc;
 use tiny_skia::Pixmap;
 
 pub use list::{Listed, step as step_sign};
-pub use look::fits as tool_has;
+pub use look::{fits as tool_has, main_color};
 pub use mouse::AreaBy;
 pub use own::{FIRST_SET, OwnStyle, read_styles, write_styles};
 pub(crate) use room::is_in;

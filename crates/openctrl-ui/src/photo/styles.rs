@@ -10,7 +10,7 @@ use crate::photo::ready::art_of;
 use crate::photo::rows::{Choice, Press, Row, Words};
 use gpui::Context;
 use openctrl_core::editor::{Color, Order, OwnStyle, Tool};
-use openctrl_picture::{Done, FIRST_SET};
+use openctrl_picture::{Done, FIRST_SET, main_color};
 
 pub const NEW_SET: &str = "New set";
 
@@ -113,7 +113,10 @@ impl PhotoWindow {
         let mark = chosen.and_then(|id| marks.iter().find(|mark| mark.id == *id));
         let tool = mark.map_or(self.work.tool(), |mark| mark.kind.tool());
         let name = match name.trim() {
-            "" => free_name(self.work.own_styles(), tool, self.work.style().color),
+            "" => {
+                let color = main_color(self.work.style(), tool);
+                free_name(self.work.own_styles(), tool, color)
+            }
             name => name.to_string(),
         };
         self.work.keep_styles_in(&self.kept.set);

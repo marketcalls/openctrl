@@ -56,12 +56,11 @@ fn a_picture_that_does_not_come_is_told(cx: &mut TestAppContext) {
     );
     // The person closed the window for files. That needs no words.
     desk.click("The whole picture", cx);
-    desk.read(cx, |_| ());
-    desk.window
-        .update(cx, |editor, window, cx| {
-            editor.press(crate::photo::rows::Press::AddFile, window, cx);
-        })
-        .unwrap();
+    // High enough for all rows, so nobody has to scroll.
+    desk.view(cx)
+        .simulate_resize(gpui::size(px(1440.0), px(2000.0)));
+    desk.click("Several pictures in one", cx);
+    desk.click("One from a file", cx);
     assert_eq!(desk.host.wanted.borrow()[1], Another::File);
     drop(desk.host.brought.borrow_mut().remove(0));
     cx.run_until_parked();
