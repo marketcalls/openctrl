@@ -91,11 +91,51 @@ fn what_comes_to_the_same_place_stands_in_the_order_of_the_list() {
     becomes(&[after(5, 2), add(2, "a")], "1 2 5 a 3 4");
     // What belongs behind 5 goes there, and the next one behind both.
     becomes(&[after(5, 2), add(5, "a"), add(2, "b")], "1 2 5 a b 3 4");
-    // Only the slide itself moves, and not what was put behind it.
-    becomes(&[add(5, "a"), after(5, 2)], "1 2 5 3 4 a");
-    // Each behind the other
+    // Each behind the other: the last one counts.
     becomes(&[after(2, 1), after(1, 2)], "2 1 3 4 5");
     becomes(&[after(5, 2), after(2, 5)], "1 5 2 3 4");
+    becomes(
+        &[after(3, 1), add(1, "a"), after(4, 3), after(1, 4)],
+        "3 4 1 a 2 5",
+    );
+}
+
+/// What was put behind a slide goes along with it, so it does not matter which of the two stands first in the list.
+#[test]
+fn two_changes_mean_the_same_in_both_orders() {
+    becomes(&[add(2, "x"), after(2, 5)], "1 3 4 5 2 x");
+    becomes(&[after(2, 5), add(2, "x")], "1 3 4 5 2 x");
+    becomes(&[after(4, 3), after(5, 4), after(3, 0)], "3 4 5 1 2");
+    let before = presentation(&["1", "2", "3", "4", "5"]);
+    // To the same place they come in the order of the list, one slide moves to the last place that it was given, and of two slides
+    // that go behind each other one has to go first.
+    let is_clear = |one: &Change, other: &Change| match (one, other) {
+        (Change::AddAfter { slide: one, .. }, Change::AddAfter { slide: other, .. }) => {
+            one != other
+        }
+        (Change::AddAfter { slide, .. }, Change::MoveAfter { to, .. })
+        | (Change::MoveAfter { to, .. }, Change::AddAfter { slide, .. }) => slide != to,
+        (
+            Change::MoveAfter { slide: one, to },
+            Change::MoveAfter {
+                slide: other,
+                to: others,
+            },
+        ) => one != other && to != others && !(one == others && other == to),
+        _ => true,
+    };
+    let mut all: Vec<_> = (0..=5).map(|it| add(it, "x")).collect();
+    all.extend((1..=5).map(remove));
+    all.extend((1..=5).flat_map(|it| (0..=5).map(move |to| after(it, to))));
+    for one in &all {
+        for other in all.iter().filter(|other| is_clear(one, other)) {
+            let first = before.changed(&[one.clone(), other.clone()]);
+            let second = before.changed(&[other.clone(), one.clone()]);
+            if let (Ok(first), Ok(second)) = (first, second) {
+                assert_eq!(titles(&first), titles(&second));
+            }
+        }
+    }
 }
 
 /// What the last change has moved stands behind its new neighbor, with nothing between them but what the same list has put there.

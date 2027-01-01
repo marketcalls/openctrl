@@ -19,7 +19,7 @@ pub enum Change {
     Remove {
         slide: usize,
     },
-    /// Behind this one. 0 is the place before the first.
+    /// Behind this one, together with everything that the same list puts behind the slide. 0 is the place before the first.
     MoveAfter {
         slide: usize,
         to: usize,
@@ -109,7 +109,7 @@ impl Places {
                     slide: Some(new.clone()),
                     behind: Some(*slide),
                 };
-                self.put(new, *slide)?;
+                self.put(vec![new], *slide)?;
             }
             Change::MoveAfter { slide, to } => {
                 let at = self.there(*slide)?;
@@ -117,32 +117,35 @@ impl Places {
                 if slide == to {
                     return Ok(());
                 }
-                let moved = self.places.remove(at);
-                // Only this one goes. What was put behind it takes its place.
-                let hung = self.places.iter_mut();
-                for other in hung.filter(|it| it.behind == Some(*slide)) {
-                    other.behind = moved.behind;
-                }
-                let behind = Some(*to);
-                self.put(Place { behind, ..moved }, *to)?;
+                self.leave_what_leads_to(*to, at, *slide)?;
+                // What was put behind it goes along. So it is the same whether that stands before this in the list or behind it.
+                let at = self.place_of(*slide)?;
+                let end = self.end_of(at, *slide);
+                let mut moved: Vec<Place> = self.places.drain(at..end).collect();
+                moved[0].behind = Some(*to);
+                self.put(moved, *to)?;
             }
         }
         Ok(())
     }
 
     /// Right behind this number, and behind everything that the list has put there before.
-    fn put(&mut self, place: Place, number: usize) -> Result<(), String> {
-        let at = self.place_of(number)?;
-        let behind = self.places[at + 1..].iter();
-        let hung = behind.take_while(|it| self.hangs_on(it, number)).count();
-        self.places.insert(at + 1 + hung, place);
+    fn put(&mut self, places: Vec<Place>, number: usize) -> Result<(), String> {
+        let end = self.end_of(self.place_of(number)?, number);
+        self.places.splice(end..end, places);
         Ok(())
+    }
+
+    /// Where everything ends that the list has put behind this number, which stands at `at`. It always stands right there.
+    fn end_of(&self, at: usize, number: usize) -> usize {
+        let behind = self.places[at + 1..].iter();
+        at + 1 + behind.take_while(|it| self.hangs_on(it, number)).count()
     }
 
     /// Whether it was put behind this number, or behind something that was.
     fn hangs_on(&self, place: &Place, number: usize) -> bool {
         let mut behind = place.behind;
-        // There is no circle: whatever moves leaves everything that was behind it.
+        // There is no circle, because of `leave_what_leads_to`.
         while let Some(it) = behind {
             if it == number {
                 return true;
@@ -150,6 +153,25 @@ impl Places {
             behind = self.get(it).and_then(|it| it.behind);
         }
         false
+    }
+
+    /// A slide that goes behind something that hangs on it would pull that along. So that stays, in the place of the slide, which
+    /// stands at `at`.
+    fn leave_what_leads_to(&mut self, to: usize, at: usize, slide: usize) -> Result<(), String> {
+        let mut first = to;
+        while let Some(behind) = self.get(first).and_then(|it| it.behind) {
+            if behind != slide {
+                first = behind;
+                continue;
+            }
+            let from = self.place_of(first)?;
+            let end = self.end_of(from, first);
+            let mut staying: Vec<Place> = self.places.drain(from..end).collect();
+            staying[0].behind = self.places[at].behind;
+            self.places.splice(at..at, staying);
+            break;
+        }
+        Ok(())
     }
 
     fn get(&self, number: usize) -> Option<&Place> {
