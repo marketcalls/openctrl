@@ -6,6 +6,7 @@
 //! | `screen.mp4` | The pictures of the screen, and up to two sounds: first my voice, then the computer |
 //! | `camera.mp4` | The pictures of the camera, without a sound |
 //! | `pointer.trail` | Where the pointer was, see [`super::Trail`] |
+//! | `strip.bin` | Small pictures and the loudness for the timeline. It can be made again at any time |
 //! | `changes.json` | [`Changes`]: how the person cut it |
 //!
 //! All times in all of them are times of the recording, so they fit together without counting. `recording.json` is there before the
@@ -23,6 +24,7 @@ const RECORDED: &str = "recording.json";
 const SCREEN: &str = "screen.mp4";
 const CAMERA: &str = "camera.mp4";
 const POINTER: &str = "pointer.trail";
+const STRIP: &str = "strip.bin";
 const CHANGES: &str = "changes.json";
 /// Goes up when an older openctrl would read a recording wrongly. What is only new does not count.
 const VERSION: u32 = 1;
@@ -232,6 +234,11 @@ impl Recording {
         self.folder.join(POINTER)
     }
 
+    /// What its timeline shows. Only the part that makes it knows what is in it.
+    pub fn strip(&self) -> PathBuf {
+        self.folder.join(STRIP)
+    }
+
     pub fn new_trail(&self) -> io::Result<TrailFile> {
         TrailFile::create(&self.pointer())
     }
@@ -245,7 +252,7 @@ impl Recording {
 
     /// For one that never really began. Deletes only what openctrl put there, and the folder only if nothing else is in it.
     pub fn take_back(self) -> io::Result<()> {
-        for name in [SCREEN, CAMERA, POINTER, CHANGES, RECORDED] {
+        for name in [SCREEN, CAMERA, POINTER, STRIP, CHANGES, RECORDED] {
             match fs::remove_file(self.folder.join(name)) {
                 Err(why) if why.kind() != io::ErrorKind::NotFound => return Err(why),
                 _ => {}
@@ -397,6 +404,9 @@ pub(super) mod tests {
         let place = Place::new();
         let recording = Recording::create(&place.0, recorded()).unwrap();
         let folder = recording.folder().to_owned();
+        for file in [recording.screen(), recording.strip()] {
+            fs::write(file, "pictures").unwrap();
+        }
         recording.clone().take_back().unwrap();
         assert!(!folder.exists());
         let recording = Recording::create(&place.0, recorded()).unwrap();

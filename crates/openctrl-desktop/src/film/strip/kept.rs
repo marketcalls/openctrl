@@ -9,12 +9,10 @@ use crate::video::Picture;
 use openctrl_core::film::Recording;
 use openctrl_core::private_file::replace;
 use openctrl_picture::{Pixmap, file};
-use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Duration;
 use std::{fs, io};
 
-const NAME: &str = "strip.bin";
 /// The last number goes up if something in the file means something else.
 const BEGINS: &[u8] = b"openctrl strip 1";
 /// In bytes. An hour needs less than one million.
@@ -22,13 +20,9 @@ const LARGEST: u64 = 16 << 20;
 /// Of the JPEGs, from 1 to 100.
 const QUALITY: u8 = 75;
 
-fn place(recording: &Recording) -> PathBuf {
-    recording.folder().join(NAME)
-}
-
 /// Nothing if there is none, or none for this video.
 pub(super) fn read(recording: &Recording) -> Option<StripNow> {
-    let file = place(recording);
+    let file = recording.strip();
     let length = fs::metadata(&file).ok()?.len();
     let bytes = (length <= LARGEST).then(|| fs::read(&file).ok())??;
     let (content, right) = bytes.split_last_chunk()?;
@@ -73,7 +67,7 @@ pub(super) fn write(recording: &Recording, strip: &StripNow) -> io::Result<()> {
         }
     }
     bytes.extend(sum(&bytes).to_le_bytes());
-    replace(&place(recording), &bytes)
+    replace(&recording.strip(), &bytes)
 }
 
 fn number(left: &mut &[u8]) -> Option<u64> {
@@ -165,7 +159,7 @@ mod tests {
             assert_eq!(number(picture, (240, 150)), index as u32);
         }
 
-        let file = place(&recording);
+        let file = recording.strip();
         let whole = fs::read(&file).unwrap();
         println!("{} bytes", whole.len());
         for length in (0..whole.len()).step_by(997) {
