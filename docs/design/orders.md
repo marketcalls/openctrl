@@ -34,7 +34,9 @@ This page says for each one which tests hold it, so that no release loses it aga
 | What was ordered gets made in the app | A very long text goes into the document, part by part, each part once | `a_very_long_story_gets_into_the_document_part_by_part`, `a_click_elsewhere_between_two_parts_spoils_no_long_story` |
 | What was ordered gets made in the app | The same in a document that a web page paints as a picture | open |
 | What was ordered gets made in the app | A presentation is made from start to end | open |
-| The bar can be moved | With the mouse on Windows, also to another display | open |
+| The bar can be moved | By voice to an edge, a corner or another display, and back | `what_is_about_openctrl_itself_begins_no_task`, `the_bar_goes_to_an_edge_and_opens_there_again`, `the_bar_stays_on_the_display_that_they_sent_it_to`, `the_bar_goes_back_to_where_it_was` |
+| The bar can be moved | With the mouse, and openctrl moves it itself where the system does not, as on Windows. It goes along until the button is let go, is always whole on the display with the pointer, and opens there again | `the_bar_goes_with_the_mouse_until_it_is_let_go`, `the_bar_is_let_go_also_if_nobody_heard_of_it`, `a_pull_with_the_mouse_gives_the_window_another_place`, `a_pulled_bar_stays_where_the_person_holds_it`, `a_pulled_bar_is_always_whole_on_the_display_with_the_pointer`, `the_bar_opens_again_where_the_person_pulled_it` |
+| The bar can be moved | The same tried on a real Windows, with one display and with two | open |
 | Everything can be taken back and done again | Several steps back and forward, by voice, by mouse and over MCP | open |
 | Both systems do the same | What was not tried on Windows is named | open |
 | Simple orders at once | Plain and named orders run without an AI | open |
@@ -72,6 +74,10 @@ Only where a part is there already. The other open rows have no test yet, or nob
 - **A long job has no end before its work is done:** the test that stood here is one of the benchmark, and it shows that a whole job
   is not stopped after the time of a short one. What is missing is a test in which the AI says "done" in the middle of a job.
 - **A document that a web page paints as a picture:** openctrl may see nothing of the text there, so it does not know what arrived.
+- **The bar on a real Windows:** the tests have a pretend window and a model of the displays. Nobody has pulled the bar on Windows
+  since the repair. Only such a computer can tell whether the bar hears a fast mouse that has left it, and what happens at the border
+  to a display with a much larger scale. What to try is under
+  [number 22](../audit/windows/faults.md#22-the-bar-cannot-be-pulled-with-the-mouse).
 - **Simple orders at once:** there is no decision model and no choice of four modes yet. So everything works with the AI alone today,
   and the plain orders that openctrl knows already run without one. How it gets faster is decided by a test, see
   [the plan](../plans/instant-orders.md).

@@ -147,6 +147,12 @@ fn signs_above(code: &str, name: &str) -> Vec<String> {
     here.map(above).collect()
 }
 
+/// Whether these signs stand above a test that is switched on. Those with a pretend window have a sign of their own.
+fn runs(signs: &str) -> bool {
+    let is_test = signs.contains("#[test]") || signs.contains("#[gpui::test");
+    is_test && !signs.contains("#[ignore")
+}
+
 fn all_code(folder: PathBuf, code: &mut Vec<String>) {
     for entry in fs::read_dir(folder).unwrap() {
         let path = entry.unwrap().path();
@@ -187,8 +193,10 @@ fn every_order_of_the_owner_has_the_tests_that_it_names() {
         assert!(!tests.is_empty(), "no test holds this: {row:?}");
         for test in tests {
             let signs: Vec<_> = code.iter().flat_map(|it| signs_above(it, test)).collect();
-            let runs = |signs: &String| signs.contains("#[test]") && !signs.contains("#[ignore");
-            assert!(signs.iter().any(runs), "{test} is gone or switched off");
+            assert!(
+                signs.iter().any(|it| runs(it)),
+                "{test} is gone or switched off"
+            );
             named += 1;
         }
     }

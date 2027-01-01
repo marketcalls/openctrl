@@ -895,18 +895,19 @@ impl Overlay {
             });
             let Ok(Some(window)) = window else { return };
             let panel = window.update(cx, |bar, window, _| (Panel::of(window), bar.size()));
-            let Ok((Some(panel), size)) = panel else {
-                return;
-            };
+            // Without a panel, as in tests, its place is worked out all the same.
+            let Ok((panel, size)) = panel else { return };
             let place = this.update(cx, |this, cx| {
-                this.notice_drag(&panel, cx);
+                if let Some(panel) = &panel {
+                    this.notice_drag(panel, cx);
+                }
                 let displays = panel::displays();
                 change(this, &displays, cx);
                 let place = place::fit(&displays, this.corner, size);
                 this.placed = place.origin;
                 place
             });
-            if let Ok(place) = place {
+            if let (Ok(place), Some(panel)) = (place, panel) {
                 panel.place(place);
                 panel.renew_shadow();
             }
@@ -1239,6 +1240,36 @@ mod tests {
                 "not where it was sent before"
             );
         });
+    }
+
+    /// From the hand to the place that the window gets. The pointer and the displays are those of the computer that runs this.
+    #[gpui::test]
+    fn a_pull_with_the_mouse_gives_the_window_another_place(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        desk.press(1, cx);
+        let window = desk.window(cx);
+        let as_on_windows = |bar: &mut Bar, _: &mut Window, _: &mut Context<Bar>| {
+            bar.moves_itself(|| true);
+        };
+        window.update(cx, as_on_windows).unwrap();
+        // No pointer can be there.
+        let far = point(px(-90000.0), px(-90000.0));
+        desk.overlay
+            .update(cx, |it, _| (it.corner, it.placed) = (far, far));
+        let place = |cx: &TestAppContext| {
+            let place = |it: &Overlay, _: &App| (it.corner, it.placed);
+            desk.overlay.read_with(cx, place)
+        };
+        let view = &mut VisualTestContext::from_window(window.into(), cx);
+        let (left, none) = (MouseButton::Left, Modifiers::none());
+        let edge = point(px(17.0), px(24.0));
+        view.simulate_mouse_down(edge, left, none);
+        view.run_until_parked();
+        assert_eq!(place(view), (far, far), "it is only held");
+        view.simulate_mouse_move(edge + point(px(30.0), px(0.0)), left, none);
+        view.run_until_parked();
+        let (corner, placed) = place(view);
+        assert!(corner != far && placed != far, "{corner:?} {placed:?}");
     }
 
     /// At the edge of a display the bar stops and the pointer goes on, so it need not be over the bar.
