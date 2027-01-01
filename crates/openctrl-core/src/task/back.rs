@@ -125,8 +125,12 @@ impl Run<'_, '_> {
                 self.note(AWAY.into());
                 return Ok(seen);
             }
-            if self.is_late(LONGEST) || self.until_they_rest()?.is_break() || !self.brings_back()? {
+            if self.is_late(LONGEST) {
                 return Ok(seen);
+            }
+            if self.until_they_rest()?.is_break() || !self.brings_back()? {
+                // That took a while, and whoever spoke meanwhile may mean what is in front now.
+                return look(self);
             }
         }
     }
