@@ -27,7 +27,7 @@ pub use window::LibraryWindow;
 use super::{Card, InFront, Part, SaveAs, Studio};
 use crate::{own, window_bar};
 use acts::{Act, Step};
-use gpui::{AnyWindowHandle, AppContext, Context, Entity, Subscription, Window, WindowHandle};
+use gpui::{AnyWindowHandle, App, AppContext, Context, Entity, Subscription, Window, WindowHandle};
 use openctrl_core::Wish;
 use openctrl_core::album::{Does, Find, Search, Which};
 use openctrl_core::editor::Use;
@@ -321,6 +321,12 @@ impl Studio {
             Meant::Unclear(line) => self.says(line),
             Meant::Nothing(line) => self.says(line),
         }
+    }
+
+    /// Those with the numbers that the person sees now, in their order. Nothing if the library is not open.
+    pub(super) fn cards_with_numbers(&self, cx: &App) -> Option<Vec<Card>> {
+        let library = self.library.window?.read(cx).ok()?;
+        Some(library.numbered().to_vec())
     }
 
     /// Numbers are those that the person sees now.

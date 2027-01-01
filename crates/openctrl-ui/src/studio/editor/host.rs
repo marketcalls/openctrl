@@ -303,7 +303,8 @@ impl Studio {
         .detach();
     }
 
-    /// Another picture of the library for the one on the desk. Without a number it is the newest of the others.
+    /// Another picture of the library for the one on the desk. Without a number it is the newest of the others. The number is the one on
+    /// its card, and if the library is not open, the newest has the 1.
     fn brings(
         &mut self,
         desk: &Rc<OnDesk>,
@@ -312,8 +313,9 @@ impl Studio {
         cx: &mut Context<Self>,
     ) {
         let open = desk.id();
+        let on_screen = number.and_then(|_| self.cards_with_numbers(cx));
         let find = move |library: &AsLeft| {
-            let all = library.pictures.search(&Search::default())?;
+            let all = on_screen.map_or_else(|| library.pictures.search(&Search::default()), Ok)?;
             let mut all = all.into_iter();
             let card = match number {
                 Some(number) => number.checked_sub(1).and_then(|place| all.nth(place)),

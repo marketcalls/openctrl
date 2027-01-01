@@ -121,6 +121,51 @@ fn a_picture_comes_into_another_one_as_it_was_left(cx: &mut TestAppContext) {
     );
 }
 
+/// As long as the library is open, the person reads the numbers there.
+#[gpui::test]
+fn a_number_means_the_card_that_has_it(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    for _ in 0..3 {
+        story.takes("", cx);
+    }
+    let ids: Vec<Id> = {
+        let mut cards = story.pictures().cards.lock().unwrap();
+        for card in [1, 3] {
+            cards[card].own_words.push("tax".into());
+        }
+        cards.iter().map(|card| card.id.clone()).collect()
+    };
+    let adds = |number: usize, cx: &mut TestAppContext| {
+        let comes_to_front =
+            |_: &mut PhotoWindow, window: &mut Window, _: &mut Context<_>| window.activate_window();
+        Story::window(cx).update(cx, comes_to_front).unwrap();
+        story.did();
+        let says = story.hears(&format!("add picture {number}"), cx);
+        let did = story.did();
+        let which = ids
+            .iter()
+            .position(|id| did.contains(&format!("finished {id}")));
+        (which, says)
+    };
+    assert_eq!(adds(2, cx), (Some(1), String::new()));
+    let tax = Search {
+        words: vec!["tax".into()],
+        ..Search::default()
+    };
+    story.finds(Does::Show(tax), cx);
+    assert_eq!(adds(2, cx), (Some(3), String::new()));
+    let (which, says) = adds(3, cx);
+    assert!(
+        which.is_none() && says.contains("no such picture"),
+        "{says}"
+    );
+    let close =
+        |_: &mut LibraryWindow, window: &mut Window, _: &mut Context<_>| window.remove_window();
+    Story::library(cx).unwrap().update(cx, close).unwrap();
+    cx.run_until_parked();
+    assert_eq!(adds(3, cx), (Some(2), String::new()));
+}
+
 /// Whoever looks for pictures sees them as they are now.
 #[gpui::test]
 fn the_library_shows_at_once_what_was_done_in_the_editor(cx: &mut TestAppContext) {
