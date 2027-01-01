@@ -233,7 +233,6 @@ impl Dice {
         if self.next(3) == 0 {
             does(editor, Order::Take(self.tool()));
         }
-        editor.choose_area_by(self.one(&[AreaBy::Form, AreaBy::Corners, AreaBy::Hand]));
         let grips: Vec<Point> = editor
             .frames()
             .iter()

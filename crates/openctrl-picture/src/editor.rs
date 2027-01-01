@@ -43,7 +43,6 @@ use tiny_skia::Pixmap;
 
 pub use list::{Listed, beside as beside_step, step as step_sign};
 pub use look::{fits as tool_has, main_color};
-pub use mouse::AreaBy;
 pub use own::{FIRST_SET, OwnStyle, read_styles, write_styles};
 pub(crate) use room::is_in;
 pub(crate) use shape::{Ruler, around_all, box_of, corners, moved, turned};
@@ -68,9 +67,6 @@ pub struct Editor {
     /// What the person said to questions about the sentence at hand.
     answers: Vec<(Asked, usize)>,
     hand: Hand,
-    area_by: AreaBy,
-    /// Those that were clicked with `AreaBy::Corners` until the line is closed.
-    corners_so_far: Vec<Point>,
     own: OwnStyles,
     /// Of the person, by name, for watermarks.
     pictures: Vec<(String, SharedPicture)>,
@@ -213,8 +209,6 @@ impl Editor {
             question: None,
             answers: Vec::new(),
             hand: Hand::Free,
-            area_by: AreaBy::Form,
-            corners_so_far: Vec::new(),
             own: OwnStyles::default(),
             pictures: Vec::new(),
             grid: false,
@@ -469,7 +463,6 @@ impl Editor {
     fn take(&mut self, tool: Tool) -> String {
         self.keeps_tool = tool == self.tool && !matches!(tool, Tool::Move | Tool::MyStyles);
         self.tool = tool;
-        self.corners_so_far.clear();
         // A style of the person is for the marks that are chosen.
         if !matches!(tool, Tool::Move | Tool::MyStyles) {
             self.now.chosen.clear();

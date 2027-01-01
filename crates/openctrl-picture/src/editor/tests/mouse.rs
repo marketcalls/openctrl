@@ -516,28 +516,6 @@ fn a_part_is_chosen_cut_or_erased() {
 }
 
 #[test]
-fn a_part_by_corners_and_by_hand() {
-    let mut editor = page(1.0);
-    take(&mut editor, Tool::Area);
-    editor.choose_area_by(AreaBy::Corners);
-    for (x, y) in [(100.0, 100.0), (200.0, 100.0), (150.0, 200.0)] {
-        assert_eq!(click(&mut editor, x, y), None);
-    }
-    assert_eq!(editor.chosen_part()[0].len(), 3);
-    click(&mut editor, 102.0, 101.0);
-    assert!(editor.now.part.is_some());
-    editor.choose_area_by(AreaBy::Hand);
-    let around = [
-        (300.0, 300.0),
-        (400.0, 300.0),
-        (380.0, 380.0),
-        (310.0, 390.0),
-    ];
-    pull(&mut editor, &around, false);
-    assert_eq!(editor.chosen_part()[0].len(), 4);
-}
-
-#[test]
 fn a_marker_by_hand_keeps_to_the_line_of_text() {
     let words = (0..4).map(|at| {
         thing(
