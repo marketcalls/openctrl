@@ -64,6 +64,7 @@ pub enum EffectSetting {
     Dark(Amount),
     Edge(EdgeForm),
     Sides(Sides),
+    /// Of edges and of a watermark in points, and of a page curl from 0 to 100.
     Size(Amount),
     Date(bool),
     App(bool),
@@ -89,6 +90,7 @@ pub enum EffectSetting {
     /// What a spotlight is on, or where a color is replaced.
     At(At),
     Round(bool),
+    /// How many times as big: 1.5 is one and a half times.
     Bigger(Amount),
     /// From 0 to 100.
     SeeThrough(Amount),
@@ -100,12 +102,26 @@ pub enum EffectSetting {
     Corners(Amount),
 }
 
+/// Of the edges of a picture, and of both sides of a strip that was cut out. Nothing for a straight one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EdgeForm {
     #[default]
     Torn,
     Waves,
     Fade,
+    Zigzag,
+    /// Half circles side by side.
+    Round,
+}
+
+impl EdgeForm {
+    pub const ALL: [EdgeForm; 5] = [
+        EdgeForm::Torn,
+        EdgeForm::Waves,
+        EdgeForm::Fade,
+        EdgeForm::Zigzag,
+        EdgeForm::Round,
+    ];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]

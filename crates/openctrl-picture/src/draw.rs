@@ -27,6 +27,7 @@ mod trace;
 mod under;
 mod whole;
 
+use crate::pixels::resized;
 use crate::sheet::Sheet;
 use ground::Ground;
 use layer::Region;
@@ -55,6 +56,8 @@ pub struct Layout {
     pub height: f32,
     /// Where the top left corner of the sheet is.
     pub sheet: Point,
+    /// What `to_sheet` and `from_sheet` need, which also work with a slant.
+    slanted: whole::Slanted,
 }
 
 impl Painter {
@@ -121,12 +124,6 @@ impl Painter {
 /// So many times as big. Never without any pixel.
 fn scaled(picture: &Pixmap, zoom: f32) -> Pixmap {
     let side = |pixels: u32| ((pixels as f32 * zoom).round() as u32).max(1);
-    let (width, height) = (side(picture.width()), side(picture.height()));
-    let area = Area {
-        x: 0.0,
-        y: 0.0,
-        width: width as f32,
-        height: height as f32,
-    };
-    fit::part(picture, area, Region::new(width, height)).unwrap_or_else(|| picture.clone())
+    let new = resized(picture, side(picture.width()), side(picture.height()));
+    new.unwrap_or_else(|| picture.clone())
 }
