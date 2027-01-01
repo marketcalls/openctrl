@@ -178,7 +178,7 @@ pub(super) fn whose(said: Said, besides: Option<Besides>) -> For {
     let own = during(rest).map(|what| (what, rest));
     let found = own.or_else(|| in_translation(said, is_called));
     match found {
-        Some((what, text)) if besides.is_none_or(|it| counts_beside(what, text, is_called, it)) => {
+        Some((what, text)) if besides.is_none_or(|it| counts_beside(what, is_called, it)) => {
             let is_all = what == During::Stop && short(text) == Some(Short::Stop);
             For::Recording { what, is_all }
         }
@@ -207,23 +207,22 @@ fn in_translation(said: Said, is_called: bool) -> Option<(During, &str)> {
 }
 
 /// Whether this counts although somebody else may have said it. What was recorded is kept after "stop", and a pause ends with one word.
-/// But a film may not end a pause, because then it would record what the person does not want in the video, and it may throw nothing
-/// away.
-fn counts_beside(what: During, words: &str, is_called: bool, besides: Besides) -> bool {
+/// But a film may not end a pause, however it says so: the microphone, the camera and the screen would record again without the person.
+/// Nor may it throw anything away. Both need the name of openctrl.
+fn counts_beside(what: During, is_called: bool, besides: Besides) -> bool {
     match (besides, what) {
         (_, During::Stop) => true,
         (Besides::Call, _) => false,
         (Besides::Plays | Besides::Own, During::Pause | During::Mark) => true,
-        (Besides::Plays | Besides::Own, During::GoOn) => is_called || names_the_recording(words),
-        (Besides::Plays | Besides::Own, During::ThrowAway) => is_called,
+        (Besides::Plays | Besides::Own, During::GoOn | During::ThrowAway) => is_called,
     }
 }
 
 /// "Stop recording", "pause the recording". One without the voice of the person hears these beside sound, too. "Stop the video" is about
 /// the one that plays.
-pub fn about_the_recording(words: &str) -> Option<During> {
+pub fn about_the_recording(words: &str, is_called: bool) -> Option<During> {
     let what = during(words).filter(|_| names_the_recording(words))?;
-    counts_beside(what, words, false, Besides::Plays).then_some(what)
+    counts_beside(what, is_called, Besides::Plays).then_some(what)
 }
 
 fn names_the_recording(words: &str) -> bool {
@@ -391,14 +390,22 @@ mod tests {
             "stop",
             "wait",
             "remember this place",
-            "go on recording",
             "openctrl, go on",
+            "openctrl, go on recording",
             "openctrl, throw it away",
         ] {
             assert!(counts(words, Besides::Plays), "{words}");
         }
-        for words in ["go on", "throw it away", "delete the recording"] {
+        // A video about recording says these as well, and then the microphone and the screen would be recorded again.
+        for words in [
+            "go on",
+            "go on recording",
+            "resume recording",
+            "throw it away",
+            "delete the recording",
+        ] {
             assert!(!counts(words, Besides::Plays), "{words}");
+            assert!(!counts(words, Besides::Own), "{words}");
         }
         assert!(counts("stop", Besides::Call) && counts("stop recording", Besides::Call));
         for words in ["wait", "go on recording", "openctrl, throw it away"] {
@@ -408,17 +415,21 @@ mod tests {
 
     #[test]
     fn words_that_name_the_recording_mean_only_that() {
-        assert_eq!(about_the_recording("stop recording"), Some(During::Stop));
-        let pause = about_the_recording("Pause the recording.");
+        let stop = about_the_recording("stop recording", false);
+        assert_eq!(stop, Some(During::Stop));
+        let pause = about_the_recording("Pause the recording.", false);
         assert_eq!(pause, Some(During::Pause));
+        let go_on = about_the_recording("resume recording", true);
+        assert_eq!(go_on, Some(During::GoOn), "they said the name");
         for words in [
             "stop",
             "pause",
             "go on",
+            "resume recording",
             "delete the recording",
             "stop the video",
         ] {
-            assert_eq!(about_the_recording(words), None, "{words}");
+            assert_eq!(about_the_recording(words, false), None, "{words}");
         }
     }
 

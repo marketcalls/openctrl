@@ -658,7 +658,8 @@ impl Sentence {
             self.is_for_player(self.wish(), true, show);
             return Some(Caught::Words);
         }
-        Some(match besides.counts(&self.wish()).or(not_done) {
+        let counts = besides.counts(&self.wish(), self.is_called());
+        Some(match counts.or(not_done) {
             Some(aside) => {
                 show(Moment::Aside(aside));
                 Caught::Words

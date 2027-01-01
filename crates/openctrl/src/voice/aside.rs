@@ -38,11 +38,11 @@ impl Besides {
         if self == Besides::Call { self } else { other }
     }
 
-    /// What of it counts.
-    pub fn counts(self, wish: &Wish) -> Option<Aside> {
+    /// What of it counts. Some of it only if they said the name of openctrl before it.
+    pub fn counts(self, wish: &Wish, is_called: bool) -> Option<Aside> {
         match self {
-            Besides::Own | Besides::Plays => read(wish),
-            Besides::Call => read(wish)
+            Besides::Own | Besides::Plays => read(wish, is_called),
+            Besides::Call => read(wish, is_called)
                 .filter(|aside| matches!(aside, Aside::Stop | Aside::Recording(During::Stop))),
         }
     }
@@ -92,8 +92,8 @@ impl Around {
 }
 
 /// Nothing if anything else was said, or anything more.
-fn read(wish: &Wish) -> Option<Aside> {
-    if let Some(what) = about_the_recording(wish.in_english()) {
+fn read(wish: &Wish, is_called: bool) -> Option<Aside> {
+    if let Some(what) = about_the_recording(wish.in_english(), is_called) {
         return Some(Aside::Recording(what));
     }
     let sound = sound(wish);
@@ -181,7 +181,7 @@ mod tests {
     use super::*;
 
     fn said(words: &str) -> Option<Aside> {
-        read(&Wish::spoken(words, None))
+        read(&Wish::spoken(words, None), false)
     }
 
     #[test]
@@ -228,8 +228,12 @@ mod tests {
         assert!(said("Stop recording.") == stop && said("end the recording") == stop);
         assert!(said("pause the recording") == Some(Aside::Recording(During::Pause)));
         assert!(said("delete the recording").is_none());
+        // A video may not end a pause.
+        assert!(said("resume recording").is_none());
+        let called = read(&Wish::spoken("resume recording", None), true);
+        assert!(called == Some(Aside::Recording(During::GoOn)));
         assert!(said("stop the video") == Some(Aside::Sound("play or pause the music")));
-        let in_a_call = |words| Besides::Call.counts(&Wish::spoken(words, None));
+        let in_a_call = |words| Besides::Call.counts(&Wish::spoken(words, None), false);
         assert!(in_a_call("stop recording") == stop);
         assert!(in_a_call("pause the recording").is_none());
     }
@@ -275,7 +279,7 @@ mod tests {
         ] {
             assert!(said(words) == play, "{words}");
             let wish = Wish::spoken(words, Some("Stop the music."));
-            assert!(read(&wish) == play, "{words}");
+            assert!(read(&wish, false) == play, "{words}");
         }
         assert!(
             said("Pause it.") == Some(Aside::Pause),
@@ -338,7 +342,7 @@ mod tests {
     fn a_yes_counts_only_with_a_number_as_the_question_shows_it() {
         for words in ["Yes 47.", "yes forty seven", "Yes, 4 7", "yeah 47"] {
             let wish = Wish::spoken(words, None);
-            assert!(read(&wish) == Some(Aside::Yes(wish)), "{words}");
+            assert!(read(&wish, false) == Some(Aside::Yes(wish)), "{words}");
         }
         // "Let “…” go on?" The question decides then whether that is an answer to it.
         for words in [
@@ -348,7 +352,7 @@ mod tests {
             "जारी रखो 47",
         ] {
             let wish = Wish::spoken(words, None);
-            assert!(read(&wish) == Some(Aside::Yes(wish)), "{words}");
+            assert!(read(&wish, false) == Some(Aside::Yes(wish)), "{words}");
         }
         for words in [
             "47",
@@ -368,7 +372,7 @@ mod tests {
     /// If a service listens, it says what the words mean.
     #[test]
     fn the_words_count_in_a_language_that_was_translated() {
-        let said = |words, english| read(&Wish::spoken(words, Some(english)));
+        let said = |words, english| read(&Wish::spoken(words, Some(english)), false);
         assert!(said("ಜೋರಾಗಿ", "Louder.") == Some(Aside::Sound("turn up the volume")));
         assert!(said("அடுத்தது", "Next.") == Some(Aside::Sound("next song")));
         assert!(said("ଅଟକାଅ", "Stop.") == Some(Aside::Stop));
