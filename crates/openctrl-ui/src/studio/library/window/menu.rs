@@ -2,7 +2,7 @@
 
 use super::LibraryWindow;
 use crate::studio::library::acts::Act;
-use crate::studio::{Card, SaveAs};
+use crate::studio::{Card, SaveAs, SaveFilm};
 use crate::text_input::{TextEvent, TextInput};
 use gpui::{
     AppContext, BoxShadow, Context, Entity, InteractiveElement, IntoElement, ParentElement, Pixels,
@@ -10,6 +10,7 @@ use gpui::{
     prelude::FluentBuilder, px, rgba,
 };
 use openctrl_core::album::Kind;
+use openctrl_core::film::Format;
 
 /// More own words than that do not fit, and the rest can be taken off by voice.
 const MOST_WORDS: usize = 6;
@@ -31,12 +32,17 @@ struct Item {
 }
 
 fn items(cards: &[Card]) -> Vec<Item> {
-    let are_pictures = cards.iter().all(|card| card.kind == Kind::Picture);
+    let all = |kind| cards.iter().all(|card| card.kind == kind);
+    let (are_pictures, are_videos) = (all(Kind::Picture), all(Kind::Video));
     let item = |name: &str, act: Act| {
         let fits = match act {
             Act::Open | Act::Delete | Act::Add(_) | Act::TakeOff(_) => true,
             Act::ShowFile => cards.iter().all(|card| card.is_saved),
-            _ => are_pictures,
+            Act::SaveFilm(_) => are_videos,
+            Act::Print | Act::ForgetOriginal => are_pictures,
+            Act::Copy | Act::CopyWords | Act::Insert | Act::Send(_) | Act::Save(_) => {
+                are_pictures || are_videos
+            }
         };
         let fits = fits && (cards.len() == 1 || act.takes_several());
         let item = || Item {
@@ -66,6 +72,7 @@ fn items(cards: &[Card]) -> Vec<Item> {
         item("Insert", Act::Insert),
         item("Print", Act::Print),
         item("Save", Act::Save(SaveAs::default())),
+        item("Save as a GIF", Act::SaveFilm(as_gif())),
         item("Show in folder", Act::ShowFile),
         Some(add),
     ];
@@ -74,6 +81,13 @@ fn items(cards: &[Card]) -> Vec<Item> {
         .chain(take_off)
         .chain(item("Delete", Act::Delete))
         .collect()
+}
+
+fn as_gif() -> SaveFilm {
+    SaveFilm {
+        format: Format::Gif,
+        ..SaveFilm::default()
+    }
 }
 
 impl LibraryWindow {

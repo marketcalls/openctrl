@@ -1,11 +1,12 @@
 //! What people say to the library while it is in front. What is about the pictures, `album::read` understands. Here is what is
 //! about the window, and what is short because the library can be seen: "delete" alone, "next page", "two".
 
-use crate::studio::SaveAs;
 use crate::studio::sending::Sending;
+use crate::studio::{SaveAs, SaveFilm};
 use openctrl_core::action::Direction;
 use openctrl_core::album::{self, Does, Search, Which};
 use openctrl_core::editor::{self, Order, Seen, Use};
+use openctrl_core::film;
 use openctrl_core::indian::library;
 use openctrl_core::local::{self, Local};
 use openctrl_core::spoken::plain_words;
@@ -22,6 +23,8 @@ pub enum Said {
     LetGo,
     Turn(Turn),
     Save(Which, SaveAs),
+    /// In a way that only a video knows: "as a GIF".
+    SaveFilm(Which, SaveFilm),
     /// To somebody, or into the app that was used before if nobody is named.
     Send(Option<Wish>, Which),
     /// What the library did last: "undo", "bring it back".
@@ -225,9 +228,21 @@ fn says_which(which: &Which) -> bool {
     }
 }
 
-/// "Number 2 as invoice", "it as a PDF". The editor knows how somebody says the name and the kind of a file.
+/// "Number 2 as invoice", "it as a PDF". The editor knows how somebody says the name and the kind of a file, and the window for cutting
+/// what there is only for videos.
 fn saves(words: &str) -> Option<Said> {
     let all: Vec<_> = words.split_whitespace().collect();
+    let which = |at: usize| match all[..at].join(" ") {
+        none if none.is_empty() => Some(Which::It),
+        some => named(&some),
+    };
+    let as_film = (0..all.len()).find_map(|at| {
+        let how = saves_film(&format!("save it {}", all[at..].join(" ")))?;
+        Some(Said::SaveFilm(which(at)?, how))
+    });
+    if as_film.is_some() {
+        return as_film;
+    }
     let ends = (0..all.len()).find_map(|at| {
         let how = format!("save it {}", all[at..].join(" "));
         let editor::Said::Orders(orders) = editor::understand(&how, &Seen::default()) else {
@@ -244,13 +259,25 @@ fn saves(words: &str) -> Option<Said> {
             },
             _ => return None,
         };
-        let which = match all[..at].join(" ") {
-            none if none.is_empty() => Which::It,
-            some => named(&some)?,
-        };
-        Some(Said::Save(which, how))
+        Some(Said::Save(which(at)?, how))
     });
     ends.or_else(|| named(words).map(|which| Said::Save(which, SaveAs::default())))
+}
+
+/// Nothing if a picture could be saved like that as well.
+fn saves_film(words: &str) -> Option<SaveFilm> {
+    let film::Said::Orders(orders) = film::understand(words, &film::Seen::default()) else {
+        return None;
+    };
+    let (name, format, size) = match orders.as_slice() {
+        [film::Order::Use(film::Use::Save(format, size))] => (None, *format, *size),
+        [film::Order::Use(film::Use::SaveAs(name, format, size))] => {
+            (Some(name.clone()), *format, *size)
+        }
+        _ => return None,
+    };
+    let is_usual = (format, size) == Default::default();
+    (!is_usual).then_some(SaveFilm { name, format, size })
 }
 
 #[cfg(test)]
@@ -363,6 +390,26 @@ mod tests {
             (search.words, how.name),
             (vec!["giraffe".into()], Some("holiday".into()))
         );
+    }
+
+    #[test]
+    fn a_video_can_be_saved_in_its_own_ways() {
+        let gif = |name: Option<&str>| SaveFilm {
+            name: name.map(str::to_owned),
+            format: film::Format::Gif,
+            size: film::Size::Usual,
+        };
+        for (text, which, how) in [
+            ("save it as a GIF", Which::It, gif(None)),
+            ("save number 2 as a moving GIF", two(), gif(None)),
+            (
+                "save number 2 as my lesson as a GIF",
+                two(),
+                gif(Some("my lesson")),
+            ),
+        ] {
+            assert_eq!(said(text), Some(Said::SaveFilm(which, how)), "{text}");
+        }
     }
 
     #[test]

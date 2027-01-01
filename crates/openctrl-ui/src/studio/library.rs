@@ -19,6 +19,7 @@ mod said;
 mod shown;
 #[cfg(test)]
 mod tests;
+mod videos;
 mod wanted;
 mod window;
 mod words;
@@ -137,6 +138,7 @@ impl Studio {
                 self.in_library(cx, |library, window, cx| library.turns(turn, window, cx));
             }
             Said::Save(which, how) => self.acts(Act::Save(how), which, cx),
+            Said::SaveFilm(which, how) => self.acts(Act::SaveFilm(how), which, cx),
             Said::Send(to, which) => self.acts(to.map_or(Act::Insert, Act::Send), which, cx),
             Said::UndoThat if self.engine_was_last() => return false,
             Said::Undo | Said::UndoThat => self.undoes_last(cx),
@@ -148,7 +150,9 @@ impl Studio {
 
     /// Another part may have done something after the library, such as closing the editor.
     fn undoes_last(&mut self, cx: &mut Context<Self>) {
-        let other = self.offered.filter(|(part, _)| *part != Part::Library);
+        // A file that is being made has only "Stop", and nobody means that.
+        let is_other = |part: Part| !matches!(part, Part::Library | Part::Saving);
+        let other = self.offered.filter(|(part, _)| is_other(*part));
         if other.is_some_and(|(_, since)| bar::is_still_meant(&since)) {
             self.press(Action::Undo, cx);
         } else if !self.undoes(cx) {

@@ -1,13 +1,14 @@
 //! What can be done with pictures without opening them, and how it is taken back.
 
-use crate::studio::{AsLeft, Back, Card, Finished, Part, Pictures, SaveAs, Studio, Told};
+use super::videos::ONLY_VIDEOS;
+use crate::studio::{AsLeft, Back, Card, Finished, Part, Pictures, SaveAs, SaveFilm, Studio, Told};
 use gpui::Context;
 use openctrl_core::Wish;
 use openctrl_core::album::{Id, Kind};
 use openctrl_core::editor::Use;
 
 const UNDO: &str = "Undo";
-const NO_WORDS: &str = "There are no words in this picture";
+const NO_WORDS: &str = "There are no words in it";
 const HERE: &str = "Here it is";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -20,6 +21,8 @@ pub enum Act {
     Send(Wish),
     Print,
     Save(SaveAs),
+    /// In a way that only a video knows, such as a moving GIF.
+    SaveFilm(SaveFilm),
     ShowFile,
     /// Nobody can take it back, so it is only done with one at a time.
     ForgetOriginal,
@@ -48,7 +51,10 @@ impl Act {
     /// The clipboard holds only one picture, and the editor shows only one.
     pub fn takes_several(&self) -> bool {
         use Act::*;
-        matches!(self, Print | Save(_) | Add(_) | TakeOff(_) | Delete)
+        matches!(
+            self,
+            Print | Save(_) | SaveFilm(_) | Add(_) | TakeOff(_) | Delete
+        )
     }
 
     /// Above the reason why it did not work.
@@ -59,7 +65,7 @@ impl Act {
             Act::Insert => "I could not insert it",
             Act::Send(_) => "I could not send it",
             Act::Print => "I could not print it",
-            Act::Save(_) => "I could not save it",
+            Act::Save(_) | Act::SaveFilm(_) => "I could not save it",
             Act::ShowFile => "I could not show its file",
             Act::ForgetOriginal => "I could not forget its original",
             Act::Add(_) | Act::TakeOff(_) => "I could not change its words",
@@ -104,15 +110,16 @@ impl Studio {
         cards: Vec<Card>,
         cx: &mut Context<Self>,
     ) {
+        let cards = self.does_with_videos(&act, cards, cx);
         let ids: Vec<Id> = cards.iter().map(|card| card.id.clone()).collect();
         let Some(first) = ids.first().cloned() else {
             return;
         };
         match act.clone() {
-            Act::Open if cards[0].kind == Kind::Video => self.cuts(first, cx),
             Act::Open => self.opens_kept(first, cx),
             Act::Insert | Act::Send(_) => self.hands_over(act, first, cx),
             Act::ForgetOriginal => self.forgets_original(first, cx),
+            Act::SaveFilm(_) => self.says(ONLY_VIDEOS),
             Act::CopyWords => self.library_tells(
                 act,
                 move |library| match library.words(&first)?.as_str() {
