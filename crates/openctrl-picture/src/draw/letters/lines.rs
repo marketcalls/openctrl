@@ -1,0 +1,324 @@
+//! Sets words in lines.
+
+use super::Words;
+use super::fonts::{Fonts, Strength};
+use super::signs::Sign;
+use crate::draw::part;
+use crate::mark::Style;
+use cosmic_text::fontdb::ID;
+use cosmic_text::{
+    Attrs, AttrsList, BufferLine, Ellipsize, Family, Hinting, LayoutGlyph, LineEnding, Shaping,
+    Wrap,
+};
+use openctrl_core::editor::Align;
+use std::ops::Range;
+use tiny_skia::{Path, PathBuilder, Rect, Transform};
+
+/// Bold letters that the font does not have get a line around them, of this part of their size.
+const BOLDER: f32 = 0.035;
+const TAB: u16 = 4;
+/// Stands behind a sign that is meant as an emoji.
+const COLORED: char = '\u{fe0f}';
+
+/// What was asked for, in points. Every number in it is sound.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Wish {
+    words: String,
+    font: Option<String>,
+    size: f32,
+    line_space: f32,
+    bold: bool,
+    italic: bool,
+    underlined: bool,
+    align: Align,
+    width: Option<f32>,
+}
+
+/// One line with its letters, and where it begins and ends without the blanks around it.
+struct Line {
+    letters: Vec<LayoutGlyph>,
+    left: f32,
+    right: f32,
+    /// More room for signs that go higher or lower than those of the chosen font.
+    more_above: f32,
+    more_below: f32,
+}
+
+/// Collects what is drawn.
+#[derive(Default)]
+struct Outlines {
+    plain: PathBuilder,
+    bolder: PathBuilder,
+    underline: PathBuilder,
+}
+
+impl Wish {
+    pub fn new(words: &str, style: &Style, width: Option<f32>) -> Wish {
+        let size = part::size(style.size, 1.0, 4000.0);
+        Wish {
+            words: clean(words),
+            font: style.font.clone(),
+            size,
+            line_space: part::size(style.line_space, 0.5, 10.0),
+            bold: style.bold,
+            italic: style.italic,
+            underlined: style.underlined,
+            align: style.align,
+            // Narrower than a letter is a line for each of them.
+            width: width
+                .filter(|width| !width.is_nan())
+                .map(|width| width.clamp(size / 2.0, 1e6)),
+        }
+    }
+}
+
+/// Without what cannot be seen and would only show as a box.
+fn clean(words: &str) -> String {
+    let words = words.replace("\r\n", "\n");
+    let new_line = |letter| {
+        matches!(
+            letter,
+            '\r' | '\u{b}' | '\u{c}' | '\u{85}' | '\u{2028}' | '\u{2029}'
+        )
+    };
+    words
+        .chars()
+        .map(|letter| if new_line(letter) { '\n' } else { letter })
+        .filter(|letter| !letter.is_control() || matches!(letter, '\n' | '\t'))
+        .collect()
+}
+
+impl Fonts {
+    pub(super) fn set(&mut self, wish: &Wish) -> Words {
+        let Some(family) = self.family(wish.font.as_deref()) else {
+            return guessed(wish);
+        };
+        let strength = self.strength(&family, wish.bold);
+        let (up, down) = self.height(&family, strength);
+        let (up, down) = (up * wish.size, down * wish.size);
+        let lines: Vec<Line> = wish
+            .words
+            .split('\n')
+            .flat_map(|words| self.lines(words, wish, &family, strength, (up, down)))
+            .collect();
+
+        let longest = lines.iter().map(|line| line.right - line.left);
+        let longest = longest.fold(0.0, f32::max);
+        // A letter that is wider than the width still counts as a whole.
+        let width = wish.width.map_or(longest, |width| width.max(longest));
+        let space = wish.size * wish.line_space;
+        let mut words = Words {
+            width,
+            made_bold: wish.size * BOLDER,
+            ..Words::default()
+        };
+        let mut outlines = Outlines::default();
+        let mut top = 0.0;
+        for line in lines {
+            let free = width - (line.right - line.left);
+            let x = match wish.align {
+                Align::Left => 0.0,
+                Align::Center => free / 2.0,
+                Align::Right => free,
+            } - line.left;
+            let y = top + line.more_above + (space - up - down) / 2.0 + up;
+            for letter in &line.letters {
+                self.put(letter, (x, y), &mut outlines, &mut words);
+            }
+            if wish.underlined && line.right > line.left {
+                outlines.underline(x + line.left, x + line.right, y, wish);
+            }
+            top += line.more_above + space + line.more_below;
+        }
+        words.height = top;
+        words.outline = outlines.plain.finish();
+        words.bolder = outlines.bolder.finish();
+        words.underline = outlines.underline.finish();
+        words
+    }
+
+    fn lines(
+        &mut self,
+        words: &str,
+        wish: &Wish,
+        family: &str,
+        strength: Strength,
+        (up, down): (f32, f32),
+    ) -> Vec<Line> {
+        let attributes = attributes(family, strength, wish);
+        let mut list = AttrsList::new(&attributes);
+        for (range, family, strength) in self.others(words, wish, family) {
+            list.add_span(range, &self::attributes(&family, strength, wish));
+        }
+        if let Some(family) = self.emoji.clone().filter(|_| words.contains(COLORED)) {
+            let strength = self.strength(&family, false);
+            for range in colored(words) {
+                list.add_span(range, &self::attributes(&family, strength, wish));
+            }
+        }
+        let mut paragraph = BufferLine::new(words, LineEnding::None, list, Shaping::Advanced);
+        let lines = paragraph.layout(
+            &mut self.system,
+            wish.size,
+            wish.width,
+            Wrap::WordOrGlyph,
+            Ellipsize::None,
+            None,
+            TAB,
+            Hinting::Disabled,
+        );
+        let blank = |letter: &LayoutGlyph| {
+            let letters = words.get(letter.start..letter.end);
+            letters.is_none_or(|letters| letters.trim().is_empty())
+        };
+        let line = |line: &cosmic_text::LayoutLine| {
+            let seen = || line.glyphs.iter().filter(|letter| !blank(letter));
+            let left = seen().map(|letter| letter.x).fold(f32::INFINITY, f32::min);
+            let right = seen().map(|letter| letter.x + letter.w);
+            let right = right.fold(f32::NEG_INFINITY, f32::max);
+            let found = left <= right;
+            Line {
+                letters: line.glyphs.clone(),
+                left: if found { left } else { 0.0 },
+                right: if found { right } else { 0.0 },
+                more_above: (line.max_ascent - up).clamp(0.0, wish.size),
+                more_below: (line.max_descent - down).clamp(0.0, wish.size),
+            }
+        };
+        lines.iter().map(line).collect()
+    }
+
+    /// Which letters come from another font, because this one does not have them, and how strong they have to be asked for. Without
+    /// this, a font without bold letters is not found at all for them, and every font of the computer is tried.
+    fn others(
+        &mut self,
+        words: &str,
+        wish: &Wish,
+        family: &str,
+    ) -> Vec<(Range<usize>, String, Strength)> {
+        if !wish.bold || words.is_ascii() {
+            return Vec::new();
+        }
+        let usual = self.strength(family, false);
+        let list = AttrsList::new(&attributes(family, usual, wish));
+        let mut paragraph = BufferLine::new(words, LineEnding::None, list, Shaping::Advanced);
+        let shape = paragraph.shape(&mut self.system, TAB);
+        let words = shape.spans.iter().flat_map(|span| &span.words);
+        let letters = words.flat_map(|word| &word.glyphs);
+        let mut ranges: Vec<(Range<usize>, ID)> = letters
+            .map(|letter| (letter.start..letter.end, letter.font_id))
+            .collect();
+        ranges.sort_by_key(|(range, _)| range.start);
+        let mut others: Vec<(Range<usize>, ID)> = Vec::new();
+        for (range, id) in ranges {
+            match others.last_mut() {
+                // Letters that hang together must not be torn apart.
+                Some((last, same)) if *same == id && range.start <= last.end => {
+                    last.end = last.end.max(range.end);
+                }
+                _ => others.push((range, id)),
+            }
+        }
+        let mut found = Vec::new();
+        for (range, id) in others {
+            if let Some(name) = self.name_of(id, family) {
+                let strength = self.strength(&name, true);
+                found.push((range, name, strength));
+            }
+        }
+        found
+    }
+
+    fn put(
+        &mut self,
+        letter: &LayoutGlyph,
+        (x, y): (f32, f32),
+        outlines: &mut Outlines,
+        words: &mut Words,
+    ) {
+        let size = letter.font_size;
+        let x = x + letter.x + size * letter.x_offset;
+        let y = y + letter.y - size * letter.y_offset;
+        match self.signs.of(&mut self.system, letter) {
+            Sign::Outline(path) => {
+                let place = Transform::from_row(size, 0.0, 0.0, size, x, y);
+                let to = if letter.metadata == 1 {
+                    &mut outlines.bolder
+                } else {
+                    &mut outlines.plain
+                };
+                if let Some(path) = Path::clone(&path).transform(place) {
+                    to.push_path(&path);
+                }
+            }
+            Sign::Colored(sign) => {
+                let place = Transform::from_row(size, 0.0, 0.0, size, x, y);
+                let area = part::moved(sign.area, place);
+                words.colored.push(super::ColoredSign { area, ..sign });
+            }
+            Sign::Nothing => {}
+        }
+    }
+}
+
+impl Outlines {
+    fn underline(&mut self, from: f32, to: f32, line: f32, wish: &Wish) {
+        let thick = wish.size * if wish.bold { 0.085 } else { 0.06 };
+        let top = line + wish.size * 0.11;
+        if let Some(rect) = Rect::from_xywh(from, top, to - from, thick) {
+            self.underline.push_rect(rect);
+        }
+    }
+}
+
+fn attributes<'a>(family: &'a str, strength: Strength, wish: &Wish) -> Attrs<'a> {
+    let style = if wish.italic {
+        cosmic_text::Style::Italic
+    } else {
+        cosmic_text::Style::Normal
+    };
+    Attrs::new()
+        .family(Family::Name(family))
+        .weight(strength.weight)
+        .style(style)
+        .metadata(usize::from(strength.made))
+}
+
+/// The signs that the writer wants as an emoji, such as a red heart. Many fonts have them in black, too, and would come first.
+fn colored(words: &str) -> Vec<Range<usize>> {
+    let letters: Vec<(usize, char)> = words.char_indices().collect();
+    let end = |at: usize| letters.get(at).map_or(words.len(), |(place, _)| *place);
+    let mut ranges: Vec<Range<usize>> = Vec::new();
+    for at in 1..letters.len() {
+        if letters[at].1 != COLORED {
+            continue;
+        }
+        let begin = letters[at - 1].0;
+        let mut next = at + 1;
+        while let Some(&(_, letter)) = letters.get(next) {
+            match letter {
+                // Joins it with the next one to one sign.
+                '\u{200d}' => next += 2,
+                // A frame around a number, and the colors of a skin.
+                '\u{20e3}' | COLORED | '\u{1f3fb}'..='\u{1f3ff}' => next += 1,
+                _ => break,
+            }
+        }
+        match ranges.last_mut() {
+            Some(last) if begin < last.end => last.end = last.end.max(end(next)),
+            _ => ranges.push(begin..end(next)),
+        }
+    }
+    ranges
+}
+
+/// On a computer without any font nothing can be drawn, but a place for the words is still kept.
+fn guessed(wish: &Wish) -> Words {
+    let lines = || wish.words.split('\n').map(|line| line.chars().count());
+    let longest = lines().max().unwrap_or(0) as f32 * wish.size * 0.55;
+    Words {
+        width: wish.width.map_or(longest, |width| width.max(longest)),
+        height: lines().count() as f32 * wish.size * wish.line_space,
+        ..Words::default()
+    }
+}
