@@ -248,7 +248,7 @@ impl Studio {
                 }
                 this.pictures_have_changed(None, cx);
                 // What could not be kept of a deleted one finds its place again.
-                this.keeps(cx).detach();
+                this.editor_keeps_first(cx).detach();
                 this.library_rests(cx);
             });
         })

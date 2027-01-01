@@ -168,7 +168,7 @@ impl Studio {
 impl Studio {
     /// Opens it, or brings it to the front.
     fn shows(&mut self, show: Show, cx: &mut Context<Self>) {
-        self.keeps(cx).detach(); // what is done in the editor right now can be seen here, too
+        self.editor_keeps_first(cx).detach(); // what is done in the editor right now can be seen here, too
         let is_there = self.library.window.is_some_and(|open| {
             open.update(cx, |library, window, cx| library.shows(&show, window, cx))
                 .is_ok()

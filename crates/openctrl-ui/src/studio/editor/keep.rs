@@ -269,15 +269,20 @@ impl Studio {
             }
             let left = self.leaves(&desk, sheet, cx);
             cx.spawn(async move |this, cx| {
-                let _ = left.await;
-                let _ = this.update(cx, Self::editor_left); // it has loaded the fonts once more
+                let left = left.await;
+                let _ = this.update(cx, |this, cx| {
+                    if let Ok(Some(saved)) = left {
+                        this.says(saved); // whoever heard that it did not work has to know that it is safe, and where
+                    }
+                    this.editor_left(cx); // it has loaded the fonts once more
+                });
             })
             .detach();
         }
     }
 
-    /// Somebody wants to use pictures without the editor, so the library gets all of them as they are now. What comes back are those
-    /// that it could not get.
+    /// Somebody wants to see or use pictures without the editor, so the library gets all of them as they are now. What comes back are
+    /// those that it could not get. A file is none of them: it is saved when somebody is done with it, and not in the middle of the work.
     pub(in crate::studio) fn editor_keeps_first(
         &mut self,
         cx: &mut Context<Self>,

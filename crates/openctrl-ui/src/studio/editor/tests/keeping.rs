@@ -160,6 +160,28 @@ fn a_picture_that_cannot_be_kept_stays_until_it_can(cx: &mut TestAppContext) {
     assert_eq!(left(&story).len(), 2, "this one and the one before");
 }
 
+/// The same with a file, and then they have to know where it is.
+#[gpui::test]
+fn a_file_that_is_saved_later_is_told(cx: &mut TestAppContext) {
+    let story = Story {
+        desk: Desk::new(cx),
+    };
+    story.desk.studio.update(cx, |studio, cx| {
+        studio.opens_file(PathBuf::from("our map.png"), cx);
+    });
+    cx.run_until_parked();
+    story.hears("put an arrow on Save", cx);
+    *story.pictures().fails.lock().unwrap() = Some("The disk is full. Make some room.".into());
+    story.closes_window(cx);
+    assert!(story.lines(cx).contains("The disk is full"));
+    *story.pictures().fails.lock().unwrap() = None;
+    story.takes("", cx);
+    story.hears("hide the price", cx);
+    assert!(!story.lines(cx).starts_with("Saved as"));
+    waits(PAUSE * 3, cx);
+    assert!(story.lines(cx).starts_with("Saved as"));
+}
+
 /// It is opened again before that. Nothing was changed then, and still the library does not have it.
 #[gpui::test]
 fn what_could_not_be_kept_stays_so_when_it_is_opened_again(cx: &mut TestAppContext) {
@@ -285,6 +307,35 @@ fn a_changed_file_is_saved_as_a_new_one(cx: &mut TestAppContext) {
     story.did();
     story.closes_window(cx);
     assert_eq!(story.did(), ["rests"], "they have saved it already");
+}
+
+/// The library does not have it, so there is nothing to keep for that. A file from the middle of the work could show what is hidden a
+/// moment later, and nobody would know of it.
+#[gpui::test]
+fn looking_at_the_library_saves_no_file(cx: &mut TestAppContext) {
+    let story = Story {
+        desk: Desk::new(cx),
+    };
+    story.desk.studio.update(cx, |studio, cx| {
+        studio.opens_file(PathBuf::from("our map.png"), cx);
+    });
+    cx.run_until_parked();
+    story.hears_by_mouse("put an arrow on Save", cx);
+    let look = openctrl_core::album::read("show my pictures").unwrap();
+    for _ in 0..2 {
+        let look = look.clone();
+        story
+            .desk
+            .studio
+            .update(cx, |studio, cx| studio.finds(look, cx));
+        cx.run_until_parked();
+    }
+    story.hears_by_mouse("hide the top left corner", cx);
+    story.closes_window(cx);
+    let did = story.did();
+    let saves = did.iter().filter(|it| it.starts_with("save"));
+    assert_eq!(saves.count(), 1, "{did:?}");
+    assert!(story.lines(cx).starts_with("Saved as"));
 }
 
 #[gpui::test]
