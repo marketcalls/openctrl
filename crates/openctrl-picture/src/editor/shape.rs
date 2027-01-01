@@ -4,8 +4,8 @@ use crate::draw::Letters;
 use crate::mark::{Kind, Mark};
 use openctrl_core::editor::{Area, Form, Point};
 
-/// How many straight pieces stand for a curve.
-const PIECES: usize = 24;
+/// How many straight pieces stand for a curve. As many as in the drawing, so that both agree where it ends.
+const PIECES: usize = 64;
 
 /// What it takes to know how big a mark is.
 #[derive(Clone, Copy)]
@@ -19,27 +19,7 @@ impl Mark {
     /// The box of it in the picture, before it is turned by `turned` around the center of this box. The tip of a bubble and what a
     /// magnifier shows are not in it, and they are not turned with it. Without the width of lines.
     pub fn area(&self, scale: f32, letters: &Letters) -> Area {
-        match &self.kind {
-            Kind::Arrow { from, to, bend } | Kind::Line { from, to, bend } => {
-                box_of(&curve(*from, *to, *bend))
-            }
-            Kind::Pen(points) => box_of(points),
-            Kind::Marker(strokes) => box_of(&strokes.concat()),
-            Kind::Shape(area) | Kind::Symbol(area) | Kind::Piece { area, .. } => *area,
-            Kind::Text { at, width } => {
-                let (wide, high) = letters.size(&self.style, scale, *width);
-                Area {
-                    x: at.x,
-                    y: at.y,
-                    width: width.unwrap_or(0.0).max(wide),
-                    height: high,
-                }
-            }
-            Kind::Bubble { area, .. } | Kind::Magnify { at: area, .. } => *area,
-            Kind::Step(center) => square(*center, self.style.size * scale),
-            Kind::Hide(areas) => around_all(areas),
-            Kind::Simplify { words, pictures } => around_all(&[&words[..], pictures].concat()),
-        }
+        letters.area_of(self, scale).unwrap_or_default()
     }
 }
 

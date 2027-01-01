@@ -40,7 +40,6 @@ pub use list::{Listed, step as step_sign};
 pub use look::fits as tool_has;
 pub use mouse::AreaBy;
 pub use own::OwnStyle;
-pub use put::{bubble_room, stretch as bubble_stretch};
 
 pub struct Editor {
     now: Moment,

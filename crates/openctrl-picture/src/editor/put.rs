@@ -6,11 +6,10 @@ use super::room::{Room, along, edge};
 use super::shape::{box_of, corner, middle, moved, sized, square};
 use super::target::Target;
 use super::{Editor, Stop};
+use crate::draw::{bubble_around, room_in_a_bubble};
 use crate::mark::{Kind, Mark, MarkId, Style};
 use crate::sheet::ThingKind;
-use openctrl_core::editor::{
-    Across, Area, At, BubbleForm, Crop, Form, Point, Setting, Side, Spot, Tool,
-};
+use openctrl_core::editor::{Across, Area, At, Crop, Form, Point, Setting, Side, Spot, Tool};
 use std::sync::Arc;
 
 /// All in points.
@@ -367,28 +366,17 @@ impl Editor {
         // One line with its room around it is about three times as high as its letters.
         let highest = picture.width.min(picture.height) / scale / 3.0;
         style.size = style.size.min(highest.max(SMALLEST_LETTERS));
-        let stretch = stretch(style.bubble);
-        loop {
-            let (across, down) = bubble_room(style);
-            let (across, down) = (across * scale, down * scale);
-            let most = (
-                (WIDEST_BUBBLE * scale).min((picture.width - 2.0 * across) / stretch),
-                (picture.height - 2.0 * down) / stretch,
-            );
-            let size = style.size;
-            let (_, words) = self.fit(style, None, (most.0.max(1.0), most.1.max(1.0)));
-            // With smaller letters it needs less room around them, too.
-            if style.size < size {
-                continue;
-            }
-            let side = |words: f32, room: f32, least: f32, whole: f32| {
-                (words * stretch + 2.0 * room).max(least * scale).min(whole)
-            };
-            return (
-                side(words.0, across, LEAST_BUBBLE.0, picture.width),
-                side(words.1, down, LEAST_BUBBLE.1, picture.height),
-            );
-        }
+        let free = room_in_a_bubble(style.bubble, picture, scale);
+        let most = (
+            (WIDEST_BUBBLE * scale).min(free.width).max(1.0),
+            free.height.max(1.0),
+        );
+        let (_, words) = self.fit(style, None, most);
+        let (width, height) = bubble_around(style.bubble, words, scale);
+        (
+            width.max(LEAST_BUBBLE.0 * scale).min(picture.width),
+            height.max(LEAST_BUBBLE.1 * scale).min(picture.height),
+        )
     }
 
     fn bubble(&self, style: &mut Style, target: &Target, room: &Room) -> Kind {
@@ -496,20 +484,6 @@ pub(super) fn side_of(style: &mut Style, room: &Room) -> f32 {
     let most = room.picture.width.min(room.picture.height);
     style.size = style.size.min(most / room.scale);
     style.size * room.scale
-}
-
-/// Between the words of a bubble and its edge, in points: to the left and right, and above and below.
-pub fn bubble_room(style: &Style) -> (f32, f32) {
-    (style.size * 0.7 + 2.0, style.size * 0.45 + 2.0)
-}
-
-/// How much larger than its words a bubble is, because its corners are cut off.
-pub fn stretch(form: BubbleForm) -> f32 {
-    match form {
-        BubbleForm::Oval | BubbleForm::Thought | BubbleForm::Cloud => 1.4,
-        BubbleForm::Shout => 1.55,
-        _ => 1.0,
-    }
 }
 
 fn is_mostly_in(area: &Area, whole: &Area) -> bool {

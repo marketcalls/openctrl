@@ -1,7 +1,7 @@
 //! Where new marks go.
 
 use super::*;
-use openctrl_core::editor::{Cover, Form};
+use openctrl_core::editor::{BubbleForm, Cover, Form};
 
 const MARKS: [Tool; 12] = [
     Tool::Arrow,
@@ -152,6 +152,28 @@ fn a_bubble_points_to_the_edge_of_what_it_is_about() {
     assert_eq!(after, tip);
     assert!(area.width * area.height >= small.width * small.height);
     all_inside(&editor);
+}
+
+/// Otherwise a bubble grows while it is drawn, over what the editor left free, and its frame is not where one sees it.
+#[test]
+fn a_bubble_is_drawn_as_large_as_the_editor_made_it() {
+    for scale in SCALES {
+        for form in BubbleForm::ALL {
+            for said in ["No", "free until Friday", &"free until Friday, ".repeat(7)] {
+                let mut editor = page(scale);
+                let mut settings = words(said);
+                settings.push(Setting::Bubble(form));
+                does(&mut editor, put_with(Tool::Bubble, named("Save"), settings));
+                let mark = mark(&editor, 1);
+                let Kind::Bubble { area, .. } = mark.kind else {
+                    panic!("no bubble");
+                };
+                let drawn = letters().area_of(mark, scale).unwrap();
+                let more = (drawn.width - area.width).max(drawn.height - area.height);
+                assert!(more < 0.1, "{form:?} at {scale}: {area:?}, drawn {drawn:?}");
+            }
+        }
+    }
 }
 
 #[test]
@@ -387,8 +409,11 @@ fn words_that_do_not_fit_get_smaller_and_break() {
             does(&mut editor, put_with(tool, At::Free, long.clone()));
         }
         for number in 1..=2 {
-            let corner = bounds(&editor, number);
-            assert!(editor.picture().has(point(corner.x, corner.y)));
+            let area = bounds(&editor, number);
+            // So many words have no room in a tiny picture, not even in the smallest letters. Then one sees a part of them.
+            let is_tiny = width.min(height) < 100;
+            assert!(area.shared_with(&editor.picture()).is_some());
+            assert!(is_tiny || is_inside(&editor, &area), "{area:?}");
             assert!(mark(&editor, number).style.size >= 6.0);
         }
     }

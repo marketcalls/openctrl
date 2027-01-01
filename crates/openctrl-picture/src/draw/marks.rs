@@ -1,6 +1,6 @@
 //! One mark: where it is, and its pixels.
 
-mod bubbles;
+pub mod bubbles;
 mod covers;
 mod forms;
 mod hand;

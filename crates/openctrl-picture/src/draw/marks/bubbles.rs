@@ -35,8 +35,9 @@ impl Talk {
         };
         let form = style.bubble;
         let free = room(form, area, scale);
+        // A hair more, because a width that was counted there and back would break a line that just fits.
+        let wide = (free.width / scale + 0.01).max(1.0);
         if !style.grows {
-            let wide = (free.width / scale).max(1.0);
             let mut words = letters.set(&style.words, &style, Some(wide));
             // Only the height can be too much, because the lines break.
             while words.height * scale > free.height && style.size > SMALLEST {
@@ -50,13 +51,14 @@ impl Talk {
             };
         }
         let natural = letters.set(&style.words, &style, None);
-        let longest = (style.size * LONGEST_LINE).max(free.width / scale);
+        let longest = (style.size * LONGEST_LINE).max(wide);
         let words = if natural.width <= longest {
             natural
         } else {
             letters.set(&style.words, &style, Some(longest))
         };
-        let (width, height) = needed(form, words.width * scale, words.height * scale, scale);
+        let size = (words.width * scale, words.height * scale);
+        let (width, height) = needed(form, size, scale);
         Talk {
             body: grown(area, width, height, tip),
             words,
@@ -108,7 +110,7 @@ fn share(form: BubbleForm) -> (f32, f32, f32, f32) {
 }
 
 /// Where the words of a bubble go.
-fn room(form: BubbleForm, body: Area, scale: f32) -> Area {
+pub fn room(form: BubbleForm, body: Area, scale: f32) -> Area {
     let (across, down, side, above) = share(form);
     let width = (body.width * across - 2.0 * side * scale).max(0.0);
     let height = (body.height * down - 2.0 * above * scale).max(0.0);
@@ -122,7 +124,7 @@ fn room(form: BubbleForm, body: Area, scale: f32) -> Area {
 }
 
 /// How large a bubble has to be for words of this size.
-fn needed(form: BubbleForm, width: f32, height: f32, scale: f32) -> (f32, f32) {
+pub fn needed(form: BubbleForm, (width, height): (f32, f32), scale: f32) -> (f32, f32) {
     let (across, down, side, above) = share(form);
     (
         (width + 2.0 * side * scale) / across,
