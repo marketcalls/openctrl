@@ -8,10 +8,9 @@ use crate::ai::Step;
 use crate::learned::Memory;
 use crate::safety::{Canvas, Painted, Rules};
 use crate::scene::{Scene, State};
-use crate::screen::{ControlId, Look, MenuItem, Role, Running, Unreadable};
-use crate::slides::{Kept, NotWritten, Order, Portion, Presentation, Written};
+use crate::screen::{ControlId, Look, MenuItem, Role, Unreadable};
+use crate::slides::{Order, Portion};
 use std::cell::RefCell;
-use std::path::Path;
 use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
@@ -2762,44 +2761,15 @@ fn a_message_still_goes_to_whoever_the_person_agreed_to() {
 
 // Presentations
 
-/// It can write them, but nobody needs one here.
-struct Writes;
-
-impl Presenter for Writes {
-    fn write(
-        &self,
-        _: &Presentation,
-        _: Option<&Kept>,
-        _: bool,
-        _: &Signal,
-    ) -> Result<Written, NotWritten> {
-        unreachable!("nobody ordered one")
-    }
-
-    fn app_for(&self, _: Option<&str>) -> Option<Running> {
-        unreachable!("nobody ordered one")
-    }
-
-    fn open(&self, _: &Path, _: &Running, _: &Signal) -> Result<(), Trouble> {
-        unreachable!("nobody ordered one")
-    }
-
-    fn newest_picture(&self) -> Option<String> {
-        unreachable!("nobody ordered one")
-    }
-
-    fn kept(&self) -> Vec<Kept> {
-        unreachable!("nobody ordered one")
-    }
-}
-
 #[test]
 fn an_ai_is_told_of_presentations_only_where_somebody_writes_them() {
     for writes in [false, true] {
         let mut stage = stage(page(), [says([press("Light"), done("On.")])]);
-        stage.presenter = writes.then(|| Rc::new(Writes) as Rc<dyn Presenter>);
+        let presents = Presents::new(&stage.world);
+        stage.presenter = writes.then(|| presents.clone() as Rc<dyn Presenter>);
         assert_eq!(stage.play("light").outcome, done_with("On."));
         assert_eq!(*stage.ai.presents.borrow(), [writes]);
+        assert_eq!(presents.calls(), [""; 0]);
     }
 }
 

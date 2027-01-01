@@ -11,8 +11,23 @@ use crate::spoken::plain_words;
 ///
 /// It knows no app by its name. Whoever knows which apps are installed writes "presentation" for the name of one.
 pub fn wants_slides(words: &str) -> bool {
-    is_ordered(Request::of(words).says_of_slides())
-        || is_ordered(indian::slides::says_of_slides(words))
+    ordered(words) != Slides::Nothing
+}
+
+/// What the person ordered.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord)]
+pub(crate) enum Slides {
+    #[default]
+    Nothing,
+    /// Something about some that are there
+    Changes,
+    /// A presentation, or several slides
+    Makes,
+}
+
+fn ordered(words: &str) -> Slides {
+    at_the_end(Request::of(words).says_of_slides())
+        .max(at_the_end(indian::slides::says_of_slides(words)))
 }
 
 /// What can become of slides that are there, in words that do not say what they are about: "make it shorter", "translate it"
@@ -26,12 +41,16 @@ const CHANGES: Verbs = Verbs {
 };
 
 impl Told {
-    /// Whether the person ordered slides. Many say the name of the app instead of "presentation", so these are the names of those that
+    /// Which slides the person ordered. Many say the name of the app instead of "presentation", so these are the names of those that
     /// are installed.
-    pub(crate) fn wants_slides(&self, apps: &[String]) -> bool {
+    pub(crate) fn slides(&self, apps: &[String]) -> Slides {
         let all = [&self.words, &self.english].into_iter().flatten();
-        all.into_iter()
-            .any(|words| wants_slides(words) || wants_slides(&with_plain_names(words, apps)))
+        let all = all.map(|words| ordered(words).max(ordered(&with_plain_names(words, apps))));
+        all.max().unwrap_or_default()
+    }
+
+    pub(crate) fn wants_slides(&self, apps: &[String]) -> bool {
+        self.slides(apps) != Slides::Nothing
     }
 
     /// Whether they want something changed that they see or spoke of before.
@@ -90,8 +109,8 @@ pub(crate) enum Said {
     ChangesNot,
 }
 
-/// Whether slides are ordered at the end of all that was said.
-fn is_ordered(all: impl Iterator<Item = Said>) -> bool {
+/// What is ordered at the end of all that was said.
+fn at_the_end(all: impl Iterator<Item = Said>) -> Slides {
     let (mut makes, mut changes, mut told) = (false, false, false);
     for said in all {
         match said {
@@ -103,7 +122,11 @@ fn is_ordered(all: impl Iterator<Item = Said>) -> bool {
             Said::ChangesNot => changes = false,
         }
     }
-    makes || changes
+    match (makes, changes) {
+        (true, _) => Slides::Makes,
+        (false, true) => Slides::Changes,
+        (false, false) => Slides::Nothing,
+    }
 }
 
 #[cfg(test)]

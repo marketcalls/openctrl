@@ -9,9 +9,9 @@ use crate::safety::Said;
 use crate::spoken::plain_words;
 use words::{
     ABOUT, ADDS, ADDS_WITH_DO, AND, ANY, BEGUN, BEGUN_AND_GIVES, DO_IS_MAKE, GIVES, HAVING, HOW,
-    HOW_IT_IS, INTO, IS, IT, LATER, LATIN_SLIDE, LITTLE, MAKE, MAKES_IT, MANY, ME, MORE, NEEDS,
-    NUMBERS, PRESENTATION, READY, SHOWS, SLIDE, SOMETHING_ELSE, TELLS, THAT, TO_MAKE, TURNS, WHICH,
-    WHICH_ENDS, WHOLE,
+    HOW_IT_IS, HOW_MANY, INTO, IS, IT, LATER, LATIN_SLIDE, LITTLE, MAKE, MAKES_IT, MANY, ME, MORE,
+    NEEDS, NUMBERS, PRESENTATION, READY, SHOWS, SLIDE, SOMETHING_ELSE, TELLS, THAT, TO_MAKE, TURNS,
+    WHICH, WHICH_ENDS, WHOLE,
 };
 
 /// So many words may stand between the slides and the verb.
@@ -115,6 +115,36 @@ fn says(words: &[&str]) -> Option<Said> {
         || turns_into_slides(words)
         || !has(SOMETHING_ELSE) && (changes_one(words) || changes_all(words));
     changes.then_some(Said::Changes)
+}
+
+/// "कितनी स्लाइड", "எத்தனை ஸ்லைடு"
+pub(crate) fn asks_how_many(words: &[&str]) -> bool {
+    words
+        .windows(2)
+        .any(|it| is(HOW_MANY, it[0]) && is_a_slide(it[1]))
+}
+
+/// Whether a word only helps to order slides, and does not say what they are about: "एक", "प्रेजेंटेशन", "बनाओ".
+pub(crate) fn belongs_to_the_order(word: &str) -> bool {
+    let word = plain(word);
+    let lists = [
+        MAKE,
+        DO_IS_MAKE,
+        READY,
+        BEGUN,
+        BEGUN_AND_GIVES,
+        HAVING,
+        TO_MAKE,
+        GIVES,
+        GIVE,
+        DOES,
+        NEEDS,
+        IS,
+        LITTLE,
+        ONE,
+        ME,
+    ];
+    is_slides(&word) || is_number(&word) || lists.iter().any(|list| is(list, &word))
 }
 
 /// "मत बनाओ" and "प्रेजेंटेशन मत बनाओ" take everything back. "ज़्यादा स्लाइड मत बनाओ" is a wish about the others, and "उसे लंबा मत बनाओ"
@@ -288,7 +318,7 @@ fn changes_all(words: &[&str]) -> bool {
     !words.iter().any(says_no) && (0..words.len()).any(|at| is_whole(words[at]) && changes(at))
 }
 
-fn is_slides(word: &str) -> bool {
+pub(crate) fn is_slides(word: &str) -> bool {
     let begins = |(begin, parts): &(&str, &[&str])| {
         let rest = word.strip_prefix(begin);
         rest.is_some_and(|rest| parts.iter().any(|part| rest.contains(part)))

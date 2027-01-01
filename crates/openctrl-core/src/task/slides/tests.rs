@@ -16,6 +16,7 @@ use std::time::Instant;
 mod again;
 mod agents;
 mod foreign;
+mod questions;
 mod troubles;
 
 const ORDERED: &str = "make a presentation with eight slides about water";

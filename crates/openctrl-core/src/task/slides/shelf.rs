@@ -1,5 +1,7 @@
 //! What a task knows of the presentations that it has written.
 
+use crate::Wish;
+use crate::safety::Slides;
 use crate::slides::{Kept, Order, Presentation};
 use crate::spoken::plain_words;
 use std::path::{Path, PathBuf};
@@ -29,11 +31,26 @@ pub(in crate::task) struct Shelf {
     pub(in crate::task) broke_off: bool,
     /// This task has written slides, or it read some while it was allowed to. So it may go on with that after a page or a mail.
     pub(super) may_go_on: bool,
+    /// What the person ordered, as far as openctrl writes slides here.
+    pub(in crate::task) ordered: Slides,
+    /// The words that say so.
+    pub(super) heard: String,
+    /// They ordered another text after the slides were there.
+    is_over: bool,
     /// For the person, in one sentence: where the presentation is that could not be opened.
     pub(in crate::task) not_shown: Option<String>,
 }
 
 impl Shelf {
+    pub(in crate::task) fn is_what_they_want(&self) -> bool {
+        self.ordered != Slides::Nothing && !self.is_over
+    }
+
+    /// "Now also write a letter about it"
+    pub(in crate::task) fn gives_way(&mut self, added: &Wish) {
+        self.is_over = !self.works.is_empty() && !super::wants_slides_in(added, &[]);
+    }
+
     pub(super) fn called(&self, name: &str) -> Option<&Work> {
         let name = plain_words(name);
         let names = |it: &Work| {

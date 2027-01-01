@@ -355,6 +355,13 @@ knows. "Write a poem and read it to me" is none, and "make it longer" is none if
 what was typed, without searches and addresses, and a message that went out is the text. At most twice, and an AI that gives the same
 answer again is believed at once. If the person orders another text while the task runs, the count begins anew.
 
+A presentation is handled like a story (`Wanted::Slides`), and in both modes, because it sends, pays and deletes nothing. It is missing
+until a portion without `more` is written, and the count begins anew after each portion. How many slides, the look and the audience are
+up to the AI also after that (`task/questions/slides.rs`). What it is to be about is a question for the person only if they have not
+said it. Nobody knows what the person of a coding agent ordered, so there a question that speaks of slides is judged by its words.
+For a change of slides that are there, only the words of a question count, and no answer is held back: what somebody else
+made is changed in its app.
+
 To make that possible, every question of openctrl carries `Needs`:
 
 | Field | Meaning |

@@ -82,8 +82,9 @@ could not be opened, the person hears in one sentence where it is, and nothing s
       the window that shows the file, by the same rules as everything else. Tried with a pretend computer only.
 - [ ] **4. The app.** Ask the system for it and open the file, on both systems. Without any app the folder opens.
 - [ ] **5. Wiring.** The kept content, undo and redo.
-- [ ] **6. No questions.** How many slides, which style and "does this look good?" stay with the AI. An outline in the answer is not
-      the work.
+- [x] **6. No questions.** How many slides, which style and "does this look good?" stay with the AI, in both modes. An outline in
+      the answer is not the work, and neither are ten slides of sixty. The AI is sent back like for a story, twice at most for each
+      portion.
 - [ ] **7. Typing into slides on Windows**, for presentations that openctrl did not make. Only after a look at the real app.
 - [ ] **8. The pages** for users and agents, the row in the coverage list, a whole job in the benchmark.
 

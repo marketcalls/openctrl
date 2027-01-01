@@ -805,6 +805,9 @@ asked. The person wants no questions that you can decide yourself, so openctrl d
 a no. Decide it by what they asked you for. What they asked for they also allowed. What they did not ask for, leave out, and tell
 them so. Only something that they alone know can be asked: which one, who, when or where.`
 
+A question about how slides are to be is never shown, also if the person wants questions. The agent gets: `This was not shown. The
+person ordered slides, and nobody is asked about them: you decide how many, the look, the order and what stands on each. …`
+
 ### Results of single steps
 
 Coding agents and your AI get nearly the same. What differs is in [Steps that came twice](#steps-that-came-twice). Each step
@@ -970,6 +973,9 @@ After the third time in a row the task ends with `The AI gave no answer that I c
 | `A step of your last reply was passed over, because the reply before had begun with the same one. Look whether it is missing now, and do it if it is. If nothing is missing, say again that it is done.` | |
 | `The person did not see this answer. They ordered a text in an app, and it is not there yet. Type it there now, a long one in several steps, each part behind the one before, and ask nothing about it. If they only wanted to hear it, answer with "only to hear", and if you cannot type it there, say just that. Do not write the text again for that, because openctrl has kept it and shows it to them.` | The text that was ordered stands in the answer, and nothing like it was typed. After that the person gets the text in the bar, without the words "only to hear" |
 | `The person did not see this answer. They ordered a text in an app, and openctrl has typed nothing of it so far. Type it now, a long one in several steps, each part behind the one before, and decide yourself where and how. If it is there already, or if you cannot type it, say that in a few words.` | A short answer, before anything was typed. Not if it ends with something that only the person can say, and not if they want questions. The AI hears this row and the one before it twice at most, and the second time only if it asks or offers something again |
+| `The person did not see this answer. They ordered a presentation, and an outline in an answer is none. Make it now with make_slides, and ask nothing about it: you decide how many slides, the look and what stands on each. …` | The slides stand only in its answer |
+| `The person did not see this answer. They ordered a presentation, and none was made so far. Make it now with make_slides, and ask nothing about it: you decide how many slides, the look and what stands on each. …` | It asked something, or said that it is done |
+| `The person did not see this answer. You announced more slides, and they have not come yet. Send them now with make_slides and the same name, the last ones without more, and ask nothing in between. If no more are missing, say again that it is done.` | It stopped after a portion |
 | `You only said what comes next, and nothing was done. The person did not see it. Do it now with steps. If that was your answer, give it again.` | It announced instead of doing |
 
 ### The person speaks or answers
@@ -1006,6 +1012,7 @@ What openctrl puts around the request:
 |---|---|
 | `The person wants no questions that you can decide yourself. What they asked for, they also allowed, and openctrl does it without asking them, also if it sends, buys, shares or deletes something.` | At the start. More about what to leave out follows |
 | `This was not shown, because the person wants no questions that you can decide yourself. Do it the way they most likely meant it, and go on. If they did not ask for something, leave it out and say so at the end. Only if you cannot go on without something that they alone know, ask for just that: which one, who, when or where, or with the things to choose from.` | The AI asked whether, where or how it is to do something, or offered to do it |
+| `This was not shown. The person ordered slides, and nobody is asked about them: you decide how many, the look, the order and what stands on each. Go on now with make_slides or change_slides, and do not write an outline instead. Write what you do not know so that it is true without it, and name these slides at the end.` | Also with the questions on, because a presentation sends, pays and deletes nothing |
 | `It stays undone, so do not try it again. Do the rest, and say at the end what was left out.` | After [Left out](#left-out), if nothing in the next table fits |
 | `openctrl has just done exactly this, and nothing has changed since. Do not try it again. If nothing else is missing, answer with done.` | The same step a second time |
 | `openctrl has done exactly this before in this task, and it may have been paid already. Do not try it again, and say at the end that the person should look at their payments.` | The same step on a page that paid something |
