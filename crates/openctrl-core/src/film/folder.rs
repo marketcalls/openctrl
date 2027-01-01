@@ -16,7 +16,7 @@
 
 use super::listed::SMALL;
 use super::{Changes, End, Kind, Millis, Part, Pause, Track, TrailFile, With};
-use crate::private_file::{make_folder, replace};
+use crate::private_file::{make_folder, remove_folder, replace};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -261,12 +261,33 @@ impl Recording {
         sizes.sum()
     }
 
-    /// For one that never really began. Deletes only what openctrl put there, and the folder only if nothing else is in it.
+    /// Whether this is the folder of a recording, as far as its name tells. Everything in such a folder belongs to openctrl, so only
+    /// such a one may be deleted or go to the trash as a whole.
+    pub fn is_one(folder: &Path) -> bool {
+        let name = folder.file_name().unwrap_or_default().to_string_lossy();
+        let parts: Vec<&str> = name.split('-').collect();
+        let is_number = |it: &&str| !it.is_empty() && it.bytes().all(|it| it.is_ascii_digit());
+        // The third part is there if two began in the same second.
+        let is_time = match parts[..] {
+            [day, time] | [day, time, _] => day.len() == 8 && time.len() == 6,
+            _ => false,
+        };
+        is_time && parts.iter().all(is_number) && folder.is_dir()
+    }
+
+    /// For one that never really began. It is gone for good, with everything that is in its folder.
     pub fn take_back(self) -> io::Result<()> {
-        for name in [SCREEN, CAMERA, POINTER, STRIP, SMALL, CHANGES, RECORDED] {
+        if !self.folder.exists() {
+            return Ok(());
+        }
+        if !Recording::is_one(&self.folder) {
+            return Err(io::ErrorKind::InvalidFilename.into());
+        }
+        // First everything that shows something. If a file cannot be deleted, what is hidden in it is still written beside it.
+        for name in [SCREEN, CAMERA, POINTER, STRIP, SMALL] {
             remove(&self.folder.join(name))?;
         }
-        fs::remove_dir(&self.folder)
+        remove_folder(&self.folder)
     }
 }
 
@@ -428,20 +449,55 @@ pub(super) mod tests {
         }
     }
 
+    /// Small pictures, half of a file that a crash left, and what the system puts beside them: each could show what was recorded.
     #[test]
-    fn taking_it_back_leaves_what_somebody_else_put_there() {
+    fn taking_it_back_leaves_nothing_of_it() {
         let place = Place::new();
+        let other = Recording::create(&place.0, recorded()).unwrap();
         let recording = Recording::create(&place.0, recorded()).unwrap();
         let folder = recording.folder().to_owned();
         for file in [recording.screen(), recording.strip()] {
             fs::write(file, "pictures").unwrap();
         }
+        recording.keep_small(b"a picture").unwrap();
+        for name in ["strip.77-0.new", ".of the system"] {
+            fs::write(folder.join(name), "pictures").unwrap();
+        }
+        fs::create_dir(folder.join("more")).unwrap();
+        fs::write(folder.join("more").join("screen.mp4"), "pictures").unwrap();
         recording.clone().take_back().unwrap();
         assert!(!folder.exists());
-        let recording = Recording::create(&place.0, recorded()).unwrap();
-        fs::write(folder.join("letter.txt"), "mine").unwrap();
-        assert!(recording.take_back().is_err());
-        assert!(folder.join("letter.txt").exists());
+        assert!(recording.take_back().is_ok(), "it is gone already");
+        assert!(other.folder().exists());
+    }
+
+    /// Whoever opens a folder by its name may have opened any, and everything in it would be lost.
+    #[test]
+    fn only_a_folder_that_openctrl_has_named_is_taken_back() {
+        let place = Place::new();
+        for name in [
+            "Holidays",
+            "20270102",
+            "20270102-0905",
+            "20270102-090507-",
+            "20270102-090507-x",
+        ] {
+            let folder = place.0.join(name);
+            fs::create_dir(&folder).unwrap();
+            fs::write(folder.join(SCREEN), "a video").unwrap();
+            let recording = Recording::open(&folder).unwrap();
+            assert!(recording.take_back().is_err(), "{name}");
+            assert!(folder.join(SCREEN).exists(), "{name}");
+            assert!(!Recording::is_one(&folder));
+        }
+        assert!(
+            !Recording::is_one(&place.0.join("20270102-090507")),
+            "nothing is there"
+        );
+        for _ in 0..2 {
+            let recording = Recording::create(&place.0, recorded()).unwrap();
+            assert!(Recording::is_one(recording.folder()), "{recording:?}");
+        }
     }
 
     #[test]

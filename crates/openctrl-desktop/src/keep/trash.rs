@@ -1,4 +1,4 @@
-//! Puts a file into the trash of the system, and brings it back. Nothing here deletes anything for good.
+//! Puts a file or a folder into the trash of the system, and brings it back. Nothing here deletes anything for good.
 
 use super::{Saved, name_of, save};
 use openctrl_core::screen::Trouble;
@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
-/// A file that is in the trash now. Keep this as long as the person can say "undo".
+/// A file or a folder that is in the trash now. Keep this as long as the person can say "undo".
 #[derive(Debug)]
 pub struct Trashed {
     from: PathBuf,
@@ -18,8 +18,13 @@ pub struct Trashed {
 
 type Traits = (u64, Option<SystemTime>);
 
-fn traits(about: &Metadata) -> Traits {
-    (about.len(), about.modified().ok())
+/// Nothing for a folder that does not say when it was made.
+fn traits(about: &Metadata) -> Option<Traits> {
+    match about.is_dir() {
+        // The system can write something into a folder in the trash, so neither its size nor its last change stays the same.
+        true => Some((0, Some(about.created().ok()?))),
+        false => Some((about.len(), about.modified().ok())),
+    }
 }
 
 /// What was in the file, because a system can keep openctrl out of the trash. Then the file is written once more.
@@ -68,8 +73,25 @@ impl Trashed {
         let now = put(file).map_err(Trouble::Failed)?;
         Ok(Trashed {
             from: file.into(),
-            now: now.map(|now| (now, traits(&about))),
+            now: now.zip(traits(&about)),
             copy,
+        })
+    }
+
+    /// The same with a folder and everything in it. What is in one can be large, so there is no copy of it.
+    pub(super) fn put_folder(
+        folder: &Path,
+        put: impl FnOnce(&Path) -> Result<Option<PathBuf>, String>,
+    ) -> Result<Trashed, Trouble> {
+        let about = fs::symlink_metadata(folder).ok().filter(Metadata::is_dir);
+        let about = about.ok_or_else(|| {
+            Trouble::Failed("It is not there any more. Somebody moved or deleted it.".into())
+        })?;
+        let now = put(folder).map_err(Trouble::Failed)?;
+        Ok(Trashed {
+            from: folder.into(),
+            now: now.zip(traits(&about)),
+            copy: None,
         })
     }
 
@@ -86,12 +108,16 @@ impl Trashed {
     fn in_trash(&self) -> Option<&Path> {
         let (now, before) = self.now.as_ref()?;
         let about = fs::symlink_metadata(now).ok()?;
-        (traits(&about) == *before).then_some(now)
+        (traits(&about).as_ref() == Some(before)).then_some(now)
     }
 
-    /// To where it was. If something else has its name now, it gets another one.
+    /// To where it was. If something else has its name now, a file gets another one, and a folder stays in the trash, because others
+    /// know it by its name.
     pub fn back(&self) -> Result<Saved, Trouble> {
-        let moved = self.in_trash().map(|now| save::put_back(now, &self.from));
+        let moved = self.in_trash().map(|now| match now.is_dir() {
+            true => save::put_folder_back(now, &self.from),
+            false => save::put_back(now, &self.from),
+        });
         let file = match (moved, &self.copy) {
             (Some(Ok(file)), _) => file,
             (Some(Err(_)) | None, Some(copy)) => {
@@ -183,6 +209,38 @@ mod tests {
         assert_eq!(back.file, folder.0.join("Report (2).png"));
         assert_eq!(fs::read(file).unwrap(), b"new");
         assert_eq!(fs::read(back.file).unwrap(), b"old");
+    }
+
+    #[test]
+    fn a_folder_goes_with_everything_in_it_and_comes_back_as_a_whole() {
+        let _alone = alone();
+        let folder = Folder::new("folder");
+        let (video, there) = (
+            folder.0.join("20270102-090507"),
+            folder.0.join("trash").join("1"),
+        );
+        fs::create_dir(&video).unwrap();
+        fs::write(video.join("screen.mp4"), b"pictures").unwrap();
+        fs::write(video.join("nobody knows this one"), b"something").unwrap();
+        let put = |from: &Path| {
+            fs::rename(from, &there).unwrap();
+            Ok(Some(there.clone()))
+        };
+        let trashed = Trashed::put_folder(&video, put).unwrap();
+        assert!(!video.exists());
+        // The system looks into it and leaves something there.
+        fs::write(there.join(".seen"), b"").unwrap();
+        fs::create_dir(&video).unwrap();
+        fs::write(video.join("screen.mp4"), b"another one").unwrap();
+        assert!(trashed.can_come_back() && trashed.back().is_err());
+        assert_eq!(fs::read(video.join("screen.mp4")).unwrap(), b"another one");
+        fs::remove_dir_all(&video).unwrap();
+        assert_eq!(trashed.back().unwrap().file, video);
+        assert_eq!(fs::read_dir(&video).unwrap().count(), 3);
+        for nothing in [folder.0.join("none"), video.join("screen.mp4")] {
+            let put = Trashed::put_folder(&nothing, |_| panic!("there is no such folder"));
+            assert!(put.is_err());
+        }
     }
 
     /// The trash was emptied, and another file with the same name is in it now.

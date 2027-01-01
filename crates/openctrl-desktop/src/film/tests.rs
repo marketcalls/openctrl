@@ -10,8 +10,8 @@ use crate::video::tests::{Folder, strength};
 use crate::video::{Picture, RATE, Reader};
 use openctrl_core::editor::Area;
 use openctrl_core::film::{
-    Changes, During, End, Format, Hidden, Kind, Millis, Over, Part, Phase, Pointed, RESERVE,
-    Record, Recording, Size, Source, State, Trail, What, With,
+    Changes, During, End, Format, Hidden, Kind, Millis, NotOpened, Over, Part, Phase, Pointed,
+    RESERVE, Record, Recorded, Recording, Size, Source, State, Trail, What, With,
 };
 use openctrl_core::safety::{ForAgent, Rules};
 use openctrl_core::screen::Signal;
@@ -470,9 +470,47 @@ fn what_the_person_does_not_want_is_marked_for_the_trash() {
     if !records_for(&recorder, 200) {
         return;
     }
+    let recording = folders(&folder)[0].clone();
+    let why = to_trash(&recording).unwrap_err();
+    assert_eq!(why, Trouble::StillRecords);
     recorder.throw_away();
-    let over = recorder.wait();
-    assert_eq!(over, Over::ThrownAway(folders(&folder)[0].clone()));
+    assert_eq!(recorder.wait(), Over::ThrownAway(recording));
+}
+
+/// Nothing gets into the real trash here. `keep/trash.rs` tries the rest with a trash of its own.
+#[test]
+fn nothing_but_a_recording_goes_to_the_trash_as_a_whole() {
+    let folder = Folder::new();
+    for name in ["Holidays", "20270102-090507"] {
+        let other = folder.file(name);
+        if name == "Holidays" {
+            fs::create_dir(&other).unwrap();
+            fs::write(other.join("screen.mp4"), "a video").unwrap();
+        }
+        let why = to_trash(&other).unwrap_err();
+        assert_eq!(why, Trouble::Folder(NotOpened::NotThere), "{name}");
+        assert_eq!(other.exists(), name == "Holidays");
+    }
+}
+
+/// With everything in it, and it comes back with one word.
+#[test]
+#[ignore = "puts a folder into the trash"]
+fn a_recording_goes_to_the_trash_as_a_whole_and_comes_back() {
+    let folder = Folder::new();
+    let recorded = Recorded {
+        began: [2030, 1, 2, 3, 4, 5],
+        ..Recorded::default()
+    };
+    let recording = Recording::create(&folder.file("recordings"), recorded).unwrap();
+    for name in ["screen.mp4", "nobody knows this one"] {
+        fs::write(recording.folder().join(name), "pictures").unwrap();
+    }
+    let trashed = to_trash(recording.folder()).unwrap();
+    assert_eq!(folders(&folder), Vec::<PathBuf>::new());
+    assert!(trashed.can_come_back());
+    assert_eq!(trashed.back().unwrap().file, recording.folder());
+    assert_eq!(fs::read_dir(recording.folder()).unwrap().count(), 3);
 }
 
 /// A mistake in openctrl itself, which ends the thread. The sign may not go on forever, and what was recorded stays.

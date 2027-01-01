@@ -28,13 +28,23 @@ pub fn replace(file: &Path, bytes: &[u8]) -> io::Result<()> {
     put().inspect_err(|_| drop(fs::remove_file(&beside)))
 }
 
-/// Puts it in the place of the other one. On Windows a program that looks for viruses often holds a file for a moment right after
-/// it was written, and then this tries again for a quarter of a second.
+/// Puts it in the place of the other one.
 pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    patiently(|| fs::rename(from, to))
+}
+
+/// With everything in it.
+pub(crate) fn remove_folder(folder: &Path) -> io::Result<()> {
+    patiently(|| fs::remove_dir_all(folder))
+}
+
+/// On Windows a program that looks for viruses often holds a file for a moment right after it was written, and then this tries again
+/// for a quarter of a second.
+fn patiently(mut work: impl FnMut() -> io::Result<()>) -> io::Result<()> {
     const AGAIN: u32 = 9;
     let mut left = AGAIN;
     loop {
-        match fs::rename(from, to) {
+        match work() {
             Err(why) if is_held(&why) && left > 0 => thread::sleep(Duration::from_millis(25)),
             done => return done,
         }

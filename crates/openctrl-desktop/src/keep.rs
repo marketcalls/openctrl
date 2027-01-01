@@ -229,6 +229,12 @@ pub fn to_trash(file: &Path) -> Result<Trashed, Trouble> {
     Trashed::put(file, system::to_trash)
 }
 
+/// The same with a folder and everything in it, whatever that is.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub(crate) fn folder_to_trash(folder: &Path) -> Result<Trashed, Trouble> {
+    Trashed::put_folder(folder, system::to_trash)
+}
+
 /// For the person. The whole path has their name in it, and nobody says it aloud.
 pub(crate) fn name_of(folder: &Path) -> String {
     let name = folder.file_name().unwrap_or(folder.as_os_str());

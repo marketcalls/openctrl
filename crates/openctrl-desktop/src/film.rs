@@ -5,7 +5,7 @@
 //! - [`Recorder`] records into a folder, until the person ends it or something else does. Its [`State`](openctrl_core::film::State) is
 //!   what the sign on the screen shows.
 //! - [`open`] opens such a folder, also after a crash. [`Preview`] plays it as it will be, [`Strip`] is what its timeline shows, and
-//!   [`Saving`] makes a file of it.
+//!   [`Saving`] makes a file of it. [`to_trash`] takes the whole folder away.
 //!
 //! How a recording works, from the system to the disk:
 //!
@@ -55,7 +55,7 @@ use mac as system;
 use windows as system;
 
 pub use finished::picture_at;
-pub use open::open;
+pub use open::{open, to_trash};
 pub use preview::Preview;
 pub use recorder::{Devices, Recorder};
 pub use save::{Job, Saving, about_how_large};

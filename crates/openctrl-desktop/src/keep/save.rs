@@ -28,6 +28,15 @@ pub(super) fn put_back(file: &Path, to: &Path) -> io::Result<PathBuf> {
     Place::reserve(folder, name, ending)?.take(file)
 }
 
+/// Moves a folder to where it was, if nothing else is there now.
+pub(super) fn put_folder_back(folder: &Path, to: &Path) -> io::Result<PathBuf> {
+    // A system can put a folder in the place of an empty one.
+    if fs::symlink_metadata(to).is_ok() {
+        return Err(ErrorKind::AlreadyExists.into());
+    }
+    private_file::rename(folder, to).map(|()| to.into())
+}
+
 /// The same with what was in the file.
 pub(super) fn write_back(bytes: &[u8], to: &Path) -> io::Result<PathBuf> {
     let (folder, name, ending) = parts(to).ok_or(ErrorKind::InvalidFilename)?;
