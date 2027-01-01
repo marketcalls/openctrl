@@ -4,6 +4,7 @@ mod agents;
 mod early;
 mod filming;
 pub mod numbers;
+mod playing;
 pub mod taking;
 
 use crate::ending::{answer, hint, problem, with_what_waits};
@@ -14,11 +15,10 @@ use agents::Agents;
 use early::Early;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use numbers::Numbers;
-use openctrl_core::action::Dial;
 use openctrl_core::answer::ByVoice;
 use openctrl_core::local::{self, Local};
 use openctrl_core::screen::{InFront, Signal, Trouble};
-use openctrl_core::short::{Short, goes_on_playing};
+use openctrl_core::short::Short;
 use openctrl_core::taking::Take;
 use openctrl_core::task::{Earlier, End};
 use openctrl_core::touch::{self, Touch, Typed, says_no_thanks};
@@ -27,6 +27,7 @@ use openctrl_core::{
     asks_for_the_browser, meant, suggest, understand,
 };
 use openctrl_ui::{AboutVideo, AskedOfEditor, Engine, Finished, Show, Suggestion};
+use playing::{pauses_something, says_pause};
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -528,18 +529,8 @@ impl<S: System> Engine for LocalEngine<S> {
         let failed = wish.says_again().then(|| task.what_failed()).flatten();
         let wish = failed.as_ref().unwrap_or(wish);
         if task.is_about_what_plays(wish) {
-            let (system, begins) = (self.system.clone(), self.begins());
-            let plain = wish.clone();
-            // "Continue" itself would bring back the task.
-            let music = Wish {
-                words: "play or pause the music".into(),
-                english: None,
-                ..wish.clone()
-            };
-            // One key does both, so it is right only while nothing plays. The system can take a moment to say so, and this thread
-            // draws the window.
-            std::thread::spawn(move || begins(if system.plays() { &plain } else { &music }));
-            return;
+            drop(task);
+            return self.plays_on(wish);
         }
         let short = wish.short();
         let is_recent = task.before.last().is_some_and(Before::is_recent);
@@ -1112,17 +1103,6 @@ impl Task {
         (is_newest && agent.is_within(JUST_DONE)).then_some(&agent.name)
     }
 
-    /// "Pause the music", and then "continue". A task that stopped long before stays as it is.
-    fn is_about_what_plays(&self, wish: &Wish) -> bool {
-        let pauses = |last: &Before| {
-            let meant = meant(&last.earlier.wish, &[]);
-            let is_it = matches!(meant, Meaning::Do(Local::Adjust(Dial::PlayOrPause)));
-            is_it && last.is_recent()
-        };
-        let is_free = matches!(self.now, Now::Finished);
-        is_free && goes_on_playing(wish.in_english()) && self.before.last().is_some_and(pauses)
-    }
-
     /// Nothing if there is none, or if nobody means it any more.
     fn go_on_with_what_was_left(&mut self) -> Option<Box<Job>> {
         let (number, job) = self.left.take()?;
@@ -1255,18 +1235,6 @@ impl Task {
         });
         before.filter(|earlier| earlier.ago < STILL_MEANT).collect()
     }
-}
-
-/// A film without sound seems to be nothing that plays.
-fn says_pause(wish: &Wish) -> bool {
-    wish.in_english().to_lowercase().contains("pause")
-}
-
-/// Whether they say what to pause. Without a task, that is something else, such as a film.
-fn pauses_something(wish: &Wish) -> bool {
-    let words = wish.in_english().to_lowercase();
-    let mut things = ["it", "this", "that"].iter();
-    things.any(|thing| words.contains(&format!("pause {thing}")))
 }
 
 /// With what they asked for in the meantime. If that is nothing, they see how this one ended.
