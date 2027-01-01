@@ -1,5 +1,6 @@
 //! What the library shows of a recording: its title, its app, how long and how large it is, and a small picture.
 
+use super::folder::remove;
 use super::{Changes, Millis, Recorded, Recording};
 use crate::album::{Entry, Kind};
 use crate::private_file::replace;
@@ -43,18 +44,18 @@ impl Recording {
         let fits = || {
             let now = self.changes();
             // Nothing of a recording comes back that was thrown away meanwhile.
-            self.folder().is_dir()
+            self.is_there()
                 && now.is_ok_and(|now| now == *of && now.understood(&self.recorded).is_ok())
         };
         if !fits() {
             return Ok(false);
         }
-        replace(&file, jpeg)?;
-        // Or both at the same moment: whoever keeps changes writes them first and then takes the picture away.
+        let kept = replace(&file, jpeg);
+        // Or both at the same moment: whoever keeps changes writes them first and then takes the picture away, also a half one.
         if fits() {
-            return Ok(true);
+            return kept.map(|()| true);
         }
-        fs::remove_file(&file)?;
+        remove(&file)?;
         Ok(false)
     }
 

@@ -262,6 +262,11 @@ impl Recording {
         &self.folder
     }
 
+    /// Nobody has thrown it away since it was opened.
+    pub(super) fn is_there(&self) -> bool {
+        self.folder.join(RECORDED).is_file()
+    }
+
     /// Nobody ended it: openctrl or the computer did in the middle, or it still records. Then nobody knows yet how long it is.
     pub fn was_cut_short(&self) -> bool {
         self.recorded.end.is_none()
@@ -341,7 +346,7 @@ fn bytes_in(folder: &Path) -> u64 {
 }
 
 /// If it is there.
-fn remove(file: &Path) -> io::Result<()> {
+pub(super) fn remove(file: &Path) -> io::Result<()> {
     match remove_file(file) {
         Err(why) if why.kind() != io::ErrorKind::NotFound => Err(why),
         _ => Ok(()),
@@ -576,6 +581,63 @@ pub(super) mod tests {
         assert_eq!(text["cuts"][1]["id"], 5);
         assert_eq!(text["cuts"][2], newer["cuts"][1]);
         assert_eq!(text["next_id"], 6);
+    }
+
+    /// As 0.4.0 writes them. People have recordings with these files, so if this fails, the code is wrong and not the test: a field
+    /// keeps its name, and a new one is added here and can be missing.
+    #[test]
+    fn both_files_stay_readable_for_all_time() {
+        let place = Place::new();
+        let recorded = json!({
+            "version": 1,
+            "kind": "screen",
+            "app": "Notes",
+            "title": "Shopping",
+            "began": [2030, 1, 2, 3, 4, 5],
+            "width": 1920,
+            "height": 1080,
+            "scale": 2.0,
+            "tracks": { "voice": true, "computer": true, "camera": false, "pointer": true },
+            "length": 60_000,
+            "pauses": [{ "at": 4_000, "length": 900 }],
+            "own_commands": [{ "from": 58_000, "to": 60_000 }],
+            "marks": [12_000],
+            "end": "stopped",
+        });
+        let changes = json!({
+            "version": 1,
+            "start": 500,
+            "end": null,
+            "cuts": [
+                { "id": 2, "part": { "from": 5_000, "to": 9_000 }, "state": "back", "by": "person", "kind": "said" },
+                { "id": 4, "part": { "from": 20_000, "to": 21_000 }, "state": "out", "by": "ai", "kind": "said" },
+                { "id": 1, "part": { "from": 58_000, "to": 60_000 }, "state": "out", "by": "openctrl", "kind": "own_command" },
+            ],
+            "voice": { "percent": 100, "is_on": true },
+            "computer": { "percent": 50, "is_on": false },
+            "camera": { "is_on": true, "corner": "top_right", "size": "small", "form": "round" },
+            "pointer": true,
+            "hidden": [{
+                "id": 3,
+                "during": { "from": 1_000, "to": 2_000 },
+                "places": [{ "at": 1_000, "area": { "x": 1.5, "y": 2.0, "width": 30.0, "height": 4.0 } }],
+            }],
+            "next_id": 5,
+        });
+        fs::write(place.0.join(RECORDED), recorded.to_string()).unwrap();
+        fs::write(place.0.join(CHANGES), changes.to_string()).unwrap();
+        let recording = Recording::open(&place.0).unwrap();
+        let now = recording.changes().unwrap();
+        assert_eq!(now.understood(&recording.recorded), Ok(()));
+        assert_eq!(recording.recorded.marks[0], Millis(12_000));
+        assert_eq!(now.cuts.out().count(), 2);
+        assert_eq!(now.hidden_at(Millis(1_500)).count(), 1);
+        recording.write().unwrap();
+        recording.keep_changes(&now).unwrap();
+        for (name, before) in [(RECORDED, recorded), (CHANGES, changes)] {
+            let text = fs::read(place.0.join(name)).unwrap();
+            assert_eq!(serde_json::from_slice::<Value>(&text).unwrap(), before);
+        }
     }
 
     /// Or an area that was hidden would be seen again without a word.

@@ -6,8 +6,8 @@
 //!
 //! - What hides or silences something gets a name of its own in `changes.json`, and is only written if there is something in it. So no
 //!   older version passes over it, and none is disturbed by something empty.
-//! - What hides nothing is named in the same object under [`MAY_BE_IGNORED`]. At the top of a file, this can also name something
-//!   further down: `"may_be_ignored": ["words", "camera.turned"]`.
+//! - What hides nothing is named under [`MAY_BE_IGNORED`]. A cut and a hidden area have that themselves. For everything else it stands
+//!   at the top of the file, with the whole way of what lies further down: `"may_be_ignored": ["words", "camera.turned"]`.
 //! - If an older version would take something that it knows for something else, the number of the file goes up. Then it does not open
 //!   the recording at all.
 
@@ -18,7 +18,7 @@ use serde_json::{Map, Value};
 use std::fmt;
 use std::ops::{Deref, DerefMut};
 
-/// Under this name stands which fields of an object an older openctrl may pass over, because they hide nothing.
+/// Under this name stands which fields an older openctrl may pass over, because they hide nothing.
 const MAY_BE_IGNORED: &str = "may_be_ignored";
 
 /// A newer openctrl has changed the video in a way that this one does not know, so something in it may have to stay hidden.
