@@ -45,6 +45,7 @@ impl PhotoWindow {
     pub fn ask_no_more(&mut self) {
         (self.asked, self.missing, self.sentence) = (None, None, None);
         self.waiting.clear();
+        self.work.watch_no_more();
     }
 
     /// All of it is one step to take back, whatever it was.

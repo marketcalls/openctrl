@@ -480,3 +480,67 @@ fn it_is_sent_only_after_everything_before_has_worked(cx: &mut TestAppContext) {
     desk.click("Number 1", cx);
     assert_eq!(desk.host.sent.take(), []);
 }
+
+/// Whatever stands between its orders: what only the window shows, a question, a place that is not there, or a step back.
+#[gpui::test]
+fn undo_and_redo_go_over_a_whole_sentence(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    let marks = |desk: &Desk, cx: &mut TestAppContext| desk.sheet(cx).marks.len();
+    let goes = |desk: &Desk, order: Order, cx: &mut TestAppContext| {
+        desk.hear(vec![order], cx);
+        marks(desk, cx)
+    };
+    let back_and_forth = |desk: &Desk, before: usize, cx: &mut TestAppContext| {
+        let all = marks(desk, cx);
+        assert_eq!(goes(desk, Order::Undo(1), cx), before);
+        assert_eq!(goes(desk, Order::Redo(1), cx), all);
+    };
+    desk.hear(vec![arrow_to("Book")], cx);
+    // A number, and more after that.
+    desk.hear(
+        vec![arrow_to("Book"), Order::Grid(true), arrow_to("Your mail")],
+        cx,
+    );
+    back_and_forth(&desk, 1, cx);
+    desk.will_answer(Done::Changed("Something else".into()));
+    desk.will_answer(Done::WhichPlace(vec![place(100.0), place(300.0)]));
+    desk.hear(
+        vec![
+            Order::Grid(false),
+            arrow_to("Save"),
+            arrow_to("Book"),
+            Order::Grid(true),
+            arrow_to("Book"),
+        ],
+        cx,
+    );
+    desk.click("Number 1", cx);
+    assert_eq!(marks(&desk, cx), 5);
+    back_and_forth(&desk, 3, cx);
+    // The first of them is done before somebody has to say where the second one goes.
+    desk.hear(
+        vec![arrow_to("Book"), arrow_to("Sven"), arrow_to("Book")],
+        cx,
+    );
+    assert_eq!(marks(&desk, cx), 6);
+    desk.window
+        .update(cx, |editor, window, cx| {
+            editor.goes_to(&At::Named("Your mail".into()), window, cx)
+        })
+        .unwrap();
+    assert_eq!(marks(&desk, cx), 8);
+    back_and_forth(&desk, 5, cx);
+    // What was before it is taken back, and the rest is one step.
+    desk.hear(
+        vec![
+            Order::Undo(1),
+            arrow_to("Book"),
+            Order::Grid(false),
+            arrow_to("Book"),
+        ],
+        cx,
+    );
+    assert_eq!(marks(&desk, cx), 7);
+    back_and_forth(&desk, 5, cx);
+    assert_eq!(goes(&desk, Order::Undo(4), cx), 0);
+}

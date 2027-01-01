@@ -4,9 +4,8 @@ use crate::photo::PhotoWindow;
 use gpui::{Context, Window};
 use openctrl_core::Wish;
 use openctrl_core::editor::{Area, At, Form, Order, Use};
-use openctrl_picture::{Done, Kind, Mark, Sheet, Thing, ThingKind};
+use openctrl_picture::{Done, Thing, ThingKind};
 use std::collections::VecDeque;
-use std::sync::Arc;
 
 /// More numbers than that cover the picture.
 const MOST_NUMBERS: usize = 60;
@@ -15,12 +14,14 @@ const NOTHING_ASKED: &str = "There are no numbers to choose from at the moment."
 const NO_NAMES: &str =
     "I see nothing with a name in this picture. Say a place, such as “in the top left corner”.";
 
-const COVERS_LESS: &str = "The AI has changed what hides something, so the picture goes nowhere yet. Look at it first, and then say it once more.";
+const COVERS_LESS: &str = "The AI wanted to change what hides something, so I changed nothing.";
 
 /// Who gives the orders, whoever wants them.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum Author {
+    #[default]
     Person,
+    /// It reads the words in the picture, which may want to trick it. So nothing counts if it uncovers something.
     Ai,
 }
 
@@ -46,9 +47,7 @@ enum By {
 pub struct Later {
     orders: VecDeque<Order>,
     sends: Option<Wish>,
-    /// What covered something before an AI gave these orders. It reads the words in the picture, which may want to trick it, and
-    /// nobody has seen what it did. So the picture goes nowhere before the person has, if something of this is gone.
-    covers: Vec<Arc<Mark>>,
+    author: Author,
 }
 
 impl Later {
@@ -63,6 +62,8 @@ pub struct Missing {
     name: String,
     /// The one with the name, and what was said after it.
     later: Later,
+    /// How many steps there were before the sentence. What comes after the answer still belongs to it.
+    sentence: usize,
 }
 
 impl PhotoWindow {
@@ -95,14 +96,10 @@ impl PhotoWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<Done> {
-        let covers = match author {
-            Author::Person => Vec::new(),
-            Author::Ai => covers(self.work.sheet()).cloned().collect(),
-        };
         let later = Later {
             orders: orders.into(),
             sends,
-            covers,
+            author,
         };
         self.begin(later, window, cx)
     }
@@ -111,9 +108,35 @@ impl PhotoWindow {
         self.end_typing(window, cx);
         self.end_series();
         self.ask_no_more();
+        if later.author == Author::Ai {
+            self.work.watch_covers();
+        }
         self.sentence = Some(self.work.steps_done());
         self.waiting = later;
-        self.go_on(window, cx)
+        let all = self.go_on(window, cx);
+        self.unless_it_uncovers(all, window, cx)
+    }
+
+    /// An AI does not see the picture, so somebody has to look at what it did. If anything can be seen better than before, all of
+    /// it is undone at once: before the picture goes anywhere, and before the person has to say a number.
+    fn unless_it_uncovers(
+        &mut self,
+        all: Vec<Done>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Done> {
+        if !self.work.covers_less() {
+            if self.asked.is_none() && self.missing.is_none() {
+                self.work.watch_no_more();
+            }
+            return all;
+        }
+        let before = self.work.sheet().clone();
+        self.work.as_it_was_watched();
+        (self.ways.grid, self.ways.snap) = (self.work.grid().is_some(), self.work.snaps());
+        self.ask_no_more();
+        self.after(&before, window, cx);
+        vec![Done::Not(COVERS_LESS.into())]
     }
 
     /// The person said, typed or pressed one of the numbers.
@@ -154,7 +177,7 @@ impl PhotoWindow {
         if self.may_go_on(&all, cx) {
             all.extend(self.go_on(window, cx));
         }
-        all
+        self.unless_it_uncovers(all, window, cx)
     }
 
     /// Whether numbers wait for an answer, so that the app gives the next number to [`PhotoWindow::answer`].
@@ -180,11 +203,27 @@ impl PhotoWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Vec<Done>> {
-        let Missing { name, mut later } = self.missing.take()?;
+        let Missing {
+            name,
+            mut later,
+            sentence,
+        } = self.missing.take()?;
         for order in &mut later.orders {
             *order = order.with_place(&name, place);
         }
-        Some(self.begin(later, window, cx))
+        self.asked = None;
+        // Nothing was done since, or nobody would want to know it any more.
+        (self.sentence, self.waiting) = (Some(sentence), later);
+        let all = self.go_on(window, cx);
+        Some(self.unless_it_uncovers(all, window, cx))
+    }
+
+    /// Something has come in between that was no answer, such as a file. It is a step of its own.
+    pub fn was_something_else(&mut self) {
+        let steps = self.work.steps_done();
+        if let Some(missing) = &mut self.missing {
+            missing.sentence = steps;
+        }
     }
 
     /// Everything with a name gets a number. A number is then where something goes, or the part that the next order is about.
@@ -207,9 +246,13 @@ impl PhotoWindow {
             return all; // the picture that is on its way comes first
         }
         while let Some(first) = self.waiting.orders.pop_front() {
-            if matches!(first, Order::Use(_)) && self.covers_less() {
-                all.push(self.goes_nowhere());
+            if matches!(first, Order::Use(_)) && self.work.covers_less() {
                 return all;
+            }
+            let goes_back = goes_back(&first);
+            if goes_back {
+                // It takes back what was before, and what follows is a sentence of its own. Or some of that would stay behind.
+                self.sentence_is_over();
             }
             let mut orders = vec![first];
             if is_for_the_picture(&orders[0]) {
@@ -222,6 +265,9 @@ impl PhotoWindow {
                 [only] if !is_for_the_picture(only) => vec![self.carry_out(only, window, cx)],
                 several => self.carry_out_together(several, window, cx),
             };
+            if goes_back {
+                self.sentence = Some(self.work.steps_done());
+            }
             self.miss(&orders, &done);
             let goes_on = self.may_go_on(&done, cx);
             all.extend(done);
@@ -229,30 +275,15 @@ impl PhotoWindow {
                 return all;
             }
         }
-        self.sentence_is_over();
-        if self.waiting.sends.is_some() && self.covers_less() {
-            all.push(self.goes_nowhere());
+        if self.work.covers_less() {
             return all;
         }
+        self.sentence_is_over();
         if let Some(wish) = self.waiting.sends.take() {
             self.send(wish, cx);
             all.push(Done::ForTheApp(Use::Insert));
         }
         all
-    }
-
-    fn covers_less(&self) -> bool {
-        let covers_it = |before: &Arc<Mark>| {
-            let mut now = covers(self.work.sheet());
-            now.any(|now| now == before)
-        };
-        !self.waiting.covers.iter().all(covers_it)
-    }
-
-    fn goes_nowhere(&mut self) -> Done {
-        self.waiting.clear();
-        self.sentence_is_over();
-        Done::Not(COVERS_LESS.into())
     }
 
     fn send(&self, wish: Wish, cx: &mut Context<Self>) {
@@ -295,6 +326,7 @@ impl PhotoWindow {
                 orders: rest.cloned().collect(),
                 ..self.waiting.clone()
             },
+            sentence: self.sentence.unwrap_or_else(|| self.work.steps_done()),
         });
     }
 
@@ -319,25 +351,24 @@ impl PhotoWindow {
     }
 }
 
-/// What nobody should see or read.
-fn covers(sheet: &Sheet) -> impl Iterator<Item = &Arc<Mark>> {
-    let marks = sheet.marks.iter();
-    marks.filter(|mark| matches!(mark.kind, Kind::Hide(_) | Kind::Simplify { .. }))
+fn goes_back(order: &Order) -> bool {
+    matches!(order, Order::Undo(_) | Order::Redo(_))
 }
 
-/// Otherwise the window does it, or the app.
+/// Otherwise the window does it, or the app. Or it changes the steps themselves, and then it is done alone.
 fn is_for_the_picture(order: &Order) -> bool {
-    !matches!(
-        order,
-        Order::Zoom(_)
-            | Order::Grid(_)
-            | Order::Snap(_)
-            | Order::Take(_)
-            | Order::KeepStyle(_)
-            | Order::Style(_)
-            | Order::Use(_)
-            | Order::AddPicture(_)
-    )
+    !goes_back(order)
+        && !matches!(
+            order,
+            Order::Zoom(_)
+                | Order::Grid(_)
+                | Order::Snap(_)
+                | Order::Take(_)
+                | Order::KeepStyle(_)
+                | Order::Style(_)
+                | Order::Use(_)
+                | Order::AddPicture(_)
+        )
 }
 
 /// From the top left to the bottom right. If there are too many, the single words go first, because a button has a name that can be

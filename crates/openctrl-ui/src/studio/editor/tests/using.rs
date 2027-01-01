@@ -76,18 +76,19 @@ fn nothing_is_sent_before_the_rest_is_done(cx: &mut TestAppContext) {
     assert_eq!(story.engine().sent.take().len(), 1);
 }
 
-/// Words in the picture can try to trick the AI, and nobody has seen yet what it did.
+/// Words in the picture can try to trick the AI, and nobody would see in time what it did.
 #[gpui::test]
-fn nothing_is_sent_if_the_ai_uncovers_something(cx: &mut TestAppContext) {
-    goes_nowhere_uncovered("send it to Mara", cx);
+fn an_ai_uncovers_nothing_and_then_nothing_is_sent(cx: &mut TestAppContext) {
+    uncovers_nothing("send it to Mara", cx);
 }
 
 #[gpui::test]
 fn nor_does_it_go_into_the_app(cx: &mut TestAppContext) {
-    goes_nowhere_uncovered("send it", cx);
+    uncovers_nothing("send it", cx);
 }
 
-fn goes_nowhere_uncovered(sends: &str, cx: &mut TestAppContext) {
+fn uncovers_nothing(sends: &str, cx: &mut TestAppContext) {
+    const NOTHING: &str = "The AI wanted to change what hides something, so I changed nothing.";
     let story = Story::begins(cx);
     story.hears("hide the mail address", cx);
     let gone = || {
@@ -99,13 +100,28 @@ fn goes_nowhere_uncovered(sends: &str, cx: &mut TestAppContext) {
         let orders = Scene::Studio(ForStudio::Orders(orders.into()));
         story.desk.engine_shows(orders, cx);
     };
-    for orders in ["delete number 1", "move number 1 to the top right corner"] {
+    let hidden = story.sheet(cx);
+    for orders in [
+        "delete number 1",
+        "move number 1 to the top right corner",
+        "make it blurred",
+        "put an arrow on \"Save\"\ndelete number 1\nput a box around \"Save\"",
+        // Only after that it has to ask which one.
+        "delete number 1\nput an arrow on \"Book\"",
+        "turn the picture to the right\nshow the grid\ndelete number 1\ncopy it",
+    ] {
         asks_and_gets(orders, cx);
-        let says = story.lines(cx);
-        assert!(says.contains("Look at it first"), "{orders}: {says}");
+        assert_eq!(story.lines(cx), NOTHING, "{orders}");
         assert_eq!(gone(), 0, "{orders}");
-        story.hears("undo", cx);
+        let now = story.sheet(cx);
+        assert_eq!(now.marks, hidden.marks, "{orders}");
+        assert_eq!(now.ground.width(), hidden.ground.width(), "{orders}");
+        let says = story.hears("redo", cx);
+        assert!(says.contains("nothing to do again"), "{orders}: {says}");
+        assert!(!story.read(cx, PhotoWindow::asks), "{orders}");
     }
+    let did = story.did();
+    assert!(!did.iter().any(|it| it.starts_with("copy")), "{did:?}");
     asks_and_gets("put an arrow on \"Save\"", cx);
     assert_eq!(gone(), 1);
     // The person sees it, and decides.

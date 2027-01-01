@@ -52,6 +52,7 @@ impl PhotoWindow {
         }
         let before = self.work.sheet().clone();
         let done = self.work.add_picture(picture, scale);
+        self.was_something_else();
         self.after(&before, window, cx);
         self.goes_on_after(vec![done], window, cx)
     }
