@@ -267,6 +267,8 @@ within 4 seconds:
   moment. Or hold ... while you speak."
 - In a call: "Another app uses the microphone, so I don’t listen. Hold ... while you speak."
 - A film of the screen made with the tools of the system is no call, and neither are the live captions of Windows.
+- **While openctrl records your voice for a video,** what you say is for the video, and only a few words count. That comes with
+  0.4.0, see [While it records](videos.md#while-it-records).
 - **Hold the keys, and everything counts,** also with music and in a call.
 - A short sound, such as that of a new message, does not cut your sentence off. For that, it has to be shorter than 2 seconds,
   nothing played in the 5 seconds before, and you have to have spoken for a second already.

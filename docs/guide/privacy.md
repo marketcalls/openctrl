@@ -19,6 +19,10 @@ openctrl cannot recognize everything that is private. Names, mail addresses, pho
 | A task for the AI | Your words, the window in front as text, sometimes a picture of it | The AI that you chose |
 | The same with a model on your own computer | Nothing | Nobody |
 | "What does he say in this video?" | The words, as text. With Sarvam also the sound of the app | Your AI. Sarvam |
+| Taking, marking, finding and saving a picture, recording and cutting a video. Comes with 0.4.0 | Nothing | Nobody |
+| A sentence about a picture or a video that openctrl does not understand by itself | Your sentence. For a picture also the names in it, for a video only its times. Never the picture, the video or its sound | The AI that you chose |
+| "Send it to Mara" | The picture or the video, as if you had attached it | The app that you named, and who gets it there |
+| Speaking in a recording while the bar is open | With Sarvam: your voice, also what is only for the video | Sarvam |
 | Your coding agent works through openctrl | The window in front as text. Also [pictures of an app](#coding-agents-through-mcp) that it lets openctrl save and then opens itself | That agent, and so its company |
 | The look for updates, once a day | A request for a file, without anything about you | GitHub |
 | You load a speech model | A request for a file | GitHub |
@@ -216,7 +220,10 @@ The settings say it shorter: "Keys, tokens, ID and card numbers are masked first
   sentence with the name goes the usual way, and so does what is said while the bar then listens. That ends after 10 seconds
   without a word. The microphone goes off while the computer is locked, while the display is dark, and while another app records.
   On a Mac that needs macOS 14.2 or later, and the Mac's own screen recorder and movie player do not count.
-- **The sound is never saved.** It is only in memory, and one recording is two minutes at most.
+- **The sound of what you say to openctrl is not saved.** It is only in memory, and two minutes at most.
+- **Only a [recording](videos.md) that you start yourself keeps your voice,** and only if you said "with my voice". It stays on your
+  computer until you delete it. If you use Sarvam and do not want it to hear all of that, close the bar. Then your computer looks
+  for the few words that count, and Sarvam gets only a sentence that begins with "openctrl".
 - **It does not listen** while the computer is locked, and it does not type into password fields, password managers, banks or
   apps that you hid.
 - **A voice cannot be covered.** If you say a password aloud with Sarvam, the service hears it. On your own computer, the text is
@@ -315,6 +322,14 @@ Switch the daily look off in the settings, on the page "Updates".
 | `agents` | An empty folder, rules for the agents, and folders that are deleted again |
 | `agents.sock`, `agents.lock` | macOS only: the door for coding agents |
 | `speech` | Speech models |
+| `pictures` | From 0.4.0: the originals of your pictures, your marks, small pictures, and the words in them for the search |
+| `recordings` | From 0.4.0: your recordings as they were taken, and what you cut and hid in them |
+| `own-styles`, `own-pictures` | From 0.4.0: styles that you kept, and pictures that you put on others |
+| `drafts` | From 0.4.0: a file of yours that you work on, until you close it |
+
+**What you hid in a picture or a video is still in the original in these folders,** so that you can bring it back. It is in no file
+that you save, copy or send. For a picture, "forget the original" deletes it for good. How long all of it stays:
+[Pictures](pictures.md#where-everything-is-and-for-how-long), [Videos](videos.md#where-everything-is-and-for-how-long).
 
 Besides that:
 
@@ -322,10 +337,11 @@ Besides that:
 - **Screenshots** that you ask for are pictures in the folder where your system puts them, such as
   `Screenshot 2026-12-31 at 10.45.33.png`. openctrl gives them to no AI. A coding agent on your computer can open them like your
   other files, if its own settings let it.
+- **Videos** that you save are in the folder for videos of your system.
 - **The API keys** are in the key store of the system.
 
-**Not on the disk at all:** your commands, the answers, what was on the screen, pictures for the AI and your voice. When openctrl
-quits, they are gone.
+**Not on the disk at all:** your commands, the answers, what was on the screen, pictures for the AI and what you say to openctrl.
+When openctrl quits, they are gone. Only the pictures and recordings that you ordered stay.
 
 **No log file.** openctrl writes a few lines to the standard error output of its program when something fails, with sizes and errors
 of the system, and never what was typed or shown. It keeps no file of them. The messages of the library that talks to the services
@@ -335,7 +351,8 @@ are compiled out.
 
 1. Settings, "Your AI": choose each service whose key you entered, and press "Remove".
 2. Settings, "Speech": remove the key for Sarvam and the speech models, if you have any.
-3. Quit openctrl, and delete the folder from the table. On Windows there can be two.
+3. Save the pictures and videos that you still want. Then quit openctrl, and delete the folder from the table. On Windows there can
+   be two.
 
 How to remove the app itself: [Install and update](install-and-update.md).
 
@@ -356,9 +373,9 @@ pastes it, and then gives back what was there.
   you had copied comes back sooner if you click or go to another window while the task runs, after 2 seconds at the earliest, or if
   you say “paste”. If you press the keys for it yourself before that, you get the text of openctrl.
 
-The other one is a picture of the screen that you insert or send. openctrl puts it on the clipboard and pastes it. What you had
-copied before comes back after 30 seconds, because some apps fetch a picture only after a while. If you say “paste” before that,
-or openctrl ends, it comes back at once. If you press the keys for it yourself in this time, you still get the picture.
+The other one is a picture or a video that you insert or send. openctrl puts it on the clipboard and pastes it. What you had copied
+before comes back after 30 seconds, because some apps fetch it only after a while. If you say “paste” before that, or openctrl ends,
+it comes back at once. If you press the keys for it yourself in this time, you still get the picture.
 
 ## While you share your screen
 

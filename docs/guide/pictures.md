@@ -133,8 +133,9 @@ if it wants to touch what hides something, openctrl changes nothing.
   does not pretend that nothing is there.
 
 **What is never in a picture at all:** openctrl's own windows, password managers, wallets, banks and brokers as far as openctrl
-[knows them](safety.md), and the apps and sites that you hid in the [settings](settings.md). They are black or missing, also if they
-lie beside or behind the window that you want. If such a window is the one in front, there is no picture, and openctrl says why.
+[knows them](safety.md), and the apps and sites that you hid in the [settings](settings.md). They are covered or missing, also if
+they lie beside or behind the window that you want. If such a window is the one in front, there is no picture, and openctrl says
+why.
 
 ## Use it
 

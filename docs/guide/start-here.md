@@ -42,6 +42,8 @@ On a Mac there is no icon in the Dock.
 | Arrange windows | "side by side", "maximize" | No | [Everything you can say](everything-you-can-say.md) |
 | Sound, display and dark mode | "volume 40", "darker", "dark mode" | No | [Everything you can say](everything-you-can-say.md) |
 | Take screenshots | "take a screenshot" | No | [Everything you can say](everything-you-can-say.md) |
+| Take a picture, mark it and hide things in it. Comes with 0.4.0 | "take a picture", "put a red arrow on Save" | No | [Pictures](pictures.md) |
+| Record the screen or your voice, and cut it. Comes with 0.4.0 | "record this window with my voice" | No | [Videos](videos.md) |
 | Tasks with several steps, also across apps | "Reply to the last mail that Thursday works" | Yes | [Everything you can say](everything-you-can-say.md) |
 | Answer questions about what is on the screen | "What does this error mean?" | Yes | [Everything you can say](everything-you-can-say.md) |
 | Write small programs and pages, draw, wait for something, chat until something is agreed | "Write a small page with a timer" | Yes | [Whole jobs](whole-jobs.md) |
@@ -68,10 +70,13 @@ download. A speech service on the internet, Sarvam, is a choice in the settings 
 - **Drawing is limited.** It cannot see well what is on the sheet already.
 - **Of a drawing, a video timeline or a game it has only the picture.** What is inside has no names that openctrl could read.
 - **Hiding openctrl while you share your screen works on Windows only.**
+- **An AI cannot take your pictures or record for you.** The editor, the library and recordings are for you alone. Not even a coding
+  agent gets them. It can only ask for a screenshot of an app.
 
 **Hardly tried yet.** Conversations, writing software, long waits, drawings and video editing are built and tested with made-up
 apps. Few or none of them were tried with a real AI on a real screen before 0.3.0. The same is true for OpenCode, and for most
-services that need a key. Watch openctrl when you use them.
+services that need a key. Watch openctrl when you use them. Pictures and videos are new in 0.4.0, and so far they were tried with
+made-up windows and sound only.
 
 **Not measured yet.** 0.3.0 came out without the full benchmark, so nobody knows yet how often it does the right thing and how
 long that takes. What was measured, with all failures, is in [Benchmark of 0.3.0](../benchmarks/0.3.0.md). Anyone can run it, see

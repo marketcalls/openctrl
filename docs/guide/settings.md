@@ -228,8 +228,8 @@ When it is on, these rows appear:
     "openctrl": {
       "command": "/Applications/openctrl.app/Contents/MacOS/openctrl-agent",
       "args": []
-    }
-  }
+}
+}
 }
 ```
 
@@ -359,8 +359,8 @@ What you said while you held the keys starts at once. "Otherwise your words wait
 | Right Control | Ctrl + Shift + Space |
 | Off | Off |
 
-A hold counts from a quarter of a second. One recording lasts two minutes at most. If you choose the same keys as for the bar, they
-belong to the bar, and this does nothing.
+A hold counts from a quarter of a second, and two minutes at most. If you choose the same keys as for the bar, they belong to the
+bar, and this does nothing.
 
 ### Microphone (menu)
 
@@ -434,7 +434,8 @@ What leaves your computer, and what does not: [Privacy](privacy.md).
 - **"What openctrl sees goes only to the AI you chose":** "Now that is {name}. Keys, tokens, ID and card numbers are masked first.
   openctrl collects no usage data." Without an AI: "You have not chosen one yet."
 - **"Hide openctrl while you share your screen"** (switch, only on Windows, on at first): "It is missing in your own screenshots and
-  recordings, too." Off: "Others can read what you ask and what openctrl answers."
+  recordings, too." Off: "Others can read what you ask and what openctrl answers." In the [pictures](pictures.md) and
+  [videos](videos.md) that openctrl itself takes, it is never, whatever this switch says.
 - **"Others can see openctrl"** (only on a Mac, no switch): "While you share the whole screen, they read what you ask and what
   openctrl answers. Share one window instead." On a Mac, only some apps respect the wish of a window not to be shared, so openctrl
   does not promise it.

@@ -48,15 +48,17 @@ everything that you set up around it would lead nowhere after the next start of 
 
 ## The permissions on a Mac
 
-macOS lets no app control others without your yes. openctrl asks for three things in the first start. A fourth, the microphone,
-comes only when you want to speak. You see all three later under Settings, General, "Permissions", "Show".
+macOS lets no app control others without your yes. openctrl asks for three things in the first start. The microphone comes only when
+you want to speak, and the camera only when you want it in a video. You see the three later under Settings, General, "Permissions",
+"Show".
 
 | In openctrl | In System Settings, Privacy & Security | Why | Without it |
 |---|---|---|---|
 | "Control other apps" | Accessibility | "So it can press buttons and type for you." | It can still open apps and sites, but it cannot click, type or read a window |
 | "Notice Esc and the mouse" | Input Monitoring | "So you can stop it at any moment, and speak while you hold a key." | No task with an AI and no saved task starts, because you could not stop it. Short commands still work. Speaking with a held key does not |
-| "See the screen" | Screen Recording, on newer systems Screen & System Audio Recording | "So it can find things. openctrl has to be opened again after this one." | It has no picture of the screen, and it takes no screenshots |
+| "See the screen" | Screen Recording, on newer systems Screen & System Audio Recording | "So it can find things. openctrl has to be opened again after this one." | It has no picture of the screen, and it takes no screenshots, pictures or videos |
 | "Use the microphone", on the page Speech | Microphone | "The system lets openctrl hear you only after you allow it." | You can type, but not speak |
+| No row. macOS asks when you record with the camera for the first time, from 0.4.0 | Camera | "openctrl turns the camera on only while you record a video with it. The video stays on this computer." | Videos are recorded without you in the corner, and openctrl says why |
 
 How to allow one:
 
@@ -78,10 +80,12 @@ says "openctrl did not open again" and why:
 | "What you typed about your AI is not saved yet. Go back and save or delete it, then click again." | The same, in the first start |
 | "The system did not start it. Please quit openctrl in the menu bar, and open it yourself." | Do that |
 
-Three more questions can come from macOS later:
+More questions can come from macOS later:
 
-- **Microphone:** "openctrl listens only while you hold the speech key or its bar shows that it listens. Your words are recognized
-  on this computer unless you choose a service for that, and the recording is not kept."
+- **Microphone:** "openctrl listens only while you hold the speech key, while its bar shows that it listens, and while you record
+  your voice. Your words are recognized on this computer unless you choose a service for that, and their sound is not kept. Only a
+  recording that you start yourself is kept, on this computer." Version 0.3.0 says it shorter, because it records nothing.
+- **Camera:** see the table.
 - **The Desktop folder:** "openctrl saves the screenshots there that you ask for." This comes with your first screenshot, if your
   Mac saves screenshots on the Desktop.
 - **Control of another app:** "openctrl uses this only when you ask for something that needs it, such as dark mode." The text is in
@@ -247,6 +251,8 @@ macOS: `~/Library/Application Support/openctrl/`. Windows: `%APPDATA%\openctrl\`
 | `last-spoken-language` | The language that Sarvam heard last, as a code |
 | `agents/` | An empty folder in which your own agent works, and the rules that openctrl gives it |
 | `speech/` | macOS only: speech models that you loaded |
+| `pictures/`, `recordings/` | From 0.4.0: your pictures and recordings, with everything that you can still take back. See [Pictures](pictures.md) and [Videos](videos.md) |
+| `own-styles/`, `own-pictures/`, `drafts/` | From 0.4.0: what belongs to the editor for pictures |
 | `asked-apps`, `asked-apps-speech` | macOS only: which apps were asked to show their controls, so that this can be taken back after a crash |
 | `agents.sock`, `agents.lock` | macOS only: the line over which coding agents reach openctrl |
 
@@ -262,7 +268,8 @@ On a Mac, only your account can read this folder. On Windows, the folder belongs
 | API keys | Keychain Access, entries named `openctrl` | Credential Manager, Windows Credentials, entries that begin with `openctrl` |
 | Whether it opens at login | Kept by the system: System Settings, General, Login Items | Kept by the system: Windows settings, Apps, Startup |
 | Programs and pages that it wrote for you | `openctrl-projects` in your home folder | `openctrl-projects` in your user folder |
-| Screenshots | Where macOS saves its own. At first that is the Desktop | The folder Screenshots of Windows, in Pictures |
+| Screenshots, and pictures that you save | Where macOS saves its own. At first that is the Desktop | The folder Screenshots of Windows, in Pictures |
+| Videos that you save | The folder Movies | The folder Videos |
 | Licenses of the parts | `Contents/Resources/THIRD-PARTY.txt` in the app | `THIRD-PARTY.txt` in the folder of the app |
 
 An API key is stored under the address of its service. On a Mac, the account of the entry is for example
@@ -288,9 +295,11 @@ There is no uninstaller. Do these steps in this order:
 4. Choose "Quit openctrl" in the menu bar.
 5. Move openctrl from Applications to the Trash.
 6. In the Finder, choose Go, "Go to Folder…", enter `~/Library/Application Support/`, and move the folder `openctrl` to the Trash.
-   Your settings, saved tasks and loaded speech models are in it.
+   Your settings, saved tasks and loaded speech models are in it. So are the pictures and recordings that you never saved as a file:
+   save those that you want to keep before you quit openctrl.
 7. In Keychain Access, search for `openctrl` and delete what is left. Every service that you ever connected has its own entry.
-8. In System Settings, Privacy & Security, take openctrl out of Accessibility, Input Monitoring, Screen Recording and Microphone.
+8. In System Settings, Privacy & Security, take openctrl out of Accessibility, Input Monitoring, Screen Recording, Microphone and
+   Camera.
 9. Look at the folder `openctrl-projects` in your home folder. Your programs and pages are in it. Delete it only if you do not need
    them.
 
@@ -306,9 +315,9 @@ There is no uninstaller. Do these steps in this order:
 | The app, `%LOCALAPPDATA%\Programs\openctrl` | deleted | deleted |
 | Speech models, `%LOCALAPPDATA%\openctrl` | deleted | deleted |
 | The entry that starts openctrl with Windows | deleted | deleted |
-| Settings and saved tasks, `%APPDATA%\openctrl` | stay | deleted |
+| Settings and saved tasks, `%APPDATA%\openctrl`. From 0.4.0 also your pictures and recordings there, so save the ones that you want first | stay | deleted |
 | API keys in Credential Manager | stay | deleted |
-| `openctrl-projects` in your user folder, and screenshots | stay | stay |
+| `openctrl-projects` in your user folder, screenshots, and pictures and videos that you saved | stay | stay |
 
 For a script: with `/VERYSILENT`, nothing is asked and the settings stay. With `/VERYSILENT /REMOVESETTINGS`, they are deleted, too.
 The program for it is `unins000.exe` in the folder of the app.

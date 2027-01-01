@@ -13,6 +13,7 @@ You can type every sentence on this page into the bar, or say it. How to speak, 
 - [Arrange windows](#arrange-windows)
 - [Sound, light and music](#sound-light-and-music)
 - [Take a screenshot](#take-a-screenshot)
+- [Pictures and videos](#pictures-and-videos)
 - [Move through a page](#move-through-a-page)
 - [Click without a mouse](#click-without-a-mouse)
 - [Press keys](#press-keys)
@@ -125,6 +126,20 @@ and the grid need "See the screen". Windows has no such permissions.
 | "open the screenshot", "show me the screenshot you just took" | Opens the last one |
 
 openctrl is not in the picture. On a Mac it is saved where macOS saves its own, on Windows in the folder for screenshots.
+
+## Pictures and videos
+
+These come with 0.4.0. They work without an AI, too.
+
+| You say | What happens | More |
+|---|---|---|
+| "take a picture", "take a picture of an area" | It opens in an editor. Then say "put a red arrow on Save" or "hide the price" | [Pictures](pictures.md) |
+| "show my pictures", "show my videos", "find the picture with the invoice" | The library, with what openctrl took for you | [Find it again](pictures.md#find-it-again) |
+| "record this window", "record the screen with my voice" | A sign shows that it records. "Stop" ends it, and the video is kept | [Videos](videos.md) |
+| "open my last video" | To cut it: "cut off the first five seconds", "save it" | [Cut it](videos.md#cut-it) |
+
+"Take a **screenshot**" saves a file at once. "Take a **picture**" opens the editor, and the file comes when you say "save it". Only
+you can begin a recording: no AI, no saved task and no coding agent.
 
 ## Move through a page
 

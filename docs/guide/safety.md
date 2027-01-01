@@ -88,6 +88,7 @@ No setting, no order and no yes changes this. The card says why.
 | Open something that is no website, such as `file:` or `javascript:` | "openctrl only opens websites." |
 | Work in what you put on the list | "You hid this app from openctrl." "You hid this website from openctrl." |
 | Press its own buttons | "openctrl does not touch its own windows." |
+| Begin a recording of the screen or of your voice for an AI, a saved task or a coding agent | "Only you can begin a recording. Say “record the screen”." |
 
 A few things are allowed in these places, because they only look or lead out:
 
@@ -102,6 +103,8 @@ A few things are allowed in these places, because they only look or lead out:
   out what is on the screen, it takes no picture. Everything else that is on the screen is in it. openctrl gives these pictures to
   no AI. For a coding agent it saves one of the whole screen only after your yes, because most agents can open the file. With the
   questions off, it saves none.
+- **Pictures and recordings that you order yourself,** by the same rules: what is closed is left out or covered. See
+  [Pictures](pictures.md#hide-something) and [What is never in a video](videos.md#what-is-never-in-a-video).
 
 "Where commands are run" means: terminals, script editors, the Run window of Windows, consoles for developers in browsers, terminals
 inside code editors, and the address field of folder windows on Windows, because Windows starts programs from there. All of them are
@@ -435,6 +438,9 @@ asked it for, but it cannot check that. It can also start programs, and what suc
   you can do something else until then. When the file is there, openctrl waits for your hands as above, brings that window back and
   pastes it there. If you used that window meanwhile and something else stands there, such as a new message in the chat, it does not
   paste and tells you. The file is ready then, so the next "insert it" takes only a moment.
+- **A recording shows what is on the screen.** Only what openctrl [stays out of](#what-openctrl-never-does) and what you hid is left
+  out. A mail that opens in the middle is in it. And what you hide in a video stays hidden only at that place: if the page scrolls,
+  the same words can be seen elsewhere. So look at the whole video before you give it away.
 - **It has to notice that you went to another window.** It knows that from a click into it, from the Dock or the task bar, and from
   Cmd+Tab, Alt+Tab and the like. A finger or a pen on the screen has not been tried yet. If you go to a private window, such as your
   password manager, openctrl leaves that in front. In such a case the AI hears that something else is there, and nothing is typed

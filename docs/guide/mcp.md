@@ -104,8 +104,8 @@ codex mcp add openctrl -- "…\AppData\Local\Programs\openctrl\openctrl-agent.ex
     "openctrl": {
       "command": "/Applications/openctrl.app/Contents/MacOS/openctrl-agent",
       "args": []
-    }
-  }
+}
+}
 }
 ```
 
@@ -117,8 +117,8 @@ On Windows, each `\` is written twice, as JSON wants it:
     "openctrl": {
       "command": "C:\\Users\\you\\AppData\\Local\\Programs\\openctrl\\openctrl-agent.exe",
       "args": []
-    }
-  }
+}
+}
 }
 ```
 
@@ -217,7 +217,7 @@ or deleted. That works without your hands, and it leaves everything to the agent
 {
   "permissions": {
     "allow": ["mcp__openctrl__*"]
-  }
+}
 }
 ```
 
@@ -344,6 +344,8 @@ Also not with your yes, and whether the questions are on or off:
 - **Apps and sites that you hid** from openctrl
 - **Another computer** that is shown in a window
 - **Buying and selling on charts**
+- **Your pictures, your videos and recordings,** from 0.4.0: no tool takes, opens, marks, cuts or saves one, and only you can begin
+  a recording. An agent has nothing but the screenshot of an app, see [What the agent gets to see](#what-the-agent-gets-to-see)
 
 With each of these, the agent hears the reason. All texts are in [Tools](../reference/tools.md#what-is-never-done).
 

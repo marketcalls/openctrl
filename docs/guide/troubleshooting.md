@@ -161,7 +161,7 @@ More: [Choosing your AI](choosing-your-ai.md#if-the-ai-does-not-answer).
 |---|---|---|
 | Control other apps | Accessibility | It cannot read, click or type |
 | Notice Esc and the mouse | Input Monitoring | You could not stop it, so no task with an AI begins. Holding a key to speak does not work either |
-| See the screen | Screen Recording, or Screen & System Audio Recording | No pictures for the AI, and no screenshots |
+| See the screen | Screen Recording, or Screen & System Audio Recording | No pictures for the AI, and no screenshots, pictures or videos |
 
 If the switch is on and openctrl still says that something is missing:
 
