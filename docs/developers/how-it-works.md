@@ -74,7 +74,7 @@ Three rules keep this picture true:
 2. The core has traits, and the other crates fill them in: `Desktop` (the system), `Ai` (the AI), `Person` (who answers
    questions), `Workshop` (files of software that the AI writes), `Hears` (what an app plays), `Presenter` (presentations,
    and nobody fills that one in yet).
-3. The app has more traits for what surrounds a task: `Tools` in `job.rs`, `System` in `engine.rs`, `Body`, `Microphone` and
+3. The app has more traits for what surrounds a task: `Tools` in `job/needs.rs`, `System` in `engine.rs`, `Body`, `Microphone` and
    `Recognizer` in `voice.rs`. The UI defines `Engine`, `Home`, `Ears`, `Updater` and `Shortcuts`, and the app implements them.
 
 ### Processes

@@ -4,6 +4,7 @@ mod agents;
 mod early;
 mod filming;
 pub mod numbers;
+mod opening;
 pub mod taking;
 
 use crate::ending::{answer, hint, problem, with_what_waits};
@@ -23,10 +24,11 @@ use openctrl_core::taking::Take;
 use openctrl_core::task::{Earlier, End};
 use openctrl_core::touch::{self, Touch, Typed, says_no_thanks};
 use openctrl_core::{
-    Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Step, Weight, Wish,
+    Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Weight, Wish,
     asks_for_the_browser, meant, suggest, understand,
 };
 use openctrl_ui::{AboutVideo, AskedOfEditor, Engine, Finished, Show, Suggestion};
+use opening::{LONGEST_OPENING, Opening, is_there, open, open_app, opened};
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -253,30 +255,6 @@ enum Now {
     Unfinished(Box<Job>),
     /// These have their numbers on the screen.
     Numbered(Numbers),
-}
-
-struct Opening {
-    /// The app or the website, as the person knows it.
-    name: String,
-    since: Instant,
-    /// What the AI would do for it, if the person is still speaking.
-    early: Option<openctrl_core::action::Action>,
-}
-
-/// Then the app may be there and has only not said so.
-const LONGEST_OPENING: Duration = Duration::from_secs(10);
-
-impl Opening {
-    fn progress(&self, state: State) -> Progress {
-        Progress {
-            title: format!("Open {}", self.name),
-            steps: vec![Step {
-                text: format!("Opening {}", self.name),
-                state,
-            }],
-            ..Progress::default()
-        }
-    }
 }
 
 impl Apps {
@@ -1419,109 +1397,6 @@ fn ask(task: &Mutex<Task>, number: u64, text: &str, mut apps: Vec<App>) {
 
 /// More would no longer be quicker than typing one more word.
 const MOST_CHOICES: usize = 5;
-
-fn open_app<S: System>(
-    system: &Arc<S>,
-    worker: &Worker,
-    task: &Arc<Mutex<Task>>,
-    number: u64,
-    app: &App,
-) {
-    open(worker, task, number, &app.name, |then| {
-        system.open_app(app, then);
-    });
-}
-
-fn open(
-    worker: &Worker,
-    task: &Arc<Mutex<Task>>,
-    number: u64,
-    name: &str,
-    open: impl FnOnce(Then),
-) {
-    {
-        let mut now = lock(task);
-        if now.number != number {
-            return;
-        }
-        let opening = Opening {
-            name: name.into(),
-            since: Instant::now(),
-            early: None,
-        };
-        now.show(Scene::Working(opening.progress(State::Now)));
-        now.now = Now::Opening(opening);
-        if !now.next.is_empty() {
-            worker.waits_only_so_long(task, number);
-        }
-    }
-    let task = task.clone();
-    open(Box::new(move |outcome| {
-        opened(&task, number, Some(outcome));
-    }));
-}
-
-/// It opened while they were still speaking, and they wanted nothing else.
-fn is_there(task: &Mutex<Task>, number: u64, meaning: &Meaning) {
-    let mut task = lock(task);
-    if task.number != number {
-        return;
-    }
-    let text = match meaning {
-        Meaning::Open(app) => format!("Opened {}", app.name),
-        Meaning::Visit(address) => format!("Opened {}", address.host()),
-        _ => return,
-    };
-    task.over(End::Done(text.clone().into()));
-    goes_on_or_shows(task, only_says(text));
-}
-
-/// Without an outcome, nobody waits for it any longer.
-fn opened(task: &Mutex<Task>, number: u64, outcome: Option<Outcome>) {
-    let mut task = lock(task);
-    if task.number != number {
-        return;
-    }
-    let Now::Opening(opening) = std::mem::take(&mut task.now) else {
-        return; // the person pressed Stop
-    };
-    if let Some(deed) = opening.early {
-        // If it did not open, the AI may find another way.
-        if outcome.is_none_or(|outcome| outcome.is_ok()) {
-            task.early.opened.push(deed);
-        }
-        if let Some(Next { wish, begins }) = task.next.pop_front() {
-            drop(task);
-            begins(&wish);
-        }
-        return;
-    }
-    let name = &opening.name;
-    let text = match outcome {
-        Some(_) => format!("Opened {name}"),
-        None => format!("{name} is still opening"),
-    };
-    if let Some(reason) = outcome.and_then(Result::err) {
-        task.failed(End::nothing());
-        let waited = !std::mem::take(&mut task.next).is_empty();
-        return task.show(Scene::Problem {
-            title: format!("{name} did not open"),
-            text: match waited {
-                true => format!("{reason} So I did not go on from there."),
-                false => reason,
-            },
-            fix: None,
-        });
-    }
-    task.over(End::Done(text.clone().into()));
-    let progress = opening.progress(State::Done(opening.since.elapsed()));
-    let scene = Scene::Done {
-        progress,
-        text,
-        undo: None,
-    };
-    goes_on_or_shows(task, scene);
-}
 
 /// A thread that panicked leaves nothing half done here, so the others go on.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {

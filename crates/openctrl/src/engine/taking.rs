@@ -430,16 +430,7 @@ fn ends(outcome: Outcome) -> Ended {
 }
 
 fn ended(scene: Scene) -> Ended {
-    Ended {
-        scene,
-        job: None,
-        end: End::nothing(),
-        numbered: None,
-        in_part: false,
-        wrote: false,
-        entered: false,
-        must_be_read: false,
-    }
+    Ended::with(scene, End::nothing())
 }
 
 impl<S: System> LocalEngine<S> {

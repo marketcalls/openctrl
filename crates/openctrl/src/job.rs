@@ -1,5 +1,8 @@
 //! One task with the AI, from the person's words to the last scene.
 
+mod ended;
+mod needs;
+
 use crate::clip::NotYet;
 use crate::draft::{Ahead, Draft, OnlyLooks, StillSpeaks};
 use crate::ending::{self, Problem, problem};
@@ -9,31 +12,25 @@ use crate::engine::taking::sending::{self, OnClipboard};
 use crate::face::{Face, Meant};
 use crate::services::AboutAi;
 use openctrl_core::action::{Action, Dial};
-use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Thought, Usage};
+use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
 use openctrl_core::hearing::Hears;
-use openctrl_core::insert::Loan;
-use openctrl_core::learned::{Played, Player, Task};
+use openctrl_core::learned::{Played, Player};
 use openctrl_core::local::{Local, says_it_is_brighter, speaks_of_a_photo};
-use openctrl_core::preset::Presets;
 use openctrl_core::privacy::Mark;
-use openctrl_core::projects::Workshop;
-use openctrl_core::safety::{Rules, Told};
-use openctrl_core::screen::{Desktop, InFront, Look, Running, Signal, Trouble};
-use openctrl_core::taking::{NotTaken, Take, Taken};
-use openctrl_core::task::{
-    Budget, Computer, Earlier, End, Hands, Outcome, Report, Rest, System, Worker,
-};
+use openctrl_core::safety::Told;
+use openctrl_core::screen::{Desktop, InFront, Look, Signal, Trouble};
+use openctrl_core::task::{Budget, Computer, Earlier, End, Hands, Outcome, Rest, System, Worker};
 use openctrl_core::touch::{
     self, INTO_A_FIELD, Touch, Touched, Typed, Waiting, may_go_on, says_thanks,
 };
 use openctrl_core::{It, Part, Progress, Scene, Way, Wish};
-use openctrl_desktop::Press;
-use openctrl_ui::{Films, Finished, Pictures};
-use std::any::Any;
+use openctrl_ui::Finished;
 use std::cell::Cell;
 use std::ops::ControlFlow;
-use std::sync::Arc;
 use std::time::Duration;
+
+pub use ended::Ended;
+pub use needs::{Service, Tools};
 
 fn system() -> Option<System> {
     match std::env::consts::OS {
@@ -53,116 +50,6 @@ pub fn computer(tools: &dyn Tools) -> Computer {
         today,
         itself: tools.about_itself(),
         thinks: tools.thinks(),
-    }
-}
-
-/// Two threads may hold it at once: one waits for the end of a sentence while the AI thinks already.
-pub type Service = Arc<dyn Ai + Send + Sync>;
-
-/// What a task needs. It is asked for again for every task, so that a changed setting counts at once.
-pub trait Tools: Send + Sync + 'static {
-    /// Stops the task on the stop keys, until it is dropped. Without this proof that Stop works, no task starts.
-    fn watch(&self, signal: &Signal) -> Result<Box<dyn Any + Send>, Problem>;
-    /// Nothing if the person has not chosen one.
-    fn ai(&self) -> Result<Option<Service>, Problem>;
-    /// Opens the line to the AI without its key, and returns at once.
-    fn warm_up(&self);
-    /// Belongs to the thread that asks for it.
-    fn desktop(&self) -> Result<Box<dyn Desktop>, Problem>;
-    /// A problem if nobody can tell now what openctrl must stay out of.
-    fn rules(&self) -> Result<Rules, Problem>;
-    /// Where openctrl writes software for the person. Nothing if it cannot do that here.
-    fn workshop(&self) -> Option<Box<dyn Workshop>>;
-    /// Listens to what an app plays. Nothing if openctrl cannot do that here. Asked for every request, so it begins with nothing yet.
-    fn hears(&self) -> Option<Box<dyn Hears>>;
-    /// Whether the person wants to be asked before something is sent, deleted or bought.
-    fn asks(&self) -> bool;
-    /// Who pressed a key or a button last. Known only while the watch is on.
-    fn last_press(&self) -> Press;
-    /// Whether the person switched it on that coding agents may ask for something.
-    fn agents(&self) -> bool;
-    /// The chat apps, by id, and such sites, by host, that a coding agent may use.
-    fn agents_may_use(&self) -> Vec<String>;
-    /// The app that a program belongs to, such as the terminal that a coding agent runs in.
-    fn app_of(&self, process: u32) -> Option<Running>;
-    /// The ids of the apps that use a microphone besides openctrl, such as for a call. Nothing if none does. An app that nobody knows
-    /// is not in the list.
-    fn call(&self) -> Option<Vec<String>>;
-    /// With what was spent today.
-    fn budget(&self) -> Budget;
-    /// What an AI may tell about openctrl itself, such as which model it is and what it cost today, in whole sentences.
-    fn about_itself(&self) -> String;
-    /// Which AI openctrl uses, in words for the person.
-    fn which_ai(&self) -> String;
-    /// How long the AI thinks for each request, if the person wants to decide that.
-    fn thinks(&self) -> Option<Thought>;
-    /// So long from now on. Says how that went.
-    fn think(&self, effort: Option<Thought>) -> Result<String, Problem>;
-    /// Uses this AI from now on, by its name. Says how that went. Blocks for a moment, because the AI has to answer first.
-    fn think_with(&self, name: &str) -> Result<String, Problem>;
-    /// Adds it to what was spent today. Less than nothing takes something back.
-    fn spent(&self, dollars: f64);
-    /// What worked before for exactly these words, unless the person switched that off.
-    fn learned(&self, words: &str) -> Option<Task>;
-    /// For the next time, if it can be done again without the AI.
-    fn learn(&self, report: &Report);
-    /// What came of these words was not what the person wanted.
-    fn forget(&self, words: &str);
-    /// Where the pictures are. The same one that the windows for them have.
-    fn pictures(&self) -> Arc<dyn Pictures>;
-    /// The same for the videos, and what records them.
-    fn films(&self) -> Arc<dyn Films>;
-    /// Takes the picture that the person asked for. Blocks until it is there.
-    fn take(
-        &self,
-        take: &Take,
-        told: &Told,
-        rules: &Rules,
-        hands: &mut Hands,
-    ) -> Result<Taken, NotTaken>;
-    /// The ways to take a picture that the person gave a name.
-    fn presets(&self) -> Presets;
-    /// These are all of them from now on.
-    fn keep_presets(&self, presets: Presets) -> Result<(), Problem>;
-    /// Puts a picture on the clipboard until an app has pasted it. Belongs to the thread that asks for it. An error says what the
-    /// person can do instead.
-    fn lend(&self, png: &[u8]) -> Result<Box<dyn Loan>, String>;
-    /// Everything that there is to save is saved. Only the benchmark wants to know. `from_memory` means that a saved task did it.
-    fn ended(&self, _how: &Outcome, _from_memory: bool) {}
-}
-
-/// What is left when a job has ended.
-pub struct Ended {
-    /// The last one.
-    pub scene: Scene,
-    /// If it can go on, also if it could not even start.
-    pub job: Option<Job>,
-    /// For the next request, which may go on from here.
-    pub end: End,
-    /// What has a number on the screen now, in this order.
-    pub numbered: Option<Numbers>,
-    /// Something was done, or may have been, that a second time would do once more. Only for what needs no AI.
-    pub in_part: bool,
-    /// Their words were a text and no command, and it stands there now, or a part of it.
-    pub wrote: bool,
-    /// As `Hands` has it.
-    pub entered: bool,
-    /// As `Report` has it.
-    pub must_be_read: bool,
-}
-
-impl From<Problem> for Ended {
-    fn from(problem: Problem) -> Ended {
-        Ended {
-            scene: problem.into(),
-            job: None,
-            end: End::nothing(),
-            numbered: None,
-            in_part: false,
-            wrote: false,
-            entered: false,
-            must_be_read: false,
-        }
     }
 }
 
@@ -481,14 +368,8 @@ impl Job {
                     tools.ended(&report.outcome, true);
                     let progress = face.progress().clone();
                     return Ok(Ended {
-                        end: End::from(&*report),
-                        scene: ending::card(&report, progress, None),
-                        job: None,
-                        numbered: None,
-                        in_part: false,
-                        wrote: false,
-                        entered: false,
                         must_be_read: report.must_be_read,
+                        ..Ended::with(ending::card(&report, progress, None), End::from(&*report))
                     });
                 }
                 Played::NeedsAi(so_far) => {
@@ -561,16 +442,10 @@ impl Job {
             picture: self.picture.take(),
         });
         let scene = with_what_was_found(scene, report.so_far.found_out);
-        let numbered = None;
         Ok(Ended {
-            scene,
             job,
-            end,
-            numbered,
-            in_part: false,
-            wrote: false,
-            entered: false,
             must_be_read: report.must_be_read,
+            ..Ended::with(scene, end)
         })
     }
 
@@ -631,14 +506,8 @@ impl Job {
                 let places = numbered.places();
                 tools.ended(&Outcome::Done(String::new()), false);
                 return Ok(Some(Ended {
-                    scene: Scene::Numbers(places),
-                    job: None,
-                    end: End::nothing(),
                     numbered: Some(Numbers::Touch(numbered)),
-                    in_part: false,
-                    wrote: false,
-                    entered: false,
-                    must_be_read: false,
+                    ..Ended::with(Scene::Numbers(places), End::nothing())
                 }));
             }
         };
@@ -952,16 +821,7 @@ impl Job {
             _ => End::nothing(),
         };
         let scene = ending::scene(outcome, None, self.progress(), "");
-        Ended {
-            scene: ending::hint(scene, &end),
-            end,
-            job: None,
-            numbered: None,
-            in_part: false,
-            wrote: false,
-            entered: false,
-            must_be_read: false,
-        }
+        Ended::with(ending::hint(scene, &end), end)
     }
 }
 
@@ -1128,21 +988,26 @@ pub mod tests {
     use crate::engine::taking::tests::fake::{Board, Library};
     use crate::face::{PATIENCE, face};
     use crate::films::tests::Recorder;
-    use openctrl_core::ai::Turn;
+    use openctrl_core::ai::{Thought, Turn};
     use openctrl_core::hearing::{self, Heard};
-    use openctrl_core::learned::{Memory, Record};
+    use openctrl_core::insert::Loan;
+    use openctrl_core::learned::{Memory, Record, Task};
     use openctrl_core::passage;
-    use openctrl_core::projects::{Projects, Shown};
-    use openctrl_core::safety::Approved;
+    use openctrl_core::preset::Presets;
+    use openctrl_core::projects::{Projects, Shown, Workshop};
+    use openctrl_core::safety::{Approved, Rules};
     use openctrl_core::screen::{
-        Control, ControlId, InFront, Picture, Place, Role, Settled, Target, Trouble, Window,
-        WindowId, Word,
+        Control, ControlId, InFront, Picture, Place, Role, Running, Settled, Target, Trouble,
+        Window, WindowId, Word,
     };
-    use openctrl_core::task::{ForGood, SoFar};
-    use openctrl_ui::Show;
+    use openctrl_core::taking::{NotTaken, Take, Taken};
+    use openctrl_core::task::{ForGood, Report, SoFar};
+    use openctrl_desktop::Press;
+    use openctrl_ui::{Films, Pictures, Show};
+    use std::any::Any;
     use std::collections::VecDeque;
     use std::path::{Path, PathBuf};
-    use std::sync::Mutex;
+    use std::sync::{Arc, Mutex};
     use std::time::SystemTime;
 
     /// A notes app with one button, an AI that says what the test wrote down, and a purse.
