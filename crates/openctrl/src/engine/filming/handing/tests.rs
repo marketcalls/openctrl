@@ -7,11 +7,12 @@ use crate::films::tests::desk::until;
 use crate::films::tests::file::Making;
 use openctrl_core::ai::Step;
 use openctrl_core::album::Id;
-use openctrl_core::screen::{ControlId, InFront};
+use openctrl_core::screen::ControlId;
 use openctrl_core::{Action, ForStudio, Scene, action};
 use openctrl_ui::{AboutVideo, Engine};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
+use std::time::Instant;
 
 const WISH: &str = "send it to Mara";
 
@@ -48,8 +49,13 @@ impl Desk {
         self.next()
     }
 
-    fn is_in(&self, window: u64) {
-        *self.tools.0.in_front.lock().unwrap() = Some(InFront { pid: 7, window });
+    /// The person clicks into another window. Or one comes up by itself.
+    fn goes_away(&self, by_hand: bool) {
+        *self.tools.0.other_window.lock().unwrap() = Some(by_hand.then(Instant::now));
+    }
+
+    fn is_away(&self) -> bool {
+        self.tools.0.other_window.lock().unwrap().is_some()
     }
 
     /// Lent, pasted and given back.
@@ -76,7 +82,6 @@ fn a_video_is_pasted_as_a_file_and_nothing_else_happens() {
 fn it_waits_for_the_file() {
     let mut desk = desk([]);
     let making = desk.makes(Making::begun());
-    desk.is_in(3);
     desk.wants(AboutVideo::Insert(id()));
     desk.waits_for("Getting the video ready, 0 percent");
     *making.progress.lock().unwrap() = 0.4;
@@ -104,19 +109,33 @@ fn stop_ends_the_file_too() {
     }
 }
 
-/// They went on working meanwhile, and a video in the chat with somebody else is a fault that nobody can take back.
+/// It takes minutes, and they go on with something else. Whoever works without their hands does not come back to say it again.
 #[test]
-fn it_does_not_go_into_another_window_than_the_one_that_was_meant() {
+fn it_goes_where_it_was_ordered_to_although_they_went_on_elsewhere() {
     let mut desk = desk([]);
     let making = desk.makes(Making::begun());
-    desk.is_in(3);
     desk.wants(AboutVideo::Insert(id()));
     desk.waits_for("Getting the video ready, 0 percent");
-    desk.is_in(4);
+    desk.goes_away(true);
+    making.ends();
+    assert_eq!(done(desk.next()).0, "Pasted into Notes");
+    assert_eq!(desk.counts(), [1, 1, 1]);
+    assert!(!desk.is_away());
+}
+
+/// Nobody takes it away from them, and a video in the chat with somebody else is a fault that nobody can take back.
+#[test]
+fn it_does_not_go_into_a_window_that_came_up_by_itself() {
+    let mut desk = desk([]);
+    let making = desk.makes(Making::begun());
+    desk.wants(AboutVideo::Insert(id()));
+    desk.waits_for("Getting the video ready, 0 percent");
+    desk.goes_away(false);
     making.ends();
     let text = says(desk.next());
     assert!(text.contains("“insert it”"), "{text}");
     assert_eq!(desk.counts(), [0, 0, 0]);
+    assert!(desk.is_away());
     // The file is there, so now it goes there at once. The window for cutting knows which video it was.
     assert_eq!(
         desk.says("insert it"),
@@ -202,6 +221,46 @@ fn a_video_from_before_a_change_is_not_sent() {
     assert!(text.contains("Say it again"), "{text}");
     assert_eq!(desk.counts(), [1, 0, 1]);
     assert_eq!(*desk.tools.0.pressed.lock().unwrap(), 0);
+}
+
+/// The window for cutting is still there while the file is made. Then nobody is taken out of theirs only to hear that.
+#[test]
+fn whoever_goes_on_cutting_stays_where_they_are() {
+    let mut desk = desk([]);
+    let making = desk.makes(Making::begun());
+    desk.wants(AboutVideo::Insert(id()));
+    desk.waits_for("Getting the video ready, 0 percent");
+    desk.goes_away(true);
+    making.is_outdated.store(true, Ordering::SeqCst);
+    making.ends();
+    let text = says(desk.next());
+    assert!(text.contains("You changed the video meanwhile"), "{text}");
+    assert_eq!(desk.counts(), [0, 0, 0]);
+    assert!(desk.is_away());
+}
+
+/// That takes minutes, and nobody waits for them to hear it.
+#[test]
+fn where_it_cannot_go_is_said_before_the_file_is_made() {
+    let mut desk = desk([]);
+    let making = desk.makes(Making::begun());
+    *desk.tools.0.has_no_place.lock().unwrap() = true;
+    let text = says(desk.inserts_video());
+    assert!(text.contains("no place for the video"), "{text}");
+    assert_eq!(*making.of.lock().unwrap(), None, "nothing was begun");
+}
+
+/// They may have told openctrl to stay out of that app while the file was made.
+#[test]
+fn it_goes_by_the_rules_of_the_moment_in_which_it_is_pasted() {
+    let mut desk = desk([]);
+    let making = desk.makes(Making::begun());
+    desk.wants(AboutVideo::Insert(id()));
+    desk.waits_for("Getting the video ready, 0 percent");
+    *desk.tools.0.unreadable.lock().unwrap() = true;
+    making.ends();
+    assert!(says(desk.next()).starts_with("I can’t read your settings"));
+    assert_eq!(desk.counts(), [0, 0, 0]);
 }
 
 /// Another window for cutting can be open beside the app.

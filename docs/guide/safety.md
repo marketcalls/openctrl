@@ -429,6 +429,10 @@ asked it for, but it cannot check that. It can also start programs, and what suc
 - **If you click or type in the window that openctrl works in,** it looks again before it writes, pastes or sends anything there. So
   nothing goes out twice, and nothing to somebody else whose chat you have just opened. If you said "insert it" and something else is
   open there by then, it does not paste the picture and tells you. Then say it again.
+- **A video takes time until its file is made,** up to some minutes. "Insert it" means the place that was open when you said it, and
+  you can do something else until then. When the file is there, openctrl waits for your hands as above, brings that window back and
+  pastes it there. If you used that window meanwhile and something else stands there, such as a new message in the chat, it does not
+  paste and tells you. The file is ready then, so the next "insert it" takes only a moment.
 - **It has to notice that you went to another window.** It knows that from a click into it, from the Dock or the task bar, and from
   Cmd+Tab, Alt+Tab and the like. A finger or a pen on the screen has not been tried yet. If you go to a private window, such as your
   password manager, openctrl leaves that in front. In such a case the AI hears that something else is there, and nothing is typed

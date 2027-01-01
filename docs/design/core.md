@@ -333,7 +333,8 @@ These were the first names. The steps as they are called today: [Steps](../refer
   of a step is never judged by the person's window, and the AI takes no window from under their hands either.
 - *If the person clicks or types in the window that openctrl works in,* nothing is written, pasted, sent, paid or deleted
   before the AI has looked again. They may have pressed the same button themselves, or have opened another chat. "Insert it" has no
-  AI, so it compares the window itself, and if something else is open there, it says so and pastes nothing.
+  AI, so it compares the window itself, and if something else is open there, it says so and pastes nothing. A video goes to the
+  place that was open at the order, also if its file took minutes and the person is elsewhere by then.
 - *`click_at` and `press_text`:* the screenshot was taken after the last action that ran, and the area around the point still
   looks the same.
 - *Spoken commands* without AI count for the window that was in front when the person began to speak. If another app or a new

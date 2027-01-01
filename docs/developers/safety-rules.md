@@ -401,6 +401,10 @@ For a coding agent they differ, because its visit can last for hours and it can 
   window or was away. If the title is another one by then, or if they used it and other things stand there, nothing is pasted, and
   the clipboard is as it was. What they wrote into a field does not count, because that is most often the same document. A chat app
   that has the same title for everybody is not noticed if they only used keys before the window came back.
+- **The file of a video can take minutes.** So `engine/filming/handing.rs` finds the place first (`Place::find`), then makes the file,
+  and looks at the same window again before it lends anything (`Place::look_again`). It asks for the rules once more as well, because
+  the person may have changed the settings meanwhile. If the video was changed or something else was copied, it ends before it
+  takes the window of the person away.
 - **A lock of the computer** stops every look and every step (`Trouble::Locked`) until it is open again.
 
 What cannot be done: a key press that is already on its way when another window jumps to the front cannot be called back. On

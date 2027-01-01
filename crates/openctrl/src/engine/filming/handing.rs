@@ -8,12 +8,12 @@ mod tests;
 use crate::ending::{Problem, problem};
 use crate::engine::taking::orders::Asks;
 use crate::engine::taking::sending::Handed;
-use crate::engine::taking::{Wanted, ends, inserting};
+use crate::engine::taking::{Wanted, inserting::Work};
 use crate::engine::{LocalEngine, System};
 use crate::face::Face;
 use crate::job::{Ended, Tools};
 use openctrl_core::album::Id;
-use openctrl_core::insert::{Loan, Thing};
+use openctrl_core::insert::{Loan, Place, Thing};
 use openctrl_core::safety::Told;
 use openctrl_core::screen::{Signal, Trouble};
 use openctrl_core::task::{Outcome, Person};
@@ -61,12 +61,18 @@ pub(in crate::engine) struct File {
 impl File {
     /// As `lend` of [`insert`](openctrl_core::insert::insert).
     pub fn lend(&self, tools: &dyn Tools) -> Result<Box<dyn Loan>, String> {
+        self.is_wanted()?;
         let made = self.made.clone();
-        if made.is_outdated() {
-            return Err(CHANGED.into());
-        }
         let lent = tools.lend_file(&self.path)?;
         Ok(Box::new(OfVideo { lent, made }))
+    }
+
+    /// What to say if the person has changed the video since.
+    fn is_wanted(&self) -> Result<(), String> {
+        match self.made.is_outdated() {
+            true => Err(CHANGED.into()),
+            false => Ok(()),
+        }
     }
 }
 
@@ -147,7 +153,8 @@ fn wait(making: &Arc<dyn Saving>, face: &mut Face, signal: &Signal) -> Made {
     }
 }
 
-/// Into the app that was used before. One key pastes it, and nothing is sent.
+/// Into the app that was used before. One key pastes it, and nothing is sent. The place is the one that was there when they said so: if they
+/// went to another window while the file was made, this waits for their hands and brings the right one back.
 pub(in crate::engine) fn insert(
     id: &Id,
     told: &Told,
@@ -157,18 +164,31 @@ pub(in crate::engine) fn insert(
     begins: &dyn Fn(bool),
 ) -> Result<Ended, Problem> {
     let _watch = tools.watch(signal)?;
+    let mut work = Work::new(tools, signal)?;
     begins(false);
-    let meant = tools.desktop()?.in_front();
+    let found = work.goes_on(face, |hands| Place::find(Thing::Video, told, hands));
+    let mut place = match found {
+        Ok(place) => place,
+        Err(end) => return Ok(work.ends(end)),
+    };
     let file = match file_of(id, tools, face, signal) {
         Ok(file) => file,
-        Err(NoFile::Stopped) => return Ok(ends(Outcome::Stopped)),
+        Err(NoFile::Stopped) => return Ok(work.ends(Outcome::Stopped)),
         Err(NoFile::Because(why)) => {
             return Err(problem("I could not insert the video", &why, None));
         }
     };
-    if file.was_awaited && tools.desktop()?.in_front() != meant {
-        return Ok(ends(Outcome::Said(ELSEWHERE.into())));
-    }
+    work.renews_the_rules(tools)?;
     let lend = &mut || file.lend(tools);
-    inserting::paste(Thing::Video, lend, told, tools, face, signal, begins)
+    let pasted = work.goes_on(face, |hands| {
+        if file.was_awaited {
+            file.is_wanted().map_err(Outcome::Said)?;
+            place.look_again(told, hands)?;
+        }
+        Ok(place.paste(lend, told, hands))
+    });
+    Ok(work.ends(match pasted {
+        Err(Outcome::Stuck(Trouble::LostFocus(_))) => Outcome::Said(ELSEWHERE.into()),
+        Ok(end) | Err(end) => end,
+    }))
 }

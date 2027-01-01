@@ -1152,7 +1152,7 @@ pub mod tests {
     use std::collections::VecDeque;
     use std::path::{Path, PathBuf};
     use std::sync::Mutex;
-    use std::time::SystemTime;
+    use std::time::{Instant, SystemTime};
 
     /// A notes app with one button, an AI that says what the test wrote down, and a purse.
     #[derive(Clone, Default)]
@@ -1243,6 +1243,10 @@ pub mod tests {
         pub unclear: Mutex<bool>,
         /// Another app comes to the front as soon as so many keys or buttons were pressed.
         pub covered_after: Mutex<Option<usize>>,
+        /// Another window is in front, and when the person went there. Nothing if it came up by itself.
+        pub other_window: Mutex<Option<Option<Instant>>>,
+        /// The app in front shows no window.
+        pub has_no_place: Mutex<bool>,
         /// Nobody knows what the person has hidden.
         pub unreadable: Mutex<bool>,
         /// The app in front does not answer.
@@ -1587,6 +1591,10 @@ pub mod tests {
             *self.0.in_front.lock().unwrap()
         }
 
+        fn person_clicked_here(&mut self) -> Option<Instant> {
+            self.0.other_window.lock().unwrap().flatten()
+        }
+
         fn words(&mut self, _: &Picture) -> Result<Vec<Vec<Word>>, Trouble> {
             Ok(self.0.words.lock().unwrap().clone())
         }
@@ -1635,8 +1643,9 @@ pub mod tests {
                     ..app()
                 },
             };
+            let other = self.0.other_window.lock().unwrap();
             let window = Window {
-                id: WindowId(1),
+                id: WindowId(1 + u64::from(other.is_some())),
                 app: front.clone(),
                 title: format!("Notes{}", self.0.title.lock().unwrap()),
                 place: place(0.0, 800.0, 600.0),
@@ -1656,7 +1665,7 @@ pub mod tests {
             Ok(Look {
                 number: 1,
                 front,
-                window: Some(window),
+                window: (!*self.0.has_no_place.lock().unwrap()).then_some(window),
                 picture,
                 controls: vec![
                     control(1, Role::Button, "New note".into()),
@@ -1681,6 +1690,13 @@ pub mod tests {
                 Action::Replace { control, .. } | Action::Select(control, _) => *control,
                 Action::ClickAt { .. } => ControlId(0),
                 Action::Adjust(_) => return Ok(Target::default()),
+                Action::FocusWindow(_) => {
+                    return Ok(Target {
+                        app: app(),
+                        window: look.window.clone(),
+                        ..Target::default()
+                    });
+                }
                 Action::OpenApp(name) => {
                     let id = format!("com.example.{}", name.to_lowercase());
                     return Ok(Target {
@@ -1720,6 +1736,10 @@ pub mod tests {
                 return Ok(None);
             }
             if let Action::Select(..) = it.action() {
+                return Ok(None);
+            }
+            if let Action::FocusWindow(WindowId(1)) = it.action() {
+                *self.0.other_window.lock().unwrap() = None;
                 return Ok(None);
             }
             if let Action::OpenApp(name) = it.action() {

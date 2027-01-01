@@ -4,10 +4,10 @@ use super::ends;
 use crate::ending::{Problem, problem};
 use crate::face::Face;
 use crate::job::{Ended, Tools};
-use openctrl_core::insert::{self, Loan, Thing};
-use openctrl_core::safety::Told;
-use openctrl_core::screen::Signal;
-use openctrl_core::task::{End, Hands};
+use openctrl_core::insert::{self, Thing};
+use openctrl_core::safety::{Rules, Told};
+use openctrl_core::screen::{Desktop, Signal};
+use openctrl_core::task::{End, Hands, Outcome};
 use openctrl_ui::Finished;
 
 pub(super) fn insert(
@@ -20,42 +20,68 @@ pub(super) fn insert(
 ) -> Result<Ended, Problem> {
     let png = png(picture)?;
     let _watch = tools.watch(signal)?;
+    let mut work = Work::new(tools, signal)?;
+    begins(false);
     let lend = &mut || tools.lend(&png);
-    paste(Thing::Picture, lend, told, tools, face, signal, begins)
+    let outcome = work.goes_on(face, |hands| {
+        insert::insert(Thing::Picture, lend, told, hands)
+    });
+    Ok(work.ends(outcome))
 }
 
-/// Whoever calls this watches the stop keys already. `lend` as for [`insert::insert`].
-pub(in crate::engine) fn paste(
-    thing: Thing,
-    lend: &mut dyn FnMut() -> Result<Box<dyn Loan>, String>,
-    told: &Told,
-    tools: &dyn Tools,
-    face: &mut Face,
-    signal: &Signal,
-    begins: &dyn Fn(bool),
-) -> Result<Ended, Problem> {
-    let mut desktop = tools.desktop()?;
-    let rules = tools.rules()?;
-    begins(false);
-    let mut hands = Hands {
-        desktop: &mut *desktop,
-        person: face,
-        judge: &|action, target, told| rules.judge(action, target, told),
-        signal,
-        did: false,
-        entered: false,
-    };
-    let outcome = insert::insert(thing, lend, told, &mut hands);
-    let (did, entered) = (hands.did, hands.entered);
-    let ended = ends(outcome);
-    let is_there = matches!(ended.end, End::Done(_));
-    Ok(Ended {
-        // The key went out, so saying it again could paste a second one.
-        in_part: did && !is_there,
-        wrote: is_there,
-        entered,
-        ..ended
-    })
+/// What openctrl works with while it does that. Only the same desktop still knows a window that it has seen.
+pub(in crate::engine) struct Work<'a> {
+    desktop: Box<dyn Desktop>,
+    rules: Rules,
+    signal: &'a Signal,
+    did: bool,
+    entered: bool,
+}
+
+impl<'a> Work<'a> {
+    /// Whoever calls this watches the stop keys already.
+    pub fn new(tools: &dyn Tools, signal: &'a Signal) -> Result<Work<'a>, Problem> {
+        Ok(Work {
+            desktop: tools.desktop()?,
+            rules: tools.rules()?,
+            signal,
+            did: false,
+            entered: false,
+        })
+    }
+
+    /// The person may have changed them meanwhile.
+    pub fn renews_the_rules(&mut self, tools: &dyn Tools) -> Result<(), Problem> {
+        self.rules = tools.rules()?;
+        Ok(())
+    }
+
+    pub fn goes_on<T>(&mut self, face: &mut Face, does: impl FnOnce(&mut Hands) -> T) -> T {
+        let rules = &self.rules;
+        let mut hands = Hands {
+            desktop: &mut *self.desktop,
+            person: face,
+            judge: &|action, target, told| rules.judge(action, target, told),
+            signal: self.signal,
+            did: self.did,
+            entered: self.entered,
+        };
+        let done = does(&mut hands);
+        (self.did, self.entered) = (hands.did, hands.entered);
+        done
+    }
+
+    pub fn ends(self, outcome: Outcome) -> Ended {
+        let ended = ends(outcome);
+        let is_there = matches!(ended.end, End::Done(_));
+        Ended {
+            // The key went out, so saying it again could paste a second one.
+            in_part: self.did && !is_there,
+            wrote: is_there,
+            entered: self.entered,
+            ..ended
+        }
+    }
 }
 
 /// As the file that an app pastes.

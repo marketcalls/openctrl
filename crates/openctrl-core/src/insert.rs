@@ -86,7 +86,10 @@ impl Place {
     pub fn find(thing: Thing, told: &Told, hands: &mut Hands) -> Result<Place, Outcome> {
         let since = Instant::now();
         let look = hands.desktop.look_at_front(false).map_err(local::stuck)?;
-        let look = local::without_menu(look, told, hands)?;
+        Place::in_look(thing, local::without_menu(look, told, hands)?, since)
+    }
+
+    fn in_look(thing: Thing, look: Look, since: Instant) -> Result<Place, Outcome> {
         let app = app(&look);
         let Some(control) = goal(&look) else {
             return Err(Outcome::Said(format!(
@@ -109,6 +112,30 @@ impl Place {
             since,
             look,
         })
+    }
+
+    /// Before `paste`, if what goes there had to be made first. That can take minutes: the person went to another window by then, or the
+    /// page has built the field anew. Nothing was pasted if it ends here.
+    pub fn look_again(&mut self, told: &Told, hands: &mut Hands) -> Result<(), Outcome> {
+        let mut own = OwnWindow::new(&self.look, self.since, self.thing.doing());
+        loop {
+            let since = Instant::now();
+            let look = hands.desktop.look_at_front(false).map_err(local::stuck)?;
+            if number(&look) != number(&self.look) {
+                let lost = Outcome::Stuck(Trouble::LostFocus(app(&look)));
+                match own.begins_anew(&lost, told, hands)? {
+                    true => continue,
+                    false => return Err(lost),
+                }
+            }
+            let (was_away, was_used) = self.was_left(own.since(), hands.desktop);
+            if (was_away || was_used) && !self.is_shown(&look, was_used) {
+                return Err(Outcome::Said(shows_something_else(&self.app)));
+            }
+            let look = local::without_menu(look, told, hands)?;
+            *self = Place::in_look(self.thing, look, since)?;
+            return Ok(());
+        }
     }
 
     /// `lend` as for [`insert`].
@@ -184,28 +211,37 @@ impl Place {
         pasted
     }
 
-    /// Whether the picture still goes to whom it was meant for. A chat has the same field for everybody, and nobody takes a picture
-    /// back. `last` is when the window was looked at first, or last came back to the front.
+    /// Whether the picture still goes to whom it was meant for. `last` is when the window was looked at first, or last came back to the
+    /// front.
     fn is_still_open(&self, last: Instant, desktop: &mut dyn Desktop) -> Result<(), Outcome> {
-        let was_away = last > self.since;
-        let clicked = desktop.person_clicked_here();
-        // Keys from before it came back went somewhere else.
-        let was_used = clicked.is_some_and(|at| at >= self.since)
-            || desktop.person_did().typed.is_some_and(|at| at >= last);
+        let (was_away, was_used) = self.was_left(last, desktop);
         if !was_away && !was_used {
             return Ok(());
         }
         let now = desktop.look_at_front(false).map_err(local::stuck)?;
         // If it is another window, the desktop does not press the key.
         let is_here = number(&now) == number(&self.look);
-        let titles = title(&self.look).zip(title(&now));
-        let is_same = titles
-            .is_none_or(|(then, now)| is_same_title(then, now, self.since.elapsed()))
-            && (!was_used || what_stands_there(&now) == what_stands_there(&self.look));
-        match is_here && !is_same {
+        match is_here && !self.is_shown(&now, was_used) {
             true => Err(Outcome::Said(elsewhere(&self.app))),
             false => Ok(()),
         }
+    }
+
+    /// Whether the person was in another window since, and whether they did something in this one.
+    fn was_left(&self, last: Instant, desktop: &mut dyn Desktop) -> (bool, bool) {
+        let clicked = desktop.person_clicked_here();
+        // Keys from before it came back went somewhere else.
+        let was_used = clicked.is_some_and(|at| at >= self.since)
+            || desktop.person_did().typed.is_some_and(|at| at >= last);
+        (last > self.since, was_used)
+    }
+
+    /// Whether this look at the same window shows the same place. A chat has the same field for everybody, and nobody takes a picture
+    /// back.
+    fn is_shown(&self, now: &Look, was_used: bool) -> bool {
+        let titles = title(&self.look).zip(title(now));
+        titles.is_none_or(|(then, now)| is_same_title(then, now, self.since.elapsed()))
+            && (!was_used || what_stands_there(now) == what_stands_there(&self.look))
     }
 }
 
@@ -216,6 +252,12 @@ const OLD_ONE: &str =
 
 fn elsewhere(app: &str) -> String {
     format!("Something else is open in {app} now, so I did not paste.\nSay “insert it” again.")
+}
+
+fn shows_something_else(app: &str) -> String {
+    format!(
+        "The video is ready, but {app} shows something else now, so I did not paste it.\nGo to the place where it should be, and say “insert it” again."
+    )
 }
 
 /// Without what is in a field, because the person may have written on in the same text.
@@ -445,6 +487,8 @@ mod tests {
         copies_meanwhile: bool,
         came_back: usize,
         pasted: usize,
+        /// The place was built anew, and there is no other one any more.
+        only_takes: Option<ControlId>,
         /// With a picture on the clipboard at that moment.
         pasted_a_picture: usize,
         others: Vec<Action>,
@@ -485,6 +529,7 @@ mod tests {
                 copies_meanwhile: false,
                 came_back: 0,
                 pasted: 0,
+                only_takes: None,
                 pasted_a_picture: 0,
                 others: Vec::new(),
                 shown: Rc::default(),
@@ -570,6 +615,11 @@ mod tests {
                 && let Some(happens) = self.happens_before.pop()
             {
                 happens(self);
+            }
+            if let Action::Key(id, _) = action
+                && self.only_takes.is_some_and(|only| only != *id)
+            {
+                return Err(Trouble::Gone);
             }
             Ok(Target {
                 app: self.app.clone(),
@@ -709,6 +759,102 @@ mod tests {
             entered: false,
         };
         insert(thing, &mut lend, &told, &mut hands)
+    }
+
+    /// A video that is made only after the place was found. All of this happens meanwhile.
+    fn run_later(desk: &mut Desk, happens: &[fn(&mut Desk)]) -> Outcome {
+        let told = Told::default();
+        let board = desk.board.clone();
+        let lend = &mut || {
+            board.has_picture.set(true);
+            Ok(Box::new(Lent(board.clone())) as Box<dyn Loan>)
+        };
+        let mut someone = Someone {
+            says: Consent::No,
+            shown: desk.shown.clone(),
+            copies: None,
+        };
+        let signal = Signal::default();
+        let judge = |action: &Action, target: &Target, _: &Told| fake::go(action, target);
+        let mut with = |desk: &mut Desk, does: &mut dyn FnMut(&mut Hands) -> Outcome| {
+            does(&mut Hands {
+                desktop: desk,
+                person: &mut someone,
+                judge: &judge,
+                signal: &signal,
+                did: false,
+                entered: false,
+            })
+        };
+        let mut place = None;
+        with(desk, &mut |hands| {
+            place = Place::find(Thing::Video, &told, hands).ok();
+            Outcome::Stopped
+        });
+        let mut place = place.expect("there is one");
+        happens.iter().for_each(|happens| happens(desk));
+        with(desk, &mut |hands| match place.look_again(&told, hands) {
+            Ok(()) => place.paste(lend, &told, hands),
+            Err(end) => end,
+        })
+    }
+
+    /// They said where it goes and went on with something else. Nobody has to come back and say it again.
+    #[test]
+    fn a_video_goes_to_its_place_although_it_took_minutes() {
+        let built_anew: fn(&mut Desk) = |desk| {
+            let field = desk.controls[0].clone();
+            desk.controls[0] = Control {
+                id: ControlId(9),
+                ..field
+            };
+            desk.only_takes = Some(ControlId(9));
+        };
+        let writes: fn(&mut Desk) = |desk| {
+            desk.did.typed = Some(Instant::now());
+            desk.controls[0].value = Some("Here it is:".into());
+        };
+        for (what, happens, came_back) in [
+            ("nothing", vec![], 0),
+            ("the page is built anew", vec![built_anew], 0),
+            ("they write on there", vec![writes, built_anew], 0),
+            ("they go away", vec![Desk::is_left as fn(&mut Desk)], 1),
+            ("both", vec![built_anew, Desk::is_left], 1),
+        ] {
+            let mut desk = Desk::new("Chat", "com.example.chat", Role::TextField);
+            let end = run_later(&mut desk, &happens);
+            assert_eq!(end, Outcome::Done("Pasted into Chat".into()), "{what}");
+            assert_eq!((desk.pasted, desk.came_back), (1, came_back), "{what}");
+        }
+    }
+
+    /// Nobody takes a video back from somebody who was not meant.
+    #[test]
+    fn a_video_that_took_minutes_goes_nowhere_else() {
+        let calls: fn(&mut Desk) = |desk| desk.is_behind = true;
+        let with_keys: fn(&mut Desk) = |desk| {
+            desk.did.typed = Some(Instant::now());
+            desk.did.switched = desk.did.typed;
+            (desk.is_behind, desk.title) = (true, "Kim");
+        };
+        let types_a_password: fn(&mut Desk) = |desk| desk.controls[0].role = Role::PasswordField;
+        let lost = Outcome::Stuck(Trouble::LostFocus("Letters".into()));
+        let other = Outcome::Said(shows_something_else("Chat"));
+        for (what, happens, end) in [
+            ("a call comes up", calls, Some(lost)),
+            ("another chat", Desk::is_kim, Some(other.clone())),
+            ("another one behind their window", with_keys, Some(other)),
+            ("a password", types_a_password, None),
+        ] {
+            let mut desk = Desk::new("Chat", "com.example.chat", Role::TextField);
+            desk.says("Hello, this is Sam");
+            let came = run_later(&mut desk, &[happens]);
+            match end {
+                Some(end) => assert_eq!(came, end, "{what}"),
+                None => assert!(matches!(came, Outcome::Said(_)), "{what}"),
+            }
+            assert_eq!((desk.pasted, desk.told()), (0, vec![]), "{what}");
+        }
     }
 
     fn by_the_rules(desk: &mut Desk) -> Outcome {
