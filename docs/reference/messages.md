@@ -907,7 +907,7 @@ After the third time in a row the task ends with `The AI gave no answer that I c
 
 | Text | When |
 |---|---|
-| `Your reply was too long, so its end was cut off. Send fewer steps in one reply, and go on in the next one.` | The limit of a reply |
+| `Your reply was too long, so its end was cut off. Send fewer steps in one reply, and go on in the next one. If a single text was too long, divide it: type only its next part, a few hundred words, and send the one after it in the next reply.` | The limit of a reply |
 | `Your reply was empty. If everything that the person asked for is done, answer with done. If not, send the next steps.` | |
 | `You called do_steps without any steps, so nothing ran. Send the steps with it, or answer the person in words without calling it.` | |
 | `You called do_steps more than once in one reply, and nothing after the first call ran. The person has not seen your answer yet. Put all steps into one list, also say and done.` | |

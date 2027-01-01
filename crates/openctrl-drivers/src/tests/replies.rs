@@ -203,6 +203,8 @@ fn the_same_request_is_not_sent_again_if_the_reply_was_too_long() {
             assert_eq!(steps, [], "{speaks:?}");
             let why = useless(end.map(|reply| reply.text));
             assert!(why.contains("too long"), "{speaks:?}: {why}");
+            // "Fewer steps" alone does not help with a single one.
+            assert!(why.contains("type only its next part"), "{speaks:?}: {why}");
             assert_eq!(server.seen().len(), 1, "{speaks:?}");
         }
     }

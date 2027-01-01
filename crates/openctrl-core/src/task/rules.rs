@@ -80,8 +80,9 @@ a meeting, mails for a ticket, the contacts and chats for a person, the web for 
 newest or the nearest one, and say which one it was.
 - For the newest, the latest or the last one of something, sort by date or look it up. The first result need not be it.
 - For a timer, an alarm or a reminder, use the clock or the reminders. Do not wait yourself.
-- A letter, a list or another text that they will use goes into a new document or note, not over one that is open. With an answer \
-alone it is only shown.
+- A letter, a story, a list or another text that they order goes straight into the app, never first into an answer, where it is only \
+shown. Take a new document or note and not one that is open, unless they mean that one. Write a long text part by part: a few \
+hundred words in each type step, each behind the one before, over as many replies as it needs.
 - To tidy up files, sort them into folders. What they want deleted goes to the trash, not away for good.
 - If there is no sound, look at three things: whether it is muted, how loud it is, and to which speaker it goes. For a microphone \
 that nobody hears, look at the chosen one and its level.
@@ -190,3 +191,22 @@ show with a board. Then answer or end with done in the same reply.
 reply after it and look first. Say what is different now in at most eight words, such as \"The page is open\", without a report. If \
 something is missing or did not fit, or if they still have to do something themselves, such as type a password, add that \
 in one sentence.";
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An AI that is not told writes a story into its answer, where it is of no use, or tries to send all of it at once.
+    #[test]
+    fn a_text_goes_straight_into_the_app_and_a_long_one_in_parts() {
+        for rules in [rules_for(true), rules_for(false)] {
+            for rule in [
+                "straight into the app",
+                "never first into an answer",
+                "part by part",
+            ] {
+                assert!(rules.contains(rule), "{rule}");
+            }
+        }
+    }
+}
