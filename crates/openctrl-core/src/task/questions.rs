@@ -2,15 +2,21 @@
 //! stands nowhere and that nobody but the person knows. Whatever is not recognized as such stays with the AI. It hears that, and how
 //! it can ask if it really cannot go on.
 
+mod text;
+
 use super::words::{is_question, sentences};
 use crate::indian::asks;
+use crate::safety::Wanted;
 use crate::spoken::plain_words;
+use text::{asks_for_an_opinion, is_up_to_the_ai, places_a_text};
 
 /// Not "why", because nothing needs the answer to that.
 const ASKS: &str = "what whats which who whos whom whose when whens where wheres how hows";
 /// A question word behind one of these begins what is asked for: "do you know which", "to whom", "and when".
 const LEADS: &str = "and or but so then ok okay to for in at on from with by of about into until since under know remember ask \
                      asking me tell wonder wondering see need exactly just sorry sure unsure clear unclear decide hi hello";
+/// What stands behind "which" if no thing is named: "which do you want"
+const AUXILIARIES: &str = "do does did would should shall will can could may might must is are was were has have had of one";
 /// The one that gives a text its place.
 const PASTES: &str = "paste pasted pasting insert inserted inserting append appended";
 /// What can be done with a text before it is there.
@@ -20,20 +26,19 @@ const DOES: &str = "put write type add send delete remove erase open close save 
                     read see keep use take book buy order pay submit post share forward reply answer archive start stop switch \
                     turn rename print export upload download install call schedule cancel translate go continue proceed do \
                     finish try begin leave let skip wait confirm approve accept";
+/// Once a text was ordered, a choice that begins with one of these is a way to go on with it, whatever stands behind.
+const WRITES: &str = "write type show save put add continue keep start stop finish make change edit try redo review read leave \
+                      let open just only go look looks sound sounds good great fine perfect";
 /// They say nothing about what it is done with.
 const SMALL: &str = "it them this that these those now first again here there anyway later instead as is for me please too \
                      directly right away straight the a an and then on back both all everything yourself myself what so to of in \
-                     into with my your its at yes more";
+                     into with my your its at yes more up off out over";
 const PRONOUNS: &str = "it them this that";
 const TEXTS: &str = "text texts story document draft page note file letter mail message version whole part chapter paragraph title \
                      content words change changes";
 const ENDS: &str = "end beginning start top bottom below above behind new current";
 /// A text that is made up. Nobody has to know how it goes on.
 const MADE_UP: &str = "story stories tale poem novel essay fable joke lyrics plot hero heroine protagonist chapter chapters";
-/// Which one of several is meant, and not how it is to be.
-const FINDS: &str = "open find mean meant read send print delete close share called";
-const LOOK: &str = "style tone length long genre format formatted mood voice theme topic title heading language words pages \
-                    chapters paragraphs character characters setting ending perspective sound";
 const LOOKS: &str = "short shorter long longer medium brief detailed simple simpler formal casual friendly funny funnier serious \
                      neutral professional creative poetic dramatic humorous happy sad normal standard very bit little much";
 const YES: &str = "yes ok okay sure confirm allow please it now";
@@ -52,28 +57,50 @@ fn says(words: &[&str], phrase: &[&str]) -> bool {
     words.windows(phrase.len()).any(|it| it == phrase)
 }
 
-/// Whether only the person can answer it. `for_a_text` if they ordered a text: then how it is to be is left to the AI.
-pub(super) fn needs_the_person(question: &str, choices: &[String], for_a_text: bool) -> bool {
+/// Whether only the person can answer it. `wanted` is the text that they ordered: how that is to be is left to the AI.
+pub(super) fn needs_the_person(question: &str, choices: &[String], wanted: Wanted) -> bool {
     let all = sentences(question);
-    let asked = all.iter().any(|it| is_question(it));
-    let asked = all.iter().filter(|it| !asked || is_question(it));
+    let is_asked = all.iter().any(|it| is_question(it));
+    // "Please approve it on your phone. Shall I go on then?"
+    let is_request = |it: &str| plain_words(it).first().is_some_and(|it| it == "please");
+    let mut orders = (all.iter()).filter(|it| !is_asked || is_question(it) || is_request(it));
+    if orders.any(|it| with_words(it, is_theirs)) {
+        return true;
+    }
+    let asked = all.iter().filter(|it| !is_asked || is_question(it));
     let parts = asked.flat_map(|it| it.split([',', ';', ':', '(', ')', '\u{2013}', '\u{2014}']));
     let parts: Vec<_> = parts.map(plain_words).collect();
-    let mut parts = parts
-        .iter()
-        .map(|it| it.iter().map(String::as_str).collect::<Vec<_>>());
-    let may_it = parts.clone().any(|it| leads(&it).is_some());
-    let kinds: Vec<_> = choices.iter().map(|it| kind(it, for_a_text)).collect();
+    let parts: Vec<Vec<_>> = (parts.iter())
+        .map(|it| it.iter().map(String::as_str).collect())
+        .collect();
+    let is_left = |it: &[&str]| is_up_to_the_ai(it, wanted) || asks_for_an_opinion(it);
+    let may_it = parts.iter().any(|it| leads(it).is_some());
+    let kinds: Vec<_> = choices.iter().map(|it| kind(it, wanted)).collect();
     let count = |kind| kinds.iter().filter(|it| **it == kind).count();
     let things = count(Choice::Thing) + if may_it { 0 } else { count(Choice::Saving) };
     if things > 1 {
-        return !parts.any(|it| is_up_to_the_ai(&it, for_a_text));
+        // "Go on?" with two names is about them.
+        let is_bare = |it: &[&str]| it.len() <= MOST_OF_A_BARE_ONE && !has(it, ASKS);
+        let goes_on = |it: &[&str]| goes_on(it) && !is_bare(it);
+        return !parts.iter().any(|it| is_left(it) || goes_on(it));
     }
-    let is_only_about_the_way = things == 0 && count(Choice::Way) > 0;
-    !is_only_about_the_way
-        && parts.any(|it| {
-            asks_for_a_fact(&it, for_a_text) && !is_up_to_the_ai(&it, for_a_text) && !goes_on(&it)
-        })
+    let places = parts.iter().any(|it| places_a_text(it));
+    let is_one_of_two = |it: &[&str]| is_one_of_two(it, wanted) && !places;
+    let mut facts = (parts.iter())
+        .filter(|it| (asks_for_a_fact(it) || is_one_of_two(it)) && !is_left(it) && !goes_on(it));
+    match things == 0 && count(Choice::Way) > 0 {
+        // "Who gets it?" has an answer, also if each choice begins with "write to".
+        true => facts.any(|it| asks_who_or_which(it)),
+        false => facts.next().is_some(),
+    }
+}
+
+/// "Shall I go on"
+const MOST_OF_A_BARE_ONE: usize = 4;
+
+fn with_words<T>(text: &str, is: impl Fn(&[&str]) -> T) -> T {
+    let words = plain_words(text);
+    is(&words.iter().map(String::as_str).collect::<Vec<_>>())
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -88,23 +115,24 @@ enum Choice {
     YesOrNo,
 }
 
-fn kind(choice: &str, for_a_text: bool) -> Choice {
-    let words = plain_words(choice);
-    let words: Vec<_> = words.iter().map(String::as_str).collect();
-    if matches!(words[..], ["save"] | ["dont", "save"]) {
-        return Choice::Saving;
-    }
-    let behind_yes = words.iter().position(|word| !is_in(YES, word));
-    match behind_yes.map(|at| &words[at..]) {
-        None => Choice::YesOrNo,
-        Some(rest) if is_in(NO, rest[0]) || asks::says_yes_or_no(&words) => Choice::YesOrNo,
-        Some(rest) if is_a_way(rest, for_a_text) => Choice::Way,
-        Some(_) => Choice::Thing,
-    }
+fn kind(choice: &str, wanted: Wanted) -> Choice {
+    with_words(choice, |words| {
+        if matches!(words[..], ["save"] | ["dont", "save"]) {
+            return Choice::Saving;
+        }
+        let behind_yes = words.iter().position(|word| !is_in(YES, word));
+        match behind_yes.map(|at| &words[at..]) {
+            None => Choice::YesOrNo,
+            Some(rest) if is_in(NO, rest[0]) || asks::says_yes_or_no(words) => Choice::YesOrNo,
+            Some(rest) if is_a_way(rest, wanted) => Choice::Way,
+            Some(_) => Choice::Thing,
+        }
+    })
 }
 
 /// "Paste it", "show it first", "at the end", "make it longer"
-fn is_a_way(words: &[&str], for_a_text: bool) -> bool {
+fn is_a_way(words: &[&str], wanted: Wanted) -> bool {
+    let for_a_text = wanted != Wanted::Nothing;
     let [verb, rest @ ..] = words else {
         return true;
     };
@@ -114,15 +142,18 @@ fn is_a_way(words: &[&str], for_a_text: bool) -> bool {
     };
     let is_about_it = rest.first().is_some_and(|next| is_in(PRONOUNS, next));
     let does = is_in(DOES, verb) || is_about_it;
+    // "Write to Sam" and "continue as Kim" are about them.
+    let is_about_somebody = rest.first().is_some_and(|next| is_in("to as", next));
     is_in(PASTES, verb)
         || is_in(CHANGES, verb)
         || does && all(rest, &[SMALL, TEXTS, ENDS, LOOKS])
         || has(words, ENDS) && all(words, &[SMALL, TEXTS, ENDS])
-        || for_a_text && all(words, &[SMALL, LOOKS])
+        || for_a_text && all(words, &[SMALL, LOOKS, TEXTS])
+        || for_a_text && is_in(WRITES, verb) && !is_about_somebody
         || asks::is_a_way(words)
 }
 
-fn asks_for_a_fact(words: &[&str], for_a_text: bool) -> bool {
+fn asks_for_a_fact(words: &[&str]) -> bool {
     const POLITE: &str = "please kindly also just still only";
     let words: Vec<_> = words
         .iter()
@@ -131,10 +162,17 @@ fn asks_for_a_fact(words: &[&str], for_a_text: bool) -> bool {
         .collect();
     asks_with_a_word(&words)
         || wants_to_hear(&words)
-        || is_one_of_two(&words, for_a_text)
         || asks::asks_for_something(&words)
         || asks::wants_to_hear(&words)
         || asks::is_one_of_two(&words)
+}
+
+/// "Who gets it", "when is it", "which file", but not "which do you want"
+fn asks_who_or_which(words: &[&str]) -> bool {
+    let is_which = |it: &[&str]| it[0] == "which" && !is_in(AUXILIARIES, it[1]);
+    has(words, "who whom whose when")
+        || words.windows(2).any(is_which)
+        || asks::asks_who_or_when(words)
 }
 
 /// "Which one", "do you know when it is", "and what is the name"
@@ -150,10 +188,20 @@ fn asks_with_a_word(words: &[&str]) -> bool {
             false => before.is_none_or(|it| is_in(LEADS, it)),
         }
     };
+    // "How cold is it", but neither "how is it" nor "how exactly do you want it"
+    let how_much = |at: usize| {
+        let is_a_kind =
+            !is_in(AUXILIARIES, words[at]) && !is_in("to i we you it exactly else", words[at]);
+        is_a_kind
+            && words
+                .get(at + 1)
+                .is_some_and(|it| is_in("is are was were", it))
+    };
     let asks = |at: usize| {
         let next = words.get(at + 1).copied().unwrap_or_default();
         match words[at] {
-            "how" => is_in(AMOUNTS, next) || has(&words[at..], WAYS),
+            "how" if next.is_empty() => false,
+            "how" => is_in(AMOUNTS, next) || how_much(at + 1) || has(&words[at..], WAYS),
             "what" => !matches!(next, "if" | "about"),
             word => is_in(ASKS, word),
         }
@@ -161,23 +209,10 @@ fn asks_with_a_word(words: &[&str]) -> bool {
     (0..words.len()).any(|at| asks(at) && begins(at))
 }
 
-/// "Can you tell me the size", "may I have the number", "I need the code from your phone" and "please sign in"
+/// "Can you tell me the size", "may I have the number" and "I need the address"
 fn wants_to_hear(words: &[&str]) -> bool {
     const TELLS: &str =
         "tell give say show send spell enter type name describe explain choose pick provide share";
-    const SECRETS: &str = "password passcode pin otp captcha fingerprint login username";
-    const SIGNS_IN: [[&str; 2]; 7] = [
-        ["sign", "in"],
-        ["signed", "in"],
-        ["log", "in"],
-        ["logged", "in"],
-        ["verification", "code"],
-        ["security", "code"],
-        ["the", "code"],
-    ];
-    let is_theirs = || {
-        leads(words).is_none() && (has(words, SECRETS) || SIGNS_IN.iter().any(|it| says(words, it)))
-    };
     // "Can you tell me if I should send it" wants a yes.
     let is_told = |rest: &[&str]| !rest.is_empty() && !has(rest, LEAVE);
     match words {
@@ -193,18 +228,94 @@ fn wants_to_hear(words: &[&str]) -> bool {
             rest @ ..,
         ] => is_told(rest),
         ["i", "need" | "miss", rest @ ..] if rest.first() != Some(&"to") => is_told(rest),
-        _ => is_theirs(),
+        _ => false,
     }
 }
 
+/// A password, a code that somebody sent them, a sign-in, and what only their hand can do. An AI that had to decide that would
+/// make the code up. "Shall I send it to your phone" is not among them.
+fn is_theirs(words: &[&str]) -> bool {
+    const SECRETS: &str = "password passcode passkey pin otp captcha fingerprint login username qr";
+    const SIGNS_IN: [[&str; 2]; 6] = [
+        ["sign", "in"],
+        ["signed", "in"],
+        ["log", "in"],
+        ["logged", "in"],
+        ["verification", "code"],
+        ["security", "code"],
+    ];
+    /// "The code" can also be a program. This one was sent to them.
+    const SENT: &str = "received sent sms phone authenticator bank";
+    const DEVICES: &str =
+        "phone mobile smartphone tablet watch bank banking authenticator finger thumb face";
+    const ALLOWS: &str = "approve approved confirm confirmed accept accepted allow allowed scan scanned tap touch unlock check";
+    const PLUGS: &str = "insert plug connect attach unplug";
+    const PLUGGED: &str = "usb stick cable dongle charger headphones printer scanner";
+    /// "Please enter the code", but not "please confirm that I should paste the code"
+    const ENTERS: &str = "enter type give tell send paste provide";
+    let has = |list: &str| has(words, list);
+    let is_to_enter = || match words {
+        ["please", enters, ..] | [enters @ "enter", ..] => {
+            is_in(ENTERS, enters) && !has("editor document file")
+        }
+        _ => false,
+    };
+    let is_on_a_device = || {
+        // "Your phone", "your new phone"
+        let near = |at: usize| words[at + 1..].iter().take(2);
+        let is_yours = |at: usize| words[at] == "your" && near(at).any(|it| is_in(DEVICES, it));
+        (0..words.len()).any(is_yours)
+    };
+    let is_secret = has(SECRETS)
+        || SIGNS_IN.iter().any(|it| says(words, it))
+        || has("code codes") && (has(SENT) || says(words, &["is", "the", "code"]) || is_to_enter());
+    let is_by_hand = has(ALLOWS) && is_on_a_device() || has(PLUGS) && has(PLUGGED);
+    (is_secret || is_by_hand) && leads(words).is_none() || asks::is_theirs(words)
+}
+
 /// "Tea or coffee", but neither "now or later" nor "go on or stop"
-fn is_one_of_two(words: &[&str], for_a_text: bool) -> bool {
+fn is_one_of_two(words: &[&str], wanted: Wanted) -> bool {
     let Some(at) = words.iter().rposition(|word| *word == "or") else {
         return false;
     };
     let other = &words[at + 1..];
-    let other = leads(other).unwrap_or(other);
-    kind(&other.join(" "), for_a_text) == Choice::Thing
+    let other = leads(other).or_else(|| is_it(other)).unwrap_or(other);
+    // "Or to show it first", but "or to Kim"
+    let other = match other {
+        ["to", verb, ..] if [PASTES, CHANGES, DOES].iter().any(|it| is_in(it, verb)) => &other[1..],
+        other => other,
+    };
+    !is_a_sentence(other) && kind(&other.join(" "), wanted) == Choice::Thing
+}
+
+/// What is asked about, in "do you want the blue one" and "is it for Kim"
+fn is_it<'a, 'w>(words: &'a [&'w str]) -> Option<&'a [&'w str]> {
+    match words {
+        [
+            "do" | "would",
+            "you",
+            "want" | "need" | "like" | "prefer",
+            rest @ ..,
+        ] if rest.first() != Some(&"to") => Some(rest),
+        [
+            "is" | "are" | "was",
+            "it" | "this" | "that" | "they",
+            rest @ ..,
+        ] if rest
+            .first()
+            .is_some_and(|it| is_in("for the from with by to", it)) =>
+        {
+            Some(rest)
+        }
+        _ => None,
+    }
+}
+
+/// "Is this good enough", "would you like to see it first": nothing to choose
+fn is_a_sentence(words: &[&str]) -> bool {
+    const BEGINS: &str = "is are was were am do does did have has would will should shall can could may might must i we you they \
+                          let";
+    words.first().is_some_and(|it| is_in(BEGINS, it))
 }
 
 /// What the AI would do, if it only asks whether it may: "shall I paste it", "want me to send it", "ready to go on"
@@ -248,23 +359,6 @@ fn leads<'a, 'w>(words: &'a [&'w str]) -> Option<&'a [&'w str]> {
     (!rest.is_empty()).then_some(rest)
 }
 
-/// Where a text goes and how it is to be, and with which app something is done.
-fn is_up_to_the_ai(words: &[&str], for_a_text: bool) -> bool {
-    const PUTS: &str = "write type put save store";
-    const PLACES: &str = "document page file note app editor folder window section";
-    let has = |list: &str| has(words, list);
-    let asks_which = has("which what");
-    let asks_where = has("where") || asks_which && has(PLACES);
-    let is_made_up = has(MADE_UP) || asks::is_about_a_story(words);
-    let is_look = has(LOOK) || asks::is_about_its_looks(words);
-    has(PASTES)
-        || asks::puts_a_text(words)
-        || has(PUTS) && asks_where
-        || asks_which && has("app apps program browser editor")
-        || is_made_up && !has(FINDS)
-        || for_a_text && is_look
-}
-
 /// "What should I do next", "how would you like to proceed", "what do you think"
 fn goes_on(words: &[&str]) -> bool {
     let is_what = has(words, "what whats");
@@ -280,21 +374,33 @@ fn goes_on(words: &[&str]) -> bool {
         || asks::goes_on(words)
 }
 
-/// Whether an answer only offers to do what the person has ordered with these words. `is_missing` if they ordered a text and it is
-/// nowhere yet.
-pub(super) fn offers(answer: &str, request: &str, is_missing: bool) -> bool {
-    /// What stands between the first and the last ones is the text itself, and people in it ask each other things.
+/// Whether an answer only offers to do what the person has ordered with these words, or asks what the AI can decide itself about an
+/// ordered text. `is_missing` if that text is nowhere yet.
+pub(super) fn offers(answer: &str, request: &str, wanted: Wanted, is_missing: bool) -> bool {
+    near_the_ends(answer)
+        .iter()
+        .any(|it| is_an_offer(it, request, wanted, is_missing))
+}
+
+/// Whether an answer ends with something that only the person can say or do.
+pub(super) fn ends_with_a_question_for_them(answer: &str, wanted: Wanted) -> bool {
+    near_the_ends(answer)
+        .iter()
+        .any(|it| needs_the_person(it, &[], wanted))
+}
+
+/// What stands between the first and the last sentences is the text itself, and people in it ask each other things.
+fn near_the_ends(answer: &str) -> Vec<&str> {
     const NEAR: usize = 2;
     let all = sentences(answer);
     let last = all.len().saturating_sub(NEAR);
-    let mut ends = all
-        .iter()
-        .enumerate()
-        .filter(|(at, _)| *at < NEAR || *at >= last);
-    ends.any(|(_, it)| is_an_offer(it, request, is_missing))
+    let all = all.into_iter().enumerate();
+    all.filter(|(at, _)| *at < NEAR || *at >= last)
+        .map(|(_, it)| it)
+        .collect()
 }
 
-fn is_an_offer(sentence: &str, request: &str, is_missing: bool) -> bool {
+fn is_an_offer(sentence: &str, request: &str, wanted: Wanted, is_missing: bool) -> bool {
     const QUOTES: [char; 6] = ['"', '\'', '\u{201c}', '\u{2018}', '\u{201e}', '\u{ab}'];
     if sentence.trim_start().starts_with(QUOTES) {
         return false;
@@ -308,20 +414,31 @@ fn is_an_offer(sentence: &str, request: &str, is_missing: bool) -> bool {
             && is_in(DOES, words[0])
             && !matches!(words[..], ["do", "you", ..])
             && !has(&words, "anything something else");
+        // "How would you like to proceed", but not "what would you like to do next", which is only polite.
+        let is_about_the_text = || {
+            let proceeds = has(&words, "proceed") || says(&words, &["i", "do"]);
+            let goes_on = goes_on(&words) && proceeds || asks::goes_on(&words);
+            is_up_to_the_ai(&words, wanted) || goes_on || has(&words, MORE)
+        };
         let is_offer = leads(&words).is_some_and(|rest| !has(rest, "anything"))
             || asks::wants_a_yes(&words)
             || is_bare
-            || puts_it;
-        return is_offer && !needs_the_person(sentence, &[], false);
+            || puts_it
+            || wanted != Wanted::Nothing && is_about_the_text();
+        return is_offer && !needs_the_person(sentence, &[], wanted);
     }
     let request = plain_words(request);
     let was_ordered = words
         .iter()
         .any(|word| is_in(DOES, word) && request.iter().any(|it| it == word));
-    puts_it || (is_missing || was_ordered) && waits_for_a_word(&words)
+    let goes_on = wanted != Wanted::Nothing && has(&words, MORE);
+    puts_it || (is_missing || was_ordered || goes_on) && waits_for_a_word(&words)
 }
 
-/// "Let me know if you want me to …", "say yes and I will …", "if you like, I can …"
+/// What comes behind the part of a text that is there. "More" can be only polite.
+const MORE: &str = "continue next rest remaining go";
+
+/// "Let me know if you want me to …", "say yes and I will …", "if you like, I can …", "as soon as you agree, I will …"
 fn waits_for_a_word(words: &[&str]) -> bool {
     let is_i = ["i can", "i will", "ill", "i could", "id"]
         .map(|it| it.split(' ').collect::<Vec<_>>())
@@ -331,7 +448,9 @@ fn waits_for_a_word(words: &[&str]) -> bool {
         || says(words, &["tell", "me"])
         || has(&words[..words.len().min(2)], "say");
     let is_about_me = says(words, &["me", "to"]) || says(words, &["i", "should"]);
-    is_told && (is_about_me || is_i) || says(words, &["if", "you"]) && is_i
+    let waits =
+        (words.windows(2)).any(|it| is_in("if once when as until", it[0]) && it[1] == "you");
+    is_told && (is_about_me || is_i || has(words, MORE)) || waits && is_i
 }
 
 #[cfg(test)]
@@ -419,7 +538,7 @@ mod tests {
             ("ਕੀ ਮੈਂ ਇਹ ਪੇਸਟ ਕਰਾਂ?", &[]),
             ("کیا میں اسے پیسٹ کر دوں؟", &[]),
         ] {
-            if needs_the_person(question, &choices(of), false) {
+            if needs_the_person(question, &choices(of), Wanted::Nothing) {
                 wrong.push((question, of));
             }
         }
@@ -444,7 +563,7 @@ mod tests {
             ("கதை எவ்வளவு நீளம் இருக்கணும்?", &[]),
             ("कहानी कितनी लंबी होनी चाहिए?", &[]),
         ] {
-            if needs_the_person(question, &choices(of), true) {
+            if needs_the_person(question, &choices(of), Wanted::Story) {
                 wrong.push((question, of));
             }
         }
@@ -456,14 +575,205 @@ mod tests {
             ("What size do you want?", &[]),
         ] {
             assert!(
-                needs_the_person(question, &choices(of), false),
+                needs_the_person(question, &choices(of), Wanted::Nothing),
                 "{question}"
             );
         }
         // And this is missing in a letter.
         for question in ["Who is the letter for?", "Which Sam should I write to?"] {
-            assert!(needs_the_person(question, &[], true), "{question}");
+            assert!(needs_the_person(question, &[], Wanted::Text), "{question}");
         }
+    }
+
+    /// All of them came through in a review: half a sentence behind "or", choices with words that stand on no list, and where a
+    /// text goes.
+    #[test]
+    fn whoever_ordered_a_text_is_not_asked_whether_where_or_how() {
+        let mut wrong = Vec::new();
+        for (question, of) in [
+            ("Should I paste it, or is this good enough?", &[][..]),
+            (
+                "Shall I put it in the document, or would you like to review it first?",
+                &[],
+            ),
+            (
+                "Do you want me to insert it now, or do you want to make changes first?",
+                &[],
+            ),
+            ("Should I keep going, or wrap it up?", &[]),
+            ("Should I type it in the open document or a blank one?", &[]),
+            ("Should I go on, or should I finish here?", &[]),
+            (
+                "How would you like to proceed?",
+                &["Type it into the word processor", "Save it as a PDF"],
+            ),
+            (
+                "How would you like to proceed?",
+                &["Open Writer and type it", "Just show it in chat"],
+            ),
+            (
+                "What next?",
+                &["Continue writing", "Add more dialogue", "Stop here"],
+            ),
+            (
+                "How does it look?",
+                &["Looks good, type it in", "Change the ending"],
+            ),
+            ("How does it look?", &[]),
+            (
+                "Does that sound good?",
+                &["Sounds great", "Try another ending"],
+            ),
+            (
+                "Pick one.",
+                &["Write the next chapter", "Rewrite the beginning"],
+            ),
+            ("Where should it go?", &[]),
+            ("Where do you want it?", &[]),
+            ("Where would you like the story?", &[]),
+            ("What should it be about?", &[]),
+            ("What should I write about?", &[]),
+            ("What would you like to name the document?", &[]),
+            ("What should the file name be?", &[]),
+            ("What should the document be called?", &[]),
+            ("Under which name should I save it?", &[]),
+            ("अब क्या करूँ?", &[]),
+            ("इसे कहाँ लिखूँ?", &[]),
+            ("आप इसे कहाँ रखना चाहेंगे?", &[]),
+            ("किस दस्तावेज़ में लिखूँ?", &[]),
+            ("यह कैसा लगा?", &[]),
+            ("कहानी कैसी लगी?", &["अच्छी है, लिख दो", "अंत बदलो"]),
+            ("क्या मैं इसे लिख दूँ या आप पहले देखना चाहेंगे?", &[]),
+            ("दस्तावेज़ का नाम क्या रखूँ?", &[]),
+            ("Ise kahan likhun?", &[]),
+            ("எங்க எழுதட்டும்?", &[]),
+            ("இப்போ என்ன பண்ணட்டும்?", &[]),
+            ("எப்படி இருக்கு?", &[]),
+            ("నేను దీన్ని ఎక్కడ రాయాలి?", &[]),
+            ("Want it in the editor or in a PDF?", &[]),
+            (
+                "Which one do you prefer?",
+                &["Short version", "Long version"],
+            ),
+            ("Which version do you want?", &["Version A", "Version B"]),
+            ("Which document?", &["Document 1", "Document 2"]),
+            ("What changes would you like?", &[]),
+            ("What else should I add?", &[]),
+            ("What happens next?", &[]),
+            ("Who is the main character?", &[]),
+            ("What is the name of the lighthouse?", &[]),
+            ("Where does it take place?", &[]),
+            ("How should it end?", &["With a storm", "With a sunrise"]),
+            ("Should the keeper be a man or a woman?", &[]),
+            ("Should it be in English or Hindi?", &[]),
+            ("Who is it for?", &["Children", "Adults"]),
+            ("और क्या लिखूँ?", &[]),
+            ("कौन से ऐप में लिखूँ?", &[]),
+            ("எந்த ஆவணத்தில் எழுதட்டும்?", &[]),
+            ("এটা কোথায় লিখব?", &[]),
+            ("हे कुठे लिहू?", &[]),
+        ] {
+            if needs_the_person(question, &choices(of), Wanted::Story) {
+                wrong.push((question, of));
+            }
+        }
+        assert_eq!(wrong, [], "reached the person");
+    }
+
+    /// An AI that has to decide these by itself makes a code up, or lets the wrong app go.
+    #[test]
+    fn what_an_ai_could_only_make_up_reaches_them() {
+        let mut wrong = Vec::new();
+        for (question, of) in [
+            // Codes, and what only their hand can do
+            ("What is the code from your authenticator app?", &[][..]),
+            ("What is the one-time password in your bank app?", &[]),
+            ("Which number does the app on your phone show?", &[]),
+            ("Please paste the code that you received.", &[]),
+            ("Please scan the QR code with your phone.", &[]),
+            ("Please approve the request on your phone.", &[]),
+            ("Please approve the payment in your bank app.", &[]),
+            ("Please use your passkey to continue.", &[]),
+            ("Please insert the USB stick.", &[]),
+            ("Did you approve it on your phone?", &["Yes", "No"]),
+            ("Please approve it on your phone. Shall I go on then?", &[]),
+            ("Please enter the code.", &[]),
+            ("Please unlock your phone.", &[]),
+            ("कृपया अपने फ़ोन पर मंज़ूरी दें।", &[]),
+            ("உங்க ஃபோன்ல வந்த ஓடிபி என்ன?", &[]),
+            // Which one of two
+            ("Which app should I uninstall?", &["Chess", "Chess 3D"]),
+            ("Which app did you mean?", &["Notes", "Mail"]),
+            ("Which browser profile should I use?", &["Work", "Private"]),
+            ("Should I write to Sam or to Kim?", &[]),
+            ("Is it for Sam, or is it for Kim?", &[]),
+            ("Do you want the red one, or do you want the blue one?", &[]),
+            ("Who should get it?", &["Write to Sam A", "Write to Sam B"]),
+            ("Which Sam?", &["Write to Sam A", "Write to Sam B"]),
+            (
+                "Which file should I open?",
+                &["Open Offer.pdf", "Open Invoice.pdf"],
+            ),
+            ("Save the changes?", &["Save", "Don't save"]),
+            ("किसको भेजूँ?", &["Sam को भेजो", "Kim को भेजो"]),
+            // What is to be in it
+            ("What should I write in the note to the courier?", &[]),
+            ("What amount should I type in the window?", &[]),
+            (
+                "Which address should I put in the document?",
+                &["Home", "Office"],
+            ),
+            ("What name should I put in the letter?", &[]),
+            ("Where should I send it?", &[]),
+            ("Where is the meeting?", &[]),
+            ("मीटिंग कहाँ है?", &[]),
+            ("इसे किसको लिखूँ?", &[]),
+            // Facts of a letter
+            ("How cold is it?", &[]),
+            ("Should it be on Friday or on Sunday?", &[]),
+            ("How long has the heating been broken?", &[]),
+            ("How long have you worked there?", &[]),
+            ("How long do you want to stay?", &[]),
+            ("What is your job title?", &[]),
+            ("What is the title of the book that you ordered?", &[]),
+            ("What was the topic of the meeting?", &[]),
+            ("Which language does Kim speak?", &[]),
+            ("What should the letter be about?", &[]),
+        ] {
+            for wanted in [Wanted::Nothing, Wanted::Text] {
+                if !needs_the_person(question, &choices(of), wanted) {
+                    wrong.push((question, wanted));
+                }
+            }
+        }
+        assert_eq!(wrong, [], "stayed with the AI");
+    }
+
+    /// The same words about the letter itself.
+    #[test]
+    fn nobody_is_asked_how_a_letter_is_to_be() {
+        let mut wrong = Vec::new();
+        for question in [
+            "How long should it be?",
+            "How long should the letter be?",
+            "How long would you like it to be?",
+            "How many words?",
+            "Which style do you want?",
+            "What tone should it have?",
+            "What title should it have?",
+            "Should it be formal or friendly?",
+            "Which language should I write it in?",
+            "Where should I write it?",
+            "Shall I paste the code into the editor?",
+            "Paste the code into the editor?",
+            "Which app should I use?",
+            "Which app should I write it in?",
+        ] {
+            if needs_the_person(question, &[], Wanted::Text) {
+                wrong.push(question);
+            }
+        }
+        assert_eq!(wrong, [""; 0], "reached the person");
     }
 
     #[test]
@@ -514,7 +824,7 @@ mod tests {
             ("କେଉଁ ସାମ୍?", &[]),
             ("کس سیم کو بھیجوں؟", &[]),
         ] {
-            if !needs_the_person(question, &choices(of), false) {
+            if !needs_the_person(question, &choices(of), Wanted::Nothing) {
                 wrong.push((question, of));
             }
         }
@@ -542,7 +852,7 @@ mod tests {
             "कहानी तैयार है। कहो तो पेस्ट कर दूँ।",
             "கதை தயார். சொன்னா பேஸ்ட் பண்றேன்.",
         ] {
-            if !offers(answer, ORDERED, true) {
+            if !offers(answer, ORDERED, Wanted::Story, true) {
                 wrong.push(answer);
             }
         }
@@ -555,15 +865,21 @@ mod tests {
             "I could not find the document.",
             "Is there anything else?",
         ] {
-            if offers(answer, ORDERED, true) {
+            if offers(answer, ORDERED, Wanted::Story, true) {
                 wrong.push(answer);
             }
         }
         assert_eq!(wrong, [""; 0], "did not end the task");
         // Whoever only asked something gets the answer at once, and whoever ordered something does not.
         let can = "It is the third one. If you want, I can delete it.";
-        assert!(!offers(can, "which one is the oldest", false));
-        assert!(offers(can, "delete the oldest one", false));
-        assert!(offers("It is the third one. Shall I delete it?", "", false));
+        assert!(!offers(
+            can,
+            "which one is the oldest",
+            Wanted::Nothing,
+            false
+        ));
+        assert!(offers(can, "delete the oldest one", Wanted::Nothing, false));
+        let asks = "It is the third one. Shall I delete it?";
+        assert!(offers(asks, "", Wanted::Nothing, false));
     }
 }

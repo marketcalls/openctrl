@@ -374,13 +374,13 @@ It gets the words, and a gap says so. On this computer the clip has to be in the
 speech service notices the language by itself. Built, not tried with a real clip.
 
 **Code and long texts.** An editor adds brackets and spaces to code that comes letter by letter. In a long text every line break
-would be a Return, and that can press the button of a question that comes up. So code of several lines, and a text of more than 1,000
-letters with line breaks, goes into a field in one piece: openctrl puts it on the clipboard for a moment, pastes it and gives back what the person had there. That is kept in
-memory as it is and never looked at, and the text of openctrl carries the marks that keep it out of clipboard histories and off
-other devices. If what is there cannot be given back, such as a password of a password manager or cells that an app hands over
-only later, or if the system would ask the person, openctrl types the text instead. Afterwards it looks whether the end of a long
-text is in the field, and in a document that is too long to read, whether it stands before the caret. If not, nobody knows how much
-of it is there, and it is not written a second time.
+would be a Return, and that can press the button of a question that comes up. So code of several lines, and a text of more than
+1,000 letters with line breaks, goes into a field in one piece: openctrl puts it on the clipboard for a moment, pastes it and
+gives back what the person had there. That is kept in memory as it is and never looked at, and the text of openctrl carries the
+marks that keep it out of clipboard histories and off other devices. If what is there cannot be given back, such as a password of
+a password manager or cells that an app hands over only later, or if the system would ask the person, openctrl types the text
+instead. Afterwards it looks whether the end of a long text is in the field, and in a document that is too long to read, whether
+it stands before the caret. If not, nobody knows how much of it is there, and it is not written a second time.
 
 **Sheets.** A sheet reads what was typed only when another cell is chosen, and can make a date of "10.5" or drop a zero in front. So
 openctrl looks at the cell afterwards. Fewer decimals, a percent sign or a currency are no difference. A cell shows only what came

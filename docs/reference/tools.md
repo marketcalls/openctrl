@@ -269,10 +269,11 @@ The description that the agent gets:
 - They can also answer aloud.
 - They have **45 seconds**.
 - **If the person wants no questions, only one for something that they alone know is shown,** such as "Which Sam?", "What is the
-  order number?" or any question with two or more things in `choices`. Ask for it with which, who, what, when or where.
-- **What you can decide yourself is not shown:** "Shall I delete it?", "Paste it into the document?", "How would you like to
-  proceed?" and "Which style?" for a text. `choices` such as "Yes" and "No", or "Paste it" and "Show it first", change nothing about
-  that, because they are ways to go on.
+  order number?" or "Please approve it on your phone". Ask for it with which, who, what, when or where. Two or more things in
+  `choices`, such as two names, help openctrl to see that it is such a question.
+- **What you can decide yourself is not shown,** whatever stands in `choices`: "Shall I delete it?", "Paste it into the document?",
+  "Where should I paste it?", "Which app should I use?", "How would you like to proceed?" and "How does it look?". `choices` such as
+  "Yes" and "No", or "Paste it" and "Show it first", are ways to go on and no things.
 
 ```json
 {"name": "ask_user", "arguments": {"question": "Which folder is meant?", "choices": ["Invoices", "Receipts"]}}

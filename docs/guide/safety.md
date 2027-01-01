@@ -269,11 +269,16 @@ Two more are for your protection:
   more."
 - "Left out, because it may have been paid already. Look at your payments, and say it once more if not."
 
-**What the AI still asks you** is something that you alone know and without which it cannot go on, such as which of two people called
-Sam you mean, or an address that stands nowhere. Everything else it has to decide itself: whether it may, where a text goes, how it
-goes on, and in which style or how long a text is to be. "Shall I paste it into the document?" is not shown, and the AI hears that
-it has to go on. openctrl knows such questions in English, and the common words for them in the languages of India. It can take one
-for the other.
+**What the AI still asks you** is something that you alone know and without which it cannot go on:
+
+- which one you mean, such as which of two people called Sam, or which app is to be removed
+- a fact that stands nowhere, such as an address, or since when the heating in your letter has been broken
+- a password or a code that was sent to you, and what only your hand can do, such as to approve something on your phone
+
+Everything else it has to decide itself: whether it may, where a text goes, what the file is called, how it goes on, in which style
+or how long a text is to be, and whether it is good. "Shall I paste it into the document?" is not shown, and the AI hears that it has
+to go on. openctrl knows such questions by their words, in English and, with the common ones, in the languages of India. So in rare
+wordings it can take one for the other: then you see a needless question, or the AI decides something that you would have answered.
 
 **What does not change without questions:** everything under [What openctrl never does](#what-openctrl-never-does), Esc twice, the
 mouse, and the limit for a day. If a file with the same name is there already, the old one stays, unless you asked to replace it.

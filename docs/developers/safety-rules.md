@@ -325,10 +325,20 @@ this place (`assistants` in `places.txt` and `places-windows.txt`) and whether t
 then lets a plain "Send" through, unless the request holds it back.
 
 Questions of the AI itself are judged by `task/questions.rs`, and not by its words alone: `needs_the_person` lets one through only if it
-asks for something that the person alone knows (which, who, when, a number) or offers two or more things. Whether, where and how is
-up to the AI, and a choice such as "Paste it" is a way to go on and no thing. Everything that it does not recognise stays with the
-AI, which hears that it may ask for just the thing that it lacks. `task/drafts.rs` notices a text that was ordered and stands only in
-an answer: `Told::wants_a_text` says that one was ordered, and `Drafts` how much was typed.
+asks for something that the person alone knows (which, who, when, a number) or offers two or more things. The order counts:
+
+1. Codes, passwords, sign-ins and what only a hand can do are always the person's (`is_theirs`).
+2. Where a text goes, with which app, what its file is called, how it is to be, whether it is good and how to go on is up to the AI
+   (`questions/text.rs`), also with things to choose from. Only "Go on?" with two names is about the names.
+3. A choice such as "Paste it" is a way to go on and no thing. Once a text was ordered, so is everything that begins with a verb for
+   writing, showing or saving. Half a sentence behind "or" is no thing either.
+4. Everything that it does not recognise stays with the AI, which hears that it may ask for just the thing that it lacks.
+
+Whether a text was ordered says `Told::wanted` (`safety/writing.rs`): none, a story, or another text, whose facts only the person
+knows. "Write a poem and read it to me" is none, and "make it longer" is none if the text before stood only in an answer
+(`Rest::wanted`, `earlier::was_only_told`). `task/drafts.rs` holds an answer back while the ordered text is nowhere: `Drafts` counts
+what was typed, without searches and addresses, and a message that went out is the text. At most twice, and an AI that gives the same
+answer again is believed at once.
 
 To make that possible, every question of openctrl carries `Needs`:
 

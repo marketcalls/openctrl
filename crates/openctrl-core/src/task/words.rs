@@ -74,6 +74,12 @@ pub(super) fn doing(action: &Action, target: &Target) -> String {
     }
 }
 
+/// Whether a step, as `doing` and `working` name it, wrote something.
+pub(super) fn has_typed(step: &str) -> bool {
+    const WRITES: [&str; 4] = ["Typing ", "Filling in ", "Changing words in ", "Writing "];
+    WRITES.iter().any(|it| step.starts_with(it))
+}
+
 /// Such as "Writing game.js".
 pub(super) fn working(work: &Work) -> String {
     let last = |file: &str| short(file.rsplit('/').next().unwrap_or(file), NAME);

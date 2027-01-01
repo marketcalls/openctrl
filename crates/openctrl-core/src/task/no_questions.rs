@@ -133,6 +133,7 @@ impl Run<'_, '_> {
 #[cfg(test)]
 mod tests {
     use super::super::questions::needs_the_person;
+    use crate::safety::Wanted;
 
     #[test]
     fn a_question_with_something_to_choose_from_is_still_asked() {
@@ -158,7 +159,7 @@ mod tests {
             ("அனுப்பட்டுமா?", &["அனுப்பு", "நிறுத்து"]),
         ] {
             assert!(
-                !needs_the_person(question, &choices(of), false),
+                !needs_the_person(question, &choices(of), Wanted::Nothing),
                 "{question}"
             );
         }
@@ -199,7 +200,7 @@ mod tests {
             ),
         ] {
             assert!(
-                needs_the_person(question, &choices(of), false),
+                needs_the_person(question, &choices(of), Wanted::Nothing),
                 "{question}"
             );
         }

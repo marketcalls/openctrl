@@ -333,9 +333,9 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
   - After 2,000 letters, each further part looked as if nothing had changed. The task ended after three of them.
   - Every line break was a press of Return, and the letters came one after the other.
   - In a document of more than about 20,000 letters, openctrl did not see that a pasted text had arrived.
-- **Repair:** `openctrl-core/src/task/questions.rs` shows only what the person alone knows. `task/drafts.rs` notices a story that stands
-  only in the answer. `in_one_piece` in `openctrl-desktop/src/seen/typed.rs` pastes long texts, and `arrival` in
-  `windows/act/keyboard.rs` looks whether their end is there.
+- **Repair:** `openctrl-core/src/task/questions.rs` shows only what the person alone knows. `task/drafts.rs` notices a story that
+  stands only in the answer, and an answer before anything was typed. `in_one_piece` in `openctrl-desktop/src/seen/typed.rs` pastes
+  long texts, and `arrival` in `windows/act/keyboard.rs` looks whether their end is there.
 - **Tried on a Mac with a small model and a made-up document,** once each: "write a very long story about a lighthouse in the
   document" gave 3,300 words in 10 parts, and "make it longer" added to the end. No question came up. That shows what the AI does, and
   nothing about typing on Windows.
@@ -349,10 +349,13 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
   4. Copy a word before it, and paste after it. It is still that word.
   5. Say "stop" in the middle. At most the part that is being pasted still arrives.
   6. The same in Hindi or Tamil, by voice.
-  7. "Tell me a story about a lighthouse." It stands in the bar, and nothing is typed.
+  7. "Tell me a story about a lighthouse." It stands in the bar, and nothing is typed. Then "make it longer": the longer one stands in
+     the bar as well, and the document is as it was.
   8. Ask for 10,000 words. Above 20,000 letters openctrl looks at what stands before the caret.
   9. In an app that does not say where the keyboard is, openctrl types one line in each step and pastes nothing. See how far a story
      gets there.
+  10. In a chat app, with yourself as the other one: "write to me that I am late, and tell me what is in my calendar today". One message
+      goes out, the calendar stands in the bar, and nothing of it in the chat.
 - **On the server first:** `a_long_story_is_pasted_part_by_part` in `windows/on_screen.rs` needs a screen and has never run.
 
 ## Never tried on Windows

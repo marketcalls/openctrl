@@ -7,11 +7,14 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 
 - **No question any more about what you have ordered already.** With the questions off, the AI could still ask "Paste it into the
   document?", "How would you like to proceed?" or "Which style?". Now only a question for something that you alone know gets to you,
-  such as which of two people called Sam you mean. For everything else the AI hears that it has to decide itself and go on. This
-  also holds in Hindi, Tamil and, with the common words, in other languages of India.
-- **A text that you order goes into the app.** If the AI writes your story into its answer, or ends with "If you like it, I can paste
-  it", openctrl tells it that nothing is in the document yet, and it goes on. If it does not do that even then, you get the text in
-  the bar, and nothing is lost. Whoever only asks for a story or an explanation still gets it in the bar.
+  such as which of two people called Sam you mean, a code that was sent to your phone, or since when the heating in your letter has
+  been broken. For everything else the AI hears that it has to decide itself and go on. This also holds in Hindi, Tamil and, with the
+  common words, in other languages of India. openctrl judges by the words, so in rare wordings it can take one for the other.
+- **A text that you order goes into the app.** If the AI writes your story into its answer, or ends before it has typed anything, in
+  whatever words, openctrl tells it that nothing is in the document yet, and it goes on. An AI that asks after every part whether it
+  may continue hears each time that it has to. If it types nothing even then, you get the text in the bar, and nothing is lost.
+  Whoever only asks for a story or an explanation still gets it in the bar, also with "write a poem and read it to me", and "make it
+  longer" after that changes it there.
 - **A long document no longer stops the work.** The AI gets only the beginning of a text of more than 2,000 letters. So every further
   part of a long story looked as if nothing had changed, and after three of them the task ended. Now a part that the app has taken
   counts as done, and the AI hears that only the beginning is shown.

@@ -4,7 +4,7 @@ use super::ForGood;
 use super::conversation::Partner;
 use super::done::Deeds;
 use super::drafts::Drafts;
-use super::earlier::{Earlier, remembered};
+use super::earlier::{self, Earlier, remembered};
 use super::files::Files;
 use super::page::Seen;
 use super::read_on::LongText;
@@ -17,7 +17,7 @@ use crate::ai::{Thought, Turn, Usage};
 use crate::learned::Record;
 use crate::privacy::{Mark, Masked, MaskedPicture, Masker};
 use crate::safety::typing::is_a_cell;
-use crate::safety::{Painted, Told, place_of};
+use crate::safety::{Painted, Told, Wanted, place_of};
 use crate::scene::{Progress, State};
 use crate::screen::{Control, ControlId, InFront, Look, Place, Role, Target, Window, WindowId};
 use std::collections::HashSet;
@@ -95,7 +95,7 @@ pub struct Rest {
     pub(super) waited: u32,
     /// The AI has heard that it only announced a step.
     pub(super) announced: bool,
-    /// The AI has heard that its answer ended with a wish for a yes, and that nobody saw it.
+    /// The AI has heard that its answer ended with a wish for a yes, and that nobody saw it. Nothing has changed since.
     pub(super) wished: bool,
     /// The question that the person did not answer, and whether the AI has asked something since.
     pub(super) unanswered: String,
@@ -414,9 +414,21 @@ impl Rest {
         }
     }
 
+    /// The text that they ordered in an app. "Make it longer" is no such order if the text before stood only in an answer.
+    pub(super) fn wanted(&self) -> Wanted {
+        match self.told.is_about_an_earlier_text() && earlier::was_only_told(&self.earlier) {
+            true => Wanted::Nothing,
+            false => self.told.wanted(),
+        }
+    }
+
+    pub(super) fn wants_a_text(&self) -> bool {
+        self.wanted() != Wanted::Nothing
+    }
+
     /// The same, before the end. A text that is to go into an app is no answer, unless it gets nowhere.
     pub(super) fn set_aside(&mut self, said: Vec<String>) {
-        let wants_a_text = self.told.wants_a_text();
+        let wants_a_text = self.wants_a_text();
         let said = said.into_iter();
         let said = said.filter(|it| !wants_a_text || !self.drafts.keeps(it));
         let said = said.collect();
@@ -443,8 +455,10 @@ impl Rest {
         self.masker.mask(&lines.join("\n"))
     }
 
-    /// The next time, the same step is another one. Only a payment stays what it was.
+    /// The next time, the same step is another one. Only a payment stays what it was. An AI that asks after every part of a story
+    /// whether it may go on hears each time that it has to.
     pub(super) fn is_another_screen(&mut self) {
+        self.wished = false;
         self.paid.add_payments(std::mem::take(&mut self.deeds));
     }
 

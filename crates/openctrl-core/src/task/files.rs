@@ -109,7 +109,7 @@ impl Run<'_, '_> {
                 self.reply.ran = true;
                 if !only_looks {
                     self.memory.left_out = None;
-                    self.memory.drafts.has_saved();
+                    self.memory.drafts.is_there();
                 }
                 self.end_step(State::Done(self.began.elapsed()));
                 self.tell_step(&doing, &told);

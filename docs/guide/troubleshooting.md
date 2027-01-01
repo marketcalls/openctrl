@@ -269,7 +269,7 @@ openctrl understands buttons only in English for certain. In apps in other langu
 | What you see | Why | What to do |
 |---|---|---|
 | "Paste it into the document?", "How would you like to proceed?" | Up to version 0.3.0, such questions of the AI came through, also with the questions off. Now the AI has to decide them itself. In another language than English and those of India, one can still come through | Look whether the switch above really is off. An install that began with 0.1.0 keeps it on. If it is off, please [report it](#send-a-useful-report) with the words of the question |
-| "Which Sam?", "What is the order number?" | Only you know that, and nothing can go on without it | Say the answer |
+| "Which Sam?", "What is the order number?", "Please approve it on your phone" | Only you know or can do that, and nothing can go on without it | Say the answer, or that it is done |
 | The story that you ordered stands in the bar and not in the document | The AI could not type it, or never did, although it was told to | Say "put it into the document". "Copy that" copies it |
 
 ## It does too little

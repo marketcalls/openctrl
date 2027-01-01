@@ -474,6 +474,7 @@ impl Run<'_, '_> {
             }
             if is_message && may_have_run {
                 self.memory.partner.has_sent(&to);
+                self.memory.drafts.is_there();
                 self.memory.told.sent = true;
                 self.memory.told.conversation.messages += 1;
             }
