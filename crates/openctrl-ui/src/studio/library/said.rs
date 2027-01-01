@@ -1,8 +1,10 @@
 //! What people say to the library while it is in front. What is about the pictures, `album::read` understands. Here is what is
 //! about the window, and what is short because the library can be seen: "delete" alone, "next page", "two".
 
+use crate::studio::sending::Sending;
 use openctrl_core::action::Direction;
-use openctrl_core::album::{self, Does, Which};
+use openctrl_core::album::{self, Does, Search, Which};
+use openctrl_core::editor;
 use openctrl_core::local::{self, Local};
 use openctrl_core::spoken::plain_words;
 use openctrl_core::touch::takes_back;
@@ -16,6 +18,8 @@ pub enum Said {
     LetGo,
     Turn(Turn),
     Save(Which),
+    /// To somebody, or into the app that was used before if nobody is named.
+    Send(Option<Wish>, Which),
     Undo,
     OpenFile,
     Close,
@@ -32,7 +36,64 @@ pub enum Turn {
 
 /// Nothing if it is about something else. Their own words count first, and then what those mean in English.
 pub fn read(wish: &Wish) -> Option<Said> {
-    texts(wish).find_map(|text| of_window(&text).or_else(|| of_pictures(&text)))
+    texts(wish)
+        .find_map(|text| of_window(&text).or_else(|| of_pictures(&text)))
+        .or_else(|| sends(wish))
+}
+
+/// "Send it to Mara". Here it can also be "number 2", and whoever sends it only hears of the one that is then on the clipboard.
+fn sends(wish: &Wish) -> Option<Said> {
+    let named = texts(wish).find_map(|text| {
+        let (which, words) = names_it(&text)?;
+        let wish = Wish {
+            english: wish.english.as_ref().map(|_| words.clone()),
+            words,
+            ..wish.clone()
+        };
+        Some(Said::Send(Some(wish), which))
+    });
+    named.or_else(|| {
+        let sending = Sending::read(wish)?;
+        sending
+            .before
+            .is_none()
+            .then_some(Said::Send(sending.to, Which::It))
+    })
+}
+
+/// "Send number 2 to Mara", as the pictures that it means and "send it to Mara". Nothing if it is only "it" or "the picture".
+fn names_it(text: &str) -> Option<(Which, String)> {
+    let words: Vec<_> = text.split_whitespace().collect();
+    let is = |word: &str, other: &str| word.eq_ignore_ascii_case(other);
+    let (verb, rest) = words.split_first()?;
+    if !is(verb, "send") {
+        return None;
+    }
+    // The last one that fits, because there may be another in what they look for: "the picture with the way to the lake".
+    (1..rest.len())
+        .rev()
+        .filter(|at| is(rest[*at], "to"))
+        .find_map(|at| {
+            let Does::Delete(which) =
+                album::read(&format!("delete {}", rest[..at].join(" ")))?.does
+            else {
+                return None;
+            };
+            let says_which = match &which {
+                Which::It => false,
+                Which::Numbers(_) | Which::Shown => true,
+                Which::Found(search) => {
+                    let without_kind = Search {
+                        kind: None,
+                        ..search.clone()
+                    };
+                    !without_kind.is_everything()
+                }
+            };
+            let sentence = format!("send it {}", rest[at..].join(" "));
+            let goes = editor::sends(&sentence).is_some_and(|it| it.to_somebody);
+            (says_which && goes).then_some((which, sentence))
+        })
 }
 
 /// What answers "Which one?": "two", "the second one", "all of them", "the one from yesterday".
@@ -199,6 +260,56 @@ mod tests {
             ("save number 2", Said::Save(two())),
         ] {
             assert_eq!(said(text), Some(means), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_picture_can_be_sent_from_here() {
+        for (text, to, which) in [
+            ("send it to Mara", "send it to Mara", Which::It),
+            (
+                "Send this to Mara Lind.",
+                "Send this to Mara Lind",
+                Which::It,
+            ),
+            (
+                "send the picture to Mara",
+                "send the picture to Mara",
+                Which::It,
+            ),
+            ("please send number 2 to Mara", "send it to Mara", two()),
+            (
+                "Send the second one to Mara by mail",
+                "send it to Mara by mail",
+                two(),
+            ),
+        ] {
+            let Some(Said::Send(Some(wish), found)) = said(text) else {
+                panic!("{text}: {:?}", said(text));
+            };
+            let words = wish.words.trim_end_matches('.');
+            assert_eq!((words, found), (to, which), "{text}");
+        }
+        let Some(Said::Send(Some(wish), Which::Found(search))) =
+            said("send the picture with the invoice to Mara")
+        else {
+            panic!("it says which one");
+        };
+        assert_eq!(wish.words, "send it to Mara");
+        assert_eq!(search.words, ["invoice"]);
+        for text in ["send it", "send it now", "Send."] {
+            assert_eq!(said(text), Some(Said::Send(None, Which::It)), "{text}");
+        }
+        // Their own words say who gets it, whatever they mean in English.
+        let wish = Wish::spoken("isko Mara ko bhejo", Some("send it to Mara"));
+        assert_eq!(read(&wish), Some(Said::Send(Some(wish), Which::It)));
+        for text in [
+            "send a message to Mara",
+            "send it to the back",
+            "send an email to Mara",
+            "write to Mara",
+        ] {
+            assert_eq!(said(text), None, "{text}");
         }
     }
 

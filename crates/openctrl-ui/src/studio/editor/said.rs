@@ -11,10 +11,11 @@ use super::keep::OnDesk;
 use crate::engine::AskedOfEditor;
 use crate::photo::{Author, PhotoWindow};
 use crate::studio::InFront;
+use crate::studio::sending::Sending;
 use gpui::{App, Context};
 use openctrl_core::Wish;
 use openctrl_core::editor::{
-    At, Order, Said, Seen, Use, answer, answered_number, place, sends, shows_numbers, understand,
+    At, Order, Said, Seen, Use, answer, answered_number, place, shows_numbers, understand,
 };
 use openctrl_core::short::Short;
 use openctrl_picture::{Done, MarkId};
@@ -40,14 +41,6 @@ enum Meant {
     Send(Sending),
     /// Only an AI can know what to do.
     Ask(Wish),
-}
-
-/// Who gets the picture, and what has to be done to it before.
-#[derive(Clone, Debug, PartialEq)]
-struct Sending {
-    before: Option<Wish>,
-    /// Without somebody, it goes into the app that was used before, as with the button.
-    to: Option<Wish>,
 }
 
 /// What of the window is important for a sentence.
@@ -90,40 +83,10 @@ fn meant(wish: &Wish, now: &Now) -> Option<Meant> {
     if let Some(orders) = orders {
         return Some(Meant::Orders(orders));
     }
-    if let Some(sending) = sending(wish) {
+    if let Some(sending) = Sending::read(wish) {
         return Some(Meant::Send(sending));
     }
     asks.then(|| Meant::Ask(wish.clone()))
-}
-
-fn sending(wish: &Wish) -> Option<Sending> {
-    let (own, english) = (sends(&wish.words), wish.english.as_deref().and_then(sends));
-    let first = own.or(english)?;
-    if first.before.is_empty() {
-        return Some(Sending {
-            before: None,
-            to: first.to_somebody.then(|| wish.clone()),
-        });
-    }
-    let part = |own: Option<&str>, english: Option<&str>| {
-        let words = own.or(english).unwrap_or_default();
-        Wish {
-            words: words.into(),
-            english: english.map(String::from),
-            ..wish.clone()
-        }
-    };
-    let of = |part: fn(&openctrl_core::editor::Sends) -> String| {
-        (own.map(|it| part(&it)), english.map(|it| part(&it)))
-    };
-    let (before, before_in_english) = of(|it| it.before.into());
-    let (words, words_in_english) = of(|it| it.words.into());
-    Some(Sending {
-        before: Some(part(before.as_deref(), before_in_english.as_deref())),
-        to: first
-            .to_somebody
-            .then(|| part(words.as_deref(), words_in_english.as_deref())),
-    })
 }
 
 /// The AI was asked about this picture, and the numbers that it knows mean these marks.
@@ -380,14 +343,5 @@ mod tests {
         // Whoever goes on with something else does not want to answer.
         let orders = meant(&Wish::from("undo"), &asks);
         assert_eq!(orders, Some(Meant::Orders(vec![Order::Undo(1)])));
-    }
-
-    #[test]
-    fn sending_takes_the_words_of_the_person_and_their_english_apart() {
-        let wish = Wish::from("hide the price and send it to Mara");
-        let sending = sending(&wish).unwrap();
-        assert_eq!(sending.before.unwrap().words, "hide the price");
-        assert_eq!(sending.to.unwrap().words, "send it to Mara");
-        assert_eq!(super::sending(&Wish::from("hide the price")), None);
     }
 }

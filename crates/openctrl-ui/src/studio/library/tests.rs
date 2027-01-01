@@ -353,6 +353,52 @@ fn if_several_can_be_meant_the_person_says_a_number(cx: &mut TestAppContext) {
     assert_eq!(library.line(), "Copied");
 }
 
+/// "Send it" means the one that is chosen, and nobody has to open it for that.
+#[gpui::test]
+fn the_chosen_one_can_be_sent(cx: &mut TestAppContext) {
+    let mut library = Library::new(cx);
+    let sent = |library: &Library| -> Vec<String> {
+        let sent = library.desk.engine.sent.take().into_iter();
+        sent.map(|(words, _)| words).collect()
+    };
+    let which = |library: &Library| -> Vec<String> {
+        let did = library.did().into_iter();
+        did.filter_map(|it| it.strip_prefix("finished ").map(String::from))
+            .collect()
+    };
+    library.hears("select the second one");
+    library.hears("send it to Mara");
+    assert_eq!(sent(&library), ["send it to Mara"]);
+    assert_eq!(which(&library), ["20270101-104207-2"]);
+    library.hears("send number 4 to Mara");
+    assert_eq!(sent(&library), ["send it to Mara"]);
+    assert_eq!(which(&library), ["20270101-104207-4"]);
+    assert_eq!(library.chosen(), ["Invoice 2041"]);
+    // Nobody is named, so it goes where the button puts it.
+    library.hears("send it");
+    assert_eq!(library.desk.engine.inserted.take().len(), 1);
+    assert_eq!(which(&library), ["20270101-104207-4"]);
+    assert_eq!(sent(&library), Vec::<String>::new());
+    // Nothing is chosen, and then too much.
+    library.hears("select nothing");
+    library.hears("send it to Mara");
+    assert_eq!(library.line(), WHICH);
+    assert_eq!(sent(&library), Vec::<String>::new());
+    library.hears("two");
+    assert_eq!(sent(&library), ["send it to Mara"]);
+    assert_eq!(which(&library), ["20270101-104207-2"]);
+    library.hears("select number 1 and 2");
+    library.hears("send them to Mara");
+    assert_eq!(library.line(), ONE_AT_A_TIME);
+    library.hears("the first one");
+    assert_eq!(sent(&library), ["send it to Mara"]);
+    assert_eq!(which(&library), ["20270101-104207-1"]);
+    // One that can only be found.
+    library.hears("send the picture with the floor plan to Mara");
+    assert_eq!(sent(&library), ["send it to Mara"]);
+    assert_eq!(which(&library), ["20270101-104207-5"]);
+}
+
 /// The bar waits after every sentence that was not said to the library itself.
 #[gpui::test]
 fn closing_it_from_elsewhere_lets_the_bar_go(cx: &mut TestAppContext) {

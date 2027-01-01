@@ -15,6 +15,7 @@
 //! - `area.rs` lets the person choose an area, and has the bar with the ways to take a picture.
 //! - `library.rs` shows all pictures.
 //! - `pictures.rs` is what the app does for them: files, clipboard, printer. It blocks, so ask it only through [`Studio::ask`].
+//! - `sending.rs` understands who should get a picture, for the editor and for the library.
 //! - `as_left.rs` is for a picture that is used without the editor, and lets both windows know what has changed.
 //!
 //! Each of the three is a part of [`Studio`] with an `impl` of its own and a struct for what it remembers. They call each other only
@@ -28,6 +29,7 @@ mod as_left;
 mod editor;
 mod library;
 mod pictures;
+mod sending;
 #[cfg(test)]
 pub mod tests;
 

@@ -141,6 +141,7 @@ impl Studio {
                 self.in_library(cx, |library, window, cx| library.turns(turn, window, cx));
             }
             Said::Save(which) => self.acts(Act::Save(SaveAs::default()), which, cx),
+            Said::Send(to, which) => self.acts(to.map_or(Act::Insert, Act::Send), which, cx),
             // That button belongs to another part, and the bar presses it.
             Said::Undo if self.offered.is_some_and(|part| part != Part::Library) => return false,
             Said::Undo => {

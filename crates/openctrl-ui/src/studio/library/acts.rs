@@ -3,6 +3,7 @@
 use super::Looking;
 use crate::studio::{AsLeft, Card, Finished, Part, Pictures, SaveAs, Studio, Told};
 use gpui::Context;
+use openctrl_core::Wish;
 use openctrl_core::album::Id;
 use openctrl_core::editor::Use;
 
@@ -16,6 +17,8 @@ pub enum Act {
     Copy,
     CopyWords,
     Insert,
+    /// What the person said about it, such as "send it to Mara".
+    Send(Wish),
     Print,
     Save(SaveAs),
     ShowFile,
@@ -53,6 +56,7 @@ impl Act {
             Act::Open => "I could not open it",
             Act::Copy | Act::CopyWords => "I could not copy it",
             Act::Insert => "I could not insert it",
+            Act::Send(_) => "I could not send it",
             Act::Print => "I could not print it",
             Act::Save(_) => "I could not save it",
             Act::ShowFile => "I could not show its file",
@@ -105,7 +109,7 @@ impl Studio {
         };
         match act.clone() {
             Act::Open => self.opens_kept(first, cx),
-            Act::Insert => self.inserts(act, first, cx),
+            Act::Insert | Act::Send(_) => self.hands_over(act, first, cx),
             Act::CopyWords => self.library_tells(
                 act,
                 move |library| match library.words(&first)?.as_str() {
@@ -250,14 +254,18 @@ impl Studio {
         true
     }
 
-    fn inserts(&mut self, act: Act, id: Id, cx: &mut Context<Self>) {
+    /// To the engine, which goes on with it in another app.
+    fn hands_over(&mut self, act: Act, id: Id, cx: &mut Context<Self>) {
         let finished = self.ask_as_left(move |library| library.finished(&id), cx);
         cx.spawn(async move |this, cx| {
             let finished: Result<Finished, String> = finished.await;
             let _ = this.update(cx, |this, cx| {
                 match finished {
                     // The engine says what came of it.
-                    Ok(finished) => this.engine.insert(&finished, this.show()),
+                    Ok(finished) => match &act {
+                        Act::Send(wish) => this.engine.send(wish, &finished, this.show()),
+                        _ => this.engine.insert(&finished, this.show()),
+                    },
                     Err(why) => this.regrets(act.failed(), why, cx),
                 }
                 this.library_rests(cx);
