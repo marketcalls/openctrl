@@ -30,6 +30,7 @@ use acts::{Act, Step};
 use gpui::{AnyWindowHandle, AppContext, Context, Entity, Subscription, Window, WindowHandle};
 use openctrl_core::Wish;
 use openctrl_core::album::{Does, Find, Search, Which};
+use openctrl_core::editor::Use;
 use openctrl_core::taking::{Take, What};
 use said::Said;
 use window::Wants;
@@ -140,6 +141,16 @@ impl Studio {
             Said::Close => self.library_closes(cx),
         }
         true
+    }
+
+    /// Only the engine brings a picture into another app.
+    pub(super) fn library_needs_engine(&self, wish: &Wish) -> bool {
+        let goes_out = match said::read(wish) {
+            Some(Said::Send(..)) => true,
+            Some(Said::Does(Does::Use(used, _))) => used == Use::Insert,
+            _ => false,
+        };
+        goes_out || matches!(self.library.asked, Some(Act::Insert | Act::Send(_)))
     }
 
     /// The button below the last line of this part.

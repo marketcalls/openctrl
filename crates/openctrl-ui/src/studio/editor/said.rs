@@ -115,6 +115,19 @@ impl Studio {
         is_meant
     }
 
+    /// Only the engine asks the AI, and brings the picture into another app.
+    pub(in crate::studio) fn editor_needs_engine(
+        &mut self,
+        wish: &Wish,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match self.meant(wish, cx) {
+            Some(Meant::Orders(orders)) => orders.contains(&Order::Use(Use::Insert)),
+            Some(Meant::Send(_) | Meant::Ask(_)) => true,
+            _ => false,
+        }
+    }
+
     fn meant(&mut self, wish: &Wish, cx: &mut Context<Self>) -> Option<Meant> {
         let now = self.in_window(cx, |photo, _, _| Now {
             seen: photo.seen(),
@@ -174,7 +187,6 @@ impl Studio {
     }
 
     fn does(&mut self, meant: Meant, cx: &mut Context<Self>) {
-        self.editor.asked = None; // they go on with something else
         match meant {
             Meant::ShowNumbers => {
                 let done = self.in_window(cx, |photo, _, cx| photo.show_numbers(cx));
@@ -225,6 +237,7 @@ impl Studio {
     }
 
     fn does_and_sends(&mut self, mut sending: Sending, cx: &mut Context<Self>) {
+        self.editor.asked = None; // the engine does one thing at a time, so no answer comes any more
         let Some(before) = sending.before.take() else {
             self.gives(Vec::new(), Some(sending), Author::Person, cx);
             return;

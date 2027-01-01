@@ -7,6 +7,7 @@ use crate::scene_view::Pressed;
 use crate::studio::Studio;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{Context, Entity, Window};
+use openctrl_core::short::Short;
 use openctrl_core::touch::takes_back;
 use openctrl_core::{Action, ForStudio, Scene, Wish};
 use std::time::SystemTime;
@@ -42,6 +43,20 @@ impl Bar {
             self.own = None; // "undo" is not about the settings any more
         }
         is_for_it
+    }
+
+    /// Whether the task that runs has nothing to do with these words, and goes on: a window did that, or it is about openctrl.
+    pub(super) fn is_beside_task(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
+        if wish.short() == Some(Short::Stop) {
+            self.stops_studio(cx);
+        }
+        let studio = self.studio.clone();
+        let is_for_window =
+            studio.is_some_and(|it| it.update(cx, |it, cx| it.hear_beside_task(wish, cx)));
+        if is_for_window {
+            self.own = None;
+        }
+        is_for_window || self.is_about_openctrl(wish, cx)
     }
 
     /// What is on its way to somebody does not go out, whatever else "stop" is for.

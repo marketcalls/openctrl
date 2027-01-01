@@ -282,6 +282,57 @@ fn an_answer_for_another_picture_changes_nothing(cx: &mut TestAppContext) {
     assert_eq!(story.lines(cx), said::GONE);
 }
 
+/// It goes on while the person does something with a picture, and only what the window cannot do alone is for it.
+#[gpui::test]
+fn a_task_goes_on_beside_what_the_window_can_do(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    let working = story.desk.works(cx);
+    for words in ["put a red arrow on Save", "zoom in", "hide Book", "2"] {
+        story.desk.hears(words, cx);
+        assert_eq!(story.desk.shown(cx), Some(working.clone()), "{words}");
+        assert_eq!(story.engine().pressed.take(), [Action::Resume], "{words}");
+    }
+    assert_eq!(story.marks(cx), ["Arrow Save", "Hide Black out"]);
+    assert!(story.engine().added.borrow().is_empty());
+    let for_the_task = [
+        "make it look nicer",
+        "send it to Mara",
+        "hide the price and insert it",
+        "use the other calculator",
+        "stop",
+    ];
+    for words in for_the_task {
+        story.desk.hears(words, cx);
+    }
+    assert_eq!(*story.engine().added.borrow(), for_the_task);
+    assert_eq!(story.marks(cx).len(), 2);
+    let engine = story.engine();
+    assert!(engine.sent.borrow().is_empty() && engine.inserted.borrow().is_empty());
+}
+
+/// The marks decide whether the answer still fits, and nobody hears that an open picture is not open.
+#[gpui::test]
+fn what_is_said_meanwhile_does_not_lose_the_answer(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    let answer = Scene::Studio(ForStudio::Orders("put an arrow on Save".into()));
+    let asks_and_says = |meanwhile: &str, cx: &mut TestAppContext| {
+        story.hears("make the whole thing look more friendly", cx);
+        story.engine().works.set(true);
+        let working = Scene::Working(Progress::default());
+        story.desk.engine_shows(working, cx);
+        story.desk.hears(meanwhile, cx);
+        story.engine().works.set(false);
+        story.desk.engine_shows(answer.clone(), cx);
+    };
+    for (meanwhile, marks) in [("zoom in", 1), ("show the numbers", 2), ("grid on", 3)] {
+        asks_and_says(meanwhile, cx);
+        assert_eq!(story.marks(cx).len(), marks, "{meanwhile}");
+    }
+    asks_and_says("hide the price", cx);
+    assert_eq!(story.marks(cx).len(), 4);
+    assert_eq!(story.lines(cx), said::OTHER_MARKS);
+}
+
 #[gpui::test]
 fn what_cannot_be_seen_is_said(cx: &mut TestAppContext) {
     let story = Story::begins(cx);

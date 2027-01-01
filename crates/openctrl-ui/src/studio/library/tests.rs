@@ -818,6 +818,25 @@ fn an_empty_library_says_how_to_begin(cx: &mut TestAppContext) {
     assert!(library.look(LibraryWindow::sentence_of_it).is_some());
 }
 
+/// The same as for the editor.
+#[gpui::test]
+fn a_task_goes_on_beside_what_the_library_can_do(cx: &mut TestAppContext) {
+    let mut library = Library::new(cx);
+    library.desk.works(&mut library.cx);
+    library.hears("select the second one");
+    assert_eq!(library.chosen().len(), 1);
+    library.hears("copy it");
+    assert!(library.did().iter().any(|it| it.starts_with("copy")));
+    assert!(library.desk.engine.added.borrow().is_empty());
+    for words in ["send it to Mara", "insert it", "use the other one"] {
+        library.hears(words);
+        assert_eq!(library.desk.engine.added.take(), [words]);
+    }
+    library.cx.run_until_parked();
+    assert!(library.desk.engine.sent.borrow().is_empty());
+    assert!(library.desk.engine.inserted.borrow().is_empty());
+}
+
 /// What goes to the printer can be stopped like everything else.
 #[gpui::test]
 fn stop_reaches_the_printer(cx: &mut TestAppContext) {

@@ -4,8 +4,8 @@
 //! How a sentence finds its way:
 //!
 //! 1. While one of its windows is in use, the bar gives every sentence to [`Studio::hear`] first, before it takes it for something
-//!    about openctrl itself, for "undo", or for a command. Typed words come the same way, and so do numbers. Only while the bar
-//!    shows a task that runs, the words are for that, as always.
+//!    about openctrl itself, for "undo", or for a command. Typed words come the same way, and so do numbers. While the bar shows a
+//!    task that runs, [`Studio::hear_beside_task`] takes only what the window can do alone. The rest is for the task.
 //! 2. All others go to the engine. What was about pictures comes back as [`Scene::Studio`] and arrives here in [`Studio::opens`].
 //! 3. A picture is always taken by the engine. Buttons ask it with [`Studio::takes`].
 //!
@@ -148,6 +148,19 @@ impl Studio {
             Some(Part::Library) => self.library_hears(wish, cx),
             None => false,
         }
+    }
+
+    /// The same while a task runs, which goes on meanwhile. So nothing is for a window that needs the engine, because that would end
+    /// the task. "Stop" and the other short words are for the task, too.
+    pub fn hear_beside_task(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
+        let needs_engine = match self.in_use(cx) {
+            _ if wish.short().is_some() => true,
+            Some(Part::Editor) => self.editor_needs_engine(wish, cx),
+            Some(Part::Library) => self.library_needs_engine(wish),
+            // The engine takes the picture.
+            Some(Part::Area) | None => true,
+        };
+        !needs_engine && self.hear(wish, cx)
     }
 
     /// Whether a sentence would be for one of its windows. Then nothing begins before it is over.

@@ -594,7 +594,7 @@ impl Bar {
                 }
                 !paused
             }
-            Moment::Over(wish) if self.is_about_openctrl(&wish, cx) => {
+            Moment::Over(wish) if self.is_beside_task(&wish, cx) => {
                 if !paused {
                     self.engine.press(Action::Resume);
                 }

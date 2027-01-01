@@ -95,6 +95,16 @@ impl Desk {
         self.overlay.read_with(cx, Overlay::can_stop)
     }
 
+    /// A task that goes on until the test ends it. Returns what the bar shows of it.
+    pub fn works(&self, cx: &mut TestAppContext) -> Scene {
+        let working = Scene::Working(Progress::default());
+        self.says("open the calculator", cx);
+        self.engine_shows(working.clone(), cx);
+        self.engine.works.set(true);
+        self.engine.submitted.take();
+        working
+    }
+
     /// What comes of it.
     pub fn engine_shows(&self, scene: Scene, cx: &mut TestAppContext) {
         assert!(self.engine.show.borrow().as_ref().unwrap().scene(scene));
