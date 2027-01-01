@@ -6,7 +6,7 @@ use openctrl_core::film::Part;
 use openctrl_picture::{Thing, ThingKind};
 
 /// A made-up mail address and a price, as they stand in every picture of the video.
-fn something_to_read(desk: &Desk) {
+pub fn something_to_read(desk: &Desk) {
     let word = |name: &str, y| Thing {
         name: name.into(),
         kind: ThingKind::Word { first: true },
@@ -21,7 +21,7 @@ fn something_to_read(desk: &Desk) {
     *desk.films.things.lock().unwrap() = vec![word(address, 100.0), word("Price", 300.0)];
 }
 
-fn hidden(desk: &Desk) -> Vec<Part> {
+pub fn hidden(desk: &Desk) -> Vec<Part> {
     let played = desk.films.played.lock();
     let changes = played.changes.as_ref();
     let hidden = changes.into_iter().flat_map(|it| it.hidden.iter());

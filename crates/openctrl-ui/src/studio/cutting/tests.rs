@@ -3,6 +3,7 @@
 mod aloud;
 mod keeping;
 mod saying;
+mod stories;
 
 use super::*;
 use crate::engine::AboutVideo;

@@ -1109,6 +1109,8 @@ impl Bar {
         match pressed {
             Pressed::Action(action @ Action::Choose(_)) if is_offered => {
                 self.studio_presses(action, cx);
+                self.scene = None; // they have chosen, and what comes of it stands here next
+                self.ask_for(self.invites(), cx);
             }
             Pressed::Action(Action::Choose(choice)) => {
                 let now = cx.background_executor().now();
