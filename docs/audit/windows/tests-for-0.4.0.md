@@ -4,7 +4,77 @@ Pictures, videos and the access without questions for coding agents were written
 nothing of it has run there. This page says what to try, the most important first. Until a row is ticked, it counts as "not tried
 on Windows yet". How to set up the computer and what to write down for a fault is on [the first page](README.md).
 
-Test on Windows 11. If there is a Windows 10 computer, do part 1 and the rows with "(10)" there, too.
+Test on Windows 11. If there is a Windows 10 computer, do the five things below, part 1 and the rows with "(10)" there, too. What
+one can say stands in the guide: [Pictures](../../guide/pictures.md) and [Videos](../../guide/videos.md).
+
+## First: five things by hand
+
+Do these before anything else, each on Windows 11 **and** on Windows 10. Half an hour for one computer. Use a build of this version,
+see [Setting up](README.md#setting-up), your microphone, and your own things: an empty document, and a chat with yourself. If one of
+them fails, stop there, write down what you saw, and tell it. Something hidden that can be seen, or a message that goes out, is the
+worst that can happen.
+
+**1. Nothing hidden gets into a video.** Most important of all.
+
+1. Settings, "Safety", "Apps openctrl stays out of", "Change", and type `Calculator`. Open the calculator and type 777777.
+2. Say "record the screen". When the sign has counted down, move the calculator around, put another window half over it, minimize
+   it, and bring it back with Alt and Tab.
+3. Say "stop", and then "open it". Look at all of it.
+
+**It works if** you never see the number, not even for a moment and not in the small pictures of Alt and Tab: a black area is in its
+place, or the window is missing. openctrl's own bar and sign are not in the video either.
+
+- [ ] Windows 11
+- [ ] Windows 10
+
+**2. Enter in the dark screen sends nothing.**
+
+1. Write half a message into the chat with yourself. Do **not** press Enter.
+2. Hold the key for speech, and say "take a picture of an area". Touch neither the mouse nor the keyboard after that.
+3. When the screen is darker, press Enter once. Then press Escape.
+
+**It works if** the dark screen says "Nothing is chosen yet.", and the half message still stands in the chat, not sent. After Escape
+you can go on writing there.
+
+- [ ] Windows 11
+- [ ] Windows 10
+
+**3. Your voice and the picture become a video that plays.**
+
+1. Say "record this window with my voice". Count aloud to 20, and turn a page or scroll at each five.
+2. Say "stop", then "open it", then "save it".
+3. Say "show it in the folder" and open the file with the player of Windows.
+
+**It works if** the bar says "Video kept, 0:20" or nearly that, and later "Saved as" with a name. In the player you hear the
+numbers, the page turns at the right ones, and "stop" is not to be heard.
+
+- [ ] Windows 11
+- [ ] Windows 10
+
+**4. Your hand at the mouse pauses nothing.**
+
+1. Open an empty document and say "write a very long story about a lighthouse in here".
+2. While it writes, move the mouse in circles for ten seconds. Then click into the chat with yourself, and let go of the mouse.
+
+**It works if** the bar never says "Your turn" or "Resume". After the click it says "Waiting until you are done there", the document
+comes back by itself, and the story goes on. Nothing of it stands in the chat, and no part is missing or there twice.
+
+- [ ] Windows 11
+- [ ] Windows 10
+
+**5. What you hide in a picture is gone, and the picture goes where you want it.**
+
+1. Say "take a picture of this window" in front of any window with words in it. The editor opens.
+2. Say "hide" and a word that stands in the picture, such as "hide Save". Then say "save it".
+3. Click into the chat with yourself, go back to the editor, and say "insert it".
+
+**It works if** the bar says "Hidden", then "Saved as" with a name. In the saved file, opened in another app, a black box is where
+the word was. After "insert it" the picture stands once in the field of the chat, and is **not** sent.
+
+- [ ] Windows 11
+- [ ] Windows 10
+
+After these five come the rest, in the order of this page.
 
 ## Part 1: what the computer tests by itself
 
@@ -86,7 +156,8 @@ it is saved.
 - [ ] With the camera: pull it out in the middle. The rest goes on, and openctrl says so.
 - [ ] "Pause", "go on", "remember this place", "stop". These words are not in the finished video.
 - [ ] While something is hidden, look through your usual apps for a window that gets a black cover without a reason.
-- [ ] The colors of the camera are right, and the picture stands neither on its head nor mirrored.
+- [ ] The colors of the camera are right, and the picture does not stand on its head. In the corner of the video you are seen as in
+  a mirror: that is meant.
 - [ ] Lock the computer while it records, let it sleep, and unplug the recorded display. Each time the video opens and goes up to
       that moment.
 - [ ] "Cut out from 0:05 to 0:10", "bring it back", "hide the top right corner", "undo".

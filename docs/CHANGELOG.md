@@ -41,20 +41,35 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   letter by letter, which took long, and every line break was a press of Return. openctrl also looks whether the end of the text has
   arrived. If only half of it is there, it says so and does not write it twice. "Stop" ends that look at once. Tried with made-up
   apps, not yet with a word processor on Windows or a Mac.
-- **Record the screen, a window or an area.** Say "record this window with my voice" or "record the screen". Only you can begin a
-  recording: no AI, no saved task and no coding agent can. A sign stands on the screen as long as it records. Say "pause", "go on",
-  "remember this place", "stop" or "throw it away". If your voice is in the video, everything else you say is for the video, as long
-  as you do not begin with the name of openctrl. What was recorded is kept, and a recording lasts an hour at most. From start
-  to end, this was tried with made-up pictures and sound only, not yet with a real screen, microphone or camera, and not on Windows.
+- **Take a picture and work on it.** Say "take a picture of this window", "take a picture of an area" or "take a long picture of
+  this page". An editor opens, and there you say "put a red arrow on Save", "write click here next to it", "hide the price" or "copy
+  it", or do it with the mouse. It has 20 tools and 12 effects, every mark stays changeable, and what you hide is in no copy and no
+  file any more. Password managers, the banks that openctrl knows, and what you hid from it are in no picture. **What is
+  different:** "take a picture of the screen" opens the editor now. Before, it saved a file at once, as "take a screenshot" still
+  does. Tried with made-up pictures only, not yet on a real screen, and not on Windows. [Pictures](guide/pictures.md)
+- **Find your pictures again.** "Show my pictures" opens a library with a number on each one. "Find the picture with the invoice
+  from last week" also looks for the words in the pictures. You can open, copy, print, insert and delete them there, and "undo"
+  brings back what you deleted. Screenshots and videos are in it as well.
+- **A way of taking pictures gets a name.** Take one, say "keep this as my report picture", and later "take my report picture". The
+  same for videos.
+- **Record the screen, a window or an area.** Say "record this window with my voice", "record the screen", or "record only my
+  voice". Only you can begin a recording: no AI, no saved task and no coding agent can. A sign stands on the screen as long as it
+  records. Say "pause", "go on", "remember this place", "stop" or "throw it away". If your voice is in the video, everything else
+  you say is for the video, as long as you do not begin with the name of openctrl. What was recorded is kept, and a recording lasts
+  an hour at most. From start to end, this was tried with made-up pictures and sound only, not yet with a real screen, microphone or
+  camera, and not on Windows.
 - **Cut a video by saying it.** "Open it" opens the window for cutting. Say "cut out from 0:12 to 0:18", "hide the mail address",
-  "save it" or "save it as a GIF", or do it with the mouse. Every step is kept at once, and "undo" takes it back. "Insert it" and
-  "send it to" with a name put it into another app. Tried in the same way, not yet with a real video.
+  "save it" or "save it as a GIF", which comes in three sizes, or do it with the mouse. Every step is kept at once, and "undo" takes
+  it back. "Insert it" and "send it to" with a name put it into another app. Tried in the same way, not yet with a real video.
+  [Videos](guide/videos.md)
 - **Your hands do not touch a recording.** Neither the mouse nor a click pauses it, and a password field holds only the task beside
   it. Esc twice and "stop" end both. "Stop recording" ends only the recording, and "never mind" only the task. If a recording ends by
   itself while openctrl works on something else, its sign stays for 15 seconds and says why.
 - **A video goes where you wanted it, also if its file takes minutes.** Say "insert it" and go on somewhere else. openctrl then
   brings the window back that you meant, waits until your hands rest, and looks whether the same thing is still open there. If it is
   not, nothing is pasted, and the video is kept.
+- **Drag the bar with the mouse on Windows, too.** Before, it stayed where it was. The sign of a recording goes along in the same
+  way, and neither takes the keyboard from the app in front. Not tried on Windows yet.
 - **openctrl does not take its own windows away while you work in them.** If you write on a picture or cut a video while it works in
   an app, it waits for half a second without a key or a click before it brings that app to the front. If you go on without such a
   pause, it waits longer and tries again, three times at most.
