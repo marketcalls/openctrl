@@ -22,6 +22,8 @@
 //! Who does what: `seen.rs` knows what the sign shows, `sign.rs` draws it, `spot.rs` finds a place for it, and `standing.rs` holds it
 //! there and ends the recording if it cannot.
 
+#[cfg(all(test, target_os = "windows"))]
+mod by_hand;
 #[cfg(all(test, target_os = "macos"))]
 mod pictures;
 mod seen;

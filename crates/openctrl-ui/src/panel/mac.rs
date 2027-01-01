@@ -2,7 +2,7 @@ mod cover;
 
 use super::Front;
 use crate::place::Display;
-use gpui::{Bounds, Pixels, Point, Rgba, Window, point, px, size};
+use gpui::{App, Bounds, Pixels, Point, Rgba, Window, point, px, size};
 use objc2::MainThreadMarker;
 use objc2::rc::Retained;
 use objc2_app_kit::{
@@ -169,6 +169,11 @@ fn number(screen: &NSScreen) -> u64 {
         .objectForKey(ns_string!("NSScreenNumber"));
     let number = number.and_then(|number| number.downcast::<NSNumber>().ok());
     number.map_or(0, |number| u64::from(number.unsignedIntValue()))
+}
+
+/// The system does it, until the button is up.
+pub fn drag(window: &Window, _: &App) {
+    window.start_window_move();
 }
 
 pub fn pointer() -> Point<Pixels> {

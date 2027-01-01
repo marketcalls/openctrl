@@ -3,6 +3,7 @@
 use super::{Bar, BarEvent};
 use crate::engine::Suggestion;
 use crate::icon::{self, Icon};
+use crate::panel;
 use crate::parts::{Button, Kind, SEMIBOLD, pressable, surface};
 use crate::place::SMALLEST;
 use crate::scene_view::{SceneView, with_finished_steps};
@@ -350,9 +351,9 @@ impl Bar {
         )
     }
 
-    fn drag(&mut self, _: &MouseDownEvent, window: &mut Window, _: &mut Context<Self>) {
+    fn drag(&mut self, _: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if !window.default_prevented() {
-            window.start_window_move();
+            panel::drag(window, cx);
         }
     }
 }

@@ -1,4 +1,7 @@
 mod cover;
+mod drag;
+
+pub use drag::drag;
 
 use super::Front;
 use crate::place::{Display, put_right};
@@ -301,7 +304,7 @@ fn at(x: i32, y: i32) -> Point<Pixels> {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use windows::Win32::UI::WindowsAndMessaging::{
         CreateWindowExW, DestroyWindow, GetWindowDisplayAffinity, SW_SHOWMINNOACTIVE,
@@ -309,7 +312,7 @@ mod tests {
     };
     use windows::core::w;
 
-    fn a_window() -> HWND {
+    pub fn a_window() -> HWND {
         let (kind, title) = (w!("STATIC"), w!("openctrl test"));
         let style = WS_OVERLAPPEDWINDOW;
         // SAFETY: the window belongs to this thread, and whoever asked for it takes it away.

@@ -4,6 +4,7 @@
 use super::seen::{LINES, Mark, Seen, Told};
 use crate::home::Preferences;
 use crate::icon::{self, Icon};
+use crate::panel;
 use crate::parts::{Button, Kind, SEMIBOLD};
 use crate::spoken::spoken;
 use crate::studio::RunningFilm;
@@ -71,9 +72,9 @@ impl Sign {
         &self.seen
     }
 
-    fn drag(&mut self, _: &MouseDownEvent, window: &mut Window, _: &mut Context<Self>) {
+    fn drag(&mut self, _: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         if !window.default_prevented() {
-            window.start_window_move();
+            panel::drag(window, cx);
         }
     }
 

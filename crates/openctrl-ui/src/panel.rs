@@ -6,9 +6,11 @@ mod mac;
 mod windows;
 
 #[cfg(target_os = "macos")]
-pub use mac::{Panel, chosen_accent, front, numbered_displays, pointer, scrolls, touches};
+pub use mac::{Panel, chosen_accent, drag, front, numbered_displays, pointer, scrolls, touches};
 #[cfg(target_os = "windows")]
-pub use windows::{Panel, chosen_accent, front, numbered_displays, pointer, scrolls, touches};
+pub use windows::{
+    Panel, chosen_accent, drag, front, numbered_displays, pointer, scrolls, touches,
+};
 
 use crate::place::Display;
 use gpui::{Bounds, Pixels};
