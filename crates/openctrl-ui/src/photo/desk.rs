@@ -1,8 +1,8 @@
 //! The picture in the middle, and on it what is no part of it: the grid, the chosen part, frames with their grips, numbers, and the
 //! small buttons at the bottom.
 
-use crate::editors::Sign;
-use crate::parts::{SEMIBOLD, pressable, reachable};
+use crate::editors::{Sign, badge, dashed};
+use crate::parts::{pressable, reachable};
 use crate::photo::PhotoWindow;
 use crate::photo::mouse::Mouse;
 use crate::photo::view::{Placed, corners_of};
@@ -348,32 +348,6 @@ fn chip(theme: &Theme) -> gpui::Stateful<gpui::Div> {
         .occlude()
 }
 
-fn badge(
-    number: usize,
-    (x, y): (f32, f32),
-    theme: &Theme,
-    base: gpui::Stateful<gpui::Div>,
-) -> gpui::Stateful<gpui::Div> {
-    base.absolute()
-        .left(px(x - 9.0))
-        .top(px(y - 9.0))
-        .h(px(18.0))
-        .min_w(px(18.0))
-        .flex()
-        .items_center()
-        .justify_center()
-        .px(px(4.0))
-        .rounded(px(5.0))
-        .border_1()
-        .border_color(theme.pointer)
-        .bg(theme.surface)
-        .text_size(px(12.0))
-        .line_height(px(16.0))
-        .font_weight(SEMIBOLD)
-        .text_color(theme.text)
-        .child(number.to_string())
-}
-
 impl Painting {
     fn paint(&self, desk: Bounds<Pixels>, window: &mut Window) {
         let at = |(x, y): (f32, f32)| desk.origin + point(px(x), px(y));
@@ -404,16 +378,14 @@ impl Painting {
             self.paint_erased(&line, *width, window);
         }
         for line in &self.part {
-            self.dashed(line.iter().map(|point| at(*point)).collect(), true, window);
+            let line: Vec<_> = line.iter().map(|point| at(*point)).collect();
+            dashed(&line, true, &self.theme, window);
         }
-        self.dashed(
-            self.line.iter().map(|point| at(*point)).collect(),
-            false,
-            window,
-        );
+        let line: Vec<_> = self.line.iter().map(|point| at(*point)).collect();
+        dashed(&line, false, &self.theme, window);
         for frame in &self.frames {
             if let Some(corners) = frame.corners {
-                self.dashed(corners.map(at).into(), true, window);
+                dashed(&corners.map(at), true, &self.theme, window);
             }
             for (place, round) in &frame.grips {
                 self.grip(at(*place), *round, window);
@@ -492,7 +464,7 @@ impl Painting {
                 }
             }
         }
-        self.dashed(part.into(), true, window);
+        dashed(&part, true, &self.theme, window);
     }
 
     /// The picture changes only when the button goes up, so until then a light stroke shows what goes.
@@ -507,24 +479,6 @@ impl Painting {
         }
         if let Ok(path) = path.build() {
             window.paint_path(path, rgba(0xffffffb0));
-        }
-    }
-
-    fn dashed(&self, line: Vec<gpui::Point<Pixels>>, closed: bool, window: &mut Window) {
-        let [first, rest @ ..] = line.as_slice() else {
-            return;
-        };
-        let mut path = PathBuilder::stroke(px(1.5)).dash_array(&[px(5.0), px(4.0)]);
-        path.move_to(*first);
-        for place in rest {
-            path.line_to(*place);
-        }
-        if closed {
-            path.line_to(*first);
-        }
-        // Without any length there is nothing to draw.
-        if let Ok(path) = path.build() {
-            window.paint_path(path, self.theme.pointer);
         }
     }
 

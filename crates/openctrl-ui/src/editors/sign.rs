@@ -43,6 +43,13 @@ pub enum Sign {
     Underline,
     Less,
     More,
+    Scissors,
+    Frame,
+    Sound,
+    Voice,
+    Webcam,
+    FrameBack,
+    FrameOn,
 }
 
 impl Sign {
@@ -108,6 +115,19 @@ impl Sign {
             Sign::Underline => "M4.5 2.8V7.5A3.5 3.5 0 0 0 11.5 7.5V2.8M3.5 13.5H12.5",
             Sign::Less => "M4 8H12",
             Sign::More => "M4 8H12M8 4V12",
+            Sign::Scissors => {
+                "M2.6 4.4a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0 -3.6 0M2.6 11.6a1.8 1.8 0 1 0 3.6 0a1.8 1.8 0 1 0 -3.6 0M5.8 5.6L13.5 12M5.8 10.4L13.5 4"
+            }
+            Sign::Frame => "M2.5 3H13.5V13H2.5ZM2.5 10.8L6 7.5L9 10.2L10.8 8.6L13.5 11",
+            Sign::Sound => {
+                "M2.5 6.2V9.8H4.8L8 12.5V3.5L4.8 6.2ZM10.2 6.2A2.6 2.6 0 0 1 10.2 9.8M12 4.4A5.2 5.2 0 0 1 12 11.6"
+            }
+            Sign::Voice => "M6 2.3H10V9H6ZM3.8 7.5C3.8 12.7 12.2 12.7 12.2 7.5M8 11.4V13.8",
+            Sign::Webcam => {
+                "M3.4 6.7a4.6 4.6 0 1 0 9.2 0a4.6 4.6 0 1 0 -9.2 0M6.3 6.7a1.7 1.7 0 1 0 3.4 0a1.7 1.7 0 1 0 -3.4 0M4.5 14H11.5"
+            }
+            Sign::FrameBack => "M11.5 3.5L6 8L11.5 12.5M3.8 3.5V12.5",
+            Sign::FrameOn => "M4.5 3.5L10 8L4.5 12.5M12.2 3.5V12.5",
         }
     }
 }

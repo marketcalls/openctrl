@@ -1,13 +1,10 @@
 //! What is on the picture, each with its number and with a name that a person would give it.
 
-use crate::editors::Sign;
-use crate::editors::main_key;
-use crate::parts::{SEMIBOLD, pressable, reachable};
+use crate::editors::{self, Sign, main_key};
 use crate::photo::PhotoWindow;
 use crate::photo::ready::{EVERYDAY, MORE};
 use gpui::{
-    AnyElement, Context, Div, FontWeight, InteractiveElement, IntoElement, ParentElement,
-    SharedString, StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
+    AnyElement, Context, IntoElement, ParentElement, StatefulInteractiveElement, Styled, div, px,
 };
 use openctrl_core::editor::{Area, Form, Order, Point, Symbol, Which};
 use openctrl_picture::{Kind, Mark, MarkId, Sheet, Thing, ThingKind, beside_step};
@@ -175,40 +172,20 @@ impl PhotoWindow {
         chosen: bool,
         cx: &mut Context<Self>,
     ) -> impl IntoElement + use<> {
-        let theme = self.theme;
-        let weight = if chosen { SEMIBOLD } else { FontWeight::NORMAL };
-        let selector = format!("{number}, {name}");
-        let label: SharedString = selector.clone().into();
-        reachable(pressable(format!("mark {}", id.0), label), &theme)
-            .debug_selector(move || selector)
-            .aria_selected(chosen)
-            .h(px(34.0))
-            .flex_none()
-            .flex()
-            .items_center()
-            .gap(px(10.0))
-            .px(px(10.0))
-            .rounded(px(6.0))
-            .when(chosen, |row| row.bg(theme.chosen))
-            .when(!chosen, |row| row.hover(|row| row.bg(theme.quiet)))
-            .on_click(
-                cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
-                    let more = event.modifiers().shift || main_key(&event.modifiers());
-                    this.choose_in_list(id, more, window, cx);
-                }),
-            )
-            .child(number_of_it(number, &theme))
-            .child(sign.draw(px(16.0), theme.text))
-            .child(
-                div()
-                    .flex_1()
-                    .min_w_0()
-                    .truncate()
-                    .text_size(px(14.0))
-                    .line_height(px(20.0))
-                    .font_weight(weight)
-                    .child(name),
-            )
+        editors::numbered(
+            format!("mark {}", id.0),
+            number,
+            sign,
+            name,
+            chosen,
+            &self.theme,
+        )
+        .on_click(
+            cx.listener(move |this, event: &gpui::ClickEvent, window, cx| {
+                let more = event.modifiers().shift || main_key(&event.modifiers());
+                this.choose_in_list(id, more, window, cx);
+            }),
+        )
     }
 
     /// With Shift, Command or Control it comes to the others, or leaves them.
@@ -279,17 +256,6 @@ impl PhotoWindow {
             _ => "marks",
         }
     }
-}
-
-fn number_of_it(number: usize, theme: &crate::theme::Theme) -> Div {
-    div()
-        .w(px(16.0))
-        .flex_none()
-        .text_size(px(13.0))
-        .line_height(px(18.0))
-        .font_weight(SEMIBOLD)
-        .text_color(theme.muted)
-        .child(number.to_string())
 }
 
 #[cfg(test)]
