@@ -1,0 +1,431 @@
+//! Takes the picture that a person asked for, and decides what may be in it.
+
+use super::shot::{grown, shared, size};
+use super::{
+    Camera, NotTaken, Of, Seen, Shot, Shown, ShownWindow, Subject, Take, Taken, What, page, seen,
+};
+use crate::safety::{Rules, Told};
+use crate::screen::{Control, Desktop, InFront, Look, Place, Signal, Trouble, Window};
+use crate::spoken::plain_words;
+use crate::task::Hands;
+use crate::touch::called;
+use std::sync::Mutex;
+use std::thread;
+use std::time::{Duration, Instant};
+
+/// Around a control, in points, so that one sees where it is.
+const ROOM: f32 = 16.0;
+/// How often it looks whether the person stops it while it waits.
+const MOMENT: Duration = Duration::from_millis(20);
+/// Another window can come to the front just when the picture is taken.
+const TRIES: usize = 3;
+/// A smaller area was a click and no area.
+const SMALLEST: f32 = 2.0;
+const NO_WINDOW: &str = "There is no window in front that I could take a picture of.";
+
+/// The area that was taken last. Nobody wants to draw it again for every picture of a row.
+static LAST_AREA: Mutex<Option<Place>> = Mutex::new(None);
+
+pub fn last_area() -> Option<Place> {
+    *LAST_AREA.lock().unwrap_or_else(|it| it.into_inner())
+}
+
+/// The area to take for a control at this place.
+pub fn with_room(place: Place) -> Place {
+    grown(place, ROOM)
+}
+
+/// Takes the picture. `rules` are those of the settings, because what the person hid is in no picture. `told` counts only for
+/// scrolling through a long page. Blocks for as long as the person wants it to wait, so never on the UI thread.
+pub fn take(
+    take: &Take,
+    told: &Told,
+    rules: &Rules,
+    hands: &mut Hands,
+    camera: &mut dyn Camera,
+) -> Result<Taken, NotTaken> {
+    let what = match &take.what {
+        What::AreaByHand => return Err(NotTaken::ByHand),
+        What::LastArea => What::Area(last_area().ok_or_else(|| {
+            failed(
+                "There is no last area yet. Say \u{201c}take a picture of an area\u{201d} first.",
+            )
+        })?),
+        what => what.clone(),
+    };
+    wait(take.wait, hands.signal)?;
+    let mut taker = Taker {
+        pointer: take.pointer,
+        told,
+        rules,
+        hands,
+        camera,
+    };
+    let taken = match what {
+        What::Front | What::AreaByHand | What::LastArea => taker.window(),
+        What::App(name) => taker.app(&name),
+        What::Control(name) => taker.control(&name),
+        What::LongPage => page::take(&mut taker),
+        What::Screen => taker.screen(Of::Screen),
+        What::Display(number) => taker.display(number),
+        What::Area(place) => taker.area(place),
+    }?;
+    // Whoever says stop does not want it, also if it is there. A long page ends itself.
+    match taker.hands.signal.check() {
+        Err(Trouble::Stopped) if taken.incomplete.is_none() => Err(Trouble::Stopped.into()),
+        _ => Ok(taken),
+    }
+}
+
+fn failed(why: impl Into<String>) -> NotTaken {
+    Trouble::Failed(why.into()).into()
+}
+
+/// The person may use the mouse meanwhile, for example to open a menu that is to be in the picture.
+fn wait(time: Duration, signal: &Signal) -> Result<(), Trouble> {
+    let until = Instant::now() + time;
+    signal.only_watches(true);
+    let waited = loop {
+        if signal.check() == Err(Trouble::Stopped) {
+            break Err(Trouble::Stopped);
+        }
+        let left = until.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            break Ok(());
+        }
+        thread::sleep(left.min(MOMENT));
+    };
+    signal.only_watches(false);
+    waited
+}
+
+/// Everything that it takes for one picture.
+pub(super) struct Taker<'a, 'b> {
+    pub pointer: bool,
+    pub told: &'a Told,
+    pub rules: &'a Rules,
+    pub hands: &'a mut Hands<'b>,
+    pub camera: &'a mut dyn Camera,
+}
+
+/// The window in front, and what is in it.
+pub(super) struct Front {
+    pub window: InFront,
+    pub look: Look,
+    pub shot: Shot,
+}
+
+impl Taker<'_, '_> {
+    /// The picture, and what the desktop says at the same moment. An error of the picture comes last, because what the desktop
+    /// says can mean that there must be none.
+    fn at_once<T>(
+        &mut self,
+        subject: &Subject,
+        read: impl FnOnce(&mut dyn Desktop) -> T,
+    ) -> (Result<Shot, Trouble>, T) {
+        let camera = &mut *self.camera;
+        let desktop = &mut *self.hands.desktop;
+        thread::scope(|scope| {
+            let shot = scope.spawn(move || camera.shoot(subject));
+            let read = read(desktop);
+            let broken = || Trouble::Failed("The picture could not be taken. Try it again.".into());
+            (shot.join().unwrap_or_else(|_| Err(broken())), read)
+        })
+    }
+
+    /// Nothing that the rules keep out of pictures.
+    pub fn front(&mut self, pointer: bool) -> Result<Front, NotTaken> {
+        let mut in_front = String::new();
+        for _ in 0..TRIES {
+            let window = self.hands.desktop.in_front().filter(|it| it.window != 0);
+            let window = window.ok_or_else(|| failed(NO_WINDOW))?;
+            let subject = Subject {
+                of: Of::Window(window.window),
+                pointer,
+                without: Vec::new(),
+            };
+            let (shot, look) = self.at_once(&subject, |desktop| desktop.look_at_front(false));
+            let look = look?;
+            if self.hands.signal.check() == Err(Trouble::Stopped) {
+                return Err(Trouble::Stopped.into());
+            }
+            if self.hands.desktop.in_front() != Some(window) {
+                in_front = look.front.name;
+                continue;
+            }
+            if let Some(why) = self.rules.hides(&look.front, look.window.as_ref()) {
+                return Err(NotTaken::Refused(why));
+            }
+            let shot = shot?;
+            return Ok(Front { window, look, shot });
+        }
+        Err(Trouble::LostFocus(in_front).into())
+    }
+
+    fn window(&mut self) -> Result<Taken, NotTaken> {
+        let front = self.front(self.pointer)?;
+        self.finish(front.shot, Some(&front.look), true)
+    }
+
+    fn control(&mut self, name: &str) -> Result<Taken, NotTaken> {
+        let Front { look, shot, .. } = self.front(self.pointer)?;
+        let in_sight: Vec<Control> = look
+            .controls
+            .iter()
+            .filter(|it| shot.shows(it.place).is_some())
+            .cloned()
+            .collect();
+        let mut found: Vec<&Control> = Vec::new();
+        for control in called(name, &in_sight) {
+            // A link and the text in it, for example.
+            let is_inside = |other: &&Control| {
+                let both = shared(other.place, control.place).map_or(0.0, size);
+                both > 0.8 * size(other.place).min(size(control.place))
+            };
+            if !found.iter().any(is_inside) {
+                found.push(control);
+            }
+        }
+        let control = match &found[..] {
+            [] => {
+                return Err(failed(format!(
+                    "I see nothing called \u{201c}{name}\u{201d} in this window. Say \u{201c}show numbers\u{201d} to see what is there."
+                )));
+            }
+            [only] => *only,
+            _ => {
+                let mut all: Vec<Seen> = found.iter().map(|it| seen::with_its_place(it)).collect();
+                all.sort_by(|a, b| {
+                    let (a, b) = (a.place, b.place);
+                    a.y.total_cmp(&b.y).then(a.x.total_cmp(&b.x))
+                });
+                return Err(NotTaken::Which(all));
+            }
+        };
+        let shot = shot.cut_to(with_room(control.place)).ok_or(Trouble::Gone)?;
+        self.finish(shot, Some(&look), false)
+    }
+
+    fn app(&mut self, name: &str) -> Result<Taken, NotTaken> {
+        let shown = self.camera.shown()?;
+        let found = window_of(name, &shown.windows)?;
+        if self.hands.desktop.in_front().map(|it| it.window) == Some(found.number) {
+            return self.window();
+        }
+        let subject = Subject {
+            of: Of::Window(found.number),
+            pointer: self.pointer,
+            without: Vec::new(),
+        };
+        let (shot, look) = self.at_once(&subject, |desktop| desktop.look(false));
+        let window = match &look {
+            Ok(look) => described(found, look),
+            Err(trouble @ (Trouble::Stopped | Trouble::Locked)) => {
+                return Err(trouble.clone().into());
+            }
+            Err(_) => without_address(found),
+        };
+        if let Some(why) = self.rules.hides_in_background(&window) {
+            return Err(NotTaken::Refused(why));
+        }
+        let taken = self.finish(shot?, None, true)?;
+        Ok(Taken {
+            app: found.app.name.clone(),
+            title: found.title.clone(),
+            ..taken
+        })
+    }
+
+    fn display(&mut self, number: usize) -> Result<Taken, NotTaken> {
+        let displays = self.camera.shown()?.displays;
+        let display = number.checked_sub(1).and_then(|it| displays.get(it));
+        let display = display.ok_or_else(|| {
+            failed(match displays.len() {
+                0 | 1 => "This computer has only one display.".into(),
+                count => format!("This computer has {count} displays."),
+            })
+        })?;
+        self.screen(Of::Area(display.place))
+    }
+
+    fn area(&mut self, place: Place) -> Result<Taken, NotTaken> {
+        let is_area = place.width >= SMALLEST && place.height >= SMALLEST;
+        let displays = self.camera.shown()?.displays;
+        let is_there = displays.iter().any(|it| shared(it.place, place).is_some());
+        if !is_area || !is_there {
+            return Err(failed(
+                "This area is on no display. Say \u{201c}take a picture of an area\u{201d} and draw it again.",
+            ));
+        }
+        let taken = self.screen(Of::Area(place))?;
+        *LAST_AREA.lock().unwrap_or_else(|it| it.into_inner()) = Some(place);
+        Ok(taken)
+    }
+
+    /// Whatever is at this place, apart from what the rules keep out of pictures.
+    fn screen(&mut self, of: Of) -> Result<Taken, NotTaken> {
+        let shown = self.camera.shown()?;
+        let mut subject = Subject {
+            of,
+            pointer: self.pointer,
+            without: hidden(self.rules, &shown),
+        };
+        let (shot, look) = self.at_once(&subject, |desktop| desktop.look(false));
+        let look = match look {
+            Ok(look) => Some(look),
+            Err(trouble @ (Trouble::Stopped | Trouble::Locked)) => return Err(trouble.into()),
+            // Which pages are open is not known then, and one of them may be hidden.
+            Err(trouble) if !self.rules.hidden.is_empty() => return Err(trouble.into()),
+            Err(_) => None,
+        };
+        let mut shot = shot;
+        if let Some(look) = &look {
+            let pages = hidden_pages(self.rules, look, &shown, &subject.without);
+            if !pages.is_empty() {
+                // That is rare, so the first picture does not wait for it. It is thrown away.
+                subject.without.extend(pages);
+                shot = self.camera.shoot(&subject);
+            }
+        }
+        // What is in a hidden window has no name here either.
+        let look = look.filter(|it| self.rules.hides(&it.front, it.window.as_ref()).is_none());
+        self.finish(shot?, look.as_ref(), true)
+    }
+
+    /// `recognizes` the words in it if nothing else says what is there.
+    pub fn finish(
+        &mut self,
+        shot: Shot,
+        look: Option<&Look>,
+        recognizes: bool,
+    ) -> Result<Taken, NotTaken> {
+        let window = look.and_then(|it| it.window.as_ref());
+        let is_in_window = window.is_some_and(|it| {
+            let all = size(shot.place());
+            shared(it.place, shot.place()).map_or(0.0, size) > 0.9 * all
+        });
+        let named = look.filter(|_| is_in_window);
+        let mut taken = Taken {
+            scale: shot.scale(),
+            place: shot.place(),
+            seen: look
+                .map(|it| seen::controls_in(it, &shot))
+                .unwrap_or_default(),
+            app: named.map(|it| it.front.name.clone()).unwrap_or_default(),
+            title: named
+                .and(window)
+                .map(|it| it.title.clone())
+                .unwrap_or_default(),
+            time: self.camera.now(),
+            incomplete: None,
+            secrets: look
+                .map(|it| seen::secrets_in(it, &shot))
+                .unwrap_or_default(),
+            width: shot.width,
+            height: shot.height,
+            rgba: shot.rgba,
+        };
+        let tells = look.is_some_and(seen::tells_names) && !taken.seen.is_empty();
+        if recognizes && !tells {
+            self.recognize(&mut taken);
+        }
+        Ok(taken)
+    }
+
+    /// Without words the picture is still a good one.
+    pub fn recognize(&mut self, taken: &mut Taken) {
+        if self.hands.signal.check() != Err(Trouble::Stopped)
+            && let Ok(lines) = seen::words_in(taken, self.hands.desktop)
+        {
+            taken.seen.extend(seen::from_words(lines));
+        }
+    }
+}
+
+/// The first one of an app that is called so. The whole name counts more than a word of it.
+fn window_of<'a>(name: &str, windows: &'a [ShownWindow]) -> Result<&'a ShownWindow, NotTaken> {
+    let said = plain_words(name);
+    let words = |it: &ShownWindow| plain_words(&it.app.name);
+    if let Some(window) = windows
+        .iter()
+        .find(|it| !said.is_empty() && words(it) == said)
+    {
+        return Ok(window);
+    }
+    let has_all = |it: &&ShownWindow| {
+        let words = words(it);
+        !said.is_empty() && said.iter().all(|word| words.contains(word))
+    };
+    let mut found = windows.iter().filter(has_all);
+    let first = found.next().ok_or_else(|| {
+        failed(format!(
+            "I see no window of \u{201c}{name}\u{201d}. Open it first, and say it again."
+        ))
+    })?;
+    match found.find(|it| it.app.name != first.app.name) {
+        None => Ok(first),
+        Some(other) => Err(failed(format!(
+            "{} and {} are both open. Say the whole name.",
+            first.app.name, other.app.name
+        ))),
+    }
+}
+
+/// The windows that are in no picture, as far as their app and their title tell.
+fn hidden(rules: &Rules, shown: &Shown) -> Vec<u64> {
+    let windows = shown.windows.iter();
+    let hidden = windows.filter(|it| rules.hides(&it.app, Some(&without_address(it))).is_some());
+    hidden.map(|it| it.number).collect()
+}
+
+fn without_address(window: &ShownWindow) -> Window {
+    Window {
+        app: window.app.clone(),
+        title: window.title.clone(),
+        place: window.place,
+        ..Window::default()
+    }
+}
+
+/// The browser windows with a page that is in no picture. If nobody can tell which of several windows it is, all of that browser.
+fn hidden_pages(rules: &Rules, look: &Look, shown: &Shown, known: &[u64]) -> Vec<u64> {
+    let mut numbers = Vec::new();
+    let windows = look.window.iter().chain(&look.others);
+    for window in windows.filter(|it| !it.minimized && it.address.is_some()) {
+        if rules.hides_in_background(window).is_none() {
+            continue;
+        }
+        let of_app = || {
+            shown
+                .windows
+                .iter()
+                .filter(|it| it.app.pid == window.app.pid)
+        };
+        let same: Vec<_> = of_app()
+            .filter(|it| is_at(it.place, window.place))
+            .collect();
+        match &same[..] {
+            [] => numbers.extend(of_app().map(|it| it.number)),
+            same => numbers.extend(same.iter().map(|it| it.number)),
+        }
+    }
+    numbers.retain(|it| !known.contains(it));
+    numbers
+}
+
+/// The same window, as the system and as the app itself describe it.
+fn is_at(a: Place, b: Place) -> bool {
+    let near = |a: f32, b: f32| (a - b).abs() <= 2.0;
+    near(a.x, b.x) && near(a.y, b.y) && near(a.width, b.width) && near(a.height, b.height)
+}
+
+/// With the address of its page, if it has one.
+fn described(window: &ShownWindow, look: &Look) -> Window {
+    let windows = look.window.iter().chain(&look.others);
+    let mut of_app = windows.filter(|it| it.app.pid == window.app.pid);
+    let same = of_app.find(|it| is_at(it.place, window.place));
+    same.cloned().unwrap_or_else(|| without_address(window))
+}
+
+#[cfg(test)]
+mod tests;

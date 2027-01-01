@@ -1,0 +1,409 @@
+use super::super::stage::{Stage, app, control, place};
+use super::super::{Then, last_area};
+use super::*;
+use crate::screen::{Role, Unreadable, WindowId, Word};
+
+const SCALES: [f32; 4] = [1.0, 1.25, 1.5, 2.0];
+
+fn names(taken: &Taken) -> Vec<&str> {
+    taken.seen.iter().map(|it| it.name.as_str()).collect()
+}
+
+/// Which windows one sees in it. Each has its number as its color.
+fn windows_in(taken: &Taken) -> Vec<u8> {
+    let mut all: Vec<u8> = taken
+        .rgba
+        .as_chunks::<4>()
+        .0
+        .iter()
+        .map(|it| it[0])
+        .collect();
+    all.sort_unstable();
+    all.dedup();
+    all
+}
+
+fn why(found: Result<Taken, NotTaken>) -> String {
+    match found {
+        Err(NotTaken::Refused(why) | NotTaken::Trouble(Trouble::Failed(why))) => why,
+        other => panic!("{other:?}"),
+    }
+}
+
+#[test]
+fn the_window_in_front_with_everything_in_it() {
+    for scale in SCALES {
+        let taken = Stage::new(scale).take(What::Front).unwrap();
+        let pixels = |points: f32| (points * scale).round() as u32;
+        assert_eq!((taken.width, taken.height), (pixels(300.0), pixels(200.0)));
+        assert_eq!(taken.rgba.len() as u32, taken.width * taken.height * 4);
+        assert_eq!(taken.scale, scale);
+        assert_eq!(taken.place, place(100.0, 100.0, 300.0, 200.0));
+        assert_eq!(windows_in(&taken), [1]);
+        assert_eq!((&*taken.app, &*taken.title), ("Notes", "Notes window"));
+        assert_eq!(names(&taken), ["Save", "Cancel", "Title", "Shared"]);
+        let save = taken.area_of(&taken.seen[0]);
+        assert_eq!(
+            (save.x, save.y, save.width, save.height),
+            (10.0 * scale, 10.0 * scale, 60.0 * scale, 20.0 * scale)
+        );
+        assert_eq!(taken.incomplete, None);
+    }
+}
+
+/// What is scrolled out of sight or hangs out over the edge has a place, too.
+#[test]
+fn names_are_cut_to_what_the_picture_shows() {
+    let stage = Stage::new(2.0);
+    stage.world().controls.extend([
+        control(5, Role::Link, "Half", place(380.0, 120.0, 60.0, 20.0)),
+        control(6, Role::Link, "Far below", place(110.0, 900.0, 60.0, 20.0)),
+        control(7, Role::Button, "", place(110.0, 220.0, 20.0, 20.0)),
+        control(8, Role::Button, "No size", place(110.0, 220.0, 0.0, 20.0)),
+    ]);
+    let taken = stage.take(What::Front).unwrap();
+    assert_eq!(names(&taken), ["Save", "Cancel", "Title", "Shared", "Half"]);
+    assert_eq!(taken.seen[4].place, place(380.0, 120.0, 20.0, 20.0));
+}
+
+#[test]
+fn what_is_in_a_field_is_seen_but_nothing_secret() {
+    let stage = Stage::new(1.0);
+    {
+        let mut world = stage.world();
+        world.controls[2].value = Some("Shopping\nlist".into());
+        let mut pin = control(
+            5,
+            Role::TextField,
+            "Security code",
+            place(110.0, 210.0, 90.0, 20.0),
+        );
+        pin.value = Some("4711".into());
+        let mut secret = control(6, Role::PasswordField, "", place(110.0, 240.0, 90.0, 20.0));
+        secret.value = Some("open sesame".into()); // no desktop should do that
+        world.controls.extend([pin, secret]);
+    }
+    let taken = stage.take(What::Front).unwrap();
+    assert_eq!(
+        names(&taken),
+        [
+            "Save",
+            "Cancel",
+            "Title",
+            "Shopping list",
+            "Shared",
+            "Security code",
+            "Password"
+        ]
+    );
+    assert_eq!(taken.secrets.len(), 2);
+}
+
+fn word(text: &str, x: f32, y: f32) -> Word {
+    Word {
+        text: text.into(),
+        place: place(x, y, 40.0, 10.0),
+    }
+}
+
+/// A game, or a picture of another computer. Its frame has a name at most.
+#[test]
+fn a_window_that_tells_nothing_is_read() {
+    let stage = Stage::new(1.0);
+    {
+        let mut world = stage.world();
+        world.controls.truncate(1);
+        let pin = control(5, Role::TextField, "PIN", place(110.0, 200.0, 90.0, 20.0));
+        world.controls.push(pin);
+        world.words = vec![
+            vec![word("New", 120.0, 150.0), word("game", 170.0, 150.0)],
+            vec![word("4711", 120.0, 205.0)],
+            vec![word("Elsewhere", 700.0, 500.0)],
+        ];
+    }
+    let taken = stage.take(What::Front).unwrap();
+    assert_eq!(names(&taken), ["Save", "PIN", "New", "game"]);
+    let begins: Vec<_> = taken.seen.iter().map(|it| it.begins_line).collect();
+    assert_eq!(begins, [None, None, Some(true), Some(false)]);
+    let mut desktop = stage.clone();
+    assert_eq!(
+        super::super::text_of(&taken, &mut desktop).unwrap(),
+        "New game"
+    );
+    // In a window that tells its names, nothing is guessed.
+    let other = Stage::new(1.0);
+    other.world().words = vec![vec![word("Save", 120.0, 115.0)]];
+    assert_eq!(other.take(What::Front).unwrap().seen.len(), 4);
+}
+
+#[test]
+fn no_window_in_front() {
+    let stage = Stage::new(1.0);
+    stage.world().windows.clear();
+    assert_eq!(why(stage.take(What::Front)), NO_WINDOW);
+}
+
+#[test]
+fn a_hidden_app_is_in_no_picture() {
+    let stage = Stage::new(1.0);
+    let hidden = ["com.example.notes"];
+    let take = |what: What| stage.take_with(&Take::of(what), &hidden);
+    for what in [
+        What::Front,
+        What::Control("save".into()),
+        What::LongPage,
+        What::App("Notes".into()),
+    ] {
+        assert_eq!(why(take(what)), "You hid this app from openctrl.");
+    }
+    assert!(stage.world().scrolled.is_empty());
+    // Of everything else there is one, and nobody hears what was in the window.
+    let taken = take(What::Screen).unwrap();
+    assert_eq!(windows_in(&taken), [0, 2]);
+    assert!(taken.seen.is_empty());
+    assert_eq!((&*taken.app, &*taken.title), ("", ""));
+}
+
+#[test]
+fn password_managers_and_own_windows_are_left_out_of_the_screen() {
+    let stage = Stage::new(1.0);
+    stage.world().windows[1].app.id = "io.github.marketcalls.openctrl".into();
+    let taken = stage.take(What::Screen).unwrap();
+    assert_eq!(windows_in(&taken), [0, 1]);
+    assert_eq!(taken.place, place(0.0, 0.0, 800.0, 600.0));
+    assert_eq!(names(&taken).len(), 4);
+    assert_eq!(taken.app, "", "it shows more than one app");
+}
+
+/// The address of a page is known only after the window was read. So the picture is taken again without it.
+#[test]
+fn a_hidden_page_behind_the_others_is_left_out() {
+    let stage = Stage::new(1.0);
+    let address = Some(Ok("https://private.example.com/".into()));
+    stage.world().windows[1].address = address.clone();
+    let take = Take::of(What::Screen);
+    let taken = stage.take_with(&take, &["private.example.com"]).unwrap();
+    assert_eq!(windows_in(&taken), [0, 1]);
+    assert_eq!(stage.world().asked.len(), 2);
+    // Without anything hidden, once is enough.
+    let other = Stage::new(1.0);
+    other.world().windows[1].address = address;
+    assert_eq!(windows_in(&other.take(What::Screen).unwrap()), [0, 1, 2]);
+    assert_eq!(other.world().asked.len(), 1);
+    // A page that tells no address may be the hidden one.
+    other.world().windows[1].address = Some(Err(Unreadable));
+    let taken = other.take_with(&take, &["private.example.com"]).unwrap();
+    assert_eq!(windows_in(&taken), [0, 1]);
+}
+
+#[test]
+fn without_a_look_nobody_knows_what_is_hidden() {
+    let stage = Stage::new(1.0);
+    stage.world().look_fails = Some(Trouble::NoAnswer);
+    let take = Take::of(What::Screen);
+    assert!(stage.take_with(&take, &["private.example.com"]).is_err());
+    assert!(stage.take_with(&take, &[]).is_ok());
+    for trouble in [Trouble::Locked, Trouble::Stopped] {
+        stage.world().look_fails = Some(trouble.clone());
+        assert_eq!(stage.take(What::Screen), Err(trouble.into()));
+    }
+}
+
+#[test]
+fn the_window_of_an_app_behind() {
+    let stage = Stage::new(1.5);
+    let taken = stage.take(What::App("mail".into())).unwrap();
+    assert_eq!(windows_in(&taken), [2]);
+    assert_eq!((&*taken.app, &*taken.title), ("Mail", "Mail window"));
+    // What is in the window in front is not in this one.
+    assert!(taken.seen.is_empty());
+    let front = stage.take(What::App("NOTES".into())).unwrap();
+    assert_eq!(names(&front).len(), 4);
+    assert!(why(stage.take(What::App("calendar".into()))).contains("Open it first"));
+    assert!(why(stage.take(What::App(" ".into()))).contains("Open it first"));
+}
+
+#[test]
+fn between_two_apps_nobody_guesses() {
+    let stage = Stage::new(1.0);
+    {
+        let mut world = stage.world();
+        world.windows[0].app = app("Photo Studio", 1);
+        world.windows[1].app = app("Sound Studio", 2);
+    }
+    let found = why(stage.take(What::App("studio".into())));
+    assert_eq!(
+        found,
+        "Photo Studio and Sound Studio are both open. Say the whole name."
+    );
+    let taken = stage.take(What::App("sound studio".into())).unwrap();
+    assert_eq!(windows_in(&taken), [2]);
+    // The second window of the same app is no other app.
+    stage.world().windows[1].app = app("Photo Studio", 1);
+    assert!(stage.take(What::App("studio".into())).is_ok());
+}
+
+#[test]
+fn one_control_with_a_little_room() {
+    for scale in SCALES {
+        let taken = Stage::new(scale)
+            .take(What::Control("cancel button".into()))
+            .unwrap();
+        let pixels = |points: f32| (points * scale).round() as u32;
+        // At the top there is less room than elsewhere. A half pixel is a whole one.
+        assert_eq!(
+            (taken.width, taken.height),
+            (pixels(92.0), pixels(46.0)),
+            "{scale}"
+        );
+        assert_eq!((taken.place.x, taken.place.y), (164.0, 100.0), "{scale}");
+        assert!((taken.place.height - 46.0).abs() < 1.0 / scale, "{scale}");
+        assert_eq!(names(&taken), ["Save", "Cancel"]);
+        assert_eq!(taken.seen[0].place, place(164.0, 110.0, 6.0, 20.0));
+        assert_eq!(taken.app, "Notes");
+    }
+}
+
+#[test]
+fn of_two_controls_the_person_chooses_one() {
+    let stage = Stage::new(1.0);
+    stage.world().controls.extend([
+        control(5, Role::Button, "Save", place(110.0, 250.0, 60.0, 20.0)),
+        // The text in the first one.
+        control(6, Role::Text, "Save", place(115.0, 112.0, 40.0, 15.0)),
+    ]);
+    let found = stage.take(What::Control("save".into()));
+    let Err(NotTaken::Which(all)) = found else {
+        panic!("{found:?}");
+    };
+    let places: Vec<_> = all.iter().map(|it| it.place.y).collect();
+    assert_eq!(places, [110.0, 250.0]);
+    let chosen = What::Area(with_room(all[1].place));
+    let taken = stage.take(chosen).unwrap();
+    assert_eq!(taken.place, place(94.0, 234.0, 92.0, 52.0));
+    assert!(
+        why(stage.take(What::Control("send".into())))
+            .contains("nothing called \u{201c}send\u{201d}")
+    );
+}
+
+#[test]
+fn one_display_by_its_number() {
+    let stage = Stage::new(1.0);
+    let taken = stage.take(What::Display(1)).unwrap();
+    assert_eq!(windows_in(&taken), [0, 1, 2]);
+    assert_eq!(
+        why(stage.take(What::Display(2))),
+        "This computer has only one display."
+    );
+    assert!(stage.take(What::Display(0)).is_err());
+}
+
+/// All in one test, because the last area is remembered for the whole app.
+#[test]
+fn an_area_and_the_same_again() {
+    let stage = Stage::new(2.0);
+    assert!(why(stage.take(What::LastArea)).contains("take a picture of an area"));
+    let area = place(290.0, 190.0, 40.0, 30.0);
+    let taken = stage.take(What::Area(area)).unwrap();
+    assert_eq!((taken.width, taken.height), (80, 60));
+    // It lies over the corner of the window behind, which is why one sees only the front one.
+    assert_eq!(windows_in(&taken), [1]);
+    assert_eq!(last_area(), Some(area));
+    assert_eq!(stage.take(What::LastArea).unwrap().place, area);
+    for wrong in [
+        place(5000.0, 0.0, 50.0, 50.0),
+        place(10.0, 10.0, 0.0, 50.0),
+        place(10.0, 10.0, -20.0, 50.0),
+        place(f32::NAN, 10.0, 20.0, 50.0),
+        place(10.0, 10.0, 20.0, f32::INFINITY),
+    ] {
+        let found = stage.take(What::Area(wrong));
+        assert!(found.is_err(), "{wrong:?}");
+    }
+    assert_eq!(last_area(), Some(area), "what failed is not remembered");
+    assert_eq!(stage.take(What::AreaByHand), Err(NotTaken::ByHand));
+}
+
+#[test]
+fn it_waits_and_can_be_stopped_meanwhile() {
+    let stage = Stage::new(1.0);
+    let mut take = Take::of(What::Front);
+    take.wait = Duration::from_millis(120);
+    take.pointer = true;
+    let begin = Instant::now();
+    assert!(stage.take_with(&take, &[]).is_ok());
+    assert!(begin.elapsed() >= take.wait);
+    assert!(stage.world().asked[0].pointer);
+    assert!(!stage.signal.is_only_watching());
+    take.wait = Duration::from_mins(10);
+    let signal = stage.signal.clone();
+    let stops = thread::spawn(move || {
+        // The mouse moves, because the person opens a menu. That stops nothing.
+        signal.pause();
+        thread::sleep(Duration::from_millis(50));
+        signal.stop();
+    });
+    let taken = stage.take_with(&take, &[]);
+    assert_eq!(taken, Err(Trouble::Stopped.into()));
+    stops.join().unwrap();
+    assert_eq!(stage.world().asked.len(), 1, "no picture after that");
+}
+
+#[test]
+fn a_menu_that_hangs_out_of_its_window_is_seen_on_the_screen() {
+    let stage = Stage::new(1.0);
+    let mut item = control(5, Role::MenuItem, "Copy", place(390.0, 290.0, 60.0, 20.0));
+    item.in_menu = true;
+    stage.world().controls.push(item);
+    let taken = stage.take(What::Screen).unwrap();
+    assert!(names(&taken).contains(&"Copy"));
+    let last = taken.seen.last().unwrap();
+    assert_eq!(last.place, place(390.0, 290.0, 60.0, 20.0));
+}
+
+/// Two windows of a browser at the same place: nobody knows which one is meant, so both are left out.
+#[test]
+fn a_window_that_is_not_found_again_takes_all_of_its_app_with_it() {
+    let page = Window {
+        id: WindowId(77),
+        app: app("Browser", 9),
+        place: place(1.0, 2.0, 3.0, 4.0),
+        address: Some(Ok("https://private.example.com/".into())),
+        ..Window::default()
+    };
+    let shown = |number: u64, pid: u32, at: Place| ShownWindow {
+        number,
+        app: app("Browser", pid),
+        title: String::new(),
+        place: at,
+    };
+    let windows = vec![
+        shown(1, 9, place(0.0, 0.0, 50.0, 50.0)),
+        shown(2, 9, place(9.0, 0.0, 50.0, 50.0)),
+        shown(3, 8, place(0.0, 0.0, 50.0, 50.0)),
+    ];
+    let look = Look {
+        others: vec![page],
+        ..Look::default()
+    };
+    let rules = Rules {
+        hidden: vec!["private.example.com".into()],
+        agent: None,
+    };
+    let mut on_screen = Shown {
+        displays: vec![],
+        windows,
+    };
+    assert_eq!(hidden_pages(&rules, &look, &on_screen, &[]), [1, 2]);
+    assert_eq!(hidden_pages(&rules, &look, &on_screen, &[1]), [2]);
+    on_screen.windows[1].place = place(1.5, 2.0, 3.0, 4.5);
+    assert_eq!(hidden_pages(&rules, &look, &on_screen, &[]), [2]);
+}
+
+#[test]
+fn nothing_of_a_picture_gets_into_a_log() {
+    let taken = Stage::new(1.0).take(What::Front).unwrap();
+    let said = format!("{taken:?} {:?} {:?}", taken.seen, Then::default());
+    assert!(!said.contains("Save") && !said.contains("Notes"), "{said}");
+}

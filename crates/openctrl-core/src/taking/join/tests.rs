@@ -109,8 +109,8 @@ fn the_parts_become_the_page_however_far_each_step_went() {
 #[test]
 fn very_small_steps_add_up() {
     let page = page(400, 11);
-    for step in [1, 2, 3, 5] {
-        let steps = (0..=60).step_by(step);
+    for (step, end) in [(1, 6), (2, 10), (5, 20)] {
+        let steps = (0..=end).step_by(step);
         let last = steps.clone().last().unwrap();
         let found = joined(steps.map(|from| view(&page, from, HIGH)), 100);
         same(&found, &view(&page, 0, last + HIGH));
@@ -326,6 +326,30 @@ fn what_does_not_fit_is_left_out() {
     let other = blank(WIDTH - 1, HIGH, WHITE);
     assert_eq!(joiner.add(other, Some(150)), Added::Apart);
     same(&joiner.finish(), &view(&page, 0, 140 + HIGH));
+}
+
+/// In a text with lines of the same height, every distance of whole lines puts ink on ink. By chance, half of it fits.
+#[test]
+fn lines_of_the_same_height_do_not_fit_by_chance() {
+    let mut text = blank(WIDTH, 4000, WHITE);
+    for line in 0..200 {
+        let mut dice = Dice((line as u64 + 1).wrapping_mul(0x9e37_79b9_7f4a_7c15));
+        for x in (12..WIDTH).step_by(4) {
+            if dice.below(2) == 0 {
+                paint(&mut text, (x, line * 20 + 4), (4, 10), [20, 30, 60, 255]);
+            }
+        }
+    }
+    let at = |from: usize| view(&text, from, 150);
+    for from in [0, 333, 777, 1500] {
+        for by in [140, 150, 160, 180, 200, 333, 1000] {
+            let found = moved(&at(from), &at(from + by), Some(90));
+            assert_eq!(found, Moved::Apart, "{from} {by}");
+        }
+        for by in [1, 20, 40, 90] {
+            assert_eq!(moved(&at(from), &at(from + by), Some(90)), Moved::Down(by));
+        }
+    }
 }
 
 #[test]

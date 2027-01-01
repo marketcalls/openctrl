@@ -13,6 +13,11 @@ const ALIKE_COLOR: u8 = 24;
 const FEWEST_ROWS: usize = 12;
 /// So many edges have to fit. What is the same everywhere fits anywhere.
 const FEWEST_EDGES: usize = 8;
+/// If the pictures share only a little, the edges have to be in so many rows. One line under a heading fits under every other one.
+const FEWEST_TELLING: usize = 6;
+/// The part of the edges that may differ. Up to the first one it is certain without anything else.
+const CERTAIN: f32 = 0.2;
+const LIKELY: f32 = 0.45;
 /// To find out quickly which distances are worth a closer look.
 const SAMPLES: usize = 160;
 const CLOSER: usize = 40;
@@ -239,22 +244,55 @@ impl Zone {
         let far = |moved: usize| about.map_or(moved, |about| about.abs_diff(moved));
         let most = self.rows.len().saturating_sub(self.least());
         let mut all: Vec<_> = (1..=most).map(|it| (self.quick(it), it)).collect();
-        all.retain(|(score, _)| score.good > 0);
+        with_enough(&mut all, 20);
+        let others = all.clone();
         keep_the_best(&mut all, 0.08);
         all.sort_by_key(|(_, it)| far(*it));
         all.truncate(CLOSER);
         for (score, moved) in &mut all {
             *score = self.all(*moved);
         }
-        let most = all.iter().map(|(score, _)| score.good).max().unwrap_or(0);
-        let fewest = FEWEST_EDGES.max(most / 10);
-        all.retain(|(score, _)| score.good >= fewest);
+        with_enough(&mut all, 10);
         keep_the_best(&mut all, 0.06);
         let now = self.score(0, 0..self.rows.len()).rate();
-        // Where nothing fits, the best one is still wrong. And a page that did not move fits best where it is.
-        all.retain(|(score, _)| score.rate() <= 0.45 && score.rate() * 1.6 <= now);
+        let next_best = next_best(&all, &others);
+        all.retain(|(score, moved)| {
+            let rate = score.rate();
+            let is_certain = rate <= CERTAIN;
+            // Something lies over the page or plays on it. Then this one has to be much better than all others, and both pictures
+            // have to share a good part. By chance, half of the edges of a text fit.
+            let is_much_better = rate <= LIKELY && rate * 1.5 <= next_best;
+            let is_large = (self.rows.len() - moved) * 3 >= self.rows.len();
+            let is_proof = is_large || self.telling_rows(*moved) >= FEWEST_TELLING;
+            // A page that did not move fits best where it is.
+            rate * 1.6 <= now && (is_certain && is_proof || is_much_better && is_large)
+        });
         all.into_iter().map(|(_, moved)| moved).collect()
     }
+
+    /// In how many rows an edge fits.
+    fn telling_rows(&self, moved: usize) -> usize {
+        let rows = 0..self.rows.len() - moved;
+        let fits = |row: &usize| self.score(moved, std::iter::once(*row)).good > 0;
+        rows.filter(fits).count()
+    }
+}
+
+/// How badly the next one fits that is not right beside the best one.
+fn next_best(best: &[(Score, usize)], others: &[(Score, usize)]) -> f32 {
+    let by_rate = |a: &&(Score, usize), b: &&(Score, usize)| a.0.rate().total_cmp(&b.0.rate());
+    let Some((_, best)) = best.iter().min_by(by_rate) else {
+        return 1.0;
+    };
+    let rest = others.iter().filter(|(_, it)| it.abs_diff(*best) > 3);
+    rest.map(|(score, _)| score.rate()).fold(1.0, f32::min)
+}
+
+/// Only those with enough edges that fit. What fits nowhere is no proof, and a few edges fit anywhere.
+fn with_enough(all: &mut Vec<(Score, usize)>, part: usize) {
+    let most = all.iter().map(|(score, _)| score.good).max().unwrap_or(0);
+    let fewest = FEWEST_EDGES.max(most / part);
+    all.retain(|(score, _)| score.good >= fewest);
 }
 
 /// Only those that are not worse than the best by more than this.

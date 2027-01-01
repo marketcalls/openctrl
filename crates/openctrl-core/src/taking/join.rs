@@ -234,6 +234,16 @@ impl Joiner {
         Added::New(found.rows)
     }
 
+    /// The last part that was added.
+    pub fn last(&self) -> &Frame {
+        &self.last
+    }
+
+    /// Where its first row is in the whole.
+    pub fn at(&self) -> usize {
+        self.at
+    }
+
     /// Everything from this row of the part on takes the place of what was there.
     fn put(&mut self, next: &Frame, seam: usize) {
         let line = next.width * 4;
