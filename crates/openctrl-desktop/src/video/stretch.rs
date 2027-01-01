@@ -191,7 +191,8 @@ mod tests {
         }
     }
 
-    const SPEEDS: [f32; 6] = [0.5, 0.75, 1.25, 1.5, 2.0, 3.0];
+    /// Also both ends of [`Speed::PLAYED`](openctrl_core::film::Speed::PLAYED).
+    const SPEEDS: [f32; 8] = [0.25, 0.5, 0.75, 1.25, 1.5, 2.0, 3.0, 4.0];
 
     #[test]
     fn a_tone_stays_as_high_as_it_is_without_a_click() {
@@ -238,7 +239,9 @@ mod tests {
                 let quiet = &all.as_chunks::<2>().0[(right - 4_800.0) as usize..];
                 let begins = quiet.iter().position(|it| it[0].abs() > 0.1).unwrap();
                 let off = (begins as f32 - 4_800.0) / 48.0;
-                assert!(off.abs() < 15.0, "{off} ms at {speed}");
+                // Each piece may come from a little beside its place in the recording. Slowly, that little lasts longer.
+                let most = f32::max(15.0, 7.5 / speed);
+                assert!(off.abs() < most, "{off} ms at {speed}");
             }
         }
     }

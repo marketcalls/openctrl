@@ -1,7 +1,7 @@
 //! Why something cannot be recorded, watched or saved, in words for the person.
 
 use crate::{microphone, video};
-use openctrl_core::film::{NotOpened, Source};
+use openctrl_core::film::{NotOpened, Source, Unclear};
 use openctrl_core::screen;
 use openctrl_core::taking::NotTaken;
 use std::fmt;
@@ -27,6 +27,8 @@ pub enum Trouble {
     /// The person did not want it any more.
     Stopped,
     Folder(NotOpened),
+    /// A newer openctrl may have hidden something in it that this one would show.
+    Unclear(Unclear),
     Video(video::Trouble),
     Failed(String),
 }
@@ -50,6 +52,7 @@ impl fmt::Display for Trouble {
             Trouble::StillRecords => "This video is still being recorded",
             Trouble::Stopped => "Stopped",
             Trouble::Folder(why) => return why.fmt(f),
+            Trouble::Unclear(why) => return why.fmt(f),
             Trouble::Video(why) => return why.fmt(f),
         })
     }
@@ -89,6 +92,12 @@ impl From<video::Trouble> for Trouble {
 impl From<NotOpened> for Trouble {
     fn from(trouble: NotOpened) -> Trouble {
         Trouble::Folder(trouble)
+    }
+}
+
+impl From<Unclear> for Trouble {
+    fn from(trouble: Unclear) -> Trouble {
+        Trouble::Unclear(trouble)
     }
 }
 

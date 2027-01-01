@@ -10,8 +10,8 @@ use crate::video::tests::{Folder, strength};
 use crate::video::{Picture, RATE, Reader};
 use openctrl_core::editor::Area;
 use openctrl_core::film::{
-    Changes, During, End, Format, Hidden, Kind, Millis, NotOpened, Over, Part, Phase, Pointed,
-    RESERVE, Record, Recorded, Recording, Size, Source, State, Trail, What, With,
+    Changes, During, End, Format, Kind, Millis, NotOpened, Over, Part, Phase, Pointed, RESERVE,
+    Record, Recorded, Recording, Size, Source, State, Trail, What, With,
 };
 use openctrl_core::safety::{ForAgent, Rules};
 use openctrl_core::screen::Signal;
@@ -658,14 +658,11 @@ fn the_preview_shows_what_will_be_saved() {
     let (recording, _) = kept(recorder.wait());
     let mut changes = Changes::first(&recording.recorded);
     changes.cut_out(Part::between(Millis(0), Millis(500)));
-    let hidden = Hidden {
-        area: Area {
-            x: 40.0,
-            y: 40.0,
-            width: 60.0,
-            height: 60.0,
-        },
-        during: Part::between(Millis(1_000), Millis(1_500)),
+    let hidden = Area {
+        x: 40.0,
+        y: 40.0,
+        width: 60.0,
+        height: 60.0,
     };
     let mut preview = Preview::open_silently(&recording, &changes).unwrap();
     assert_eq!(preview.time(), Millis(500));
@@ -690,7 +687,7 @@ fn the_preview_shows_what_will_be_saved() {
     let is_black = |picture: &Picture| color(picture, 70, 70).iter().all(|it| *it < 20);
     preview.go_to(Millis(1_200));
     assert!(!is_black(&next(&mut preview)));
-    changes.hidden.push(hidden);
+    changes.hide(hidden, Part::between(Millis(1_000), Millis(1_500)));
     preview.change(&changes);
     assert!(is_black(&next(&mut preview)));
     assert_eq!(preview.picture(), None, "the same one is not drawn again");

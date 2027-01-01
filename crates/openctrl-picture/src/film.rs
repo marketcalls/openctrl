@@ -19,6 +19,6 @@ mod overlay;
 #[cfg(test)]
 mod tests;
 
-pub use cutter::{Cutter, Done, Watch};
+pub use cutter::{Cutter, Done, NotDone, Watch};
 pub use gif::Gif;
 pub use overlay::{Canvas, Overlay, Still};

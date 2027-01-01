@@ -4,7 +4,7 @@ use super::super::anything::Dice;
 use super::*;
 use openctrl_core::editor::Corner;
 use openctrl_core::film::{
-    Button, Camera, CameraForm, CameraSize, Event, Hidden, Part, Pointed, Shape,
+    Button, Camera, CameraForm, CameraSize, Event, Part, Placed, Pointed, Shape,
 };
 use std::time::Instant;
 
@@ -96,18 +96,20 @@ fn finished(overlay: &mut Overlay, changes: &Changes, at: u64) -> Seen {
     finished_in(overlay, changes, at, (WIDTH, HEIGHT), None)
 }
 
-fn hidden(x: f32, y: f32, width: f32, height: f32) -> Hidden {
-    let area = Area {
+fn area(x: f32, y: f32, width: f32, height: f32) -> Area {
+    Area {
         x,
         y,
         width,
         height,
-    };
-    Hidden {
-        area,
-        during: Part::between(Millis(0), Millis(100_000)),
     }
 }
+
+/// From the beginning to the end.
+const ALL_THE_TIME: Part = Part {
+    from: Millis(0),
+    to: Millis(100_000),
+};
 
 #[test]
 fn the_pointer_is_black_with_a_white_edge_and_points_to_its_place() {
@@ -433,12 +435,12 @@ fn nothing_of_what_is_hidden_can_be_guessed() {
     for seed in 0..120 {
         let mut dice = Dice(seed * 7_919 + 1);
         let mut some = |below: u64| dice.next(below * 10) as f32 / 10.0;
-        let area = hidden(some(280), some(150), some(120), some(80));
+        let area = area(some(280), some(150), some(120), some(80));
         let corners = [Corner::TopLeft, Corner::TopRight, Corner::BottomRight];
         let corner = corners[some(3) as usize];
         let mut what = with_camera(corner, CameraSize::Big, CameraForm::Round);
-        what.hidden = vec![area];
-        let (x, y) = (area.area.x + some(20), area.area.y + some(20));
+        what.hide(area, ALL_THE_TIME);
+        let (x, y) = (area.x + some(20), area.y + some(20));
         let press = Pointed::Pressed(Button::Left);
         let mut one = overlay(&[moved(0, x, y), event(10, x, y, press)]);
         let mut other = overlay(&[]);
@@ -446,8 +448,8 @@ fn nothing_of_what_is_hidden_can_be_guessed() {
         let size = (WIDTH, HEIGHT);
         let one = finished_in(&mut one, &what, 20, size, Still::new(128, 72, &mine));
         let other = finished_in(&mut other, &what, 20, size, Still::new(128, 72, &white));
-        let Area { x, y, .. } = area.area;
-        let (right, bottom) = (area.area.right(), area.area.bottom());
+        let Area { x, y, .. } = area;
+        let (right, bottom) = (area.right(), area.bottom());
         let (right, bottom) = (right.min(WIDTH as f32), bottom.min(HEIGHT as f32));
         for row in y as u32..bottom.ceil() as u32 {
             for column in x as u32..right.ceil() as u32 {
@@ -480,10 +482,13 @@ fn nothing_changes_before_it_is_said() {
             .collect();
         let mut overlay = overlay(&events);
         let mut what = changes();
-        what.hidden = vec![Hidden {
-            during: Part::between(Millis(300), Millis(700)),
-            ..hidden(20.0, 20.0, 90.0, 50.0)
-        }];
+        let during = Part::between(Millis(300), Millis(700));
+        what.hide(area(20.0, 20.0, 90.0, 50.0), during);
+        // As a later version may write it: somewhere else after a while.
+        what.hidden[0].places.push(Placed {
+            at: Millis(450),
+            area: area(200.0, 90.0, 40.0, 50.0),
+        });
         let mut drawn = finished(&mut overlay, &what, 0).colors();
         let mut next = overlay.next_change(&what, Millis(0));
         let mut is_moving = true;
@@ -636,10 +641,8 @@ fn speed() {
             ("the same and a big camera", Some(&camera), CameraSize::Big),
         ] {
             let mut what = with_camera(Corner::TopRight, size, CameraForm::Round);
-            what.hidden = vec![
-                hidden(10.0, 10.0, 600.0, 300.0),
-                hidden(900.0, 500.0, 400.0, 90.0),
-            ];
+            what.hide(area(10.0, 10.0, 600.0, 300.0), ALL_THE_TIME);
+            what.hide(area(900.0, 500.0, 400.0, 90.0), ALL_THE_TIME);
             let (usual, longest) = middle(&mut || {
                 let mut canvas = Canvas::new(width, height, &mut pixels).unwrap();
                 let still = still.and_then(|it| Still::new(1_280, 720, it));

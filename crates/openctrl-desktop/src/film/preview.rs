@@ -4,7 +4,7 @@
 use super::Trouble;
 use super::finished::{finish, has_camera, overlay};
 use crate::video::{Picture, Show};
-use openctrl_core::film::{Changes, Millis, Part, Recorded, Recording, Track};
+use openctrl_core::film::{Changes, Millis, Part, Recorded, Recording, Speed, Track};
 use openctrl_picture::film::Overlay;
 use std::ops::Range;
 use std::time::Duration;
@@ -208,7 +208,7 @@ impl Preview {
         self.show.set_speed(speed);
         match self.show.speed() == speed {
             true => Ok(()),
-            false => Err(Trouble::Failed(NO_SPEED.into())),
+            false => Err(Trouble::Failed(Speed::BEYOND.into())),
         }
     }
 
@@ -308,8 +308,6 @@ impl Preview {
     }
 }
 
-const NO_SPEED: &str = "The video can play from a quarter of its speed to four times as fast";
-
 #[cfg(test)]
 mod tests {
     use super::super::sample::{CAMERA, RATE, SIZE, Sample};
@@ -319,7 +317,7 @@ mod tests {
     use crate::video::Reader;
     use crate::video::tests::{Folder, number, numbered, time_of};
     use openctrl_core::editor::{Area, Corner};
-    use openctrl_core::film::{CameraSize, Format, Hidden, Size, Tracks};
+    use openctrl_core::film::{CameraSize, Format, Size, Tracks};
     use std::time::Instant;
     use std::{fs, thread};
 
@@ -422,7 +420,13 @@ mod tests {
         preview.go_to(Millis(2_010));
         preview.set_speed(0.5).unwrap();
         assert_eq!(shown(&mut preview), 60);
-        assert!(preview.set_speed(50.0).is_err());
+        for speed in [*Speed::PLAYED.start(), *Speed::PLAYED.end()] {
+            preview.set_speed(speed).unwrap();
+        }
+        for speed in [0.0, 0.249, 4.01, 50.0, f32::NAN] {
+            assert!(preview.set_speed(speed).is_err(), "{speed}");
+        }
+        preview.set_speed(0.5).unwrap();
         assert_eq!(preview.time(), Millis(2_010));
         preview.play();
         preview.set_speed(2.0).unwrap();
@@ -504,15 +508,15 @@ mod tests {
         let mut changes = cut(&recording, &[]);
         (changes.camera.size, changes.camera.corner) = (CameraSize::Big, Corner::BottomRight);
         // All of the camera, for a second
-        changes.hidden.push(Hidden {
-            area: Area {
+        changes.hide(
+            Area {
                 x: 160.0,
                 y: 120.0,
                 width: 160.0,
                 height: 120.0,
             },
-            during: Part::between(Millis(1_000), Millis(2_000)),
-        });
+            Part::between(Millis(1_000), Millis(2_000)),
+        );
         let mut preview = Preview::open_silently(&recording, &changes).unwrap();
         let mut near = |camera: u64, screen: u32| {
             let size = CAMERA;

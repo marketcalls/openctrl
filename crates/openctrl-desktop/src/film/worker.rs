@@ -585,9 +585,9 @@ impl Worker {
     fn update(&mut self) {
         let now = self.shared.lock();
         let recorded = &mut self.files.recording.recorded;
-        recorded.pauses = now.course.pauses();
-        recorded.own_commands = now.course.own_commands().to_vec();
-        recorded.marks = now.course.marks().to_vec();
+        recorded.pauses = now.course.pauses().into();
+        recorded.own_commands = now.course.own_commands().to_vec().into();
+        recorded.marks = now.course.marks().to_vec().into();
     }
 
     /// Completes the files. Whatever fails now, what was written stays.

@@ -1,5 +1,6 @@
 use super::ask::EXAMPLES;
 use super::*;
+use crate::film::{Changes, CutState, Part};
 
 #[test]
 fn every_example_for_the_ai_is_understood() {
@@ -42,4 +43,36 @@ fn the_answer_of_an_ai_counts_only_as_a_whole() {
     ] {
         assert!(answer(text, &seen()).is_err(), "{text}");
     }
+    let why = |text: &str| answer(text, &seen()).unwrap_err();
+    let strange = why("cut out from 0:12 to 0:18\n- make it \"sparkle\"");
+    assert!(
+        strange.contains("\u{201c}make it 'sparkle'\u{201d}"),
+        "{strange}"
+    );
+    let save = why("save it");
+    assert!(
+        save.contains("save it") && save.contains("Only you"),
+        "{save}"
+    );
+}
+
+#[test]
+fn an_ai_knows_the_numbers_of_the_cuts() {
+    let mut changes = Changes::default();
+    for (from, to) in [(40, 45), (12, 18)] {
+        changes.cut_out(Part::between(
+            Millis::of_seconds(from),
+            Millis::of_seconds(to),
+        ));
+    }
+    changes.set_cut(1, CutState::Back);
+    let seen = Seen {
+        cuts: changes.cuts.to_vec(),
+        ..seen()
+    };
+    let text = request("bring back the one in the middle", &seen);
+    assert!(
+        text.contains("\n1. 0:12 to 0:18\n2. 0:40 to 0:45, brought back\n"),
+        "{text}"
+    );
 }

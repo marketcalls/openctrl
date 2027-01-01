@@ -9,7 +9,21 @@ use std::time::Duration;
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Cuts {
     /// In the order of the file, and never empty ones.
-    kept: Vec<Range<u64>>,
+    kept: Vec<Span>,
+}
+
+/// A part of the file that is in the finished video, in samples of one channel: from this one, up to the other without it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Span {
+    pub from: u64,
+    pub to: u64,
+}
+
+impl Span {
+    /// How many samples it has in the finished video.
+    pub fn length(&self) -> u64 {
+        self.to - self.from
+    }
 }
 
 impl Cuts {
@@ -26,20 +40,15 @@ impl Cuts {
         let mut from = 0;
         for part in parts {
             if part.start > from {
-                kept.push(from..part.start);
+                let to = part.start;
+                kept.push(Span { from, to });
             }
             from = from.max(part.end);
         }
         if from < length {
-            kept.push(from..length);
+            kept.push(Span { from, to: length });
         }
         Cuts { kept }
-    }
-
-    /// What is left, in the times of the file.
-    pub fn kept(&self) -> Vec<Range<Duration>> {
-        let kept = self.kept.iter();
-        kept.map(|part| time(part.start)..time(part.end)).collect()
     }
 
     /// How long the video is without the parts that are cut out.
@@ -50,7 +59,7 @@ impl Cuts {
     /// Where something in the file is, if one watches it. Inside of a cut, it is where the cut is.
     pub fn seen_at(&self, in_file: Duration) -> Duration {
         let in_file = frames(in_file);
-        let before = |part: &Range<u64>| in_file.clamp(part.start, part.end) - part.start;
+        let before = |part: &Span| in_file.clamp(part.from, part.to) - part.from;
         time(self.kept.iter().map(before).sum())
     }
 
@@ -59,17 +68,17 @@ impl Cuts {
         let (part, place) = self.find(frames(seen));
         match self.kept.get(part) {
             Some(_) => time(place),
-            None => time(self.kept.last().map_or(0, |part| part.end)),
+            None => time(self.kept.last().map_or(0, |part| part.to)),
         }
     }
 
     /// The same in samples of one channel.
     pub fn frames(&self) -> u64 {
-        self.kept.iter().map(|part| part.end - part.start).sum()
+        self.kept.iter().map(Span::length).sum()
     }
 
-    /// What is left, in samples of the file.
-    pub fn parts(&self) -> &[Range<u64>] {
+    /// What is left, in the order of the finished video.
+    pub fn parts(&self) -> &[Span] {
         &self.kept
     }
 
@@ -77,11 +86,10 @@ impl Cuts {
     pub fn find(&self, seen: u64) -> (usize, u64) {
         let mut left = seen;
         for (index, part) in self.kept.iter().enumerate() {
-            let length = part.end - part.start;
-            if left < length {
-                return (index, part.start + left);
+            if left < part.length() {
+                return (index, part.from + left);
             }
-            left -= length;
+            left -= part.length();
         }
         (self.kept.len(), 0)
     }
@@ -99,8 +107,8 @@ mod tests {
     }
 
     fn kept(cuts: &Cuts) -> Vec<(u64, u64)> {
-        let seconds = |part: &Range<Duration>| (part.start.as_secs(), part.end.as_secs());
-        cuts.kept().iter().map(seconds).collect()
+        let seconds = |part: &Span| (time(part.from).as_secs(), time(part.to).as_secs());
+        cuts.parts().iter().map(seconds).collect()
     }
 
     #[test]

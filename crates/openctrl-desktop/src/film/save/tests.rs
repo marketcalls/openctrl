@@ -4,14 +4,14 @@
 
 use super::super::page::Page;
 use super::super::sample::{COMPUTER, RATE, SIZE, Sample, VOICE};
-use super::super::{Preview, picture_at};
+use super::super::{Preview, Strip, picture_at};
 use super::*;
 use crate::video::tests::{Folder, number, strength, time_of};
 use crate::video::{self, Picture, Reader};
 use openctrl_core::editor::Area;
 use openctrl_core::film::{
-    Button, CameraForm, CameraSize, Event, Hidden, Loudness, Millis, Part, Pointed, Shape, Tracks,
-    TrailFile, frames,
+    Button, CameraForm, CameraSize, Event, Loudness, Millis, Part, Pointed, Shape, Tracks,
+    TrailFile, Unclear, frames,
 };
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -128,8 +128,8 @@ fn what_was_cut_out_is_not_in_the_file_and_everything_else_is() {
     let parts = cuts.parts().iter();
     let wanted: u32 = parts
         .map(|part| {
-            let first = (part.start * u64::from(RATE)) / 48_000;
-            (part.end * u64::from(RATE)).div_ceil(48_000) as u32 - first as u32
+            let first = (part.from * u64::from(RATE)) / 48_000;
+            (part.to * u64::from(RATE)).div_ceil(48_000) as u32 - first as u32
         })
         .sum();
     assert_eq!(pictures.len() as u32, wanted);
@@ -286,15 +286,15 @@ fn what_is_hidden_is_black_exactly_for_its_time() {
         return;
     };
     let mut changes = cut(&recording, &[(500, 700)]);
-    changes.hidden.push(Hidden {
-        area: Area {
+    changes.hide(
+        Area {
             x: 200.0,
             y: 150.0,
             width: 50.0,
             height: 50.0,
         },
-        during: Part::between(Millis(1_010), Millis(1_250)),
-    });
+        Part::between(Millis(1_010), Millis(1_250)),
+    );
     let saved = saved(job(&recording, &changes, &folder));
     let reader = Reader::open(&saved.file).unwrap();
     for (at, is_hidden) in [(805, false), (812, true), (1_045, true), (1_055, false)] {
@@ -302,6 +302,52 @@ fn what_is_hidden_is_black_exactly_for_its_time() {
         let pixel = picture.pixels[(175 * 320 + 225) * 4 + 1];
         assert_eq!(pixel < 30, is_hidden, "{at} is {pixel}");
     }
+}
+
+/// A newer openctrl may have hidden something in a way that nobody here knows. The video can be watched, and nothing is made of it.
+#[test]
+fn what_may_hide_something_unknown_is_opened_and_not_saved() {
+    let folder = Folder::new();
+    let sample = Sample {
+        seconds: 1,
+        ..Sample::default()
+    };
+    let Some(recording) = sample.record(&folder) else {
+        return;
+    };
+    let mut changes = cut(&recording, &[]);
+    changes.unknown.insert("silent".into(), 7.into());
+    recording.keep_changes(&changes).unwrap();
+    let changes = recording.changes().unwrap();
+    let before = files(&folder);
+    for format in [Format::Mp4, Format::Gif] {
+        let job = Job {
+            format,
+            ..job(&recording, &changes, &folder)
+        };
+        let why = about_how_large(&job).unwrap_err();
+        assert_eq!(why, Trouble::Unclear(Unclear));
+        let why = wait(&Saving::start(job).unwrap()).unwrap_err();
+        assert!(why.to_string().contains("newer openctrl"), "{why}");
+    }
+    assert_eq!(files(&folder), before);
+    let why = picture_at(&recording, &changes, Millis(500)).unwrap_err();
+    assert_eq!(why, Trouble::Unclear(Unclear));
+    let strip = Strip::start(&recording).unwrap();
+    let since = Instant::now();
+    let small = loop {
+        if let Some(picture) = strip.picture(0, &changes) {
+            break picture;
+        }
+        assert!(since.elapsed() < LIMIT);
+        thread::sleep(Duration::from_millis(5));
+    };
+    let mut pixels = small.pixels.as_chunks::<4>().0.iter();
+    assert!(pixels.all(|it| it[..3] == [0; 3]));
+    strip.close();
+    let mut preview = Preview::open_silently(&recording, &changes).unwrap();
+    let whole = in_window(&mut preview, Millis(500));
+    assert_eq!((whole.width, whole.height), SIZE);
 }
 
 #[test]
@@ -494,15 +540,15 @@ fn with_everything(folder: &Folder) -> Option<(Recording, Changes)> {
     changes.camera.size = CameraSize::Big;
     changes.camera.form = CameraForm::Box;
     // Over the pointer and over a part of the camera
-    changes.hidden.push(Hidden {
-        area: Area {
+    changes.hide(
+        Area {
             x: 178.0,
             y: 98.0,
             width: 76.0,
             height: 92.0,
         },
-        during: Part::between(Millis(3_200), Millis(4_700)),
-    });
+        Part::between(Millis(3_200), Millis(4_700)),
+    );
     Some((recording, changes))
 }
 

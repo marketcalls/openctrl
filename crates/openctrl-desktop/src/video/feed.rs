@@ -85,27 +85,27 @@ impl<F: Film> Feed<F> {
 
     /// The next short piece, without length at the end.
     pub fn next(&mut self, film: &F) -> Result<Block, Trouble> {
-        let Some(part) = self.cuts.parts().get(self.part).cloned() else {
+        let Some(part) = self.cuts.parts().get(self.part).copied() else {
             return Ok(Block::default());
         };
-        let length = BLOCK.min(part.end - self.place);
+        let length = BLOCK.min(part.to - self.place);
         let mut tracks = Vec::new();
         for voice in &mut self.voices {
             tracks.push(voice.read(self.place, length)?);
         }
-        if part.start > 0 && self.place < part.start + FADE {
-            let since = self.place - part.start;
+        if part.from > 0 && self.place < part.from + FADE {
+            let since = self.place - part.from;
             fade(&mut tracks, |index| since + index);
         }
-        if self.place + length + FADE > part.end {
-            let left = part.end - self.place;
+        if self.place + length + FADE > part.to {
+            let left = part.to - self.place;
             fade(&mut tracks, |index| left - index - 1);
         }
         self.place += length;
-        if self.place >= part.end {
+        if self.place >= part.to {
             self.part += 1;
             if let Some(next) = self.cuts.parts().get(self.part) {
-                self.place = next.start;
+                self.place = next.from;
                 self.open(film)?;
             }
         }
@@ -194,16 +194,16 @@ impl<F: Film> Reel<F> {
 
     /// Nothing at the end.
     pub fn next(&mut self, film: &F) -> Result<Option<(Duration, Picture)>, Trouble> {
-        while let Some(part) = self.cuts.parts().get(self.part).cloned() {
+        while let Some(part) = self.cuts.parts().get(self.part).copied() {
             let pictures = match &mut self.pictures {
                 Some(pictures) => pictures,
                 empty => empty.insert(film.pictures_from(time(self.place))?),
             };
             let picture = pictures.next().transpose()?;
-            let picture = picture.filter(|it| frames(it.time) < part.end);
+            let picture = picture.filter(|it| frames(it.time) < part.to);
             let Some(picture) = picture else {
                 self.part += 1;
-                self.place = self.cuts.parts().get(self.part).map_or(0, |it| it.start);
+                self.place = self.cuts.parts().get(self.part).map_or(0, |it| it.from);
                 self.pictures = None;
                 continue;
             };

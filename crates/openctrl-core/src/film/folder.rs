@@ -13,8 +13,11 @@
 //! All times in all of them are times of the recording, so they fit together without counting. `recording.json` is there before the
 //! first picture, and is replaced as a whole each time. The others only grow. So a crash at any moment leaves something that can be
 //! opened, and the first one who opens it writes down how long it is.
+//!
+//! Both text files have a number of their form, and what a newer openctrl added to them is kept, see `unknown.rs`.
 
 use super::listed::SMALL;
+use super::unknown::{List, left_over, put_back};
 use super::{Changes, End, Kind, Millis, Part, Pause, Track, TrailFile, With};
 use crate::private_file::{make_folder, remove_folder, replace};
 use serde::de::DeserializeOwned;
@@ -29,8 +32,6 @@ const CAMERA: &str = "camera.mp4";
 const POINTER: &str = "pointer.trail";
 const STRIP: &str = "strip.bin";
 const CHANGES: &str = "changes.json";
-/// Of both text files. Goes up when an older openctrl would read one of them wrongly. What is only new does not count.
-pub(super) const VERSION: u32 = 1;
 /// In bytes. No text file here is that large.
 const LARGEST: u64 = 8 << 20;
 /// Two recordings never begin in the same second. If a folder is there anyway, the next one gets a number.
@@ -40,7 +41,6 @@ const MOST_IN_A_SECOND: usize = 100;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Recorded {
-    pub version: u32,
     pub kind: Kind,
     /// Of the window that was recorded. Empty if it was more than one.
     pub app: String,
@@ -55,15 +55,15 @@ pub struct Recorded {
     pub tracks: Tracks,
     /// 0 as long as nobody knows it.
     pub length: Millis,
-    pub pauses: Vec<Pause>,
+    pub pauses: List<Pause>,
     /// The sentences to openctrl itself. They are cut out when the recording is opened for the first time.
-    pub own_commands: Vec<Part>,
+    pub own_commands: List<Part>,
     /// Places that the person marked while it recorded.
-    pub marks: Vec<Millis>,
+    pub marks: List<Millis>,
     /// Nothing if it was never ended, because openctrl or the computer ended first.
     pub end: Option<End>,
-    /// What a newer version wrote.
-    #[serde(flatten)]
+    /// What a newer version wrote, each with its whole way, such as "tracks.smell".
+    #[serde(skip)]
     pub unknown: Map<String, Value>,
 }
 
@@ -107,7 +107,6 @@ impl Tracks {
 impl Default for Recorded {
     fn default() -> Recorded {
         Recorded {
-            version: VERSION,
             kind: Kind::default(),
             app: String::new(),
             title: String::new(),
@@ -117,9 +116,9 @@ impl Default for Recorded {
             scale: 1.0,
             tracks: Tracks::default(),
             length: Millis(0),
-            pauses: Vec::new(),
-            own_commands: Vec::new(),
-            marks: Vec::new(),
+            pauses: List::default(),
+            own_commands: List::default(),
+            marks: List::default(),
             end: None,
             unknown: Map::new(),
         }
@@ -299,6 +298,32 @@ fn remove(file: &Path) -> io::Result<()> {
     }
 }
 
+/// One of the two text files.
+pub(super) trait TextFile: Serialize + DeserializeOwned {
+    /// Goes up when an older openctrl would read the file wrongly. What is only new does not count.
+    const VERSION: u32;
+
+    /// What stood in the file and is not known here.
+    fn unknown(&self) -> &Map<String, Value>;
+
+    fn keep_unknown(&mut self, unknown: Map<String, Value>);
+
+    /// Right after it was read.
+    fn put_right(&mut self) {}
+}
+
+impl TextFile for Recorded {
+    const VERSION: u32 = 1;
+
+    fn unknown(&self) -> &Map<String, Value> {
+        &self.unknown
+    }
+
+    fn keep_unknown(&mut self, unknown: Map<String, Value>) {
+        self.unknown = unknown;
+    }
+}
+
 enum Unread {
     /// What is in it may have no name here yet, so nobody may take it for damaged and write over it.
     Newer,
@@ -306,20 +331,37 @@ enum Unread {
     Damaged,
 }
 
-fn read<T: DeserializeOwned>(file: &Path) -> Result<T, Unread> {
+const VERSION: &str = "version";
+
+fn read<T: TextFile>(file: &Path) -> Result<T, Unread> {
     let is_usual = fs::metadata(file).is_ok_and(|it| it.len() <= LARGEST);
     let bytes = is_usual.then(|| fs::read(file).ok()).flatten();
     let all: Option<Value> = bytes.and_then(|it| serde_json::from_slice(&it).ok());
-    let all = all.ok_or(Unread::Damaged)?;
-    let version = all.get("version").and_then(Value::as_u64);
-    if version.is_some_and(|it| it > VERSION.into()) {
+    let Some(Value::Object(mut all)) = all else {
+        return Err(Unread::Damaged);
+    };
+    let version = all.remove(VERSION).map_or(Some(0), |it| it.as_u64());
+    if version.is_none_or(|it| it > T::VERSION.into()) {
         return Err(Unread::Newer);
     }
-    serde_json::from_value(all).map_err(|_| Unread::Damaged)
+    // The file is always replaced as a whole. So if it can be read and something in it means nothing here, nothing is damaged.
+    let all = Value::Object(all);
+    let mut what = T::deserialize(&all).map_err(|_| Unread::Newer)?;
+    if let (Value::Object(all), Ok(Value::Object(known))) = (&all, serde_json::to_value(&what)) {
+        what.keep_unknown(left_over(all, &known));
+    }
+    what.put_right();
+    Ok(what)
 }
 
-fn write(file: &Path, what: &impl Serialize) -> io::Result<()> {
-    let text = serde_json::to_vec_pretty(what).map_err(io::Error::other)?;
+fn write<T: TextFile>(file: &Path, what: &T) -> io::Result<()> {
+    let mut all = Map::new();
+    all.insert(VERSION.into(), T::VERSION.into());
+    if let Value::Object(known) = serde_json::to_value(what).map_err(io::Error::other)? {
+        all.extend(known);
+    }
+    put_back(&mut all, what.unknown());
+    let text = serde_json::to_vec_pretty(&all).map_err(io::Error::other)?;
     replace(file, &text)
 }
 
@@ -327,7 +369,7 @@ fn write(file: &Path, what: &impl Serialize) -> io::Result<()> {
 pub(super) mod tests {
     use super::*;
     use crate::editor::Area;
-    use crate::film::Hidden;
+    use serde_json::json;
     use std::sync::atomic::{AtomicU32, Ordering};
 
     /// A folder that vanishes again.
@@ -364,7 +406,7 @@ pub(super) mod tests {
                 pointer: true,
                 ..Tracks::default()
             },
-            own_commands: vec![Part::between(Millis(4), Millis(9))],
+            own_commands: vec![Part::between(Millis(4), Millis(9))].into(),
             ..Recorded::default()
         }
     }
@@ -383,7 +425,8 @@ pub(super) mod tests {
         recording.recorded.pauses = vec![Pause {
             at: Millis(7),
             length: Millis(900),
-        }];
+        }]
+        .into();
         recording.write().unwrap();
         assert_eq!(Recording::open(recording.folder()).unwrap(), recording);
         let second = Recording::create(&place.0.join("new"), recorded()).unwrap();
@@ -412,12 +455,77 @@ pub(super) mod tests {
         assert_eq!(open().unwrap().recorded.end, None);
         fs::write(place.0.join(RECORDED), "{ \"version\": 2 }").unwrap();
         assert_eq!(open(), Err(NotOpened::Newer));
-        let newer = "{ \"version\": 1, \"width\": 8, \"smell\": \"of rain\" }";
-        fs::write(place.0.join(RECORDED), newer).unwrap();
-        let recording = open().unwrap();
-        recording.write().unwrap();
-        assert_eq!(recording.recorded.width, 8);
-        assert_eq!(open().unwrap().recorded.unknown["smell"], "of rain");
+        // A time that nobody here understands is no reason to take the whole file for lost.
+        for text in ["{ \"version\": \"b\" }", "{ \"length\": \"two songs\" }"] {
+            fs::write(place.0.join(RECORDED), text).unwrap();
+            assert_eq!(open(), Err(NotOpened::Newer), "{text}");
+        }
+    }
+
+    /// An older openctrl writes the file again and again, and a newer one finds everything that it put there.
+    #[test]
+    fn what_a_newer_openctrl_wrote_is_kept_as_it_is() {
+        let place = Place::new();
+        let newer = json!({
+            "version": 1,
+            "width": 8,
+            "smell": "of rain",
+            "tracks": { "voice": true, "robot": { "channels": 6 } },
+            "marks": [3, { "at": 5, "name": "the price" }, 7],
+            "pauses": [{ "at": 2, "length": 1, "why": "a call" }],
+        });
+        fs::write(place.0.join(RECORDED), newer.to_string()).unwrap();
+        for _ in 0..2 {
+            let recording = Recording::open(&place.0).unwrap();
+            assert_eq!(recording.recorded.width, 8);
+            assert_eq!(*recording.recorded.marks, [Millis(3), Millis(7)]);
+            assert!(recording.recorded.tracks.voice);
+            recording.write().unwrap();
+        }
+        let text = fs::read(place.0.join(RECORDED)).unwrap();
+        let text: Value = serde_json::from_slice(&text).unwrap();
+        for name in ["version", "smell", "pauses"] {
+            assert_eq!(text[name], newer[name]);
+        }
+        assert_eq!(text["tracks"]["robot"], newer["tracks"]["robot"]);
+        assert_eq!(
+            text["marks"],
+            json!([3, 7, { "at": 5, "name": "the price" }])
+        );
+
+        let recording = Recording::open(&place.0).unwrap();
+        let newer = json!({
+            "version": 1,
+            "start": 2,
+            "cuts": [
+                { "id": 1, "part": { "from": 5, "to": 9 }, "state": "out", "by": "a robot", "kind": "pause", "why": "silence" },
+                { "id": 2, "part": { "from": 1, "to": 2 }, "state": "only its sound", "by": "ai", "kind": "said" },
+            ],
+            "camera": { "is_on": false, "turned": 90 },
+            "hidden": [{ "id": 3, "during": { "from": 1, "to": 2 }, "follows": "Price", "places": [] }, { "id": 4 }],
+            "next_id": 5,
+            "words": { "1:20": "twenty" },
+        });
+        fs::write(place.0.join(CHANGES), newer.to_string()).unwrap();
+        let mut changes = recording.changes().unwrap();
+        assert!(changes.understood(&recording.recorded).is_err());
+        changes.cut_out(Part::between(Millis(20), Millis(30)));
+        changes.camera.is_on = true;
+        recording.keep_changes(&changes).unwrap();
+        assert_eq!(recording.changes(), Ok(changes));
+        let text = fs::read(place.0.join(CHANGES)).unwrap();
+        let text: Value = serde_json::from_slice(&text).unwrap();
+        let names: Vec<&String> = text.as_object().unwrap().keys().collect();
+        assert_eq!(*names[0], "version", "whoever looks into it sees it first");
+        for name in ["version", "start", "hidden", "words"] {
+            assert_eq!(text[name], newer[name]);
+        }
+        assert_eq!(text["camera"]["turned"], 90);
+        assert_eq!(text["camera"]["is_on"], true);
+        assert_eq!(text["cuts"][0], newer["cuts"][0]);
+        assert_eq!(text["cuts"][1]["id"], 5);
+        assert_eq!(text["cuts"][2], newer["cuts"][1]);
+        assert_eq!(text["next_id"], 6);
     }
 
     /// Or an area that was hidden would be seen again without a word.
@@ -426,27 +534,28 @@ pub(super) mod tests {
         let place = Place::new();
         let recording = Recording::create(&place.0, recorded()).unwrap();
         let mut changes = recording.changes().unwrap();
-        assert_eq!(changes.own_commands, recorded().own_commands);
-        changes.hidden.push(Hidden {
-            area: Area {
-                x: 1.5,
-                y: 2.0,
-                width: 30.0,
-                height: 4.0,
-            },
-            during: Part::between(Millis(3), Millis(8)),
-        });
+        assert_eq!(changes.cuts[0].part, recorded().own_commands[0]);
+        let area = Area {
+            x: 1.5,
+            y: 2.0,
+            width: 30.0,
+            height: 4.0,
+        };
+        changes.hide(area, Part::between(Millis(3), Millis(8)));
         recording.keep_changes(&changes).unwrap();
         assert_eq!(recording.changes(), Ok(changes));
         let file = recording.folder().join(CHANGES);
-        for text in [
-            "",
-            "{ \"hidden\": [7] }",
-            "{ \"camera\": { \"corner\": \"Roof\" } }",
+        for (text, why) in [
+            ("", NotOpened::ChangesLost),
+            ("7", NotOpened::ChangesLost),
+            ("{ \"camera\": { \"corner\": \"Roof\" } }", NotOpened::Newer),
         ] {
             fs::write(&file, text).unwrap();
-            assert_eq!(recording.changes(), Err(NotOpened::ChangesLost), "{text}");
+            assert_eq!(recording.changes(), Err(why), "{text}");
         }
+        fs::write(&file, "{ \"hidden\": [7] }").unwrap();
+        let changes = recording.changes().unwrap();
+        assert!(changes.understood(&recording.recorded).is_err());
     }
 
     /// Small pictures, half of a file that a crash left, and what the system puts beside them: each could show what was recorded.
@@ -538,7 +647,7 @@ pub(super) mod tests {
         let place = Place::new();
         let mut recording = Recording::create(&place.0, recorded()).unwrap();
         recording.recorded.end = Some(End::Stopped);
-        recording.recorded.marks = vec![Millis(3)];
+        recording.recorded.marks = vec![Millis(3)].into();
         recording.write().unwrap();
         let changes = Changes::first(&recording.recorded);
         recording.keep_changes(&changes).unwrap();

@@ -297,6 +297,7 @@ pub(super) const WORDS: Words = &[
             "kadaisi",
         ],
     ),
+    ("number", &["नंबर", "नम्बर", "நம்பர்", "எண்", "nambar"]),
     (
         "first",
         &[

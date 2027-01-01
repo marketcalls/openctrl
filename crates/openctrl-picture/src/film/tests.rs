@@ -4,8 +4,8 @@ use super::*;
 use crate::{Thing, ThingKind};
 use openctrl_core::editor::{Amount, Area, At, Corner, Side, Spot};
 use openctrl_core::film::{
-    Back, CameraForm, CameraSize, Changes, Event, Grow, Hidden, Millis, Moment, Order, Part,
-    Pointed, Recorded, Speed, Stretch, Track, Tracks, Trail, Use,
+    Back, By, CameraForm, CameraSize, Changes, CutKind, Event, Grow, Millis, Moment, Order, Part,
+    Pointed, Recorded, Said, Speed, Stretch, Track, Tracks, Trail, Use, understand,
 };
 use std::sync::Arc;
 
@@ -25,8 +25,8 @@ fn recorded() -> Recorded {
             pointer: true,
             ..Tracks::default()
         },
-        own_commands: vec![part(46, 48)],
-        marks: vec![SECOND(30)],
+        own_commands: vec![part(46, 48)].into(),
+        marks: vec![SECOND(30)].into(),
         ..Recorded::default()
     }
 }
@@ -112,15 +112,122 @@ fn bringing_back_a_cut_brings_back_nothing_else() {
     }
 }
 
-/// Nobody remembers the order of the cuts then, but if there is only one, it is that one.
+/// The ids tell what came last, and what was cut off comes after that.
 #[test]
-fn the_only_cut_of_a_video_that_is_opened_again_comes_back() {
+fn bring_it_back_works_in_a_video_that_is_opened_again() {
     let mut first = cutter();
-    first.carry_out(&Order::CutOut(from_to(10, 20)), SECOND(0));
+    for order in [
+        Order::CutOut(from_to(20, 30)),
+        Order::TrimStart(Moment::At(SECOND(5))),
+        Order::CutOut(from_to(10, 12)),
+    ] {
+        first.carry_out(&order, SECOND(0));
+    }
     let mut again = Cutter::new(Arc::new(recorded()), first.changes().clone());
     let last = Order::BringBack(Back::Last);
-    assert!(is_changed(&again.carry_out(&last, SECOND(0))));
-    assert_eq!(again.length(), SECOND(46), "without \u{201c}stop\u{201d}");
+    for (length, words) in [(31, "0:10 to 0:12 is back"), (41, "0:20 to 0:30"), (46, "")] {
+        let done = again.carry_out(&last, SECOND(0));
+        assert!(
+            matches!(&done, Done::Changed(said) if said.contains(words)),
+            "{done:?}"
+        );
+        assert_eq!(again.length(), SECOND(length));
+    }
+    let done = again.carry_out(&last, SECOND(0));
+    assert!(
+        matches!(done, Done::Not(_)),
+        "\u{201c}stop\u{201d} stays out"
+    );
+}
+
+/// From left to right among all cuts, also those that are back, and the sentences to openctrl. So is the list for the window.
+#[test]
+fn a_cut_comes_back_by_its_number() {
+    let mut cutter = cutter();
+    let back = |number| Order::BringBack(Back::Number(number));
+    let done = Cutter::new(Arc::default(), Changes::default()).carry_out(&back(1), SECOND(0));
+    assert_eq!(done, Done::Not("Nothing is cut out of this video.".into()));
+    for (from, to) in [(30, 35), (10, 20), (15, 25)] {
+        cutter.carry_out(&Order::CutOut(from_to(from, to)), SECOND(0));
+    }
+    let numbers = |cutter: &Cutter| -> Vec<(u64, bool)> {
+        let cuts = cutter.changes().cuts.iter();
+        cuts.map(|it| (it.part.from.0 / 1_000, it.is_out()))
+            .collect()
+    };
+    let all = [(10, true), (15, true), (30, true), (46, true)];
+    assert_eq!(numbers(&cutter), all);
+    assert_eq!(cutter.length(), SECOND(26));
+
+    let done = cutter.carry_out(&back(3), SECOND(0));
+    let words = "Number 3 is back. It is 0:31 long now.";
+    assert_eq!(done, Done::Changed(words.into()));
+    // The numbers of the others stay.
+    let done = cutter.carry_out(&back(2), SECOND(0));
+    let words = "Number 2 is back. But number 1 still takes out some of it. It is 0:36 long now.";
+    assert_eq!(done, Done::Changed(words.into()));
+    let all = [(10, true), (15, false), (30, false), (46, true)];
+    assert_eq!(numbers(&cutter), all);
+    for (number, why) in [
+        (2, "Number 2 is back already."),
+        (5, "There are only the numbers 1 to 4."),
+        (0, "There are only the numbers 1 to 4."),
+    ] {
+        let done = cutter.carry_out(&back(number), SECOND(0));
+        assert_eq!(done, Done::Not(why.into()));
+    }
+    let Said::Orders(said) = understand("bring back number 4", &cutter.seen(SECOND(0), false))
+    else {
+        panic!("nobody understands it");
+    };
+    assert!(is_changed(&cutter.carry_out(&said[0], SECOND(0))));
+    assert_eq!(cutter.length(), SECOND(38), "also \u{201c}stop\u{201d}");
+    cutter.carry_out(&Order::Undo(1), SECOND(0));
+    assert_eq!(numbers(&cutter), all);
+}
+
+/// What somebody was told about one cut is never true for another one.
+#[test]
+fn an_id_is_never_given_again() {
+    let mut cutter = cutter();
+    let last = |cutter: &Cutter| cutter.changes().cuts.iter().map(|it| it.id).max().unwrap();
+    assert_eq!(last(&cutter), 1);
+    cutter.carry_out(&Order::CutOut(from_to(1, 2)), SECOND(0));
+    assert_eq!(last(&cutter), 2);
+    cutter.carry_out(&Order::Undo(1), SECOND(0));
+    assert!(cutter.is_kept(), "an id that was used up is no change");
+    cutter.carry_out(&Order::CutOut(from_to(1, 2)), SECOND(0));
+    assert_eq!(last(&cutter), 3);
+    cutter.carry_out(&Order::Original, SECOND(0));
+    cutter.carry_out(
+        &Order::Hide(At::Spot(Spot::Top), Stretch::Everything),
+        SECOND(0),
+    );
+    assert_eq!(cutter.changes().hidden[0].id, 4);
+    let again = Cutter::new(Arc::new(recorded()), cutter.changes().clone());
+    assert_eq!(again.changes().clone().new_id(), 5);
+}
+
+#[test]
+fn the_list_knows_who_cut() {
+    let mut cutter = cutter();
+    let order = [Order::CutOut(from_to(1, 2))];
+    cutter.carry_out_all(&order, SECOND(0), By::Ai).unwrap();
+    cutter.carry_out(&Order::CutOut(from_to(4, 5)), SECOND(0));
+    let by: Vec<(&By, &CutKind)> = cutter
+        .changes()
+        .cuts
+        .iter()
+        .map(|it| (&it.by, &it.kind))
+        .collect();
+    assert_eq!(
+        by,
+        [
+            (&By::Ai, &CutKind::Said),
+            (&By::Person, &CutKind::Said),
+            (&By::Openctrl, &CutKind::OwnCommand)
+        ]
+    );
 }
 
 #[test]
@@ -168,9 +275,9 @@ fn what_makes_no_sense_changes_nothing_and_says_why() {
     }
 }
 
-/// A video is never saved if hiding something in it failed.
+/// A video is never saved if hiding something in it failed, and never half cut.
 #[test]
-fn a_sentence_is_one_step_and_ends_where_it_fails() {
+fn a_sentence_is_one_step_and_counts_only_as_a_whole() {
     let mut cutter = cutter();
     let save = Order::Use(Use::Save(Default::default(), Default::default()));
     let orders = [
@@ -179,9 +286,40 @@ fn a_sentence_is_one_step_and_ends_where_it_fails() {
         Order::Hide(At::Free, Stretch::Everything),
         save.clone(),
     ];
-    let done = cutter.carry_out_all(&orders, SECOND(0));
-    assert_eq!(done.len(), 3);
-    assert!(matches!(done[2], Done::Not(_)));
+    cutter.carry_out(&Order::CutOut(from_to(30, 31)), SECOND(0));
+    cutter.carry_out(&Order::CutOut(from_to(40, 41)), SECOND(0));
+    cutter.carry_out(&Order::Undo(1), SECOND(0));
+    let before = cutter.changes().clone();
+    let why = cutter.carry_out_all(&orders, SECOND(0), By::Person);
+    let why = why.unwrap_err();
+    assert_eq!(why.index, 2);
+    let words = why.to_string();
+    assert!(words.contains("\u{201c}hide this area\u{201d}"), "{words}");
+    assert!(words.contains("Draw the area"), "{words}");
+    assert_eq!(cutter.changes(), &before);
+    assert!(cutter.can_undo() && cutter.can_redo());
+    // What was chosen, how fast it plays and what was taken back within the list is as before, too.
+    let orders = [
+        Order::Undo(1),
+        Order::Choose(Moment::At(SECOND(1)), Moment::At(SECOND(2))),
+        Order::Speed(Speed::Times(2.0)),
+        Order::CutOut(from_to(3, 300)),
+    ];
+    let why = cutter.carry_out_all(&orders, SECOND(0), By::Ai);
+    assert!(why.unwrap_err().to_string().contains("0:03 to 5:00"));
+    assert_eq!((cutter.changes(), cutter.chosen()), (&before, None));
+    let faster = cutter.carry_out(&Order::Speed(Speed::Faster), SECOND(0));
+    assert_eq!(faster, Done::Watch(Watch::Speed(1.25)));
+    cutter.carry_out(&Order::Redo(1), SECOND(0));
+    assert_eq!(cutter.length(), SECOND(44));
+
+    cutter.carry_out(&Order::Undo(9), SECOND(0));
+    let orders = [
+        Order::CutOut(from_to(1, 2)),
+        Order::Loudness(None, Amount::Steps(-3.0)),
+    ];
+    let done = cutter.carry_out_all(&orders, SECOND(0), By::Person);
+    assert_eq!(done.unwrap().len(), 2);
     assert_eq!(cutter.changes().voice.percent, 40);
     cutter.carry_out(&Order::Undo(1), SECOND(0));
     assert_eq!(cutter.changes(), &Changes::first(&recorded()));
@@ -191,10 +329,51 @@ fn a_sentence_is_one_step_and_ends_where_it_fails() {
     ));
 }
 
+/// "Go to 0:30 and cut off the end": the end from there, and not from where the person was before.
+#[test]
+fn after_going_to_a_place_here_is_that_place() {
+    let mut cutter = cutter();
+    let seen = cutter.seen(SECOND(40), false);
+    let Said::Orders(orders) = understand("go to 0:30 and cut off the end", &seen) else {
+        panic!("nobody understands it");
+    };
+    let done = cutter.carry_out_all(&orders, SECOND(40), By::Person);
+    assert_eq!(done.unwrap()[0], Done::Watch(Watch::GoTo(SECOND(30))));
+    assert_eq!(cutter.length(), SECOND(30));
+}
+
+/// A newer openctrl may have hidden something in a way that nobody here knows.
+#[test]
+fn a_video_that_nobody_here_understands_is_not_passed_on() {
+    let mut changes = Changes::first(&recorded());
+    changes.unknown.insert("silent".into(), 7.into());
+    let mut cutter = Cutter::new(Arc::new(recorded()), changes);
+    let save = Order::Use(Use::Save(Default::default(), Default::default()));
+    // "As it was recorded" does not make it understood either.
+    for order in [Order::CutOut(from_to(1, 2)), Order::Original] {
+        assert!(is_changed(&cutter.carry_out(&order, SECOND(0))));
+        for order in [
+            save.clone(),
+            Order::Use(Use::Copy),
+            Order::Use(Use::Insert),
+            Order::Picture(Moment::Here),
+        ] {
+            let done = cutter.carry_out(&order, SECOND(0));
+            assert!(
+                matches!(&done, Done::Not(why) if why.contains("newer openctrl") && why.ends_with('.')),
+                "{order:?} {done:?}"
+            );
+        }
+        assert_eq!(cutter.changes().unknown.len(), 1);
+    }
+    let close = cutter.carry_out(&Order::Use(Use::Close), SECOND(0));
+    assert_eq!(close, Done::ForTheApp(Use::Close));
+}
+
 #[test]
 fn the_marked_places_around_the_person_are_found() {
     let recorded = Recorded {
-        marks: vec![SECOND(10), SECOND(20), SECOND(30)],
+        marks: vec![SECOND(10), SECOND(20), SECOND(30)].into(),
         ..recorded()
     };
     let mut cutter = Cutter::new(Arc::new(recorded.clone()), Changes::first(&recorded));
@@ -221,8 +400,8 @@ fn watching_changes_nothing() {
         (Order::GoTo(Moment::By(-50_000)), Watch::GoTo(SECOND(0))),
         (Order::Listen(from_to(12, 18)), Watch::Listen(part(12, 18))),
         (Order::Speed(Speed::Faster), Watch::Speed(1.25)),
-        (Order::Speed(Speed::Times(99.0)), Watch::Speed(3.0)),
-        (Order::Speed(Speed::Slower), Watch::Speed(2.0)),
+        (Order::Speed(Speed::Times(1.1)), Watch::Speed(1.1)),
+        (Order::Speed(Speed::Slower), Watch::Speed(1.0)),
         (
             Order::Choose(Moment::Here, Moment::At(SECOND(18))),
             Watch::Chosen(part(18, 20)),
@@ -234,6 +413,35 @@ fn watching_changes_nothing() {
     assert!(!cutter.can_undo());
     cutter.carry_out(&Order::CutOut(Stretch::Chosen), here);
     assert_eq!(cutter.length(), SECOND(44));
+}
+
+/// Exactly those that the player can play, and each exactly as it was said.
+#[test]
+fn every_speed_that_can_be_played_can_be_said() {
+    let mut cutter = cutter();
+    let mut say = |text: &str| match understand(text, &cutter.seen(SECOND(0), true)) {
+        Said::Orders(orders) => cutter.carry_out(&orders[0], SECOND(0)),
+        other => panic!("{text}: {other:?}"),
+    };
+    for hundredths in 1..=500 {
+        let speed = hundredths as f32 / 100.0;
+        let done = say(&format!("{speed} times the speed"));
+        match Speed::PLAYED.contains(&speed) {
+            true => assert_eq!(done, Done::Watch(Watch::Speed(speed))),
+            false => assert_eq!(done, Done::Not(format!("{}.", Speed::BEYOND)), "{speed}"),
+        }
+    }
+    for (first, word, steps) in [("0.25", "faster", 8), ("4", "slower", 8)] {
+        say(&format!("{first} times the speed"));
+        for _ in 0..steps {
+            let done = say(word);
+            let Done::Watch(Watch::Speed(speed)) = done else {
+                panic!("{word}: {done:?}");
+            };
+            assert!(Speed::PLAYED.contains(&speed));
+        }
+        assert!(matches!(say(word), Done::Not(_)), "there is no more");
+    }
 }
 
 #[test]
@@ -273,13 +481,9 @@ fn the_camera_goes_into_corners_only() {
 }
 
 fn hiding(area: Area) -> Changes {
-    Changes {
-        hidden: vec![Hidden {
-            area,
-            during: part(10, 20),
-        }],
-        ..Changes::default()
-    }
+    let mut changes = Changes::default();
+    changes.hide(area, part(10, 20));
+    changes
 }
 
 /// Draws it on white, and gives back which pixels are still white.
@@ -355,8 +559,8 @@ fn hiding_by_voice_takes_a_ninth_of_the_picture() {
     let mut cutter = cutter();
     let order = Order::Hide(At::Spot(Spot::BottomRight), from_to(3, 4));
     assert!(is_changed(&cutter.carry_out(&order, SECOND(0))));
-    let hidden = cutter.changes().hidden[0];
-    assert_eq!((hidden.area.x.round(), hidden.area.y), (67.0, 40.0));
+    let hidden = cutter.changes().hidden[0].places[0].area;
+    assert_eq!((hidden.x.round(), hidden.y), (67.0, 40.0));
     let beside = At::Area(Area {
         x: 90.0,
         y: 50.0,
@@ -364,7 +568,7 @@ fn hiding_by_voice_takes_a_ninth_of_the_picture() {
         height: 90.0,
     });
     cutter.carry_out(&Order::Hide(beside, Stretch::Everything), SECOND(0));
-    let hidden = cutter.changes().hidden[1].area;
+    let hidden = cutter.changes().hidden[1].places[0].area;
     assert_eq!((hidden.width, hidden.height), (10.0, 10.0), "cut off");
     cutter.carry_out(&Order::ShowAgain(Some(1)), SECOND(0));
     assert_eq!(cutter.changes().hidden.len(), 1);
@@ -391,7 +595,8 @@ fn something_is_hidden_by_what_it_is_called() {
     let hide = |name: &str| Order::Hide(At::Named(name.into()), from_to(5, 9));
     let places = |cutter: &Cutter| -> Vec<(f32, f32)> {
         let all = cutter.changes().hidden.iter();
-        all.map(|it| (it.area.x.round(), it.area.y.round()))
+        all.map(|it| it.places[0].area)
+            .map(|it| (it.x.round(), it.y.round()))
             .collect()
     };
     let done = cutter.carry_out(&hide("Price"), SECOND(6));
@@ -404,8 +609,9 @@ fn something_is_hidden_by_what_it_is_called() {
     // Nobody is asked which one. Too much that is hidden can be seen and taken back.
     assert!(is_changed(&cutter.carry_out(&hide("price"), SECOND(6))));
     assert_eq!(places(&cutter), [(7.0, 7.0), (57.0, 17.0)]);
-    let hidden = cutter.changes().hidden[0];
-    assert_eq!((hidden.area.width, hidden.during), (26.0, part(5, 9)));
+    let hidden = &cutter.changes().hidden[0];
+    let width = hidden.places[0].area.width;
+    assert_eq!((width, hidden.during), (26.0, part(5, 9)));
     cutter.carry_out(&Order::Undo(1), SECOND(6));
     for at in [At::Private, At::Named("the mail address".into())] {
         cutter.carry_out(&Order::Hide(at, Stretch::Everything), SECOND(6));

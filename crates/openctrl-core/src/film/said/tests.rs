@@ -18,6 +18,7 @@ fn seen() -> Seen {
         is_chosen: false,
         marks: 2,
         hidden: 1,
+        cuts: Vec::new(),
     }
 }
 

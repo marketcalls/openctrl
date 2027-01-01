@@ -4,11 +4,11 @@
 //! It gets the words of the person and how long the video is, and never anything out of it: no picture, no sound, no name of an app.
 
 use super::{Seen, understand};
-use crate::editor::said::ask::{MOST_ORDERS, NOT_UNDERSTOOD, clean_wish, without_bullet};
-use crate::film::{Order, Said};
+use crate::editor::said::ask::{MOST_ORDERS, NOT_UNDERSTOOD, clean, clean_wish, without_bullet};
+use crate::film::{Cut, Order, Said};
 
 /// Each line is understood as it stands here. A test makes sure of that.
-pub(super) const EXAMPLES: [&str; 24] = [
+pub(super) const EXAMPLES: [&str; 25] = [
     "cut out from 0:12 to 0:18",
     "cut out the last ten seconds",
     "cut off everything before 0:05",
@@ -16,6 +16,7 @@ pub(super) const EXAMPLES: [&str; 24] = [
     "keep only from 0:30 to 0:45",
     "start at marker 2",
     "bring back from 0:12 to 0:18",
+    "bring back number 3",
     "my voice to 150 percent",
     "my voice a little louder",
     "the computer to 40 percent",
@@ -36,8 +37,11 @@ pub(super) const EXAMPLES: [&str; 24] = [
 ];
 
 const NOT_POSSIBLE: &str = "I cannot do that with the video. Say it in smaller steps, such as \u{201c}cut out from 0:12 to 0:18\u{201d}.";
-const ONLY_YOU: &str = "Only you decide what happens with the video and what can be seen again. Say \u{201c}save it\u{201d}, \
-    \u{201c}undo\u{201d} or \u{201c}show it again\u{201d} yourself.";
+const ONLY_YOU: &str =
+    "Only you decide what happens with the video and what can be seen again. Say that yourself.";
+const NO_ORDER: &str = "I cannot do that with a video.";
+/// An AI sees no more of the cuts than this.
+const MOST_CUTS: usize = 200;
 
 /// What an AI is asked. The words of the person must be masked already, like everything that leaves the computer.
 pub fn request(text: &str, seen: &Seen) -> String {
@@ -62,6 +66,9 @@ pub fn request(text: &str, seen: &Seen) -> String {
         "Places that they marked: {}. Hidden areas: {}.\n",
         seen.marks, seen.hidden
     ));
+    if !seen.cuts.is_empty() {
+        all.push_str(&cuts(&seen.cuts));
+    }
     if seen.is_chosen {
         all.push_str("They have chosen a part, which is called \"this part\".\n");
     }
@@ -69,7 +76,19 @@ pub fn request(text: &str, seen: &Seen) -> String {
     all
 }
 
-/// The orders in an answer. Nothing of it counts if one line is no order, because half of an explanation is none.
+/// "1. 0:12 to 0:18", and whether it was brought back.
+fn cuts(all: &[Cut]) -> String {
+    let mut text = String::from("What was cut out so far, by its number:\n");
+    for (place, cut) in all.iter().take(MOST_CUTS).enumerate() {
+        let back = if cut.is_out() { "" } else { ", brought back" };
+        let (from, to) = (cut.part.from, cut.part.to);
+        text.push_str(&format!("{}. {from} to {to}{back}\n", place + 1));
+    }
+    text
+}
+
+/// The orders in an answer. Nothing of it counts if one line is no order, because half of an explanation is none. Then the error names
+/// that line and the reason.
 pub fn answer(text: &str, seen: &Seen) -> Result<Vec<Order>, String> {
     let lines = text.lines().map(without_bullet);
     let lines: Vec<_> = lines.filter(|line| !line.is_empty()).collect();
@@ -82,11 +101,15 @@ pub fn answer(text: &str, seen: &Seen) -> Result<Vec<Order>, String> {
     }
     let mut all = Vec::new();
     for line in lines {
+        let not = |why: &str| {
+            let line = clean(line);
+            format!("I changed nothing. The AI wanted \u{201c}{line}\u{201d}. {why}")
+        };
         let Said::Orders(orders) = understand(line, seen) else {
-            return Err(NOT_UNDERSTOOD.into());
+            return Err(not(NO_ORDER));
         };
         if orders.iter().any(is_for_the_person) {
-            return Err(ONLY_YOU.into());
+            return Err(not(ONLY_YOU));
         }
         all.extend(orders);
     }

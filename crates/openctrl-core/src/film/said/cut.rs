@@ -2,6 +2,7 @@
 
 use super::reading::{Before, Now};
 use super::when::{length, moment, stretch, time};
+use crate::editor::said::amount::{nth, number};
 use crate::editor::said::phrase::Phrase;
 use crate::film::{Back, Millis, Moment, Order, Stretch};
 
@@ -224,10 +225,33 @@ fn bring_back(mut p: Phrase, now: Now) -> Option<Order> {
     {
         return Some(Order::BringBack(back));
     }
-    // "Everything from 0:12 to 0:18".
     let mut p = begin;
+    if let Some(number) = p.read(|p| {
+        let number = numbered(p)?;
+        after_it(p).then_some(number)
+    }) {
+        return Some(Order::BringBack(Back::Number(number)));
+    }
+    // "Everything from 0:12 to 0:18".
     let part = stretch(&mut p, now.seen.marks)?;
     after_it(&mut p).then_some(Order::BringBack(Back::Part(part)))
+}
+
+/// "Number 3", "cut 3", "the third cut": one of the cuts as the timeline counts them.
+fn numbered(p: &mut Phrase) -> Option<usize> {
+    const CUTS: &str = "cut|part|cut out part|piece|cut piece|one";
+    p.skip("the");
+    if let Some(place) = p.read(|p| {
+        let place = nth(p)?;
+        p.eat(CUTS).then_some(place)
+    }) {
+        return Some(place);
+    }
+    let is_named = p.eat("cut|part|piece");
+    // "Bring back 3" could also be the third second.
+    (p.eat("number") || is_named).then_some(())?;
+    let found = number(p).filter(|it| *it >= 1.0 && it.fract() == 0.0)?;
+    Some(found as usize)
 }
 
 /// "Choose from 0:12 to 0:18", or only "from 0:12 to 0:18".

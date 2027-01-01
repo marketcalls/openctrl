@@ -8,7 +8,7 @@
 use super::Cuts;
 use super::mix::Mixer;
 use super::stretch::Stretch;
-use openctrl_core::film::{frames, time};
+use openctrl_core::film::{Speed, frames, time};
 use std::collections::VecDeque;
 use std::ops::Range;
 use std::time::Duration;
@@ -17,8 +17,6 @@ use std::time::Duration;
 pub(super) const BLOCK: u64 = 480;
 /// So much sound is ready. Enough for a file that has to be opened again behind a cut, and little enough to follow a jump at once.
 const AHEAD: u64 = frames(Duration::from_millis(300));
-/// Nobody understands anything beyond these.
-const SPEEDS: std::ops::RangeInclusive<f32> = 0.25..=4.0;
 
 pub struct Player {
     length: Duration,
@@ -149,7 +147,7 @@ impl Player {
 
     /// How fast it plays: 1 is as usual. A voice stays as high as it is. It goes on at the same place.
     pub fn set_speed(&mut self, speed: f32, now: Duration) {
-        let is_usable = SPEEDS.contains(&speed);
+        let is_usable = Speed::PLAYED.contains(&speed);
         if is_usable && speed != self.speed {
             let time = self.time(now);
             self.speed = speed;

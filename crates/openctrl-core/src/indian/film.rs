@@ -294,6 +294,7 @@ fn bring_back(names: &[&str]) -> Option<String> {
         ["end"] => "bring the end back".into(),
         ["camera"] => "bring the camera back".into(),
         ["pointer"] => "bring the pointer back".into(),
+        ["number", which] => format!("bring back number {which}"),
         names => format!("bring back {}", part(names)?),
     })
 }

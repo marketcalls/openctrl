@@ -178,8 +178,7 @@ impl Overlay {
     /// something begins or ends to be hidden. Nothing if that never happens again. Who has pictures of the camera knows when the next
     /// one of them comes.
     pub fn next_change(&self, changes: &Changes, after: Millis) -> Option<Millis> {
-        let hidden = changes.hidden.iter();
-        let borders = hidden.flat_map(|it| [it.during.from, it.during.to]);
+        let borders = changes.borders_of_hidden();
         let pointer = changes.pointer.then(|| self.pointer.next_change(after));
         let all = borders.filter(|it| *it > after).chain(pointer.flatten());
         all.min()

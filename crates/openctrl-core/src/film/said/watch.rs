@@ -106,8 +106,8 @@ fn speed(mut p: Phrase, _now: Now) -> Option<Vec<Order>> {
         .or_else(|| number(&mut p))?;
     let is_times = p.eat("times the speed|times speed|times as fast|times faster|times|speed|x");
     let is_named = has_word || is_times && p.sentence.words[p.at - 1].plain != "times";
-    // "Three times" can be how often something is to be done.
-    (is_named && (0.1..=10.0).contains(&found)).then(|| p.over(order(Speed::Times(found))))?
+    // "Three times" can be how often something is to be done. Too fast is understood as well, and then the cutter says why not.
+    (is_named && found > 0.0).then(|| p.over(order(Speed::Times(found))))?
 }
 
 /// "Back five seconds", "a little further", "rewind".

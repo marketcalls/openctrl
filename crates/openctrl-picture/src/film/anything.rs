@@ -2,7 +2,10 @@
 //! every thousandth of a second. The numbers are the same in every run.
 
 use super::{Cutter, Done};
-use openctrl_core::film::{Back, Changes, Millis, Moment, Order, Part, Recorded, Stretch, Tracks};
+use openctrl_core::film::{
+    Back, Changes, CutKind, Millis, Moment, Order, Part, Recorded, Stretch, Tracks,
+};
+use std::collections::HashMap;
 use std::sync::Arc;
 
 /// Short, so that many cuts touch and lie over each other.
@@ -30,7 +33,8 @@ impl Dice {
 /// What is left out of the recording, and why.
 #[derive(Clone, PartialEq)]
 struct Model {
-    cut: Vec<bool>,
+    /// What each cut of the person still takes out, in the order in which they were said.
+    cuts: Vec<Vec<bool>>,
     own_commands: Vec<bool>,
     start: u64,
     end: u64,
@@ -39,14 +43,19 @@ struct Model {
 
 #[derive(Clone, PartialEq)]
 enum Gone {
-    Cut(Vec<bool>),
+    /// By its place in the list.
+    Cut(usize),
     Off(u64, u64),
 }
 
 impl Model {
+    fn is_cut(&self, at: u64) -> bool {
+        self.cuts.iter().any(|it| it[at as usize])
+    }
+
     fn is_left(&self, at: u64) -> bool {
-        let place = at as usize;
-        at >= self.start && at < self.end && !self.cut[place] && !self.own_commands[place]
+        let is_own = self.own_commands[at as usize];
+        at >= self.start && at < self.end && !self.is_cut(at) && !is_own
     }
 
     /// Every thousandth that one sees, in the order of the finished video.
@@ -87,10 +96,13 @@ impl Model {
         let mut next = self.clone();
         match order {
             Order::CutOut(Stretch::Between(Moment::At(from), Moment::At(to))) => {
-                let before = next.cut.clone();
-                Model::set(&mut next.cut, Part::between(*from, *to), true);
-                let new = next.cut.iter().zip(&before).map(|(now, then)| now != then);
-                next.gone.push(Gone::Cut(new.collect()));
+                if (from.0..to.0).all(|at| self.is_cut(at)) {
+                    return None;
+                }
+                let mut cut = vec![false; LENGTH as usize];
+                Model::set(&mut cut, Part::between(*from, *to), true);
+                next.gone.push(Gone::Cut(next.cuts.len()));
+                next.cuts.push(cut);
             }
             Order::TrimStart(moment) => {
                 next.gone.push(Gone::Off(self.start, self.end));
@@ -109,33 +121,25 @@ impl Model {
             Order::BringBack(Back::Start) => next.start = 0,
             Order::BringBack(Back::End) => next.end = LENGTH,
             Order::BringBack(Back::Part(Stretch::Between(Moment::At(from), Moment::At(to)))) => {
-                Model::set(&mut next.cut, Part::between(*from, *to), false);
+                for cut in &mut next.cuts {
+                    Model::set(cut, Part::between(*from, *to), false);
+                }
                 Model::set(&mut next.own_commands, Part::between(*from, *to), false);
             }
             Order::BringBack(Back::Everything) => {
-                next = Model {
-                    cut: vec![false; LENGTH as usize],
-                    own_commands: vec![false; LENGTH as usize],
-                    start: 0,
-                    end: LENGTH,
-                    gone: Vec::new(),
-                };
+                next = Model::whole();
             }
-            Order::BringBack(Back::Last) => match next.gone.pop() {
-                Some(Gone::Cut(new)) => {
-                    let all = next.cut.iter_mut().zip(new);
-                    all.filter(|(_, new)| *new)
-                        .for_each(|(cut, _)| *cut = false);
-                }
-                Some(Gone::Off(start, end)) => (next.start, next.end) = (start, end),
-                // Then it is the only cut, if there is only one.
-                None => {
-                    let edges = next.cut.iter().zip(next.cut.iter().skip(1));
-                    let begins = edges.filter(|(one, other)| !**one && **other).count();
-                    if begins + usize::from(next.cut[0]) != 1 {
-                        return None;
+            Order::BringBack(Back::Last) => loop {
+                match next.gone.pop()? {
+                    Gone::Cut(cut) if next.cuts[cut].contains(&true) => {
+                        next.cuts[cut].fill(false);
+                        break;
                     }
-                    next.cut.fill(false);
+                    Gone::Off(start, end) if (start, end) != (next.start, next.end) => {
+                        (next.start, next.end) = (start, end);
+                        break;
+                    }
+                    _ => {} // it came back in another way
                 }
             },
             Order::Original => return Some(first.clone()),
@@ -145,8 +149,20 @@ impl Model {
         (!next.left().is_empty() && !is_same).then_some(next)
     }
 
-    fn left_out(&self) -> (&[bool], &[bool], u64, u64) {
-        (&self.cut, &self.own_commands, self.start, self.end)
+    /// Of a cut, only what it still takes out counts.
+    fn left_out(&self) -> (Vec<&Vec<bool>>, &[bool], u64, u64) {
+        let cuts = self.cuts.iter().filter(|it| it.contains(&true));
+        (cuts.collect(), &self.own_commands, self.start, self.end)
+    }
+
+    fn whole() -> Model {
+        Model {
+            cuts: Vec::new(),
+            own_commands: vec![false; LENGTH as usize],
+            start: 0,
+            end: LENGTH,
+            gone: Vec::new(),
+        }
     }
 }
 
@@ -182,19 +198,13 @@ fn order(dice: &mut Dice) -> Order {
 
 fn recorded(dice: &mut Dice) -> (Recorded, Model) {
     let own = [Part::between(Millis(100), Millis(130)), dice.part()];
-    let mut model = Model {
-        cut: vec![false; LENGTH as usize],
-        own_commands: vec![false; LENGTH as usize],
-        start: 0,
-        end: LENGTH,
-        gone: Vec::new(),
-    };
+    let mut model = Model::whole();
     for part in own {
         Model::set(&mut model.own_commands, part, true);
     }
     let recorded = Recorded {
         length: Millis(LENGTH),
-        own_commands: own.into(),
+        own_commands: own.to_vec().into(),
         tracks: Tracks::default(),
         ..Recorded::default()
     };
@@ -224,6 +234,19 @@ fn compare(cutter: &Cutter, model: &Model, what: &str) {
     assert_eq!(cutter.in_recording(after), last, "{what}");
 }
 
+/// The list itself: in order, nothing empty in it, and every id stands for one thing only, as long as somebody works.
+fn look_at_the_list(cutter: &Cutter, known: &mut HashMap<u64, (Part, CutKind)>, what: &str) {
+    let cuts = &cutter.changes().cuts;
+    assert!(cuts.is_sorted_by_key(|it| (it.part.from, it.part.to, it.id)));
+    for (place, cut) in cuts.iter().enumerate() {
+        assert!(!cut.part.is_empty(), "{what}");
+        assert_eq!(cutter.changes().number_of(cut.id), Some(place + 1));
+        let this = (cut.part, cut.kind.clone());
+        let before = known.entry(cut.id).or_insert(this.clone());
+        assert_eq!(*before, this, "{} was given twice, {what}", cut.id);
+    }
+}
+
 #[test]
 fn no_cut_is_anywhere_else_than_in_a_slow_and_simple_model() {
     for seed in 1..=30 {
@@ -235,6 +258,7 @@ fn no_cut_is_anywhere_else_than_in_a_slow_and_simple_model() {
         let changes = Changes::first(&recorded);
         let mut cutter = Cutter::new(Arc::new(recorded), changes);
         let mut states = vec![first.clone()];
+        let mut known = HashMap::new();
         let mut now: usize = 0;
         for step in 0..120 {
             let order = order(dice);
@@ -271,6 +295,7 @@ fn no_cut_is_anywhere_else_than_in_a_slow_and_simple_model() {
             assert_eq!(cutter.can_undo(), now > 0, "{what}");
             assert_eq!(cutter.can_redo(), now + 1 < states.len(), "{what}");
             compare(&cutter, &states[now], &what);
+            look_at_the_list(&cutter, &mut known, &what);
         }
     }
 }

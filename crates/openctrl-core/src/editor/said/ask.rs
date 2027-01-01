@@ -121,7 +121,7 @@ fn list<'a>(names: impl Iterator<Item = &'a str>) -> String {
 }
 
 /// On one line and without quotes, so that no name can look like a line of its own.
-fn clean(name: &str) -> String {
+pub(crate) fn clean(name: &str) -> String {
     let plain = name.replace(['"', '\u{201c}', '\u{201d}'], "'");
     let plain: Vec<_> = plain
         .split(|c: char| c.is_whitespace() || c.is_control())

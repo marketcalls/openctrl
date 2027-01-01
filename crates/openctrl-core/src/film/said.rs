@@ -25,7 +25,7 @@ pub use ask::{answer, request};
 pub use during::during;
 pub use start::read;
 
-use super::{Millis, Order};
+use super::{Cut, Millis, Order};
 use crate::editor;
 use crate::editor::said::heard::{Heard, with_others};
 use crate::editor::said::phrase::Sentence;
@@ -45,6 +45,8 @@ pub struct Seen {
     /// How many places were marked while it recorded, and how many areas are hidden now.
     pub marks: usize,
     pub hidden: usize,
+    /// As [`Changes::cuts`](super::Changes::cuts) has them, because "number 3" counts these. They tell an AI nothing but times.
+    pub cuts: Vec<Cut>,
 }
 
 /// What a sentence to the window for cutting means.

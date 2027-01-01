@@ -2,6 +2,7 @@
 
 use super::{CameraForm, CameraSize, Millis, Track};
 use crate::editor::{Amount, At, Corner, Side};
+use std::ops::RangeInclusive;
 
 /// While it records.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -102,6 +103,9 @@ pub enum Stretch {
 pub enum Back {
     /// What was cut out last, or cut off.
     Last,
+    /// One of the cuts by its number: from left to right, from 1. Those that are back already count as well, so a number stays the
+    /// same when another one comes back.
+    Number(usize),
     /// What was cut off there.
     Start,
     End,
@@ -117,6 +121,14 @@ pub enum Speed {
     Slower,
     /// 1 is as usual.
     Times(f32),
+}
+
+impl Speed {
+    /// Everything that the player can play. Whatever somebody says within it is played exactly so, and for the rest there is
+    /// [`Speed::BEYOND`].
+    pub const PLAYED: RangeInclusive<f32> = 0.25..=4.0;
+    /// Why another speed is none, in words for the person.
+    pub const BEYOND: &str = "The video can play from a quarter of its speed to four times as fast";
 }
 
 /// How large the camera becomes.

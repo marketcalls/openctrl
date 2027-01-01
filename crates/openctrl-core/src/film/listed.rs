@@ -83,7 +83,7 @@ mod tests {
             width: 1_280,
             height: 720,
             length: Millis(48_000),
-            own_commands: vec![Part::between(Millis(0), Millis(500))],
+            own_commands: vec![Part::between(Millis(0), Millis(500))].into(),
             end: Some(End::Stopped),
             ..Recorded::default()
         }

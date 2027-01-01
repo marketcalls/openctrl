@@ -7,7 +7,9 @@
 //!   shows, and [`Warned`] tells once that the end is near.
 //! - [`Guard`] decides which pictures of the screen may be in the video at all.
 //! - [`Recording`] is a folder on the disk that can be opened after every crash.
-//! - [`Order`] is what they say to cut it, and [`Changes`] is what came of that. The recording itself is never changed.
+//! - [`Order`] is what they say to cut it, and [`Changes`] is what came of that. The recording itself is never changed. Each [`Cut`]
+//!   stays in a list as it was made, and only playing and saving make one thing of them.
+//! - [`Unclear`] is a video that a newer openctrl changed in a way that this one does not know. Nothing finished is made of it.
 //!
 //! There are three times, and each has its own place:
 //!
@@ -19,9 +21,11 @@
 
 mod changes;
 mod course;
+mod cut;
 mod cuts;
 mod folder;
 mod guard;
+mod hidden;
 mod limit;
 mod listed;
 mod millis;
@@ -31,17 +35,21 @@ mod sample;
 mod state;
 mod timeline;
 mod trail;
+mod unknown;
+mod words;
 
 use crate::preset::{self, Way};
 use crate::screen::Place;
 use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
-pub use changes::{Camera, CameraForm, CameraSize, Changes, Hidden, Loudness};
+pub use changes::{Camera, CameraForm, CameraSize, Changes, Loudness, NextId};
 pub use course::Course;
-pub use cuts::Cuts;
+pub use cut::{By, Cut, CutKind, CutState};
+pub use cuts::{Cuts, Span};
 pub use folder::{NotOpened, Recorded, Recording, Tracks};
 pub use guard::{Allowed, Check, Guard, Kept, must_be_hidden, must_be_silent};
+pub use hidden::{Hidden, Placed};
 pub use limit::{LONGEST, RESERVE, WARN_BEFORE, Warned, has_to_end, minutes_left};
 pub use millis::{Millis, Part};
 pub use order::{Back, During, Format, Grow, Moment, Order, Size, Speed, Stretch, Use};
@@ -50,6 +58,7 @@ pub use sample::{RATE, frames, time};
 pub use state::{End, Note, Over, Phase, State, Warning};
 pub use timeline::{Pause, Piece, Timeline};
 pub use trail::{Button, Event, Pointed, Shape, Trail, TrailFile};
+pub use unknown::{List, Unclear};
 
 /// What the person wants to record, and what happens with it.
 #[derive(Clone, Debug, PartialEq)]

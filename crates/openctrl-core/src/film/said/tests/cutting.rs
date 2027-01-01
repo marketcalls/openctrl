@@ -143,6 +143,12 @@ fn what_was_cut_out_comes_back() {
         ("put it back in", &back(Back::Last)),
         ("bring back what I cut out", &back(Back::Last)),
         ("undo the cut", &back(Back::Last)),
+        ("bring back number 3", &back(Back::Number(3))),
+        ("bring number three back", &back(Back::Number(3))),
+        ("Bring back cut 12, please.", &back(Back::Number(12))),
+        ("bring back cut number 2", &back(Back::Number(2))),
+        ("bring back the second cut", &back(Back::Number(2))),
+        ("put the first one back in", &back(Back::Number(1))),
         ("bring everything back", &back(Back::Everything)),
         ("bring back all the cuts", &back(Back::Everything)),
         (

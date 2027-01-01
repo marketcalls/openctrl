@@ -182,12 +182,14 @@ impl Seen {
     }
 }
 
-/// What one sees at this moment of the recording, in full size. It reads the files, so not on the UI thread.
+/// What one sees at this moment of the recording, in full size. It reads the files, so not on the UI thread. An error if a newer openctrl
+/// may have hidden something in a way that nobody here knows.
 pub fn picture_at(
     recording: &Recording,
     changes: &Changes,
     at: Millis,
 ) -> Result<Picture, Trouble> {
+    changes.understood(&recording.recorded)?;
     let mut picture = Reader::open(&recording.screen())?.picture_at(at.into())?;
     let camera = match has_camera(&recording.recorded, changes) {
         true => Some(Reader::open(&recording.camera())?.picture_at(at.into())?),
@@ -224,8 +226,7 @@ pub(super) fn finish(
 }
 
 fn next_border(changes: &Changes, after: Millis) -> Option<Millis> {
-    let hidden = changes.hidden.iter();
-    let borders = hidden.flat_map(|it| [it.during.from, it.during.to]);
+    let borders = changes.borders_of_hidden();
     borders.filter(|it| *it > after).min()
 }
 

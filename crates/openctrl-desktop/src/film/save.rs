@@ -147,6 +147,7 @@ const LEAST_ROOM: u64 = 100 << 20;
 
 fn save(job: &Job, shared: &Shared) -> Result<Saved, Trouble> {
     shared.goes_on(0.0)?;
+    job.changes.understood(&job.recording.recorded)?;
     if job.changes.cuts(&job.recording.recorded).length().is_zero() {
         return Err(Trouble::Failed(NOTHING_LEFT.into()));
     }
@@ -172,6 +173,7 @@ fn save(job: &Job, shared: &Shared) -> Result<Saved, Trouble> {
 /// How many bytes the file will have, roughly. For a GIF some of it is made and thrown away, so this can take a second and belongs on
 /// a thread of its own.
 pub fn about_how_large(job: &Job) -> Result<u64, Trouble> {
+    job.changes.understood(&job.recording.recorded)?;
     match job.format {
         Format::Mp4 => mp4::about_how_large(job),
         Format::Gif => gif::about_how_large(job),

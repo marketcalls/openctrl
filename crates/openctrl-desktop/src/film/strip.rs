@@ -81,10 +81,15 @@ impl Strip {
     }
 
     /// The small picture of one of these parts, with black over everything that is hidden then. It shows the middle of the part, or a moment
-    /// shortly before. Nothing as long as it is not there yet. Ask again after every change of what is hidden.
+    /// shortly before. Nothing as long as it is not there yet. Ask again after every change of what is hidden. It is black all over if a
+    /// newer openctrl may have hidden something in a way that nobody here knows.
     pub fn picture(&self, index: usize, changes: &Changes) -> Option<Picture> {
         let now = self.now();
         let mut picture = Picture::clone(now.pictures.get(index)?.as_ref()?);
+        if changes.understood(&self.recorded).is_err() {
+            picture.pixels.as_chunks_mut().0.fill([0, 0, 0, 255]);
+            return Some(picture);
+        }
         // Nobody would see the pointer on such a small one.
         let mut overlay = Overlay::new(&self.recorded, Arc::new(Trail::default()));
         let at = picture.time.into();
@@ -276,7 +281,7 @@ mod tests {
     use super::*;
     use crate::video::tests::{Folder, number, tone};
     use openctrl_core::editor::Area;
-    use openctrl_core::film::{Hidden, Part, time};
+    use openctrl_core::film::{Part, time};
     use std::fs;
 
     const LIMIT: Duration = Duration::from_secs(300);
@@ -371,15 +376,15 @@ mod tests {
         // The same ones, and what is hidden is hidden here, too.
         let (width, height) = sample.size;
         let mut changes = Changes::first(&recording.recorded);
-        changes.hidden.push(Hidden {
-            area: Area {
+        changes.hide(
+            Area {
                 x: 0.0,
                 y: 0.0,
                 width: width as f32,
                 height: height as f32,
             },
-            during: Part::between(Millis(2_000), Millis(4_000)),
-        });
+            Part::between(Millis(2_000), Millis(4_000)),
+        );
         for (index, kept) in first.pictures.iter().enumerate() {
             let picture = strip.picture(index, &changes).unwrap();
             let time = kept.as_ref().unwrap().time;
