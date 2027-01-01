@@ -33,10 +33,6 @@ const fn letters(size: f32, line: f32, spacing: f32) -> Letters {
     }
 }
 
-/// Of Indian scripts, Arabic and others that stand higher, as a share of the size. They have no spacing: it would tear joined
-/// letters apart.
-pub const LINE_OF_OTHER_SCRIPTS: f32 = 1.5;
-
 /// "Larger" is one step up and "smaller" one step down. A text that is too long goes down by itself, at most so many steps, and then
 /// onto a second slide.
 pub const STEP: f32 = 1.15;
@@ -45,12 +41,22 @@ pub const STEPS_TO_FIT: i32 = 2;
 /// The first slide, and a last one with nothing but a title and a line below it. They are filled with the strong color.
 pub const FIRST_TITLE: Letters = letters(54.0, 60.0, -0.02);
 pub const FIRST_UNDER: Letters = letters(18.0, 26.0, 0.0);
+/// At least so much is free between the two.
+pub const ABOVE_FIRST_UNDER: f32 = 20.0;
 
 /// At the top left of all others, and as wide as on the first one.
 pub const TITLE: Letters = letters(28.0, 34.0, -0.01);
 pub const TITLE_WIDTH: f32 = 560.0;
+/// A longer title becomes smaller until it is not higher than so many of its usual lines.
+pub const MOST_TITLE_LINES: f32 = 3.0;
+/// The line below the title stands so far under it, in the quiet color.
+pub const ABOVE_UNDER: f32 = 6.0;
+pub const MOST_UNDER_LINES: f32 = 2.0;
 /// At the bottom in the quiet color: on the left the name of the presentation, on the right the number of the slide.
 pub const FOOT: Letters = letters(11.0, 14.0, 0.0);
+
+/// What stands between the title and the foot is in the middle of the room there, and keeps at least so much away from both.
+pub const AROUND_BLOCK: f32 = 16.0;
 
 /// A point, the text beside a number and the text beside a picture.
 pub const TEXT: Letters = letters(18.0, 25.0, 0.0);
@@ -75,16 +81,33 @@ pub const BESIDE_NUMBER: f32 = 24.0;
 pub const ABOUT_WIDTH: f32 = 230.0;
 
 pub const CELL: Letters = letters(16.0, 22.0, 0.0);
+/// Between the text of a cell and the next column.
+pub const BESIDE_CELL: f32 = 10.0;
 /// Above and below the text of a cell.
 pub const AROUND_CELL: f32 = 9.0;
 /// Below every other row of a table.
 pub const ROW_LINE: f32 = 1.0;
-/// As a share of the width of each other column.
-pub const FIRST_COLUMN: f32 = 0.75;
+/// As a share of the width of each other column: 140 to 210.
+pub const FIRST_COLUMN: f32 = 2.0 / 3.0;
 
 /// At the right, as high as the slide.
 pub const PICTURE_WIDTH: f32 = 300.0;
 pub const WIDTH_BESIDE_PICTURE: f32 = 270.0;
+
+/// The same texts in Indian scripts, Arabic and others, as drawn in Tamil. They fill more of their line, so the letters are a little
+/// smaller and the lines higher. They have no spacing: it would tear joined letters apart.
+pub mod others {
+    use super::{Letters, letters};
+
+    pub const FIRST_TITLE: Letters = letters(42.0, 62.0, 0.0);
+    pub const FIRST_UNDER: Letters = letters(18.0, 28.0, 0.0);
+    pub const TITLE: Letters = letters(25.0, 38.0, 0.0);
+    pub const FOOT: Letters = letters(11.0, 16.0, 0.0);
+    pub const TEXT: Letters = letters(17.0, 28.0, 0.0);
+    pub const BETWEEN_POINTS: f32 = 12.0;
+    pub const NUMBER: Letters = letters(90.0, 135.0, 0.0);
+    pub const CELL: Letters = letters(15.0, 24.0, 0.0);
+}
 
 /// One of three sets of colors.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
