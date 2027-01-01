@@ -9,7 +9,7 @@ use openctrl_core::Scene;
 use openctrl_core::agent::{Call, Reply, SHOW, SPEAKS, Wants};
 use openctrl_core::ai::Step;
 use openctrl_core::safety::{ForAgent, Rules};
-use openctrl_core::screen::{Running, Signal};
+use openctrl_core::screen::{Running, Signal, Trouble};
 use openctrl_core::steps::read_step;
 use openctrl_core::task::{Hands, Heard, Limit, Visit};
 use openctrl_core::touch::Typed;
@@ -17,7 +17,6 @@ use openctrl_desktop::link::{Line, Listener};
 use openctrl_ui::Show;
 use serde_json::Value;
 use std::collections::HashMap;
-use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex, TryLockError};
 use std::thread;
@@ -163,36 +162,23 @@ impl Agents {
             end: Instant::now() + self.longest,
             question: PATIENCE,
         });
-        let gone = AtomicBool::new(false);
-        let (end, ended) = channel::<()>();
-        let result = thread::scope(|scope| {
-            let (gone, signal) = (&gone, &signal);
-            scope.spawn(move || {
-                while ended.recv_timeout(LOOK_AGAIN) == Err(RecvTimeoutError::Timeout) {
-                    if line.is_gone() {
-                        gone.store(true, Ordering::SeqCst);
-                        signal.stop();
-                        return;
-                    }
-                }
-            });
-            let app = self.worker.tools.app_of(process);
-            let result = self.work(&mut guest, work, app, &mut face, signal);
-            if guest.may == May::Work {
-                self.last.is(&guest.name);
-            }
-            drop(end);
-            result
+        let app = self.worker.tools.app_of(process);
+        let (result, gave_up) = until_it_gives_up(line, &signal, || {
+            self.work(&mut guest, work, app, &mut face, &signal)
         });
-        let gone = gone.load(Ordering::SeqCst);
-        if gone {
+        if guest.may == May::Work {
+            self.last.is(&guest.name);
+        }
+        if line.is_gone() {
             guest.visit.was_cut_off();
+        }
+        let is_stopped = signal.check() == Err(Trouble::Stopped);
+        let is_over = matches!(&result, Ok((heard, _)) if heard.over);
+        if guest.may == May::Work && !gave_up && (is_stopped || is_over) {
+            guest.may = May::Stopped;
         }
         let (scene, reply) = match result {
             Ok((heard, scene)) => {
-                if heard.over && !gone {
-                    guest.may = May::Stopped;
-                }
                 let reply = Reply {
                     text: heard.text.as_str().into(),
                     picture: None, // None is offered yet: the ones of a visit are not covered.
@@ -408,6 +394,29 @@ fn done(face: &Face, text: String) -> Scene {
     }
 }
 
+/// Ends the work when the agent lets go of the line. Returns whether it did so, and not the person before it.
+fn until_it_gives_up<T>(line: &Line, signal: &Signal, work: impl FnOnce() -> T) -> (T, bool) {
+    let (end, ended) = channel::<()>();
+    thread::scope(|scope| {
+        let watches = scope.spawn(move || {
+            while ended.recv_timeout(LOOK_AGAIN) == Err(RecvTimeoutError::Timeout) {
+                // An agent that leaves after Stop was stopped all the same.
+                if signal.check() == Err(Trouble::Stopped) {
+                    return false;
+                }
+                if line.is_gone() {
+                    signal.stop();
+                    return true;
+                }
+            }
+            false
+        });
+        let result = work();
+        drop(end);
+        (result, watches.join().unwrap_or(false))
+    })
+}
+
 /// Nothing if the helper speaks another version.
 fn read(call: &str) -> Option<Call> {
     let call: Value = serde_json::from_str(call).ok()?;
@@ -532,6 +541,18 @@ mod tests {
             };
             let call = serde_json::to_string(&call).unwrap();
             thread::spawn(move || answer(line, &call))
+        }
+
+        /// A call whose line the test holds, to let go of it as an agent does that gives up.
+        fn begins(&self, wants: Wants) -> Line {
+            let mut line = Line::call(&self.place).unwrap();
+            let call = Call {
+                speaks: SPEAKS,
+                agent: "A coding agent".into(),
+                wants,
+            };
+            line.send(&serde_json::to_string(&call).unwrap()).unwrap();
+            line
         }
 
         /// As a second start does.
@@ -852,6 +873,53 @@ mod tests {
         assert_eq!(desk.pressed(), 2);
     }
 
+    /// Or an agent that gives up at once and sends the same again is not stopped at all.
+    #[test]
+    fn the_stop_of_the_person_counts_also_if_the_agent_leaves_right_after_it() {
+        let mut desk = Desk::allowed();
+        let line = desk.begins(steps([press(), press()]));
+        let tools = desk.tools.clone();
+        // So long it is in the middle of the first step.
+        let step = tools.0.unclear.lock().unwrap();
+        while desk.pressed() == 0 {
+            thread::sleep(LOOK_AGAIN);
+        }
+        desk.engine.press(Action::Stop);
+        drop(line);
+        thread::sleep(4 * LOOK_AGAIN); // time to see that it is gone
+        drop(step);
+        assert!(matches!(desk.next(), Scene::Done { text, .. } if text == "Stopped"));
+        let call = desk.call(steps([press()]));
+        assert_eq!(desk.asks(), "Let “A coding agent” go on?");
+        desk.engine.press(Action::Choose(0));
+        // Nobody has told it what ran before the stop.
+        let heard = call.join().unwrap().text;
+        assert!(heard.contains("cut off"), "{heard}");
+        assert_eq!(desk.pressed(), 1);
+    }
+
+    /// The bar says "Stopped" then, so that has to be true.
+    #[test]
+    fn a_stop_at_the_very_end_of_a_call_counts_as_well() {
+        let mut desk = Desk::allowed();
+        let tools = desk.tools.clone();
+        let screen = tools.0.text.lock().unwrap();
+        let before = *tools.0.looked_around.lock().unwrap();
+        let call = desk.call(Wants::See { picture: false });
+        // It reads the screen now, and that is all it was to do.
+        while *tools.0.looked_around.lock().unwrap() == before {
+            thread::sleep(LOOK_AGAIN);
+        }
+        desk.engine.press(Action::Stop);
+        drop(screen);
+        call.join().unwrap();
+        assert!(matches!(desk.next(), Scene::Done { text, .. } if text == "Stopped"));
+        let call = desk.call(steps([press()]));
+        assert_eq!(desk.asks(), "Let “A coding agent” go on?");
+        desk.engine.press(Action::Choose(0));
+        assert!(!call.join().unwrap().failed);
+    }
+
     /// The agent thinks there, and only it knows that it will go on.
     #[test]
     fn stop_between_two_calls_counts_as_well() {
@@ -1051,13 +1119,7 @@ mod tests {
     #[test]
     fn it_ends_when_the_agent_gives_up() {
         let mut desk = Desk::new();
-        let mut line = Line::call(&desk.place).unwrap();
-        let call = Call {
-            speaks: SPEAKS,
-            agent: "A coding agent".into(),
-            wants: steps([press()]),
-        };
-        line.send(&serde_json::to_string(&call).unwrap()).unwrap();
+        let line = desk.begins(steps([press()]));
         assert!(matches!(desk.next(), Scene::Question { .. }));
         drop(line);
         assert!(matches!(desk.next(), Scene::Done { text, .. } if text == "Stopped"));
@@ -1075,15 +1137,9 @@ mod tests {
     #[test]
     fn an_agent_that_gave_up_does_nothing_twice() {
         let mut desk = Desk::allowed();
-        let mut line = Line::call(&desk.place).unwrap();
         let delete = json!({ "do": "press", "control": 4 });
         let list = || steps([press(), delete.clone()]);
-        let call = Call {
-            speaks: SPEAKS,
-            agent: "A coding agent".into(),
-            wants: list(),
-        };
-        line.send(&serde_json::to_string(&call).unwrap()).unwrap();
+        let line = desk.begins(list());
         assert!(desk.asks().contains("Delete"));
         drop(line);
         assert!(matches!(desk.next(), Scene::Done { text, .. } if text == "Stopped"));

@@ -10,6 +10,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   two years of the same app are there, openctrl asks which one.
 - **A coding agent can ask you again after a question that you missed.** Before, the one after it was not shown, and the next one
   ended with "openctrl could not go on."
+- **Stop stays a stop for a coding agent.** One that gave up right after your Stop, or that you stopped in the last moment of a call,
+  could simply begin again. Now openctrl asks you first whether it may go on.
 - Next: the full [benchmark](benchmarks/README.md), and repairs of what it shows.
 
 ## 0.3.0 (2027-01-01)
