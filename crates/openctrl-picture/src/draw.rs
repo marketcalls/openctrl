@@ -43,6 +43,7 @@ pub use letters::Letters;
 pub(crate) use marks::bubbles::{needed as bubble_around, room as room_in_a_bubble};
 pub(crate) use marks::washed;
 pub(crate) use part::light;
+pub(crate) use whole::layout;
 
 /// Draws one picture again and again while it is changed, and keeps what did not change. It remembers one size, so whoever needs
 /// another one beside it, such as the file beside the screen, makes a second painter with the same letters.

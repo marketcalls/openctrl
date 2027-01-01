@@ -1,35 +1,38 @@
 //! What can be read in a picture, for whoever looks for it later or passes it on. What a mark hides is never in it.
 
-use super::{Sheet, Thing, ThingKind};
-use crate::mark::Kind;
+use super::{Sheet, Thing, ThingKind, only};
+use crate::draw::layout;
+use crate::editor::{around_all, box_of, corners, turned};
+use crate::mark::{Kind, Mark};
 use openctrl_core::editor::{Area, Symbol};
 use std::collections::HashSet;
+use std::sync::Arc;
 
 impl Sheet {
     /// What can be named, without what a mark hides.
     pub fn readable(&self) -> Vec<Thing> {
-        let (_, readable): (Vec<_>, Vec<_>) = self.sorted();
-        readable.into_iter().cloned().collect()
+        self.sorted().1
     }
 
-    /// The hidden things, and those that can be seen.
-    fn sorted(&self) -> (Vec<&Thing>, Vec<&Thing>) {
-        let hidden: Vec<Area> = self.marks.iter().flat_map(|mark| mark.hides()).collect();
-        // The lines of a text lie close together, so a hair of a neighbor does not count.
-        let is_hidden = |thing: &&Thing| {
-            let shared = hidden
-                .iter()
-                .filter_map(|area| area.shared_with(&thing.area));
-            shared
-                .into_iter()
-                .any(|it| it.width >= 1.0 && it.height > 0.25 * thing.area.height)
+    /// The hidden things, and those that can be seen. What stands on a part is hidden only by a mark that lies above it.
+    fn sorted(&self) -> (Vec<Thing>, Vec<Thing>) {
+        let (mut hidden, mut readable) = (Vec::new(), Vec::new());
+        let mut sort = |things: &[Thing], above: &[Arc<Mark>]| {
+            let is_hidden = hidden_by(above);
+            let some = |which: bool| only(things, |it| (is_hidden(it) == which).then_some(it.area));
+            hidden.extend(some(true));
+            readable.extend(some(false));
         };
-        self.things.iter().partition(is_hidden)
+        sort(&self.things, &self.marks);
+        for (at, mark) in self.marks.iter().enumerate() {
+            sort(&self.on_part(mark), &self.marks[at + 1..]);
+        }
+        (hidden, readable)
     }
 
     /// All words of the finished picture, line by line: those of the screen, and those that the person wrote on it.
     pub fn words(&self) -> String {
-        let mut words = in_words(self.sorted().1);
+        let mut words = in_words(&self.sorted().1);
         for mark in self.marks.iter().skip(self.above_all_covers()) {
             if matches!(mark.kind, Kind::Text { .. } | Kind::Bubble { .. }) {
                 add(&mut words, '\n', &mark.style.words);
@@ -48,12 +51,26 @@ impl Sheet {
         highest.map_or(0, |it| it + 1)
     }
 
+    /// Where something is hidden, in the finished picture. Whoever reads that leaves these places out, because a blur can let words
+    /// through that the person does not want to have read.
+    pub fn hidden_places(&self) -> Vec<Area> {
+        let layout = layout(self);
+        let of_one = |mark: &Arc<Mark>| {
+            let areas = mark.hides();
+            let center = around_all(&areas).center();
+            let seen = |corner| layout.from_sheet(turned(corner, center, mark.turned));
+            let areas = areas.iter().map(|it| box_of(&corners(it, 0.0).map(seen)));
+            areas.collect::<Vec<_>>()
+        };
+        self.marks.iter().flat_map(of_one).collect()
+    }
+
     /// Of the window, or nothing if it has a word in it that is hidden in the picture. Who hides a name does not want it in the
     /// title below the picture either.
     pub fn title(&self) -> &str {
         let (hidden, readable) = self.sorted();
-        let readable = words_of(readable);
-        let hidden: HashSet<_> = &words_of(hidden) - &readable;
+        let readable = words_of(&readable);
+        let hidden: HashSet<_> = &words_of(&hidden) - &readable;
         let title = &self.about.title;
         match split(title).any(|word| hidden.contains(&word)) {
             true => "",
@@ -72,6 +89,18 @@ impl Sheet {
             }
         }
         names
+    }
+}
+
+/// Whether one of these marks hides a thing.
+pub(crate) fn hidden_by(marks: &[Arc<Mark>]) -> impl Fn(&Thing) -> bool + use<> {
+    let hidden: Vec<Area> = marks.iter().flat_map(|mark| mark.hides()).collect();
+    move |thing| {
+        let mut shared = hidden
+            .iter()
+            .filter_map(|area| area.shared_with(&thing.area));
+        // The lines of a text lie close together, so a hair of a neighbor does not count.
+        shared.any(|it| it.width >= 1.0 && it.height > 0.25 * thing.area.height)
     }
 }
 
@@ -95,8 +124,8 @@ fn add(words: &mut String, between: char, more: &str) {
     words.push_str(more);
 }
 
-fn words_of(things: Vec<&Thing>) -> HashSet<String> {
-    things.into_iter().flat_map(|it| split(&it.name)).collect()
+fn words_of(things: &[Thing]) -> HashSet<String> {
+    things.iter().flat_map(|it| split(&it.name)).collect()
 }
 
 /// One letter alone says nothing.
@@ -111,10 +140,8 @@ fn split(text: &str) -> impl Iterator<Item = String> {
 mod tests {
     use super::*;
     use crate::draw::samples::{area, at, mark, paper, styled};
-    use crate::mark::Mark;
-    use crate::sheet::{About, Caption, Whole};
+    use crate::sheet::{About, Border, Caption, Whole};
     use openctrl_core::editor::Color;
-    use std::sync::Arc;
 
     fn thing(name: &str, kind: ThingKind, x: f32, y: f32) -> Thing {
         Thing {
@@ -188,6 +215,28 @@ mod tests {
         let mut sheet = mail();
         sheet.marks = vec![Arc::new(mark(1, Kind::Hide(covers(0.0).into())))];
         assert_eq!(sheet.title(), "To Mara: the cabin");
+    }
+
+    #[test]
+    fn what_is_hidden_has_its_place_in_the_finished_picture() {
+        let mut sheet = mail();
+        sheet.scale = 2.0;
+        let place = area(50.0, 20.0, 40.0, 10.0);
+        let mut cover = mark(1, Kind::Hide(vec![place]));
+        sheet.marks = vec![Arc::new(cover.clone())];
+        assert_eq!(sheet.hidden_places(), [place]);
+        sheet.whole.border = Some(Border {
+            color: Color::WHITE,
+            width: 5.0,
+        });
+        cover.turned = 90.0;
+        sheet.marks.push(Arc::new(cover));
+        let [straight, upright] = sheet.hidden_places()[..] else {
+            panic!("two covers");
+        };
+        assert_eq!(straight, area(60.0, 30.0, 40.0, 10.0));
+        assert!((upright.width - 10.0).abs() < 0.1 && (upright.height - 40.0).abs() < 0.1);
+        assert!((upright.center().x - straight.center().x).abs() < 0.1);
     }
 
     #[test]

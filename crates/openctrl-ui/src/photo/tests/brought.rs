@@ -2,8 +2,9 @@
 
 use super::*;
 use crate::photo::host::{Another, Host};
-use openctrl_core::editor::{Area, At, Effect, Setting, Symbol, Which};
-use openctrl_picture::Pixmap;
+use openctrl_core::editor::{Area, At, Behind, Effect, Form, Setting, Shift, Symbol, Tool, Which};
+use openctrl_picture::{Neighbor, Pixmap};
+use std::sync::Arc;
 
 fn add(number: Option<usize>) -> Order {
     Order::AddPicture(number)
@@ -12,8 +13,17 @@ fn add(number: Option<usize>) -> Order {
 /// The app answers the first who waits.
 fn brings(desk: &Desk, answer: Result<(Pixmap, f32), String>, cx: &mut TestAppContext) {
     let waits = desk.host.brought.borrow_mut().remove(0);
-    assert!(waits.send(answer).is_ok());
+    assert!(waits.send(answer.map(neighbor)).is_ok());
     cx.run_until_parked();
+}
+
+/// Without a word in it.
+fn neighbor((picture, scale): (Pixmap, f32)) -> Neighbor {
+    Neighbor {
+        picture: Arc::new(picture),
+        scale,
+        things: Some(Arc::new([])),
+    }
 }
 
 fn size(desk: &Desk, cx: &mut TestAppContext) -> (u32, u32) {
@@ -127,7 +137,7 @@ fn whoever_chooses_no_file_loses_nothing(cx: &mut TestAppContext) {
         desk.hear(vec![add(Some(3)), border], cx);
         let file = desk.host.brought.borrow_mut().remove(0);
         if let Some(answer) = answer {
-            assert!(file.send(answer).is_ok());
+            assert!(file.send(answer.map(neighbor)).is_ok());
         }
         cx.run_until_parked();
         brings(&desk, Ok((one_color(300, 520, [255, 0, 0, 255]), 1.0)), cx);
@@ -177,7 +187,7 @@ fn a_picture_for_another_sheet_comes_too_late(cx: &mut TestAppContext) {
         .unwrap();
     cx.run_until_parked();
     let waits = desk.host.brought.borrow_mut().remove(0);
-    let _ = waits.send(Ok((one_color(50, 50, [255, 0, 0, 255]), 1.0)));
+    let _ = waits.send(Ok(neighbor((one_color(50, 50, [255, 0, 0, 255]), 1.0))));
     cx.run_until_parked();
     assert_eq!(size(&desk, cx), (300, 200));
 }
@@ -216,4 +226,24 @@ fn a_picture_of_the_person_is_drawn_as_a_symbol_and_as_a_watermark(cx: &mut Test
     let picture = EffectSetting::Picture("our sign".into());
     let done = desk.hear(vec![Order::Effect(Effect::Watermark, vec![picture])], cx);
     assert!(matches!(done[..], [Done::Changed(_)]), "{done:?}");
+}
+
+/// The list calls an arrow after what stands on a part, as the editor does when the person speaks of it.
+#[gpui::test]
+fn an_arrow_on_a_part_has_the_name_of_what_it_points_to(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    let book = || At::Named("Book".into());
+    let orders = vec![
+        Order::Area(Form::Box, book()),
+        Order::Lift(Behind::FilledIn),
+        Order::Move(Which::Chosen, Shift::By(-200.0, -200.0)),
+        Order::Put {
+            tool: Tool::Arrow,
+            settings: Vec::new(),
+            at: book(),
+        },
+    ];
+    let done = desk.hear(orders, cx);
+    assert_eq!(done.len(), 4, "{done:?}");
+    desk.click("2, Arrow to Book", cx);
 }

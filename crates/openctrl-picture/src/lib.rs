@@ -20,8 +20,8 @@ mod whole_settings;
 
 pub use draw::{Layout, Letters, Painter};
 pub use editor::{
-    AreaBy, Done, Editor, FIRST_SET, Frame, Grip, Hit, Listed, OwnStyle, beside_step, main_color,
-    read_styles, step_sign, tool_has, write_styles,
+    AreaBy, Done, Editor, FIRST_SET, Frame, Grip, Hit, Listed, Neighbor, OwnStyle, beside_step,
+    main_color, read_styles, step_sign, tool_has, write_styles,
 };
 pub use mark::{Kind, Mark, MarkId, Shadow, Style};
 pub use pixels::screen::for_a_window;

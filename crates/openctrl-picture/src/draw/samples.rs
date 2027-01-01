@@ -2,7 +2,7 @@
 
 use super::Letters;
 use crate::mark::{Kind, Mark, MarkId, Shadow, Style};
-use crate::sheet::{About, Sheet, Whole};
+use crate::sheet::{About, Sheet, Thing, ThingKind, Whole};
 use openctrl_core::editor::{Area, Color, Point};
 use std::sync::{Arc, LazyLock};
 use tiny_skia::{Paint, Pixmap, Rect, Transform};
@@ -123,6 +123,11 @@ pub fn every_kind(width: f32, height: f32) -> Vec<Mark> {
         Kind::Piece {
             pixels: Arc::new(paper(40, 30, Color::BLUE)),
             area: small(0.3, 0.75),
+            things: Some(Arc::new([Thing {
+                name: "The lake".into(),
+                kind: ThingKind::Word { first: true },
+                area: area(2.0, 3.5, 30.0, 9.0),
+            }])),
         },
     ];
     let marks = (1..).zip(kinds).map(|(id, kind)| {

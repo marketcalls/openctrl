@@ -6,15 +6,15 @@ use openctrl_core::Wish;
 use openctrl_core::editor::Use;
 /// Called so here because an order about one is an `OwnStyle`, too.
 pub use openctrl_picture::OwnStyle as KeptStyle;
-use openctrl_picture::{Done, Pixmap, Sheet};
+use openctrl_picture::{Done, Neighbor, Pixmap, Sheet};
 use std::sync::Arc;
 
 /// Says whether it worked, or why not, in words for the person. Whoever drops it says that nothing came of it.
 pub type Answer = oneshot::Sender<Result<(), String>>;
 
-/// A picture that the app brings, and how many pixels a point has in it. Or why there is none, in words for the person. Whoever
-/// drops it says that the person wants none any more.
-pub type Brought = oneshot::Sender<Result<(Pixmap, f32), String>>;
+/// A picture that the app brings, or why there is none, in words for the person. Whoever drops it says that the person wants none any
+/// more.
+pub type Brought = oneshot::Sender<Result<Neighbor, String>>;
 
 /// Which picture comes beside the one on the desk.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

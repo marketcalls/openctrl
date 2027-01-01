@@ -226,7 +226,7 @@ fn a_piece_below_a_cover_does_not_move_out() {
     let covered = || {
         let mut editor = page(1.0);
         let other = Pixmap::new(200, 100).unwrap();
-        editor.add_picture(other, 1.0);
+        editor.add_picture(plain_one(other, 1.0));
         let place = bounds(&editor, 1);
         let some = area(place.x + 20.0, 20.0, 60.0, 30.0);
         does(&mut editor, put(Tool::Hide, At::Area(some)));

@@ -4,10 +4,12 @@ use super::desk::Desk;
 use jiff::Timestamp;
 use jiff::tz::TimeZone;
 use openctrl_core::album::Time;
+use openctrl_core::editor::Area;
 use openctrl_core::private_file::is_held;
 use openctrl_core::screen::Place;
 use openctrl_core::taking::{Taken, recognize};
-use openctrl_picture::{About, Pixmap, Sheet, file};
+use openctrl_picture::{About, Neighbor, Pixmap, Sheet, file};
+use openctrl_ui::Finished;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Read};
 use std::path::Path;
@@ -57,14 +59,55 @@ fn in_words(why: &io::Error) -> String {
     .into()
 }
 
-/// For the editor, with the words that the system recognizes in it. `about` says where it comes from.
+/// For the editor, with the words that the system recognizes in it. Without them it is still a good picture. `about` says where it
+/// comes from.
 pub fn sheet(picture: &Pixmap, scale: f32, about: &About, desk: &dyn Desk) -> Option<Sheet> {
+    let mut taken = taken(picture, scale, about);
+    let _ = read_words(&mut taken, desk);
+    Sheet::of(&taken)
+}
+
+/// To put it beside another one. Here it counts whether anybody could read it.
+pub fn neighbor(finished: &Finished, desk: &dyn Desk) -> Neighbor {
+    let Finished {
+        picture,
+        scale,
+        about,
+        hidden,
+    } = finished;
+    let mut taken = taken(picture, *scale, about);
+    taken.secrets = hidden.iter().map(|it| in_points(it, *scale)).collect();
+    let is_read = read_words(&mut taken, desk);
+    let sheet = is_read.and_then(|()| Sheet::of(&taken));
+    Neighbor {
+        picture: picture.clone(),
+        scale: *scale,
+        things: sheet.map(|sheet| sheet.things),
+    }
+}
+
+fn in_points(area: &Area, scale: f32) -> Place {
+    Place {
+        x: area.x / scale,
+        y: area.y / scale,
+        width: area.width / scale,
+        height: area.height / scale,
+    }
+}
+
+fn read_words(taken: &mut Taken, desk: &dyn Desk) -> Option<()> {
+    let pixels = taken.width as usize * taken.height as usize;
+    let is_small = pixels <= READS_AT_MOST;
+    is_small.then(|| recognize(taken, &mut |part| desk.words(part)).ok())?
+}
+
+fn taken(picture: &Pixmap, scale: f32, about: &About) -> Taken {
     let (width, height) = (picture.width(), picture.height());
     let colors = picture.pixels().iter().flat_map(|pixel| {
         let color = pixel.demultiply();
         [color.red(), color.green(), color.blue(), color.alpha()]
     });
-    let mut taken = Taken {
+    Taken {
         width,
         height,
         rgba: colors.collect(),
@@ -81,12 +124,7 @@ pub fn sheet(picture: &Pixmap, scale: f32, about: &About, desk: &dyn Desk) -> Op
         time: about.taken,
         incomplete: None,
         secrets: Vec::new(),
-    };
-    if picture.pixels().len() <= READS_AT_MOST {
-        // Without words it is still a good picture.
-        let _ = recognize(&mut taken, &mut |part| desk.words(part));
     }
-    Sheet::of(&taken)
 }
 
 /// One that is not in the library is called as its file, and is as old.

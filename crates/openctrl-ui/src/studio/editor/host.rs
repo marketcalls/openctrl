@@ -132,14 +132,6 @@ impl Host for Link {
     }
 }
 
-fn finished(sheet: &Sheet, picture: Arc<Pixmap>) -> Finished {
-    Finished {
-        picture,
-        scale: sheet.scale,
-        about: sheet.about.clone(),
-    }
-}
-
 impl Studio {
     pub(super) fn host_of(&self, desk: &Rc<OnDesk>, cx: &mut Context<Self>) -> Rc<dyn Host> {
         let (asks, mut asked) = unbounded();
@@ -167,14 +159,14 @@ impl Studio {
             // The person heard "Stopped" already.
             Asks::Use(.., way, _) | Asks::Send(.., way) if way.is_stopped() => {}
             Asks::Use(Use::Print, sheet, picture, way, _) => {
-                self.prints(finished(&sheet, picture), way, cx);
+                self.prints(Finished::of(&sheet, picture), way, cx);
             }
             Asks::Use(what, sheet, picture, _, answer) => {
-                let finished = finished(&sheet, picture);
+                let finished = Finished::of(&sheet, picture);
                 self.uses(desk, what, sheet, finished, answer, cx);
             }
             Asks::Send(wish, sheet, picture, _) => {
-                let finished = finished(&sheet, picture);
+                let finished = Finished::of(&sheet, picture);
                 let show = self.show();
                 self.engine.send(&wish, &finished, show);
             }
@@ -343,8 +335,8 @@ impl Studio {
             if card.kind != Kind::Picture {
                 return Err(ONLY_PICTURES.into());
             }
-            let Finished { picture, scale, .. } = library.finished(&card.id)?;
-            Ok((Arc::unwrap_or_clone(picture), scale))
+            let finished = library.finished(&card.id)?;
+            Ok(library.pictures.neighbor(&finished))
         };
         let found = self.ask_as_left(find, cx);
         cx.background_spawn(async move {
@@ -360,11 +352,7 @@ impl Studio {
             let Some(file) = file.await else {
                 return; // they want none
             };
-            let opens = move |pictures: &dyn Pictures| {
-                // No mark is on it yet, so the picture itself is all of it.
-                let sheet = pictures.open_file(&file)?;
-                Ok((Arc::unwrap_or_clone(sheet.ground), sheet.scale))
-            };
+            let opens = move |pictures: &dyn Pictures| pictures.neighbor_from_file(&file);
             if let Ok(opened) = this.update(cx, |this, cx| this.ask(opens, cx)) {
                 let _ = answer.send(opened.await);
             }

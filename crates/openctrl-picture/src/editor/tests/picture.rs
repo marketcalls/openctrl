@@ -404,19 +404,16 @@ fn the_whole_picture_has_no_empty_edges_where_a_mark_is() {
 #[test]
 fn another_picture_stands_beside_this_one() {
     let mut editor = page(2.0);
-    let other = Pixmap::new(100, 50).unwrap();
-    assert!(matches!(editor.add_picture(other, 1.0), Done::Changed(_)));
+    let other = plain_one(Pixmap::new(100, 50).unwrap(), 1.0);
+    assert!(matches!(editor.add_picture(other), Done::Changed(_)));
     let place = bounds(&editor, 1);
     // As big as it was on its own display, and to the right of everything.
     same_area(&place, &area(1648.0, 0.0, 200.0, 100.0));
     assert_eq!(editor.chosen().len(), 1);
     does(&mut editor, Order::Undo(1));
     assert_eq!(count(&editor), 0);
-    let other = Pixmap::new(10, 10).unwrap();
-    assert!(matches!(
-        editor.add_picture(other, f32::NAN),
-        Done::Changed(_)
-    ));
+    let other = plain_one(Pixmap::new(10, 10).unwrap(), f32::NAN);
+    assert!(matches!(editor.add_picture(other), Done::Changed(_)));
 }
 
 #[test]
@@ -466,7 +463,7 @@ fn what_is_hidden_does_not_come_out_with_a_part_that_is_moved() {
         Order::Area(Form::Box, At::Area(area(40.0, 60.0, 200.0, 60.0))),
     );
     does(&mut editor, Order::Lift(Behind::FilledIn));
-    let Kind::Piece { pixels, area } = &mark(&editor, 2).kind else {
+    let Kind::Piece { pixels, area, .. } = &mark(&editor, 2).kind else {
         panic!("no piece");
     };
     let middle = PRICE.center();

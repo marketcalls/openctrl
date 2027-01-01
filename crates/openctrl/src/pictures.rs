@@ -47,7 +47,7 @@ use openctrl_core::editor::Format;
 use openctrl_core::screen::Signal;
 use openctrl_core::taking::{Shown, Taken};
 use openctrl_desktop::{keep, taking};
-use openctrl_picture::{Letters, NotRead, Pixmap, Sheet, Whole, file};
+use openctrl_picture::{Letters, Neighbor, NotRead, Pixmap, Sheet, Whole, file};
 use openctrl_ui::{Card, Counts, Finished, Left, Pictures, SaveAs, Told};
 use own::Own;
 use std::collections::{HashMap, HashSet};
@@ -206,11 +206,7 @@ impl Store {
 
     fn with_everything(&self, id: &Id, sheet: Sheet) -> Finished {
         if sheet.marks.is_empty() && sheet.whole == Whole::default() {
-            return Finished {
-                picture: sheet.ground,
-                scale: sheet.scale,
-                about: sheet.about,
-            };
+            return Finished::of(&sheet, sheet.ground.clone());
         }
         let own = |name: &str| self.own_symbol(id, name);
         Left::drawn(sheet, &self.letters(), own).finished
@@ -429,6 +425,20 @@ impl Pictures for Store {
         sheet.ok_or_else(|| NO_PICTURE.into())
     }
 
+    fn neighbor(&self, picture: &Finished) -> Neighbor {
+        files::neighbor(picture, &*self.desk)
+    }
+
+    fn neighbor_from_file(&self, file: &Path) -> Result<Neighbor, String> {
+        let (picture, scale) = files::picture(file)?;
+        Ok(self.neighbor(&Finished {
+            picture: Arc::new(picture),
+            scale,
+            about: Arc::new(files::about(file, self.now())),
+            hidden: Vec::new(),
+        }))
+    }
+
     fn leave(&self, id: &Id, left: &Left) -> Result<(), String> {
         let call = self.left.fetch_add(1, Ordering::Relaxed) + 1;
         let mut written = locked(&self.written);
@@ -586,6 +596,7 @@ impl Pictures for Store {
             picture: Arc::new(picture),
             scale,
             about: Arc::new(marks::about(&entry)),
+            hidden: Vec::new(),
         })
     }
 

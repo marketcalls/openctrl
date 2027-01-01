@@ -512,7 +512,7 @@ impl Editor {
     }
 
     fn thing_below(&self, at: Point) -> Option<Found> {
-        at_place(at, &self.now.sheet.things, &self.picture())
+        at_place(at, &self.now.sheet.everything(), &self.picture())
     }
 
     /// Nothing if there is nothing to choose or to cut yet.

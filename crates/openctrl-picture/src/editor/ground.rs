@@ -5,11 +5,11 @@ use super::covering::has_something_in_it;
 use super::look;
 use super::shape::{Ruler, box_of, corners, full_turns_off, moved, sized, turned};
 use super::stays_hidden::covered_again;
-use super::{Editor, Stop};
+use super::{Editor, Neighbor, Stop};
 use crate::draw::Painter;
 use crate::mark::{Kind, Mark};
 use crate::pixels;
-use crate::sheet::{Thing, Whole};
+use crate::sheet::{Thing, Whole, only};
 use openctrl_core::editor::{Across, Area, At, Color, Crop, EdgeForm, Point, Ratio, Tool, Turn};
 use std::sync::Arc;
 use tiny_skia::Pixmap;
@@ -237,23 +237,21 @@ impl Editor {
     fn mirror(&mut self, turn: Turn) -> Result<String, Stop> {
         let old = self.picture();
         let ground = pixels::turned(&self.now.sheet.ground, turn).ok_or_else(no_room)?;
-        let map = move |point: Point| match turn {
-            Turn::MirrorDown => Point {
-                y: old.height - point.y,
-                ..point
-            },
-            _ => Point {
-                x: old.width - point.x,
-                ..point
-            },
-        };
+        let map = mirrored(turn, (old.width, old.height));
         let new = |ruler: &Ruler, mark: &Mark| {
             let mut new = ruler.mapped(mark, &map);
             new.turned = full_turns_off(-mark.turned);
-            if let Kind::Piece { pixels: piece, .. } = &mut new.kind
-                && let Some(mirrored) = pixels::turned(piece, turn)
+            if let Kind::Piece {
+                pixels: piece,
+                things,
+                ..
+            } = &mut new.kind
+                && let Some(other) = pixels::turned(piece, turn)
             {
-                *piece = Arc::new(mirrored);
+                let map = mirrored(turn, (other.width() as f32, other.height() as f32));
+                let place = |it: &Thing| Some(box_of(&corners(&it.area, 0.0).map(&map)));
+                *things = things.as_ref().map(|all| only(all, place).into());
+                *piece = Arc::new(other);
             }
             Some(new)
         };
@@ -348,8 +346,13 @@ impl Editor {
         Ok(format!("Canvas is {new_width} by {new_height} pixels"))
     }
 
-    /// Another picture to the right of this one, as a mark that can be moved. `scale` is how many pixels a point has in it.
-    pub(super) fn put_beside(&mut self, picture: Pixmap, scale: f32) -> Result<String, Stop> {
+    /// Another picture to the right of this one, as a mark that can be moved.
+    pub(super) fn put_beside(&mut self, other: Neighbor) -> Result<String, Stop> {
+        let Neighbor {
+            picture,
+            scale,
+            things,
+        } = other;
         const GAP: f32 = 24.0;
         let old = self.picture();
         let by = if scale.is_finite() && scale > 0.0 {
@@ -371,8 +374,9 @@ impl Editor {
         let ground = pixels::on_canvas(ground, size, Point::default(), None).ok_or_else(no_room)?;
         self.now.sheet.ground = Arc::new(ground);
         let kind = Kind::Piece {
-            pixels: Arc::new(picture),
+            pixels: picture,
             area,
+            things,
         };
         let id = self.add(kind, self.style_of(Tool::Area).clone());
         self.choose_new(vec![id]);
@@ -444,6 +448,20 @@ impl Editor {
         });
         self.keep_what_is_there();
         self.now.part = None;
+    }
+}
+
+/// Where a place is once a picture of this size is mirrored.
+fn mirrored(turn: Turn, (width, height): (f32, f32)) -> impl Fn(Point) -> Point + Copy {
+    move |point| match turn {
+        Turn::MirrorDown => Point {
+            y: height - point.y,
+            ..point
+        },
+        _ => Point {
+            x: width - point.x,
+            ..point
+        },
     }
 }
 

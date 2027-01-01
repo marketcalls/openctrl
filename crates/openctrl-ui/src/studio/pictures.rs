@@ -7,10 +7,10 @@
 //! at the same time. An error is a whole sentence for the person: what is wrong, and then what they can do.
 
 use openctrl_core::album::{Id, Kind, Search, Time};
-use openctrl_core::editor::Format;
+use openctrl_core::editor::{Area, Format};
 use openctrl_core::screen::Signal;
 use openctrl_core::taking::{Shown, Taken};
-use openctrl_picture::{About, Letters, Painter, Pixmap, Sheet};
+use openctrl_picture::{About, Letters, Neighbor, Painter, Pixmap, Sheet};
 use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
@@ -27,6 +27,20 @@ pub struct Finished {
     pub scale: f32,
     /// Where it comes from, which also gives a file its name.
     pub about: Arc<About>,
+    /// Nobody reads there, because a blur can let words through.
+    pub hidden: Vec<Area>,
+}
+
+impl Finished {
+    /// `picture` is what was drawn from the sheet.
+    pub fn of(sheet: &Sheet, picture: Arc<Pixmap>) -> Finished {
+        Finished {
+            picture,
+            scale: sheet.scale,
+            about: sheet.about.clone(),
+            hidden: sheet.hidden_places(),
+        }
+    }
 }
 
 impl fmt::Debug for Finished {
@@ -58,11 +72,7 @@ impl Left {
                 painter.keep_symbol(name, picture);
             }
         }
-        let finished = Finished {
-            picture: Arc::new(painter.draw(&sheet, 1.0)),
-            scale: sheet.scale,
-            about: sheet.about.clone(),
-        };
+        let finished = Finished::of(&sheet, Arc::new(painter.draw(&sheet, 1.0)));
         Left { sheet, finished }
     }
 }
@@ -131,6 +141,12 @@ pub trait Pictures: Send + Sync {
 
     /// A file of the person that is not in the library. It can be anything, also something that is no picture or a huge one.
     fn open_file(&self, file: &Path) -> Result<Sheet, String>;
+
+    /// To put it beside another one, with the words that the system reads in it now. So what is hidden in it has none either.
+    fn neighbor(&self, picture: &Finished) -> Neighbor;
+
+    /// The same for a file of the person that is not in the library.
+    fn neighbor_from_file(&self, file: &Path) -> Result<Neighbor, String>;
 
     /// This is how it is now. Called when the editor closes, when the person saves, and after a pause while they work.
     fn leave(&self, id: &Id, left: &Left) -> Result<(), String>;

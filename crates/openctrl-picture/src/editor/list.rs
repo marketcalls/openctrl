@@ -29,7 +29,7 @@ impl Editor {
     /// Every mark, from the back to the front. Only for the person: an arrow can point to something that another mark hides, and
     /// it is called after that.
     pub fn list(&self) -> Vec<Listed> {
-        self.listed(&self.now.sheet.things)
+        self.listed(&self.now.sheet.everything())
     }
 
     /// The same for everybody else, such as an AI. Like [`Editor::readable`], it knows nothing of what is hidden.

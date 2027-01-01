@@ -367,11 +367,7 @@ fn finished(taken: &Taken) -> Result<Finished, Problem> {
         )
     };
     let sheet = Sheet::of(taken).ok_or_else(no_picture)?;
-    Ok(Finished {
-        picture: sheet.ground,
-        scale: sheet.scale,
-        about: sheet.about,
-    })
+    Ok(Finished::of(&sheet, sheet.ground.clone()))
 }
 
 /// Something that worked.

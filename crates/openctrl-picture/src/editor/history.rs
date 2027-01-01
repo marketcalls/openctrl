@@ -41,10 +41,11 @@ impl Moment {
 fn is_same(one: &Mark, other: &Mark) -> bool {
     let kind = match (&one.kind, &other.kind) {
         (
-            Kind::Piece { pixels, area },
+            Kind::Piece { pixels, area, .. },
             Kind::Piece {
                 pixels: others,
                 area: place,
+                ..
             },
         ) => Arc::ptr_eq(pixels, others) && area == place,
         (one, other) => one == other,

@@ -1,5 +1,6 @@
 //! The picture at one moment.
 
+mod parts;
 mod taken;
 mod text;
 mod words;
@@ -10,7 +11,9 @@ use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tiny_skia::Pixmap;
 
+pub(crate) use parts::only;
 pub use text::NotRead;
+pub(crate) use words::hidden_by;
 pub use words::in_words;
 
 /// A copy costs next to nothing, because what is large is shared. So every state before a change is simply kept.

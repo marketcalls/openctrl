@@ -259,6 +259,42 @@ fn another_picture_of_the_library_comes_into_this_one(cx: &mut TestAppContext) {
     assert!(matches!(story.mark(1, cx).kind, Kind::Piece { .. }));
 }
 
+/// The other picture can have something private in it as well. If openctrl cannot read it, nobody gets it in the belief that all of it
+/// is hidden.
+#[gpui::test]
+fn what_is_private_in_the_other_picture_is_hidden_before_it_goes(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.takes("", cx);
+    let place = Area {
+        x: 20.0,
+        y: 200.0,
+        width: 160.0,
+        height: 20.0,
+    };
+    *story.pictures().reads.lock().unwrap() = vec![Thing {
+        name: concat!("anna", "@", "example.org").into(),
+        kind: ThingKind::Word { first: true },
+        area: place,
+    }];
+    let words = "add picture 2, hide everything private and send it to Mara";
+    story.hears(words, cx);
+    let sent = story.engine().sent.take();
+    let finished = &sent[0].1.picture;
+    let Kind::Piece { area, .. } = story.mark(1, cx).kind else {
+        panic!("no picture");
+    };
+    let middle = (area.x + place.center().x, area.y + place.center().y);
+    let pixel = finished.pixel(middle.0 as u32, middle.1 as u32).unwrap();
+    let beside = finished.pixel(middle.0 as u32, middle.1 as u32 + 30);
+    assert_ne!(Some(pixel), beside, "there is a cover");
+
+    *story.pictures().cannot_read.lock().unwrap() = Some("No words here.".into());
+    story.takes("", cx);
+    let says = story.hears(words, cx);
+    assert!(says.contains("cannot read"), "{says}");
+    assert!(story.engine().sent.borrow().is_empty());
+}
+
 /// Whoever says "undo" right after it means the picture that is still on its way, and not what they did before.
 #[gpui::test]
 fn the_next_sentence_waits_for_the_other_picture(cx: &mut TestAppContext) {

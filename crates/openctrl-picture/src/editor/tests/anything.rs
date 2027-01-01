@@ -384,7 +384,7 @@ fn whatever_an_ai_orders_nobody_sees_what_was_hidden() {
         does(&mut editor, put_with(Tool::Text, place, text));
         let text = bounds(&editor, 3).grown(5.0);
         does(&mut editor, hide(text));
-        editor.add_picture(plain(40, 30, SECRET), scale);
+        editor.add_picture(plain_one(plain(40, 30, SECRET), scale));
         let other = bounds(&editor, 5);
         does(&mut editor, hide(other));
         for _ in 0..25 {

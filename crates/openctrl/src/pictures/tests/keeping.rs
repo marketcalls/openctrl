@@ -82,6 +82,7 @@ fn every_mark_is_there_again_the_next_day() {
     let piece = Put::Piece {
         pixels: plain(9, [20, 30, 40, 90]),
         area: area(1.0, 2.0, 9.0, 9.0),
+        things: None,
     };
     let mut sheet = store.open(&id).unwrap();
     let whole = Whole {
@@ -339,7 +340,7 @@ fn what_a_newer_openctrl_wrote_stays_as_it_is() {
     let room = Room::new("newer");
     let id = room.store().keep(&taken()).unwrap();
     let text = fs::read_to_string(marks_file(&room, &id)).unwrap();
-    let newer = text.replacen("\"openctrl_picture\":1", "\"openctrl_picture\":2", 1);
+    let newer = text.replacen("\"openctrl_picture\":2", "\"openctrl_picture\":3", 1);
     fs::write(marks_file(&room, &id), &newer).unwrap();
     let store = room.store();
     for _ in 0..2 {

@@ -1,6 +1,6 @@
 use super::*;
 use crate::pictures::desk::in_first;
-use openctrl_core::editor::Format;
+use openctrl_core::editor::{Cover, Format};
 use openctrl_core::private_file::rename;
 use openctrl_core::screen::Trouble;
 use openctrl_desktop::keep::{Saved, Where};
@@ -164,6 +164,46 @@ fn a_file_of_the_person_opens_with_its_words() {
     // It is no picture that openctrl took.
     assert_eq!(store.search(&Search::default()).unwrap(), []);
     assert!(!room.folder.exists());
+}
+
+/// What was read is not the same as what nobody could read: then openctrl never says that it has hidden all of it.
+#[test]
+fn a_picture_beside_another_one_brings_the_words_that_can_be_seen() {
+    let room = Room::new("neighbor");
+    let store = room.store();
+    room.desk.words.lock().unwrap().extend(["Dear", "Mara"]);
+    let names = |it: Neighbor| -> Option<Vec<String>> {
+        let things = it.things?;
+        Some(things.iter().map(|thing| thing.name.clone()).collect())
+    };
+    let png = file::png(&picture(), 2.0).unwrap();
+    let file = room.file("The lake.png", &png);
+    let one = finished(&picture());
+    let both = || {
+        [
+            store.neighbor(&one),
+            store.neighbor_from_file(&file).unwrap(),
+        ]
+    };
+    for other in both() {
+        assert_eq!((other.scale, other.picture.width()), (2.0, 200));
+        assert_eq!(names(other).unwrap(), ["Dear", "Mara"]);
+    }
+    // The system could read a word through a weak blur, but the person has hidden it.
+    let id = store.keep(&taken()).unwrap();
+    let mut blurred = Mark::clone(&mark(1, Put::Hide(vec![area(2.0, 22.0, 44.0, 20.0)])));
+    (blurred.style.cover, blurred.style.strength) = (Cover::Blur, 1.0);
+    let mut sheet = store.open(&id).unwrap();
+    sheet.marks = vec![Arc::new(blurred)];
+    leave(&store, &id, sheet);
+    let other = store.neighbor(&store.finished(&id).unwrap());
+    assert_eq!(names(other).unwrap(), ["Dear"]);
+    *room.desk.cannot_read.lock().unwrap() = true;
+    for other in both() {
+        assert_eq!(names(other), None);
+    }
+    let none = room.file("empty.png", b"");
+    is_plain(&store.neighbor_from_file(&none).err().unwrap());
 }
 
 #[test]

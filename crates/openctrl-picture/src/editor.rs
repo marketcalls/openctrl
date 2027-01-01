@@ -4,6 +4,7 @@ mod arrange;
 mod covering;
 mod effects;
 mod find;
+mod goes_along;
 mod ground;
 mod history;
 mod list;
@@ -27,7 +28,7 @@ mod words;
 
 use crate::draw::Letters;
 use crate::mark::{MarkId, Style};
-use crate::sheet::{SharedPicture, Sheet};
+use crate::sheet::{SharedPicture, Sheet, Thing};
 use covering::Watched;
 use history::{History, Moment};
 use mouse::Hand;
@@ -45,7 +46,7 @@ pub use look::{fits as tool_has, main_color};
 pub use mouse::AreaBy;
 pub use own::{FIRST_SET, OwnStyle, read_styles, write_styles};
 pub(crate) use room::is_in;
-pub(crate) use shape::{Ruler, moved};
+pub(crate) use shape::{Ruler, around_all, box_of, corners, moved, turned};
 
 /// What can be done to the picture although somebody should know something about it. They hear it behind what was done.
 const BLUR_IS_WEAK: &str = "Blurred words can sometimes be read again. Black out is safe.";
@@ -111,6 +112,16 @@ impl Done {
         let first = begins.into_iter().flatten().min()?;
         words.get(first..)
     }
+}
+
+/// A finished picture that comes beside the one on the desk. What was hidden in it is not in its pixels any more, nor in its words.
+pub struct Neighbor {
+    pub picture: Arc<Pixmap>,
+    /// How many pixels a point has in it.
+    pub scale: f32,
+    /// What can be seen in it and has a name, by its place there. Nothing if nobody could read it, which is not the same as no
+    /// words: openctrl never says that it has hidden something by name in a picture that it cannot read.
+    pub things: Option<Arc<[Thing]>>,
 }
 
 /// What lies below the mouse.
@@ -561,13 +572,13 @@ impl Editor {
             .map_or_else(refused, Done::Changed)
     }
 
-    /// What the app brings after `Done::AddPicture`. `scale` is how many pixels a point has in it.
-    pub fn add_picture(&mut self, picture: Pixmap, scale: f32) -> Done {
+    /// What the app brings after `Done::AddPicture`.
+    pub fn add_picture(&mut self, other: Neighbor) -> Done {
         self.release();
         self.give_up_question();
         self.end_series();
         let before = self.now.clone();
-        match self.put_beside(picture, scale) {
+        match self.put_beside(other) {
             Ok(words) => {
                 self.keep(before);
                 Done::Changed(words)

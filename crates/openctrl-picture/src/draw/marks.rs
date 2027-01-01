@@ -260,7 +260,7 @@ fn parts(mark: &Mark, turned: Transform, paper: &Paper, below: &dyn Below) -> Ve
         Kind::Magnify { from, at } => {
             Lens::new(*from, *at, style).map(|lens| lens.parts(style, turned, paper, below))
         }
-        Kind::Piece { pixels, area } => part::sound_area(*area).map(|area| {
+        Kind::Piece { pixels, area, .. } => part::sound_area(*area).map(|area| {
             vec![Part::Picture {
                 pixels: pixels.clone(),
                 area,

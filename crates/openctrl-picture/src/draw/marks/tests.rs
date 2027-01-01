@@ -519,6 +519,7 @@ fn a_piece_keeps_every_pixel() {
     let piece = Kind::Piece {
         pixels: Arc::new(pixels.clone()),
         area: area(40.0, 50.0, 30.0, 20.0),
+        things: None,
     };
     let picture = on_white(vec![mark(1, piece)]);
     for (x, y) in [(0, 0), (5, 5), (7, 7), (8, 8), (29, 19)] {

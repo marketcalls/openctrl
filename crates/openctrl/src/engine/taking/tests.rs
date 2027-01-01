@@ -106,6 +106,7 @@ fn finished() -> Finished {
         picture: Arc::new(Pixmap::new(2, 1).unwrap()),
         scale: 1.0,
         about: Arc::new(About::default()),
+        hidden: Vec::new(),
     }
 }
 

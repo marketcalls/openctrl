@@ -145,7 +145,7 @@ fn damaged_or_newer_marks_never_lead_to_an_older_file() {
     let id = hidden_after_saving(&room, false);
     let marks = original(&room, &id).join("marks");
     let text = fs::read_to_string(&marks).unwrap();
-    let newer = text.replacen("\"openctrl_picture\":1", "\"openctrl_picture\":2", 1);
+    let newer = text.replacen("\"openctrl_picture\":2", "\"openctrl_picture\":3", 1);
     for (broken, has) in [
         (&text[..text.len() / 2], "damaged"),
         (&newer, "newer openctrl"),

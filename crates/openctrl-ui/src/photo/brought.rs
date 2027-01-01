@@ -4,7 +4,7 @@ use crate::photo::PhotoWindow;
 use crate::photo::host::Another;
 use futures::channel::oneshot;
 use gpui::{Context, Window};
-use openctrl_picture::{Done, Pixmap};
+use openctrl_picture::{Done, Neighbor};
 
 impl PhotoWindow {
     /// Asks the app for it. Whatever is said after that waits until it is there, but nobody waits while the person looks for a file.
@@ -16,7 +16,7 @@ impl PhotoWindow {
             let _ = this.update_in(cx, |this, window, cx| {
                 *this.place_for(which) = None;
                 let done = match brought {
-                    Ok(Ok((picture, scale))) => this.put_beside(picture, scale, window, cx),
+                    Ok(Ok(picture)) => this.put_beside(picture, window, cx),
                     Ok(Err(why)) => this.nothing_came(which, vec![Done::Not(why)]),
                     Err(_) => this.nothing_came(which, Vec::new()), // the person wants none any more
                 };
@@ -40,8 +40,7 @@ impl PhotoWindow {
 
     fn put_beside(
         &mut self,
-        picture: Pixmap,
-        scale: f32,
+        picture: Neighbor,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Vec<Done> {
@@ -51,7 +50,7 @@ impl PhotoWindow {
             self.ask_no_more(); // the numbers stand on the picture as it was
         }
         let before = self.work.sheet().clone();
-        let done = self.work.add_picture(picture, scale);
+        let done = self.work.add_picture(picture);
         self.was_something_else();
         self.after(&before, window, cx);
         self.goes_on_after(vec![done], window, cx)

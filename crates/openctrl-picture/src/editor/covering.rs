@@ -230,10 +230,11 @@ fn is_the_same(one: &Kind, other: &Kind) -> bool {
     match (one, other) {
         // Nearly always it is the same picture, and then nobody has to look at its pixels.
         (
-            Kind::Piece { pixels, area },
+            Kind::Piece { pixels, area, .. },
             Kind::Piece {
                 pixels: others,
                 area: place,
+                ..
             },
         ) => area == place && (Arc::ptr_eq(pixels, others) || pixels == others),
         (one, other) => one == other,

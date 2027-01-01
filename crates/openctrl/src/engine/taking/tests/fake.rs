@@ -4,7 +4,7 @@ use openctrl_core::album::{Id, Search, Time};
 use openctrl_core::insert::Loan;
 use openctrl_core::screen::Signal;
 use openctrl_core::taking::{Shown, Taken};
-use openctrl_picture::{Letters, Pixmap, Sheet};
+use openctrl_picture::{Letters, Neighbor, Pixmap, Sheet};
 use openctrl_ui::{Card, Counts, Finished, Left, Pictures, SaveAs, Told};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
@@ -90,6 +90,14 @@ impl Pictures for Library {
     }
 
     fn open_file(&self, _: &Path) -> Result<Sheet, String> {
+        unreachable!()
+    }
+
+    fn neighbor(&self, _: &Finished) -> Neighbor {
+        unreachable!()
+    }
+
+    fn neighbor_from_file(&self, _: &Path) -> Result<Neighbor, String> {
         unreachable!()
     }
 

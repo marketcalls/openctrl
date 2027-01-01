@@ -2,6 +2,7 @@
 //!
 //! All of it is also written into a file by the names that it has here, see `sheet/text.rs`.
 
+use crate::sheet::Thing;
 use openctrl_core::editor::{
     Align, Area, Behind, BubbleForm, Color, Count, Cover, Dashes, Direction, Form, Point, Symbol,
     Tip, Tool,
@@ -78,6 +79,10 @@ pub enum Kind {
         #[serde(skip, default = "no_pixels")]
         pixels: Arc<Pixmap>,
         area: Area,
+        /// What can be seen on it and has a name. The places are in its own pixels, so they stay right wherever it goes. Nothing if
+        /// nobody could read it, which is not the same as no words.
+        #[serde(default)]
+        things: Option<Arc<[Thing]>>,
     },
 }
 

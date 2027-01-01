@@ -212,6 +212,11 @@ fn a_text_of_this_version_stays_as_it_is() {
     let piece = Kind::Piece {
         pixels: Arc::new(paper(4, 3, Color::BLUE)),
         area: area(5.0, 6.0, 4.0, 3.0),
+        things: Some(Arc::new([Thing {
+            name: "Lake".into(),
+            kind: ThingKind::Word { first: true },
+            area: area(0.5, 1.0, 3.0, 1.5),
+        }])),
     };
     let mark = |id, kind, group| {
         Arc::new(Mark {
@@ -241,8 +246,22 @@ fn a_text_of_this_version_stays_as_it_is() {
     };
     assert_eq!(
         comes_back(&sheet),
-        include_str!("tests/one.json").trim_end()
+        include_str!("tests/two.json").trim_end()
     );
+}
+
+/// Nobody knows then what stands on a part, and that is not the same as no words.
+#[test]
+fn a_text_of_the_first_version_can_still_be_read() {
+    let mut beside = Beside::default();
+    beside.write(&full());
+    let sheet = beside.read(include_str!("tests/one.json")).unwrap();
+    assert!(matches!(
+        sheet.marks[1].kind,
+        Kind::Piece { things: None, .. }
+    ));
+    assert!(sheet.has_an_unread_part());
+    comes_back(&sheet);
 }
 
 #[test]
@@ -301,8 +320,8 @@ fn what_is_wrong_is_found() {
         ("\"turned\":12.5", "\"turned\":null"),
         ("\"id\":2", "\"id\":3"),
         ("\"fixed\":true", "\"fixed\":true,\"glows\":true"),
-        ("\"openctrl_picture\":1", "\"openctrl_picture\":\"1\""),
-        ("\"openctrl_picture\":1,", ""),
+        ("\"openctrl_picture\":2", "\"openctrl_picture\":\"2\""),
+        ("\"openctrl_picture\":2,", ""),
     ] {
         let wrong = text.replacen(from, to, 1);
         assert_ne!(wrong, text, "{from}");
@@ -320,7 +339,7 @@ fn what_is_wrong_is_found() {
 fn an_older_openctrl_leaves_a_newer_text_alone() {
     let mut beside = Beside::default();
     let text = beside.write(&full());
-    let newer = text.replacen("\"openctrl_picture\":1", "\"openctrl_picture\":2", 1);
+    let newer = text.replacen("\"openctrl_picture\":2", "\"openctrl_picture\":3", 1);
     let newer = newer.replacen("\"fixed\":true", "\"fixed\":true,\"glows\":true", 1);
     assert_eq!(beside.read(&newer).err(), Some(NotRead::Newer));
 }

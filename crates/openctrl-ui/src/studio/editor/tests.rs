@@ -6,11 +6,11 @@ use crate::studio::Scene;
 use crate::studio::tests::{Desk, FakePictures, taken};
 use crate::voice::{Aside, Listening, Moment};
 use gpui::{AnyWindowHandle, Modifiers, TestAppContext, VisualTestContext};
-use openctrl_core::editor::{Color, Said, Tool, understand};
+use openctrl_core::editor::{Area, Color, Said, Tool, understand};
 use openctrl_core::screen::Role;
 use openctrl_core::taking::Seen;
 use openctrl_core::{Action, ForStudio, Progress};
-use openctrl_picture::{Kind, Mark};
+use openctrl_picture::{Kind, Mark, Thing, ThingKind};
 use std::time::Duration;
 
 mod forgetting;

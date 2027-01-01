@@ -132,6 +132,7 @@ impl Editor {
             .filter(|(_, share)| **share > 0)
             .for_each(|((pixel, new), _)| *pixel = *new);
         self.now.sheet.ground = ground;
+        self.things_leave(mask);
     }
 
     pub(super) fn lift(&mut self, behind: Behind) -> Result<String, Stop> {
@@ -139,10 +140,12 @@ impl Editor {
         let Some((piece, area)) = pixels::lifted(&self.safe_ground(), &mask) else {
             return Err(Stop::Not("There is nothing in this part.".into()));
         };
+        let things = self.things_on(&mask, &area);
         self.take_out_of_ground(&mask, behind);
         let kind = Kind::Piece {
             pixels: Arc::new(piece),
             area,
+            things: Some(things.into()),
         };
         let id = self.add(kind, self.style_of(Tool::Area).clone());
         self.choose_new(vec![id]);

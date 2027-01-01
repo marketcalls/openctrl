@@ -145,11 +145,11 @@ fn largest_share<'a>(things: impl Iterator<Item = &'a Thing>, area: &Area) -> Op
 
 impl PhotoWindow {
     pub fn list(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let sheet = self.work.sheet();
+        let sheet = self.work.sheet().with_everything();
         let chosen = self.work.chosen();
         let rows = sheet.marks.iter().enumerate().map(|(place, mark)| {
             let sign = Sign::Tool(mark.kind.tool());
-            let name = name_of(mark, sheet);
+            let name = name_of(mark, &sheet);
             self.list_row(
                 place + 1,
                 mark.id,

@@ -4,7 +4,7 @@ use crate::studio::{Card, Counts, Finished, Left, Pictures, SaveAs, Told};
 use openctrl_core::album::{Id, Kind, Search, Time};
 use openctrl_core::screen::{Place, Role, Signal};
 use openctrl_core::taking::{Display, Seen, Shown, Taken};
-use openctrl_picture::{Letters, Pixmap, Sheet, Whole};
+use openctrl_picture::{Letters, Neighbor, Pixmap, Sheet, Thing, Whole};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, OnceLock};
@@ -72,6 +72,8 @@ pub struct FakePictures {
     pub own: Mutex<Vec<String>>,
     /// This computer does not know the language, and says this.
     pub cannot_read: Mutex<Option<String>>,
+    /// What the system reads in a picture that comes beside another one.
+    pub reads: Mutex<Vec<Thing>>,
     /// What is written in them.
     pub written: Mutex<Vec<(Id, String)>>,
     /// How they look. Without one, a card is empty.
@@ -110,6 +112,7 @@ impl Default for FakePictures {
             styles: Mutex::default(),
             own: Mutex::default(),
             cannot_read: Mutex::default(),
+            reads: Mutex::default(),
             written: Mutex::default(),
             small: Mutex::default(),
             without_small: Mutex::default(),
@@ -221,6 +224,25 @@ impl Pictures for FakePictures {
     fn open_file(&self, _: &Path) -> Result<Sheet, String> {
         self.does("open a file")?;
         Ok(Sheet::of(&taken()).unwrap())
+    }
+
+    fn neighbor(&self, picture: &Finished) -> Neighbor {
+        let can_read = self.cannot_read.lock().unwrap().is_none();
+        let things = can_read.then(|| self.reads.lock().unwrap().clone().into());
+        Neighbor {
+            picture: picture.picture.clone(),
+            scale: picture.scale,
+            things,
+        }
+    }
+
+    fn neighbor_from_file(&self, file: &Path) -> Result<Neighbor, String> {
+        let sheet = self.open_file(file)?;
+        Ok(Neighbor {
+            picture: sheet.ground,
+            scale: sheet.scale,
+            things: Some(sheet.things),
+        })
     }
 
     fn leave(&self, id: &Id, left: &Left) -> Result<(), String> {

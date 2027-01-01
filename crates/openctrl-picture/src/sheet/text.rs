@@ -14,7 +14,8 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use tiny_skia::Pixmap;
 
-const VERSION: u32 = 1;
+/// 2: a part knows what stands on it.
+const VERSION: u32 = 2;
 /// In bytes. Nobody draws that much, so it is no file of openctrl.
 const LONGEST: usize = 32 << 20;
 /// Nothing on a picture is further away or larger. It is more than any number of a step.

@@ -24,6 +24,8 @@ pub struct TestDesk {
     pub words: Mutex<Vec<&'static str>>,
     /// Those that it only finds where the ground under them has this color. So it does not read what something covers.
     pub on_a_ground: Mutex<Vec<(&'static str, Place, [u8; 3])>>,
+    /// This computer has nothing that reads pictures.
+    pub cannot_read: Mutex<bool>,
     /// Why the trash does not take a file with this in its name.
     pub stays: Mutex<Option<&'static str>>,
     /// The trash is closed to openctrl, as on a Mac.
@@ -111,6 +113,9 @@ impl Desk for TestDesk {
     }
 
     fn words(&self, picture: &Picture) -> Result<Vec<Vec<Word>>, Trouble> {
+        if *self.cannot_read.lock().unwrap() {
+            return Err(Trouble::Failed("Nobody can read here.".into()));
+        }
         let on_a_ground = self.on_a_ground.lock().unwrap();
         let seen = on_a_ground
             .iter()
@@ -192,6 +197,7 @@ impl Room {
             now: Mutex::new([2027, 1, 1, 11, 0, 0]),
             words: Mutex::default(),
             on_a_ground: Mutex::default(),
+            cannot_read: Mutex::default(),
             stays: Mutex::default(),
             trash_is_closed: Mutex::default(),
         };
@@ -315,5 +321,6 @@ pub fn finished(picture: &Arc<Pixmap>) -> Finished {
             title: "Our cabin".into(),
             taken: [2027, 1, 1, 10, 42, 7],
         }),
+        hidden: Vec::new(),
     }
 }

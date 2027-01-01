@@ -330,6 +330,7 @@ fn a_magnifier_shows_nothing_hidden_beside_the_picture() {
     let piece = Kind::Piece {
         pixels: secret,
         area: area(98.0, 40.0, 40.0, 20.0),
+        things: None,
     };
     let hide = Kind::Hide(vec![area(100.0, 38.0, 40.0, 24.0)]);
     let lens = Kind::Magnify {
@@ -438,6 +439,7 @@ fn nowhere(one: f32, other: f32) -> [Kind; 14] {
         Kind::Piece {
             pixels: Arc::new(paper(3, 3, Color::RED)),
             area: place,
+            things: None,
         },
     ]
 }
