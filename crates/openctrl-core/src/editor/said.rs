@@ -29,7 +29,7 @@ mod wider;
 mod words;
 
 pub use ask::{answer, request};
-pub use further::{Sends, place, sends, shows_numbers};
+pub use further::{Sends, answered_number, place, sends, shows_numbers};
 
 use super::{Order, Said, Tool};
 use phrase::Sentence;

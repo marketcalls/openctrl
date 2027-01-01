@@ -385,7 +385,7 @@ fn without_seconds<'a, 'b>(words: &'b [&'a str]) -> (Option<u32>, &'b [&'a str])
     (None, words)
 }
 
-fn number(word: &str) -> Option<u32> {
+pub(crate) fn number(word: &str) -> Option<u32> {
     let word = without_marks(word);
     let known = NUMBERS.iter().find(|(_, words)| is(words, word));
     // Every Indian script has its own digits, and people write Latin ones.

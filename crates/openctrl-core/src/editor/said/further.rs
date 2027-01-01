@@ -3,9 +3,9 @@
 use super::phrase::{Phrase, Sentence};
 use super::reading::without_politeness;
 use super::words::{Mark, Word};
-use super::{Seen, understand};
-use crate::editor::{At, Order, Said};
-use crate::indian::{orders, pictures};
+use super::{Seen, amount, understand};
+use crate::editor::{At, Order, Said, Which};
+use crate::indian::{orders, pictures, taking};
 use crate::touch::{self, Touch};
 
 /// "Hide the mail address and send it to Mara".
@@ -197,6 +197,48 @@ pub fn shows_numbers(text: &str) -> bool {
     let words = super::words::words(text);
     let words: Vec<&str> = words.iter().map(|word| word.plain.as_str()).collect();
     matches!(words[..], [what, show] if NUMBERS.contains(&what) && SHOW.contains(&show))
+}
+
+/// Which of the numbers on the picture is meant, if nothing else is said: "2", "the second one", "the last". It can be one that is
+/// not there.
+pub fn answered_number(text: &str, seen: &Seen) -> Option<usize> {
+    const SMALL: &str = "the|take|choose|pick|select|use|click|press|tap|on|i mean|i meant|i want|its|it is|number|please";
+    const ONE: &[&str] = &["एक", "ek", "ஒன்று", "ஒண்ணு", "onnu", "ondru"];
+    /// Behind a number in Hindi.
+    const THAT_ONE: &[&str] = &["वाला", "वाली", "wala", "wali", "vala", "vali"];
+    if seen.numbers == 0 {
+        return None;
+    }
+    // "The last one" is the last number, and not the last mark.
+    let asked = Seen {
+        marks: seen.numbers,
+        ..seen.clone()
+    };
+    if let Said::Orders(orders) = understand(text, &asked)
+        && let [Order::Choose(Which::Numbers(numbers))] = &orders[..]
+        && let [number] = numbers[..]
+    {
+        return Some(number);
+    }
+    let sentence = Sentence::new(text, &asked);
+    let mut p = without_politeness(sentence.all(sentence.now()));
+    while p.eat(SMALL) {}
+    let words: Vec<&str> = p.rest().iter().map(|word| word.plain.as_str()).collect();
+    let word = match words[..] {
+        [word] | ["नंबर" | "नम्बर" | "நம்பர்" | "எண்", word] => {
+            word
+        }
+        [word, one] if one == "one" || THAT_ONE.contains(&one) => word,
+        _ => return None,
+    };
+    let in_english = pictures::noun(word).unwrap_or(word);
+    let nth = Sentence::new(in_english, &asked);
+    match word {
+        "last" => Some(seen.numbers),
+        word if ONE.contains(&word) => Some(1),
+        _ => amount::nth(&mut nth.all(nth.now()))
+            .or_else(|| taking::number(word).and_then(|number| usize::try_from(number).ok())),
+    }
 }
 
 /// "On Book" or "in the top left corner" and nothing else, as the answer to where something should go.

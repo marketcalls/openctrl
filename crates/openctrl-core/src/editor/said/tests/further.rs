@@ -1,7 +1,7 @@
 //! Sentences that are no orders for the picture, but belong to it: who gets it, and where something goes that has no name.
 
 use super::*;
-use crate::editor::{Spot, place, sends, shows_numbers};
+use crate::editor::{Spot, answered_number, place, sends, shows_numbers};
 
 /// What is done before, what is sent with, and whether somebody gets it.
 #[track_caller]
@@ -141,4 +141,40 @@ fn a_place_can_stand_alone() {
     for text in ["Book", "make it blue", "on Book and copy it", "", "undo"] {
         assert_eq!(place(text, &fresh()), None, "{text}");
     }
+}
+
+/// While numbers stand on the picture.
+#[test]
+fn one_of_the_numbers_is_meant() {
+    let asked = Seen {
+        marks: 7,
+        numbers: 3,
+        ..Seen::default()
+    };
+    for (texts, expected) in [
+        (
+            "2|two|number two|2.|the second one|second|the second|take the second",
+            2,
+        ),
+        (
+            "I mean number two|click 2|choose number 2|the second one please",
+            2,
+        ),
+        ("दूसरा|दूसरा वाला|dusra|do|दो|नंबर 2|dusra wala", 2),
+        ("இரண்டாவது|இரண்டு|rendu|நம்பர் 2|rendavadhu", 2),
+        ("1|one|the first|first one|एक|ek|पहला|ஒன்று|onnu|முதல்", 1),
+        ("the last one|the last|last", 3),
+        ("7|number seven", 7), // there is none, and the person has to hear that
+    ] {
+        for text in texts.split('|') {
+            assert_eq!(answered_number(text, &asked), Some(expected), "{text}");
+        }
+    }
+    for text in
+        "|none|undo|the arrow|delete number 2|2 and 3|make it 2 points wide|hide the price|cancel"
+            .split('|')
+    {
+        assert_eq!(answered_number(text, &asked), None, "{text}");
+    }
+    assert_eq!(answered_number("2", &fresh()), None, "nobody has asked");
 }
