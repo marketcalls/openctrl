@@ -26,6 +26,7 @@ pub const PLACE: Place = Place {
 pub const VOICE: f64 = 440.0;
 pub const COMPUTER: f64 = 1_000.0;
 const EACH: Duration = Duration::from_millis(33);
+const STILL: Duration = Duration::from_millis(400);
 const SOUND: Duration = Duration::from_millis(20);
 
 /// What there is on the made-up computer.
@@ -40,6 +41,10 @@ struct World {
     leaves_out: AtomicBool,
     /// For so many looks the recorded window itself must not be seen.
     hides_itself: Mutex<u32>,
+    /// Nothing changes by itself, so the system gives a picture only now and then.
+    stands_still: AtomicBool,
+    /// It shows something else, in another color.
+    is_blue: AtomicBool,
     /// Nobody can say which windows are open.
     is_blind: AtomicBool,
     /// The browser does not say which page it shows.
@@ -142,7 +147,7 @@ impl MadeUp {
         let pieces = pieces.as_ref().unwrap();
         let now = pieces.clock().now();
         pieces.give(Piece::Screen(Frame {
-            picture: draw(now, None),
+            picture: self.draw(now, None),
             drawn: now,
             place: Place {
                 x: PLACE.x + points,
@@ -155,6 +160,16 @@ impl MadeUp {
     /// Whether anything of the computer was opened.
     pub fn is_opened(&self) -> bool {
         self.0.pieces.lock().unwrap().is_some()
+    }
+
+    /// From the beginning on.
+    pub fn stand_still(&self) {
+        self.0.stands_still.store(true, Ordering::Relaxed);
+    }
+
+    /// Blue instead of green, or green again.
+    pub fn turn_blue(&self, is_blue: bool) {
+        self.0.is_blue.store(is_blue, Ordering::Relaxed);
     }
 
     pub fn leave_out(&self) {
@@ -192,6 +207,31 @@ impl MadeUp {
     pub fn give(&self, piece: Piece) {
         let pieces = self.0.pieces.lock().unwrap();
         pieces.as_ref().unwrap().give(piece);
+    }
+
+    fn draw(&self, time: Duration, hidden: Option<Place>) -> Picture {
+        let (width, height) = SIZE;
+        let usual = match self.0.is_blue.load(Ordering::Relaxed) {
+            true => [200, 0, 0, 255],
+            false => [0, 200, 0, 255],
+        };
+        let mut pixels = Vec::with_capacity((width * height * 4) as usize);
+        for y in 0..height {
+            for x in 0..width {
+                let (x, y) = (PLACE.x + x as f32 / 2.0, PLACE.y + y as f32 / 2.0);
+                let color = match hidden.is_some_and(|it| it.has(x, y)) {
+                    true => [0, 0, 255, 255],
+                    false => usual,
+                };
+                pixels.extend(color);
+            }
+        }
+        Picture {
+            time,
+            width,
+            height,
+            pixels,
+        }
     }
 
     fn open(&self, source: Source) -> Result<(), Trouble> {
@@ -289,13 +329,17 @@ impl Sources for MadeUp {
         *self.0.pieces.lock().unwrap() = Some(pieces.clone());
         let without = Arc::new(Mutex::new(Vec::new()));
         let (world, left_out) = (self.clone(), without.clone());
-        let running = again(pieces, EACH, move |pieces, _, _| {
+        let each = match self.0.stands_still.load(Ordering::Relaxed) {
+            true => STILL,
+            false => EACH,
+        };
+        let running = again(pieces, each, move |pieces, _, _| {
             let without: Vec<u64> = left_out.lock().unwrap().clone();
             let hidden = world.hidden();
             let time = pieces.clock().now();
             let seen = hidden.place.filter(|_| !without.contains(&HIDDEN));
             drop(hidden);
-            let picture = draw(time, seen);
+            let picture = world.draw(time, seen);
             pieces.give(Piece::Screen(Frame {
                 picture,
                 drawn: time,
@@ -441,26 +485,5 @@ impl Lookout for MadeUpLookout {
 
     fn misses_a_page(&self) -> bool {
         self.0.0.misses_a_page.load(Ordering::Relaxed)
-    }
-}
-
-fn draw(time: Duration, hidden: Option<Place>) -> Picture {
-    let (width, height) = SIZE;
-    let mut pixels = Vec::with_capacity((width * height * 4) as usize);
-    for y in 0..height {
-        for x in 0..width {
-            let (x, y) = (PLACE.x + x as f32 / 2.0, PLACE.y + y as f32 / 2.0);
-            let color = match hidden.is_some_and(|it| it.has(x, y)) {
-                true => [0, 0, 255, 255],
-                false => [0, 200, 0, 255],
-            };
-            pixels.extend(color);
-        }
-    }
-    Picture {
-        time,
-        width,
-        height,
-        pixels,
     }
 }

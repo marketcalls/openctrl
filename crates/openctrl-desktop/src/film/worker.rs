@@ -8,6 +8,7 @@ use super::open::InUse;
 use super::pieces::{COVER, Frame, Piece, Pieces};
 use super::pointing::Pointer;
 use super::recorder::{Job, Shared};
+use super::rested::Rested;
 use super::source::{Lookout, Screen, Sources, Subject};
 use super::{Trouble, disk};
 use crate::keep;
@@ -72,6 +73,7 @@ struct Worker {
     beside: Beside,
     looking: Option<JoinHandle<()>>,
     guard: Guard<Frame>,
+    rested: Rested<Frame>,
     gaps: Gaps,
     fresh: Fresh,
     pointer: Hovering,
@@ -314,6 +316,7 @@ impl Worker {
             beside,
             looking,
             guard: Guard::new(room_for(width, height)),
+            rested: Rested::new(),
             gaps: Gaps::default(),
             fresh: Fresh::default(),
             has_picture: false,
@@ -386,12 +389,12 @@ impl Worker {
             Piece::Screen(frame) => {
                 let at = frame.picture.time;
                 self.pointer.moves_to(at, frame.place);
-                // Nobody needs those from before the beginning and from a pause.
-                if self.recorded(at).is_some() {
-                    self.fresh.came(self.shared.clock.now());
-                    self.guard
-                        .add(at, frame.drawn, frame.without.clone(), frame);
+                match self.recorded(at) {
+                    Some(_) => self.fresh.came(self.shared.clock.now()),
+                    None => self.rested.came(at),
                 }
+                self.guard
+                    .add(at, frame.drawn, frame.without.clone(), frame);
             }
             Piece::Looked(Some(check)) => {
                 (self.until[0], self.blind) = (check.from, 0);
@@ -470,8 +473,25 @@ impl Worker {
     /// What must not be seen is gone before it gets anywhere else.
     fn picture(&mut self, allowed: Allowed<Frame>) {
         let Some(at) = self.recorded(allowed.at) else {
+            self.rested.may_be_seen(allowed);
             return;
         };
+        self.begin_with_the_screen(at);
+        self.write_allowed(at, allowed);
+    }
+
+    /// If nothing was seen yet since the recording began or went on.
+    fn begin_with_the_screen(&mut self, until: Duration) {
+        let shared = self.shared.clone();
+        let recorded = |from, to| shared.lock().course.pieces(from, to);
+        if let Some((at, allowed)) = self.rested.goes_on(recorded)
+            && at < until
+        {
+            self.write_allowed(at, allowed);
+        }
+    }
+
+    fn write_allowed(&mut self, at: Duration, allowed: Allowed<Frame>) {
         let Some(mut picture) = allowed.frame.covered(&allowed.cover) else {
             return;
         };
@@ -615,6 +635,7 @@ impl Worker {
             self.files.has_begun = false; // and so nothing is left of them
             return Over::Nothing((why != End::Stopped).then_some(words));
         }
+        self.begin_with_the_screen(length);
         self.cover_everything();
         let is_whole = self.complete_screen(length);
         if let Some(writer) = self.files.camera.take()

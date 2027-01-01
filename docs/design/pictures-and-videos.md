@@ -111,6 +111,7 @@ hour in one pause the recording ends and is kept, with a warning ten minutes bef
 A picture waits until openctrl has looked where hidden windows were. If a browser answers slowly, the video moves less smoothly, but
 it does not stand still. If no new picture gets in for four seconds, whatever the reason, the sign says so.
 The pointer and its clicks wait as well, and over something hidden they are not in the recording.
+After a pause the video goes on with what is on the screen then, also if nothing moves there.
 
 ## Videos and their sound
 

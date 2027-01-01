@@ -10,8 +10,9 @@ use crate::video::tests::{Folder, not_tried, strength};
 use crate::video::{Picture, RATE, Reader, fail_at_the_end};
 use openctrl_core::editor::Area;
 use openctrl_core::film::{
-    Asker, Changes, During, End, Event, Format, Kind, Millis, NotOpened, Note, Over, Part, Phase,
-    Pointed, RESERVE, Record, Recorded, Recording, Shape, Size, Source, State, Trail, What, With,
+    Asker, Changes, During, End, Event, Format, Kind, Millis, NotOpened, Note, Over, Part, Pause,
+    Phase, Pointed, RESERVE, Record, Recorded, Recording, Shape, Size, Source, State, Trail, What,
+    With,
 };
 use openctrl_core::safety::{ForAgent, Rules};
 use openctrl_core::screen::Signal;
@@ -242,6 +243,43 @@ fn every_picture_begins_where_something_can_be_cut() {
         const ROUNDED: Duration = Duration::from_micros(20);
         let is_whole = |it: &Duration| Millis::whole(*it + ROUNDED).abs_diff(*it) <= ROUNDED;
         assert!(times.iter().all(is_whole), "{times:?}");
+    }
+}
+
+/// Whoever pauses to open the next page does not want the old one in the video when they go on. A screen that stands still is told only
+/// now and then. On a slow computer nobody can be sure at once how it looks, so once is enough.
+#[test]
+fn it_goes_on_with_what_is_on_the_screen_then() {
+    const ROUNDS: u32 = 5;
+    let (folder, sources) = (Folder::new(), MadeUp::default());
+    sources.stand_still();
+    let recorder = start(&wanted(What::Screen, With::default()), &sources, &folder);
+    for round in 1..=ROUNDS {
+        let here = recorder.state().length.0;
+        if !records_for(&recorder, here + 900) {
+            return;
+        }
+        recorder.pause();
+        sources.turn_blue(round % 2 == 1);
+        thread::sleep(MILLI(1_200));
+        recorder.go_on();
+    }
+    let here = recorder.state().length.0;
+    records_for(&recorder, here + 900);
+    recorder.stop();
+    let (recording, _) = kept(recorder.wait());
+    let pictures = pictures(&recording.screen());
+    let is_right = |(round, pause): (usize, &Pause)| {
+        let until = Duration::from(pause.at) + MILLI(1);
+        let before = pictures.iter().rev().find(|it| it.time <= until);
+        let [blue, green, _] = color(before.unwrap(), 10, 10);
+        (blue > green) == (round % 2 == 0)
+    };
+    let pauses = recording.recorded.pauses.iter().enumerate();
+    let right: Vec<bool> = pauses.map(is_right).collect();
+    println!("{right:?}, {} pictures", pictures.len());
+    if something_got_in(&pictures) {
+        assert!(right.contains(&true), "the old one: {right:?}");
     }
 }
 

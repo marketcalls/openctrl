@@ -42,6 +42,7 @@ mod pieces;
 mod pointing;
 mod preview;
 mod recorder;
+mod rested;
 #[cfg(test)]
 mod sample;
 mod save;
