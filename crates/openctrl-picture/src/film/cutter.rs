@@ -1,6 +1,8 @@
 //! Changes a video by orders. Cutting happens at once, and everything can be taken back.
 
-use openctrl_core::editor::{Amount, Area, At, Corner, Spot};
+use super::hide::Seen;
+use crate::Thing;
+use openctrl_core::editor::{Amount, Area, At, Corner, Side};
 use openctrl_core::film::{
     Back, Changes, Cuts, Grow, Hidden, Loudness, Millis, Moment, Order, Part, Recorded, Speed,
     Stretch, Track, Use,
@@ -48,20 +50,32 @@ pub struct Cutter {
     kept: Changes,
     chosen: Option<Part>,
     speed: f32,
+    /// What can be read in the picture that the person sees.
+    things: Vec<Thing>,
 }
 
 /// What a change can change. Small, so every state before a change is simply kept.
 #[derive(Clone, Debug, PartialEq)]
 struct Moments {
     changes: Changes,
-    /// What was cut out, in the order in which it was said. For "bring it back".
-    cut: Vec<Part>,
+    /// What was taken away, in the order in which it was said. For "bring it back".
+    gone: Vec<Gone>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+enum Gone {
+    /// Only what was still there, because a cut can lie over another one.
+    Cut(Vec<Part>),
+    /// Something was cut off. This is where the video began and ended before.
+    Off(Millis, Option<Millis>),
 }
 
 /// In percent, for one step of "louder".
 const STEP: f32 = 20.0;
 const SPEEDS: [f32; 7] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0];
 const NOTHING_LEFT: &str = "Then nothing would be left of the video.";
+const NOTHING_NEW: &str = "That changes nothing. Go to the place first, or say it, such as \u{201c}the first five seconds\u{201d} or \
+     \u{201c}from 0:12 to 0:18\u{201d}.";
 
 impl Cutter {
     /// `changes` are those that were kept with the recording, or its first ones.
@@ -71,13 +85,14 @@ impl Cutter {
             kept: changes.clone(),
             now: Moments {
                 changes,
-                cut: Vec::new(),
+                gone: Vec::new(),
             },
             recorded,
             before: Vec::new(),
             after: Vec::new(),
             chosen: None,
             speed: 1.0,
+            things: Vec::new(),
         }
     }
 
@@ -108,6 +123,12 @@ impl Cutter {
     /// Which place of the recording one sees at this time of the finished video.
     pub fn in_recording(&self, finished: Millis) -> Millis {
         self.cuts().in_file(finished.into()).into()
+    }
+
+    /// What can be read in the picture that the person sees now, in pixels of the recording. Without it nothing can be hidden by its
+    /// name. Nothing for another picture, as long as nobody has read that one.
+    pub fn sees(&mut self, things: Vec<Thing>) {
+        self.things = things;
     }
 
     /// The part that is chosen in the timeline.
@@ -202,9 +223,12 @@ impl Cutter {
                 self.chosen = Some(part);
                 Done::Watch(Watch::Chosen(part))
             }
-            Order::TrimStart(_) | Order::TrimEnd(_) | Order::CutOut(_) | Order::BringBack(_) => {
-                self.cut(order, here)?
-            }
+            Order::TrimStart(_)
+            | Order::TrimEnd(_)
+            | Order::KeepOnly(_)
+            | Order::CutOut(_)
+            | Order::CutOwnCommands
+            | Order::BringBack(_) => self.cut(order, here)?,
             Order::Loudness(track, amount) => self.change_loudness(*track, |loudness| {
                 let percent = match amount {
                     Amount::To(percent) => *percent,
@@ -217,9 +241,11 @@ impl Cutter {
             Order::Sound(track, is_on) => {
                 self.change_loudness(*track, |loudness| loudness.is_on = *is_on)?
             }
-            Order::Camera(_) | Order::CameraIn(_) | Order::CameraSize(_) | Order::CameraForm(_) => {
-                self.change_camera(order)?
-            }
+            Order::Camera(_)
+            | Order::CameraIn(_)
+            | Order::CameraTo(_)
+            | Order::CameraSize(_)
+            | Order::CameraForm(_) => self.change_camera(order)?,
             Order::Pointer(_) if !self.recorded.tracks.pointer => {
                 return Err("The pointer was not recorded in this video.".into());
             }
@@ -232,7 +258,7 @@ impl Cutter {
             Order::Original => {
                 self.now = Moments {
                     changes: self.first.clone(),
-                    cut: Vec::new(),
+                    gone: Vec::new(),
                 };
                 Done::Changed("The video is as it was recorded.".into())
             }
@@ -292,59 +318,89 @@ impl Cutter {
     fn cut(&mut self, order: &Order, here: Millis) -> Result<Done, String> {
         let mut next = self.now.clone();
         let words = match order {
-            Order::TrimStart(moment) => {
-                next.changes.start = self.place(*moment, here)?;
-                format!("The video begins at {}.", next.changes.start)
-            }
-            Order::TrimEnd(moment) => {
-                let end = self.place(*moment, here)?;
-                next.changes.end = (end < self.recorded.length).then_some(end);
-                format!("The video ends at {end}.")
-            }
             Order::CutOut(stretch) => {
                 let part = self.part(*stretch, here)?;
+                next.gone.push(Gone::Cut(next.changes.not_cut_yet(part)));
                 next.changes.cut_out(part);
-                next.cut.push(part);
                 format!("Cut out from {} to {}.", part.from, part.to)
+            }
+            Order::CutOwnCommands => {
+                next.changes
+                    .own_commands
+                    .clone_from(&self.recorded.own_commands);
+                "What you said to openctrl is cut out.".into()
             }
             Order::BringBack(back) => {
                 self.bring_back(*back, here, &mut next)?;
                 "It is back.".into()
             }
-            _ => return Err(String::new()), // nobody asks for anything else
+            _ => self.cut_off(order, here, &mut next)?,
         };
         let length = next.changes.cuts(&self.recorded).length();
         if length.is_zero() {
             return Err(NOTHING_LEFT.into());
         }
         if next.changes == self.now.changes {
-            return Err("That changes nothing.".into());
+            return Err(NOTHING_NEW.into());
         }
         self.now = next;
         let length = Millis::from(length);
         Ok(Done::Changed(format!("{words} It is {length} long now.")))
     }
 
+    fn cut_off(&self, order: &Order, here: Millis, next: &mut Moments) -> Result<String, String> {
+        let changes = &mut next.changes;
+        next.gone.push(Gone::Off(changes.start, changes.end));
+        // The end of the recording stays the end, also if the person names it.
+        let end = |it: Millis| (it < self.recorded.length).then_some(it);
+        let begins = |it: Millis| format!("The video begins at {it}.");
+        let ends = |it: Millis| format!("The video ends at {it}.");
+        Ok(match order {
+            Order::TrimStart(moment) => {
+                changes.start = self.place(*moment, here)?;
+                begins(changes.start)
+            }
+            Order::TrimEnd(moment) => {
+                let place = self.place(*moment, here)?;
+                changes.end = end(place);
+                ends(place)
+            }
+            Order::KeepOnly(stretch) => {
+                let part = self.part(*stretch, here)?;
+                (changes.start, changes.end) = (part.from, end(part.to));
+                format!("{} {}", begins(part.from), ends(part.to))
+            }
+            _ => return Err(String::new()), // nobody asks for anything else
+        })
+    }
+
     fn bring_back(&self, back: Back, here: Millis, next: &mut Moments) -> Result<(), String> {
+        let changes = &mut next.changes;
         match back {
-            Back::Last => {
-                let last = next.cut.pop().or(match next.changes.cuts[..] {
-                    [only] => Some(only),
-                    _ => None,
-                });
-                let why = "Say what to bring back, such as \u{201c}from 0:12 to 0:18\u{201d}.";
-                next.changes.bring_back(last.ok_or(why)?);
-            }
-            Back::Part(stretch) => next.changes.bring_back(self.part(stretch, here)?),
-            Back::OwnCommands => {
-                for command in &self.recorded.own_commands {
-                    next.changes.bring_back(*command);
+            Back::Last => match next.gone.pop() {
+                Some(Gone::Cut(parts)) => {
+                    parts.iter().for_each(|it| changes.take_back_cut(*it));
                 }
-            }
+                Some(Gone::Off(start, end)) => (changes.start, changes.end) = (start, end),
+                // After it was opened again nobody knows what came last.
+                None => match changes.cuts[..] {
+                    [only] => changes.take_back_cut(only),
+                    _ => {
+                        let why =
+                            "Say what to bring back, such as \u{201c}from 0:12 to 0:18\u{201d}.";
+                        return Err(why.into());
+                    }
+                },
+            },
+            Back::Start => changes.start = Millis(0),
+            Back::End => changes.end = None,
+            Back::Part(stretch) => changes.bring_back(self.part(stretch, here)?),
+            Back::OwnCommands => changes.own_commands.clear(),
             Back::Everything => {
-                next.changes.cuts.clear();
-                (next.changes.start, next.changes.end) = (Millis(0), None);
-                next.cut.clear();
+                changes.cuts.clear();
+                changes.own_commands.clear();
+                (changes.start, changes.end) = (Millis(0), None);
+                next.gone.clear();
             }
         }
         Ok(())
@@ -389,6 +445,9 @@ impl Cutter {
                 return Err("The camera goes into a corner.".into());
             }
             Order::CameraIn(corner) => (camera.corner, camera.is_on) = (*corner, true),
+            Order::CameraTo(side) => {
+                (camera.corner, camera.is_on) = (beside(camera.corner, *side), true);
+            }
             Order::CameraSize(grow) => {
                 camera.is_on = true;
                 camera.size = match grow {
@@ -404,24 +463,23 @@ impl Cutter {
     }
 
     fn hide(&mut self, at: &At, stretch: Stretch, here: Millis) -> Result<Done, String> {
-        let whole = Area {
-            x: 0.0,
-            y: 0.0,
-            width: self.recorded.width as f32,
-            height: self.recorded.height as f32,
+        let seen = Seen {
+            things: &self.things,
+            whole: Area {
+                x: 0.0,
+                y: 0.0,
+                width: self.recorded.width as f32,
+                height: self.recorded.height as f32,
+            },
+            scale: self.recorded.scale,
         };
-        let area = match at {
-            At::Everything => Some(whole),
-            At::Spot(spot) => Some(ninth(*spot, whole)),
-            At::Area(area) => area.shared_with(&whole),
-            _ => None,
-        };
-        let why = "Draw the area that is to be hidden, or say where it is, such as \u{201c}top right\u{201d}.";
-        let area = area.ok_or(why)?;
+        let areas = seen.places(at)?;
         let during = self.part(stretch, here)?;
-        self.now.changes.hidden.push(Hidden { area, during });
+        let hidden = areas.into_iter().map(|area| Hidden { area, during });
+        self.now.changes.hidden.extend(hidden);
+        // Nobody follows what moves, so nobody may think so.
         Ok(Done::Changed(format!(
-            "Hidden from {} to {}.",
+            "This place is black from {} to {}.",
             during.from, during.to
         )))
     }
@@ -466,24 +524,20 @@ fn on_or_off(what: &str, is_on: bool) -> String {
     }
 }
 
-/// One of the nine parts of the picture.
-fn ninth(spot: Spot, whole: Area) -> Area {
-    let (column, row) = match spot {
-        Spot::TopLeft => (0.0, 0.0),
-        Spot::Top => (1.0, 0.0),
-        Spot::TopRight => (2.0, 0.0),
-        Spot::Left => (0.0, 1.0),
-        Spot::Middle => (1.0, 1.0),
-        Spot::Right => (2.0, 1.0),
-        Spot::BottomLeft => (0.0, 2.0),
-        Spot::Bottom => (1.0, 2.0),
-        Spot::BottomRight => (2.0, 2.0),
+/// The corner that one comes to from this one.
+fn beside(corner: Corner, side: Side) -> Corner {
+    let is_left = matches!(corner, Corner::TopLeft | Corner::BottomLeft);
+    let is_top = matches!(corner, Corner::TopLeft | Corner::TopRight);
+    let (is_left, is_top) = match side {
+        Side::Left => (true, is_top),
+        Side::Right => (false, is_top),
+        Side::Above => (is_left, true),
+        Side::Below => (is_left, false),
     };
-    let (width, height) = (whole.width / 3.0, whole.height / 3.0);
-    Area {
-        x: column * width,
-        y: row * height,
-        width,
-        height,
+    match (is_top, is_left) {
+        (true, true) => Corner::TopLeft,
+        (true, false) => Corner::TopRight,
+        (false, true) => Corner::BottomLeft,
+        (false, false) => Corner::BottomRight,
     }
 }

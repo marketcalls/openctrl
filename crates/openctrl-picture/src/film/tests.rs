@@ -1,10 +1,11 @@
 //! Cutting a recording of 48 seconds, and looking at single pixels.
 
 use super::*;
-use openctrl_core::editor::{Amount, Area, At, Corner, Spot};
+use crate::{Thing, ThingKind};
+use openctrl_core::editor::{Amount, Area, At, Corner, Side, Spot};
 use openctrl_core::film::{
-    Back, Changes, Event, Hidden, Millis, Moment, Order, Part, Pointed, Recorded, Speed, Stretch,
-    Track, Tracks, Trail, Use,
+    Back, CameraForm, CameraSize, Changes, Event, Grow, Hidden, Millis, Moment, Order, Part,
+    Pointed, Recorded, Speed, Stretch, Track, Tracks, Trail, Use,
 };
 use std::sync::Arc;
 
@@ -79,6 +80,47 @@ fn a_part_is_cut_out_and_comes_back() {
         assert_eq!(cutter.length(), SECOND(length), "{order:?}");
     }
     assert!(!cutter.can_undo() && cutter.can_redo() && cutter.is_kept());
+}
+
+/// Two cuts lie over each other, and one of them over "stop". Only the last one comes back, and nothing that was out before it.
+#[test]
+fn bringing_back_a_cut_brings_back_nothing_else() {
+    let mut cutter = cutter();
+    let here = SECOND(20);
+    let last = Order::BringBack(Back::Last);
+    for (order, length) in [
+        (Order::CutOut(from_to(10, 20)), 36),
+        (Order::CutOut(from_to(15, 25)), 31),
+        (Order::CutOut(from_to(40, 48)), 25),
+        (Order::BringBack(Back::OwnCommands), 25),
+        (last.clone(), 33),
+        (Order::CutOwnCommands, 31),
+        (last.clone(), 36),
+        (last.clone(), 46),
+        // What was cut off comes back in the same way.
+        (Order::TrimStart(Moment::Here), 26),
+        (Order::TrimEnd(Moment::Mark(1)), 10),
+        (last.clone(), 26),
+        (last.clone(), 46),
+        (Order::KeepOnly(from_to(10, 15)), 5),
+        (Order::BringBack(Back::Start), 15),
+        (Order::BringBack(Back::End), 46),
+    ] {
+        let done = cutter.carry_out(&order, here);
+        assert!(is_changed(&done), "{order:?} {done:?}");
+        assert_eq!(cutter.length(), SECOND(length), "{order:?}");
+    }
+}
+
+/// Nobody remembers the order of the cuts then, but if there is only one, it is that one.
+#[test]
+fn the_only_cut_of_a_video_that_is_opened_again_comes_back() {
+    let mut first = cutter();
+    first.carry_out(&Order::CutOut(from_to(10, 20)), SECOND(0));
+    let mut again = Cutter::new(Arc::new(recorded()), first.changes().clone());
+    let last = Order::BringBack(Back::Last);
+    assert!(is_changed(&again.carry_out(&last, SECOND(0))));
+    assert_eq!(again.length(), SECOND(46), "without \u{201c}stop\u{201d}");
 }
 
 #[test]
@@ -186,6 +228,28 @@ fn the_camera_goes_into_corners_only() {
     assert!(camera.is_on && camera.corner == Corner::BottomLeft);
     let done = cutter.carry_out(&Order::CameraIn(Corner::Middle), SECOND(0));
     assert!(matches!(done, Done::Not(_)));
+    for (order, corner) in [
+        (Order::CameraTo(Side::Right), Corner::BottomRight),
+        (Order::CameraTo(Side::Above), Corner::TopRight),
+        (Order::CameraTo(Side::Above), Corner::TopRight),
+        (Order::CameraTo(Side::Left), Corner::TopLeft),
+        (Order::CameraTo(Side::Below), Corner::BottomLeft),
+    ] {
+        cutter.carry_out(&order, SECOND(0));
+        assert_eq!(cutter.changes().camera.corner, corner);
+    }
+    for (grow, size) in [
+        (Grow::Bigger, CameraSize::Medium),
+        (Grow::Bigger, CameraSize::Big),
+        (Grow::Bigger, CameraSize::Big),
+        (Grow::Smaller, CameraSize::Medium),
+        (Grow::To(CameraSize::Small), CameraSize::Small),
+    ] {
+        cutter.carry_out(&Order::CameraSize(grow), SECOND(0));
+        assert_eq!(cutter.changes().camera.size, size);
+    }
+    cutter.carry_out(&Order::CameraForm(CameraForm::Box), SECOND(0));
+    assert_eq!(cutter.changes().camera.form, CameraForm::Box);
 }
 
 fn hiding(area: Area) -> Changes {
@@ -284,6 +348,55 @@ fn hiding_by_voice_takes_a_ninth_of_the_picture() {
     assert_eq!((hidden.width, hidden.height), (10.0, 10.0), "cut off");
     cutter.carry_out(&Order::ShowAgain(Some(1)), SECOND(0));
     assert_eq!(cutter.changes().hidden.len(), 1);
+}
+
+/// The words of the picture that the person sees, as the recognition gives them.
+fn words(all: &[(&str, f32, f32)]) -> Vec<Thing> {
+    let words = all.iter().map(|(name, x, y)| Thing {
+        name: (*name).into(),
+        kind: ThingKind::Word { first: true },
+        area: Area {
+            x: *x,
+            y: *y,
+            width: 20.0,
+            height: 4.0,
+        },
+    });
+    words.collect()
+}
+
+#[test]
+fn something_is_hidden_by_what_it_is_called() {
+    let mut cutter = cutter();
+    let hide = |name: &str| Order::Hide(At::Named(name.into()), from_to(5, 9));
+    let places = |cutter: &Cutter| -> Vec<(f32, f32)> {
+        let all = cutter.changes().hidden.iter();
+        all.map(|it| (it.area.x.round(), it.area.y.round()))
+            .collect()
+    };
+    let done = cutter.carry_out(&hide("Price"), SECOND(6));
+    assert!(matches!(done, Done::Not(why) if why.contains("area")));
+    cutter.sees(words(&[
+        ("Price", 10.0, 10.0),
+        (concat!("anna", "@", "example.org"), 30.0, 30.0),
+        ("Price", 60.0, 20.0),
+    ]));
+    // Nobody is asked which one. Too much that is hidden can be seen and taken back.
+    assert!(is_changed(&cutter.carry_out(&hide("price"), SECOND(6))));
+    assert_eq!(places(&cutter), [(7.0, 7.0), (57.0, 17.0)]);
+    let hidden = cutter.changes().hidden[0];
+    assert_eq!((hidden.area.width, hidden.during), (26.0, part(5, 9)));
+    cutter.carry_out(&Order::Undo(1), SECOND(6));
+    for at in [At::Private, At::Named("the mail address".into())] {
+        cutter.carry_out(&Order::Hide(at, Stretch::Everything), SECOND(6));
+        assert_eq!(places(&cutter), [(27.0, 27.0)]);
+        cutter.carry_out(&Order::Undo(1), SECOND(6));
+    }
+    let done = cutter.carry_out(&hide("Total"), SECOND(6));
+    assert!(matches!(done, Done::Not(why) if why.contains("Total")));
+    // Another picture has other words.
+    cutter.sees(Vec::new());
+    assert!(!is_changed(&cutter.carry_out(&hide("price"), SECOND(6))));
 }
 
 #[test]

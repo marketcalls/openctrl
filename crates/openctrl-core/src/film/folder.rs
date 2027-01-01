@@ -398,7 +398,7 @@ pub(super) mod tests {
         let place = Place::new();
         let recording = Recording::create(&place.0, recorded()).unwrap();
         let mut changes = recording.changes().unwrap();
-        assert_eq!(changes.cuts, recorded().own_commands);
+        assert_eq!(changes.own_commands, recorded().own_commands);
         changes.hidden.push(Hidden {
             area: Area {
                 x: 1.5,

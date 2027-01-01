@@ -93,7 +93,7 @@ fn gap(one: &Area, other: &Area) -> Area {
 }
 
 /// Everything on one side of an area, up to the edge of the picture.
-fn beyond(area: &Area, side: Side, picture: &Area) -> Area {
+pub fn beyond(area: &Area, side: Side, picture: &Area) -> Area {
     let all = *picture;
     match side {
         Side::Left => Area {

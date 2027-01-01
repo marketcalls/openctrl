@@ -1,7 +1,7 @@
 //! What a person can say or press while it records, and afterwards to cut it. All times are those of the recording.
 
 use super::{CameraForm, CameraSize, Millis, Track};
-use crate::editor::{Amount, At, Corner};
+use crate::editor::{Amount, At, Corner, Side};
 
 /// While it records.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -33,7 +33,12 @@ pub enum Order {
     TrimStart(Moment),
     /// Nothing after it is in the video.
     TrimEnd(Moment),
+    /// Nothing before this part and nothing after it is in the video.
+    KeepOnly(Stretch),
     CutOut(Stretch),
+    /// The sentences to openctrl itself, such as "pause" and "stop". They are cut out at first, so this is for somebody who brought
+    /// them back.
+    CutOwnCommands,
     BringBack(Back),
 
     /// In percent: 100 is as it was recorded. Of one sound, or of both.
@@ -42,6 +47,8 @@ pub enum Order {
     Sound(Option<Track>, bool),
     Camera(bool),
     CameraIn(Corner),
+    /// "To the left": into the corner on this side of where it is.
+    CameraTo(Side),
     CameraSize(Grow),
     CameraForm(CameraForm),
     /// Pointer and clicks.
@@ -90,10 +97,13 @@ pub enum Stretch {
 /// What comes back after it was cut out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Back {
-    /// What was cut out last.
+    /// What was cut out last, or cut off.
     Last,
+    /// What was cut off there.
+    Start,
+    End,
     Part(Stretch),
-    /// The sentences to openctrl itself, such as "pause" and "stop".
+    /// The sentences to openctrl itself.
     OwnCommands,
     Everything,
 }

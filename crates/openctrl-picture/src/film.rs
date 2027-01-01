@@ -8,7 +8,10 @@
 //!
 //! The pictures come and go as plain pixels, because nobody here knows how a system reads or writes a video.
 
+#[cfg(test)]
+mod anything;
 mod cutter;
+mod hide;
 mod overlay;
 #[cfg(test)]
 mod tests;

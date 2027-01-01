@@ -14,7 +14,7 @@ use std::sync::Arc;
 
 /// All in points.
 const AROUND_A_THING: f32 = 6.0;
-const OVER_A_WORD: f32 = 3.0;
+pub const OVER_A_WORD: f32 = 3.0;
 const BESIDE: f32 = 8.0;
 const ROOM_FOR_A_TIP: f32 = 30.0;
 const UNDER_A_LINE: f32 = 3.0;

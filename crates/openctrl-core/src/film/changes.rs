@@ -20,6 +20,9 @@ pub struct Changes {
     pub end: Option<Millis>,
     /// In the order of time, and none touches another one. [`Changes::cut_out`] and [`Changes::bring_back`] keep it so.
     pub cuts: Vec<Part>,
+    /// The sentences to openctrl that are left out. By themselves, because they come back by themselves: a cut of the person that lies
+    /// over one of them stays a cut.
+    pub own_commands: Vec<Part>,
     pub voice: Loudness,
     pub computer: Loudness,
     pub camera: Camera,
@@ -135,6 +138,7 @@ impl Default for Changes {
             start: Millis(0),
             end: None,
             cuts: Vec::new(),
+            own_commands: Vec::new(),
             voice: Loudness::default(),
             computer: Loudness::default(),
             camera: Camera::default(),
@@ -148,11 +152,10 @@ impl Default for Changes {
 impl Changes {
     /// What one sees when a recording is opened for the first time: all of it, without the sentences to openctrl.
     pub fn first(recorded: &Recorded) -> Changes {
-        let mut changes = Changes::default();
-        for command in &recorded.own_commands {
-            changes.cut_out(*command);
+        Changes {
+            own_commands: recorded.own_commands.clone(),
+            ..Changes::default()
         }
-        changes
     }
 
     /// Takes this out as well.
@@ -172,23 +175,24 @@ impl Changes {
         self.cuts = apart;
     }
 
-    /// Nothing of this is cut out any more. What was trimmed at the start and at the end stays away.
+    /// Nothing of this is cut out any more, also no sentence to openctrl. What was trimmed at the start and at the end stays away.
     pub fn bring_back(&mut self, part: Part) {
-        if part.is_empty() {
-            return;
-        }
-        let around = |it: &Part| {
-            let before = Part {
-                from: it.from,
-                to: it.to.min(part.from),
-            };
-            let after = Part {
-                from: it.from.max(part.to),
-                to: it.to,
-            };
-            [before, after].into_iter().filter(|it| !it.is_empty())
-        };
-        self.cuts = self.cuts.iter().flat_map(around).collect();
+        self.take_back_cut(part);
+        self.own_commands = without(&self.own_commands, part);
+    }
+
+    /// Takes back a cut of the person. Sentences to openctrl in it stay left out.
+    pub fn take_back_cut(&mut self, part: Part) {
+        self.cuts = without(&self.cuts, part);
+    }
+
+    /// What of this part no cut of the person has taken out yet.
+    pub fn not_cut_yet(&self, part: Part) -> Vec<Part> {
+        let left = self
+            .cuts
+            .iter()
+            .fold(vec![part], |left, cut| without(&left, *cut));
+        left.into_iter().filter(|it| !it.is_empty()).collect()
     }
 
     /// Everything that is not in the video, also before its start and after its end. This is what a player wants.
@@ -202,7 +206,8 @@ impl Changes {
             from: self.end.unwrap_or(length),
             to: length,
         };
-        let all = self.cuts.iter().copied().chain([start, end]);
+        let all = self.cuts.iter().chain(&self.own_commands);
+        let all = all.copied().chain([start, end]);
         let all = all.filter(|it| !it.is_empty());
         all.map(|it| it.from.into()..it.to.into()).collect()
     }
@@ -231,6 +236,25 @@ impl Changes {
         let hidden = self.hidden.iter().filter(move |it| it.during.has(time));
         hidden.map(|it| &it.area)
     }
+}
+
+/// What is left of these when this one is taken out of them.
+fn without(parts: &[Part], out: Part) -> Vec<Part> {
+    if out.is_empty() {
+        return parts.to_vec();
+    }
+    let around = |it: &Part| {
+        let before = Part {
+            from: it.from,
+            to: it.to.min(out.from),
+        };
+        let after = Part {
+            from: it.from.max(out.to),
+            to: it.to,
+        };
+        [before, after].into_iter().filter(|it| !it.is_empty())
+    };
+    parts.iter().flat_map(around).collect()
 }
 
 #[cfg(test)]
@@ -266,6 +290,27 @@ mod tests {
         assert_eq!(changes.cuts, [part(55, 60)]);
     }
 
+    /// "Pause" from 20 to 30 lies in something that the person cut out.
+    #[test]
+    fn a_sentence_to_openctrl_comes_back_by_itself() {
+        let mut changes = Changes {
+            own_commands: vec![part(20, 30), part(70, 80)],
+            ..Changes::default()
+        };
+        assert_eq!(changes.not_cut_yet(part(10, 40)), [part(10, 40)]);
+        changes.cut_out(part(10, 40));
+        assert_eq!(changes.not_cut_yet(part(15, 25)), []);
+        assert_eq!(
+            changes.not_cut_yet(part(0, 50)),
+            [part(0, 10), part(40, 50)]
+        );
+        changes.take_back_cut(part(10, 40));
+        assert_eq!(changes.cuts, []);
+        assert_eq!(changes.own_commands.len(), 2);
+        changes.bring_back(part(25, 75));
+        assert_eq!(changes.own_commands, [part(20, 25), part(75, 80)]);
+    }
+
     #[test]
     fn the_finished_video_is_shorter_by_what_is_left_out() {
         let recorded = Recorded {
@@ -274,7 +319,7 @@ mod tests {
             ..Recorded::default()
         };
         let mut changes = Changes::first(&recorded);
-        assert_eq!(changes.cuts, [part(47_000, 48_000)]);
+        assert_eq!(changes.own_commands, [part(47_000, 48_000)]);
         changes.cut_out(part(12_000, 18_000));
         changes.start = Millis(2_000);
         changes.end = Some(Millis(40_000));

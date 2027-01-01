@@ -2,7 +2,7 @@
 
 mod arrange;
 mod effects;
-mod find;
+pub(crate) mod find;
 mod ground;
 mod history;
 mod list;
@@ -11,12 +11,12 @@ mod mouse;
 mod own;
 mod paint;
 mod part;
-mod private;
-mod put;
+pub(crate) mod private;
+pub(crate) mod put;
 mod restyle;
-mod room;
+pub(crate) mod room;
 mod shape;
-mod target;
+pub(crate) mod target;
 #[cfg(test)]
 mod tests;
 mod which;
