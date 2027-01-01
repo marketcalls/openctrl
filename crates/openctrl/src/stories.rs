@@ -549,7 +549,12 @@ fn what_is_hidden_is_nowhere() {
     story.closes();
     story.shows_library();
     handed_on.push(("library", story.stage.library().concat().into()));
-    handed_on.push(("did", story.room.desk.did().concat().into()));
+    let did = story.room.desk.did().join("\n");
+    assert!(
+        did.contains("copy words") && did.contains("print "),
+        "{did}"
+    );
+    handed_on.push(("its words and the printer", did.into()));
     let heard = story.tools.0.heard.lock().unwrap().concat();
     assert!(heard.contains("make it clear") && heard.contains("Save"));
     assert!(!heard.contains(A_PICTURE));
