@@ -5,6 +5,7 @@ pub mod asks;
 pub mod hearing;
 pub mod language;
 pub mod orders;
+pub mod pictures;
 
 use crate::short::Short;
 
