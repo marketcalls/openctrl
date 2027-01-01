@@ -12,7 +12,7 @@ use openctrl_core::name::{Called, after_name, calls, without_name};
 use openctrl_core::sentence::{Part, Sentences};
 use openctrl_desktop::microphone::{Event, Trouble};
 use openctrl_speech::SAMPLES_A_SECOND;
-use openctrl_ui::{Aside, Open, Spoke};
+use openctrl_ui::{Aside, NotDone, Open, Spoke};
 use std::any::Any;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel};
 use std::time::{Duration, Instant};
@@ -633,6 +633,7 @@ impl Sentence {
         if let Caught::Lost(why) = self.end(changes)? {
             return Some(Caught::Lost(why));
         }
+        let mut not_done = None;
         // One that is over hears nothing any more, and then these words count as always.
         if let Some(recorded) = self.recorded.take_if(|it| it.runs()) {
             match recorded.ends(self.for_recording(), self.spoken, Some(besides)) {
@@ -642,6 +643,12 @@ impl Sentence {
                     return Some(Caught::Words);
                 }
                 Left::Do(words) => {
+                    let why = match besides {
+                        Besides::Plays => Some(NotDone::BesideSound),
+                        Besides::Call => Some(NotDone::InACall),
+                        Besides::Own => None, // the window with the player does it
+                    };
+                    not_done = why.filter(|_| !words.is_empty()).map(Aside::NotDone);
                     self.now.words = words;
                     self.beside_player = besides == Besides::Own;
                 }
@@ -651,7 +658,7 @@ impl Sentence {
             self.is_for_player(self.wish(), true, show);
             return Some(Caught::Words);
         }
-        Some(match besides.counts(&self.wish()) {
+        Some(match besides.counts(&self.wish()).or(not_done) {
             Some(aside) => {
                 show(Moment::Aside(aside));
                 Caught::Words
@@ -829,7 +836,7 @@ mod tests {
     use openctrl_core::film::{Record, What};
     use openctrl_core::hold::Cancel;
     use openctrl_speech::{Heard, Lost};
-    use openctrl_ui::{NotDone, Open};
+    use openctrl_ui::Open;
     use std::sync::Arc;
     use std::sync::mpsc::channel;
 
@@ -1067,6 +1074,32 @@ mod tests {
             let (from, to) = film.times.lock().unwrap()[0];
             assert!(is_close(from, begin - Duration::from_millis(100)));
             assert!(is_close(to, begin + Duration::from_millis(650)));
+        }
+    }
+
+    /// The music may have said it, or they said it to somebody in the call. Whoever meant it has to read why nothing comes.
+    #[test]
+    fn a_command_beside_sound_that_is_not_done_says_why() {
+        for why in [NotDone::BesideSound, NotDone::InACall] {
+            for (words, wanted) in [
+                ("openctrl, open the calculator", vec![Aside::NotDone(why)]),
+                ("openctrl", vec![]),
+                ("and now the calculator", vec![]),
+            ] {
+                let film = Arc::new(Running::new(Record::of(What::Screen)));
+                let begins = match why {
+                    NotDone::InACall => Next::Call(true),
+                    _ => Next::Plays(true),
+                };
+                let next = [begins].into_iter().chain(room(25)).chain(sentence(words));
+                let mut world = world(next.chain(room(10)).chain([STOP]));
+                world.final_words = words;
+                world.recording = Some(film.clone());
+                let (shown, _) = run(world);
+                let told: Vec<_> = asides(&shown).into_iter().cloned().collect();
+                assert!(told == wanted, "{words}: {told:?}");
+                assert!(commands(&shown).is_empty());
+            }
         }
     }
 

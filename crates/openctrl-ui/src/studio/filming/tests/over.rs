@@ -33,6 +33,31 @@ fn whoever_goes_on_explaining_reads_that_it_is_over(cx: &mut TestAppContext) {
     assert_eq!(*desk.films.did.lock().unwrap(), ["begin", "copy"]);
 }
 
+/// The bar was closed, and opens for its name. What they said with it was not done.
+#[gpui::test]
+fn whoever_calls_beside_music_reads_why_nothing_comes(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    records(&desk, usual(), cx);
+    desk.hear(Moment::Called(Instant::now()), cx);
+    desk.hear(Moment::Aside(Aside::NotDone(NotDone::BesideSound)), cx);
+    let music = Open {
+        plays: true,
+        ..Open::default()
+    };
+    desk.hear(Moment::Open(music), cx);
+    let bar = desk.bar(cx);
+    let says = bar.read_with(cx, |bar, _| bar.trouble_in_words()).unwrap();
+    let says = says.unwrap();
+    assert!(
+        says.starts_with("Something plays, so I did not do that."),
+        "{says}"
+    );
+    assert!(
+        !says.contains("the keys"),
+        "what they are called on this computer: {says}"
+    );
+}
+
 /// Nobody means anything else with it at this moment, and an AI would look for something to delete.
 #[gpui::test]
 fn what_is_offered_can_be_thrown_away(cx: &mut TestAppContext) {
