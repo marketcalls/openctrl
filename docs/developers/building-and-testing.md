@@ -93,9 +93,10 @@ safety rules are in it. **Only the crates for the desktop and the windows** may 
 | Crate | What it is for | Uses |
 |---|---|---|
 | `openctrl-core` | What openctrl decides: safety rules, the task loop, steps, short commands, masking, saved tasks, settings | none of the others |
-| `openctrl-desktop` | What openctrl needs from the system: reading windows, clicks, keys, the stop keys, microphone, sound of an app, pictures, key store, connection of the helper | core |
+| `openctrl-desktop` | What openctrl needs from the system: reading windows, clicks, keys, the stop keys, microphone, sound of an app, pictures, key store, connection of the helper. From 0.4.0 also recording, playing and saving videos, the printer and the trash | core, picture |
+| `openctrl-picture` | Changes a picture by orders and draws it, and what lies over a video. Writes and reads PNG, JPEG, PDF and GIF. From 0.4.0 | core |
 | `openctrl-drivers` | The way to the AI: services with a key, and Claude Code, Codex, Antigravity and OpenCode | core |
-| `openctrl-ui` | What a person sees: bar, settings, first start, drawings on the screen. Built with GPUI | core |
+| `openctrl-ui` | What a person sees: bar, settings, first start, drawings on the screen. From 0.4.0 also the editor, the library and the window for cutting. Built with GPUI | core, picture |
 | `openctrl-speech` | Turns speech into text on this computer, in a process of its own | |
 | `openctrl-cloud-speech` | Turns speech into text with Sarvam | speech |
 | `openctrl-update` | Finds, checks and installs a new version | |
@@ -190,6 +191,9 @@ Run one group of tests: `cargo test -p openctrl-core task::tests`. All of the co
 | `openctrl-core/src/task/random.rs` | 2,000 random worlds in which anything goes wrong at any moment. Each has a number, so a failure can be seen again |
 | `openctrl-core/src/safety/tables.rs` | What must not ask, what must ask and what must be refused, one line each. **A new way around the rules becomes a new line here** or in `ways_around.rs` |
 | `openctrl-desktop/src/mac/fake.rs` | An app that exists only in a test, and can hang, lose the focus or change its list at the wrong moment |
+| `openctrl-desktop/src/film/`, `video/` | Recording, cutting and saving with a made-up screen and a made-up tone. The files are real |
+| `openctrl/src/stories` | From the spoken sentence to the file on the disk, for pictures and videos: the real engine, windows, recorder and library around a made-up computer. One of them takes some seconds, because a recorder needs as long as it records |
+| `openctrl-core/src/pages.rs` | The pages in `docs/`. It reads the examples out of them, such as every sentence about pictures and videos |
 | `openctrl-drivers/src/tests/` | A small web server on this computer that plays every service in its real format, as slowly and as badly as the test wants |
 | `openctrl-drivers/src/own_agent/` | Own agents, with a prepared program in their place |
 | `openctrl-ui/src/` | Windows and bar, without showing anything |
@@ -217,11 +221,64 @@ terminal under Privacy & Security in Accessibility, Input Monitoring and Screen 
 
 | Command | What it does to the computer |
 |---|---|
-| `cargo test -p openctrl-desktop windows:: -- --ignored --test-threads 1 --show-output` | What CI runs. Works a window of its own, and also presses keys, opens the settings of Windows, a folder, a console, a terminal, a browser and the window to run a program, shows the desktop, puts a file on it for a moment, takes a picture of the screen, plays a tone, changes the clipboard, the sound and the colors |
+| `cargo test -p openctrl-desktop windows:: -- --ignored --test-threads 1 --show-output` | What CI runs. Works a window of its own, and also presses keys, opens the settings of Windows, a folder, a console, a terminal, a browser and the window to run a program, shows the desktop, puts a file on it for a moment, takes a picture of the screen, plays a tone, changes the clipboard, the sound and the colors. From 0.4.0 it also does everything of `film::windows` [below](#pictures-and-videos) |
 | `cargo test -p openctrl-ui by_hand -- --ignored --nocapture` | Shows the sign of a recording and waits up to two minutes until somebody has dragged it and pressed Stop on it. Nothing is recorded |
 
 **`--ignored` without a name runs everything that is left out,** also the microphone and a tone from the speakers. Give the name,
 as above.
+
+### Pictures and videos
+
+From 0.4.0. Most of it is tested without any of these: with made-up pictures and a made-up tone that go through the real files. What
+follows needs the real computer, so it is left out. **None of the tests that record had run when this was written,** neither on a
+Mac nor on Windows. So a first run may also find a fault in the test.
+
+What is recorded is thrown away right after each test. Still, close what nobody may see.
+
+| Command | System | What it does to the computer |
+|---|---|---|
+| `cargo test -p openctrl-desktop --lib film::mac::real -- --ignored --nocapture --test-threads 1` | Mac | Records the screen and the sound of the computer, opens a window, plays a quiet tone |
+| `cargo test -p openctrl-desktop --lib film::mac::camera -- --ignored --nocapture` | Mac | Turns on the camera. The system asks for the permission |
+| `cargo test -p openctrl-desktop --lib mac::taking -- --ignored --nocapture --test-threads 1` | Mac | Takes pictures of the screen. `mac::on_screen::taking` does it with the test app |
+| `cargo test -p openctrl-desktop film::windows -- --ignored --nocapture --test-threads 1` | Windows | Records windows, sound, pointer and camera, plays a quiet tone, moves the pointer and clicks. One test waits 20 seconds for somebody to lock the computer |
+| `cargo test -p openctrl-desktop video::windows -- --ignored --nocapture` | Windows | Only measures how large a video this Windows can write. Takes long |
+| `cargo test -p openctrl-desktop --lib film::voice -- --ignored --nocapture` | Both | Turns on the microphone for a moment |
+| `cargo test -p openctrl-desktop --lib trash -- --ignored --test-threads 1` | Both | Puts a file and a recording into the trash and takes them out again |
+
+What each of them proves, by its name:
+
+| Where | Tests |
+|---|---|
+| `film::mac::real` | `a_window_that_has_to_go_is_in_no_picture_any_more`, `a_screen_on_which_nothing_moves_gives_pictures_all_the_time`, `the_sound_of_the_computer_arrives_without_a_gap`, `the_sound_of_a_hidden_app_is_not_recorded`, `a_recording_of_the_screen_can_be_opened` |
+| `film::mac::camera`, `film::voice` | `a_real_camera_gives_pictures_with_the_right_times`, `a_real_microphone_gives_its_sound_with_the_right_times` |
+| `mac::taking` | `every_display_is_there_with_all_its_pixels`, `a_display_with_fewer_pixels_is_made_larger`, `a_window_is_the_same_alone_and_on_the_screen_and_can_be_left_out`, `the_pointer_is_drawn_in` |
+| `mac::on_screen::taking` | `a_picture_to_work_on_says_what_is_in_the_window`, `one_control_has_a_little_room_around_it`, `what_is_left_out_of_the_screen_is_not_there` |
+| `windows::on_screen::taking` | `a_picture_to_work_on_says_what_is_in_the_window`, `a_window_looks_the_same_alone_and_on_the_screen`, `a_window_that_must_not_be_in_the_picture_is_painted_over`, `the_whole_screen_has_all_pixels_of_every_display` |
+| `film::windows::on_screen`, recording | `a_window_is_recorded_while_a_clock_runs_in_it`, `a_video_shows_the_same_as_a_picture_in_both_ways`, `a_picture_comes_again_and_again_although_nothing_changes`, `a_window_moves_changes_its_size_and_closes_while_it_is_recorded`, `an_area_is_cut_out_exactly_there` |
+| `film::windows::on_screen`, what has to stay out | `a_hidden_app_is_in_no_picture_of_a_video`, `a_hidden_app_is_in_no_picture_behind_a_window_that_lets_it_through`, `a_hidden_app_that_hangs_is_in_no_picture`, `a_hidden_window_that_is_recorded_alone_stays_covered_while_nobody_sees_it`, `a_hidden_dialog_is_in_no_picture_of_a_window_that_moves_below_it`, `a_window_of_openctrl_is_in_no_picture_of_a_video_and_can_be_seen_again_afterwards` |
+| `film::windows::on_screen::devices` | `what_another_app_plays_is_recorded`, `what_openctrl_plays_is_left_out_if_windows_can_do_that`, `what_a_hidden_app_plays_is_left_out_if_windows_can_do_that`, `the_camera_gives_pictures_with_the_right_times`, `the_pointer_is_where_one_sees_it_on_every_display`, `a_click_is_heard`, `a_computer_that_is_locked_ends_the_recording`, `everything_together_becomes_a_recording_that_can_be_opened` |
+| `windows::clipboard` | `everything_that_was_copied_comes_back_in_all_its_forms`, `a_picture_comes_and_goes` |
+| `trash` | `a_file_goes_to_the_trash_and_comes_back` on a Mac, `a_file_goes_to_the_bin_and_comes_back` on Windows, `a_recording_goes_to_the_trash_as_a_whole_and_comes_back` on both |
+
+**To look at.** These draw into files, and nothing appears on the screen. Make the folder first.
+
+| Command | What is in the files |
+|---|---|
+| `OPENCTRL_PICTURES=/tmp/look cargo test -p openctrl-ui --lib pictures -- --ignored` | Every window of openctrl, also the editor, the darker screen, the library, the sign and the window for cutting. Without the variable they go into `target/pictures` |
+| `LOOK=/tmp/look cargo test -p openctrl-picture look -- --ignored` | Every mark, and what lies over a video: camera, pointer, covers |
+
+**To measure.** These prove nothing, and print how long something takes. Close other programs first.
+
+| Command | What it measures |
+|---|---|
+| `cargo test --release -p openctrl-picture speed -- --ignored --nocapture` | Drawing marks, effects, a very long page, writing files |
+| `cargo test -p openctrl-ui --lib tests::speed -- --ignored --nocapture` | Dragging in a picture with 50 marks, a video of an hour with 300 cuts |
+| `cargo test --release -p openctrl-desktop --lib -- --ignored --nocapture hundreds_of_cuts how_long_an_hour how_large_and how_fast_with` | A timeline of an hour, hundreds of cuts, and how large and how fast files become. With `OPENCTRL_LOOK` and a folder, the files stay there |
+| `cargo test --release -p openctrl-desktop --lib after_an_hour -- --ignored --nocapture` | Whether sound and picture still go together after an hour. It takes some minutes, and it can fail |
+| `cargo test --release -p openctrl pictures::tests::speed -- --ignored --nocapture` | The library with 10,000 pictures |
+
+A computer without the part for videos, such as some editions of Windows, makes the quick tests print `NOT TRIED`, and they pass.
+With `OPENCTRL_TESTS_NEED_VIDEO=1`, as in CI, they fail instead.
 
 ### Windows from a Mac
 

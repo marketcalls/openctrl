@@ -63,7 +63,7 @@ A job starts only when all jobs before it were successful. All of it is in [conf
 | Licenses | `LICENSE` and `THIRD-PARTY.txt` in `Contents/Resources` | `LICENSE.txt`, `THIRD-PARTY.txt` |
 | Built for | `aarch64-apple-darwin`, macOS 14.0 or later | `x86_64-pc-windows-msvc`, with everything from Microsoft inside the program |
 | Name for the system | The identifier in `package-macos.sh`, the helper with `.agent` behind it | `openctrl` |
-| Rights in the signature | Microphone and Apple events, in `packaging/macos/entitlements.plist` | none |
+| Rights in the signature | Microphone, camera (from 0.4.0) and Apple events, in `packaging/macos/entitlements.plist` | none |
 | Built with | the feature `engine`, never `benchmark` | the same |
 
 The setup for Windows installs for one person, without administrator rights and always into `%LOCALAPPDATA%\Programs\openctrl`. It

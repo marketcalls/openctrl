@@ -6,7 +6,8 @@ list to the AI, and gets back a list of steps such as "press control 12". Each s
 one, openctrl looks the control up again in the system, lets the safety rules judge what is really there, checks the stop signal
 and the focus, and only then sends the click or the key.
 
-This page follows that way through the code, with the real names of the types and functions. It describes version 0.3.0.
+This page follows that way through the code, with the real names of the types and functions. It describes version 0.3.0. What is
+already in the code for 0.4.0 is marked.
 
 | You want to know | Go to |
 |---|---|
@@ -14,6 +15,7 @@ This page follows that way through the code, with the real names of the types an
 | What makes it fast, and every time constant | [speed.md](speed.md) |
 | How to add a system, a service, a step, a command, a language | [extending.md](extending.md) |
 | How to build and test | [building-and-testing.md](building-and-testing.md) |
+| How pictures and videos are taken, changed and kept | [Pictures and videos](#pictures-and-videos), from 0.4.0 |
 | Every step that an AI can send | [../reference/steps.md](../reference/steps.md) |
 
 ## The words of this page
@@ -38,12 +40,13 @@ knows nothing about the system, the network or the UI, so all decisions can be t
 |---|---|---|
 | `openctrl-core` | Decides: steps, task loop, safety rules, masking, local commands, saved tasks, settings | none |
 | `openctrl-drivers` | Reaches the AI: services with a key, models on this computer, coding agents as the AI | core |
-| `openctrl-desktop` | Reads windows, clicks, types, stop keys, microphone, clipboard, key store | core |
+| `openctrl-picture` | Changes and draws a picture, and what lies over the pictures of a video. From 0.4.0 | core |
+| `openctrl-desktop` | Reads windows, clicks, types, stop keys, microphone, clipboard, key store. From 0.4.0 also takes pictures and records videos | core, picture |
 | `openctrl-agent` | The helper that a coding agent starts. It speaks MCP and passes calls to the app | core, desktop |
 | `openctrl-speech` | Speech to text on this computer. The model runs in a second process | none |
 | `openctrl-cloud-speech` | The speech service that a person can choose | speech |
 | `openctrl-update` | Finds, checks and installs a new version | none |
-| `openctrl-ui` | The bar, the settings, the numbers on the screen, drawings over the screen. Built with GPUI | core |
+| `openctrl-ui` | The bar, the settings, the numbers on the screen, drawings over the screen. From 0.4.0 also the editor, the library, the sign of a recording and the window for cutting. Built with GPUI | core, picture |
 | `openctrl` | The app. Puts everything together | all above but `openctrl-agent` |
 | `openctrl-bench` | The benchmark. It knows openctrl only from outside | core, only in its tests |
 | `openctrl-test-app` | A window with known controls, for tests on a real Mac | none |
@@ -62,6 +65,8 @@ On another system than macOS and Windows the app builds, prints `openctrl runs o
       |         |         |                     |
       +----+----+---------+                   speech
            |
+           |  <---- openctrl-picture (ui and desktop use it, and the app, too)
+           |
      openctrl-core  <---- openctrl-agent (also uses desktop)
 ```
 
@@ -69,10 +74,12 @@ Three rules keep this picture true:
 
 1. Only `openctrl-desktop` and `openctrl-ui` may depend on one operating system. The app has a few `cfg` lines that choose between
    them.
-2. The core has traits, and the other crates fill them in: `Desktop` (the system), `Ai` (the AI), `Person` (who answers
-   questions), `Workshop` (files of software that the AI writes), `Hears` (what an app plays).
+2. The core has traits, and the other crates fill them in: `Desktop` (the system), `Ai` (the AI), `Person` (who answers questions),
+   `Workshop` (files of software that the AI writes), `Hears` (what an app plays), `Camera` (pictures of the screen) and `Loan` (the
+   clipboard while something is pasted).
 3. The app has more traits for what surrounds a task: `Tools` in `job.rs`, `System` in `engine.rs`, `Body`, `Microphone` and
-   `Recognizer` in `voice.rs`. The UI defines `Engine`, `Home`, `Ears`, `Updater` and `Shortcuts`, and the app implements them.
+   `Recognizer` in `voice.rs`. The UI defines `Engine`, `Home`, `Ears`, `Updater`, `Shortcuts`, `Pictures` and `Films`, and the app
+   implements them.
 
 ### Processes
 
@@ -144,6 +151,9 @@ to the AI.
 | `Visit(Address)` | "go to example.com" | `System::open_address`, without a task |
 | `Do(Local)` | "scroll down", "volume 40" | `Job::local` |
 | `Touch(Touch)` | "click Send", "type hello", "show numbers" | `Job::touch`. If nothing on the screen fits, the AI gets the words |
+| `Take(Take)` | "take a picture of this window" | `engine/taking.rs`, see [Pictures and videos](#pictures-and-videos) |
+| `Find(Find)` | "show my pictures" | The library opens, or does it with the one that was meant |
+| `Record(Record)` | "record the screen with my voice" | `engine/filming.rs` |
 | `Several` | Several apps fit the name | The bar asks which one |
 | `Refused` | An address that openctrl does not open | The bar says so |
 | `Unknown` | Everything else | `Job::new`, a task for the AI |
@@ -595,6 +605,8 @@ Nothing that can block runs on the UI thread.
 | A worker for `Windows` | 1 for each `Desktop` on Windows | All UI Automation calls |
 | A thread for an early request | 1 for each | `Draft::begin`: the AI thinks while the person still speaks |
 | A thread for the agents | 1, and 1 for each call | `Agents::serve` |
+| `recording`, `recording to disk` and others with that beginning | Only while it records | The sources of the system, the looks at the windows, and the one that writes |
+| `video`, `timeline`, `saving a video`, `making a file` | While a video is open or a file is made | Playing, small pictures, the finished file |
 
 If a job panics, the panic is caught, and the card says `Something went wrong` with
 `This is a fault in openctrl. What was done before that stays done.`
@@ -647,8 +659,130 @@ before it. How far a click can still be off is for a test on a real screen to sa
 | What was spent today | `spent-today.json` | Until the next day |
 | Settings | `settings.json` | See [../reference/settings-file.md](../reference/settings-file.md) |
 | API keys | The key store of the system | Until they are removed |
+| Pictures, recordings and your own styles | `pictures`, `recordings`, `drafts`, `own-styles` and `own-pictures` | See [What is stored on your computer](../guide/privacy.md#what-is-stored-on-your-computer) |
 
 The folder is `~/Library/Application Support/openctrl` on a Mac and `%APPDATA%\openctrl` on Windows.
+
+## Pictures and videos
+
+From 0.4.0. What a person can do with them: [Pictures](../guide/pictures.md) and [Videos](../guide/videos.md). This part says where
+each thing is decided, done and shown. Nothing of it was tried with a real screen, microphone, camera or printer yet, only with
+made-up pictures and sound.
+
+| Crate | Its share |
+|---|---|
+| `openctrl-core` | Understands the sentences, decides what may be in a picture or a video, and knows what belongs to a recording, a cut and the library |
+| `openctrl-picture` | Turns an order into marks or cuts, and draws them. Knows no system and no window |
+| `openctrl-desktop` | Takes and records, reads and writes video files, uses the clipboard, the printer and the trash |
+| `openctrl-ui` | The windows, and the sentences that are meant for them |
+| `openctrl` | The library and the recordings on the disk, and everything that ends in another app |
+
+### How a sentence finds its way
+
+1. **While one of the windows is in use,** the bar gives each sentence to `Studio::hear` first (`openctrl-ui/src/studio.rs`). "Stop"
+   counts first, for everything that goes on. Then it asks the recording, the window in front (the darker screen, the editor, the
+   library or the one for cutting), and the files that are being made. While a task runs, `Studio::hear_beside_task` takes only what
+   the window can do alone.
+2. **Everything else** goes to the engine, and `command::understand` asks one reader after another: `taking::read` for a new
+   picture, then all that had a meaning before, then `album::read` for the library, and `film::read` for a recording at the very
+   end. So a new sentence about videos never takes one away that meant something else.
+3. **What comes of it** is a `Meaning`: `Take`, `Find` or `Record`. A picture is always taken by `engine/taking.rs`, and a recording
+   always begins in `engine/filming.rs`, also if a button asked for it.
+4. **What the window does not understand** goes to the AI once (`engine/taking/orders.rs`). The AI gets the masked words, and for a
+   picture the names that can be read in it, also masked. For a video it gets the lengths, the cuts and how many places are marked.
+   It gets no picture and no sound. Its answer is read by the same reader as the words of a person. If one line of it is no order,
+   or something that only the person may do, nothing of it counts (`said/ask.rs` of the editor and of the film).
+
+### Taking a picture
+
+`taking::take` in `openctrl-core/src/taking/shoot.rs` does it, with a `Camera` of the system.
+
+| Part | What it does |
+|---|---|
+| `taking/read.rs` | The sentence becomes a `Take`: what, with the pointer or not, when, and what happens then |
+| `taking/choose.rs` | The words on the darker screen: windows by number, halves, edges, size |
+| `taking/seen.rs`, `safety/hiding.rs` | Which windows may be in no picture. `Rules::hides` is the one place for that, for pictures and for videos |
+| `taking/page.rs`, `taking/join.rs` | Scrolls through a long page, and finds where two pictures overlap |
+| `own_window.rs`, `hands.rs` | If the person uses the mouse meanwhile, it waits for their hands, brings its window back and goes on. Three times at most |
+| `insert.rs` | Pastes a picture or a video into another app, looks whether it arrived, and brings back what was copied before |
+| `preset.rs` | The ways with a name, such as "my report picture" |
+| `openctrl-desktop/src/taking`, `mac/taking`, `windows/taking` | The pixels, and how displays of different sizes become one picture |
+
+After each picture the windows are looked at again. If one that must not be in it opened meanwhile, the picture is taken again
+without it, and after a few times it says `Windows opened while I took the picture. Say it again.`
+
+### The editor
+
+An order goes this way:
+
+| # | What | Where |
+|---|---|---|
+| 1 | Words become `Order`s | `openctrl-core/src/editor/said`, with `editor/order.rs` as the list of all orders |
+| 2 | "Save" or "the top right corner" becomes a place | `openctrl-picture/src/editor/target.rs`, `find.rs` |
+| 3 | `Editor` changes its `Sheet` and keeps a step for "undo" | `openctrl-picture/src/editor` |
+| 4 | `Painter` draws the sheet, for the screen and for the file | `openctrl-picture/src/draw` |
+| 5 | The window shows it, with the same orders behind its buttons | `openctrl-ui/src/photo` |
+| 6 | The library writes the marks beside the original | `openctrl/src/pictures/marks.rs` |
+
+What a mark hides is painted over in the finished pixels, so nothing of it is in a file, a copy, a print, a small picture or the
+words of the library. Only the original has it, and that one stays in the folder of openctrl.
+
+### The library
+
+`Album` in `openctrl-core/src/album.rs` is the list. `Store` in `openctrl/src/pictures.rs` is the one that uses the disk, and the
+app has only one. The rules for what goes by itself stand in `album/limit.rs` for pictures and `album/recordings.rs` for videos.
+`pictures/deleted.rs` brings back what was deleted, and `pictures/forgets.rs` lets an original go for good.
+
+### Recording
+
+```text
+engine/filming.rs    who asks?  Only the person's own words and clicks. Then Films::begin
+      |
+films/running.rs     the folder, the countdown, and what becomes of it
+      |
+Recorder             openctrl-desktop/src/film: the sources of the system, one clock for all of them
+      |
+Worker               one thread writes everything in the order in which it came
+      |---- Guard    core: which pictures may be in the video, and what is painted over
+      |---- Timeline core: takes the pauses out
+      v
+the folder           screen.mp4, camera.mp4, pointer.trail, recording.json
+```
+
+- **No sign, no recording.** `Films::begin` is the only function that starts the recorder. It asks who wants it (`film::Asker`) and
+  whether the sign can be seen. No step, saved task or coding agent gets there.
+- **A picture waits for a second look.** `Guard` lets one in only if the windows before and after it were the same. On a Mac the
+  system leaves hidden windows out. Windows leaves out only the windows of openctrl, so there the others are painted over.
+- **The voice** comes from the microphone of the ears, and `voice/filming.rs` decides for whom a sentence is. A command is cut out
+  of the sound by its time. `voice/alone.rs` listens for the few words while the bar is closed, `voice/after.rs` for a while after
+  the end, and `voice/aside.rs` counts less if something plays.
+- **The sign** is `openctrl-ui/src/studio/filming.rs`. What it says comes from `film::State`.
+- **A crash loses at most the last moment,** because the files only grow. `films/starting.rs` finds the recording at the next start.
+
+### Cutting and saving a video
+
+The recording itself is never changed. `Changes` holds what the person cut, silenced and hid, `Steps` what "undo" goes back to.
+
+| # | What | Where |
+|---|---|---|
+| 1 | Words become `Order`s | `openctrl-core/src/film/said`, with `film/order.rs` as the list |
+| 2 | `Cutter` turns them into `Changes` | `openctrl-picture/src/film/cutter.rs`, `hide.rs` |
+| 3 | `Preview` plays it, `Strip` draws the timeline | `openctrl-desktop/src/film` |
+| 4 | `overlay` draws the camera, the pointer and what hides something, for the window and for the file | `openctrl-picture/src/film` |
+| 5 | The window | `openctrl-ui/src/film`, and `studio/cutting.rs` around it |
+| 6 | `Saving` makes an MP4 or a GIF on a thread of its own | `openctrl-desktop/src/film/save`, started by `films/making.rs` |
+
+- A file gets its real name only when it is complete. So nobody finds half a video.
+- If the person goes on cutting while a copy is made, the old one is not pasted or sent: `Loan::is_outdated`,
+  `Recording::was_changed`.
+- "Send it to Sam" makes the file and puts it into the chat. Then the AI of the person presses the button, in an ordinary task with
+  all rules (`engine/filming/handing.rs`, `engine/taking/sending.rs`).
+
+### Whole stories as tests
+
+`openctrl/src/stories` plays both from the spoken sentence to the file on the disk: the real engine, the real windows
+(`openctrl_ui::Stage`), the real recorder and library. Only the computer around them is made up. It is the best place to see how the
+parts belong together, `videos.rs` for recordings.
 
 ## Testing this way without a screen
 

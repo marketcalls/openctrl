@@ -10,13 +10,14 @@ The places that it cannot show are marked, and some of them are safety rules.
 | A setting | [A setting](#a-setting) | Small |
 | An AI service with a known format | [An AI service](#an-ai-service) | Small |
 | A language | [A language](#a-language) | Small to large |
+| Something that one can say in the editor or while cutting a video | [An order for a picture or a video](#an-order-for-a-picture-or-a-video) | Small to middle |
 | A step for the AI | [A step](#a-step) | Middle |
 | An agent of the person, such as Codex | [An agent](#an-agent) | Middle |
 | A safety rule, a forbidden app or site | [safety-rules.md](safety-rules.md#how-to-add-a-rule) | Small to middle |
 | An operating system | [An operating system](#an-operating-system) | Large |
 
 Read [how-it-works.md](how-it-works.md) first if you do not know the parts. All paths below begin in the folder of the repository,
-and the core is `crates/openctrl-core/src`. Everything here describes version 0.3.0.
+and the core is `crates/openctrl-core/src`. Everything here describes version 0.3.0, and what comes with 0.4.0 is marked.
 
 The examples are made up in the style of the code. None of them was compiled.
 
@@ -89,6 +90,74 @@ If one system cannot do it, return `Trouble::Failed` with a sentence for the per
 - [ ] The answer after it is a short sentence about what is true now, such as `Dark mode is on`.
 - [ ] The pages [commands.md](../reference/commands.md) and [everything-you-can-say.md](../guide/everything-you-can-say.md) are up
   to date.
+
+## An order for a picture or a video
+
+From 0.4.0. Something that a person says in the editor or in the window for cutting, such as "turn it a little" or "without the
+camera". Read [Pictures and videos](how-it-works.md#pictures-and-videos) first: it says what each part does.
+
+Both windows work in the same way. The words become an `Order`, the order changes data, and one function draws that data for the
+screen and for the file. So nothing is done in the window alone, and a button sends the same order as the words.
+
+| # | What | For a picture | For a video |
+|---|---|---|---|
+| 1 | The order itself | `editor/order.rs`, or `editor/setting.rs` and `editor/effect.rs` for a look | `film/order.rs` |
+| 2 | The words for it | `editor/said/` | `film/said/` |
+| 3 | What is kept | `openctrl-picture/src/mark.rs` and `sheet.rs`, written by `sheet/text.rs` | `film/changes.rs`, written by `film/folder.rs` |
+| 4 | What the order changes | `Editor::one` in `openctrl-picture/src/editor.rs` | `Cutter::one` in `openctrl-picture/src/film/cutter.rs` |
+| 5 | How it looks | `openctrl-picture/src/draw/` | `openctrl-picture/src/film/overlay/`. For sound: `openctrl-desktop/src/video/mix.rs` |
+| 6 | The button | `openctrl-ui/src/photo/rows/` | `openctrl-ui/src/film/rows.rs` |
+| 7 | An example for the AI | `editor/said/ask.rs` | `film/said/ask.rs` |
+| 8 | Hindi and Tamil | `editor/said/indian.rs` | `indian/film.rs` |
+
+Example: the camera in a video is always shown as in a mirror, and somebody wants it the other way round.
+
+```rust
+// film/order.rs
+    /// As others see the person, and not as in a mirror.
+    CameraMirrored(bool),
+
+// film/said/look.rs, in the function that reads the looks
+    if p.eat("the right way round|not mirrored|without the mirror") {
+        return Some(Order::CameraMirrored(false));
+    }
+
+// openctrl-picture/src/film/cutter.rs, in change_camera
+    Order::CameraMirrored(is_on) => (camera.is_mirrored, camera.is_on) = (*is_on, true),
+```
+
+The compiler finds `Cutter::one`, `Order::in_words` and most other places, because they name every order. It does not find these:
+
+- **Words that mean something else already.** Words that look the same count in this window before everything else, so "smaller" or
+  "the other one" may be taken. Add a sentence that must not become your order to the tests, too.
+- **Who may do it.** If an order saves, sends, closes, takes back or shows something that was hidden, name it in `is_for_the_person`
+  in `said/ask.rs`. Otherwise an AI could give it.
+- **The finished file.** An order that works only in the window is a fault. The drawing is one function for both, so change it there
+  and never in `openctrl-ui`.
+- **Older versions.** A video can be opened by an older openctrl that does not know your field. It keeps the field, and makes no
+  file of that video, because the field could hide something. If yours hides nothing, name it under `may_be_ignored`. The rules
+  stand at the top of `film/unknown.rs`. For a picture, `VERSION` in `sheet/text.rs` goes up if an older one would show it wrongly.
+- **What is hidden stays hidden.** Every new way to move, size or copy something needs a test that nothing hidden can be seen after
+  it. For pictures `openctrl-picture/src/editor/stays_hidden.rs` takes care of that, and the tests are in
+  `editor/tests/covering.rs`.
+
+### Checklist
+
+- [ ] The sentence is in a test of `said/tests`, with two other ways to say it and one that must not fit.
+- [ ] "Undo" takes it back in one step, and "redo" does it again.
+- [ ] The saved file shows it. For a picture `openctrl-picture/src/editor/tests`, for a video a test in `openctrl-desktop/src/film`.
+- [ ] The example for the AI is in `EXAMPLES`. The tests `every_example_for_the_ai_is_understood` and
+  `every_example_for_the_ai_is_understood_and_allowed` read them.
+- [ ] The window still looks right: `cargo test -p openctrl-ui --lib pictures -- --ignored` draws it into a file.
+- [ ] The sentence is in [pictures.md](../guide/pictures.md) or [videos.md](../guide/videos.md), and in
+  [commands.md](../reference/commands.md). A test takes the sentences from their tables and lets openctrl read them, so a sentence
+  that nobody understands cannot stay there.
+
+An order for the library is read in `album/said.rs`, one while a recording runs in `film/said/during.rs`, and one for the darker
+screen in `taking/choose.rs`. A new way to take a picture is a `taking::What`, read in `taking/read.rs`.
+
+**Recordings belong to the person.** Do not add a step, a tool or a saved task that begins one. `film::Asker` is there so that
+nobody can forget it.
 
 ## A step
 
