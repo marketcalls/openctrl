@@ -221,6 +221,9 @@ fn table_fits(rows: &[Vec<String>]) -> Fits {
         return Ok(());
     };
     let (many, cells) = (rows.len(), head.len());
+    if cells == 0 {
+        return Err("the table has no cell in its first row, which is the head.".into());
+    }
     if many > MOST_ROWS || cells > MOST_CELLS {
         return Err(format!(
             "the table has {many} rows and {cells} columns, and at most {MOST_ROWS} rows and {MOST_CELLS} columns fit. Divide it \
@@ -264,13 +267,16 @@ impl Slide {
         self
     }
 
-    /// Whether all of it can stand on one slide.
+    /// Whether all of it can stand on one slide. What has no letters is not there, because nobody would see it.
     pub fn goes_together(&self) -> Fits {
+        let says = |text: &String| !text.trim().is_empty();
+        let in_column = |column: &Column| says(&column.title) || column.points.iter().any(says);
+        let in_number = |it: &Number| says(&it.value) || says(&it.about);
         let has = [
-            ("points", !self.points.is_empty()),
-            ("columns", !self.columns.is_empty()),
-            ("a big number", self.number.is_some()),
-            ("a table", !self.table.is_empty()),
+            ("points", self.points.iter().any(says)),
+            ("columns", self.columns.iter().any(in_column)),
+            ("a big number", self.number.as_ref().is_some_and(in_number)),
+            ("a table", self.table.iter().flatten().any(says)),
         ];
         let has: Vec<_> = has.iter().filter(|(_, is_there)| *is_there).collect();
         if let [(one, _), (other, _), ..] = has[..] {
@@ -279,7 +285,7 @@ impl Slide {
                  a slide of its own. An empty one takes away what is there."
             ));
         }
-        let has_text = !self.title.is_empty() || !self.under.is_empty();
+        let has_text = says(&self.title) || says(&self.under);
         match (&self.picture, has.first()) {
             (Some(_), Some((other, _))) if *other != "points" => Err(format!(
                 "there would be a picture and {other}. A picture has room only beside a title and points, so give it a slide of its \

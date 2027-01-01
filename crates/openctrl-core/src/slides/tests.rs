@@ -400,9 +400,17 @@ fn what_is_too_much_is_refused_with_its_limit() {
 fn only_what_has_room_together_stands_on_one_slide() {
     let points = || Field::Points(vec!["a".into()]);
     let table = || Field::Table(vec![vec!["a".into()], vec!["b".into()]]);
-    let column = Column::default;
-    let columns = || Field::Columns(vec![column(), column()]);
-    let number = || Field::Number(Some(Number::default()));
+    let column = || Column {
+        title: "a".into(),
+        points: vec![],
+    };
+    let columns = || Field::Columns(vec![Column::default(), column()]);
+    let number = || {
+        Field::Number(Some(Number {
+            value: "1".into(),
+            about: String::new(),
+        }))
+    };
     let picture = || Field::Picture(Some(Picture::Newest));
     let title = || Field::Title("a".into());
     for fields in [
@@ -440,6 +448,39 @@ fn only_what_has_room_together_stands_on_one_slide() {
         let why = Slide::default().with(fields).goes_together().unwrap_err();
         assert!(says.iter().all(|it| why.contains(it)), "{says:?}: {why}");
     }
+}
+
+/// Such a slide would stay empty, and the next change would be refused because of it.
+#[test]
+fn what_has_no_letters_is_not_there() {
+    let blank = || vec![String::new(), " ".into()];
+    let table = || Field::Table(vec![blank(), blank()]);
+    let columns = || {
+        let column = Column {
+            title: " ".into(),
+            points: blank(),
+        };
+        Field::Columns(vec![column, Column::default()])
+    };
+    let number = || Field::Number(Some(Number::default()));
+    for field in [
+        Field::Title(" \n".into()),
+        Field::Under(" ".into()),
+        Field::Points(blank()),
+        columns(),
+        number(),
+        table(),
+    ] {
+        let why = Slide::default().with([field]).goes_together().unwrap_err();
+        assert!(why.contains("nothing to see"), "{why}");
+    }
+    let points = Field::Points(vec!["a".into()]);
+    for empty in [columns(), number(), table()] {
+        let slide = Slide::default().with([points.clone(), empty]);
+        assert_eq!(slide.goes_together(), Ok(()));
+    }
+    let why = Field::Table(vec![vec![], vec![]]).fits().unwrap_err();
+    assert!(why.contains("no cell"), "{why}");
 }
 
 /// With the same names as in the steps, and the next version of openctrl can read it.
