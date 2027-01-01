@@ -14,7 +14,7 @@ use super::questions;
 use super::sketching::Stands;
 use super::visit::Limit;
 use super::words;
-use super::{Hands, Outcome, Report, SoFar, Worker};
+use super::{Outcome, Report, SoFar, Worker};
 use crate::Wish;
 use crate::action::{Action, Dial};
 use crate::ai::{AiTrouble, Reply, Request, Step, Turn, Until, Usage};
@@ -316,11 +316,16 @@ impl<'w, 'a> Run<'w, 'a> {
         if self.memory.masker.hid_something() {
             self.memory.record.spoil();
         }
+        let (outcome, where_it_is) = self.with_what_it_wrote(outcome);
         self.count();
         self.memory.bring_back_the_draft();
         let goes_on = goes_on(&outcome);
-        let found_out = Some(self.memory.said.join("\n"))
-            .filter(|text| !text.is_empty() && outcome != Outcome::Stopped);
+        let said = match outcome {
+            Outcome::Stopped => Vec::new(),
+            _ => self.memory.said.clone(),
+        };
+        let found_out: Vec<_> = said.into_iter().chain(where_it_is).collect();
+        let found_out = Some(found_out.join("\n")).filter(|text| !text.is_empty());
         let was = self.memory.what_was_there();
         let masker = &self.memory.masker;
         let for_later = match outcome {
@@ -589,14 +594,15 @@ impl<'w, 'a> Run<'w, 'a> {
 
     fn ask(&mut self) -> Result<(), Outcome> {
         let asks = !self.worker.person.wants_no_questions();
+        let presents = self.worker.presenter.is_some();
         let mut request = Request {
-            rules: Some(Masked::fixed(self.worker.computer.rules(asks))),
+            rules: Some(Masked::fixed(self.worker.computer.rules(asks, presents))),
             turns: self.memory.talk.clone(),
             picture: self.picture.clone(),
             kept: self.memory.kept.clone().filter(|_| self.worker.ai.sees()),
             thought: (self.worker.computer.thinks).unwrap_or_else(|| self.memory.thought()),
             hears: self.worker.hears.is_some(),
-            presents: self.worker.presenter.is_some(),
+            presents,
         };
         let mut tried = false;
         let mut waits = Waits::default();
@@ -756,7 +762,7 @@ impl<'w, 'a> Run<'w, 'a> {
                 Err(why) => self.note(why.into()),
             },
             Step::Project(work) => return self.work_on(work),
-            Step::Slides(_) => self.note(NO_SLIDES.into()),
+            Step::Slides(order) => return self.present(order),
             Step::Look => self.look_closer(),
             Step::Keep => return Ok(self.keep_picture()),
             Step::ReadOn(about) => {
@@ -856,6 +862,5 @@ impl<'w, 'a> Run<'w, 'a> {
 
 pub(super) const KEYS_HIDDEN: &str = "The person is typing a password, or an app keeps the keyboard for itself. Until that is over, they \
     could not stop openctrl with Esc, so nothing more was done in this call. Try it again in a moment, and tell them if it does not end.";
-const NO_SLIDES: &str = "Nothing was made: openctrl cannot write presentations here. Make it in the presentation app itself.";
 const NOT_ASKED: &str =
     "Your question was not asked, because the person has just added something. Read it first.";

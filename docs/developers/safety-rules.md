@@ -266,6 +266,17 @@ A translation is believed in one case: that the person wants a drawing, or wants
 
 In `Told::default()` there are no words of a person. So nothing counts as ordered.
 
+### Slides that were ordered
+
+No key is pressed for a presentation, so no rule about buttons sees it. `task/slides.rs` asks `Told` instead:
+
+- Before the AI has read a foreign text, and for a coding agent, slides are always written.
+- After it, the own words have to order some (`wants_slides` in `safety/slides.rs`), or this task has written some already. Whoever says
+  the name of the presentation app that is installed means a presentation as well.
+- "Make it shorter" or "the title should be Rain" is enough for a change, if the presentation is in front or was ordered just before.
+
+What was hidden from the AI goes into the file only if the person gave it, or if it stood in this presentation before.
+
 ### The first risky step, and every one after it
 
 If a person says "send it to Sam", the press on "Send" needs no question. That is their yes. But it counts once:

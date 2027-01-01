@@ -23,6 +23,7 @@ mod rules;
 mod run;
 mod same;
 mod sketching;
+mod slides;
 mod step;
 mod sums;
 pub(crate) mod taken;

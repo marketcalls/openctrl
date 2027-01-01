@@ -101,7 +101,9 @@ impl Closing<'_, '_> {
     fn shown_in(&self, look: &Look) -> Option<Window> {
         let windows = look.window.iter().chain(&look.others);
         let mut windows = windows.filter(|it| !it.dialog && self.presents(&it.app));
-        windows.find(|it| names(&it.title, self.name)).cloned()
+        windows
+            .find(|it| is_title_of(&it.title, self.name))
+            .cloned()
     }
 
     fn presents(&self, app: &Running) -> bool {
@@ -183,9 +185,9 @@ fn has_the_keys(look: &Look) -> Option<ControlId> {
     focused.or(look.controls.first()).map(|it| it.id)
 }
 
-/// Whether the title of a window begins with this name, with or without the ending of the file, and then says something else, such as the
+/// Whether the title of a window begins with the name of a file, with or without the ending of the file, and then says something else, such as the
 /// name of the app. "Water (2)" and "Water and air" are other files than "Water".
-fn names(title: &str, name: &str) -> bool {
+pub(crate) fn is_title_of(title: &str, name: &str) -> bool {
     let title = title.trim_start_matches(['*', ' ']);
     let Some(rest) = title.strip_prefix(name) else {
         return false;
@@ -348,7 +350,7 @@ mod tests {
             "Water \u{2014} Edited",
             "*Water.pptx \u{2013} Slides",
         ] {
-            assert!(names(title, "Water"), "{title}");
+            assert!(is_title_of(title, "Water"), "{title}");
         }
         for title in [
             "",
@@ -359,7 +361,7 @@ mod tests {
             "Water - part two.pptx - Slides",
             "About Water",
         ] {
-            assert!(!names(title, "Water"), "{title}");
+            assert!(!is_title_of(title, "Water"), "{title}");
         }
     }
 }

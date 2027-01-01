@@ -133,6 +133,7 @@ fn with_placeholder(mut step: Step, request: &str) -> Step {
         Step::Say(text) | Step::Done(text) => vec![text],
         Step::Project(Work::Write(_, text)) => vec![text],
         Step::Project(Work::Change { old, new, .. }) => vec![old, new],
+        Step::Slides(order) => order.texts(),
         Step::Ask(text, choices) => [text].into_iter().chain(choices).collect(),
         Step::Show(Sketch { marks, board }) => {
             let board = board.iter_mut().flat_map(|board| {

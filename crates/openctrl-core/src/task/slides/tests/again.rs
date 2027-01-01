@@ -1,0 +1,172 @@
+//! Nothing is made twice, and nothing that somebody else did is lost.
+
+use super::*;
+
+#[test]
+fn the_same_portion_is_not_written_twice() {
+    let first = || order(portion("Maps", 1..=10, true));
+    let (mut stage, presents) = desk([
+        breaks_off([first()]),
+        says([
+            first(),
+            order(portion("Maps", 11..=12, false)),
+            done("It is open."),
+        ]),
+    ]);
+    let report = stage.play("make a presentation about maps");
+    assert_eq!(says_done(&report), "It is open.");
+    assert_eq!(
+        presents.calls(),
+        [
+            "write 10 into Maps",
+            "write 12 into Maps",
+            "open Maps in Slides"
+        ]
+    );
+}
+
+#[test]
+fn a_change_is_made_once_if_the_reply_broke_off_after_it() {
+    let change = || order(change(None, vec![adds(2, "What it costs")]));
+    let (mut stage, presents) = desk([
+        says([makes("Water", 2), done("It is open.")]),
+        breaks_off([change()]),
+        says([change(), done("It is there.")]),
+    ]);
+    stage.play(ORDERED);
+    stage.play("add a slide about costs");
+    assert_eq!(
+        presents.titles("Water"),
+        ["Fact 1", "Fact 2", "What it costs"]
+    );
+}
+
+/// But whoever wants the same once more gets it.
+#[test]
+fn the_same_change_can_be_meant_twice() {
+    let removes = || order(change(None, vec![Change::Remove { slide: 1 }]));
+    let (mut stage, presents) = desk([
+        says([makes("Water", 4), done("It is open.")]),
+        says([removes()]),
+        says([removes(), done("They are gone.")]),
+    ]);
+    stage.play(ORDERED);
+    stage.play("delete the first slide, and then the first slide once more");
+    assert_eq!(presents.titles("Water"), ["Fact 3", "Fact 4"]);
+}
+
+#[test]
+fn a_second_one_with_the_same_name_in_one_task_is_a_change() {
+    let (mut stage, presents) = desk([
+        says([makes("Water", 3), makes("Water", 4)]),
+        says([done("It is open.")]),
+    ]);
+    stage.play(ORDERED);
+    contains(
+        &stage.told_ai(1),
+        "Change it with change_slides. For another one, take another name.",
+    );
+    assert_eq!(presents.calls().len(), 2);
+}
+
+/// Another task cannot know what was still to come.
+#[test]
+fn an_unfinished_one_is_not_begun_anew() {
+    let (mut stage, presents) = desk([
+        says([
+            order(portion("Maps", 1..=10, true)),
+            done("The first ten are there."),
+        ]),
+        says([order(portion("Maps", 11..=20, false))]),
+        says([
+            order(change(None, vec![adds(10, "Fact 11")])),
+            done("It goes on."),
+        ]),
+    ]);
+    stage.play("make a presentation with twenty slides about maps");
+    assert_eq!(
+        presents.calls(),
+        ["write 10 into Maps", "open Maps in Slides"]
+    );
+    stage.play("go on with the presentation about maps");
+    let told = stage.told_ai(2);
+    contains(
+        &told,
+        "There is an unfinished one with this name, with 10 slides.",
+    );
+    contains(&told, "add_after 10");
+    assert_eq!(presents.titles("Maps").len(), 11);
+}
+
+#[test]
+fn what_somebody_changed_by_hand_stays_and_the_new_one_comes_beside_it() {
+    for closes in [Closes::AtOnce, Closes::AfterAQuestion, Closes::Never] {
+        let (mut stage, presents) = desk([
+            says([makes("Water", 2), done("It is open.")]),
+            says([
+                order(change(None, vec![retitles(1, "Rain")])),
+                step(Step::Look),
+            ]),
+            says([done("Your own version is still there.")]),
+        ]);
+        stage.play(ORDERED);
+        stage.world.borrow_mut().closes = Some(closes);
+        if closes == Closes::AtOnce {
+            presents.is_changed("Water");
+        }
+        stage.play("make the title on slide 1 of the presentation shorter");
+        assert_eq!(presents.titles("Water"), ["Fact 1", "Fact 2"], "{closes:?}");
+        assert_eq!(presents.titles("Water (2)"), ["Rain", "Fact 2"]);
+        let told = stage.told_ai(2);
+        contains(&told, "It is saved in Documents as \"Water (2)\"");
+        contains(
+            &told,
+            "Somebody has worked on the old file, so it stays as it is",
+        );
+        assert_eq!(front(&stage), "Water (2) - Slides");
+        nobody_was_asked(&stage);
+    }
+}
+
+#[test]
+fn a_change_that_changes_nothing_writes_nothing() {
+    let (mut stage, presents) = desk([
+        says([makes("Water", 2), done("It is open.")]),
+        says([
+            order(change(None, vec![retitles(1, "Fact 1")])),
+            done("It says that already."),
+        ]),
+    ]);
+    stage.play(ORDERED);
+    let report = stage.play("change the title on slide 1 to Fact 1");
+    assert_eq!(says_done(&report), "It says that already.");
+    assert_eq!(presents.calls().len(), 2);
+}
+
+#[test]
+fn a_change_that_cannot_be_made_says_why() {
+    let (mut stage, presents) = desk([
+        says([makes("Water", 8), done("It is open.")]),
+        says([order(change(None, vec![retitles(12, "Rain")]))]),
+        says([order(change(Some("Tea"), vec![retitles(1, "Rain")]))]),
+        says([done("There are only eight.")]),
+    ]);
+    stage.play(ORDERED);
+    stage.play("make the title on slide 12 shorter");
+    contains(
+        &stage.told_ai(2),
+        "not done. Slide 12 does not exist, there are 8.",
+    );
+    contains(&stage.told_ai(3), "the newest first: \"Water\".");
+    assert_eq!(presents.calls().len(), 2);
+
+    let (mut stage, _) = desk([
+        says([order(change(None, vec![retitles(1, "Rain")]))]),
+        says([done("There is none.")]),
+    ]);
+    stage.play("make the title on slide 1 shorter");
+    contains(
+        &stage.told_ai(1),
+        "openctrl has made no presentation that is still there.",
+    );
+}

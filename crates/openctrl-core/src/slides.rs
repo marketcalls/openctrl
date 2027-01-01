@@ -16,6 +16,7 @@ use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
 pub use change::Change;
+pub(crate) use closing::is_title_of;
 pub use closing::{Closed, close};
 pub use look::Look;
 pub use slide::{
@@ -84,6 +85,23 @@ impl Order {
             }
             Order::Read { name } => name.iter_mut().collect(),
         }
+    }
+
+    /// Those that stand for the one last made or opened in openctrl, to say which one that is.
+    pub(crate) fn newest_pictures(&mut self) -> Vec<&mut Picture> {
+        let pictures: Vec<&mut Option<Picture>> = match self {
+            Order::Make(portion) => portion
+                .slides
+                .iter_mut()
+                .map(|it| &mut it.picture)
+                .collect(),
+            Order::Change { changes, .. } => {
+                changes.iter_mut().flat_map(Change::pictures).collect()
+            }
+            Order::Read { .. } => Vec::new(),
+        };
+        let pictures = pictures.into_iter().flatten();
+        pictures.filter(|it| **it == Picture::Newest).collect()
     }
 }
 

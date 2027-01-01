@@ -10,6 +10,7 @@ use super::page::Seen;
 use super::read_on::LongText;
 use super::rounds::Rounds;
 use super::same::is_same_title;
+use super::slides::Shelf;
 use super::thought::thought;
 use super::words::{self, title};
 use crate::action::Action;
@@ -125,6 +126,8 @@ pub struct Rest {
     pub(super) long_text: Option<LongText>,
     /// What it knows of the software that it writes.
     pub(super) files: Files,
+    /// What it knows of the presentations that it has written.
+    pub(super) shelf: Shelf,
     /// Texts that were read before, as hashes.
     pub(super) read: HashSet<u64>,
     /// The screen when the last turn began.
@@ -332,6 +335,7 @@ impl Rest {
             kept: None,
             long_text: None,
             files: Files::default(),
+            shelf: Shelf::default(),
             read: HashSet::new(),
             before: None,
             touched: Vec::new(),

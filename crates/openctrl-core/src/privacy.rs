@@ -229,7 +229,8 @@ impl Masker {
     /// In a field of its own, an ID or the number of an account loses its spaces. People say such a number in groups, and pages
     /// want it in one piece.
     pub fn fill_in(&self, text: &str) -> Option<String> {
-        self.filled(text, |hidden, own, is_alone| {
+        let own = |hidden: &Hidden| self.own(hidden);
+        self.filled(text, own, |hidden, own, is_alone| {
             let in_one = is_alone && matches!(hidden, Kind::Id | Kind::Account);
             match in_one {
                 true => own.split_whitespace().collect(),
@@ -238,17 +239,36 @@ impl Masker {
         })
     }
 
+    /// The same for a text that goes back to where `there` stands. What was there before may stay there, whoever wrote it.
+    pub fn fill_in_again(&self, text: &str, there: &str) -> Option<String> {
+        let own = |hidden: &Hidden| {
+            let was_there = || {
+                there
+                    .contains(&hidden.written)
+                    .then(|| hidden.written.clone())
+            };
+            self.own(hidden).or_else(was_there)
+        };
+        self.filled(text, own, |_, own, _| own)
+    }
+
     /// The same for a field that did not take all of it: numbers without spaces and dashes. A password stays as it is.
     pub fn fill_in_shorter(&self, text: &str) -> Option<String> {
         let is_gap = |it: char| it.is_whitespace() || it == '-';
-        self.filled(text, |kind, own, _| match kind {
+        let own = |hidden: &Hidden| self.own(hidden);
+        self.filled(text, own, |kind, own, _| match kind {
             Kind::Card | Kind::Code | Kind::Id | Kind::Account => own.replace(is_gap, ""),
             Kind::Password | Kind::Key | Kind::Text => own,
         })
     }
 
-    /// `write` gets each value, and whether nothing else stands in the text.
-    fn filled(&self, text: &str, write: impl Fn(Kind, String, bool) -> String) -> Option<String> {
+    /// `own` gives the value, if it may be filled in. `write` gets each of them, and whether nothing else stands in the text.
+    fn filled(
+        &self,
+        text: &str,
+        own: impl Fn(&Hidden) -> Option<String>,
+        write: impl Fn(Kind, String, bool) -> String,
+    ) -> Option<String> {
         let mut filled = String::with_capacity(text.len());
         let mut others = String::with_capacity(text.len());
         let mut end = 0;
@@ -261,7 +281,7 @@ impl Masker {
             let between = &text[end..place.start];
             filled.push_str(between);
             let is_alone = text.trim() == &text[place.clone()];
-            filled.push_str(&write(kind, self.own(hidden)?, is_alone));
+            filled.push_str(&write(kind, own(hidden)?, is_alone));
             others.push_str(between);
             others.push(' ');
             end = place.end;

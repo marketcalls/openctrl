@@ -105,7 +105,8 @@ pub(super) fn with_its_row(doing: &str, target: &Target) -> String {
     }
 }
 
-const NAME: usize = 40;
+/// Of a name in the bar.
+pub(super) const NAME: usize = 40;
 const TITLE: usize = 80;
 /// Of somebody who got a message, or of something that is gone.
 const LONGEST_ABOUT: usize = 60;
@@ -335,7 +336,7 @@ pub(super) fn title(words: &str) -> String {
     short(words, TITLE)
 }
 
-fn short(text: &str, limit: usize) -> String {
+pub(super) fn short(text: &str, limit: usize) -> String {
     shortened(&visible(text), limit)
 }
 
@@ -371,6 +372,14 @@ pub(super) fn why(trouble: &Trouble) -> String {
         Trouble::Stopped | Trouble::Paused => "The person interrupted it.".into(),
         Trouble::Failed(why) => why.clone(),
     }
+}
+
+/// Whether an answer says that something is open now. Not if it says that it could not be opened.
+pub(super) fn says_it_is_open(answer: &str) -> bool {
+    const NOT: [&str; 6] = ["not", "couldnt", "cannot", "cant", "wasnt", "isnt"];
+    let words = plain_words(answer);
+    let has = |all: &[&str]| words.iter().any(|it| all.contains(&it.as_str()));
+    has(&["open", "opened"]) && !has(&NOT)
 }
 
 pub(super) const LOCKED: &str = "The computer is locked.";

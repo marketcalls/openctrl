@@ -179,6 +179,21 @@ impl Hands<'_> {
     }
 }
 
+impl Worker<'_> {
+    /// For what openctrl does without an AI in the middle of a task.
+    pub(super) fn hands(&mut self) -> Hands<'_> {
+        Hands {
+            desktop: &mut *self.desktop,
+            person: &mut *self.person,
+            judge: self.judge,
+            signal: self.signal,
+            presenter: self.presenter,
+            did: false,
+            entered: false,
+        }
+    }
+}
+
 const CUT_OFF: &str = "The call before this one was cut off, so you did not hear what ran. It stands above. Nothing of the \
     steps that you sent now was tried. Look at what is there, and send only what is still to do.";
 const HAD_BEGUN: &str = "The step after that had begun, so it may have run as well.";
@@ -249,6 +264,16 @@ impl Run<'_, '_> {
             failed: true,
             over,
         };
+        // Whoever stopped it wants to know what is there.
+        let saved = self.memory.shelf.is_saved();
+        let saved = saved.map(|saved| format!("{STOPPED} {saved}"));
+        let stopped = match saved {
+            Some(text) => Heard {
+                text: self.memory.masker.mask(&text),
+                ..fixed(STOPPED, true)
+            },
+            None => fixed(STOPPED, true),
+        };
         let steps = &self.memory.progress.steps;
         let has_begun = steps.last().is_some_and(|it| it.state == State::Now);
         if self.reply.ran && has_begun {
@@ -256,8 +281,8 @@ impl Run<'_, '_> {
         }
         let heard = match result {
             // Whatever else was the reason, the person pressed Stop.
-            Err(_) if self.worker.signal.check() == Err(Trouble::Stopped) => fixed(STOPPED, true),
-            Err(Outcome::Stopped) => fixed(STOPPED, true),
+            Err(_) if self.worker.signal.check() == Err(Trouble::Stopped) => stopped,
+            Err(Outcome::Stopped) => stopped,
             Err(Outcome::Refused) => fixed(REFUSED, true),
             Err(outcome) => {
                 let why = match outcome {

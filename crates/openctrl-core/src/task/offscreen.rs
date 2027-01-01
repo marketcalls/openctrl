@@ -46,6 +46,16 @@ impl Run<'_, '_> {
             self.note(NOTHING_AFTER.into());
             return Ok(ControlFlow::Break(()));
         }
+        self.as_a_step(doing, only_looks, what)
+    }
+
+    /// The same also if the person has just added something, because it only ends what was begun.
+    pub(super) fn as_a_step(
+        &mut self,
+        doing: &str,
+        only_looks: bool,
+        what: impl FnOnce(&mut Self) -> Result<Tried, Outcome>,
+    ) -> Result<ControlFlow<()>, Outcome> {
         self.memory.doubted = false;
         self.memory.announced = false;
         // A saved task has no AI, and only an AI can write a file.
@@ -88,24 +98,26 @@ impl Run<'_, '_> {
         matches!(verdict, Verdict::Go(_))
     }
 
-    /// Lets the system open something. An error is the reason for the AI.
+    /// Lets the system open something, and after a "wait" once more: it may still open, and a second window harms nobody. An error is
+    /// the reason for the AI.
     pub(super) fn hands_over(
         &mut self,
-        open: impl FnOnce(&Signal) -> Result<(), Trouble>,
+        open: impl Fn(&Signal) -> Result<(), Trouble>,
     ) -> Result<Result<(), String>, Outcome> {
-        self.hold()?;
-        self.marks_leave();
-        Ok(Err(match open(self.worker.signal) {
-            Ok(()) => return Ok(Ok(())),
-            Err(Trouble::Stopped) => return Err(Outcome::Stopped),
-            // It may still open, and a second window harms nobody.
-            Err(Trouble::Paused) => INTERRUPTED.into(),
-            Err(Trouble::Failed(why)) => {
-                let why = page::quote(&why, page::NAME, &mut self.memory.masker);
-                format!("The system says: {why}.")
-            }
-            Err(_) => "The system did not open it.".into(),
-        }))
+        loop {
+            self.hold()?;
+            self.marks_leave();
+            return Ok(Err(match open(self.worker.signal) {
+                Ok(()) => return Ok(Ok(())),
+                Err(Trouble::Stopped) => return Err(Outcome::Stopped),
+                Err(Trouble::Paused) => continue,
+                Err(Trouble::Failed(why)) => {
+                    let why = page::quote(&why, page::NAME, &mut self.memory.masker);
+                    format!("The system says: {why}.")
+                }
+                Err(_) => "The system did not open it.".into(),
+            }));
+        }
     }
 
     /// Whether it comes to the front in time.
@@ -113,7 +125,9 @@ impl Run<'_, '_> {
         &mut self,
         is_there: impl Fn(&Look) -> bool,
     ) -> Result<bool, Outcome> {
+        // A coding agent gives up at some time, and would never hear that it was opened.
         let end = Instant::now() + COMES_UP;
+        let end = self.limit.map_or(end, |limit| end.min(limit.end));
         loop {
             self.settle()?;
             let seen = self.look(self.picture.is_some())?;
@@ -132,5 +146,3 @@ impl Run<'_, '_> {
         }
     }
 }
-
-const INTERRUPTED: &str = "openctrl was told to wait.";
