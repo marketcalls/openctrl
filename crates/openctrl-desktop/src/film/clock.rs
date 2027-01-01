@@ -46,14 +46,15 @@ mod tests {
     /// However long this computer stops the test in between, the time of the system lies between two looks at the clock.
     #[test]
     fn the_clock_of_the_system_and_this_one_go_together() {
+        let begin = Instant::now();
         let clock = Clock::start();
+        // Both are read one after the other when it starts, and somebody can come in between. The rest is for rounded numbers.
+        let apart = begin.elapsed() + Duration::from_millis(5);
         for _ in 0..5 {
             thread::sleep(Duration::from_millis(3));
             let before = clock.now();
             let stamp = clock.of_system(system::stamp()).unwrap();
             let after = clock.now();
-            // Both are read one after the other when it starts, and somebody can come in between.
-            let apart = Duration::from_millis(200);
             assert!(stamp + apart >= before, "{before:?} {stamp:?}");
             assert!(stamp <= after + apart, "{after:?} {stamp:?}");
         }

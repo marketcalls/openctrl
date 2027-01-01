@@ -227,18 +227,19 @@ mod tests {
     #[test]
     fn whoever_plays_now_belongs_to_an_app() {
         let mut players = Players::default();
-        let playing = crate::microphone::players();
         for _ in 0..2 {
+            // Others begin and stop to play whenever they like, so only this list counts.
+            let playing = crate::microphone::players();
             let since = std::time::Instant::now();
-            let hidden = players.hidden(&Rules::default(), &crate::microphone::players());
+            let hidden = players.hidden(&Rules::default(), &playing);
             println!(
                 "{} play, {} hidden, {:?}",
                 playing.len(),
                 hidden.len(),
                 since.elapsed()
             );
+            assert!(players.known.keys().all(|it| playing.contains(it)));
         }
-        assert!(players.known.len() <= playing.len());
         players.hidden(&Rules::default(), &[]);
         assert!(players.known.is_empty(), "nobody remembers them");
     }

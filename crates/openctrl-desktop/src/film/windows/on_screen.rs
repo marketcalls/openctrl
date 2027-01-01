@@ -302,7 +302,6 @@ fn an_area_is_cut_out_exactly_there() {
         let monitor = monitors.iter().find(|it| holds(it.area, middle));
         let scale = monitor.or(monitors.first()).unwrap().scale;
         let film = Film::of(&What::Area(scale.place(around(middle, (360, 240)))));
-        let frame = film.wait_for("the color", |it| ours(&it.picture.pixels) > 0);
         let corner = film.system.between.area();
         let wanted = |x: i32, y: i32, more: i32| {
             let larger = Area {
@@ -313,17 +312,26 @@ fn an_area_is_cut_out_exactly_there() {
             };
             holds(larger, (x + corner.left, y + corner.top))
         };
-        let width = frame.picture.width as i32;
-        let pixels = frame.picture.pixels.as_chunks::<4>().0.iter().enumerate();
-        let wrong = pixels.filter(|(at, pixel)| {
-            let (x, y) = (*at as i32 % width, *at as i32 / width);
-            let is_ours = is_ours(&pixel[..]);
-            // The line around it can be mixed from both.
-            !is_ours && wanted(x, y, -1) || is_ours && !wanted(x, y, 1)
-        });
-        let wrong = wrong.count();
-        println!("around {middle:?}: {wrong} pixels are not where they should be");
-        assert_eq!(wrong, 0, "{:?}", film.subject);
+        let wrong = |frame: &Frame| {
+            let width = frame.picture.width as i32;
+            let pixels = frame.picture.pixels.as_chunks::<4>().0.iter().enumerate();
+            let wrong = pixels.filter(|(at, pixel)| {
+                let (x, y) = (*at as i32 % width, *at as i32 / width);
+                let is_ours = is_ours(&pixel[..]);
+                // The line around it can be mixed from both.
+                !is_ours && wanted(x, y, -1) || is_ours && !wanted(x, y, 1)
+            });
+            wrong.count()
+        };
+        // Windows lets a window appear little by little, and on a slow computer one sees that for longer.
+        let (end, mut best) = (Instant::now() + PATIENCE, None);
+        while best != Some(0) && Instant::now() < end {
+            let frame = film.next(PATIENCE).unwrap();
+            let wrong = frame.iter().map(&wrong);
+            best = best.into_iter().chain(wrong).min();
+        }
+        println!("around {middle:?}: {best:?} pixels are not where they should be");
+        assert_eq!(best, Some(0), "{:?}", film.subject);
     }
 }
 
