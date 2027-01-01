@@ -265,6 +265,15 @@ fn checked(name: &str) -> Result<String, String> {
     Ok(name.into())
 }
 
+/// "My report picture", and not "a draft": somebody who says "keep this as" can mean anything, and here only a picture.
+pub fn names_a_picture(name: &str) -> bool {
+    let words = bare(name);
+    let is_picture = |word: &String| {
+        ["picture", "pictures", "screenshot", "photo", "image"].contains(&word.as_str())
+    };
+    words.last().is_some_and(is_picture) && !words.iter().all(is_picture)
+}
+
 /// The words in which any picture is asked for.
 fn is_plain(word: &str) -> bool {
     const PLAIN: [&str; 16] = [
@@ -420,6 +429,22 @@ mod tests {
         match said? {
             Said::Take(preset) => Some(preset.name),
             other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn some_names_can_only_be_for_a_picture() {
+        for name in ["my report picture", "weekly screenshot", "The Cabin Photo"] {
+            assert!(names_a_picture(name), "{name}");
+        }
+        for name in [
+            "a draft",
+            "a picture",
+            "picture",
+            "picture of the cabin",
+            "",
+        ] {
+            assert!(!names_a_picture(name), "{name}");
         }
     }
 

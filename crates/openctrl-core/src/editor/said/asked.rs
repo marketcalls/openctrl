@@ -2,7 +2,7 @@
 //! the answer again, so that "hide the mail address" finds its place in the picture.
 
 use super::{Seen, request};
-use crate::ai::{Ai, AiTrouble, Request, Step, Turn};
+use crate::ai::{Ai, AiTrouble, Request, Step, Thought, Turn};
 use crate::privacy::{Masked, Masker};
 use crate::screen::Signal;
 use std::ops::ControlFlow;
@@ -30,8 +30,9 @@ impl Asked {
         Asked { masker, request }
     }
 
-    pub fn request(&self) -> Request {
+    fn request(&self, thought: Option<Thought>) -> Request {
         Request {
+            thought: thought.unwrap_or_default(),
             rules: Some(Masked::fixed(HOW)),
             turns: vec![Turn::Person(self.request.clone())],
             ..Request::default()
@@ -39,10 +40,16 @@ impl Asked {
     }
 
     /// Its orders, for [`answer`](super::answer). Blocks until they are there. An AI that wants to do something itself is not heard.
-    pub fn ask(&self, ai: &dyn Ai, signal: &Signal) -> Result<String, AiTrouble> {
+    /// `thought` is how long it thinks, if the person has decided that.
+    pub fn ask(
+        &self,
+        ai: &dyn Ai,
+        thought: Option<Thought>,
+        signal: &Signal,
+    ) -> Result<String, AiTrouble> {
         let (mut said, mut done) = (Vec::new(), None);
         let mut is_useless = false;
-        ai.ask(&self.request(), signal, &mut |step| {
+        ai.ask(&self.request(thought), signal, &mut |step| {
             match step {
                 Step::Say(text) => said.push(text),
                 // "Done" after that says nothing new.
@@ -158,7 +165,7 @@ mod tests {
 
     fn ask(ai: &Says, words: &str, things: &[&str]) -> Result<String, AiTrouble> {
         let things: Vec<_> = things.iter().map(|it| (*it).to_owned()).collect();
-        Asked::new(words, &Seen::default(), &things, &[]).ask(ai, &Signal::default())
+        Asked::new(words, &Seen::default(), &things, &[]).ask(ai, None, &Signal::default())
     }
 
     #[test]
@@ -204,7 +211,9 @@ mod tests {
             &marks,
         );
         let ai = Says::steps([Step::Say("nothing".into())]);
-        asked.ask(&ai, &Signal::default()).unwrap();
+        asked
+            .ask(&ai, Some(Thought::Most), &Signal::default())
+            .unwrap();
         assert!(!ai.heard().contains(CARD), "{}", ai.heard());
     }
 
