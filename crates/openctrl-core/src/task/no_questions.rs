@@ -1,6 +1,11 @@
 //! What is different for a person who wants no questions.
 
+use super::run::Run;
+use super::step::Fate;
 use crate::indian::asks;
+use crate::safety::{Question, Unasked};
+use crate::screen::{Target, Trouble};
+use std::borrow::Cow;
 
 /// For the AI, among the rules.
 pub(super) const WANTED: &str = "The person wants no questions that yes or no would answer. What they asked for, they also \
@@ -31,6 +36,51 @@ pub(super) const PAID_ALREADY: &str =
 pub(super) const NOT_PAID_TWICE: &str =
     "Do not try it again, and say at the end that the person should look at their payments.";
 pub(super) const MAY_BE_PAID: &str = "Left out, because it may have been paid already. Look at your payments, and say it once more if not.";
+
+impl Run<'_, '_> {
+    /// Nothing if the person has to be asked.
+    pub(super) fn unasked(&self, question: &Question) -> Option<Unasked> {
+        let wants_none = self.worker.person.wants_no_questions();
+        wants_none
+            .then(|| question.unasked(&self.memory.told))
+            .flatten()
+    }
+
+    /// Why a step that nobody is asked about is not done: it was not ordered, or it would be a second time. Nothing if it goes.
+    pub(super) fn stays_undone(
+        &mut self,
+        answer: Unasked,
+        question: &Question,
+        target: &Target,
+    ) -> Option<Fate> {
+        if let Unasked::LeftOut(why) = answer {
+            self.memory.left_out = Some(why.clone());
+            let known = self.for_the_ai(&why, target);
+            let instead = question.instead(&self.memory.told).map(Cow::from);
+            let what_now = instead.unwrap_or(STAYS_UNDONE.into());
+            return Some(Fate::LeftOut(Trouble::Failed(why), known, what_now));
+        }
+        if !question.counts() {
+            return None;
+        }
+        let deed = question.deed();
+        if self.memory.paid.contains(&deed) {
+            self.memory.left_out = Some(MAY_BE_PAID.into());
+            return Some(Fate::LeftOut(
+                Trouble::Failed(MAY_BE_PAID.into()),
+                PAID_ALREADY.into(),
+                NOT_PAID_TWICE.into(),
+            ));
+        }
+        self.memory.deeds.contains(&deed).then(|| {
+            Fate::LeftOut(
+                Trouble::Failed(TWICE.into()),
+                DONE_ALREADY.into(),
+                NOT_TWICE.into(),
+            )
+        })
+    }
+}
 
 const ASKS: &str = "what whats which who whos whom whose when where wheres why how";
 

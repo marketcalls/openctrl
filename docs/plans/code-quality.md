@@ -20,7 +20,7 @@ Counted on 2026-12-31:
 
 | Lines | Function | File |
 |---|---|---|
-| 250 | `attempt` | `crates/openctrl-core/src/task/step.rs` |
+| 230 | `attempt` | `crates/openctrl-core/src/task/step.rs` |
 | 228 | `harm_of` | `crates/openctrl-core/src/safety/shell.rs` |
 | 225 | `attend` | `crates/openctrl/src/voice/hands_free.rs` |
 | 196 | `carry_out` | `crates/openctrl-core/src/touch.rs` |

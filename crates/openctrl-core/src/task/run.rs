@@ -494,7 +494,7 @@ impl<'w, 'a> Run<'w, 'a> {
                 is_answer: false,
             });
             if orders_to_pay(wish.in_english()) {
-                memory.unasked.clear();
+                memory.deeds.clear();
                 memory.paid.clear();
             }
             let told = &mut memory.told;

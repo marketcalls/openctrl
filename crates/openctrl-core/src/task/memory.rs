@@ -49,7 +49,7 @@ pub struct Rest {
     pub(super) was: Vec<Was>,
     /// What was done without a question since something last changed on the screen. What pays something stays, because a page that
     /// comes back does not say that nothing was paid.
-    pub(super) unasked: Vec<Deed>,
+    pub(super) deeds: Vec<Deed>,
     /// Those of them that were done before the screen changed.
     pub(super) paid: Vec<Deed>,
     pub(super) refused_once: bool,
@@ -279,7 +279,7 @@ impl Rest {
             ran: Vec::new(),
             for_good: Vec::new(),
             was: Vec::new(),
-            unasked: Vec::new(),
+            deeds: Vec::new(),
             paid: Vec::new(),
             refused_once: false,
             failed: Vec::new(),
@@ -414,7 +414,7 @@ impl Rest {
 
     /// The next time, the same step is another one. Only a payment stays what it was.
     pub(super) fn is_another_screen(&mut self) {
-        let done = std::mem::take(&mut self.unasked);
+        let done = std::mem::take(&mut self.deeds);
         self.paid.extend(done.into_iter().filter(|it| it.pays));
     }
 

@@ -1,7 +1,6 @@
 //! One step: find what it would reach, let the rules judge that, perhaps ask the person, do it, and see what came of it.
 
 use super::memory::{Filled, Key, Last, Whose, control, controls_of, found_again};
-use super::no_questions;
 use super::page::{self, Hidden};
 use super::read_on::LongText;
 use super::run::Run;
@@ -18,8 +17,8 @@ use crate::moment::{Moment, parts_of_a_day};
 use crate::passage;
 use crate::safety::typing::{is_a_cell, is_correction, is_in_sheet, selects_much};
 use crate::safety::{
-    Boxes, Painted, Question, Told, Unasked, Verdict, is_for_people, is_painted, only_shows,
-    place_of, recipients, words_of,
+    Boxes, Painted, Question, Told, Verdict, is_for_people, is_painted, only_shows, place_of,
+    recipients, words_of,
 };
 use crate::scene::{State, Step};
 use crate::screen::{
@@ -37,7 +36,7 @@ const LONGEST_WAIT: Duration = Duration::from_secs(60);
 /// So many waits may run out while nothing else is done, and the last of them ends the task.
 const WAITS: u32 = 10;
 
-enum Fate {
+pub(super) enum Fate {
     /// With the text of what was read.
     Ran(Option<String>),
     /// It did not work or was not allowed. For the person, and for the AI.
@@ -298,7 +297,7 @@ impl Run<'_, '_> {
     )]
     fn attempt(&mut self, action: &Action, key: &Key) -> Result<Fate, Outcome> {
         let mut agreed: Option<(Question, Target)> = None;
-        let mut unasked = None;
+        let mut deed = None;
         let mut was_a_question = false;
         let mut asked_at = Instant::now();
         loop {
@@ -360,30 +359,10 @@ impl Run<'_, '_> {
                     if agreed.is_none()
                         && let Some(answer) = self.unasked(&question) =>
                 {
-                    if let Unasked::LeftOut(why) = answer {
-                        self.memory.left_out = Some(why.clone());
-                        let known = self.for_the_ai(&why, &target);
-                        let instead = question.instead(&self.memory.told).map(Cow::from);
-                        let what_now = instead.unwrap_or(no_questions::STAYS_UNDONE.into());
-                        return Ok(Fate::LeftOut(Trouble::Failed(why), known, what_now));
+                    if let Some(fate) = self.stays_undone(answer, &question, &target) {
+                        return Ok(fate);
                     }
-                    let what = question.deed();
-                    if question.counts() && self.memory.paid.contains(&what) {
-                        self.memory.left_out = Some(no_questions::MAY_BE_PAID.into());
-                        let why = Trouble::Failed(no_questions::MAY_BE_PAID.into());
-                        let known = no_questions::PAID_ALREADY.into();
-                        return Ok(Fate::LeftOut(
-                            why,
-                            known,
-                            no_questions::NOT_PAID_TWICE.into(),
-                        ));
-                    }
-                    if question.counts() && self.memory.unasked.contains(&what) {
-                        let why = Trouble::Failed(no_questions::TWICE.into());
-                        let known = no_questions::DONE_ALREADY.into();
-                        return Ok(Fate::LeftOut(why, known, no_questions::NOT_TWICE.into()));
-                    }
-                    unasked = question.counts().then_some(what);
+                    deed = question.counts().then(|| question.deed());
                     was_a_question = true;
                     question.person_said_yes()
                 }
@@ -529,7 +508,7 @@ impl Run<'_, '_> {
             {
                 self.memory.told.has_typed(text);
             }
-            self.memory.unasked.extend(unasked.filter(|_| may_have_run));
+            self.memory.deeds.extend(deed.filter(|_| may_have_run));
             match selects {
                 Some(true) if may_have_run => self.memory.told.selected_in = selected_in,
                 Some(false) if result.is_ok() => self.memory.told.selected_in = None,
@@ -656,14 +635,6 @@ impl Run<'_, '_> {
         }
     }
 
-    /// Nothing if the person has to be asked.
-    fn unasked(&self, question: &Question) -> Option<Unasked> {
-        let wants_none = self.worker.person.wants_no_questions();
-        wants_none
-            .then(|| question.unasked(&self.memory.told))
-            .flatten()
-    }
-
     /// `find` sees only the control. What a saved task needs around it can have changed while openctrl waited for the person.
     fn is_still_expected(&mut self) -> Result<bool, Outcome> {
         if self.expected.is_none() || !self.waited {
@@ -698,7 +669,7 @@ impl Run<'_, '_> {
     }
 
     /// The reason may name what the AI must not know about.
-    fn for_the_ai(&self, why: &str, target: &Target) -> String {
+    pub(super) fn for_the_ai(&self, why: &str, target: &Target) -> String {
         let private = self.private(&target.app, target.window.as_ref()).is_some();
         if private { OUT_OF_REACH } else { why }.to_owned()
     }
