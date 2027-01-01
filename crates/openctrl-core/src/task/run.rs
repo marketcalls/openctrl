@@ -22,7 +22,7 @@ use crate::learned::Expected;
 use crate::local;
 use crate::privacy::{Masked, MaskedPicture};
 use crate::safety::{
-    Gave, Verdict, asks_for_the_system, orders_to_pay, orders_to_pay_again, place_of,
+    Gave, Told, Verdict, Wanted, asks_for_the_system, orders_to_pay, orders_to_pay_again, place_of,
 };
 use crate::scene::{self, Scene, State};
 use crate::screen::{
@@ -184,6 +184,16 @@ pub(super) fn is_about_windows(action: &Action) -> bool {
             | Action::Menu(_)
             | Action::Adjust(Dial::OpenScreenshot)
     )
+}
+
+/// "Now also write a poem below it", but not "make it longer"
+fn orders_another_text(added: &Wish) -> bool {
+    let told = Told {
+        words: Some(added.words.clone()),
+        english: added.english.clone(),
+        ..Told::default()
+    };
+    told.wanted() != Wanted::Nothing && !told.is_about_an_earlier_text()
 }
 
 /// For the AI. The rules tell it what each of them is for.
@@ -516,6 +526,10 @@ impl<'w, 'a> Run<'w, 'a> {
                 words: words.clone(),
                 is_answer: false,
             });
+            if orders_another_text(wish) {
+                memory.drafts.begin_anew();
+                memory.wished = false;
+            }
             // To openctrl itself, "pay the electricity bill" is an order that it carries out. Beside an agent, which may have paid
             // another bill, it is only a word about it.
             let pays = match memory.told.words {

@@ -95,6 +95,21 @@ pub(super) fn needs_the_person(question: &str, choices: &[String], wanted: Wante
     }
 }
 
+/// Whether it can only be about the person, whatever they ordered: a sign-in, a code, or which of two people they mean.
+pub(super) fn is_about_them(question: &str, request: &str) -> bool {
+    let request = plain_words(request);
+    let gets_it = |name: &str| {
+        let mut pairs = request.windows(2);
+        pairs.any(|it| is_in("to for with from", &it[0]) && it[1] == name)
+    };
+    let asks_which = |words: &[&str]| {
+        has(words, "which who whom") && words.iter().any(|it| !is_in(SMALL, it) && gets_it(it))
+    };
+    let all = sentences(question);
+    let is_theirs = all.iter().any(|it| with_words(it, is_theirs));
+    is_theirs || with_words(question, asks_which)
+}
+
 /// "Shall I go on"
 const MOST_OF_A_BARE_ONE: usize = 4;
 

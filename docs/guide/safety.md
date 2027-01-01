@@ -289,8 +289,10 @@ Two more are for your protection:
 
 Everything else it has to decide itself: whether it may, where a text goes, what the file is called, how it goes on, in which style
 or how long a text is to be, and whether it is good. "Shall I paste it into the document?" is not shown, and the AI hears that it has
-to go on. openctrl knows such questions by their words, in English and, with the common ones, in the languages of India. So in rare
-wordings it can take one for the other: then you see a needless question, or the AI decides something that you would have answered.
+to go on. Before the first words of a story or a poem that you ordered are in the app, it sends back any question about it, twice at
+most. Everywhere else, openctrl knows such questions by their words, in English and, with the common ones, in the languages of India.
+So in rare wordings it can take one for the other: then you see a needless question, or the AI decides something that you would have
+answered.
 
 **What does not change without questions:** everything under [What openctrl never does](#what-openctrl-never-does), Esc twice, the
 mouse, and the limit for a day. If a file with the same name is there already, the old one stays, unless you asked to replace it.
@@ -420,9 +422,9 @@ asked it for, but it cannot check that. It can also start programs, and what suc
   your hands have rested for a second and hold nothing down, and then puts the window back in front that it works in. After 5
   seconds half a second without a key or a click is enough. If there is none for another 5 seconds, it leaves your window where it
   is, and the AI decides how to go on. It cannot take the window from you in the middle of a word either. If you answer a question
-  from another window, openctrl also brings its own back. If you begin to write again just when the window comes back, your letters land there. So say
-  "wait" before you write something yourself. A short command such as "press tab 10 times" and dictation do not bring the window
-  back. They stop there and say so.
+  from another window, openctrl also brings its own back. If you begin to write again just when the window comes back, your
+  letters land there. So say "wait" before you write something yourself. A short command such as "press tab 10 times" and
+  dictation do not bring the window back. They stop there and say so.
 - **If you click or type in the window that openctrl works in,** it looks again before it writes, pastes or sends anything there. So
   nothing goes out twice, and nothing to somebody else whose chat you have just opened. If you said "insert it" and something else is
   open there by then, it does not paste the picture and tells you. Then say it again.

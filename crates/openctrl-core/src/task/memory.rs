@@ -414,6 +414,12 @@ impl Rest {
         }
     }
 
+    /// All they have asked for, in English if somebody translated it.
+    pub(super) fn request(&self) -> &str {
+        let words = self.told.english.as_ref().or(self.told.words.as_ref());
+        words.map_or("", String::as_str)
+    }
+
     /// The text that they ordered in an app. "Make it longer" is no such order if the text before stood only in an answer.
     pub(super) fn wanted(&self) -> Wanted {
         match self.told.is_about_an_earlier_text() && earlier::was_only_told(&self.earlier) {

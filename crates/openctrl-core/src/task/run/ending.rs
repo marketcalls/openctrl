@@ -9,9 +9,7 @@ impl Run<'_, '_> {
     /// yes in its own words.
     pub(super) fn ask_person(&mut self, question: &str, choices: &[String]) -> Result<(), Outcome> {
         self.memory.record.spoil();
-        if self.worker.person.wants_no_questions()
-            && !questions::needs_the_person(question, choices, self.memory.wanted())
-        {
+        if self.worker.person.wants_no_questions() && !self.is_for_them(question, choices) {
             self.note(self.hints().not_shown.into());
             return Ok(());
         }
@@ -56,6 +54,16 @@ impl Run<'_, '_> {
             }
         }
         Ok(())
+    }
+
+    /// Whether a question gets through to somebody who wants none. Nobody has to know how a story goes on that they ordered. So while
+    /// nothing of it was typed, the words of the question do not count, unless it can only be about them.
+    fn is_for_them(&mut self, question: &str, choices: &[String]) -> bool {
+        let wanted = self.memory.wanted();
+        let is_held = wanted == Wanted::Story
+            && !questions::is_about_them(question, self.memory.request())
+            && self.memory.drafts.holds_a_question_back();
+        !is_held && questions::needs_the_person(question, choices, wanted)
     }
 
     /// Whoever did not answer once is away or does not want to. The AI goes on with what is most likely, and if it only asks once
@@ -160,12 +168,15 @@ impl Run<'_, '_> {
         let memory = &mut self.memory;
         let wanted = memory.wanted();
         let is_missing = wanted != Wanted::Nothing && memory.drafts.is_missing(&answer);
-        let request = memory.told.english.as_ref().or(memory.told.words.as_ref());
-        let request = request.map_or("", String::as_str);
-        let is_open = questions::offers(&answer, request, wanted, is_missing);
+        let request = memory.request();
+        // Nobody has to know how a story goes on.
+        let asks_about_it = is_missing && wanted == Wanted::Story && words::asks(&answer);
+        let is_open = asks_about_it || questions::offers(&answer, request, wanted, is_missing);
         // A text in an answer is not in the app, whatever they think of questions. A few words can be one.
-        let is_question =
-            || !wants_none || questions::ends_with_a_question_for_them(&answer, wanted);
+        let is_question = || match asks_about_it && wants_none {
+            true => questions::is_about_them(&answer, request),
+            false => !wants_none || questions::ends_with_a_question_for_them(&answer, wanted),
+        };
         let can_end = memory.left_out.is_some() || is_question();
         let why = if is_missing
             && (is_text(&answer) || !can_end)

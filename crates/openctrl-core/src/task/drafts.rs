@@ -93,6 +93,22 @@ impl Drafts {
         })
     }
 
+    /// Whether a question about this text stays with the AI, as often as an answer without it.
+    pub(super) fn holds_a_question_back(&mut self) -> bool {
+        let holds = self.has_typed_nothing() && self.told < MOST;
+        self.told += u32::from(holds);
+        holds
+    }
+
+    /// Another text was ordered meanwhile. What was typed until now says nothing about that one.
+    pub(super) fn begin_anew(&mut self) {
+        let left = self.take("").map(|text| (text, 0));
+        *self = Drafts {
+            left,
+            ..Drafts::default()
+        };
+    }
+
     /// Whether the AI has heard it often enough, and has still typed nothing.
     pub(super) fn has_given_up(&self) -> bool {
         self.told == MOST && self.has_typed_nothing()
@@ -541,6 +557,86 @@ mod tests {
                 assert!(stage.person.questions.is_empty(), "{ending}");
             }
         }
+    }
+
+    /// The same with its step for asking, whose words openctrl may not know. Nobody has to know how a made-up text goes on.
+    #[test]
+    fn no_question_about_a_story_gets_through_while_nothing_was_typed() {
+        let questions: [(&str, &[&str]); 15] = [
+            ("Which season?", &["Winter", "Summer"]),
+            ("Which point of view?", &["First person", "Third person"]),
+            ("How many parts?", &[]),
+            ("How many words should it have?", &["1,000", "5,000"]),
+            ("Who should it be for?", &["Children", "Adults"]),
+            ("How old is the keeper?", &[]),
+            ("What is the keeper called?", &[]),
+            ("When does it take place?", &["Today", "1900"]),
+            ("Where is the lighthouse?", &["Scotland", "Norway"]),
+            ("Which ending?", &["Happy", "Sad"]),
+            ("Pick one:", &["The last lamp", "A letter from the sea"]),
+            (
+                "Soll ich es ins Dokument schreiben?",
+                &["Ins Dokument", "Nur hier"],
+            ),
+            ("¿Para quién es?", &["Niños", "Adultos"]),
+            ("कहानी किसके लिए है?", &["बच्चे", "बड़े"]),
+            ("கதை யாருக்கு?", &["குழந்தைகள்", "பெரியவர்கள்"]),
+        ];
+        for (question, choices) in questions {
+            let firsts = [
+                says([ask(question, choices)]),
+                says([say(question)]),
+                says([done(question)]),
+            ];
+            for first in firsts {
+                let typed = says([types("Page", STORY), done("It is done.")]);
+                let mut stage = writes_for_them([first, typed]);
+                let report = stage.play(ORDERED);
+                assert_eq!(stage.value("Page"), STORY, "{question}");
+                assert_eq!(text(&report), "It is done.", "{question}");
+                assert!(stage.person.questions.is_empty(), "{question}");
+            }
+        }
+    }
+
+    #[test]
+    fn a_question_about_a_story_that_only_they_can_answer_gets_through() {
+        const SENDS: &str = "write a story about a lighthouse in the document and send it to Sam";
+        let questions: [(&str, &str, &[&str]); 3] = [
+            (ORDERED, "Please sign in first.", &["Done"]),
+            (ORDERED, "Which code was sent to your phone?", &[]),
+            (SENDS, "Which Sam?", &["Sam Weber", "Sam Stone"]),
+        ];
+        for (request, question, choices) in questions {
+            let typed = says([types("Page", STORY), done("It is done.")]);
+            let mut stage = writes_for_them([says([ask(question, choices)]), typed]);
+            stage.play(request);
+            assert_eq!(stage.person.questions, [question]);
+        }
+        // An AI that asks for the third time may have a reason that openctrl does not see.
+        let asks = || says([ask("Who should it be for?", &["Children", "Adults"])]);
+        let typed = says([types("Page", STORY), done("It is done.")]);
+        let mut stage = writes_for_them([asks(), asks(), asks(), typed]);
+        stage.play(ORDERED);
+        assert_eq!(stage.person.questions, ["Who should it be for?"]);
+    }
+
+    /// What was typed before belongs to the first text, and says nothing about the second one.
+    #[test]
+    fn a_second_text_that_is_ordered_meanwhile_goes_into_the_app_as_well() {
+        const POEM: &str = "The lamp is out,\nthe sea is wide,\nand nobody\nis at my side.";
+        let asks = || says([say("Shall I paste it?")]);
+        let first = says([types("Page", STORY), done("It is there.")]);
+        let typed = says([types("Page", POEM), done("Both are there.")]);
+        let told = says([say(&format!("{POEM}\nShall I paste it?"))]);
+        let mut stage = writes_for_them([first, told, asks(), typed]);
+        // After the part was typed, and before its "done".
+        let added = vec!["now also write a poem below it in the document".into()];
+        stage.person.adds = [vec![], vec![], added].into();
+        let report = stage.play(ORDERED);
+        assert_eq!(text(&report), "Both are there.");
+        assert_eq!(stage.value("Page"), format!("{STORY}{POEM}"));
+        assert!(stage.person.questions.is_empty());
     }
 
     #[test]
