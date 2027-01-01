@@ -3,7 +3,6 @@
 use super::folder::remove;
 use super::{Changes, Millis, Recorded, Recording};
 use crate::album::{Entry, Kind};
-use crate::private_file::replace;
 use std::path::{Path, PathBuf};
 use std::{fs, io};
 
@@ -40,7 +39,6 @@ impl Recording {
     /// again. It takes a while to draw one, so the person may have hidden something meanwhile, or a newer openctrl did in a way that
     /// nobody here knows. Then it is not kept, and this gives back `false`.
     pub fn keep_small(&self, jpeg: &[u8], of: &Changes) -> io::Result<bool> {
-        let file = self.made(SMALL);
         let fits = || {
             let now = self.changes();
             // Nothing of a recording comes back that was thrown away meanwhile.
@@ -50,12 +48,12 @@ impl Recording {
         if !fits() {
             return Ok(false);
         }
-        let kept = replace(&file, jpeg);
+        let kept = self.put_made(SMALL, jpeg);
         // Or both at the same moment: whoever keeps changes writes them first and then takes the picture away, also a half one.
         if fits() {
             return kept.map(|()| true);
         }
-        remove(&file)?;
+        remove(&self.made(SMALL))?;
         Ok(false)
     }
 

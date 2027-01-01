@@ -7,7 +7,6 @@
 use super::{PICTURES, StripNow};
 use crate::video::Picture;
 use openctrl_core::film::Recording;
-use openctrl_core::private_file::replace;
 use openctrl_picture::{Pixmap, file};
 use std::sync::Arc;
 use std::time::Duration;
@@ -67,7 +66,7 @@ pub(super) fn write(recording: &Recording, strip: &StripNow) -> io::Result<()> {
         }
     }
     bytes.extend(sum(&bytes).to_le_bytes());
-    replace(&recording.strip(), &bytes)
+    recording.keep_strip(&bytes)
 }
 
 fn number(left: &mut &[u8]) -> Option<u64> {

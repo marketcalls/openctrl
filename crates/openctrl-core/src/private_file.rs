@@ -13,8 +13,13 @@ pub const UNFINISHED: &str = "new";
 /// Writes a new file beside it and puts that in its place. Whoever reads meanwhile finds the old one or the new one, never half
 /// of it. Two starts of openctrl can do this at the same time.
 pub fn replace(file: &Path, bytes: &[u8]) -> io::Result<()> {
-    static COUNT: AtomicU32 = AtomicU32::new(0);
     make_folder(file.parent().unwrap_or(Path::new("")))?;
+    replace_there(file, bytes)
+}
+
+/// The same, but only if its folder is there. So a folder that somebody deletes meanwhile does not come back with one file in it.
+pub(crate) fn replace_there(file: &Path, bytes: &[u8]) -> io::Result<()> {
+    static COUNT: AtomicU32 = AtomicU32::new(0);
     let number = COUNT.fetch_add(1, Ordering::Relaxed);
     let ending = format!("{}-{number}.{UNFINISHED}", std::process::id());
     let beside = file.with_extension(ending);

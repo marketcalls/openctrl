@@ -22,7 +22,7 @@
 
 use super::unknown::{List, left_over, put_back};
 use super::{Changes, End, Kind, Millis, Part, Pause, Steps, Track, TrailFile, With};
-use crate::private_file::{make_folder, remove_file, remove_folder, replace};
+use crate::private_file::{make_folder, remove_file, remove_folder, replace_there};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -240,7 +240,7 @@ impl Recording {
         let _ = self.forget_finished();
         // First, or a crash in between would leave an "original" that nobody can take back. The changes count even if this fails.
         let steps = steps.to_bytes();
-        let steps = steps.and_then(|it| replace(&self.folder.join(STEPS), &it));
+        let steps = steps.and_then(|it| replace_there(&self.folder.join(STEPS), &it));
         write(&self.folder.join(CHANGES), changes)?;
         self.forget_finished()?;
         steps
@@ -266,10 +266,18 @@ impl Recording {
         Ok(())
     }
 
-    /// Where something lies that can be made again. The folder is there as soon as somebody puts something into it with
-    /// [`replace`].
+    /// Where something lies that can be made again.
     pub(super) fn made(&self, name: &str) -> PathBuf {
         self.folder.join(MADE).join(name)
+    }
+
+    /// Puts it there. Never makes the folder of the recording itself: if that one is gone, the person has deleted the recording.
+    pub(super) fn put_made(&self, name: &str, bytes: &[u8]) -> io::Result<()> {
+        match fs::create_dir(self.folder.join(MADE)) {
+            Err(why) if why.kind() != io::ErrorKind::AlreadyExists => return Err(why),
+            _ => {}
+        }
+        replace_there(&self.made(name), bytes)
     }
 
     pub fn folder(&self) -> &Path {
@@ -301,6 +309,10 @@ impl Recording {
     /// What its timeline shows. Only the part that makes it knows what is in it.
     pub fn strip(&self) -> PathBuf {
         self.made(STRIP)
+    }
+
+    pub fn keep_strip(&self, bytes: &[u8]) -> io::Result<()> {
+        self.put_made(STRIP, bytes)
     }
 
     pub fn new_trail(&self) -> io::Result<TrailFile> {
@@ -429,7 +441,7 @@ pub(super) fn from_text<T: TextFile>(mut all: Map<String, Value>) -> Result<T, U
 
 fn write<T: TextFile>(file: &Path, what: &T) -> io::Result<()> {
     let text = serde_json::to_vec_pretty(&into_text(what)?).map_err(io::Error::other)?;
-    replace(file, &text)
+    replace_there(file, &text)
 }
 
 pub(super) fn into_text<T: TextFile>(what: &T) -> io::Result<Map<String, Value>> {
@@ -446,6 +458,7 @@ pub(super) fn into_text<T: TextFile>(what: &T) -> io::Result<Map<String, Value>>
 pub(super) mod tests {
     use super::*;
     use crate::editor::Area;
+    use crate::private_file::replace;
     use serde_json::json;
     use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -701,7 +714,7 @@ pub(super) mod tests {
         let recording = Recording::create(&place.0, recorded()).unwrap();
         let folder = recording.folder().to_owned();
         fs::write(recording.screen(), "pictures").unwrap();
-        replace(&recording.strip(), b"pictures").unwrap();
+        recording.keep_strip(b"pictures").unwrap();
         let changes = recording.changes().unwrap();
         assert!(recording.keep_small(b"a picture", &changes).unwrap());
         for name in ["made/strip.77-0.new", ".of the system"] {
@@ -738,6 +751,30 @@ pub(super) mod tests {
         assert_eq!(recording.bytes(), before + 2 * 5);
         recording.clone().take_back().unwrap();
         assert_eq!(recording.bytes(), 0);
+    }
+
+    /// The last cut is still written down while somebody already deletes the video. If its folder came back with one file in it, the
+    /// recording could not come back from the trash, and nobody would see what is in its way.
+    #[test]
+    fn nothing_is_written_for_a_recording_that_is_in_the_trash() {
+        let place = Place::new();
+        let recording = Recording::create(&place.0, recorded()).unwrap();
+        let changes = recording.changes().unwrap();
+        let trash = place.0.join("trash");
+        fs::rename(recording.folder(), &trash).unwrap();
+        let steps = Steps::default();
+        assert!(recording.keep_changes(&changes, &steps).is_err());
+        assert!(!recording.folder().exists(), "after the changes");
+        assert!(!recording.keep_small(b"a picture", &changes).unwrap());
+        assert!(!recording.folder().exists(), "after the small picture");
+        assert!(recording.keep_strip(b"pictures").is_err());
+        assert!(!recording.folder().exists(), "after the timeline");
+        assert!(recording.write().is_err());
+        assert!(!recording.folder().exists(), "after the recording");
+        fs::rename(&trash, recording.folder()).unwrap();
+        recording.keep_changes(&changes, &steps).unwrap();
+        recording.keep_strip(b"pictures").unwrap();
+        assert!(recording.keep_small(b"a picture", &changes).unwrap());
     }
 
     /// Whoever opens a folder by its name may have opened any, and everything in it would be lost.
