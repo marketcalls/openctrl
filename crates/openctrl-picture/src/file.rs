@@ -22,28 +22,44 @@ pub use read::{read, scale};
 /// A point is this part of an inch.
 const POINTS_IN_AN_INCH: f32 = 72.0;
 const INCH_IN_METERS: f32 = 0.0254;
+/// Packing harder takes three times as long and saves only a few percent.
+const SMALL: DeflateCompression = DeflateCompression::Level(4);
 
 /// `scale` says how many pixels a point has, so that other programs show it in its real size.
 pub fn png(picture: &Pixmap, scale: f32) -> Option<Vec<u8>> {
+    packed(picture, scale, SMALL)
+}
+
+/// The same pixels, ten times as quick and in a file twice as large. For one that only openctrl reads.
+pub fn quick_png(picture: &Pixmap, scale: f32) -> Option<Vec<u8>> {
+    packed(picture, scale, DeflateCompression::FdeflateUltraFast)
+}
+
+fn packed(picture: &Pixmap, scale: f32, packing: DeflateCompression) -> Option<Vec<u8>> {
     if picture.pixels().iter().all(|pixel| pixel.alpha() == 255) {
-        return png_of(picture, ColorType::Rgb, &on_white(picture), scale);
+        return png_of(picture, ColorType::Rgb, &on_white(picture), scale, packing);
     }
     let mut data = Vec::with_capacity(picture.data().len());
     for pixel in picture.pixels() {
         let color = pixel.demultiply();
         data.extend([color.red(), color.green(), color.blue(), color.alpha()]);
     }
-    png_of(picture, ColorType::Rgba, &data, scale)
+    png_of(picture, ColorType::Rgba, &data, scale, packing)
 }
 
-fn png_of(picture: &Pixmap, color: ColorType, data: &[u8], scale: f32) -> Option<Vec<u8>> {
+fn png_of(
+    picture: &Pixmap,
+    color: ColorType,
+    data: &[u8],
+    scale: f32,
+    packing: DeflateCompression,
+) -> Option<Vec<u8>> {
     let dots = (POINTS_IN_AN_INCH * sound_scale(scale) / INCH_IN_METERS).round() as u32;
     let mut bytes = Vec::new();
     let mut encoder = png::Encoder::new(&mut bytes, picture.width(), picture.height());
     encoder.set_color(color);
     encoder.set_depth(BitDepth::Eight);
-    // Packing harder takes three times as long and saves only a few percent.
-    encoder.set_deflate_compression(DeflateCompression::Level(4));
+    encoder.set_deflate_compression(packing);
     encoder.set_filter(Filter::Adaptive);
     encoder.set_source_srgb(SrgbRenderingIntent::Perceptual);
     encoder.set_pixel_dims(Some(PixelDimensions {

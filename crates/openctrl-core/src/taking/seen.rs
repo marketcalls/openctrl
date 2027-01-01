@@ -119,7 +119,8 @@ fn words_in(taken: &Taken, reads: Reads) -> Result<Vec<Vec<Word>>, Trouble> {
         let is_known = |line: &Vec<Word>| lines.iter().rev().take(80).any(|it| is_same(it, line));
         let new: Vec<_> = found.into_iter().filter(|it| !is_known(it)).collect();
         // A line at the edge of the band can be cut. The next band has all of it.
-        let edge = taken.place.y + bottom.saturating_sub(shared_rows / 2) as f32 / taken.scale;
+        let edge = bottom.saturating_sub(shared_rows / 2);
+        let edge = taken.place.y + edge as f32 / taken.scale;
         let is_last = bottom == taken.height;
         lines.extend(new.into_iter().filter(|it| is_last || end_of(it) < edge));
         if is_last {

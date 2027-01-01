@@ -1,4 +1,4 @@
-use super::{jpeg, name, pdf, png, read, scale, small};
+use super::{jpeg, name, pdf, png, quick_png, read, scale, small};
 use crate::testing::{SEEN_THROUGH, apart, at, difference, opaque, picture, plain, size};
 use openctrl_core::editor::Color;
 use tiny_skia::{Pixmap, PremultipliedColorU8};
@@ -88,6 +88,18 @@ fn a_png_says_how_big_a_point_is_and_nothing_else() {
     }
     for odd in [f32::NAN, 0.0, -2.0, f32::INFINITY, 1e30] {
         assert!(read(&png(&corners(4, 4), odd).unwrap()).is_some());
+    }
+}
+
+#[test]
+fn a_quick_file_has_the_same_pixels() {
+    let mut was = corners(300, 200);
+    for _ in 0..2 {
+        let quick = quick_png(&was, 2.0).unwrap();
+        assert_eq!(read(&quick).unwrap().data(), was.data());
+        assert_eq!(scale(&quick), 2.0);
+        // And once more with something that one can see through.
+        was.data_mut()[..400].fill(90);
     }
 }
 
