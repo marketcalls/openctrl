@@ -196,6 +196,66 @@ fn a_hidden_page_behind_the_others_is_left_out() {
     assert_eq!(windows_in(&taken), [0, 1]);
 }
 
+/// A list of bookmarks that a browser opened tells no address. It goes with the page, also if another window of it may be seen.
+#[test]
+fn what_opened_beside_a_hidden_window_is_left_out_too() {
+    let stage = Stage::new(1.0);
+    {
+        let mut world = stage.world();
+        world.windows[1].address = Some(Ok("https://private.example.com/".into()));
+        let mut menu = world.windows[1].clone();
+        menu.id = WindowId(3);
+        menu.address = None;
+        menu.title = String::new();
+        menu.place = place(600.0, 450.0, 150.0, 120.0);
+        world.windows.insert(0, menu);
+        world.windows.swap(0, 1);
+        world.beside = vec![3];
+    }
+    let take = Take::of(What::Screen);
+    let taken = stage.take_with(&take, &["private.example.com"]).unwrap();
+    assert_eq!(windows_in(&taken), [0, 1]);
+    assert_eq!(windows_in(&stage.take(What::Screen).unwrap()), [0, 1, 2, 3]);
+}
+
+#[test]
+fn a_hidden_window_that_opens_just_then_is_left_out() {
+    let stage = Stage::new(1.0);
+    let new = |id: u64, name: &str| Window {
+        id: WindowId(id),
+        app: app(name, 200 + id as u32),
+        place: place(500.0, 20.0, 50.0, 50.0),
+        ..Window::default()
+    };
+    stage.world().late = vec![new(7, "Notes"), new(8, "Chess")];
+    let take = Take::of(What::Screen);
+    let taken = stage.take_with(&take, &["com.example.chess"]).unwrap();
+    assert_eq!(windows_in(&taken), [0, 1, 2, 7]);
+    // If that goes on and on, no picture is better than one with such a window.
+    let stage = Stage::new(1.0);
+    stage.world().late = (10..30).map(|it| new(it, "Chess")).collect();
+    let found = why(stage.take_with(&take, &["com.example.chess"]));
+    assert!(found.contains("Say it again"), "{found}");
+}
+
+#[test]
+fn a_menu_is_not_the_window_of_its_app() {
+    let stage = Stage::new(1.0);
+    {
+        let mut world = stage.world();
+        let mut palette = world.windows[1].clone();
+        palette.id = WindowId(3);
+        palette.place = place(600.0, 20.0, 80.0, 80.0);
+        world.windows.insert(1, palette);
+        world.beside = vec![3];
+    }
+    let mail = || stage.take(What::App("mail".into())).unwrap();
+    assert_eq!(windows_in(&mail()), [2]);
+    // Some apps have nothing else.
+    stage.world().windows.pop();
+    assert_eq!(windows_in(&mail()), [3]);
+}
+
 #[test]
 fn without_a_look_nobody_knows_what_is_hidden() {
     let stage = Stage::new(1.0);
@@ -377,6 +437,7 @@ fn a_window_that_is_not_found_again_takes_all_of_its_app_with_it() {
         app: app("Browser", pid),
         title: String::new(),
         place: at,
+        is_beside: false,
     };
     let windows = vec![
         shown(1, 9, place(0.0, 0.0, 50.0, 50.0)),
@@ -395,10 +456,9 @@ fn a_window_that_is_not_found_again_takes_all_of_its_app_with_it() {
         displays: vec![],
         windows,
     };
-    assert_eq!(hidden_pages(&rules, &look, &on_screen, &[]), [1, 2]);
-    assert_eq!(hidden_pages(&rules, &look, &on_screen, &[1]), [2]);
+    assert_eq!(hidden_pages(&rules, &look, &on_screen), [1, 2]);
     on_screen.windows[1].place = place(1.5, 2.0, 3.0, 4.5);
-    assert_eq!(hidden_pages(&rules, &look, &on_screen, &[]), [2]);
+    assert_eq!(hidden_pages(&rules, &look, &on_screen), [2]);
 }
 
 #[test]

@@ -194,6 +194,8 @@ pub struct ShownWindow {
     pub title: String,
     /// Also the part of it that is beyond the edge of a display.
     pub place: Place,
+    /// Only a menu, a palette or something else of this kind, and not what a person calls a window of the app.
+    pub is_beside: bool,
 }
 
 impl fmt::Debug for ShownWindow {

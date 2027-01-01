@@ -51,6 +51,10 @@ pub struct World {
     pub displays: Vec<Display>,
     /// From the front to the back. The first one has the keyboard.
     pub windows: Vec<Window>,
+    /// The numbers of those that are only a menu or a palette.
+    pub beside: Vec<u64>,
+    /// These open just when a picture is taken, the last one first, one for each picture.
+    pub late: Vec<Window>,
     /// Of the window in front, where they are on the screen now.
     pub controls: Vec<Control>,
     pub long: Option<Long>,
@@ -203,6 +207,7 @@ impl World {
             app: it.app.clone(),
             title: it.title.clone(),
             place: it.place,
+            is_beside: self.beside.contains(&it.id.0),
         });
         shown.collect()
     }
@@ -210,6 +215,7 @@ impl World {
     /// Each window has its number as its color, and where there is none it is black.
     fn shoot(&mut self, subject: &Subject) -> Result<Shot, Trouble> {
         self.asked.push(subject.clone());
+        self.windows.extend(self.late.pop());
         let is_seen = |it: &&Window| match subject.of {
             Of::Window(number) => it.id.0 == number,
             _ => !subject.without.contains(&it.id.0),
@@ -419,6 +425,8 @@ impl Stage {
                 window(1, "Notes", place(100.0, 100.0, 300.0, 200.0)),
                 window(2, "Mail", place(300.0, 200.0, 400.0, 300.0)),
             ],
+            beside: Vec::new(),
+            late: Vec::new(),
             controls: vec![
                 control(1, Role::Button, "Save", place(110.0, 110.0, 60.0, 20.0)),
                 control(2, Role::Button, "Cancel", place(180.0, 110.0, 60.0, 20.0)),

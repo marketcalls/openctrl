@@ -265,10 +265,10 @@ impl Taker<'_, '_> {
     /// Whatever is at this place, apart from what the rules keep out of pictures.
     fn screen(&mut self, of: Of) -> Result<Taken, NotTaken> {
         let shown = self.camera.shown()?;
-        let mut subject = Subject {
+        let subject = Subject {
             of,
             pointer: self.pointer,
-            without: hidden(self.rules, &shown),
+            without: hidden(self.rules, &shown, None),
         };
         let (shot, look) = self.at_once(&subject, |desktop| desktop.look(false));
         let look = match look {
@@ -278,18 +278,32 @@ impl Taker<'_, '_> {
             Err(trouble) if !self.rules.hidden.is_empty() => return Err(trouble.into()),
             Err(_) => None,
         };
-        let mut shot = shot;
-        if let Some(look) = &look {
-            let pages = hidden_pages(self.rules, look, &shown, &subject.without);
-            if !pages.is_empty() {
-                // That is rare, so the first picture does not wait for it. It is thrown away.
-                subject.without.extend(pages);
-                shot = self.camera.shoot(&subject);
-            }
-        }
+        let shot = self.without_hidden(shot, subject, look.as_ref())?;
         // What is in a hidden window has no name here either.
         let look = look.filter(|it| self.rules.hides(&it.front, it.window.as_ref()).is_none());
-        self.finish(shot?, look.as_ref(), true)
+        self.finish(shot, look.as_ref(), true)
+    }
+
+    /// Takes the picture again if something is in it that must not be: a hidden page, whose address is known only after the look,
+    /// or a window that opened meanwhile. Both are rare, so the first picture waits for neither.
+    fn without_hidden(
+        &mut self,
+        mut shot: Result<Shot, Trouble>,
+        mut subject: Subject,
+        look: Option<&Look>,
+    ) -> Result<Shot, NotTaken> {
+        for _ in 0..TRIES {
+            let mut more = hidden(self.rules, &self.camera.shown()?, look);
+            more.retain(|it| !subject.without.contains(it));
+            if more.is_empty() {
+                return Ok(shot?);
+            }
+            subject.without.extend(more);
+            shot = self.camera.shoot(&subject);
+        }
+        Err(failed(
+            "Windows opened while I took the picture. Say it again.",
+        ))
     }
 
     /// `recognizes` the words in it if nothing else says what is there.
@@ -342,21 +356,21 @@ impl Taker<'_, '_> {
     }
 }
 
-/// The first one of an app that is called so. The whole name counts more than a word of it.
+/// The first one of an app that is called so. The whole name counts more than a word of it, and a window more than a menu.
 fn window_of<'a>(name: &str, windows: &'a [ShownWindow]) -> Result<&'a ShownWindow, NotTaken> {
     let said = plain_words(name);
     let words = |it: &ShownWindow| plain_words(&it.app.name);
-    if let Some(window) = windows
-        .iter()
-        .find(|it| !said.is_empty() && words(it) == said)
-    {
+    let (beside, own): (Vec<_>, Vec<_>) = windows.iter().partition(|it| it.is_beside);
+    let windows = || own.iter().chain(&beside).copied();
+    let is_called = |it: &&ShownWindow| !said.is_empty() && words(it) == said;
+    if let Some(window) = windows().find(is_called) {
         return Ok(window);
     }
     let has_all = |it: &&ShownWindow| {
         let words = words(it);
         !said.is_empty() && said.iter().all(|word| words.contains(word))
     };
-    let mut found = windows.iter().filter(has_all);
+    let mut found = windows().filter(has_all);
     let first = found.next().ok_or_else(|| {
         failed(format!(
             "I see no window of \u{201c}{name}\u{201d}. Open it first, and say it again."
@@ -371,11 +385,26 @@ fn window_of<'a>(name: &str, windows: &'a [ShownWindow]) -> Result<&'a ShownWind
     }
 }
 
-/// The windows that are in no picture, as far as their app and their title tell.
-fn hidden(rules: &Rules, shown: &Shown) -> Vec<u64> {
-    let windows = shown.windows.iter();
-    let hidden = windows.filter(|it| rules.hides(&it.app, Some(&without_address(it))).is_some());
-    hidden.map(|it| it.number).collect()
+/// The windows that are in no picture, as far as their app, their title and a look tell. A menu says nothing about itself, so what
+/// opened beside such a window goes with it.
+fn hidden(rules: &Rules, shown: &Shown, look: Option<&Look>) -> Vec<u64> {
+    let is_hidden = |it: &&ShownWindow| rules.hides(&it.app, Some(&without_address(it))).is_some();
+    let windows = shown.windows.iter().filter(is_hidden);
+    let mut numbers: Vec<u64> = windows.map(|it| it.number).collect();
+    if let Some(look) = look {
+        numbers.extend(hidden_pages(rules, look, shown));
+    }
+    let has_one = |pid: u32| {
+        let mut windows = shown.windows.iter();
+        windows.any(|it| it.app.pid == pid && numbers.contains(&it.number))
+    };
+    let beside = shown.windows.iter().filter(|it| it.is_beside);
+    let beside: Vec<u64> = beside
+        .filter(|it| has_one(it.app.pid))
+        .map(|it| it.number)
+        .collect();
+    numbers.extend(beside);
+    numbers
 }
 
 fn without_address(window: &ShownWindow) -> Window {
@@ -388,7 +417,7 @@ fn without_address(window: &ShownWindow) -> Window {
 }
 
 /// The browser windows with a page that is in no picture. If nobody can tell which of several windows it is, all of that browser.
-fn hidden_pages(rules: &Rules, look: &Look, shown: &Shown, known: &[u64]) -> Vec<u64> {
+fn hidden_pages(rules: &Rules, look: &Look, shown: &Shown) -> Vec<u64> {
     let mut numbers = Vec::new();
     let windows = look.window.iter().chain(&look.others);
     for window in windows.filter(|it| !it.minimized && it.address.is_some()) {
@@ -409,7 +438,6 @@ fn hidden_pages(rules: &Rules, look: &Look, shown: &Shown, known: &[u64]) -> Vec
             same => numbers.extend(same.iter().map(|it| it.number)),
         }
     }
-    numbers.retain(|it| !known.contains(it));
     numbers
 }
 
