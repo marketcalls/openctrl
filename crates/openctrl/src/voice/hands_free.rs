@@ -142,19 +142,8 @@ fn attend<B: Body>(
                 Vec::new()
             }
             Some(Event::Ended(trouble)) => {
-                let why = reason(no_sound(&trouble));
-                let words = match now {
-                    Now::Sentence(sentence) if sentence.is_for_the_bar() => sentence.now.words,
-                    _ => return why,
-                };
-                if words.is_empty() {
-                    return why;
-                }
-                show(kept(
-                    words,
-                    "The microphone was disconnected while you spoke.",
-                ));
-                return why;
+                now.is_unplugged(show);
+                return reason(no_sound(&trouble));
             }
             None => {
                 let passed = STEP.as_millis() as usize * SAMPLES_A_SECOND / 1000;
@@ -233,8 +222,7 @@ fn attend<B: Body>(
                         let beside = (*besides, *spoken);
                         let caught = Sentence::beside(sound, beside, body, changes, show)?;
                         match came_of(caught, &mut lost_beside, &mut open) {
-                            Ok(true) => awake.hears_a_word(body),
-                            Ok(false) => {}
+                            Ok(counts) => awake.hears_a_word_if(counts, body),
                             Err(why) => return ended_by(why, body.works()),
                         }
                     }
@@ -246,8 +234,7 @@ fn attend<B: Body>(
                     sentence.spoken.ends(until, ago);
                     let caught = sentence.end_beside(besides, changes, show)?;
                     match came_of(caught, &mut lost_beside, &mut open) {
-                        Ok(true) => awake.hears_a_word(body),
-                        Ok(false) => {}
+                        Ok(counts) => awake.hears_a_word_if(counts, body),
                         Err(why) => return ended_by(why, body.works()),
                     }
                     now = Now::Nothing;
@@ -263,9 +250,10 @@ fn attend<B: Body>(
                             }
                         }
                         caught => {
-                            if matches!(caught, Caught::Words) {
+                            let has_words = matches!(caught, Caught::Words);
+                            awake.hears_a_word_if(has_words, body);
+                            if has_words {
                                 quiet = 0;
-                                awake.hears_a_word(body);
                             }
                             called = sentence.is_only_the_name().then_some(sentence.spoken);
                             sentence.is_over(show);
@@ -293,9 +281,7 @@ fn attend<B: Body>(
                 Caught::Nothing => {}
                 Caught::Words => {
                     quiet = 0;
-                    if sentence.besides.is_none() {
-                        awake.hears_a_word(body);
-                    }
+                    awake.hears_a_word_if(sentence.besides.is_none(), body);
                 }
                 Caught::Lost(why) if sentence.besides.is_some() => {
                     if let Err(why) = came_of(Caught::Lost(why), &mut lost_beside, &mut open) {
@@ -313,24 +299,12 @@ fn attend<B: Body>(
                 }
             }
         }
-        if let Now::Sentence(sentence) = &mut now {
-            if is_too_long && (sentence.recorded.is_some() || sentence.beside_player) {
-                if let Some(recorded) = &sentence.recorded {
-                    recorded.goes_on(until);
-                }
-                sentence.is_nothing_for_player(show);
-                now = Now::Ignored; // they explain something in their video, or talk to somebody, and go on with that
-            } else if is_too_long && !sentence.has_words() {
-                // It is only loud here, and the next sentence begins anew.
-                sentences.end();
-                now = Now::Nothing;
-            } else if is_too_long {
-                let words = std::mem::take(&mut sentence.now.words);
-                show(kept(words, TOO_LONG));
+        if is_too_long {
+            if now.is_too_long(until, &mut sentences, show) {
                 return Some(TOO_LONG.into());
-            } else {
-                sentence.show(show);
             }
+        } else if let Now::Sentence(sentence) = &mut now {
+            sentence.show(show);
         }
         let has_words = matches!(&now, Now::Sentence(sentence) if sentence.shown.is_some());
         if !has_words && (microphone.hears() || open.muted) && shown != Some(open) {
@@ -406,9 +380,11 @@ impl Awake {
         }
     }
 
-    fn hears_a_word(&mut self, body: &mut impl Body) {
-        self.since = 0;
-        self.held.get_or_insert_with(|| body.stay_awake());
+    fn hears_a_word_if(&mut self, counts: bool, body: &mut impl Body) {
+        if counts {
+            self.since = 0;
+            self.held.get_or_insert_with(|| body.stay_awake());
+        }
     }
 }
 
@@ -484,6 +460,45 @@ impl Now {
             show(Moment::Over(Wish::default()));
         }
         had_words
+    }
+
+    /// The sentence has become longer than anybody needs for a command. Whether that ends the listening.
+    fn is_too_long(
+        &mut self,
+        until: Instant,
+        sentences: &mut Sentences,
+        show: &mut dyn FnMut(Moment),
+    ) -> bool {
+        let Now::Sentence(sentence) = self else {
+            return false;
+        };
+        if sentence.recorded.is_some() || sentence.beside_player {
+            if let Some(recorded) = &sentence.recorded {
+                recorded.goes_on(until);
+            }
+            sentence.is_nothing_for_player(show);
+            *self = Now::Ignored; // they explain something in their video, or talk to somebody, and go on with that
+        } else if !sentence.has_words() {
+            // It is only loud here, and the next sentence begins anew.
+            sentences.end();
+            *self = Now::Nothing;
+        } else {
+            let words = std::mem::take(&mut sentence.now.words);
+            show(kept(words, TOO_LONG));
+            return true;
+        }
+        false
+    }
+
+    /// The microphone is gone. What they had said for the bar until then is not lost.
+    fn is_unplugged(self, show: &mut dyn FnMut(Moment)) {
+        if let Now::Sentence(sentence) = self
+            && sentence.is_for_the_bar()
+            && !sentence.now.words.is_empty()
+        {
+            let why = "The microphone was disconnected while you spoke.";
+            show(kept(sentence.now.words, why));
+        }
     }
 
     fn forget_what_is_long(&mut self) {
