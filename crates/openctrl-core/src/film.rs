@@ -59,7 +59,7 @@ pub use limit::{
     LEFT_ALONE, LONGEST, LONGEST_PAUSE, RESERVE, WARN_BEFORE, Warned, has_to_end, minutes_left,
 };
 pub use millis::{BLINK, Millis, Part};
-pub use order::{Back, During, Format, Grow, Moment, Order, Size, Speed, Stretch, Use};
+pub use order::{Back, During, Format, GIF_WIDE, Grow, Moment, Order, Size, Speed, Stretch, Use};
 pub(crate) use said::named_sources;
 pub use said::{Said, Seen, answer, during, makes_silent, read, request, understand};
 pub use sample::{RATE, frames, time};

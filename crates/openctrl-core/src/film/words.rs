@@ -1,7 +1,8 @@
 //! An order in words, for the answer when one of several could not be carried out. They are the plain English that a person says for it.
 
 use super::{
-    Back, CameraForm, CameraSize, Format, Grow, Millis, Moment, Order, Speed, Stretch, Track, Use,
+    Back, CameraForm, CameraSize, Format, Grow, Millis, Moment, Order, Size, Speed, Stretch, Track,
+    Use,
 };
 use crate::editor::{Amount, At, Corner, Side, Spot};
 
@@ -203,6 +204,8 @@ fn use_of_it(what: &Use) -> &'static str {
     match what {
         Use::Copy => "copy it",
         Use::Save(Format::Mp4, _) => "save it",
+        Use::Save(Format::Gif, Size::SMALL_GIF) => "save a small gif",
+        Use::Save(Format::Gif, Size::MEDIUM_GIF) => "save a medium gif",
         Use::Save(Format::Gif, _) => "save it as a gif",
         Use::SaveAs(..) => "save it with a name",
         Use::Insert => "insert it",
@@ -286,6 +289,8 @@ mod tests {
             "copy it",
             "save it",
             "save it as a gif",
+            "save a small gif",
+            "save a medium gif",
             "insert it",
             "close",
         ] {

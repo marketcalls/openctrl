@@ -18,9 +18,6 @@ pub const SHORTEST: Millis = Millis(100);
 const AT_FIRST: Millis = Millis(5_000);
 /// As it was recorded, in percent. More than that comes with "Louder".
 const LOUDEST: f32 = 100.0;
-/// For a moving GIF, which usually is up to 1000 pixels wide.
-const MEDIUM: Size = Size::Within(640, 640);
-const SMALL: Size = Size::Within(400, 400);
 
 /// What a press does. Everything that changes the video is an order. The rest only changes what the window shows.
 #[derive(Clone, Debug, PartialEq)]
@@ -397,7 +394,11 @@ fn this_moment() -> Row {
 }
 
 fn gif(now: &Now) -> Vec<Row> {
-    let sizes = [("Usual", Size::Usual), ("Medium", MEDIUM), ("Small", SMALL)];
+    let sizes = [
+        ("Usual", Size::Usual),
+        ("Medium", Size::MEDIUM_GIF),
+        ("Small", Size::SMALL_GIF),
+    ];
     vec![
         heading(Tool::Gif.name()),
         strip("GIF size", &sizes, Some(now.ways.size), Press::Size),

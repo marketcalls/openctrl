@@ -441,8 +441,21 @@ fn what_happens_with_the_finished_video() {
             &[save(gif, Size::Percent(50))],
         ),
         ("save it in 720p", &[save(mp4, Size::Within(1280, 720))]),
-        ("save a small gif", &[save(gif, Size::Percent(50))]),
-        ("save it as a small gif", &[save(gif, Size::Percent(50))]),
+        ("save a small gif", &[save(gif, Size::SMALL_GIF)]),
+        ("save it as a small gif", &[save(gif, Size::SMALL_GIF)]),
+        ("save it smaller as a gif", &[save(gif, Size::SMALL_GIF)]),
+        ("save a medium gif", &[save(gif, Size::MEDIUM_GIF)]),
+        (
+            "save it as a medium size gif",
+            &[save(gif, Size::MEDIUM_GIF)],
+        ),
+        ("save a normal gif", &[save(gif, Size::Usual)]),
+        (
+            "save it as a gif in full resolution",
+            &[save(gif, Size::AS_RECORDED)],
+        ),
+        ("save a small video", &[save(mp4, Size::Percent(50))]),
+        ("save it at full size", &[save(mp4, Size::Percent(100))]),
         (
             "save it as lesson one",
             &named("lesson one", mp4, Size::Usual),
@@ -450,6 +463,10 @@ fn what_happens_with_the_finished_video() {
         (
             "save it as Lesson One as a gif",
             &named("Lesson One", gif, Size::Usual),
+        ),
+        (
+            "save it as Lesson One as a small gif",
+            &named("Lesson One", gif, Size::SMALL_GIF),
         ),
         (
             "save it as how to cut and glue.mp4",

@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::film::rows::{End, Now, Press, Pull, Pulled, Row, of_tool, orders_for};
-use openctrl_core::film::{Format, Kind, Steps, Tracks, Use};
+use openctrl_core::film::{Kind, Size, Steps, Tracks};
 
 fn now<'a>(cutter: &'a Cutter, recorded: &'a Recorded, ways: &'a Ways) -> Now<'a> {
     Now {
@@ -207,10 +207,17 @@ fn neither_end_goes_past_the_other() {
 fn the_words_of_every_button_do_the_same() {
     let recorded = recorded();
     let cutter = changed(&recorded);
-    let ways = Ways::default();
+    let of_size = |size| Ways {
+        size,
+        ..Ways::default()
+    };
+    let sizes = [Size::Usual, Size::MEDIUM_GIF, Size::SMALL_GIF].map(of_size);
     let seen = cutter.seen(Millis(21_000), false);
-    for tool in Tool::all() {
-        for row in of_tool(tool, &now(&cutter, &recorded, &ways)) {
+    for (ways, tool) in sizes
+        .iter()
+        .flat_map(|it| Tool::all().map(move |tool| (it, tool)))
+    {
+        for row in of_tool(tool, &now(&cutter, &recorded, ways)) {
             for press in presses(&row) {
                 let Some(words) = press.in_words() else {
                     continue;
@@ -219,12 +226,7 @@ fn the_words_of_every_button_do_the_same() {
                     panic!("nobody understands {words}");
                 };
                 if let Press::Orders(orders) = press {
-                    // The sizes of a moving GIF have no words.
-                    let is_gif = matches!(orders[0], Order::Use(Use::Save(Format::Gif, _)));
-                    assert!(
-                        is_gif || said == orders,
-                        "{words}: {said:?}, not {orders:?}"
-                    );
+                    assert!(said == orders, "{words}: {said:?}, not {orders:?}");
                 }
             }
         }

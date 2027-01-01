@@ -1,9 +1,9 @@
 //! Writes the finished pictures as a moving GIF, without the sounds and with fewer pictures.
 
 use super::super::finished::{Finished, Pace};
-use super::{Going, Job, Shared, Trouble, smaller};
-use crate::video::{Picture, Reader};
-use openctrl_core::film::{Kind, Size};
+use super::{Going, Job, Shared, Trouble};
+use crate::video::{About, Picture, Reader};
+use openctrl_core::film::{GIF_WIDE, Kind, Size};
 use openctrl_picture::film::Gif;
 use std::cell::Cell;
 use std::fs::File;
@@ -19,8 +19,6 @@ const PACE: Pace = Pace {
     // A picture stays as long as it likes.
     again: Duration::from_secs(24 * 3_600),
 };
-/// In pixels, unless the person wants another size.
-const WIDE: u32 = 1_000;
 /// To say how large it will be, so many short stretches are tried out, and so many pictures of each.
 const STRETCHES: u32 = 8;
 const PICTURES: u32 = 6;
@@ -48,11 +46,25 @@ fn open(job: &Job, from: Duration) -> Result<Finished, Trouble> {
         return Err(Trouble::Failed(ONLY_SOUND.into()));
     }
     let about = Reader::open(&recording.screen())?.about().clone();
-    let at_most = match job.size {
-        Size::Usual => Some((WIDE, u32::MAX)),
-        size => smaller(size, &about),
-    };
-    Finished::open_at(recording, &job.changes, at_most, PACE, from)
+    Finished::open_at(
+        recording,
+        &job.changes,
+        Some(at_most(job.size, &about)),
+        PACE,
+        from,
+    )
+}
+
+/// The size that the pictures have to fit into. A percentage is one of the usual size, or half a GIF would be larger than a whole one.
+fn at_most(size: Size, about: &About) -> (u32, u32) {
+    match size {
+        Size::Usual => (GIF_WIDE, u32::MAX),
+        Size::Within(width, height) => (width, height),
+        Size::Percent(percent) => {
+            let (usual, _) = about.fitting(GIF_WIDE, u32::MAX);
+            ((usual.saturating_mul(percent) / 100).max(1), u32::MAX)
+        }
+    }
 }
 
 const ONLY_SOUND: &str = "This recording has only sound, and a GIF has none. Save it as a video";
@@ -107,5 +119,37 @@ impl Write for &Count {
 
     fn flush(&mut self) -> io::Result<()> {
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// "Save a small GIF" of a large screen gave a larger one than "save it as a GIF".
+    #[test]
+    fn a_small_one_is_smaller_than_the_usual_one() {
+        let of = |width, height, size| {
+            let about = About {
+                length: Duration::from_secs(1),
+                width,
+                height,
+                rate: 30.0,
+                sounds: Vec::new(),
+            };
+            let (wide, high) = at_most(size, &about);
+            about.fitting(wide, high).0
+        };
+        for (size, large, small) in [
+            (Size::Usual, 1_000, 642),
+            (Size::MEDIUM_GIF, 640, 640),
+            (Size::Percent(50), 500, 321),
+            (Size::SMALL_GIF, 400, 400),
+            (Size::Percent(25), 250, 160),
+            (Size::AS_RECORDED, 3_024, 642),
+        ] {
+            let wide = [of(3_024, 1_890, size), of(642, 360, size)];
+            assert_eq!(wide, [large, small], "{size:?}");
+        }
     }
 }

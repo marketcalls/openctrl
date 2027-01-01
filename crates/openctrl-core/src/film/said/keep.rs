@@ -25,6 +25,30 @@ const FORMATS: &[(&str, Format)] = &[
     ),
 ];
 
+/// As somebody says it. What that is in pixels depends on what it becomes.
+#[derive(Clone, Copy)]
+enum Large {
+    Small,
+    Medium,
+    Full,
+    As(Size),
+}
+
+impl Large {
+    /// For a moving GIF these are the sizes of its buttons. Half a video is still larger than the usual GIF.
+    fn of(self, format: Format) -> Option<Size> {
+        Some(match (self, format) {
+            (Large::As(size), _) => size,
+            (Large::Small, Format::Gif) => Size::SMALL_GIF,
+            (Large::Medium, Format::Gif) => Size::MEDIUM_GIF,
+            (Large::Full, Format::Gif) => Size::AS_RECORDED,
+            (Large::Small, Format::Mp4) => Size::Percent(50),
+            (Large::Medium, Format::Mp4) => return None,
+            (Large::Full, Format::Mp4) => Size::Percent(100),
+        })
+    }
+}
+
 pub(super) fn read(p: Phrase, now: Now) -> Option<Vec<Order>> {
     const READERS: [fn(Phrase, Now) -> Option<Order>; 5] =
         [taken_back, picture, copy, save, use_it];
@@ -145,12 +169,13 @@ fn save(mut p: Phrase, now: Now) -> Option<Order> {
             break;
         }
     }
-    let usual = (format.unwrap_or_default(), size.unwrap_or_default());
     if p.is_over() {
         let is_certain = is_save
             || format == Some(Format::Gif) && !begin.begins("as")
             || format.is_some() && begin.begins("as");
-        return is_certain.then_some(Order::Use(Use::Save(usual.0, usual.1)));
+        let format = format.unwrap_or_default();
+        let size = size.unwrap_or(Large::As(Size::Usual)).of(format)?;
+        return is_certain.then_some(Order::Use(Use::Save(format, size)));
     }
     is_save.then_some(())?;
     p.eat("as|under the name|with the name|and call it|called|named|under|by the name of|with the title|and name it")
@@ -160,23 +185,26 @@ fn save(mut p: Phrase, now: Now) -> Option<Order> {
 }
 
 /// "A small GIF", up to the format.
-fn size_of_a_format(p: &mut Phrase) -> Option<Size> {
+fn size_of_a_format(p: &mut Phrase) -> Option<Large> {
     p.skip("a|as a");
     let size = p.one_of(&[
-        ("small|smaller|little", Size::Percent(50)),
-        ("big|large", Size::Percent(100)),
+        ("small|smaller|little", Large::Small),
+        ("medium|medium size|medium sized", Large::Medium),
+        ("usual|normal", Large::As(Size::Usual)),
+        ("big|large", Large::Full),
     ])?;
     let has_format = p.begins("gif|video|mp4|moving|animated|g i f");
     has_format.then_some(size)
 }
 
 /// The name can hold any word, but no second order.
-fn name(p: Phrase, now: Now, format: Option<Format>, size: Option<Size>) -> Option<Order> {
+fn name(p: Phrase, now: Now, format: Option<Format>, size: Option<Large>) -> Option<Order> {
     let as_format = |mut p: Phrase| {
         p.skip_and();
         p.eat("as|in|to").then_some(())?;
+        let size = p.read(size_of_a_format);
         let found = p.one_of(FORMATS)?;
-        let size = p.read(self::size);
+        let size = size.or_else(|| p.read(self::size));
         p.over((found, size))
     };
     let (end, more) = (p.at + 1..=p.end).find_map(|at| {
@@ -203,39 +231,52 @@ fn name(p: Phrase, now: Now, format: Option<Format>, size: Option<Size>) -> Opti
         .or(more.map(|it| it.0))
         .or(ending)
         .unwrap_or_default();
-    let size = size.or(more.and_then(|it| it.1)).unwrap_or_default();
+    let size = size.or(more.and_then(|it| it.1));
+    let size = size.unwrap_or(Large::As(Size::Usual)).of(format)?;
     (is_name && !words.is_empty())
         .then(|| Order::Use(Use::SaveAs(name.trim().into(), format, size)))
 }
 
 /// "At half size", "in 720p", "smaller", "800 by 600".
-fn size(p: &mut Phrase) -> Option<Size> {
+fn size(p: &mut Phrase) -> Option<Large> {
     p.skip("and");
     p.skip("at|in|with|to");
     if let Some(size) = p.one_of(&[
-        ("half size|half the size|half as big|half as large|smaller|small|a small size|a smaller size", Size::Percent(50)),
-        ("a quarter of the size|quarter size|very small|tiny", Size::Percent(25)),
-        ("full size|the full size|original size|the original size|full resolution|its full size|full quality", Size::Percent(100)),
+        ("smaller|small|a small size|a smaller size", Large::Small),
+        ("medium|medium size|a medium size", Large::Medium),
+        ("full size|the full size|original size|the original size|full resolution|its full size|full quality", Large::Full),
+    ]) {
+        return Some(size);
+    }
+    if let Some(size) = p.one_of(&[
+        (
+            "half size|half the size|half as big|half as large",
+            Size::Percent(50),
+        ),
+        (
+            "a quarter of the size|quarter size|very small|tiny",
+            Size::Percent(25),
+        ),
         ("720p|720|hd|hd quality", Size::Within(1280, 720)),
         ("1080p|1080|full hd", Size::Within(1920, 1080)),
         ("480p|480", Size::Within(854, 480)),
         ("1440p|1440", Size::Within(2560, 1440)),
         ("4k|2160p", Size::Within(3840, 2160)),
     ]) {
-        return Some(size);
+        return Some(Large::As(size));
     }
     if let Some(found) = percent(p) {
         p.skip("size|of its size|of the size");
         return (1.0..=100.0)
             .contains(&found)
-            .then(|| Size::Percent(found.round() as u32));
+            .then(|| Large::As(Size::Percent(found.round() as u32)));
     }
     let width = count(p)?;
     p.skip("pixels");
     p.eat("by").then_some(())?;
     let height = count(p)?;
     p.skip("pixels");
-    (width >= 16 && height >= 16).then_some(Size::Within(width, height))
+    (width >= 16 && height >= 16).then_some(Large::As(Size::Within(width, height)))
 }
 
 fn use_it(mut p: Phrase, _now: Now) -> Option<Order> {

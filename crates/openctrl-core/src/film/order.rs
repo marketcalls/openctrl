@@ -171,7 +171,18 @@ pub enum Size {
     /// As recorded. A GIF becomes smaller than that, because it would need far too much room.
     #[default]
     Usual,
+    /// Of the usual size.
     Percent(u32),
     /// As large as fits into this, in pixels, and never larger than it was recorded.
     Within(u32, u32),
+}
+
+/// How wide the usual moving GIF is at most, in pixels. Its other sizes are smaller than that, and a percentage is one of it.
+pub const GIF_WIDE: u32 = 1_000;
+
+impl Size {
+    pub const MEDIUM_GIF: Size = Size::Within(640, 640);
+    pub const SMALL_GIF: Size = Size::Within(400, 400);
+    /// Also for a GIF, if somebody really wants that.
+    pub const AS_RECORDED: Size = Size::Within(u32::MAX, u32::MAX);
 }
