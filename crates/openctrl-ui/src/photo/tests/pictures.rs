@@ -1,6 +1,6 @@
 //! The window of the editor as the design shows it, in light and in dark, and the settings of every tool.
 
-use super::{FakeHost, FakeWork, preferences};
+use super::{FakeHost, FakeWork, fonts, preferences};
 use crate::photo::color::Ink;
 use crate::photo::rows::Part;
 use crate::photo::{HEIGHT, KeptStyle, LEAST_HEIGHT, LEAST_WIDTH, LastPicture, PhotoWindow, WIDTH};
@@ -14,9 +14,7 @@ use openctrl_core::editor::{
     Area, Color, Effect, Form, Order, OwnStyle, Point, Setting, ShadowSetting, Tool, Which,
 };
 use openctrl_core::settings::Appearance;
-use openctrl_picture::{
-    About, Kind, Letters, Mark, MarkId, Pixmap, Sheet, Style, Thing, ThingKind, Whole,
-};
+use openctrl_picture::{About, Kind, Mark, MarkId, Pixmap, Sheet, Style, Thing, ThingKind, Whole};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -484,16 +482,7 @@ fn window_of(
     let (work, ..) = FakeWork::new(sheet);
     let preferences = cx.update(|cx| preferences(look, cx));
     let editor = move |window: &mut Window, cx: &mut App| {
-        cx.new(|cx| {
-            PhotoWindow::new(
-                Box::new(work),
-                Letters::new(),
-                host,
-                preferences,
-                window,
-                cx,
-            )
-        })
+        cx.new(|cx| PhotoWindow::new(Box::new(work), fonts(), host, preferences, window, cx))
     };
     let window = cx.open_window(size(px(width), px(height)), editor).unwrap();
     cx.run_until_parked();

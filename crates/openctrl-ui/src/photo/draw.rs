@@ -3,8 +3,7 @@
 use crate::photo::work::is_the_same;
 use gpui::{AppContext, Context, RenderImage};
 use image::{Frame, RgbaImage};
-use openctrl_core::editor::Area;
-use openctrl_picture::{Letters, Painter, Pixmap, Sheet};
+use openctrl_picture::{Painter, Pixmap, Sheet};
 use std::sync::Arc;
 
 /// The graphics cards of both systems take no longer side.
@@ -17,6 +16,8 @@ const MOST_PIXELS: f32 = 24_000_000.0;
 pub struct Drawing {
     /// Away while it draws.
     painter: Option<Painter>,
+    /// It knows more than that one, and takes its place as soon as that is back.
+    better: Option<Painter>,
     /// What comes next, if it is not what is drawn already.
     wanted: Option<Wanted>,
     shown: Option<Shown>,
@@ -43,7 +44,7 @@ impl Shown {
 }
 
 impl Drawing {
-    pub fn new(letters: Letters, cx: &mut Context<Self>) -> Drawing {
+    pub fn new(painter: Painter, cx: &mut Context<Self>) -> Drawing {
         cx.on_release(|this, cx| {
             if let Some(shown) = this.shown.take() {
                 cx.drop_image(shown.picture, None);
@@ -51,7 +52,8 @@ impl Drawing {
         })
         .detach();
         Drawing {
-            painter: Some(Painter::new(letters)),
+            painter: Some(painter),
+            better: None,
             wanted: None,
             shown: None,
         }
@@ -59,6 +61,22 @@ impl Drawing {
 
     pub fn shown(&self) -> Option<&Shown> {
         self.shown.as_ref()
+    }
+
+    /// The fonts are there, or the pictures of the person. What is shown stays until the same is drawn again with them.
+    pub fn use_painter(&mut self, painter: Painter, cx: &mut Context<Self>) {
+        self.better = Some(painter);
+        if self.painter.is_none() {
+            return; // whoever draws takes it afterwards
+        }
+        self.painter = self.better.take();
+        if self.wanted.is_none() {
+            self.wanted = self.shown.as_ref().map(|shown| Wanted {
+                sheet: shown.sheet.clone(),
+                zoom: shown.zoom,
+            });
+        }
+        self.draw(cx);
     }
 
     /// `width` and `height` are those of the finished picture at a zoom of 1.
@@ -96,8 +114,11 @@ impl Drawing {
         cx.spawn(async move |this, cx| {
             let (painter, picture, sheet) = drawing.await;
             let _ = this.update(cx, |this, cx| {
-                this.painter = Some(painter);
-                this.show(picture, sheet, zoom, cx);
+                let better = this.better.take();
+                // The same once more, if it was drawn without something.
+                let is_old = better.is_some();
+                this.painter = better.or(Some(painter));
+                this.show(picture, sheet, zoom, is_old, cx);
             });
         })
         .detach();
@@ -108,6 +129,7 @@ impl Drawing {
         picture: Option<(RenderImage, bool)>,
         sheet: Sheet,
         zoom: f32,
+        is_old: bool,
         cx: &mut Context<Self>,
     ) {
         let is_the_newest = self
@@ -125,7 +147,7 @@ impl Drawing {
                 cx.drop_image(before.picture, None); // or the graphics card keeps every one of them
             }
         }
-        if is_the_newest {
+        if is_the_newest && !is_old {
             self.wanted = None;
         } else {
             self.draw(cx);
@@ -163,36 +185,12 @@ pub fn for_the_screen(picture: Pixmap) -> Option<(RenderImage, bool)> {
     Some((RenderImage::new(vec![Frame::new(buffer)]), covers))
 }
 
-/// Only this part of it. The whole picture if nothing of the part lies in it.
-pub fn part_of(picture: &Pixmap, part: &Area) -> Option<Pixmap> {
-    let all = Area {
-        x: 0.0,
-        y: 0.0,
-        width: picture.width() as f32,
-        height: picture.height() as f32,
-    };
-    let part = part.shared_with(&all)?;
-    let (left, top) = (part.x.floor() as usize, part.y.floor() as usize);
-    let right = (part.right().ceil() as usize).min(picture.width() as usize);
-    let bottom = (part.bottom().ceil() as usize).min(picture.height() as usize);
-    let mut new = Pixmap::new((right - left) as u32, (bottom - top) as u32)?;
-    let row = picture.width() as usize * 4;
-    let rows = picture.data().chunks_exact(row).skip(top);
-    for (new, old) in new
-        .data_mut()
-        .chunks_exact_mut((right - left) * 4)
-        .zip(rows)
-    {
-        new.copy_from_slice(&old[left * 4..right * 4]);
-    }
-    Some(new)
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::photo::tests::sheet;
     use gpui::{AppContext, Entity, TestAppContext};
+    use openctrl_picture::Letters;
 
     fn pixels(picture: &RenderImage) -> &[u8] {
         picture.as_bytes(0).unwrap()
@@ -232,44 +230,9 @@ mod tests {
         }
     }
 
-    #[test]
-    fn a_part_of_a_picture_is_cut_out_at_whole_pixels() {
-        let mut picture = Pixmap::new(4, 4).unwrap();
-        for (number, pixel) in picture
-            .data_mut()
-            .as_chunks_mut::<4>()
-            .0
-            .iter_mut()
-            .enumerate()
-        {
-            pixel.copy_from_slice(&[number as u8, 0, 0, 255]);
-        }
-        let area = |x, y, width, height| Area {
-            x,
-            y,
-            width,
-            height,
-        };
-        let part = part_of(&picture, &area(1.0, 2.0, 2.0, 1.5)).unwrap();
-        assert_eq!((part.width(), part.height()), (2, 2));
-        let first: Vec<u8> = part
-            .data()
-            .as_chunks::<4>()
-            .0
-            .iter()
-            .map(|pixel| pixel[0])
-            .collect();
-        assert_eq!(first, [9, 10, 13, 14]);
-        // Half outside, and all of it outside.
-        let part = part_of(&picture, &area(-5.0, -5.0, 6.0, 6.0)).unwrap();
-        assert_eq!((part.width(), part.height()), (1, 1));
-        assert!(part_of(&picture, &area(10.0, 10.0, 5.0, 5.0)).is_none());
-        assert!(part_of(&picture, &area(1.0, 1.0, 0.0, 0.0)).is_none());
-    }
-
     fn drawing(cx: &mut TestAppContext) -> Entity<Drawing> {
-        let letters = Letters::new();
-        cx.new(|cx| Drawing::new(letters, cx))
+        let painter = Painter::new(Letters::new());
+        cx.new(|cx| Drawing::new(painter, cx))
     }
 
     #[gpui::test]
@@ -305,5 +268,34 @@ mod tests {
             drawing.read_with(cx, |drawing, _| drawing.shown().unwrap().picture.id)
         };
         assert_eq!(want(cx), want(cx));
+    }
+
+    /// Also if it comes while another one draws.
+    #[gpui::test]
+    fn a_better_painter_draws_the_same_once_more(cx: &mut TestAppContext) {
+        let drawing = drawing(cx);
+        let sheet = sheet(40, 30);
+        let shown = |cx: &mut TestAppContext| {
+            drawing.read_with(cx, |drawing, _| drawing.shown().unwrap().picture.id)
+        };
+        for waits in [false, true] {
+            drawing.update(cx, |drawing, cx| {
+                drawing.want(&sheet, 1.0, (40.0, 30.0), cx);
+            });
+            cx.run_until_parked();
+            let before = shown(cx);
+            drawing.update(cx, |drawing, cx| {
+                if waits {
+                    drawing.want(&sheet, 2.0, (40.0, 30.0), cx);
+                }
+                drawing.use_painter(Painter::new(Letters::new()), cx);
+                assert_eq!(drawing.shown().unwrap().picture.id, before, "it stays");
+            });
+            cx.run_until_parked();
+            assert_ne!(shown(cx), before);
+            drawing.read_with(cx, |drawing, _| {
+                assert!(drawing.wanted.is_none() && drawing.better.is_none());
+            });
+        }
     }
 }

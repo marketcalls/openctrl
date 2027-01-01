@@ -81,7 +81,7 @@ impl PhotoWindow {
         self.end_typing(window, cx);
         self.series = None;
         // Whoever goes on with something else does not want to answer any more.
-        self.asked = None;
+        (self.asked, self.missing) = (None, None);
         self.waiting.clear();
         cx.notify();
         if event.button == MouseButton::Middle {
@@ -259,7 +259,7 @@ impl PhotoWindow {
         let done = self.work.release();
         if let Some(done) = &done {
             self.ask_if_needed(done, cx);
-            self.tell_why_not(done);
+            self.tell_what_is_not_seen(done);
         }
         let changed = !is_the_same(before, self.work.sheet());
         self.after(before, window, cx);

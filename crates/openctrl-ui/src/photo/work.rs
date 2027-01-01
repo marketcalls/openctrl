@@ -2,7 +2,9 @@
 //! a single pixel.
 
 use openctrl_core::editor::{Color, Order, Point, Tool};
-use openctrl_picture::{Done, Editor, Frame, Hit, Listed, MarkId, Sheet, Style, Thing};
+use openctrl_picture::{
+    Done, Editor, Frame, Hit, Letters, Listed, MarkId, Pixmap, Sheet, Style, Thing,
+};
 use std::sync::Arc;
 
 pub trait Work {
@@ -11,7 +13,15 @@ pub trait Work {
     fn style(&self) -> &Style;
     fn chosen(&self) -> &[MarkId];
     fn carry_out(&mut self, order: &Order) -> Done;
-    fn answer(&mut self, number: usize) -> Done;
+    /// One step for undo. What came of each, up to the first one that cannot be carried out yet or at all.
+    fn carry_out_all(&mut self, orders: &[Order]) -> Vec<Done>;
+    /// The same for the order that had to ask, and for those after it.
+    fn answer_all(&mut self, number: usize) -> Vec<Done>;
+    /// Whether something in the picture is called so.
+    fn knows(&self, name: &str) -> bool;
+    fn add_picture(&mut self, picture: Pixmap, scale: f32) -> Done;
+    fn know_picture(&mut self, name: &str, picture: Arc<Pixmap>);
+    fn use_letters(&mut self, letters: Letters);
     fn can_undo(&self) -> bool;
     fn can_redo(&self) -> bool;
     fn press(&mut self, at: Point, reach: f32, more: bool);
@@ -46,8 +56,28 @@ impl Work for Editor {
         Editor::carry_out(self, order)
     }
 
-    fn answer(&mut self, number: usize) -> Done {
-        Editor::answer(self, number)
+    fn carry_out_all(&mut self, orders: &[Order]) -> Vec<Done> {
+        Editor::carry_out_all(self, orders)
+    }
+
+    fn answer_all(&mut self, number: usize) -> Vec<Done> {
+        Editor::answer_all(self, number)
+    }
+
+    fn knows(&self, name: &str) -> bool {
+        Editor::knows(self, name)
+    }
+
+    fn add_picture(&mut self, picture: Pixmap, scale: f32) -> Done {
+        Editor::add_picture(self, picture, scale)
+    }
+
+    fn know_picture(&mut self, name: &str, picture: Arc<Pixmap>) {
+        Editor::know_picture(self, name, picture);
+    }
+
+    fn use_letters(&mut self, letters: Letters) {
+        Editor::use_letters(self, letters);
     }
 
     fn can_undo(&self) -> bool {

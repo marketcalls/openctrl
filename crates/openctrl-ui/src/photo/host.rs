@@ -1,17 +1,25 @@
 //! What the window leaves to the app: everything that is not about the marks on the picture.
 
 use futures::channel::oneshot;
+use openctrl_core::Wish;
 use openctrl_core::editor::{Tool, Use};
-use openctrl_picture::{Pixmap, Sheet, Style};
+use openctrl_picture::{Done, Pixmap, Sheet, Style};
 use std::sync::Arc;
 
 /// Says whether it worked, or why not, in words for the person. Whoever drops it says that nothing came of it.
 pub type Answer = oneshot::Sender<Result<(), String>>;
 
-/// The app around the window. Nothing here may block, because it is called on the UI thread.
+/// The app around the window. Nothing here may block, because it is called on the UI thread. Each picture that is shown brings its own
+/// one, so an answer that takes its time still belongs to the right picture.
 pub trait Host {
-    /// Copies, saves, prints or hands on the finished picture, in the size of the file. `scale` says how many pixels a point has.
-    fn use_it(&self, what: Use, picture: Arc<Pixmap>, scale: f32, answer: Answer);
+    /// Copies, saves, prints or hands on the finished picture. `sheet` is what it was drawn from.
+    fn use_it(&self, what: Use, sheet: Sheet, picture: Arc<Pixmap>, answer: Answer);
+
+    /// "Send it to Mara". The person gave it these words, and everything before them is done.
+    fn send(&self, wish: Wish, sheet: Sheet, picture: Arc<Pixmap>);
+
+    /// Those that can be read in the chosen part, or in all of the picture. Never what a mark hides.
+    fn copy_words(&self, words: String, answer: Answer);
 
     /// For the row below, the newest first. `PhotoWindow::look_again` asks once more.
     fn last_pictures(&self) -> Vec<LastPicture>;
@@ -30,10 +38,17 @@ pub trait Host {
     fn keep_styles(&self, styles: &[KeptStyle]) -> Result<(), String>;
 
     /// Pictures of the person for symbols and watermarks, by their names.
-    fn own_pictures(&self) -> Vec<String>;
+    fn own_pictures(&self) -> Vec<OwnPicture>;
 
     /// Lets the person choose a file for it.
     fn add_own_picture(&self);
+
+    /// One of the library, by its number there, or the last one. Then comes `PhotoWindow::add_picture`, and what was said after it
+    /// waits until then. Without an answer it never happens.
+    fn bring_picture(&self, number: Option<usize>);
+
+    /// The person pressed one of the numbers on the picture, and this came of what had waited for that.
+    fn went_on(&self, done: Vec<Done>);
 
     /// Year, month, day, hour, minute and second, as the clock of the person shows it.
     fn now(&self) -> [i32; 6];
@@ -59,6 +74,19 @@ pub struct LastPicture {
     pub small: Arc<Pixmap>,
     /// The one that stands on the desk.
     pub open: bool,
+}
+
+/// One that the person keeps to put it on others.
+#[derive(Clone)]
+pub struct OwnPicture {
+    pub name: String,
+    pub picture: Arc<Pixmap>,
+}
+
+impl OwnPicture {
+    pub fn is(&self, other: &OwnPicture) -> bool {
+        self.name == other.name && Arc::ptr_eq(&self.picture, &other.picture)
+    }
 }
 
 /// A style that the person gave a name.

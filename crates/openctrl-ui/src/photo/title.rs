@@ -297,6 +297,15 @@ fn when(at: &[i32; 6], now: &[i32; 6]) -> Option<String> {
     })
 }
 
+/// The same where it stands alone, such as "Today, 10:42".
+pub fn day_and_time(at: &[i32; 6], now: &[i32; 6]) -> String {
+    let when = when(at, now).unwrap_or_default().replace(" at ", ", ");
+    let when = when.strip_prefix("on ").unwrap_or(&when);
+    let mut letters = when.chars();
+    let first = letters.next().map(|first| first.to_uppercase());
+    first.into_iter().flatten().chain(letters).collect()
+}
+
 /// Counted from the first day of 1970. A year begins in March here, so that the day that some years have more is its last one.
 fn day_number([year, month, day, ..]: &[i32; 6]) -> i64 {
     let (year, month, day) = (i64::from(*year), i64::from(*month), i64::from(*day));
@@ -311,6 +320,22 @@ fn day_number([year, month, day, ..]: &[i32; 6]) -> i64 {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn below_a_picture_it_begins_with_a_capital() {
+        let now = [2027, 1, 20, 11, 0, 0];
+        for (at, expected) in [
+            ([2027, 1, 20, 11, 0, 0], "Just now"),
+            ([2027, 1, 20, 10, 42, 0], "Today, 10:42"),
+            ([2027, 1, 19, 9, 5, 0], "Yesterday, 09:05"),
+            ([2027, 1, 18, 9, 5, 0], "Monday, 09:05"),
+            ([2027, 1, 3, 9, 5, 0], "3 January"),
+            ([2026, 1, 3, 9, 5, 0], "3 January 2026"),
+            ([0, 0, 0, 0, 0, 0], ""),
+        ] {
+            assert_eq!(day_and_time(&at, &now), expected);
+        }
+    }
 
     #[test]
     fn days_are_counted_as_a_calendar_does() {

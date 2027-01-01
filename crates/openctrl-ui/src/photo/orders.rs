@@ -2,19 +2,20 @@
 
 use crate::photo::PhotoWindow;
 use crate::photo::color::Ink;
-use crate::photo::draw::part_of;
 use crate::photo::mouse::Mouse;
 use crate::photo::ready::STRIPS;
 use crate::photo::rows::{Part, Press, Words, begins_with};
 use crate::photo::work::is_the_same;
 use futures::channel::oneshot;
-use gpui::{AppContext, Context, Window};
+use gpui::{App, AppContext, Context, Task, Window};
 use openctrl_core::editor::{
     Amount, Area, At, Crop, Effect, EffectSetting, Order, OwnStyle, Point, Ratio, Setting, Shift,
     Tool, Use, Which,
 };
-use openctrl_picture::{Done, MarkId, Painter, Sheet};
+use openctrl_picture::{Done, MarkId, Pixmap, Sheet};
 use std::sync::Arc;
+
+const NO_WORDS: &str = "There are no words here that I can read. Choose another part, or nothing for the whole picture.";
 
 /// What one press of plus or minus does to the zoom.
 const ZOOM_STEP: f32 = 1.25;
@@ -34,17 +35,21 @@ impl PhotoWindow {
     /// One order of the mouse or the keyboard. Only what went wrong needs words, because the rest can be seen.
     pub fn give(&mut self, order: Order, window: &mut Window, cx: &mut Context<Self>) {
         self.series = None;
+        self.missing = None;
         self.waiting.clear();
         let done = self.carry_out(&order, window, cx);
         self.ask_if_needed(&done, cx);
-        self.tell_why_not(&done);
+        self.tell_what_is_not_seen(&done);
     }
 
-    pub fn tell_why_not(&self, done: &Done) {
-        if let Done::Not(why) = done
-            && !why.is_empty()
-        {
-            self.host.tell(why);
+    /// Why nothing happened, or what one should know about it. The rest can be seen.
+    pub fn tell_what_is_not_seen(&self, done: &Done) {
+        let words = match done {
+            Done::Not(why) => Some(why.as_str()),
+            done => done.warning(),
+        };
+        if let Some(words) = words.filter(|words| !words.is_empty()) {
+            self.host.tell(words);
         }
     }
 
@@ -80,7 +85,7 @@ impl PhotoWindow {
         series.changed = !is_the_same(&before, self.work.sheet());
         series.chosen = self.work.chosen().to_vec();
         self.series = Some(series);
-        self.tell_why_not(&done);
+        self.tell_what_is_not_seen(&done);
     }
 
     /// Taking something back may have let go of the marks.
@@ -129,14 +134,22 @@ impl PhotoWindow {
             Order::Use(what) => self.use_it(what, window, cx),
             order => self.work.carry_out(order),
         };
-        let done = match done {
-            Done::ForTheApp(what) if *order != Order::Use(what.clone()) => {
-                self.use_it(&what, window, cx)
-            }
-            done => done,
-        };
         self.after(&before, window, cx);
         done
+    }
+
+    /// Orders for the picture itself. They are one step for undo.
+    pub fn carry_out_together(
+        &mut self,
+        orders: &[Order],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Done> {
+        self.asked = None;
+        let before = self.work.sheet().clone();
+        let all = self.work.carry_out_all(orders);
+        self.after(&before, window, cx);
+        all
     }
 
     /// Something may have changed since `before`, by an order or with the mouse.
@@ -172,30 +185,35 @@ impl PhotoWindow {
 
     /// Draws it in the size of the file, away from the UI thread, and hands it to the app.
     fn use_it(&mut self, what: &Use, window: &mut Window, cx: &mut Context<Self>) -> Done {
-        if *what == Use::Close {
-            window.remove_window();
-            return Done::ForTheApp(Use::Close);
+        match what {
+            Use::Close => window.remove_window(),
+            Use::CopyWords => return self.copy_words(cx),
+            _ => self.hand_over(what.clone(), cx),
         }
-        let (sheet, letters) = (self.work.sheet().clone(), self.letters.clone());
-        let (scale, as_it_was) = (sheet.scale, sheet.clone());
-        let part = (*what == Use::CopyWords)
-            .then(|| self.chosen_area())
-            .flatten();
-        let drawing = cx.background_spawn(async move {
-            let picture = Painter::new(letters).draw(&sheet, 1.0);
-            let part = part.and_then(|part| part_of(&picture, &part));
-            part.unwrap_or(picture)
-        });
-        let (host, wanted) = (self.host.clone(), what.clone());
+        Done::ForTheApp(what.clone())
+    }
+
+    /// The picture with all its marks, in the size of the file. It waits for the fonts.
+    pub fn finished(&self, cx: &App) -> Task<(Sheet, Arc<Pixmap>)> {
+        let (sheet, painter) = (self.sheet_to_keep(), self.painter_to_come());
+        cx.background_spawn(async move {
+            let picture = painter.await.draw(&sheet, 1.0);
+            (sheet, Arc::new(picture))
+        })
+    }
+
+    /// Also if the window closes right after that.
+    fn hand_over(&self, what: Use, cx: &mut Context<Self>) {
+        let (finished, host) = (self.finished(cx), self.host.clone());
         cx.spawn(async move |this, cx| {
-            let picture = Arc::new(drawing.await);
+            let (sheet, picture) = finished.await;
             let (answer, answered) = oneshot::channel();
-            host.use_it(wanted.clone(), picture, scale, answer);
+            host.use_it(what.clone(), sheet.clone(), picture, answer);
             match answered.await {
-                Ok(Ok(())) if matches!(wanted, Use::Save(_) | Use::SaveAs(..)) => {
+                Ok(Ok(())) if matches!(what, Use::Save(_) | Use::SaveAs(..)) => {
                     let _ = this.update(cx, |this, cx| {
                         // The person may have gone on in the meantime, and that is not saved.
-                        if is_the_same(&as_it_was, this.work.sheet()) {
+                        if is_the_same(&sheet, this.work.sheet()) {
                             this.was_saved(cx);
                         }
                     });
@@ -206,25 +224,33 @@ impl PhotoWindow {
             }
         })
         .detach();
-        Done::ForTheApp(what.clone())
     }
 
-    /// Around the chosen part, in pixels of the finished picture.
-    fn chosen_area(&self) -> Option<Area> {
+    fn copy_words(&self, cx: &mut Context<Self>) -> Done {
+        let words = self.words();
+        if words.is_empty() {
+            return Done::Not(NO_WORDS.into());
+        }
+        let (answer, answered) = oneshot::channel();
+        self.host.copy_words(words, answer);
+        let host = self.host.clone();
+        cx.spawn(async move |_, _| {
+            if let Ok(Err(why)) = answered.await {
+                host.tell(&why);
+            }
+        })
+        .detach();
+        Done::ForTheApp(Use::CopyWords)
+    }
+
+    /// Around the chosen part, in pixels of the sheet.
+    pub fn chosen_area(&self) -> Option<Area> {
         let points = self.work.chosen_part();
         let first = *points.first()?.first()?;
-        let area = points
-            .iter()
-            .flatten()
-            .fold(Area::between(first, first), |area, point| {
-                area.with(&Area::between(*point, *point))
-            });
-        let sheet = self.layout().sheet;
-        Some(Area {
-            x: area.x + sheet.x,
-            y: area.y + sheet.y,
-            ..area
-        })
+        let all = points.iter().flatten();
+        Some(all.fold(Area::between(first, first), |area, point| {
+            area.with(&Area::between(*point, *point))
+        }))
     }
 
     /// What a press in the settings does.
@@ -306,7 +332,8 @@ impl PhotoWindow {
         }
     }
 
-    fn marks(&self) -> Vec<MarkId> {
+    /// Each by what stays the same while its number changes.
+    pub fn marks(&self) -> Vec<MarkId> {
         let marks = self.work.sheet().marks.iter();
         marks.map(|mark| mark.id).collect()
     }

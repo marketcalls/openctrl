@@ -1,14 +1,15 @@
 //! An editor that does the few things that the window has to show, and an app that remembers what it was asked for.
 
-use crate::photo::host::{Answer, Host, KeptStyle, LastPicture};
+use crate::photo::host::{Answer, Host, KeptStyle, LastPicture, OwnPicture};
 use crate::photo::work::Work;
+use openctrl_core::Wish;
 use openctrl_core::editor::{
     Area, At, Color, Effect, EffectSetting, Order, Point, Setting, ShadowSetting, Shift, Tool, Use,
     Which,
 };
 use openctrl_picture::{
-    About, Caption, Done, Frame, Grip, Hit, Kind, Listed, Mark, MarkId, Pixmap, Sheet, Style,
-    Thing, ThingKind, Whole, WholeShadow,
+    About, Caption, Done, Frame, Grip, Hit, Kind, Letters, Listed, Mark, MarkId, Pixmap, Sheet,
+    Style, Thing, ThingKind, Whole, WholeShadow,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -62,6 +63,8 @@ pub struct FakeWork {
     next: u32,
     orders: Rc<RefCell<Vec<Order>>>,
     answers: Rc<RefCell<VecDeque<Done>>>,
+    /// Those after one that had to ask.
+    waiting: Vec<Order>,
 }
 
 pub type Orders = Rc<RefCell<Vec<Order>>>;
@@ -83,6 +86,7 @@ impl FakeWork {
             next: next.unwrap_or(1),
             orders: orders.clone(),
             answers: answers.clone(),
+            waiting: Vec::new(),
         };
         (work, orders, answers)
     }
@@ -306,9 +310,38 @@ impl Work for FakeWork {
         Done::Changed("Done".into())
     }
 
-    fn answer(&mut self, number: usize) -> Done {
-        Done::Changed(format!("Number {number}"))
+    fn carry_out_all(&mut self, orders: &[Order]) -> Vec<Done> {
+        let mut all = Vec::new();
+        for (at, order) in orders.iter().enumerate() {
+            let done = self.carry_out(order);
+            let goes_on = matches!(done, Done::Changed(_));
+            all.push(done);
+            if !goes_on {
+                self.waiting = orders[at + 1..].to_vec();
+                break;
+            }
+        }
+        all
     }
+
+    fn answer_all(&mut self, number: usize) -> Vec<Done> {
+        let mut all = vec![Done::Changed(format!("Number {number}"))];
+        let waiting = std::mem::take(&mut self.waiting);
+        all.extend(self.carry_out_all(&waiting));
+        all
+    }
+
+    fn knows(&self, name: &str) -> bool {
+        self.sheet.things.iter().any(|thing| thing.name == name)
+    }
+
+    fn add_picture(&mut self, picture: Pixmap, _: f32) -> Done {
+        Done::Changed(format!("{} wide", picture.width()))
+    }
+
+    fn know_picture(&mut self, _: &str, _: Arc<Pixmap>) {}
+
+    fn use_letters(&mut self, _: Letters) {}
 
     fn can_undo(&self) -> bool {
         !self.before.is_empty()
@@ -449,7 +482,14 @@ pub struct FakeHost {
     pub last: RefCell<Vec<LastPicture>>,
     pub opened: RefCell<Vec<u64>>,
     pub closed: RefCell<Vec<Sheet>>,
-    pub own: RefCell<Vec<String>>,
+    pub own: RefCell<Vec<OwnPicture>>,
+    pub words: RefCell<Vec<String>>,
+    /// What was said about it, and how wide it was.
+    pub sent: RefCell<Vec<(String, u32)>>,
+    /// The numbers of the pictures that it is to bring.
+    pub brings: RefCell<Vec<Option<usize>>>,
+    /// What came of a number that was pressed.
+    pub went_on: RefCell<Vec<Vec<Done>>>,
     pub library: Cell<usize>,
     pub taken: Cell<usize>,
     pub now: Cell<[i32; 6]>,
@@ -469,6 +509,10 @@ impl Default for FakeHost {
             opened: RefCell::default(),
             closed: RefCell::default(),
             own: RefCell::default(),
+            words: RefCell::default(),
+            sent: RefCell::default(),
+            brings: RefCell::default(),
+            went_on: RefCell::default(),
             library: Cell::default(),
             taken: Cell::default(),
             now: Cell::new([2027, 1, 1, 11, 0, 0]),
@@ -477,12 +521,21 @@ impl Default for FakeHost {
 }
 
 impl Host for FakeHost {
-    fn use_it(&self, what: Use, picture: Arc<Pixmap>, _: f32, answer: Answer) {
+    fn use_it(&self, what: Use, _: Sheet, picture: Arc<Pixmap>, answer: Answer) {
         let used = (what, picture.width(), picture.height());
         self.used.borrow_mut().push(used);
         if self.waits.get() {
             return self.waiting.borrow_mut().push(answer);
         }
+        let _ = answer.send(self.answers.borrow().clone());
+    }
+
+    fn send(&self, wish: Wish, _: Sheet, picture: Arc<Pixmap>) {
+        self.sent.borrow_mut().push((wish.words, picture.width()));
+    }
+
+    fn copy_words(&self, words: String, answer: Answer) {
+        self.words.borrow_mut().push(words);
         let _ = answer.send(self.answers.borrow().clone());
     }
 
@@ -512,12 +565,23 @@ impl Host for FakeHost {
         Ok(())
     }
 
-    fn own_pictures(&self) -> Vec<String> {
+    fn own_pictures(&self) -> Vec<OwnPicture> {
         self.own.borrow().clone()
     }
 
     fn add_own_picture(&self) {
-        self.own.borrow_mut().push("Our sign".into());
+        self.own.borrow_mut().push(OwnPicture {
+            name: "Our sign".into(),
+            picture: Arc::new(Pixmap::new(20, 20).unwrap()),
+        });
+    }
+
+    fn bring_picture(&self, number: Option<usize>) {
+        self.brings.borrow_mut().push(number);
+    }
+
+    fn went_on(&self, done: Vec<Done>) {
+        self.went_on.borrow_mut().push(done);
     }
 
     fn now(&self) -> [i32; 6] {

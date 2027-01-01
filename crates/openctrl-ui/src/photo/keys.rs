@@ -138,7 +138,7 @@ impl PhotoWindow {
             && let Ok(number) = letter.parse()
         {
             let done = self.answer(number, window, cx);
-            self.tell_why_not(&done);
+            self.host.went_on(done);
             return true;
         }
         if letter.chars().any(char::is_control) {

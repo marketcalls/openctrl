@@ -226,7 +226,7 @@ fn a_look_can_be_kept_used_renamed_and_forgotten(cx: &mut TestAppContext) {
     let done = desk.hear(vec![Order::Style(OwnStyle::Use("Gone".into()))], cx);
     assert_eq!(
         done,
-        Done::Not("None of your styles is called “Gone”.".into())
+        [Done::Not("None of your styles is called “Gone”.".into())]
     );
 }
 

@@ -9,19 +9,26 @@ mod settings;
 
 use crate::home::Preferences;
 use crate::home::tests::{FakeHome, FakeShortcuts};
-use crate::photo::PhotoWindow;
 use crate::photo::rows::Ways;
+use crate::photo::work::Work;
+use crate::photo::{Fonts, PhotoWindow};
 pub use fake::{FakeHost, FakeWork, sheet};
+use futures::FutureExt;
 use gpui::{
-    AnyWindowHandle, AppContext, Modifiers, MouseButton, Pixels, Point as Place, TestAppContext,
-    VisualTestContext, WindowHandle, point, px, size,
+    AnyWindowHandle, AppContext, Modifiers, MouseButton, Pixels, Point as Place, Task,
+    TestAppContext, VisualTestContext, WindowHandle, point, px, size,
 };
 use openctrl_core::editor::{Order, Point, Tool};
 use openctrl_core::settings::{Appearance, Settings};
-use openctrl_picture::{Done, Letters, Sheet};
+use openctrl_picture::{Done, Editor, Letters, Sheet};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::rc::Rc;
+
+/// They are there at once.
+pub fn fonts() -> Fonts {
+    Task::ready(Some(Letters::new())).shared()
+}
 
 pub struct Desk {
     pub host: Rc<FakeHost>,
@@ -50,19 +57,38 @@ impl Desk {
 
     pub fn with(sheet: Sheet, host: FakeHost, cx: &mut TestAppContext) -> Desk {
         let (work, orders, answers) = FakeWork::new(sheet);
+        let desk = Desk::open(Box::new(work), fonts(), host, cx);
+        Desk {
+            orders,
+            answers,
+            ..desk
+        }
+    }
+
+    /// With the editor of the app, for what two of them have to do together.
+    fn real(cx: &mut TestAppContext) -> Desk {
+        Desk::waits_for(fonts(), cx)
+    }
+
+    fn waits_for(fonts: Fonts, cx: &mut TestAppContext) -> Desk {
+        let work = Editor::new(sheet(780, 520), Letters::none());
+        Desk::open(Box::new(work), fonts, FakeHost::default(), cx)
+    }
+
+    fn open(work: Box<dyn Work>, fonts: Fonts, host: FakeHost, cx: &mut TestAppContext) -> Desk {
         let host = Rc::new(host);
         let app = host.clone();
         let preferences = cx.update(|cx| preferences(Appearance::Light, cx));
         let window = cx.open_window(size(px(1440.0), px(900.0)), |window, cx| {
-            PhotoWindow::new(Box::new(work), Letters::new(), app, preferences, window, cx)
+            PhotoWindow::new(work, fonts, app, preferences, window, cx)
         });
         let window_of_it = VisualTestContext::from_window(window.into(), cx);
         window_of_it.simulate_scale_factor_change(1.0);
         window_of_it.run_until_parked();
         Desk {
             host,
-            orders,
-            answers,
+            orders: Rc::default(),
+            answers: Rc::default(),
             window,
         }
     }
@@ -171,7 +197,7 @@ impl Desk {
         self.read(cx, |editor| editor.work.sheet().clone())
     }
 
-    fn hear(&self, orders: Vec<Order>, cx: &mut TestAppContext) -> Done {
+    fn hear(&self, orders: Vec<Order>, cx: &mut TestAppContext) -> Vec<Done> {
         let done = self
             .window
             .update(cx, |editor, window, cx| editor.hear(orders, window, cx));

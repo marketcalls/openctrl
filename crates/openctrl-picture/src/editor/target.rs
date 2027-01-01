@@ -173,6 +173,11 @@ impl Editor {
         }
     }
 
+    /// Whether something in the picture is called so, or several things. Otherwise an order that names it cannot be carried out.
+    pub fn knows(&self, name: &str) -> bool {
+        !matches!(self.by_name(name, Tool::Move), Err(Stop::Not(_)))
+    }
+
     /// One area for all of it, for what is done to the picture itself.
     pub(super) fn area_at(&self, at: &At, tool: Tool) -> Result<Area, Stop> {
         let picture = self.picture();
