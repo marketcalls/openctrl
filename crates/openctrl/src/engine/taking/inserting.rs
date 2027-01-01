@@ -1,10 +1,10 @@
-//! Puts the finished picture into the app that was used before. It is pasted with one key, and nothing is sent.
+//! Puts something finished into the app that was used before. It is pasted with one key, and nothing is sent.
 
 use super::ends;
 use crate::ending::{Problem, problem};
 use crate::face::Face;
 use crate::job::{Ended, Tools};
-use openctrl_core::insert;
+use openctrl_core::insert::{self, Loan, Thing};
 use openctrl_core::safety::Told;
 use openctrl_core::screen::Signal;
 use openctrl_core::task::{End, Hands};
@@ -20,6 +20,20 @@ pub(super) fn insert(
 ) -> Result<Ended, Problem> {
     let png = png(picture)?;
     let _watch = tools.watch(signal)?;
+    let lend = &mut || tools.lend(&png);
+    paste(Thing::Picture, lend, told, tools, face, signal, begins)
+}
+
+/// Whoever calls this watches the stop keys already. `lend` as for [`insert::insert`].
+pub(in crate::engine) fn paste(
+    thing: Thing,
+    lend: &mut dyn FnMut() -> Result<Box<dyn Loan>, String>,
+    told: &Told,
+    tools: &dyn Tools,
+    face: &mut Face,
+    signal: &Signal,
+    begins: &dyn Fn(bool),
+) -> Result<Ended, Problem> {
     let mut desktop = tools.desktop()?;
     let rules = tools.rules()?;
     begins(false);
@@ -31,7 +45,7 @@ pub(super) fn insert(
         did: false,
         entered: false,
     };
-    let outcome = insert::insert(&mut || tools.lend(&png), told, &mut hands);
+    let outcome = insert::insert(thing, lend, told, &mut hands);
     let (did, entered) = (hands.did, hands.entered);
     let ended = ends(outcome);
     let is_there = matches!(ended.end, End::Done(_));

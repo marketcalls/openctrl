@@ -27,6 +27,7 @@ use openctrl_core::film::{
 };
 use openctrl_core::safety::Rules;
 use openctrl_picture::Thing;
+use std::path::PathBuf;
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -69,6 +70,10 @@ pub trait Films: Send + Sync {
 
     /// Makes an MP4 and puts that onto the clipboard, for good.
     fn copy(&self, id: &Id) -> Result<Arc<dyn Saving>, String>;
+
+    /// The same file for the engine, which puts it into another app: nothing of it gets onto the clipboard, and [`Saving::file`] says
+    /// where it is. One that shows the video as it is now is taken again, and the next change takes it away.
+    fn for_an_app(&self, id: &Id) -> Result<Arc<dyn Saving>, String>;
 
     /// Such as "about 14 MB".
     fn how_large(&self, id: &Id, how: &SaveFilm) -> Result<String, String>;
@@ -141,6 +146,11 @@ pub trait Saving: Send + Sync {
 
     /// What to tell the person, once it is over. Nothing was done if they stopped it, and they know that.
     fn result(&self) -> Option<Made>;
+
+    /// Where it is, once it is whole. Only for [`Films::for_an_app`]. All others have told the person where it went.
+    fn file(&self) -> Option<PathBuf> {
+        None
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

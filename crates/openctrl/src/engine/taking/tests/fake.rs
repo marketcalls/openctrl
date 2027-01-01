@@ -6,7 +6,7 @@ use openctrl_core::screen::Signal;
 use openctrl_core::taking::{Shown, Taken};
 use openctrl_picture::{Letters, Neighbor, Pixmap, Sheet};
 use openctrl_ui::{Back, Card, Counts, Deletion, Finished, Left, Pictures, SaveAs, Told};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
 
@@ -202,6 +202,8 @@ pub struct Board {
     pub given_back: AtomicUsize,
     /// The last picture that was lent.
     pub png: Mutex<Vec<u8>>,
+    /// The last file that was lent.
+    pub file: Mutex<Option<PathBuf>>,
     /// It lies there now. The person copies something else if a test takes it away.
     pub has_picture: AtomicBool,
     /// So often it was pasted.
@@ -215,10 +217,19 @@ pub struct Board {
 impl Board {
     pub fn lend(self: &Arc<Self>, png: &[u8]) -> Result<Box<dyn Loan>, String> {
         assert!(png.starts_with(b"\x89PNG"), "only a PNG can be pasted");
+        *self.png.lock().unwrap() = png.into();
+        self.lies_there()
+    }
+
+    pub fn lend_file(self: &Arc<Self>, file: &Path) -> Result<Box<dyn Loan>, String> {
+        *self.file.lock().unwrap() = Some(file.into());
+        self.lies_there()
+    }
+
+    fn lies_there(self: &Arc<Self>) -> Result<Box<dyn Loan>, String> {
         if let Some(why) = *self.stays.lock().unwrap() {
             return Err(why.into());
         }
-        *self.png.lock().unwrap() = png.into();
         self.lent.fetch_add(1, Ordering::SeqCst);
         self.has_picture.store(true, Ordering::SeqCst);
         Ok(Box::new(Lent(self.clone())))

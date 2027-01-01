@@ -152,6 +152,10 @@ impl openctrl_ui::Films for Films {
         Err(NOT_YET.into())
     }
 
+    fn for_an_app(&self, _: &Id) -> Result<Arc<dyn Saving>, String> {
+        Err(NOT_YET.into())
+    }
+
     fn how_large(&self, _: &Id, _: &SaveFilm) -> Result<String, String> {
         Err(NOT_YET.into())
     }

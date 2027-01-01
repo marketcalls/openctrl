@@ -32,6 +32,8 @@ use std::collections::{HashMap, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant, SystemTime};
+use taking::orders::Asks;
+use taking::sending::Handed;
 use taking::{Last, Wanted};
 
 /// Why something did not open, in words for the person.
@@ -764,15 +766,16 @@ impl<S: System> Engine for LocalEngine<S> {
     }
 
     fn send(&self, wish: &Wish, picture: &Finished, show: Show) {
-        self.sends(wish, picture, show);
+        self.sends(wish, Handed::Picture(picture.clone()), show);
     }
 
     fn orders(&self, asked: &AskedOfEditor, show: Show) {
-        self.carries_out(&*asked.words, Wanted::Orders(asked.clone(), 0.0), show);
+        let asks = Asks::Editor(asked.clone());
+        self.carries_out(&*asked.words, Wanted::Orders(asks, 0.0), show);
     }
 
     fn video(&self, about: AboutVideo, show: Show) {
-        self.carries_out(filming::wish(&about), Wanted::Film(about), show);
+        self.about_video(about, show);
     }
 }
 

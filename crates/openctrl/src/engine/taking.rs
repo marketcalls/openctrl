@@ -16,15 +16,16 @@
 //! computer is masked. No Return and no button is pressed when a picture is inserted. Nothing here is ever learned, and "again"
 //! repeats only what came to nothing. A coding agent has no way to get here, because its steps are carried out elsewhere.
 
-mod inserting;
+pub(super) mod inserting;
 mod last;
-mod orders;
+pub(super) mod orders;
 mod presets;
 pub mod sending;
 #[cfg(test)]
 pub mod tests;
 mod without_editor;
 
+use super::filming::handing;
 use super::numbers::Numbers;
 use super::{LocalEngine, Now, System, Task, Worker, filming, goes_on_or_shows, lock};
 use crate::ending::{self, Problem, problem};
@@ -32,8 +33,9 @@ use crate::face::Face;
 use crate::job::{Ended, Job, Tools};
 pub use last::Last;
 use last::{Deed, NoPreset};
-use openctrl_core::album::Find;
+use openctrl_core::album::{Find, Id};
 use openctrl_core::editor::{self, Order, Said, Seen, Use};
+use openctrl_core::film::Record;
 use openctrl_core::preset::{self, SavedAs};
 use openctrl_core::safety::Told;
 use openctrl_core::screen::{Place, Signal};
@@ -41,8 +43,8 @@ use openctrl_core::taking::{self, NotTaken, Take, Taken, Then, What};
 use openctrl_core::task::{End, Hands, Outcome};
 use openctrl_core::{Action, ForStudio, Meaning, Progress, Scene, Wish, touch};
 use openctrl_picture::Sheet;
-use openctrl_ui::{AboutVideo, AskedOfEditor, Finished, Show};
-use orders::Orders;
+use openctrl_ui::{Finished, Show};
+use orders::{Asks, Orders};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -63,10 +65,12 @@ pub(super) enum Wanted {
     Insert(Finished),
     /// The one that found no place a moment ago. The windows for pictures have it.
     InsertAgain,
-    /// Everything about videos, see [`filming`].
-    Film(AboutVideo),
-    /// What the editor does not understand, and how many dollars more than the limit that may cost.
-    Orders(AskedOfEditor, f64),
+    /// Begins a recording, see [`filming`]. Only for words and clicks of the person.
+    Record(Record),
+    /// The same as with a picture, see [`handing`].
+    InsertVideo(Id),
+    /// What the editor or the window for cutting does not understand, and how many dollars more than the limit that may cost.
+    Orders(Asks, f64),
 }
 
 /// A picture that somebody wants.
@@ -238,15 +242,13 @@ impl Command {
             Wanted::Preset(said) => presets::carry_out(said, words, tools, &self.last),
             Wanted::Cannot(why) => Ok(ends(Outcome::Said(why.clone()))),
             Wanted::TakeBack(deed) => take_back(deed.as_ref(), tools, &self.last),
-            Wanted::Insert(picture) => {
-                self.last.may_be_inserted_again(false);
-                let ended = inserting::insert(picture, told, tools, face, signal, begins);
-                let is_gone = |ended: &Ended| ended.in_part || ended.wrote;
-                let may = !ended.as_ref().is_ok_and(is_gone);
-                self.last.may_be_inserted_again(may);
-                ended
-            }
-            Wanted::Film(about) => filming::carry_out(about, tools),
+            Wanted::Insert(picture) => self
+                .last
+                .inserts(|| inserting::insert(picture, told, tools, face, signal, begins)),
+            Wanted::InsertVideo(id) => self
+                .last
+                .inserts(|| handing::insert(id, told, tools, face, signal, begins)),
+            Wanted::Record(record) => filming::begins(record, tools),
             Wanted::InsertAgain => Ok(goes_on(ForStudio::InsertAgain)),
             Wanted::Orders(asked, more) => {
                 let last = &self.last;
@@ -414,7 +416,7 @@ pub(super) fn goes_on(there: ForStudio) -> Ended {
     ended(Scene::Studio(there))
 }
 
-fn ends(outcome: Outcome) -> Ended {
+pub(super) fn ends(outcome: Outcome) -> Ended {
     let end = match &outcome {
         Outcome::Done(text) => End::Done(text.clone().into()),
         Outcome::Said(text) => End::Answered(text.clone().into()),

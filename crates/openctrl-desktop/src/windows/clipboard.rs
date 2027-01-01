@@ -3,7 +3,9 @@
 
 use super::bitmap::Bitmap;
 use super::watch::listen;
-use crate::keep::{Lease, Stays};
+use crate::keep::{Lease, Stays, What};
+use std::os::windows::ffi::OsStrExt;
+use std::path::Path;
 use std::ptr::copy_nonoverlapping;
 use std::thread;
 use std::time::Duration;
@@ -54,19 +56,26 @@ pub fn lend(text: &str) -> Option<Lent> {
     lend_forms(words(text), MOST).ok()
 }
 
-/// The same with a picture.
-pub fn lend_picture(png: &[u8]) -> Result<Lent, Stays> {
-    let picture = picture(png).ok_or(Stays::Failed)?;
-    lend_forms(picture, MOST_WITH_A_PICTURE)
+/// The same with a picture or a file.
+pub fn lend_for_paste(what: What) -> Result<Lent, Stays> {
+    let forms = forms(what).ok_or(Stays::Failed)?;
+    lend_forms(forms, MOST_WITH_A_PICTURE)
 }
 
-/// Another picture instead of the one that still lies there.
-pub fn lend_instead(before: Lent, png: &[u8]) -> Result<Lent, Stays> {
-    let (Some(picture), Some(open)) = (picture(png), Open::new()) else {
+/// Another one instead of what still lies there from openctrl.
+pub fn lend_instead(before: Lent, what: What) -> Result<Lent, Stays> {
+    let (Some(forms), Some(open)) = (forms(what), Open::new()) else {
         before.give_back_later();
         return Err(Stays::Failed);
     };
-    put(open, before.old, picture)
+    put(open, before.old, forms)
+}
+
+fn forms(what: What) -> Option<Vec<Form>> {
+    match what {
+        What::Picture(png) => picture(png),
+        What::File(file) => Some(place(file)),
+    }
 }
 
 /// The person wants to have it there.
@@ -76,6 +85,23 @@ pub fn copy_picture(png: &[u8]) -> bool {
 
 pub fn copy_words(text: &str) -> bool {
     Open::new().is_some_and(|it| it.write(&words(text)))
+}
+
+/// The file itself, and not what it is called. It is read when somebody pastes it.
+pub fn copy_file(file: &Path) -> bool {
+    Open::new().is_some_and(|it| it.write(&place(file)))
+}
+
+/// Where a file is, as all apps take it: a list with one name in it.
+fn place(file: &Path) -> Vec<Form> {
+    /// Of what stands before the names, in bytes.
+    const HEAD: u32 = 20;
+    // Where the names begin, a point and a kind that only count when something is dragged, and that the letters have two bytes.
+    let head = [HEAD, 0, 0, 0, 1].into_iter().flat_map(u32::to_le_bytes);
+    // The name ends with one zero, and the list with another one.
+    let names = file.as_os_str().encode_wide().chain([0, 0]);
+    let all = head.chain(names.flat_map(u16::to_le_bytes)).collect();
+    vec![(u32::from(CF_HDROP.0), all)]
 }
 
 fn words(text: &str) -> Vec<Form> {
@@ -370,6 +396,28 @@ pub mod tests {
         assert!(picture(b"no picture").is_none());
     }
 
+    /// As a mail does it that somebody pastes into.
+    #[test]
+    fn a_file_is_there_as_the_file_that_it_is() {
+        use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
+        let file = r"C:\Videos\Our cabin – größer 100%.mp4";
+        let all = &place(Path::new(file))[0].1;
+        let mut name = [0; 260];
+        // SAFETY: the memory is made like that of the clipboard, and freed once after it was read.
+        let (count, length) = unsafe {
+            let memory = GlobalAlloc(GMEM_MOVEABLE, all.len()).unwrap();
+            copy_nonoverlapping(all.as_ptr(), GlobalLock(memory).cast(), all.len());
+            let _ = GlobalUnlock(memory);
+            let list = HDROP(memory.0);
+            let count = DragQueryFileW(list, u32::MAX, None);
+            let length = DragQueryFileW(list, 0, Some(&mut name));
+            let _ = GlobalFree(Some(memory));
+            (count, length)
+        };
+        assert_eq!(count, 1);
+        assert_eq!(String::from_utf16_lossy(&name[..length as usize]), file);
+    }
+
     #[test]
     fn a_line_break_is_not_doubled() {
         let text = &words("a\nb\r\nc")[0].1;
@@ -380,9 +428,9 @@ pub mod tests {
     #[ignore = "changes the clipboard"]
     fn a_picture_comes_and_goes() {
         copy(&[("text", &wide("mine"))]);
-        let first = lend_picture(FOUR).unwrap();
+        let first = lend_for_paste(What::Picture(FOUR)).unwrap();
         assert_eq!(copied(PNG).as_deref(), Some(FOUR));
-        let second = lend_instead(first, FOUR).unwrap();
+        let second = lend_instead(first, What::Picture(FOUR)).unwrap();
         assert!(second.is_there());
         Lent::give_back(second);
         assert_eq!(copied("text"), Some(wide("mine")));

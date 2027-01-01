@@ -143,6 +143,11 @@ impl Films for FakeFilms {
         self.makes("copy")
     }
 
+    /// Only the engine wants that, and here it is another one.
+    fn for_an_app(&self, _: &Id) -> Result<Arc<dyn Saving>, String> {
+        unreachable!()
+    }
+
     fn how_large(&self, _: &Id, _: &SaveFilm) -> Result<String, String> {
         Ok("about 14 MB".into())
     }

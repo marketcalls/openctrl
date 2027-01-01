@@ -5,7 +5,7 @@ use crate::draft::{Ahead, Draft, OnlyLooks, StillSpeaks};
 use crate::ending::{self, Problem, problem};
 use crate::engine::numbers::Numbers;
 use crate::engine::taking::Command;
-use crate::engine::taking::sending::{self, OnClipboard};
+use crate::engine::taking::sending::{Handed, OnClipboard};
 use crate::face::{Face, Meant};
 use crate::services::AboutAi;
 use openctrl_core::action::{Action, Dial};
@@ -28,10 +28,11 @@ use openctrl_core::touch::{
 };
 use openctrl_core::{It, Part, Progress, Scene, Way, Wish};
 use openctrl_desktop::Press;
-use openctrl_ui::{Films, Finished, Pictures};
+use openctrl_ui::{Films, Pictures};
 use std::any::Any;
 use std::cell::Cell;
 use std::ops::ControlFlow;
+use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -128,6 +129,8 @@ pub trait Tools: Send + Sync + 'static {
     /// Puts a picture on the clipboard until an app has pasted it. Belongs to the thread that asks for it. An error says what the
     /// person can do instead.
     fn lend(&self, png: &[u8]) -> Result<Box<dyn Loan>, String>;
+    /// The same with a file, which stays where it is until an app has read it.
+    fn lend_file(&self, file: &Path) -> Result<Box<dyn Loan>, String>;
     /// Everything that there is to save is saved. Only the benchmark wants to know. `from_memory` means that a saved task did it.
     fn ended(&self, _how: &Outcome, _from_memory: bool) {}
 }
@@ -195,7 +198,7 @@ pub struct Job {
     /// What came of it until now.
     end: End,
     /// It lies on the clipboard while the AI works.
-    picture: Option<Finished>,
+    handed: Option<Handed>,
 }
 
 enum AtOnce {
@@ -225,18 +228,18 @@ impl Job {
             counted: 0.0,
             more: 0.0,
             end: End::nothing(),
-            picture: None,
+            handed: None,
         }
     }
 
-    /// Only for the AI, and it is told of the picture. What was done before for the same words was for another one. `earlier` is as
-    /// in [`Job::after`].
-    pub fn with_picture(wish: &Wish, picture: Finished, earlier: Vec<Earlier>) -> Job {
+    /// Only for the AI, and it is told of the picture or the video. What was done before for the same words was for another one.
+    /// `earlier` is as in [`Job::after`].
+    pub fn hands_over(wish: &Wish, handed: Handed, earlier: Vec<Earlier>) -> Job {
         let rest = Rest::new(told(wish)).after(earlier);
         Job {
-            rest: rest.with_note(sending::NOTE),
+            rest: rest.with_note(handed.note()),
             fresh: None,
-            picture: Some(picture),
+            handed: Some(handed),
             ..Job::new(wish.clone())
         }
     }
@@ -462,7 +465,9 @@ impl Job {
         let _watch = tools.watch(signal)?;
         let mut desktop = tools.desktop()?;
         let rules = tools.rules()?;
-        let lent = OnClipboard::lend(self.picture.as_ref(), tools)?;
+        let Some(lent) = OnClipboard::lend(self.handed.as_ref(), tools, face, signal)? else {
+            return Ok(self.over(Outcome::Stopped, tools));
+        };
         begins(true);
         let judge = |action: &_, target: &_, told: &_| {
             lent.judge(action, target, || rules.judge(action, target, told))
@@ -557,7 +562,7 @@ impl Job {
                 _ => self.more,
             },
             end: end.clone(),
-            picture: self.picture.take(),
+            handed: self.handed.take(),
         });
         let scene = with_what_was_found(scene, report.so_far.found_out);
         let numbered = None;
@@ -1484,6 +1489,10 @@ pub mod tests {
 
         fn lend(&self, png: &[u8]) -> Result<Box<dyn Loan>, String> {
             self.0.board.lend(png)
+        }
+
+        fn lend_file(&self, file: &Path) -> Result<Box<dyn Loan>, String> {
+            self.0.board.lend_file(file)
         }
 
         fn learned(&self, words: &str) -> Option<Task> {

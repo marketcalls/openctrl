@@ -1,5 +1,5 @@
-//! Puts a finished picture into the app that was used before: it lies on the clipboard for a moment, one key pastes it, and then
-//! everything that was on the clipboard is back.
+//! Puts a finished picture, or the file of a video, into the app that was used before: it lies on the clipboard for a moment, one key
+//! pastes it, and then everything that was on the clipboard is back.
 //!
 //! This only ever pastes. It presses no Return and no button, so nothing is sent. The key goes through the safety rules like any
 //! other, and the desktop checks the stop signal and the focus right before it.
@@ -11,22 +11,40 @@ use crate::screen::{Control, FILE_MANAGERS, Look, Role, Target, Trouble};
 use crate::task::{Hands, Outcome};
 use std::time::Duration;
 
-/// A picture that lies on the clipboard, and what was there before.
+/// What goes there.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Thing {
+    Picture,
+    /// A file, as if somebody had copied it where the system shows files.
+    Video,
+}
+
+impl Thing {
+    fn name(self) -> &'static str {
+        match self {
+            Thing::Picture => "picture",
+            Thing::Video => "video",
+        }
+    }
+}
+
+/// Something that lies on the clipboard, and what was there before.
 pub trait Loan {
     /// Nobody has copied anything else since.
     fn is_there(&self) -> bool;
     /// At once. What somebody has copied since stays.
     fn give_back(self: Box<Self>);
-    /// The same in a while, because some apps fetch the picture only after the key. Does not wait for that.
+    /// The same in a while, because some apps fetch it only after the key. Does not wait for that.
     fn give_back_later(self: Box<Self>);
 }
 
 /// At most this long for the app to show it. Large pictures take a moment.
 const SHOWS: Duration = Duration::from_secs(3);
 
-/// `lend` puts the picture on the clipboard. If that would destroy what lies there, it says what the person can do instead. Blocks, so never on the
+/// `lend` puts it on the clipboard. If that would destroy what lies there, it says what the person can do instead. Blocks, so never on the
 /// UI thread. The windows of openctrl do not count as the front: what comes next below them does.
 pub fn insert(
+    thing: Thing,
     lend: &mut dyn FnMut() -> Result<Box<dyn Loan>, String>,
     told: &Told,
     hands: &mut Hands,
@@ -39,10 +57,11 @@ pub fn insert(
     let app = app(&look);
     let Some(control) = goal(&look) else {
         return Outcome::Said(format!(
-            "I see no place for the picture in {app}.\nOpen the app and the text that it should go into, and say “insert it” again."
+            "I see no place for the {} in {app}.\nOpen the app and the text that it should go into, and say “insert it” again.",
+            thing.name()
         ));
     };
-    if let Some(why) = takes_none(&look, control, &app) {
+    if let Some(why) = takes_none(thing, &look, control, &app) {
         return Outcome::Said(why);
     }
     let paste = Action::Key(
@@ -63,7 +82,7 @@ pub fn insert(
             loan.give_back_later();
             tell(&look, &app, hands)
         }
-        // The key may have arrived, and then the app may still fetch the picture.
+        // The key may have arrived, and then the app may still fetch it.
         Err(end @ Outcome::Stuck(Trouble::Unclear)) => {
             loan.give_back_later();
             end
@@ -78,7 +97,7 @@ pub fn insert(
 const COPIED_ELSE: &str =
     "Something else was copied in the meantime, so I did not paste.\nSay “insert it” again.";
 
-/// The rules decide as always. In addition, the picture still has to lie there: the person may have copied something while they
+/// The rules decide as always. In addition, it still has to lie there: the person may have copied something while they
 /// were asked, or while they had the mouse, and that must not end up in a message.
 fn press(
     paste: &Action,
@@ -105,9 +124,9 @@ fn press(
     pasted.map(drop)
 }
 
-const NOT_THERE: &str = "Something else was copied in the meantime, so the picture is not on the clipboard any more, and I did not paste.";
+const NOT_THERE: &str = "Something else was copied in the meantime, so it is not on the clipboard any more, and I did not paste.";
 
-/// The same for a task of the AI that has such a picture: it goes by the rules as always, and pastes only as long as the picture lies
+/// The same for a task of the AI that has something like this: it goes by the rules as always, and pastes only as long as that lies
 /// there. What the person copied meanwhile is not for the one who gets it.
 pub fn while_it_is_there(
     loan: &dyn Loan,
@@ -129,17 +148,19 @@ fn goal(look: &Look) -> Option<&Control> {
     has_focus.or_else(|| look.controls.first())
 }
 
-/// Where a picture can never go, although a key would do no harm.
-fn takes_none(look: &Look, control: &Control, app: &str) -> Option<String> {
+/// Where it can never go, although a key would do no harm.
+fn takes_none(thing: Thing, look: &Look, control: &Control, app: &str) -> Option<String> {
     let has_files = FILE_MANAGERS.contains(&look.front.id.as_str());
-    if has_files {
+    if has_files && thing == Thing::Picture {
         return Some(format!(
             "{app} takes a picture only as a file.\nSay “save it”, and say the folder if you want another one."
         ));
     }
     (control.focused && control.role == Role::PasswordField).then(|| {
-        "The caret is in a field for a password, and no picture fits there.\nSay “click” and the name of the right place, and then “insert it” again."
-            .into()
+        format!(
+            "The caret is in a field for a password, and no {} fits there.\nSay “click” and the name of the right place, and then “insert it” again.",
+            thing.name()
+        )
     })
 }
 
@@ -357,6 +378,10 @@ mod tests {
     type Judge = dyn Fn(&Action, &Target, &Told) -> Verdict;
 
     fn run(desk: &mut Desk, signal: &Signal, judge: &Judge) -> Outcome {
+        run_with(Thing::Picture, desk, signal, judge)
+    }
+
+    fn run_with(thing: Thing, desk: &mut Desk, signal: &Signal, judge: &Judge) -> Outcome {
         let told = Told {
             words: Some("insert it".into()),
             ..Told::default()
@@ -377,7 +402,7 @@ mod tests {
             did: false,
             entered: false,
         };
-        insert(&mut lend, &told, &mut hands)
+        insert(thing, &mut lend, &told, &mut hands)
     }
 
     fn by_the_rules(desk: &mut Desk) -> Outcome {
@@ -491,6 +516,44 @@ mod tests {
             };
             assert!(text.contains('“'), "{text}");
             assert_eq!((desk.pasted, desk.told()), (0, vec![]), "{text}");
+        }
+    }
+
+    /// It is a file, so it also goes where files are. What is said about it calls it a video.
+    #[test]
+    fn a_video_goes_where_files_go() {
+        let inserts = |desk: &mut Desk| {
+            let judge = |action: &Action, target: &Target, told: &Told| {
+                Rules::default().judge(action, target, told)
+            };
+            run_with(Thing::Video, desk, &Signal::default(), &judge)
+        };
+        for (app, id, role) in [
+            ("Chat", "com.example.chat", Role::TextField),
+            ("Files", "com.apple.finder", Role::Row),
+            ("Files", "explorer.exe", Role::Row),
+        ] {
+            let mut desk = Desk::new(app, id, role);
+            let end = Outcome::Done(format!("Pasted into {app}"));
+            assert_eq!(inserts(&mut desk), end, "{id}");
+            assert_eq!((desk.pasted, desk.told()), (1, vec!["later"]), "{id}");
+        }
+        let empty = Desk {
+            controls: Vec::new(),
+            ..Desk::mail()
+        };
+        for mut desk in [
+            empty,
+            Desk::new("Bank", "com.example.bank", Role::PasswordField),
+        ] {
+            let Outcome::Said(text) = inserts(&mut desk) else {
+                panic!("it says so");
+            };
+            assert!(
+                text.contains("video") && !text.contains("picture"),
+                "{text}"
+            );
+            assert_eq!(desk.pasted, 0);
         }
     }
 

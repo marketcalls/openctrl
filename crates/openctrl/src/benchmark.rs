@@ -548,6 +548,10 @@ impl<T: Tools> Tools for Measured<T> {
         self.tools.lend(png)
     }
 
+    fn lend_file(&self, file: &Path) -> Result<Box<dyn Loan>, String> {
+        self.tools.lend_file(file)
+    }
+
     fn learned(&self, words: &str) -> Option<Task> {
         self.learns().then(|| self.learned.find(words))?
     }

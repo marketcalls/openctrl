@@ -604,6 +604,10 @@ impl Tools for Stage {
         panic!("no task of the benchmark has a picture")
     }
 
+    fn lend_file(&self, _: &Path) -> Result<Box<dyn Loan>, String> {
+        panic!("no task of the benchmark has a video")
+    }
+
     fn learned(&self, _: &str) -> Option<Saved> {
         panic!("these are the tasks of the person")
     }

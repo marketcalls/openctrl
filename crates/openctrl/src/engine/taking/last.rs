@@ -2,6 +2,8 @@
 //! picture, only how it was taken and what came of it.
 
 use super::{Taking, presets};
+use crate::ending::Problem;
+use crate::job::Ended;
 use openctrl_core::album::Id;
 use openctrl_core::preset::{Presets, SavedAs, Way};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -18,7 +20,7 @@ struct Known {
     /// For the area that the person draws right now.
     saved_as: Option<SavedAs>,
     did: Option<Did>,
-    /// When a picture found no place in another app.
+    /// When a picture or a video found no place in another app.
     not_inserted: Option<SystemTime>,
 }
 
@@ -87,8 +89,20 @@ impl Last {
         did.map(|did| did.deed.clone())
     }
 
-    /// Whether the picture can still go somewhere with the same words. Not if the key went out, because it may be there already.
-    pub(super) fn may_be_inserted_again(&self, may: bool) {
+    /// Tries to put something into another app. If it found no place, "insert it" means it from then on.
+    pub(super) fn inserts(
+        &self,
+        insert: impl FnOnce() -> Result<Ended, Problem>,
+    ) -> Result<Ended, Problem> {
+        self.may_be_inserted_again(false);
+        let ended = insert();
+        let is_gone = |ended: &Ended| ended.in_part || ended.wrote;
+        self.may_be_inserted_again(!ended.as_ref().is_ok_and(is_gone));
+        ended
+    }
+
+    /// Whether it can still go somewhere with the same words. Not if the key went out, because it may be there already.
+    fn may_be_inserted_again(&self, may: bool) {
         self.known().not_inserted = may.then(SystemTime::now);
     }
 

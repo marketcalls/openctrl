@@ -1,0 +1,197 @@
+//! "Insert it" and "send it to Mara" about a video: the file is made first, and then it goes the way of pictures.
+
+use crate::engine::taking::tests::Desk;
+use crate::engine::taking::tests::sending::{desk, pastes};
+use crate::engine::taking::tests::without_editor::{done, says};
+use crate::films::tests::file::Making;
+use openctrl_core::ai::Step;
+use openctrl_core::album::Id;
+use openctrl_core::screen::InFront;
+use openctrl_core::{Action, ForStudio, Scene};
+use openctrl_ui::{AboutVideo, Engine};
+use std::sync::Arc;
+use std::sync::atomic::Ordering;
+
+const WISH: &str = "send it to Mara";
+
+fn id() -> Id {
+    Id::read("20270101-104200").unwrap()
+}
+
+fn sent() -> [Vec<Step>; 2] {
+    [
+        vec![pastes()],
+        vec![Step::Done("Mara has the video.".into())],
+    ]
+}
+
+impl Desk {
+    /// The file that is made from now on. It is there at once if nobody says otherwise.
+    fn makes(&self, making: Making) -> Arc<Making> {
+        let making = Arc::new(making);
+        *self.tools.0.films.making.lock().unwrap() = Some(making.clone());
+        making
+    }
+
+    fn wants(&mut self, about: AboutVideo) {
+        self.asks(|engine, show| engine.video(about, show));
+    }
+
+    fn inserts_video(&mut self) -> Scene {
+        self.wants(AboutVideo::Insert(id()));
+        self.next()
+    }
+
+    fn sends_video(&mut self) -> Scene {
+        self.wants(AboutVideo::Send(WISH.into(), id()));
+        self.next()
+    }
+
+    fn is_in(&self, window: u64) {
+        *self.tools.0.in_front.lock().unwrap() = Some(InFront { pid: 7, window });
+    }
+
+    /// Lent, pasted and given back.
+    fn counts(&self) -> [usize; 3] {
+        self.tools.0.board.counts()
+    }
+}
+
+#[test]
+fn a_video_is_pasted_as_a_file_and_nothing_else_happens() {
+    let mut desk = desk([]);
+    let making = desk.makes(Making::done());
+    assert_eq!(done(desk.inserts_video()).0, "Pasted into Notes");
+    assert_eq!(desk.counts(), [1, 1, 1]);
+    let board = &desk.tools.0.board;
+    assert_eq!(board.file.lock().unwrap().as_ref(), Some(&making.file));
+    assert_eq!(*making.of.lock().unwrap(), Some(id()));
+    assert_eq!(*desk.tools.0.pressed.lock().unwrap(), 0);
+    assert_eq!(desk.asked_the_ai(), 0);
+}
+
+/// It can take minutes, and the person sees how far it is.
+#[test]
+fn it_waits_for_the_file() {
+    let mut desk = desk([]);
+    let making = desk.makes(Making::begun());
+    desk.is_in(3);
+    desk.wants(AboutVideo::Insert(id()));
+    desk.waits_for("Getting the video ready, 0 percent");
+    *making.progress.lock().unwrap() = 0.4;
+    desk.waits_for("Getting the video ready, 40 percent");
+    assert_eq!(desk.counts(), [0, 0, 0]);
+    making.ends();
+    done(desk.next());
+    assert_eq!(desk.counts(), [1, 1, 1]);
+}
+
+#[test]
+fn stop_ends_the_file_too() {
+    for about in [
+        AboutVideo::Insert(id()),
+        AboutVideo::Send(WISH.into(), id()),
+    ] {
+        let mut desk = desk(sent());
+        let making = desk.makes(Making::begun());
+        desk.wants(about);
+        desk.waits_for("Getting the video ready, 0 percent");
+        assert_eq!(done(desk.presses(Action::Stop)).0, "Stopped");
+        assert!(making.is_stopped.load(Ordering::SeqCst));
+        assert_eq!(desk.counts(), [0, 0, 0]);
+        assert_eq!(desk.asked_the_ai(), 0);
+    }
+}
+
+/// They went on working meanwhile, and a video in the chat with somebody else is a fault that nobody can take back.
+#[test]
+fn it_does_not_go_into_another_window_than_the_one_that_was_meant() {
+    let mut desk = desk([]);
+    let making = desk.makes(Making::begun());
+    desk.is_in(3);
+    desk.wants(AboutVideo::Insert(id()));
+    desk.waits_for("Getting the video ready, 0 percent");
+    desk.is_in(4);
+    making.ends();
+    let text = says(desk.next());
+    assert!(text.contains("“insert it”"), "{text}");
+    assert_eq!(desk.counts(), [0, 0, 0]);
+    // The file is there, so now it goes there at once. The window for cutting knows which video it was.
+    assert_eq!(
+        desk.says("insert it"),
+        Scene::Studio(ForStudio::InsertAgain)
+    );
+    done(desk.inserts_video());
+    assert_eq!(desk.counts(), [1, 1, 1]);
+}
+
+#[test]
+fn why_there_is_no_file_is_said() {
+    for (about, title) in [
+        (AboutVideo::Insert(id()), "I could not insert the video"),
+        (
+            AboutVideo::Send(WISH.into(), id()),
+            "I could not send the video",
+        ),
+    ] {
+        for making in [
+            Making::refused("The disk is full."),
+            Making::failed("The disk is full."),
+        ] {
+            let mut desk = desk(sent());
+            desk.makes(making);
+            desk.wants(about.clone());
+            assert_eq!(says(desk.next()), format!("{title}\nThe disk is full."));
+            assert_eq!(desk.counts(), [0, 0, 0]);
+            assert_eq!(desk.asked_the_ai(), 0);
+        }
+    }
+}
+
+#[test]
+fn the_ai_hears_that_a_video_lies_there_and_who_says_so() {
+    let mut desk = desk(sent());
+    let making = desk.makes(Making::done());
+    assert_eq!(done(desk.sends_video()).0, "Mara has the video");
+    assert_eq!(desk.counts(), [1, 1, 1]);
+    let (told, said) = (&desk.tools.0.told, &desk.tools.0.said);
+    let told = told.lock().unwrap();
+    assert!(told[0].contains("finished video") && !told[0].contains("finished picture"));
+    let name = making.file.file_stem().unwrap().to_string_lossy();
+    assert!(
+        !told[0].contains(&*name),
+        "nobody needs to know what it is called"
+    );
+    let said = said.lock().unwrap();
+    assert!(said.contains(WISH) && !said.contains("clipboard"));
+}
+
+/// The next video is another one, and it may be for somebody else.
+#[test]
+fn it_is_never_learned_and_never_sent_once_more_by_itself() {
+    let mut desk = desk(sent());
+    desk.makes(Making::done());
+    desk.sends_video();
+    assert!(desk.tools.0.memory.lock().unwrap().find(WISH).is_none());
+    desk.says("try again");
+    assert_eq!(desk.counts(), [1, 1, 1]);
+}
+
+#[test]
+fn whoever_has_no_ai_waits_for_nothing() {
+    let mut desk = desk([]);
+    let making = desk.makes(Making::begun());
+    *desk.tools.0.no_ai.lock().unwrap() = true;
+    assert!(says(desk.sends_video()).starts_with("This needs an AI"));
+    assert_eq!(*making.of.lock().unwrap(), None, "nothing was begun");
+}
+
+#[test]
+fn without_the_stop_keys_nothing_is_made_and_nothing_pasted() {
+    let mut desk = desk([]);
+    let making = desk.makes(Making::done());
+    *desk.tools.0.cannot_stop.lock().unwrap() = true;
+    assert!(matches!(desk.inserts_video(), Scene::Problem { .. }));
+    assert_eq!(*making.of.lock().unwrap(), None);
+    assert_eq!(desk.counts(), [0, 0, 0]);
+}

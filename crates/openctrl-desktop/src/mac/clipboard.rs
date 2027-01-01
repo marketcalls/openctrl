@@ -1,16 +1,17 @@
 //! Puts a text or a picture on the clipboard, for good if the person wants to copy it, or for a moment to paste it. Then it gives back
 //! what the person had there. That is kept in memory as it is. Nobody looks at it, and it is never logged or sent.
 
-use crate::keep::{Lease, Stays};
+use crate::keep::{Lease, Stays, What};
 use objc2::runtime::NSObjectProtocol;
 use objc2::runtime::ProtocolObject;
 use objc2::sel;
 use objc2_app_kit::{
     NSBitmapImageRep, NSPasteboard, NSPasteboardAccessBehavior, NSPasteboardContentsOptions,
-    NSPasteboardItem, NSPasteboardTypePNG, NSPasteboardTypeString, NSPasteboardTypeTIFF,
-    NSPasteboardWriting, NSTIFFCompression,
+    NSPasteboardItem, NSPasteboardTypeFileURL, NSPasteboardTypePNG, NSPasteboardTypeString,
+    NSPasteboardTypeTIFF, NSPasteboardWriting, NSTIFFCompression,
 };
-use objc2_foundation::{NSArray, NSData, NSString};
+use objc2_foundation::{NSArray, NSData, NSString, NSURL};
+use std::path::Path;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::thread;
 use std::time::Duration;
@@ -53,20 +54,27 @@ pub fn lend(text: &str) -> Option<Lent> {
     lend_on(&NSPasteboard::generalPasteboard(), words(text), MOST).ok()
 }
 
-/// The same with a picture.
-pub fn lend_picture(png: &[u8]) -> Result<Lent, Stays> {
-    let picture = picture(png).ok_or(Stays::Failed)?;
+/// The same with a picture or a file.
+pub fn lend_for_paste(what: What) -> Result<Lent, Stays> {
+    let item = item(what).ok_or(Stays::Failed)?;
     let board = NSPasteboard::generalPasteboard();
-    lend_on(&board, picture, MOST_WITH_A_PICTURE)
+    lend_on(&board, item, MOST_WITH_A_PICTURE)
 }
 
-/// Another picture instead of the one that still lies there.
-pub fn lend_instead(before: Lent, png: &[u8]) -> Result<Lent, Stays> {
-    let Some(picture) = picture(png) else {
+/// Another one instead of what still lies there from openctrl.
+pub fn lend_instead(before: Lent, what: What) -> Result<Lent, Stays> {
+    let Some(item) = item(what) else {
         before.give_back_later();
         return Err(Stays::Failed);
     };
-    put_on(&NSPasteboard::generalPasteboard(), before.old, picture)
+    put_on(&NSPasteboard::generalPasteboard(), before.old, item)
+}
+
+fn item(what: What) -> Option<Item> {
+    match what {
+        What::Picture(png) => picture(png),
+        What::File(file) => place(file),
+    }
 }
 
 /// The person wants to have it there.
@@ -76,6 +84,11 @@ pub fn copy_picture(png: &[u8]) -> bool {
 
 pub fn copy_words(text: &str) -> bool {
     copy_to(&NSPasteboard::generalPasteboard(), words(text))
+}
+
+/// The file itself, and not what it is called. It is read when somebody pastes it.
+pub fn copy_file(file: &Path) -> bool {
+    place(file).is_some_and(|it| copy_to(&NSPasteboard::generalPasteboard(), it))
 }
 
 fn copy_to(board: &NSPasteboard, item: Item) -> bool {
@@ -89,6 +102,14 @@ fn words(text: &str) -> Item {
     // SAFETY: a constant of the system.
     let plain = unsafe { NSPasteboardTypeString }.to_string();
     vec![(plain, text.as_bytes().to_vec())]
+}
+
+/// Where a file is, as all apps take it.
+fn place(file: &Path) -> Option<Item> {
+    let address = NSURL::from_file_path(file)?.absoluteString()?;
+    // SAFETY: a constant of the system.
+    let kind = unsafe { NSPasteboardTypeFileURL }.to_string();
+    Some(vec![(kind, address.to_string().into_bytes())])
 }
 
 /// As the file that it is, and as the kind of picture that older apps know. Nothing if the system cannot read it.
@@ -254,6 +275,40 @@ mod tests {
         // SAFETY: a constant of the system.
         let text = board.stringForType(unsafe { NSPasteboardTypeString });
         text.map(|it| it.to_string())
+    }
+
+    /// As a mail does it that somebody pastes into.
+    #[test]
+    fn a_file_is_there_as_the_file_that_it_is() {
+        let _alone = alone();
+        let file = Path::new("/tmp/Our cabin – 100%.mp4");
+        let board = copied(&[place(file).unwrap()]);
+        let class = <NSURL as objc2::ClassType>::class();
+        // SAFETY: these are classes that the clipboard can read, and there are no options.
+        let found =
+            unsafe { board.readObjectsForClasses_options(&NSArray::from_slice(&[class]), None) };
+        let found = found.unwrap().firstObject().unwrap();
+        let found = found.downcast::<NSURL>().unwrap();
+        assert!(found.isFileURL());
+        assert_eq!(found.to_file_path().as_deref(), Some(file));
+        away(&board);
+    }
+
+    /// Only for a moment, and then the person has back what they copied.
+    #[test]
+    fn a_file_is_lent_like_a_picture() {
+        let _alone = alone();
+        let before = vec![vec![form("public.utf8-plain-text", b"mine")]];
+        let board = copied(&before);
+        let file = Path::new("/tmp/Our cabin.mp4");
+        let lent = lend_on(&board, item(What::File(file)).unwrap(), MOST).unwrap();
+        let now = all_of(&board, MOST).unwrap();
+        let has = |name: &str| now[0].iter().any(|it| it.0 == name);
+        assert!(has("public.file-url") && PASSING.iter().all(|it| has(it)));
+        let second = put_on(&board, lent.old, picture(PNG).unwrap()).unwrap();
+        second.give_back_to(&board);
+        assert_eq!(all_of(&board, MOST).unwrap(), before);
+        away(&board);
     }
 
     #[test]
