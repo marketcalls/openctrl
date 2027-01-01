@@ -1,5 +1,8 @@
 //! Reads a video.
 
+#[cfg(test)]
+mod packets;
+
 use super::{channels, from_time, key, number, place, settings, to_time, trouble, yes_or_no};
 use crate::video::{About, Picture, RATE, Sound, Trouble};
 use block2::RcBlock;

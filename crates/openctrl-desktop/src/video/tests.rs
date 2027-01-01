@@ -40,7 +40,7 @@ impl Drop for Folder {
 }
 
 /// Nothing if this computer has no part for videos, which is said.
-fn writer(file: &Path, format: &Format) -> Option<Writer> {
+pub(super) fn writer(file: &Path, format: &Format) -> Option<Writer> {
     match Writer::new(file, format) {
         Ok(writer) => Some(writer),
         Err(Trouble::Missing) => {
@@ -51,7 +51,7 @@ fn writer(file: &Path, format: &Format) -> Option<Writer> {
     }
 }
 
-fn format((width, height): (u32, u32), sounds: &[u16], pace: Pace) -> Format {
+pub(super) fn format((width, height): (u32, u32), sounds: &[u16], pace: Pace) -> Format {
     Format {
         width,
         height,
@@ -66,7 +66,7 @@ pub(super) fn time_of(index: u32) -> Duration {
 }
 
 /// Gray, with ten fields that say the number in zeros and ones.
-fn numbered(index: u32, (width, height): (u32, u32)) -> Picture {
+pub(super) fn numbered(index: u32, (width, height): (u32, u32)) -> Picture {
     let mut pixels = vec![128; (width * height * 4) as usize];
     for bit in 0..10 {
         let color = if index >> bit & 1 == 1 { 255 } else { 0 };
@@ -96,7 +96,7 @@ pub(super) fn number(picture: &Picture, (width, _): (u32, u32)) -> u32 {
     (0..10).map(bit).sum()
 }
 
-fn tone(hertz: f64, channels: u16, from: Duration, length: Duration) -> Sound {
+pub(super) fn tone(hertz: f64, channels: u16, from: Duration, length: Duration) -> Sound {
     let rate = f64::from(RATE);
     let first = (from.as_secs_f64() * rate).round() as u64;
     let count = (length.as_secs_f64() * rate).round() as u64;
@@ -109,7 +109,7 @@ fn tone(hertz: f64, channels: u16, from: Duration, length: Duration) -> Sound {
 }
 
 /// How much of this tone is in the sound, from 0 to about 0.5.
-fn strength(samples: &[f32], channels: u16, hertz: f64) -> f64 {
+pub(super) fn strength(samples: &[f32], channels: u16, hertz: f64) -> f64 {
     let one: Vec<f32> = samples.iter().step_by(channels.into()).copied().collect();
     let part = |wave: fn(f64) -> f64| {
         let at = |index: usize| wave(index as f64 * hertz / f64::from(RATE) * TAU);

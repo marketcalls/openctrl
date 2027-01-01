@@ -12,6 +12,8 @@ mod feed;
 mod line;
 #[cfg(target_os = "macos")]
 mod mac;
+#[cfg(any(target_os = "windows", test))]
+mod mp4;
 mod player;
 mod reader;
 mod shape;
