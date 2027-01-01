@@ -149,6 +149,17 @@ impl Show {
         self.shared.changed.notify_all();
     }
 
+    /// The same for a moment at which one sees the picture that is there already. So only what lies beside it is read again.
+    pub fn stand_at(&self, seen: Duration) {
+        let mut state = self.shared.lock();
+        state.player.go_to(seen);
+        for beside in state.views.iter_mut().skip(BESIDE) {
+            beside.start_again(None);
+        }
+        drop(state);
+        self.shared.changed.notify_all();
+    }
+
     /// 1 is as usual, and everything from a quarter to four times works. A voice stays as high as it is.
     pub fn set_speed(&self, speed: f32) {
         self.change(|player, now| player.set_speed(speed, now));

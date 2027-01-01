@@ -206,6 +206,26 @@ fn everything_is_recorded_and_a_pause_is_not() {
     assert!(events.last().unwrap().at <= recorded.length);
 }
 
+/// A cut and something hidden begin and end at whole thousandths of a second. If a picture began in between, one of them could not end
+/// exactly where it begins.
+#[test]
+fn every_picture_begins_where_something_can_be_cut() {
+    let (folder, sources) = (Folder::new(), MadeUp::default());
+    let recorder = start(&wanted(What::Screen, ALL), &sources, &folder);
+    if !records_for(&recorder, 1_000) {
+        return;
+    }
+    recorder.stop();
+    let (recording, _) = kept(recorder.wait());
+    for file in [recording.screen(), recording.camera()] {
+        let times: Vec<Duration> = pictures(&file).iter().map(|it| it.time).collect();
+        // Times in a file are rounded.
+        const ROUNDED: Duration = Duration::from_micros(20);
+        let is_whole = |it: &Duration| Millis::whole(*it + ROUNDED).abs_diff(*it) <= ROUNDED;
+        assert!(times.iter().all(is_whole), "{times:?}");
+    }
+}
+
 /// A red window opens, moves and closes all the time, and nobody may see a single red pixel of it. Once the system leaves it out as
 /// well as it can, and once only the cover helps.
 #[test]

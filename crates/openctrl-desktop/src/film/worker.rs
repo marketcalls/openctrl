@@ -10,8 +10,8 @@ use crate::microphone::level;
 use crate::video::{self, Format, Pace, Picture, Sound, Writer};
 use openctrl_core::editor::{Area, Color};
 use openctrl_core::film::{
-    Allowed, Check, End, Event, Guard, Kind, Over, Pointed, Recorded, Recording, Source, Track,
-    TrailFile, What, With, frames, has_to_end, minutes_left, time,
+    Allowed, Check, End, Event, Guard, Kind, Millis, Over, Pointed, Recorded, Recording, Source,
+    Track, TrailFile, What, With, frames, has_to_end, minutes_left, time,
 };
 use openctrl_core::screen::{self, Place};
 use openctrl_core::taking::Of;
@@ -394,7 +394,7 @@ impl Worker {
                 let Some(at) = self.recorded(picture.time) else {
                     return;
                 };
-                picture.time = at;
+                picture.time = Millis::whole(at);
                 let done = self.files.camera.as_ref().map(|it| it.picture(picture));
                 if let Some(Err(why)) = done {
                     self.shared.lose(Source::Camera, why.to_string());
@@ -458,7 +458,7 @@ impl Worker {
             };
             canvas.paint(area, COVER);
         }
-        picture.time = at;
+        picture.time = Millis::whole(at);
         self.write(picture);
     }
 

@@ -44,7 +44,7 @@ use windows as system;
 use std::fmt;
 use std::time::Duration;
 
-pub(crate) use feed::{Feed, File, Reel};
+pub(crate) use feed::{Feed, File, Reel, soon};
 pub(crate) use front::list_first;
 /// A recording gets its pictures and times in the same form as a video that is read.
 #[cfg(target_os = "macos")]

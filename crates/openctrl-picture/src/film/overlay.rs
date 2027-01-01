@@ -156,13 +156,25 @@ impl Overlay {
                 frame.draw(&still, screen);
             }
         }
-        // Without a size, as in a recording whose text file was lost, this is no number, and nothing of the picture is shown.
-        let across = screen.width as f32 / self.size.0 as f32;
-        let down = screen.height as f32 / self.size.1 as f32;
+        let (across, down) = self.smaller(screen);
         if changes.pointer && across.is_finite() && down.is_finite() {
             let point = self.scale * across.min(down);
             self.pointer.draw(at, across, down, point, screen);
         }
+        self.cover(changes, at, screen);
+    }
+
+    /// How many pixels of this picture one of the recording is, to the right and down. Without a size, as in a recording whose text
+    /// file was lost, this is no number, and nothing of the picture is shown.
+    fn smaller(&self, screen: &Canvas) -> (f32, f32) {
+        let across = screen.width as f32 / self.size.0 as f32;
+        (across, screen.height as f32 / self.size.1 as f32)
+    }
+
+    /// Only makes black what is hidden at this moment. Whoever knows that a finished picture is seen a little longer says this for that
+    /// moment, too.
+    pub fn cover(&self, changes: &Changes, at: Millis, screen: &mut Canvas) {
+        let (across, down) = self.smaller(screen);
         for area in changes.hidden_at(at) {
             let here = Area {
                 x: area.x * across,

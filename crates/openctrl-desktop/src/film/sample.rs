@@ -87,7 +87,9 @@ impl Sample {
                 writer.sound(track, &tone).unwrap();
             }
             if index.is_multiple_of(self.each) {
-                writer.picture(numbered(index, self.size)).unwrap();
+                let mut picture = numbered(index, self.size);
+                picture.time = Millis::whole(picture.time); // as the recorder writes it
+                writer.picture(picture).unwrap();
             }
             if self.crashes_after.is_some() {
                 thread::sleep(Duration::from_millis(5)); // six times as fast as it happens
@@ -131,7 +133,7 @@ fn write_camera(recording: &Recording, seconds: u32) -> Option<()> {
         let [blue, green, red] = camera_color(index / RATE);
         let (width, height) = CAMERA;
         let picture = Picture {
-            time: time_of(index),
+            time: Millis::whole(time_of(index)),
             width,
             height,
             pixels: [blue, green, red, 255].repeat((width * height) as usize),

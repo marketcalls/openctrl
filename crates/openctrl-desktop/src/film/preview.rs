@@ -3,7 +3,7 @@
 
 use super::Trouble;
 use super::finished::{finish, has_camera, overlay};
-use crate::video::{Picture, Show};
+use crate::video::{Picture, Show, soon};
 use openctrl_core::film::{Changes, Millis, Part, Recorded, Recording, Speed, Track};
 use openctrl_picture::film::Overlay;
 use std::ops::Range;
@@ -25,6 +25,8 @@ pub struct Preview {
     screen: Option<Picture>,
     /// That one is only near the moment that the person wants to see.
     is_rough: bool,
+    /// It stands at the end of the picture that the person went back to, and has to go to its beginning as soon as that is known.
+    goes_back: bool,
     camera: Option<Picture>,
     /// The size that the pictures have to fit into. Nothing for the whole size.
     window: Option<(u32, u32)>,
@@ -36,8 +38,8 @@ pub struct Preview {
 
 /// What is further away than this is not the next picture.
 const LONG: Duration = Duration::from_millis(50);
-/// Enough to be surely before something.
-const HAIR: Duration = Duration::from_micros(100);
+/// Enough to be surely before something: what begins within a [`BLINK`](openctrl_core::film::BLINK) is seen already.
+const HAIR: Duration = Duration::from_millis(5);
 
 impl Preview {
     /// Stands at the beginning. Reads the files, so not on the UI thread.
@@ -70,6 +72,7 @@ impl Preview {
             left_out: Vec::new(),
             screen: None,
             is_rough: false,
+            goes_back: false,
             camera: None,
             window: None,
             drawn: None,
@@ -154,6 +157,7 @@ impl Preview {
         self.show.go_to(seen);
         // The picture from before the jump may show something that is hidden there and not here.
         (self.screen, self.drawn) = (None, None);
+        self.goes_back = false;
     }
 
     /// Stands still at the next picture of what is left.
@@ -183,6 +187,17 @@ impl Preview {
             it.saturating_sub(HAIR)
         });
         self.jump(before);
+        self.goes_back = began.is_some();
+    }
+
+    /// From the end of this picture to its beginning. Otherwise "hide it from here on" would leave out the picture that the person sees.
+    /// Not if it stood for long: then they went back only a little, and stay there.
+    fn stand_at(&mut self, picture: &Picture) {
+        let now = self.show.time();
+        let began = self.show.cuts().seen_at(picture.time);
+        if std::mem::take(&mut self.goes_back) && began < now && now < began + LONG {
+            self.show.stand_at(began);
+        }
     }
 
     /// Plays only this part, also what is cut out of it, and stops then.
@@ -232,10 +247,14 @@ impl Preview {
     /// The finished picture of this moment, if it is another one than before. After a jump on a slow computer there is first one that
     /// is only near, see [`is_rough`](Preview::is_rough).
     pub fn picture(&mut self) -> Option<Picture> {
+        let picture = self.show.picture();
+        if let Some(picture) = &picture {
+            self.stand_at(picture);
+        }
         if let Some(picture) = self.show.beside() {
             (self.camera, self.drawn) = (Some(picture), None);
         }
-        if let Some(picture) = self.show.picture() {
+        if let Some(picture) = picture {
             (self.screen, self.is_rough, self.drawn) = (Some(picture), false, None);
         } else if let Some(picture) = self.show.rough_picture() {
             (self.screen, self.is_rough, self.drawn) = (Some(picture), true, None);
@@ -249,7 +268,7 @@ impl Preview {
         let at = self.time();
         if let Some((from, next)) = self.drawn
             && from <= at
-            && next.is_none_or(|next| at < next)
+            && (next.is_none_or(|next| at < next) || self.is_over_soon())
         {
             return None;
         }
@@ -258,6 +277,13 @@ impl Preview {
         finish(&mut self.overlay, &self.changes, at, &mut picture, camera);
         self.drawn = Some((at, self.overlay.next_change(&self.changes, at)));
         Some(picture)
+    }
+
+    /// Whether the next picture of the screen comes at once. Then nothing is drawn on this one any more, because what was hidden on it
+    /// could be seen for a moment.
+    fn is_over_soon(&self) -> bool {
+        let next = self.show.next_picture();
+        next.is_some_and(|next| next <= soon(self.show.time()))
     }
 
     /// Everything on it is as it was at its own moment, because something may be hidden there and not at the wanted one.

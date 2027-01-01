@@ -2,6 +2,8 @@
 //!
 //! Some editions of Windows have no part for videos. There the tests say so.
 
+mod borders;
+
 use super::super::page::Page;
 use super::super::sample::{COMPUTER, RATE, SIZE, Sample, VOICE};
 use super::super::{Preview, Strip, picture_at};

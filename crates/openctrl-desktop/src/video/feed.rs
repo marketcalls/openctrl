@@ -3,7 +3,7 @@
 
 use super::player::{BLOCK, Block};
 use super::{Cuts, Picture, Pictures, Reader, Sound, Sounds, Trouble};
-use openctrl_core::film::{frames, time};
+use openctrl_core::film::{BLINK, frames, time};
 use std::collections::VecDeque;
 use std::time::Duration;
 
@@ -213,6 +213,11 @@ impl<F: Film> Reel<F> {
         }
         Ok(None)
     }
+}
+
+/// Whoever wants the picture of this moment gets the one that is seen then, see [`BLINK`].
+pub(crate) fn soon(now: Duration) -> Duration {
+    now.saturating_add(BLINK.into())
 }
 
 /// Pictures that are ready, and the one that is due.

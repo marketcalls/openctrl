@@ -1,7 +1,7 @@
 //! Reads the pictures of one file ahead, on a thread of its own.
 
 use super::{Shared, State, TOO_LATE, View};
-use crate::video::feed::{File, Reel};
+use crate::video::feed::{File, Reel, soon};
 use crate::video::{Cuts, Reader, Trouble};
 use openctrl_core::film::{frames, time};
 use std::sync::Arc;
@@ -36,7 +36,7 @@ impl Begin {
     fn of(state: &State, view: &View, now: Duration) -> Begin {
         let cuts = state.player.cuts().clone();
         // At the end one sees the last picture.
-        let place = frames(state.player.time(now)).min(cuts.frames().saturating_sub(1));
+        let place = frames(soon(state.player.time(now))).min(cuts.frames().saturating_sub(1));
         Begin {
             turn: view.turn,
             at_most: view.at_most,

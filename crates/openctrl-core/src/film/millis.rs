@@ -15,6 +15,13 @@ impl Millis {
     pub const fn of_seconds(seconds: u64) -> Millis {
         Millis(seconds * 1_000)
     }
+
+    /// The beginning of the thousandth in which this moment lies. Every picture of a recording begins at one, because every place that a
+    /// person means does. Otherwise "up to here" would end a hair before the picture that they see, and leave a little of the one
+    /// before it.
+    pub fn whole(moment: Duration) -> Duration {
+        Millis::from(moment).into()
+    }
 }
 
 impl From<Duration> for Millis {
@@ -28,6 +35,11 @@ impl From<Millis> for Duration {
         Duration::from_millis(time.0)
     }
 }
+
+/// Nobody who looks at a video notices what is seen for so short a time, and a program that looks at every frame does. So no picture is
+/// seen so shortly: the one after it comes at once. Otherwise a frame could show what somebody has hidden or cut off a hair beside the
+/// place that they meant. No screen shows a new picture as often as this.
+pub const BLINK: Millis = Millis(4);
 
 /// As the timeline and the sign show it: 0:42, and 1:02:03 after an hour.
 impl fmt::Display for Millis {
@@ -92,6 +104,14 @@ mod tests {
             (3_723_000, "1:02:03"),
         ] {
             assert_eq!(Millis(millis).to_string(), text);
+        }
+    }
+
+    #[test]
+    fn a_moment_goes_back_to_a_whole_thousandth() {
+        for (moment, whole) in [(0, 0), (999, 0), (1_033_333, 1_033_000), (1_000, 1_000)] {
+            let moment = Duration::from_micros(moment);
+            assert_eq!(Millis::whole(moment), Duration::from_micros(whole));
         }
     }
 

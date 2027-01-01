@@ -2,8 +2,8 @@
 //! the window for cutting shows the same.
 
 use super::Trouble;
-use crate::video::{self, Cuts, File, Picture, Reader, Reel};
-use openctrl_core::film::{Changes, Millis, Recorded, Recording, Trail, frames, time};
+use crate::video::{self, Cuts, File, Picture, Reader, Reel, soon};
+use openctrl_core::film::{BLINK, Changes, Millis, Recorded, Recording, Trail, frames, time};
 use openctrl_picture::film::{Canvas, Overlay, Still};
 use std::path::Path;
 use std::sync::Arc;
@@ -114,7 +114,7 @@ impl Finished {
         let next = all.filter_map(|(time, apart)| Some((*time)?.max(seen + *apart)));
         // Times of the recording are rounded, and it has to go on in any case.
         let next = next.min()?.max(seen + Duration::from_millis(1));
-        (next < self.cuts.length()).then_some(next)
+        (soon(next) < self.cuts.length()).then_some(next)
     }
 }
 
@@ -174,6 +174,7 @@ impl Seen {
 
     /// Only forward.
     fn go_to(&mut self, seen: Duration) -> Result<(), Trouble> {
+        let seen = soon(seen);
         while let Some((_, picture)) = self.next.take_if(|it| it.0 <= seen) {
             self.now = Some(picture);
             self.next = self.reel.next(&self.file)?;
@@ -190,9 +191,10 @@ pub fn picture_at(
     at: Millis,
 ) -> Result<Picture, Trouble> {
     changes.understood(&recording.recorded)?;
-    let mut picture = Reader::open(&recording.screen())?.picture_at(at.into())?;
+    let seen = soon(at.into());
+    let mut picture = Reader::open(&recording.screen())?.picture_at(seen)?;
     let camera = match has_camera(&recording.recorded, changes) {
-        true => Some(Reader::open(&recording.camera())?.picture_at(at.into())?),
+        true => Some(Reader::open(&recording.camera())?.picture_at(seen)?),
         false => None,
     };
     let mut overlay = overlay(recording);
@@ -222,6 +224,9 @@ pub(super) fn finish(
     let (width, height) = (picture.width, picture.height);
     if let Some(mut canvas) = Canvas::new(width, height, &mut picture.pixels) {
         overlay.finish(changes, at, &mut canvas, camera);
+        // What is hidden from the next moment on is in this picture already, and nobody would notice it.
+        let soon = Millis(at.0.saturating_add(BLINK.0));
+        overlay.cover(changes, soon, &mut canvas);
     }
 }
 
