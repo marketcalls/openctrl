@@ -6,7 +6,7 @@ use super::made_up::{COMPUTER, ID, MadeUp, SIZE, VOICE};
 use super::pieces::Piece;
 use super::*;
 use crate::keep;
-use crate::video::tests::{Folder, strength};
+use crate::video::tests::{Folder, not_tried, strength};
 use crate::video::{Picture, RATE, Reader, fail_at_the_end};
 use openctrl_core::editor::Area;
 use openctrl_core::film::{
@@ -79,7 +79,7 @@ pub(super) fn records_for(recorder: &Recorder, length: u64) -> bool {
     let missing = crate::video::Trouble::Missing.to_string();
     match state.phase {
         Phase::Over(Over::Nothing(Some(why))) if why == missing => {
-            println!("NOT TRIED: {why}");
+            not_tried();
             false
         }
         Phase::Over(over) => panic!("{over:?}"),

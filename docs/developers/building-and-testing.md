@@ -137,7 +137,7 @@ CI does the same for every push to `main` and to a branch with an open pull requ
 |---|---|
 | `check-linux` | nothing |
 | `check-mac` | The real key store, the [benchmark build](#the-benchmark), and a clip that the packed model has to understand |
-| `check-windows` | The real key store, the benchmark build, and the tests on a real screen, because nobody works at that computer |
+| `check-windows` | The real key store, the benchmark build, and the tests on a real screen, because nobody works at that computer. It installs the part of Windows for videos first. With `OPENCTRL_TESTS_NEED_VIDEO` a test that finds no such part is an error there, and on any other computer it only says so |
 
 The checks run on CircleCI. Pull requests from forks are checked on GitHub instead, so that they come near no key.
 

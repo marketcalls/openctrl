@@ -27,7 +27,7 @@ use crate::windows::points::Area;
 use crate::windows::taking::WindowsCamera;
 use crate::windows::{picture, system};
 use colored::{Colored, Does, Other, is_ours, ours};
-use openctrl_core::film::{Kind, Record, What, With};
+use openctrl_core::film::{Check, Guard, Kind, Record, What, With};
 use openctrl_core::safety::Rules;
 use openctrl_core::screen::{Running, Signal};
 use openctrl_core::taking::{self, Camera, ShownWindow};
@@ -349,6 +349,42 @@ fn video(what: What, rules: &Rules, length: u64) -> Option<Vec<Picture>> {
     Some(all)
 }
 
+/// The pictures of the same way just before they go into a file, so this says something also without a part for videos.
+fn painted(what: &What, rules: &Rules, length: Duration) -> Vec<Picture> {
+    system::count_in_pixels();
+    let (system, pieces) = (System::new(), Pieces::new(Clock::start()));
+    let subject = system.subject(what).unwrap();
+    let mut lookout = system.lookout(&subject).unwrap();
+    let _screen = system.screen(&subject, &pieces).unwrap();
+    let (mut guard, mut all) = (Guard::new(8), Vec::new());
+    let (clock, end) = (pieces.clock(), Instant::now() + length);
+    while Instant::now() < end {
+        let from = clock.now();
+        let found = lookout.look(rules);
+        let to = clock.now();
+        while let Some(piece) = pieces.next(Duration::ZERO) {
+            if let Piece::Screen(frame) = piece {
+                let (at, drawn) = (frame.picture.time, frame.drawn);
+                guard.add(at, drawn, frame.without.clone(), frame);
+            }
+        }
+        match found {
+            Ok(hidden) => {
+                let allowed = guard.checked(Check { from, to, hidden });
+                all.extend(
+                    allowed
+                        .into_iter()
+                        .filter_map(|it| it.frame.covered(&it.cover)),
+                );
+            }
+            Err(_) => guard.unknown(),
+        }
+        thread::sleep(Duration::from_millis(100).saturating_sub(to - from));
+    }
+    println!("{} pictures without a file", all.len());
+    all
+}
+
 /// This part of the first display.
 fn on_first(area: Area) -> What {
     system::count_in_pixels();
@@ -381,9 +417,7 @@ fn a_hidden_app_is_in_no_picture_of_a_video() {
     let area = around(first_display().middle(), (640, 400));
     let other = Other::colored(around(area.middle(), (240, 160)), Does::Moves);
     let app = app_of(&other);
-    let Some(all) = video(on_first(area), &Rules::default(), 4_000) else {
-        return;
-    };
+    let all = painted(&on_first(area), &Rules::default(), A_WHILE);
     let seen = show_it(&all);
     println!(
         "as long as it is not hidden, it is in {seen} of {} pictures",
@@ -396,7 +430,11 @@ fn a_hidden_app_is_in_no_picture_of_a_video() {
         hidden: vec![app.id],
         agent: None,
     };
-    let all = video(on_first(area), &rules, 8_000).unwrap();
+    let all = painted(&on_first(area), &rules, A_WHILE * 3);
+    assert_eq!(show_it(&all), 0, "one sees the hidden app in a picture");
+    let Some(all) = video(on_first(area), &rules, 8_000) else {
+        return;
+    };
     let black = all
         .iter()
         .filter(|it| it.pixels.iter().step_by(4).all(|it| *it < 24));

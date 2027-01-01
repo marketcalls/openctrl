@@ -2,8 +2,10 @@
 
 use super::clock::Clock;
 use crate::video::{Picture, Sound};
+use openctrl_core::editor::{Area, Color};
 use openctrl_core::film::{Check, Pointed, Source};
 use openctrl_core::screen::Place;
+use openctrl_picture::film::Canvas;
 use std::collections::VecDeque;
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -47,6 +49,32 @@ pub(super) struct Frame {
     pub place: Place,
     /// The windows that the system left out in exactly this picture.
     pub without: Vec<u64>,
+}
+
+/// What lies over a window that is kept out.
+pub(super) const COVER: Color = Color(128, 128, 128);
+
+impl Frame {
+    /// The picture, with these parts of the screen painted over. Nothing if its size makes no sense.
+    pub fn covered(self, parts: &[Place]) -> Option<Picture> {
+        let Frame {
+            mut picture, place, ..
+        } = self;
+        let (width, height) = (picture.width, picture.height);
+        let mut canvas = Canvas::new(width, height, &mut picture.pixels)?;
+        // A place that nobody knows is no number here, and then everything is painted over.
+        let (across, down) = (width as f32 / place.width, height as f32 / place.height);
+        for part in parts {
+            let area = Area {
+                x: (part.x - place.x) * across,
+                y: (part.y - place.y) * down,
+                width: part.width * across,
+                height: part.height * down,
+            };
+            canvas.paint(area, COVER);
+        }
+        Some(picture)
+    }
 }
 
 /// So many pictures of each kind wait at most. Each can take 30 MB.

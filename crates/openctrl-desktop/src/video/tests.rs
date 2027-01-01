@@ -1,7 +1,8 @@
 //! Videos that are really written and read again. No window, no sound, and nothing of the person's computer is in them.
 //!
 //! Every picture shows its own number in black and white fields, so that a wrong one is noticed. Some editions of Windows have no
-//! part for videos. There the tests say so and check only that openctrl says it, too.
+//! part for videos. There the tests say so and check only that openctrl says it, too. Where the checks run there has to be one, see
+//! [`not_tried`].
 
 use super::*;
 use std::f64::consts::TAU;
@@ -39,12 +40,21 @@ impl Drop for Folder {
     }
 }
 
+/// Says that this computer has no part for videos. Where the checks run that is an error, or all of them would be green without a
+/// single video.
+pub(crate) fn not_tried() {
+    let why = Trouble::Missing;
+    let is_needed = env::var_os("OPENCTRL_TESTS_NEED_VIDEO").is_some();
+    assert!(!is_needed, "no video was tried: {why}");
+    println!("NOT TRIED: {why}");
+}
+
 /// Nothing if this computer has no part for videos, which is said.
 pub(crate) fn writer(file: &Path, format: &Format) -> Option<Writer> {
     match Writer::new(file, format) {
         Ok(writer) => Some(writer),
         Err(Trouble::Missing) => {
-            println!("NOT TRIED: {}", Trouble::Missing);
+            not_tried();
             None
         }
         Err(trouble) => panic!("{trouble}"),

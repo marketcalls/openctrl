@@ -4,7 +4,7 @@ use super::beside::Beside;
 use super::fresh::Fresh;
 use super::gaps::Gaps;
 use super::open::InUse;
-use super::pieces::{Frame, Piece, Pieces};
+use super::pieces::{COVER, Frame, Piece, Pieces};
 use super::pointing::Pointer;
 use super::recorder::{Job, Shared};
 use super::source::{Lookout, Screen, Sources, Subject};
@@ -12,13 +12,12 @@ use super::{Trouble, disk};
 use crate::keep;
 use crate::microphone::level;
 use crate::video::{self, Format, Pace, Picture, Sound, Writer};
-use openctrl_core::editor::{Area, Color};
+use openctrl_core::editor::Color;
 use openctrl_core::film::{
     Allowed, Check, End, Event, Guard, Kind, Millis, Note, Over, Phase, Recorded, Recording,
     Source, Track, TrailFile, What, With, frames, has_to_end, minutes_left, time,
 };
 use openctrl_core::taking::Of;
-use openctrl_picture::film::Canvas;
 use std::path::PathBuf;
 use std::sync::Arc;
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
@@ -50,8 +49,6 @@ const BLIND: u32 = 10;
 const PICTURES_OF_CAMERA: u32 = 30;
 /// Of a recording that has only sound.
 const BLACK_SIZE: (u32, u32) = (640, 360);
-/// What lies over a window that is kept out.
-const COVER: Color = Color(128, 128, 128);
 
 /// From the countdown to the finished files.
 pub(super) fn record(shared: &Arc<Shared>, sources: &Arc<dyn Sources>, job: &Job) -> Over {
@@ -458,29 +455,14 @@ impl Worker {
         }
     }
 
-    /// Paints over what must not be seen, before it gets anywhere else.
+    /// What must not be seen is gone before it gets anywhere else.
     fn picture(&mut self, allowed: Allowed<Frame>) {
         let Some(at) = self.recorded(allowed.at) else {
             return;
         };
-        let Frame {
-            mut picture, place, ..
-        } = allowed.frame;
-        let (width, height) = (picture.width, picture.height);
-        let Some(mut canvas) = Canvas::new(width, height, &mut picture.pixels) else {
+        let Some(mut picture) = allowed.frame.covered(&allowed.cover) else {
             return;
         };
-        // A place that nobody knows is no number here, and then everything is painted over.
-        let (across, down) = (width as f32 / place.width, height as f32 / place.height);
-        for cover in &allowed.cover {
-            let area = Area {
-                x: (cover.x - place.x) * across,
-                y: (cover.y - place.y) * down,
-                width: cover.width * across,
-                height: cover.height * down,
-            };
-            canvas.paint(area, COVER);
-        }
         picture.time = Millis::whole(at);
         self.fresh.got_in(self.shared.clock.now());
         self.write(picture);
