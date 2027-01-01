@@ -20,7 +20,7 @@ use windows::Win32::Media::MediaFoundation::{
     MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED, MF_SOURCE_READERF_ENDOFSTREAM,
     MF_SOURCE_READERF_ERROR, MFAudioFormat_Float, MFAudioFormat_PCM, MFMediaType_Audio,
     MFMediaType_Video, MFNominalRange_0_255, MFVideoFormat_NV12, MFVideoTransferMatrix_BT601,
-    MFVideoTransferMatrix_BT2020_10, MFVideoTransferMatrix_BT2020_12,
+    MFVideoTransferMatrix_BT709, MFVideoTransferMatrix_BT2020_10, MFVideoTransferMatrix_BT2020_12,
 };
 use windows::Win32::System::Com::StructuredStorage::PROPVARIANT;
 use windows::core::GUID;
@@ -329,7 +329,9 @@ impl Frames {
             _ => {
                 // SAFETY: only reads.
                 let kind = unsafe { self.run.reader.GetCurrentMediaType(self.run.stream) };
-                let shape = Shape::of(&kind.map_err(trouble)?).ok_or(Trouble::Unreadable)?;
+                let kind = kind.map_err(trouble)?;
+                // Those that openctrl writes say it, and most others have the colors of today.
+                let shape = Shape::of(&kind, |_| Colors::USUAL).ok_or(Trouble::Unreadable)?;
                 self.shape.insert(Rc::new(shape)).clone()
             }
         };
@@ -387,7 +389,8 @@ pub(super) struct Shape {
 }
 
 impl Shape {
-    pub fn of(kind: &IMFMediaType) -> Option<Shape> {
+    /// `unsaid` are the colors for so many rows if the kind does not say which ones it has.
+    pub fn of(kind: &IMFMediaType, unsaid: impl FnOnce(usize) -> Colors) -> Option<Shape> {
         // SAFETY: only reads, and the system writes no more bytes than there is room for.
         let (number, area) = unsafe {
             let mut area = [0; 16];
@@ -400,12 +403,12 @@ impl Shape {
         let (width, rows) = two(kind, &MF_MT_FRAME_SIZE)?;
         let (width, rows) = (width as usize, rows as usize);
         let line = number(&MF_MT_DEFAULT_STRIDE).map_or(0, |it| it.unsigned_abs() as usize);
-        // Nobody says it in many videos, and then they have the colors of today. Those that openctrl writes do, too.
         let colors = match number(&MF_MT_YUV_MATRIX) {
             Some(it) if it == MFVideoTransferMatrix_BT601.0 => Colors::OLD,
+            Some(it) if it == MFVideoTransferMatrix_BT709.0 => Colors::USUAL,
             Some(it) if it == MFVideoTransferMatrix_BT2020_10.0 => Colors::WIDE,
             Some(it) if it == MFVideoTransferMatrix_BT2020_12.0 => Colors::WIDE,
-            _ => Colors::USUAL,
+            _ => unsaid(rows),
         };
         let range = number(&MF_MT_VIDEO_NOMINAL_RANGE);
         Some(Shape {

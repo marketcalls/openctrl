@@ -5,6 +5,7 @@
 use super::decode::{Frame, Shape, two};
 use super::media::{Media, Place, function, library, made};
 use super::{Trouble, trouble};
+use crate::video::colors::Colors;
 use crate::video::{Picture, fitting};
 use std::ffi::c_void;
 use std::ptr;
@@ -19,7 +20,7 @@ use windows::Win32::Media::MediaFoundation::{
     MF_MT_SUBTYPE, MF_SOURCE_READER_ALL_STREAMS, MF_SOURCE_READER_FIRST_VIDEO_STREAM,
     MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED, MF_SOURCE_READERF_ENDOFSTREAM,
     MF_SOURCE_READERF_ERROR, MFMediaType_Video, MFSampleExtension_DeviceTimestamp,
-    MFVideoFormat_NV12,
+    MFVideoFormat_MJPG, MFVideoFormat_NV12,
 };
 use windows::Win32::System::Com::CoTaskMemFree;
 use windows::core::{Error, GUID, HRESULT, Interface, PWSTR, s, w};
@@ -151,6 +152,8 @@ pub struct Format {
 /// A camera that is on until this is dropped. Belongs to one thread.
 pub struct Camera {
     reader: IMFSourceReader,
+    /// In the format that was chosen each picture is a photo, before Windows turns it into the usual form.
+    sends_photos: bool,
     shape: Option<Rc<Shape>>,
     media: Media,
 }
@@ -206,6 +209,7 @@ impl Camera {
         }
         Ok(Camera {
             reader,
+            sends_photos: false,
             shape: None,
             media,
         })
@@ -239,6 +243,7 @@ impl Camera {
         let native = self.native(format.number)?;
         let wanted = self.media.kind(MFMediaType_Video, MFVideoFormat_NV12)?;
         self.shape = None;
+        self.sends_photos = format.coding == MFVideoFormat_MJPG;
         // SAFETY: kinds of the system and of the camera.
         unsafe {
             let reader: IMFSourceReaderEx = self.reader.cast()?;
@@ -294,7 +299,8 @@ impl Camera {
         }
         // SAFETY: only reads.
         let kind = unsafe { self.reader.GetCurrentMediaType(STREAM) }.map_err(trouble)?;
-        let shape = Rc::new(Shape::of(&kind).ok_or(Trouble::Unreadable)?);
+        let unsaid = |rows| Colors::of_camera(self.sends_photos, rows);
+        let shape = Rc::new(Shape::of(&kind, unsaid).ok_or(Trouble::Unreadable)?);
         Ok(self.shape.insert(shape).clone())
     }
 }

@@ -32,6 +32,16 @@ impl Colors {
         blue: 0.0593,
         is_full: false,
     };
+
+    /// Of a camera that does not say it. Photos always have the old ones, and so have pictures with fewer rows than today's videos:
+    /// <https://learn.microsoft.com/en-us/windows/win32/medfound/recommended-8-bit-yuv-formats-for-video-rendering>.
+    #[cfg(any(test, target_os = "windows"))]
+    pub fn of_camera(sends_photos: bool, rows: usize) -> Colors {
+        match sends_photos || rows < 720 {
+            true => Colors::OLD,
+            false => Colors::USUAL,
+        }
+    }
 }
 
 /// Numbers with a point are slow, so everything is multiplied with this.
@@ -219,6 +229,22 @@ fn average_rows(bytes: &[u8], line: usize, rows: &Range<usize>, into: &mut [u32]
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Or a face looks a little green, or a little red.
+    #[test]
+    fn a_camera_that_says_nothing_has_the_colors_of_its_kind() {
+        for (sends_photos, rows, colors) in [
+            (true, 1_080, Colors::OLD),
+            (true, 480, Colors::OLD),
+            (false, 480, Colors::OLD),
+            (false, 576, Colors::OLD),
+            (false, 720, Colors::USUAL),
+            (false, 1_080, Colors::USUAL),
+        ] {
+            let right = Colors::of_camera(sends_photos, rows);
+            assert_eq!(right, colors, "{sends_photos} {rows}");
+        }
+    }
 
     fn filled(color: [u8; 3], width: usize, height: usize) -> Vec<u8> {
         [color[0], color[1], color[2], 255].repeat(width * height)
