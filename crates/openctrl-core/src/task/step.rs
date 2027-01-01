@@ -417,37 +417,7 @@ impl Run<'_, '_> {
             if risky.is_some() && can_commit(action) {
                 self.memory.risky.push(doing.clone());
             }
-            // Whoever is asked about the same site again and again stops reading.
-            if let Some((_, target)) = &agreed
-                && let Some(site) = site(action, target)
-                && !self.memory.told.fills_in_secret
-            {
-                let told = &mut self.memory.told;
-                let types = matches!(
-                    action,
-                    Action::Type(..) | Action::SetValue(..) | Action::Replace { .. }
-                );
-                if types && !told.agreed_to_type.contains(&site) {
-                    told.agreed_to_type.push(site.clone());
-                }
-                if !told.agreed_sites.contains(&site) {
-                    told.agreed_sites.push(site);
-                }
-            }
-            let key = agreed.as_ref();
-            let key = key.and_then(|(_, target)| key_there(action, target));
-            self.memory.told.agreed_keys.extend(key);
-            if let Action::OpenUrl(address) = action {
-                self.memory.told.opens(address, agreed.is_some());
-            }
-            // For the question of the app itself that may follow.
-            if !matches!(action, Action::WaitFor(..)) {
-                let deletes = agreed.as_ref().and_then(|(question, target)| {
-                    let place = place_of(&target.app, target.window.as_ref())?;
-                    Some((place, question.deletes.clone()?))
-                });
-                self.memory.told.agreed_to_delete = deletes;
-            }
+            self.remember_the_yes(action, agreed.as_ref());
             // That yes counts from now on, so a saved task needs none of its own.
             let asked = agreed.is_some() || was_a_question;
             let harmless = !commits_late(action) || only_shows(action, approved.target());
@@ -523,6 +493,41 @@ impl Run<'_, '_> {
                 Err(Trouble::Slow) => failed(Trouble::Slow),
                 Err(trouble) => failed(trouble).map(in_part),
             };
+        }
+    }
+
+    /// What the person agreed to with this step, so that they are not asked about the same once more. `agreed` is nothing if
+    /// nobody was asked.
+    fn remember_the_yes(&mut self, action: &Action, agreed: Option<&(Question, Target)>) {
+        // Whoever is asked about the same site again and again stops reading.
+        if let Some((_, target)) = agreed
+            && let Some(site) = site(action, target)
+            && !self.memory.told.fills_in_secret
+        {
+            let told = &mut self.memory.told;
+            let types = matches!(
+                action,
+                Action::Type(..) | Action::SetValue(..) | Action::Replace { .. }
+            );
+            if types && !told.agreed_to_type.contains(&site) {
+                told.agreed_to_type.push(site.clone());
+            }
+            if !told.agreed_sites.contains(&site) {
+                told.agreed_sites.push(site);
+            }
+        }
+        let key = agreed.and_then(|(_, target)| key_there(action, target));
+        self.memory.told.agreed_keys.extend(key);
+        if let Action::OpenUrl(address) = action {
+            self.memory.told.opens(address, agreed.is_some());
+        }
+        // For the question of the app itself that may follow.
+        if !matches!(action, Action::WaitFor(..)) {
+            let deletes = agreed.and_then(|(question, target)| {
+                let place = place_of(&target.app, target.window.as_ref())?;
+                Some((place, question.deletes.clone()?))
+            });
+            self.memory.told.agreed_to_delete = deletes;
         }
     }
 
