@@ -3,6 +3,8 @@
 
 mod text;
 
+pub use text::{read as read_styles, write as write_styles};
+
 use super::Stop;
 use super::look::{self, main_color};
 use super::words::{Fits, nearly, plain, short, without_small};
@@ -11,10 +13,14 @@ use openctrl_core::editor::{Setting, Tool};
 
 /// In letters. A name has to be said.
 const LONGEST_NAME: usize = 60;
+/// As long as the person has not named one.
+pub const FIRST_SET: &str = "My styles";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct OwnStyle {
     pub name: String,
+    /// Styles that belong together, such as "Work colors".
+    pub set: String,
     /// What it was made with. Other tools take over what they have, too.
     pub tool: Tool,
     /// Without the words and the number of the mark that it was taken from.
@@ -64,12 +70,32 @@ fn has_letters(tool: Tool) -> bool {
     matches!(tool, Tool::Text | Tool::Bubble)
 }
 
-#[derive(Default)]
-pub struct OwnStyles(Vec<OwnStyle>);
+pub struct OwnStyles {
+    all: Vec<OwnStyle>,
+    /// Where new ones go.
+    set: String,
+}
+
+impl Default for OwnStyles {
+    fn default() -> OwnStyles {
+        OwnStyles {
+            all: Vec::new(),
+            set: FIRST_SET.into(),
+        }
+    }
+}
 
 impl OwnStyles {
     pub fn all(&self) -> &[OwnStyle] {
-        &self.0
+        &self.all
+    }
+
+    pub fn know(&mut self, all: Vec<OwnStyle>) {
+        self.all = all;
+    }
+
+    pub fn keep_in(&mut self, set: &str) {
+        self.set = cleaned(set).unwrap_or_else(|_| FIRST_SET.into());
     }
 
     pub fn keep(&mut self, name: &str, tool: Tool, style: &Style) -> Result<String, Stop> {
@@ -85,11 +111,12 @@ impl OwnStyles {
         };
         let new = OwnStyle {
             name: name.clone(),
+            set: self.set.clone(),
             tool,
             style,
         };
         let words = plain(&name);
-        match self.0.iter_mut().find(|it| plain(&it.name) == words) {
+        match self.all.iter_mut().find(|it| plain(&it.name) == words) {
             Some(old) => {
                 *old = new;
                 Ok(format!(
@@ -97,7 +124,7 @@ impl OwnStyles {
                 ))
             }
             None => {
-                self.0.push(new);
+                self.all.push(new);
                 Ok(format!("Style {name} is kept"))
             }
         }
@@ -105,7 +132,7 @@ impl OwnStyles {
 
     /// The one that is meant, also with "my" and "style" around it.
     pub fn named(&self, name: &str) -> Result<&OwnStyle, Stop> {
-        self.place(name).map(|at| &self.0[at])
+        self.place(name).map(|at| &self.all[at])
     }
 
     fn place(&self, name: &str) -> Result<usize, Stop> {
@@ -117,13 +144,13 @@ impl OwnStyles {
             &|it| nearly(&some, &without_small(it)),
         ];
         let place = steps.iter().find_map(|fits| {
-            self.0
+            self.all
                 .iter()
                 .position(|own| !all.is_empty() && fits(&plain(&own.name)))
         });
         place.ok_or_else(|| {
             let name = short(name);
-            let names: Vec<&str> = self.0.iter().map(|own| own.name.as_str()).collect();
+            let names: Vec<&str> = self.all.iter().map(|own| own.name.as_str()).collect();
             Stop::Not(if names.is_empty() {
                 format!("There is no style {name} yet. Say: keep this style as {name}.")
             } else {
@@ -137,26 +164,28 @@ impl OwnStyles {
         let new = cleaned(new)?;
         let words = plain(&new);
         let is_taken = |(at, own): (usize, &OwnStyle)| at != place && plain(&own.name) == words;
-        if self.0.iter().enumerate().any(is_taken) {
+        if self.all.iter().enumerate().any(is_taken) {
             return Err(Stop::Not(format!("There is a style {new} already.")));
         }
-        let old = std::mem::replace(&mut self.0[place].name, new.clone());
+        let old = std::mem::replace(&mut self.all[place].name, new.clone());
         Ok(format!("Style {old} is called {new} now"))
     }
 
     pub fn forget(&mut self, name: &str) -> Result<String, Stop> {
-        let old = self.0.remove(self.place(name)?);
+        let old = self.all.remove(self.place(name)?);
         Ok(format!("Style {} is deleted", old.name))
     }
 
-    pub fn as_text(&self) -> String {
-        text::write(&self.0)
-    }
-
-    /// Instead of those that are there. If anything in the text is broken, those stay.
-    pub fn read(&mut self, text: &str) -> Result<(), String> {
-        self.0 = text::read(text)?;
-        Ok(())
+    /// Another name for a whole set.
+    pub fn rename_set(&mut self, old: &str, new: &str) -> Result<String, Stop> {
+        let new = cleaned(new)?;
+        for own in self.all.iter_mut().filter(|own| own.set == old) {
+            own.set.clone_from(&new);
+        }
+        if self.set == old {
+            self.set.clone_from(&new);
+        }
+        Ok(format!("The set {} is called {new} now", short(old)))
     }
 }
 

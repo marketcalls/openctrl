@@ -115,17 +115,20 @@ impl Room {
         let gap = self.px(gap);
         let (width, height) = size;
         let order = [Side::Right, Side::Below, Side::Above, Side::Left];
-        let center = target.center();
-        let place = |side: Side, shift: f32| {
-            let along = |from: f32, center: f32, size: f32| match shift {
-                0.0 => center - size / 2.0,
-                _ => from,
-            };
+        // In the middle of that side, or else from its beginning or up to its end.
+        let along = |from: f32, to: f32, size: f32, shift: u8| match shift {
+            0 => (from + to - size) / 2.0,
+            1 => from,
+            _ => to - size,
+        };
+        let place = |side: Side, shift: u8| {
+            let across = along(target.x, target.right(), width, shift);
+            let down = along(target.y, target.bottom(), height, shift);
             let (x, y) = match side {
-                Side::Right => (target.right() + gap, along(target.y, center.y, height)),
-                Side::Left => (target.x - gap - width, along(target.y, center.y, height)),
-                Side::Below => (along(target.x, center.x, width), target.bottom() + gap),
-                Side::Above => (along(target.x, center.x, width), target.y - gap - height),
+                Side::Right => (target.right() + gap, down),
+                Side::Left => (target.x - gap - width, down),
+                Side::Below => (across, target.bottom() + gap),
+                Side::Above => (across, target.y - gap - height),
             };
             let area = Area {
                 x,
@@ -137,8 +140,8 @@ impl Room {
         };
         let places = order
             .iter()
-            .flat_map(|side| [0.0, 1.0].map(|shift| place(*side, shift)));
-        let cost = |(at, shift, area): &(Side, f32, Area)| {
+            .flat_map(|side| [0, 1, 2].map(|shift| place(*side, shift)));
+        let cost = |(at, shift, area): &(Side, u8, Area)| {
             let (marks, things) = self.covered(area);
             let over = part_covered(area, target);
             let wish = side.is_some_and(|side| side != *at);
@@ -148,7 +151,7 @@ impl Room {
                 + 40.0 * marks
                 + 10.0 * things
                 + 0.2 * order
-                + 0.1 * shift
+                + 0.1 * f32::from((*shift).min(1))
         };
         let places: Vec<_> = places.collect();
         let best = places

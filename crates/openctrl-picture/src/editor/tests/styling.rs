@@ -43,8 +43,8 @@ fn a_setting_that_a_tool_does_not_have_is_said() {
     refuses(&mut editor, set(Which::Chosen, color(Color::RED)));
     does(&mut editor, set(Which::Chosen, Setting::Start(Tip::Dot)));
     does(&mut editor, put(Tool::Text, At::Free));
-    does(&mut editor, set(Which::All, Setting::Bold(false)));
-    assert!(!mark(&editor, 2).style.bold);
+    does(&mut editor, set(Which::All, Setting::Bold(true)));
+    assert!(mark(&editor, 2).style.bold);
 }
 
 #[test]
@@ -173,11 +173,55 @@ fn styles_come_back_from_their_text() {
     let mut editor = page(1.0);
     does(&mut editor, put(Tool::Steps, named("Save")));
     does(&mut editor, Order::KeepStyle("Mine".into()));
-    let text = editor.own_styles_as_text();
+    let text = crate::write_styles(editor.own_styles());
     let mut other = page(2.0);
-    other.read_own_styles(&text).unwrap();
+    other.know_own_styles(crate::read_styles(&text).unwrap());
     assert_eq!(other.own_styles(), editor.own_styles());
-    let cut = &text[..text.len() / 2];
-    assert!(other.read_own_styles(cut).is_err());
-    assert_eq!(other.own_styles().len(), 1);
+    assert_eq!(other.own_style("my mine style").unwrap().tool, Tool::Steps);
+    assert!(other.own_style("yours").is_none());
+}
+
+#[test]
+fn styles_lie_in_sets() {
+    let mut editor = page(1.0);
+    does(&mut editor, put(Tool::Arrow, named("Save")));
+    does(&mut editor, Order::KeepStyle("One".into()));
+    editor.keep_styles_in(" Work  colors ");
+    does(&mut editor, Order::KeepStyle("Two".into()));
+    let sets = |editor: &Editor| -> Vec<String> {
+        let all = editor.own_styles().iter();
+        all.map(|own| own.set.clone()).collect()
+    };
+    assert_eq!(sets(&editor), [crate::FIRST_SET, "Work colors"]);
+    assert!(matches!(
+        editor.rename_set("Work colors", "..."),
+        Done::Not(_)
+    ));
+    assert!(matches!(
+        editor.rename_set("Work colors", "Office"),
+        Done::Changed(_)
+    ));
+    does(&mut editor, Order::KeepStyle("Three".into()));
+    assert_eq!(sets(&editor), [crate::FIRST_SET, "Office", "Office"]);
+}
+
+#[test]
+fn a_style_of_the_person_goes_to_the_marks_that_are_chosen() {
+    let mut editor = page(1.0);
+    let red_and_wide = vec![color(Color::BLUE), Setting::Width(Amount::To(9.0))];
+    does(
+        &mut editor,
+        put_with(Tool::Arrow, named("Save"), red_and_wide),
+    );
+    does(&mut editor, Order::KeepStyle("Wide".into()));
+    does(&mut editor, put(Tool::Arrow, named("Cancel")));
+    // Whoever looks for it among their styles still has the mark.
+    does(&mut editor, Order::Take(Tool::MyStyles));
+    does(&mut editor, Order::Style(OwnStyle::Use("Wide".into())));
+    assert_eq!(mark(&editor, 2).style.width, 9.0);
+    // Without one it is for the next arrow, whatever was in the hand before.
+    does(&mut editor, Order::Take(Tool::Bubble));
+    does(&mut editor, Order::Take(Tool::MyStyles));
+    does(&mut editor, Order::Style(OwnStyle::Use("Wide".into())));
+    assert_eq!((editor.tool(), editor.style().width), (Tool::Arrow, 9.0));
 }

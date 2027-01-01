@@ -74,6 +74,7 @@ impl Editor {
     /// chooses this one, too.
     pub fn press(&mut self, at: Point, reach: f32, more: bool) {
         self.release();
+        self.end_series();
         if !at.x.is_finite() || !at.y.is_finite() {
             return;
         }

@@ -178,7 +178,8 @@ fn a_mark_is_moved_and_that_is_one_step() {
 fn a_click_chooses_and_changes_nothing() {
     let mut editor = page(1.0);
     for name in ["Save", "Cancel"] {
-        does(&mut editor, put(Tool::Shape, named(name)));
+        let form = vec![Setting::Form(Form::Box)];
+        does(&mut editor, put_with(Tool::Shape, named(name), form));
     }
     let edge = |editor: &Editor, number| {
         let area = bounds(editor, number);

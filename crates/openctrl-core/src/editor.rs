@@ -30,6 +30,8 @@ impl Color {
     pub const BLUE: Color = Color(0x25, 0x63, 0xd9);
     pub const INK: Color = Color(0x1f, 0x11, 0x26);
     pub const WHITE: Color = Color(0xff, 0xff, 0xff);
+    /// Of the marker.
+    pub const YELLOW: Color = Color(0xff, 0xe1, 0x4d);
     /// Those of the design, in the order of its buttons.
     pub const OFFERED: [Color; 6] = [
         Color::RED,

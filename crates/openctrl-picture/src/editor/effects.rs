@@ -1,6 +1,6 @@
 //! What changes the whole picture, such as a border or a shadow. Nothing of it touches the picture itself.
 
-use super::look::changed;
+use super::look::{ALREADY, changed};
 use super::{Editor, Stop};
 use crate::sheet::{
     Background, Border, Caption, Curl, Edges, Filter, Light, Replaced, Slant, Spotlight, Watermark,
@@ -74,9 +74,7 @@ impl Editor {
         let has = whole == self.now.sheet.whole;
         self.now.sheet.whole = whole;
         if has && !settings.is_empty() {
-            return Err(Stop::Not(
-                "It is like that already, or it goes no further.".into(),
-            ));
+            return Err(Stop::Not(ALREADY.into()));
         }
         Ok(effect.name().into())
     }

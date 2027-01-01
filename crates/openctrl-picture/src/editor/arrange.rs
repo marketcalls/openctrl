@@ -234,7 +234,7 @@ impl Editor {
         }
         self.now.last.clone_from(&ids);
         if before == self.now.sheet.marks {
-            return Err(Stop::Not("It goes no further than this.".into()));
+            return Err(Stop::Not(look::NO_FURTHER.into()));
         }
         Ok(self.said(&ids, if factor > 1.0 { "bigger" } else { "smaller" }))
     }

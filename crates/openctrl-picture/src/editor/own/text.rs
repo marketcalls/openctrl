@@ -4,6 +4,7 @@
 //! ```text
 //! openctrl styles 1
 //! style Red and wide
+//! set Work colors
 //! tool Arrow
 //! color e0362c
 //! width 8
@@ -214,6 +215,7 @@ pub fn write(styles: &[OwnStyle]) -> String {
     for own in styles {
         // Writing into a text cannot fail.
         let _ = writeln!(text, "style {}", own.name.write());
+        let _ = writeln!(text, "set {}", own.set.write());
         let _ = writeln!(text, "tool {}", own.tool.write());
         write_style(&mut text, &own.style);
         let _ = writeln!(text, "{LAST}");
@@ -256,6 +258,10 @@ fn read_one<'a>(
 ) -> Result<OwnStyle, String> {
     let cut_off = || format!("The style {name} is not complete.");
     let (at, line) = lines.next().ok_or_else(cut_off)?;
+    let set = line.strip_prefix("set ").and_then(String::read);
+    let wrong = || format!("Line {} of the styles names no set.", at + 1);
+    let set = set.filter(|set| !plain(set).is_empty()).ok_or_else(wrong)?;
+    let (at, line) = lines.next().ok_or_else(cut_off)?;
     let tool: Option<Tool> = line.strip_prefix("tool ").and_then(Value::read);
     let tool = tool.filter(|tool| tool.leaves_a_mark());
     let tool = tool.ok_or_else(|| format!("Line {} of the styles names no tool.", at + 1))?;
@@ -274,7 +280,12 @@ fn read_one<'a>(
         seen.push(field);
     }
     look::limited(&mut style, tool);
-    Ok(OwnStyle { name, tool, style })
+    Ok(OwnStyle {
+        name,
+        set,
+        tool,
+        style,
+    })
 }
 
 #[cfg(test)]
@@ -292,6 +303,7 @@ mod tests {
         };
         let own = |name: &str, tool, style| OwnStyle {
             name: name.into(),
+            set: "Work colors".into(),
             tool,
             style,
         };
@@ -308,6 +320,7 @@ mod tests {
         for tool in Tool::ALL.into_iter().filter(|tool| tool.leaves_a_mark()) {
             let one = vec![OwnStyle {
                 name: "one".into(),
+                set: "My styles".into(),
                 tool,
                 style: Style::of(tool),
             }];
@@ -349,6 +362,8 @@ mod tests {
             ("color e0362c", "colour e0362c"),
             ("tool Arrow", "tool Move"),
             ("tool Arrow", "tool Hammer"),
+            ("set Work colors", "set"),
+            ("set Work colors\n", ""),
             ("style Red and wide", "style ..."),
             ("लाल", "red and WIDE"),
         ] {
