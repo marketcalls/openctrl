@@ -45,12 +45,14 @@ pub fn part(picture: &Pixmap, area: Area, region: Region) -> Option<Pixmap> {
     Some(new)
 }
 
-/// Where it is, if no pixel has to change.
+/// Where it is, if no pixel has to change. What is a hair beside a whole pixel comes from counting back and forth.
 fn unchanged(picture: &Pixmap, area: Area) -> Option<Region> {
-    let whole = area.x.fract() == 0.0 && area.y.fract() == 0.0;
-    let size = (picture.width() as f32, picture.height() as f32);
+    let same = |one: f32, other: f32| (one - other).abs() < 0.01;
+    let whole = same(area.x, area.x.round()) && same(area.y, area.y.round());
+    let (width, height) = (picture.width() as f32, picture.height() as f32);
     let here = Region::new(picture.width(), picture.height());
-    (whole && size == (area.width, area.height)).then(|| here.moved(area.x as i32, area.y as i32))
+    (whole && same(width, area.width) && same(height, area.height))
+        .then(|| here.moved(area.x.round() as i32, area.y.round() as i32))
 }
 
 fn fill_rows(picture: &Pixmap, across: &[Taking], down: &[Taking], new: &mut Pixmap) {

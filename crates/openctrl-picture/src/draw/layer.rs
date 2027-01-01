@@ -1,10 +1,10 @@
 //! The pixels of one mark, and how they get onto the picture.
 
 use super::part::{self, Part};
-use super::{fit, soft};
+use super::{cut, fit, soft};
 use crate::mark::Shadow;
 use openctrl_core::editor::{Area, Color, Direction};
-use tiny_skia::{FillRule, FilterQuality, Paint, Pixmap, PixmapPaint, Transform};
+use tiny_skia::{FilterQuality, Mask, Paint, Pixmap, PixmapPaint, Transform};
 
 /// Whole pixels of the output. The last column and the last row do not belong to it.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -35,6 +35,27 @@ impl Region {
             top: whole((area.y + HAIR).floor()),
             right: whole((area.right() - HAIR).ceil()),
             bottom: whole((area.bottom() - HAIR).ceil()),
+        }
+    }
+
+    /// The same, but without any mercy for what is only a hair over the border.
+    pub fn touched(area: Area) -> Region {
+        let whole = |place: f32| place.clamp(-1e9, 1e9) as i32;
+        Region {
+            left: whole(area.x.floor()),
+            top: whole(area.y.floor()),
+            right: whole(area.right().ceil()),
+            bottom: whole(area.bottom().ceil()),
+        }
+    }
+
+    /// In other units, such as pixels of the picture.
+    pub fn area(&self, scale: f32) -> Area {
+        Area {
+            x: self.left as f32 * scale,
+            y: self.top as f32 * scale,
+            width: self.width() as f32 * scale,
+            height: self.height() as f32 * scale,
         }
     }
 
@@ -111,6 +132,8 @@ pub enum Way {
     Darker,
     /// As light on a wall: light letters on a dark page stay light.
     Lighter,
+    /// Nothing of what was there stays, wherever this has anything.
+    Instead,
 }
 
 /// A part of the picture with its own pixels. Its place is in pixels of the output.
@@ -119,10 +142,31 @@ pub struct Layer {
     pub region: Region,
     pub pixels: Pixmap,
     pub way: Way,
-    /// The first pixel of each row that shows something, and the one after the last. A long thin arrow has nearly nothing in its
-    /// region, and this way nobody has to look at the rest again and again.
-    rows: Vec<(u32, u32)>,
 }
+
+/// The same for keeping: only pixels that show something. A long thin arrow has nearly nothing in its region, and there can be many
+/// of them in a large picture.
+#[derive(Debug)]
+pub struct Kept {
+    pub region: Region,
+    way: Way,
+    /// From above to below.
+    runs: Vec<Run>,
+    data: Vec<u8>,
+}
+
+/// Pixels side by side.
+#[derive(Clone, Copy, Debug)]
+struct Run {
+    y: i32,
+    left: i32,
+    right: i32,
+    /// Where its first byte is.
+    start: usize,
+}
+
+/// A gap of fewer pixels is kept, because every run takes some room, too.
+const GAP: usize = 16;
 
 /// How a shadow lies, in pixels of the output.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -158,10 +202,10 @@ impl Fall {
         }
     }
 
-    /// How far it goes beyond what throws it.
+    /// How far it goes beyond what throws it. Further away it is so faint that it does not pay to look for it.
     pub fn reach(&self) -> i32 {
         let soft = self.sigma * 3.0 + 2.0;
-        (soft + self.x.abs().max(self.y.abs())).ceil() as i32
+        (soft + self.x.abs().max(self.y.abs())).ceil().min(1_500.0) as i32
     }
 }
 
@@ -170,23 +214,10 @@ const SHADOW: f32 = 0.5;
 
 impl Layer {
     pub fn new(region: Region, pixels: Pixmap, way: Way) -> Layer {
-        let rows = pixels
-            .pixels()
-            .chunks_exact(pixels.width().max(1) as usize)
-            .map(|row| {
-                let first = row.iter().position(|pixel| pixel.alpha() > 0);
-                let last = row.iter().rposition(|pixel| pixel.alpha() > 0);
-                match (first, last) {
-                    (Some(first), Some(last)) => (first as u32, last as u32 + 1),
-                    _ => (0, 0),
-                }
-            })
-            .collect();
         Layer {
             region,
             pixels,
             way,
-            rows,
         }
     }
 
@@ -288,30 +319,96 @@ impl Layer {
             return;
         }
         let from = self.pixels.width() as usize * 4;
-        let to = picture.width() as usize * 4;
-        let (theirs, ours) = (self.pixels.data(), picture.data_mut());
+        let count = shared.width() as usize * 4;
+        let left = (shared.left - self.region.left) as usize * 4;
         for y in shared.top..shared.bottom {
-            let row = (y - self.region.top) as usize;
-            let (first, last) = self.rows[row];
-            let left = shared.left.max(self.region.left + first as i32);
-            let right = shared.right.min(self.region.left + last as i32);
-            if left >= right {
-                continue;
+            let source = (y - self.region.top) as usize * from + left;
+            let source = &self.pixels.data()[source..source + count];
+            self.way.put(source, picture, whole, (shared.left, y));
+        }
+    }
+
+    pub fn kept(&self) -> Kept {
+        let (mut runs, mut data) = (Vec::new(), Vec::new());
+        let columns = self.pixels.width().max(1) as usize;
+        let rows = self.pixels.pixels().chunks_exact(columns);
+        for (y, row) in (self.region.top..).zip(rows) {
+            let shows = |from: usize| row[from..].iter().position(|pixel| pixel.alpha() > 0);
+            let mut from = 0;
+            while let Some(free) = shows(from) {
+                let begin = from + free;
+                let mut end = begin + 1;
+                while let Some(gap) = shows(end).filter(|gap| *gap < GAP) {
+                    end += gap + 1;
+                }
+                let start = (y - self.region.top) as usize * columns * 4;
+                runs.push(Run {
+                    y,
+                    left: self.region.left + begin as i32,
+                    right: self.region.left + end as i32,
+                    start: data.len(),
+                });
+                data.extend_from_slice(&self.pixels.data()[start + begin * 4..start + end * 4]);
+                from = end;
             }
-            let count = (right - left) as usize * 4;
-            let source = row * from + (left - self.region.left) as usize * 4;
-            let target = (y - whole.top) as usize * to + (left - whole.left) as usize * 4;
-            let source = &theirs[source..source + count];
-            let target = &mut ours[target..target + count];
-            match self.way {
-                Way::Over => over(target, source),
-                Way::Darker => blend(target, source, |below, above, cover, ground| {
-                    times(above, below) + times(above, 255 - ground) + times(below, 255 - cover)
-                }),
-                Way::Lighter => blend(target, source, |below, above, _, _| {
-                    above + below - times(above, below)
-                }),
+        }
+        Kept {
+            region: self.region,
+            way: self.way,
+            runs,
+            data,
+        }
+    }
+}
+
+impl Kept {
+    /// Like `Layer::onto`.
+    pub fn onto(&self, picture: &mut Pixmap, whole: Region, only: Region) {
+        let shared = self.region.shared(&whole).shared(&only);
+        if shared.is_empty() {
+            return;
+        }
+        let first = self.runs.partition_point(|run| run.y < shared.top);
+        let runs = self.runs[first..].iter();
+        for run in runs.take_while(|run| run.y < shared.bottom) {
+            let (left, right) = (run.left.max(shared.left), run.right.min(shared.right));
+            if left < right {
+                let source = run.start + (left - run.left) as usize * 4;
+                let source = &self.data[source..source + (right - left) as usize * 4];
+                self.way.put(source, picture, whole, (left, run.y));
             }
+        }
+    }
+
+    /// All its pixels again.
+    pub fn layer(&self) -> Option<Layer> {
+        let mut pixels = empty(self.region)?;
+        let plain = Kept {
+            way: Way::Instead,
+            region: self.region,
+            runs: self.runs.clone(),
+            data: self.data.clone(),
+        };
+        plain.onto(&mut pixels, self.region, self.region);
+        Some(Layer::new(self.region, pixels, self.way))
+    }
+}
+
+impl Way {
+    /// Pixels side by side, from this place of the output on. They all have to be in `whole`, which the picture shows.
+    fn put(self, source: &[u8], picture: &mut Pixmap, whole: Region, (left, y): (i32, i32)) {
+        let to = picture.width() as usize * 4;
+        let target = (y - whole.top) as usize * to + (left - whole.left) as usize * 4;
+        let target = &mut picture.data_mut()[target..target + source.len()];
+        match self {
+            Way::Over => over(target, source),
+            Way::Darker => blend(target, source, |below, above, cover, ground| {
+                times(above, below) + times(above, 255 - ground) + times(below, 255 - cover)
+            }),
+            Way::Lighter => blend(target, source, |below, above, _, _| {
+                above + below - times(above, below)
+            }),
+            Way::Instead => instead(target, source),
         }
     }
 }
@@ -368,6 +465,15 @@ fn over(below: &mut [u8], above: &[u8]) {
     }
 }
 
+fn instead(below: &mut [u8], above: &[u8]) {
+    let above = above.as_chunks::<4>().0;
+    for (below, above) in below.as_chunks_mut::<4>().0.iter_mut().zip(above) {
+        if above[3] > 0 {
+            *below = *above;
+        }
+    }
+}
+
 /// `mix` gets one color of both, and then how much each of them covers.
 fn blend(below: &mut [u8], above: &[u8], mix: impl Fn(u16, u16, u16, u16) -> u16) {
     for (below, above) in below
@@ -393,20 +499,35 @@ fn blend(below: &mut [u8], above: &[u8], mix: impl Fn(u16, u16, u16, u16) -> u16
 fn draw(pixels: &mut Pixmap, region: Region, part: &Part, place: Transform) {
     let place = place.post_translate(-region.left as f32, -region.top as f32);
     match part {
-        Part::Fill { path, color, cover } => {
-            let paint = paint(*color, *cover);
-            pixels.fill_path(path, &paint, FillRule::Winding, place, None);
-        }
+        Part::Fill { path, color, cover } => cut::fill(pixels, path, &paint(*color, *cover), place),
         Part::Line {
             path,
             color,
             cover,
             stroke,
-        } => pixels.stroke_path(path, &paint(*color, *cover), stroke, place, None),
+        } => cut::line(pixels, path, &paint(*color, *cover), stroke, place),
         Part::Picture {
             pixels: picture,
             area,
+            inside: None,
         } => draw_picture(pixels, picture, *area, place),
+        Part::Picture {
+            pixels: picture,
+            area,
+            inside: Some(path),
+        } => {
+            let Some(mut cut) = Pixmap::new(pixels.width(), pixels.height()) else {
+                return;
+            };
+            let Some(mut mask) = Mask::new(pixels.width(), pixels.height()) else {
+                return;
+            };
+            draw_picture(&mut cut, picture, *area, place);
+            cut::fill_mask(&mut mask, path, place);
+            cut.apply_mask(&mask);
+            let whole = Region::new(pixels.width(), pixels.height());
+            Layer::new(whole, cut, Way::Over).onto(pixels, whole, whole);
+        }
     }
 }
 

@@ -23,8 +23,12 @@ pub enum Part {
         cover: f32,
         stroke: Stroke,
     },
-    /// Pixels that fill an area.
-    Picture { pixels: Arc<Pixmap>, area: Area },
+    /// Pixels that fill an area. With an outline, only what lies inside of that is shown.
+    Picture {
+        pixels: Arc<Pixmap>,
+        area: Area,
+        inside: Option<Path>,
+    },
 }
 
 impl Part {
@@ -67,7 +71,12 @@ impl Part {
                     stroke.width / 2.0 * corners.max(std::f32::consts::SQRT_2),
                 )
             }
-            Part::Picture { area, .. } => (*area, 0.0),
+            Part::Picture { area, inside, .. } => {
+                let inside = inside
+                    .as_ref()
+                    .and_then(|path| area_of(path).shared_with(area));
+                (inside.unwrap_or(*area), 0.0)
+            }
         };
         Region::around(moved(area.grown(more), place))
     }
@@ -163,4 +172,22 @@ pub fn sound_area(area: Area) -> Option<Area> {
         y: area.bottom(),
     })?;
     Some(Area::between(one, other))
+}
+
+/// How light a color looks, from 0 to 1.
+pub fn light(Color(red, green, blue): Color) -> f32 {
+    (0.299 * f32::from(red) + 0.587 * f32::from(green) + 0.114 * f32::from(blue)) / 255.0
+}
+
+/// From 0, which is the first, to 1, which is the other.
+pub fn mixed(one: Color, other: Color, share: f32) -> Color {
+    let part = |one: u8, other: u8| {
+        let (one, other) = (f32::from(one), f32::from(other));
+        (one + (other - one) * self::share(share)).round() as u8
+    };
+    Color(
+        part(one.0, other.0),
+        part(one.1, other.1),
+        part(one.2, other.2),
+    )
 }

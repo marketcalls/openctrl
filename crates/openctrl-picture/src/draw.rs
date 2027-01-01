@@ -4,30 +4,45 @@
 //! 2. the marks from the back to the front, so an arrow stays red in a gray picture,
 //! 3. what goes around it: watermark, caption, edges, border, page curl, slant, shadow and background.
 
+mod cut;
 mod fit;
-#[allow(dead_code, reason = "the marks use the rest in the next commit")]
+mod ground;
+mod hidden;
 mod layer;
 mod letters;
 #[cfg(test)]
 mod look;
 mod marks;
-#[allow(dead_code, reason = "the marks use the rest in the next commit")]
 mod part;
-#[allow(dead_code, reason = "the marks use the rest in the next commit")]
+#[cfg(test)]
+mod samples;
 mod soft;
+mod stack;
+#[cfg(test)]
+mod tests;
+mod trace;
 mod under;
 mod whole;
 
 use crate::sheet::Sheet;
+use ground::Ground;
 use layer::Region;
-use openctrl_core::editor::{Area, Point};
+use marks::Paper;
+use openctrl_core::editor::{Area, Color, Point, Symbol};
+use stack::Stack;
+use std::collections::HashMap;
+use std::sync::Arc;
 use tiny_skia::Pixmap;
 
 pub use letters::Letters;
 
-/// Draws one picture again and again while it is changed, and keeps what did not change.
+/// Draws one picture again and again while it is changed, and keeps what did not change. It remembers one size, so whoever needs
+/// another one beside it, such as the file beside the screen, makes a second painter with the same letters.
 pub struct Painter {
     letters: Letters,
+    own: HashMap<String, Arc<Pixmap>>,
+    ground: Option<Ground>,
+    stack: Option<Stack>,
 }
 
 /// How big the finished picture is, and where the sheet lies in it. Both in pixels of the picture.
@@ -41,16 +56,58 @@ pub struct Layout {
 
 impl Painter {
     pub fn new(letters: Letters) -> Painter {
-        Painter { letters }
+        Painter {
+            letters,
+            own: HashMap::new(),
+            ground: None,
+            stack: None,
+        }
     }
 
-    /// The finished picture, `zoom` times as big. 1 is the size of the file.
+    /// The finished picture, `zoom` times as big. 1 is the size of the file. A zoom that no computer has the memory for becomes
+    /// smaller, so the size of the result counts.
     pub fn draw(&mut self, sheet: &Sheet, zoom: f32) -> Pixmap {
-        let mut picture = under::ground(sheet, zoom);
-        for mark in &sheet.marks {
-            marks::draw(&mut picture, mark, sheet, zoom, &self.letters);
-        }
+        let zoom = stack::sound_zoom(sheet.ground.width(), sheet.ground.height(), zoom);
+        let kept = self.ground.take().and_then(|mut ground| {
+            let changed = ground.follow(sheet, zoom, &self.letters)?;
+            Some((ground, changed))
+        });
+        let anew = kept.is_none();
+        let (ground, changed) = kept.unwrap_or_else(|| {
+            let ground = Ground::new(sheet, zoom, &self.letters);
+            (ground, Region::default())
+        });
+        let limit = Region::new(ground.picture.width(), ground.picture.height());
+        let paper = Paper {
+            zoom,
+            scale: part::sound_scale(sheet.scale),
+            letters: &self.letters,
+            own: &self.own,
+            limit,
+        };
+        let stack = match self.stack.take().filter(|stack| stack.fits(&paper)) {
+            Some(mut stack) => {
+                let changed = if anew { limit } else { changed };
+                stack.follow(sheet, &paper, &ground, changed);
+                stack
+            }
+            None => Stack::new(sheet, &paper, &ground),
+        };
+        let picture = stack.picture().clone();
+        self.ground = Some(ground);
+        self.stack = Some(stack);
         whole::dress(picture, sheet, zoom, &self.letters)
+    }
+
+    /// The picture for a symbol of the person, which a mark calls by this name.
+    pub fn keep_symbol(&mut self, name: &str, picture: Arc<Pixmap>) {
+        self.own.insert(name.to_owned(), picture);
+        self.stack = None;
+    }
+
+    /// A symbol for a button, `size` pixels wide and high.
+    pub fn icon(symbol: &Symbol, size: u32, color: Color) -> Pixmap {
+        marks::icon(symbol, size, color)
     }
 
     pub fn layout(&self, sheet: &Sheet) -> Layout {

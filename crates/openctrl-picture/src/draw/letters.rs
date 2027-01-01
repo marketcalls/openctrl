@@ -12,8 +12,9 @@ pub mod test_font;
 mod tests;
 
 use crate::draw::layer::{Fall, Layer, Region};
+use crate::draw::marks;
 use crate::draw::part::{self, Part};
-use crate::mark::Style;
+use crate::mark::{Mark, Style};
 use cosmic_text::FontSystem;
 use fonts::Fonts;
 use lines::Wish;
@@ -65,6 +66,12 @@ impl Letters {
         (words.width * scale, words.height * scale)
     }
 
+    /// Where a mark is, in pixels of the picture: without its edge and its shadow, and before it is turned. It is turned around the
+    /// middle of this area. A bubble counts with the size that it needs for its words. `scale` belongs to the sheet.
+    pub fn area_of(&self, mark: &Mark, scale: f32) -> Option<Area> {
+        marks::area(mark, scale, self)
+    }
+
     /// The names of all fonts for a list, in the order of the alphabet.
     pub fn names(&self) -> Vec<String> {
         self.fonts().names()
@@ -107,6 +114,16 @@ impl Letters {
 }
 
 impl Words {
+    /// Where there really is something, without the free room of the lines.
+    pub fn ink(&self) -> Option<Area> {
+        let paths = [&self.outline, &self.bolder].into_iter().flatten();
+        let signs = self.colored.iter().map(|sign| sign.area);
+        paths
+            .map(part::area_of)
+            .chain(signs)
+            .reduce(|all, one| all.with(&one))
+    }
+
     /// What has to be drawn for them, with the edge below. `place` takes points to where the other parts of a mark are, and `scale`
     /// is the size of a point there.
     pub fn parts(&self, style: &Style, place: Transform, scale: f32) -> Vec<Part> {
@@ -134,6 +151,7 @@ impl Words {
         parts.extend(self.colored.iter().map(|sign| Part::Picture {
             pixels: sign.pixels.clone(),
             area: part::moved(sign.area, place),
+            inside: None,
         }));
         parts
     }
