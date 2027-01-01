@@ -283,20 +283,28 @@ impl Shared {
 
     /// It goes on without this one, and the person is told, but only once.
     pub fn lose(&self, source: Source, why: String) {
-        let mut now = self.lock();
-        let with = &mut now.state.with;
+        let is_new = self.set_there(source, false);
+        if is_new {
+            self.note(source, why);
+        }
+    }
+
+    /// One that was lost is there again.
+    pub fn find(&self, source: Source) {
+        self.set_there(source, true);
+    }
+
+    /// Whether the sign said something else before. Without the screen nothing is recorded, so nobody says that it is there.
+    fn set_there(&self, source: Source, is_there: bool) -> bool {
+        let with = &mut self.lock().state.with;
         let was_there = match source {
-            Source::Screen => return,
+            Source::Screen => return false,
             Source::Voice => &mut with.my_voice,
             Source::Computer => &mut with.computer,
             Source::Camera => &mut with.camera,
             Source::Pointer => &mut with.pointer,
         };
-        let is_new = std::mem::take(was_there);
-        drop(now);
-        if is_new {
-            self.note(source, why);
-        }
+        std::mem::replace(was_there, is_there) != is_there
     }
 
     pub fn note(&self, about: Source, words: String) {

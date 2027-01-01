@@ -17,8 +17,13 @@ use std::time::{Duration, Instant};
 const PATIENCE: Duration = Duration::from_secs(4);
 /// A microphone that works gives something all the time, also when nobody speaks.
 const SILENT: Duration = Duration::from_secs(3);
-/// How often it is opened again, one after the other, because it changed or stopped. A headset changes when it begins to play.
+/// How often it is opened again, one after the other, because it changed or stopped. A headset changes when it begins to play. After
+/// that the person is told, and it is still looked for until the recording ends, but less often.
 const TRIES: u32 = 5;
+const AGAIN: Duration = Duration::from_millis(500);
+const LATER: Duration = Duration::from_secs(3);
+/// Only after so long the person hears that it is back. One that comes and goes would say so again and again.
+const STAYS: Duration = Duration::from_secs(2);
 /// After so long without a change these are forgotten.
 const SETTLED: Duration = Duration::from_secs(10);
 /// So many pieces wait at most, which is several seconds. Each is some hundredths of a second long.
@@ -29,25 +34,38 @@ const TICK: Duration = Duration::from_millis(100);
 /// and both get all of it.
 ///
 /// It is the same microphone that openctrl hears its orders with: the one that the person chose, and otherwise that of the system,
-/// but not a headset whose music would get worse. So whoever could say "record with my voice" is heard in the video too.
+/// but not a headset whose music would get worse. So whoever could say "record with my voice" is heard in the video too. If it is pulled
+/// out, the same rule finds the next one.
 pub(super) fn open(microphone: Option<&str>, pieces: &Pieces) -> Result<Opened, Trouble> {
     if microphone::permission() != Permission::Allowed {
         return Err(Trouble::NotAllowed(Source::Voice));
     }
-    microphone::prepare();
-    let all = microphone::list()?;
-    let chosen = microphone::choose(&all, microphone);
-    let chosen = chosen.ok_or(Trouble::Missing(Source::Voice))?;
-    let id = chosen.microphone.id.clone();
+    let wanted = microphone.map(str::to_owned);
     let open = move |tell: SyncSender<Came>| {
         microphone::prepare();
+        let all = microphone::list()?;
+        let chosen = microphone::choose(&all, wanted.as_deref());
+        let chosen = chosen.ok_or(microphone::Trouble::Gone)?.microphone;
         let trouble = tell.clone();
         // Both are called by a thread of the system that must not wait. If nobody takes the sound for seconds, it is lost.
         let sound = move |samples, at| drop(tell.try_send(Came::Sound(samples, at)));
         let interrupted = move |heard| drop(trouble.try_send(Came::Other(heard)));
-        microphone::listen(&id, sound, interrupted)
+        let (stream, rate) = microphone::listen(&chosen.id, sound, interrupted)?;
+        Ok(Open {
+            stream,
+            rate,
+            name: chosen.name.clone(),
+        })
     };
     record(open, pieces, PATIENCE)
+}
+
+/// A microphone that is on until `stream` is dropped.
+struct Open<S> {
+    stream: S,
+    rate: u32,
+    /// As the system calls it.
+    name: String,
 }
 
 /// What comes from the thread of the system.
@@ -66,9 +84,9 @@ impl Drop for Running {
     }
 }
 
-/// `open` turns the microphone on until what it gives back is dropped. This waits for the first sound.
+/// This waits for the first sound.
 fn record<S>(
-    open: impl Fn(SyncSender<Came>) -> Result<(S, u32), microphone::Trouble> + Send + 'static,
+    open: impl Fn(SyncSender<Came>) -> Result<Open<S>, microphone::Trouble> + Send + 'static,
     pieces: &Pieces,
     patience: Duration,
 ) -> Result<Opened, Trouble> {
@@ -81,6 +99,8 @@ fn record<S>(
         began: Some(tell),
         changed: Instant::now(),
         tries: 0,
+        name: None,
+        is_lost: false,
     };
     let thread = thread::Builder::new().name("recording voice".into());
     let thread = thread.spawn(move || listener.run(open));
@@ -102,16 +122,20 @@ struct Listener {
     /// When it was opened the last time, and how often shortly after each other.
     changed: Instant,
     tries: u32,
+    /// Of the microphone that hears the person, as far as they know.
+    name: Option<String>,
+    /// They were told that nobody hears them.
+    is_lost: bool,
 }
 
 impl Listener {
-    fn run<S>(mut self, open: impl Fn(SyncSender<Came>) -> Result<(S, u32), microphone::Trouble>) {
+    fn run<S>(mut self, open: impl Fn(SyncSender<Came>) -> Result<Open<S>, microphone::Trouble>) {
         loop {
             let (tell, came) = sync_channel(WAITING);
             let why = match open(tell) {
-                Ok((stream, rate)) => {
-                    let why = self.listen(&came, rate);
-                    drop(stream);
+                Ok(on) => {
+                    let why = self.listen(&came, on.rate, &on.name);
+                    drop(on.stream);
                     why
                 }
                 Err(why) => Some(why),
@@ -123,22 +147,54 @@ impl Listener {
                 self.tries = 0;
             }
             (self.changed, self.tries) = (Instant::now(), self.tries + 1);
-            // Without a reason it only works differently from now on, and is opened again.
+            // Without a reason it only works differently from now on, and is opened again at once.
+            let wait = match (&why, self.tries) {
+                (_, TRIES..) => LATER,
+                (Some(_), _) => AGAIN,
+                (None, _) => Duration::ZERO,
+            };
+            let is_enough = self.tries >= TRIES;
             let why = why.or_else(|| {
-                let is_enough = self.tries >= TRIES;
                 is_enough.then(|| microphone::Trouble::Broken("it changes all the time".into()))
             });
             if let Some(why) = why {
-                self.lost(why);
+                // Whoever waits for the first sound decides what comes of it.
+                if let Some(began) = self.began.take() {
+                    let _ = began.send(Err(why)); // they may have given up
+                    return;
+                }
+                if is_enough {
+                    self.lost(&why);
+                }
+            }
+            if self.is_over_after(wait) {
                 return;
             }
         }
     }
 
+    /// Waits so long, or until the recording is over.
+    fn is_over_after(&self, wait: Duration) -> bool {
+        let until = Instant::now() + wait;
+        loop {
+            let left = until.saturating_duration_since(Instant::now());
+            if self.end.load(Ordering::Relaxed) || left.is_zero() {
+                return self.end.load(Ordering::Relaxed);
+            }
+            thread::sleep(left.min(TICK));
+        }
+    }
+
     /// Until it changes, which has no reason, or until it does not go on.
-    fn listen(&mut self, came: &Receiver<Came>, rate: u32) -> Option<microphone::Trouble> {
+    fn listen(
+        &mut self,
+        came: &Receiver<Came>,
+        rate: u32,
+        name: &str,
+    ) -> Option<microphone::Trouble> {
         let mut steady = Steady::new(rate, 1);
-        let mut last = Instant::now();
+        let since = Instant::now();
+        let mut last = since;
         let why = loop {
             if self.end.load(Ordering::Relaxed) {
                 break None;
@@ -147,11 +203,14 @@ impl Listener {
                 Ok(Came::Sound(samples, at)) => {
                     last = Instant::now();
                     self.hear(&mut steady, &samples, at);
+                    if !self.is_lost || since.elapsed() > STAYS {
+                        self.hears(name);
+                    }
                 }
                 Ok(Came::Other(Heard::Ended(why))) => break Some(why),
                 Ok(Came::Other(_)) => break None,
                 Err(RecvTimeoutError::Timeout) if last.elapsed() < SILENT => {}
-                // It is opened again, and if that does not help, it is lost after some tries.
+                // It is opened again, and if that does not help, the person is told after some tries.
                 Err(_) => break None,
             }
         };
@@ -178,15 +237,28 @@ impl Listener {
         }
     }
 
-    fn lost(&mut self, why: microphone::Trouble) {
-        match self.began.take() {
-            Some(began) => {
-                let _ = began.send(Err(why)); // as above
-            }
-            None => {
-                let words = format!("Your voice is not recorded any more: {why}");
-                self.pieces.give(Piece::Lost(Source::Voice, words));
-            }
+    /// The person hears of it if it is another microphone than before, or if there was none.
+    fn hears(&mut self, name: &str) {
+        let is_other = self.name.as_deref().is_some_and(|it| it != name);
+        if std::mem::take(&mut self.is_lost) {
+            let words = format!("Your voice is recorded again, by \u{201c}{name}\u{201d}");
+            self.pieces.give(Piece::Back(Source::Voice, words));
+        } else if is_other {
+            let words = format!("Your voice is recorded by \u{201c}{name}\u{201d} now");
+            self.pieces.give(Piece::Note(Source::Voice, words));
+        }
+        if self.name.as_deref() != Some(name) {
+            self.name = Some(name.into());
+        }
+    }
+
+    /// Only once, until it is back.
+    fn lost(&mut self, why: &microphone::Trouble) {
+        if !std::mem::replace(&mut self.is_lost, true) {
+            let words = format!(
+                "Your voice is not recorded any more: {why}. openctrl goes on looking for a microphone"
+            );
+            self.pieces.give(Piece::Lost(Source::Voice, words));
         }
     }
 }
@@ -201,9 +273,15 @@ mod tests {
 
     /// A made-up microphone. It says what it gets to say each time it is opened, and the last one goes on until it is turned off.
     struct Made {
-        opened: Arc<Mutex<Vec<SyncSender<Came>>>>,
+        opened: Arc<Mutex<Vec<On>>>,
+        /// It cannot be opened so often from now on.
+        fails: Arc<Mutex<u32>>,
+        name: Arc<Mutex<&'static str>>,
         pieces: Pieces,
     }
+
+    /// To say something as this microphone, and when it was opened.
+    type On = (SyncSender<Came>, Instant);
 
     /// Longer than any computer needs, and the tests end as soon as it happens.
     const LONG: Duration = Duration::from_secs(30);
@@ -212,24 +290,36 @@ mod tests {
         fn new() -> Made {
             Made {
                 opened: Arc::default(),
+                fails: Arc::default(),
+                name: Arc::new(Mutex::new("Desk")),
                 pieces: Pieces::new(Clock::start()),
             }
         }
 
         /// Gives its first sound at once.
         fn open(&self, rate: u32) -> Result<Opened, Trouble> {
-            let opened = self.opened.clone();
+            let (opened, fails) = (self.opened.clone(), self.fails.clone());
+            let name = self.name.clone();
             let open = move |tell: SyncSender<Came>| {
+                let mut fails = fails.lock().unwrap();
+                if *fails > 0 {
+                    *fails -= 1;
+                    return Err(microphone::Trouble::Gone);
+                }
                 let _ = tell.try_send(sound(0.5));
-                opened.lock().unwrap().push(tell.clone());
-                Ok((tell, rate))
+                opened.lock().unwrap().push((tell.clone(), Instant::now()));
+                Ok(Open {
+                    stream: tell,
+                    rate,
+                    name: (*name.lock().unwrap()).into(),
+                })
             };
             record(open, &self.pieces, LONG)
         }
 
         fn say(&self, came: Came) {
             let opened = self.opened.lock().unwrap();
-            let _ = opened.last().unwrap().try_send(came);
+            let _ = opened.last().unwrap().0.try_send(came);
         }
 
         fn wait_for(&self, times: usize) {
@@ -276,25 +366,66 @@ mod tests {
         }
     }
 
+    /// A headset answers only after a moment when it is turned on again, and one failure is no reason to lose half an hour of talking.
     #[test]
-    fn a_microphone_that_disappears_is_said_in_words() {
+    fn a_microphone_that_cannot_be_opened_at_once_is_tried_again() {
         let made = Made::new();
         let _voice = made.open(RATE).unwrap();
         made.next();
+        *made.fails.lock().unwrap() = 1;
+        made.say(Came::Other(Heard::Changed));
+        made.wait_for(2);
+        assert!(matches!(made.next(), Piece::Voice(_)), "it goes on");
+        // Then somebody pulls it out, and the person hears who records them now.
+        *made.name.lock().unwrap() = "Camera";
+        made.say(Came::Other(Heard::Ended(microphone::Trouble::Gone)));
+        made.wait_for(3);
+        assert!(matches!(made.next(), Piece::Voice(_)));
+        let Piece::Note(Source::Voice, words) = made.next() else {
+            panic!("nobody said it");
+        };
+        assert!(words.contains("Camera"), "{words}");
+    }
+
+    /// Somebody plugs it in again a little later.
+    #[test]
+    fn a_microphone_that_disappears_is_said_in_words_and_looked_for() {
+        let made = Made::new();
+        let _voice = made.open(RATE).unwrap();
+        made.next();
+        *made.fails.lock().unwrap() = TRIES + 1;
         made.say(Came::Other(Heard::Ended(microphone::Trouble::Gone)));
         let Piece::Lost(Source::Voice, why) = made.next() else {
             panic!("nobody said it");
         };
         assert!(why.contains("not connected"), "{why}");
+        made.wait_for(2);
+        let since = made.opened.lock().unwrap()[1].1;
+        loop {
+            match made.pieces.next(TICK) {
+                Some(Piece::Back(Source::Voice, words)) => break println!("{words}"),
+                Some(Piece::Voice(_)) | None => made.say(sound(0.5)),
+                Some(_) => panic!("it was said before"),
+            }
+            thread::sleep(Duration::from_millis(10));
+            assert!(since.elapsed() < LONG, "nobody said that it is back");
+        }
+        assert!(since.elapsed() >= STAYS, "it could go again at once");
     }
 
     #[test]
     fn one_that_cannot_be_opened_or_stays_silent_begins_nothing() {
         let pieces = Pieces::new(Clock::start());
-        let refused = |_| Err::<((), u32), _>(microphone::Trouble::NotAllowed);
+        let refused = |_| Err::<Open<()>, _>(microphone::Trouble::NotAllowed);
         let why = record(refused, &pieces, LONG).err();
         assert_eq!(why, Some(Trouble::NotAllowed(Source::Voice)));
-        let silent = |tell: SyncSender<Came>| Ok((tell, RATE));
+        let silent = |tell: SyncSender<Came>| {
+            Ok(Open {
+                stream: tell,
+                rate: RATE,
+                name: "Desk".into(),
+            })
+        };
         let why = record(silent, &pieces, Duration::from_millis(50)).err();
         assert_eq!(why, Some(Trouble::Failed(NO_SOUND.into())));
         assert!(pieces.next(Duration::ZERO).is_none());

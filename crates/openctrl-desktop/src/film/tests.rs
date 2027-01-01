@@ -464,7 +464,7 @@ fn what_is_not_allowed_is_left_out_and_told() {
 }
 
 #[test]
-fn a_lost_microphone_is_told_and_a_closed_window_ends_it() {
+fn a_lost_microphone_is_told_and_can_come_back_and_a_closed_window_ends_it() {
     let (folder, sources) = (Folder::new(), MadeUp::default());
     let recorder = start(&wanted(What::Front, ALL), &sources, &folder);
     if !records_for(&recorder, 300) {
@@ -477,9 +477,12 @@ fn a_lost_microphone_is_told_and_a_closed_window_ends_it() {
     assert_eq!(state.phase, Phase::Records);
     assert_eq!(state.notes[0].words, "It was unplugged");
     assert!(!state.with.my_voice && state.with.computer);
+    sources.give(Piece::Back(Source::Voice, "It is there again".into()));
+    let state = wait_for(&recorder, |it| it.notes.len() > 1);
+    assert!(state.with.my_voice, "the sign says it, too");
     sources.give(Piece::Gone);
     let state = wait_for(&recorder, |it| !it.is_running());
-    assert_eq!(state.notes.len(), 1);
+    assert_eq!(state.notes.len(), 2);
     let (recording, end) = kept(recorder.wait());
     assert_eq!(end, End::Gone);
     assert!(recording.recorded.length >= Millis(300));

@@ -32,6 +32,8 @@ pub(super) enum Piece {
     /// This one does not go on, and why, in words for the person. Without the screen the recording ends, and without anything else it
     /// goes on.
     Lost(Source, String),
+    /// One that was lost is there again. In words for the person.
+    Back(Source, String),
 }
 
 /// A picture of the screen.
