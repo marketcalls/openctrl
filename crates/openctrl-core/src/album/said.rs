@@ -325,20 +325,20 @@ fn open(words: &[Word]) -> Option<Find> {
     let rest = match &all[..] {
         ["open", "up", ..] => &words[2..],
         ["open", ..] => &words[1..],
+        ["cut" | "trim" | "edit", ..] => return opens_to_change(words),
         // "The second one" alone chooses it.
         _ if numbers(&all).is_some() => words,
         _ => return None,
     };
     match which(rest)? {
-        (Which::Found(_), _) => {
+        (Which::Found(search), is_certain) => {
             let phrase = Phrase::read(rest, false)?;
-            let is_certain = phrase.is_certain();
             // All of them are in the folder, and that is what "open my pictures" opens.
             if phrase.is_bare() {
                 return None;
             }
             let does = match phrase.is_one {
-                true => Does::Open(Which::Found(phrase.search)),
+                true => Does::Open(Which::Found(search)),
                 false => Does::Show(phrase.search),
             };
             Some(Find {
@@ -349,6 +349,26 @@ fn open(words: &[Word]) -> Option<Find> {
         (Which::Shown, _) => None,
         (which, _) => here(Does::Open(which)),
     }
+}
+
+/// "Cut my last video" and "edit my last picture" need the window for that first. Only if they say which one: in "cut the video from 12
+/// to 18 seconds" it is the one that is open.
+fn opens_to_change(words: &[Word]) -> Option<Find> {
+    let cuts = words.first()?.plain != "edit";
+    let phrase = Phrase::read(&words[1..], false)?;
+    let is_stretch = phrase.search.app.as_ref().is_some_and(|app| {
+        let mut app = app.split_whitespace();
+        app.any(|word| ["to", "until", "till"].contains(&word))
+    });
+    let can_be_cut = phrase.search.kind == Some(Kind::Video);
+    if !phrase.is_one || phrase.is_bare() || is_stretch || cuts && !can_be_cut {
+        return None;
+    }
+    let (which, is_certain) = which(&words[1..])?;
+    Some(Find {
+        does: Does::Open(which),
+        only_here: !is_certain,
+    })
 }
 
 fn show(words: &[Word]) -> Option<Find> {
@@ -1043,6 +1063,54 @@ mod tests {
             ("सिर्फ वीडियो दिखाओ", Does::Narrow(of(Kind::Video))),
         ] {
             assert_eq!(does(said), meant, "{said}");
+        }
+    }
+
+    /// "The last one" is one, so nobody is asked which one they mean. To cut a video is to open the window for it.
+    #[test]
+    fn the_last_one_opens_at_once() {
+        let last = |kind| {
+            Does::Open(Which::Found(Search {
+                most: Some(1),
+                ..of(kind)
+            }))
+        };
+        for (said, kind) in [
+            ("open my last video", Kind::Video),
+            ("open the latest recording", Kind::Video),
+            ("open my last picture", Kind::Picture),
+            ("edit my last picture", Kind::Picture),
+            ("cut my last video", Kind::Video),
+            ("Please edit the last recording.", Kind::Video),
+            ("trim my latest video", Kind::Video),
+            ("मेरा आखिरी वीडियो खोलो", Kind::Video),
+            ("கடைசி வீடியோவை திற", Kind::Video),
+        ] {
+            let find = read(said).unwrap_or_else(|| panic!("{said}"));
+            assert_eq!(find.does, last(kind), "{said}");
+            assert!(!find.only_here, "{said}");
+        }
+        let of_yesterday = Search {
+            when: Some(When {
+                stretch: Stretch::Days { ago: 1, count: 1 },
+                since: false,
+            }),
+            words: vec!["browser".into()],
+            ..of(Kind::Video)
+        };
+        let meant = Does::Open(Which::Found(of_yesterday));
+        assert_eq!(does("cut the video with the browser from yesterday"), meant);
+        for said in [
+            "cut it",
+            "cut this video",
+            "cut my last picture",
+            "cut the video from 12 to 18 seconds",
+            "cut the last ten seconds",
+            "trim the start of the video",
+            "cut my videos",
+            "edit the document",
+        ] {
+            assert_eq!(read(said), None, "{said}");
         }
     }
 
