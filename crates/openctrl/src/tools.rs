@@ -108,7 +108,7 @@ impl RealTools {
 }
 
 impl Tools for RealTools {
-    fn watch(&self, signal: &Signal) -> Result<Box<dyn Any>, Problem> {
+    fn watch(&self, signal: &Signal) -> Result<Box<dyn Any + Send>, Problem> {
         let watch = StopWatch::for_task(signal.clone()).map_err(|_| no_stop(None, None))?;
         match watch.prove(PROOF) {
             StopProof::Works => Ok(Box::new(watch)),

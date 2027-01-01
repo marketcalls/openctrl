@@ -1,9 +1,10 @@
 //! Lets coding agents work through openctrl. Their helper calls here, once for every tool that the agent uses. The agent thinks,
 //! openctrl judges and acts, and the person sees it in the bar.
 
-use super::{LastCall, Now, Task, Unseen, Visits, Worker, lock};
+use super::{AGENT_THINKS, LastCall, Now, Task, Unseen, Visits, Worker, lock};
 use crate::ending::Problem;
 use crate::face::{Face, face};
+use crate::pictures::idle::Idle;
 use crate::services::LastAgent;
 use openctrl_core::Scene;
 use openctrl_core::agent::{Call, Reply, SHOW, SPEAKS, Wants};
@@ -16,6 +17,7 @@ use openctrl_core::touch::Typed;
 use openctrl_desktop::link::{Line, Listener};
 use openctrl_ui::Show;
 use serde_json::Value;
+use std::any::Any;
 use std::collections::{HashMap, HashSet};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::sync::{Arc, Mutex, TryLockError};
@@ -65,6 +67,9 @@ pub struct Agents {
     /// By all of them together, for the same reason.
     done: Mutex<Done>,
     last: LastAgent,
+    /// Notes what the hands of the person do between two calls. Whoever clicks somewhere while the agent thinks would otherwise get its
+    /// next text there.
+    between: Idle<Box<dyn Any + Send>>,
     show: Box<dyn Fn() + Send + Sync>,
     longest: Duration,
     forgotten: Duration,
@@ -127,6 +132,7 @@ impl Agents {
             stopped: Mutex::default(),
             done: Mutex::default(),
             last,
+            between: Idle::new(AGENT_THINKS),
             show,
             longest: LONGEST,
             forgotten: FORGOTTEN,
@@ -176,6 +182,7 @@ impl Agents {
         let call = read(call).ok_or(OLD)?;
         let times_off = self.last.times_off(); // first, or nobody would notice a change in between
         if !self.worker.tools.agents() {
+            self.between.let_go();
             return Err(SWITCHED_OFF.into());
         }
         if lock(&self.unseen).is_some() {
@@ -242,10 +249,11 @@ impl Agents {
         };
         let did = face.progress().finished() > 0;
         self.end(number, scene, process, &guest, did);
-        match is_off {
-            true => Err(SWITCHED_OFF.into()),
-            false => reply,
+        if is_off {
+            self.between.let_go();
+            return Err(SWITCHED_OFF.into());
         }
+        reply
     }
 
     fn guest(&self, process: u32, name: String) -> Arc<Mutex<Guest>> {
@@ -358,6 +366,9 @@ impl Agents {
             task.agents.insert(process, call);
         } else {
             task.agents.remove(&process);
+            if task.agents.is_empty() {
+                self.between.let_go();
+            }
         }
         if task.number == number {
             task.now = Now::Finished;
@@ -375,7 +386,7 @@ impl Agents {
     ) -> Result<(Heard, Scene), Refused> {
         let tools = &self.worker.tools;
         // Before the question, because it also tells who answers it.
-        let _watch = tools.watch(signal)?;
+        let watch = tools.watch(signal)?;
         self.ask_whether(guest, app.as_ref(), face, signal)?;
         let mut desktop = tools.desktop()?;
         let rules = Rules {
@@ -399,6 +410,7 @@ impl Agents {
             Work::Steps(steps) => hands.work(&mut guest.visit, steps),
             Work::Ask(question, choices) => hands.ask(&mut guest.visit, question, choices),
         };
+        self.between.keep(watch);
         let name = &guest.name;
         let text = match face.progress().finished() {
             0 if looks && !heard.failed => format!("{name} looked at your screen"),
@@ -915,6 +927,33 @@ mod tests {
         );
         assert_eq!(desk.pressed(), 0);
         assert!(desk.scenes.try_recv().is_err() && desk.visits.try_recv().is_err());
+    }
+
+    /// Whoever clicks into the document while the agent thinks would otherwise get its next text there.
+    #[test]
+    fn what_the_hands_do_is_noted_until_the_next_call() {
+        let watches = |desk: &Desk| Arc::strong_count(&desk.tools.0.watching) - 1;
+        let mut desk = Desk::without_questions();
+        desk.does(Wants::See { picture: false });
+        for _ in 0..3 {
+            desk.does(steps([press()]));
+            assert_eq!(watches(&desk), 1, "never two for longer than a moment");
+        }
+        *desk.tools.0.no_agents.lock().unwrap() = true;
+        assert!(desk.call(steps([press()])).join().unwrap().failed);
+        assert_eq!(watches(&desk), 0);
+    }
+
+    #[test]
+    fn nobody_watches_an_agent_that_does_not_call_again() {
+        let mut desk = Desk::made(|agents| agents.between = Idle::new(Duration::from_millis(50)));
+        *desk.tools.0.no_questions.lock().unwrap() = true;
+        desk.does(Wants::See { picture: false });
+        let end = Instant::now() + Duration::from_secs(60);
+        while Arc::strong_count(&desk.tools.0.watching) > 1 {
+            assert!(Instant::now() < end);
+            thread::sleep(Duration::from_millis(5));
+        }
     }
 
     #[test]

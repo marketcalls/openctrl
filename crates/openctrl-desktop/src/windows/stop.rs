@@ -158,7 +158,7 @@ fn watch(seen: Sender<()>, started: &Sender<Option<u32>>, task: Option<Signal>) 
         seen,
         since: Instant::now(),
         escape: task.map(EscapeTwice::new),
-        presses: is_task.then_some(Watching),
+        presses: is_task.then(Watching::begin),
         hands: is_task.then(person::Watching::begin),
         held: Held::default(),
     }));

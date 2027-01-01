@@ -249,12 +249,12 @@ A task that can go on keeps everything it knows in `Report::rest`. "Go on" or th
 15. **After it:** `settle` for at most 4 seconds, a new look, and a comparison. The AI hears `done.`,
     `done, but nothing changed on the screen.` or what is different.
 
-**If the person goes to another window,** `find` or `act` ends with `Trouble::LostFocus`, and nothing was done. Then `task/back.rs`
-waits until their hands rest: 1 second without a movement, a click or a key, and nothing held down. After 5 seconds it takes the
-first half second without a key or a click. Then it puts the window back in front with a `FocusWindow` that the rules judge as well,
-and the step begins anew. If there is no such moment for another 5 seconds, it leaves the window to them, and the AI decides. The same
-happens if a look shows that they went away while the AI was thinking, or right after a step. `Trouble::Held` means that they hold down
-a key or a button that an input would get mixed up with. Then it only waits until they let go.
+**If the person goes to another window,** `find` or `act` ends with `Trouble::LostFocus`, and nothing was done. Then
+`task/back.rs` waits until their hands rest: 1 second without a movement, a click or a key, and nothing held down. After 5 seconds
+it takes the first half second without a key or a click. Then it puts the window back in front with a `FocusWindow` that the rules
+judge as well, and the step begins anew. If there is no such moment for another 5 seconds, it leaves the window to them, and the
+AI decides. The same happens if a look shows that they went away while the AI was thinking, or right after a step. `Trouble::Held`
+means that they hold down a key or a button that an input would get mixed up with. Then it only waits until they let go.
 
 It has to be them, because a question that comes up by itself has to be read. So two things have to be true:
 
@@ -525,6 +525,9 @@ that it cannot approve itself. One call takes at most 52 seconds, a question in 
   every call hears that openctrl is still starting. Otherwise it would end because nobody looks, and that is the same as a stop.
 - **The microphone** goes on for that one question if the person wants no others, because nobody has opened the bar for it
   (`Overlay::listens_for_going_on`).
+- **What the person does between two calls** counts in the next one: the watch of a call (`Tools::watch`) stays for 2 minutes
+  (`Agents::between`, `AGENT_THINKS`), or until the next call has its own. Without that, the next text would go to where they have
+  just clicked.
 - **Switching agents off** ends a running call like a Stop, but it is none: `while_it_is_wanted` tells them apart.
 
 ## Finding a control again
@@ -610,11 +613,11 @@ input it is asked again.
 `stop()` is final. A new task gets a new signal. The mouse and all keys but Esc change nothing about a task.
 
 The `stop` thread only notes what the hands of the person do (`person.rs` in `openctrl-desktop`): the last movement, the last key,
-the last switch to another window, and the last click with the window that it reached at that moment. Which key it was is not kept.
-Everything counts that openctrl did not make itself, so also a program that controls the computer from afar. That is why a question of
-openctrl asks `press::last_press` instead, which trusts no program. Two parts use these notes: what brings the window back, see
-[One step](#one-step-from-the-reply-to-the-input), and the inputs that a movement could spoil, in
-`openctrl-desktop/src/hands.rs`:
+the last switch to another window, and the last click with the window that it reached at that moment. Which key it was is not
+kept. Several may watch at the same time, and the notes go when the last one ends. Everything counts that openctrl did not make
+itself, so also a program that controls the computer from afar. That is why a question of openctrl asks `press::last_press`
+instead, which trusts no program. Two parts use these notes: what brings the window back, see [One
+step](#one-step-from-the-reply-to-the-input), and the inputs that a movement could spoil, in `openctrl-desktop/src/hands.rs`:
 
 | Input | On a Mac | On Windows |
 |---|---|---|

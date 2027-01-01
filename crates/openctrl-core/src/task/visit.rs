@@ -309,7 +309,7 @@ mod tests {
     use crate::address::Address;
     use crate::safety::{ForAgent, Rules};
     use crate::scene::Scene;
-    use crate::screen::{ControlId, Role, Trouble};
+    use crate::screen::{ControlId, Role, Trouble, WindowId};
     use crate::task::fake::*;
     use crate::task::stage::{Stage, stage};
     use std::time::SystemTime;
@@ -462,6 +462,28 @@ mod tests {
             assert_eq!(typed == ["Fill Name in First"], is_done, "{typed:?}");
             assert_eq!(agent.screen.contains("not done yet"), !is_done);
         }
+    }
+
+    /// An agent thinks for a while between two calls, and the person goes on with their own work. Somebody still notes that, or the next
+    /// text would go to where they have just clicked.
+    #[test]
+    fn what_the_person_did_between_two_calls_counts_in_the_next_one() {
+        let letter = || pane(5, "Letters", "To Kim", vec![field("Name", "Kim")]);
+        let mut panes = page();
+        panes.insert(0, letter());
+        let mut agent = Agent::new(panes);
+        let types = |agent: &Agent| vec![Action::Type(agent.number("Name"), "hall".into())];
+        agent.stage.world.borrow_mut().person_clicks(WindowId(2));
+        let heard = agent.asks(types(&agent));
+        assert!(heard.failed && !heard.over);
+        let told = "The person clicked or typed in this window themselves";
+        assert!(agent.screen.contains(told), "{}", agent.screen);
+        assert_eq!(agent.stage.inputs(), [""; 0]);
+
+        agent.stage.world.borrow_mut().person_goes_to(letter());
+        assert!(!agent.asks(types(&agent)).failed, "{}", agent.screen);
+        let sent = agent.stage.inputs();
+        assert_eq!(sent, ["Focus a window in To Kim", "Type Name in First"]);
     }
 
     fn limit(end: Duration, question: u64) -> Option<Limit> {

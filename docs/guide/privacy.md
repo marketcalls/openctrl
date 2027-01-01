@@ -269,6 +269,10 @@ openctrl. Then
 
 More about it: [MCP](mcp.md).
 
+While a task runs, and for up to 2 minutes after each call of an agent, openctrl notes when your hands last moved the mouse, clicked
+or pressed a key, and into which window you clicked, so that it does not get in your way. It never notes which key it was. All of it
+is only in memory, and no agent hears more than that you were in its window.
+
 ## Updates and downloads
 
 | What | Where it goes | When |

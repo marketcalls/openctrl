@@ -444,7 +444,7 @@ impl<T: Tools> Tools for Measured<T> {
         self.tools.last_press()
     }
 
-    fn watch(&self, signal: &Signal) -> Result<Box<dyn Any>, Problem> {
+    fn watch(&self, signal: &Signal) -> Result<Box<dyn Any + Send>, Problem> {
         self.tools.watch(signal)
     }
 

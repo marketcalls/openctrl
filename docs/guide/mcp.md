@@ -355,7 +355,8 @@ With each of these, the agent hears the reason. All texts are in [Tools](../refe
 | Say or type "stop" up to 2 minutes after its last call | The same: "Stopped. claude-code does nothing more until you allow it". This is the way while the agent thinks. Esc is a key for your own apps then, and openctrl does not take notice of it |
 | Say or type "wait" | openctrl pauses, and the bar says "Your turn". "Go on" or "Resume" goes on. The time of the call goes on running, so the agent may have to send the rest again |
 | Move the mouse | Nothing. openctrl goes on working |
-| Click into another window, or type there | openctrl does not go on there. Once your hands rest, it brings its own window back and does the step in that. If you go on writing for longer than 10 seconds, the agent hears that and decides. Between two calls nobody watches what you do. Then the agent hears "Something else came to the front." and has to bring the window back itself |
+| Click into another window, or type there | openctrl does not go on there. Once your hands rest, it brings its own window back and does the step in that. If you go on writing for longer than 10 seconds, the agent hears that and decides. The same if you do it between two calls, up to 2 minutes after the last one. Later the agent hears "Something else came to the front." and has to bring the window back itself |
+| Click or type in the window that it works in, also up to 2 minutes after its last call | Nothing is written or sent there before the agent has looked at it again. It hears that you were there |
 | Switch off "MCP server for coding agents" | A call that runs ends as well, and every later one is refused. A step that has begun can still come to its end |
 | Stop the agent itself | openctrl notices it and stops as well |
 

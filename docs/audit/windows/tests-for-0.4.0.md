@@ -92,6 +92,9 @@ The window for this is being built. Begin once "record this window" opens it.
 - [ ] With "Ask before paying, deleting and sending" off, an agent works in an app, and openctrl asks nothing.
 - [ ] "Stop" stops the agent at once. Afterwards it goes on only when you allow it.
 - [ ] A password manager, a page of a bank and a terminal stay closed to it.
+- [ ] Let an agent write a long text into a document, part by part. While it thinks between two calls, click into the middle of the text.
+      The next part does not land there: the agent looks first. Then click into another window while it thinks. The document comes back
+      by itself, and nothing lands in your window.
 
 ## Part 5: long texts, and your hands beside openctrl
 

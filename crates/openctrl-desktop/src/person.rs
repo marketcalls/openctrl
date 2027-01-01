@@ -3,6 +3,7 @@
 //! The watcher of the stop keys tells this. Which key it was is neither passed on nor kept. Whoever wants to know that a person
 //! has answered a question asks `press` instead, which trusts no program.
 
+use crate::press::Watchers;
 use openctrl_core::hands::PersonDid;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
@@ -37,7 +38,7 @@ const WINDOWS: usize = 32;
 
 #[derive(Default)]
 struct Noted {
-    is_watched: bool,
+    watching: Watchers,
     did: PersonDid,
     /// The last click into each window.
     clicks: Vec<(Instant, u64)>,
@@ -51,7 +52,7 @@ fn noted() -> MutexGuard<'static, Noted> {
     NOTED.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// What they did last. Known only while a task runs, so without one nobody is waited for. Whether they hold something down has to
+/// What they did last. Known only while a task runs and between two calls of a coding agent, so otherwise nobody is waited for. Whether they hold something down has to
 /// be asked from the system.
 pub(crate) fn did() -> PersonDid {
     #[cfg(test)]
@@ -78,7 +79,7 @@ pub(crate) fn is_watched() -> bool {
     if tests::is_pretended() {
         return true;
     }
-    noted().is_watched
+    noted().watching.is_there()
 }
 
 /// Whether the hand has gone from one of these places to the other, and does not only tremble.
@@ -125,7 +126,7 @@ pub(crate) struct Watching(());
 
 impl Watching {
     pub(crate) fn begin() -> Watching {
-        noted().is_watched = true;
+        noted().watching.one_more();
         Watching(())
     }
 
@@ -137,7 +138,10 @@ impl Watching {
 impl Drop for Watching {
     /// What they do from now on, nobody would know.
     fn drop(&mut self) {
-        *noted() = Noted::default();
+        let mut noted = noted();
+        if noted.watching.one_less() {
+            *noted = Noted::default();
+        }
     }
 }
 
@@ -266,7 +270,11 @@ pub(crate) mod tests {
         assert!(last_click_into(|it| it == 7).is_some());
         assert_eq!(last_click_into(|it| it == 8), None);
         assert!(did().clicked.is_some() && did().moved.is_some());
+        // Between two calls of a coding agent, the watch of the last one stays until the next one has its own.
+        let next = Watching::begin();
         drop(watching);
+        assert!(is_watched() && did().clicked.is_some());
+        drop(next);
         assert_eq!(did(), PersonDid::default());
         assert_eq!(last_click_into(|_| true), None);
         assert!(!is_watched());

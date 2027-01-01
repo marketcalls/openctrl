@@ -62,7 +62,7 @@ pub type Service = Arc<dyn Ai + Send + Sync>;
 /// What a task needs. It is asked for again for every task, so that a changed setting counts at once.
 pub trait Tools: Send + Sync + 'static {
     /// Stops the task on the stop keys, until it is dropped. Without this proof that Stop works, no task starts.
-    fn watch(&self, signal: &Signal) -> Result<Box<dyn Any>, Problem>;
+    fn watch(&self, signal: &Signal) -> Result<Box<dyn Any + Send>, Problem>;
     /// Nothing if the person has not chosen one.
     fn ai(&self) -> Result<Option<Service>, Problem>;
     /// Opens the line to the AI without its key, and returns at once.
@@ -1351,7 +1351,7 @@ pub mod tests {
             can.then(|| Box::new(Clip(self.clone())) as Box<dyn Hears>)
         }
 
-        fn watch(&self, _: &Signal) -> Result<Box<dyn Any>, Problem> {
+        fn watch(&self, _: &Signal) -> Result<Box<dyn Any + Send>, Problem> {
             if *self.0.cannot_stop.lock().unwrap() {
                 return Err(problem("The stop keys do not work", "", None));
             }

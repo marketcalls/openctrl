@@ -539,10 +539,15 @@ impl World {
             ..Look::default()
         };
         if self.without_ai {
-            self.meant = self.newest.window.as_ref().map(|w| w.id);
-            self.meant_at = Some(Instant::now());
+            self.means_the_newest_look();
         }
         self.newest.clone()
+    }
+
+    /// Whoever gives the steps knows nothing that came after it.
+    pub fn means_the_newest_look(&mut self) {
+        self.meant = self.newest.window.as_ref().map(|w| w.id);
+        self.meant_at = Some(Instant::now());
     }
 
     fn lost(&self) -> Trouble {

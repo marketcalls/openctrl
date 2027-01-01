@@ -268,7 +268,7 @@ fn watch(
     let asked = task.clone();
     let kinds = kinds.iter().fold(0, |all, kind| all | (1 << kind.0));
     let watcher = Watcher {
-        presses: task.is_some().then_some(Watching),
+        presses: task.is_some().then(Watching::begin),
         hands: task.is_some().then(person::Watching::begin),
         marker,
         seen,
