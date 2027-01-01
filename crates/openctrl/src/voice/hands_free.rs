@@ -142,7 +142,7 @@ fn attend<B: Body>(
                 Vec::new()
             }
             Some(Event::Ended(trouble)) => {
-                now.is_unplugged(show);
+                now.ends_unplugged(show);
                 return reason(no_sound(&trouble));
             }
             None => {
@@ -491,7 +491,7 @@ impl Now {
     }
 
     /// The microphone is gone. What they had said for the bar until then is not lost.
-    fn is_unplugged(self, show: &mut dyn FnMut(Moment)) {
+    fn ends_unplugged(self, show: &mut dyn FnMut(Moment)) {
         if let Now::Sentence(sentence) = self
             && sentence.is_for_the_bar()
             && !sentence.now.words.is_empty()
@@ -1074,14 +1074,14 @@ mod tests {
     /// Most people say its name, and wait for a moment.
     #[test]
     fn what_follows_the_name_is_for_openctrl_too() {
-        let meant = "openctrl was meant".to_string();
+        let meant = "openctrl was meant";
         for has_name in [false, true] {
             let (commands, told) = after_the_name(10, has_name);
             assert_eq!(commands, ["open the calculator"]);
-            assert_eq!(told, [meant.clone(), meant.clone()], "both are cut out");
+            assert_eq!(told, [meant, meant], "both are cut out");
             let (commands, told) = after_the_name(100, has_name);
             assert!(commands.is_empty(), "by then they explain something");
-            assert_eq!(told, [meant.clone()]);
+            assert_eq!(told, [meant]);
         }
     }
 

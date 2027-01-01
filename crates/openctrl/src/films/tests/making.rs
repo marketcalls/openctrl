@@ -463,7 +463,7 @@ fn a_file_for_an_app_knows_that_the_video_was_changed() {
     assert!(saved.is_outdated());
     change(&studio, &id, |changes| *changes = before);
     assert!(!saved.is_outdated(), "they took the change back");
-    studio.store.delete(&[id.clone()]).unwrap();
+    studio.store.delete(&[id]).unwrap();
     assert!(saved.is_outdated(), "it is not there any more");
 }
 
