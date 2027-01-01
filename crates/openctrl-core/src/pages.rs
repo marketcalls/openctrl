@@ -187,7 +187,10 @@ fn every_order_of_the_owner_has_the_tests_that_it_names() {
         assert!(!tests.is_empty(), "no test holds this: {row:?}");
         for test in tests {
             let signs: Vec<_> = code.iter().flat_map(|it| signs_above(it, test)).collect();
-            let runs = |signs: &String| signs.contains("#[test]") && !signs.contains("#[ignore");
+            // The second one is for a window.
+            let is_test =
+                |signs: &str| signs.contains("#[test]") || signs.contains("#[gpui::test]");
+            let runs = |signs: &String| is_test(signs) && !signs.contains("#[ignore");
             assert!(signs.iter().any(runs), "{test} is gone or switched off");
             named += 1;
         }
