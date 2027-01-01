@@ -11,12 +11,12 @@ mod habits;
 mod input;
 mod keys;
 mod kind;
-mod monitors;
+pub(crate) mod monitors;
 mod names;
 mod notice;
 mod pages;
 mod pixels;
-mod points;
+pub(crate) mod points;
 mod same;
 mod sheet;
 

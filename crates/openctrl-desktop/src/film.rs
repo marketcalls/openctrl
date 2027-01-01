@@ -42,7 +42,8 @@ mod tests;
 mod there;
 mod trouble;
 mod voice;
-#[cfg(target_os = "windows")]
+// What only computes there is tested on every system.
+#[cfg(any(test, target_os = "windows"))]
 mod windows;
 mod worker;
 
