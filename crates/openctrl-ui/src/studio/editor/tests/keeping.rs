@@ -161,6 +161,69 @@ fn a_picture_that_cannot_be_kept_stays_until_it_can(cx: &mut TestAppContext) {
     assert_eq!(left(&story).len(), 2, "this one and the one before");
 }
 
+/// It is opened again before that. Nothing was changed then, and still the library does not have it.
+#[gpui::test]
+fn what_could_not_be_kept_stays_so_when_it_is_opened_again(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.hears("hide the price", cx);
+    story.pictures().is_full.store(true, Ordering::Relaxed);
+    story.hears("close it", cx);
+    let id = story.pictures().cards.lock().unwrap()[0].id.clone();
+    story.opens(&id, cx);
+    assert_eq!(story.marks(cx), ["Hide Black out"]);
+    story.pictures().is_full.store(false, Ordering::Relaxed);
+    story.did();
+    story.closes_window(cx);
+    let did = left(&story);
+    assert_eq!(did, [format!("leave {id} with 1 marks")]);
+    story.opens(&id, cx);
+    assert_eq!(story.marks(cx), ["Hide Black out"]);
+}
+
+/// Somebody closes it and opens it again at once, while the disk is still at work, and then that fails.
+#[gpui::test]
+fn a_picture_on_its_way_to_the_library_opens_as_it_was_left(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.hears("hide the price", cx);
+    let id = story.pictures().cards.lock().unwrap()[0].id.clone();
+    story.pictures().is_full.store(true, Ordering::Relaxed);
+    story.desk.studio.update(cx, |studio, cx| {
+        let (desk, sheet) = studio.on_desk(cx).unwrap();
+        studio.window_closed(&desk, sheet, cx);
+        studio.opens_kept(id.clone(), cx);
+    });
+    cx.run_until_parked();
+    assert!(
+        story
+            .desk
+            .studio
+            .read_with(cx, |studio, cx| studio.on_desk(cx))
+            .is_some_and(|(_, sheet)| sheet.marks.len() == 1)
+    );
+}
+
+/// "Undo" came while the state before was on its way to the library. Then that one is the older one.
+#[gpui::test]
+fn the_library_ends_with_what_was_there_last(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.hears("hide the price", cx);
+    waits(PAUSE * 3, cx);
+    let hidden = story.sheet(cx);
+    let id = story.pictures().cards.lock().unwrap()[0].id.clone();
+    story.desk.studio.update(cx, |studio, cx| {
+        let (desk, _) = studio.on_desk(cx).unwrap();
+        let without = Sheet {
+            marks: Vec::new(),
+            ..hidden.clone()
+        };
+        studio.leaves(&desk, without, cx).detach();
+        studio.leaves(&desk, hidden, cx).detach();
+    });
+    cx.run_until_parked();
+    let last = story.pictures().open(&id).unwrap();
+    assert_eq!(last.marks.len(), 1);
+}
+
 /// The first step fails already, so there is no place for it yet.
 #[gpui::test]
 fn a_new_picture_opens_also_if_it_cannot_be_kept(cx: &mut TestAppContext) {

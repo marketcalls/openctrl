@@ -5,7 +5,7 @@ use super::Studio;
 use super::keep::OnDesk;
 use super::known::Known;
 use crate::photo::{Another, Answer, Brought, Host, KeptStyle, LastPicture, OwnPicture};
-use crate::studio::{Finished, Pictures, SaveAs, Told};
+use crate::studio::{AsLeft, Finished, Pictures, SaveAs, Told};
 use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use gpui::{AppContext, Context, Task};
@@ -258,7 +258,7 @@ impl Studio {
                 Ok(told) => {
                     let _ = answer.send(Ok(()));
                     if desk.is_file() {
-                        desk.is_saved(sheet);
+                        desk.is_like(sheet);
                     } else {
                         this.leaves(&desk, sheet, cx).detach();
                     }
@@ -300,15 +300,15 @@ impl Studio {
 
     /// Another picture of the library for the one on the desk. Without a number it is the newest of the others.
     fn brings(
-        &self,
+        &mut self,
         desk: &Rc<OnDesk>,
         number: Option<usize>,
         answer: Brought,
         cx: &mut Context<Self>,
     ) {
         let open = desk.id();
-        let find = move |pictures: &dyn Pictures| {
-            let all = pictures.search(&Search::default())?;
+        let find = move |library: &AsLeft| {
+            let all = library.pictures.search(&Search::default())?;
             let mut all = all.into_iter();
             let card = match number {
                 Some(number) => number.checked_sub(1).and_then(|place| all.nth(place)),
@@ -320,10 +320,10 @@ impl Studio {
             if card.kind != Kind::Picture {
                 return Err(ONLY_PICTURES.into());
             }
-            let Finished { picture, scale, .. } = pictures.finished(&card.id)?;
+            let Finished { picture, scale, .. } = library.finished(&card.id)?;
             Ok((Arc::unwrap_or_clone(picture), scale))
         };
-        let found = self.ask(find, cx);
+        let found = self.ask_as_left(find, cx);
         cx.background_spawn(async move {
             let _ = answer.send(found.await); // or the window is closed
         })

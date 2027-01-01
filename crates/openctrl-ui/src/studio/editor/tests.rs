@@ -15,6 +15,7 @@ use std::time::Duration;
 
 mod keeping;
 mod languages;
+mod library;
 mod saying;
 mod using;
 
@@ -40,6 +41,14 @@ impl Story {
     fn takes(&self, more: &str, cx: &mut TestAppContext) {
         self.desk.says("take a picture of this window", cx);
         self.desk.engine_shows(picture(more), cx);
+    }
+
+    /// From the library.
+    fn opens(&self, id: &Id, cx: &mut TestAppContext) {
+        self.desk
+            .studio
+            .update(cx, |studio, cx| studio.opens_kept(id.clone(), cx));
+        cx.run_until_parked();
     }
 
     /// By voice. Returns what the person hears or reads of it, which is often nothing.

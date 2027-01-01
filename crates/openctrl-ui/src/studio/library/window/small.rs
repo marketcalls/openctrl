@@ -20,6 +20,8 @@ pub struct SmallPictures {
     /// The ones that are needed first at the front.
     wanted: Vec<Id>,
     loads: bool,
+    /// How often something may have changed.
+    changes: u64,
 }
 
 struct Small {
@@ -58,6 +60,7 @@ impl SmallPictures {
     }
 
     pub fn may_have_changed(&mut self) {
+        self.changes += 1;
         for small in self.there.values_mut() {
             small.is_old = true;
         }
@@ -69,11 +72,12 @@ impl SmallPictures {
         missing.take(AT_ONCE).cloned().collect()
     }
 
-    fn put(&mut self, id: Id, loaded: Loaded, cx: &mut App) {
+    /// `changes` is how many there were when somebody began to load it. Another one may have come in the meantime.
+    fn put(&mut self, id: Id, loaded: Loaded, changes: u64, cx: &mut App) {
         let small = Small {
             picture: loaded.picture.map(Arc::new),
             has_no_file: loaded.has_no_file,
-            is_old: false,
+            is_old: changes != self.changes,
         };
         let before = self.there.insert(id, small);
         drop_it(before, cx);
@@ -131,6 +135,7 @@ impl LibraryWindow {
             return;
         }
         self.small.loads = true;
+        let changes = self.small.changes;
         let ids = next.clone();
         let loaded = in_background(
             &self.pictures,
@@ -159,7 +164,7 @@ impl LibraryWindow {
             let _ = this.update(cx, |this, cx| {
                 this.small.loads = false;
                 for (id, loaded) in next.into_iter().zip(loaded) {
-                    this.small.put(id, loaded, cx);
+                    this.small.put(id, loaded, changes, cx);
                 }
                 this.small.make_room(cx);
                 this.load_small(cx);
@@ -167,5 +172,31 @@ impl LibraryWindow {
             });
         })
         .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Somebody hid something while it came from the disk, so it shows what is hidden by now.
+    #[gpui::test]
+    fn one_that_changed_on_its_way_is_loaded_again(cx: &mut gpui::TestAppContext) {
+        let id = Id::read("20270101-104207").unwrap();
+        let nothing = || Loaded {
+            picture: None,
+            has_no_file: false,
+        };
+        let mut small = SmallPictures {
+            wanted: vec![id.clone()],
+            ..SmallPictures::default()
+        };
+        let begins = small.changes;
+        small.may_have_changed();
+        cx.update(|cx| small.put(id.clone(), nothing(), begins, cx));
+        assert_eq!(small.next(), std::slice::from_ref(&id));
+        let begins = small.changes;
+        cx.update(|cx| small.put(id, nothing(), begins, cx));
+        assert!(small.next().is_empty());
     }
 }

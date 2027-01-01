@@ -61,6 +61,8 @@ pub struct FakePictures {
     pub did: Mutex<Vec<String>>,
     /// Whatever can go wrong goes wrong, and this is why.
     pub fails: Mutex<Option<String>>,
+    /// It can be read, but nothing more can be kept.
+    pub is_full: AtomicBool,
     /// There is a mistake in openctrl.
     pub has_a_fault: AtomicBool,
     pub shown: Mutex<Shown>,
@@ -100,6 +102,7 @@ impl Default for FakePictures {
             deleted: Mutex::default(),
             did: Mutex::default(),
             fails: Mutex::default(),
+            is_full: AtomicBool::default(),
             has_a_fault: AtomicBool::default(),
             shown: Mutex::new(shown),
             styles: Mutex::default(),
@@ -210,6 +213,9 @@ impl Pictures for FakePictures {
 
     fn leave(&self, id: &Id, left: &Left) -> Result<(), String> {
         self.does(format!("leave {id} with {} marks", left.sheet.marks.len()))?;
+        if self.is_full.load(Ordering::Relaxed) {
+            return Err("The disk is full. Make some room.".into());
+        }
         let mut sheets = self.sheets.lock().unwrap();
         sheets.retain(|(it, _)| it != id);
         sheets.push((id.clone(), left.sheet.clone()));

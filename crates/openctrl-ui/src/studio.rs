@@ -23,6 +23,7 @@
 //! Pictures need memory only while somebody looks at them. So a part calls [`Studio::window_left`] when its window is gone.
 
 mod area;
+mod as_left;
 mod editor;
 mod library;
 mod pictures;
@@ -36,6 +37,7 @@ pub use pictures::{Card, Counts, Finished, Left, Pictures, SaveAs, Told};
 use crate::engine::{Engine, Show};
 use crate::home::Preferences;
 use crate::{own, panel, place};
+use as_left::AsLeft;
 use futures::FutureExt;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures::future::Shared;

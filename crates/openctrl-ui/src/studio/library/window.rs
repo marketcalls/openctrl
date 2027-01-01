@@ -190,6 +190,7 @@ impl LibraryWindow {
     /// Something in the library has changed.
     pub(super) fn looks_again(&mut self, can_undo: bool, cx: &mut Context<Self>) {
         self.can_undo = can_undo;
+        self.small.may_have_changed();
         self.look(true, cx);
         cx.notify();
     }

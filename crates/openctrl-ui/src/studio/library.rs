@@ -164,6 +164,7 @@ impl Studio {
 impl Studio {
     /// Opens it, or brings it to the front.
     fn shows(&mut self, show: Show, cx: &mut Context<Self>) {
+        self.keeps(cx).detach(); // what is done in the editor right now can be seen here, too
         let is_there = self.library.window.is_some_and(|open| {
             open.update(cx, |library, window, cx| library.shows(&show, window, cx))
                 .is_ok()
@@ -248,12 +249,16 @@ impl Studio {
     }
 
     /// Something has changed, or a file may be gone.
-    fn library_looks_again(&mut self, cx: &mut Context<Self>) {
-        if self.library.window.is_none() {
-            return self.window_left(cx);
-        }
+    pub(super) fn library_looks_again(&mut self, cx: &mut Context<Self>) {
         let can_undo = !self.library.steps.is_empty();
         self.in_library(cx, |library, _, cx| library.looks_again(can_undo, cx));
+    }
+
+    /// What somebody does with a picture can come without any window, and may have needed the fonts.
+    fn library_rests(&mut self, cx: &mut Context<Self>) {
+        if self.library.window.is_none() {
+            self.window_left(cx);
+        }
     }
 
     /// What was done with the mouse or the keyboard.
@@ -359,7 +364,7 @@ impl Studio {
             let _ = this.update(cx, |this, cx| match found {
                 Ok(cards) if cards.is_empty() => {
                     this.says(format!("I found nothing for “{}”", search.in_words()));
-                    this.library_looks_again(cx);
+                    this.library_rests(cx);
                 }
                 // "My last two pictures" says exactly which ones.
                 Ok(cards) if cards.len() == 1 || search.most.is_some() && act.takes_several() => {

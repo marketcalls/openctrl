@@ -1,7 +1,7 @@
 //! What can be done with pictures without opening them, and how it is taken back.
 
 use super::Looking;
-use crate::studio::{Card, Finished, Part, Pictures, SaveAs, Studio, Told};
+use crate::studio::{AsLeft, Card, Finished, Part, Pictures, SaveAs, Studio, Told};
 use gpui::Context;
 use openctrl_core::album::Id;
 use openctrl_core::editor::Use;
@@ -65,7 +65,7 @@ impl Act {
 /// Something that can be taken back.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Step {
-    Deleted,
+    Deleted(Vec<Id>),
     /// Only those that did not have them before.
     Added(Vec<(Vec<Id>, String)>),
     TakenOff(Vec<(Vec<Id>, String)>),
@@ -75,7 +75,7 @@ impl Step {
     /// They had that word already, or never had it.
     fn is_nothing(&self) -> bool {
         match self {
-            Step::Deleted => false,
+            Step::Deleted(_) => false,
             Step::Added(words) | Step::TakenOff(words) => words.is_empty(),
         }
     }
@@ -108,25 +108,29 @@ impl Studio {
             Act::Insert => self.inserts(act, first, cx),
             Act::CopyWords => self.library_tells(
                 act,
-                move |pictures| match pictures.words(&first)?.as_str() {
+                move |library| match library.words(&first)?.as_str() {
                     "" => Ok(NO_WORDS.into()),
-                    words => pictures.copy_words(words),
+                    words => library.pictures.copy_words(words),
                 },
                 cx,
             ),
             Act::Copy => self.library_tells(
                 act,
-                move |pictures| pictures.copy(&pictures.finished(&first)?),
+                move |library| library.pictures.copy(&library.finished(&first)?),
                 cx,
             ),
-            Act::ShowFile => {
-                self.library_tells(act, move |pictures| pictures.show_in_folder(&first), cx)
-            }
+            Act::ShowFile => self.library_tells(
+                act,
+                move |library| library.pictures.show_in_folder(&first),
+                cx,
+            ),
             Act::Save(how) => self.library_tells(
                 act,
-                move |pictures| {
+                move |library| {
                     each(&ids, |id| {
-                        pictures.save(Some(id), &pictures.finished(id)?, &how)
+                        library
+                            .pictures
+                            .save(Some(id), &library.finished(id)?, &how)
                     })
                 },
                 cx,
@@ -136,25 +140,28 @@ impl Studio {
                 let signal = self.library.prints.signal.clone();
                 self.library_tells(
                     act,
-                    move |pictures| {
-                        each(&ids, |id| pictures.print(&pictures.finished(id)?, &signal))
+                    move |library| {
+                        each(&ids, |id| {
+                            library.pictures.print(&library.finished(id)?, &signal)
+                        })
                     },
                     cx,
                 );
             }
             Act::Add(words) => {
                 let step = Step::Added(changed(&cards, &words, false));
-                let work = move |pictures: &dyn Pictures| pictures.add_words(&ids, &words);
+                let work = move |library: &AsLeft| library.pictures.add_words(&ids, &words);
                 self.changes(act, step, work, cx);
             }
             Act::TakeOff(words) => {
                 let step = Step::TakenOff(changed(&cards, &words, true));
-                let work = move |pictures: &dyn Pictures| pictures.take_words_off(&ids, &words);
+                let work = move |library: &AsLeft| library.pictures.take_words_off(&ids, &words);
                 self.changes(act, step, work, cx);
             }
             Act::Delete => {
-                let work = move |pictures: &dyn Pictures| pictures.delete(&ids);
-                self.changes(act, Step::Deleted, work, cx);
+                let gone = ids.clone();
+                let work = move |library: &AsLeft| library.pictures.delete(&gone);
+                self.changes(act, Step::Deleted(ids), work, cx);
             }
         }
     }
@@ -163,10 +170,10 @@ impl Studio {
     fn library_tells(
         &mut self,
         act: Act,
-        work: impl FnOnce(&dyn Pictures) -> Told + Send + 'static,
+        work: impl FnOnce(&AsLeft) -> Told + Send + 'static,
         cx: &mut Context<Self>,
     ) {
-        let told = self.ask(work, cx);
+        let told = self.ask_as_left(work, cx);
         cx.spawn(async move |this, cx| {
             let told = told.await;
             let _ = this.update(cx, |this, cx| {
@@ -180,6 +187,7 @@ impl Studio {
                     Err(why) => this.regrets(act.failed(), why, cx),
                 }
                 this.library_looks_again(cx);
+                this.library_rests(cx);
             });
         })
         .detach();
@@ -190,22 +198,26 @@ impl Studio {
         &mut self,
         act: Act,
         step: Step,
-        work: impl FnOnce(&dyn Pictures) -> Told + Send + 'static,
+        work: impl FnOnce(&AsLeft) -> Told + Send + 'static,
         cx: &mut Context<Self>,
     ) {
-        let told = self.ask(work, cx);
+        let told = self.ask_as_left(work, cx);
         cx.spawn(async move |this, cx| {
             let told = told.await;
             let _ = this.update(cx, |this, cx| {
                 match told {
                     Ok(told) if step.is_nothing() => this.says(told),
                     Ok(told) => {
+                        if let Step::Deleted(ids) = &step {
+                            this.editor_lets_go_of(ids, cx);
+                        }
                         this.library.steps.push(step);
                         this.offers(told, UNDO, Part::Library);
                     }
                     Err(why) => this.regrets(act.failed(), why, cx),
                 }
-                this.library_looks_again(cx);
+                this.pictures_have_changed(None, cx);
+                this.library_rests(cx);
             });
         })
         .detach();
@@ -228,7 +240,10 @@ impl Studio {
                         this.regrets("I could not take it back", why, cx);
                     }
                 }
-                this.library_looks_again(cx);
+                this.pictures_have_changed(None, cx);
+                // What could not be kept of a deleted one finds its place again.
+                this.keeps(cx).detach();
+                this.library_rests(cx);
             });
         })
         .detach();
@@ -236,13 +251,16 @@ impl Studio {
     }
 
     fn inserts(&mut self, act: Act, id: Id, cx: &mut Context<Self>) {
-        let finished = self.ask(move |pictures| pictures.finished(&id), cx);
+        let finished = self.ask_as_left(move |library| library.finished(&id), cx);
         cx.spawn(async move |this, cx| {
             let finished: Result<Finished, String> = finished.await;
-            let _ = this.update(cx, |this, cx| match finished {
-                // The engine says what came of it.
-                Ok(finished) => this.engine.insert(&finished, this.show()),
-                Err(why) => this.regrets(act.failed(), why, cx),
+            let _ = this.update(cx, |this, cx| {
+                match finished {
+                    // The engine says what came of it.
+                    Ok(finished) => this.engine.insert(&finished, this.show()),
+                    Err(why) => this.regrets(act.failed(), why, cx),
+                }
+                this.library_rests(cx);
             });
         })
         .detach();
@@ -264,7 +282,7 @@ fn each(ids: &[Id], mut work: impl FnMut(&Id) -> Told) -> Told {
 fn takes_back(pictures: &dyn Pictures, step: &Step) -> Told {
     let mut told = Ok(String::from("Taken back"));
     match step {
-        Step::Deleted => told = pictures.bring_back(),
+        Step::Deleted(_) => told = pictures.bring_back(),
         Step::Added(words) => {
             for (ids, word) in words {
                 pictures.take_words_off(ids, std::slice::from_ref(word))?;

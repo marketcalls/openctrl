@@ -3,7 +3,8 @@
 //! - A new picture goes into the library before anybody changes it, and then again and again while the person works: after a pause,
 //!   or after [`AT_THE_LATEST`] if there is none.
 //! - Everything of that runs one after the other, so an older state never replaces a newer one.
-//! - What could not be kept stays in memory, and is tried once more as soon as something else could be.
+//! - What is not kept yet, or could not be kept, stays in memory. It is tried once more as soon as something else could be, and
+//!   whoever opens that picture again gets it from there.
 //!
 //! A file of the person is not for the library. If it was changed, the finished picture is saved beside the screenshots instead, and
 //! the file itself stays as it is.
@@ -14,7 +15,7 @@ use crate::studio::{A_FAULT, Left, Pictures, SaveAs};
 use futures::FutureExt;
 use futures::channel::oneshot;
 use futures::future::Shared;
-use gpui::{AppContext, Context, Task};
+use gpui::{App, AppContext, Context, Task};
 use openctrl_core::album::Id;
 use openctrl_core::taking::Taken;
 use openctrl_picture::{Letters, Sheet};
@@ -42,21 +43,32 @@ pub enum Place {
     File,
 }
 
+/// How a picture can be found again.
+enum Kept {
+    Like(Sheet),
+    /// This one is on its way. Until it is there, nobody knows.
+    Soon(Sheet),
+    /// Not as it is now.
+    No,
+}
+
 /// One picture that is in the editor, or was a moment ago.
 pub struct OnDesk {
     /// Only what runs in turn changes it.
     place: Arc<Mutex<Place>>,
-    /// As it can be found again.
-    kept: RefCell<Sheet>,
+    kept: RefCell<Kept>,
+    /// How often it was on its way. Only what became of the last time counts.
+    times: Cell<u64>,
     /// The person knows that it could not be kept while they worked. Once is enough, until they close it.
     told: Cell<bool>,
 }
 
 impl OnDesk {
-    pub fn new(place: Arc<Mutex<Place>>, sheet: Sheet) -> OnDesk {
+    pub fn new(place: Place) -> OnDesk {
         OnDesk {
-            place,
-            kept: RefCell::new(sheet),
+            place: Arc::new(Mutex::new(place)),
+            kept: RefCell::new(Kept::No),
+            times: Cell::new(0),
             told: Cell::new(false),
         }
     }
@@ -76,13 +88,40 @@ impl OnDesk {
         )
     }
 
+    /// Whether nobody has to do anything for this one.
     fn has(&self, sheet: &Sheet) -> bool {
-        (self.is_file() || self.id().is_some()) && is_the_same(&self.kept.borrow(), sheet)
+        let is_there = self.is_file() || self.id().is_some();
+        is_there && matches!(&*self.kept.borrow(), Kept::Like(kept) if is_the_same(kept, sheet))
     }
 
-    /// For a file that the person has saved with its marks.
-    pub fn is_saved(&self, sheet: Sheet) {
-        *self.kept.borrow_mut() = sheet;
+    fn is_on_its_way(&self) -> bool {
+        matches!(*self.kept.borrow(), Kept::Soon(_))
+    }
+
+    /// So it was opened, or the person has saved a file with its marks.
+    pub fn is_like(&self, sheet: Sheet) {
+        *self.kept.borrow_mut() = Kept::Like(sheet);
+    }
+
+    /// Gives back a number for [`OnDesk::came_back`].
+    fn goes(&self, sheet: Sheet) -> u64 {
+        *self.kept.borrow_mut() = Kept::Soon(sheet);
+        self.times.set(self.times.get() + 1);
+        self.times.get()
+    }
+
+    /// Whether everything of it is kept now.
+    fn came_back(&self, time: u64, is_kept: bool) -> bool {
+        if time != self.times.get() {
+            return false; // another one is on its way, or was
+        }
+        let mut kept = self.kept.borrow_mut();
+        *kept = match std::mem::replace(&mut *kept, Kept::No) {
+            Kept::Soon(sheet) if is_kept => Kept::Like(sheet),
+            Kept::Soon(_) => Kept::No,
+            other => other,
+        };
+        matches!(*kept, Kept::Like(_))
     }
 
     /// For the background: puts it into the library if it is not there yet.
@@ -108,10 +147,22 @@ fn put_into_library(place: &Mutex<Place>, pictures: &dyn Pictures) -> Result<Opt
 pub struct Keeping {
     /// Over as soon as the last thing is that runs in turn.
     last: Option<Shared<oneshot::Receiver<()>>>,
-    /// It did not work, and their windows are closed.
+    /// Their windows are closed, and they are still on their way, or it did not work.
     unkept: Vec<(Rc<OnDesk>, Sheet)>,
     /// Waits for a pause of the person.
     watches: bool,
+}
+
+impl Keeping {
+    /// The newest state is the only one that counts.
+    fn holds(&mut self, desk: &Rc<OnDesk>, sheet: Sheet) {
+        self.lets_go(desk);
+        self.unkept.push((desk.clone(), sheet));
+    }
+
+    pub fn lets_go(&mut self, desk: &Rc<OnDesk>) {
+        self.unkept.retain(|(other, _)| !Rc::ptr_eq(other, desk));
+    }
 }
 
 impl Studio {
@@ -137,13 +188,13 @@ impl Studio {
     }
 
     /// Right after it was taken, whatever becomes of it.
-    pub(super) fn keeps_new(&mut self, place: Arc<Mutex<Place>>, cx: &mut Context<Self>) {
-        let pictures = self.pictures.clone();
-        let kept = self.in_turn(async move { put_into_library(&place, &*pictures) }, cx);
+    pub(super) fn keeps_new(&mut self, desk: &OnDesk, cx: &mut Context<Self>) {
+        let (pictures, in_library) = (self.pictures.clone(), desk.in_library());
+        let kept = self.in_turn(async move { in_library(&*pictures) }, cx);
         cx.spawn(async move |this, cx| {
             let Ok(kept) = kept.await else { return };
             let _ = this.update(cx, |this, cx| match kept {
-                Ok(_) => this.library_has_changed(cx),
+                Ok(_) => this.pictures_have_changed(None, cx),
                 Err(why) => this.regrets(NOT_KEPT, why, cx),
             });
         })
@@ -160,13 +211,17 @@ impl Studio {
         if desk.has(&sheet) {
             return Task::ready(Ok(None));
         }
+        let time = desk.goes(sheet.clone());
+        if !self.is_on_desk(desk) {
+            self.editor.keeping.holds(desk, sheet.clone());
+        }
         let fonts = self.letters(cx);
-        let (pictures, place, now) = (self.pictures.clone(), desk.place.clone(), sheet.clone());
+        let (pictures, in_library) = (self.pictures.clone(), desk.in_library());
         let left = self.in_turn(
             async move {
-                let id = put_into_library(&place, &*pictures)?;
+                let id = in_library(&*pictures)?;
                 let letters = fonts.await.unwrap_or_else(Letters::none);
-                let left = Left::drawn(now, &letters, |name| pictures.own_picture(name));
+                let left = Left::drawn(sheet, &letters, |name| pictures.own_picture(name));
                 match id {
                     Some(id) => pictures.leave(&id, &left).map(|()| None),
                     None => pictures
@@ -180,14 +235,12 @@ impl Studio {
         cx.spawn(async move |this, cx| {
             let left = left.await.unwrap_or_else(|_| Err(A_FAULT.into()));
             let _ = this.update(cx, |this, cx| {
+                if desk.came_back(time, left.is_ok()) {
+                    this.editor.keeping.lets_go(&desk);
+                }
                 if left.is_ok() {
-                    desk.is_saved(sheet);
-                    this.library_has_changed(cx);
+                    this.pictures_have_changed(desk.id().as_ref(), cx);
                     this.tries_again(cx);
-                } else if !this.is_on_desk(&desk) {
-                    let unkept = &mut this.editor.keeping.unkept;
-                    unkept.retain(|(other, _)| !Rc::ptr_eq(other, &desk));
-                    unkept.push((desk, sheet));
                 }
             });
             left
@@ -196,7 +249,10 @@ impl Studio {
 
     /// The disk may have room again.
     fn tries_again(&mut self, cx: &mut Context<Self>) {
-        for (desk, sheet) in std::mem::take(&mut self.editor.keeping.unkept) {
+        for (desk, sheet) in self.editor.keeping.unkept.clone() {
+            if desk.is_on_its_way() {
+                continue;
+            }
             let left = self.leaves(&desk, sheet, cx);
             cx.spawn(async move |this, cx| {
                 let _ = left.await;
@@ -206,13 +262,34 @@ impl Studio {
         }
     }
 
-    /// If its last changes could not be kept, they are here.
-    pub(super) fn takes_unkept(&mut self, id: &Id) -> Option<(Rc<OnDesk>, Sheet)> {
-        let unkept = &mut self.editor.keeping.unkept;
-        let place = unkept
-            .iter()
-            .position(|(desk, _)| desk.id().as_ref() == Some(id))?;
-        Some(unkept.remove(place))
+    /// Somebody wants to use pictures without the editor, so the library gets all of them as they are now. What comes back are those
+    /// that it could not get.
+    pub(in crate::studio) fn editor_keeps_first(
+        &mut self,
+        cx: &mut Context<Self>,
+    ) -> Task<Vec<Id>> {
+        let closed = self.editor.keeping.unkept.clone().into_iter();
+        let all: Vec<_> = closed.chain(self.on_desk(cx)).collect();
+        let pictures = all.into_iter().filter(|(desk, _)| !desk.is_file());
+        let left: Vec<_> = pictures
+            .map(|(desk, sheet)| (self.leaves(&desk, sheet, cx), desk))
+            .collect();
+        cx.spawn(async move |_, _| {
+            let mut behind = Vec::new();
+            for (left, desk) in left {
+                if left.await.is_err() {
+                    behind.extend(desk.id());
+                }
+            }
+            behind
+        })
+    }
+
+    /// This one, if it is open or was a moment ago. The library may not have its last changes.
+    pub(super) fn in_memory(&self, id: &Id, cx: &App) -> Option<(Rc<OnDesk>, Sheet)> {
+        let closed = self.editor.keeping.unkept.iter().cloned();
+        let mut all = self.on_desk(cx).into_iter().chain(closed);
+        all.find(|(desk, _)| desk.id().as_ref() == Some(id))
     }
 
     /// Somebody did something in the window. That can have changed the picture, or only what the window shows.
@@ -232,6 +309,9 @@ impl Studio {
                     let Some((desk, now)) = now else {
                         return false;
                     };
+                    if desk.is_on_its_way() {
+                        return true; // on a slow disk, one after the other
+                    }
                     let rests = before
                         .as_ref()
                         .is_some_and(|before| is_the_same(before, &now));

@@ -22,6 +22,8 @@ pub struct Known {
     last: Vec<(Card, Arc<Pixmap>)>,
     /// Each picture keeps its place in here, so that a press means the one that stood there.
     numbers: Vec<Id>,
+    /// These look different by now, and the next look at the library brings how.
+    changed: Vec<Id>,
     pub own: Own,
 }
 
@@ -101,6 +103,16 @@ impl Known {
             }
         }
         self.last = last;
+        self.changed.clear();
+    }
+
+    /// The small pictures that need not come from the disk once more. `open` is the one on the desk, which changes again and again.
+    fn same(&self, open: Option<&Id>) -> HashMap<Id, Arc<Pixmap>> {
+        let last = self.last.iter();
+        let same =
+            last.filter(|(card, _)| open != Some(&card.id) && !self.changed.contains(&card.id));
+        same.map(|(card, small)| (card.id.clone(), small.clone()))
+            .collect()
     }
 }
 
@@ -146,25 +158,30 @@ impl Studio {
         ready
     }
 
-    /// Another one is in it, or one looks different now.
-    pub(super) fn library_has_changed(&mut self, cx: &mut Context<Self>) {
-        // The one on the desk is the one that changes.
+    /// Another one is in the library, or is open, or `changed` looks different now.
+    pub(in crate::studio) fn editor_looks_again(
+        &mut self,
+        changed: Option<&Id>,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.editor.is_open() {
+            return;
+        }
         let open = self.editor.desk.as_ref().and_then(|desk| desk.id());
-        let known: HashMap<Id, Arc<Pixmap>> = {
-            let known = self.editor.known.borrow();
-            let same = known
-                .last
-                .iter()
-                .filter(|(card, _)| Some(&card.id) != open.as_ref());
-            same.map(|(card, small)| (card.id.clone(), small.clone()))
-                .collect()
+        let same = {
+            let mut known = self.editor.known.borrow_mut();
+            known.changed.extend(changed.cloned());
+            known.same(open.as_ref())
         };
-        let last = self.ask(move |pictures| last_of(pictures, &known), cx);
+        self.editor.looks += 1;
+        let look = self.editor.looks;
+        let last = self.ask(move |pictures| last_of(pictures, &same), cx);
         cx.spawn(async move |this, cx| {
             // Without it only the row below is empty, and the library itself says why.
             let Ok(last) = last.await else { return };
             let _ = this.update(cx, |this, cx| {
-                if this.editor.window.is_some() || this.editor.opening {
+                // An older one can come later, and knows less.
+                if this.editor.is_open() && look == this.editor.looks {
                     this.editor.known.borrow_mut().learn(last);
                     this.in_window(cx, |photo, _, cx| photo.look_again(cx));
                 }

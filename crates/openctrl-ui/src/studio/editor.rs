@@ -33,7 +33,7 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::{Arc, Mutex, Weak};
+use std::sync::{Arc, Weak};
 
 const NOT_OPENED: &str = "I could not open this picture";
 const TOO_LARGE: &str = "It is too large to be changed. You find it in your pictures, and there you can copy and save it.";
@@ -53,6 +53,8 @@ pub(super) struct Editing {
     opening: bool,
     keeping: Keeping,
     known: Rc<RefCell<Known>>,
+    /// How often somebody has looked what else is in the library.
+    looks: u64,
     ready: Option<Shared<Task<()>>>,
     /// Said, and not carried out yet, because something is still missing for that.
     heard: VecDeque<Wish>,
@@ -68,7 +70,9 @@ pub(super) struct Editing {
 
 /// On its way to the desk.
 struct Next {
-    place: Arc<Mutex<Place>>,
+    desk: Rc<OnDesk>,
+    /// It was open a moment ago, so what was done with it may be nowhere else than in the editor.
+    is_back: bool,
     picture: Task<Result<ToWorkOn, String>>,
     display: Option<DisplayId>,
     /// What was said about it already.
@@ -89,8 +93,8 @@ impl Editing {
 impl Studio {
     /// The editor opens with what was just taken, and then does what else was said.
     pub(super) fn edits(&mut self, taken: Arc<Taken>, more: String, cx: &mut Context<Self>) {
-        let place = Arc::new(Mutex::new(Place::Taken(taken.clone())));
-        self.keeps_new(place.clone(), cx);
+        let desk = Rc::new(OnDesk::new(Place::Taken(taken.clone())));
+        self.keeps_new(&desk, cx);
         let displays = panel::numbered_displays();
         let display = place::display_of_picture(&displays, &taken.place).map(DisplayId::new);
         let picture = self.ask(
@@ -102,7 +106,8 @@ impl Studio {
         );
         let more = Some(more).filter(|more| !more.trim().is_empty());
         let next = Next {
-            place,
+            desk,
+            is_back: false,
             picture,
             display,
             more: more.map(Wish::from),
@@ -112,25 +117,26 @@ impl Studio {
 
     /// One from the library.
     pub(super) fn opens_kept(&mut self, id: Id, cx: &mut Context<Self>) {
-        let is_there = self.editor.desk.as_ref().and_then(|desk| desk.id());
-        if is_there.as_ref() == Some(&id) && self.editor.next.is_none() {
+        let (desk, sheet) = self.in_memory(&id, cx).unzip();
+        let is_there = desk.as_ref().is_some_and(|desk| self.is_on_desk(desk));
+        if is_there && !self.editor.opening {
             return self.comes_to_front(cx);
         }
-        let unkept = self.takes_unkept(&id).map(|(_, sheet)| sheet);
-        let (pictures, kept) = (self.pictures.clone(), id.clone());
+        let pictures = self.pictures.clone();
+        let (is_back, kept) = (desk.is_some(), id.clone());
         let opens = async move {
-            let sheet = unkept.map_or_else(|| pictures.open(&kept), Ok)?;
+            let sheet = sheet.map_or_else(|| pictures.open(&kept), Ok)?;
             // Without it, the original is how it is now. That is no reason not to open it.
             let original = pictures.original(&kept).ok().flatten();
             Ok(ToWorkOn { sheet, original })
         };
-        // It may be the one that was closed a moment ago, and is not kept yet.
         let opened = self.in_turn(opens, cx);
         let picture = cx.background_spawn(async move {
             opened.await.unwrap_or_else(|_| Err(super::A_FAULT.into()))
         });
         let next = Next {
-            place: Arc::new(Mutex::new(Place::Kept(id))),
+            desk: desk.unwrap_or_else(|| Rc::new(OnDesk::new(Place::Kept(id)))),
+            is_back,
             picture,
             display: super::with_pointer(),
             more: None,
@@ -141,7 +147,8 @@ impl Studio {
     /// Any picture of the person. The library knows nothing of it.
     pub(super) fn opens_file(&mut self, file: PathBuf, cx: &mut Context<Self>) {
         let next = Next {
-            place: Arc::new(Mutex::new(Place::File)),
+            desk: Rc::new(OnDesk::new(Place::File)),
+            is_back: false,
             picture: self.ask(move |pictures| Ok(pictures.open_file(&file)?.into()), cx),
             display: super::with_pointer(),
             more: None,
@@ -200,6 +207,10 @@ impl Studio {
         if self.editor.next.is_some() {
             return None; // the person wants another one by now
         }
+        if self.is_on_desk(&next.desk) {
+            self.comes_to_front(cx);
+            return None;
+        }
         let picture = match picture {
             Ok(picture) => picture,
             Err(why) => {
@@ -207,7 +218,10 @@ impl Studio {
                 return None;
             }
         };
-        let desk = Rc::new(OnDesk::new(next.place, picture.sheet.clone()));
+        let desk = next.desk;
+        if !next.is_back {
+            desk.is_like(picture.sheet.clone());
+        }
         let host = self.host_of(&desk, cx);
         // Nothing of what was said before is about this one.
         self.editor.heard = next.more.into_iter().collect();
@@ -217,8 +231,7 @@ impl Studio {
             photo.show(again, for_it, window, cx);
         });
         if is_shown.is_some() {
-            self.editor.desk = Some(desk);
-            self.is_on_screen(cx);
+            self.is_on_screen(desk, cx);
             return None;
         }
         let (fonts, preferences) = (self.letters(cx), self.preferences.clone());
@@ -232,8 +245,8 @@ impl Studio {
             Ok((window, photo)) => {
                 cx.observe(&photo, |this, _, cx| this.may_have_changed(cx))
                     .detach();
-                (self.editor.window, self.editor.desk) = (Some(window), Some(desk));
-                self.is_on_screen(cx);
+                self.editor.window = Some(window);
+                self.is_on_screen(desk, cx);
             }
             Err(error) => {
                 eprintln!("openctrl could not open its editor: {error}");
@@ -242,9 +255,11 @@ impl Studio {
         }
     }
 
-    fn is_on_screen(&mut self, cx: &mut Context<Self>) {
+    fn is_on_screen(&mut self, desk: Rc<OnDesk>, cx: &mut Context<Self>) {
+        self.editor.keeping.lets_go(&desk);
+        self.editor.desk = Some(desk);
         self.comes_to_front(cx);
-        self.library_has_changed(cx); // another one of them is open now
+        self.editor_looks_again(None, cx); // another one of them is open now
         self.hears_what_waits(cx);
     }
 
@@ -265,6 +280,15 @@ impl Studio {
             self.editor.asked = None;
         }
         self.picture_left(desk, sheet, by_word, cx);
+    }
+
+    /// These are not in the library any more, so nothing of what somebody does with one could be kept. "Undo" in the library brings it
+    /// back as it is now.
+    pub(super) fn editor_lets_go_of(&mut self, ids: &[Id], cx: &mut Context<Self>) {
+        let id = self.editor.desk.as_ref().and_then(|desk| desk.id());
+        if id.is_some_and(|id| ids.contains(&id)) {
+            self.in_window(cx, |_, window, _| window.remove_window());
+        }
     }
 
     fn says_closed(&mut self, desk: &OnDesk) {
