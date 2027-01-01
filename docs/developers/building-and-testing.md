@@ -218,6 +218,7 @@ terminal under Privacy & Security in Accessibility, Input Monitoring and Screen 
 | Command | What it does to the computer |
 |---|---|
 | `cargo test -p openctrl-desktop windows:: -- --ignored --test-threads 1 --show-output` | What CI runs. Works a window of its own, and also presses keys, opens the settings of Windows, a folder, a console, a terminal, a browser and the window to run a program, shows the desktop, puts a file on it for a moment, takes a picture of the screen, plays a tone, changes the clipboard, the sound and the colors |
+| `cargo test -p openctrl-ui by_hand -- --ignored --nocapture` | Shows the sign of a recording and waits up to two minutes until somebody has dragged it and pressed Stop on it. Nothing is recorded |
 
 **`--ignored` without a name runs everything that is left out,** also the microphone and a tone from the speakers. Give the name,
 as above.

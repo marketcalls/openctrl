@@ -15,8 +15,13 @@ About an hour, mostly waiting. Quit the installed openctrl first. In "Git Bash",
 | [ ] 1 | `bash scripts/check.sh` | All tests that need no screen | No |
 | [ ] 2 | `cargo test -p openctrl-desktop film::windows -- --ignored --nocapture --test-threads 1` | Records windows, sound, pointer and camera | Yes |
 | [ ] 3 | `cargo test -p openctrl-desktop windows:: -- --ignored --test-threads 1 --show-output` | Reads, presses and types on the real screen, and repeats number 2 | Yes |
+| [ ] 4 | `cargo test -p openctrl-ui by_hand -- --ignored --nocapture` | Shows the sign of a recording. Drag it with the mouse, and then press Stop on it | You work it yourself |
 
 The camera goes on for some seconds, a quiet tone plays, and one test of number 2 waits until somebody locks the computer.
+
+In number 1, look above all at three tests of openctrl's own windows. They exist only for Windows and have never run anywhere:
+`what_others_may_not_see_stays_hidden_from_them_after_a_recording`, `it_goes_along_with_the_mouse_and_takes_no_keyboard` and
+`it_stays_under_the_mouse_on_a_display_with_another_scale`.
 
 Keep everything that the commands print. In number 2 these matter most, in this order:
 
@@ -70,7 +75,8 @@ Use your own things: an empty document, a made-up mail, a chat with yourself.
 
 ## Part 3: recording and cutting, by hand and by voice
 
-The window for this is being built. Begin once "record this window" opens it.
+From start to end, this was tried with made-up pictures and sound only, also on a Mac. So begin with a short video, and go on until
+it is saved.
 
 - [ ] "Record this window with my voice", speak for 20 seconds, "stop". Picture and voice go together.
 - [ ] "Record the whole screen with the sound of the computer". Plug in headphones in the middle. Leave a silent part in it.
@@ -86,6 +92,13 @@ The window for this is being built. Begin once "record this window" opens it.
 - [ ] "Cut out from 0:05 to 0:10", "bring it back", "hide the top right corner", "undo".
 - [ ] "Save it", "save it as a GIF". Play both in another app and send the MP4 to a phone.
 - [ ] One hour with voice. Clap at the beginning and at the end: picture and sound still go together.
+- [ ] Drag the sign and the bar while you record, also to a display with another scale. They stay under the mouse, and the app in
+      front keeps the keyboard. (10)
+- [ ] Switch on that others cannot see openctrl, record something and end it. Then share the screen in a call with yourself: the bar
+      is still not to be seen there. (10)
+- [ ] In the timeline, turn the wheel, and tilt it if yours can do that: the first goes closer and back, the second goes along it.
+- [ ] "Copy it", and paste the video into a mail and into a chat with yourself. Change the video and paste again: the old one is not
+      pasted any more.
 
 ## Part 4: coding agents
 
@@ -126,6 +139,13 @@ Both stopped the owner's own work, so they matter as much as part 2.
 - [ ] Say "stop" directly after a part of the long story was pasted into a page that openctrl cannot read. It stops at once.
 - [ ] Move the mouse over the dark screen after "take a picture of an area" and "window one": what you chose stays chosen.
 - [ ] Record a window and move, click and turn the wheel all the time. The recording neither pauses nor ends.
+- [ ] Record the screen and let openctrl work on something meanwhile. Esc twice ends both. Once more with "stop recording": only the
+      recording ends. Once more, and close the recorded window while the task runs: the sign says for 15 seconds why it is over.
+- [ ] Say "insert it" for a video of some minutes in a chat with yourself, and go on in another window while the file is made. The
+      chat comes back once your hands rest, and the video stands there once. Once more, and open another chat there meanwhile: no
+      video goes into it, and openctrl says so.
+- [ ] While a task works in an app, open a picture in the editor and write a text on it without a pause. Every letter stays in the
+      editor, and the task goes on afterwards. The same with the arrow keys in the window for cutting.
 
 The tests of number 3 in part 1 that belong to this have never run: `a_long_story_is_pasted_part_by_part` in
 `windows/on_screen.rs`, and all of `windows/on_screen/hands.rs`. They have to pass several times in a small job on the server before

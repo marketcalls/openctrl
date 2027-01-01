@@ -14,6 +14,7 @@ This page says for each one which tests hold it, so that no release loses it aga
 |---|---|---|
 | Hands-free from start to end | Every job can be begun, corrected, stopped and finished by voice alone | open |
 | Hands-free from start to end | Every job can be done over MCP alone | open |
+| Hands-free from start to end | A video is recorded, cut, saved and opened again by voice alone, also if the bar was closed while it was recorded | `a_video_by_voice_alone`, `a_video_while_the_bar_is_closed` |
 | No confirmations | What the person ordered is done without a question | `whoever_wants_no_questions_gets_what_they_ordered_and_nothing_else` |
 | No confirmations | A coding agent over MCP is asked about nothing | `without_questions_an_agent_begins_at_once_and_is_asked_about_nothing`, `without_questions_an_agent_is_not_asked_about_either` |
 | No confirmations | If the AI asks anything before something of an ordered story or poem is in the app, it is sent back to write it, in any wording, twice at most. Only a sign-in, a code and which of two people they mean get through | `no_question_about_a_story_gets_through_while_nothing_was_typed`, `nothing_ends_the_task_while_nothing_was_typed`, `a_story_that_was_ordered_is_typed_without_a_question`, `a_question_about_a_story_that_only_they_can_answer_gets_through` |
@@ -21,10 +22,14 @@ This page says for each one which tests hold it, so that no release loses it aga
 | No confirmations | In a letter or a report, what the person alone knows gets through | `what_only_the_person_knows_ends_it_at_once_although_nothing_was_typed` |
 | No confirmations | The AI never asks whether to paste, go on or how to proceed, in any wording | open |
 | The mouse never pauses the work | No movement, click or turn of the wheel pauses or ends a task, also not the picture of a long page or one that is put into an app. After a click into another window, openctrl brings its own back up to three times within one step of a task, one long page or one "insert it" | `no_movement_of_the_mouse_pauses_or_ends_a_task`, `a_click_into_another_window_does_not_end_a_step`, `a_click_into_another_window_does_not_end_a_saved_task`, `a_click_into_another_window_does_not_end_a_call`, `what_the_person_did_between_two_calls_counts_in_the_next_one`, `a_click_into_another_window_does_not_cut_a_long_page_short`, `a_click_into_another_window_does_not_keep_a_picture_out` |
+| The mouse never pauses the work | The same for a recording. Of all that the person does, only the buttons of its sign, Esc twice and their words pause or end it | `no_movement_of_the_mouse_pauses_or_ends_a_task`, `esc_twice_ends_a_task_and_the_recording_beside_it` |
+| The mouse never pauses the work | A video goes to the place where "insert it" was said, also if its file took minutes and the person went on elsewhere. If something else is open there by then, nothing is pasted | `it_goes_where_it_was_ordered_to_although_they_went_on_elsewhere`, `a_video_goes_to_its_place_although_it_took_minutes`, `a_video_that_took_minutes_goes_nowhere_else` |
+| The mouse never pauses the work | Whoever types in a window of openctrl, for example on a picture, ends no work beside it, and that window is not taken from them in the middle of a word | `what_they_type_in_a_window_of_openctrl_does_not_end_a_step`, `what_they_type_in_a_window_of_openctrl_does_not_keep_a_picture_out`, `no_app_comes_in_front_of_a_window_of_openctrl_while_somebody_types_there` |
 | The mouse never pauses the work | A movement, a click or the wheel neither pauses nor ends a task, and nothing lands in the wrong place because of it | open |
 | It goes on by itself | A locked computer does not end a task | `a_task_waits_while_the_computer_is_locked_and_then_goes_on` |
 | It goes on by itself | A gap in the internet of up to 10 minutes does not end a task | `a_connection_that_is_gone_for_minutes_does_not_end_a_task` |
 | It goes on by itself | A password field pauses a task only until the person leaves it, and the bar says so. Nobody has to say "go on" | `the_task_goes_on_by_itself_when_the_password_field_is_left`, `a_password_field_says_why_it_waits_and_nobody_has_to_go_on` |
+| It goes on by itself | A recording goes on beside a task that waits at a password field. If it ends by itself beside a task or an agent, its sign says why | `a_password_field_holds_the_task_and_not_the_recording`, `beside_a_long_task_the_sign_says_why_it_ended`, `beside_an_agent_the_sign_says_why_it_ended` |
 | It goes on by itself | Something in the way does not end a task | open |
 | It goes on by itself | A long job has no end before its work is done | open |
 | It goes on by itself | After a way that failed, it takes another one before it gives up | open |
@@ -49,7 +54,8 @@ Only where a part is there already. The other open rows have no test yet, or nob
   measured. If the person clicks into the middle of a document while a long text goes in, the AI is told to put the caret at the end
   first. Whether it does was never tried.
 - **A fourth click into another window:** the picture of a long page is cut short then, "insert it" stops, and in a task the AI
-  decides how to go on. All of them say so. Whether three is enough for a long page is up to the owner.
+  decides how to go on. All of them say so. Whether three is enough for a long page is up to the owner. For a video it is three
+  times until its place is found again, and three more until it is pasted.
 - **Something in the way does not end a task:** if openctrl cannot watch for Esc, for example, the task ends with a problem. What was
   done stays known, and `a_task_goes_on_as_soon_as_nothing_is_in_the_way` shows that "go on" continues it. But the person has to say
   that. Nothing goes on by itself as soon as the way is free.

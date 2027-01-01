@@ -273,7 +273,7 @@ mod tests {
         );
     }
 
-    /// They write a title in the window for cutting while a task works in a chat. The rest of it would be in the chat.
+    /// They write a text on a picture while a task works in a chat. The rest of it would be in the chat.
     #[test]
     fn no_app_comes_in_front_of_a_window_of_openctrl_while_somebody_types_there() {
         let signal = Signal::default();

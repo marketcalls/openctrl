@@ -41,6 +41,23 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   letter by letter, which took long, and every line break was a press of Return. openctrl also looks whether the end of the text has
   arrived. If only half of it is there, it says so and does not write it twice. "Stop" ends that look at once. Tried with made-up
   apps, not yet with a word processor on Windows or a Mac.
+- **Record the screen, a window or an area.** Say "record this window with my voice" or "record the screen". Only you can begin a
+  recording: no AI, no saved task and no coding agent can. A sign stands on the screen as long as it records. Say "pause", "go on",
+  "remember this place", "stop" or "throw it away". If your voice is in the video, everything else you say is for the video, as long
+  as you do not begin with the name of openctrl. What was recorded is kept, and a recording lasts an hour at most. From start
+  to end, this was tried with made-up pictures and sound only, not yet with a real screen, microphone or camera, and not on Windows.
+- **Cut a video by saying it.** "Open it" opens the window for cutting. Say "cut out from 0:12 to 0:18", "hide the mail address",
+  "save it" or "save it as a GIF", or do it with the mouse. Every step is kept at once, and "undo" takes it back. "Insert it" and
+  "send it to" with a name put it into another app. Tried in the same way, not yet with a real video.
+- **Your hands do not touch a recording.** Neither the mouse nor a click pauses it, and a password field holds only the task beside
+  it. Esc twice and "stop" end both. "Stop recording" ends only the recording, and "never mind" only the task. If a recording ends by
+  itself while openctrl works on something else, its sign stays for 15 seconds and says why.
+- **A video goes where you wanted it, also if its file takes minutes.** Say "insert it" and go on somewhere else. openctrl then
+  brings the window back that you meant, waits until your hands rest, and looks whether the same thing is still open there. If it is
+  not, nothing is pasted, and the video is kept.
+- **openctrl does not take its own windows away while you work in them.** If you write on a picture or cut a video while it works in
+  an app, it waits for half a second without a key or a click before it brings that app to the front. If you go on without such a
+  pause, it waits longer and tries again, three times at most.
 - **A gap in the internet does not end a long job.** openctrl tries again for 10 minutes instead of one and goes on by itself when the
   connection is back. The bar says what it waits for.
 - **A password field no longer stops the work for good.** On a Mac, openctrl waits while you type a password, because nobody could
