@@ -285,6 +285,28 @@ mod tests {
         assert_eq!(stage.requests(), 2);
     }
 
+    /// Each line break in it is a Return, and the rules look at what was ordered before they let one through.
+    #[test]
+    fn a_story_with_line_breaks_is_typed_whatever_the_words_of_the_order_were() {
+        for ordered in [
+            ORDERED,
+            "make it longer",
+            "write a letter to my landlord about the heating",
+            "\u{90f}\u{915} \u{932}\u{902}\u{92c}\u{940} \u{915}\u{939}\u{93e}\u{928}\u{940} \u{932}\u{93f}\u{916}\u{94b}",
+            "ek lambi kahani likho",
+            "\u{b92}\u{bb0}\u{bc1} \u{ba8}\u{bc0}\u{ba3}\u{bcd}\u{b9f} \u{b95}\u{ba4}\u{bc8} \u{b8e}\u{bb4}\u{bc1}\u{ba4}\u{bc1}",
+        ] {
+            let mut stage = writes_for_them([
+                says([types("Page", &PARTS[0]), types("Page", &PARTS[1])]),
+                says([done("The story is in the document.")]),
+            ]);
+            let report = stage.play(ordered);
+            assert_eq!(stage.value("Page"), PARTS[..2].concat(), "{ordered}");
+            assert_eq!(text(&report), "The story is in the document.", "{ordered}");
+            assert!(stage.person.questions.is_empty(), "{ordered}");
+        }
+    }
+
     /// As an AI sends it: one part or two in each reply.
     #[test]
     fn a_very_long_story_gets_into_the_document_part_by_part() {

@@ -336,6 +336,9 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
 - **Repair:** `openctrl-core/src/task/questions.rs` shows only what the person alone knows. `task/drafts.rs` notices a story that stands
   only in the answer. `in_one_piece` in `openctrl-desktop/src/seen/typed.rs` pastes long texts, and `arrival` in
   `windows/act/keyboard.rs` looks whether their end is there.
+- **Tried on a Mac with a small model and a made-up document,** once each: "write a very long story about a lighthouse in the
+  document" gave 3,300 words in 10 parts, and "make it longer" added to the end. No question came up. That shows what the AI does, and
+  nothing about typing on Windows.
 - **Try it**, with the word processor of Windows and with one in a browser. First look in Settings, Safety, whether "Ask before
   paying, deleting and sending" is off. Write down the words of every card that comes up.
   1. Empty document, "write a very long story about a lighthouse in the document". No card, and the story stands in the document, in
