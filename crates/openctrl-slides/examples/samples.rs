@@ -9,6 +9,7 @@
 #[path = "../src/tests/samples.rs"]
 mod samples;
 
+use openctrl_core::screen::Signal;
 use openctrl_core::slides::Look;
 use openctrl_picture::Letters;
 use openctrl_slides::{PictureFile, make};
@@ -27,7 +28,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     };
     for texts in samples::ALL {
         for look in Look::ALL {
-            let made = make(&texts.presentation(look), &letters, &picture)?;
+            let made = make(
+                &texts.presentation(look),
+                &letters,
+                &picture,
+                &Signal::default(),
+            )?;
             let name = format!("new-{}-{}.pptx", texts.language, look.word());
             std::fs::write(folder.join(&name), &made.bytes)?;
             let slides = made.presentation.slides.len();

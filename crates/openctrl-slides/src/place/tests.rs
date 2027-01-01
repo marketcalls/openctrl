@@ -182,6 +182,10 @@ fn of_slides(slides: Vec<Slide>) -> Presentation {
     }
 }
 
+fn laid_out(presentation: &Presentation, measure: &Measure) -> (Vec<Page>, Vec<Divided>) {
+    pages(presentation, measure, &Signal::default()).expect("nobody stops it")
+}
+
 #[test]
 fn nothing_stands_outside_or_over_something_else() {
     let mut chance = Chance(7);
@@ -195,7 +199,7 @@ fn nothing_stands_outside_or_over_something_else() {
             of_slides(vec![slides[0].clone()]),
             of_slides(vec![slides[1].clone()]),
         ] {
-            let (pages, _) = pages(&presentation, &measure);
+            let (pages, _) = laid_out(&presentation, &measure);
             assert!(pages.len() >= presentation.slides.len());
             for (number, page) in (1..).zip(&pages) {
                 is_sound(page, number);
@@ -209,7 +213,7 @@ fn everything_is_there_once_and_in_its_order() {
     let mut chance = Chance(11);
     let slides: Vec<Slide> = (0..250).map(|_| chance.slide()).collect();
     let measure = Measure::new(&Letters::none());
-    let (pages, divided) = pages(&of_slides(slides.clone()), &measure);
+    let (pages, divided) = laid_out(&of_slides(slides.clone()), &measure);
     let mut pages = pages.into_iter();
     for (number, slide) in (1..).zip(slides) {
         let many = divided.iter().find(|it| it.slide == number);
@@ -264,7 +268,7 @@ fn a_usual_slide_looks_as_it_is_drawn() {
         under: "For every village".into(),
         ..Slide::default()
     };
-    let (pages, divided) = pages(&of_slides(vec![first, points]), &measure);
+    let (pages, divided) = laid_out(&of_slides(vec![first, points]), &measure);
     assert!(divided.is_empty());
     let of = |page: usize, role: Role| {
         let words = pages[page].texts.iter().find(|it| it.role == role).unwrap();
@@ -327,7 +331,7 @@ fn a_full_table_with_short_words_stays_on_one_slide() {
                 table: table.clone(),
                 ..Slide::default()
             };
-            let (pages, _) = pages(&of_slides(vec![Slide::default(), slide]), &measure);
+            let (pages, _) = laid_out(&of_slides(vec![Slide::default(), slide]), &measure);
             assert_eq!(pages.len(), 2, "{table:?}");
             let size = pages[1].table.as_ref().unwrap().letters.size;
             assert!(size * look::POINTS >= 12.0, "{size}: {table:?}");
@@ -360,7 +364,7 @@ fn a_long_word_stays_in_one_piece_in_a_column_and_beside_a_picture() {
     for letters in [Letters::none(), Letters::new()] {
         let measure = Measure::new(&letters);
         let slides = vec![Slide::default(), columns.clone(), beside_picture.clone()];
-        let (pages, divided) = pages(&of_slides(slides), &measure);
+        let (pages, divided) = laid_out(&of_slides(slides), &measure);
         assert!(divided.is_empty());
         for words in pages.iter().flat_map(|it| &it.texts) {
             let name = format!("{:?} at {}", words.paragraphs, words.letters.size);
@@ -396,7 +400,7 @@ fn a_long_number_does_not_make_its_text_too_small_to_read() {
     };
     let letters = Letters::none();
     let measure = Measure::new(&letters);
-    let (pages, _) = pages(&of_slides(vec![slide]), &measure);
+    let (pages, _) = laid_out(&of_slides(vec![slide]), &measure);
     let step = |role| {
         let words = pages[0].texts.iter().find(|it| it.role == role);
         words.expect("it is on the slide").step

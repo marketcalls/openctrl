@@ -25,6 +25,7 @@ mod writing;
 
 use file::{ToWrite, TooLarge};
 use measure::Measure;
+use openctrl_core::screen::{Signal, Trouble};
 use openctrl_core::slides::{Divided, Field, Picture, Presentation, Slide};
 use openctrl_picture::Letters;
 use picture::Shape;
@@ -56,6 +57,8 @@ pub enum NotMade {
         number: usize,
     },
     TooLarge,
+    /// The person has stopped it, or taken over. Nothing of it is there, and a pause needs a new beginning.
+    Halted(Trouble),
 }
 
 impl fmt::Display for NotMade {
@@ -66,6 +69,9 @@ impl fmt::Display for NotMade {
                 f,
                 "Slide {number}: its picture cannot be read. Leave the picture out, or take another one."
             ),
+            NotMade::Halted(_) => {
+                f.write_str("The person has stopped it before the file was made.")
+            }
             NotMade::TooLarge => f.write_str(
                 "The presentation would be too large for one file. Use fewer or smaller pictures.",
             ),
@@ -77,12 +83,13 @@ impl std::error::Error for NotMade {}
 
 /// Makes the file. The same presentation gives the same bytes on the same computer.
 ///
-/// `picture` gives the picture that was put aside under a name, see [`Picture::Kept`]. Measuring the texts takes a moment, so this does
-/// not belong on the UI thread.
+/// `picture` gives the picture that was put aside under a name, see [`Picture::Kept`]. Measuring the texts takes a moment, and seconds
+/// for 200 slides that are full. So this does not belong on the UI thread, and `signal` is asked before each slide.
 pub fn make(
     presentation: &Presentation,
     letters: &Letters,
     picture: &dyn Fn(&str) -> Option<PictureFile>,
+    signal: &Signal,
 ) -> Result<Made, NotMade> {
     // First clean, because a title of signs that nobody can see is none.
     let mut presentation = clean::presentation(presentation);
@@ -92,7 +99,8 @@ pub fn make(
     let pictures = pictures(&presentation.slides, picture)?;
     let writing = writing(&mut presentation);
     let measure = Measure::new(letters);
-    let (pages, divided) = place::pages(&presentation, &measure);
+    let (pages, divided) =
+        place::pages(&presentation, &measure, signal).map_err(NotMade::Halted)?;
     let content = ToWrite {
         name: &presentation.name,
         look: presentation.look,

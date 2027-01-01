@@ -18,7 +18,9 @@ fn is_close(one: f32, other: f32) -> bool {
 
 fn pages(presentation: &Presentation) -> Vec<Page> {
     let clean = clean::presentation(presentation);
-    place::pages(&clean, &Measure::new(&Letters::none())).0
+    let measure = Measure::new(&Letters::none());
+    let (pages, _) = place::pages(&clean, &measure, &Signal::default()).unwrap();
+    pages
 }
 
 /// Every slide as the app shows it, with the page that it was made from.

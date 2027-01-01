@@ -14,6 +14,7 @@ use crate::measure::Measure;
 use crate::role::{Anchor, Role};
 use crate::writing::stands_higher;
 use openctrl_core::editor::Area;
+use openctrl_core::screen::{Signal, Trouble};
 use openctrl_core::slides::look::{self, Letters};
 use openctrl_core::slides::{Divided, Presentation, Size, Slide};
 
@@ -89,11 +90,16 @@ impl Top {
 }
 
 /// All pages, and which slides became several ones.
-pub fn pages(presentation: &Presentation, measure: &Measure) -> (Vec<Page>, Vec<Divided>) {
+pub fn pages(
+    presentation: &Presentation,
+    measure: &Measure,
+    signal: &Signal,
+) -> Result<(Vec<Page>, Vec<Divided>), Trouble> {
     let board = Board::new(measure, &presentation.name);
     let (mut pages, mut divided) = (Vec::new(), Vec::new());
     let last = presentation.slides.len();
     for (number, slide) in (1..).zip(&presentation.slides) {
+        signal.check()?;
         let begin = pages.len() + 1;
         measure.forget();
         pages.extend(board.pages(slide, number == 1 || number == last));
@@ -104,7 +110,7 @@ pub fn pages(presentation: &Presentation, measure: &Measure) -> (Vec<Page>, Vec<
             });
         }
     }
-    (pages, divided)
+    Ok((pages, divided))
 }
 
 impl Words {

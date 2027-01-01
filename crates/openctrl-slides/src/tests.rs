@@ -22,7 +22,7 @@ fn river(name: &str) -> Option<PictureFile> {
 
 /// Every letter is as wide as the others here, so that the slides are the same on every computer.
 fn made(presentation: &Presentation) -> Made {
-    make(presentation, &Letters::none(), &river).unwrap()
+    make(presentation, &Letters::none(), &river, &Signal::default()).unwrap()
 }
 
 fn read(made: &Made) -> Deck {
@@ -327,7 +327,7 @@ fn the_longest_texts_have_room_too() {
                 ..slide.clone()
             };
             let presentation = of_slides(slides.iter().map(sized).collect());
-            let made = make(&presentation, &letters, &river).unwrap();
+            let made = make(&presentation, &letters, &river, &Signal::default()).unwrap();
             let deck = read(&made);
             let found = deck.slides().into_iter().flat_map(|(_, it)| seen(it));
             let letters_of = |texts: Vec<String>| -> usize { texts.iter().map(String::len).sum() };
@@ -433,7 +433,13 @@ fn a_picture_is_there_once_and_is_asked_for_once() {
         })
     };
     let presentation = of_slides(vec![slide("One"), slide("Two")]);
-    let made = make(&presentation, &Letters::none(), &picture).unwrap();
+    let made = make(
+        &presentation,
+        &Letters::none(),
+        &picture,
+        &Signal::default(),
+    )
+    .unwrap();
     assert_eq!(*asked.borrow(), 1);
     let deck = read(&made);
     for (name, slide) in deck.slides() {
@@ -446,6 +452,32 @@ fn a_picture_is_there_once_and_is_asked_for_once() {
         assert_eq!(cut.get("l"), Some("18750"));
         assert_eq!(cut.get("t"), Some("0"));
     }
+}
+
+#[test]
+fn stop_counts_between_two_slides() {
+    let signal = Signal::default();
+    // The pictures are read before the first slide is made.
+    let picture = |name: &str| {
+        signal.stop();
+        river(name)
+    };
+    let slide = Slide {
+        picture: Some(Picture::Kept(RIVER.into())),
+        ..titled("One")
+    };
+    let halted = make(&of_slides(vec![slide]), &Letters::none(), &picture, &signal).err();
+    assert_eq!(halted, Some(NotMade::Halted(Trouble::Stopped)));
+    let paused = Signal::default();
+    paused.pause();
+    let halted = make(
+        &of_slides(vec![titled("One")]),
+        &Letters::none(),
+        &river,
+        &paused,
+    )
+    .err();
+    assert_eq!(halted, Some(NotMade::Halted(Trouble::Paused)));
 }
 
 #[test]
@@ -478,7 +510,7 @@ fn what_cannot_be_made_says_which_slide_it_is() {
     let nothing = |_: &str| None;
     let error = |slide: Slide, picture: &dyn Fn(&str) -> Option<PictureFile>| {
         let presentation = of_slides(vec![titled("One"), slide]);
-        let error = make(&presentation, &Letters::none(), picture)
+        let error = make(&presentation, &Letters::none(), picture, &Signal::default())
             .err()
             .unwrap();
         error.to_string()
@@ -508,7 +540,7 @@ fn a_slide_on_which_nobody_would_see_anything_is_refused() {
         " \u{1}\n\u{feff} ",
     ] {
         let presentation = of_slides(vec![titled("One"), titled(nothing)]);
-        let error = make(&presentation, &Letters::none(), &river).err();
+        let error = make(&presentation, &Letters::none(), &river, &Signal::default()).err();
         let error = error.map(|it| it.to_string()).unwrap_or_default();
         assert!(
             error.starts_with("Slide 2: there would be nothing"),
