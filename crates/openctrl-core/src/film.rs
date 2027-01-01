@@ -3,7 +3,8 @@
 //!
 //! - [`Record`] is what the person wants. Only their own word or click makes one: no step of an AI, of a saved task or of a coding
 //!   agent can ask for a recording, and none may be added.
-//! - [`During`] is what they say meanwhile, [`State`] is what the sign on the screen shows, and [`Timeline`] knows the pauses.
+//! - [`During`] is what they say meanwhile, [`Course`] knows when it runs, pauses and ends, [`State`] is what the sign on the screen
+//!   shows, and [`Warned`] tells once that the end is near.
 //! - [`Guard`] decides which pictures of the screen may be in the video at all.
 //! - [`Recording`] is a folder on the disk that can be opened after every crash.
 //! - [`Order`] is what they say to cut it, and [`Changes`] is what came of that. The recording itself is never changed.
@@ -17,6 +18,7 @@
 //! 3. The time of the finished video, without what was cut out. [`Cuts`] turns it into the second one and back.
 
 mod changes;
+mod course;
 mod cuts;
 mod folder;
 mod guard;
@@ -35,10 +37,11 @@ use serde::{Deserialize, Serialize};
 use std::time::Duration;
 
 pub use changes::{Camera, Changes, Hidden, Loudness};
+pub use course::Course;
 pub use cuts::Cuts;
 pub use folder::{NotOpened, Recorded, Recording, Tracks};
 pub use guard::{Allowed, Check, Guard, Kept, must_be_hidden};
-pub use limit::{LONGEST, RESERVE, WARN_BEFORE, has_to_end, minutes_left};
+pub use limit::{LONGEST, RESERVE, WARN_BEFORE, Warned, has_to_end, minutes_left};
 pub use millis::{Millis, Part};
 pub use order::{Back, During, Format, Moment, Order, Size, Speed, Stretch, Use};
 pub use said::{Said, Seen, during, read, understand};

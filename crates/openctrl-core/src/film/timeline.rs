@@ -141,6 +141,8 @@ impl Timeline {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::film::{frames, time};
+    use crate::task::random::Chance;
 
     const MILLI: fn(u64) -> Duration = Duration::from_millis;
 
@@ -219,5 +221,53 @@ mod tests {
         timeline.end(MILLI(50));
         timeline.go_on(MILLI(60));
         assert_eq!(timeline.length(MILLI(100)), MILLI(40));
+    }
+
+    /// A voice and the sound of the computer arrive in pieces of other lengths, and some seconds later than the pictures. Whatever is
+    /// paused and when, each track loses the same: the pieces lie side by side without a gap, and the same sample as in a slow and
+    /// simple model is at every place. All of it in samples, because that is the smallest thing that a person can hear.
+    #[test]
+    fn a_pause_takes_the_same_out_of_every_track() {
+        const END: u64 = 400_000;
+        for seed in 0..60 {
+            let chance = Chance::new(seed);
+            let mut timeline = Timeline::default();
+            let mut is_recorded = vec![false; END as usize];
+            let mut now = chance.below(3_000) as u64;
+            while now < END {
+                let length = 1 + chance.below(90_000) as u64;
+                let until = (now + length).min(END);
+                timeline.go_on(time(now));
+                timeline.pause(time(until));
+                is_recorded[now as usize..until as usize].fill(true);
+                now = until + 1 + chance.below(40_000) as u64;
+            }
+            timeline.end(time(END));
+            let model: Vec<u64> = (0..END).filter(|it| is_recorded[*it as usize]).collect();
+            for longest in [480, 1_024, 9_000] {
+                let mut track: Vec<u64> = Vec::new();
+                let mut from = 0;
+                while from < END {
+                    let to = (from + 1 + chance.below(longest) as u64).min(END);
+                    for piece in timeline.pieces(time(from), time(to)) {
+                        assert_eq!(frames(piece.at), track.len() as u64, "no gap, {seed}");
+                        let first = from + frames(piece.skip);
+                        track.extend(first..first + frames(piece.length));
+                    }
+                    from = to;
+                }
+                assert!(track == model, "{seed} {longest}");
+            }
+            for _ in 0..50 {
+                let moment = chance.below(END as usize);
+                let place = model.binary_search(&(moment as u64));
+                let recorded = timeline.recorded(time(moment as u64)).map(frames);
+                assert_eq!(recorded, place.ok().map(|it| it as u64), "{seed} {moment}");
+                let nearest = place.unwrap_or_else(|next| next) as u64;
+                assert_eq!(frames(timeline.nearest(time(moment as u64))), nearest);
+            }
+            let pauses = timeline.pauses().into_iter();
+            assert!(pauses.map(|it| it.at).is_sorted());
+        }
     }
 }

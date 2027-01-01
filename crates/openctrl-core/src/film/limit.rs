@@ -1,6 +1,6 @@
 //! When a recording ends by itself, and when it warns before.
 
-use super::End;
+use super::{End, Millis, State, Warning};
 use std::time::Duration;
 
 /// No recording is longer. Somebody who forgot it does not find a full disk the next day.
@@ -36,9 +36,31 @@ pub fn minutes_left(room: u64, written: u64, length: Duration) -> u32 {
     u32::try_from(minutes).unwrap_or(u32::MAX)
 }
 
+/// Which warnings the person has got. The sign shows one as long as it is true, and it is said aloud only once.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Warned {
+    time: bool,
+    room: bool,
+}
+
+impl Warned {
+    /// A warning that the person does not know yet. Ask with every new state.
+    pub fn next(&mut self, state: &State) -> Option<Warning> {
+        let warning = state.warning()?;
+        let was_told = match warning {
+            Warning::Time(_) => &mut self.time,
+            // Until then the room is a guess, and a wrong one would only worry people.
+            Warning::Room(_) if state.length < Millis::from(ENOUGH_TO_MEASURE) => return None,
+            Warning::Room(_) => &mut self.room,
+        };
+        (!std::mem::replace(was_told, true)).then_some(warning)
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::film::{Kind, Phase, With};
 
     const MINUTE: Duration = Duration::from_secs(60);
 
@@ -61,5 +83,31 @@ mod tests {
         // A screen on which nothing happened yet does not promise days.
         assert_eq!(minutes_left(room, 10, MINUTE), 400);
         assert_eq!(minutes_left(RESERVE - 1, 1, MINUTE), 0);
+    }
+
+    #[test]
+    fn each_warning_is_told_once() {
+        let mut state = State {
+            phase: Phase::Records,
+            ..State::new(Kind::Window, With::default(), 3)
+        };
+        let mut warned = Warned::default();
+        for (seconds, room, told) in [
+            (1, Some(4), None),
+            (9, Some(4), None),
+            (10, Some(500), None),
+            (11, Some(9), Some(Warning::Room(9))),
+            (12, Some(10), None),
+            (13, Some(8), None),
+            (49 * 60, Some(500), None),
+            (50 * 60, Some(500), Some(Warning::Time(10))),
+            (51 * 60, Some(500), None),
+            (52 * 60, Some(2), None),
+        ] {
+            (state.length, state.minutes_left) = (Millis::of_seconds(seconds), room);
+            assert_eq!(warned.next(&state), told, "{seconds}");
+        }
+        state.phase = Phase::Ends;
+        assert_eq!(Warned::default().next(&state), None);
     }
 }
