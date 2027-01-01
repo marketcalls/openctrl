@@ -15,10 +15,11 @@
 //! - `area.rs` lets the person choose an area, and has the bar with the ways to take a picture.
 //! - `library.rs` shows all pictures.
 //! - `pictures.rs` is what the app does for them: files, clipboard, printer. It blocks, so ask it only through [`Studio::ask`].
+//! - `as_left.rs` is for a picture that is used without the editor, and lets both windows know what has changed.
 //!
 //! Each of the three is a part of [`Studio`] with an `impl` of its own and a struct for what it remembers. They call each other only
-//! through the functions of this file and those that their comments name. What is said back is one short line: [`Studio::says`], [`Studio::offers`] if it can be
-//! taken back, [`Studio::regrets`] if it did not work. The bar shows it, also if it was closed.
+//! through the functions of this file and those that their comments name. What is said back is one short line: [`Studio::says`],
+//! [`Studio::offers`] if it can be taken back, [`Studio::regrets`] if it did not work. The bar shows it, also if it was closed.
 //!
 //! Pictures need memory only while somebody looks at them. So a part calls [`Studio::window_left`] when its window is gone.
 
