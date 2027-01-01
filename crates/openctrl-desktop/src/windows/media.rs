@@ -204,7 +204,8 @@ mod tests {
         let ours = || -> Vec<Session> {
             let is_ours = |it: &Session| {
                 let id = it.SourceAppUserModelId().unwrap_or_default().to_string();
-                id.to_lowercase().contains("powershell")
+                // Windows 10 has no name for it.
+                id.is_empty() || id.to_lowercase().contains("powershell")
             };
             let all = sessions().unwrap_or_default().0;
             all.into_iter().filter(is_ours).collect()
@@ -249,7 +250,6 @@ mod tests {
         let _ = player.wait();
         let _ = std::fs::remove_file(&file);
         if !plays {
-            // A server has no such part, for example.
             println!("NOT TESTED: no player works on this computer: {state:?}");
             return;
         }
