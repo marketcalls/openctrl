@@ -8,6 +8,7 @@ mod shown;
 
 use super::*;
 use check::{Deck, check};
+use openctrl_core::slides::look::{EMU, SHEET};
 use openctrl_core::slides::{Column, Look, Number, Size};
 use reader::{Node, Opened, open};
 use samples::{ALL, ARABIC, ENGLISH, HINDI, RIVER};
@@ -624,6 +625,47 @@ fn every_text_says_its_language_and_has_a_font_for_it() {
         "joined letters must not be torn"
     );
     assert!(runs[1].1.is_some() || runs[2].1.is_some());
+}
+
+/// For the next slide that somebody adds in the app.
+#[test]
+fn the_places_of_the_layouts_are_turned_around_as_well() {
+    let boxes = |texts: &samples::Texts| -> Vec<Vec<[i64; 4]>> {
+        let deck = read(&made(&texts.presentation(Look::Day)));
+        let layouts = (1..=8).map(|nth| format!("ppt/slideLayouts/slideLayout{nth}.xml"));
+        let parts = layouts.chain(["ppt/slideMasters/slideMaster1.xml".to_owned()]);
+        let number = |it: &Node, key: &str| it.get(key).unwrap().parse().unwrap();
+        let frame = |it: &Node| {
+            let (begin, size) = (it.named("a:off")[0], it.named("a:ext")[0]);
+            [
+                number(begin, "x"),
+                number(begin, "y"),
+                number(size, "cx"),
+                number(size, "cy"),
+            ]
+        };
+        // The first one is the group around all of them.
+        let frames = |part: String| {
+            deck.nodes[&part]
+                .named("a:xfrm")
+                .into_iter()
+                .skip(1)
+                .map(frame)
+                .collect()
+        };
+        parts.map(frames).collect()
+    };
+    let sheet = (SHEET.0 * EMU as f32) as i64;
+    let turned = |[x, y, width, height]: [i64; 4]| [sheet - x - width, y, width, height];
+    let (arabic, english) = (boxes(&ARABIC), boxes(&ENGLISH));
+    for (nth, (arabic, english)) in (1..).zip(arabic.iter().zip(english)) {
+        assert!(english.len() > 1, "{nth}");
+        assert_eq!(
+            *arabic,
+            english.into_iter().map(turned).collect::<Vec<_>>(),
+            "{nth}"
+        );
+    }
 }
 
 #[test]
