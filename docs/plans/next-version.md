@@ -71,6 +71,8 @@ Except for the terminal and one message in a chat app, none of it was tried on a
   missing looked like a change. Now the step says so, and the AI may try it again, because nothing was sent. Seen with a pretended
   app only. The two tests above try it with a real one.
 - [x] The test that listens to an app failed once in two runs at the release of 0.1.0. It passed at the release of 0.2.0.
+- [ ] A test of the window asks how many displays the real computer has, so it fails where there are two:
+  `whoever_has_one_display_hears_that_there_is_no_other`. It should get a pretended one.
 - [ ] Signing the Mac app failed once at the release of 0.2.0, before anything went to Apple: "unable to build chain to self-signed
   root". The second try worked without any change, and at 0.3.0 the first one did. Probably the file with our certificate lacks the one between it and Apple's
   root, so that the computer has to load that from Apple each time. Not proven yet. If it is so, `scripts/sign-macos.sh` should

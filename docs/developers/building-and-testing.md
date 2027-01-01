@@ -222,6 +222,75 @@ terminal under Privacy & Security in Accessibility, Input Monitoring and Screen 
 **`--ignored` without a name runs everything that is left out,** also the microphone and a tone from the speakers. Give the name,
 as above.
 
+### Windows from a Mac
+
+You can write code for Windows on a Mac, but hardly try it there.
+
+| What | On a Mac |
+|---|---|
+| The parts that only decide: `habits`, `input`, `keys`, `kind`, `names`, `notice`, `pages`, `pixels`, `points`, `same`, `sheet` | `scripts/check.sh` tests them. That is about a quarter of `crates/openctrl-desktop/src/windows` |
+| Everything else there, and what is behind `cfg(target_os = "windows")` | Not even compiled, so `check.sh` passes with any mistake in it |
+| The tests on the screen of Windows | Only on a Windows computer, or in the job `check-windows` |
+| The setup for Windows | CircleCI builds and tries it: `circleci run trigger --branch main --param run=try` |
+
+So put what can be decided without Windows into one of the parts above, where a quick test on any computer reaches it. This should
+find mistakes that the compiler can see, because the crate needs no compiler for C. Nobody has tried it on a Mac yet:
+
+```sh
+rustup target add x86_64-pc-windows-msvc
+cargo clippy -p openctrl-desktop --target x86_64-pc-windows-msvc --all-targets --locked -- -D warnings
+```
+
+**What is different on the computer of the checks.** It is a server with the windows of Windows 10, and it is slower than yours:
+
+- The first question to a part of Windows starts that part. "What plays?" took 2.4 seconds there, and some milliseconds afterwards.
+- The service for sound is off. The job turns it on.
+- Windows 10 lists a program that plays without its name.
+- Another window that comes to the front gets up to three letters that were on their way. On Windows 11 it is none or one.
+
+**What stopped 0.3.0,** and what to do instead:
+
+| What happened | Why | Instead |
+|---|---|---|
+| The test of the player crashed | It took the first of an empty list | Use `get`, and say in words what is missing |
+| The same test found no player | It looked for a name that Windows 10 does not give. Before that, we had wrongly said that no player works there | Ask the computer with a small script before naming a cause |
+| A question took 2.4 seconds, and 2 were allowed | The limit was measured on a fast computer without other work | Ask several times, and one answer has to be in time. A question that hangs is still noticed |
+| openctrl refused before the first letter, and the test did not know this refusal | Another window came up at a moment that had not been seen before | List every safe outcome, and count what matters: here, that no letter was typed |
+| Three letters went to another window, and two were allowed | The limit came from 16 measurements | The owner decides about such a limit. The design, the notes and the benchmark page say the new number |
+
+**Trying a few tests there.** The whole job takes 17 to 29 minutes, and a push to `main` costs about 1,400 credits. A small job
+takes 5 minutes and about 200. Make a branch such as `try-player`, and only there put this job into `.circleci/config.yml`, with
+a workflow that has nothing else:
+
+```yaml
+  only-some:
+    executor: windows
+    steps:
+      - rust-and-earlier-work:
+          of: check-windows
+      - run:
+          name: Turn on the sound service
+          shell: powershell.exe -ExecutionPolicy Bypass
+          command: Start-Service AudioEndpointBuilder, Audiosrv
+      - run:
+          name: Some tests, several times
+          command: |
+            for n in 1 2 3; do
+              cargo test --locked -p openctrl-desktop --lib -- media:: --include-ignored --test-threads 1 --show-output
+            done
+
+workflows:
+  some:
+    jobs: [only-some]
+```
+
+Before you push it, `git diff --stat main` has to show this file and what you want to try, and nothing else. Then
+`circleci run trigger --branch try-player`. Afterwards delete the branch: `git push origin --delete try-player`. If `circleci`
+names a project without any runs, it needs `--project`, see [Releasing openctrl](../releasing.md#each-release).
+
+**One test fails on a computer with two displays:** `whoever_has_one_display_hears_that_there_is_no_other` in `openctrl-ui`. It
+counts the real ones, so that is not your change.
+
 ### Single ones
 
 | Command | What it does |

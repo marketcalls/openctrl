@@ -79,6 +79,23 @@ The owner wants production-grade software: modular, readable, and safe to change
 - `openctrl-core` is tested with a fake desktop and recorded AI replies. No network, no screen.
 - A finished feature updates its row in the coverage list and the README in the same commit.
 
+## Windows, also when you work on a Mac
+
+Tests for Windows stopped 0.3.0 four times, and mostly the test was wrong, not the app. The reasons and the commands are in
+[Windows from a Mac](docs/developers/building-and-testing.md#windows-from-a-mac).
+
+- **A green check on a Mac says little about Windows.** Three quarters of that code are not even compiled there. Only the job
+  `check-windows` tells. So say "not tried on Windows yet" until it is green.
+- **Windows 10 and 11 differ.** The computer of the checks behaves like Windows 10. What works on one is not proved for the other.
+- **A test holds on a slow, busy computer.** No tight time limit, above all not for the first question to a part of Windows. Where
+  the moment decides, the test knows every safe outcome. It prints what it saw, and says so when something is not there.
+- **New tests for the screen run on the server before they reach `main`:** only those, several times, in a small job.
+- **Red means: find the cause first.** Ask that computer before you name a cause, also in a commit message. Repeat a step only when
+  it is clear that the app did the right thing.
+- **A limit in a safety test rises only with the owner's yes,** and then the design and the notes of the release say it, too.
+- **No tag before `main` is green and a try has passed.** The release runs all tests again, so one that passes only mostly stops it.
+- **Some apps do not say where the keyboard is.** There openctrl types only what it can see arrive, and presses no single keys.
+
 ## Publishing
 
 The owner wants regular pushes to `main`: after each finished step, and at the end of a session that changed something worth
