@@ -195,7 +195,7 @@ Run one group of tests: `cargo test -p openctrl-core task::tests`. All of the co
 | `openctrl-drivers/src/own_agent/` | Own agents, with a prepared program in their place |
 | `openctrl-ui/src/` | Windows and bar, without showing anything |
 | `openctrl-speech/tests/` | The process for speech, also with one that breaks |
-| `openctrl-slides/src/tests.rs` | Finished presentations, read again. `tests/check.rs` holds what the apps are strict about |
+| `openctrl-slides/src/tests.rs` | Finished presentations, read again. `tests/check.rs` holds what the apps are strict about, and `tests/looks.rs` that every text has its place, size, font and color |
 | `openctrl-slides/src/place/tests.rs` | That nothing on a slide stands outside or over something else |
 | `openctrl-update/src/` | Loading, checking, installing and going back, in folders for the test |
 | `openctrl/tests/who_may_answer.rs` | That a normal build cannot let a program say yes |

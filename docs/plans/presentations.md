@@ -69,8 +69,9 @@ One step brings at most 10 slides, and one presentation has at most 200.
       the person ordered a presentation. No AI is told of the steps yet.
 - [x] **2. The writer.** The crate `openctrl-slides` makes the file and measures the text: eight layouts, three sets of colors, and
       the right font, language and side for every script. Its tests and the published description of the format find no fault.
-      On a Mac, in a build for development, ten slides take about a quarter of a second and 200 take up to 2.5. Not opened in the
-      real app yet.
+      Measured on a Mac, in a finished build: 200 slides with four points each take less than a tenth of a second. 200 that are as
+      full as the steps allow take 0.3 seconds with points, 0.8 with columns and 1.5 with tables. A build for development needs
+      five to eight times as long. "Stop" counts between two slides. Not opened in the real app yet.
 - [ ] **3. Running it** in a task and for coding agents, with every answer that the AI gets. `write_file` refuses such files then.
       Slides that were divided count as well, so this part also decides what happens when that brings more than 200.
 - [ ] **4. The app.** Ask the system for it and open the file, on both systems. Without any app the folder opens.

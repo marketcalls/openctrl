@@ -452,12 +452,13 @@ pub fn make(
     presentation: &Presentation,
     letters: &Letters,                                 // of openctrl-picture, which measures the text
     picture: &dyn Fn(&str) -> Option<PictureFile>,     // the picture that was put aside under this name
+    signal: &Signal,                                   // asked before each slide
 ) -> Result<Made, NotMade>;                            // the bytes, the slides as they stand in the file, what was divided
 ```
 
 | In `crates/openctrl-slides/src` | What |
 |---|---|
-| `clean.rs` | Takes out the signs that the format forbids |
+| `clean.rs` | Takes out the signs that the format forbids, and what nobody would see |
 | `script.rs`, `writing.rs` | Which script, which language, which font, and from which side it is read |
 | `role.rs` | What a text on a slide is, and how it looks because of that |
 | `layout.rs` | The eight layouts and their places |
@@ -476,8 +477,11 @@ has room.
 3. A slide for it in `tests/samples.rs`, in every language there. The tests then check it in every set of colors.
 
 **A text that does not fit** becomes one size smaller, then two. Points first take the whole width, and at the end stand closer. Only
-then it goes onto a second slide with the same title. `divide.rs` decides that for everything. Only so much of a width is used that
-another font may be 5 % wider, and 10 % for Indian scripts, Arabic and others, because each system has its own fonts for them.
+then it goes onto a second slide with the same title. Two exceptions: if nothing but a word is too long for its line, two more sizes
+are tried before the word is torn, and a table becomes up to five sizes smaller. `divide.rs` decides that for everything. Only so much
+of a width is used that another font may be 5 % wider, and 10 % for Indian scripts, Arabic and others, because each system has its own
+fonts for them. A line counts as 1.21 times as high as its letters, because the app makes it about that high in every font. Measuring is
+what takes the time, so `measure.rs` asks the fonts once for each text and only counts the lines again.
 
 **The apps are stricter than the published description of the format,** and never say what disturbs them. What is known about it is
 in `tests/check.rs`, and every file of the tests goes through it:
@@ -486,6 +490,10 @@ in `tests/check.rs`, and every file of the tests goes through it:
 - The theme has all names, twelve colors, three fonts twice and three of each style, and the page for notes has one of its own.
 - No number comes twice. Slides count from 256, the master and its layouts from 2,147,483,648.
 - Whatever fills a place on a slide finds it in the layout, and the parts of a tag stand in their order.
+
+**What a finished file looks like** is in `tests/looks.rs`. `tests/shown.rs` reads a file as the app does: what a text does not say
+itself comes from its place in the layout, then from the master and the theme. The tests compare that with the page that was computed,
+and with the numbers of the drawing. So whoever changes `slides/look.rs` changes the numbers there as well.
 
 To look at the slides, write some into a folder. Each language has one file for every set of colors:
 
