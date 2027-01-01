@@ -34,7 +34,7 @@ use openctrl_core::screen::{
 };
 use openctrl_core::taking::{NotTaken, Take, Taken};
 use openctrl_core::task::{Budget, Hands, Report};
-use openctrl_ui::{Engine, Events, Pictures, Show};
+use openctrl_ui::{Engine, Events, Films, Pictures, Show};
 use std::any::Any;
 use std::collections::VecDeque;
 use std::env;
@@ -582,6 +582,10 @@ impl Tools for Stage {
 
     fn pictures(&self) -> Arc<dyn Pictures> {
         panic!("no task of the benchmark is about the library")
+    }
+
+    fn films(&self) -> Arc<dyn Films> {
+        panic!("no task of the benchmark is about a video")
     }
 
     fn take(&self, _: &Take, _: &Told, _: &Rules, _: &mut Hands) -> Result<Taken, NotTaken> {

@@ -42,6 +42,7 @@ fn build(
 ) -> Result<Shown, Box<dyn std::error::Error>> {
     let open = MenuItem::new("Open openctrl", true, None);
     let picture = MenuItem::new("Take a picture", true, None);
+    let video = MenuItem::new("Record a video", true, None);
     let pictures = MenuItem::new("My pictures", true, None);
     let settings = MenuItem::new("Settings…", true, None);
     let updates = MenuItem::new("Check for updates…", true, None);
@@ -51,6 +52,7 @@ fn build(
         &open,
         &PredefinedMenuItem::separator(),
         &picture,
+        &video,
         &pictures,
         &PredefinedMenuItem::separator(),
         &settings,
@@ -62,6 +64,7 @@ fn build(
     let choices = [
         (open.id().clone(), MenuChoice::Open),
         (picture.id().clone(), MenuChoice::Picture),
+        (video.id().clone(), MenuChoice::Video),
         (pictures.id().clone(), MenuChoice::Pictures),
         (settings.id().clone(), MenuChoice::Settings),
         (updates.id().clone(), MenuChoice::Updates),

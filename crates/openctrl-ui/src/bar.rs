@@ -344,6 +344,9 @@ impl Bar {
             Moment::Over(_) | Moment::Kept { .. } | Moment::Problem { .. }
         );
         self.speaks_to = (!is_last).then_some(to);
+        if is_last {
+            self.tells_studio_of_silence(window, cx);
+        }
         match to {
             To::Nobody => {
                 if let Moment::Over(wish) = &moment
@@ -368,6 +371,13 @@ impl Bar {
         }
         if to == To::Bar {
             self.tells_so_far(is_first, &moment, cx);
+        }
+        if is_first {
+            let began = match &moment {
+                Moment::Listening(now) => now.began,
+                _ => None,
+            };
+            self.tells_studio_who_speaks(Some(began.unwrap_or_else(Instant::now)), cx);
         }
         let is_all = matches!(moment, Moment::Over(_));
         let (mut english, mut translated_from) = (None, None);
@@ -514,8 +524,10 @@ impl Bar {
         if now.is_some_and(|open| open.level > 0.0) {
             let to = self.begins_to_speak.unwrap_or_else(|| self.who_listens());
             self.begins_to_speak = Some(to);
+            self.tells_studio_who_speaks(Some(Instant::now()), cx);
         } else {
             self.begins_to_speak = None;
+            self.tells_studio_who_speaks(None, cx);
         }
         if now.is_some() && self.needs_settings {
             self.about_words = None;
@@ -1037,7 +1049,10 @@ impl Bar {
         }
         let is_over = match scene {
             Scene::Problem { .. } => !self.engine.is_unfinished(),
-            _ => matches!(scene, Scene::Done { .. } | Scene::Answer { .. }),
+            _ => matches!(
+                scene,
+                Scene::Done { .. } | Scene::Answer { .. } | Scene::Offer { .. }
+            ),
         };
         if is_over && std::mem::take(&mut self.leaves) && self.listening.is_none() {
             cx.emit(BarEvent::Listen(false));
@@ -1083,7 +1098,11 @@ impl Bar {
     }
 
     fn press(&mut self, pressed: Pressed, cx: &mut Context<Self>) {
+        let is_offered = matches!(self.scene, Some(Scene::Offer { .. }));
         match pressed {
+            Pressed::Action(action @ Action::Choose(_)) if is_offered => {
+                self.studio_presses(action, cx);
+            }
             Pressed::Action(Action::Choose(choice)) => {
                 let now = cx.background_executor().now();
                 if now.duration_since(self.shown_since) >= TOO_SOON {
@@ -1224,7 +1243,7 @@ impl Bar {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use crate::engine::AskedOfEditor;
+    use crate::engine::{AboutVideo, AskedOfEditor};
     use crate::home::tests::preferences;
     use crate::studio::Finished;
     use gpui::{AnyWindowHandle, TestAppContext, WindowHandle, px};
@@ -1269,6 +1288,7 @@ pub mod tests {
         pub inserted: RefCell<Vec<Finished>>,
         pub sent: RefCell<Vec<(String, Finished)>>,
         pub orders: RefCell<Vec<AskedOfEditor>>,
+        pub videos: RefCell<Vec<AboutVideo>>,
     }
 
     impl Engine for FakeEngine {
@@ -1384,6 +1404,11 @@ pub mod tests {
 
         fn orders(&self, asked: &AskedOfEditor, show: Show) {
             self.orders.borrow_mut().push(asked.clone());
+            *self.show.borrow_mut() = Some(show);
+        }
+
+        fn video(&self, about: AboutVideo, show: Show) {
+            self.videos.borrow_mut().push(about);
             *self.show.borrow_mut() = Some(show);
         }
     }

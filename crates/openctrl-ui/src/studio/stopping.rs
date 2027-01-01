@@ -1,17 +1,20 @@
 //! "Stop" and "never mind", as long as something is on its way to somebody, into another app, or to the printer, or still waits for its
 //! turn. No task of the engine runs then that could hear it.
 
-use super::{Studio, Told};
+use super::{STOPPED, Studio, Told};
 use crate::on_its_way::OnItsWay;
 use gpui::{App, Context, Task};
 use openctrl_core::Wish;
 use openctrl_core::short::Short;
 
-const STOPPED: &str = "Stopped";
-
 impl Studio {
     /// Whether a "stop" would mean something here.
     pub fn can_stop(&self, cx: &App) -> bool {
+        self.is_leaving(cx) || self.is_at_work()
+    }
+
+    /// Something is on its way, or still waits for its turn.
+    fn is_leaving(&self, cx: &App) -> bool {
         self.leaving.is_any() || self.editor_goes_on(cx)
     }
 
@@ -19,7 +22,7 @@ impl Studio {
     /// moment ago, and it would go out while they look.
     pub fn is_stopped(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
         let takes_back = matches!(wish.short(), Some(Short::Stop | Short::No | Short::Wait));
-        if !takes_back || !self.can_stop(cx) {
+        if !takes_back || !self.is_leaving(cx) {
             return false;
         }
         self.leaving.stops();

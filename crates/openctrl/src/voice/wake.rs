@@ -868,6 +868,10 @@ mod tests {
             true
         }
 
+        fn recording(&self) -> Option<std::sync::Arc<dyn openctrl_ui::RunningFilm>> {
+            None
+        }
+
         fn was_called(&self) -> bool {
             true
         }

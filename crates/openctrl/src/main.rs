@@ -22,6 +22,8 @@ mod face;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod fault;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
+mod films;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod hint;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod home;
@@ -142,11 +144,11 @@ fn run(
         .with_pictures(&system::large_folder())
         .with_speech(models.clone())
         .with_screenshots();
-    let pictures = tools.pictures();
+    let (pictures, films) = (tools.pictures(), tools.films());
     let engine = engine::LocalEngine::new(computer.clone(), tools);
     let updater = update::Releases::new(&folder, before);
     let last_agent = services::LastAgent::default();
-    let (home, ears) = home_and_ears(folder, last_agent.clone(), computer, models);
+    let (home, ears) = home_and_ears(folder, last_agent.clone(), computer, models, films.clone());
     // Beside the openctrl that the person uses, a test must not start another one.
     if !options.events {
         let (listens, works) = (ears.is_wanted(), engine.works());
@@ -174,6 +176,7 @@ fn run(
         updater,
         ears,
         pictures,
+        films,
     };
     openctrl_ui::run(options, parts, started_again, ready);
 }
@@ -199,9 +202,14 @@ fn home_and_ears(
     last_agent: services::LastAgent,
     computer: system::ThisComputer,
     models: models::Models,
+    films: std::sync::Arc<dyn openctrl_ui::Films>,
 ) -> (home::FileHome<system::ThisComputer>, ears::RealEars) {
-    let (ears, orders) =
-        ears::RealEars::start(folder.clone(), models.clone(), computer.spoken.clone());
+    let (ears, orders) = ears::RealEars::start(
+        folder.clone(),
+        models.clone(),
+        computer.spoken.clone(),
+        films,
+    );
     let speech = speech_page::SpeechPage::new(models, orders);
     let home = home::FileHome::new(folder, computer, last_agent, speech);
     (home, ears)

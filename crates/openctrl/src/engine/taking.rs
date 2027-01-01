@@ -26,7 +26,7 @@ pub mod tests;
 mod without_editor;
 
 use super::numbers::Numbers;
-use super::{LocalEngine, Now, System, Task, Worker, goes_on_or_shows, lock};
+use super::{LocalEngine, Now, System, Task, Worker, filming, goes_on_or_shows, lock};
 use crate::ending::{self, Problem, problem};
 use crate::face::Face;
 use crate::job::{Ended, Job, Tools};
@@ -41,7 +41,7 @@ use openctrl_core::taking::{self, NotTaken, Take, Taken, Then, What};
 use openctrl_core::task::{End, Hands, Outcome};
 use openctrl_core::{Action, ForStudio, Meaning, Progress, Scene, Wish, touch};
 use openctrl_picture::Sheet;
-use openctrl_ui::{AskedOfEditor, Finished, Show};
+use openctrl_ui::{AboutVideo, AskedOfEditor, Finished, Show};
 use orders::Orders;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
@@ -63,6 +63,8 @@ pub(super) enum Wanted {
     Insert(Finished),
     /// The one that found no place a moment ago. The windows for pictures have it.
     InsertAgain,
+    /// Everything about videos, see [`filming`].
+    Film(AboutVideo),
     /// What the editor does not understand, and how many dollars more than the limit that may cost.
     Orders(AskedOfEditor, f64),
 }
@@ -120,7 +122,7 @@ fn inserts_again(wish: &Wish, last: &Last) -> bool {
 fn preset_or_picture(wish: &Wish, meaning: &Meaning, worker: &Worker) -> Option<Wanted> {
     let can_be = matches!(
         meaning,
-        Meaning::Take(_) | Meaning::Find(_) | Meaning::Unknown
+        Meaning::Take(_) | Meaning::Record(_) | Meaning::Find(_) | Meaning::Unknown
     );
     if !can_be {
         return None;
@@ -128,11 +130,11 @@ fn preset_or_picture(wish: &Wish, meaning: &Meaning, worker: &Worker) -> Option<
     let presets = worker.tools.presets();
     let said = says(wish, |text| preset::read(text, &presets));
     if let Some(said) = said.filter(|said| presets::is_meant(said, &worker.last)) {
-        let taking = match &said {
-            preset::Said::Take(preset) => presets::taking(&preset.way),
+        let wanted = match &said {
+            preset::Said::Take(preset) => presets::wanted(&preset.way),
             _ => None,
         };
-        return Some(taking.map_or(Wanted::Preset(said), Wanted::Take));
+        return Some(wanted.unwrap_or(Wanted::Preset(said)));
     }
     if *meaning != Meaning::Unknown {
         return None;
@@ -152,7 +154,7 @@ fn preset_or_picture(wish: &Wish, meaning: &Meaning, worker: &Worker) -> Option<
 }
 
 impl Worker {
-    fn about_pictures(&self, wish: Wish, wanted: Wanted) -> Job {
+    pub(super) fn about_pictures(&self, wish: Wish, wanted: Wanted) -> Job {
         let last = self.last.clone();
         Job::picture(wish, Command { wanted, last })
     }
@@ -244,6 +246,7 @@ impl Command {
                 self.last.may_be_inserted_again(may);
                 ended
             }
+            Wanted::Film(about) => filming::carry_out(about, tools),
             Wanted::InsertAgain => Ok(goes_on(ForStudio::InsertAgain)),
             Wanted::Orders(asked, more) => {
                 let last = &self.last;
@@ -407,7 +410,7 @@ impl Done {
 }
 
 /// It goes on in one of the windows. Nothing has changed on the computer.
-fn goes_on(there: ForStudio) -> Ended {
+pub(super) fn goes_on(there: ForStudio) -> Ended {
     ended(Scene::Studio(there))
 }
 

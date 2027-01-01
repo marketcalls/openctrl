@@ -1,6 +1,7 @@
 //! Listens while the person holds a key, and brings the words where they belong.
 
 mod aside;
+mod filming;
 mod hands_free;
 pub mod names;
 mod wake;
@@ -14,10 +15,11 @@ use openctrl_core::spoken::with_usual_sites;
 use openctrl_core::{Part, Wish};
 use openctrl_desktop::microphone::{Event, Trouble};
 use openctrl_speech::{Heard, Lost, SAMPLES_A_SECOND};
-use openctrl_ui::{Aim, Listening, Moment};
+use openctrl_ui::{Aim, Listening, Moment, RunningFilm};
 use std::any::Any;
+use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 pub use wake::{Carried, Place, Waits, next_or_name};
 
 /// What listening needs from this computer. Tests bring their own.
@@ -36,6 +38,8 @@ pub trait Body {
     fn had_microphone(&self) -> bool;
     /// Whether somebody called openctrl by its name, and not with a hand. That may have been a mistake.
     fn was_called(&self) -> bool;
+    /// The recording that runs, if the voice of the person is in it. Then what they say is for that, see `filming`. Returns at once.
+    fn recording(&self) -> Option<Arc<dyn RunningFilm>>;
     /// The words come to `tell`, on another thread.
     fn recognize(&mut self, tell: Box<dyn FnMut(Heard) + Send>) -> Option<Box<dyn Recognizer>>;
     /// By host, as the person has set them.
@@ -90,14 +94,32 @@ pub fn listen<B: Body>(
     changes: &Receiver<Change>,
     show: &mut dyn FnMut(Moment),
 ) {
+    let began = Instant::now();
     let moment = attend(body, aim, changes, show).unwrap_or_else(|problem| problem);
+    // Whoever holds the key for the bar means openctrl. What goes into a field is what they show in their video.
+    if let Some(film) = body.recording().filter(|_| aim == Aim::Bar) {
+        film.own_command(began, Instant::now());
+    }
     show(moment);
 }
 
 /// Hands on what openctrl is told: without its own name before it, and with the sites that the person says often as they are
 /// written.
 fn tells_the_bar(sites: Vec<String>, tell: Sender<Heard>) -> Box<dyn FnMut(Heard) + Send> {
-    let known = move |words: String| with_usual_sites(without_name(&words), &sites);
+    tells(without_name, sites, tell)
+}
+
+/// The same with its name, because only that makes it a command while a recording hears them as well.
+fn tells_with_the_name(sites: Vec<String>, tell: Sender<Heard>) -> Box<dyn FnMut(Heard) + Send> {
+    tells(|words| words, sites, tell)
+}
+
+fn tells(
+    what: fn(&str) -> &str,
+    sites: Vec<String>,
+    tell: Sender<Heard>,
+) -> Box<dyn FnMut(Heard) + Send> {
+    let known = move |words: String| with_usual_sites(what(&words), &sites);
     Box::new(move |heard| {
         let heard = match heard {
             Heard::SoFar(words) => Heard::SoFar(known(words)),
@@ -370,6 +392,7 @@ fn not_here(why: &Refused) -> Moment {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use crate::films::tests::Running;
     use std::cell::RefCell;
     use std::collections::VecDeque;
     use std::rc::Rc;
@@ -415,6 +438,7 @@ pub mod tests {
         pub no_recognizer: bool,
         pub had_microphone: bool,
         pub was_called: bool,
+        pub recording: Option<Arc<Running>>,
         pub begins_with_name: bool,
         bank: Rc<RefCell<bool>>,
         plays: Rc<RefCell<bool>>,
@@ -446,6 +470,7 @@ pub mod tests {
                 no_recognizer: false,
                 had_microphone: false,
                 was_called: false,
+                recording: None,
                 begins_with_name: false,
                 bank: Rc::default(),
                 plays: Rc::default(),
@@ -594,6 +619,11 @@ pub mod tests {
 
         fn was_called(&self) -> bool {
             self.was_called
+        }
+
+        fn recording(&self) -> Option<Arc<dyn RunningFilm>> {
+            let film = self.recording.clone()?;
+            Some(film)
         }
 
         fn recognize(&mut self, tell: Box<dyn FnMut(Heard) + Send>) -> Option<Box<dyn Recognizer>> {

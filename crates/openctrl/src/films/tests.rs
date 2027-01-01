@@ -1,0 +1,215 @@
+//! Who may begin a recording, and one that is only numbers for everybody who tests something around it.
+
+use super::*;
+use openctrl_core::film::{During, Kind, Phase, State, What};
+use openctrl_core::safety::ForAgent;
+use openctrl_ui::{Became, Films as _};
+use std::time::Instant;
+
+/// One that runs until the test ends it.
+pub struct Running {
+    record: Record,
+    /// Such as "stop" and "openctrl was meant".
+    pub told: Mutex<Vec<String>>,
+    /// What the recorder says to the next word, see [`RunningFilm::said`].
+    pub changes_something: bool,
+    pub became: Mutex<Option<Became>>,
+}
+
+impl Running {
+    pub fn new(record: Record) -> Running {
+        Running {
+            record,
+            told: Mutex::default(),
+            changes_something: true,
+            became: Mutex::default(),
+        }
+    }
+
+    fn tell(&self, what: impl Into<String>) {
+        self.told.lock().unwrap().push(what.into());
+    }
+
+    /// All since the last time.
+    pub fn told(&self) -> Vec<String> {
+        std::mem::take(&mut *self.told.lock().unwrap())
+    }
+}
+
+impl RunningFilm for Running {
+    fn record(&self) -> &Record {
+        &self.record
+    }
+
+    fn state(&self) -> State {
+        State {
+            phase: Phase::Records,
+            ..State::new(Kind::Window, self.record.with, 0)
+        }
+    }
+
+    fn said(&self, what: During, _: Instant) -> bool {
+        self.tell(format!("{what:?}"));
+        self.changes_something
+    }
+
+    fn own_command(&self, from: Instant, to: Instant) {
+        assert!(from <= to);
+        self.tell("openctrl was meant");
+    }
+
+    fn pause(&self) {
+        self.tell("pause");
+    }
+
+    fn go_on(&self) {
+        self.tell("go on");
+    }
+
+    fn stop(&self) {
+        self.tell("stop");
+    }
+
+    fn throw_away(&self) {
+        self.tell("throw away");
+    }
+
+    fn mark(&self) {
+        self.tell("mark");
+    }
+
+    fn set_rules(&self, _: &Rules) {}
+
+    fn became(&self) -> Option<Became> {
+        self.became.lock().unwrap().clone()
+    }
+}
+
+/// Begins everything that it is asked for, and writes it down.
+#[derive(Default)]
+pub struct Recorder {
+    pub asked: Mutex<Vec<Record>>,
+    /// From now on nothing begins, and this is why.
+    pub fails: Mutex<Option<String>>,
+}
+
+/// Nobody waits for the sign here. The rest is for the windows.
+impl openctrl_ui::Films for Recorder {
+    fn begin(
+        &self,
+        asker: Asker,
+        record: &Record,
+        rules: &Rules,
+    ) -> Result<Arc<dyn RunningFilm>, String> {
+        assert!(asker == Asker::Person && rules.agent.is_none());
+        if let Some(why) = &*self.fails.lock().unwrap() {
+            return Err(why.clone());
+        }
+        self.asked.lock().unwrap().push(record.clone());
+        Ok(Arc::new(Running::new(record.clone())))
+    }
+
+    fn begun(&self) -> Option<UnboundedReceiver<Arc<dyn RunningFilm>>> {
+        None
+    }
+
+    fn running(&self) -> Option<Arc<dyn RunningFilm>> {
+        None
+    }
+
+    fn there(&self) -> There {
+        unreachable!()
+    }
+
+    fn ask_for(&self, _: Source, _: Box<dyn Fn() + Send>) {
+        unreachable!()
+    }
+
+    fn open(&self, _: &Id) -> Result<ToCut, String> {
+        unreachable!()
+    }
+
+    fn read(&self, _: &Id, _: &Changes, _: Millis) -> Result<Vec<Thing>, String> {
+        unreachable!()
+    }
+
+    fn keep_changes(&self, _: &Id, _: &Changes, _: &Steps) -> Result<(), String> {
+        unreachable!()
+    }
+
+    fn save(&self, _: &Id, _: &SaveFilm) -> Result<Arc<dyn Saving>, String> {
+        unreachable!()
+    }
+
+    fn copy(&self, _: &Id) -> Result<Arc<dyn Saving>, String> {
+        unreachable!()
+    }
+
+    fn how_large(&self, _: &Id, _: &SaveFilm) -> Result<String, String> {
+        unreachable!()
+    }
+
+    fn as_picture(&self, _: &Id, _: Millis) -> Result<Id, String> {
+        unreachable!()
+    }
+
+    fn unfinished(&self) -> Vec<Unfinished> {
+        Vec::new()
+    }
+
+    fn ends(&self) {}
+}
+
+/// Nothing is written into it before somebody records.
+fn films() -> Films {
+    let folder = std::env::temp_dir().join("openctrl-no-recordings");
+    Films::new(&folder, Arc::new(Store::new(&folder)))
+}
+
+fn screen() -> Record {
+    Record::of(What::Screen)
+}
+
+/// Why it does not.
+fn refuses(films: &Films, asker: Asker, rules: &Rules) -> String {
+    let begun = films.begin(asker, &screen(), rules);
+    begun.err().expect("it must not begin")
+}
+
+#[test]
+fn only_the_person_begins_a_recording() {
+    let films = films();
+    let _sign = films.begun().unwrap();
+    let agent = Rules {
+        agent: Some(ForAgent::default()),
+        ..Rules::default()
+    };
+    for asker in [Asker::SavedTask, Asker::Ai, Asker::CodingAgent] {
+        assert_eq!(refuses(&films, asker, &Rules::default()), NOT_YOU);
+    }
+    assert_eq!(refuses(&films, Asker::Person, &agent), NOT_YOU);
+}
+
+#[test]
+fn nothing_records_without_a_sign() {
+    let films = films();
+    let person = |films: &Films| refuses(films, Asker::Person, &Rules::default());
+    assert_eq!(person(&films), NO_SIGN);
+    let sign = films.begun().unwrap();
+    assert!(films.begun().is_none(), "there is only one");
+    assert_ne!(person(&films), NO_SIGN);
+    drop(sign);
+    assert_eq!(person(&films), NO_SIGN);
+}
+
+#[test]
+fn only_one_records_at_a_time() {
+    let films = films();
+    let _sign = films.begun().unwrap();
+    let running = Arc::new(Running::new(screen()));
+    films.now().running = Some(running.clone());
+    let person = || refuses(&films, Asker::Person, &Rules::default());
+    assert_eq!(person(), RECORDS_ALREADY);
+    *running.became.lock().unwrap() = Some(Became::Nothing(None));
+    assert_ne!(person(), RECORDS_ALREADY);
+}

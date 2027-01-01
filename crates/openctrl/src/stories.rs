@@ -136,7 +136,7 @@ impl Story {
         *tools.0.store.lock().unwrap() = Some(store.clone());
         let engine = LocalEngine::new(FakeSystem::default(), tools.clone());
         Story {
-            stage: Stage::new(store.clone(), engine),
+            stage: Stage::new(store.clone(), tools.0.films.clone(), engine),
             room,
             tools,
             store,

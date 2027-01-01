@@ -2,6 +2,8 @@
 
 use crate::studio::Finished;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use openctrl_core::album::Id;
+use openctrl_core::film::{self, Record};
 use openctrl_core::taking::Take;
 use openctrl_core::{Action, Scene, Wish, editor};
 
@@ -88,6 +90,31 @@ pub trait Engine {
 
     /// Asks the AI what the editor should do, if `editor::understand` does not know. Ends with [`Scene::Studio`] and its answer.
     fn orders(&self, asked: &AskedOfEditor, show: Show);
+
+    /// The same for the windows with videos. One function for everything, because each of them is a command like the four above.
+    fn video(&self, about: AboutVideo, show: Show);
+}
+
+/// What the windows with videos want from the engine.
+#[derive(Clone, Debug, PartialEq)]
+pub enum AboutVideo {
+    /// Records as a button says it, or the area that the person has drawn. Only for a click or a word of the person. Ends with
+    /// [`Scene::Studio`], also if they have to choose something first.
+    Record(Record),
+    /// Puts the finished video of the library where the caret is in the app that was used before, and sends nothing.
+    Insert(Id),
+    /// "Send it to Mara". An ordinary task of the AI, which finds the video on the clipboard and never sees it.
+    Send(Wish, Id),
+    /// Asks the AI what to do with the video in the window, if `film::understand` does not know. Ends with [`Scene::Studio`] and its
+    /// answer.
+    Orders(AskedOfFilm),
+}
+
+/// All that an AI hears of the video in the window. The engine masks the words before it makes `film::request` of them.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AskedOfFilm {
+    pub words: String,
+    pub seen: film::Seen,
 }
 
 /// All that an AI hears of the picture in the editor. The engine masks each part before it makes `editor::request` of them, so this

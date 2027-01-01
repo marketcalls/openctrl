@@ -7,12 +7,12 @@
 
 use crate::app;
 use crate::bar::Bar;
-use crate::engine::{AskedOfEditor, Engine, Show, Suggestion};
+use crate::engine::{AboutVideo, AskedOfEditor, Engine, Show, Suggestion};
 use crate::home::fake::{FakeHome, preferences};
 use crate::overlay::{Options, Overlay};
 use crate::photo::PhotoWindow;
 use crate::quit;
-use crate::studio::{Finished, LibraryWindow, Pictures, Studio};
+use crate::studio::{Films, Finished, LibraryWindow, Pictures, Studio};
 use crate::voice::Moment;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
@@ -39,7 +39,11 @@ pub struct Stage {
 }
 
 impl Stage {
-    pub fn new(pictures: Arc<dyn Pictures>, engine: impl Engine + 'static) -> Stage {
+    pub fn new(
+        pictures: Arc<dyn Pictures>,
+        films: Arc<dyn Films>,
+        engine: impl Engine + 'static,
+    ) -> Stage {
         let cx = TestAppContext::single();
         let engine = Rc::new(Bridge {
             engine: Box::new(engine),
@@ -50,7 +54,7 @@ impl Stage {
             let home = preferences(Rc::new(FakeHome::default()), cx);
             let options = Options { events: false };
             let overlay = cx.new(|cx| Overlay::new(&options, for_bar, home.clone(), Ok(()), cx));
-            let studio = cx.new(|_| Studio::new(pictures, for_studio, home));
+            let studio = cx.new(|_| Studio::new(pictures, films, for_studio, home));
             app::connect(studio, &overlay, cx);
             overlay
         });
@@ -348,5 +352,9 @@ impl Engine for Bridge {
 
     fn orders(&self, asked: &AskedOfEditor, show: Show) {
         self.engine.orders(asked, self.across(show));
+    }
+
+    fn video(&self, about: AboutVideo, show: Show) {
+        self.engine.video(about, self.across(show));
     }
 }

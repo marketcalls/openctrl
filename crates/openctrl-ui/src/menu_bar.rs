@@ -18,7 +18,9 @@ pub enum MenuChoice {
     Open,
     /// Takes one.
     Picture,
-    /// Shows all of them.
+    /// The person chooses what is recorded, and nothing is before they start it.
+    Video,
+    /// Shows all pictures and videos.
     Pictures,
     Settings,
     Updates,

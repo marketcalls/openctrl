@@ -677,6 +677,9 @@ impl Overlay {
         let length = match window.read(cx).ok()?.scene()? {
             Scene::Done { text, .. } => text.chars().count(),
             Scene::Answer { title, text, .. } => title.chars().count() + text.chars().count(),
+            Scene::Offer { text, buttons } => {
+                text.chars().count() + buttons.iter().map(|it| it.chars().count()).sum::<usize>()
+            }
             _ => return None,
         };
         let more = length.saturating_sub(READ_AT_ONCE) / READ_IN_A_SECOND;

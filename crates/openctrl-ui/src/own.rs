@@ -1,5 +1,6 @@
 //! What a person says about the windows of openctrl itself. Whatever else they say is for the app behind those.
 
+use crate::film::FilmWindow;
 use crate::panel::Panel;
 use crate::photo::PhotoWindow;
 use crate::place::{Edge, Over};
@@ -141,6 +142,7 @@ pub fn in_front(cx: &mut App) -> Option<AnyWindowHandle> {
         it.downcast::<SettingsWindow>().is_some()
             || it.downcast::<SetupWindow>().is_some()
             || it.downcast::<PhotoWindow>().is_some()
+            || it.downcast::<FilmWindow>().is_some()
             || it.downcast::<AreaWindow>().is_some()
             || it.downcast::<LibraryWindow>().is_some()
     };

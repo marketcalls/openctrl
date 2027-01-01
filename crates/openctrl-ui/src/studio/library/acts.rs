@@ -3,7 +3,7 @@
 use crate::studio::{AsLeft, Back, Card, Finished, Part, Pictures, SaveAs, Studio, Told};
 use gpui::Context;
 use openctrl_core::Wish;
-use openctrl_core::album::Id;
+use openctrl_core::album::{Id, Kind};
 use openctrl_core::editor::Use;
 
 const UNDO: &str = "Undo";
@@ -104,6 +104,7 @@ impl Studio {
             return;
         };
         match act.clone() {
+            Act::Open if cards[0].kind == Kind::Video => self.cuts(first, cx),
             Act::Open => self.opens_kept(first, cx),
             Act::Insert | Act::Send(_) => self.hands_over(act, first, cx),
             Act::ForgetOriginal => self.forgets_original(first, cx),
@@ -163,11 +164,18 @@ impl Studio {
                 self.changes(act, work, cx);
             }
             Act::Delete => {
+                let going = ids.clone();
                 let work = move |library: &AsLeft| {
                     let deletion = library.pictures.delete(&ids)?;
                     Ok((deletion.told, Some(Step::Deleted(ids, deletion.number))))
                 };
-                self.changes(act, work, cx);
+                // Nobody can take a recording away whose files are open.
+                let closed = self.cutting_lets_go_of(&going, cx);
+                cx.spawn(async move |this, cx| {
+                    closed.await;
+                    let _ = this.update(cx, |this, cx| this.changes(act, work, cx));
+                })
+                .detach();
             }
         }
     }

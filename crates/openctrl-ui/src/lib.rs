@@ -11,6 +11,7 @@ mod edit;
 mod editors;
 mod engine;
 mod events;
+mod film;
 mod hint;
 mod home;
 mod icon;
@@ -43,8 +44,9 @@ mod voice;
 mod window_bar;
 
 pub use app::{Parts, run};
-pub use engine::{AskedOfEditor, Engine, Show, Suggestion};
+pub use engine::{AboutVideo, AskedOfEditor, AskedOfFilm, Engine, Show, Suggestion};
 pub use events::Events;
+pub use film::{Files, Frame, Player, Strip, StripNow, ToCut};
 pub use hint::{Help, Hint, say};
 pub use home::{
     AboutMicrophone, Agent, Choice, Commands, Connected, Connecting, Connects, Costs, Home,
@@ -57,6 +59,9 @@ pub use photo::{
 };
 #[cfg(feature = "test-support")]
 pub use stage::Stage;
-pub use studio::{Back, Card, Counts, Deletion, Finished, Left, Pictures, SaveAs, Told};
+pub use studio::{
+    Back, Became, Card, Counts, Deletion, Films, Finished, Left, Made, May, Pictures, RunningFilm,
+    SaveAs, SaveFilm, Saving, There, Told, Unfinished,
+};
 pub use updates::{Job, NewVersion, Updater};
 pub use voice::{Aim, Aside, Ears, Listening, Moment, Open};

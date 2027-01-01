@@ -15,7 +15,8 @@
 //!
 //! Who does what: `taking::choose` in the core understands the sentences and knows what is chosen. `chooser.rs` holds that for all
 //! windows, `window.rs` draws it over one display and hears the mouse and the keys, `bar.rs` is the bar with the buttons, and
-//! `hear.rs` hears the sentences. This file opens the windows, watches over them, and takes them away.
+//! `hear.rs` hears the sentences. `video.rs` is all of that for a video. This file opens the windows, watches over them, and takes
+//! them away.
 
 mod bar;
 mod chooser;
@@ -24,6 +25,7 @@ mod hear;
 mod pictures;
 #[cfg(test)]
 pub mod tests;
+mod video;
 mod window;
 
 pub use window::AreaWindow;

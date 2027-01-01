@@ -1,5 +1,5 @@
-//! What the bar has to do with the windows for pictures. They hear a sentence first while they are in use, and get what the engine
-//! has for them.
+//! What the bar has to do with the windows for pictures and videos. They hear a sentence first while they are in use, and get what the
+//! engine has for them.
 
 use super::meant::is_still_meant;
 use super::{Bar, BarEvent};
@@ -10,7 +10,7 @@ use gpui::{Context, Entity, Window};
 use openctrl_core::short::Short;
 use openctrl_core::touch::takes_back;
 use openctrl_core::{Action, ForStudio, Scene, Wish};
-use std::time::SystemTime;
+use std::time::{Instant, SystemTime};
 
 impl Bar {
     pub fn works_with(&mut self, studio: Entity<Studio>) {
@@ -92,6 +92,26 @@ impl Bar {
     pub(super) fn studio_is_in_use(&self, cx: &mut Context<Self>) -> bool {
         let studio = self.studio.clone();
         studio.is_some_and(|studio| studio.update(cx, |it, cx| it.is_in_use(cx)))
+    }
+
+    /// Since when the person speaks to the bar, so that a video that plays becomes silent, or that they do not speak any more.
+    pub(super) fn tells_studio_who_speaks(&self, since: Option<Instant>, cx: &mut Context<Self>) {
+        let Some(studio) = self.studio.clone() else {
+            return;
+        };
+        studio.update(cx, |studio, cx| match since {
+            Some(since) => studio.speaks_since(since, cx),
+            None => studio.speaks_no_more(cx),
+        });
+    }
+
+    /// The sentence is over. Twice later, because the words are submitted a moment later, and "here" has to mean the same until then.
+    pub(super) fn tells_studio_of_silence(&self, window: &Window, cx: &mut Context<Self>) {
+        cx.defer_in(window, |_, window, cx| {
+            cx.defer_in(window, |this, _, cx| {
+                this.tells_studio_who_speaks(None, cx);
+            });
+        });
     }
 
     /// The task is over for the bar, and the line is free for the next words.

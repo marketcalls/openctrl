@@ -369,6 +369,19 @@ impl SceneView {
         surface(&self.theme).child(self.bar(Icon::Check, what).children(undo))
     }
 
+    /// Something is there now. The last button is what most people want.
+    fn offer(&self, what: &str, buttons: &[String]) -> Div {
+        let button = |(place, label): (usize, &String)| {
+            let kind = match place + 1 == buttons.len() {
+                true => Kind::Main,
+                false => Kind::Quiet,
+            };
+            self.button(label, kind, Pressed::Action(Action::Choose(place)))
+        };
+        let buttons = buttons.iter().enumerate().map(button);
+        surface(&self.theme).child(self.bar(Icon::Check, what).children(buttons))
+    }
+
     fn problem(&self, title: &str, what: &str, fix: Option<&Fix>) -> Div {
         let mark = Icon::Warning.draw(icon::SIZE, self.theme.warning);
         let button = match fix {
@@ -422,6 +435,7 @@ impl RenderOnce for SceneView {
                 text,
                 undo,
             } => (progress.finished(), self.done(text, undo.as_deref(), room)),
+            Scene::Offer { text, buttons } => (0, self.offer(text, buttons)),
             Scene::Problem { title, text, fix } => (0, self.problem(title, text, fix.as_ref())),
         };
         with_finished_steps(finished, ground.children(foot), &self.theme)

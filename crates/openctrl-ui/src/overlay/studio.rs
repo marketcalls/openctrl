@@ -7,6 +7,7 @@ use futures::StreamExt;
 use gpui::{App, Context, Entity, Pixels, Point};
 use openctrl_core::ForStudio;
 use openctrl_core::album::{Does, Find, Search};
+use openctrl_core::film::{self, Record};
 use openctrl_core::taking::{Take, What};
 
 impl Overlay {
@@ -31,6 +32,12 @@ impl Overlay {
         if let (Slot::Open { window, .. }, Some(studio)) = (&self.slot, self.studio.clone()) {
             let _ = window.update(cx, |bar, _, _| bar.works_with(studio));
         }
+    }
+
+    /// Nobody may end openctrl by itself meanwhile, or a video would be cut short.
+    pub fn records_or_saves(&self, cx: &App) -> bool {
+        let studio = self.studio.as_ref();
+        studio.is_some_and(|studio| studio.read(cx).is_at_work())
     }
 
     fn corner_over_area(&self, cx: &App) -> Option<Point<Pixels>> {
@@ -63,6 +70,11 @@ impl Overlay {
                 studio.takes(&Take::of(What::AreaByHand), "");
             });
         }
+    }
+
+    pub fn takes_video(&mut self, cx: &mut Context<Self>) {
+        let record = Record::of(film::What::AreaByHand);
+        self.opens_in_studio(ForStudio::ChooseAreaOfVideo(record), cx);
     }
 
     pub fn shows_pictures(&mut self, cx: &mut Context<Self>) {

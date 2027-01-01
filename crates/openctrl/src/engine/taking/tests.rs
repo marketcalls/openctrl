@@ -19,14 +19,14 @@ use openctrl_ui::Engine;
 use std::thread::sleep;
 use std::time::{Duration, Instant};
 
-struct Desk {
+pub(in crate::engine) struct Desk {
     engine: LocalEngine<FakeSystem>,
-    tools: FakeTools,
+    pub tools: FakeTools,
     scenes: UnboundedReceiver<Scene>,
 }
 
 impl Desk {
-    fn new() -> Desk {
+    pub fn new() -> Desk {
         Desk::with(FakeTools::default())
     }
 
@@ -41,20 +41,20 @@ impl Desk {
         }
     }
 
-    fn asks(&mut self, ask: impl FnOnce(&LocalEngine<FakeSystem>, Show)) {
+    pub fn asks(&mut self, ask: impl FnOnce(&LocalEngine<FakeSystem>, Show)) {
         let (show, scenes) = Show::new();
         self.scenes = scenes;
         ask(&self.engine, show);
     }
 
-    fn says(&mut self, words: impl Into<Wish>) -> Scene {
+    pub fn says(&mut self, words: impl Into<Wish>) -> Scene {
         let wish = words.into();
         self.asks(|engine, show| engine.submit(&wish, show));
         self.next()
     }
 
     /// Waits for the next scene that is not only about the way there.
-    fn next(&mut self) -> Scene {
+    pub fn next(&mut self) -> Scene {
         let until = Instant::now() + Duration::from_secs(60);
         while Instant::now() < until {
             match self.scenes.try_recv() {
@@ -66,7 +66,7 @@ impl Desk {
         panic!("nothing came of it");
     }
 
-    fn took(&self) -> Vec<Take> {
+    pub fn took(&self) -> Vec<Take> {
         std::mem::take(&mut *self.tools.0.taken.lock().unwrap())
     }
 
@@ -74,7 +74,7 @@ impl Desk {
         *self.tools.0.not_taken.lock().unwrap() = Some(why);
     }
 
-    fn asked_the_ai(&self) -> usize {
+    pub fn asked_the_ai(&self) -> usize {
         *self.tools.0.asked.lock().unwrap()
     }
 

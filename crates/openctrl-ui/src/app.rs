@@ -11,7 +11,7 @@ use crate::quit;
 use crate::settings::{self, Page, SettingsWindow, View};
 use crate::setup::{self, SetupWindow, Wants};
 use crate::shortcut::Shortcut;
-use crate::studio::{Pictures, Studio};
+use crate::studio::{Films, Pictures, Studio};
 use crate::updates::{Leaving, Updater, Updates};
 use crate::voice::{Aim, Ears};
 use futures::StreamExt;
@@ -34,6 +34,8 @@ pub struct Parts<E, H, U, L> {
     pub ears: L,
     /// The engine has the same one.
     pub pictures: Arc<dyn Pictures>,
+    /// The engine and the ears have the same one.
+    pub films: Arc<dyn Films>,
 }
 
 /// Runs the app until it quits. `started_again` says that the person started it once more, because they did not see that it runs.
@@ -55,6 +57,7 @@ pub fn run(
         updater,
         ears,
         pictures,
+        films,
     } = parts;
     let app = gpui_platform::application().with_quit_mode(QuitMode::Explicit);
     // A Mac does not start an app twice, but tells the one that runs.
@@ -80,7 +83,7 @@ pub fn run(
         let engine: Rc<dyn Engine> = Rc::new(engine);
         let for_bar = engine.clone();
         let overlay = cx.new(|cx| Overlay::new(&options, for_bar, for_overlay, works, cx));
-        let studio = cx.new(|_| Studio::new(pictures, engine, preferences.clone()));
+        let studio = cx.new(|_| Studio::new(pictures, films, engine, preferences.clone()));
         connect(studio, &overlay, cx);
         if let Some(back) = Back::after(&updater) {
             let listens = updater.comes_back();
@@ -89,7 +92,8 @@ pub fn run(
         let opened_again = updater.was_opened_again();
         let (for_updates, bar, ear) = (preferences.clone(), overlay.clone(), overlay.clone());
         let updates = cx.new(|cx| {
-            let busy = move |cx: &App| bar.read(cx).is_working();
+            let busy =
+                move |cx: &App| bar.read(cx).is_working() || bar.read(cx).records_or_saves(cx);
             let listens = move |cx: &App| ear.read(cx).listened();
             Updates::new(Rc::new(updater), for_updates, busy, listens, cx)
         });
@@ -125,7 +129,8 @@ pub fn run(
 /// The bar keeps the studio, and with it its windows, as long as the app runs.
 pub(crate) fn connect(studio: Entity<Studio>, overlay: &Entity<Overlay>, cx: &mut App) {
     quit::keep_before(studio.clone(), cx);
-    overlay.update(cx, |overlay, cx| overlay.works_with(studio, cx));
+    overlay.update(cx, |overlay, cx| overlay.works_with(studio.clone(), cx));
+    studio.update(cx, Studio::starts);
 }
 
 /// Shows what the person says where it will go.
@@ -191,6 +196,8 @@ type MakeMenu = Box<dyn Fn(Keys) -> Option<(MenuBar, MenuChoices)>>;
 
 // Why openctrl does not open again now.
 const WORKS: &str = "A task still runs. Stop it or wait for its end, then click again.";
+const RECORDS: &str =
+    "A video is being recorded or saved. Say “stop”, or wait for its end, then click again.";
 const INSTALLS: &str = "A new version is being installed. openctrl opens again by itself then.";
 const BAR_USED: &str = "You still use the bar. Send or delete what stands there, then click again.";
 const TYPED_IN_SETTINGS: &str = "Something that you typed in the settings is not saved yet. Save or delete it, then click again.";
@@ -281,6 +288,7 @@ impl Windows {
             MenuChoice::Settings => self.settings(None, cx),
             MenuChoice::Updates => self.updates(cx),
             MenuChoice::Picture => self.overlay.update(cx, Overlay::takes_picture),
+            MenuChoice::Video => self.overlay.update(cx, Overlay::takes_video),
             MenuChoice::Pictures => self.overlay.update(cx, Overlay::shows_pictures),
             MenuChoice::Quit => quit::quit(cx),
         }
@@ -323,6 +331,7 @@ impl Windows {
         let welcome = self.welcome.as_ref().and_then(|it| it.read(cx).ok());
         let settings = self.settings.as_ref().and_then(|it| it.read(cx).ok());
         let reasons = [
+            (overlay.records_or_saves(cx), RECORDS),
             (overlay.can_stop(cx), WORKS),
             (self.updates.read(cx).is_installing(), INSTALLS),
             (overlay.is_used(cx), BAR_USED),
@@ -448,7 +457,9 @@ mod tests {
     use crate::bar::Bar;
     use crate::bar::tests::FakeEngine;
     use crate::home::tests::{FakeHome, FakeShortcuts};
+    use crate::studio::Became;
     use crate::studio::LibraryWindow;
+    use crate::studio::tests::films::{FakeFilms, usual};
     use crate::studio::tests::{FakePictures, taken};
     use crate::updates::tests::{FakeUpdater, new_version};
     use crate::voice::{Moment, Open};
@@ -524,9 +535,18 @@ mod tests {
             library: Arc<FakePictures>,
             cx: &mut TestAppContext,
         ) -> Entity<Studio> {
+            self.has_videos(library, Arc::default(), cx)
+        }
+
+        fn has_videos(
+            &self,
+            library: Arc<FakePictures>,
+            films: Arc<FakeFilms>,
+            cx: &mut TestAppContext,
+        ) -> Entity<Studio> {
             let (engine, preferences) = (self.engine.clone(), self.preferences.clone());
             cx.update(|cx| {
-                let studio = cx.new(|_| Studio::new(library, engine, preferences));
+                let studio = cx.new(|_| Studio::new(library, films, engine, preferences));
                 connect(studio.clone(), &self.overlay, cx);
                 studio
             })
@@ -721,6 +741,27 @@ mod tests {
         }
     }
 
+    /// Nobody can record the same thing a second time.
+    #[gpui::test]
+    fn nothing_ends_openctrl_while_it_records(cx: &mut TestAppContext) {
+        let desk = Desk::new(FakeUpdater::default(), cx);
+        let films = Arc::new(FakeFilms::default());
+        desk.has_videos(Arc::default(), films.clone(), cx);
+        let film = films.records(usual());
+        cx.run_until_parked();
+        desk.open_again(cx);
+        cx.run_until_parked();
+        assert_eq!(desk.why_not(cx), Some(RECORDS));
+        *film.became.lock().unwrap() = Some(Became::Nothing(None));
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+        desk.open_again(cx);
+        cx.run_until_parked();
+        assert_eq!(desk.why_not(cx), None);
+        // The files are complete before another openctrl begins.
+        assert!(films.did.lock().unwrap().contains(&"end".into()));
+    }
+
     #[gpui::test]
     fn the_menu_takes_a_picture_and_shows_all_of_them(cx: &mut TestAppContext) {
         let desk = Desk::new(FakeUpdater::default(), cx);
@@ -740,6 +781,8 @@ mod tests {
             .map(|(take, more)| (&take.what, more))
             .collect();
         assert_eq!(what, [(&What::AreaByHand, &String::new())]);
+        choose(MenuChoice::Video, cx);
+        assert!(desk.engine.videos.borrow().is_empty(), "they begin it");
         choose(MenuChoice::Pictures, cx);
         let bar = window::<Bar>(cx).downcast::<Bar>().unwrap();
         let says = bar.read_with(cx, |bar, _| bar.scene().is_some()).unwrap();

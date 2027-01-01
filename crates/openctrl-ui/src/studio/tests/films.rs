@@ -1,0 +1,220 @@
+//! Recordings and videos that are only numbers, for everybody who tests something around the studio. It writes down what it was asked
+//! for.
+
+use crate::film::ToCut;
+use crate::film::tests::{Played, to_cut};
+use crate::studio::{Became, Films, Made, May, RunningFilm, SaveFilm, Saving, There, Unfinished};
+use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use openctrl_core::album::Id;
+use openctrl_core::film::{
+    Asker, Changes, During, Kind, Millis, Phase, Record, Source, State, Steps, What,
+};
+use openctrl_core::safety::Rules;
+use openctrl_picture::Thing;
+use std::sync::{Arc, Mutex};
+use std::time::Instant;
+
+#[derive(Default)]
+pub struct FakeFilms {
+    sign: Mutex<Option<UnboundedSender<Arc<dyn RunningFilm>>>>,
+    running: Mutex<Option<Arc<FakeFilm>>>,
+    /// Such as "save" and "keep", in the order in which it was asked.
+    pub did: Mutex<Vec<String>>,
+    /// What the window for cutting does with the player that it got.
+    pub played: Played,
+    /// What is being made now. It goes on until the test ends it.
+    pub saving: Mutex<Option<Arc<FakeSaving>>>,
+    /// What can go wrong goes wrong, and this is why.
+    pub fails: Mutex<Option<String>>,
+    pub unfinished: Mutex<Vec<Unfinished>>,
+}
+
+impl FakeFilms {
+    /// As if the engine had begun one for the person.
+    pub fn records(&self, record: Record) -> Arc<FakeFilm> {
+        let rules = Rules::default();
+        self.begin(Asker::Person, &record, &rules).unwrap();
+        self.running.lock().unwrap().clone().unwrap()
+    }
+
+    fn does(&self, what: &str) -> Result<(), String> {
+        self.did.lock().unwrap().push(what.into());
+        match &*self.fails.lock().unwrap() {
+            Some(why) => Err(why.clone()),
+            None => Ok(()),
+        }
+    }
+
+    fn makes(&self, what: &str) -> Result<Arc<dyn Saving>, String> {
+        self.does(what)?;
+        let saving = Arc::new(FakeSaving::default());
+        *self.saving.lock().unwrap() = Some(saving.clone());
+        Ok(saving)
+    }
+}
+
+impl Films for FakeFilms {
+    fn begin(
+        &self,
+        asker: Asker,
+        record: &Record,
+        _: &Rules,
+    ) -> Result<Arc<dyn RunningFilm>, String> {
+        assert_eq!(asker, Asker::Person);
+        self.does("begin")?;
+        let film = Arc::new(FakeFilm {
+            record: record.clone(),
+            state: Mutex::new(State {
+                phase: Phase::Records,
+                ..State::new(Kind::Window, record.with, 0)
+            }),
+            told: Mutex::default(),
+            became: Mutex::default(),
+        });
+        let sign = self.sign.lock().unwrap();
+        let sign = sign.as_ref().ok_or("nobody shows the sign")?;
+        sign.unbounded_send(film.clone())
+            .map_err(|_| "nobody shows the sign")?;
+        *self.running.lock().unwrap() = Some(film.clone());
+        Ok(film)
+    }
+
+    fn begun(&self) -> Option<UnboundedReceiver<Arc<dyn RunningFilm>>> {
+        let (sign, begun) = unbounded();
+        let before = self.sign.lock().unwrap().replace(sign);
+        before.is_none().then_some(begun)
+    }
+
+    fn running(&self) -> Option<Arc<dyn RunningFilm>> {
+        let running = self.running.lock().unwrap().clone();
+        running.map(|film| film as Arc<dyn RunningFilm>)
+    }
+
+    fn there(&self) -> There {
+        There {
+            screen: May::Yes,
+            voice: May::Yes,
+            computer: May::Yes,
+            camera: May::No("No camera is connected".into()),
+        }
+    }
+
+    fn ask_for(&self, _: Source, answered: Box<dyn Fn() + Send>) {
+        answered();
+    }
+
+    fn open(&self, id: &Id) -> Result<ToCut, String> {
+        self.does(&format!("open {}", id))?;
+        Ok(to_cut("Our cabin", &self.played))
+    }
+
+    fn read(&self, _: &Id, _: &Changes, _: Millis) -> Result<Vec<Thing>, String> {
+        Ok(Vec::new()) // the window asks for that whenever it stands still
+    }
+
+    fn keep_changes(&self, _: &Id, changes: &Changes, _: &Steps) -> Result<(), String> {
+        self.does(&format!("keep {} cuts", changes.cuts.len()))
+    }
+
+    fn save(&self, _: &Id, _: &SaveFilm) -> Result<Arc<dyn Saving>, String> {
+        self.makes("save")
+    }
+
+    fn copy(&self, _: &Id) -> Result<Arc<dyn Saving>, String> {
+        self.makes("copy")
+    }
+
+    fn how_large(&self, _: &Id, _: &SaveFilm) -> Result<String, String> {
+        Ok("about 14 MB".into())
+    }
+
+    fn as_picture(&self, id: &Id, _: Millis) -> Result<Id, String> {
+        self.does("picture").map(|()| id.clone())
+    }
+
+    fn unfinished(&self) -> Vec<Unfinished> {
+        std::mem::take(&mut *self.unfinished.lock().unwrap())
+    }
+
+    fn ends(&self) {
+        let _ = self.does("end");
+    }
+}
+
+pub struct FakeFilm {
+    record: Record,
+    pub state: Mutex<State>,
+    pub told: Mutex<Vec<During>>,
+    pub became: Mutex<Option<Became>>,
+}
+
+impl FakeFilm {
+    fn tell(&self, what: During) {
+        self.told.lock().unwrap().push(what);
+    }
+}
+
+impl RunningFilm for FakeFilm {
+    fn record(&self) -> &Record {
+        &self.record
+    }
+
+    fn state(&self) -> State {
+        self.state.lock().unwrap().clone()
+    }
+
+    fn said(&self, what: During, _: Instant) -> bool {
+        self.tell(what);
+        true
+    }
+
+    fn own_command(&self, _: Instant, _: Instant) {}
+
+    fn pause(&self) {
+        self.tell(During::Pause);
+    }
+
+    fn go_on(&self) {
+        self.tell(During::GoOn);
+    }
+
+    fn stop(&self) {
+        self.tell(During::Stop);
+    }
+
+    fn throw_away(&self) {
+        self.tell(During::ThrowAway);
+    }
+
+    fn mark(&self) {
+        self.tell(During::Mark);
+    }
+
+    fn set_rules(&self, _: &Rules) {}
+
+    fn became(&self) -> Option<Became> {
+        self.became.lock().unwrap().clone()
+    }
+}
+
+#[derive(Default)]
+pub struct FakeSaving(pub Mutex<Option<Made>>);
+
+impl Saving for FakeSaving {
+    fn progress(&self) -> f32 {
+        0.5
+    }
+
+    fn stop(&self) {
+        *self.0.lock().unwrap() = Some(Made::Stopped);
+    }
+
+    fn result(&self) -> Option<Made> {
+        self.0.lock().unwrap().clone()
+    }
+}
+
+/// The window in front, as most people record it.
+pub fn usual() -> Record {
+    Record::of(What::Front)
+}

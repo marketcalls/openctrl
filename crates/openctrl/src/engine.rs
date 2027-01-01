@@ -2,6 +2,7 @@
 
 mod agents;
 mod early;
+mod filming;
 pub mod numbers;
 pub mod taking;
 
@@ -25,7 +26,7 @@ use openctrl_core::{
     Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Step, Weight, Wish,
     asks_for_the_browser, meant, suggest, understand,
 };
-use openctrl_ui::{AskedOfEditor, Engine, Finished, Show, Suggestion};
+use openctrl_ui::{AboutVideo, AskedOfEditor, Engine, Finished, Show, Suggestion};
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -769,6 +770,10 @@ impl<S: System> Engine for LocalEngine<S> {
     fn orders(&self, asked: &AskedOfEditor, show: Show) {
         self.carries_out(&*asked.words, Wanted::Orders(asked.clone(), 0.0), show);
     }
+
+    fn video(&self, about: AboutVideo, show: Show) {
+        self.carries_out(filming::wish(&about), Wanted::Film(about), show);
+    }
 }
 
 /// Lets the AI work, on a thread of its own.
@@ -1323,6 +1328,9 @@ fn start<S: System>(
         .into(),
         Meaning::Do(local) => return worker.work(task, number, Job::local(wish.clone(), local)),
         Meaning::Take(take) => return worker.work(task, number, worker.takes(wish.clone(), take)),
+        Meaning::Record(film) => {
+            return worker.work(task, number, worker.records(wish.clone(), film));
+        }
         Meaning::Find(find) => return taking::finds(task, number, find),
         Meaning::Touch(touch) => {
             let is_about_the_last = touch::takes_back(wish.in_english());

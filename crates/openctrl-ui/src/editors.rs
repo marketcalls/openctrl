@@ -1,6 +1,6 @@
 //! What the window for pictures ([`PhotoWindow`](crate::photo::PhotoWindow)) and the one for videos
-//! (`film.rs`) look like in the same way: the bar at the top, the tools on the left, the settings on the
-//! right, and the last ones below. The library and the bar for taking use some of it, too.
+//! ([`FilmWindow`](crate::film::FilmWindow)) look like in the same way: the bar at the top, the tools on the left, the settings on
+//! the right, and the last ones below. The library and the bar for taking use some of it, too.
 //!
 //! Nothing here knows a picture or a video. Each part only draws, and the window adds what a press does. So the two windows cannot
 //! begin to look different, and what one of them needs besides stays in its own folder.
@@ -23,9 +23,13 @@ pub use title::{State, title_bar};
 pub use tools::{column, group, tool};
 
 use crate::window_bar;
+use futures::channel::oneshot;
 use gpui::{Modifiers, RenderImage};
 use image::{Frame, RgbaImage};
 use openctrl_picture::{Pixmap, for_a_window};
+
+/// Says whether it worked, or why not, in words for the person. Whoever drops it says that nothing came of it.
+pub type Answer = oneshot::Sender<Result<(), String>>;
 
 pub const MAC: bool = cfg!(target_os = "macos");
 

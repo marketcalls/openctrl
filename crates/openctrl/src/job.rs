@@ -28,7 +28,7 @@ use openctrl_core::touch::{
 };
 use openctrl_core::{It, Part, Progress, Scene, Way, Wish};
 use openctrl_desktop::Press;
-use openctrl_ui::{Finished, Pictures};
+use openctrl_ui::{Films, Finished, Pictures};
 use std::any::Any;
 use std::cell::Cell;
 use std::ops::ControlFlow;
@@ -111,6 +111,8 @@ pub trait Tools: Send + Sync + 'static {
     fn forget(&self, words: &str);
     /// Where the pictures are. The same one that the windows for them have.
     fn pictures(&self) -> Arc<dyn Pictures>;
+    /// The same for the videos, and what records them.
+    fn films(&self) -> Arc<dyn Films>;
     /// Takes the picture that the person asked for. Blocks until it is there.
     fn take(
         &self,
@@ -1122,6 +1124,7 @@ pub mod tests {
     use super::*;
     use crate::engine::taking::tests::fake::{Board, Library};
     use crate::face::{PATIENCE, face};
+    use crate::films::tests::Recorder;
     use openctrl_core::ai::Turn;
     use openctrl_core::hearing::{self, Heard};
     use openctrl_core::learned::{Memory, Record};
@@ -1244,6 +1247,7 @@ pub mod tests {
         pub shows: Mutex<Option<Taken>>,
         pub presets: Mutex<Presets>,
         pub library: Arc<Library>,
+        pub films: Arc<Recorder>,
         /// The real one, instead of that.
         pub store: Mutex<Option<Arc<dyn Pictures>>>,
         pub board: Arc<Board>,
@@ -1448,6 +1452,10 @@ pub mod tests {
         fn pictures(&self) -> Arc<dyn Pictures> {
             let store = self.0.store.lock().unwrap().clone();
             store.unwrap_or_else(|| self.0.library.clone())
+        }
+
+        fn films(&self) -> Arc<dyn Films> {
+            self.0.films.clone()
         }
 
         fn take(&self, take: &Take, _: &Told, _: &Rules, _: &mut Hands) -> Result<Taken, NotTaken> {

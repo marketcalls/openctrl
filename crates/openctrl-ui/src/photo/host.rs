@@ -1,6 +1,6 @@
 //! What the window leaves to the app: everything that is not about the marks on the picture.
 
-pub use crate::editors::LastPicture;
+pub use crate::editors::{Answer, LastPicture};
 use crate::on_its_way::OnItsWay;
 use futures::channel::oneshot;
 use openctrl_core::Wish;
@@ -9,9 +9,6 @@ use openctrl_core::editor::Use;
 pub use openctrl_picture::OwnStyle as KeptStyle;
 use openctrl_picture::{Done, Neighbor, Pixmap, Sheet};
 use std::sync::Arc;
-
-/// Says whether it worked, or why not, in words for the person. Whoever drops it says that nothing came of it.
-pub type Answer = oneshot::Sender<Result<(), String>>;
 
 /// A picture that the app brings, or why there is none, in words for the person. Whoever drops it says that the person wants none any
 /// more.

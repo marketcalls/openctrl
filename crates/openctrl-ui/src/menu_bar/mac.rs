@@ -41,6 +41,11 @@ define_class!(
             self.send(MenuChoice::Picture);
         }
 
+        #[unsafe(method(video:))]
+        fn video(&self, _: Option<&NSObject>) {
+            self.send(MenuChoice::Video);
+        }
+
         #[unsafe(method(pictures:))]
         fn pictures(&self, _: Option<&NSObject>) {
             self.send(MenuChoice::Pictures);
@@ -119,6 +124,7 @@ fn show(send: UnboundedSender<MenuChoice>, main: MainThreadMarker) -> Shown {
     let open = add("Open openctrl", sel!(open:), " ");
     menu.addItem(&NSMenuItem::separatorItem(main));
     add("Take a picture", sel!(picture:), "");
+    add("Record a video", sel!(video:), "");
     add("My pictures", sel!(pictures:), "");
     menu.addItem(&NSMenuItem::separatorItem(main));
     add("Settings…", sel!(settings:), ",");

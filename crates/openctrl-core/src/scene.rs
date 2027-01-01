@@ -1,7 +1,8 @@
 //! What a task can show, and what the person can answer. How it looks is up to the UI.
 
-use crate::album::Find;
+use crate::album::{Find, Id};
 use crate::answer::ByVoice;
+use crate::film::Record;
 use crate::screen::Place;
 use crate::sketch::OnScreen;
 use crate::taking::{Take, Taken};
@@ -44,6 +45,13 @@ pub enum Scene {
         /// What the undo button says. Only for steps that can be reversed exactly.
         undo: Option<String>,
     },
+    /// Something is there now, such as a video, and this can be done with it. Nothing waits for an answer. The person says or presses
+    /// one of the buttons, and [`Action::Choose`] has its place from 0.
+    Offer {
+        text: String,
+        /// At most two or three short ones.
+        buttons: Vec<String>,
+    },
     Problem {
         title: String,
         text: String,
@@ -51,7 +59,7 @@ pub enum Scene {
     },
 }
 
-/// What the windows for pictures do with a command that was about them.
+/// What the windows for pictures and videos do with a command that was about them.
 #[derive(Clone, Debug, PartialEq)]
 pub enum ForStudio {
     /// The editor opens with it. Shared, because it is large. Nobody has kept it yet.
@@ -72,6 +80,15 @@ pub enum ForStudio {
     InsertAgain,
     /// What the AI answered to the last words for the editor, for `editor::answer`. It may be anything, and is only data.
     Orders(String),
+    /// A recording of the screen has begun, and its sign has to be seen. The windows ask the app for it, because nothing that is at work
+    /// belongs into a scene.
+    Records,
+    /// The person shows the area first. Then the same recording is wanted once more, with that area in it.
+    ChooseAreaOfVideo(Record),
+    /// The window for cutting opens with this video of the library.
+    Cut(Id),
+    /// As [`ForStudio::Orders`], but for the window for cutting and [`film::answer`](crate::film::answer).
+    OrdersForVideo(String),
 }
 
 /// What "copy that" and "close it" mean while an answer is shown.
@@ -114,7 +131,7 @@ pub enum Action {
     Resume,
     Undo,
     Fix,
-    /// The choice with this number.
+    /// The choice with this number, or the button of an [`Offer`](Scene::Offer).
     Choose(usize),
 }
 

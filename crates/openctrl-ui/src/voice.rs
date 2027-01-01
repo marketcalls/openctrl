@@ -5,6 +5,7 @@ use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{Div, ParentElement, Styled, div, px};
 use openctrl_core::{Part, Wish};
 use std::fmt;
+use std::time::Instant;
 
 /// What listens to the person.
 pub trait Ears {
@@ -114,6 +115,9 @@ pub struct Listening {
     pub muted: bool,
     /// They say nothing for a moment, and all of it is recognized. They may still go on.
     pub rests: bool,
+    /// When the first sound of this sentence was there. The words come later than that. Nothing if nobody knows it better than whoever
+    /// gets this.
+    pub began: Option<Instant>,
 }
 
 /// Without the number that was said, like the words of a [`Moment`].

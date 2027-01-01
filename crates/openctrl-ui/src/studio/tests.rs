@@ -1,6 +1,7 @@
 //! The way of a picture through the UI, with an engine and a library that only write down what they are asked for.
 
 mod fake;
+pub mod films;
 
 use super::*;
 use crate::bar::tests::FakeEngine;
@@ -8,6 +9,7 @@ use crate::home::tests::preferences;
 use crate::overlay::{Options, Overlay};
 use crate::voice::{Listening, Moment};
 pub use fake::{FORGOTTEN, FakePictures, letters, sheet, taken};
+use films::FakeFilms;
 use gpui::TestAppContext;
 use openctrl_core::editor::{Area, At, Order, Tool};
 use openctrl_core::taking::What;
@@ -17,6 +19,7 @@ use std::sync::atomic::Ordering;
 pub struct Desk {
     pub engine: Rc<FakeEngine>,
     pub pictures: Arc<FakePictures>,
+    pub films: Arc<FakeFilms>,
     pub studio: Entity<Studio>,
     pub overlay: Entity<Overlay>,
 }
@@ -29,21 +32,24 @@ impl Desk {
             Arc::new(FakePictures::default()),
         );
         let (for_bar, for_studio) = (engine.clone(), engine.clone());
-        let store = pictures.clone();
+        let films = Arc::new(FakeFilms::default());
+        let (store, recorder) = (pictures.clone(), films.clone());
         let (studio, overlay) = cx.update(|cx| {
             let home = preferences(Rc::default(), cx);
             let options = Options { events: false };
             let overlay = cx.new(|cx| Overlay::new(&options, for_bar, home.clone(), Ok(()), cx));
-            let studio = cx.new(|_| Studio::new(store, for_studio, home));
+            let studio = cx.new(|_| Studio::new(store, recorder, for_studio, home));
             studio.update(cx, |studio, _| area::tests::has_one_display(studio));
             let for_overlay = studio.clone();
             overlay.update(cx, |overlay, cx| overlay.works_with(for_overlay, cx));
+            studio.update(cx, Studio::starts);
             (studio, overlay)
         });
         cx.run_until_parked();
         Desk {
             engine,
             pictures,
+            films,
             studio,
             overlay,
         }

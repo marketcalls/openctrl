@@ -11,7 +11,7 @@ impl Desk {
         all.map(|it| (it.name.clone(), it.way.clone())).collect()
     }
 
-    fn has(&self, name: &str, way: Way) {
+    pub fn has(&self, name: &str, way: Way) {
         let mut presets = self.tools.0.presets.lock().unwrap();
         presets.keep(name, way).unwrap();
     }
@@ -168,19 +168,6 @@ fn what_is_there_only_once_is_no_preset() {
     let text = says(desk.says("keep this as my report picture"));
     assert!(text.contains("the window in front"), "{text}");
     assert!(desk.presets().is_empty());
-}
-
-#[test]
-fn videos_come_later() {
-    let mut desk = Desk::new();
-    let way = Way {
-        what: Kind::VideoOfScreen,
-        ..Way::default()
-    };
-    desk.has("lesson video", way);
-    let text = says(desk.says("take my lesson video"));
-    assert!(text.contains("videos"), "{text}");
-    assert!(desk.took().is_empty());
 }
 
 #[test]

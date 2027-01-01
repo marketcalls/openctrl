@@ -37,7 +37,7 @@ use openctrl_core::settings::{AiChoice, Settings};
 use openctrl_core::taking::{NotTaken, Take, Taken};
 use openctrl_core::task::{Budget, Hands, Outcome, Report};
 use openctrl_core::{Action, Address, App, Choice, Fix, Part, Scene, Way, Weight, Wish, action};
-use openctrl_ui::{AskedOfEditor, Engine, Finished, Pictures, Show, Suggestion};
+use openctrl_ui::{AboutVideo, AskedOfEditor, Engine, Films, Finished, Pictures, Show, Suggestion};
 #[cfg(feature = "benchmark")]
 pub use run::run;
 use serde_json::Value;
@@ -165,6 +165,7 @@ impl Observer {
             Scene::Answer { .. }
             | Scene::Numbers(_)
             | Scene::Studio(_)
+            | Scene::Offer { .. }
             | Scene::Done { .. }
             | Scene::Problem { .. } => {
                 let end = now.ended.take();
@@ -347,7 +348,7 @@ impl<E: Engine + Send + Sync + 'static> Engine for Watched<E> {
         self.engine.visits()
     }
 
-    // The next four are no tasks of the benchmark.
+    // The next five are no tasks of the benchmark.
 
     fn take(&self, take: &Take, more: &str, show: Show) {
         self.engine.take(take, more, show);
@@ -363,6 +364,10 @@ impl<E: Engine + Send + Sync + 'static> Engine for Watched<E> {
 
     fn orders(&self, asked: &AskedOfEditor, show: Show) {
         self.engine.orders(asked, show);
+    }
+
+    fn video(&self, about: AboutVideo, show: Show) {
+        self.engine.video(about, show);
     }
 }
 
@@ -511,6 +516,10 @@ impl<T: Tools> Tools for Measured<T> {
 
     fn spent(&self, dollars: f64) {
         self.tools.spent(dollars);
+    }
+
+    fn films(&self) -> Arc<dyn Films> {
+        self.tools.films()
     }
 
     fn pictures(&self) -> Arc<dyn Pictures> {

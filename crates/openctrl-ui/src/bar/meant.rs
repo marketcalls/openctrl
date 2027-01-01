@@ -20,6 +20,11 @@ fn buttons(scene: &Scene) -> Vec<(&str, Pressed)> {
         }
         Scene::Answer { .. } => vec![("Copy", Pressed::Copy), ("Close", Pressed::Close)],
         Scene::Numbers(_) => vec![("Hide", Pressed::Close)],
+        Scene::Offer { buttons, .. } => buttons
+            .iter()
+            .enumerate()
+            .map(|(place, label)| (&**label, Pressed::Action(Action::Choose(place))))
+            .collect(),
         _ => vec![],
     }
 }
@@ -93,7 +98,7 @@ impl Bar {
             _ => None,
         };
         let is_answer = it.is_some();
-        let is_read = is_answer || matches!(scene, Scene::Done { .. });
+        let is_read = is_answer || matches!(scene, Scene::Done { .. } | Scene::Offer { .. });
         // Whoever thanks has read it.
         let goes_on_reading =
             || is_answer && self.asks_for_nothing(wish) && !says_thanks(wish) && !leaves(wish);

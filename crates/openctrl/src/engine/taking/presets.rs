@@ -1,11 +1,13 @@
 //! The ways of taking a picture that have a name. They are in the settings, and a change by voice can be undone.
 
-use super::{Deed, Done, Last, NoPreset, Taking, ends};
+use super::{Deed, Done, Last, NoPreset, Taking, Wanted, ends};
 use crate::ending::{Problem, problem};
 use crate::job::{Ended, Tools};
+use openctrl_core::film::Record;
 use openctrl_core::preset::{self, Presets, Said, Way};
 use openctrl_core::taking::{Take, Then, What};
 use openctrl_core::task::Outcome;
+use openctrl_ui::AboutVideo;
 use std::time::Duration;
 
 /// Whether these words are for here. "Keep this as" can be about anything: a mail, a file, a setting. It is about a picture right
@@ -17,8 +19,16 @@ pub(super) fn is_meant(said: &Said, last: &Last) -> bool {
     }
 }
 
-/// What to take for this one. Nothing for a video.
-pub(super) fn taking(way: &Way) -> Option<Taking> {
+/// What to do for this one.
+pub(super) fn wanted(way: &Way) -> Option<Wanted> {
+    match Record::in_this_way(way) {
+        Some(record) => Some(Wanted::Film(AboutVideo::Record(record))),
+        None => taking(way).map(Wanted::Take),
+    }
+}
+
+/// Nothing for a video.
+fn taking(way: &Way) -> Option<Taking> {
     let what = match way.what {
         preset::What::Area | preset::What::Words => What::AreaByHand,
         preset::What::Window => What::Front,
@@ -88,10 +98,11 @@ pub(super) fn carry_out(
     let mut presets = before.clone();
     let told = match said {
         Said::List => return Ok(ends(Outcome::Said(list(&presets)))),
-        // A picture never gets here, because it is taken at once.
-        Said::Take(_) => {
-            let later = "It will. Until then, say “take a picture”.";
-            return Err(problem("openctrl takes no videos yet", later, None));
+        // Neither a picture nor a video gets here, because both begin at once.
+        Said::Take(preset) => {
+            let title = format!("I do not know how to take “{}”", preset.name);
+            let text = "Take one as you want it, and then say “keep this as” and its name.";
+            return Err(problem(&title, text, None));
         }
         Said::Keep(name) => keep(name, &mut presets, last),
         Said::Forget(preset) => {

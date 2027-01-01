@@ -27,7 +27,7 @@ use openctrl_desktop::permissions;
 use openctrl_desktop::session::{self, StayAwake};
 use openctrl_desktop::stop::StopWatch;
 use openctrl_speech::{Heard, Installed, Language, Speech};
-use openctrl_ui::{Aim, Ears, Moment};
+use openctrl_ui::{Aim, Ears, Films, Moment, RunningFilm};
 use std::any::Any;
 use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -104,7 +104,12 @@ impl Orders {
 
 impl RealEars {
     /// `folder` holds the settings.
-    pub fn start(folder: PathBuf, models: Models, before: Before) -> (RealEars, Orders) {
+    pub fn start(
+        folder: PathBuf,
+        models: Models,
+        before: Before,
+        films: Arc<dyn Films>,
+    ) -> (RealEars, Orders) {
         let (orders, received) = channel();
         let (show, moments) = unbounded();
         let router = Router::default();
@@ -121,6 +126,7 @@ impl RealEars {
                 before,
                 folder,
                 models,
+                films,
                 router,
                 orders: mine,
                 show,
@@ -182,6 +188,7 @@ impl Ears for RealEars {
 struct Listener {
     folder: PathBuf,
     models: Models,
+    films: Arc<dyn Films>,
     router: Router,
     orders: Sender<Order>,
     show: UnboundedSender<(Aim, Moment)>,
@@ -459,6 +466,7 @@ impl Listener {
             microphone: &self.microphone,
             carried,
             locked: (None, false),
+            films: &*self.films,
         };
         let show = &self.show;
         let mut show = |moment| {
@@ -612,6 +620,7 @@ struct ThisComputer<'a> {
     carried: Option<Carried>,
     /// Whether it was, and when that was asked.
     locked: (Option<Instant>, bool),
+    films: &'a dyn Films,
 }
 
 impl ThisComputer<'_> {
@@ -695,6 +704,11 @@ impl Body for ThisComputer<'_> {
 
     fn was_called(&self) -> bool {
         self.router.was_called()
+    }
+
+    fn recording(&self) -> Option<Arc<dyn RunningFilm>> {
+        let film = self.films.running()?;
+        (film.record().with.my_voice && film.became().is_none()).then_some(film)
     }
 
     fn had_microphone(&self) -> bool {
@@ -1084,6 +1098,7 @@ struct Now {
 mod tests {
     use super::Ended::{ForGood, ForNow, Unplugged};
     use super::*;
+    use crate::films::tests::Recorder;
     use openctrl_core::Part;
     use openctrl_core::hold::End;
     use openctrl_core::settings::{self, Keys};
@@ -1555,7 +1570,12 @@ mod tests {
         let folder =
             std::env::temp_dir().join(format!("openctrl-test-{}-{name}", std::process::id()));
         let store = openctrl_speech::Store::new(folder.join("speech"));
-        RealEars::start(folder, Models::new(store), Before::default())
+        RealEars::start(
+            folder,
+            Models::new(store),
+            Before::default(),
+            Arc::new(Recorder::default()),
+        )
     }
 
     /// Everybody has a model now, so that says nothing any more about whether they want to speak.

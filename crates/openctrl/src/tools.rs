@@ -2,6 +2,7 @@
 
 use crate::clip;
 use crate::ending::{Problem, ai_failed, problem};
+use crate::films::Films;
 use crate::home;
 use crate::job::{Service, Tools};
 use crate::learned::Learned;
@@ -39,23 +40,35 @@ pub struct RealTools {
     /// What understands speech on this computer. Without it, openctrl listens to no app.
     models: Option<Models>,
     pictures: Arc<Store>,
+    films: Arc<Films>,
+}
+
+/// Both share the library and the trash.
+fn kept_in(folder: &Path) -> (Arc<Store>, Arc<Films>) {
+    let pictures = Arc::new(Store::new(folder));
+    let films = Arc::new(Films::new(folder, pictures.clone()));
+    (pictures, films)
 }
 
 impl RealTools {
     pub fn new(folder: PathBuf) -> RealTools {
+        let (pictures, films) = kept_in(&folder);
         RealTools {
             purse: Purse::new(&folder),
             learned: Learned::new(&folder),
-            pictures: Arc::new(Store::new(&folder)),
+            pictures,
+            films,
             folder,
             models: None,
         }
     }
 
-    /// The pictures of the person lie in this folder. Nothing may have asked for them before.
+    /// The pictures and the videos of the person lie in this folder. Nothing may have asked for them before.
     pub fn with_pictures(self, folder: &Path) -> RealTools {
+        let (pictures, films) = kept_in(folder);
         RealTools {
-            pictures: Arc::new(Store::new(folder)),
+            pictures,
+            films,
             ..self
         }
     }
@@ -254,6 +267,10 @@ impl Tools for RealTools {
 
     fn pictures(&self) -> Arc<dyn Pictures> {
         self.pictures.clone()
+    }
+
+    fn films(&self) -> Arc<dyn openctrl_ui::Films> {
+        self.films.clone()
     }
 
     fn take(

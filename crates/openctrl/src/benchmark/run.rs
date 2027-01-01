@@ -27,7 +27,7 @@ pub fn run(options: Options, forget: bool) -> ExitCode {
     let computer = this_computer(&folder);
     let models = models();
     let tools = RealTools::new(folder.clone()).with_speech(models.clone());
-    let pictures = tools.pictures();
+    let (pictures, films) = (tools.pictures(), tools.films());
     let engine = engine(
         computer.clone(),
         tools,
@@ -35,7 +35,13 @@ pub fn run(options: Options, forget: bool) -> ExitCode {
         move |event| events.send_more(event.name(), &event.more()),
         BufReader::new(stdin()),
     );
-    let (home, ears) = home_and_ears(folder, LastAgent::default(), computer, models);
+    let (home, ears) = home_and_ears(
+        folder,
+        LastAgent::default(),
+        computer,
+        models,
+        films.clone(),
+    );
     let (_, never) = futures::channel::mpsc::unbounded();
     let parts = Parts {
         engine,
@@ -43,6 +49,7 @@ pub fn run(options: Options, forget: bool) -> ExitCode {
         updater: ThisVersion,
         ears,
         pictures,
+        films,
     };
     openctrl_ui::run(options, parts, never, || {});
     ExitCode::SUCCESS

@@ -1,5 +1,5 @@
-//! Everything with pictures that a person sees besides the bar: the editor, the dark screen on which an area is chosen, and the
-//! library. One [`Studio`] belongs to the app, and owns the windows.
+//! Everything with pictures and videos that a person sees besides the bar: the editor, the window for cutting, the sign of a recording,
+//! the dark screen on which an area is chosen, and the library. One [`Studio`] belongs to the app, and owns the windows.
 //!
 //! How a sentence finds its way:
 //!
@@ -7,39 +7,51 @@
 //!    about openctrl itself, for "undo", or for a command. Typed words come the same way, and so do numbers. While the bar shows a
 //!    task that runs, [`Studio::hear_beside_task`] takes only what the window can do alone. The rest is for the task.
 //! 2. All others go to the engine. What was about pictures comes back as [`Scene::Studio`] and arrives here in [`Studio::opens`].
-//! 3. A picture is always taken by the engine. Buttons ask it with [`Studio::takes`].
+//! 3. A picture is always taken by the engine, and a recording always begins there. Buttons ask it with [`Studio::takes`] and
+//!    [`Studio::records`].
+//! 4. While it records, the few words for that count whatever is in front, see `filming.rs`.
 //!
 //! Who does what:
 //!
 //! - `editor.rs` and its folder open `PhotoWindow`, are its `Host`, keep every picture, and give the sentences to the editor.
 //! - `area.rs` lets the person choose an area, and has the bar with the ways to take a picture.
 //! - `library.rs` shows all pictures.
+//! - `filming.rs` has the sign of a recording, and offers what came of it.
+//! - `cutting.rs` opens `FilmWindow`, is its `Host`, and gives the sentences to it.
 //! - `pictures.rs` is what the app does for them: files, clipboard, printer. It blocks, so ask it only through [`Studio::ask`].
+//! - `films.rs` is the same for videos: the recorder, the files of a recording, the player. Ask it through [`Studio::ask_films`].
+//! - `saving.rs` follows a file that is made of a video, whoever wanted it.
 //! - `sending.rs` understands who should get a picture, for the editor and for the library.
 //! - `stopping.rs` holds back what is on its way out of openctrl.
 //! - `as_left.rs` is for a picture that is used without the editor, and lets both windows know what has changed.
 //!
-//! Each of the three is a part of [`Studio`] with an `impl` of its own and a struct for what it remembers. They call each other only
+//! Each of the five is a part of [`Studio`] with an `impl` of its own and a struct for what it remembers. They call each other only
 //! through the functions of this file and those that their comments name. What is said back is one short line: [`Studio::says`],
-//! [`Studio::offers`] if it can be taken back, [`Studio::regrets`] if it did not work. The bar shows it, also if it was closed.
+//! [`Studio::offers`] if it can be taken back, [`Studio::offers_one_of`] if something can be done with it, [`Studio::regrets`] if it did
+//! not work. The bar shows it, also if it was closed.
 //!
 //! Pictures need memory only while somebody looks at them. So a part calls [`Studio::window_left`] when its window is gone.
 
 mod area;
 mod as_left;
+mod cutting;
 mod editor;
+mod filming;
+mod films;
 mod library;
 mod pictures;
+mod saving;
 mod sending;
 mod stopping;
 #[cfg(test)]
 pub mod tests;
 
 pub use area::AreaWindow;
+pub use films::{Became, Films, Made, May, RunningFilm, SaveFilm, Saving, There, Unfinished};
 pub use library::LibraryWindow;
 pub use pictures::{Back, Card, Counts, Deletion, Finished, Left, Pictures, SaveAs, Told};
 
-use crate::engine::{Engine, Show};
+use crate::engine::{AboutVideo, Engine, Show};
 use crate::home::Preferences;
 use crate::on_its_way::Leaving;
 use crate::{bar, own, panel, place};
@@ -49,6 +61,7 @@ use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures::future::Shared;
 use gpui::{App, AppContext, Context, DisplayId, Entity, EventEmitter, PathPromptOptions, Task};
 use openctrl_core::album::Id;
+use openctrl_core::film::Record;
 use openctrl_core::taking::Take;
 use openctrl_core::{Action, ForStudio, Progress, Scene, Wish};
 use openctrl_picture::Letters;
@@ -56,11 +69,12 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::{Duration, SystemTime};
+use std::time::{Duration, Instant, SystemTime};
 
 /// How often to look whether the task is over that the bar belongs to.
 const LOOK_AGAIN: Duration = Duration::from_millis(500);
 const NOT_KNOWN: &str = "The picture is not open any more. Open it, and say “insert it” there.";
+const STOPPED: &str = "Stopped";
 const A_FAULT: &str = "This is a fault in openctrl. Say it once more.";
 
 /// Each entry holds the scenes of one thing that the bar shows.
@@ -68,6 +82,7 @@ pub type Lines = UnboundedReceiver<UnboundedReceiver<Scene>>;
 
 pub struct Studio {
     pictures: Arc<dyn Pictures>,
+    films: Arc<dyn Films>,
     engine: Rc<dyn Engine>,
     preferences: Entity<Preferences>,
     /// As long as somebody needs them. Nothing came of it if there was a fault.
@@ -75,6 +90,9 @@ pub struct Studio {
     editor: editor::Editing,
     area: area::Choosing,
     library: library::Looking,
+    filming: filming::Filming,
+    cutting: cutting::Cutting,
+    savings: saving::Savings,
     lines: UnboundedSender<UnboundedReceiver<Scene>>,
     /// The other end, until the bar takes it.
     shown: Option<Lines>,
@@ -84,6 +102,8 @@ pub struct Studio {
     inserted: Option<Id>,
     /// Which part has offered to take back what it did last, and when.
     offered: Option<(Part, SystemTime)>,
+    /// Which part gets the button that the person presses below [`Scene::Offer`].
+    chooses: Option<Part>,
     /// Since when the last thing that can be taken back is one of the engine, which the studio did not ask for.
     engine_did: Option<SystemTime>,
     /// openctrl is on its way out.
@@ -95,38 +115,53 @@ pub struct InFront;
 
 impl EventEmitter<InFront> for Studio {}
 
-/// The three parts, for what only one of them can answer.
+/// The five parts, for what only one of them can answer.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Part {
     Editor,
     Area,
     Library,
+    Filming,
+    Cutting,
 }
 
 /// For the bar. The rest of openctrl needs no more than this.
 impl Studio {
     pub fn new(
         pictures: Arc<dyn Pictures>,
+        films: Arc<dyn Films>,
         engine: Rc<dyn Engine>,
         preferences: Entity<Preferences>,
     ) -> Studio {
         let (lines, shown) = unbounded();
         Studio {
             pictures,
+            films,
             engine,
             preferences,
             letters: None,
             editor: editor::Editing::default(),
             area: area::Choosing::default(),
             library: library::Looking::default(),
+            filming: filming::Filming::default(),
+            cutting: cutting::Cutting::default(),
+            savings: saving::Savings::default(),
             lines,
             shown: Some(shown),
             leaving: Leaving::default(),
             inserted: None,
             offered: None,
+            chooses: None,
             engine_did: None,
             has_ended: false,
         }
+    }
+
+    /// Once, as soon as the bar shows what it says: from now on recordings can begin, and the person hears what openctrl did not finish
+    /// the last time.
+    pub fn starts(&mut self, cx: &mut Context<Self>) {
+        self.watches_recordings(cx);
+        self.tells_what_is_unfinished(cx);
     }
 
     /// What the bar shows for the studio. Asked for once, at the start.
@@ -142,32 +177,57 @@ impl Studio {
             ForStudio::Find(find) => self.finds(find, cx),
             ForStudio::Orders(answer) => self.editor_gets(&answer, cx),
             ForStudio::InsertAgain => self.inserts_again(cx),
+            // The sign is there already, and the app from before comes back in front of it.
+            ForStudio::Records => cx.emit(InFront),
+            ForStudio::ChooseAreaOfVideo(record) => self.chooses_area_of_video(record, cx),
+            ForStudio::Cut(id) => self.cuts(id, cx),
+            ForStudio::OrdersForVideo(answer) => self.cutting_gets(&answer, cx),
         }
     }
 
     /// Whether it was for the window in use, and then it is done or under way. Otherwise the words go on as always: "open the
     /// calculator" means the same everywhere.
     pub fn hear(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
-        if self.is_stopped(wish, cx) {
+        if self.is_stopped(wish, cx) || self.filming_hears(wish, cx) {
             return true;
         }
-        match self.in_use(cx) {
+        let is_heard = match self.in_use(cx) {
             Some(Part::Editor) => self.editor_hears(wish, cx),
             Some(Part::Area) => self.area_hears(wish, cx),
             Some(Part::Library) => self.library_hears(wish, cx),
-            None => false,
-        }
+            Some(Part::Cutting) => self.cutting_hears(wish, cx),
+            Some(Part::Filming) | None => false,
+        };
+        is_heard || self.savings_hear(wish)
+    }
+
+    /// The person began to speak then. What plays here becomes silent, so that they are heard, and "here" is where they were at that
+    /// moment. It may be called more than once for the same words.
+    ///
+    /// Whoever calls it has to know that it was the person. The microphone hears this player as well, and a voice in the video would
+    /// make it silent again and again, see `films.rs` of the app.
+    pub fn speaks_since(&mut self, began: Instant, cx: &mut Context<Self>) {
+        self.cutting_listens(began, cx);
+    }
+
+    /// What they said has found its way, or it was nothing but a noise.
+    pub fn speaks_no_more(&mut self, cx: &mut Context<Self>) {
+        self.cutting_listens_no_more(cx);
     }
 
     /// The same while a task runs, which goes on meanwhile. So nothing is for a window that needs the engine, because that would end
-    /// the task. "Stop" and the other short words are for the task, too.
+    /// the task. "Stop" and the other short words are for the task, too, and "stop recording" is not.
     pub fn hear_beside_task(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
+        if wish.short().is_none() && self.filming_hears(wish, cx) {
+            return true;
+        }
         let needs_engine = match self.in_use(cx) {
             _ if wish.short().is_some() => true,
             Some(Part::Editor) => self.editor_needs_engine(wish, cx),
             Some(Part::Library) => self.library_needs_engine(wish),
+            Some(Part::Cutting) => self.cutting_needs_engine(wish, cx),
             // The engine takes the picture.
-            Some(Part::Area) | None => true,
+            Some(Part::Area | Part::Filming) | None => true,
         };
         !needs_engine && self.hear(wish, cx)
     }
@@ -180,6 +240,14 @@ impl Studio {
     /// The person pressed a button below something that the studio said. Returns whether it was for the studio, and not for a task
     /// of the engine.
     pub fn press(&mut self, action: Action, cx: &mut Context<Self>) -> bool {
+        if let Action::Choose(button) = action
+            && let Some(part) = self.chooses.take()
+        {
+            if part == Part::Filming {
+                self.filming_presses(button, cx);
+            }
+            return true;
+        }
         let Some((part, _)) = self.offered.take_if(|_| action == Action::Undo) else {
             return false;
         };
@@ -187,6 +255,8 @@ impl Studio {
             Part::Editor => self.editor_takes_back(cx),
             Part::Area => self.area_leaves(cx), // the button says "Stop"
             Part::Library => self.library_takes_back(cx),
+            Part::Filming => self.filming_takes_back(cx),
+            Part::Cutting => self.cutting_takes_back(cx),
         }
         true
     }
@@ -196,9 +266,26 @@ impl Studio {
         self.engine_did = Some(SystemTime::now());
     }
 
-    /// Everything that is open, as it is now. What comes back is over when it is done, or cannot be done.
+    /// Whether something goes on that would be lost or cut short if openctrl ended now: a recording, or a file that is made of one.
+    pub fn is_at_work(&self) -> bool {
+        self.is_recording() || self.savings.is_any()
+    }
+
+    /// Everything that is open, as it is now. What comes back is over when it is done, or cannot be done. A recording ends and is kept,
+    /// and what is half saved stops.
     pub fn keeps(&mut self, cx: &mut Context<Self>) -> Task<()> {
-        self.editor_keeps(cx)
+        let kept = self.editor_keeps(cx);
+        let films = self.ask_films(
+            |films| {
+                films.ends();
+                Ok(())
+            },
+            cx,
+        );
+        cx.background_spawn(async move {
+            kept.await;
+            let _ = films.await;
+        })
     }
 
     /// openctrl is about to end. Nothing that the person did may be lost, and nobody is asked. GPUI waits for 200 milliseconds.
@@ -229,18 +316,29 @@ impl Studio {
         match () {
             () if self.editor.has(front) => Some(Part::Editor),
             () if self.library.has(front) => Some(Part::Library),
+            () if self.cutting.has(front) => Some(Part::Cutting),
             () => None,
         }
     }
 }
 
-/// For its three parts.
+/// For its five parts.
 impl Studio {
     /// Takes a picture, as if the person had said it. `more` is what they have said for the editor already, from
     /// [`ForStudio::ChooseArea`]. A button has nothing of that.
     pub(crate) fn takes(&mut self, take: &Take, more: &str) {
         let show = self.show();
         self.engine.take(take, more, show);
+    }
+
+    /// Records, as if the person had said it. Only for a click or a word of theirs.
+    #[expect(
+        dead_code,
+        reason = "the half for videos of the bar for taking presses it"
+    )]
+    pub(crate) fn records(&mut self, record: Record) {
+        let show = self.show();
+        self.engine.video(AboutVideo::Record(record), show);
     }
 
     /// The app in front had no place for it, and by now the person has found one. It goes there as it looks now, because something may
@@ -262,6 +360,16 @@ impl Studio {
         cx: &App,
     ) -> Task<Result<T, String>> {
         in_background(&self.pictures, work, cx)
+    }
+
+    /// The same for videos.
+    pub(crate) fn ask_films<T: Send + 'static>(
+        &self,
+        work: impl FnOnce(&dyn Films) -> Result<T, String> + Send + 'static,
+        cx: &App,
+    ) -> Task<Result<T, String>> {
+        let films = self.films.clone();
+        runs(move || work(&*films), cx)
     }
 
     /// The fonts. They are there at once if somebody needed them before, and stay until the last window is closed.
@@ -295,7 +403,7 @@ impl Studio {
     /// Where something goes that the bar shows, also several scenes one after the other: give it to the engine. What was offered before
     /// is no more to be seen, and "undo" is about what comes now.
     pub(crate) fn show(&mut self) -> Show {
-        (self.offered, self.engine_did) = (None, None);
+        (self.offered, self.chooses, self.engine_did) = (None, None, None);
         let (show, scenes) = Show::new();
         let _ = self.lines.unbounded_send(scenes); // without a bar, nobody looks any more
         show
@@ -312,8 +420,21 @@ impl Studio {
         self.offered = Some((part, SystemTime::now()));
     }
 
+    /// Something is there now, and these can be done with it. Then `press` comes to this part with the place of the button. Nothing
+    /// waits for an answer.
+    pub(crate) fn offers_one_of(&mut self, text: impl Into<String>, buttons: &[&str], part: Part) {
+        (self.offered, self.chooses) = (None, None);
+        if !self.engine.is_working() {
+            self.show().scene(Scene::Offer {
+                text: text.into(),
+                buttons: buttons.iter().map(|&label| label.into()).collect(),
+            });
+            self.chooses = Some(part);
+        }
+    }
+
     fn line(&mut self, text: String, undo: Option<String>) {
-        self.offered = None; // also if it is not shown
+        (self.offered, self.chooses) = (None, None); // also if it is not shown
         if !self.engine.is_working() {
             self.show().scene(Scene::Done {
                 progress: Progress::default(),
@@ -352,7 +473,13 @@ impl Studio {
 
     /// The window of a part is gone. With the last one, the memory goes.
     pub(crate) fn window_left(&mut self, cx: &App) {
-        if self.editor.is_open() || self.area.is_open() || self.library.is_open() {
+        let are_open = [
+            self.editor.is_open(),
+            self.area.is_open(),
+            self.library.is_open(),
+            self.cutting.is_open(),
+        ];
+        if are_open.contains(&true) {
             return;
         }
         self.letters = None;
@@ -380,8 +507,15 @@ fn in_background<T: Send + 'static>(
     cx: &App,
 ) -> Task<Result<T, String>> {
     let pictures = pictures.clone();
+    runs(move || work(&*pictures), cx)
+}
+
+fn runs<T: Send + 'static>(
+    work: impl FnOnce() -> Result<T, String> + Send + 'static,
+    cx: &App,
+) -> Task<Result<T, String>> {
     cx.background_spawn(async move {
-        let done = catch_unwind(AssertUnwindSafe(|| work(&*pictures)));
+        let done = catch_unwind(AssertUnwindSafe(work));
         done.unwrap_or_else(|_| Err(A_FAULT.into()))
     })
 }
