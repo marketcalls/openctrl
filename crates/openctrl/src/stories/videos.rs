@@ -187,7 +187,7 @@ impl Recording {
     }
 }
 
-/// Whether the address is black there, and everything else as it was.
+/// Whether the address is black there, and what stands beside it as it was. Below it, the pointer goes to and fro.
 fn hides_the_address(picture: &Pixmap) -> bool {
     let color = |x: f32, y: f32| {
         let pixel = picture.pixel(x as u32, y as u32).unwrap();
@@ -199,10 +199,9 @@ fn hides_the_address(picture: &Pixmap) -> bool {
         width,
         height,
     } = ADDRESS;
-    let (middle, below) = (y + height / 2.0, y + height * 2.0);
-    let middle = color(x + width / 2.0, middle);
-    assert!(is_near(color(x + width / 2.0, below), GREEN));
-    is_near(middle, [0, 0, 0])
+    let (middle, beside) = (y + height / 2.0, x + width + 20.0);
+    assert!(is_near(color(beside, middle), GREEN));
+    is_near(color(x + width / 2.0, middle), [0, 0, 0])
 }
 
 #[test]
@@ -249,7 +248,7 @@ fn a_video_by_voice_alone() {
         .stage
         .until("it says so", |stage| stage.line().starts_with("Closed"));
     assert!(!story.stage.has_cutter());
-    story.stage.hears("undo that");
+    story.stage.hears("undo");
     story.stage.until("it opens again", Stage::has_cutter);
     assert_eq!(story.stage.changes().hidden.len(), 1);
     story.stage.hears("undo");
@@ -604,4 +603,91 @@ fn hiding_where_nobody_can_read() {
     story
         .stage
         .until("it is hidden", |stage| stage.changes().hidden.len() == 1);
+}
+
+#[test]
+fn a_video_in_hindi() {
+    a_video_in(
+        "hindi",
+        [
+            "इस विंडो को मेरी आवाज़ के साथ रिकॉर्ड करो",
+            "यहाँ निशान लगाओ",
+            "पॉज़ करो",
+            "जारी रखो",
+            "रिकॉर्डिंग बंद करो",
+            "इसे खोलो",
+            "पहले 1 सेकंड काट दो",
+            "मेल का पता छुपाओ",
+            "सेव करो",
+            "बंद करो",
+            "वापस लाओ",
+        ],
+    );
+}
+
+#[test]
+fn a_video_in_tamil() {
+    a_video_in(
+        "tamil",
+        [
+            "இந்த விண்டோவை என் குரலோடு ரெக்கார்ட் பண்ணு",
+            "இங்க குறி",
+            "பாஸ் பண்ணு",
+            "தொடரு",
+            "பதிவை நிறுத்து",
+            "இதை திற",
+            "முதல் 1 நொடியை வெட்டு",
+            "மெயில் முகவரியை மறை",
+            "சேமி",
+            "மூடு",
+            "திரும்ப கொண்டு வா",
+        ],
+    );
+}
+
+/// From the first word to the last one in the language of the person, without a translation. Nobody has to fall back on English.
+fn a_video_in(name: &str, said: [&'static str; 11]) {
+    if !has_videos() {
+        return;
+    }
+    let [
+        record,
+        mark,
+        pause,
+        go_on,
+        stop,
+        open,
+        cut,
+        hide,
+        save,
+        close,
+        undo,
+    ] = said;
+    let mut story = Recording::new(name);
+    story.stage.hears(record);
+    story.stage.until("the sign is there", Stage::has_sign);
+    assert!(story.film().record().with.my_voice);
+    story.records_until(Millis(1_500));
+    story.says(mark);
+    story.says(pause);
+    story.is(Phase::Paused);
+    story.says(go_on);
+    story.is(Phase::Records);
+    story.says(stop);
+    story.is_kept();
+    story.stage.hears(open);
+    story.stage.until("it opens", Stage::has_cutter);
+    assert_eq!(story.stage.video_seen().marks, 1);
+    story.stage.hears(cut);
+    assert_eq!(story.stage.changes().start, Millis(1_000));
+    story.stage.hears(hide);
+    story
+        .stage
+        .until("it is hidden", |stage| stage.changes().hidden.len() == 1);
+    story.stage.hears(save);
+    assert!(hides_the_address(&picture_of(&story.saved())));
+    story.stage.hears(close);
+    story.stage.until("it closes", |stage| !stage.has_cutter());
+    story.stage.hears(undo);
+    story.stage.until("it opens again", Stage::has_cutter);
 }

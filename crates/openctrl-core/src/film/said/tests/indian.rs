@@ -39,6 +39,18 @@ fn a_recording_is_asked_for() {
             "என் குரல் உடன் ஸ்கிரீனை ரெக்கார்ட் பண்ணு",
             "record the screen with my voice",
         ),
+        (
+            "இந்த விண்டோவை என் குரலோடு ரெக்கார்ட் பண்ணு",
+            "record this window with my voice",
+        ),
+        (
+            "en kuraloda indha window record pannu",
+            "record this window with my voice",
+        ),
+        (
+            "ஸ்கிரீனை கேமராவுடன் ரெக்கார்ட் பண்ணு",
+            "record the screen with the camera",
+        ),
         ("ரெக்கார்டிங் ஆரம்பி", "start recording"),
         (
             "10 நொடி கழித்து ரெக்கார்டிங் ஆரம்பி",

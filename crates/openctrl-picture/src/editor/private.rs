@@ -16,9 +16,36 @@ pub enum Private {
     Other,
 }
 
+/// The same in Hindi and Tamil. What only joins two words, or says that something is done to them, is nothing here.
+const IN_INDIA: [(&str, &str); 6] = [
+    (
+        "mail",
+        "मेल|ईमेल|इमेल|ई|மெயில்|மெயிலை|ஈமெயில்|ஈமெயிலை|இமெயில்|மின்னஞ்சல்|மின்னஞ்சலை",
+    ),
+    (
+        "phone",
+        "फोन|फ़ोन|फ\u{93c}ोन|मोबाइल|போன்|போனை|ஃபோன்|ஃபோனை|மொபைல்|தொலைபேசி|கைபேசி",
+    ),
+    ("card", "कार्ड|क्रेडिट|கார்ட்|கார்டு|கிரெடிட்"),
+    ("number", "नंबर|नम्बर|நம்பர்|நம்பரை|எண்|எண்ணை"),
+    ("address", "पता|पते|एड्रेस|முகவரி|முகவரியை|அட்ரஸ்|அட்ரஸை"),
+    ("", "का|की|के|को|ஐ"),
+];
+
+fn in_english(words: Vec<String>) -> Vec<String> {
+    let known = |word: &String| {
+        let found = IN_INDIA
+            .iter()
+            .find(|(_, all)| all.split('|').any(|it| it == word));
+        found.map(|(english, _)| (*english).to_string())
+    };
+    let words = words.into_iter().map(|word| known(&word).unwrap_or(word));
+    words.filter(|word| !word.is_empty()).collect()
+}
+
 /// What a person calls it. "Hide the mail address" means the address, and not only the words in front of it.
 pub fn kind_called(said: &str) -> Option<Private> {
-    let words = without_small(&plain(said));
+    let words = in_english(without_small(&plain(said)));
     let is_number = words.last().is_some_and(|last| last.starts_with("number"));
     let first = words.first()?;
     let rest_fits = words.len() == 1
@@ -334,6 +361,21 @@ mod tests {
         assert_eq!(kind_called("my e-mail"), Some(Private::Mail));
         assert_eq!(kind_called("phone number"), Some(Private::Phone));
         assert_eq!(kind_called("credit card number"), Some(Private::Card));
+        for mail in ["मेल", "मेल का पता", "ई-मेल को", "மெயில்", "மின்னஞ்சல் முகவரியை"]
+        {
+            assert_eq!(kind_called(mail), Some(Private::Mail), "{mail}");
+        }
+        for phone in ["फ़ोन नंबर", "मोबाइल", "ஃபோன் நம்பரை", "போன்"]
+        {
+            assert_eq!(kind_called(phone), Some(Private::Phone), "{phone}");
+        }
+        for card in ["कार्ड नंबर", "கிரெடிட் கார்டு எண்"]
+        {
+            assert_eq!(kind_called(card), Some(Private::Card), "{card}");
+        }
+        for other in ["पता", "नंबर", "எண்", "मेल भेजो"] {
+            assert_eq!(kind_called(other), None, "{other}");
+        }
         for other in ["mail from Anna", "card", "Save", ""] {
             assert_eq!(kind_called(other), None, "{other}");
         }

@@ -7,7 +7,7 @@ use crate::scene_view::Pressed;
 use crate::studio::{Beside, SAY_AGAIN, Studio};
 use crate::voice::{Aside, Open};
 use futures::channel::mpsc::UnboundedReceiver;
-use gpui::{Context, Entity, Window};
+use gpui::{App, Context, Entity, Window};
 use openctrl_core::film::During;
 use openctrl_core::short::Short;
 use openctrl_core::touch::takes_back;
@@ -202,11 +202,16 @@ impl Bar {
 
     /// The button below what the studio said, for whoever says what stands on it. After a task, "undo" alone is the key for the app in
     /// front, so there it stays without.
-    pub(super) fn studio_button<'a>(&self, scene: &'a Scene) -> Option<(&'a str, Pressed)> {
+    pub(super) fn studio_button<'a>(
+        &self,
+        scene: &'a Scene,
+        cx: &App,
+    ) -> Option<(&'a str, Pressed)> {
+        let studio = self.studio.as_ref().filter(|_| self.for_studio.is_some())?;
         match scene {
             Scene::Done {
                 undo: Some(label), ..
-            } if self.for_studio.is_some() => Some((label, Pressed::Action(Action::Undo))),
+            } if studio.read(cx).can_take_back() => Some((label, Pressed::Action(Action::Undo))),
             _ => None,
         }
     }

@@ -282,6 +282,11 @@ impl Studio {
         true
     }
 
+    /// Whether the button of the last line still does something.
+    pub fn can_take_back(&self) -> bool {
+        self.offered.is_some()
+    }
+
     /// The engine has done something that can be taken back, such as saving a picture, and "undo that" is about the last thing.
     pub fn engine_did(&mut self) {
         self.engine_did = Some(SystemTime::now());

@@ -242,11 +242,26 @@ fn a_button_takes_back_what_the_studio_did_last(cx: &mut TestAppContext) {
     desk.says("undo that", cx);
     assert!(desk.engine.submitted.borrow().is_empty());
     assert!(!press(&desk, Action::Undo, cx));
+    // Whatever stands on the button, "undo" is about that and not about the app behind it.
+    for label in ["Undo", "Open again"] {
+        for undo in ["undo", "bring it back", "वापस लाओ", "திரும்ப கொண்டு வா"]
+        {
+            desk.studio.update(cx, |studio, _| {
+                studio.offers("Closed", label, Part::Cutting);
+            });
+            cx.run_until_parked();
+            desk.hears(undo, cx);
+            assert!(desk.engine.submitted.take().is_empty(), "{label}: {undo}");
+            assert!(desk.engine.pressed.take().is_empty(), "{label}: {undo}");
+            assert!(!press(&desk, Action::Undo, cx), "{label}: {undo}");
+        }
+    }
+    // It counts once. Said again, it is about something else, such as what was done in the window that is open again.
     offer(&desk, cx);
+    assert!(press(&desk, Action::Undo, cx));
     desk.hears("undo", cx);
-    assert!(desk.engine.submitted.borrow().is_empty());
-    assert!(desk.engine.pressed.borrow().is_empty());
-    assert!(!press(&desk, Action::Undo, cx));
+    assert!(desk.engine.pressed.take().is_empty());
+    assert_eq!(desk.engine.submitted.take(), ["undo"]);
     // Typed, it is the key for the app in front, as always.
     offer(&desk, cx);
     desk.says("undo", cx);

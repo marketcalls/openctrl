@@ -5,6 +5,8 @@ use crate::own::{self, Own};
 use crate::scene_view::Pressed;
 use crate::updates::News;
 use gpui::{Context, Pixels, Window, point, px};
+use openctrl_core::album::{self, Does, Which};
+use openctrl_core::indian::library;
 use openctrl_core::local::without_amount;
 use openctrl_core::short::Short;
 use openctrl_core::sketch::OnScreen;
@@ -35,6 +37,16 @@ fn says_button(wish: &Wish, label: &str) -> bool {
     says(wish, |words| *words == label)
 }
 
+/// "Undo" below "Closed" means that, whatever stands on the button. Otherwise it would be the key for the app behind it, and take back
+/// something there.
+fn says_undo(wish: &Wish) -> bool {
+    let is_it = |words: &[String]| {
+        let words: Vec<_> = words.iter().map(String::as_str).collect();
+        matches!(words[..], ["undo"] | ["bring", "it" | "that", "back"])
+    };
+    says(wish, is_it) || library::in_english(&wish.words).as_deref() == Some("undo")
+}
+
 fn says(wish: &Wish, are_meant: impl Fn(&[String]) -> bool) -> bool {
     let mut texts = std::iter::once(&wish.words).chain(&wish.english);
     texts.any(|text| ways(text).iter().any(|words| are_meant(words)))
@@ -50,6 +62,25 @@ pub(super) fn without_fillers(text: &str) -> Vec<String> {
     let words = text.split(|c: char| !c.is_alphanumeric());
     let words = words.filter(|word| !["", "please", "the"].contains(word));
     words.map(String::from).collect()
+}
+
+/// What was offered is the one thing that "open this" and "इसे खोलो" can be about, and nobody has to say exactly what stands there.
+fn meant_for_an_offer(wish: &Wish, scene: &Scene) -> Option<Pressed> {
+    let Scene::Offer { buttons, .. } = scene else {
+        return None;
+    };
+    let does_to_it = |text: &str| {
+        let does = album::read(text)
+            .or_else(|| album::read(&format!("{text} it")))?
+            .does;
+        matches!(does, Does::Open(Which::It) | Does::Use(_, Which::It)).then_some(does)
+    };
+    let mut texts = std::iter::once(&wish.words).chain(&wish.english);
+    let does = texts.find_map(|text| does_to_it(text))?;
+    let place = buttons
+        .iter()
+        .position(|label| does_to_it(label).as_ref() == Some(&does))?;
+    Some(Pressed::Action(Action::Choose(place)))
 }
 
 /// What "copy that" and "close it" press on an answer. An app behind it could only copy something else.
@@ -111,10 +142,17 @@ impl Bar {
         }
         let mut buttons = buttons(&scene)
             .into_iter()
-            .chain(self.studio_button(&scene));
+            .chain(self.studio_button(&scene, cx));
         let said = buttons.find(|(label, _)| says_button(wish, label));
         drop(buttons);
         let said = said.map(|(_, pressed)| pressed);
+        let said = said.or_else(|| meant_for_an_offer(wish, &scene));
+        let said = said.or_else(|| {
+            let can_undo = says_undo(wish) && self.studio_button(&scene, cx).is_some();
+            // A window in front has an "undo" of its own.
+            let is_it = can_undo && !self.studio_is_in_use(cx);
+            is_it.then_some(Pressed::Action(Action::Undo))
+        });
         let pressed = match (said, meant_for_an_answer(wish), it) {
             (Some(pressed), ..) => pressed,
             // It has gone already. Only the word on the button closes everything, because no word brings the bar back.

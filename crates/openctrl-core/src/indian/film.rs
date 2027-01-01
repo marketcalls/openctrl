@@ -114,6 +114,18 @@ fn in_order(words: &[String]) -> Vec<String> {
     named
 }
 
+/// In Tamil "with" is the end of the word: "குரலோடு" becomes "குரலோடு உடன்". Only for what can be recorded, because the same ending also
+/// says whose something is.
+fn with_apart(words: &[String]) -> Vec<String> {
+    const WITH: [&str; 5] = ["ோட", "ோடு", "ுடன்", "odu", "oda"];
+    let apart = words.iter().flat_map(|word| {
+        let is_source = matches!(known(WORDS, word), Some("sound" | "camera"));
+        let ends_so = is_source && WITH.iter().any(|end| word.ends_with(end));
+        [Some(word.clone()), ends_so.then(|| "உடன்".into())]
+    });
+    apart.flatten().collect()
+}
+
 /// "Record this window with my voice" for "इस window को मेरी आवाज़ के साथ record करो".
 pub(crate) fn start_in_english(text: &str) -> Option<String> {
     let all = words(text);
@@ -126,7 +138,7 @@ pub(crate) fn start_in_english(text: &str) -> Option<String> {
         [before @ .., record] if is(RECORD, record) && (does_it || record != "record") => before,
         _ => return None,
     };
-    let names = in_order(before);
+    let names = in_order(&with_apart(before));
     let (wait, mut names) = match &as_words(&names)[..] {
         [count, unit @ ("seconds" | "minutes"), rest @ ..] => {
             let is_after = |it: &&&str| matches!(**it, "after" | "from");

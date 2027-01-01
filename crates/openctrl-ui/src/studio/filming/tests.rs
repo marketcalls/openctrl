@@ -150,6 +150,31 @@ fn what_was_recorded_is_offered_and_opens_only_if_somebody_says_so(cx: &mut Test
     assert_eq!(did[1..], [format!("open {}", id())]);
 }
 
+/// Nobody says exactly what stands on a button, least of all in another language. What comes back from a translation is "open this".
+#[gpui::test]
+fn the_offer_is_taken_in_other_words_too(cx: &mut TestAppContext) {
+    for (said, does) in [
+        ("open this", "open"),
+        ("इसे खोलो", "open"),
+        ("ise kholo", "open"),
+        ("இதை திற", "open"),
+        ("copy it", "copy"),
+        ("इसे कॉपी करो", "copy"),
+        ("இதை காப்பி பண்ணு", "copy"),
+    ] {
+        let desk = Desk::new(cx);
+        let film = records(&desk, usual(), cx);
+        is_over(&film, kept(), cx);
+        desk.hears(said, cx);
+        let did = desk.films.did.lock().unwrap().clone();
+        assert!(
+            did.last().is_some_and(|it| it.starts_with(does)),
+            "{said}: {did:?}"
+        );
+        assert!(desk.engine.submitted.take().is_empty(), "{said}");
+    }
+}
+
 /// Whoever did not end it themselves has to know why it is over.
 #[gpui::test]
 fn an_end_that_nobody_asked_for_says_why(cx: &mut TestAppContext) {
