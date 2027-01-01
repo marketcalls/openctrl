@@ -149,6 +149,15 @@ impl Show {
         self.shared.changed.notify_all();
     }
 
+    /// 1 is as usual, and everything from a quarter to four times works. A voice stays as high as it is.
+    pub fn set_speed(&self, speed: f32) {
+        self.change(|player, now| player.set_speed(speed, now));
+    }
+
+    pub fn speed(&self) -> f32 {
+        self.shared.lock().player.speed()
+    }
+
     /// Leaves out exactly these parts of the file from now on. None at all brings everything back.
     pub fn cut_out(&self, parts: &[Range<Duration>]) {
         self.change(|player, now| player.cut_out(parts, now));
@@ -253,6 +262,7 @@ impl Show {
             _ if view.screen.is_waiting() => Some(SOON),
             Some(next) if plays || next <= time => Some(
                 next.saturating_sub(time)
+                    .div_f32(state.player.speed())
                     .clamp(Duration::from_millis(1), LOOK_UP),
             ),
             None if plays => Some(SOON),
@@ -471,6 +481,25 @@ mod tests {
         assert!(seen[0] < 59, "{seen:?}");
         show.close();
         fs::remove_file(folder.file("show.mp4")).unwrap();
+    }
+
+    #[test]
+    fn a_fast_video_ends_earlier_at_the_same_picture() {
+        let folder = Folder::new();
+        let Some(show) = show(&folder, 3) else {
+            return;
+        };
+        watch(&show, one);
+        show.set_speed(3.0);
+        assert_eq!(show.speed(), 3.0);
+        let began = Instant::now();
+        show.play();
+        let seen = watch(&show, ended);
+        let took = began.elapsed();
+        println!("3 seconds in {took:?}, {} pictures", seen.len());
+        assert!(took > Duration::from_millis(950), "{took:?} is too fast");
+        assert!(seen.is_sorted_by(|one, next| one < next), "{seen:?}");
+        assert_eq!(seen.last(), Some(&89));
     }
 
     #[test]

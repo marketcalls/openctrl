@@ -2,10 +2,12 @@
 //! video can be tested in a moment.
 //!
 //! The clock is the sound that really plays. The loudspeaker takes it at its own speed, which is never exactly the one of the
-//! computer, and the pictures follow. If sound comes too late, the picture waits for it.
+//! computer, and the pictures follow. If sound comes too late, the picture waits for it. At another speed the sound is stretched or
+//! pressed together first, and everything else still follows it.
 
 use super::Cuts;
 use super::mix::Mixer;
+use super::stretch::Stretch;
 use openctrl_core::film::{frames, time};
 use std::collections::VecDeque;
 use std::ops::Range;
@@ -15,6 +17,8 @@ use std::time::Duration;
 pub(super) const BLOCK: u64 = 480;
 /// So much sound is ready. Enough for a file that has to be opened again behind a cut, and little enough to follow a jump at once.
 const AHEAD: u64 = frames(Duration::from_millis(300));
+/// Nobody understands anything beyond these.
+const SPEEDS: std::ops::RangeInclusive<f32> = 0.25..=4.0;
 
 pub struct Player {
     length: Duration,
@@ -26,16 +30,39 @@ pub struct Player {
     /// Where the last jump led to.
     start: u64,
     line: VecDeque<Block>,
-    /// The first block that waits, with all tracks together. Nothing before the loudspeaker asks for it.
-    mixed: Vec<f32>,
-    /// So much of it the loudspeaker has already.
-    taken: usize,
+    /// Where that begins.
+    line_from: u64,
+    /// 1 is as usual, and then the sound stays as it is.
+    speed: f32,
+    stretch: Option<Stretch>,
+    now: Now,
     /// What the loudspeaker gets next.
     place: u64,
     heard: Heard,
 }
 
-/// The last sound that the loudspeaker got, and when its first sample is heard.
+/// What the loudspeaker gets now: all tracks together, and as fast as it is to be.
+#[derive(Default)]
+struct Now {
+    samples: Vec<f32>,
+    /// So much of it the loudspeaker has already.
+    taken: usize,
+    /// In samples of what one sees: where it begins, and how many there are in it.
+    from: u64,
+    worth: u64,
+}
+
+impl Now {
+    fn length(&self) -> usize {
+        self.samples.len() / 2
+    }
+
+    fn place(&self) -> u64 {
+        self.from + self.worth * self.taken as u64 / self.length().max(1) as u64
+    }
+}
+
+/// The last sound that the loudspeaker got, and when its first sample is heard. Every jump and every change of the speed makes a new one.
 struct Heard {
     from: u64,
     to: u64,
@@ -67,8 +94,10 @@ impl Player {
             jump: 0,
             start: 0,
             line: VecDeque::new(),
-            mixed: Vec::new(),
-            taken: 0,
+            line_from: 0,
+            speed: 1.0,
+            stretch: None,
+            now: Now::default(),
             place: 0,
             heard: Heard {
                 from: 0,
@@ -104,15 +133,32 @@ impl Player {
         let place = place.min(self.cuts.frames());
         self.jump += 1;
         self.line.clear();
-        self.mixed.clear();
         self.mixer.jump();
-        self.taken = 0;
-        (self.start, self.place) = (place, place);
+        self.stretch = (self.speed != 1.0).then(|| Stretch::new(self.speed));
+        self.now = Now {
+            from: place,
+            ..Now::default()
+        };
+        (self.start, self.place, self.line_from) = (place, place, place);
         self.heard = Heard {
             from: place,
             to: place,
             at: Duration::ZERO,
         };
+    }
+
+    /// How fast it plays: 1 is as usual. A voice stays as high as it is. It goes on at the same place.
+    pub fn set_speed(&mut self, speed: f32, now: Duration) {
+        let is_usable = SPEEDS.contains(&speed);
+        if is_usable && speed != self.speed {
+            let time = self.time(now);
+            self.speed = speed;
+            self.go_to(time);
+        }
+    }
+
+    pub fn speed(&self) -> f32 {
+        self.speed
     }
 
     /// Leaves out exactly these parts of the file from now on. It stays at the same picture, if that one is still there.
@@ -144,11 +190,19 @@ impl Player {
     pub fn time(&self, now: Duration) -> Duration {
         let Heard { from, to, at } = self.heard;
         let place = match now.checked_sub(at) {
-            Some(since) => (from + frames(since)).min(to),
+            Some(since) => (from + self.played(since)).min(to),
             // The sound before it is still on its way out. What is left of an older jump does not count.
-            None => from.saturating_sub(frames(at - now)).max(self.start),
+            None => from.saturating_sub(self.played(at - now)).max(self.start),
         };
         time(place)
+    }
+
+    /// So much of the video is over after this time.
+    fn played(&self, time: Duration) -> u64 {
+        match self.speed {
+            1.0 => frames(time),
+            speed => frames(time.mul_f32(speed)),
+        }
     }
 
     /// The same as a time of the file.
@@ -158,7 +212,8 @@ impl Player {
 
     /// Whether nothing is on its way to the loudspeaker any more.
     pub(super) fn is_heard(&self, now: Duration) -> bool {
-        now >= self.heard.at + time(self.heard.to - self.heard.from)
+        let heard = time(self.heard.to - self.heard.from);
+        now >= self.heard.at + heard.div_f32(self.speed)
     }
 
     pub(super) fn jumps(&self) -> u64 {
@@ -167,10 +222,11 @@ impl Player {
 
     /// Nothing if enough is ready, or if it was the last one.
     pub(super) fn wants(&self) -> Option<Wanted> {
-        let ready: u64 = self.line.iter().map(|it| it.length).sum();
-        let ready = ready - self.taken as u64;
-        let from = self.place + ready;
-        (ready < AHEAD && from < self.cuts.frames()).then_some(Wanted {
+        let waiting: u64 = self.line.iter().map(|it| it.length).sum();
+        let from = self.line_from + waiting;
+        // What plays faster is used up faster.
+        let ahead = AHEAD.max((AHEAD as f32 * self.speed) as u64);
+        (from < self.place + ahead && from < self.cuts.frames()).then_some(Wanted {
             jump: self.jump,
             from,
         })
@@ -189,23 +245,17 @@ impl Player {
         let from = self.place;
         let mut out = out.as_chunks_mut::<2>().0;
         while self.plays && !out.is_empty() {
-            let Some(block) = self.line.front() else {
+            if self.now.taken >= self.now.length() && !self.go_on() {
                 break;
-            };
-            if self.taken == 0 {
-                self.mixed = self.mixer.mix(block, self.line.get(1));
             }
-            let length = (block.length as usize - self.taken).min(out.len());
+            let taken = self.now.taken;
+            let length = (self.now.length() - taken).min(out.len());
             let (now, rest) = std::mem::take(&mut out).split_at_mut(length);
             out = rest;
-            let ready = self.mixed.as_chunks().0;
-            now.copy_from_slice(&ready[self.taken..self.taken + length]);
-            self.taken += length;
-            self.place += length as u64;
-            if self.taken as u64 >= block.length {
-                self.line.pop_front();
-                self.taken = 0;
-            }
+            let ready = self.now.samples.as_chunks().0;
+            now.copy_from_slice(&ready[taken..taken + length]);
+            self.now.taken += length;
+            self.place = self.now.place();
         }
         if self.place > from {
             self.heard = Heard {
@@ -217,6 +267,38 @@ impl Player {
         if self.place >= self.cuts.frames() {
             self.plays = false;
         }
+    }
+
+    /// Gets the next piece ready. `false` if there is none.
+    fn go_on(&mut self) -> bool {
+        let (samples, worth) = loop {
+            // What is ready in the stretched sound goes first.
+            if let Some(piece) = self.stretch.as_mut().and_then(Stretch::next) {
+                break (piece.samples, piece.worth);
+            }
+            let Some(block) = self.line.pop_front() else {
+                match &mut self.stretch {
+                    Some(stretch) if self.line_from >= self.cuts.frames() && !stretch.is_over() => {
+                        stretch.end();
+                        continue;
+                    }
+                    _ => return false,
+                }
+            };
+            self.line_from += block.length;
+            let mixed = self.mixer.mix(&block, self.line.front());
+            match &mut self.stretch {
+                Some(stretch) => stretch.add(&mixed),
+                None => break (mixed, block.length),
+            }
+        };
+        self.now = Now {
+            samples,
+            taken: 0,
+            from: self.now.from + self.now.worth,
+            worth,
+        };
+        true
     }
 }
 
@@ -333,6 +415,50 @@ mod tests {
         player.play();
         assert!(player.plays());
         assert_eq!(player.time(SECOND(9)), Duration::ZERO);
+    }
+
+    /// The time goes on with the sound, whatever the loudspeaker does, and everything is heard.
+    #[test]
+    fn another_speed_makes_it_shorter_and_ends_at_the_same_place() {
+        for (speed, rounds) in [(2.0, 50), (0.5, 200), (1.0, 100), (3.0, 34)] {
+            let mut player = playing(1, 1);
+            player.set_speed(speed, Duration::ZERO);
+            feed(&mut player, 1);
+            let mut out = [0.0; 960];
+            let mut heard = 0;
+            for index in 0.. {
+                let before = player.time(MILLI(index * 10));
+                player.fill(&mut out, MILLI(index * 10));
+                if !player.plays() {
+                    assert_eq!(player.time(SECOND(9)), SECOND(1));
+                    break;
+                }
+                heard += 1;
+                let went = player.time(MILLI(index * 10 + 5)) - before;
+                let right = MILLI(5).mul_f32(speed);
+                assert!(went.abs_diff(right) < MILLI(1), "{went:?} at {speed}");
+                feed(&mut player, 1);
+            }
+            assert!(u32::abs_diff(heard, rounds) <= 3, "{heard} at {speed}");
+        }
+    }
+
+    #[test]
+    fn a_new_speed_goes_on_at_the_same_place() {
+        let mut player = playing(10, 1);
+        let mut out = [0.0; 960];
+        for index in 0..20 {
+            player.fill(&mut out, MILLI(index * 10));
+            feed(&mut player, 1);
+        }
+        player.set_speed(1.5, MILLI(150));
+        assert_eq!(player.time(MILLI(150)), MILLI(150));
+        assert!(player.plays() && player.speed() == 1.5);
+        let jumps = player.jumps();
+        for speed in [1.5, 0.0, -1.0, f32::NAN, 90.0] {
+            player.set_speed(speed, MILLI(150));
+        }
+        assert_eq!((player.speed(), player.jumps()), (1.5, jumps));
     }
 
     #[test]

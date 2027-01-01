@@ -203,11 +203,12 @@ impl Preview {
         }
     }
 
-    /// 1 is as usual. Only that works until now.
+    /// 1 is as usual. A voice stays as high as it is. The saved video has its usual speed in any case.
     pub fn set_speed(&mut self, speed: f32) -> Result<(), Trouble> {
-        match speed {
-            1.0 => Ok(()),
-            _ => Err(Trouble::Failed(ONE_SPEED.into())),
+        self.show.set_speed(speed);
+        match self.show.speed() == speed {
+            true => Ok(()),
+            false => Err(Trouble::Failed(NO_SPEED.into())),
         }
     }
 
@@ -289,7 +290,8 @@ impl Preview {
         let screen = self.show.until_next();
         let next = self.drawn.and_then(|it| it.1).filter(|_| self.plays());
         let soon = Duration::from_millis(1);
-        let overlay = next.map(|it| Duration::from_millis(it.0.saturating_sub(self.time().0)));
+        let left = |next: Millis| Duration::from_millis(next.0.saturating_sub(self.time().0));
+        let overlay = next.map(|it| left(it).div_f32(self.show.speed()));
         screen
             .into_iter()
             .chain(overlay.map(|it| it.max(soon)))
@@ -308,7 +310,7 @@ impl Preview {
     }
 }
 
-const ONE_SPEED: &str = "The video cannot play faster or slower yet";
+const NO_SPEED: &str = "The video can play from a quarter of its speed to four times as fast";
 
 #[cfg(test)]
 mod tests {
@@ -408,6 +410,25 @@ mod tests {
             assert_eq!(shown(&mut preview), 0);
             assert!(preview.time().0.abs_diff(at) <= 1, "{:?}", preview.time());
         }
+    }
+
+    #[test]
+    fn another_speed_stays_at_the_same_place() {
+        let folder = Folder::new();
+        let Some(recording) = Sample::default().record(&folder) else {
+            return;
+        };
+        let changes = cut(&recording, &[]);
+        let mut preview = Preview::open_silently(&recording, &changes).unwrap();
+        preview.go_to(Millis(2_010));
+        preview.set_speed(0.5).unwrap();
+        assert_eq!(shown(&mut preview), 60);
+        assert!(preview.set_speed(50.0).is_err());
+        assert_eq!(preview.time(), Millis(2_010));
+        preview.play();
+        preview.set_speed(2.0).unwrap();
+        assert!(preview.plays());
+        wait_for(|| (preview.time() > Millis(3_000)).then_some(()));
     }
 
     #[test]

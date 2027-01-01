@@ -27,6 +27,7 @@ mod shape;
 mod show;
 mod since;
 mod speaker;
+mod stretch;
 #[cfg(test)]
 pub(crate) mod tests;
 mod track;
