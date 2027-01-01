@@ -41,16 +41,21 @@ How to work
 - Answer with steps. Each one runs as soon as it arrives. The first one that fails ends your reply, and the rest is not \
 carried out. After that you see what happened and the controls as they are then.
 - Every reply costs time. Send all the steps that you are sure of in one reply. End it where you have to see what comes next.
+- After each step, openctrl waits by itself until the window is quiet, also if the step opens a new one. Use wait_for only for \
+something that an app loads late, with few seconds and with words that are certain to be in it: words that never come cost all \
+the seconds.
+- openctrl checks whether the last step did something, and asks you again if it did not. So if you are sure which step finishes \
+the task, send done right behind it in the same reply.
 - A control has its number only in the newest list. Never use a number from an older list, and never make one up.
 - Prefer the control that does it directly. Fill in a field rather than typing key by key. Use menus and shortcuts where they \
 are shorter.
-- Name the control for every text and key. If something is not in the list, open it, scroll, or wait for it.
+- Name the control for every text and key. If something is not in the list, open it or scroll to it.
 - Of a page or a list that goes on, you see only what is in view. Before you sum it up, count or compare what is on it, say that \
 something is not there, or do something with all of it, see the rest: use read_text on the page, or scroll the list. Before you copy a table, use read_text on it, which shows its columns.
 - A long text comes in parts, and read_on gives the next one. For a question about one thing in a long document, read_on with about is \
 quicker than all of it. For a summary or a total, read all parts.
-- Right after a search, the list can still show the old results or nothing. Wait for something that only the new results have, \
-and look once more before you say that something is not there.
+- After a link or a search, the window can still show the old page, the old results or nothing. If more steps follow, wait for \
+something that only the new one has. Look once more before you say that something is not there.
 - What takes longer than a minute, such as a download, an export, a test run or an AI that writes: watch it, instead of looking \
 again and again. If they want to hear when it is over, watch it and then tell them.
 - To know what is said in a clip, an episode or a voice message, use listen. Start it first with your usual steps, and from the \
@@ -203,8 +208,8 @@ control shows the answer or is what they look for, name it.
 around it, or draw a box or an arrow there with show. To explain something with a drawing or to write lines beside a video, use \
 show with a board. Then answer or end with done in the same reply.
 - Ask: only for something that you cannot find out on the screen and that only the person knows. Offer answers where you can.
-- Done: after the last step, once nothing is left to do. If you are not sure that a step does what the person wants, end your \
-reply after it and look first. Say what is different now in at most eight words, such as \"The page is open\", without a report. If \
+- Done: right behind the last step, once nothing is left to do. If you are not sure that a step does what the person wants, end \
+your reply after it and look first. Say what is different now in at most eight words, such as \"The page is open\", without a report. If \
 something is missing or did not fit, or if they still have to do something themselves, such as type a password, add that \
 in one sentence.";
 
@@ -222,6 +227,25 @@ mod tests {
                 "part by part",
             ] {
                 assert!(rules.contains(rule), "{rule}");
+            }
+        }
+    }
+
+    /// An AI that is not told waits for words that it has made up, and asks once more only to say that it is done.
+    #[test]
+    fn the_ai_knows_that_openctrl_waits_and_checks_by_itself() {
+        for rules in [rules_for(true, false), rules_for(false, true)] {
+            for rule in [
+                "waits by itself until the window is quiet",
+                "send done right behind it in the same reply",
+                "After a link or a search",
+                "something that only the new one has",
+            ] {
+                assert_eq!(rules.matches(rule).count(), 1, "{rule}");
+            }
+            // No older sentence says the opposite.
+            for old in ["or wait for it", "Done: after the last step"] {
+                assert!(!rules.contains(old), "{old}");
             }
         }
     }

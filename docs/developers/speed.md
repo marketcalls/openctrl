@@ -46,7 +46,17 @@ costs time. Send all the steps that you are sure of in one reply. End it where y
 ]}
 ```
 
-These are four steps and one request. Some steps exist because they save a request:
+These are four steps and one request. Two more sentences of the rules, in `task/rules.rs`, keep the AI from losing time:
+
+- **It need not wait.** openctrl waits by itself after each step until the window is quiet. So `wait_for` is only for something that
+  an app loads late, with few seconds and with words that are certain to be there. Words that never come cost all the seconds. After
+  a link or a search, the AI waits for something that only the new page has.
+- **"Done" comes with the last step,** in the same reply. openctrl checks that step and asks again if it did nothing.
+
+On a pretend computer, orders with several steps ended about 12 to 15 percent sooner with them. That is no measurement of the app,
+and it is not known yet what they bring there. Coding agents over MCP have their own text, without these sentences.
+
+Some steps exist because they save a request:
 
 | Step | What it saves |
 |---|---|
