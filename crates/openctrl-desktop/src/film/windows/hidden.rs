@@ -3,7 +3,7 @@
 
 use super::veil::Veiled;
 use crate::film::pages::Page;
-use crate::windows::monitors::{Layer, to_cover};
+use crate::windows::monitors::{Layer, around, to_cover};
 use crate::windows::points::Area;
 use openctrl_core::film::{must_be_hidden, must_be_hidden_alone};
 use openctrl_core::safety::Rules;
@@ -47,6 +47,8 @@ pub struct All {
 pub struct Recorded {
     pub of: Of,
     pub area: Area,
+    /// Where the window was at the last look, if it is one.
+    pub was: Option<Area>,
     /// Whether the pictures of a window also show the menus and dialogs over it, whoever they belong to.
     pub shows_others: bool,
 }
@@ -117,7 +119,25 @@ pub fn hidden(rules: &Rules, recorded: &Recorded, all: &All) -> (Vec<Veiled>, bo
         let seen = now.chain(passed).collect();
         Some(Veiled { number, seen })
     });
-    (found.collect(), is_unsure)
+    let found: Vec<Veiled> = found.collect();
+    let is_unsure = is_unsure || moves_below(recorded, all, &found);
+    (found, is_unsure)
+}
+
+/// Whether the recorded window has moved since the last look while something hidden was over it. Its newest pictures can be from before
+/// that, and what lies over it does not move with it. So nobody knows where in them the hidden one is.
+fn moves_below(recorded: &Recorded, all: &All, found: &[Veiled]) -> bool {
+    let Of::Window(number) = recorded.of else {
+        return false;
+    };
+    let seen = all.passed.iter().chain(&all.seen);
+    let seen = seen.filter(|it| it.window.number == number);
+    let places: Vec<Area> = seen.map(|it| it.area).chain(recorded.was).collect();
+    let Some(way) = places.iter().copied().reduce(around) else {
+        return false;
+    };
+    let mut found = found.iter().flat_map(|it| &it.seen);
+    places.iter().any(|it| *it != places[0]) && found.any(|it| it.overlap(way).is_some())
 }
 
 /// Whether the recorded window shows a page that must not be seen when there is nothing else in the picture.

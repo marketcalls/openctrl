@@ -1,6 +1,7 @@
 //! What the pictures are taken of, and where it is at this moment.
 
 use super::between::Between;
+use super::corners::Corner;
 use super::draw::{Measure, Piece, draw, place_of};
 use super::subject::handle;
 use crate::film::source::Subject;
@@ -25,7 +26,8 @@ pub struct Target {
 /// A picture before anybody knows its time in the recording.
 pub struct Drawn {
     pub pixels: Vec<u8>,
-    pub place: Place,
+    /// How much of the screen, see [`Measure::shows`].
+    shows: (f64, f64),
     /// When the last change in it happened, by the clock of the system.
     pub stamp: Duration,
 }
@@ -54,19 +56,24 @@ impl Target {
     }
 
     /// The top left corner of what the pictures show now.
-    pub fn corner(&self) -> (i32, i32) {
+    pub fn corner(&self) -> Corner {
         let window = self.window().and_then(system::seen);
         let area = window.unwrap_or(self.area);
         (area.left, area.top)
     }
 
-    /// `content` is how large the window is now, or the area.
+    /// `content` is how large the window is in this picture, or the area.
     pub fn draw(&self, pieces: &[Piece], content: (u32, u32), stamps: &[Duration]) -> Drawn {
         let shows = self.measure.shows(content.0, content.1);
         Drawn {
             pixels: draw(pieces, shows, self.size()),
-            place: place_of(self.corner(), shows, self.between.scale()),
+            shows,
             stamp: stamps.iter().max().copied().unwrap_or_default(),
         }
+    }
+
+    /// Where on the screen this picture is from, if the window or the area was at this corner.
+    pub fn place(&self, drawn: &Drawn, corner: Corner) -> Place {
+        place_of(corner, drawn.shows, self.between.scale())
     }
 }

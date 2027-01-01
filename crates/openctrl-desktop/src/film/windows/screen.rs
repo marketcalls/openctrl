@@ -5,6 +5,7 @@
 //! does not get better, the slow way takes over, and only if that gives nothing either, the recording ends.
 
 use super::between::{Bell, Between, Running};
+use super::corners::{Corner, Corners};
 use super::draw::tiles;
 use super::pace::{Next, Pace};
 use super::quick::Quick;
@@ -63,6 +64,7 @@ pub fn open(
             misses: 0,
             has_picture: false,
             corner: None,
+            corners: Corners::default(),
             displays: displays(),
             next_check: Duration::ZERO,
             in_sight: stamp(),
@@ -108,8 +110,9 @@ struct Film {
     failures: u32,
     misses: u32,
     has_picture: bool,
-    /// Where the window was in the last picture. Nothing if there is a newer one.
-    corner: Option<(i32, i32)>,
+    /// Where the window was in the last picture that was given on. Nothing if Windows has given a newer one.
+    corner: Option<Corner>,
+    corners: Corners,
     /// Where all of them are, as far as it is known.
     displays: Vec<Area>,
     next_check: Duration,
@@ -244,7 +247,7 @@ impl Film {
         let stirred = self.target.between.stirred();
         let refreshed = quick.refresh(&self.target, &self.bell, stirred);
         refreshed.map_err(words)?;
-        let corner = self.target.corner();
+        let corner = self.look_where_it_is();
         // Pictures of a window that moves are new ones as well, because they show another part of the screen.
         let is_new = self.corner != Some(corner);
         match self.pace.next(stamp(), is_new) {
@@ -254,7 +257,6 @@ impl Film {
                 if is_again && !quick.is_sure(stirred) {
                     self.corner = Some(corner);
                 } else if let Some(drawn) = quick.draw(&self.target).map_err(words)? {
-                    self.corner = Some(corner);
                     self.failures = 0;
                     self.give(drawn, is_again);
                 }
@@ -275,7 +277,14 @@ impl Film {
         Ok(())
     }
 
+    fn look_where_it_is(&mut self) -> Corner {
+        let corner = self.target.corner();
+        self.corners.read(stamp(), corner);
+        corner
+    }
+
     fn slow_step(&mut self) -> Result<(), String> {
+        self.look_where_it_is();
         match self.pace.next(stamp(), true) {
             Next::Wait(time) => self.bell.wait(time),
             Next::Picture | Next::Again => match slow::draw(&self.target) {
@@ -303,6 +312,12 @@ impl Film {
             true => self.pace.time_again(now),
             false => self.pace.time(drawn.stamp, now),
         };
+        // It can be from before a movement, and what has to be covered in it is found by its place.
+        let moment = if is_again { time } else { drawn.stamp };
+        let corner = self.corners.at(moment);
+        let corner = corner.unwrap_or_else(|| self.target.corner());
+        self.corner = Some(corner);
+        let place = self.target.place(&drawn, corner);
         let (width, height) = self.target.size();
         self.has_picture = true;
         // What is from before the recording is wanted by nobody.
@@ -316,7 +331,7 @@ impl Film {
                 },
                 // After every change of something hidden Windows draws a new one, see `Between::stirred`.
                 drawn: time,
-                place: drawn.place,
+                place,
                 // Only the windows of openctrl are left out, and nobody asks for those.
                 without: Vec::new(),
             }));

@@ -28,10 +28,12 @@ use crate::windows::{picture, system};
 use colored::{Colored, Other, is_ours, ours};
 use openctrl_core::film::{Record, What, With};
 use openctrl_core::safety::Rules;
-use openctrl_core::screen::Signal;
+use openctrl_core::screen::{Running, Signal};
 use openctrl_core::taking::{self, Camera};
+use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::thread;
 use std::time::{Duration, Instant};
+use windows::Win32::Foundation::HWND;
 use windows::Win32::Graphics::Gdi::SRCCOPY;
 use windows::Win32::UI::WindowsAndMessaging::{
     GetWindowDisplayAffinity, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
@@ -324,14 +326,13 @@ fn an_area_is_cut_out_exactly_there() {
 }
 
 /// The whole way into a file and back. Nothing if this Windows has no part for videos.
-fn video(area: Area, rules: &Rules, length: u64) -> Option<Vec<Picture>> {
+fn video(what: What, rules: &Rules, length: u64) -> Option<Vec<Picture>> {
     system::count_in_pixels();
     let folder = Folder::new();
-    let scale = system::monitors().first().unwrap().scale;
     let record = Record {
         with: NOTHING,
         wait: Duration::ZERO,
-        ..Record::of(What::Area(scale.place(area)))
+        ..Record::of(what)
     };
     let (devices, among) = (Devices::default(), folder.file("recordings"));
     let recorder = Recorder::start(&record, &devices, rules, &among, &Signal::default());
@@ -347,6 +348,21 @@ fn video(area: Area, rules: &Rules, length: u64) -> Option<Vec<Picture>> {
     Some(all)
 }
 
+/// This part of the first display.
+fn on_first(area: Area) -> What {
+    system::count_in_pixels();
+    What::Area(system::monitors().first().unwrap().scale.place(area))
+}
+
+/// How the rules know it.
+fn app_of(other: &Other) -> Running {
+    let shown = WindowsCamera.shown().unwrap();
+    let window = shown.windows.iter().find(|it| it.app.pid == other.id());
+    let app = window.expect("its window is not in the list").app.clone();
+    println!("{} {}", app.name, app.id);
+    app
+}
+
 /// How many pictures show something of the color.
 fn show_it(pictures: &[Picture]) -> usize {
     pictures.iter().filter(|it| ours(&it.pixels) > 0).count()
@@ -358,11 +374,8 @@ fn show_it(pictures: &[Picture]) -> usize {
 fn a_hidden_app_is_in_no_picture_of_a_video() {
     let area = around(first_display().middle(), (640, 400));
     let other = Other::colored(around(area.middle(), (240, 160)), true);
-    let shown = WindowsCamera.shown().unwrap();
-    let window = shown.windows.iter().find(|it| it.app.pid == other.id());
-    let app = window.expect("its window is not in the list").app.clone();
-    println!("{} {}", app.name, app.id);
-    let Some(all) = video(area, &Rules::default(), 4_000) else {
+    let app = app_of(&other);
+    let Some(all) = video(on_first(area), &Rules::default(), 4_000) else {
         return;
     };
     let seen = show_it(&all);
@@ -377,7 +390,7 @@ fn a_hidden_app_is_in_no_picture_of_a_video() {
         hidden: vec![app.id],
         agent: None,
     };
-    let all = video(area, &rules, 8_000).unwrap();
+    let all = video(on_first(area), &rules, 8_000).unwrap();
     let black = all
         .iter()
         .filter(|it| it.pixels.iter().step_by(4).all(|it| *it < 24));
@@ -389,6 +402,59 @@ fn a_hidden_app_is_in_no_picture_of_a_video() {
     assert_eq!(show_it(&all), 0, "one sees the hidden app in a video");
 }
 
+/// Moves the window meanwhile, in jumps, and lets it stand still for a while, again and again.
+fn while_it_moves<T>(window: HWND, work: impl FnOnce() -> T) -> T {
+    const STILL: i32 = 22;
+    let area = system::seen(window).unwrap();
+    let number = window.0 as usize;
+    let (end, has_ended) = channel::<()>();
+    thread::scope(|scope| {
+        scope.spawn(move || {
+            system::count_in_pixels();
+            let (mut turn, every) = (0, Duration::from_millis(100));
+            while has_ended.recv_timeout(every) == Err(RecvTimeoutError::Timeout) {
+                let at = (turn % (STILL + 8)).min(7);
+                turn += 1;
+                let (x, y) = (area.left + at % 4 * 40, area.top + at / 4 * 40);
+                let flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOSIZE;
+                // SAFETY: only moves a window of the test.
+                unsafe { SetWindowPos(HWND(number as *mut _), None, x, y, 0, 0, flags) }.unwrap();
+            }
+        });
+        let result = work();
+        drop(end);
+        result
+    })
+}
+
+/// A newer Windows also shows in the pictures of a window what lies over it, whichever app that belongs to. It does not move with the
+/// window, so it is at another place in every picture.
+#[test]
+#[ignore = "needs a screen"]
+fn a_hidden_dialog_is_in_no_picture_of_a_window_that_moves_below_it() {
+    let (bench, folder) = (Bench::with("ticking"), Folder::new());
+    let area = system::seen(bench.handle).unwrap();
+    let other = Other::of_another_app(around(area.middle(), (160, 120)), &folder);
+    let app = app_of(&other);
+    let record =
+        |rules: &Rules, length| while_it_moves(bench.handle, || video(What::Front, rules, length));
+    let Some(all) = record(&Rules::default(), 4_000) else {
+        return;
+    };
+    let seen = show_it(&all);
+    println!("not hidden, it is in {seen} of {} pictures", all.len());
+    if seen == 0 {
+        println!("NOT TRIED: this Windows does not show what lies over a window");
+        return;
+    }
+    let rules = Rules {
+        hidden: vec![app.id],
+        agent: None,
+    };
+    let all = record(&rules, 12_000).unwrap();
+    assert_eq!(show_it(&all), 0, "one sees the hidden dialog in a video");
+}
+
 #[test]
 #[ignore = "needs a screen"]
 fn a_window_of_openctrl_is_in_no_picture_of_a_video_and_can_be_seen_again_afterwards() {
@@ -396,7 +462,7 @@ fn a_window_of_openctrl_is_in_no_picture_of_a_video_and_can_be_seen_again_afterw
     let own = Colored::here(around(area.middle(), (240, 160)));
     let on_screen = picture::copy(area, SRCCOPY).map_or(0, |it| ours(&it.bytes));
     println!("{on_screen} pixels of it are on the screen");
-    let Some(all) = video(area, &Rules::default(), 3_000) else {
+    let Some(all) = video(on_first(area), &Rules::default(), 3_000) else {
         return;
     };
     assert_eq!(show_it(&all), 0, "one sees openctrl in a video");

@@ -1,11 +1,12 @@
 //! The sources of Windows.
 //!
-//! What only computes is tested on every system: `between`, `choice`, `draw`, `follow`, `hidden`, `mix`, `pace` and `veil`. Everything
-//! else talks to Windows, and `on_screen` says how that is tried.
+//! What only computes is tested on every system: `between`, `choice`, `corners`, `draw`, `follow`, `hidden`, `mix`, `pace` and `veil`.
+//! Everything else talks to Windows, and `on_screen` says how that is tried.
 #![cfg_attr(not(target_os = "windows"), allow(dead_code))]
 
 mod between;
 mod choice;
+mod corners;
 mod draw;
 mod follow;
 mod hidden;

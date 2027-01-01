@@ -46,6 +46,7 @@ pub fn open(subject: &Subject, between: &Arc<Between>) -> Result<Box<dyn Lookout
         browsers: Browsers::default(),
         veil: Veil::default(),
         last: Vec::new(),
+        was: None,
         passed: Vec::new(),
     }))
 }
@@ -78,6 +79,8 @@ struct Looks {
     veil: Veil,
     /// What had to be covered at the last look.
     last: Vec<Veiled>,
+    /// Where the recorded window was at the last look, if it is one.
+    was: Option<Area>,
     /// What happened since the last look that came to an end.
     passed: Vec<Seen>,
 }
@@ -102,6 +105,11 @@ impl Lookout for Looks {
         all.pages = self.pages(&all, rules).map_err(|_| nobody_knows())?;
         let recorded = self.recorded();
         let (found, is_unsure) = hidden(rules, &recorded, &all);
+        let place = all
+            .seen
+            .iter()
+            .find(|it| recorded.of == Of::Window(it.window.number));
+        self.was = place.map(|it| it.area).or(self.was);
         self.passed.clear();
         if is_unsure || found != self.last || !own.is_empty() {
             self.between.stir(now + LATE);
@@ -174,6 +182,7 @@ impl Looks {
         Recorded {
             of: self.of,
             area: self.between.area(),
+            was: self.was,
             shows_others: self.between.shows_others(),
         }
     }

@@ -1,16 +1,18 @@
 //! Something that is easy to find again in a picture or in a sound: a window in a color that nothing else has, and a tone. Each can
 //! belong to this process, as openctrl's own, or to another one that this starts, as any other app.
 
+use crate::video::tests::Folder;
 use crate::windows::points::Area;
 use crate::windows::system;
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use std::env;
 use std::io::{BufRead, BufReader};
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::sync::Once;
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::thread;
 use std::time::{Duration, Instant};
+use std::{env, fs};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
 use windows::Win32::Graphics::Gdi::CreateSolidBrush;
 use windows::Win32::UI::WindowsAndMessaging::{
@@ -133,30 +135,45 @@ fn answer() {
     }
 }
 
+/// What the other process is told.
+fn color(area: Area, moves: bool) -> String {
+    let Area {
+        left,
+        top,
+        right,
+        bottom,
+    } = area;
+    format!("color {left} {top} {right} {bottom} {moves}")
+}
+
 /// Another process, until it is dropped.
 pub struct Other(Child);
 
 impl Other {
     /// Shows the color there. If it `moves`, it also goes away and comes back again and again.
     pub fn colored(area: Area, moves: bool) -> Other {
-        let Area {
-            left,
-            top,
-            right,
-            bottom,
-        } = area;
-        let wanted = format!("color {left} {top} {right} {bottom} {moves}");
-        Other::new(&wanted).expect("the other process shows no window")
+        let wanted = color(area, moves);
+        let program = env::current_exe().unwrap();
+        Other::new(&program, &wanted).expect("the other process shows no window")
+    }
+
+    /// The same, standing still, as an app that is not the one of the other windows of these tests. Windows tells apps apart by the
+    /// names of their programs, so this one gets a name of its own in the folder.
+    pub fn of_another_app(area: Area, folder: &Folder) -> Other {
+        let program = folder.file("openctrl-test-another.exe");
+        fs::copy(env::current_exe().unwrap(), &program).unwrap();
+        let wanted = color(area, false);
+        Other::new(&program, &wanted).expect("the other app shows no window")
     }
 
     /// Nothing if it cannot play, because there is no speaker.
     pub fn with_a_tone() -> Option<Other> {
-        Other::new("tone")
+        Other::new(&env::current_exe().unwrap(), "tone")
     }
 
-    fn new(wanted: &str) -> Option<Other> {
+    fn new(program: &Path, wanted: &str) -> Option<Other> {
         let name = "film::windows::on_screen::colored::the_process_that_other_tests_start";
-        let app = Command::new(env::current_exe().unwrap())
+        let app = Command::new(program)
             .args(["--ignored", "--exact", name, "--nocapture"])
             .env(WANTED, wanted)
             .stdout(Stdio::piped())

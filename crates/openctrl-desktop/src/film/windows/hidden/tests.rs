@@ -1,3 +1,5 @@
+use super::super::corners::Corners;
+use super::super::pace::Pace;
 use super::super::veil::Veil;
 use super::*;
 use openctrl_core::film::{Check, Guard, Kept};
@@ -63,6 +65,7 @@ fn display() -> Recorded {
     Recorded {
         of: Of::Area(place(DISPLAY)),
         area: DISPLAY,
+        was: None,
         shows_others: false,
     }
 }
@@ -245,6 +248,39 @@ fn a_hidden_dialog_over_the_recorded_window_is_covered() {
     assert_eq!(without.len(), 1, "{without:?}");
 }
 
+/// Its pictures come a little later than Windows says where it is, and the dialog does not move with it. So nobody knows where in them
+/// the dialog is.
+#[test]
+fn a_recorded_window_that_moves_below_a_hidden_dialog_is_in_no_picture() {
+    let notes = |left| seen(2, "Notes", at(left, 100, 600, 600));
+    let dialog = |left| Seen {
+        is_secondary: true,
+        ..seen(1, "Diary", at(left, 200, 100, 100))
+    };
+    let look = |was: i32, now: i32, passed: &[i32], dialog: Seen| {
+        let recorded = Recorded {
+            shows_others: true,
+            was: Some(at(was, 100, 600, 600)),
+            ..window(2)
+        };
+        let all = All {
+            passed: passed.iter().map(|it| notes(*it)).collect(),
+            ..all(vec![dialog, notes(now)])
+        };
+        let (found, is_unsure) = hidden(&rules(&["diary.exe"]), &recorded, &all);
+        assert_eq!(found.len(), 1);
+        is_unsure
+    };
+    let inside = || dialog(-900);
+    assert!(look(-1_000, -1_040, &[], inside()));
+    assert!(look(-1_000, -1_000, &[-1_040], inside()), "there and back");
+    assert!(!look(-1_000, -1_000, &[], inside()), "it stands still");
+    assert!(!look(-1_000, -1_000, &[-1_000], inside()));
+    let was_inside = dialog(-1_030);
+    assert!(look(-1_100, -900, &[], was_inside), "it is beside it now");
+    assert!(!look(-1_000, -1_040, &[], dialog(-300)), "far away from it");
+}
+
 #[test]
 fn small_pictures_of_hidden_windows_are_covered() {
     let switcher = Seen {
@@ -286,6 +322,21 @@ fn a_browser_that_is_recorded_alone_goes_if_nobody_knows_its_page() {
     };
     assert_eq!(of(Ok("https://news.example.com/")), []);
     assert_eq!(of(Err(Unreadable))[0].seen, [EVERYTHING]);
+}
+
+/// What the guard hears of it.
+fn kept(it: Veiled) -> Kept {
+    Kept {
+        number: it.number,
+        seen: it.seen.into_iter().map(place).collect(),
+    }
+}
+
+fn holds(cover: &Place, area: Place) -> bool {
+    cover.x <= area.x
+        && cover.y <= area.y
+        && cover.x + cover.width >= area.x + area.width
+        && cover.y + cover.height >= area.y + area.height
 }
 
 /// A hidden window opens, is dragged around and closes, and the pictures show it a little later than Windows says it, as in real life.
@@ -332,10 +383,6 @@ fn no_picture_shows_a_hidden_window_that_opens_moves_and_closes() {
             last_look = ms;
             match veil.looked(now, found, is_unsure) {
                 Some(found) => {
-                    let kept = |it: Veiled| Kept {
-                        number: it.number,
-                        seen: it.seen.into_iter().map(place).collect(),
-                    };
                     allowed.extend(guard.checked(Check {
                         from: now,
                         to: now,
@@ -353,18 +400,114 @@ fn no_picture_shows_a_hidden_window_that_opens_moves_and_closes() {
             let Some(area) = path(shown).map(place) else {
                 continue;
             };
-            let is_covered = |it: &Place| {
-                it.x <= area.x
-                    && it.y <= area.y
-                    && it.x + it.width >= area.x + area.width
-                    && it.y + it.height >= area.y + area.height
-            };
             assert!(
-                picture.cover.iter().any(is_covered),
+                picture.cover.iter().any(|it| holds(it, area)),
                 "picture of {} ms shows the window as at {shown} ms: {area:?} {:?}",
                 picture.frame,
                 picture.cover
             );
         }
+    }
+}
+
+/// The person drags the recorded window around below a hidden dialog, which stays where it is. The pictures come later than Windows says
+/// where the window is, and for a while there are no new ones at all. Whatever gets into the video, the dialog is covered in it.
+#[test]
+fn no_picture_shows_a_hidden_dialog_while_the_recorded_window_moves() {
+    const DIALOG: Area = Area {
+        left: -900,
+        top: 200,
+        right: -800,
+        bottom: 300,
+    };
+    let corner = |ms: u64| match ms {
+        0..2_000 => (-1_000, 100),
+        2_000..3_000 => {
+            let turn = (ms - 2_000) as f64 / 250.0;
+            let (x, y) = ((turn.cos() - 1.0) * 80.0, turn.sin() * 60.0);
+            (-1_000 - x as i32, 100 + y as i32)
+        }
+        // And then in jumps.
+        _ => (-1_000 + 40 * (ms / 1_100 % 2) as i32, 100),
+    };
+    let notes = |ms| seen(2, "Notes", at(corner(ms).0, corner(ms).1, 600, 600));
+    let dialog = Seen {
+        is_secondary: true,
+        ..seen(1, "Diary", DIALOG)
+    };
+    /// So long somebody reads the addresses of pages, after seeing where all windows are.
+    const LOOKS: u64 = 60;
+    // How long a picture is on its way, and when nothing on the window changes.
+    let lag = |ms: u64| 30 + ms / 33 % 5 * 50;
+    let is_quiet = |ms: u64| (4_700..5_600).contains(&ms);
+    let milli = Duration::from_millis;
+    let rules = rules(&["diary.exe"]);
+    let (mut veil, mut guard, mut pace) = (Veil::default(), Guard::new(1_000), Pace::new(30));
+    let (mut corners, mut given, mut drawn) = (Corners::default(), None, 0);
+    let (mut allowed, mut count) = (Vec::new(), 0);
+    let (mut was, mut last_look, mut stirred) = (None, 0, 0);
+    let mut looked = None;
+    for ms in (0..20_000).step_by(5) {
+        let now = milli(ms);
+        if let Some((_, found)) = looked.take_if(|it: &mut (u64, _)| it.0 + LOOKS <= ms) {
+            match found {
+                Some(found) => allowed.extend(guard.checked(Check {
+                    from: milli(last_look),
+                    to: now,
+                    hidden: Vec::into_iter(found).map(kept).collect(),
+                })),
+                None => guard.unknown(),
+            }
+        }
+        corners.read(now, corner(ms));
+        let composed = (0..=ms).rev().step_by(5).take(60);
+        let mut composed = composed.filter(|it| it % 33 < 5 && !is_quiet(*it));
+        let newest = composed.find(|it| it + lag(*it) <= ms).unwrap_or(drawn);
+        let is_again = newest <= drawn;
+        if !is_again || given != Some(corner(ms)) && drawn > stirred {
+            drawn = newest.max(drawn);
+            let time = match is_again {
+                true => pace.time_again(now),
+                false => pace.time(milli(drawn), now),
+            };
+            let moment = if is_again { time } else { milli(drawn) };
+            given = corners.at(moment);
+            count += 1;
+            guard.add(time, time, Vec::new(), (drawn, given.unwrap()));
+        }
+        if ms < last_look + 90 + ms % 7 * 20 {
+            continue;
+        }
+        let recorded = Recorded {
+            shows_others: true,
+            was,
+            ..window(2)
+        };
+        let all = All {
+            passed: (last_look..ms).step_by(5).map(notes).collect(),
+            ..all(vec![dialog.clone(), notes(ms)])
+        };
+        let (found, is_unsure) = hidden(&rules, &recorded, &all);
+        (was, last_look) = (Some(notes(ms).area), ms);
+        if is_unsure {
+            stirred = ms + 100;
+        }
+        looked = Some((ms, veil.looked(now, found, is_unsure)));
+    }
+    println!("{} of {count} pictures got in", allowed.len());
+    assert!(allowed.len() * 3 > count, "{}", allowed.len());
+    for picture in &allowed {
+        let (composed, given) = picture.frame;
+        let real = corner(composed);
+        // So far from where it really is in this picture everything is that belongs to the screen.
+        let (right, down) = ((given.0 - real.0) as f32, (given.1 - real.1) as f32);
+        let mut in_picture = place(DIALOG);
+        in_picture.x += right;
+        in_picture.y += down;
+        assert!(
+            picture.cover.iter().any(|it| holds(it, in_picture)),
+            "the picture of {composed} ms is {right} and {down} beside its place: {:?}",
+            picture.cover
+        );
     }
 }
