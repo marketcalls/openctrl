@@ -58,7 +58,6 @@ pub type Lines = UnboundedReceiver<UnboundedReceiver<Scene>>;
 pub struct Studio {
     pictures: Arc<dyn Pictures>,
     engine: Rc<dyn Engine>,
-    #[expect(dead_code, reason = "for the windows, which do not open yet")]
     preferences: Entity<Preferences>,
     /// As long as somebody needs them. Nothing came of it if there was a fault.
     letters: Option<Shared<Task<Option<Letters>>>>,
@@ -146,7 +145,7 @@ impl Studio {
         };
         match part {
             Part::Editor => self.editor_takes_back(cx),
-            Part::Area => {} // it changes nothing
+            Part::Area => self.area_leaves(cx), // the button says "Stop"
             Part::Library => self.library_takes_back(cx),
         }
         true
@@ -180,10 +179,6 @@ impl Studio {
 impl Studio {
     /// Takes a picture, as if the person had said it. `more` is what they have said for the editor already, from
     /// [`ForStudio::ChooseArea`]. A button has nothing of that.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "for the buttons, which are not there yet")
-    )]
     pub(crate) fn takes(&self, take: &Take, more: &str) {
         self.engine.take(take, more, self.show());
     }
@@ -230,10 +225,6 @@ impl Studio {
     }
 
     /// The same with a button that takes it back. Then `press` comes to this part.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "for what can be taken back, which is nothing yet")
-    )]
     pub(crate) fn offers(&mut self, text: impl Into<String>, undo: &str, part: Part) {
         self.line(text.into(), Some(undo.into()));
         self.offered = Some(part);
@@ -278,10 +269,6 @@ impl Studio {
     }
 
     /// The window of a part is gone. With the last one, the memory goes.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "for the windows, which do not open yet")
-    )]
     pub(crate) fn window_left(&mut self, cx: &App) {
         if self.editor.is_open() || self.area.is_open() || self.library.is_open() {
             return;

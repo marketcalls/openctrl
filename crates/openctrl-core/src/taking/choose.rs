@@ -409,6 +409,17 @@ impl Choice {
         }
     }
 
+    /// The area with a grip at each side and each corner. Nothing if nobody can pull at it: a long page has the size of its window,
+    /// and several displays have no corners of their own.
+    pub fn with_grips(&self) -> Option<Place> {
+        let is_one = match self.chosen {
+            Chosen::Page(_) => false,
+            Chosen::Screen => self.ground.screens().len() == 1,
+            _ => true,
+        };
+        self.area().filter(|_| is_one)
+    }
+
     /// What stays bright. Several only if all displays are chosen, because they may have different heights.
     pub fn frames(&self) -> Vec<Place> {
         match self.chosen {

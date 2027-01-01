@@ -1,3 +1,5 @@
+mod cover;
+
 use super::Front;
 use crate::place::{Display, put_right};
 use gpui::{Bounds, Pixels, Point, Rgba, Window, point, px, rgb};

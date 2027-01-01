@@ -426,6 +426,15 @@ fn an_area_goes_over_two_displays_with_different_scales() {
     assert_eq!(area(&choice), at(960.0, 0.0, 960.0, 1080.0));
     said(&mut choice, "the whole screen");
     assert_eq!(choice.frames(), [two()[0].place, two()[1].place]);
+    assert_eq!(choice.with_grips(), None, "they have no corners together");
+    choice.press((-100.0, 100.0), 1);
+    choice.release((-100.0, 100.0));
+    assert_eq!(
+        choice.frames(),
+        [two()[1].place],
+        "the one that they click on"
+    );
+    said(&mut choice, "the whole screen");
     said(&mut choice, "screen two");
     assert_eq!(choice.frames(), [two()[1].place]);
     assert_eq!(choice.take().unwrap().what, What::Display(2));

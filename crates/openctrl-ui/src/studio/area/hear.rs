@@ -1,0 +1,150 @@
+//! What a sentence means while an area is chosen.
+
+use super::chooser::Chooser;
+use crate::own::{self, Own};
+use crate::studio::{Part, Studio};
+use gpui::{Context, Entity};
+use openctrl_core::preset::{self, Said};
+use openctrl_core::screen::shortened;
+use openctrl_core::taking::choose::{self, Done, Order};
+use openctrl_core::{Meaning, Wish, understand};
+
+/// Of what they have said, in the bar.
+const LONGEST: usize = 60;
+
+const NOT_UNDERSTOOD: &str =
+    "I did not understand that. Say “window one”, “bigger”, “take it” or “cancel”.";
+
+impl Studio {
+    /// Whether it was about the area.
+    pub(in crate::studio) fn area_hears(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
+        let Some(open) = &mut self.area.open else {
+            return false;
+        };
+        let Some(chooser) = open.chooser.clone() else {
+            open.early.push(wish.clone());
+            return true;
+        };
+        chooser.update(cx, |it, _| it.is_touched());
+        let orders = texts(wish).find_map(choose::read);
+        let is_name = |order: &Order| matches!(order, Order::Named(_));
+        if let Some(orders) = &orders
+            && !orders.iter().any(is_name)
+        {
+            match chooser.update(cx, |it, cx| it.follow(orders, cx)) {
+                Done::No(why) => self.says(why),
+                done => self.area_has_done(done, wish, cx),
+            }
+            return true;
+        }
+        // "The report window" can be the name of a preset, too, and "close the other window" is none of a window here.
+        let presets = &self.preferences.read(cx).settings().presets;
+        let said = texts(wish).find_map(|text| preset::read(text, presets));
+        if let Some(said) = said
+            && self.area_hears_preset(said, wish, &chooser, cx)
+        {
+            return true;
+        }
+        let why = match orders {
+            Some(orders) => match chooser.update(cx, |it, cx| it.follow(&orders, cx)) {
+                Done::No(why) => why,
+                done => {
+                    self.area_has_done(done, wish, cx);
+                    return true;
+                }
+            },
+            None => NOT_UNDERSTOOD.into(),
+        };
+        self.area_is_not_meant(wish, why, cx)
+    }
+
+    fn area_has_done(&mut self, done: Done, wish: &Wish, cx: &mut Context<Self>) {
+        match done {
+            // So they see what was heard, and can leave with the button, too.
+            Done::Yes => self.offers(shortened(wish.words.trim(), LONGEST), "Stop", Part::Area),
+            Done::Takes => self.area_takes(cx),
+            Done::Leaves => self.area_leaves(cx),
+            Done::No(why) => self.says(why),
+        }
+    }
+
+    /// Not if it is for the list of presets in the settings, which the engine knows.
+    fn area_hears_preset(
+        &mut self,
+        said: Said,
+        wish: &Wish,
+        chooser: &Entity<Chooser>,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        match said {
+            Said::Take(preset) => {
+                let done = chooser.update(cx, |it, cx| it.follow(&[Order::Preset(preset)], cx));
+                let words = wish.in_english().to_lowercase();
+                let takes_it = words.split_whitespace().any(|word| word == "take");
+                let is_ready = || chooser.read(cx).choice.take().is_ok();
+                let done = match done == Done::Yes && takes_it && is_ready() {
+                    true => Done::Takes,
+                    false => done,
+                };
+                self.area_has_done(done, wish, cx);
+            }
+            Said::Keep(name) => {
+                let way = chooser.read(cx).choice.way();
+                let mut kept = Ok(None);
+                let problem = self.preferences.clone().update(cx, |it, cx| {
+                    it.change(|settings| kept = settings.presets.keep(&name, way), cx);
+                    it.problem().map(str::to_owned)
+                });
+                match kept.err().or(problem) {
+                    Some(why) => self.says(why),
+                    None => {
+                        let name = chooser.update(cx, |it, cx| it.is_kept_as(&name, cx));
+                        self.says(format!("Kept as “{name}”"));
+                    }
+                }
+            }
+            Said::Forget(_) | Said::Rename(..) | Said::List => return false,
+        }
+        true
+    }
+
+    /// The area has no meaning for these words. What openctrl does without an AI means the same as always, and it cannot be done
+    /// below a dark window. Everything else was perhaps only heard wrong, and no AI begins to work because of that: then `why`
+    /// says what they can do.
+    fn area_is_not_meant(&mut self, wish: &Wish, why: String, cx: &mut Context<Self>) -> bool {
+        match about_openctrl(wish) {
+            Some(Own::Move(_) | Own::Over(_)) => return false, // the bar, and it lies above the dark window
+            Some(Own::Close | Own::Minimize) => {
+                self.area_leaves(cx);
+                return true;
+            }
+            Some(Own::Settings) => {
+                self.area_leaves(cx);
+                return false;
+            }
+            None => {}
+        }
+        let is_command = texts(wish).any(|text| {
+            let suggested = self.engine.suggest(text);
+            understand(text, &[]) != Meaning::Unknown || suggested.iter().any(|it| it.likely)
+        });
+        if is_command {
+            self.area_leaves(cx);
+            return false;
+        }
+        self.says(why);
+        true
+    }
+}
+
+/// As it was said, and in English.
+fn texts(wish: &Wish) -> impl Iterator<Item = &str> {
+    std::iter::once(wish.words.as_str()).chain(wish.english.as_deref())
+}
+
+fn about_openctrl(wish: &Wish) -> Option<Own> {
+    let words = wish.in_english().to_lowercase();
+    let words = words.split(|c: char| !c.is_alphanumeric());
+    let words = words.filter(|word| !["", "please", "the"].contains(word));
+    own::read(&words.map(String::from).collect::<Vec<_>>())
+}

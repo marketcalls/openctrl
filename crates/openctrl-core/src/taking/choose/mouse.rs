@@ -58,7 +58,7 @@ impl Choice {
             self.pull = None;
             return Done::Takes;
         }
-        let what = match (self.under(at), self.area()) {
+        let what = match (self.under(at), self.with_grips()) {
             (Under::Grip(grip), Some(area)) => Pulls::Grips(grip, area),
             (Under::Area, Some(area)) => Pulls::Moves(area),
             _ => Pulls::Draws,
