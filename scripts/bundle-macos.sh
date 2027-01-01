@@ -17,8 +17,10 @@ cp assets/logo/openctrl.icns LICENSE "$app/Contents/Resources/"
 [ ! -f "$programs/THIRD-PARTY.txt" ] || cp "$programs/THIRD-PARTY.txt" "$app/Contents/Resources/"
 bash scripts/pack-speech.sh "$speech" "$app/Contents/Resources/speech"
 chmod +x "$app/Contents/MacOS/"* # it gets lost on the way from one computer of CI to the next
-microphone="openctrl listens only while you hold the speech key or its bar shows that it listens. Your words are recognized on \
-this computer unless you choose a service for that, and the recording is not kept."
+microphone="openctrl listens only while you hold the speech key, while its bar shows that it listens, and while you record your \
+voice. Your words are recognized on this computer unless you choose a service for that, and their sound is not kept. Only a \
+recording that you start yourself is kept, on this computer."
+camera="openctrl turns the camera on only while you record a video with it. The video stays on this computer."
 cat > "$app/Contents/Info.plist" << TEXT
 <?xml version="1.0" encoding="UTF-8"?>
 <!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
@@ -35,6 +37,9 @@ cat > "$app/Contents/Info.plist" << TEXT
   <key>LSUIElement</key><true/>
   <key>NSMicrophoneUsageDescription</key>
   <string>$microphone</string>
+  <key>NSCameraUsageDescription</key>
+  <string>$camera</string>
+  <key>NSCameraUseContinuityCameraDeviceType</key><true/>
   <key>NSDesktopFolderUsageDescription</key>
   <string>openctrl saves the screenshots there that you ask for.</string>
   <key>NSAppleEventsUsageDescription</key>
