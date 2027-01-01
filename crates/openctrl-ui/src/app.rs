@@ -123,7 +123,7 @@ pub fn run(
 }
 
 /// The bar keeps the studio, and with it its windows, as long as the app runs.
-fn connect(studio: Entity<Studio>, overlay: &Entity<Overlay>, cx: &mut App) {
+pub(crate) fn connect(studio: Entity<Studio>, overlay: &Entity<Overlay>, cx: &mut App) {
     quit::keep_before(studio.clone(), cx);
     overlay.update(cx, |overlay, cx| overlay.works_with(studio, cx));
 }

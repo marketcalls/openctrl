@@ -167,6 +167,13 @@ impl LibraryWindow {
         self.shown.numbered()
     }
 
+    /// In the order of their numbers.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn names(&self) -> Vec<String> {
+        let names = self.numbered().iter().map(|card| card.name.clone());
+        names.collect()
+    }
+
     pub(super) fn chosen(&self) -> Vec<Card> {
         self.choice.cards(&self.shown)
     }

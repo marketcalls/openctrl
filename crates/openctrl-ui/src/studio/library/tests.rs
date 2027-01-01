@@ -147,7 +147,7 @@ impl Library {
     }
 
     fn numbered(&mut self) -> Vec<String> {
-        self.look(|it| it.numbered().iter().map(|card| card.name.clone()).collect())
+        self.look(LibraryWindow::names)
     }
 
     fn chosen(&mut self) -> Vec<String> {

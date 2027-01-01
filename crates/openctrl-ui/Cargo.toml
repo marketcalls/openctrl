@@ -8,6 +8,10 @@ license.workspace = true
 repository.workspace = true
 publish.workspace = true
 
+[features]
+# The windows without a screen, for tests of the app, see src/stage.rs. Only as a dev-dependency, so no build for people has it.
+test-support = ["gpui/test-support"]
+
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dependencies]
 futures = "0.3"
 global-hotkey = "=0.11.0"

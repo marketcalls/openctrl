@@ -30,6 +30,8 @@ mod settings;
 mod setup;
 mod shortcut;
 mod sketch;
+#[cfg(feature = "test-support")]
+mod stage;
 mod studio;
 mod text_input;
 mod theme;
@@ -51,6 +53,8 @@ pub use overlay::Options;
 pub use photo::{
     Another, Answer, Brought, Host, KeptStyle, LastPicture, PhotoWindow, open as open_picture,
 };
+#[cfg(feature = "test-support")]
+pub use stage::Stage;
 pub use studio::{Card, Counts, Finished, Left, Pictures, SaveAs, Told};
 pub use updates::{Job, NewVersion, Updater};
 pub use voice::{Aim, Aside, Ears, Listening, Moment, Open};
