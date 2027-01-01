@@ -8,10 +8,10 @@ use std::sync::Arc;
 /// Short, so that many cuts touch and lie over each other.
 const LENGTH: u64 = 400;
 
-struct Dice(u64);
+pub(super) struct Dice(pub u64);
 
 impl Dice {
-    fn next(&mut self, count: u64) -> u64 {
+    pub(super) fn next(&mut self, count: u64) -> u64 {
         self.0 ^= self.0 << 13;
         self.0 ^= self.0 >> 7;
         self.0 ^= self.0 << 17;

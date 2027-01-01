@@ -1,8 +1,18 @@
 //! What lies over the picture of the screen.
 
+mod camera;
+mod pointer;
+#[cfg(test)]
+mod tests;
+
+use crate::file::jpeg;
+use crate::pixels::resized;
+use camera::Frame;
 use openctrl_core::editor::{Area, Color};
 use openctrl_core::film::{Changes, Millis, Recorded, Trail};
+use pointer::Pointer;
 use std::sync::Arc;
+use tiny_skia::{Pixmap, PixmapMut};
 
 /// The picture that is changed: blue, green, red and one byte that is not used, row by row from the top and without gaps.
 pub struct Canvas<'a> {
@@ -48,7 +58,29 @@ impl<'a> Canvas<'a> {
             pixels.fill([blue, green, red, 255]);
         }
     }
+
+    /// To draw on it. Red and blue have changed places, and the byte that is not used is how much can be seen of a pixel. Nobody
+    /// looks at that one: a color lies over the one before in the same way, whatever it says.
+    fn as_pixels(&mut self) -> Option<PixmapMut<'_>> {
+        PixmapMut::from_bytes(self.pixels, self.width as u32, self.height as u32)
+    }
+
+    /// As a small picture for the library, in JPEG.
+    pub fn small(&self) -> Option<Vec<u8>> {
+        let (width, height) = (self.width as u32, self.height as u32);
+        let mut picture = Pixmap::new(width, height)?;
+        let pixels = picture.data_mut().as_chunks_mut::<4>().0;
+        for (new, [blue, green, red, _]) in pixels.iter_mut().zip(self.pixels.as_chunks::<4>().0) {
+            *new = [*red, *green, *blue, 255];
+        }
+        let part = (SMALL as f32 / width.max(height) as f32).min(1.0);
+        let side = |it: u32| ((it as f32 * part).round() as u32).max(1);
+        jpeg(&resized(&picture, side(width), side(height))?, 80)
+    }
 }
+
+/// The longer side of a small picture.
+const SMALL: u32 = 640;
 
 const BEYOND: f32 = 1.0;
 
@@ -82,32 +114,50 @@ const BLACK: Color = Color(0, 0, 0);
 pub struct Overlay {
     /// Of the recording. All places are in its pixels, also if the picture is smaller.
     size: (u32, u32),
-    trail: Arc<Trail>,
+    /// Pixels of the recording for one point of the screen.
+    scale: f32,
+    pointer: Pointer,
+    camera: Option<Frame>,
 }
 
 impl Overlay {
     pub fn new(recorded: &Recorded, trail: Arc<Trail>) -> Overlay {
         Overlay {
             size: (recorded.width, recorded.height),
-            trail,
+            scale: match recorded.scale {
+                scale if scale.is_finite() && scale > 0.0 => scale,
+                _ => 1.0,
+            },
+            pointer: Pointer::new(trail),
+            camera: None,
         }
     }
 
     /// Makes the finished picture of this moment out of the one that the recording shows then. `camera` is the picture of the camera
     /// at the same moment, if there is one. The picture can have any size.
     ///
-    /// From the back to the front: the screen, what is hidden, the pointer with its clicks, and the camera. So nothing that was hidden
-    /// can be seen through anything else. The pointer and the camera are not drawn yet.
+    /// From the back to the front: the screen, the camera, the pointer with its clicks, and what is hidden. So an area that is hidden
+    /// is black, whatever was in it: the pointer shows what somebody did there, and the camera can show what should not be seen.
     pub fn finish(
         &mut self,
         changes: &Changes,
         at: Millis,
         screen: &mut Canvas,
-        _camera: Option<Still>,
+        camera: Option<Still>,
     ) {
+        if let Some(still) = camera.filter(|_| changes.camera.is_on) {
+            self.camera = Frame::fitting(self.camera.take(), changes.camera, &still, screen);
+            if let Some(frame) = &self.camera {
+                frame.draw(&still, screen);
+            }
+        }
         // Without a size, as in a recording whose text file was lost, this is no number, and nothing of the picture is shown.
         let across = screen.width as f32 / self.size.0 as f32;
         let down = screen.height as f32 / self.size.1 as f32;
+        if changes.pointer && across.is_finite() && down.is_finite() {
+            let point = self.scale * across.min(down);
+            self.pointer.draw(at, across, down, point, screen);
+        }
         for area in changes.hidden_at(at) {
             let here = Area {
                 x: area.x * across,
@@ -119,13 +169,14 @@ impl Overlay {
         }
     }
 
-    /// When the finished picture changes the next time although the screen stays the same: because the pointer moves, or because
-    /// something begins or ends to be hidden. Nothing if that never happens again.
+    /// When the finished picture changes the next time although the screen stays the same: because the pointer moves, a ring fades, or
+    /// something begins or ends to be hidden. Nothing if that never happens again. Who has pictures of the camera knows when the next
+    /// one of them comes.
     pub fn next_change(&self, changes: &Changes, after: Millis) -> Option<Millis> {
         let hidden = changes.hidden.iter();
         let borders = hidden.flat_map(|it| [it.during.from, it.during.to]);
-        let pointer = changes.pointer.then(|| self.trail.next(after)).flatten();
-        let all = borders.filter(|it| *it > after).chain(pointer);
+        let pointer = changes.pointer.then(|| self.pointer.next_change(after));
+        let all = borders.filter(|it| *it > after).chain(pointer.flatten());
         all.min()
     }
 }

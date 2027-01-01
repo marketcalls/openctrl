@@ -40,6 +40,8 @@ use tiny_skia::Pixmap;
 pub(crate) use ground::as_it_may_be_seen;
 pub use letters::Letters;
 pub(crate) use marks::bubbles::{needed as bubble_around, room as room_in_a_bubble};
+pub(crate) use part::round_stroke;
+pub(crate) use trace::round_box;
 
 /// Draws one picture again and again while it is changed, and keeps what did not change. It remembers one size, so whoever needs
 /// another one beside it, such as the file beside the screen, makes a second painter with the same letters.
