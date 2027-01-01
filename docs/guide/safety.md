@@ -420,7 +420,8 @@ asked it for, but it cannot check that. It can also start programs, and what suc
   your hands have rested for a second and hold nothing down, and then puts the window back in front that it works in. After 5
   seconds half a second without a key or a click is enough. If there is none for another 5 seconds, it leaves your window where it
   is, and the AI decides how to go on. If you begin to write again just when the window comes back, your letters land there. So say
-  "wait" before you write something yourself.
+  "wait" before you write something yourself. A short command such as "press tab 10 times" and dictation do not bring the window
+  back. They stop there and say so.
 - **If you click or type in the window that openctrl works in,** it looks again before it writes or sends anything there. So nothing
   goes out twice, and nothing to somebody else whose chat you have just opened.
 - **It has to notice that you went to another window.** It knows that from a click into it, from the Dock or the task bar, and from

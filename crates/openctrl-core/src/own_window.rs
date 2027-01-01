@@ -1,0 +1,126 @@
+//! A job without an AI that works in one window for a while, such as the picture of a long page.
+//!
+//! If the person clicks into another window meanwhile, nothing of the job goes there. It waits until their hands rest, puts its own
+//! window in front again and goes on. Only what was surely not done is done then. A task of the AI has the same in `task::back`.
+
+use crate::action::Action;
+use crate::hands::{LETS_GO, WAITS, rest};
+use crate::local::{step, stuck};
+use crate::safety::{Told, Verdict};
+use crate::scene::{Progress, Scene};
+use crate::screen::{Look, Target, Trouble};
+use crate::task::{Hands, Outcome};
+use std::time::Instant;
+
+/// So often within one job. Whoever goes away once more wants to be somewhere else.
+const MOST: u32 = 3;
+
+pub(crate) struct OwnWindow {
+    /// With the window in front.
+    look: Look,
+    /// A click before that has nothing to do with it.
+    since: Instant,
+    /// What the bar says when it goes on.
+    doing: &'static str,
+    times: u32,
+}
+
+impl OwnWindow {
+    /// The window in front in this look, which began at `since`.
+    pub fn new(look: &Look, since: Instant, doing: &'static str) -> OwnWindow {
+        OwnWindow {
+            look: look.clone(),
+            since,
+            doing,
+            times: 0,
+        }
+    }
+
+    /// Like `local::step`, but it begins anew if nothing was done because of the hands of the person.
+    pub fn step(
+        &mut self,
+        action: &Action,
+        look: &Look,
+        told: &Told,
+        hands: &mut Hands,
+    ) -> Result<Option<String>, Outcome> {
+        loop {
+            let done = step(action, look, told, hands);
+            let goes_on = match &done {
+                Err(Outcome::Stuck(Trouble::Held)) => self.waits(LETS_GO, hands)?,
+                Err(Outcome::Stuck(Trouble::LostFocus(_))) => self.comes_back(told, hands)?,
+                _ => false,
+            };
+            if !goes_on {
+                return done;
+            }
+        }
+    }
+
+    /// Puts the window in front again if the person went to another one. Whether it is there now.
+    pub fn comes_back(&mut self, told: &Told, hands: &mut Hands) -> Result<bool, Outcome> {
+        if !self.is_left(hands) || is_private(told, hands)? || !self.waits(WAITS, hands)? {
+            return Ok(false);
+        }
+        let window = self.look.window.as_ref().map(|it| it.id);
+        let focus = Action::FocusWindow(window.unwrap_or_default());
+        match step(&focus, &self.look, told, hands) {
+            Err(Outcome::Stopped) => Err(Outcome::Stopped),
+            done => Ok(done.is_ok()),
+        }
+    }
+
+    /// Whether they clicked into what is in front now, or switched to another window. One can also come up by itself, and nobody
+    /// takes that away.
+    pub fn is_left(&self, hands: &mut Hands) -> bool {
+        let clicked = hands.desktop.person_clicked_here();
+        let switched = hands.desktop.person_did().switched;
+        clicked.max(switched).is_some_and(|at| at >= self.since)
+    }
+
+    /// Until their hands rest. Not if that was too often already, or if they never do.
+    fn waits(&mut self, why: &str, hands: &mut Hands) -> Result<bool, Outcome> {
+        if self.times == MOST {
+            return Ok(false);
+        }
+        self.times += 1;
+        hands.person.show(says(why));
+        let rested = loop {
+            match rest(&mut *hands.desktop, hands.signal) {
+                // They said "wait", and they go on by themselves.
+                Err(Trouble::Paused) => {
+                    let desktop = &mut *hands.desktop;
+                    let left = &mut || desktop.person_left();
+                    hands.person.wait_until_back(hands.signal, left);
+                }
+                rested => break rested.map_err(stuck)?,
+            }
+        };
+        hands.person.show(says(self.doing));
+        Ok(rested)
+    }
+}
+
+/// A password manager, for example. Nobody looks behind it, and nothing is moved.
+fn is_private(told: &Told, hands: &mut Hands) -> Result<bool, Outcome> {
+    let Ok(look) = hands.desktop.look_at_front(false) else {
+        hands.signal.check().map_err(stuck)?;
+        return Ok(true);
+    };
+    let window = look.window.as_ref().map(|it| it.id);
+    let action = Action::FocusWindow(window.unwrap_or_default());
+    let target = Target {
+        app: look.front,
+        window: look.window,
+        ..Target::default()
+    };
+    let verdict = (hands.judge)(&action, &target, told);
+    Ok(matches!(verdict, Verdict::Never(_)))
+}
+
+fn says(title: &str) -> Scene {
+    Scene::Working(Progress {
+        title: title.into(),
+        ..Progress::default()
+    })
+}

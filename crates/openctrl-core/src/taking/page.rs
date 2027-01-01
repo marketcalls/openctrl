@@ -1,5 +1,6 @@
 //! A page that is longer than its window: goes to its top, scrolls down step by step, and puts together what it sees. Each step
-//! goes through the safety rules like any other, and afterwards the page is where it was.
+//! goes through the safety rules like any other, and afterwards the page is where it was. If the person clicks into another window
+//! meanwhile, it waits for their hands and goes on.
 
 use super::join::{Added, Frame, Joined, Joiner, Moved, is_at_rest, moved};
 use super::seen;
@@ -7,7 +8,7 @@ use super::shoot::{Front, Taker};
 use super::shot::{shared, size};
 use super::{NotTaken, Of, Seen, Shot, Subject, Taken};
 use crate::action::{Action, Direction};
-use crate::local::step;
+use crate::own_window::OwnWindow;
 use crate::screen::{Control, ControlId, InFront, Look, Place, Trouble};
 use crate::task::Outcome;
 use std::thread;
@@ -25,6 +26,8 @@ const BETWEEN: Duration = Duration::from_millis(60);
 const MOST_STEPS: usize = 300;
 /// So often it goes back and takes a smaller step if two parts do not fit together.
 const MOST_RETRIES: usize = 3;
+/// The person can click into another window just before a look.
+const MOST_LOOKS: usize = 3;
 /// In points. The bar for scrolling is not wider on any system.
 const BAR: f32 = 20.0;
 /// As far as one step can go, in what the window shows.
@@ -39,6 +42,9 @@ const TOO_LONG: &str = "The page is longer than a picture can be, so its end is 
 const APART: &str =
     "Too much moves on this page while it scrolls, so I could not put the rest of it together.";
 
+const ANOTHER: &str = "Another window came to the front, so the rest of the page is missing.";
+const DOING: &str = "Taking the picture of the whole page";
+
 /// The page that is scrolled.
 struct Page<'t, 'a, 'b> {
     taker: &'t mut Taker<'a, 'b>,
@@ -47,6 +53,7 @@ struct Page<'t, 'a, 'b> {
     place: Place,
     scale: f32,
     look: Look,
+    own: OwnWindow,
 }
 
 /// What the picture of one step had in it, by its number.
@@ -57,6 +64,7 @@ struct Found {
 }
 
 pub(super) fn take(taker: &mut Taker) -> Result<Taken, NotTaken> {
+    let since = Instant::now();
     // A pointer would be in every part.
     let Front { window, look, shot } = taker.front(false)?;
     let within = look.window.as_ref().map_or(shot.place(), |it| it.place);
@@ -67,6 +75,7 @@ pub(super) fn take(taker: &mut Taker) -> Result<Taken, NotTaken> {
         window,
         place: view.place(),
         scale: view.scale(),
+        own: OwnWindow::new(&look, since, DOING),
         look,
     };
     let begin = frame(view)?;
@@ -215,25 +224,26 @@ impl Page<'_, '_, '_> {
         if self.taker.hands.signal.check() == Err(Trouble::Stopped) {
             return Err(STOPPED.into());
         }
-        if self.taker.hands.desktop.in_front() != Some(self.window) {
-            return Err(
-                "Another window came to the front, so the rest of the page is missing.".into(),
-            );
-        }
+        self.comes_back()?;
         let action = Action::Scroll {
             control: self.control(),
             direction,
             pages,
         };
-        let done = step(&action, &self.look, self.taker.told, self.taker.hands);
-        done.map(|_| ()).map_err(|end| match end {
-            Outcome::Stopped => STOPPED.into(),
-            Outcome::Said(why) => why,
-            Outcome::Stuck(Trouble::LostFocus(_)) => {
-                "Another window came to the front, so the rest of the page is missing.".into()
-            }
-            _ => "I could not scroll this page any further, so the rest of it is missing.".into(),
-        })
+        let (told, hands) = (self.taker.told, &mut *self.taker.hands);
+        let done = self.own.step(&action, &self.look, told, hands);
+        done.map(|_| ()).map_err(why)
+    }
+
+    /// The window of the page is in front, also after the person was in another one.
+    fn comes_back(&mut self) -> Result<(), Why> {
+        let (told, hands) = (self.taker.told, &mut *self.taker.hands);
+        if hands.desktop.in_front() == Some(self.window) {
+            return Ok(());
+        }
+        let is_there = self.own.comes_back(told, hands).map_err(why)?;
+        let is_there = is_there && hands.desktop.in_front() == Some(self.window);
+        is_there.then_some(()).ok_or_else(|| ANOTHER.into())
     }
 
     /// The same page in the newest look. Without it, the middle of the window is scrolled.
@@ -269,14 +279,29 @@ impl Page<'_, '_, '_> {
             }
             before = now;
         };
-        if let Ok(look) = self.taker.hands.desktop.look_at_front(false) {
+        self.look_again()?;
+        Ok(now)
+    }
+
+    /// What is in the page now. What another window has in it says nothing about that.
+    fn look_again(&mut self) -> Result<(), Why> {
+        let id = |look: &Look| look.window.as_ref().map(|it| it.id);
+        for _ in 0..MOST_LOOKS {
+            self.comes_back()?;
+            let Ok(look) = self.taker.hands.desktop.look_at_front(false) else {
+                return Ok(());
+            };
+            if id(&look) != id(&self.look) {
+                continue;
+            }
             // Somebody can follow a link meanwhile.
             if let Some(why) = self.taker.rules.hides(&look.front, look.window.as_ref()) {
                 return Err(why);
             }
             self.look = look;
+            return Ok(());
         }
-        Ok(now)
+        Err(ANOTHER.into())
     }
 
     fn wait_for_more(&mut self, last: &Frame) -> Result<(), Why> {
@@ -378,6 +403,15 @@ impl Page<'_, '_, '_> {
             self.scroll(direction, pages(rows))?;
         }
         Ok(())
+    }
+}
+
+fn why(end: Outcome) -> Why {
+    match end {
+        Outcome::Stopped => STOPPED.into(),
+        Outcome::Said(why) => why,
+        Outcome::Stuck(Trouble::LostFocus(_)) => ANOTHER.into(),
+        _ => "I could not scroll this page any further, so the rest of it is missing.".into(),
     }
 }
 

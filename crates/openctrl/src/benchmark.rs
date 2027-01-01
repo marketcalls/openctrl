@@ -23,7 +23,7 @@ use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::executor::block_on;
 use openctrl_core::ai::Thought;
-use openctrl_core::hands::PersonDid;
+use openctrl_core::hands::{FOR_THEIR_HANDS, PersonDid};
 use openctrl_core::hearing::Hears;
 use openctrl_core::insert::Loan;
 use openctrl_core::learned::Task;
@@ -36,7 +36,7 @@ use openctrl_core::screen::{
 };
 use openctrl_core::settings::{AiChoice, Settings};
 use openctrl_core::taking::{NotTaken, Take, Taken};
-use openctrl_core::task::{Budget, FOR_THEIR_HANDS, Hands, Outcome, Report};
+use openctrl_core::task::{Budget, Hands, Outcome, Report};
 use openctrl_core::{Action, Address, App, Choice, Fix, Part, Scene, Way, Weight, Wish, action};
 use openctrl_ui::{AboutVideo, AskedOfEditor, Engine, Films, Finished, Pictures, Show, Suggestion};
 #[cfg(feature = "benchmark")]

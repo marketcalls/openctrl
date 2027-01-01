@@ -814,7 +814,7 @@ fn it_ends_by_the_signal_and_when_the_disk_is_full() {
     let signal = Signal::default();
     let recorder = start_with(&record, &sources, &folder, &signal);
     records_for(&recorder, 100);
-    signal.pause(); // the person takes their mouse
+    signal.pause(); // they say "wait" to a task that runs at the same time
     let here = recorder.state().length.0;
     assert!(records_for(&recorder, here + 300));
     signal.stop();

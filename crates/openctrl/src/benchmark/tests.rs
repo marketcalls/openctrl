@@ -619,7 +619,7 @@ fn a_wait_for_the_person_is_told_once_for_each_time() {
     };
     observer.sees(&Scene::Working(at("Pressing Send")));
     observer.sees(&Scene::Paused(at("Pressing Send")));
-    for waits in openctrl_core::task::FOR_THEIR_HANDS {
+    for waits in openctrl_core::hands::FOR_THEIR_HANDS {
         observer.sees(&Scene::Working(at("Pressing Send")));
         observer.sees(&Scene::Working(at(waits)));
     }

@@ -3,11 +3,24 @@
 //! No movement, click or key of theirs pauses or ends anything. But where both would get in each other's way, openctrl waits until
 //! their hands rest, and never for long.
 
-use crate::screen::{Signal, Trouble};
+use crate::screen::{Desktop, Signal, Trouble};
+use std::cell::RefCell;
+use std::thread;
 use std::time::{Duration, Instant};
 
 /// So often it is asked what the hands do.
 const ASK: Duration = Duration::from_millis(20);
+/// After so long without a key, a click or a movement, their hands rest.
+const RESTS: Duration = Duration::from_millis(if cfg!(test) { 10 } else { 1_000 });
+/// Nobody waits longer than that for it, or whoever works beside openctrl would hold it up for ever.
+pub(crate) const LONGEST: Duration = Duration::from_millis(if cfg!(test) { 100 } else { 5_000 });
+/// After that it waits for the first moment of this length without a key or a click, and again not longer than `LONGEST`.
+pub(crate) const GAP: Duration = Duration::from_millis(if cfg!(test) { 5 } else { 500 });
+
+/// What the bar says as long as openctrl waits for the hands of the person.
+pub const FOR_THEIR_HANDS: [&str; 2] = [WAITS, LETS_GO];
+pub(crate) const WAITS: &str = "Waiting until you are done there";
+pub(crate) const LETS_GO: &str = "Waiting until you let go of the key or the button";
 
 /// As far as somebody watches. Nothing of it says which key it was.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -50,6 +63,25 @@ pub fn wait_until_still(
         }
         nap(left.min(ASK));
     }
+}
+
+/// Waits until their hands rest, and whether they do. Whatever they type, click or hold at this moment would go to the window that
+/// openctrl puts in front.
+pub(crate) fn rest(desktop: &mut dyn Desktop, signal: &Signal) -> Result<bool, Trouble> {
+    let desktop = RefCell::new(desktop);
+    let pressed = || {
+        let did = desktop.borrow_mut().person_did();
+        let now = did.holds.then(Instant::now);
+        (now.max(did.pressed()), did.moved)
+    };
+    let all = || {
+        let (pressed, moved) = pressed();
+        pressed.max(moved)
+    };
+    wait_until_still(all, (RESTS, LONGEST), signal, thread::sleep)?;
+    // A hand that only moves the mouse does no harm.
+    wait_until_still(|| pressed().0, (GAP, LONGEST), signal, thread::sleep)?;
+    Ok(pressed().0.is_none_or(|last| last.elapsed() >= GAP))
 }
 
 #[cfg(test)]

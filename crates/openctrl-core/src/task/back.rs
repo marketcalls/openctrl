@@ -8,19 +8,11 @@ use super::page::Seen;
 use super::run::{Run, is_about_windows};
 use crate::action::Action;
 use crate::ai::Turn;
-use crate::hands::wait_until_still;
+use crate::hands::{LETS_GO, LONGEST, WAITS, rest};
 use crate::safety::Verdict;
 use crate::screen::Trouble;
-use std::cell::RefCell;
-use std::thread;
-use std::time::{Duration, Instant};
+use std::time::Instant;
 
-/// After so long without a key, a click or a movement, their hands rest.
-const RESTS: Duration = Duration::from_millis(if cfg!(test) { 10 } else { 1_000 });
-/// Nobody waits longer than that for it, or whoever works beside openctrl would hold it up for ever.
-const LONGEST: Duration = Duration::from_millis(if cfg!(test) { 100 } else { 5_000 });
-/// After that it waits for the first moment of this length without a key or a click, and again not longer than `LONGEST`.
-const GAP: Duration = Duration::from_millis(if cfg!(test) { 5 } else { 500 });
 /// So often within one step. After that, the AI decides.
 const MOST: u32 = 3;
 
@@ -203,26 +195,12 @@ impl Run<'_, '_> {
         since.is_some_and(|since| at.is_some_and(|at| at >= since))
     }
 
-    /// Whatever they type, click or hold at this moment would go to the window of openctrl. Breaks off if they speak or said "wait".
+    /// Breaks off if they speak or said "wait".
     fn until_they_rest(&mut self, why: &str) -> Result<Hands, Outcome> {
         self.away.times += 1;
         self.waited = true;
-        let rested: Result<bool, Trouble> = self.meanwhile(why.into(), |run| {
-            let signal = run.worker.signal;
-            let desktop = RefCell::new(&mut *run.worker.desktop);
-            let pressed = || {
-                let did = desktop.borrow_mut().person_did();
-                let now = did.holds.then(Instant::now);
-                (now.max(did.pressed()), did.moved)
-            };
-            let all = || {
-                let (pressed, moved) = pressed();
-                pressed.max(moved)
-            };
-            wait_until_still(all, (RESTS, LONGEST), signal, thread::sleep)?;
-            // A hand that only moves the mouse does no harm.
-            wait_until_still(|| pressed().0, (GAP, LONGEST), signal, thread::sleep)?;
-            Ok(pressed().0.is_none_or(|last| last.elapsed() >= GAP))
+        let rested = self.meanwhile(why.into(), |run| {
+            rest(&mut *run.worker.desktop, run.worker.signal)
         });
         self.hold()?;
         Ok(match rested {
@@ -254,10 +232,6 @@ impl Run<'_, '_> {
     }
 }
 
-/// What the bar says as long as openctrl waits for the hands of the person.
-pub const FOR_THEIR_HANDS: [&str; 2] = [WAITS, LETS_GO];
-const WAITS: &str = "Waiting until you are done there";
-const LETS_GO: &str = "Waiting until you let go of the key or the button";
 /// For the AI.
 const AWAY: &str = "The person works in another window at the moment, and the one that you work in did not stay in front, \
     although openctrl brought it back 3 times. Nothing was done in theirs. Bring yours to the front and go on, or end and tell \
@@ -274,8 +248,9 @@ mod tests {
     use super::super::stage::{Stage, stage};
     use super::*;
     use crate::ai::{Step, Until};
-    use crate::hands::PersonDid;
+    use crate::hands::{GAP, PersonDid};
     use crate::screen::WindowId;
+    use std::time::Duration;
 
     /// What the person works in meanwhile. The AI never meant it, so the fake world notices every input that lands there.
     fn letter() -> Pane {

@@ -258,7 +258,7 @@ impl Shared {
         self.change(|course, now| course.end(why, now))
     }
 
-    /// Only "stop" ends it. A pause means that the person uses their mouse, and that belongs in the video.
+    /// Only "stop" ends it. A pause means that the person speaks, and that belongs in the video.
     pub fn heed_the_signal(&self) {
         if self.signal.check() == Err(screen::Trouble::Stopped) {
             self.end(End::Stopped);

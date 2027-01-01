@@ -5,6 +5,7 @@ use super::{
     Camera, Display, NotTaken, Of, Shot, Shown, ShownWindow, Subject, Take, Taken, What, take,
 };
 use crate::action::{Action, Direction};
+use crate::hands::PersonDid;
 use crate::safety::{Approved, Question, Rules, Told};
 use crate::scene::Scene;
 use crate::screen::{
@@ -15,7 +16,7 @@ use crate::task::{Consent, Hands, Person};
 use std::collections::HashMap;
 use std::ops::Range;
 use std::sync::{Arc, Mutex, MutexGuard};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub fn place(x: f32, y: f32, width: f32, height: f32) -> Place {
     Place {
@@ -68,6 +69,11 @@ pub struct World {
     pub scrolled: Vec<(Direction, f32)>,
     /// After so many steps of the wheel, this happens.
     pub then: HashMap<usize, Happens>,
+    pub did: PersonDid,
+    /// When the person clicked into the window that is in front now.
+    pub clicked_here: Option<Instant>,
+    /// How often openctrl put its window in front again.
+    pub came_back: usize,
 }
 
 #[derive(Clone, Debug)]
@@ -75,6 +81,8 @@ pub enum Happens {
     Stop,
     /// The window behind comes to the front.
     Other,
+    /// The person clicks into the window behind.
+    Away,
     /// The page becomes longer.
     Loads,
 }
@@ -317,8 +325,19 @@ impl Desktop for Stage {
     }
 
     fn find(&mut self, action: &Action, look: &Look) -> Result<Target, Trouble> {
-        let Action::Scroll { control, .. } = action else {
-            panic!("only the wheel is used for a picture, and not {action:?}");
+        let control = match action {
+            Action::Scroll { control, .. } => control,
+            Action::FocusWindow(id) => {
+                let world = self.world();
+                let window = world.windows.iter().find(|it| it.id == *id);
+                let window = window.ok_or(Trouble::Gone)?;
+                return Ok(Target {
+                    app: window.app.clone(),
+                    window: Some(window.clone()),
+                    ..Target::default()
+                });
+            }
+            _ => panic!("only the wheel is used for a picture, and not {action:?}"),
         };
         let now = self.world().look();
         let is_it = |it: &&Control| Some(it.id) == *control;
@@ -335,18 +354,33 @@ impl Desktop for Stage {
 
     fn act(&mut self, approved: Approved, signal: &Signal) -> Result<Option<String>, Trouble> {
         signal.check()?;
-        let Action::Scroll {
-            direction, pages, ..
-        } = *approved.action()
-        else {
-            return Err(Trouble::Gone);
-        };
         let mut world = self.world();
+        let meant = approved.target().window.as_ref().map(|it| it.id);
+        let (direction, pages) = match *approved.action() {
+            Action::Scroll {
+                direction, pages, ..
+            } => (direction, pages),
+            Action::FocusWindow(_) => {
+                let at = world.windows.iter().position(|it| Some(it.id) == meant);
+                let window = world.windows.remove(at.ok_or(Trouble::Gone)?);
+                world.windows.insert(0, window);
+                world.clicked_here = None;
+                world.came_back += 1;
+                return Ok(None);
+            }
+            _ => return Err(Trouble::Gone),
+        };
+        assert_eq!(Some(world.front().id), meant, "the wheel in another window");
         world.scroll(direction, pages);
         let count = world.scrolled.len();
         match world.then.remove(&count) {
             Some(Happens::Stop) => signal.stop(),
             Some(Happens::Other) => world.windows.swap(0, 1),
+            Some(Happens::Away) => {
+                world.windows.swap(0, 1);
+                world.did.clicked = Some(Instant::now());
+                world.clicked_here = world.did.clicked;
+            }
             Some(Happens::Loads) => {
                 if let Some(long) = &mut world.long {
                     long.rows += long.later;
@@ -363,6 +397,14 @@ impl Desktop for Stage {
             pid: it.app.pid,
             window: it.id.0,
         })
+    }
+
+    fn person_did(&mut self) -> PersonDid {
+        self.world().did
+    }
+
+    fn person_clicked_here(&mut self) -> Option<Instant> {
+        self.world().clicked_here
     }
 
     fn settle(&mut self, _: Duration) -> Settled {
@@ -451,6 +493,9 @@ impl Stage {
             asked: Vec::new(),
             scrolled: Vec::new(),
             then: HashMap::new(),
+            did: PersonDid::default(),
+            clicked_here: None,
+            came_back: 0,
         };
         Stage {
             world: Arc::new(Mutex::new(world)),

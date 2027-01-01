@@ -2,14 +2,16 @@
 //! everything that was on the clipboard is back.
 //!
 //! This only ever pastes. It presses no Return and no button, so nothing is sent. The key goes through the safety rules like any
-//! other, and the desktop checks the stop signal and the focus right before it.
+//! other, and the desktop checks the stop signal and the focus right before it. If the person clicks into another window just then, it
+//! waits for their hands and brings the right one back.
 
 use crate::action::{Action, Keys};
 use crate::local;
+use crate::own_window::OwnWindow;
 use crate::safety::{Told, Verdict, pastes};
-use crate::screen::{Control, FILE_MANAGERS, Look, Role, Target, Trouble};
+use crate::screen::{Control, FILE_MANAGERS, Look, Role, Target, Trouble, WindowId};
 use crate::task::{Hands, Outcome};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// A picture that lies on the clipboard, and what was there before.
 pub trait Loan {
@@ -31,6 +33,7 @@ pub fn insert(
     told: &Told,
     hands: &mut Hands,
 ) -> Outcome {
+    let since = Instant::now();
     let look = hands.desktop.look_at_front(false).map_err(local::stuck);
     let look = match look.and_then(|look| local::without_menu(look, told, hands)) {
         Ok(look) => look,
@@ -57,11 +60,12 @@ pub fn insert(
         Ok(loan) => loan,
         Err(why) => return Outcome::Said(why),
     };
-    let pasted = press(&paste, &look, told, &*loan, hands);
+    let mut own = OwnWindow::new(&look, since, DOING);
+    let pasted = press(&paste, &look, &mut own, told, &*loan, hands);
     match pasted {
         Ok(()) => {
             loan.give_back_later();
-            tell(&look, &app, hands)
+            tell(&look, &app, &own, hands)
         }
         // The key may have arrived, and then the app may still fetch the picture.
         Err(end @ Outcome::Stuck(Trouble::Unclear)) => {
@@ -75,22 +79,26 @@ pub fn insert(
     }
 }
 
+const DOING: &str = "Putting the picture into the app";
 const COPIED_ELSE: &str =
     "Something else was copied in the meantime, so I did not paste.\nSay “insert it” again.";
 
 /// The rules decide as always. In addition, the picture still has to lie there: the person may have copied something while they
-/// were asked, or while they had the mouse, and that must not end up in a message.
+/// were asked, or in another window, and that must not end up in a message.
 fn press(
     paste: &Action,
     look: &Look,
+    own: &mut OwnWindow,
     told: &Told,
     loan: &dyn Loan,
     hands: &mut Hands,
 ) -> Result<(), Outcome> {
     let judge = hands.judge;
-    let judge = |action: &Action, target: &Target, told: &Told| match loan.is_there() {
-        true => judge(action, target, told),
-        false => Verdict::Never(COPIED_ELSE.into()),
+    let judge = |action: &Action, target: &Target, told: &Told| match pastes(action, target)
+        && !loan.is_there()
+    {
+        true => Verdict::Never(COPIED_ELSE.into()),
+        false => judge(action, target, told),
     };
     let mut same = Hands {
         desktop: &mut *hands.desktop,
@@ -100,7 +108,7 @@ fn press(
         did: hands.did,
         entered: hands.entered,
     };
-    let pasted = local::step(paste, look, told, &mut same);
+    let pasted = own.step(paste, look, told, &mut same);
     (hands.did, hands.entered) = (same.did, same.entered);
     pasted.map(drop)
 }
@@ -151,10 +159,14 @@ fn app(look: &Look) -> String {
 }
 
 /// Says that it is there only if something changed in the window.
-fn tell(before: &Look, app: &str, hands: &mut Hands) -> Outcome {
+fn tell(before: &Look, app: &str, own: &OwnWindow, hands: &mut Hands) -> Outcome {
     hands.desktop.settle(SHOWS);
     let has_changed = match hands.desktop.look_at_front(false) {
-        Ok(now) => has_changed(before, &now),
+        // What they went to themselves says nothing about the picture.
+        Ok(now) => {
+            let is_elsewhere = window(before) != window(&now) && own.is_left(hands);
+            !is_elsewhere && has_changed(before, &now)
+        }
         Err(Trouble::Stopped) => return Outcome::Stopped,
         // It was pasted, and nobody can see what came of it.
         Err(_) => false,
@@ -167,8 +179,11 @@ fn tell(before: &Look, app: &str, hands: &mut Hands) -> Outcome {
     }
 }
 
+fn window(look: &Look) -> Option<(WindowId, &str)> {
+    look.window.as_ref().map(|it| (it.id, it.title.as_str()))
+}
+
 fn has_changed(before: &Look, now: &Look) -> bool {
-    let window = |look: &Look| look.window.as_ref().map(|it| (it.id, it.title.clone()));
     let controls = |look: &Look| -> Vec<_> {
         let all = look.controls.iter();
         all.map(|it| (it.role, it.name.clone(), it.value.clone(), it.place))
@@ -182,9 +197,10 @@ fn has_changed(before: &Look, now: &Look) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::hands::PersonDid;
     use crate::safety::{Approved, Question, Rules, fake};
     use crate::scene::Scene;
-    use crate::screen::{ControlId, Desktop, Running, Settled, Signal, Window, WindowId};
+    use crate::screen::{ControlId, Desktop, Running, Settled, Signal, Window};
     use crate::task::{Consent, Person};
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
@@ -224,6 +240,15 @@ mod tests {
         /// Whether the app takes pictures.
         takes: bool,
         troubles: Vec<Trouble>,
+        /// Directly before each key, for as long as there are some.
+        happens: Vec<fn(&mut Desk)>,
+        /// Another window is in front.
+        is_behind: bool,
+        did: PersonDid,
+        clicked_here: Option<Instant>,
+        /// The person goes to another window as soon as it is pasted.
+        leaves_after_it: bool,
+        came_back: usize,
         pasted: usize,
         /// With a picture on the clipboard at that moment.
         pasted_a_picture: usize,
@@ -252,6 +277,12 @@ mod tests {
                 has_window: true,
                 takes: true,
                 troubles: Vec::new(),
+                happens: Vec::new(),
+                is_behind: false,
+                did: PersonDid::default(),
+                clicked_here: None,
+                leaves_after_it: false,
+                came_back: 0,
                 pasted: 0,
                 pasted_a_picture: 0,
                 others: Vec::new(),
@@ -273,10 +304,33 @@ mod tests {
         fn told(&self) -> Vec<&'static str> {
             self.board.told.borrow().clone()
         }
+
+        /// The person clicks into another window.
+        fn is_left(&mut self) {
+            self.is_behind = true;
+            self.did.clicked = Some(Instant::now());
+            self.clicked_here = self.did.clicked;
+        }
     }
 
     impl Desktop for Desk {
         fn look(&mut self, _: bool) -> Result<Look, Trouble> {
+            if self.is_behind {
+                let front = Running {
+                    name: "Letters".into(),
+                    id: "com.example.letters".into(),
+                    pid: 8,
+                };
+                return Ok(Look {
+                    window: Some(Window {
+                        id: WindowId(4),
+                        app: front.clone(),
+                        ..Window::default()
+                    }),
+                    front,
+                    ..Look::default()
+                });
+            }
             Ok(Look {
                 front: self.app.clone(),
                 window: self.window(),
@@ -296,11 +350,30 @@ mod tests {
             })
         }
 
+        fn person_did(&mut self) -> PersonDid {
+            self.did
+        }
+
+        fn person_clicked_here(&mut self) -> Option<Instant> {
+            self.clicked_here
+        }
+
         fn act(&mut self, approved: Approved, signal: &Signal) -> Result<Option<String>, Trouble> {
             signal.check()?;
+            if *approved.action() == Action::FocusWindow(WindowId(3)) {
+                (self.is_behind, self.clicked_here) = (false, None);
+                self.came_back += 1;
+                return Ok(None);
+            }
+            if let Some(happens) = self.happens.pop() {
+                happens(self);
+            }
+            if self.is_behind {
+                return Err(Trouble::LostFocus("Letters".into()));
+            }
             let trouble = self.troubles.pop();
             if trouble == Some(Trouble::Paused) {
-                // The person copies something before they let go of the mouse.
+                // The person says "wait" and copies something.
                 self.board.has_picture.set(false);
             }
             if let Some(trouble) = trouble {
@@ -316,6 +389,9 @@ mod tests {
                             role: Role::Image,
                             ..Control::default()
                         });
+                    }
+                    if self.leaves_after_it {
+                        self.is_left();
                     }
                 }
                 other => self.others.push(other.clone()),
@@ -467,6 +543,70 @@ mod tests {
             Outcome::Stuck(Trouble::LostFocus("Chat".into()))
         );
         assert_eq!((desk.pasted, desk.told()), (0, vec!["back"]));
+    }
+
+    /// It waits until their hands rest. Then the picture goes where it was ordered to, once, and nothing into their window.
+    #[test]
+    fn a_click_into_another_window_does_not_keep_a_picture_out() {
+        let mut desk = Desk::mail();
+        desk.happens = vec![Desk::is_left, Desk::is_left];
+        assert_eq!(
+            by_the_rules(&mut desk),
+            Outcome::Done("Pasted into Mail".into())
+        );
+        assert_eq!((desk.pasted, desk.pasted_a_picture), (1, 1));
+        assert_eq!((desk.came_back, desk.told()), (2, vec!["later"]));
+    }
+
+    /// The key would mean something else together with theirs. Nothing was pasted, so this is no second time.
+    #[test]
+    fn a_key_that_they_hold_does_not_keep_a_picture_out() {
+        let mut desk = Desk::mail();
+        desk.troubles = vec![Trouble::Held, Trouble::Held];
+        assert_eq!(
+            by_the_rules(&mut desk),
+            Outcome::Done("Pasted into Mail".into())
+        );
+        assert_eq!((desk.pasted, desk.came_back), (1, 0));
+    }
+
+    /// A call, for example. And whoever goes away again and again wants to be somewhere else.
+    #[test]
+    fn nobody_fights_over_the_window_for_a_picture() {
+        let calls: fn(&mut Desk) = |desk| desk.is_behind = true;
+        for (happens, times) in [(calls, 0), (Desk::is_left, 3)] {
+            let mut desk = Desk::mail();
+            desk.happens = vec![happens; 9];
+            let lost = Trouble::LostFocus("Letters".into());
+            assert_eq!(by_the_rules(&mut desk), Outcome::Stuck(lost));
+            assert_eq!((desk.pasted, desk.came_back), (0, times));
+            assert_eq!(desk.told(), ["back"]);
+        }
+    }
+
+    /// Whoever goes to another window often does that to copy something.
+    #[test]
+    fn what_they_copied_in_another_window_is_not_pasted() {
+        let mut desk = Desk::mail();
+        desk.happens = vec![|desk| {
+            desk.is_left();
+            desk.board.has_picture.set(false);
+        }];
+        assert_eq!(by_the_rules(&mut desk), Outcome::Said(COPIED_ELSE.into()));
+        assert_eq!((desk.pasted, desk.came_back), (0, 1));
+    }
+
+    /// Another window is in front because they went there, and that says nothing about the picture.
+    #[test]
+    fn nobody_is_told_that_it_is_there_because_they_went_elsewhere() {
+        let mut desk = Desk::mail();
+        desk.takes = false;
+        desk.leaves_after_it = true;
+        let Outcome::Said(text) = by_the_rules(&mut desk) else {
+            panic!("it says so");
+        };
+        assert!(text.contains("no change in Mail"), "{text}");
+        assert_eq!((desk.pasted, desk.came_back), (1, 0));
     }
 
     #[test]

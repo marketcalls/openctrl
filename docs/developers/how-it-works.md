@@ -267,6 +267,11 @@ Otherwise everything is as if nobody was there: the AI hears that something came
 window, for the first look of a task, after words of the person, for `wait_for`, and after a long wait. After three times within one
 step, the AI is told and decides.
 
+**Work without an AI** has no run of the task loop. The picture of a long page and a picture that is put into an app do the same with
+`own_window.rs`, three times at most in the whole job. What begins anew goes through `local::step`, so the rules judge it again, and
+the picture still has to lie on the clipboard. A short command such as "press tab 10 times" and dictation bring no window back. They
+stop and say so.
+
 **If the person presses something in the window that openctrl works in,** `task/beside.rs` asks before every step that writes or
 pastes something or would need a yes. If they clicked or typed there since the AI last saw it, nothing is done, and the AI has to
 look first. They may have pressed the same button themselves, or have opened another chat. Before a text, the AI also hears that the

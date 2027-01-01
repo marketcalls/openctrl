@@ -49,6 +49,7 @@ One line names the step that runs now. The name in it comes from the control on 
 | `Writing {file}`, `Changing {file}`, `Reading {file}`, `Saving {file}`, `Looking into {project}`, `Looking for your projects` | Files of a project |
 | `Waiting for {window}`, `Waiting for the page in front` | It needs a moment |
 | `Waiting until you are done there` | You went to another window. It brings its own back once your hands rest. If they do not for 10 seconds, the AI decides |
+| `Taking the picture of the whole page`, `Putting the picture into the app` | It waited for your hands, and now it goes on |
 | `Waiting until you let go of the key or the button` | You hold down something that its next key or click would get mixed up with |
 | `Waiting for “{words}”`, `Waiting until “{words}” is gone`, `Waiting for an answer`, `Waiting until it is finished` | A long wait. You can go on working |
 | `Listening to what plays`, `Listening to what plays, with {service}` | It hears the app in front, because you asked for it |

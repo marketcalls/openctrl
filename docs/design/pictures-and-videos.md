@@ -101,6 +101,10 @@ color, how soft it is and how far it falls.
 | Options | Pointer, wait some seconds, what happens then | My voice, sound of the computer, camera, pointer |
 | Presets | With a name, such as "my report picture" | The same, such as "my lesson video" |
 
+The hands of the person stay free. They can move the mouse and open a menu while a picture counts down, and only "stop" ends that. If
+they click into another window while a long page scrolls, or just before a picture goes into an app, nothing is done there: openctrl
+waits until their hands rest, brings the right window back and goes on.
+
 A recording counts down three seconds. Then the sign shows the length, how loud it is, what is recorded, Pause and Stop. "Wait"
 pauses, "go on" goes on, and "stop" or Esc twice ends it. The sign is never in the video itself.
 

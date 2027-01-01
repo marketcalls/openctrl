@@ -74,7 +74,6 @@ use std::fmt;
 use std::thread;
 use std::time::{Duration, Instant};
 
-pub use back::FOR_THEIR_HANDS;
 pub use computer::{Computer, System};
 pub use done::Done;
 pub use earlier::{Earlier, End, Words};
