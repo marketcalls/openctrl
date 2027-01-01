@@ -1,6 +1,7 @@
 //! The bar: a line to type into, and in its place whatever a task has to show.
 
 mod asked;
+mod drag;
 
 use crate::engine::{Engine, Show, Suggestion};
 use crate::events::Events;
@@ -19,13 +20,14 @@ use crate::voice::{
     PLAYS_BUT_STOP, SOON_OVER, SPEAK_NOW, TAKEN, TAKEN_BUT_STOP, THE_KEYS, meter,
 };
 use asked::Asked;
+use drag::Drag;
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
     AnyElement, App, AppContext, ClipboardItem, Context, Div, Entity, EventEmitter, FocusHandle,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, ParentElement,
-    Pixels, Render, ScrollHandle, SharedString, Size, StatefulInteractiveElement, Styled, Task,
-    Window, div, point, px,
+    Pixels, Point, Render, ScrollHandle, SharedString, Size, StatefulInteractiveElement, Styled,
+    Task, Window, div, point, px,
 };
 use openctrl_core::local::without_amount;
 use openctrl_core::short::Short;
@@ -79,6 +81,8 @@ pub enum BarEvent {
     Over(Over),
     /// To where it was before that.
     MoveBack,
+    /// The person pulls it with the mouse, and has taken hold of it here: in points from its top left corner.
+    Dragged(Point<Pixels>),
     /// What is shown got higher or lower.
     Resized,
 }
@@ -106,6 +110,7 @@ pub struct Bar {
     /// Receives the scenes of the last command. A new command ends it.
     task: Option<Task<()>>,
     size: Size<Pixels>,
+    drag: Drag,
     /// Shown, but not yet reported as ready.
     getting_ready: bool,
     /// Below the empty line. Never in the way of what the person wants to do.
@@ -318,6 +323,7 @@ impl Bar {
             focus: cx.focus_handle(),
             task: None,
             size: SMALLEST,
+            drag: Drag::default(),
             getting_ready: false,
             news: None,
             listening: None,
@@ -1114,6 +1120,7 @@ impl Bar {
     /// Call it when the window is gone. Nothing that was typed stays.
     pub fn hidden(&mut self, cx: &mut Context<Self>) {
         self.put_away(cx);
+        self.drag.let_go();
         self.leaves = false;
         self.starting = false;
         self.begins_to_type = None;
@@ -1447,6 +1454,7 @@ impl Bar {
             (theme.quiet, theme.muted)
         };
         let go = pressable("go", "Do it")
+            .debug_selector(|| "Do it".into())
             .size(px(34.0))
             .flex_none()
             .flex()
@@ -1738,6 +1746,7 @@ impl Bar {
         let theme = &self.theme;
         let selected = self.selected == Some(place);
         let row = pressable(format!("suggestion {place}"), suggestion.label.clone())
+            .debug_selector(|| format!("suggestion {place}"))
             .aria_selected(selected)
             .h(px(30.0))
             .flex()
@@ -1771,12 +1780,6 @@ impl Bar {
                 .text_color(theme.muted)
                 .child(suggestion.note.clone()),
         )
-    }
-
-    fn drag(&mut self, _: &MouseDownEvent, window: &mut Window, _: &mut Context<Self>) {
-        if !window.default_prevented() {
-            window.start_window_move();
-        }
     }
 }
 
@@ -1835,6 +1838,7 @@ impl Render for Bar {
                 });
             })
             .child(content)
+            .child(drag::follow_the_mouse(cx.entity()))
     }
 }
 

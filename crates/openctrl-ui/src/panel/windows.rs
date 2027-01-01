@@ -1,5 +1,5 @@
 use super::Front;
-use crate::place::{Display, put_right};
+use crate::place::{Display, arriving, put_right};
 use gpui::{Bounds, Pixels, Point, Rgba, Window, point, px, rgb};
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use std::ffi::c_void;
@@ -8,17 +8,20 @@ use std::sync::{Mutex, PoisonError};
 use windows::UI::ViewManagement::{UIColorType, UISettings};
 use windows::Win32::Foundation::{HWND, LPARAM, POINT, RECT};
 use windows::Win32::Graphics::Gdi::{
-    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITORINFO,
+    EnumDisplayMonitors, GetMonitorInfoW, HDC, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITORINFO,
+    MonitorFromRect,
 };
-use windows::Win32::UI::HiDpi::{GetDpiForMonitor, MDT_EFFECTIVE_DPI};
-use windows::Win32::UI::Input::KeyboardAndMouse::{GetLastInputInfo, LASTINPUTINFO};
+use windows::Win32::UI::HiDpi::{GetDpiForMonitor, GetDpiForWindow, MDT_EFFECTIVE_DPI};
+use windows::Win32::UI::Input::KeyboardAndMouse::{
+    GetAsyncKeyState, GetLastInputInfo, LASTINPUTINFO, VK_LBUTTON, VK_RBUTTON,
+};
 use windows::Win32::UI::WindowsAndMessaging::{
-    GWL_EXSTYLE, GWL_STYLE, GetCursorPos, GetForegroundWindow, GetWindowLongPtrW, GetWindowRect,
-    GetWindowThreadProcessId, HWND_TOPMOST, IsIconic, IsWindowVisible, MONITORINFOF_PRIMARY,
-    SW_HIDE, SW_SHOWNOACTIVATE, SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
-    SWP_NOZORDER, SetForegroundWindow, SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos,
-    ShowWindow, WDA_EXCLUDEFROMCAPTURE, WDA_NONE, WS_EX_LAYERED, WS_EX_NOACTIVATE,
-    WS_EX_TRANSPARENT, WS_POPUP,
+    GWL_EXSTYLE, GWL_STYLE, GetCursorPos, GetForegroundWindow, GetMessagePos, GetSystemMetrics,
+    GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, HWND_TOPMOST, IsIconic,
+    IsWindowVisible, MONITORINFOF_PRIMARY, SM_SWAPBUTTON, SW_HIDE, SW_SHOWNOACTIVATE,
+    SWP_FRAMECHANGED, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetForegroundWindow,
+    SetWindowDisplayAffinity, SetWindowLongPtrW, SetWindowPos, ShowWindow, WDA_EXCLUDEFROMCAPTURE,
+    WDA_NONE, WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TRANSPARENT, WS_POPUP,
 };
 use windows::core::BOOL;
 
@@ -58,10 +61,11 @@ impl Panel {
     /// Shows the window in front of the others.
     pub fn show(&self, at: Bounds<Pixels>, keyboard: bool) {
         self.place(at);
+        // Windows may tell a hidden window only when it is shown that its display has another scale. So it is still on its way.
+        self.set_out(at);
         self.hide_from_others(super::hides_from_others()); // before it can be seen
         // SAFETY: our own window.
         let _ = unsafe { ShowWindow(self.0, SW_SHOWNOACTIVATE) };
-        // Windows may tell a hidden window only now that its display has another scale.
         put_right(at, self.bounds(), |at| self.put(at));
         if keyboard {
             self.take_keyboard();
@@ -122,12 +126,17 @@ impl Panel {
     }
 
     pub fn place(&self, at: Bounds<Pixels>) {
-        self.put(at);
+        self.set_out(at);
         put_right(at, self.bounds(), |at| self.put(at));
     }
 
+    fn set_out(&self, at: Bounds<Pixels>) {
+        // SAFETY: takes any window, also one that is gone.
+        let now = scale(unsafe { GetDpiForWindow(self.0) });
+        self.put(arriving(at, now, scale_at(at).unwrap_or(now)));
+    }
+
     fn put(&self, at: Bounds<Pixels>) {
-        let round = |side: Pixels| f32::from(side).round() as i32;
         // SAFETY: our own window. If it fails, the window stays where it was.
         let _ = unsafe {
             SetWindowPos(
@@ -206,9 +215,26 @@ fn display(monitor: HMONITOR) -> Option<(bool, Display)> {
     let display = Display {
         area: bounds(info.rcWork),
         all: bounds(info.rcMonitor),
-        scale: dpi as f32 / 96.0,
+        scale: scale(dpi),
     };
     Some((info.dwFlags & MONITORINFOF_PRIMARY != 0, display))
+}
+
+fn scale(dpi: u32) -> f32 {
+    dpi as f32 / 96.0
+}
+
+/// Of the display that most of this place is on.
+fn scale_at(place: Bounds<Pixels>) -> Option<f32> {
+    let place = RECT {
+        left: round(place.left()),
+        top: round(place.top()),
+        right: round(place.right()),
+        bottom: round(place.bottom()),
+    };
+    // SAFETY: only reads `place`.
+    let monitor = unsafe { MonitorFromRect(&place, MONITOR_DEFAULTTONEAREST) };
+    display(monitor).map(|(_, display)| display.scale)
 }
 
 pub fn pointer() -> Point<Pixels> {
@@ -216,6 +242,29 @@ pub fn pointer() -> Point<Pixels> {
     // SAFETY: writes into `pointer` only.
     let _ = unsafe { GetCursorPos(&mut pointer) };
     at(pointer.x, pointer.y)
+}
+
+/// Where the pointer was when the message came that is being worked on now. If openctrl was busy, it may have moved on since.
+pub fn pointer_then() -> Point<Pixels> {
+    // SAFETY: takes nothing and only reads what Windows noted with the message.
+    from_message(unsafe { GetMessagePos() })
+}
+
+/// Two numbers in one. On a display to the left of the first one or above it, they are below zero.
+fn from_message(both: u32) -> Point<Pixels> {
+    let side = |half: u32| i32::from(half as u16 as i16);
+    at(side(both), side(both >> 16))
+}
+
+/// Whether the person holds the main button of the mouse down right now.
+pub fn is_pressed() -> bool {
+    // SAFETY: both only read a state.
+    unsafe {
+        // Windows means the button itself here, also for a person who has swapped them.
+        let is_swapped = GetSystemMetrics(SM_SWAPBUTTON) != 0;
+        let main = if is_swapped { VK_RBUTTON } else { VK_LBUTTON };
+        GetAsyncKeyState(main.0.into()) < 0
+    }
 }
 
 /// Nothing while a window of openctrl has the keyboard, because nobody knows then which one they work in.
@@ -278,6 +327,11 @@ pub fn chosen_accent() -> Option<Rgba> {
     (!untouched.contains(&color)).then_some(color)
 }
 
+/// Windows counts in whole pixels.
+fn round(side: Pixels) -> i32 {
+    f32::from(side).round() as i32
+}
+
 fn bounds(it: RECT) -> Bounds<Pixels> {
     Bounds::from_corners(at(it.left, it.top), at(it.right, it.bottom))
 }
@@ -330,6 +384,12 @@ mod tests {
         }
         // SAFETY: it belongs to this thread.
         unsafe { DestroyWindow(window) }.unwrap();
+    }
+
+    #[test]
+    fn the_pointer_of_a_message_can_be_left_of_the_first_display_and_above_it() {
+        assert_eq!(from_message(0x0190_02bc), at(700, 400));
+        assert_eq!(from_message(0xffff_fb50), at(-1200, -1));
     }
 
     /// "Minimize this window", and then "close this window" is for the one that they see now.

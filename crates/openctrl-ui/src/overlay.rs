@@ -540,6 +540,14 @@ impl Overlay {
                 });
             }
             BarEvent::MoveBack => self.place_after(|this, _, cx| this.send_back(cx), cx),
+            BarEvent::Dragged(grip) => {
+                // Not later: if openctrl is busy, the person may have let go and moved on by then.
+                let (grip, pointer) = (*grip, panel::pointer_then());
+                self.place_after(
+                    move |this, displays, cx| this.pulled(grip, displays, pointer, cx),
+                    cx,
+                );
+            }
             BarEvent::Listen(true) => {
                 self.numbers
                     .update(cx, |numbers, _| numbers.bar_was_clicked());
@@ -684,11 +692,12 @@ impl Overlay {
                     };
                     // The system knows where the pointer is now. The window only knows where it saw it last.
                     let in_use = window.update(cx, |bar, window, _| {
-                        if bar.is_listening() || bar.is_open_soon() {
+                        if bar.is_listening() || bar.is_open_soon() || bar.is_held() {
                             return Some(true);
                         }
                         let corner = Panel::of(window)?.corner()?;
-                        Some(Bounds::new(corner, bar.size()).contains(&panel::pointer()))
+                        let (displays, pointer) = (panel::displays(), panel::pointer());
+                        Some(place::is_over(&displays, corner, bar.size(), pointer))
                     });
                     if in_use.ok().flatten().unwrap_or(false) {
                         return false;
@@ -939,6 +948,18 @@ impl Overlay {
         .detach();
     }
 
+    /// Where the system does not move the bar with the mouse, it goes there step by step.
+    fn pulled(
+        &mut self,
+        grip: Point<Pixels>,
+        displays: &[Display],
+        pointer: Point<Pixels>,
+        cx: &mut Context<Self>,
+    ) {
+        let corner = place::under_pointer(displays, pointer, grip);
+        self.was_dragged(corner, displays, cx);
+    }
+
     fn notice_drag(&mut self, panel: &Panel, cx: &mut Context<Self>) {
         if let Some(corner) = panel.corner()
             && place::is_elsewhere(corner, self.placed)
@@ -1000,7 +1021,7 @@ mod tests {
     use crate::bar::tests::FakeEngine;
     use crate::home::tests::{FakeHome, preferences};
     use crate::updates::tests::FakeUpdater;
-    use gpui::{TestAppContext, point, px, size};
+    use gpui::{Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px, size};
     use openctrl_core::settings::{Keys, Settings};
     use openctrl_core::{
         Action, Choice, It, Progress, State as StepState, Step as TaskStep, Weight, Wish,
@@ -1197,6 +1218,56 @@ mod tests {
             it.send_over(Over::Right, &displays[..1], pointer, cx);
             assert_eq!(it.corner.x, px(1920.0 - 24.0 - 433.0));
         });
+    }
+
+    #[gpui::test]
+    fn the_bar_opens_again_where_the_person_pulled_it(cx: &mut TestAppContext) {
+        let desk = Desk::new(Ok(()), cx);
+        let displays = [display(0.0), display(1920.0)];
+        let first = point(px(50.0), px(50.0));
+        let (there, grip) = (point(px(2500.0), px(700.0)), point(px(20.0), px(30.0)));
+        desk.overlay.update(cx, |it, cx| {
+            it.corner = first;
+            it.send_over(Over::Next, &displays, first, cx);
+            it.pulled(grip, &displays, there, cx);
+            assert_eq!(it.corner, there - grip);
+            let opens = place::open_at(&displays, there, it.moved);
+            assert_eq!(opens, there - grip);
+            assert_eq!(
+                place::pointer(&displays, first, cx),
+                first,
+                "not where it was sent before"
+            );
+        });
+    }
+
+    /// At the edge of a display the bar stops and the pointer goes on, so it need not be over the bar.
+    #[gpui::test]
+    fn the_bar_does_not_leave_out_of_the_hand_of_the_person(cx: &mut TestAppContext) {
+        let (left, none) = (MouseButton::Left, Modifiers::none());
+        let edge = point(px(17.0), px(24.0));
+        // Let go where nobody heard of it, the bar does not stay for ever.
+        let cases: [(fn() -> bool, State); 2] =
+            [(|| true, State::Watching), (|| false, State::Hidden)];
+        for (is_pressed, expected) in cases {
+            let desk = Desk::new(Ok(()), cx);
+            desk.submit(cx);
+            desk.show(done(), cx);
+            let window = desk.window(cx);
+            window
+                .update(cx, |bar, _, _| bar.moves_itself(is_pressed))
+                .unwrap();
+            let view = &mut VisualTestContext::from_window(window.into(), cx);
+            view.simulate_mouse_down(edge, left, none);
+            view.executor().advance_clock(Duration::from_secs(60));
+            view.run_until_parked();
+            assert_eq!(desk.state(view), expected);
+            view.simulate_mouse_up(edge, left, none);
+            view.executor().advance_clock(Duration::from_secs(2));
+            view.run_until_parked();
+            assert_eq!(desk.state(view), State::Hidden);
+            view.update(|window, _| window.remove_window());
+        }
     }
 
     #[gpui::test]

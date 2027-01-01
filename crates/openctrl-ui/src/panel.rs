@@ -5,10 +5,16 @@ mod mac;
 #[cfg(target_os = "windows")]
 mod windows;
 
+// A Mac moves the bar with the mouse by itself, so nobody asks there where the pointer was a moment ago.
 #[cfg(target_os = "macos")]
-pub use mac::{Panel, chosen_accent, displays, front, pointer, scrolls, touches};
+pub use mac::{
+    Panel, chosen_accent, displays, front, is_pressed, pointer, pointer as pointer_then, scrolls,
+    touches,
+};
 #[cfg(target_os = "windows")]
-pub use windows::{Panel, chosen_accent, displays, front, pointer, scrolls, touches};
+pub use windows::{
+    Panel, chosen_accent, displays, front, is_pressed, pointer, pointer_then, scrolls, touches,
+};
 
 use gpui::{Bounds, Pixels};
 use std::sync::atomic::{AtomicBool, Ordering};

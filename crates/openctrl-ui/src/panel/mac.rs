@@ -149,6 +149,11 @@ pub fn displays() -> Vec<Display> {
     areas.collect()
 }
 
+/// Whether the person holds the main button of the mouse down right now.
+pub fn is_pressed() -> bool {
+    NSEvent::pressedMouseButtons() & 1 == 1
+}
+
 pub fn pointer() -> Point<Pixels> {
     let pointer = NSEvent::mouseLocation();
     let first = first_display_height().unwrap_or_default();
