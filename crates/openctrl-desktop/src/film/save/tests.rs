@@ -528,3 +528,33 @@ fn how_large_and_how_fast() {
         }
     }
 }
+
+/// Something changes in all 30 pictures of a second, and each has to be made smaller and gets the camera and the pointer.
+#[test]
+#[ignore = "measures, and proves nothing"]
+fn how_fast_with_the_camera() {
+    let folder = Folder::new();
+    let sample = Sample {
+        seconds: 20,
+        size: (2_880, 1_800),
+        tracks: Tracks {
+            camera: true,
+            pointer: true,
+            ..Sample::default().tracks
+        },
+        ..Sample::default()
+    };
+    let Some(recording) = sample.record(&folder) else {
+        return;
+    };
+    let changes = cut(&recording, &[]);
+    for size in [Size::Usual, Size::Within(1_920, 1_080)] {
+        let job = Job {
+            size,
+            ..job(&recording, &changes, &folder)
+        };
+        let since = Instant::now();
+        saved(job);
+        println!("{size:?}: {:?} for 20 s", since.elapsed());
+    }
+}
