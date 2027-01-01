@@ -37,6 +37,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 use tiny_skia::Pixmap;
 
+pub(crate) use ground::as_it_may_be_seen;
 pub use letters::Letters;
 pub(crate) use marks::bubbles::{needed as bubble_around, room as room_in_a_bubble};
 

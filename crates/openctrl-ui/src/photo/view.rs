@@ -217,11 +217,7 @@ mod tests {
     };
 
     fn layout(width: f32, height: f32) -> Layout {
-        Layout {
-            width,
-            height,
-            sheet: Point::default(),
-        }
+        Layout::flat(width, height, Point::default())
     }
 
     #[test]
@@ -265,11 +261,7 @@ mod tests {
     fn what_is_below_the_mouse_stays_there_while_zooming() {
         for scale in [1.0, 1.25, 1.5, 2.0] {
             let room = Room { scale, ..DESK };
-            let layout = Layout {
-                width: 900.0,
-                height: 700.0,
-                sheet: Point { x: 30.0, y: 10.0 },
-            };
+            let layout = Layout::flat(900.0, 700.0, Point { x: 30.0, y: 10.0 });
             let mut view = View::default();
             let at = (420.0, 200.0);
             let before = view.placed(&room, &layout, 1.0);
@@ -290,11 +282,7 @@ mod tests {
     fn a_place_goes_to_the_desk_and_back() {
         for scale in [1.0, 1.25, 1.5, 2.0] {
             let room = Room { scale, ..DESK };
-            let layout = Layout {
-                width: 1500.0,
-                height: 900.0,
-                sheet: Point { x: 60.0, y: 40.0 },
-            };
+            let layout = Layout::flat(1500.0, 900.0, Point { x: 60.0, y: 40.0 });
             let placed = View::default().placed(&room, &layout, scale);
             for at in [
                 Point { x: 0.0, y: 0.0 },

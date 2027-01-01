@@ -10,8 +10,8 @@ use crate::photo::work::is_the_same;
 use futures::channel::oneshot;
 use gpui::{AppContext, Context, Window};
 use openctrl_core::editor::{
-    Amount, Area, At, Color, Crop, Effect, EffectSetting, Order, OwnStyle, Point, Ratio, Setting,
-    Shift, Tool, Use, Which,
+    Amount, Area, At, Crop, Effect, EffectSetting, Order, OwnStyle, Point, Ratio, Setting, Shift,
+    Tool, Use, Which,
 };
 use openctrl_picture::{Done, MarkId, Painter, Sheet};
 use std::sync::Arc;
@@ -363,22 +363,10 @@ impl PhotoWindow {
     /// The person clicked on the picture while a color waits for one.
     pub fn take_color(&mut self, ink: Ink, at: Point, window: &mut Window, cx: &mut Context<Self>) {
         self.ways.takes_color = None;
-        let color = self.color_at(at);
+        let color = self.work.color_at(at);
         if let Some(order) = ink.order(color) {
             self.give(order, window, cx);
         }
         cx.notify();
-    }
-
-    /// In the picture itself, so that a mark that lies there does not give its own color.
-    fn color_at(&self, at: Point) -> Option<Color> {
-        let ground = &self.work.sheet().ground;
-        let (width, height) = (ground.width() as f32, ground.height() as f32);
-        let inside = (0.0..width).contains(&at.x) && (0.0..height).contains(&at.y);
-        let pixel = inside
-            .then(|| ground.pixel(at.x as u32, at.y as u32))
-            .flatten()?;
-        let pixel = pixel.demultiply();
-        Some(Color(pixel.red(), pixel.green(), pixel.blue()))
     }
 }

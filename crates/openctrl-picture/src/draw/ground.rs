@@ -71,14 +71,8 @@ impl Effects {
 impl Ground {
     pub fn new(sheet: &Sheet, zoom: f32, letters: &Letters) -> Ground {
         let effects = Effects::of(sheet);
-        let hidden = hidden(sheet, &effects);
-        let mut safe = sheet.ground.clone();
-        if !hidden.is_empty() {
-            let all = Region::new(safe.width(), safe.height());
-            let own = HashMap::new();
-            let paper = paper(sheet, letters, &own, all);
-            cover(Arc::make_mut(&mut safe), all, &hidden, &paper);
-        }
+        let hidden = hidden(sheet, effects.moves_things());
+        let safe = covered(sheet, &hidden, letters);
         let picture = if effects.are_none() {
             scaled(&safe, zoom)
         } else {
@@ -106,7 +100,7 @@ impl Ground {
         if !same {
             return None;
         }
-        let hidden = hidden(sheet, &effects);
+        let hidden = hidden(sheet, effects.moves_things());
         let all = Region::new(self.safe.width(), self.safe.height());
         let own = HashMap::new();
         let paper = paper(sheet, letters, &own, all);
@@ -153,9 +147,24 @@ impl Ground {
     }
 }
 
-/// What must not be in the ground any more, in the order in which it lies there.
-fn hidden(sheet: &Sheet, effects: &Effects) -> Vec<Arc<Mark>> {
-    let all = effects.moves_things();
+/// The picture in its own size, where everything that a mark hides is hidden. For whoever takes colors or parts out of it.
+pub fn as_it_may_be_seen(sheet: &Sheet, letters: &Letters) -> Arc<Pixmap> {
+    covered(sheet, &hidden(sheet, true), letters)
+}
+
+fn covered(sheet: &Sheet, hidden: &[Arc<Mark>], letters: &Letters) -> Arc<Pixmap> {
+    let mut safe = sheet.ground.clone();
+    if !hidden.is_empty() {
+        let all = Region::new(safe.width(), safe.height());
+        let own = HashMap::new();
+        let paper = paper(sheet, letters, &own, all);
+        cover(Arc::make_mut(&mut safe), all, hidden, &paper);
+    }
+    safe
+}
+
+/// What must not be in the ground any more, in the order in which it lies there: what is black, or `all` that hides something.
+fn hidden(sheet: &Sheet, all: bool) -> Vec<Arc<Mark>> {
     let marks = sheet.marks.iter();
     marks
         .filter(|mark| marks::blacks_out(mark) || all && marks::covers(mark))

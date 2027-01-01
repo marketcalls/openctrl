@@ -3,7 +3,8 @@
 use crate::photo::host::{Answer, Host, KeptStyle, LastPicture};
 use crate::photo::work::Work;
 use openctrl_core::editor::{
-    Area, At, Effect, EffectSetting, Order, Point, Setting, ShadowSetting, Shift, Tool, Use, Which,
+    Area, At, Color, Effect, EffectSetting, Order, Point, Setting, ShadowSetting, Shift, Tool, Use,
+    Which,
 };
 use openctrl_picture::{
     About, Caption, Done, Frame, Grip, Hit, Kind, Mark, MarkId, Pixmap, Sheet, Style, Thing,
@@ -406,6 +407,12 @@ impl Work for FakeWork {
 
     fn chosen_part(&self) -> Vec<Vec<Point>> {
         self.part.clone()
+    }
+
+    fn color_at(&self, at: Point) -> Option<Color> {
+        let is_in = at.x >= 0.0 && at.y >= 0.0;
+        let pixel = is_in.then(|| self.sheet.ground.pixel(at.x as u32, at.y as u32))??;
+        Some(Color(pixel.red(), pixel.green(), pixel.blue()))
     }
 }
 

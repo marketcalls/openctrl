@@ -120,6 +120,21 @@ impl Slanted {
 }
 
 impl Layout {
+    /// Of a picture that lies flat, with the top left corner of the sheet at this place.
+    pub fn flat(width: f32, height: f32, sheet: Point) -> Layout {
+        let slanted = Slanted {
+            border: 0.0,
+            slant: None,
+            at: (sheet.x, sheet.y),
+        };
+        Layout {
+            width,
+            height,
+            sheet,
+            slanted,
+        }
+    }
+
     /// Where a place of the finished picture lies on the sheet. This is what the mouse needs: a place below it goes through here,
     /// and then the editor knows what is there. It may lie outside of the sheet.
     pub fn to_sheet(&self, place: Point) -> Point {

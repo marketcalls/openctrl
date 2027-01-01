@@ -5,8 +5,10 @@ use super::part::{Part, only_in, outline};
 use super::shape::{box_of, square};
 use super::target::Target;
 use super::{Editor, Stop};
-use crate::mark::{Kind, Style};
+use crate::draw::as_it_may_be_seen;
+use crate::mark::{Kind, Mark, Style};
 use crate::pixels;
+use crate::sheet::Thing;
 use openctrl_core::editor::{Area, At, Behind, Color, Form, Point, Setting, Tool};
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -53,12 +55,12 @@ impl Editor {
     ) -> Result<String, Stop> {
         let mut style = self.style_of(Tool::SameColor).clone();
         look::apply(&mut style, Tool::SameColor, settings);
-        let ground = self.now.sheet.ground.clone();
+        let ground = self.safe_ground();
         let (color, from) = match which {
             Ok(color) => (*color, None),
             Err(at) => {
                 let point = self.area_at(at, Tool::SameColor)?.center();
-                (self.color_at(point)?, Some(point))
+                (self.color_in(&ground, point)?, Some(point))
             }
         };
         let from = from.filter(|_| !style.everywhere);
@@ -74,8 +76,7 @@ impl Editor {
         Ok(self.choose_part(both.unwrap_or(part)))
     }
 
-    fn color_at(&self, point: Point) -> Result<Color, Stop> {
-        let ground = &self.now.sheet.ground;
+    fn color_in(&self, ground: &Pixmap, point: Point) -> Result<Color, Stop> {
         // The right edge belongs to the last pixel.
         let last = |place: f32, size: u32| place.min(size as f32 - 1.0);
         let point = Point {
@@ -84,6 +85,35 @@ impl Editor {
         };
         pixels::color_at(ground, point)
             .ok_or_else(|| Stop::Not("There is no color at this place.".into()))
+    }
+
+    /// The color of the picture itself there, also below a mark. Only what a mark hides stays hidden.
+    pub fn color_at(&self, point: Point) -> Option<Color> {
+        let is_in = self.picture().has(point);
+        is_in.then(|| self.color_in(&self.safe_ground(), point).ok())?
+    }
+
+    /// What can be named, without what a mark hides. This is for whoever reads the words of the picture or passes them on.
+    pub fn readable(&self) -> Vec<Thing> {
+        let sheet = &self.now.sheet;
+        let hidden: Vec<Area> = sheet.marks.iter().flat_map(|mark| hides(mark)).collect();
+        // The lines of a text lie close together, so a hair of a neighbor does not count.
+        let is_hidden = |thing: &Thing| {
+            let shared = hidden
+                .iter()
+                .filter_map(|area| area.shared_with(&thing.area));
+            shared
+                .into_iter()
+                .any(|it| it.width >= 1.0 && it.height > 0.25 * thing.area.height)
+        };
+        let things = sheet.things.iter().filter(|thing| !is_hidden(thing));
+        things.cloned().collect()
+    }
+
+    /// The picture with everything covered that is hidden. Or else a color, a part that is moved away or what flows into a hole
+    /// would show what lies below.
+    fn safe_ground(&self) -> Arc<Pixmap> {
+        as_it_may_be_seen(&self.now.sheet, &self.letters)
     }
 
     /// The chosen part as a mask.
@@ -99,39 +129,29 @@ impl Editor {
 
     pub(super) fn take_out(&mut self, behind: Behind) -> Result<String, Stop> {
         let mask = self.part_mask()?;
-        let ground = pixels::taken_out(&self.now.sheet.ground, &mask, behind);
-        self.now.sheet.ground = Arc::new(ground);
+        self.take_out_of_ground(&mask, behind);
         self.now.part = None;
         Ok("Part is taken out".into())
     }
 
-    /// The picture with everything covered that is hidden. Or else a part that is moved away would show what lies below.
-    fn ground_with_hidden_parts(&self) -> Arc<Pixmap> {
-        let sheet = &self.now.sheet;
-        let (width, height) = (sheet.ground.width(), sheet.ground.height());
-        let mut ground = sheet.ground.clone();
-        for mark in &sheet.marks {
-            let Kind::Hide(areas) = &mark.kind else {
-                continue;
-            };
-            for area in areas {
-                // Whole pixels, so that nothing shines through at its edge.
-                if let Some(mask) = Part::of(Form::Box, area.grown(1.0)).mask(width, height) {
-                    ground = Arc::new(pixels::filled(&ground, &mask, mark.style.color, 0.0));
-                }
-            }
-        }
-        ground
+    /// What flows into the hole comes from what one may see, and all around it stays as it is.
+    fn take_out_of_ground(&mut self, mask: &Mask, behind: Behind) {
+        let new = pixels::taken_out(&self.safe_ground(), mask, behind);
+        let mut ground = self.now.sheet.ground.clone();
+        let pixels = Arc::make_mut(&mut ground).pixels_mut().iter_mut();
+        let changed = pixels.zip(new.pixels()).zip(mask.data());
+        changed
+            .filter(|(_, share)| **share > 0)
+            .for_each(|((pixel, new), _)| *pixel = *new);
+        self.now.sheet.ground = ground;
     }
 
     pub(super) fn lift(&mut self, behind: Behind) -> Result<String, Stop> {
         let mask = self.part_mask()?;
-        let ground = self.ground_with_hidden_parts();
-        let Some((piece, area)) = pixels::lifted(&ground, &mask) else {
+        let Some((piece, area)) = pixels::lifted(&self.safe_ground(), &mask) else {
             return Err(Stop::Not("There is nothing in this part.".into()));
         };
-        let ground = pixels::taken_out(&self.now.sheet.ground, &mask, behind);
-        self.now.sheet.ground = Arc::new(ground);
+        self.take_out_of_ground(&mask, behind);
         let kind = Kind::Piece {
             pixels: Arc::new(piece),
             area,
@@ -174,12 +194,12 @@ impl Editor {
 
     /// From a place everything with its color, on a button the color that most of it has, and an area as a whole.
     fn to_fill(&self, target: &Target, style: &Style) -> Result<Option<Mask>, Stop> {
-        let ground = &self.now.sheet.ground;
+        let ground = &*self.safe_ground();
         let picture = self.picture();
         let mask = match target {
             Target::Point(point) => {
                 let from = (!style.everywhere).then_some(*point);
-                pixels::same_color(ground, self.color_at(*point)?, from, style.alike)
+                pixels::same_color(ground, self.color_in(ground, *point)?, from, style.alike)
             }
             Target::On(found) => {
                 let Some(color) = most_of(ground, &found.area) else {
@@ -233,20 +253,33 @@ impl Editor {
                     }
                     other => outlines.extend(other.area(&self.picture())),
                 }
-                let mut new = None;
-                for area in outlines {
-                    let part = Part::along(outline(Form::Box, &area));
-                    let from = new.as_ref().unwrap_or(&**ground);
-                    if let Some(mask) = part.mask(ground.width(), ground.height()) {
-                        new = Some(pixels::taken_out(from, &mask, style.behind));
-                    }
+                let size = (ground.width(), ground.height());
+                let masks: Vec<_> = outlines
+                    .iter()
+                    .map(|area| Part::along(outline(Form::Box, area)))
+                    .filter_map(|part| part.mask(size.0, size.1))
+                    .collect();
+                if masks.is_empty() {
+                    let words = "There is nothing to erase at this place.";
+                    return Err(Stop::Not(words.into()));
                 }
-                let nothing = || Stop::Not("There is nothing to erase at this place.".into());
-                new.ok_or_else(nothing)?
+                masks
+                    .iter()
+                    .for_each(|mask| self.take_out_of_ground(mask, style.behind));
+                continue;
             };
             self.now.sheet.ground = Arc::new(new);
         }
         Ok("Erased".into())
+    }
+}
+
+/// The places that nobody may see any more because of this mark.
+fn hides(mark: &Mark) -> Vec<Area> {
+    match &mark.kind {
+        Kind::Hide(areas) => areas.clone(),
+        Kind::Simplify { words, pictures } => [&words[..], pictures].concat(),
+        _ => Vec::new(),
     }
 }
 

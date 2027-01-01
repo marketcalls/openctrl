@@ -3,7 +3,7 @@
 
 use super::*;
 use openctrl_core::editor::{
-    Across, Behind, Crop, Effect, EffectSetting, Form, Ratio, Shift, Turn,
+    Across, Amount, Behind, Cover, Crop, Effect, EffectSetting, Form, Ratio, Shift, Turn,
 };
 
 fn thing_area(editor: &Editor, name: &str) -> Option<Area> {
@@ -438,6 +438,95 @@ fn what_is_hidden_does_not_come_out_with_a_part_that_is_moved() {
     let at = ((middle.x - area.x) as u32, (middle.y - area.y) as u32);
     let pixel = pixels.pixel(at.0, at.1).unwrap();
     assert!(pixel.red() < 100, "{pixel:?}");
+}
+
+/// A white page whose price stands in strong green, and is hidden.
+fn hidden_price(tool: Tool, cover: Cover) -> Editor {
+    let mut editor = page(1.0);
+    let mut ground = Pixmap::new(800, 600).unwrap();
+    ground.fill(tiny_skia::Color::WHITE);
+    let (left, right) = (PRICE.x as usize, PRICE.right() as usize);
+    for y in PRICE.y as usize..PRICE.bottom() as usize {
+        for pixel in &mut ground.pixels_mut()[y * 800 + left..y * 800 + right] {
+            *pixel = tiny_skia::ColorU8::from_rgba(0, 200, 0, 255).premultiply();
+        }
+    }
+    editor.now.sheet.ground = Arc::new(ground);
+    let style = vec![Setting::Cover(cover), Setting::Strength(Amount::To(100.0))];
+    let style = if tool == Tool::Hide {
+        style
+    } else {
+        Vec::new()
+    };
+    does(&mut editor, put_with(tool, named("Price 20"), style));
+    editor
+}
+
+fn is_green(color: Color) -> bool {
+    color.1 > color.0.saturating_add(40) && color.1 > color.2.saturating_add(40)
+}
+
+#[test]
+fn nobody_gets_a_color_from_below_what_is_hidden() {
+    for (tool, cover) in [
+        (Tool::Hide, Cover::BlackOut),
+        (Tool::Simplify, Cover::BlackOut),
+    ] {
+        let mut editor = hidden_price(tool, cover);
+        let color = editor.color_at(PRICE.center()).unwrap();
+        // The bars of Simplify have a light shade of what was there, and that is what everybody sees.
+        let is_seen = tool == Tool::Simplify && color != Color(0, 200, 0);
+        assert!(is_seen || !is_green(color), "{tool:?}: {color:?}");
+        // What is hidden would be seen in the line around the chosen part.
+        let green = Order::SameColor(Ok(Color(0, 200, 0)), vec![]);
+        refuses(&mut editor, green);
+    }
+}
+
+#[test]
+fn beside_the_picture_there_is_no_color() {
+    let editor = hidden_price(Tool::Hide, Cover::BlackOut);
+    assert_eq!(editor.color_at(point(799.5, 0.0)), Some(Color::WHITE));
+    for (x, y) in [
+        (-20.0, 300.0),
+        (820.0, 300.0),
+        (300.0, -1.0),
+        (300.0, 900.0),
+    ] {
+        assert_eq!(editor.color_at(point(x, y)), None, "{x}, {y}");
+    }
+}
+
+#[test]
+fn what_is_hidden_does_not_flow_into_a_hole_beside_it() {
+    let mut editor = hidden_price(Tool::Hide, Cover::BlackOut);
+    let beside = area(PRICE.right() - 4.0, PRICE.y - 4.0, 60.0, 28.0);
+    does(&mut editor, Order::Area(Form::Box, At::Area(beside)));
+    does(&mut editor, Order::TakeOut(Behind::FilledIn));
+    // Also if the mark is taken away later, because then somebody wanted to see it again, and nothing else did.
+    for x in PRICE.right() as u32 + 3..beside.right() as u32 {
+        for y in beside.y as u32..beside.bottom() as u32 {
+            let pixel = editor.sheet().ground.pixel(x, y).unwrap();
+            let color = Color(pixel.red(), pixel.green(), pixel.blue());
+            assert!(!is_green(color), "{color:?} at {x}, {y}");
+        }
+    }
+}
+
+#[test]
+fn words_that_are_hidden_are_not_given_to_anybody() {
+    let names = |editor: &Editor| -> Vec<String> {
+        let all = editor.readable().into_iter();
+        all.map(|thing| thing.name).collect()
+    };
+    let mut editor = page(1.0);
+    assert_eq!(names(&editor), ["Save", "Cancel", "Price 20"]);
+    for tool in [Tool::Hide, Tool::Simplify] {
+        does(&mut editor, put(tool, named("Price 20")));
+        assert_eq!(names(&editor), ["Save", "Cancel"], "{tool:?}");
+        does(&mut editor, Order::Undo(1));
+        assert_eq!(names(&editor).len(), 3);
+    }
 }
 
 #[test]

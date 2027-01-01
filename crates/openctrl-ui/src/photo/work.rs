@@ -1,7 +1,7 @@
 //! What the window needs of the editor. The window only gives orders and shows what came of them, so that it can be tested without
 //! a single pixel.
 
-use openctrl_core::editor::{Order, Point, Tool};
+use openctrl_core::editor::{Color, Order, Point, Tool};
 use openctrl_picture::{Done, Editor, Frame, Hit, MarkId, Sheet, Style};
 use std::sync::Arc;
 
@@ -20,6 +20,7 @@ pub trait Work {
     fn hit(&self, at: Point, reach: f32) -> Hit;
     fn frames(&self) -> Vec<Frame>;
     fn chosen_part(&self) -> Vec<Vec<Point>>;
+    fn color_at(&self, at: Point) -> Option<Color>;
 }
 
 impl Work for Editor {
@@ -77,6 +78,10 @@ impl Work for Editor {
 
     fn chosen_part(&self) -> Vec<Vec<Point>> {
         Editor::chosen_part(self)
+    }
+
+    fn color_at(&self, at: Point) -> Option<Color> {
+        Editor::color_at(self, at)
     }
 }
 
