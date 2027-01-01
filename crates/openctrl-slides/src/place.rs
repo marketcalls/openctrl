@@ -1,6 +1,7 @@
 //! Puts what stands on a slide into its places, in sizes that fit. What is too long for one slide becomes several pages.
 
 mod columns;
+mod foot;
 mod number;
 mod picture;
 mod points;
@@ -65,8 +66,8 @@ const TIGHT: f32 = 0.5;
 /// Everything that is needed to find places for texts.
 pub struct Board<'a> {
     measure: &'a Measure,
-    /// The name of the presentation at the bottom, for the usual slide and for the one with a picture.
-    names: [Words; 2],
+    /// The name of the presentation at the bottom, for the usual slide and for the one with a picture, where there is less room.
+    names: [Option<Words>; 2],
 }
 
 /// The title, the line below it, and the room that is left.
@@ -166,8 +167,7 @@ impl<'a> Board<'a> {
     pub fn new(measure: &'a Measure, name: &str) -> Board<'a> {
         let name = |layout: Layout| {
             let [area, _] = layout.foot();
-            let most = lines_high(Role::Name, name, 1.0);
-            shrunk(measure, Role::Name, name, area.width, most).within(area)
+            foot::name(measure, name, area.width).map(|words| words.within(area))
         };
         Board {
             measure,
@@ -298,11 +298,10 @@ impl<'a> Board<'a> {
         let [usual, beside_picture] = &self.names;
         let name = match layout {
             Layout::First => None,
-            Layout::Picture => Some(beside_picture),
-            _ => Some(usual),
+            Layout::Picture => beside_picture.clone(),
+            _ => usual.clone(),
         };
-        let has_name = |it: &&Words| it.paragraphs.iter().any(|name| !name.is_empty());
-        texts.extend(name.filter(has_name).cloned());
+        texts.extend(name);
         Page {
             layout,
             slide,

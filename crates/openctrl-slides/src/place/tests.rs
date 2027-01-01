@@ -386,6 +386,68 @@ fn a_long_word_stays_in_one_piece_in_a_column_and_beside_a_picture() {
     }
 }
 
+/// The name at the bottom is small already. It rather ends early than that nobody can read it.
+#[test]
+fn a_long_name_at_the_bottom_stays_readable() {
+    let slides = vec![
+        Slide::default(),
+        Slide {
+            title: "Usual".into(),
+            ..Slide::default()
+        },
+        Slide {
+            title: "Picture".into(),
+            picture: Some(Picture::Kept("one".into())),
+            ..Slide::default()
+        },
+        Slide::default(),
+    ];
+    let long =
+        "What the village found in its wells, rivers and ponds, and what the council does now";
+    let names = [
+        ("Water pollution", true),
+        (long, true),
+        (
+            "村の井戸と川と池で見つかったものと、これから村がすることについてのお知らせと会議の予定と質問への答えと",
+            true,
+        ),
+        ("W".repeat(150).leak() as &str, false),
+    ];
+    for letters in [Letters::none(), Letters::new()] {
+        let measure = Measure::new(&letters);
+        for (name, is_there) in names {
+            let presentation = Presentation {
+                name: name.into(),
+                ..of_slides(slides.clone())
+            };
+            let (pages, _) = laid_out(&presentation, &measure);
+            for page in &pages[1..3] {
+                let shown = page.texts.iter().find(|it| it.role == Role::Name);
+                assert_eq!(shown.is_some(), is_there, "{name}");
+                let Some(shown) = shown else { continue };
+                assert!(shown.step >= -look::STEPS_TO_FIT, "{name}: {}", shown.step);
+                assert!(shown.height <= shown.letters.line + 0.01, "{name}");
+                let text = &shown.paragraphs[0];
+                let Some(begin) = text.strip_suffix('…') else {
+                    assert_eq!(text, name);
+                    continue;
+                };
+                let rest = name.strip_prefix(begin).expect("its beginning");
+                let is_whole = !name.is_ascii() || rest.starts_with([' ', ',']);
+                assert!(is_whole && begin.chars().count() > 15, "{text}");
+            }
+        }
+        // The long one is cut beside a picture, where there is half of the width.
+        let presentation = Presentation {
+            name: long.into(),
+            ..of_slides(slides.clone())
+        };
+        let (pages, _) = laid_out(&presentation, &measure);
+        let name = pages[2].texts.iter().find(|it| it.role == Role::Name);
+        assert!(name.expect("it is there").paragraphs[0].ends_with('…'));
+    }
+}
+
 /// A number that is too long for its line says nothing about the text below it, which has all the room that it needs.
 #[test]
 fn a_long_number_does_not_make_its_text_too_small_to_read() {
