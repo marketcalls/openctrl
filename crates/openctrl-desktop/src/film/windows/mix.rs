@@ -1,5 +1,7 @@
 //! What becomes of the sound of the computer before it gets into the video. Only computes.
 
+use std::time::Duration;
+
 /// So loud is what comes from the middle, from behind and from the sides, if it has to come from the two in front.
 const OTHERS: f32 = std::f32::consts::FRAC_1_SQRT_2;
 /// More than that no process is away from the first one.
@@ -46,9 +48,83 @@ pub fn left_out(hidden: &[u32], before: Option<u32>, own: Option<u32>) -> Option
     stays.or(hidden.first().copied()).or(own)
 }
 
+/// From this number on Windows can leave a program out:
+/// <https://learn.microsoft.com/en-us/windows/win32/api/audioclientactivationparams/ne-audioclientactivationparams-process_loopback_mode>
+const CAN_LEAVE_OUT: u32 = 20_348;
+/// So long until Windows is asked again after it did not do that.
+const ASK_AGAIN: Duration = Duration::from_secs(10);
+
+/// Whether Windows leaves a program out of the sound if it is asked now.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum LeavesOut {
+    Yes,
+    /// This Windows is too old.
+    Never,
+    /// It did not the last time, and that says little: the computer can be busy, or somebody has just plugged something in. Until it
+    /// is asked again at this moment, everything is heard.
+    AskAt(Duration),
+}
+
+impl LeavesOut {
+    /// By the number that Windows gives itself.
+    pub fn of_build(build: u32) -> LeavesOut {
+        match build >= CAN_LEAVE_OUT {
+            true => LeavesOut::Yes,
+            false => LeavesOut::Never,
+        }
+    }
+
+    pub fn is_due(self, now: Duration) -> bool {
+        matches!(self, LeavesOut::AskAt(at) if now >= at)
+    }
+
+    /// What it did when it was asked.
+    pub fn answered(&mut self, now: Duration, worked: bool) {
+        *self = match worked {
+            true => LeavesOut::Yes,
+            false => LeavesOut::AskAt(now + ASK_AGAIN),
+        };
+    }
+
+    /// Another speaker is used from now on, so it can be different.
+    pub fn has_another_speaker(&mut self, now: Duration) {
+        if let LeavesOut::AskAt(at) = self {
+            *at = now;
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Windows was busy once. The app that the person has hidden must not be heard until the end because of that.
+    #[test]
+    fn one_failure_does_not_end_leaving_out_an_app() {
+        let seconds = Duration::from_secs;
+        let mut windows = LeavesOut::of_build(22_631);
+        assert_eq!(windows, LeavesOut::Yes);
+        windows.answered(seconds(5), false);
+        assert_ne!(windows, LeavesOut::Yes, "everything is heard meanwhile");
+        assert!(!windows.is_due(seconds(5)) && !windows.is_due(seconds(14)));
+        assert!(windows.is_due(seconds(15)));
+        windows.answered(seconds(16), false);
+        assert!(!windows.is_due(seconds(20)));
+        windows.has_another_speaker(seconds(20));
+        assert!(windows.is_due(seconds(20)));
+        windows.answered(seconds(21), true);
+        assert_eq!(windows, LeavesOut::Yes);
+        windows.has_another_speaker(seconds(22));
+        assert_eq!(windows, LeavesOut::Yes);
+    }
+
+    #[test]
+    fn windows_10_is_never_asked() {
+        let mut windows = LeavesOut::of_build(19_045);
+        windows.has_another_speaker(Duration::ZERO);
+        assert_eq!(windows, LeavesOut::Never);
+        assert!(!windows.is_due(Duration::MAX));
+    }
 
     fn near(a: &[f32], b: &[f32]) -> bool {
         a.len() == b.len() && a.iter().zip(b).all(|(a, b)| (a - b).abs() < 1e-6)

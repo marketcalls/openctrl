@@ -109,13 +109,17 @@ pub struct Packet {
     pub samples: Vec<f32>,
 }
 
-/// Plays until it is dropped. Belongs to one thread.
+/// Plays until it is dropped. Used by one thread at a time.
 pub struct Stream {
     client: IAudioClient,
     capture: IAudioCaptureClient,
     event: Event,
     form: Form,
 }
+
+// SAFETY: this part of the system is made for use from every thread that `prepare` made ready for it, and only one has it. A handle
+// for events belongs to the whole process.
+unsafe impl Send for Stream {}
 
 /// The one that Windows plays on when nobody says otherwise, and its name for programs. There may be none.
 pub fn speaker() -> Result<(IMMDevice, String)> {

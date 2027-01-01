@@ -3,13 +3,13 @@
 //!
 //! From Windows 11 on, one app can be left out, with everything that it started. That is an app that nobody may hear, if one plays,
 //! and otherwise openctrl itself. Until such an app is left out there is no sound (`unheard.rs`). If a second one plays meanwhile, and
-//! on Windows 10 in any case, it is heard, and the person is told.
+//! on Windows 10 in any case, it is heard, and the person is told. The same if Windows refuses, and then it is asked again soon.
 //!
 //! Windows counts an app that openctrl has opened to openctrl. While such an app plays, everything is recorded, also openctrl's own
 //! voice, because the sound of the app matters more.
 
 use super::between::{Bell, Running};
-use super::mix::{left_out, plays_for};
+use super::mix::{LeavesOut, left_out, plays_for};
 use super::sound::{Packet, Stream, speaker};
 use crate::film::Trouble;
 use crate::film::pieces::{Piece, Pieces};
@@ -20,10 +20,10 @@ use crate::microphone::{players, prepare};
 use crate::playing::windows::root;
 use crate::windows::apps::parents;
 use crate::windows::system::{started, value};
-use openctrl_core::film::{Source, must_be_silent};
+use openctrl_core::film::{Source, must_be_silent, time};
 use openctrl_core::screen;
 use std::sync::Arc;
-use std::sync::mpsc::{Sender, channel};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
 use std::{process, thread};
 use windows::Win32::Foundation::ERROR_NOT_FOUND;
@@ -40,9 +40,6 @@ const CHECKS: Duration = Duration::from_millis(200);
 const AGAIN: Duration = Duration::from_millis(500);
 /// After so many tries the person is told. It may still work later, such as when another app gives the speaker back.
 const TRIES: u32 = 10;
-/// From this number on Windows can leave a program out:
-/// <https://learn.microsoft.com/en-us/windows/win32/api/audioclientactivationparams/ne-audioclientactivationparams-process_loopback_mode>
-const CAN_LEAVE_OUT: u32 = 20_348;
 
 const SILENT: &str = "Windows gives openctrl no sound of the computer, so it is silent in the video until that works again";
 
@@ -56,12 +53,15 @@ pub fn open(pieces: &Pieces, rules: RulesNow) -> Result<Opened, Trouble> {
             pieces,
             bell,
             rules,
-            can_leave_out: build() >= CAN_LEAVE_OUT,
+            leaves: LeavesOut::of_build(build()),
+            trial: None,
+            ready: None,
             own_is_heard: false,
             players: Players::default(),
             left: None,
             told: Told::default(),
             held: Held::default(),
+            given: Duration::ZERO,
             failures: 0,
         };
         ear.run(&began);
@@ -93,8 +93,10 @@ struct Ear {
     pieces: Pieces,
     bell: Arc<Bell>,
     rules: RulesNow,
-    /// Not any more if it did not work.
-    can_leave_out: bool,
+    leaves: LeavesOut,
+    trial: Option<Trial>,
+    /// What a trial has brought, and whom it leaves out.
+    ready: Option<(u32, Stream)>,
     /// An app has played that openctrl has opened.
     own_is_heard: bool,
     players: Players,
@@ -102,12 +104,35 @@ struct Ear {
     left: Option<(u32, Option<u64>, screen::Running)>,
     told: Told,
     held: Held,
+    /// Up to here the recording has everything.
+    given: Duration,
     failures: u32,
+}
+
+/// Windows is asked once more to leave somebody out, on a thread of its own. It can take seconds to answer, and the speaker goes on
+/// being recorded meanwhile.
+struct Trial {
+    whom: u32,
+    answer: Receiver<Result<Stream, Error>>,
+}
+
+impl Trial {
+    fn start(whom: u32) -> Option<Trial> {
+        let (tell, answer) = channel();
+        let work = move || {
+            prepare();
+            let _ = tell.send(Stream::without(whom)); // whoever asked may have ended
+        };
+        let thread = thread::Builder::new().name("recording without one".into());
+        thread.spawn(work).ok()?;
+        Some(Trial { whom, answer })
+    }
 }
 
 /// What a look has found.
 struct Look {
-    /// Whom Windows is to leave out from now on.
+    /// Whom Windows is to leave out, and whom it can leave out at this moment.
+    wanted: Option<u32>,
     whom: Option<u32>,
     /// The first processes of all apps that play and that nobody may hear.
     hidden: Vec<u32>,
@@ -144,16 +169,38 @@ impl Ear {
     /// What is right at this moment, opened.
     fn stream(&mut self) -> Result<(Way, Stream), Error> {
         if let Some(whom) = self.look().whom {
+            if let Some((_, stream)) = self.ready.take().filter(|it| it.0 == whom) {
+                return Ok((Way::AllBut(whom), stream));
+            }
             match Stream::without(whom) {
                 Ok(stream) => return Ok((Way::AllBut(whom), stream)),
                 // It has just ended, and the next try finds another one.
                 Err(why) if started(whom).is_none() => return Err(why),
-                Err(_) => self.can_leave_out = false,
+                Err(_) => self.leaves.answered(self.pieces.clock().now(), false),
             }
             self.look(); // now the person hears that somebody is not left out
         }
         let (device, name) = speaker()?;
         Ok((Way::Speaker(name), Stream::of_speaker(&device)?))
+    }
+
+    /// Asks Windows once more if it is time for that, and hears what it says.
+    fn ask_again(&mut self, now: Duration, wanted: Option<u32>) {
+        self.ready = self.ready.take().filter(|it| Some(it.0) == wanted);
+        let Some(trial) = &self.trial else {
+            if self.leaves.is_due(now) {
+                self.trial = wanted.and_then(Trial::start);
+            }
+            return;
+        };
+        let answer = match trial.answer.try_recv() {
+            Err(TryRecvError::Empty) => return,
+            Err(TryRecvError::Disconnected) => None,
+            Ok(answer) => answer.ok(),
+        };
+        self.leaves.answered(now, answer.is_some());
+        self.ready = answer.map(|it| (trial.whom, it));
+        self.trial = None;
     }
 
     /// Who plays now and may not be heard, and whom to leave out. Tells the person about all others of them.
@@ -164,7 +211,7 @@ impl Ear {
         let firsts: Vec<u32> = hidden.iter().map(|it| it.0).collect();
         self.own_is_heard = self.own_is_heard
             || !players.is_empty() && plays_for(process::id(), &players, &parents());
-        let whom = if self.can_leave_out {
+        let wanted = if self.leaves != LeavesOut::Never {
             let still = |it: &&(u32, Option<u64>, screen::Running)| {
                 started(it.0) == it.1 && must_be_silent(&rules, &it.2)
             };
@@ -174,6 +221,7 @@ impl Ear {
         } else {
             None
         };
+        let whom = wanted.filter(|_| self.leaves == LeavesOut::Yes);
         for (first, app) in hidden {
             if whom != Some(first) {
                 let note = self.told.tell(first, &app);
@@ -183,6 +231,7 @@ impl Ear {
             }
         }
         Look {
+            wanted,
             whom,
             hidden: firsts,
         }
@@ -198,7 +247,8 @@ impl Ear {
     fn listen(&mut self, way: &Way, stream: &Stream) -> Result<(), Error> {
         let mut steady = Steady::new(stream.rate(), 2);
         let mut next_check = Instant::now() + CHECKS;
-        self.held.again_from(Duration::ZERO);
+        // One that was opened beside the last one has the same sound once more.
+        self.held.again_from(self.given);
         let went = loop {
             if self.bell.is_over() {
                 break Ok(());
@@ -215,11 +265,18 @@ impl Ear {
                     // Until this stream ends, also if it is silent again when somebody looks the next time.
                     false => self.held.refuse(),
                 }
+                self.ask_again(at, look.wanted);
                 let is_right = match (way, look.whom) {
                     (Way::AllBut(now), whom) => Some(*now) == whom,
                     (Way::Speaker(_), Some(_)) => false,
                     // While there is none for a moment, the old one says so itself.
-                    (Way::Speaker(name), None) => speaker().map_or(true, |it| it.1 == *name),
+                    (Way::Speaker(name), None) => {
+                        let is_same = speaker().map_or(true, |it| it.1 == *name);
+                        if !is_same {
+                            self.leaves.has_another_speaker(at);
+                        }
+                        is_same
+                    }
                 };
                 if !is_right {
                     break Ok(());
@@ -257,6 +314,7 @@ impl Ear {
     /// What was over at this moment.
     fn give(&mut self, at: Duration) {
         for sound in self.held.fine(at) {
+            self.given = sound.time + time(sound.samples.len() as u64 / 2);
             self.pieces.give(Piece::Computer(sound));
         }
     }
