@@ -237,6 +237,42 @@ fn deleting_and_repeating() {
     );
 }
 
+/// An AI may not do it, and the steps of yesterday are not there any more. So there has to be a sentence for it.
+#[test]
+fn what_hides_something_can_be_taken_off() {
+    let deleted = |which| vec![Order::Delete(which)];
+    let the_only = || deleted(the(Tool::Hide, Nth::Only));
+    let all = || deleted(Which::AllOf(Tool::Hide));
+    check(
+        &chosen(),
+        vec![
+            ("undo the hiding", the_only()),
+            ("uncover it", the_only()),
+            ("please unhide it again", the_only()),
+            ("stop hiding it", the_only()),
+            ("show what is hidden", the_only()),
+            ("show what was hidden again", the_only()),
+            ("take the black bar off", the_only()),
+            ("remove the black bar", the_only()),
+            ("delete the cover", the_only()),
+            (
+                "delete the last black bar",
+                deleted(the(Tool::Hide, Nth::Last)),
+            ),
+            ("uncover everything", all()),
+            ("delete all black bars", all()),
+            ("remove all covers", all()),
+        ],
+    );
+    // By a name, nobody can tell which mark it is. And without a mark, nothing is hidden.
+    for text in ["uncover the price", "show the price again"] {
+        let said = understand(text, &chosen());
+        assert!(!matches!(said, Said::Orders(_)), "{text}: {said:?}");
+    }
+    let said = understand("uncover it", &Seen::default());
+    assert!(!matches!(said, Said::Orders(_)), "{said:?}");
+}
+
 #[test]
 fn how_marks_look() {
     use Setting::*;
