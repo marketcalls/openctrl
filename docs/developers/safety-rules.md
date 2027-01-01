@@ -317,6 +317,9 @@ changes: `Question::unasked(&Told)` decides from the words of the person.
 out because they did not ask for it. The owner decided on 2027-01-01 that one switch counts for everybody. So for an agent the
 rules hold back only what they answer with `Never`. Whoever changes a rule from `Never` to `Ask` opens it for every agent.
 
+There is one exception, `Question::shows_what_is_closed`: a picture of the whole screen is left out. The file shows uncovered what
+the rules answer with `Never`, such as a password manager, and most agents can open it. A picture of one app is judged by that app.
+
 A prompt to another AI is one more way to order a message. `Judge::their_ai` in `safety/prompts.rs` finds out whether an AI answers in
 this place (`assistants` in `places.txt` and `places-windows.txt`) and whether the person named it or was there. `Act::is_a_prompt`
 then lets a plain "Send" through, unless the request holds it back.
@@ -335,11 +338,19 @@ To make that possible, every question carries `Needs`:
 More limits hold in this mode: the same payment is never made twice in a task, the same deed is not repeated while nothing has
 changed, and a conversation ends after 10 messages without the person. `Never` stays `Never`.
 
-For a coding agent they differ, because its visit can last for hours and it can be started anew (`task/paid.rs`,
+Whether two deeds are the same says `task/done.rs`. The title, the boxes that are ticked and all texts around have to be equal. Only a
+clock may have gone on, by as much as time has passed (`clock.rs`). A page that loads again and lets its clock begin anew is another
+page for it. So is one that writes each number of a clock as a text of its own, as far as it is no payment.
+
+For a coding agent they differ, because its visit can last for hours and it can be started anew (`task/done.rs`,
 `task/no_questions.rs`, `engine/agents.rs`):
 
-- The same payment is not made again for a day, by any agent. openctrl keeps that in memory, so it forgets it when it is closed.
-- The same deed is not repeated while nothing has changed, over all calls of a visit.
+- What was done goes from one visit to the next (`Done`), so it counts for every agent, also after an hour and after a new start.
+  openctrl keeps that in memory, for a day at most, and forgets it when it is closed.
+- The same payment is not made again for that day, also one that a person allowed by hand. Only words such as "pay it again" lift
+  that, and not "pay the gas bill too".
+- The same deed is not repeated while nothing has changed on the screen.
+- If an agent did not hear an answer, `Visit::was_cut_off` keeps what stood in it for the next one.
 - The limit of 10 messages does not hold, because nobody knows with whom the agent is to talk.
 - A stop of the person is remembered by the name of the agent, until they let it go on or openctrl is closed.
 - The agent gets other words than the AI of openctrl (`Hints`), because it is not the person and cannot order the step itself.

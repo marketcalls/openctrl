@@ -531,8 +531,11 @@ Rules live in `core` and judge the real control found on screen, never the model
     messengers until the user allows one.
   - The instructions for every agent say that nothing may hold a step back, and that it sends, pays, shares and deletes only what
     the user asked it for.
-  - The same step that counts is not done twice while nothing has changed. The same payment is not made again for a day, also not
-    by another agent or after a new start, because an agent that loses the thread sends the same list again. [Call]
+  - The same step that counts is not done twice while nothing has changed on the screen. The same payment is not made again for a
+    day. Both hold also for another agent and after a new start, because an agent that loses the thread begins again. A clock that
+    goes on makes no other step of it. A message that is written and sent once more does change the screen, so it goes out. [Call]
+  - Without questions, no agent gets a picture of the whole screen saved. It would show uncovered what is closed to the agent, and
+    the agent could open the file. A picture of one app goes, because the rules know which app it is. [Call]
   - A stop stays a stop, until the user lets that agent go on. openctrl remembers it by the name of the agent, because a new start
     would otherwise be a way around it. The question "Let … go on?" is the only one that is left. It can be answered aloud, since
     nobody should need a hand for it: with a plain yes, and beside other sound with the number. [Call]
@@ -598,8 +601,9 @@ Rules live in `core` and judge the real control found on screen, never the model
   the clipboard asks, unless openctrl filled it.
 - Password managers, bank and payment apps and sites, and whatever the user hides are left out of lists and screenshots.
 - A screenshot that the person asks for is a file on this computer. It shows the whole screen or the window of the one app that
-  they named, and no AI gets it. A coding agent
-  needs a yes for each one, because it could open the file.
+  they named, and openctrl gives it to no AI. A coding agent could open the file, and nothing in it is masked. If the person wants
+  questions, it needs a yes for each one. If not, it gets one of a single app that is open to it, and none of the whole screen.
+  [Decided in part, 2027-01-01: no questions. That the whole screen is left out is a call]
 - openctrl's own windows are left out of its screenshots. On Windows they are also hidden while a person shares the screen, unless
   they switch that off in Settings. Then they are missing in the person's own screenshots and recordings as well. macOS offers no
   dependable way, and Settings says so.

@@ -2,13 +2,13 @@
 
 mod computer;
 mod conversation;
+mod done;
 mod earlier;
 mod files;
 mod listen;
 mod memory;
 mod no_questions;
 mod page;
-mod paid;
 mod picture;
 mod plain;
 mod read_on;
@@ -71,9 +71,9 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 pub use computer::{Computer, System};
+pub use done::Done;
 pub use earlier::{Earlier, End, Words};
 pub use memory::Rest;
-pub use paid::Paid;
 pub(crate) use picture::{read_after_question, written_for};
 pub(crate) use replay::Replay;
 pub use step::NOT_FILLED;

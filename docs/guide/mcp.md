@@ -152,24 +152,36 @@ What stays in both cases:
 
 - everything under [What an agent can never do](#what-an-agent-can-never-do)
 - [Stop](#stopping-it), and the question whether the agent may go on after it
-- [Nothing that counts is done twice by accident](#nothing-that-counts-twice)
+- [The same button is not pressed twice by accident](#nothing-that-counts-twice), and nothing is paid twice
+- with the questions off, openctrl saves no picture of the whole screen for an agent, because it shows what is closed to it
 - [Permission questions of the agent's own](#questions-that-come-from-your-agent), which do not come from openctrl
 - questions of the agent that only you can answer, such as "Which of these two files?". With the questions off, openctrl does not
   show one that only yes or no would answer, and the agent hears that it has to decide that itself
 
 ### Nothing that counts twice
 
-An agent that loses the thread sends the same list again. So with the questions off
+An agent that loses the thread sends the same step again. So with the questions off
 
 - **the same step that sends, pays, shares or deletes** is not done a second time while nothing has changed on the screen. The agent
-  hears that openctrl has done exactly this already, and that it should look at what came of it. This counts for one start of the
-  agent.
-- **the same payment** is not made again for a day, also if the page has changed in between, and also not for another agent or after
-  the agent was started again. The agent hears that it should tell you to look at your payments.
+  hears that openctrl has done exactly this already, and that it should look at what came of it.
+- **the same payment** is not made again for a day, also if the page has changed in between. The agent hears that it should tell you
+  to look at your payments. This counts also for a payment that you allowed yourself.
 
-If it is to be done twice, tell openctrl yourself, such as "pay it again". The agent cannot do that for you. openctrl recognizes a
-step by the app, the window and the button. If an agent pays in another way the second time, such as with Return instead of a click,
-openctrl does not notice that it is the same. After a restart of openctrl, it knows nothing of earlier payments.
+Both count also for another agent, after a long pause and after the agent was started again. A clock that runs beside the button
+makes no other step of it, such as "Your tickets are held for 09:58".
+
+**What openctrl does not notice:**
+
+- **The same message a second time.** Once something has changed on the screen, the next step counts as another one. An agent that
+  writes the same text again and sends it changes the screen, so the message goes out twice.
+- **The same thing in another way.** openctrl recognizes a step by the app, the window, the button and the texts around it. If an
+  agent pays with Return the second time and not with a click, or if the page shows other texts than before, it is another step.
+- **What was before a restart of openctrl.** It writes none of this down.
+
+If an agent was cut off in the middle of a call, it first hears what ran, before openctrl does anything more for it.
+
+If something is to be paid twice, say so to openctrl yourself while the agent works, such as "pay it again". The agent cannot do
+that for you. Words about another bill, such as "pay the gas bill too", change nothing.
 
 With the questions on, the card says instead: "openctrl has done this step before in this task."
 
@@ -387,7 +399,7 @@ there is one mouse and one keyboard, so only one works at a time:
 | The window in front | As text: the names of the controls, and what is in them. [The exact form](../reference/steps.md#a-look-at-the-screen) |
 | The titles of your other windows | Without the private ones |
 | Long texts | When it asks for them, in parts |
-| Pictures of the screen | Never in 0.3.0 |
+| Pictures of the screen | Not in the answers of openctrl. But with the questions off, an agent can let openctrl save a picture of one app as a file, and then open that file with its own tools. Nothing in it is covered. openctrl saves none of the whole screen for it, and none of an app that is closed to the agent |
 | Passwords, keys, card numbers | Covered. The agent reads a word such as `HIDDEN_CARD_1_KQXTBM`. If you gave it the number in an answer to its question, openctrl fills in the real one on your computer |
 
 What it gets goes on to the AI service of your agent, by its rules and not by those of openctrl. More in [Privacy](privacy.md).
@@ -403,7 +415,7 @@ has no business with, or [hide the app](settings.md).
 | Time for one call | 52 seconds, because many agents give up after a minute. The rest comes with the next call |
 | Time for your answer | 45 seconds |
 | Controls in one look | 150 |
-| Without a call | With the questions on, you are asked again after 60 minutes whether it may use openctrl. With the questions off, nothing happens |
+| Without a call for 60 minutes | openctrl forgets what the agent saw last, so it has to look again. What was done is [not done twice](#nothing-that-counts-twice) all the same. With the questions on, you are asked again whether it may use openctrl |
 | Costs | openctrl does not know and does not limit them. What counts is the plan or the key of your agent |
 
 More of them are in [Tools](../reference/tools.md#limits). What an agent cannot do through MCP at all:

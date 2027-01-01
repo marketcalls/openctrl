@@ -85,7 +85,8 @@ A few things are allowed in these places, because they only look or lead out:
 - **The window of a Mac that restarts it after a minute:** if you say "click Cancel" yourself, openctrl does it. The same for "OK"
   under a mere message.
 - **Screenshots** that you ask for, but not of a password manager or an app that you hid. A picture of
-  the whole screen shows whatever is on it. No AI gets these pictures.
+  the whole screen shows whatever is on it. openctrl gives these pictures to no AI. For a coding agent it saves one of the whole
+  screen only after your yes, because most agents can open the file. With the questions off, it saves none.
 
 "Where commands are run" means: terminals, script editors, the Run window of Windows, consoles for developers in browsers, terminals
 inside code editors, and the address field of folder windows on Windows, because Windows starts programs from there. All of them are
@@ -359,7 +360,8 @@ server for coding agents" is off until you turn it on. This always counts for an
 - terminals are closed, and encrypted chats and mail until you allow one
 - after Stop, it may do nothing more until you let it go on: "Stopped. {name} does nothing more until you allow it". This one
   question comes also if you want none. Then you can [answer it aloud](mcp.md#after-a-stop)
-- the same step that counts is not done twice while nothing has changed, and the same payment not for a day
+- the same step that counts is not done twice while nothing has changed on the screen, and the same payment not for a day. A
+  message that the agent writes and sends once more [goes out twice](mcp.md#nothing-that-counts-twice)
 - openctrl cannot limit what the agent does with its own tools
 
 **With the questions off,** as at first, openctrl asks nothing about an agent, and nothing is left out because you did not ask for

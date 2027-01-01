@@ -135,7 +135,7 @@ The list ends after these lines, because the next steps were planned for somethi
 | `not done. The person said no. Do not try it again, also not in another way. After a second no the task ends.` | They answered a question with no |
 | `not done. Nobody answered the question of openctrl in time, and that is no yes. The person may be away. Do not try to reach it in another way. If a second question gets no yes, the task ends.` | No answer within 45 seconds |
 | `the person took the mouse or locked the computer while it ran, so it may have run in part. Look at what is there now.` | It was broken off in the middle |
-| `not done. "openctrl has done exactly this already, and has seen nothing change since." Do not send this step again. …` | With the questions off. The step sends, pays, shares or deletes something, and it is the same once more |
+| `not done. "openctrl has done exactly this already, and has seen nothing change since." Do not send this step again. …` | With the questions off. The step sends, pays, shares or deletes something, and it is the same once more, for you or for another agent. Only a clock may have gone on |
 | `not done. "openctrl has done exactly this before, and it may have been paid already." Do not try it again, also not in another way. …` | The same with a payment, for a day. Tell the person to look at their payments |
 
 After a second no, openctrl does nothing more for this agent until the person allows it again, see
@@ -784,7 +784,7 @@ Turns the sound, the brightness, what is playing, or dark mode, or saves a pictu
 | `brighter`, `darker` | One step |
 | `play or pause`, `next track`, `previous track` | What plays now |
 | `dark mode`, `light mode` | Of the whole system |
-| `save a screenshot of the whole screen` | As a file for the person. You do not see it |
+| `save a screenshot of the whole screen` | As a file for the person. You do not see it. Only if the person wants questions, and says yes |
 | `open the last screenshot` | The last one that openctrl took since it was started |
 
 ```json
@@ -797,6 +797,8 @@ Turns the sound, the brightness, what is playing, or dark mode, or saves a pictu
 
 - **If the person wants questions, the two screenshot words always ask:** `Save a picture of your whole screen?` and `Open the last
   screenshot?`
+- **If they want none, the whole screen is left out,** because the picture shows what is closed to you. Use
+  [`screenshot_app`](#screenshot_app) if one app is enough. If not, the person can say "take a screenshot" to openctrl themselves.
 - After text of others was read, `volume` and the two modes ask as well.
 - The file is called `Screenshot 2027-01-15 at 14.05.09.png`, one for each display. On a Mac it goes into the folder that the
   system uses for screenshots, otherwise to the desktop. On Windows it goes into the folder Screenshots.
@@ -807,6 +809,7 @@ Turns the sound, the brightness, what is playing, or dark mode, or saves a pictu
 | `The volume of this speaker cannot be set from here. If it is in a display, use the buttons of the display.` | Mac |
 | `The sound of this speaker cannot be switched off from here. Try “quieter”.` | Mac |
 | `This macOS does not let openctrl change how it looks.` | Mac |
+| `openctrl does not save a picture of the whole screen for a coding agent while the questions are off, because it could show what is closed to the agent.` | The questions are off |
 | `This computer plays no sound that could be changed.` | Windows |
 | `This display does not let apps change its brightness.` | Windows |
 | `Windows did not take the change of its colors.` | Windows |
@@ -830,7 +833,8 @@ Saves a picture of the front window of one app as a file for the person, without
 ```
 
 - **If the person wants questions, it always asks:** `Save a picture of “Notes”?`, with `The program that asks for it could look at
-  the file.`
+  the file.` If they want none, it is saved at once.
+- **Nothing in the picture is covered.** An app that is out of reach for you gets none.
 - Fails with `This app has no open window that I could take a picture of. Open it first.`
 
 ### wait_for

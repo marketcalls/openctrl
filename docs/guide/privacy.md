@@ -19,7 +19,7 @@ openctrl cannot recognize everything that is private. Names, mail addresses, pho
 | A task for the AI | Your words, the window in front as text, sometimes a picture of it | The AI that you chose |
 | The same with a model on your own computer | Nothing | Nobody |
 | "What does he say in this video?" | The words, as text. With Sarvam also the sound of the app | Your AI. Sarvam |
-| Your coding agent works through openctrl | The window in front as text, without pictures | That agent, and so its company |
+| Your coding agent works through openctrl | The window in front as text. Also [pictures of an app](#coding-agents-through-mcp) that it lets openctrl save and then opens itself | That agent, and so its company |
 | The look for updates, once a day | A request for a file, without anything about you | GitHub |
 | You load a speech model | A request for a file | GitHub |
 | You connect a service in the settings | Your key, and the question which models there are | That service |
@@ -251,7 +251,10 @@ If you ask what is said in a video or a clip, openctrl records the sound of the 
 The MCP server is off at first. If you switch it on, a coding agent such as Claude Code or Codex can work your apps through
 openctrl. Then
 
-- the agent sees the window in front as text, masked as above, and never a picture
+- the agent sees the window in front as text, masked as above. openctrl gives it no picture
+- but it can let openctrl save a picture of one app as a file, and it can open that file with its own tools. **Nothing is covered in
+  such a picture.** If you [want questions](mcp.md#does-openctrl-ask-you), openctrl asks you before each one. If not, it asks nobody.
+  A picture of the whole screen it then saves for no agent, and one of an app that is closed to agents it never saves
 - what it sees goes on to the company of that agent
 - openctrl has no influence on what the agent does with its own tools
 - it goes through a file (macOS) or a named pipe (Windows) on your computer, never through the network. Only your own user can open
@@ -308,7 +311,8 @@ Besides that:
 
 - **Your projects** are in the folder `openctrl-projects` in your home folder.
 - **Screenshots** that you ask for are pictures in the folder where your system puts them, such as
-  `Screenshot 2026-12-31 at 10.45.33.png`. No AI gets them.
+  `Screenshot 2026-12-31 at 10.45.33.png`. openctrl gives them to no AI. A coding agent on your computer can open them like your
+  other files, if its own settings let it.
 - **The API keys** are in the key store of the system.
 
 **Not on the disk at all:** your commands, the answers, what was on the screen, pictures for the AI and your voice. When openctrl

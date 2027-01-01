@@ -3845,6 +3845,26 @@ fn extras_that_nobody_named_are_not_bought_along() {
     assert!(happens(&close));
 }
 
+/// Of one app the rules know what it shows, and refuse what is closed to an agent. Of the whole screen nobody knows it.
+#[test]
+fn without_questions_an_agent_saves_a_picture_of_one_app_and_not_of_the_screen() {
+    use crate::action::Dial;
+    let screen = adjust(Dial::Screenshot).agent();
+    assert!(why(&screen).contains("whole screen"));
+    let asked = question(&screen).expect("a question");
+    assert!(asked.instead(&screen.told).unwrap().contains("one app"));
+    assert!(happens(&adjust(Dial::OpenScreenshot).agent()));
+    assert!(happens(&photograph("Notes", "com.example.notes").agent()));
+    let passwords = photograph("Passwords", "com.apple.Passwords").agent();
+    assert!(
+        passwords.answer().starts_with("never"),
+        "{}",
+        passwords.answer()
+    );
+    // The person themselves asked for it.
+    assert!(happens(&adjust(Dial::Screenshot).said("take a screenshot")));
+}
+
 /// Whoever forgot to tick "I accept the terms" has to press "Pay" once more, and no text shows the difference.
 #[test]
 fn a_box_or_a_choice_makes_another_step_of_it() {

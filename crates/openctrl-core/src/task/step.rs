@@ -17,7 +17,7 @@ use crate::moment::{Moment, parts_of_a_day};
 use crate::passage;
 use crate::safety::typing::{is_a_cell, is_correction, is_in_sheet, selects_much};
 use crate::safety::{
-    Boxes, Painted, Question, Told, Verdict, is_for_people, is_painted, only_shows, place_of,
+    Boxes, Deed, Painted, Question, Told, Verdict, is_for_people, is_painted, only_shows, place_of,
     recipients, words_of,
 };
 use crate::scene::{State, Step};
@@ -29,7 +29,7 @@ use crate::touch::has_copied;
 use std::borrow::Cow;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::ControlFlow;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// Longer than this, the AI should look again instead.
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
@@ -362,7 +362,7 @@ impl Run<'_, '_> {
                     if let Some(fate) = self.stays_undone(answer, &question, &target) {
                         return Ok(fate);
                     }
-                    deed = question.counts().then(|| question.deed());
+                    deed = counted(&question);
                     was_a_question = true;
                     question.person_said_yes()
                 }
@@ -403,6 +403,7 @@ impl Run<'_, '_> {
                     if !same_question(yes, &question, &target, passed) {
                         return Ok(not(Trouble::Failed(CHANGED.into())));
                     }
+                    deed = counted(&question);
                     question.person_said_yes()
                 }
             };
@@ -478,7 +479,9 @@ impl Run<'_, '_> {
             {
                 self.memory.told.has_typed(text);
             }
-            self.memory.deeds.extend(deed.filter(|_| may_have_run));
+            if let Some((deed, at)) = deed.filter(|_| may_have_run) {
+                self.memory.deeds.add(deed, at);
+            }
             match selects {
                 Some(true) if may_have_run => self.memory.told.selected_in = selected_in,
                 Some(false) if result.is_ok() => self.memory.told.selected_in = None,
@@ -1577,6 +1580,11 @@ fn filled(action: &Action, fill: impl Fn(&str) -> Option<String>) -> Option<Acti
         }
         other => other.clone(),
     })
+}
+
+/// What must not happen twice by accident, and when it was read.
+fn counted(question: &Question) -> Option<(Deed, SystemTime)> {
+    (question.counts()).then(|| (question.deed(), SystemTime::now()))
 }
 
 /// Whether the person said yes to exactly this. `passed` is the time since it was found for the question.

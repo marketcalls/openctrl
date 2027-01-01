@@ -397,7 +397,7 @@ rules](../developers/safety-rules.md).
 | Texts in the line about a step | 500 letters |
 | One message between the helper and the app | 64 MB |
 | Agents at the same time | One. The others hear that openctrl is busy |
-| Without a call for 60 minutes | With the questions on, the person is asked again whether the agent may use openctrl. With the questions off, nothing changes |
+| Without a call for 60 minutes | openctrl forgets what the last look showed, so its numbers count no more: call `see` first. What was done is [not done twice](../guide/mcp.md#nothing-that-counts-twice) all the same. With the questions on, the person is asked again whether the agent may use openctrl |
 
 There is no limit for the number of calls and none for costs, because openctrl does not know what your agent costs.
 

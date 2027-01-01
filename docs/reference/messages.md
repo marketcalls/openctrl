@@ -845,8 +845,14 @@ step once more. A coding agent is not the person, so it reads:
 
 | Text | When |
 |---|---|
-| `openctrl has done exactly this already, and has seen nothing change since.`, then ``Do not send this step again. Look with `see` at what came of it, and go on with what is still missing. If it has to be done twice, tell the person. They can say so to openctrl themselves.`` | The same step a second time |
+| `openctrl has done exactly this already, and has seen nothing change since.`, then ``Do not send this step again. Look with `see` at what came of it, and go on with what is still missing. If it has to be done twice, tell the person. They can say so to openctrl themselves.`` | The same step a second time, also by another agent |
 | `openctrl has done exactly this before, and it may have been paid already.`, then `Do not try it again, also not in another way. Tell the person to look at their payments. If it is to be paid twice, they can say so to openctrl themselves.` | The same payment, for a day, also by another agent |
+
+#### A picture of the whole screen
+
+| Text | When |
+|---|---|
+| `openctrl does not save a picture of the whole screen for a coding agent while the questions are off, because it could show what is closed to the agent.`, then ``Do not take one in another way. If a picture of one app is enough, `screenshot_app` saves it. If it has to be the whole screen, tell the person. They can say “take a screenshot” to openctrl themselves.`` | `adjust` with the whole screen, and the person wants no questions |
 
 #### Why it was not done
 

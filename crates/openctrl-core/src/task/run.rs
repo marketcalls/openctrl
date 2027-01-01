@@ -19,7 +19,9 @@ use crate::indian::language;
 use crate::learned::Expected;
 use crate::local;
 use crate::privacy::{Masked, MaskedPicture};
-use crate::safety::{Gave, Verdict, asks_for_the_system, orders_to_pay, place_of};
+use crate::safety::{
+    Gave, Verdict, asks_for_the_system, orders_to_pay, orders_to_pay_again, place_of,
+};
 use crate::scene::{self, Scene, State};
 use crate::screen::{
     Control, ControlId, Desktop, Look, Place, Running, Settled, Target, Trouble, Window, WindowId,
@@ -493,7 +495,13 @@ impl<'w, 'a> Run<'w, 'a> {
                 words: words.clone(),
                 is_answer: false,
             });
-            if orders_to_pay(wish.in_english()) {
+            // To openctrl itself, "pay the electricity bill" is an order that it carries out. Beside an agent, which may have paid
+            // another bill, it is only a word about it.
+            let pays = match memory.told.words {
+                Some(_) => orders_to_pay(wish.in_english()),
+                None => orders_to_pay_again(wish.in_english()),
+            };
+            if pays {
                 memory.deeds.clear();
                 memory.paid.clear();
             }
@@ -536,7 +544,7 @@ impl<'w, 'a> Run<'w, 'a> {
         }
         if !memory.notes.is_empty() {
             text += &format!("What happened:\n- {}\n\n", memory.notes.join("\n- "));
-            memory.notes.clear();
+            memory.report = std::mem::take(&mut memory.notes);
         }
         text += &described;
         if let Some(about) = about_picture {

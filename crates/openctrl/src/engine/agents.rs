@@ -11,7 +11,7 @@ use openctrl_core::ai::Step;
 use openctrl_core::safety::{ForAgent, Rules};
 use openctrl_core::screen::{Running, Signal, Trouble};
 use openctrl_core::steps::read_step;
-use openctrl_core::task::{Hands, Heard, Limit, Paid, Visit};
+use openctrl_core::task::{Done, Hands, Heard, Limit, Visit};
 use openctrl_core::touch::Typed;
 use openctrl_desktop::link::{Line, Listener};
 use openctrl_ui::Show;
@@ -57,7 +57,7 @@ pub struct Agents {
     /// process, and would otherwise simply begin anew.
     stopped: Mutex<HashSet<String>>,
     /// By all of them together, for the same reason.
-    paid: Mutex<Paid>,
+    done: Mutex<Done>,
     last: LastAgent,
     show: Box<dyn Fn() + Send + Sync>,
     longest: Duration,
@@ -118,7 +118,7 @@ impl Agents {
             visits,
             guests: Mutex::default(),
             stopped: Mutex::default(),
-            paid: Mutex::default(),
+            done: Mutex::default(),
             last,
             show,
             longest: LONGEST,
@@ -140,10 +140,20 @@ impl Agents {
                     return;
                 }
                 let reply = agents.answer(&call, &line);
-                if let Ok(reply) = serde_json::to_string(&reply) {
-                    let _ = line.send(&reply);
+                let is_sent = serde_json::to_string(&reply).is_ok_and(|it| line.send(&it).is_ok());
+                if !is_sent {
+                    agents.was_not_heard(&line);
                 }
             });
+        }
+    }
+
+    /// The agent left after the last look at the line, so it does not know what was done.
+    fn was_not_heard(&self, line: &Line) {
+        let process = line.process();
+        let guest = process.and_then(|process| lock(&self.guests).get(&process).cloned());
+        if let Some(guest) = guest {
+            lock(&guest).visit.was_cut_off();
         }
     }
 
@@ -181,7 +191,7 @@ impl Agents {
         let (number, mut face) = self.begin(&signal, &mut guest)?;
         face.asks(asks);
         guest.last = Instant::now();
-        guest.visit.paid(lock(&self.paid).clone());
+        guest.visit.goes_on_after(lock(&self.done).clone());
         guest.visit.limit = Some(Limit {
             end: Instant::now() + self.longest,
             question: PATIENCE,
@@ -190,7 +200,7 @@ impl Agents {
         let (result, gave_up) = until_it_gives_up(line, &signal, || {
             self.work(&mut guest, work, app, &mut face, &signal)
         });
-        *lock(&self.paid) = guest.visit.was_paid();
+        *lock(&self.done) = guest.visit.done();
         if guest.may.works() {
             self.last.is(&guest.name);
         }
@@ -1270,6 +1280,22 @@ mod tests {
         assert!(matches!(desk.next(), Scene::Done { .. }));
         desk.presses_once();
         assert_eq!(desk.pressed(), 2);
+    }
+
+    /// It can leave after openctrl has looked for the last time whether it is still there.
+    #[test]
+    fn an_answer_that_did_not_reach_the_agent_is_given_again() {
+        let mut desk = Desk::without_questions();
+        desk.does(see());
+        desk.does(steps([press()]));
+        let line = Line::call(&desk.place).unwrap();
+        desk.agents.was_not_heard(&line);
+        let reply = desk.call(steps([press()])).join().unwrap();
+        assert!(reply.failed);
+        for says in ["\"Pressing New note\": done", "cut off"] {
+            assert!(reply.text.contains(says), "{says}: {}", reply.text);
+        }
+        assert_eq!(desk.pressed(), 1);
     }
 
     #[test]

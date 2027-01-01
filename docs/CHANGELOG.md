@@ -12,8 +12,12 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   ask about an agent that uses it over MCP either: not whether it may begin, not before it sends, pays or deletes, and not after an
   hour's pause. Before, agents were asked about in any case. **Know what it means:** openctrl cannot know what you asked your agent
   for, so what the agent sends is done. Banks, password managers, terminals and everything else that openctrl never touches stay
-  closed. The same step that counts is not done twice by accident, and the same payment not for a day. Whoever wants to be asked
-  switches the questions on. [More](guide/mcp.md#does-openctrl-ask-you)
+  closed. The same button is not pressed twice while nothing has changed on the screen, and the same payment is not made again for a
+  day. Without questions, openctrl saves no picture of the whole screen for an agent, because it shows what is closed to it.
+  Whoever wants to be asked switches the questions on. [More](guide/mcp.md#does-openctrl-ask-you)
+- **A clock on the page is no reason to do something twice.** Beside "Your tickets are held for 09:58", openctrl took the same button
+  for another one each second. Now it counts as the same, for you and for agents.
+- **A coding agent that gave up hears what ran,** also if it left while openctrl was reading the screen for the answer.
 - **The guide tells the two kinds of questions apart:** those of openctrl, and those with which your agent asks whether it may use a
   tool. openctrl cannot switch off the second kind. [How to do that](guide/mcp.md#questions-that-come-from-your-agent)
 - **Let an agent go on by voice.** After you stopped an agent, openctrl asks whether it may go on, also without questions. You can now

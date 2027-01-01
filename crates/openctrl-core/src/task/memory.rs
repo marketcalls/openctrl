@@ -2,10 +2,10 @@
 
 use super::ForGood;
 use super::conversation::Partner;
+use super::done::Deeds;
 use super::earlier::{Earlier, remembered};
 use super::files::Files;
 use super::page::Seen;
-use super::paid::Paid;
 use super::read_on::LongText;
 use super::rounds::Rounds;
 use super::same::is_same_title;
@@ -16,7 +16,7 @@ use crate::ai::{Thought, Turn, Usage};
 use crate::learned::Record;
 use crate::privacy::{Mark, Masked, MaskedPicture, Masker};
 use crate::safety::typing::is_a_cell;
-use crate::safety::{Deed, Painted, Told, place_of};
+use crate::safety::{Painted, Told, place_of};
 use crate::scene::{Progress, State};
 use crate::screen::{Control, ControlId, InFront, Look, Place, Role, Target, Window, WindowId};
 use std::collections::HashSet;
@@ -35,6 +35,8 @@ pub struct Rest {
     pub(super) briefs: Vec<(usize, Masked)>,
     /// What came of the last steps, for the next request.
     pub(super) notes: Vec<String>,
+    /// Those of the last answer to a coding agent, in case it was not there any more to hear them.
+    pub(super) report: Vec<String>,
     /// Answers for the person that were not shown yet.
     pub(super) said: Vec<String>,
     pub(super) progress: Progress,
@@ -48,11 +50,11 @@ pub struct Rest {
     pub(super) for_good: Vec<ForGood>,
     /// What stood in the fields that this task changed.
     pub(super) was: Vec<Was>,
-    /// What was done without a question since something last changed on the screen. What pays something stays, because a page that
-    /// comes back does not say that nothing was paid.
-    pub(super) deeds: Vec<Deed>,
+    /// What was done since something last changed on the screen. What pays something stays, because a page that comes back does not
+    /// say that nothing was paid.
+    pub(super) deeds: Deeds,
     /// Those of them that were done before the screen changed.
-    pub(super) paid: Paid,
+    pub(super) paid: Deeds,
     pub(super) refused_once: bool,
     /// Steps that failed and have not worked since.
     pub(super) failed: Vec<Key>,
@@ -273,6 +275,7 @@ impl Rest {
             talk: Vec::new(),
             briefs: Vec::new(),
             notes: Vec::new(),
+            report: Vec::new(),
             said: Vec::new(),
             usage: Usage::default(),
             turns: 0,
@@ -280,8 +283,8 @@ impl Rest {
             ran: Vec::new(),
             for_good: Vec::new(),
             was: Vec::new(),
-            deeds: Vec::new(),
-            paid: Paid::default(),
+            deeds: Deeds::default(),
+            paid: Deeds::default(),
             refused_once: false,
             failed: Vec::new(),
             unsure: Vec::new(),
@@ -415,7 +418,7 @@ impl Rest {
 
     /// The next time, the same step is another one. Only a payment stays what it was.
     pub(super) fn is_another_screen(&mut self) {
-        self.paid.add(std::mem::take(&mut self.deeds));
+        self.paid.add_payments(std::mem::take(&mut self.deeds));
     }
 
     /// Leaves out the old screens and the long texts, for a model that cannot read so much. What the person said, what the AI did

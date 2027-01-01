@@ -106,7 +106,7 @@ impl Run<'_, '_> {
         let was_paid = self.memory.paid.has(&deed);
         let [for_the_person, known, what_now] = match was_paid {
             true => hints.paid,
-            false if self.memory.deeds.contains(&deed) => hints.twice,
+            false if self.memory.deeds.has(&deed) => hints.twice,
             false => return None,
         };
         if was_paid {

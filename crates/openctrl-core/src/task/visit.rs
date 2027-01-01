@@ -1,10 +1,10 @@
 //! Work for a coding agent. It thinks for itself and comes in single calls, so there is no AI here, and nobody knows the words of
 //! the person. Everything else is the same as in a task: the same steps, rules and questions.
 
+use super::done::Done;
 use super::memory::Rest;
 use super::no_questions::FOR_AN_AGENT;
 use super::page::Seen;
-use super::paid::Paid;
 use super::run::Run;
 use super::{Budget, Computer, Outcome, Person, Worker, words};
 use crate::action::Action;
@@ -56,18 +56,30 @@ impl Visit {
     /// The agent gave up on the last call, so nobody has heard the answer.
     pub fn was_cut_off(&mut self) {
         self.is_cut_off |= self.ran;
+        let after = std::mem::replace(&mut self.rest.notes, std::mem::take(&mut self.rest.report));
+        self.rest.notes.extend(after);
     }
 
-    /// What may have been paid for an agent before this call, perhaps by another visit of the same one.
-    pub fn paid(&mut self, paid: Paid) {
-        self.rest.paid = paid.still_counting();
+    /// What agents have done before this call, perhaps in another visit.
+    pub fn goes_on_after(&mut self, done: Done) {
+        let Done {
+            deeds,
+            paid,
+            newest,
+        } = done.still_counting();
+        self.rest.paid = paid;
+        self.rest.paid.add_payments(deeds.clone());
+        self.rest.deeds = deeds;
+        self.rest.newest = newest;
     }
 
     /// The same after the call. Less than before it if the person has ordered a payment once more meanwhile.
-    pub fn was_paid(&self) -> Paid {
-        let mut paid = self.rest.paid.clone();
-        paid.add(self.rest.deeds.iter().cloned());
-        paid
+    pub fn done(&self) -> Done {
+        Done {
+            deeds: self.rest.deeds.clone(),
+            paid: self.rest.paid.clone(),
+            newest: self.rest.newest.clone(),
+        }
     }
 
     /// The person let it go on after they had stopped it.
@@ -113,16 +125,16 @@ impl Hands<'_> {
     /// looks. Blocks, so never on the UI thread.
     pub fn work(&mut self, visit: &mut Visit, steps: Vec<Step>) -> Heard {
         let is_cut_off = std::mem::take(&mut visit.is_cut_off);
-        if is_cut_off && !steps.is_empty() {
+        let only_tells = is_cut_off && !steps.is_empty();
+        if only_tells {
             // Whoever does not know what ran often sends the same again.
             visit.rest.notes.push(CUT_OFF.into());
-            let heard = self.run(visit, |run| run.carry_out_all(vec![]));
-            return Heard {
-                failed: true,
-                ..heard
-            };
         }
-        self.run(visit, |run| run.carry_out_all(steps))
+        let steps = if only_tells { vec![] } else { steps };
+        let mut heard = self.run(visit, |run| run.carry_out_all(steps));
+        heard.failed |= only_tells;
+        visit.ran |= is_cut_off; // perhaps nobody hears this answer either
+        heard
     }
 
     /// Lets the agent ask the person something. The answer never counts as a yes to anything.
@@ -150,6 +162,7 @@ impl Hands<'_> {
         // The agent decides for itself how often it tries something.
         visit.rest.failed.clear();
         visit.rest.progress.steps.clear();
+        visit.rest.report.clear(); // the last answer was heard
         let rest = std::mem::replace(&mut visit.rest, Rest::new(Told::default()));
         let mut run = Run::new(&mut worker, rest);
         run.shown = std::mem::take(&mut visit.shown);
@@ -292,6 +305,7 @@ impl Ai for Nobody {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::action::Dial;
     use crate::address::Address;
     use crate::safety::{ForAgent, Rules};
     use crate::scene::Scene;
@@ -926,25 +940,224 @@ mod tests {
         let mut first = unasked(shop());
         assert!(pays(&mut first));
         let mut next = unasked(shop());
-        next.visit.paid(first.visit.was_paid());
+        next.visit.goes_on_after(first.visit.done());
         assert!(!pays(&mut next));
         assert!(next.screen.contains("may have been paid already"));
         // After a day, the same bill is the next one.
         let mut later = unasked(shop());
         let long_ago = SystemTime::now() - Duration::from_secs(25 * 60 * 60);
-        later.visit.paid(first.visit.was_paid().since(long_ago));
+        later
+            .visit
+            .goes_on_after(first.visit.done().since(long_ago));
         assert!(pays(&mut later));
     }
 
     /// The person can also say it to openctrl while the agent is at work.
     #[test]
     fn whoever_orders_a_payment_themselves_gets_it_again() {
+        for words in ["pay it again", "order it again", "pay the bill once more"] {
+            let mut agent = unasked(shop());
+            assert!(pays(&mut agent));
+            agent.stage.person.adds = [vec![words.into()]].into();
+            agent.asks(vec![]);
+            assert!(pays(&mut agent), "{words}");
+        }
+    }
+
+    /// What one agent paid counts for all of them and for a day, so another bill must not wipe it out.
+    #[test]
+    fn words_about_another_payment_do_not_pay_the_last_one_again() {
+        for words in [
+            "pay the gas bill too",
+            "book the hotel too",
+            "don't pay it again",
+        ] {
+            let mut agent = unasked(shop());
+            assert!(pays(&mut agent));
+            agent.stage.person.adds = [vec![words.into()]].into();
+            agent.asks(vec![]);
+            assert!(!pays(&mut agent), "{words}");
+        }
+    }
+
+    /// Shops and ticket offices let a clock run beside the button. It would make another step of the same one every second.
+    #[test]
+    fn a_clock_that_goes_on_makes_no_other_step_of_it() {
+        for (then, now) in [
+            (
+                &["Your tickets are held for 09:59"][..],
+                &["Your tickets are held for 09:58"][..],
+            ),
+            (&["09:59"], &["09:58"]),
+            (&["Friday 10:04"], &["Friday 10:05"]),
+            (&["Kept for 10:00"], &["Kept for 9:59"]),
+        ] {
+            for name in ["Pay now", "Send", "Delete"] {
+                let mut things: Vec<_> = then.iter().map(|it| text(it)).collect();
+                things.extend([text("Total $20.00"), button(name, Effect::Nothing)]);
+                let mut agent = unasked(vec![dialog(2, "Shop", "Bill", things)]);
+                assert!(!agent.asks(vec![agent.press(name)]).failed);
+                for (at, now) in now.iter().enumerate() {
+                    let mut world = agent.stage.world.borrow_mut();
+                    world.front_mut().things[at].control.name = (*now).into();
+                }
+                let heard = agent.asks(vec![agent.press(name)]);
+                assert!(heard.failed, "{name}, {now:?}: {}", agent.screen);
+                assert_eq!(agent.stage.inputs().len(), 1, "{name}, {now:?}");
+            }
+        }
+    }
+
+    /// Many pages write each number of a countdown as a text of its own. Then the screen is another one each second, and only a
+    /// payment stays what it was.
+    #[test]
+    fn a_clock_in_pieces_makes_no_other_payment_of_it() {
+        let things = [text("09"), text(":"), text("59"), text("Total $20.00")];
+        let things = things
+            .into_iter()
+            .chain([button("Pay now", Effect::Nothing)]);
+        let mut agent = unasked(vec![dialog(2, "Shop", "Bill", things.collect())]);
+        assert!(pays(&mut agent));
+        agent.stage.world.borrow_mut().thing("59").control.name = "58".into();
+        assert!(!pays(&mut agent));
+    }
+
+    /// A long page is cut in the question, and a clock that became shorter moves the cut.
+    #[test]
+    fn a_clock_on_a_long_page_makes_no_other_payment_of_it() {
+        let page = |clock: &str, last: &str| {
+            let mut things = vec![text(clock)];
+            things.extend((0..80).map(|at| text(&format!("Row {at} of the terms"))));
+            things.extend([text(last), button("Pay now", Effect::Nothing)]);
+            vec![dialog(2, "Shop", "Bill", things)]
+        };
+        for (now, last, is_the_same) in [
+            ("Kept for 9:59", "Total $20.00", true),
+            ("Kept for 9:59", "Total $30.00", false),
+        ] {
+            let mut first = unasked(page("Kept for 10:00", "Total $20.00"));
+            assert!(pays(&mut first));
+            let mut next = unasked(page(now, last));
+            next.visit.goes_on_after(first.visit.done());
+            assert_eq!(!pays(&mut next), is_the_same, "{last}");
+        }
+    }
+
+    /// Also once it is started again. Only the clock says that it is later.
+    #[test]
+    fn a_clock_does_not_hide_from_the_next_agent_what_was_paid() {
+        let held = |clock: &str| {
+            let mut panes = shop();
+            panes[0].things.push(text(&format!("Held for {clock}")));
+            panes
+        };
+        let mut first = unasked(held("09:59"));
+        assert!(pays(&mut first));
+        let mut next = unasked(held("09:58"));
+        next.visit.goes_on_after(first.visit.done());
+        assert!(!pays(&mut next));
+        assert!(next.screen.contains("may have been paid already"));
+    }
+
+    /// What they switched off afterwards were the questions, and not the memory.
+    #[test]
+    fn what_the_person_allowed_by_hand_is_not_paid_again_without_a_question() {
         let mut agent = unasked(shop());
+        agent.stage.person.wants_no_questions = false;
+        agent.stage.person.yes = [true].into();
         assert!(pays(&mut agent));
-        agent.stage.person.adds = [vec!["pay it again".into()]].into();
-        agent.asks(vec![]);
-        assert!(agent.visit.was_paid().is_empty());
-        assert!(pays(&mut agent));
+        assert_eq!(agent.stage.person.questions, ["Pay now?"]);
+        agent.stage.person.wants_no_questions = true;
+        assert!(!pays(&mut agent));
+        assert_eq!(agent.stage.person.questions.len(), 1);
+    }
+
+    /// It shows what is closed to the agent, such as a password manager beside the window in front, and nothing in it is covered.
+    /// Most agents can open the file.
+    #[test]
+    fn without_questions_no_agent_gets_a_picture_of_the_whole_screen() {
+        let whole = || vec![Action::Adjust(Dial::Screenshot)];
+        let mut agent = unasked(page());
+        let heard = agent.asks(whole());
+        assert!(heard.failed && !heard.over);
+        assert_eq!(agent.stage.inputs(), [""; 0]);
+        for says in ["whole screen", "one app"] {
+            assert!(agent.screen.contains(says), "{says}: {}", agent.screen);
+        }
+        fits_an_agent(&agent.screen);
+        // Whoever wants to be asked decides it each time.
+        agent.stage.person.wants_no_questions = false;
+        agent.stage.person.yes = [true].into();
+        assert!(!agent.asks(whole()).failed);
+        assert_eq!(agent.stage.person.questions.len(), 1);
+    }
+
+    /// It can leave while openctrl reads the screen for the answer. Then nobody has heard what stood in it.
+    #[test]
+    fn an_answer_that_nobody_heard_is_given_again() {
+        let mut agent = unasked(vec![chat()]);
+        let list = |agent: &Agent| {
+            let write = Action::SetValue(agent.number("Message"), "hi".into());
+            vec![write, agent.press("Send")]
+        };
+        let plan = list(&agent);
+        assert!(!agent.asks(plan).failed);
+        for _ in 0..2 {
+            agent.visit.was_cut_off();
+            assert!(!agent.asks(vec![]).failed);
+            assert!(
+                agent.screen.contains("\"Pressing Send\": done"),
+                "{}",
+                agent.screen
+            );
+        }
+        // It heard that, so it is not told once more.
+        assert!(!agent.asks(vec![]).failed);
+        assert!(!agent.screen.contains("Pressing Send"), "{}", agent.screen);
+
+        // One that does not look first hears it as well, and sends nothing twice.
+        let plan = list(&agent);
+        assert!(!agent.asks(plan).failed);
+        agent.visit.was_cut_off();
+        let plan = list(&agent);
+        assert!(agent.asks(plan).failed);
+        for says in ["\"Pressing Send\": done", "cut off"] {
+            assert!(agent.screen.contains(says), "{says}: {}", agent.screen);
+        }
+        assert_eq!(agent.stage.sent(), ["hi", "hi"]);
+
+        // A look that nobody heard of has changed nothing.
+        let mut agent = Agent::new(page());
+        agent.visit.was_cut_off();
+        assert!(!agent.asks(vec![agent.press("Light")]).failed);
+        assert!(!agent.screen.contains("cut off"), "{}", agent.screen);
+    }
+
+    /// Its helper is another program then, and it knows nothing of the step before.
+    #[test]
+    fn an_agent_that_was_started_anew_does_not_do_the_same_again() {
+        let things = || {
+            vec![
+                button("Send", Effect::Nothing),
+                button("Light", Effect::Switch),
+            ]
+        };
+        let mut agent = unasked(vec![pane(2, "Notes", "First", things())]);
+        let starts_anew = |agent: &mut Agent| {
+            let done = agent.visit.done();
+            agent.visit = Visit::new("Agent");
+            agent.visit.goes_on_after(done);
+            assert!(!agent.asks(vec![]).failed);
+        };
+        assert!(!agent.asks(vec![agent.press("Send")]).failed);
+        starts_anew(&mut agent);
+        assert!(agent.asks(vec![agent.press("Send")]).failed);
+        assert!(agent.screen.contains("has done exactly this already"));
+        // With something else in between it is another step, as for the first one.
+        assert!(!agent.asks(vec![agent.press("Light")]).failed);
+        starts_anew(&mut agent);
+        assert!(!agent.asks(vec![agent.press("Send")]).failed);
+        assert_eq!(agent.stage.inputs().len(), 3);
     }
 
     #[test]
