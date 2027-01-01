@@ -336,7 +336,8 @@ impl FilmWindow {
         self.scope(tracks)
     }
 
-    /// A wheel goes closer and back around the mouse. Two fingers go along the timeline, and with Command or Control they go closer.
+    /// A wheel goes closer and back around the mouse. One that tilts goes along the timeline, as two fingers do, and with Command or Control
+    /// those go closer.
     pub(super) fn timeline_scrolled(
         &mut self,
         event: &ScrollEvent,
@@ -348,7 +349,9 @@ impl FilmWindow {
         let x = f32::from(event.position.x) - tracks.left;
         let keys = &event.modifiers;
         self.timeline.close = match event.delta {
-            ScrollDelta::Lines(lines) if keys.shift => scope.moved(-(lines.x + lines.y) * 40.0),
+            ScrollDelta::Lines(lines) if keys.shift || lines.x.abs() > lines.y.abs() => {
+                scope.moved(-(lines.x + lines.y) * 40.0)
+            }
             ScrollDelta::Lines(lines) => scope.closer(BY_LINE.powf(lines.y), x),
             ScrollDelta::Pixels(by) if main_key(keys) => {
                 scope.closer(BY_POINT.powf(f32::from(by.y)), x)

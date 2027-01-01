@@ -195,6 +195,31 @@ fn why_it_does_not_go_on_is_said_once(cx: &mut TestAppContext) {
     assert_eq!(*desk.host.told.borrow(), ["The video cannot be read."]);
 }
 
+/// Windows gives what two fingers do to the side in the same way as a wheel that tilts, and never as pixels.
+#[gpui::test]
+fn a_wheel_that_tilts_goes_along_the_timeline(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    desk.goes_to(20, cx);
+    desk.keys("secondary-+ secondary-+", cx);
+    let at = desk.at(20_000, cx);
+    let wide = |cx: &mut TestAppContext| desk.at(21_000, cx).x - desk.at(20_000, cx).x;
+    let before = wide(cx);
+    for (x, goes_left) in [(-1.0, true), (1.0, false), (1.0, false)] {
+        let was = desk.at(20_000, cx).x;
+        let mut view = desk.view(cx);
+        view.simulate_event(gpui::ScrollEvent {
+            position: at,
+            delta: gpui::ScrollDelta::Lines(point(x, 0.0)),
+            ..Default::default()
+        });
+        view.run_until_parked();
+        let now = desk.at(20_000, cx).x;
+        assert_eq!((now < was, now > was), (goes_left, !goes_left), "{x}");
+        let now = f32::from(wide(cx) - before);
+        assert!(now.abs() < 0.01, "it only moves");
+    }
+}
+
 /// Of an hour one sees only a part when one goes closer, and it stays where the mouse is.
 #[gpui::test]
 fn one_can_go_closer_and_back(cx: &mut TestAppContext) {
