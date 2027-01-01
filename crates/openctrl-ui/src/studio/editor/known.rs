@@ -4,12 +4,12 @@
 use super::Studio;
 use crate::day;
 use crate::photo::{Fonts, KeptStyle, LastPicture, OwnPicture};
-use crate::studio::{Card, Pictures};
+use crate::studio::{Card, NEWER_STYLES, Pictures};
 use futures::FutureExt;
 use futures::future::Shared;
 use gpui::{Context, Task};
 use openctrl_core::album::{Id, Kind, Search, Time};
-use openctrl_picture::{Pixmap, read_styles};
+use openctrl_picture::{NotRead, Pixmap, read_styles};
 use std::collections::HashMap;
 use std::sync::Arc;
 
@@ -56,7 +56,11 @@ impl Own {
     pub fn read(pictures: &dyn Pictures) -> Own {
         let styles = pictures.own_styles().and_then(|text| match text.trim() {
             "" => Ok(Vec::new()),
-            _ => read_styles(&text),
+            _ => match read_styles(&text) {
+                Err(NotRead::Newer) => Err(NEWER_STYLES.into()),
+                // `Pictures::keep_own_styles` puts them aside, so there is room for new ones.
+                styles => Ok(styles.unwrap_or_default()),
+            },
         });
         let names = pictures.own_pictures().into_iter();
         let own = names.filter_map(|name| {
@@ -195,11 +199,12 @@ impl Studio {
         let pictures = self.pictures.clone();
         let kept = self.in_turn(async move { pictures.keep_own_styles(&text) }, cx);
         cx.spawn(async move |this, cx| {
-            if let Ok(Err(why)) = kept.await {
-                let _ = this.update(cx, |this, cx| {
-                    this.regrets("I could not keep your styles", why, cx);
-                });
-            }
+            let Ok(kept) = kept.await else { return };
+            let _ = this.update(cx, |this, cx| match kept {
+                Ok(Some(told)) => this.says(told),
+                Ok(None) => {}
+                Err(why) => this.regrets("I could not keep your styles", why, cx),
+            });
         })
         .detach();
     }

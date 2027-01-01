@@ -56,6 +56,8 @@ pub use photo::{
 };
 #[cfg(feature = "test-support")]
 pub use stage::Stage;
-pub use studio::{Back, Card, Counts, Deletion, Finished, Left, Pictures, SaveAs, Told};
+pub use studio::{
+    Back, Card, Counts, Deletion, Finished, Left, NEWER_STYLES, Pictures, SaveAs, Told,
+};
 pub use updates::{Job, NewVersion, Updater};
 pub use voice::{Aim, Aside, Ears, Listening, Moment, Open};

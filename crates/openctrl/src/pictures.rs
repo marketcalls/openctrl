@@ -465,7 +465,7 @@ impl Pictures for Store {
         self.own.styles()
     }
 
-    fn keep_own_styles(&self, text: &str) -> Result<(), String> {
+    fn keep_own_styles(&self, text: &str) -> Result<Option<String>, String> {
         self.own.keep_styles(text)
     }
 

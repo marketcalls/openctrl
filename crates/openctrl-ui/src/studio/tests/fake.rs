@@ -287,10 +287,10 @@ impl Pictures for FakePictures {
         unreachable!("no window takes screenshots")
     }
 
-    fn keep_own_styles(&self, text: &str) -> Result<(), String> {
+    fn keep_own_styles(&self, text: &str) -> Result<Option<String>, String> {
         self.does("keep own styles")?;
         *self.styles.lock().unwrap() = text.into();
-        Ok(())
+        Ok(None)
     }
 
     fn own_pictures(&self) -> Vec<String> {

@@ -366,15 +366,28 @@ fn a_fault_in_the_library_does_not_keep_the_window_away(cx: &mut TestAppContext)
 }
 
 /// Without that, the styles that could not be read would be gone for good.
-#[gpui::test]
-fn styles_that_cannot_be_read_are_not_replaced(cx: &mut TestAppContext) {
+/// Whether a new one is kept beside these, and what the person hears.
+fn keeps_beside(styles: &str, cx: &mut TestAppContext) -> (bool, String) {
     let desk = Desk::new(cx);
-    *desk.pictures.styles.lock().unwrap() = "what is this".into();
+    *desk.pictures.styles.lock().unwrap() = styles.into();
     let story = Story { desk };
     story.takes("put an arrow on Save", cx);
     let says = story.hears("save this style as Work red", cx);
-    assert!(!says.is_empty());
-    assert_eq!(*story.pictures().styles.lock().unwrap(), "what is this");
+    let now = story.pictures().styles.lock().unwrap().clone();
+    (now != styles, says)
+}
+
+#[gpui::test]
+fn styles_of_a_newer_openctrl_are_not_replaced(cx: &mut TestAppContext) {
+    let (is_kept, says) = keeps_beside("openctrl styles 2\nmore", cx);
+    assert!(!is_kept && says.contains("newer openctrl"), "{says}");
+}
+
+/// The library puts them aside. Otherwise nobody could ever keep a style again.
+#[gpui::test]
+fn damaged_styles_do_not_stand_in_the_way(cx: &mut TestAppContext) {
+    let (is_kept, says) = keeps_beside("what is this", cx);
+    assert!(is_kept, "{says}");
 }
 
 /// The same in the first second, while they are still being read.

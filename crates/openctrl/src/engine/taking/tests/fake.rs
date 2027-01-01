@@ -122,7 +122,7 @@ impl Pictures for Library {
         unreachable!()
     }
 
-    fn keep_own_styles(&self, _: &str) -> Result<(), String> {
+    fn keep_own_styles(&self, _: &str) -> Result<Option<String>, String> {
         unreachable!()
     }
 

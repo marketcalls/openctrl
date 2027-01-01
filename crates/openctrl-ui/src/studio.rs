@@ -37,7 +37,9 @@ pub mod tests;
 
 pub use area::AreaWindow;
 pub use library::LibraryWindow;
-pub use pictures::{Back, Card, Counts, Deletion, Finished, Left, Pictures, SaveAs, Told};
+pub use pictures::{
+    Back, Card, Counts, Deletion, Finished, Left, NEWER_STYLES, Pictures, SaveAs, Told,
+};
 
 use crate::engine::{Engine, Show};
 use crate::home::Preferences;
