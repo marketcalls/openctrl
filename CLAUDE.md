@@ -42,6 +42,9 @@ such a test is gone, and no release is built while an order has none.
 - **Everything can be taken back and done again,** also several steps, by voice, by mouse and by an agent. Where that cannot work,
   as with a message that was sent, openctrl says so.
 - **Both systems do the same.** A repair for one is looked at on the other in the same work, and what was not tried there is said.
+- **Simple orders at once.** Plain and named orders run without an AI, and everything complex goes to the AI. All of it works with
+  the AI alone. A decision model with a key of the person is only an addition for speed. While nobody orders anything, nothing goes
+  to either of them, and nothing costs.
 
 When the owner says how openctrl should behave, the same commit brings a failing test, the repair on both systems, a line here and a
 row in `orders.md`. An order is never weakened, and only the owner takes one back.

@@ -26,3 +26,7 @@ This page says for each one which tests hold it, so that no release loses it aga
 | The bar can be moved | With the mouse on Windows, also to another display | open |
 | Everything can be taken back and done again | Several steps back and forward, by voice, by mouse and over MCP | open |
 | Both systems do the same | What was not tried on Windows is named | open |
+| Simple orders at once | Plain and named orders run without an AI | open |
+| Simple orders at once | Everything complex goes to the AI, and so does whatever is in doubt | open |
+| Simple orders at once | Everything works with the AI alone, and a decision model only adds speed | open |
+| Simple orders at once | While nobody orders anything, nothing goes to an AI or a decision model, and nothing costs | open |
