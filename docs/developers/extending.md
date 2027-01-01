@@ -534,7 +534,7 @@ Windows locks a file that is open, and a Mac does not. On both, the apps put a s
 
 `crates/openctrl/src/slides.rs` is the `Presenter` of the core. `Tools::slides` gives one `Slides` for the whole app, and every command
 or call of a coding agent begins a `OneCommand` with it. An AI hears of presentations only where it gives one. The list of tools for
-coding agents has a switch of its own, `PRESENTS` in `openctrl-agent/src/helper.rs`.
+coding agents is made in another program, so it has a switch of its own, `PRESENTS` in `openctrl-agent/src/helper.rs`.
 
 | Part | What |
 |---|---|

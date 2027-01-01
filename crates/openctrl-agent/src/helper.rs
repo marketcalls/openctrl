@@ -43,8 +43,8 @@ Asks the person something that only they know, in openctrl's window. Not for per
 a question that only needs yes or no, or asks where, how or in which style, may not be shown. Decide that yourself by what the \
 person asked you for.";
 
-/// The app has nobody who writes presentations yet, see `docs/plans/presentations.md`. So no agent is told of those steps.
-const PRESENTS: bool = false;
+/// The app writes presentations for every agent, so each one is told of those steps.
+const PRESENTS: bool = true;
 
 const NOT_OPEN: &str = "\
 openctrl is not open, or coding agents may not use it. Ask the person to open openctrl and to turn on “MCP server for \
@@ -401,6 +401,37 @@ mod tests {
                 assert_eq!(hints["destructiveHint"], json!(changes));
                 assert_eq!(hints["openWorldHint"], true);
             }
+        });
+    }
+
+    /// Without them it would write such a file with a program of its own, and "undo that" could not take it back.
+    #[test]
+    fn offers_to_make_change_and_read_presentations() {
+        run(async {
+            let mut agent = Agent::greeted(vec![]).await;
+            let tools = agent.ask("tools/list", json!({})).await;
+            let steps = &tools["tools"][1]["inputSchema"]["properties"]["steps"];
+            let steps = steps["items"]["anyOf"].as_array().unwrap();
+            let names = steps.iter().map(|it| &it["properties"]["do"]["enum"][0]);
+            let names: Vec<_> = names.filter_map(Value::as_str).collect();
+            for name in ["make_slides", "change_slides", "read_slides"] {
+                assert!(names.contains(&name), "{names:?}");
+            }
+        });
+    }
+
+    /// People build agents from that page alone.
+    #[test]
+    fn the_page_about_the_tools_has_every_step_as_it_is_sent() {
+        run(async {
+            let page = include_str!("../../../docs/reference/tools.md");
+            let schema = page.split("### The complete schema of a step").nth(1);
+            let schema = schema.and_then(|it| it.split("```json").nth(1));
+            let schema = schema.and_then(|it| it.split("```").next()).unwrap();
+            let schema: Value = serde_json::from_str(schema).unwrap();
+            let mut agent = Agent::greeted(vec![]).await;
+            let tools = agent.ask("tools/list", json!({})).await;
+            assert_eq!(tools["tools"][1]["inputSchema"], schema);
         });
     }
 
