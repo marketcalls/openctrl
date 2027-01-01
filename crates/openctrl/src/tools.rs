@@ -50,6 +50,14 @@ impl RealTools {
         }
     }
 
+    /// The pictures of the person lie in this folder. Nothing may have asked for them before.
+    pub fn with_pictures(self, folder: &Path) -> RealTools {
+        RealTools {
+            pictures: Arc::new(Store::new(folder)),
+            ..self
+        }
+    }
+
     pub fn with_speech(self, models: Models) -> RealTools {
         RealTools {
             models: Some(models),

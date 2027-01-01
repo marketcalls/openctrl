@@ -89,12 +89,16 @@ impl Computer for ThisComputer {
     }
 }
 
-/// For what is loaded to understand speech. Windows copies the folder of the settings to other computers of the person, and this
-/// is too large for that.
+/// For what is loaded to understand speech.
 pub fn speech_folder() -> PathBuf {
+    large_folder().join("speech")
+}
+
+/// For what is large or may not leave this computer, such as the pictures of the person. Windows copies the folder of the settings to
+/// other computers of theirs.
+pub fn large_folder() -> PathBuf {
     let own = std::env::var_os("LOCALAPPDATA").filter(|_| cfg!(windows));
-    let folder = own.map_or_else(settings_folder, |own| PathBuf::from(own).join("openctrl"));
-    folder.join("speech")
+    own.map_or_else(settings_folder, |own| PathBuf::from(own).join("openctrl"))
 }
 
 /// What the app brought along to understand speech. The folder may be missing, then there is nothing.
