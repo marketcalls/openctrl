@@ -368,6 +368,21 @@ pub fn read(text: &str, presets: &Presets) -> Option<Said> {
     }
 }
 
+/// What to say to somebody who wants to forget one that is not there. Nothing if it can be about something else: a picture can be
+/// deleted, but only one of these ways can be forgotten.
+pub fn forgets_an_unknown_one(text: &str, presets: &Presets) -> Option<String> {
+    let words = words_with_places(text);
+    let all: Vec<_> = words.iter().map(|(_, word)| word.as_str()).collect();
+    let start = match all[..] {
+        ["forget", "my", _, ..] => 2,
+        ["please", "forget", "my", _, ..] => 3,
+        _ => return None,
+    };
+    let name = &text[words[start].0.start..words.last()?.0.end];
+    let is_unknown = names_a_picture(name) && presets.exactly(name).is_none();
+    is_unknown.then(|| presets.unknown(name))
+}
+
 /// "Rename my report picture to weekly picture", "call my report picture weekly picture".
 fn rename(
     text: &str,
@@ -429,6 +444,27 @@ mod tests {
         match said? {
             Said::Take(preset) => Some(preset.name),
             other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn whoever_forgets_an_unknown_one_hears_which_there_are() {
+        for text in [
+            "forget my weekly picture",
+            "Please forget my weekly picture.",
+        ] {
+            let told = forgets_an_unknown_one(text, &some()).unwrap();
+            assert!(told.contains("no “weekly picture”") && told.contains("“report picture”"));
+        }
+        // These are there, or about something else, such as what the AI remembers.
+        for text in [
+            "forget my report picture",
+            "forget my birthday",
+            "forget it",
+            "delete my profile picture",
+            "forget my picture",
+        ] {
+            assert_eq!(forgets_an_unknown_one(text, &some()), None, "{text}");
         }
     }
 

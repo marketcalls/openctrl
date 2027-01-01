@@ -56,6 +56,8 @@ pub(super) enum Wanted {
     Take(Taking),
     /// Something about the ways to take a picture that have a name.
     Preset(preset::Said),
+    /// Nothing can be done, and this is why.
+    Cannot(String),
     /// What the last command about pictures did. Nothing if that was taken back already.
     TakeBack(Option<Deed>),
     Insert(Finished),
@@ -122,6 +124,10 @@ fn preset_or_picture(wish: &Wish, meaning: &Meaning, worker: &Worker) -> Option<
     }
     if *meaning != Meaning::Unknown {
         return None;
+    }
+    let unknown = |text: &str| preset::forgets_an_unknown_one(text, &presets);
+    if let Some(why) = says(wish, unknown) {
+        return Some(Wanted::Cannot(why));
     }
     let (take, more) = says(wish, |text| {
         let (take, more) = taking::read_with_more(text)?;
@@ -214,6 +220,7 @@ impl Command {
                 taking.goes_on(taken, words, &mut Kit { tools, hands }, &self.last)
             }
             Wanted::Preset(said) => presets::carry_out(said, words, tools, &self.last),
+            Wanted::Cannot(why) => Ok(ends(Outcome::Said(why.clone()))),
             Wanted::TakeBack(deed) => take_back(deed.as_ref(), tools, &self.last),
             Wanted::Insert(picture) => {
                 inserting::insert(picture, told, tools, face, signal, begins)

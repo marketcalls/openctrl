@@ -116,6 +116,9 @@ fn a_preset_is_forgotten_renamed_and_told() {
     let text = says(desk.says("what presets do I have"));
     assert!(text.contains("report picture: an area"), "{text}");
 
+    let text = says(desk.says("forget my cabin picture"));
+    assert!(text.contains("You have “report picture”"), "{text}");
+
     let (text, undo) = done(desk.says("rename my report picture to weekly picture"));
     assert!(text.contains("weekly picture") && undo.is_some(), "{text}");
     assert_eq!(desk.presets()[0].0, "weekly picture");
