@@ -3,7 +3,7 @@
 mod desk;
 mod fake;
 #[cfg(target_os = "macos")]
-mod pictures;
+pub mod pictures;
 mod said;
 mod settings;
 
