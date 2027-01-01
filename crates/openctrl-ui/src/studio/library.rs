@@ -24,7 +24,7 @@ mod words;
 
 pub use window::LibraryWindow;
 
-use super::{Card, InFront, Part, SaveAs, Studio};
+use super::{Card, InFront, Part, Studio};
 use crate::{bar, own, window_bar};
 use acts::{Act, Step};
 use gpui::{AnyWindowHandle, App, AppContext, Context, Entity, Subscription, Window, WindowHandle};
@@ -128,7 +128,7 @@ impl Studio {
             Said::Turn(turn) => {
                 self.in_library(cx, |library, window, cx| library.turns(turn, window, cx));
             }
-            Said::Save(which) => self.acts(Act::Save(SaveAs::default()), which, cx),
+            Said::Save(which, how) => self.acts(Act::Save(how), which, cx),
             Said::Send(to, which) => self.acts(to.map_or(Act::Insert, Act::Send), which, cx),
             Said::UndoThat if self.engine_was_last() => return false,
             Said::Undo | Said::UndoThat => self.undoes_last(cx),
