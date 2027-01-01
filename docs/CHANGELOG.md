@@ -11,6 +11,9 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **Your hand at the mouse leads no click astray.** A click goes out in one piece with its place. Before openctrl drags or draws a line
   on Windows, or points at something, it waits until the mouse has been still for a moment, 2 seconds at most. Not tried on Windows
   yet.
+- **A click into another window does not end the work.** openctrl does not go on there. It waits until your hands have rested for a
+  second, 5 seconds at most, brings its own window back and goes on with the step that was not done. Nothing is done twice. Before,
+  the work stopped there or began anew. Tried with a made-up desktop only, not yet on a real screen.
 - Next: the full [benchmark](benchmarks/README.md), and repairs of what it shows.
 
 ## 0.3.0 (2027-01-01)

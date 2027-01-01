@@ -75,7 +75,7 @@ fn world(chance: &Chance) -> Vec<Pane> {
 fn trouble(chance: &Chance, world: &mut World) {
     let count = world.front().things.len();
     let some = |chance: &Chance| chance.below(count.max(1));
-    match chance.below(12) {
+    match chance.below(14) {
         0 | 1 => {
             let place = chance.below(world.panes.len());
             let pane = world.panes[place].clone();
@@ -110,6 +110,11 @@ fn trouble(chance: &Chance, world: &mut World) {
             }
         }
         11 => world.never_quiet = !world.never_quiet,
+        12 | 13 => {
+            let place = chance.below(world.panes.len());
+            let pane = world.panes[place].clone();
+            world.person_goes_to(pane);
+        }
         _ => {}
     }
 }

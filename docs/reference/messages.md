@@ -48,6 +48,7 @@ One line names the step that runs now. The name in it comes from the control on 
 | `Taking a screenshot`, `Taking a screenshot of {app}`, `Opening the screenshot` | Screenshots |
 | `Writing {file}`, `Changing {file}`, `Reading {file}`, `Saving {file}`, `Looking into {project}`, `Looking for your projects` | Files of a project |
 | `Waiting for {window}`, `Waiting for the page in front` | It needs a moment |
+| `Waiting until you are done there` | You went to another window. It brings its own back once your hands rest, after 5 seconds at most |
 | `Waiting for “{words}”`, `Waiting until “{words}” is gone`, `Waiting for an answer`, `Waiting until it is finished` | A long wait. You can go on working |
 | `Listening to what plays`, `Listening to what plays, with {service}` | It hears the app in front, because you asked for it |
 
@@ -86,7 +87,7 @@ Texts below `I got stuck` that openctrl writes for any app. All others come from
 | `I could not find the right item in the menus.` | Open the menu yourself and use the words that you see |
 | `Nothing changed on the screen any more.` | Three times in a row, a reply of the AI had no effect. Look what is in the way |
 | `The address of the page in front cannot be read.` | The browser is still busy, or shows a page without an address. Wait, or open the page anew |
-| `{other} came to the front, so I did not go on.` | Another window jumped in front. Close it, then say `go on` |
+| `{other} came to the front, so I did not go on.` | Another window jumped in front by itself. Close it, then say `go on` |
 | `The computer is locked.` | Unlock it, then say `go on` |
 | `Something private was only on the screen, and I do not copy that. Say “click” and the name of the field, and then “type” and the value.` | Card numbers, passwords and keys on the screen are masked for the AI, so it cannot copy them |
 
@@ -837,7 +838,8 @@ Why a step was `not done`, besides the reasons in [Why a step did not work](#why
 |---|---|
 | `The control is not there any more, or it changed, or the newest list has no such number.` | Use the newest list |
 | `More than one control fits. Find another way to the right one.` | Name another control |
-| `Something else came to the front.` | Look, then go on |
+| `Something else came to the front.` | Look, then go on. It was no click of the person: after one, openctrl brings the window back itself |
+| `The person works in another window at the moment, and the one that you work in did not stay in front, although openctrl brought it back 3 times. Nothing was done in theirs. Bring yours to the front and go on, or end and tell them what is left.` | As it says |
 | `The app did not answer in time.` | Look, then try again |
 | `The app answers so slowly that openctrl cannot tell whether the control is still the same. Nothing was done. It may work in a moment.` | Wait a little, then send the step again |
 | `This window is out of reach for openctrl. {why}` | Work in another one |

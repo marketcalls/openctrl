@@ -228,7 +228,8 @@ With each of these, the agent hears the reason. All texts are in [Tools](../refe
 | Press Esc twice, or press Stop in the bar | openctrl stops at once. The agent hears "The person pressed Stop. openctrl does nothing more for you until they allow it again." At its next call you are asked "Let “…” go on?" |
 | Say or type "stop" up to 2 minutes after its last call | The same: "Stopped. claude-code does nothing more until you allow it" |
 | Say or type "wait" | openctrl pauses, and the bar says "Your turn". "Go on" or "Resume" goes on. The time of the call goes on running, so the agent may have to send the rest again |
-| Move the mouse or click | Nothing. openctrl goes on working |
+| Move the mouse | Nothing. openctrl goes on working |
+| Click into another window, or type there | openctrl does not go on there. Once your hands rest, it brings its own window back and does the step in that. Between two calls nobody watches what you do. Then the agent hears "Something else came to the front." and has to bring the window back itself |
 | Switch off "MCP server for coding agents" | The next call is refused |
 | Stop the agent itself | openctrl notices it and stops as well |
 

@@ -92,15 +92,17 @@ pub use desktop::Windows;
 mod desktop {
     use super::clipboard;
     use super::worker::{Silence, Worker};
+    use crate::press;
     use crate::session::Session;
     use openctrl_core::action::Action;
+    use openctrl_core::hands::PersonDid;
     use openctrl_core::safety::Approved;
     use openctrl_core::screen::{
         ControlId, Desktop, InFront, Look, Picture, Settled, Signal, Target, Trouble, WindowId,
         Word,
     };
     use std::path::Path;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     /// For one look and for one search. Each part of them has a limit of its own, and this holds if one of those does not.
     const LIMIT: Duration = Duration::from_secs(12);
@@ -199,6 +201,19 @@ mod desktop {
                     desk.front_window().ok().map(super::system::in_front)
                 })
                 .ok()?
+        }
+
+        fn person_did(&mut self) -> PersonDid {
+            press::person_did()
+        }
+
+        fn person_clicked_here(&mut self) -> Option<Instant> {
+            let (at, pixel) = press::last_click()?;
+            let is_here = self.worker.ask(Some(LIMIT), None, move |desk| {
+                let front = desk.front_window().ok();
+                front.is_some() && front == super::system::at(pixel)
+            });
+            is_here.ok()?.then_some(at)
         }
 
         fn out_of_sight(&mut self, look: &Look, controls: &[ControlId]) -> Vec<ControlId> {

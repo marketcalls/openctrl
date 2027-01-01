@@ -147,3 +147,22 @@ fn nothing_is_clicked_while_the_person_holds_a_button_of_the_mouse() {
     assert_eq!(bench.run(&look, click), Ok(None));
     bench.expect("pressed Send");
 }
+
+/// Only then it was the person who went there, and openctrl may bring its own window back.
+#[test]
+#[ignore = "needs a screen"]
+fn a_click_of_the_person_belongs_to_the_window_that_it_reached() {
+    let mut bench = Bench::new();
+    let area = system::seen(bench.handle).unwrap();
+    let inside = (
+        i32::midpoint(area.left, area.right),
+        i32::midpoint(area.top, area.bottom),
+    );
+    // Whatever lies beside it, it is another window.
+    let outside = (area.left - 40, inside.1);
+    let now = Instant::now();
+    for (pixel, clicked) in [(inside, Some(now)), (outside, None)] {
+        crate::press::tests::pretend_click((now, pixel));
+        assert_eq!(bench.windows.person_clicked_here(), clicked, "{pixel:?}");
+    }
+}

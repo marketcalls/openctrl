@@ -2,6 +2,7 @@
 
 use super::*;
 use crate::mac::system::Listed;
+use crate::press;
 use openctrl_core::Address;
 use openctrl_core::action::{Dial, Direction};
 use openctrl_core::folder::Folder;
@@ -301,6 +302,30 @@ fn the_window_in_front_is_told_without_reading_it() {
     assert_eq!(desk.mac.in_front().unwrap().window, 11);
     fake::lists_in_layers(vec![menu, palette, document]);
     assert_eq!(desk.mac.in_front().unwrap().window, 13);
+}
+
+/// Only then it was the person who went there. A window can also come to the front by itself while they click somewhere else.
+#[test]
+fn a_click_of_the_person_belongs_to_the_window_that_it_reached() {
+    let (mut desk, _) = Desk::new("AXButton Send");
+    let window = |x| Place {
+        x,
+        y: 0.0,
+        width: 400.0,
+        height: 300.0,
+    };
+    fake::lists(&[(fake::APP, window(0.0)), (7, window(200.0))]);
+    assert_eq!(desk.mac.person_clicked_here(), None, "nobody clicked");
+    let now = Instant::now();
+    for (place, clicked) in [
+        ((10, 10), Some(now)),
+        ((300, 10), Some(now)),
+        ((500, 10), None),
+        ((900, 10), None),
+    ] {
+        press::tests::pretend_click((now, place));
+        assert_eq!(desk.mac.person_clicked_here(), clicked, "{place:?}");
+    }
 }
 
 /// Does this when the app is asked for its window for the first time after this moment.

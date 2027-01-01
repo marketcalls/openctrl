@@ -249,6 +249,20 @@ A task that can go on keeps everything it knows in `Report::rest`. "Go on" or th
 15. **After it:** `settle` for at most 4 seconds, a new look, and a comparison. The AI hears `done.`,
     `done, but nothing changed on the screen.` or what is different.
 
+**If the person goes to another window,** `find` or `act` ends with `Trouble::LostFocus`, and nothing was done. Then `task/back.rs`
+waits until their hands rest (1 second without a movement, a click or a key, 5 seconds at most), puts the window back in front with
+a `FocusWindow` that the rules judge as well, and the step begins anew. The same happens if a look shows that they went away while
+the AI was thinking, or right after a step. It has to be them:
+
+| The look comes | Another window is in front because of the person if |
+|---|---|
+| After `LostFocus`, or after the AI was thinking | They pressed something since the last look, and it belongs to another app. In the same app, they have to have clicked into it, and it has to have been there before |
+| Right after a step, or while a saved task waits | They clicked into it, it belongs to another app, and it was there before. The step itself can have opened anything else |
+
+Otherwise everything is as if nobody was there: the AI hears that something came to the front. That also holds for a private
+window, for the first look of a task, after words of the person, and after a long wait. After three times within one step, the AI
+is told and decides.
+
 If a step fails, the reply ends there, and the AI hears `Nothing after that step was carried out.` The steps after it were planned
 for a world in which it worked. If the very same step fails twice, the task ends as `Stuck`.
 
@@ -550,8 +564,10 @@ input it is asked again.
 
 `stop()` is final. A new task gets a new signal. The mouse and all keys but Esc change nothing about a task.
 
-The `stop` thread only notes when a hand moved the mouse last (`press::person_did`). Nobody asks for that but the inputs that a
-movement could spoil, in `openctrl-desktop/src/hands.rs`:
+The `stop` thread only notes when a hand moved the mouse or pressed something last (`press::person_did`), and where it clicked
+(`press::last_click`). Two parts ask for that: what brings the window back, see
+[One step](#one-step-from-the-reply-to-the-input), and the inputs that a movement could spoil, in
+`openctrl-desktop/src/hands.rs`:
 
 | Input | On a Mac | On Windows |
 |---|---|---|

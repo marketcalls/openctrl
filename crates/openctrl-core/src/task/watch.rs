@@ -202,6 +202,7 @@ impl Run<'_, '_> {
             (None, None) => "Waiting until it is finished".into(),
         };
         self.begin(doing);
+        self.may_go_away();
         let (worked, told) = self.look_until(until, window, time)?;
         let state = match worked {
             true => {

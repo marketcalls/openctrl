@@ -338,7 +338,9 @@ changed, and a conversation ends after 10 messages without the person. `Never` s
 - **Before every input** the order is: signal, focus, signal. The second look at the signal is there because the check of the
   focus takes a moment, and stop has to win.
 - **The focus** is checked because windows come to the front by themselves. If something else has it, the step ends with
-  `Trouble::LostFocus`, and nothing more is typed.
+  `Trouble::LostFocus`, and nothing more is typed. That always means that nothing was done. If a part of it was, it is
+  `Trouble::Unclear`. Only because of that may `task/back.rs` bring the window back and begin the step anew, if it was the person who
+  went away.
 - **A lock of the computer** stops every look and every step (`Trouble::Locked`) until it is open again.
 
 What cannot be done: a key press that is already on its way when another window jumps to the front cannot be called back. On

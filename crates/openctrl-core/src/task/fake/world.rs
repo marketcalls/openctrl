@@ -4,6 +4,7 @@
 use super::rules::judge;
 use crate::action::{Action, Direction, Keys};
 use crate::drawing::Spot;
+use crate::hands::PersonDid;
 use crate::passage::replaced;
 use crate::safety::{
     Approved, Canvas, Rules, Told, Unasked, Verdict, Written, fake, is_painted, place_of,
@@ -11,7 +12,7 @@ use crate::safety::{
 use crate::screen::*;
 use std::cell::RefCell;
 use std::rc::Rc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Where something can happen behind the back of the task loop.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -151,6 +152,10 @@ pub struct World {
     pub apps: Vec<Pane>,
     /// As the system says it.
     pub in_front: Option<InFront>,
+    /// The last click of the person, and the window that they clicked into.
+    pub clicked: Option<(Instant, WindowId)>,
+    /// The same for anything else that they pressed.
+    pub pressed: Option<Instant>,
     /// The real ones, instead of the stand-ins.
     pub rules: Option<Rules>,
     pub signal: Signal,
@@ -264,6 +269,8 @@ impl World {
             meant: None,
             without_ai: false,
             in_front: None,
+            clicked: None,
+            pressed: None,
             touched: Vec::new(),
             selection: None,
             lax: false,
@@ -434,6 +441,13 @@ impl World {
             .position(|p| p.window.id == pane.window.id);
         let pane = there.map_or(pane, |place| self.panes.remove(place));
         self.panes.push(pane);
+    }
+
+    /// The person clicks into this window, and it comes to the front.
+    pub fn person_goes_to(&mut self, pane: Pane) {
+        self.clicked = Some((Instant::now(), pane.window.id));
+        self.pressed = Some(Instant::now());
+        self.show(pane);
     }
 
     pub fn controls(&self) -> Vec<Control> {
@@ -706,7 +720,11 @@ impl World {
                 self.write(control, before.clone(), first);
                 self.now(Moment::Typing);
                 self.signal.check()?;
-                self.still(target)?;
+                // Half of it is there already, so nobody can say any more that nothing was done.
+                self.still(target).map_err(|trouble| match trouble {
+                    Trouble::LostFocus(_) => Trouble::Unclear,
+                    trouble => trouble,
+                })?;
                 self.write(control, before + first, second);
                 if control.role == Role::Cell && text.ends_with(['\t', '\n']) {
                     let line = self.line(control)?;
@@ -918,6 +936,19 @@ impl Desktop for FakeDesktop {
         self.0.borrow().in_front
     }
 
+    fn person_did(&mut self) -> PersonDid {
+        PersonDid {
+            pressed: self.0.borrow().pressed,
+            ..PersonDid::default()
+        }
+    }
+
+    fn person_clicked_here(&mut self) -> Option<Instant> {
+        let world = self.0.borrow();
+        let here = world.front().window.id;
+        world.clicked.filter(|it| it.1 == here).map(|it| it.0)
+    }
+
     fn copies(&mut self) -> Option<u64> {
         self.0.borrow().copies
     }
@@ -948,7 +979,14 @@ impl Desktop for FakeDesktop {
     }
 
     fn act(&mut self, approved: Approved, _signal: &Signal) -> Result<Option<String>, Trouble> {
-        self.0.borrow_mut().act(&approved)
+        let mut world = self.0.borrow_mut();
+        let before = (world.risky, world.allowed.clone(), world.deletes.clone());
+        let done = world.act(&approved);
+        if matches!(done, Err(Trouble::LostFocus(_))) {
+            // Nothing was done, so the yes to it still counts.
+            (world.risky, world.allowed, world.deletes) = before;
+        }
+        done
     }
 
     fn texts_in(&mut self, window: WindowId) -> Result<Vec<String>, Trouble> {

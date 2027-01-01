@@ -29,8 +29,10 @@ You need an AI for all of this: your own agent or a key, see [Choosing your AI](
 
 1. **You say it.** Name the app if it matters, and say what the end should look like.
 2. **The AI plans and sends steps.** openctrl presses and types them, one after the other, and looks at the screen again.
-3. **The bar shows the step** that is running. You can move the mouse, that pauses nothing. You can work in another window while
-   openctrl [waits](#waiting) or [listens](#clips-and-voice-messages). Say "wait" if it shall hold on, and Esc twice ends it.
+3. **The bar shows the step** that is running. You can move the mouse, that pauses nothing. If you click into another window,
+   openctrl does not go on there: it waits until your hands rest, and brings its own window back. You can work in another window
+   in peace while openctrl [waits](#waiting) or [listens](#clips-and-voice-messages). Say "wait" if it shall hold on, and
+   Esc twice ends it.
 4. **You can add something at any time.** Say or type "use the blue one instead", and it counts from the next step on.
 5. **It ends with a short line,** such as "The page is open". If something is missing, the line says so.
 

@@ -167,7 +167,8 @@ recognizes are covered first. See [Privacy](privacy.md).
 | Click "Stop" in the bar | It stops |
 | Say or type `stop`, `cancel`, `abort`, `halt` or `enough` | It stops |
 | Say or type `wait`, `pause` or `hold on` | It pauses, and the bar says "Your turn". `go on`, `continue` or "Resume" goes on |
-| Move the mouse or click | Nothing. It goes on working |
+| Move the mouse | Nothing. It goes on working |
+| Click into another window, or type there | It does not go on there. Once your hands rest, it brings its own window back and works in that |
 
 - openctrl looks for the stop sign before every single click and key.
 - **What was sent cannot be called back.** That is true for a message, and also for a key press that is already on its way when

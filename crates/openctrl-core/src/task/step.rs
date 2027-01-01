@@ -1,5 +1,6 @@
 //! One step: find what it would reach, let the rules judge that, perhaps ask the person, do it, and see what came of it.
 
+use super::back::{AWAY, Back};
 use super::memory::{Filled, Key, Last, Whose, control, controls_of, found_again};
 use super::no_questions;
 use super::page::{self, Hidden};
@@ -104,6 +105,7 @@ impl Run<'_, '_> {
         }
         self.memory.doubted = false;
         self.memory.announced = false;
+        self.stays_here();
         self.begin(doing);
         match self.fate(&action, &key)? {
             Fate::Ran(text) => {
@@ -147,7 +149,7 @@ impl Run<'_, '_> {
     }
 
     /// Whether what takes so long would end after the coding agent has given up. Something has to be done in every call.
-    fn is_late(&self, takes: Duration) -> bool {
+    pub(super) fn is_late(&self, takes: Duration) -> bool {
         let is_over = |limit: Limit| Instant::now() + takes >= limit.end;
         self.reply.ran && self.limit.is_some_and(is_over)
     }
@@ -316,7 +318,10 @@ impl Run<'_, '_> {
                 Err(Trouble::NotInMenu(_)) if self.shown.hidden.is_some() => {
                     return Ok(not(Trouble::Gone));
                 }
-                Err(trouble) => return failed(trouble),
+                Err(trouble) => match self.not_begun(trouble)? {
+                    Some(fate) => return Ok(fate),
+                    None => continue,
+                },
             };
             let expected = self.expected.as_ref();
             if expected.is_some_and(|expected| !expected.is(action, &target)) {
@@ -424,6 +429,7 @@ impl Run<'_, '_> {
                 }
             };
             let is_message = risky.is_some_and(|it| it.is_message);
+            let before = (self.memory.risky.len(), self.memory.record.clone());
             if is_message
                 && was_a_question
                 && let Some(why) = self.goes_to_somebody_unseen(&target)
@@ -525,7 +531,8 @@ impl Run<'_, '_> {
             {
                 self.memory.told.has_typed(text);
             }
-            self.memory.unasked.extend(unasked.filter(|_| may_have_run));
+            let unasked = unasked.take().filter(|_| may_have_run);
+            self.memory.unasked.extend(unasked);
             match selects {
                 Some(true) if may_have_run => self.memory.told.selected_in = selected_in,
                 Some(false) if result.is_ok() => self.memory.told.selected_in = None,
@@ -538,9 +545,30 @@ impl Run<'_, '_> {
                 // The app may still do it when it comes back.
                 Err(Trouble::NoAnswer) if risky.is_some() || !harmless => Ok(Fate::Unclear(whose)),
                 Err(Trouble::Slow) => failed(Trouble::Slow),
+                Err(trouble @ Trouble::LostFocus(_)) => match self.not_begun(trouble)? {
+                    Some(fate) => Ok(in_part(fate)),
+                    None => {
+                        // Nothing was done, so nothing is remembered of it.
+                        self.memory.risky.truncate(before.0);
+                        self.memory.record = before.1;
+                        continue;
+                    }
+                },
                 Err(trouble) => failed(trouble).map(in_part),
             };
         }
+    }
+
+    /// What comes of a step of which nothing was done. Nothing if it begins anew, because the person had gone to another window and
+    /// the one of openctrl is back in front.
+    fn not_begun(&mut self, trouble: Trouble) -> Result<Option<Fate>, Outcome> {
+        Ok(Some(match self.comes_back(&trouble)? {
+            Back::There => return Ok(None),
+            Back::No => failed(trouble)?,
+            Back::TooOften => Fate::Look(format!("not done. {AWAY}")),
+            Back::Corrected => Fate::Corrected,
+            Back::Late => Fate::Late,
+        }))
     }
 
     /// The field for a text holds something that the AI has not seen, or nobody knows whose chat it belongs to.
@@ -795,7 +823,7 @@ impl Run<'_, '_> {
             return Ok(false);
         }
         let settled = self.settle()?;
-        let seen = self.look_after(action)?;
+        let seen = self.look_beside(action)?;
         self.end_step(State::Done(self.began.elapsed()));
         // Then the next turn needs a picture, too, to see what came of the next step.
         let mut only_painted = is_drawn;

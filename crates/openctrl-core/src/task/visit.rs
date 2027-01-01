@@ -403,6 +403,27 @@ mod tests {
         assert!(!agent.asks(vec![agent.press("Light")]).failed);
     }
 
+    /// The agent does not even hear of it. Only if there is no time left to wait for them, the rest comes in its next call.
+    #[test]
+    fn a_click_into_another_window_does_not_end_a_call() {
+        let letter = || pane(5, "Letters", "To Kim", vec![field("Name", "Kim")]);
+        for (left, is_done) in [(60, true), (0, false)] {
+            let mut panes = page();
+            panes.insert(0, letter());
+            let mut agent = Agent::new(panes);
+            agent.visit.limit = limit(Duration::from_millis(left * 1_000 + 50), 0);
+            let goes = move |w: &mut World| w.person_goes_to(letter());
+            agent.stage.after(1, Moment::Find, goes);
+            let name = Action::SetValue(agent.number("Name"), "hall".into());
+            let heard = agent.asks(vec![agent.press("Light"), name]);
+            assert_eq!(!heard.failed, is_done, "{}", agent.screen);
+            let typed = agent.stage.inputs().into_iter();
+            let typed: Vec<_> = typed.filter(|it| it.starts_with("Fill")).collect();
+            assert_eq!(typed == ["Fill Name in First"], is_done, "{typed:?}");
+            assert_eq!(agent.screen.contains("not done yet"), !is_done);
+        }
+    }
+
     fn limit(end: Duration, question: u64) -> Option<Limit> {
         Some(Limit {
             end: Instant::now() + end,

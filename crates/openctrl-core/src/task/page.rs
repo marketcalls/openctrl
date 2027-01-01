@@ -33,6 +33,8 @@ pub(super) const READ: usize = 20_000;
 pub(super) struct Seen {
     pub look: Look,
     pub hidden: Option<Hidden>,
+    /// When openctrl began to look. Whatever somebody did after that may be missing in it.
+    pub began: Option<Instant>,
     pub at: Option<Instant>,
 }
 

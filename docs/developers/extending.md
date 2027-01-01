@@ -472,6 +472,8 @@ window into a list of `seen::tree::Node`, and use what is there.
 | `words(picture)` | for an AI that sees | No picture ever leaves the computer |
 | `copies()` | to know that something was copied | Nobody can tell |
 | `in_front()` | for dictation into a field | Nobody can tell what has the keyboard |
+| `person_did()` | to go on after the person went to another window | Nobody can tell what their hands do, and the AI has to bring the window back |
+| `person_clicked_here()` | the same | The same, for a click that comes right after a step |
 | `out_of_sight(look, controls)` | for "show numbers" | Numbers also stand on what is covered |
 | `texts_in(window)` | for `watch` on a window behind | `This window cannot be read.` |
 | `person_left()` | to let the display go dark | It stays on |

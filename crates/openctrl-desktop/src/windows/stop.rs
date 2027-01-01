@@ -7,7 +7,7 @@
 use super::input::marker;
 use super::notice::{Event, Held, Seen, TEST_KEY, press};
 use super::system::count_in_pixels;
-use crate::press::Watching;
+use crate::press::{Press, Watching};
 use openctrl_core::escape::EscapeTwice;
 use openctrl_core::screen::Signal;
 use std::cell::RefCell;
@@ -235,8 +235,10 @@ unsafe extern "system" fn on_mouse(code: i32, message: WPARAM, event: LPARAM) ->
         let mouse = unsafe { &*(event.0 as *const MSLLHOOKSTRUCT) };
         let event = match message.0 as u32 {
             WM_MOUSEMOVE | WM_MOUSEWHEEL | WM_MOUSEHWHEEL => Event::Moved,
-            WM_LBUTTONDOWN | WM_LBUTTONUP | WM_RBUTTONDOWN | WM_RBUTTONUP | WM_MBUTTONDOWN
-            | WM_MBUTTONUP | WM_XBUTTONDOWN | WM_XBUTTONUP => Event::Button,
+            WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN => {
+                Event::Button(Some((mouse.pt.x, mouse.pt.y)))
+            }
+            WM_LBUTTONUP | WM_RBUTTONUP | WM_MBUTTONUP | WM_XBUTTONUP => Event::Button(None),
             _ => Event::Other,
         };
         let made = mouse.flags & (LLMHF_INJECTED | LLMHF_LOWER_IL_INJECTED);
@@ -258,6 +260,9 @@ fn tell(event: &Event, marked: usize, made: bool) {
             && let Some(press) = press(event, &seen, made)
         {
             presses.note(press);
+            if let (Press::Person, Event::Button(Some(place))) = (press, event) {
+                presses.clicks_at(*place);
+            }
         }
         match seen {
             Seen::Test => {
@@ -405,7 +410,7 @@ pub mod tests {
         }));
         for _ in 0..600 {
             tell(&Event::Moved, 0, false);
-            tell(&Event::Button, 0, false);
+            tell(&Event::Button(Some((3, 4))), 0, false);
             assert_eq!(signal.check(), Ok(()));
         }
         // Escape still counts after all of that.

@@ -37,6 +37,7 @@ impl Run<'_, '_> {
             Some(service) => format!("Listening to what plays, with {service}"),
             None => "Listening to what plays".into(),
         });
+        self.may_go_away();
         let signal = self.worker.signal;
         let mut added = false;
         // A pause ends nothing here: the clip goes on while the person says something.

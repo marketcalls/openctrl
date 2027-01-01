@@ -322,6 +322,11 @@ These were the first names. The steps as they are called today: [Steps](../refer
   never takes its target from whatever happens to be in front. Long text is checked again while it is being typed. One key can
   already be on its way when another window jumps to the front, and nobody can call it back: up to 20 letters on a Mac, one on
   Windows 11 and up to three on Windows 10. openctrl notices it, stops and says so.
+- *If the person clicks into another window or types there,* nothing of openctrl goes to that window. It waits until their hands
+  have rested for a second, and for 5 seconds at most. Then it puts its own window in front again and does the step that was not
+  done. What may have happened already is never done again. After three times within one step, the AI hears it and decides. The
+  owner wanted this on 2027-01-01: one click of theirs had ended the work. A window that comes up by itself stays in front as
+  before, and so does a private one.
 - *`click_at` and `press_text`:* the screenshot was taken after the last action that ran, and the area around the point still
   looks the same.
 - *Spoken commands* without AI count for the window that was in front when the person began to speak. If another app or a new

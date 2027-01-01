@@ -42,6 +42,16 @@ pub(crate) fn person_did() -> PersonDid {
     }
 }
 
+/// When and where a button of their mouse went down last.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub(crate) fn last_click() -> Option<Click> {
+    #[cfg(test)]
+    if let Some(click) = tests::pretended_click() {
+        return Some(click);
+    }
+    presses().clicked
+}
+
 /// Whether anybody would know what the person does.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(crate) fn is_watched() -> bool {
@@ -52,6 +62,9 @@ pub(crate) fn is_watched() -> bool {
     presses().is_watched
 }
 
+/// In the numbers of the system for places on the screen.
+type Click = (Instant, (i32, i32));
+
 #[derive(Default)]
 struct Presses {
     is_watched: bool,
@@ -59,6 +72,8 @@ struct Presses {
     program: Option<Instant>,
     /// Only by the person.
     moved: Option<Instant>,
+    /// The same.
+    clicked: Option<Click>,
 }
 
 static PRESSES: Mutex<Presses> = Mutex::new(Presses {
@@ -66,6 +81,7 @@ static PRESSES: Mutex<Presses> = Mutex::new(Presses {
     person: None,
     program: None,
     moved: None,
+    clicked: None,
 });
 
 fn presses() -> MutexGuard<'static, Presses> {
@@ -108,6 +124,12 @@ impl Watching {
         presses().note(press, Instant::now());
     }
 
+    /// The person pressed a button of the mouse. Which window that was has to be asked later, because a watcher that takes its time
+    /// is taken off.
+    pub(crate) fn clicks_at(&self, place: (i32, i32)) {
+        presses().clicked = Some((Instant::now(), place));
+    }
+
     /// The hand of the person is at the mouse: it moves, or its wheel turns.
     pub(crate) fn hand_moves(&self) {
         presses().moved = Some(Instant::now());
@@ -129,6 +151,16 @@ pub(crate) mod tests {
 
     thread_local! {
         static PRETENDED: Cell<Option<PersonDid>> = const { Cell::new(None) };
+        static CLICKED: Cell<Option<Click>> = const { Cell::new(None) };
+    }
+
+    pub(super) fn pretended_click() -> Option<Click> {
+        CLICKED.get()
+    }
+
+    /// Only on this thread, and nothing takes it back.
+    pub(crate) fn pretend_click(click: Click) {
+        CLICKED.set(Some(click));
     }
 
     pub(super) fn pretended() -> Option<PersonDid> {
@@ -193,12 +225,15 @@ pub(crate) mod tests {
         assert!(is_watched());
         watching.note(Press::Person);
         watching.hand_moves();
+        watching.clicks_at((3, 4));
+        assert_eq!(last_click().map(|it| it.1), Some((3, 4)));
         assert_eq!(last_press(), Press::Person);
         let did = person_did();
         assert!(did.pressed.is_some() && did.moved.is_some());
         drop(watching);
         assert_eq!(last_press(), Press::Unknown);
         assert_eq!(person_did(), PersonDid::default());
+        assert_eq!(last_click(), None);
         assert!(!is_watched());
     }
 }

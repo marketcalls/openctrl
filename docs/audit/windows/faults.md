@@ -329,11 +329,19 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
 - **Repair:** nothing that the person does with the mouse changes the task (`openctrl-desktop/src/windows/stop.rs`). Each click and
   each turn of the wheel goes to Windows in one piece with its own place (`windows/input.rs`), so a movement in between cannot lead
   it astray. Before a drag, a drawn line and pointing at something, openctrl waits until the mouse was still for 0.3 seconds, 2
-  seconds at most (`openctrl-desktop/src/hands.rs`).
+  seconds at most (`openctrl-desktop/src/hands.rs`). If the person clicks into another window or types there, openctrl sends
+  nothing to it. It waits until their hands rest for a second, 5 seconds at most, brings its own window back and does the step that
+  was not done (`openctrl-core/src/task/back.rs`).
 - **Try it:** say "write a letter to the landlord about the heating" with an empty document in front, and move the mouse in circles
   all the time. The text has to arrive complete, and the bar must not say "Your turn". Then the same with "draw a house" in a
   drawing app: openctrl waits for your hand for a moment before a line. Move the mouse also in the middle of a line, and look how
   far it bends. At last press Esc twice while the mouse moves: it has to stop at once.
+- **Try it with a second window:** begin the same letter and click into a chat app while the AI thinks, and once more while
+  openctrl types. Nothing of the letter may stand in the chat. The bar says "Waiting until you are done there", the document comes
+  back to the front after about a second, and the letter ends up complete and only once. Do the same with Alt + Tab and with the
+  button in the task bar. Then click into the chat again each time the document comes back: after the third time within one step,
+  the AI says what is going on or tries something else, and nothing is stuck. At last type in the chat without a pause for longer
+  than 5 seconds, and note how many of your letters go to the document.
 - **How sure:** written and checked on a Mac. The tests with a real pointer are in `windows/on_screen/hands.rs`. Not tried on
   Windows yet.
 

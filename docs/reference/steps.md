@@ -171,7 +171,7 @@ They stand in quotes behind `not done.`
 | `Something else covers it.` | Close or move what lies over it |
 | `“X” lies on it, and a click would press that. Choose something else in it.` | Name the smaller control inside |
 | `The control does not offer this.` | Choose another step or another control |
-| `Something else came to the front.` | Look, then go back with `focus_window` or `open_app` |
+| `Something else came to the front.` | Look, then go back with `focus_window` or `open_app`. If the person went there by a click or a key, openctrl does that itself, up to 3 times within one step |
 | `The app did not answer in time.` | Wait, then look |
 | `The app answers so slowly that openctrl cannot tell whether the control is still the same. Nothing was done. It may work in a moment.` | Wait a little, then send the step again |
 | `The computer is locked.` | Only the person can unlock it |
@@ -845,7 +845,8 @@ Waits until a control or a text appears.
 ```
 
 - It looks in the front window, also if that is a dialog of the same app that came up meanwhile. On a Mac it also looks in the
-  window that was in front when the wait began. If another app comes to the front, the wait ends.
+  window that was in front when the wait began. If another app comes to the front, the wait ends. If the person went there, the
+  window comes back and the wait begins anew.
 - **Wait for something that only the new state has.** What is there already ends the wait at once.
 - Through MCP, one call has 52 seconds. A longer wait is cut, and the answer is `not done yet, because this call has taken too
   long. Go on with this step in a new call.` Send it again.

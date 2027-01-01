@@ -1,10 +1,11 @@
 //! What openctrl knows about the screen, and how it reaches the system. The same on all systems.
 
 use crate::action::{Action, Direction};
+use crate::hands::PersonDid;
 use crate::safety::Approved;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU8, Ordering};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// An app that is running.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -366,7 +367,7 @@ pub enum Trouble {
     Several,
     /// No item in the menus of the app has this name. Which ones there are instead, for an AI that cannot see them.
     NotInMenu(String),
-    /// Something else came to the front. With its name.
+    /// Something else came to the front, so nothing was done. With its name.
     LostFocus(String),
     /// The person pressed Stop.
     Stopped,
@@ -438,6 +439,16 @@ pub trait Desktop {
 
     /// What has the keyboard now, without reading it. Nothing if nobody can tell.
     fn in_front(&mut self) -> Option<InFront> {
+        None
+    }
+
+    /// What the hands of the person did last, as far as somebody watches them.
+    fn person_did(&mut self) -> PersonDid {
+        PersonDid::default()
+    }
+
+    /// When the person clicked into what is in front now, if that was their last click. Nothing if nobody can tell.
+    fn person_clicked_here(&mut self) -> Option<Instant> {
         None
     }
 

@@ -119,9 +119,12 @@ openctrl works in the window that was in front when you called it.
 1. **Press Esc twice.** What was done stays done.
 2. **Click the right window, then open the bar.** With two windows of one app, name the title: "in the window Budget, …".
 3. **Say the app:** "in the calendar, …".
-4. **If something comes to the front while it works,** such as a call or a reminder, openctrl notices it and says
-   `{app} came to the front, so I did not go on.` Close that window, then say "go on". Switch such messages off for longer tasks.
-5. **If it presses the wrong button,** say "show numbers" and then the number, or the exact words on the button: "click Save as".
+4. **If you click into another window while it works,** it does not go on there. The bar says `Waiting until you are done there`. Once
+   your hands rest, openctrl brings its own window back and goes on. If you need the screen for longer, say "wait".
+5. **If something comes to the front by itself,** such as a call or a reminder, openctrl notices it, and the AI looks for a way
+   around. If there is none, it says `{app} came to the front, so I did not go on.` Close that window, then say "go on". Switch such
+   messages off for longer tasks.
+6. **If it presses the wrong button,** say "show numbers" and then the number, or the exact words on the button: "click Save as".
 
 One limit cannot be taken away: a key press that is already on its way when another window jumps to the front cannot be called back.
 

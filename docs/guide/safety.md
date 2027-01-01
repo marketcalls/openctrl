@@ -383,6 +383,9 @@ If a coding agent works your apps through [MCP](mcp.md), openctrl does not know 
 - **The lists have gaps.** A small bank, a new wallet or a program from last week may be missing.
 - **A key on its way cannot be called back.** openctrl checks right before each key and click which window is in front. If another
   window comes to the front in the moment after that, the key arrives there.
+- **You and openctrl share one screen.** If you click into another window while it works, it does not go on there. It waits until
+  your hands have rested for a second, 5 seconds at most, and then puts the window back in front that it works in. If you go on
+  typing for longer than that, your letters land there. So say "wait" before you write something yourself.
 - **What is only painted has no names:** games, drawings, video timelines, some apps. openctrl sees a picture there, and asks more
   often.
 - **Texts can try to give orders.** What openctrl reads is marked as data for the AI, and the rules become stricter. A clever text

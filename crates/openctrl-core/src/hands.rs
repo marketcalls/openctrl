@@ -21,7 +21,7 @@ pub struct PersonDid {
 /// Waits until `last` is `rest` ago, and at most `limit`. Then it goes on in any case. Only Stop and a pause end it early. `nap`
 /// passes the time, because some threads have to listen to the system meanwhile.
 pub fn wait_until_still(
-    last: impl Fn() -> Option<Instant>,
+    mut last: impl FnMut() -> Option<Instant>,
     (rest, limit): (Duration, Duration),
     signal: &Signal,
     nap: impl Fn(Duration),

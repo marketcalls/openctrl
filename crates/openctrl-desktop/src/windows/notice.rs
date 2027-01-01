@@ -16,8 +16,8 @@ pub enum Event {
     Up(u32),
     /// The mouse, or its wheel turned.
     Moved,
-    /// Of the mouse, down or up.
-    Button,
+    /// Of the mouse, with the pixel where it goes down. Without one it is let go.
+    Button(Option<(i32, i32)>),
     Other,
 }
 
@@ -44,7 +44,7 @@ impl Held {
             Event::Up(key) if ours && key == u32::from(TEST_KEY) => Seen::Test,
             _ if ours => Seen::Nothing,
             Event::Moved => Seen::Mouse,
-            Event::Button | Event::Other => Seen::Nothing,
+            Event::Button(_) | Event::Other => Seen::Nothing,
             Event::Up(key) => {
                 self.0.retain(|it| it.0 != key);
                 Seen::Nothing
@@ -70,8 +70,8 @@ impl Held {
 /// A mouse button counts also when it is let go, because a click does something only then.
 pub fn press(event: &Event, seen: &Seen, made: bool) -> Option<Press> {
     match event {
-        Event::Down(_) | Event::Button if made => Some(Press::Program),
-        Event::Button => Some(Press::Person),
+        Event::Down(_) | Event::Button(_) if made => Some(Press::Program),
+        Event::Button(_) => Some(Press::Person),
         // A key that the person has held since before says nothing about now.
         Event::Down(_) => matches!(seen, Seen::Key { .. }).then_some(Press::Person),
         Event::Up(_) | Event::Moved | Event::Other => None,
@@ -131,8 +131,10 @@ mod tests {
             let seen = held.read(event, false, at(0));
             press(event, &seen, made)
         };
-        assert_eq!(pressed(&Event::Button, false), Some(Press::Person));
-        assert_eq!(pressed(&Event::Button, true), Some(Press::Program));
+        for button in [Event::Button(Some((3, 4))), Event::Button(None)] {
+            assert_eq!(pressed(&button, false), Some(Press::Person));
+            assert_eq!(pressed(&button, true), Some(Press::Program));
+        }
         assert_eq!(pressed(&ESCAPE, false), Some(Press::Person));
         assert_eq!(pressed(&ESCAPE, false), None, "held since before");
         assert_eq!(pressed(&ESCAPE, true), Some(Press::Program));

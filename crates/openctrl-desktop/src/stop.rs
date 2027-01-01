@@ -224,6 +224,14 @@ fn press(kind: CGEventType, ours: bool, again: bool, source: i64) -> Option<Pres
     }
 }
 
+/// Whether a button of the mouse is pressed with this event, and not let go.
+fn goes_down(kind: CGEventType) -> bool {
+    matches!(
+        kind,
+        CGEventType::LeftMouseDown | CGEventType::RightMouseDown | CGEventType::OtherMouseDown
+    )
+}
+
 fn watch(
     marker: i64,
     seen: Sender<()>,
@@ -361,6 +369,11 @@ unsafe extern "C-unwind" fn on_event(
         && let Some(press) = press(kind, marker == watcher.marker, again, source)
     {
         presses.note(press);
+        if press == Press::Person && goes_down(kind) {
+            // SAFETY: as above.
+            let place = CGEvent::location(Some(unsafe { event.as_ref() }));
+            presses.clicks_at((place.x as i32, place.y as i32));
+        }
     }
     let seen = read(
         kind,

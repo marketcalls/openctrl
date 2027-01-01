@@ -113,6 +113,7 @@ for a window that is slower today.
 | A switch that is on already | Leaves it, if you wanted it on. If you said "press", it presses |
 | Another window, another button, an unexpected dialog | Does nothing there. The AI takes over |
 | Two controls that fit | Does not guess. The AI takes over |
+| You clicked into another window meanwhile | Does not go on there. Waits until your hands rest, and brings its own window back |
 
 When the AI takes over, it hears which steps have run, so that it does not do them again. If no AI is set up, the card says "This
 needs an AI".

@@ -39,6 +39,7 @@ mod without_screen;
 
 use crate::apps;
 use crate::permissions::{Permission, granted};
+use crate::press;
 use crate::seen::{
     aim, around, drawing, matching, menus, near, page, quiet, reading, terminal, tree, typed, words,
 };
@@ -49,6 +50,7 @@ use find::{Aim, Found};
 use matching::Note;
 use openctrl_core::App;
 use openctrl_core::action::Action;
+use openctrl_core::hands::PersonDid;
 use openctrl_core::safety::Approved;
 use openctrl_core::screen::{
     Control, ControlId, Desktop, InFront, Look, MenuItem, Picture, Place, Role, Running, Settled,
@@ -362,6 +364,22 @@ impl Desktop for Mac {
             pid,
             window: window.unwrap_or_default().into(),
         })
+    }
+
+    fn person_did(&mut self) -> PersonDid {
+        press::person_did()
+    }
+
+    fn person_clicked_here(&mut self) -> Option<Instant> {
+        let (at, (x, y)) = press::last_click()?;
+        let pid = self.front_pid().ok()?;
+        let listed = system::windows();
+        let front = dials::window_with_the_keys(&listed, pid)?;
+        // Whatever was clicked there is in front of the others now. The bar of openctrl and the menus lie above all of them.
+        let mut at_it = listed
+            .iter()
+            .filter(|it| it.place.has(x as f32, y as f32) && it.layer == 0);
+        at_it.next().filter(|it| it.number == front).map(|_| at)
     }
 
     fn out_of_sight(&mut self, look: &Look, controls: &[ControlId]) -> Vec<ControlId> {

@@ -23,6 +23,7 @@ use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::executor::block_on;
 use openctrl_core::ai::Thought;
+use openctrl_core::hands::PersonDid;
 use openctrl_core::hearing::Hears;
 use openctrl_core::learned::Task;
 use openctrl_core::projects::Workshop;
@@ -523,6 +524,14 @@ impl Desktop for Acting {
 
     fn in_front(&mut self) -> Option<InFront> {
         self.desktop.in_front()
+    }
+
+    fn person_did(&mut self) -> PersonDid {
+        self.desktop.person_did()
+    }
+
+    fn person_clicked_here(&mut self) -> Option<Instant> {
+        self.desktop.person_clicked_here()
     }
 
     fn look(&mut self, picture: bool) -> Result<Look, Trouble> {
