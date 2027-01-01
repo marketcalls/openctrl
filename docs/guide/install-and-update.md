@@ -242,6 +242,7 @@ macOS: `~/Library/Application Support/openctrl/`. Windows: `%APPDATA%\openctrl\`
 | `settings-damaged.json` | A copy of a settings file that could not be read. Only there if that happened |
 | `learned.json` | Your saved tasks, with your words. See [Saved tasks](saved-tasks.md) |
 | `learned-kept.json` | Saved tasks that another version of openctrl wrote and this one cannot read. Only there if that happened |
+| `slides/` | The content of the last 20 presentations that openctrl made for you, so that it can change them later |
 | `spent-today.json` | The day, and how many dollars the AI has cost on it |
 | `looked-for-updates` | Empty. Only its time counts: when openctrl looked last |
 | `last-spoken-language` | The language that Sarvam heard last, as a code |

@@ -35,9 +35,6 @@ use std::sync::{Arc, Mutex, PoisonError};
 
 pub use deed::Deed;
 
-/// The AI and the coding agents hear of presentations only with this. It is off until the core can carry out their steps.
-pub const IS_ON: bool = false;
-
 /// One for the whole app, because it knows what was written last.
 pub struct Slides {
     desk: Box<dyn Desk>,

@@ -10,7 +10,7 @@ use crate::models::Models;
 use crate::pictures::Store;
 use crate::purse::Purse;
 use crate::services;
-use crate::slides::{self, Slides};
+use crate::slides::Slides;
 use openctrl_core::ai::{AiTrouble, Thought};
 use openctrl_core::hearing::Hears;
 use openctrl_core::insert::Loan;
@@ -168,7 +168,7 @@ impl Tools for RealTools {
     }
 
     fn slides(&self) -> Option<Arc<Slides>> {
-        slides::IS_ON.then(|| self.slides.clone())
+        Some(self.slides.clone())
     }
 
     fn hears(&self) -> Option<Box<dyn Hears>> {
@@ -572,6 +572,7 @@ fn connection(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openctrl_core::slides::Presenter;
     #[cfg(target_os = "macos")]
     use openctrl_core::{App, Meaning, understand};
     use std::cell::{Cell, RefCell};
@@ -593,6 +594,17 @@ mod tests {
         let kept = tools.thinks();
         let _ = std::fs::remove_dir_all(&folder);
         assert_eq!(kept, Some(Thought::Most));
+    }
+
+    /// Nobody has to switch it on. Until the first one, there is nothing on the disk.
+    #[test]
+    fn every_task_can_make_presentations() {
+        let own = format!("openctrl-test-{}-tools-slides", std::process::id());
+        let folder = std::env::temp_dir().join(own);
+        let tools = RealTools::new(folder.clone());
+        let (one, other) = (tools.slides().unwrap(), tools.slides().unwrap());
+        assert!(Arc::ptr_eq(&one, &other), "it knows what was written last");
+        assert!(one.begins(None).kept().is_empty() && !folder.exists());
     }
 
     /// Only looks at what is there.
