@@ -1,0 +1,257 @@
+# Videos
+
+**The short answer:** say "record this window with my voice", do what you want to show, and say "stop". Then say "open it", "cut off
+the first five seconds" and "save it". All of it works without a hand and without an AI, and every cut can be taken back.
+
+This comes with 0.4.0. For still pictures see [Pictures](pictures.md).
+
+**How far it is tried:** from start to end with made-up pictures and made-up sound only. Not yet with a real screen, microphone or
+camera, and nothing of it on Windows. Begin with a short video and look at it before you rely on it.
+
+## Start a recording
+
+| You say | What is recorded |
+|---|---|
+| "record this window" | The window in front |
+| "record the screen" | The whole screen |
+| "record the second display" | That display |
+| "record the notes app", "record the browser window" | The window of that app. If several fit, each gets a number, and you say one |
+| "record an area" | You [choose it](pictures.md#choose-an-area) on the darker screen, and say "start" |
+| "record only my voice" | Only sound |
+| "record only the sound of the computer" | The same with what plays |
+
+| You add | What it does |
+|---|---|
+| "record this window with my voice" | Your microphone is on. Without these words it is off |
+| "record this window with the camera" | You are in a corner of the video. Also off at first |
+| "record this window with everything" | Your voice, the sound of the computer and the camera |
+| "record this window without the sound of the computer" | That sound is on at first |
+| "record this window without the pointer" | The pointer and its clicks are on at first. You can also take them out later |
+| "record the screen in ten seconds" | It counts down that long. Without a number it is three seconds |
+| "record this window and save it" | At the end it becomes a file at once. Also "and copy it", "and open it" |
+| "record my lesson video" | One of your own [ways with a name](pictures.md#ways-with-a-name) |
+
+- **Only you can begin a recording.** No AI can, no saved task and no coding agent. "Try again" does not do it either: say the whole
+  sentence once more.
+- **With the mouse:** "Record a video" in the menu of openctrl. Choose Area, Window or Whole screen, then My voice, Sound of the
+  computer, Camera and Pointer, and press Start. A recording of only sound can be started only by voice so far.
+- **What your system wants to know.** On a Mac, Screen Recording has to be allowed, and macOS asks for the microphone and the camera
+  when you first want them. If openctrl may not use one of the two, it records without it, and the sign says why.
+
+## While it records
+
+A sign stands on the screen as long as it records: the length, how loud it is, what is recorded, and Pause and Stop. First it counts
+down. Drag it wherever you like. It is never in the video. If openctrl cannot show it, it does not record.
+
+| You say | What happens |
+|---|---|
+| "pause", "wait", "hold on" | Nothing is recorded. In the video there is no gap |
+| "go on", "continue" | It goes on |
+| "remember this place", "mark this" | A marker, so that you find the place later |
+| "stop", "that is all" | It ends, and the video is kept. During the countdown nothing is left of it |
+| "throw it away" | It ends, and the video is deleted. "Undo that" brings it back |
+
+**If your voice is in the video, everything else you say is for the video.** openctrl does nothing of it. Only these words count,
+and only if you are silent for a moment before and after them: "Wait, this one is wrong" pauses nothing.
+
+**If you want something from openctrl meanwhile, begin with its name:** "openctrl, open the calculator". You can also say only
+"openctrl", and then what you want within six seconds. What you said to openctrl is cut out of the video. If you want it in there,
+say "bring my commands back" when you cut it.
+
+| While | This counts |
+|---|---|
+| Music or a film plays | "pause", "remember this place" and "stop". For "go on" and "throw it away" say "openctrl" first. Nothing else is done, and the bar says why |
+| You are in a call | Only "stop", also with "openctrl" before it |
+| You hold the key for speaking | Everything is a command, and the time in which you hold it is cut out |
+| You hold the key for dictation | The text is typed, and your voice stays in the video |
+
+**Your hands do not disturb it.** No movement, no click and no key pauses a recording or ends it, apart from Esc twice and the
+buttons of the sign. You can also let openctrl work on something while you record it. Then
+
+- "stop" and Esc twice end both, the recording and the task
+- "stop recording" ends only the recording, "never mind" only the task
+- a password field holds only the task. The recording goes on.
+
+### When it ends by itself
+
+| When | What you see |
+|---|---|
+| After an hour | No recording is longer. The sign warns you ten minutes before |
+| After an hour in one pause | The same warning. After ten minutes in a pause, microphone and camera go off. They come back with "go on" |
+| The disk is almost full | 1 GB always stays free. The sign warns you before |
+| The window was closed, the computer was locked or went to sleep | The bar says why |
+| openctrl was quit, or it broke down | The next start puts the video into your library and says so |
+
+**What was recorded until then is always kept.** If a recording with your voice ends by itself, openctrl carries out nothing for 20
+seconds unless you say its name, because you may still be explaining something.
+
+## When it is over
+
+The bar says "Video kept, 0:48", with "Copy" and "Open it". Say "copy it", "save it" or "open it", or press a button. Nothing opens
+by itself. If openctrl still works on a task, this line comes after it.
+
+Later you find it like your pictures: "show my videos", "open my last video", "find the video called Summer Holiday", "cut my last
+video". All sentences of the [library](pictures.md#find-it-again) work with videos, too. Only the words that can be read in a video
+are not searched.
+
+## Cut it
+
+"Open it" shows the video with its timeline. **Say what you want, as you would say it to a person.** All times are those of the
+recording, as the timeline shows them, and they do not move when you cut something out.
+
+### Go somewhere
+
+| You say | What happens |
+|---|---|
+| "play", "pause" | You can speak while it plays: it becomes silent at once, and goes on after a mere noise |
+| "go to 0:30", "back five seconds", "a little further" | To this place |
+| "next marker", "marker 2" | To a place that you remembered while recording |
+| "one picture back", "one picture further" | The smallest step |
+| "play from 0:12 to 0:18", "double speed" | Only for watching. It changes nothing in the video |
+
+"Here" is where the line stands. If the video plays, it is where your sentence began.
+
+### Cut something out, and bring it back
+
+| You say | What happens |
+|---|---|
+| "cut off the first five seconds", "cut off the last ten seconds" | A shorter beginning or end |
+| "cut off the start", "cut off the end" | Everything before or after here |
+| "cut out from 0:12 to 0:18", "cut out the next five seconds" | A part in the middle |
+| "cut out from here to the second marker" | The same with your markers |
+| "keep only from 0:12 to 0:18", "make it 30 seconds long" | The rest goes |
+| "bring it back", "bring back number 3", "bring everything back" | What was cut out. Each part has a number |
+| "undo", "undo the last three things", "redo" | The last 50 steps, also after you closed the window or updated openctrl |
+| "back to the original" | As it was recorded. "Undo" works after that, too |
+
+### Sound, camera and pointer
+
+| You say | What happens |
+|---|---|
+| "make my voice louder", "my voice to 80 percent" | Only your voice |
+| "the computer quieter", "mute the computer" | Only the sound of the computer, in the video |
+| "only my voice", "no sound at all" | |
+| "the camera smaller, bottom left", "the camera round" | Three sizes, four corners |
+| "without the camera", "without the pointer" | They are kept beside the video, so you can also bring them back |
+
+"Louder" and "mute" alone change the loudspeaker of your computer, and not the video.
+
+### Hide something
+
+| You say | What happens |
+|---|---|
+| "hide the price" | Black in the whole video, at this place. openctrl reads the picture that you see now |
+| "hide the mail address" | The same with everything that looks private in this picture |
+| "hide the top right corner from 0:05 to 0:20" | Only for this time. Also "from here on", "until 0:20" |
+| "show it again", "remove the second black box" | It can be seen again |
+
+**The black box stays where it is.** If the window moves or the page scrolls, the address is somewhere else, and the box does not go
+along. Play the whole part before you give the video to anybody.
+
+A video has no arrows and no words on it yet. Only "hide" is there.
+
+### With the mouse and the keys
+
+Pull the two ends of the timeline, or drag with Shift to choose a part, and press "Cut it out". A wheel goes closer and back. That
+is the only thing here that has no words yet.
+
+| Key | What it does |
+|---|---|
+| Space | Play and pause |
+| Left, Right | One picture. With Shift one second |
+| Home, End | To the beginning, to the end |
+| I, O | Begin and end of a part |
+| Delete | Cuts that part out |
+| Esc | Chooses nothing |
+| Cmd on a Mac, Ctrl on Windows | With Z undo, with Y or Shift and Z redo, with S save, with C copy, with W close, with + and - closer and back, with 0 everything |
+
+**What openctrl does not understand goes to your AI,** once and only if you have one: your sentence and the times, masked, and never
+a picture, a sound or a word that was read in the video. It may cut and hide. Only you can save, copy, send, undo, bring something
+back or show again what was hidden.
+
+## Save it and give it to somebody
+
+| You say | What happens |
+|---|---|
+| "save it" | An MP4 as large as it was recorded, in the folder for videos of your system, called like "Mail 2027-01-01 at 10.42.07" |
+| "save it as lesson one" | The same with your name |
+| "save it at half size", "save it in 720p" | Smaller |
+| "save it as a gif", "save a small gif" | A moving picture without sound. At most 1,000 pixels wide, a medium one 640, a small one 400. Short ones are best |
+| "save this moment as a picture" | This picture opens in the [editor for pictures](pictures.md#work-on-it) |
+| "copy it" | The file goes to the clipboard |
+| "insert it" | Into the app that you used before. It is not sent |
+| "send it to Mara" | Your AI sends it, as with every task |
+| "close it" | Everything was kept already: "Closed. It is in your pictures" |
+
+- **It takes a while, and you need not wait.** The bar says how far it is. Close the window or work on something else. If you quit
+  openctrl before the file is finished, no half file stays, and the next start says which one is missing.
+- **"Insert it" goes where you said it.** If you are in another window when the file is ready, openctrl waits until your hands rest
+  and brings the right one back, three times at most. If something else is open there by now, it pastes nothing and says so.
+- **Nobody gets an old one.** If you change the video while openctrl copies, inserts or sends it, it stops and says so. If the old
+  one was pasted already, it tells you to have a look there.
+- **If the video plays while you speak,** openctrl hears it through your microphone, too. So it does at once only what can be taken
+  back. For anything else it says "That may have been the video. Say it once more."
+
+## What is never in a video
+
+- The bar, the sign and all other windows of openctrl
+- Password managers, wallets, banks and brokers as far as openctrl [knows them](safety.md), and the apps and sites that you hid in
+  the [settings](settings.md). They are black or missing from the first picture on, also if they come up in the middle. If openctrl
+  cannot tell quickly enough what is there, it leaves out that picture, and the sign says so if it takes longer
+- The sound of an app that you hid. Windows 10 cannot leave out the sound of a single app, and then the sign says that one can hear
+  it
+- What you said to openctrl, as far as you do not bring it back
+- What you have hidden or cut out: it is in no file that is made afterwards
+
+**Everything else is in the video:** your mail, your chats, and every message that comes up in the corner while you record the
+screen. Record one window if nobody should see the rest.
+
+## Where everything is, and for how long
+
+| What | Where | How long |
+|---|---|---|
+| Files that you saved | The folder for videos of your system. If it does not take them, the folder for screenshots | Until you delete them. openctrl never does that by itself |
+| The recording behind a video, with everything that you cut out or hid | The folder `recordings` in the [folder of openctrl](privacy.md#what-is-stored-on-your-computer) | See below |
+
+- **If you saved the video as an MP4 in full size and did not change it since,** its recording stays for 30 days after you last
+  opened it. All of them together take at most 20 GB, and the oldest go first, but none in its first week. After that you can play
+  the file, but not cut it again.
+- **In every other case it stays until you delete it:** if you never saved the video, if you saved only a GIF or a small one, or if
+  your file is not there any more.
+- **Recordings need room.** In its first seconds openctrl counts with 100 MB for a minute, and after that with what it really takes.
+
+**To get something back:**
+
+- **A wrong cut:** "undo", or "bring it back".
+- **A video that you deleted:** "undo" right after it. openctrl keeps it until it ends, or until you have deleted 20 more things,
+  and puts it into the trash of your system then. So later say "open the trash".
+- **The window is closed:** "undo" opens it again. Later, "open my last video".
+- **openctrl or the computer broke down:** the next start puts what was recorded into your library.
+
+**What you cut out or hid is still in the recording on your computer,** so that you can bring it back. Whoever gets your file does
+not get that. If nobody should find it, save the video and then delete it in the library: the saved file goes to the trash as well,
+so move it somewhere else before.
+
+## In Hindi and Tamil
+
+Recording, cutting, hiding, saving, closing and undo work in both languages from start to end, in their own letters, and the most
+common sentences in Latin letters, too. People who speak these languages have not checked the words yet.
+
+| Hindi | Tamil | What it does |
+|---|---|---|
+| "इस विंडो को मेरी आवाज़ के साथ रिकॉर्ड करो" | "இந்த விண்டோவை என் குரலோடு ரெக்கார்ட் பண்ணு" | Records this window with your voice |
+| "पहले 1 सेकंड काट दो" | "முதல் 1 நொடியை வெட்டு" | Cuts off the first second |
+| "मेल का पता छुपाओ" | "மெயில் முகவரியை மறை" | Hides the mail address |
+| "वापस लाओ" | "திரும்ப கொண்டு வா" | Brings it back |
+
+## On Windows
+
+Nothing here was tried on Windows yet. What is known from its manuals:
+
+- On Windows 10, the system draws a yellow frame around what is recorded, and no app can switch it off.
+- An edition of Windows with an N in its name needs the "Media Feature Pack" for videos. openctrl says so.
+- A screen that is larger than 4096 x 2304 is recorded a little smaller.
+- The camera has a switch in the settings of Windows, under Privacy. No question comes up, and openctrl names the switch.
+
+What openctrl says when something does not work: [Messages](../reference/messages.md#videos). All sentences with their exact
+patterns: [Commands](../reference/commands.md#videos).

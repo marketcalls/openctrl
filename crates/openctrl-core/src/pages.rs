@@ -1,5 +1,7 @@
 //! Tests that the pages in `docs` say what the code does. People and coding agents work with them without looking at the code.
 
+mod said;
+
 use crate::preset::Way;
 use crate::settings::Settings;
 use crate::steps;
