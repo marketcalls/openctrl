@@ -33,16 +33,19 @@ fn turn(all: &[Session], last: Option<usize>, signal: &Signal) -> Result<bool, T
     let mut answers = Vec::new();
     for (index, turn) in plan(&playing, last) {
         signal.check()?;
+        let Some(session) = all.get(index) else {
+            continue;
+        };
         let mut took = in_time(|answer| {
             let asked = match turn {
-                Turn::Play => all[index].TryPlayAsync()?,
-                Turn::Pause => all[index].TryPauseAsync()?,
+                Turn::Play => session.TryPlayAsync()?,
+                Turn::Pause => session.TryPauseAsync()?,
             };
             // Whoever asked may have given up.
             asked.when(move |it| drop(answer.send(it)))
         });
         // It may have done it all the same.
-        if took == Err(Miss::TooLate) && is_playing(&all[index]) == (turn == Turn::Play) {
+        if took == Err(Miss::TooLate) && is_playing(session) == (turn == Turn::Play) {
             took = Ok(true);
         }
         if took == Ok(true) && turn == Turn::Pause {
@@ -110,7 +113,8 @@ fn in_time<T>(ask: impl FnOnce(Sender<Answer<T>>) -> Answer<()>) -> Result<T, Mi
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::process::Command;
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
     use std::thread;
     use std::time::Instant;
     use windows::Win32::Foundation::E_FAIL;
@@ -150,13 +154,16 @@ mod tests {
         }
     }
 
-    /// A player of our own, so that nobody's music stops. It plays silence.
+    /// A player of our own, so that nobody's music stops. It plays silence, and says whether it does.
     const PLAYER: &str = "
         $file = [Windows.Media.Core.MediaSource, Windows.Media, ContentType = WindowsRuntime]::CreateFromUri($env:SILENCE)
         $player = [Windows.Media.Playback.MediaPlayer, Windows.Media, ContentType = WindowsRuntime]::new()
         $player.IsLoopingEnabled = $true
         $player.Source = $file
         $player.Play()
+        $end = (Get-Date).AddSeconds(10)
+        while ($player.PlaybackSession.PlaybackState -ne 'Playing' -and (Get-Date) -lt $end) { Start-Sleep -Milliseconds 50 }
+        [Console]::WriteLine($player.PlaybackSession.PlaybackState)
         Start-Sleep 25";
 
     /// Two seconds of nothing, as a file.
@@ -206,8 +213,12 @@ mod tests {
         let mut player = Command::new("powershell.exe")
             .args(["-NoProfile", "-Command", PLAYER])
             .env("SILENCE", format!("file:///{}", file.display()))
+            .stdout(Stdio::piped())
             .spawn()
             .unwrap();
+        let mut state = String::new();
+        let said = player.stdout.take().unwrap();
+        BufReader::new(said).read_line(&mut state).unwrap();
         let becomes = |wanted: bool| {
             let end = Instant::now() + Duration::from_secs(10);
             loop {
@@ -225,14 +236,23 @@ mod tests {
         let turn_it = || turn(&ours(), Some(0), &signal);
         let start = Instant::now();
         let after = |step: bool| (step, start.elapsed().as_millis());
-        let steps = [
-            after(becomes(true)),
-            after(turn_it() == Ok(true) && becomes(false)),
-            after(turn_it() == Ok(true) && becomes(true)),
-        ];
+        let plays = state.trim() == "Playing";
+        let steps = match plays {
+            true => vec![
+                after(becomes(true)),
+                after(turn_it() == Ok(true) && becomes(false)),
+                after(turn_it() == Ok(true) && becomes(true)),
+            ],
+            false => Vec::new(),
+        };
         let _ = player.kill();
         let _ = player.wait();
         let _ = std::fs::remove_file(&file);
+        if !plays {
+            // A server has no such part, for example.
+            println!("NOT TESTED: no player works on this computer: {state:?}");
+            return;
+        }
         println!("begins, pauses, goes on, each with its milliseconds: {steps:?}");
         assert!(steps.iter().all(|it| it.0), "{steps:?}");
     }
