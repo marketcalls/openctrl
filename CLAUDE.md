@@ -2,9 +2,10 @@
 
 A desktop app for macOS, Windows and Linux that carries out what a person asks by working the apps on their computer.
 
-**Status: 0.3.0, for macOS and Windows.** Linux is next. The owner approved `docs/design/core.md`, which holds
-the design, the limits and the order of work. Each step of that order gets its own plan in `docs/plans/`, and the owner sees it
-before the code. `docs/design/feature-coverage.md` lists every feature and its stage.
+**Status: 0.3.0, for macOS and Windows.** Next is 0.4.0 with pictures, videos and their sound, see
+`docs/plans/pictures-and-videos.md`. Then comes Linux. The owner approved `docs/design/core.md`, which holds the design, the limits
+and the order of work. Each step of that order gets its own plan in `docs/plans/`, and the owner sees it before the code.
+`docs/design/feature-coverage.md` lists every feature and its stage.
 
 Run `scripts/check.sh` before every commit. It is the same check as in CI.
 

@@ -7,7 +7,7 @@
 <p align="center">
   <strong>Say what you want done, and your computer does it.</strong><br>
   openctrl clicks and types for you, in the apps you already use.<br>
-  Free and open source, for Mac and Windows. Linux is next.
+  Free and open source, for Mac and Windows. Linux is planned.
 </p>
 
 <p align="center">
@@ -91,11 +91,12 @@ nothing about you. We only see how often each file was downloaded. [All the deta
 
 ## What comes next
 
-1. A full [benchmark](docs/benchmarks/README.md) that anyone can run, and repairs of what it shows.
+1. Pictures and videos: take them, edit them and find them again, by voice. [The plan](docs/plans/pictures-and-videos.md)
+2. A full [benchmark](docs/benchmarks/README.md) that anyone can run, and repairs of what it shows.
    [What was measured so far](docs/benchmarks/0.3.0.md) is little
-2. Linux
-3. Spoken replies, and more languages for the commands without AI
-4. Skills, files, the calendar and the browser
+3. Linux
+4. Spoken replies, and more languages for the commands without AI
+5. Skills, files, the calendar and the browser
 
 [All features and their stages](docs/design/feature-coverage.md)
 

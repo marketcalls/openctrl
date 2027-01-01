@@ -52,15 +52,31 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Works in the person's terminal, also in the one of a code editor: types a command, presses Return, waits, reads the end, and hands a request to the coding agent that runs there (built) | 1 |
 | Find in page; web videos: jump forward and back, captions, full screen | 5 |
 | Open the folders that everybody has, such as Downloads and the trash, by voice and without AI (built) | 1 |
-| Find, read, move and reveal files; create folders; screenshots of an area; open and save dialogs | 5 |
+| Find, read, move and reveal files; create folders; open and save dialogs | 5 |
 | Shell commands and system scripts, always behind the safety rules; long ones keep running while work goes on | 5 |
 | Calendar events, reminders and contacts on all three systems; the system's own shortcuts (Mac only) | 5 |
 | Web search and fetching a page | 5 |
-| Screen recording with an optional countdown, hidden apps left out; looking back at the last seconds of the screen | 5 |
+| Looking back at the last seconds of the screen | 5 |
 | Background mode: works without taking the pointer where it can, and puts it back after a click | 5 |
 | Spreadsheets: go to any cell, select ranges, rows and columns, fill many cells | 5 |
 | Reads PDF, text, spreadsheet and slide files without opening them, and finds the answer in long ones | 5 |
 | Optional: ask what was just said in a call or video, from the last 90 seconds of computer sound | 5 |
+
+## Pictures, videos and sound
+
+Planned for 0.4.0 on macOS and Windows, nothing of it is built. Linux follows with its own stage. Every tool and setting stands in
+[the design](pictures-and-videos.md), the order of work in [the plan](../plans/pictures-and-videos.md).
+
+| Feature | Stage |
+|---|---|
+| Take a picture of an area, of a control by its name, or of a long page that scrolls; after some seconds; with or without the pointer; presets with a name | 5 |
+| Take the words out of a picture or an area, into the clipboard | 5 |
+| An editor with 20 tools, among them arrow, text, bubble, steps, marker and hide, each by voice and with the mouse. Every mark stays changeable | 5 |
+| 12 effects for the whole picture; size, turning, order, lining up and groups; own styles with a name | 5 |
+| Copy, print, and save as PNG, JPEG or PDF. What was blacked out is in no byte of it | 5 |
+| Find pictures and videos again by day, by app, by own words and by the words in the picture | 5 |
+| Record the screen, a window or an area with the own voice, the sound of the computer, the camera and the pointer; countdown, pause, and a sign all the time; hidden apps left out | 5 |
+| Edit videos and their sound: trim, cut out, loudness of each sound, one moment as a picture, save as MP4 or moving GIF | 5 |
 
 ## Teaching, watching, repeating
 
