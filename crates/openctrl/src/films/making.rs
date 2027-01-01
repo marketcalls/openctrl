@@ -12,7 +12,7 @@ use super::{Kit, in_words, locked};
 use crate::ending;
 use crate::pictures::{Store, videos};
 use openctrl_core::album::Id;
-use openctrl_core::film::{Changes, Format, Size, Steps};
+use openctrl_core::film::{Changes, Format, Part, Size, Steps};
 use openctrl_desktop::film::{self, Job, Trouble};
 use openctrl_desktop::keep::{Saved, Where};
 use openctrl_picture::file;
@@ -363,6 +363,15 @@ pub fn keep_changes(kit: &Kit, id: &Id, changes: &Changes, steps: &Steps) -> Res
     kit.store.keep_changes(id, changes, steps)
 }
 
+/// See [`Store::cuts_out_late`]. A copy that is made already has them in it, and the person waits for that one.
+pub fn cuts_out_late(kit: &Kit, id: &Id, commands: &[Part]) -> Result<(), String> {
+    let copies = locked(&kit.copies.0);
+    match copies.contains_key(id) {
+        true => Ok(()),
+        false => kit.store.cuts_out_late(id, commands),
+    }
+}
+
 /// Such as "about 14 MB".
 pub fn how_large(kit: &Kit, id: &Id, how: &SaveFilm) -> Result<String, String> {
     let job = job(kit, id, how)?;
@@ -402,7 +411,7 @@ mod tests {
     use crate::films::tests::desk::{Studio, has_videos, made, picture_of};
     use crate::pictures::tests::desk::is_near;
     use openctrl_core::editor::Area;
-    use openctrl_core::film::{Millis, Part};
+    use openctrl_core::film::Millis;
     use openctrl_picture::Pixmap;
 
     /// The change comes at the worst moment: a copy has begun, and does not know the changes yet.

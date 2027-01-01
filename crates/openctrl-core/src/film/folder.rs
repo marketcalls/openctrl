@@ -232,6 +232,11 @@ impl Recording {
         })
     }
 
+    /// Whether the person has worked on it. Otherwise its changes are the first ones.
+    pub fn was_changed(&self) -> bool {
+        self.folder.join(CHANGES).exists()
+    }
+
     /// What one can go back to from these changes. Nothing if nobody can read it any more, because then only "undo" is lost.
     pub fn steps(&self, now: &Changes) -> Steps {
         Steps::read(&self.folder.join(STEPS), now, &self.recorded)

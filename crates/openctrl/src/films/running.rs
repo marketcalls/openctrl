@@ -1,7 +1,7 @@
 //! A recording that runs, from its countdown until it is in the library. One thread goes along with it, so it gets there also if nobody
 //! holds it any more, and whoever ended it: the person, the time, the disk, or a computer that goes to sleep.
 
-use super::{Kit, in_words, locked, sentence};
+use super::{Kit, in_words, locked, making, sentence};
 use openctrl_core::album::Id;
 use openctrl_core::film::{Asker, During, End, Millis, Over, Record, State};
 use openctrl_core::safety::Rules;
@@ -22,6 +22,7 @@ const FAULT: &str = "Something went wrong at the end of the recording. What was 
                      when it starts the next time.";
 
 pub struct Film {
+    kit: Arc<Kit>,
     record: Record,
     recorder: Recorder,
     /// The system lets openctrl see the keys.
@@ -57,6 +58,7 @@ impl Film {
         let among = kit.store.recordings().all();
         let recorder = kit.desk.record(asker, record, rules, among, &signal);
         let film = Arc::new(Film {
+            kit: kit.clone(),
             record: record.clone(),
             recorder: recorder.map_err(|why| in_words(&why))?,
             sees_keys: AtomicBool::default(),
@@ -77,6 +79,8 @@ impl Film {
         let became = comes_of(kit, over);
         ends.0.becomes(became.clone());
         if let Became::Kept { id, .. } = became {
+            // Those that came while it was put into the library. Without room on the disk they stay in the video.
+            let _ = making::cuts_out_late(kit, &id, &self.recorder.own_commands());
             // Somebody will look at it now.
             kit.store.small(&id);
         }
@@ -167,7 +171,17 @@ impl RunningFilm for Film {
     }
 
     fn own_command(&self, from: Instant, to: Instant) {
-        self.recorder.own_command(from, to);
+        let was_recorded = self.recorder.own_command(from, to);
+        if let Some(Became::Kept { id, .. }) = self.became()
+            && was_recorded
+        {
+            let (kit, commands) = (self.kit.clone(), self.recorder.own_commands());
+            // The ears wait for nothing. What does not work stays in the video, and the person can still cut it.
+            let cuts = move || {
+                let _ = making::cuts_out_late(&kit, &id, &commands);
+            };
+            let _ = thread::Builder::new().spawn(cuts);
+        }
     }
 
     fn pause(&self) {

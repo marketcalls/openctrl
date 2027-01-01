@@ -123,15 +123,16 @@ impl Course {
     }
 
     /// This was said to openctrl and does not belong in the video. It is cut out when the video is opened, and one word brings it
-    /// back.
-    pub fn own_command(&mut self, from: Duration, to: Duration) {
-        self.note_command(self.timeline.part(from, to));
+    /// back. Also a moment after the end, because it takes that long to understand a sentence. False if nothing of it was recorded.
+    pub fn own_command(&mut self, from: Duration, to: Duration) -> bool {
+        self.note_command(self.timeline.part(from, to))
     }
 
-    fn note_command(&mut self, part: Part) {
+    fn note_command(&mut self, part: Part) -> bool {
         if !part.is_empty() {
             self.own_commands.push(part);
         }
+        !part.is_empty()
     }
 
     /// Ends it after an hour, also after an hour in one pause, or if the disk is almost full. `room` is what the disk has left, or
@@ -288,8 +289,13 @@ mod tests {
         let mut course = begun();
         course.pause(MILLI(5_000));
         assert!(course.said(During::GoOn, MILLI(4_500), MILLI(6_000), MILLI(6_000)));
-        course.own_command(MILLI(1_000), MILLI(2_000));
+        assert!(!course.own_command(MILLI(1_000), MILLI(2_000)));
         assert_eq!(course.own_commands(), [part(1_500, 2_000)]);
+        // Begun before the end, and understood after it.
+        course.end(End::Gone, MILLI(8_000));
+        assert!(course.own_command(MILLI(7_000), MILLI(9_000)));
+        assert!(!course.own_command(MILLI(8_100), MILLI(9_000)));
+        assert_eq!(course.own_commands()[1], part(3_000, 4_000));
     }
 
     #[test]

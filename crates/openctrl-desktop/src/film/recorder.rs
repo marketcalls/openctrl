@@ -4,7 +4,7 @@ use super::clock::Clock;
 use super::source::Sources;
 use super::{Trouble, system, worker};
 use openctrl_core::film::{
-    Asker, Course, During, End, Note, Over, Phase, Record, Source, State, Track, What, With,
+    Asker, Course, During, End, Note, Over, Part, Phase, Record, Source, State, Track, What, With,
 };
 use openctrl_core::safety::Rules;
 use openctrl_core::screen::{self, Signal};
@@ -143,9 +143,14 @@ impl Recorder {
     }
 
     /// The person said something to openctrl that is no [`During`], such as "hide this app". See [`Course::own_command`].
-    pub fn own_command(&self, from: Instant, to: Instant) {
+    pub fn own_command(&self, from: Instant, to: Instant) -> bool {
         let at = |moment| self.shared.clock.at(moment).unwrap_or_default();
-        self.shared.lock().course.own_command(at(from), at(to));
+        self.shared.lock().course.own_command(at(from), at(to))
+    }
+
+    /// All of them. Those that were understood only after the end are not in the files.
+    pub fn own_commands(&self) -> Vec<Part> {
+        self.shared.lock().course.own_commands().to_vec()
     }
 
     /// The person has hidden another app, or shows one again. It counts from the next look at the windows on.

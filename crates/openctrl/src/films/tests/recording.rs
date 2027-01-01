@@ -36,6 +36,59 @@ fn a_recording_is_in_the_library_as_soon_as_it_is_over() {
     studio.begin(&notes()).stop();
 }
 
+/// Somebody says "openctrl, open my mail", and the window that is recorded closes. It takes a moment to understand them, and by then the
+/// recording is in the library.
+#[test]
+fn a_command_right_before_the_end_is_cut_out_too() {
+    if !has_videos() {
+        return;
+    }
+    let studio = Studio::new("late-command");
+    let films = [(); 2].map(|()| {
+        let film = studio.begin(&with_my_voice());
+        until("something is recorded", || {
+            (film.state().length >= Millis(900)).then_some(())
+        });
+        let stopped = Instant::now();
+        film.stop();
+        let Became::Kept { id, .. } = ended(&*film) else {
+            panic!("{:?}", film.became());
+        };
+        (film, id, stopped)
+    });
+    let lengths = |id: &Id| {
+        let (entry, recording) = studio.store.video(id).unwrap();
+        let cuts = recording.changes().unwrap().cuts(&recording.recorded);
+        let all = Duration::from(recording.recorded.length);
+        (
+            entry.seconds,
+            cuts.length().as_secs_f32(),
+            all.as_secs_f32(),
+        )
+    };
+    let is_cut = |id: &Id| {
+        let (_, finished, all) = lengths(id);
+        finished < all
+    };
+    let [(film, id, _), (_, changed_id, _)] = &films;
+    let now = Instant::now();
+    film.own_command(now, now + Duration::from_secs(1));
+    assert!(!is_cut(id), "that was after the end");
+    // The person has worked on this one already, and it stays as they left it.
+    let changes = studio.store.video(changed_id).unwrap().1.changes().unwrap();
+    let kept = studio
+        .films
+        .keep_changes(changed_id, &changes, &Steps::default());
+    kept.unwrap();
+    for (film, _, stopped) in films.iter().rev() {
+        film.own_command(*stopped - Duration::from_millis(400), now);
+    }
+    until("the command is cut out", || is_cut(id).then_some(()));
+    let (in_library, finished, _) = lengths(id);
+    assert!((in_library - finished).abs() < 0.01, "{in_library}");
+    assert!(!is_cut(changed_id));
+}
+
 #[test]
 fn what_is_thrown_away_comes_back_whole() {
     if !has_videos() {

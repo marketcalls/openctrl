@@ -8,7 +8,7 @@ use super::library::Library;
 use super::{Store, files, locked, small};
 use crate::films::folders::Folders;
 use openctrl_core::album::{Album, Entry, Id, Kept, NOT_THERE, SavedFile, Time, Whereabouts};
-use openctrl_core::film::{Changes, NextId, Recording, Steps};
+use openctrl_core::film::{Changes, NextId, Part, Recording, Steps};
 use openctrl_desktop::{film, video};
 use openctrl_picture::{About, Pixmap, Thing, file};
 use openctrl_ui::Pictures;
@@ -118,6 +118,23 @@ impl Store {
             let is_held = is_written && why.kind() != io::ErrorKind::StorageFull;
             if is_held { HELD } else { NOT_KEPT }.into()
         })
+    }
+
+    /// The person said these to openctrl, and the recording had ended before they were understood. So they are cut out like all others, if
+    /// nobody has worked on the video since.
+    pub fn cuts_out_late(&self, id: &Id, commands: &[Part]) -> Result<(), String> {
+        let mut recording = self.recordings.look_into(&self.entry(id)?)?;
+        if recording.was_changed() || *recording.recorded.own_commands == *commands {
+            return Ok(());
+        }
+        recording.recorded.own_commands = commands.to_vec().into();
+        let changes = Changes::first(&recording.recorded);
+        let now = recording.entry(&changes);
+        self.change_entry(id, |entry| {
+            entry.seconds = now.seconds;
+            entry.looks = Some(looks(&changes));
+        })?;
+        recording.write().map_err(|_| NOT_KEPT.into())
     }
 
     /// Recordings that were deleted before openctrl ended. Nobody can say "undo" any more.
