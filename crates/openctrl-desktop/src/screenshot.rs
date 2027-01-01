@@ -3,7 +3,7 @@
 use crate::keep::{name_of, put_new};
 use openctrl_core::screen::Trouble;
 use std::path::{Path, PathBuf};
-use std::sync::{Mutex, PoisonError};
+use std::sync::{Arc, Mutex, PoisonError};
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub const NO_WINDOW: &str =
@@ -23,6 +23,16 @@ pub fn remember(picture: PathBuf) {
     *LAST.lock().unwrap_or_else(PoisonError::into_inner) = Some(picture);
 }
 
+type Tells = dyn Fn(&Path, &[i32; 6]) + Send + Sync;
+
+static TELLS: Mutex<Option<Arc<Tells>>> = Mutex::new(None);
+
+/// From now on, `tells` hears of every screenshot as soon as its file is there, and when it was taken. The person waits for it, so it
+/// must not take long.
+pub fn on_screenshot(tells: impl Fn(&Path, &[i32; 6]) + Send + Sync + 'static) {
+    *TELLS.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(tells));
+}
+
 /// One file for each, with the time in its name: year, month, day, hour, minute, second. Never replaces a file. Gives back the
 /// name of the folder.
 pub fn save(folder: &Path, time: &[i32; 6], pictures: &[Vec<u8>]) -> Result<String, Trouble> {
@@ -37,6 +47,10 @@ pub fn save(folder: &Path, time: &[i32; 6], pictures: &[Vec<u8>]) -> Result<Stri
             "I could not save the picture in the folder {place}."
         ))
     })?;
+    let tells = TELLS.lock().unwrap_or_else(PoisonError::into_inner).clone();
+    if let Some(tells) = tells {
+        saved.iter().for_each(|file| tells(file, time));
+    }
     // Of several displays, the first one is the main one.
     if let Some(first) = saved.into_iter().next() {
         remember(first);
@@ -48,6 +62,7 @@ pub fn save(folder: &Path, time: &[i32; 6], pictures: &[Vec<u8>]) -> Result<Stri
 mod tests {
     use super::*;
     use std::fs;
+    use std::sync::mpsc::channel;
 
     #[test]
     fn every_picture_gets_a_file_of_its_own() {
@@ -57,6 +72,8 @@ mod tests {
         let time = [2026, 12, 9, 1, 4, 34];
         let two = [b"left".to_vec(), b"right".to_vec()];
         assert!(matches!(last(), Err(Trouble::Failed(_))));
+        let (send, told) = channel();
+        on_screenshot(move |file, time| send.send((file.to_owned(), *time)).unwrap());
         assert_eq!(save(&folder, &time, &two), Ok(name.clone()));
         assert_eq!(fs::read(last().unwrap()).unwrap(), b"left");
         assert_eq!(save(&folder, &time, &[b"later".to_vec()]), Ok(name));
@@ -65,8 +82,14 @@ mod tests {
         assert_eq!(read("Screenshot 2026-12-09 at 01.04.34.png"), b"left");
         assert_eq!(read("Screenshot 2026-12-09 at 01.04.34 (2).png"), b"right");
         assert_eq!(read("Screenshot 2026-12-09 at 01.04.34 (3).png"), b"later");
+        // Each of them, also those of the other displays.
+        for name in ["", " (2)", " (3)"] {
+            let file = folder.join(format!("Screenshot 2026-12-09 at 01.04.34{name}.png"));
+            assert_eq!(told.try_recv(), Ok((file, time)));
+        }
         fs::remove_dir_all(&folder).unwrap();
         let gone = save(&folder, &time, &two);
         assert!(matches!(gone, Err(Trouble::Failed(_))), "{gone:?}");
+        assert!(told.try_recv().is_err(), "nothing was saved");
     }
 }

@@ -265,6 +265,15 @@ fn checked(name: &str) -> Result<String, String> {
     Ok(name.into())
 }
 
+/// "My report picture", and not "a draft": somebody who says "keep this as" can mean anything, and here only a picture.
+pub fn names_a_picture(name: &str) -> bool {
+    let words = bare(name);
+    let is_picture = |word: &String| {
+        ["picture", "pictures", "screenshot", "photo", "image"].contains(&word.as_str())
+    };
+    words.last().is_some_and(is_picture) && !words.iter().all(is_picture)
+}
+
 /// The words in which any picture is asked for.
 fn is_plain(word: &str) -> bool {
     const PLAIN: [&str; 16] = [
@@ -359,6 +368,21 @@ pub fn read(text: &str, presets: &Presets) -> Option<Said> {
     }
 }
 
+/// What to say to somebody who wants to forget one that is not there. Nothing if it can be about something else: a picture can be
+/// deleted, but only one of these ways can be forgotten.
+pub fn forgets_an_unknown_one(text: &str, presets: &Presets) -> Option<String> {
+    let words = words_with_places(text);
+    let all: Vec<_> = words.iter().map(|(_, word)| word.as_str()).collect();
+    let start = match all[..] {
+        ["forget", "my", _, ..] => 2,
+        ["please", "forget", "my", _, ..] => 3,
+        _ => return None,
+    };
+    let name = &text[words[start].0.start..words.last()?.0.end];
+    let is_unknown = names_a_picture(name) && presets.exactly(name).is_none();
+    is_unknown.then(|| presets.unknown(name))
+}
+
 /// "Rename my report picture to weekly picture", "call my report picture weekly picture".
 fn rename(
     text: &str,
@@ -420,6 +444,43 @@ mod tests {
         match said? {
             Said::Take(preset) => Some(preset.name),
             other => panic!("{other:?}"),
+        }
+    }
+
+    #[test]
+    fn whoever_forgets_an_unknown_one_hears_which_there_are() {
+        for text in [
+            "forget my weekly picture",
+            "Please forget my weekly picture.",
+        ] {
+            let told = forgets_an_unknown_one(text, &some()).unwrap();
+            assert!(told.contains("no “weekly picture”") && told.contains("“report picture”"));
+        }
+        // These are there, or about something else, such as what the AI remembers.
+        for text in [
+            "forget my report picture",
+            "forget my birthday",
+            "forget it",
+            "delete my profile picture",
+            "forget my picture",
+        ] {
+            assert_eq!(forgets_an_unknown_one(text, &some()), None, "{text}");
+        }
+    }
+
+    #[test]
+    fn some_names_can_only_be_for_a_picture() {
+        for name in ["my report picture", "weekly screenshot", "The Cabin Photo"] {
+            assert!(names_a_picture(name), "{name}");
+        }
+        for name in [
+            "a draft",
+            "a picture",
+            "picture",
+            "picture of the cabin",
+            "",
+        ] {
+            assert!(!names_a_picture(name), "{name}");
         }
     }
 

@@ -1,6 +1,6 @@
 //! A picture that lies on the clipboard only until an app has pasted it.
 
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
@@ -43,46 +43,89 @@ pub(crate) trait Lease: Send + 'static {
     fn give_back(self);
 }
 
-/// The one picture that an app may still fetch. Whoever lends the next one takes it from here, because only it knows what the person
-/// had copied before.
-pub(super) struct Waiting<L>(Arc<Mutex<(u64, Option<L>)>>);
+/// The one picture that lies there, in use or only until an app has fetched it. Whoever lends the next one takes it from here, because
+/// only it knows what the person had copied before.
+pub(super) struct Slot<L>(Arc<Mutex<Held<L>>>);
 
-impl<L: Lease> Waiting<L> {
-    pub fn new() -> Waiting<L> {
-        Waiting(Arc::new(Mutex::new((0, None))))
+struct Held<L> {
+    /// Of the last one. Whoever has another number has lost it to the next one.
+    number: u64,
+    lease: Option<L>,
+    /// Somebody is going to paste it, so nothing else may lie over it.
+    in_use: bool,
+}
+
+impl<L: Lease> Slot<L> {
+    pub fn new() -> Slot<L> {
+        Slot(Arc::new(Mutex::new(Held {
+            number: 0,
+            lease: None,
+            in_use: false,
+        })))
+    }
+
+    fn held(&self) -> MutexGuard<'_, Held<L>> {
+        self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
     pub fn take(&self) -> Option<L> {
-        let mut slot = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        slot.1.take().filter(L::is_there)
+        let lease = self.held().lease.take();
+        lease.filter(L::is_there)
+    }
+
+    /// It is in use now. The number is for everything that follows.
+    pub fn keep(&self, lease: L) -> u64 {
+        let mut held = self.held();
+        held.number += 1;
+        (held.lease, held.in_use) = (Some(lease), true);
+        held.number
+    }
+
+    pub fn is_there(&self, number: u64) -> bool {
+        let held = self.held();
+        held.number == number && held.lease.as_ref().is_some_and(L::is_there)
+    }
+
+    pub fn give_back(&self, number: u64) {
+        // Another one may lie there now, and its time is not up.
+        let lease = Some(self.held()).filter(|held| held.number == number);
+        let lease = lease.and_then(|mut held| held.lease.take());
+        if let Some(lease) = lease {
+            lease.give_back();
+        }
     }
 
     /// Does not wait for it.
-    pub fn give_back_later(&self, lease: L) {
-        self.give_back_after(LATER, lease);
+    pub fn give_back_later(&self, number: u64) {
+        self.give_back_after(LATER, number);
     }
 
-    fn give_back_after(&self, time: Duration, lease: L) {
-        let mut slot = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        slot.0 += 1;
-        let number = slot.0;
-        slot.1 = Some(lease);
-        drop(slot);
-        let waiting = self.0.clone();
+    fn give_back_after(&self, time: Duration, number: u64) {
+        let mut held = self.held();
+        if held.number != number {
+            return;
+        }
+        held.in_use = false;
+        drop(held);
+        let slot = Slot(self.0.clone());
         thread::spawn(move || {
             thread::sleep(time);
-            let mut slot = waiting.lock().unwrap_or_else(PoisonError::into_inner);
-            // Another one may wait there now, and its time is not up.
-            let lease = if slot.0 == number {
-                slot.1.take()
-            } else {
-                None
-            };
-            drop(slot);
-            if let Some(lease) = lease {
-                lease.give_back();
-            }
+            slot.give_back(number);
         });
+    }
+
+    /// Before a text goes there for a moment. It brings back what lay there before, and if that was a picture, nobody could bring back
+    /// any more what the person had copied. `false` if the picture is still needed. Otherwise the app has had its time.
+    pub fn makes_room(&self) -> bool {
+        let held = self.held();
+        if held.in_use && held.lease.as_ref().is_some_and(L::is_there) {
+            return false;
+        }
+        drop(held);
+        if let Some(lease) = self.take() {
+            lease.give_back();
+        }
+        true
     }
 }
 
@@ -112,15 +155,15 @@ mod tests {
     fn it_comes_back_by_itself_and_only_once() {
         let (back, told) = channel();
         let is_there = Arc::new(AtomicBool::new(true));
-        let waiting = Waiting::new();
+        let slot = Slot::new();
         let fake = Fake {
             name: "first",
             is_there,
             back,
         };
-        waiting.give_back_after(Duration::from_millis(1), fake);
+        slot.give_back_after(Duration::from_millis(1), slot.keep(fake));
         assert_eq!(told.recv(), Ok("first"));
-        assert!(waiting.take().is_none());
+        assert!(slot.take().is_none());
         // Nobody else has it any more.
         assert!(told.recv().is_err());
     }
@@ -130,20 +173,21 @@ mod tests {
     fn the_next_one_takes_over_what_was_there_before() {
         let (back, told) = channel();
         let is_there = Arc::new(AtomicBool::new(true));
-        let waiting = Waiting::new();
+        let slot = Slot::new();
         let fake = |name| Fake {
             name,
             is_there: is_there.clone(),
             back: back.clone(),
         };
-        waiting.give_back_after(Duration::from_millis(50), fake("first"));
-        assert_eq!(waiting.take().unwrap().name, "first");
-        waiting.give_back_after(Duration::from_millis(50), fake("second"));
+        // Long enough that a busy computer does not give it back before the next line.
+        slot.give_back_after(Duration::from_secs(60), slot.keep(fake("first")));
+        assert_eq!(slot.take().unwrap().name, "first");
+        slot.give_back_after(Duration::from_millis(50), slot.keep(fake("second")));
         assert_eq!(told.recv(), Ok("second"));
         // The person has copied something else meanwhile.
-        waiting.give_back_after(Duration::from_secs(60), fake("third"));
+        slot.give_back_after(Duration::from_secs(60), slot.keep(fake("third")));
         is_there.store(false, Ordering::SeqCst);
-        assert!(waiting.take().is_none());
+        assert!(slot.take().is_none());
     }
 
     #[test]
@@ -155,5 +199,59 @@ mod tests {
                 "{text}"
             );
         }
+    }
+
+    /// A text that is pasted for a moment brings back what lay there before it. That must not be a picture, or nobody could bring
+    /// back any more what the person had copied.
+    #[test]
+    fn a_text_never_lies_over_a_picture_that_is_lent() {
+        let (back, told) = channel();
+        let is_there = Arc::new(AtomicBool::new(true));
+        let slot = Slot::new();
+        assert!(slot.makes_room());
+        let fake = |name| Fake {
+            name,
+            is_there: is_there.clone(),
+            back: back.clone(),
+        };
+        let first = slot.keep(fake("first"));
+        assert!(!slot.makes_room(), "a task still needs it");
+        assert!(slot.is_there(first) && told.try_recv().is_err());
+        slot.give_back_after(Duration::from_secs(3600), first);
+        // The app has had time to fetch it, so the clipboard is as it was from now on.
+        assert!(slot.makes_room());
+        assert_eq!(told.try_recv(), Ok("first"));
+        // The person has copied something else, and that can come back.
+        slot.keep(fake("second"));
+        is_there.store(false, Ordering::SeqCst);
+        assert!(slot.makes_room());
+        assert!(told.try_recv().is_err());
+    }
+
+    /// Whoever lost it to the next one can neither paste nor take away what is not theirs.
+    #[test]
+    fn only_the_last_one_counts() {
+        let (back, told) = channel();
+        let is_there = Arc::new(AtomicBool::new(true));
+        let slot = Slot::new();
+        let fake = |name| Fake {
+            name,
+            is_there: is_there.clone(),
+            back: back.clone(),
+        };
+        let first = slot.keep(fake("first"));
+        assert_eq!(slot.take().unwrap().name, "first");
+        let second = slot.keep(fake("second"));
+        assert!(!slot.is_there(first) && slot.is_there(second));
+        slot.give_back(first);
+        slot.give_back_after(Duration::ZERO, first);
+        assert!(slot.is_there(second) && !slot.makes_room());
+        // openctrl ends in the middle of it.
+        assert_eq!(slot.take().unwrap().name, "second");
+        slot.give_back(second);
+        assert!(
+            told.try_recv().is_err(),
+            "it was given back by somebody else"
+        );
     }
 }

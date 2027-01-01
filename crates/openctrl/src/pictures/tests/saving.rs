@@ -188,3 +188,42 @@ fn what_is_no_picture_is_said_plainly() {
         is_plain(&store.add_own_picture(&file).unwrap_err());
     }
 }
+
+/// "Take a screenshot" saves it at once, and only then the library hears of it.
+#[test]
+fn a_screenshot_is_in_the_library_as_the_file_that_it_is() {
+    let room = Room::new("screenshot");
+    let store = room.store();
+    let png = file::png(&picture(), 2.0).unwrap();
+    let file = room.file("Screenshot 2027-01-01 at 10.42.07.png", &png);
+    let time = [2027, 1, 1, 10, 42, 7];
+    let id = store.keep_saved(&file, time).unwrap();
+    let entry = store.entry(&id).unwrap();
+    assert_eq!(entry.file.as_ref(), Some(&file));
+    assert_eq!((entry.width, entry.height), (200, 100));
+    assert_eq!(entry.taken, time);
+    assert!(entry.bytes > 0 && entry.original.is_none());
+    // Nobody has looked where a password is, and the person hears how to get the words.
+    assert!(entry.words.is_empty());
+    is_plain(&store.words(&id).unwrap_err());
+
+    // Everything else works with it as with any other.
+    let card = &store.search(&Search::default()).unwrap()[0];
+    assert!(card.is_saved && !card.has_marks);
+    assert!(is_pink(&store.small(&id).unwrap()));
+    assert_eq!(store.finished(&id).unwrap().scale, 2.0);
+    let mut sheet = store.open(&id).unwrap();
+    sheet.marks = vec![cover(1)];
+    leave(&store, &id, sheet);
+    assert!(!is_pink(&store.finished(&id).unwrap().picture));
+    store.delete(std::slice::from_ref(&id)).unwrap();
+    assert!(!file.exists());
+    store.bring_back().unwrap();
+    assert!(file.exists());
+
+    // It went away in the meantime, or is no picture.
+    fs::write(&file, "GIF").unwrap();
+    assert!(store.keep_saved(&file, time).is_err());
+    fs::remove_file(&file).unwrap();
+    is_plain(&store.keep_saved(&file, time).unwrap_err());
+}

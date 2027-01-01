@@ -23,6 +23,7 @@ use openctrl_bench::world::World;
 use openctrl_core::action::Action;
 use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Thought, Usage};
 use openctrl_core::hearing::Hears;
+use openctrl_core::insert::Loan;
 use openctrl_core::learned::Task as Saved;
 use openctrl_core::preset::Presets;
 use openctrl_core::projects::Workshop;
@@ -589,6 +590,14 @@ impl Tools for Stage {
 
     fn presets(&self) -> Presets {
         Presets::default()
+    }
+
+    fn keep_presets(&self, _: Presets) -> Result<(), Problem> {
+        panic!("these are the presets of the person")
+    }
+
+    fn lend(&self, _: &[u8]) -> Result<Box<dyn Loan>, String> {
+        panic!("no task of the benchmark has a picture")
     }
 
     fn learned(&self, _: &str) -> Option<Saved> {

@@ -3,7 +3,7 @@
 //!
 //! - `library` has the album, `marks` writes a sheet into it, and `small` holds the small pictures that are shown. What is large goes
 //!   out of memory with `idle`.
-//! - `deleted` brings back what was deleted, `own` has the styles and the pictures of the person, and `files` opens any picture.
+//! - `saved` notes a screenshot that is a file already, `deleted` brings back what was deleted, `own` has the styles and the pictures of the person, and `files` opens any picture.
 //! - `desk` is the computer around it.
 //!
 //! What this part may rely on:
@@ -29,6 +29,7 @@ mod idle;
 mod library;
 mod marks;
 mod own;
+mod saved;
 mod small;
 #[cfg(test)]
 mod tests;
@@ -89,6 +90,8 @@ const NOT_SAVED: &str =
     "You have not saved this picture yet, so it has no file.\nSay “save it” first.";
 const NO_VIDEO: &str =
     "The editor is only for pictures. Say “show it in its folder” to play this one.";
+const NOT_LOOKED: &str =
+    "I have not looked for words in this picture yet.\nSay “open it”, and then “copy the words”.";
 const NO_WORDS: &str = "There are no words in it that I could copy.";
 
 /// What a mutex holds here is whole after every single change, so a fault elsewhere does not matter.
@@ -311,6 +314,10 @@ impl Pictures for Store {
         Ok(id)
     }
 
+    fn keep_saved(&self, file: &Path, taken: Time) -> Result<Id, String> {
+        self.library.with(|album| saved::add(album, file, taken))
+    }
+
     fn open(&self, id: &Id) -> Result<Sheet, String> {
         let entry = self.entry(id)?;
         if entry.kind != Kind::Picture {
@@ -508,7 +515,11 @@ impl Pictures for Store {
     }
 
     fn words(&self, id: &Id) -> Result<String, String> {
-        Ok(self.entry(id)?.words)
+        let entry = self.entry(id)?;
+        match entry.original.is_none() && entry.words.is_empty() {
+            true => Err(NOT_LOOKED.into()),
+            false => Ok(entry.words),
+        }
     }
 
     fn finished(&self, id: &Id) -> Result<Finished, String> {

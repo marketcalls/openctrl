@@ -58,6 +58,7 @@ pub(crate) use money::currency;
 pub(crate) use places::asks_for_the_system;
 pub use places::{is_calculator, is_messenger, is_terminal, messenger_site, messenger_sites};
 pub use shell::is_at_the_same;
+pub(crate) use shell::pastes;
 pub(crate) use unasked::{
     Deed, Unasked, is_for_people, names_something_for_good, orders_to_pay, orders_to_pay_again,
     recipients, words_of,

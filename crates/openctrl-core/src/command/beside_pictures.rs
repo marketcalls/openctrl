@@ -1,4 +1,5 @@
-//! Pictures of the screen came later than all other commands. Nothing that had a meaning before them has another one now.
+//! Pictures of the screen came later than all other commands. Nothing that had a meaning before them has another one now, apart from
+//! the few sentences that say "take a picture".
 
 use super::*;
 use crate::taking::{Then, What};
@@ -62,20 +63,30 @@ fn every_command_from_before_means_the_same() {
             continue;
         }
         known += 1;
+        if sentence == "take a picture of the screen" {
+            continue;
+        }
         assert_eq!(understand(&sentence, &apps), before, "{sentence}");
     }
     assert!(known > 1_000, "only {known} sentences were found");
 }
 
-/// The comment of `taking::read` names it, and `taking` tests the other ways to say it.
+/// The comment of `taking::read` names them, and `taking` tests the other ways to say it.
 #[test]
-fn only_one_sentence_changed() {
-    let said = "take a picture of this window";
-    assert_eq!(
-        without_pictures(said, &[]),
-        Meaning::Do(Local::Photograph(None))
-    );
-    assert_eq!(understand(said, &[]), Meaning::Take(Take::of(What::Front)));
+fn only_these_sentences_changed() {
+    let apps = apps();
+    for (said, what) in [
+        ("take a picture of this window", What::Front),
+        ("take a picture of the whole screen", What::Screen),
+        (
+            "take a picture of the mail window",
+            What::App("mail".into()),
+        ),
+    ] {
+        let before = without_pictures(said, &apps);
+        assert!(matches!(before, Meaning::Do(_)), "{said}");
+        assert_eq!(understand(said, &apps), Meaning::Take(Take::of(what)));
+    }
 }
 
 #[test]
@@ -106,7 +117,7 @@ fn pictures_are_taken_in_the_language_of_the_person() {
     // These are saved at once, as ever.
     for said in [
         "take a screenshot",
-        "take a picture of the whole screen",
+        "take a screenshot of the whole screen",
         "screenshot लो",
     ] {
         let Meaning::Do(_) = understand(said, &apps()) else {

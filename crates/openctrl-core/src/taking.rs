@@ -12,6 +12,7 @@ mod shoot;
 mod shot;
 #[cfg(test)]
 mod stage;
+mod wait;
 
 use crate::editor::Area;
 use crate::screen::{Place, Role, Running, Trouble};

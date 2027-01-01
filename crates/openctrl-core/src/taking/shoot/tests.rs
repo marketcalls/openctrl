@@ -2,6 +2,8 @@ use super::super::stage::{Stage, app, control, place};
 use super::super::{Then, last_area};
 use super::*;
 use crate::screen::{Role, Unreadable, WindowId, Word};
+use std::sync::{MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 const SCALES: [f32; 4] = [1.0, 1.25, 1.5, 2.0];
 
@@ -134,6 +136,17 @@ fn a_window_that_tells_nothing_is_read() {
     let other = Stage::new(1.0);
     other.world().words = vec![vec![word("Save", 120.0, 115.0)]];
     assert_eq!(other.take(What::Front).unwrap().seen.len(), 4);
+}
+
+/// Such as a row of a table that somebody drew around.
+#[test]
+fn a_very_low_picture_can_be_read_too() {
+    let mut stage = Stage::new(1.0);
+    stage.world().words = vec![vec![word("Our", 120.0, 105.0)]];
+    let mut taken = stage.take(What::Front).unwrap();
+    (taken.height, taken.place.height) = (12, 12.0);
+    taken.rgba.truncate(taken.width as usize * 4 * 12);
+    assert_eq!(super::super::text_of(&taken, &mut stage), Ok("Our".into()));
 }
 
 #[test]
@@ -360,6 +373,7 @@ fn one_control_with_a_little_room() {
 
 #[test]
 fn of_two_controls_the_person_chooses_one() {
+    let _one = without_a_last_area();
     let stage = Stage::new(1.0);
     stage.world().controls.extend([
         control(5, Role::Button, "Save", place(110.0, 250.0, 60.0, 20.0)),
@@ -393,9 +407,17 @@ fn one_display_by_its_number() {
     assert!(stage.take(What::Display(0)).is_err());
 }
 
-/// All in one test, because the last area is remembered for the whole app.
+/// The last area is remembered for the whole app, so only one test at a time takes one.
+fn without_a_last_area() -> MutexGuard<'static, ()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    let one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+    *LAST_AREA.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    one
+}
+
 #[test]
 fn an_area_and_the_same_again() {
+    let _one = without_a_last_area();
     let stage = Stage::new(2.0);
     assert!(why(stage.take(What::LastArea)).contains("take a picture of an area"));
     let area = place(290.0, 190.0, 40.0, 30.0);

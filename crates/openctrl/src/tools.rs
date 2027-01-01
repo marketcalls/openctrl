@@ -11,6 +11,7 @@ use crate::purse::Purse;
 use crate::services;
 use openctrl_core::ai::{AiTrouble, Thought};
 use openctrl_core::hearing::Hears;
+use openctrl_core::insert::Loan;
 use openctrl_core::learned::Task;
 use openctrl_core::preset::Presets;
 use openctrl_core::projects::Workshop;
@@ -22,12 +23,13 @@ use openctrl_core::task::{Budget, Hands, Report};
 use openctrl_core::{Part, Way};
 use openctrl_desktop::projects::Here;
 use openctrl_desktop::stop::{StopProof, StopWatch};
-use openctrl_desktop::{Press, apps, keys, last_press, microphone, taking};
+use openctrl_desktop::{Press, apps, keep, keys, last_press, microphone, on_screenshot, taking};
 use openctrl_drivers::{AgentKind, Connection, OwnAgent, Provider};
 use openctrl_ui::{NotConnected, Pictures, ServiceAt};
 use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::thread;
 use std::time::Duration;
 
 pub struct RealTools {
@@ -56,6 +58,20 @@ impl RealTools {
             pictures: Arc::new(Store::new(folder)),
             ..self
         }
+    }
+
+    /// From now on, every screenshot is in the library, too. It is saved already, so nobody waits for that.
+    pub fn with_screenshots(self) -> RealTools {
+        let pictures = self.pictures.clone();
+        on_screenshot(move |file, time| {
+            let (pictures, file, time) = (pictures.clone(), file.to_owned(), *time);
+            let keeps = move || {
+                // The person has their file, and heard that it is saved. That holds without the library, too.
+                let _ = pictures.keep_saved(&file, time);
+            };
+            let _ = thread::Builder::new().spawn(keeps);
+        });
+        self
     }
 
     pub fn with_speech(self, models: Models) -> RealTools {
@@ -253,6 +269,17 @@ impl Tools for RealTools {
     fn presets(&self) -> Presets {
         self.settings()
             .map_or_else(Presets::default, |settings| settings.presets)
+    }
+
+    fn keep_presets(&self, presets: Presets) -> Result<(), Problem> {
+        home::keep_presets(&self.folder, presets).map_err(|error| {
+            let why = format!("Your settings could not be saved: {error}.");
+            problem("I can’t change your presets", &why, None)
+        })
+    }
+
+    fn lend(&self, png: &[u8]) -> Result<Box<dyn Loan>, String> {
+        keep::lend_picture(png)
     }
 
     fn forget(&self, words: &str) {

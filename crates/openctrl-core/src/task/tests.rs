@@ -268,6 +268,26 @@ fn a_command_after_another_one_can_still_be_learned() {
     assert!(Memory::default().learn(&report, SystemTime::UNIX_EPOCH));
 }
 
+/// A picture lies on the clipboard, for example. The next time it does not.
+#[test]
+fn a_note_of_openctrl_is_told_as_such_and_nothing_is_learned_then() {
+    const NOTE: &str = "The light belongs to the cabin.";
+    let mut stage = stage(page(), [says([press("Light"), done("On.")])]);
+    let told = Told {
+        words: Some("Turn on the light".into()),
+        ..Told::default()
+    };
+    let report = stage.with(|worker| worker.go_on(Rest::new(told).with_note(NOTE)));
+    assert_eq!(report.outcome, done_with("On."));
+    let heard = stage.told_ai(0);
+    let (said, screen) = heard
+        .split_once("What happened:")
+        .expect("what openctrl says");
+    contains(screen, NOTE);
+    contains_not(said, NOTE);
+    assert!(!Memory::default().learn(&report, SystemTime::UNIX_EPOCH));
+}
+
 /// A website could have written the answer. Among the person's words it would look like a request.
 #[test]
 fn somebody_elses_text_reaches_the_next_task_only_as_text_from_the_screen() {

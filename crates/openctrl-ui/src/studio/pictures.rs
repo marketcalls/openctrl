@@ -114,6 +114,9 @@ pub trait Pictures: Send + Sync {
     /// Puts it into the library right after it was taken, with its original, whatever becomes of it later.
     fn keep(&self, taken: &Taken) -> Result<Id, String>;
 
+    /// The same for a screenshot, which is a file already. Nobody can change anything on it but the file itself.
+    fn keep_saved(&self, file: &Path, taken: Time) -> Result<Id, String>;
+
     /// To go on with it, with all its marks.
     fn open(&self, id: &Id) -> Result<Sheet, String>;
 

@@ -14,7 +14,7 @@ mod trash;
 
 use crate::screenshot;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-use loan::Waiting;
+use loan::Slot;
 use openctrl_core::folder::Folder;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use openctrl_core::insert::Loan;
@@ -58,40 +58,47 @@ fn copied(is_there: bool) -> Result<(), Trouble> {
 /// For [`openctrl_core::insert::insert`]. An error says what the person can do instead, and then the clipboard is as it was.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub fn lend_picture(png: &[u8]) -> Result<Box<dyn Loan>, String> {
-    let lent = match WAITING.take() {
+    let lent = match SLOT.take() {
         Some(before) => system::lend_instead(before, png),
         None => system::lend_picture(png),
     };
     let lent = lent.map_err(Stays::in_words)?;
-    Ok(Box::new(Lent(lent)))
+    Ok(Box::new(Lent(SLOT.keep(lent))))
 }
 
 /// Before openctrl ends: what the person had copied comes back at once.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub fn give_back_now() {
-    if let Some(lent) = WAITING.take() {
+    if let Some(lent) = SLOT.take() {
         lent.give_back();
     }
 }
 
+/// Before a text is pasted in one piece. `false` if a picture is still needed there, and then the text has to be typed.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-static WAITING: LazyLock<Waiting<system::Lent>> = LazyLock::new(Waiting::new);
+pub(crate) fn makes_room_for_words() -> bool {
+    SLOT.makes_room()
+}
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-struct Lent(system::Lent);
+static SLOT: LazyLock<Slot<system::Lent>> = LazyLock::new(Slot::new);
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+/// Its number in [`SLOT`].
+struct Lent(u64);
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 impl Loan for Lent {
     fn is_there(&self) -> bool {
-        self.0.is_there()
+        SLOT.is_there(self.0)
     }
 
     fn give_back(self: Box<Self>) {
-        self.0.give_back();
+        SLOT.give_back(self.0);
     }
 
     fn give_back_later(self: Box<Self>) {
-        WAITING.give_back_later(self.0);
+        SLOT.give_back_later(self.0);
     }
 }
 

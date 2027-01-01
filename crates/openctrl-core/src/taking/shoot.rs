@@ -1,22 +1,20 @@
 //! Takes the picture that a person asked for, and decides what may be in it.
 
 use super::shot::{grown, shared, size};
+use super::wait::wait;
 use super::{
     Camera, NotTaken, Of, Seen, Shot, Shown, ShownWindow, Subject, Take, Taken, What, page, seen,
 };
 use crate::safety::{Rules, Told};
-use crate::screen::{Control, Desktop, InFront, Look, Place, Signal, Trouble, Window};
+use crate::screen::{Control, Desktop, InFront, Look, Place, Trouble, Window};
 use crate::spoken::plain_words;
 use crate::task::Hands;
 use crate::touch::called;
 use std::sync::Mutex;
 use std::thread;
-use std::time::{Duration, Instant};
 
 /// Around a control, in points, so that one sees where it is.
 const ROOM: f32 = 16.0;
-/// How often it looks whether the person stops it while it waits.
-const MOMENT: Duration = Duration::from_millis(20);
 /// Another window can come to the front just when the picture is taken.
 const TRIES: usize = 3;
 /// A smaller area was a click and no area.
@@ -53,7 +51,7 @@ pub fn take(
         })?),
         what => what.clone(),
     };
-    wait(take.wait, hands.signal)?;
+    wait(take.wait, hands.person, hands.signal)?;
     let mut taker = Taker {
         pointer: take.pointer,
         told,
@@ -79,24 +77,6 @@ pub fn take(
 
 fn failed(why: impl Into<String>) -> NotTaken {
     Trouble::Failed(why.into()).into()
-}
-
-/// The person may use the mouse meanwhile, for example to open a menu that is to be in the picture.
-fn wait(time: Duration, signal: &Signal) -> Result<(), Trouble> {
-    let until = Instant::now() + time;
-    signal.only_watches(true);
-    let waited = loop {
-        if signal.check() == Err(Trouble::Stopped) {
-            break Err(Trouble::Stopped);
-        }
-        let left = until.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            break Ok(());
-        }
-        thread::sleep(left.min(MOMENT));
-    };
-    signal.only_watches(false);
-    waited
 }
 
 /// Everything that it takes for one picture.

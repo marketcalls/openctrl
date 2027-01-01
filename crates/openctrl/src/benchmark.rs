@@ -24,6 +24,7 @@ use futures::channel::mpsc::UnboundedReceiver;
 use futures::executor::block_on;
 use openctrl_core::ai::Thought;
 use openctrl_core::hearing::Hears;
+use openctrl_core::insert::Loan;
 use openctrl_core::learned::Task;
 use openctrl_core::preset::Presets;
 use openctrl_core::projects::Workshop;
@@ -528,6 +529,14 @@ impl<T: Tools> Tools for Measured<T> {
 
     fn presets(&self) -> Presets {
         self.tools.presets()
+    }
+
+    fn keep_presets(&self, presets: Presets) -> Result<(), Problem> {
+        self.tools.keep_presets(presets)
+    }
+
+    fn lend(&self, png: &[u8]) -> Result<Box<dyn Loan>, String> {
+        self.tools.lend(png)
     }
 
     fn learned(&self, words: &str) -> Option<Task> {

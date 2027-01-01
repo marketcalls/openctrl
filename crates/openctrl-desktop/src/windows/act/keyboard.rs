@@ -21,6 +21,7 @@ use super::field::{
 use super::{
     BUSY, Done, SIGN, after_sending, is_same_text, nobody_holds, sent, uncover, wait_until, ways,
 };
+use crate::keep::makes_room_for_words;
 use crate::seen::focus::no_focus;
 use crate::seen::terminal;
 use crate::seen::typed::{NOT_SELECTED, ONLY_IN_FIELDS, holds, is_code};
@@ -379,7 +380,7 @@ impl Desk {
         let (code, needs_shift) = code_of(&keys, on_keyboard(thread))?;
         let element = found.element().ok()?;
         let keyboard = self.keyboard(found, false, signal).ok()?;
-        let lent = clipboard::lend(&plain(text))?;
+        let lent = makes_room_for_words().then(|| clipboard::lend(&plain(text)))??;
         if let Err(trouble) = keyboard.send_key(&chord(&keys, code, needs_shift), || Ok(())) {
             // It may have gone out all the same.
             match trouble {

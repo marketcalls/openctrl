@@ -24,6 +24,7 @@ use super::{
 };
 use crate::apps;
 use crate::closing::{ASKS, ASKS_BEHIND, ENDS, still_open};
+use crate::keep::makes_room_for_words;
 use crate::seen::focus::no_focus;
 use crate::seen::number::{is_between, number_in};
 use crate::seen::places::{in_full_screen, no_other_display, stays};
@@ -468,7 +469,7 @@ impl Found {
         let (code, needs_shift) = code("v", &layout::current()?)?;
         let element = self.element().ok()?;
         let before = content(element).ok()?;
-        let lent = clipboard::lend(&plain(text))?;
+        let lent = makes_room_for_words().then(|| clipboard::lend(&plain(text)))??;
         let keys = input::Held {
             main: true,
             shift: needs_shift,

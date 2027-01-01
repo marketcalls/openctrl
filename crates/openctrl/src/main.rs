@@ -137,7 +137,8 @@ fn run(
     let models = models();
     let tools = tools::RealTools::new(folder.clone())
         .with_pictures(&system::large_folder())
-        .with_speech(models.clone());
+        .with_speech(models.clone())
+        .with_screenshots();
     let pictures = tools.pictures();
     let engine = engine::LocalEngine::new(computer.clone(), tools);
     let updater = update::Releases::new(&folder, before);

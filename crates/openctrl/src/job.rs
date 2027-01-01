@@ -3,12 +3,15 @@
 use crate::clip::NotYet;
 use crate::draft::{Ahead, Draft, OnlyLooks, StillSpeaks};
 use crate::ending::{self, Problem, problem};
-use crate::engine::taking::Wanted;
+use crate::engine::numbers::Numbers;
+use crate::engine::taking::Command;
+use crate::engine::taking::sending::{self, OnClipboard};
 use crate::face::{Face, Meant};
 use crate::services::AboutAi;
 use openctrl_core::action::{Action, Dial};
 use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Thought, Usage};
 use openctrl_core::hearing::Hears;
+use openctrl_core::insert::Loan;
 use openctrl_core::learned::{Played, Player, Task};
 use openctrl_core::local::{Local, says_it_is_brighter, speaks_of_a_photo};
 use openctrl_core::preset::Presets;
@@ -21,11 +24,11 @@ use openctrl_core::task::{
     Budget, Computer, Earlier, End, Hands, Outcome, Report, Rest, System, Worker,
 };
 use openctrl_core::touch::{
-    self, INTO_A_FIELD, Numbered, Touch, Touched, Typed, Waiting, may_go_on, says_thanks,
+    self, INTO_A_FIELD, Touch, Touched, Typed, Waiting, may_go_on, says_thanks,
 };
 use openctrl_core::{It, Part, Progress, Scene, Way, Wish};
 use openctrl_desktop::Press;
-use openctrl_ui::Pictures;
+use openctrl_ui::{Finished, Pictures};
 use std::any::Any;
 use std::cell::Cell;
 use std::ops::ControlFlow;
@@ -118,6 +121,11 @@ pub trait Tools: Send + Sync + 'static {
     ) -> Result<Taken, NotTaken>;
     /// The ways to take a picture that the person gave a name.
     fn presets(&self) -> Presets;
+    /// These are all of them from now on.
+    fn keep_presets(&self, presets: Presets) -> Result<(), Problem>;
+    /// Puts a picture on the clipboard until an app has pasted it. Belongs to the thread that asks for it. An error says what the
+    /// person can do instead.
+    fn lend(&self, png: &[u8]) -> Result<Box<dyn Loan>, String>;
     /// Everything that there is to save is saved. Only the benchmark wants to know. `from_memory` means that a saved task did it.
     fn ended(&self, _how: &Outcome, _from_memory: bool) {}
 }
@@ -131,7 +139,7 @@ pub struct Ended {
     /// For the next request, which may go on from here.
     pub end: End,
     /// What has a number on the screen now, in this order.
-    pub numbered: Option<Numbered>,
+    pub numbered: Option<Numbers>,
     /// Something was done, or may have been, that a second time would do once more. Only for what needs no AI.
     pub in_part: bool,
     /// Their words were a text and no command, and it stands there now, or a part of it.
@@ -184,6 +192,8 @@ pub struct Job {
     more: f64,
     /// What came of it until now.
     end: End,
+    /// It lies on the clipboard while the AI works.
+    picture: Option<Finished>,
 }
 
 enum AtOnce {
@@ -193,7 +203,7 @@ enum AtOnce {
     /// Not about the screen, but about openctrl.
     Ai(AboutAi),
     /// A picture of the screen, or what becomes of it.
-    Picture(Wanted),
+    Picture(Command),
 }
 
 impl Job {
@@ -213,6 +223,19 @@ impl Job {
             counted: 0.0,
             more: 0.0,
             end: End::nothing(),
+            picture: None,
+        }
+    }
+
+    /// Only for the AI, and it is told of the picture. What was done before for the same words was for another one. `earlier` is as
+    /// in [`Job::after`].
+    pub fn with_picture(wish: &Wish, picture: Finished, earlier: Vec<Earlier>) -> Job {
+        let rest = Rest::new(told(wish)).after(earlier);
+        Job {
+            rest: rest.with_note(sending::NOTE),
+            fresh: None,
+            picture: Some(picture),
+            ..Job::new(wish.clone())
         }
     }
 
@@ -228,8 +251,8 @@ impl Job {
         Job::at_once_or(wish, AtOnce::Ai(about))
     }
 
-    pub fn picture(wish: Wish, wanted: Wanted) -> Job {
-        Job::at_once_or(wish, AtOnce::Picture(wanted))
+    pub fn picture(wish: Wish, command: Command) -> Job {
+        Job::at_once_or(wish, AtOnce::Picture(command))
     }
 
     /// They want to have back what came of the command before.
@@ -389,8 +412,8 @@ impl Job {
         begins: &dyn Fn(bool),
         typed: &mut Option<Typed>,
     ) -> Result<Ended, Problem> {
-        if let Some((AtOnce::Picture(wanted), told)) = &self.local {
-            return wanted.run(told, tools, face, signal, begins);
+        if let Some((AtOnce::Picture(command), told)) = &self.local {
+            return command.run(told, tools, face, signal, begins);
         }
         if let Some(ended) = self.what_waits(tools, face, signal, begins, typed)? {
             return Ok(ended);
@@ -437,8 +460,11 @@ impl Job {
         let _watch = tools.watch(signal)?;
         let mut desktop = tools.desktop()?;
         let rules = tools.rules()?;
+        let lent = OnClipboard::lend(self.picture.as_ref(), tools)?;
         begins(true);
-        let judge = |action: &_, target: &_, told: &_| rules.judge(action, target, told);
+        let judge = |action: &_, target: &_, told: &_| {
+            lent.judge(action, target, || rules.judge(action, target, told))
+        };
         let first = tools.budget();
         if let Some(task) = known {
             let mut player = Player {
@@ -529,6 +555,7 @@ impl Job {
                 _ => self.more,
             },
             end: end.clone(),
+            picture: self.picture.take(),
         });
         let scene = with_what_was_found(scene, report.so_far.found_out);
         let numbered = None;
@@ -603,7 +630,7 @@ impl Job {
                     scene: Scene::Numbers(places),
                     job: None,
                     end: End::nothing(),
-                    numbered: Some(numbered),
+                    numbered: Some(Numbers::Touch(numbered)),
                     in_part: false,
                     wrote: false,
                     entered: false,
@@ -969,7 +996,7 @@ fn with_what_was_not_written(scene: Scene, words: &str) -> Scene {
 }
 
 /// Adds what a task costs to the day after every reply, because openctrl can quit before the task has ended.
-struct Meter<'a> {
+pub struct Meter<'a> {
     ai: &'a dyn Ai,
     tools: &'a dyn Tools,
     /// Dollars of this task that are not on the bill of this AI.
@@ -979,7 +1006,7 @@ struct Meter<'a> {
 }
 
 impl<'a> Meter<'a> {
-    fn new(ai: &'a dyn Ai, tools: &'a dyn Tools, counted: f64) -> Meter<'a> {
+    pub fn new(ai: &'a dyn Ai, tools: &'a dyn Tools, counted: f64) -> Meter<'a> {
         Meter {
             ai,
             tools,
@@ -990,7 +1017,7 @@ impl<'a> Meter<'a> {
 
     /// Always the difference to what was counted before, so that nothing counts twice. An estimate that was too high is taken
     /// back like this, too.
-    fn count(&self) {
+    pub fn count(&self) {
         let cost = self.before + self.ai.used().dollars.unwrap_or_default();
         let new = cost - self.counted.replace(cost);
         if new != 0.0 {
@@ -1080,7 +1107,7 @@ fn not_here(touch: &Touch) -> Option<String> {
     }
 }
 
-fn no_ai() -> Problem {
+pub fn no_ai() -> Problem {
     problem(
         "This needs an AI",
         "Without one I open apps and websites, arrange windows and set the sound. I also click, type and press keys: say \u{201c}show \
@@ -1093,6 +1120,7 @@ fn no_ai() -> Problem {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use crate::engine::taking::tests::fake::{Board, Library};
     use crate::face::{PATIENCE, face};
     use openctrl_core::ai::Turn;
     use openctrl_core::hearing::{self, Heard};
@@ -1208,7 +1236,13 @@ pub mod tests {
         /// What comes of every picture that is taken. Without it, there is a small gray one.
         pub not_taken: Mutex<Option<NotTaken>>,
         pub taken: Mutex<Vec<Take>>,
+        /// Why the end of a long page is missing.
+        pub incomplete: Mutex<Option<String>>,
         pub presets: Mutex<Presets>,
+        pub library: Arc<Library>,
+        pub board: Arc<Board>,
+        /// The words in every picture.
+        pub words: Mutex<Vec<Vec<Word>>>,
     }
 
     /// 2 by 1 pixels, with nothing in it.
@@ -1403,21 +1437,33 @@ pub mod tests {
         }
 
         fn pictures(&self) -> Arc<dyn Pictures> {
-            unreachable!("no test of a task needs the library so far")
+            self.0.library.clone()
         }
 
         fn take(&self, take: &Take, _: &Told, _: &Rules, _: &mut Hands) -> Result<Taken, NotTaken> {
             self.0.taken.lock().unwrap().push(take.clone());
-            self.0
-                .not_taken
-                .lock()
-                .unwrap()
-                .clone()
-                .map_or_else(|| Ok(taken()), Err)
+            let taken = Taken {
+                incomplete: self.0.incomplete.lock().unwrap().clone(),
+                ..taken()
+            };
+            let not_taken = self.0.not_taken.lock().unwrap().clone();
+            not_taken.map_or(Ok(taken), Err)
         }
 
         fn presets(&self) -> Presets {
             self.0.presets.lock().unwrap().clone()
+        }
+
+        fn keep_presets(&self, presets: Presets) -> Result<(), Problem> {
+            if *self.0.unreadable.lock().unwrap() {
+                return Err(problem("I can’t change your presets", "", None));
+            }
+            *self.0.presets.lock().unwrap() = presets;
+            Ok(())
+        }
+
+        fn lend(&self, png: &[u8]) -> Result<Box<dyn Loan>, String> {
+            self.0.board.lend(png)
         }
 
         fn learned(&self, words: &str) -> Option<Task> {
@@ -1491,7 +1537,7 @@ pub mod tests {
         }
 
         fn words(&mut self, _: &Picture) -> Result<Vec<Vec<Word>>, Trouble> {
-            Ok(Vec::new())
+            Ok(self.0.words.lock().unwrap().clone())
         }
 
         fn look(&mut self, picture: bool) -> Result<Look, Trouble> {
@@ -1633,6 +1679,9 @@ pub mod tests {
                 let mut text = self.0.text.lock().unwrap();
                 if let Some(text) = text.as_mut().filter(|_| keys.key == "return") {
                     text.push('\n');
+                }
+                if keys.main && keys.key == "v" && self.0.board.paste() {
+                    text.get_or_insert_default().push('\u{fffc}');
                 }
                 let deletes = matches!(keys.key.as_str(), "backspace" | "delete");
                 *self.0.pressed.lock().unwrap() += usize::from(deletes);
