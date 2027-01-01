@@ -341,6 +341,15 @@ impl Album {
         self.disk.has_part(id, name)
     }
 
+    /// One of these pictures.
+    pub fn part(&self, id: &Id, name: &str) -> Option<Vec<u8>> {
+        self.disk.part(id, name)
+    }
+
+    pub fn has_original(&self, id: &Id) -> bool {
+        self.disk.has_original(id)
+    }
+
     /// To go on editing. Nothing if it was dropped, or if somebody deleted it.
     pub fn original(&self, id: &Id) -> Option<Original> {
         self.disk.original(id)
@@ -484,7 +493,8 @@ fn counted<'a>(names: impl Iterator<Item = &'a str>) -> Vec<(String, usize)> {
     counts
 }
 
-const NOT_THERE: &str = "This picture is not in your pictures any more.";
+/// Whoever holds the id of a picture can be too late: another openctrl may have deleted it.
+pub const NOT_THERE: &str = "This picture is not in your pictures any more.";
 const TOO_LATE: &str = "It was deleted too long ago, so I cannot bring it back.\nSay “open the trash”. If you had saved it, its file can still \
                         be there.";
 const ONLY_ONE: &str =

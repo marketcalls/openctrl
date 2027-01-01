@@ -361,7 +361,8 @@ fn marks_and_their_pictures_belong_together() {
     album
         .keep_marks(&id, &changed("one", &first), NOW, less)
         .unwrap();
-    assert!(album.has_part(&id, "a1"));
+    assert!(album.has_part(&id, "a1") && album.has_original(&id));
+    assert_eq!(album.part(&id, "a1").as_deref(), Some(&b"piece"[..]));
     assert_eq!(album.get(&id).unwrap().words, "words");
     let now = folder.album().original(&id).unwrap();
     assert_eq!((&now.picture[..], &now.marks[..]), (&b"taken"[..], "one"));
@@ -403,6 +404,7 @@ fn marks_that_miss_a_picture_are_not_written() {
             assert!(odd.is_err(), "{name}");
         }
         assert!(!album.has_part(&id, name), "{name}");
+        assert_eq!(album.part(&id, name), None, "{name}");
     }
     assert_eq!(album.original(&id), Some(original(b"taken")));
 }
@@ -449,6 +451,7 @@ fn the_original_can_be_forgotten_if_something_else_is_left() {
         .unwrap();
     album.forget_original(&id).unwrap();
     assert_eq!(album.original(&id), None);
+    assert!(!album.has_original(&id));
     assert_eq!(album.get(&id).unwrap().original, None);
     assert!(album.small(&id).is_some() && file.exists());
     let inside = folder.0.join("album");

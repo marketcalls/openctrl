@@ -42,6 +42,14 @@ impl Disk {
         self.part_of(id, name).is_some_and(|file| file.is_file())
     }
 
+    pub fn part(&self, id: &Id, name: &str) -> Option<Vec<u8>> {
+        fs::read(self.part_of(id, name)?).ok()
+    }
+
+    pub fn has_original(&self, id: &Id) -> bool {
+        self.original_of(id).join(PICTURE).is_file()
+    }
+
     /// Right after it was taken. Gives back how many bytes it needs.
     pub fn keep(&self, id: &Id, original: &Original) -> io::Result<u64> {
         let parts = original.parts.iter();
@@ -60,8 +68,8 @@ impl Disk {
 
     /// What the new marks will need. Until they are written, nobody knows of it, so the old ones stay whole whatever happens here.
     pub fn keep_pictures(&self, id: &Id, new: &Changed) -> io::Result<()> {
-        let picture = self.original_of(id).join(PICTURE);
-        if !picture.is_file() {
+        if !self.has_original(id) {
+            let picture = self.original_of(id).join(PICTURE);
             replace(&picture, new.picture.ok_or(io::ErrorKind::NotFound)?)?;
         }
         for (name, bytes) in new.parts {
