@@ -1,6 +1,6 @@
 //! What people say about a video while they choose what is in it: "मेरी आवाज़ के साथ", "video बनाओ", "शुरू करो".
 
-use super::words::{BEGIN, RECORD, RECORDING};
+use super::verbs::{BEGIN, RECORD, RECORDING};
 use super::{as_words, in_order, is, is_source, with_sources, words};
 use crate::indian::choosing::in_english;
 use crate::indian::{AT_THE_END, does};

@@ -2,12 +2,14 @@
 //! in Latin ones, as the same sentences in English. The verb stands at the end there, and "from" and "to" behind the time.
 
 mod choosing;
+mod verbs;
 mod words;
 
 use super::{AT_THE_END, DO, does, without_endings, without_marks};
 use crate::film::During;
 pub(crate) use choosing::while_choosing;
-use words::{AGAIN, BEGIN, NUMBERS, RECORD, RECORDING, VERBS, WHILE_RECORDING, WORDS, Words};
+use verbs::{AGAIN, BEGIN, RECORD, RECORDING, VERBS, WHILE_RECORDING};
+use words::{NUMBERS, WORDS, Words};
 
 /// People and services write the dot under a letter in several ways, or leave it out.
 fn plain(word: &str) -> String {
