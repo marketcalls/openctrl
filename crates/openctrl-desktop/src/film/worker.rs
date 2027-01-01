@@ -173,7 +173,7 @@ impl Drop for Files {
         }
         (self.screen, self.camera, self.trail) = (None, None, None);
         if !self.has_begun {
-            let _ = self.recording.clone().take_back(); // at worst an empty folder stays
+            let _ = self.recording.clone().take_back(); // at worst some of its files stay
         }
     }
 }

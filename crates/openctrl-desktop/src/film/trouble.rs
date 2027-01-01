@@ -2,6 +2,8 @@
 
 use crate::{microphone, video};
 use openctrl_core::film::{NotOpened, Source};
+use openctrl_core::screen;
+use openctrl_core::taking::NotTaken;
 use std::fmt;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -90,6 +92,22 @@ impl From<NotOpened> for Trouble {
     }
 }
 
+/// A window was looked for by the name of its app.
+impl From<NotTaken> for Trouble {
+    fn from(why: NotTaken) -> Trouble {
+        match why {
+            NotTaken::ByHand => Trouble::ByHand,
+            NotTaken::Refused(why) | NotTaken::Trouble(screen::Trouble::Failed(why)) => {
+                Trouble::Refused(why)
+            }
+            // Nobody looked at a window or asked for a control.
+            NotTaken::Trouble(_) | NotTaken::Which(_) => {
+                Trouble::Refused("Say the whole name of the app".into())
+            }
+        }
+    }
+}
+
 impl From<microphone::Trouble> for Trouble {
     fn from(trouble: microphone::Trouble) -> Trouble {
         match trouble {
@@ -106,5 +124,24 @@ impl From<std::io::Error> for Trouble {
             std::io::ErrorKind::StorageFull => Trouble::NoRoom,
             _ => Trouble::Failed(format!("The video cannot be written: {error}")),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use openctrl_core::taking::window_of;
+
+    /// Nobody can do anything with "the system did not answer".
+    #[test]
+    fn a_closed_window_that_somebody_names_is_said_in_words() {
+        let why = window_of("Diary", &[]).map_err(Trouble::from).unwrap_err();
+        let Trouble::Refused(words) = why else {
+            panic!("{why:?}");
+        };
+        assert!(
+            words.contains("Diary") && words.contains("Open it"),
+            "{words}"
+        );
     }
 }

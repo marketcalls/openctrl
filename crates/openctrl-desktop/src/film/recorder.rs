@@ -130,7 +130,7 @@ impl Recorder {
         self.shared.end(End::Stopped);
     }
 
-    /// Ends it, and the person wants nothing of it. The app puts the folder into the trash of the system afterwards.
+    /// Ends it, and the person wants nothing of it. The app gives the folder to [`to_trash`](super::to_trash) afterwards.
     pub fn throw_away(&self) {
         self.shared.change(Course::throw_away);
     }

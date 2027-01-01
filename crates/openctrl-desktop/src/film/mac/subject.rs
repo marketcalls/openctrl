@@ -6,8 +6,8 @@ use crate::seen::page::overlap;
 use crate::taking::layout::layout;
 use crate::video::fitting;
 use openctrl_core::film::{Kind, What};
-use openctrl_core::screen::{self, Place, Running};
-use openctrl_core::taking::{Display, NotTaken, Of, Shown, ShownWindow, window_of};
+use openctrl_core::screen::{Place, Running};
+use openctrl_core::taking::{Display, Of, Shown, ShownWindow, window_of};
 
 /// More does not help anybody to follow what happens, and every picture costs time and room.
 pub(super) const RATE: u32 = 30;
@@ -21,7 +21,7 @@ pub(super) fn subject(what: &What, shown: &Shown, front: Option<u32>) -> Result<
     let of_display = |it: &Display| of_place(Of::Screen, Kind::Screen, it.place, it);
     match what {
         What::Front => of_window(in_front(windows, front).ok_or_else(no_window)?, shown),
-        What::App(name) => of_window(window_of(name, windows).map_err(not_found)?, shown),
+        What::App(name) => of_window(window_of(name, windows)?, shown),
         What::Screen => {
             let place = in_front(windows, front)
                 .map(|it| it.place)
@@ -54,16 +54,6 @@ pub(super) fn subject(what: &What, shown: &Shown, front: Option<u32>) -> Result<
 
 fn refused(why: &str) -> Trouble {
     Trouble::Refused(why.into())
-}
-
-fn not_found(why: NotTaken) -> Trouble {
-    match why {
-        NotTaken::ByHand => Trouble::ByHand,
-        NotTaken::Refused(why) => Trouble::Refused(why),
-        NotTaken::Trouble(screen::Trouble::Failed(why)) => Trouble::Refused(why),
-        // Nobody looked at a window or asked for a control.
-        NotTaken::Trouble(_) | NotTaken::Which(_) => refused("Say the whole name of the app"),
-    }
 }
 
 /// What a person calls the window in front: no menu, and of the app that has the keyboard, if that one shows any.

@@ -11,7 +11,7 @@ use crate::windows::system;
 use crate::windows::taking::{WindowsCamera, number};
 use openctrl_core::film::{Kind, Source, What};
 use openctrl_core::screen::{self, Place, Running};
-use openctrl_core::taking::{Camera, NotTaken, Of, ShownWindow, window_of};
+use openctrl_core::taking::{Camera, Of, ShownWindow, window_of};
 use std::sync::mpsc::channel;
 use std::thread;
 use std::time::Duration;
@@ -57,12 +57,7 @@ pub fn find(what: &What, between: &Between) -> Result<Subject, Trouble> {
         }
         What::App(name) => {
             let windows = shown()?;
-            let found = window_of(name, &windows).map_err(|why| match why {
-                NotTaken::Refused(why) => Trouble::Refused(why),
-                NotTaken::Trouble(why) => not_seen(&why),
-                NotTaken::ByHand | NotTaken::Which(_) => Trouble::Missing(Source::Screen),
-            })?;
-            of_window(found, between)
+            of_window(window_of(name, &windows)?, between)
         }
         What::Screen => {
             let monitors = system::monitors();
