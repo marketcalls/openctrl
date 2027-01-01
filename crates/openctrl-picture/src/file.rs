@@ -6,9 +6,10 @@ mod name;
 mod pdf;
 mod read;
 
-use crate::pixels::sane;
-use image::codecs::jpeg::JpegEncoder;
+use crate::pixels::{crop, resized, sane};
+use image::codecs::jpeg::{JpegEncoder, PixelDensity};
 use image::{ExtendedColorType, ImageEncoder};
+use openctrl_core::editor::Area;
 use png::{
     BitDepth, ColorType, DeflateCompression, Filter, PixelDimensions, SrgbRenderingIntent, Unit,
 };
@@ -16,7 +17,7 @@ use tiny_skia::Pixmap;
 
 pub use name::name;
 pub use pdf::pdf;
-pub use read::read;
+pub use read::{read, scale};
 
 /// A point is this part of an inch.
 const POINTS_IN_AN_INCH: f32 = 72.0;
@@ -57,9 +58,12 @@ fn png_of(picture: &Pixmap, color: ColorType, data: &[u8], scale: f32) -> Option
 }
 
 /// What can be seen through becomes white. `quality` goes from 1 to 100.
-pub fn jpeg(picture: &Pixmap, quality: u8) -> Option<Vec<u8>> {
+pub fn jpeg(picture: &Pixmap, quality: u8, scale: f32) -> Option<Vec<u8>> {
+    let dots = (POINTS_IN_AN_INCH * sound_scale(scale)).round() as u16;
     let mut bytes = Vec::new();
-    JpegEncoder::new_with_quality(&mut bytes, quality.clamp(1, 100))
+    let mut encoder = JpegEncoder::new_with_quality(&mut bytes, quality.clamp(1, 100));
+    encoder.set_pixel_density(PixelDensity::dpi(dots));
+    encoder
         .write_image(
             &on_white(picture),
             picture.width(),
@@ -68,6 +72,27 @@ pub fn jpeg(picture: &Pixmap, quality: u8) -> Option<Vec<u8>> {
         )
         .ok()?;
     Some(bytes)
+}
+
+/// For a list of pictures: at most so large, and never larger than it is. Of a long page only the beginning, because all of it would be
+/// a thin line.
+pub fn small(picture: &Pixmap, width: u32, height: u32) -> Option<Pixmap> {
+    const LONG: u32 = 2;
+    let top = picture.width().saturating_mul(LONG).max(height);
+    let beginning = (picture.height() > top).then(|| {
+        let area = Area {
+            x: 0.0,
+            y: 0.0,
+            width: picture.width() as f32,
+            height: top as f32,
+        };
+        crop(picture, area)
+    });
+    let picture = beginning.as_ref().map_or(Some(picture), Option::as_ref)?;
+    let (wide, high) = (picture.width() as f32, picture.height() as f32);
+    let zoom = (width as f32 / wide).min(height as f32 / high).min(1.0);
+    let side = |all: f32| ((all * zoom).round() as u32).max(1);
+    resized(picture, side(wide), side(high))
 }
 
 /// Red, green and blue of every pixel, as it looks on white paper.

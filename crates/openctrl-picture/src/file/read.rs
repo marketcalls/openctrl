@@ -1,11 +1,13 @@
 //! Reads a picture that somebody else has made. It can be broken, or made to do harm, so its size is checked before there is any
 //! memory for it.
 
-use crate::pixels::{new_picture, turned};
+use super::{INCH_IN_METERS, POINTS_IN_AN_INCH};
+use crate::pixels::{new_picture, sane, turned};
 use image::ImageDecoder;
 use image::codecs::jpeg::JpegDecoder;
 use image::metadata::Orientation;
 use openctrl_core::editor::Turn;
+use png::Unit;
 use std::io::Cursor;
 use tiny_skia::{ColorU8, Pixmap};
 
@@ -20,6 +22,44 @@ pub fn read(bytes: &[u8]) -> Option<Pixmap> {
         read_jpeg(bytes)
     } else {
         None
+    }
+}
+
+/// How many pixels a point has in this file. One if it does not say so, and never so many that a mark would fill the picture.
+pub fn scale(bytes: &[u8]) -> f32 {
+    const MOST: f32 = 4.0;
+    let in_an_inch = match bytes.starts_with(PNG) {
+        true => dots_of_png(bytes),
+        false => dots_of_jpeg(bytes),
+    };
+    let scale = in_an_inch.unwrap_or(POINTS_IN_AN_INCH) / POINTS_IN_AN_INCH;
+    // A PNG counts in whole dots for each meter, so 1.25 comes back as a little less.
+    sane((scale * 100.0).round() / 100.0, 1.0, MOST)
+}
+
+fn dots_of_png(bytes: &[u8]) -> Option<f32> {
+    let reader = png::Decoder::new(Cursor::new(bytes)).read_info().ok()?;
+    let dots = reader
+        .info()
+        .pixel_dims
+        .filter(|it| it.unit == Unit::Meter)?;
+    Some(dots.xppu as f32 * INCH_IN_METERS)
+}
+
+/// It stands in the first note of the file, if there is one of this kind.
+fn dots_of_jpeg(bytes: &[u8]) -> Option<f32> {
+    const INCH: u8 = 1;
+    const CENTIMETER: u8 = 2;
+    let note = bytes
+        .strip_prefix(JPEG)?
+        .get(3..)?
+        .strip_prefix(b"JFIF\0")?;
+    let [_, _, unit, high, low] = *note.first_chunk()?;
+    let dots = f32::from(u16::from_be_bytes([high, low]));
+    match unit {
+        INCH => Some(dots),
+        CENTIMETER => Some(dots * INCH_IN_METERS * 100.0),
+        _ => None,
     }
 }
 
