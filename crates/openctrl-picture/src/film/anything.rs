@@ -76,7 +76,9 @@ impl Model {
                 let before = left.iter().filter(|it| **it < here).count() as i64;
                 seen((before + further).clamp(0, count as i64) as u64)
             }
-            Moment::Mark(_) => unreachable!("nobody asks for one here"),
+            Moment::Mark(_) | Moment::NextMark | Moment::MarkBefore => {
+                unreachable!("nobody asks for one here")
+            }
         }
     }
 

@@ -83,6 +83,9 @@ pub enum Moment {
     By(i64),
     /// One that they marked while it recorded, from 1.
     Mark(usize),
+    /// The marked places around where the person is now.
+    NextMark,
+    MarkBefore,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

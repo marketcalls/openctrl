@@ -72,6 +72,8 @@ enum Gone {
 
 /// In percent, for one step of "louder".
 const STEP: f32 = 20.0;
+/// While it plays, a marked place stays "this one" for so many thousandths of a second. The one before it is meant then.
+const JUST_PASSED: u64 = 1_000;
 const SPEEDS: [f32; 7] = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0];
 const NOTHING_LEFT: &str = "Then nothing would be left of the video.";
 const NOTHING_NEW: &str = "That changes nothing. Go to the place first, or say it, such as \u{201c}the first five seconds\u{201d} or \
@@ -294,6 +296,17 @@ impl Cutter {
                     0 => "No place was marked while this was recorded.".into(),
                     count => format!("There are only {count} marked places."),
                 })?
+            }
+            Moment::NextMark => {
+                let next = self.recorded.marks.iter().find(|it| **it > here);
+                *next.ok_or("No marked place comes after this one.")?
+            }
+            Moment::MarkBefore => {
+                let marks = self.recorded.marks.iter().rev();
+                let mut before = marks.skip_while(|it| it.0 + JUST_PASSED > here.0);
+                *before
+                    .next()
+                    .ok_or("No marked place comes before this one.")?
             }
         };
         Ok(place.min(length))

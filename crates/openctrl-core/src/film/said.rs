@@ -2,32 +2,36 @@
 //!
 //! What is asked is always something else: [`read`] before a recording, [`during`] while it runs, and [`understand`] in the window for
 //! cutting. So the same word can mean something else in each of them, such as "stop".
+//!
+//! For cutting, [`reading`] takes a sentence apart into its orders, and each kind of order has a module that reads it from the first
+//! to the last word. [`when`] reads all times and places.
 
-use super::{During, Millis, Order, Record};
-use crate::short::{Short, short};
-use crate::spoken::plain_words;
+mod about;
+mod ask;
+mod cut;
+mod during;
+mod hide;
+mod keep;
+mod look;
+mod reading;
+mod sound;
+mod start;
+#[cfg(test)]
+mod tests;
+mod watch;
+mod when;
 
-/// "Record this window with my voice". Nothing for everything that is no wish for a recording.
-pub fn read(_text: &str) -> Option<Record> {
-    // No sentence is understood as one yet. That is the safe side: a recording never begins because of a wrong guess.
-    None
-}
+pub use ask::{answer, request};
+pub use during::during;
+pub use start::read;
 
-/// What is meant while it records. The sentence belongs to openctrl then, so the app notes its place for cutting it out.
-pub fn during(text: &str) -> Option<During> {
-    match short(text) {
-        Some(Short::Stop) => return Some(During::Stop),
-        Some(Short::Wait) => return Some(During::Pause),
-        Some(Short::GoOn) => return Some(During::GoOn),
-        _ => {}
-    }
-    let words = plain_words(text);
-    let words: Vec<&str> = words.iter().map(String::as_str).collect();
-    match words[..] {
-        ["pause"] | ["pause", "it" | "please"] | ["please", "pause"] => Some(During::Pause),
-        _ => None,
-    }
-}
+use super::{Millis, Order};
+use crate::editor;
+use crate::editor::said::heard::{Heard, with_others};
+use crate::editor::said::phrase::Sentence;
+use crate::indian::film::in_english;
+use crate::local;
+use reading::{Before, Now};
 
 /// What the window for cutting knows at the moment when somebody says something.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -48,39 +52,67 @@ pub struct Seen {
 pub enum Said {
     /// One after the other. Certain without an AI.
     Orders(Vec<Order>),
-    /// It is about the video, but it has to be thought about. An AI gets these words and [`Seen`], and never the video.
+    /// It is about the video, but it has to be thought about. An AI gets [`request`], with these words and [`Seen`], and never the
+    /// video.
     ForTheAi,
     /// Nothing of it is about the video, so the rest of openctrl gets it.
     NotForTheVideo,
 }
 
-/// Only to be asked while the window for cutting is in use.
-pub fn understand(_text: &str, _seen: &Seen) -> Said {
-    // Nothing is understood yet, so everything goes the way that it goes without this window.
-    Said::NotForTheVideo
+/// Words that a model for speech often takes for each other. They are tried only after nobody has understood the sentence as it is.
+const HEARD: Heard = &[
+    (&["cat"], "cut"),
+    (&["caught"], "cut"),
+    (&["cutout"], "cut"),
+    (&["cutoff"], "cut"),
+    (&["undue"], "undo"),
+    (&["on", "do"], "undo"),
+    (&["re", "do"], "redo"),
+    (&["maker"], "marker"),
+    (&["makers"], "markers"),
+    (&["moot"], "mute"),
+    (&["newt"], "mute"),
+    (&["mewt"], "mute"),
+    (&["choice"], "voice"),
+    (&["boys"], "voice"),
+    (&["jeff"], "gif"),
+    (&["jiff"], "gif"),
+    (&["dream"], "trim"),
+    (&["paws"], "pause"),
+    (&["minuet"], "minute"),
+];
+
+/// Only to be asked while the window for cutting is in use, because "start" and "the end" mean something else elsewhere.
+pub fn understand(text: &str, seen: &Seen) -> Said {
+    let nothing = editor::Seen::default();
+    let said = sentence(text, &nothing);
+    if said.words.is_empty() {
+        return Said::NotForTheVideo;
+    }
+    let orders = |sentence: &Sentence| {
+        let now = Now {
+            seen,
+            before: Before::Nothing,
+            read: &Default::default(),
+        };
+        let is_short = sentence.words.len() <= reading::MOST_WORDS;
+        is_short.then(|| reading::orders(sentence, 0, now))?
+    };
+    let translated = || in_english(text);
+    let found = orders(&said)
+        .or_else(|| orders(&sentence(&translated()?, &nothing)))
+        .or_else(|| orders(&with_others(&said, HEARD)?));
+    match found {
+        Some(orders) => Said::Orders(orders),
+        // "Mute" and "louder" alone are for the loudspeaker, as everywhere else.
+        None if local::read(text).is_some() => Said::NotForTheVideo,
+        None if about::is_about_the_video(said.all(said.now())) => Said::ForTheAi,
+        None => Said::NotForTheVideo,
+    }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn a_recording_can_be_paused_and_ended_in_three_languages() {
-        for (text, meant) in [
-            ("Stop.", Some(During::Stop)),
-            ("stop it", Some(During::Stop)),
-            ("रुको", Some(During::Stop)),
-            ("Wait.", Some(During::Pause)),
-            ("Pause", Some(During::Pause)),
-            ("please pause", Some(During::Pause)),
-            ("Go on.", Some(During::GoOn)),
-            ("continue", Some(During::GoOn)),
-            // What a person says in their video
-            ("then we stop the machine", None),
-            ("a short pause is good for you", None),
-            ("", None),
-        ] {
-            assert_eq!(during(text), meant, "{text}");
-        }
-    }
+fn sentence<'a>(text: &'a str, nothing: &'a editor::Seen) -> Sentence<'a> {
+    let sentence = Sentence::new(text, nothing);
+    let words = when::with_clocks(text, sentence.words.clone());
+    Sentence::of(words, &sentence)
 }

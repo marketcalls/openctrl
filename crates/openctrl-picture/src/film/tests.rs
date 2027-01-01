@@ -192,6 +192,26 @@ fn a_sentence_is_one_step_and_ends_where_it_fails() {
 }
 
 #[test]
+fn the_marked_places_around_the_person_are_found() {
+    let recorded = Recorded {
+        marks: vec![SECOND(10), SECOND(20), SECOND(30)],
+        ..recorded()
+    };
+    let mut cutter = Cutter::new(Arc::new(recorded.clone()), Changes::first(&recorded));
+    let mut go_to = |moment, here| match cutter.carry_out(&Order::GoTo(moment), here) {
+        Done::Watch(Watch::GoTo(place)) => Some(place),
+        _ => None,
+    };
+    assert_eq!(go_to(Moment::NextMark, SECOND(10)), Some(SECOND(20)));
+    assert_eq!(go_to(Moment::NextMark, SECOND(30)), None);
+    assert_eq!(go_to(Moment::MarkBefore, SECOND(20)), Some(SECOND(10)));
+    // While it plays, the place that was just passed is not the one before.
+    assert_eq!(go_to(Moment::MarkBefore, Millis(20_400)), Some(SECOND(10)));
+    assert_eq!(go_to(Moment::MarkBefore, SECOND(25)), Some(SECOND(20)));
+    assert_eq!(go_to(Moment::MarkBefore, SECOND(10)), None);
+}
+
+#[test]
 fn watching_changes_nothing() {
     let mut cutter = cutter();
     let here = SECOND(20);

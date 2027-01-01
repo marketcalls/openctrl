@@ -45,7 +45,7 @@ pub use guard::{Allowed, Check, Guard, Kept, must_be_hidden};
 pub use limit::{LONGEST, RESERVE, WARN_BEFORE, Warned, has_to_end, minutes_left};
 pub use millis::{Millis, Part};
 pub use order::{Back, During, Format, Grow, Moment, Order, Size, Speed, Stretch, Use};
-pub use said::{Said, Seen, during, read, understand};
+pub use said::{Said, Seen, answer, during, read, request, understand};
 pub use sample::{RATE, frames, time};
 pub use state::{End, Note, Over, Phase, State, Warning};
 pub use timeline::{Pause, Piece, Timeline};
