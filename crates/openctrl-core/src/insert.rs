@@ -3,14 +3,15 @@
 //!
 //! This only ever pastes. It presses no Return and no button, so nothing is sent. The key goes through the safety rules like any
 //! other, and the desktop checks the stop signal and the focus right before it. If the person clicks into another window just then, it
-//! waits for their hands and brings the right one back.
+//! waits for their hands and brings the right one back. If something else is open there by then, such as another chat, it does not paste.
 
 use crate::action::{Action, Keys};
 use crate::local;
 use crate::own_window::OwnWindow;
 use crate::safety::{Told, Verdict, pastes};
-use crate::screen::{Control, FILE_MANAGERS, Look, Role, Target, Trouble, WindowId};
-use crate::task::{Hands, Outcome};
+use crate::screen::{Control, Desktop, FILE_MANAGERS, Look, Role, Target, Trouble, WindowId};
+use crate::task::{Hands, Outcome, is_same_title};
+use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
 
 /// A picture that lies on the clipboard, and what was there before.
@@ -60,8 +61,13 @@ pub fn insert(
         Ok(loan) => loan,
         Err(why) => return Outcome::Said(why),
     };
+    let place = Goal {
+        look: &look,
+        app: &app,
+        since,
+    };
     let mut own = OwnWindow::new(&look, since, DOING);
-    let pasted = press(&paste, &look, &mut own, told, &*loan, hands);
+    let pasted = press(&paste, &place, &mut own, told, &*loan, hands);
     match pasted {
         Ok(()) => {
             loan.give_back_later();
@@ -83,11 +89,59 @@ const DOING: &str = "Putting the picture into the app";
 const COPIED_ELSE: &str =
     "Something else was copied in the meantime, so I did not paste.\nSay “insert it” again.";
 
+/// Where the person wanted it, as it was when they said so.
+struct Goal<'a> {
+    look: &'a Look,
+    app: &'a str,
+    /// When that look began.
+    since: Instant,
+}
+
+impl Goal<'_> {
+    /// Whether the picture still goes to whom it was meant for. A chat has the same field for everybody, and nobody takes a picture
+    /// back. `last` is when the window was looked at first, or last came back to the front.
+    fn is_still_open(&self, last: Instant, desktop: &mut dyn Desktop) -> Result<(), Outcome> {
+        let was_away = last > self.since;
+        let clicked = desktop.person_clicked_here();
+        // Keys from before it came back went somewhere else.
+        let was_used = clicked.is_some_and(|at| at >= self.since)
+            || desktop.person_did().typed.is_some_and(|at| at >= last);
+        if !was_away && !was_used {
+            return Ok(());
+        }
+        let now = desktop.look_at_front(false).map_err(local::stuck)?;
+        // If it is another window, the desktop does not press the key.
+        let is_here = number(&now) == number(self.look);
+        let titles = title(self.look).zip(title(&now));
+        let is_same = titles
+            .is_none_or(|(then, now)| is_same_title(then, now, self.since.elapsed()))
+            && (!was_used || what_stands_there(&now) == what_stands_there(self.look));
+        match is_here && !is_same {
+            true => Err(Outcome::Said(elsewhere(self.app))),
+            false => Ok(()),
+        }
+    }
+}
+
+fn elsewhere(app: &str) -> String {
+    format!("Something else is open in {app} now, so I did not paste.\nSay “insert it” again.")
+}
+
+/// Without what is in a field, because the person may have written on in the same text.
+fn what_stands_there(look: &Look) -> Vec<(Role, &str, Option<&str>)> {
+    let all = look.controls.iter().map(|it| {
+        let is_field = matches!(it.role, Role::TextField | Role::TextArea);
+        let value = it.value.as_deref().filter(|_| !is_field);
+        (it.role, it.name.as_str(), value)
+    });
+    all.collect()
+}
+
 /// The rules decide as always. In addition, the picture still has to lie there: the person may have copied something while they
 /// were asked, or in another window, and that must not end up in a message.
 fn press(
     paste: &Action,
-    look: &Look,
+    place: &Goal,
     own: &mut OwnWindow,
     told: &Told,
     loan: &dyn Loan,
@@ -108,9 +162,21 @@ fn press(
         did: hands.did,
         entered: hands.entered,
     };
-    let pasted = own.step(paste, look, told, &mut same);
+    let pasted = loop {
+        let last = own.since();
+        let still = |desktop: &mut dyn Desktop| place.is_still_open(last, desktop);
+        match local::once(paste, place.look, told, &mut same, still) {
+            Ok(ControlFlow::Break(_)) => break Ok(()),
+            Ok(ControlFlow::Continue(())) => {}
+            Err(end) => match own.begins_anew(&end, told, &mut same) {
+                Ok(true) => {}
+                Ok(false) => break Err(end),
+                Err(end) => break Err(end),
+            },
+        }
+    };
     (hands.did, hands.entered) = (same.did, same.entered);
-    pasted.map(drop)
+    pasted
 }
 
 const NOT_THERE: &str = "Something else was copied in the meantime, so the picture is not on the clipboard any more, and I did not paste.";
@@ -164,7 +230,7 @@ fn tell(before: &Look, app: &str, own: &OwnWindow, hands: &mut Hands) -> Outcome
     let has_changed = match hands.desktop.look_at_front(false) {
         // What they went to themselves says nothing about the picture.
         Ok(now) => {
-            let is_elsewhere = window(before) != window(&now) && own.is_left(hands);
+            let is_elsewhere = number(before) != number(&now) && own.is_left(hands);
             !is_elsewhere && has_changed(before, &now)
         }
         Err(Trouble::Stopped) => return Outcome::Stopped,
@@ -179,8 +245,12 @@ fn tell(before: &Look, app: &str, own: &OwnWindow, hands: &mut Hands) -> Outcome
     }
 }
 
-fn window(look: &Look) -> Option<(WindowId, &str)> {
-    look.window.as_ref().map(|it| (it.id, it.title.as_str()))
+fn number(look: &Look) -> Option<WindowId> {
+    look.window.as_ref().map(|it| it.id)
+}
+
+fn title(look: &Look) -> Option<&str> {
+    look.window.as_ref().map(|it| it.title.as_str())
 }
 
 fn has_changed(before: &Look, now: &Look) -> bool {
@@ -189,7 +259,8 @@ fn has_changed(before: &Look, now: &Look) -> bool {
         all.map(|it| (it.role, it.name.clone(), it.value.clone(), it.place))
             .collect()
     };
-    window(before) != window(now)
+    number(before) != number(now)
+        || title(before) != title(now)
         || controls(before) != controls(now)
         || before.before_caret != now.before_caret
 }
@@ -200,7 +271,7 @@ mod tests {
     use crate::hands::PersonDid;
     use crate::safety::{Approved, Question, Rules, fake};
     use crate::scene::Scene;
-    use crate::screen::{ControlId, Desktop, Running, Settled, Signal, Window};
+    use crate::screen::{ControlId, Running, Settled, Signal, Window};
     use crate::task::{Consent, Person};
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
@@ -239,13 +310,19 @@ mod tests {
         has_window: bool,
         /// Whether the app takes pictures.
         takes: bool,
+        /// Its title says that something was changed.
+        marks_its_title: bool,
         troubles: Vec<Trouble>,
+        title: &'static str,
         /// Directly before each key, for as long as there are some.
         happens: Vec<fn(&mut Desk)>,
+        /// The same a little earlier, when openctrl has looked already.
+        happens_before: Vec<fn(&mut Desk)>,
         /// Another window is in front.
         is_behind: bool,
         did: PersonDid,
-        clicked_here: Option<Instant>,
+        /// The last one, and whether it went into the other window.
+        clicked_here: Option<(Instant, bool)>,
         /// The person goes to another window as soon as it is pasted.
         leaves_after_it: bool,
         came_back: usize,
@@ -276,8 +353,11 @@ mod tests {
                 controls: vec![control],
                 has_window: true,
                 takes: true,
+                marks_its_title: false,
                 troubles: Vec::new(),
+                title: "Sam",
                 happens: Vec::new(),
+                happens_before: Vec::new(),
                 is_behind: false,
                 did: PersonDid::default(),
                 clicked_here: None,
@@ -297,6 +377,7 @@ mod tests {
             self.has_window.then(|| Window {
                 id: WindowId(3),
                 app: self.app.clone(),
+                title: self.title.into(),
                 ..Window::default()
             })
         }
@@ -308,8 +389,31 @@ mod tests {
         /// The person clicks into another window.
         fn is_left(&mut self) {
             self.is_behind = true;
-            self.did.clicked = Some(Instant::now());
-            self.clicked_here = self.did.clicked;
+            self.clicks();
+        }
+
+        fn clicks(&mut self) {
+            let now = Instant::now();
+            self.did.clicked = Some(now);
+            self.clicked_here = Some((now, self.is_behind));
+        }
+
+        /// They click on somebody else in the list of the chat app, and its window comes to the front with that.
+        fn is_kim(&mut self) {
+            self.is_behind = false;
+            self.clicks();
+            self.says("See you at five, Kim");
+        }
+
+        /// What stands in the chat above the field.
+        fn says(&mut self, text: &str) {
+            self.controls.truncate(1);
+            self.controls.push(Control {
+                id: ControlId(5),
+                role: Role::Text,
+                name: text.into(),
+                ..Control::default()
+            });
         }
     }
 
@@ -339,7 +443,12 @@ mod tests {
             })
         }
 
-        fn find(&mut self, _: &Action, _: &Look) -> Result<Target, Trouble> {
+        fn find(&mut self, action: &Action, _: &Look) -> Result<Target, Trouble> {
+            if matches!(action, Action::Key(..))
+                && let Some(happens) = self.happens_before.pop()
+            {
+                happens(self);
+            }
             Ok(Target {
                 app: self.app.clone(),
                 window: self.window(),
@@ -355,13 +464,15 @@ mod tests {
         }
 
         fn person_clicked_here(&mut self) -> Option<Instant> {
-            self.clicked_here
+            // The one into the other window is none into this one.
+            let (at, is_behind) = self.clicked_here?;
+            (is_behind == self.is_behind).then_some(at)
         }
 
         fn act(&mut self, approved: Approved, signal: &Signal) -> Result<Option<String>, Trouble> {
             signal.check()?;
             if *approved.action() == Action::FocusWindow(WindowId(3)) {
-                (self.is_behind, self.clicked_here) = (false, None);
+                self.is_behind = false;
                 self.came_back += 1;
                 return Ok(None);
             }
@@ -389,6 +500,9 @@ mod tests {
                             role: Role::Image,
                             ..Control::default()
                         });
+                    }
+                    if self.marks_its_title {
+                        self.title = "* Sam";
                     }
                     if self.leaves_after_it {
                         self.is_left();
@@ -558,6 +672,80 @@ mod tests {
         assert_eq!((desk.came_back, desk.told()), (2, vec!["later"]));
     }
 
+    /// The field has the same name for everybody, and the window often the same title. Nobody takes a picture back.
+    #[test]
+    fn nothing_is_pasted_for_somebody_else_after_they_opened_another_chat() {
+        let with_keys: fn(&mut Desk) = |desk| {
+            desk.did.typed = Some(Instant::now());
+            desk.did.switched = desk.did.typed;
+            (desk.is_behind, desk.title) = (true, "Kim");
+        };
+        let in_a_pause: fn(&mut Desk) = |desk| {
+            desk.is_kim();
+            desk.troubles = vec![Trouble::Held];
+        };
+        let comes_back: [fn(&mut Desk); 2] = [Desk::is_kim, Desk::is_left];
+        for (what, before, happens) in [
+            ("away and back", vec![], vec![with_keys]),
+            (
+                "in the same window",
+                vec![Desk::is_kim as fn(&mut Desk)],
+                vec![],
+            ),
+            ("back by themselves", comes_back.to_vec(), vec![]),
+            ("while they hold a key", vec![], vec![in_a_pause]),
+        ] {
+            let mut desk = Desk::new("Chat", "com.example.chat", Role::TextField);
+            desk.says("Hello, this is Sam");
+            desk.takes = true;
+            (desk.happens_before, desk.happens) = (before, happens);
+            let end = by_the_rules(&mut desk);
+            assert_eq!(end, Outcome::Said(elsewhere("Chat")), "{what}");
+            assert_eq!((desk.pasted, desk.told()), (0, vec!["back"]), "{what}");
+        }
+    }
+
+    /// The picture goes to where it was ordered to, so what they did there is no reason to hold it back.
+    #[test]
+    fn whoever_writes_on_in_the_same_document_gets_their_picture() {
+        let mut desk = Desk::mail();
+        desk.happens_before = vec![|desk| {
+            desk.did.typed = Some(Instant::now());
+            desk.clicks();
+            desk.controls[0].value = Some("And this is how it looks:".into());
+        }];
+        let end = by_the_rules(&mut desk);
+        assert_eq!(end, Outcome::Done("Pasted into Mail".into()));
+        assert_eq!((desk.pasted, desk.told()), (1, vec!["later"]));
+        // One more message from somebody else came in while they were away.
+        let mut desk = Desk::new("Chat", "com.example.chat", Role::TextField);
+        desk.title = "(2) Sam";
+        desk.happens = vec![|desk| {
+            desk.is_left();
+            desk.title = "(3) Sam";
+        }];
+        let end = by_the_rules(&mut desk);
+        assert_eq!(end, Outcome::Done("Pasted into Chat".into()));
+    }
+
+    /// Many apps put a star or a word there as soon as something was changed.
+    #[test]
+    fn a_title_that_changes_with_the_picture_shows_that_it_is_there() {
+        for goes_away in [false, true] {
+            let mut desk = Desk::mail();
+            desk.marks_its_title = true;
+            desk.takes = false;
+            let switches: fn(&mut Desk) = |desk| {
+                desk.did.switched = Some(Instant::now());
+                desk.is_behind = true;
+            };
+            desk.happens.extend(goes_away.then_some(switches));
+            let end = by_the_rules(&mut desk);
+            assert_eq!(end, Outcome::Done("Pasted into Mail".into()), "{goes_away}");
+            assert_eq!(desk.came_back, usize::from(goes_away));
+        }
+    }
+
     /// The key would mean something else together with theirs. Nothing was pasted, so this is no second time.
     #[test]
     fn a_key_that_they_hold_does_not_keep_a_picture_out() {
@@ -574,9 +762,19 @@ mod tests {
     #[test]
     fn nobody_fights_over_the_window_for_a_picture() {
         let calls: fn(&mut Desk) = |desk| desk.is_behind = true;
-        for (happens, times) in [(calls, 0), (Desk::is_left, 3)] {
+        let switches: fn(&mut Desk) = |desk| {
+            desk.did.switched = Some(Instant::now());
+            desk.is_behind = true;
+        };
+        for (happens, times) in [
+            (vec![calls; 9], 0),
+            (vec![Desk::is_left; 9], 3),
+            // That they went away before says nothing about what comes up by itself later.
+            (vec![calls, switches], 1),
+            (vec![calls, Desk::is_left], 1),
+        ] {
             let mut desk = Desk::mail();
-            desk.happens = vec![happens; 9];
+            desk.happens = happens;
             let lost = Trouble::LostFocus("Letters".into());
             assert_eq!(by_the_rules(&mut desk), Outcome::Stuck(lost));
             assert_eq!((desk.pasted, desk.came_back), (0, times));

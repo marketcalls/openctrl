@@ -18,7 +18,8 @@ const MOST: u32 = 3;
 pub(crate) struct OwnWindow {
     /// With the window in front.
     look: Look,
-    /// A click before that has nothing to do with it.
+    /// A click or a switch before that says nothing about what is in front now: when that look began, or when the window last came
+    /// back.
     since: Instant,
     /// What the bar says when it goes on.
     doing: &'static str,
@@ -45,15 +46,25 @@ impl OwnWindow {
         hands: &mut Hands,
     ) -> Result<Option<String>, Outcome> {
         loop {
-            let done = step(action, look, told, hands);
-            let goes_on = match &done {
-                Err(Outcome::Stuck(Trouble::Held)) => self.waits(LETS_GO, hands)?,
-                Err(Outcome::Stuck(Trouble::LostFocus(_))) => self.comes_back(told, hands)?,
-                _ => false,
-            };
-            if !goes_on {
-                return done;
+            match step(action, look, told, hands) {
+                Err(end) if self.begins_anew(&end, told, hands)? => {}
+                done => return done,
             }
+        }
+    }
+
+    /// Whether a step that ended like this can be tried again: nothing was done because of the hands of the person, and the window
+    /// is in front.
+    pub fn begins_anew(
+        &mut self,
+        end: &Outcome,
+        told: &Told,
+        hands: &mut Hands,
+    ) -> Result<bool, Outcome> {
+        match end {
+            Outcome::Stuck(Trouble::Held) => self.waits(LETS_GO, hands),
+            Outcome::Stuck(Trouble::LostFocus(_)) => self.comes_back(told, hands),
+            _ => Ok(false),
         }
     }
 
@@ -64,10 +75,16 @@ impl OwnWindow {
         }
         let window = self.look.window.as_ref().map(|it| it.id);
         let focus = Action::FocusWindow(window.unwrap_or_default());
+        self.since = Instant::now();
         match step(&focus, &self.look, told, hands) {
             Err(Outcome::Stopped) => Err(Outcome::Stopped),
             done => Ok(done.is_ok()),
         }
+    }
+
+    /// Since when they can have used what is in front: when it was looked at first, or when it last came back.
+    pub fn since(&self) -> Instant {
+        self.since
     }
 
     /// Whether they clicked into what is in front now, or switched to another window. One can also come up by itself, and nobody

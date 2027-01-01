@@ -17,7 +17,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   the work stopped there or began anew. The picture of a long page and "insert it" do the same. Tried with a made-up desktop only, not
   yet on a real screen.
 - **If you press something yourself in the window that openctrl works in,** it looks again before it writes or sends anything there.
-  So nothing goes out twice, or to somebody else whose chat you have just opened.
+  So nothing goes out twice, or to somebody else whose chat you have just opened. "Insert it" looks as well, and does not paste the
+  picture if something else is open there.
 - **No question any more about what you have ordered already.** With the questions off, the AI could still ask "Paste it into the
   document?", "How would you like to proceed?" or "Which style?". Now only a question for something that you alone know gets to you,
   such as which of two people called Sam you mean, a code that was sent to your phone, or since when the heating in your letter has

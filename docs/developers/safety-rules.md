@@ -384,11 +384,16 @@ For a coding agent they differ, because its visit can last for hours and it can 
   focus takes a moment, and stop has to win.
 - **The focus** is checked because windows come to the front by themselves. If something else has it, the step ends with
   `Trouble::LostFocus`, and nothing more is typed. That always means that nothing was done, and so does `Trouble::Held`, if they hold
-  down a key or a button. If a part of it was, it is `Trouble::Unclear`. Only because of that may `task/back.rs` bring the window back
-  and begin the step anew, if it was the person who went away.
-- **The person works in the same window.** If they clicked or typed there since the AI last saw it, no text is written and nothing is
-  sent, paid or deleted before the AI has looked again (`task/beside.rs`). Otherwise an order that they have just placed themselves
-  would be placed twice.
+  down a key or a button. If a part of it was, it is `Trouble::Unclear`. Only because of that may two places bring the window back and
+  begin the step anew, if it was the person who went away: `task/back.rs` for a task and an agent, and `own_window.rs` for the work
+  without an AI, which is the picture of a long page and "insert it".
+- **The person works in the same window.** If they clicked or typed there since the AI last saw it, no text is written or pasted and
+  nothing is sent, paid or deleted before the AI has looked again (`task/beside.rs`). Otherwise an order that they have just placed
+  themselves would be placed twice.
+- **"Insert it" has no AI that could look.** So directly before the key, `insert.rs` itself looks again if the person has used the
+  window or was away. If the title is another one by then, or if they used it and other things stand there, nothing is pasted, and
+  the clipboard is as it was. What they wrote into a field does not count, because that is most often the same document. A chat app
+  that has the same title for everybody is not noticed if they only used keys before the window came back.
 - **A lock of the computer** stops every look and every step (`Trouble::Locked`) until it is open again.
 
 What cannot be done: a key press that is already on its way when another window jumps to the front cannot be called back. On

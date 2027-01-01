@@ -6,10 +6,11 @@ use crate::answer::only_number;
 use crate::command::App;
 use crate::folder::{self, Folder};
 use crate::safety::{Question, Told, Unasked, Verdict};
-use crate::screen::{Control, Look, Role, Target, Trouble};
+use crate::screen::{Control, Desktop, Look, Role, Target, Trouble};
 use crate::spoken::plain_words;
 use crate::task::{Consent, Hands, Outcome, can_commit, read_after_question, written_for};
 use crate::touch::HOW_TO_ANSWER;
+use std::ops::ControlFlow;
 use std::time::Duration;
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -197,46 +198,63 @@ pub(crate) fn step(
     hands: &mut Hands,
 ) -> Result<Option<String>, Outcome> {
     loop {
-        let target = hands.desktop.find(action, look).map_err(stuck)?;
-        let verdict = (hands.judge)(action, &target, told);
-        let enters = enters(action, &target, &verdict);
-        let approved = match verdict {
-            Verdict::Go(approved) => approved,
-            Verdict::Never(why) => return Err(Outcome::Said(why)),
-            Verdict::Ask(question) if hands.person.wants_no_questions() => {
-                match question.unasked(told) {
-                    Unasked::Goes => question.person_said_yes(),
-                    Unasked::LeftOut(why) => return Err(Outcome::Said(why)),
-                }
-            }
-            Verdict::Ask(question)
-                if hands.person.allows(&question, false, hands.signal) == Consent::Yes =>
-            {
-                if !still_asks(&question, action, &target, look, told, hands)? {
-                    return Err(Outcome::Said(CHANGED.into()));
-                }
-                question.person_said_yes()
-            }
-            Verdict::Ask(_) if hands.signal.check() == Err(Trouble::Stopped) => {
-                return Err(Outcome::Stopped);
-            }
-            Verdict::Ask(_) => return Err(Outcome::Refused),
-        };
-        let done = hands.desktop.act(approved, hands.signal);
-        // Whatever comes of it, a second time would be one too many.
-        let is_done = matches!(done, Ok(_) | Err(Trouble::Unclear));
-        hands.did |= can_commit(action) && is_done;
-        hands.entered |= enters && is_done;
-        match done {
-            Ok(place) => return Ok(place),
-            // Nothing was sent yet, so this is no second time.
-            Err(Trouble::Paused) => {
-                let desktop = &mut *hands.desktop;
-                let left = &mut || desktop.person_left();
-                hands.person.wait_until_back(hands.signal, left);
-            }
-            Err(trouble) => return Err(stuck(trouble)),
+        let done = once(action, look, told, hands, |_| Ok(()))?;
+        if let ControlFlow::Break(place) = done {
+            return Ok(place);
         }
+    }
+}
+
+/// One try of it. If the person said "wait" before anything was sent, this waits for them, and then it can begin anew. `still` is
+/// asked directly before the input, after everything that takes a while, and can call it off.
+pub(crate) fn once(
+    action: &Action,
+    look: &Look,
+    told: &Told,
+    hands: &mut Hands,
+    still: impl FnOnce(&mut dyn Desktop) -> Result<(), Outcome>,
+) -> Result<ControlFlow<Option<String>>, Outcome> {
+    let target = hands.desktop.find(action, look).map_err(stuck)?;
+    let verdict = (hands.judge)(action, &target, told);
+    let enters = enters(action, &target, &verdict);
+    let approved = match verdict {
+        Verdict::Go(approved) => approved,
+        Verdict::Never(why) => return Err(Outcome::Said(why)),
+        Verdict::Ask(question) if hands.person.wants_no_questions() => {
+            match question.unasked(told) {
+                Unasked::Goes => question.person_said_yes(),
+                Unasked::LeftOut(why) => return Err(Outcome::Said(why)),
+            }
+        }
+        Verdict::Ask(question)
+            if hands.person.allows(&question, false, hands.signal) == Consent::Yes =>
+        {
+            if !still_asks(&question, action, &target, look, told, hands)? {
+                return Err(Outcome::Said(CHANGED.into()));
+            }
+            question.person_said_yes()
+        }
+        Verdict::Ask(_) if hands.signal.check() == Err(Trouble::Stopped) => {
+            return Err(Outcome::Stopped);
+        }
+        Verdict::Ask(_) => return Err(Outcome::Refused),
+    };
+    still(&mut *hands.desktop)?;
+    let done = hands.desktop.act(approved, hands.signal);
+    // Whatever comes of it, a second time would be one too many.
+    let is_done = matches!(done, Ok(_) | Err(Trouble::Unclear));
+    hands.did |= can_commit(action) && is_done;
+    hands.entered |= enters && is_done;
+    match done {
+        Ok(place) => Ok(ControlFlow::Break(place)),
+        // Nothing was sent yet, so a new try is no second time.
+        Err(Trouble::Paused) => {
+            let desktop = &mut *hands.desktop;
+            let left = &mut || desktop.person_left();
+            hands.person.wait_until_back(hands.signal, left);
+            Ok(ControlFlow::Continue(()))
+        }
+        Err(trouble) => Err(stuck(trouble)),
     }
 }
 

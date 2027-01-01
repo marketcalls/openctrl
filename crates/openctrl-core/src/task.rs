@@ -80,6 +80,7 @@ pub use earlier::{Earlier, End, Words};
 pub use memory::Rest;
 pub(crate) use picture::{read_after_question, written_for};
 pub(crate) use replay::Replay;
+pub(crate) use same::is_same_title;
 pub use step::NOT_FILLED;
 pub(crate) use step::can_commit;
 pub(crate) use visit::Nobody;

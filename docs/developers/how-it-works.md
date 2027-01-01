@@ -268,8 +268,9 @@ window, for the first look of a task, after words of the person, for `wait_for`,
 step, the AI is told and decides.
 
 **Work without an AI** has no run of the task loop. The picture of a long page and a picture that is put into an app do the same with
-`own_window.rs`, three times at most in the whole job. What begins anew goes through `local::step`, so the rules judge it again, and
-the picture still has to lie on the clipboard. A short command such as "press tab 10 times" and dictation bring no window back. They
+`own_window.rs`, three times at most in the whole job. What begins anew goes through `local::once`, so the rules judge it again, and
+the picture still has to lie on the clipboard. Directly before the key, `insert.rs` also looks whether another chat or document is
+open in that window by now. A short command such as "press tab 10 times" and dictation bring no window back. They
 stop and say so.
 
 **If the person presses something in the window that openctrl works in,** `task/beside.rs` asks before every step that writes or

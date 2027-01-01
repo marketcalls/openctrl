@@ -422,8 +422,9 @@ asked it for, but it cannot check that. It can also start programs, and what suc
   is, and the AI decides how to go on. If you begin to write again just when the window comes back, your letters land there. So say
   "wait" before you write something yourself. A short command such as "press tab 10 times" and dictation do not bring the window
   back. They stop there and say so.
-- **If you click or type in the window that openctrl works in,** it looks again before it writes or sends anything there. So nothing
-  goes out twice, and nothing to somebody else whose chat you have just opened.
+- **If you click or type in the window that openctrl works in,** it looks again before it writes, pastes or sends anything there. So
+  nothing goes out twice, and nothing to somebody else whose chat you have just opened. If you said "insert it" and something else is
+  open there by then, it does not paste the picture and tells you. Then say it again.
 - **It has to notice that you went to another window.** It knows that from a click into it, from the Dock or the task bar, and from
   Cmd+Tab, Alt+Tab and the like. A finger or a pen on the screen has not been tried yet. If you go to a private window, such as your
   password manager, openctrl leaves that in front. In such a case the AI hears that something else is there, and nothing is typed
