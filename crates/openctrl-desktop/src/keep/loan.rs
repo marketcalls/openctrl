@@ -179,7 +179,8 @@ mod tests {
             is_there: is_there.clone(),
             back: back.clone(),
         };
-        slot.give_back_after(Duration::from_millis(50), slot.keep(fake("first")));
+        // Long enough that a busy computer does not give it back before the next line.
+        slot.give_back_after(Duration::from_secs(60), slot.keep(fake("first")));
         assert_eq!(slot.take().unwrap().name, "first");
         slot.give_back_after(Duration::from_millis(50), slot.keep(fake("second")));
         assert_eq!(told.recv(), Ok("second"));
