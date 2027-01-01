@@ -8,6 +8,10 @@
 //! - The recorder knows the time of each sound by the same clock, so it cuts out exactly what [`RunningFilm::said`] and
 //!   [`RunningFilm::own_command`] tell it. A sentence begins with its first sound, and that is before anybody recognized a word.
 //!
+//! - Without a key, the ears listen only as long as the bar is open, see `Order::HandsFree` in `ears.rs`. A recording does not open it.
+//! - Beside sound from another program or a call, only the short words of `aside.rs` count, and the bar gets them as always. The
+//!   recorder does not hear then when they began.
+//!
 //! What the others rely on:
 //!
 //! - Nothing that was for the video gets to the bar or onto the screen, not even for a moment.
@@ -15,7 +19,7 @@
 
 use openctrl_core::film::{During, during};
 use openctrl_core::name::{Called, calls, without_name};
-use openctrl_ui::RunningFilm;
+use openctrl_ui::{Films, RunningFilm};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -26,6 +30,12 @@ pub struct Recorded {
     pub began: Instant,
     /// Another model has heard the name of openctrl in it, so these are only the words behind that.
     pub is_called: bool,
+}
+
+/// The recording that hears the person right now. Nothing once it is over, or if they did not want their voice in it.
+pub fn with_my_voice(films: &dyn Films) -> Option<Arc<dyn RunningFilm>> {
+    let film = films.running()?;
+    (film.record().with.my_voice && film.became().is_none()).then_some(film)
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -73,8 +83,31 @@ fn whose(words: &str, is_called: bool) -> For {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::films::tests::Running;
-    use openctrl_core::film::{Record, What};
+    use crate::films::tests::{Recorder, Running};
+    use openctrl_core::film::{Record, What, With};
+    use openctrl_ui::Became;
+
+    #[test]
+    fn without_my_voice_everything_is_as_always() {
+        let films = Recorder::default();
+        let hears = |my_voice| {
+            let with = With {
+                my_voice,
+                ..With::default()
+            };
+            let film = Running::new(Record {
+                with,
+                ..Record::of(What::Screen)
+            });
+            *films.running.lock().unwrap() = Some(Arc::new(film));
+            with_my_voice(&films).is_some()
+        };
+        assert!(!hears(false));
+        assert!(hears(true));
+        let film = films.running.lock().unwrap().clone().unwrap();
+        *film.became.lock().unwrap() = Some(Became::Nothing(None));
+        assert!(with_my_voice(&films).is_none(), "it is over");
+    }
 
     #[test]
     fn what_is_said_in_a_video_is_no_command() {

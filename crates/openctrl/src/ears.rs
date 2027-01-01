@@ -7,6 +7,7 @@ use crate::services::Store;
 use crate::speech_service;
 use crate::tools;
 use crate::voice;
+use crate::voice::filming::with_my_voice;
 use crate::voice::names::Names;
 use crate::voice::{
     Body, Carried, Ended, Microphone, Place, Recognizer, listen, listen_on, missed, next_or_name,
@@ -707,8 +708,7 @@ impl Body for ThisComputer<'_> {
     }
 
     fn recording(&self) -> Option<Arc<dyn RunningFilm>> {
-        let film = self.films.running()?;
-        (film.record().with.my_voice && film.became().is_none()).then_some(film)
+        with_my_voice(self.films)
     }
 
     fn had_microphone(&self) -> bool {

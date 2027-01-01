@@ -4,20 +4,22 @@ use crate::learned::Learned;
 use crate::purse::Purse;
 use crate::services::{self, LastAgent, Store};
 use crate::speech_page::{self, SpeechPage};
+use crate::tools;
 use openctrl_core::ai::Thought;
 use openctrl_core::preset::Presets;
 use openctrl_core::settings::{AiChoice, Settings};
 use openctrl_desktop::permissions;
 use openctrl_drivers::{AgentKind, Provider};
 use openctrl_ui::{
-    Connecting, Costs, Home, KnownAgent, KnownApp, Permission, SavedTask, Service, ServiceAt,
-    SpeechNow,
+    Connecting, Costs, Films, Home, KnownAgent, KnownApp, Permission, SavedTask, Service,
+    ServiceAt, SpeechNow,
 };
 use std::cell::Cell;
 use std::env;
 use std::fs;
 use std::io::{self, Write};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::thread;
 use std::time::Duration;
 
@@ -37,6 +39,7 @@ pub struct FileHome<C> {
     computer: C,
     last_agent: LastAgent,
     speech: SpeechPage,
+    films: Arc<dyn Films>,
     agents: services::Here,
 }
 
@@ -51,6 +54,7 @@ impl<C: Computer> FileHome<C> {
         computer: C,
         last_agent: LastAgent,
         speech: SpeechPage,
+        films: Arc<dyn Films>,
     ) -> FileHome<C> {
         let agents = services::Here::default();
         agents.look(is_here);
@@ -60,6 +64,7 @@ impl<C: Computer> FileHome<C> {
             computer,
             last_agent,
             speech,
+            films,
             agents,
         }
     }
@@ -244,6 +249,7 @@ impl<C: Computer> Home for FileHome<C> {
     fn keep(&self, settings: &Settings) -> Result<(), String> {
         keep(&self.folder, settings, &self.unread, &self.last_agent)
             .map_err(|error| error.to_string())?;
+        hides_in_recording(&*self.films, settings);
         self.speech.changed();
         Ok(())
     }
@@ -392,6 +398,13 @@ impl<C: Computer> Home for FileHome<C> {
     }
 }
 
+/// What the person hides from now on is not in the recording that runs either.
+fn hides_in_recording(films: &dyn Films, settings: &Settings) {
+    if let Some(film) = films.running() {
+        film.set_rules(&tools::rules(settings.clone()));
+    }
+}
+
 fn is_here(kind: AgentKind) -> bool {
     services::program_of(kind).is_some()
 }
@@ -440,8 +453,10 @@ const HELPER: &str = if cfg!(windows) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::films::tests::{Recorder, Running};
     use crate::job::Tools;
     use crate::tools::RealTools;
+    use openctrl_core::film::{Record, What};
     use openctrl_core::preset::Way;
     use openctrl_core::settings::Appearance;
 
@@ -468,6 +483,20 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(self.0.parent().unwrap());
         }
+    }
+
+    #[test]
+    fn what_is_hidden_now_is_not_in_the_recording_that_runs() {
+        let films = Recorder::default();
+        let settings = Settings {
+            hidden: vec!["com.example.diary".into()],
+            ..Settings::default()
+        };
+        hides_in_recording(&films, &settings); // nothing records
+        let film = Arc::new(Running::new(Record::of(What::Screen)));
+        *films.running.lock().unwrap() = Some(film.clone());
+        hides_in_recording(&films, &settings);
+        assert_eq!(film.told(), ["hide com.example.diary"]);
     }
 
     #[test]

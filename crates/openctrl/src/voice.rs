@@ -1,7 +1,7 @@
 //! Listens while the person holds a key, and brings the words where they belong.
 
 mod aside;
-mod filming;
+pub mod filming;
 mod hands_free;
 pub mod names;
 mod wake;
@@ -393,6 +393,7 @@ fn not_here(why: &Refused) -> Moment {
 pub mod tests {
     use super::*;
     use crate::films::tests::Running;
+    use openctrl_core::film::{Record, What};
     use std::cell::RefCell;
     use std::collections::VecDeque;
     use std::rc::Rc;
@@ -843,6 +844,18 @@ pub mod tests {
             translated_from: None,
         };
         assert_eq!(world.run(Aim::Bar).0.last(), Some(&Moment::Over(expected)));
+    }
+
+    #[test]
+    fn what_is_said_with_the_key_for_the_bar_is_not_in_the_video() {
+        for (aim, told) in [(Aim::Bar, &["openctrl was meant"][..]), (Aim::Field, &[])] {
+            let film = Arc::new(Running::new(Record::of(What::Screen)));
+            let mut world = World::new([Next::Sound, RELEASED]);
+            world.recording = Some(film.clone());
+            let (shown, _) = world.run(aim);
+            println!("{shown:?}");
+            assert_eq!(film.told(), told);
+        }
     }
 
     /// The bar shows the right one while the person still speaks, because their site may open before the end.

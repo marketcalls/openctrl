@@ -208,10 +208,10 @@ fn home_and_ears(
         folder.clone(),
         models.clone(),
         computer.spoken.clone(),
-        films,
+        films.clone(),
     );
     let speech = speech_page::SpeechPage::new(models, orders);
-    let home = home::FileHome::new(folder, computer, last_agent, speech);
+    let home = home::FileHome::new(folder, computer, last_agent, speech, films);
     (home, ears)
 }
 

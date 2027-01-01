@@ -78,7 +78,9 @@ impl RunningFilm for Running {
         self.tell("mark");
     }
 
-    fn set_rules(&self, _: &Rules) {}
+    fn set_rules(&self, rules: &Rules) {
+        self.tell(format!("hide {}", rules.hidden.join(", ")));
+    }
 
     fn became(&self) -> Option<Became> {
         self.became.lock().unwrap().clone()
@@ -91,6 +93,8 @@ pub struct Recorder {
     pub asked: Mutex<Vec<Record>>,
     /// From now on nothing begins, and this is why.
     pub fails: Mutex<Option<String>>,
+    /// The one that a test has begun.
+    pub running: Mutex<Option<Arc<Running>>>,
 }
 
 /// Nobody waits for the sign here. The rest is for the windows.
@@ -114,7 +118,8 @@ impl openctrl_ui::Films for Recorder {
     }
 
     fn running(&self) -> Option<Arc<dyn RunningFilm>> {
-        None
+        let running = self.running.lock().unwrap().clone();
+        running.map(|film| film as Arc<dyn RunningFilm>)
     }
 
     fn there(&self) -> There {
@@ -212,4 +217,14 @@ fn only_one_records_at_a_time() {
     assert_eq!(person(), RECORDS_ALREADY);
     *running.became.lock().unwrap() = Some(Became::Nothing(None));
     assert_ne!(person(), RECORDS_ALREADY);
+}
+
+/// The window for cutting gets them from a thread in the background.
+#[test]
+fn what_the_window_gets_may_come_from_another_thread() {
+    fn may<T: Send>() {}
+    may::<film::Preview>();
+    may::<film::Strip>();
+    may::<film::Saving>();
+    may::<film::Recorder>();
 }
