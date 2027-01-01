@@ -446,6 +446,46 @@ fn a_hidden_app_is_in_no_picture_of_a_video() {
     assert_eq!(show_it(&all), 0, "one sees the hidden app in a video");
 }
 
+/// The person sees only the window that lies over it. In a picture that one is missing, or it lets everything through.
+#[test]
+#[ignore = "needs a screen"]
+fn a_hidden_app_is_in_no_picture_behind_a_window_that_lets_it_through() {
+    let area = around(first_display().middle(), (640, 400));
+    for does in [Does::StaysOut, Does::IsGlass] {
+        let folder = Folder::new();
+        let below = Other::of_another_app(around(area.middle(), (160, 120)), &folder);
+        let hidden = window_of(&below);
+        let _over = Other::colored(around(area.middle(), (400, 300)), does);
+        let seen = show_it(&painted(&on_first(area), &Rules::default(), A_WHILE));
+        println!("{does:?}: not hidden, it is in {seen} pictures");
+        if seen == 0 {
+            println!("NOT TRIED: this Windows shows nothing through such a window");
+        }
+        let rules = Rules {
+            hidden: vec![hidden.app.id],
+            agent: None,
+        };
+        let all = painted(&on_first(area), &rules, A_WHILE);
+        assert_eq!(
+            show_it(&all),
+            0,
+            "{does:?}: one sees the hidden app in a video"
+        );
+        let What::Area(place) = on_first(area) else {
+            unreachable!();
+        };
+        let shot = WindowsCamera.shoot(&taking::Subject {
+            of: taking::Of::Area(place),
+            pointer: false,
+            without: vec![hidden.number],
+        });
+        let shot = shot.unwrap().rgba;
+        let is_color = |it: &&[u8; 4]| is_ours(&[it[2], it[1], it[0], it[3]]);
+        let left = shot.as_chunks::<4>().0.iter().filter(is_color).count();
+        assert_eq!(left, 0, "{does:?}: one sees the hidden app in a picture");
+    }
+}
+
 /// The person goes to another virtual desktop. Windows shows the recorded window nowhere then, and nobody has written down whether it
 /// still gives pictures of it. This says so.
 #[test]

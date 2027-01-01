@@ -5,6 +5,7 @@ use super::monitors::Monitor;
 use super::names::{self, Traits, is_app_window, is_app_window_anywhere, program_id, program_name};
 use super::points::{Area, Scale};
 use super::same::Shown;
+use super::solid;
 use super::uia::{ABOVE_US, from_rect};
 use openctrl_core::screen::{InFront, Running, Trouble, visible};
 use std::cell::Cell;
@@ -57,9 +58,9 @@ use windows::Win32::UI::Shell::{
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GA_ROOT, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor,
     GetClassNameW, GetForegroundWindow, GetLastActivePopup, GetLayeredWindowAttributes, GetWindow,
-    GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, InternalGetWindowText, IsIconic,
-    IsWindow, IsWindowVisible, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, WS_EX_APPWINDOW,
-    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WindowFromPoint,
+    GetWindowDisplayAffinity, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
+    InternalGetWindowText, IsIconic, IsWindow, IsWindowVisible, LAYERED_WINDOW_ATTRIBUTES_FLAGS,
+    LWA_ALPHA, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WindowFromPoint,
 };
 use windows::core::{BOOL, GUID, HSTRING, PCWSTR, PWSTR, w};
 
@@ -372,21 +373,26 @@ unsafe extern "system" fn add_display(
     true.into()
 }
 
-/// Whether nothing behind this window can be seen through it, as far as Windows knows.
+/// Whether nothing behind this window can be seen through it in a picture, as far as Windows knows.
 pub fn is_solid(window: HWND) -> bool {
-    let mut shape = RECT::default();
-    // SAFETY: only reads a state, and `shape` is a valid place for the answer.
-    let has_shape = unsafe { GetWindowRgnBox(window, &mut shape) } != GDI_REGION_TYPE(0);
-    // SAFETY: only reads a state, and any number is allowed.
-    let kind = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) as u32 };
-    if has_shape || kind & WS_EX_LAYERED.0 == 0 {
-        return !has_shape;
-    }
+    let (mut shape, mut affinity) = (RECT::default(), 0);
     let (mut alpha, mut told) = (0, LAYERED_WINDOW_ATTRIBUTES_FLAGS::default());
-    // SAFETY: both are valid places for the answers. A window that says for each pixel how thin it is gives an error.
-    let known =
-        unsafe { GetLayeredWindowAttributes(window, None, Some(&mut alpha), Some(&mut told)) };
-    known.is_ok() && told == LWA_ALPHA && alpha == u8::MAX
+    // SAFETY: only reads states. Any number is allowed for a window, and the rest are valid places for the answers. A window that says
+    // for each pixel how thin it is gives an error for all of it.
+    let (style, form, wants, layer) = unsafe {
+        (
+            GetWindowLongPtrW(window, GWL_EXSTYLE) as u32,
+            GetWindowRgnBox(window, &mut shape),
+            GetWindowDisplayAffinity(window, &mut affinity),
+            GetLayeredWindowAttributes(window, None, Some(&mut alpha), Some(&mut told)),
+        )
+    };
+    solid::is_solid(&solid::About {
+        style,
+        has_shape: form != GDI_REGION_TYPE(0),
+        affinity: wants.is_ok().then_some(affinity),
+        alpha: (layer.is_ok() && told == LWA_ALPHA).then_some(alpha),
+    })
 }
 
 /// A handle that is closed again.

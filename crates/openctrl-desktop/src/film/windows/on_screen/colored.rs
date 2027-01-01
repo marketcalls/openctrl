@@ -19,7 +19,9 @@ use windows::Win32::Graphics::Gdi::CreateSolidBrush;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, MSG, PM_REMOVE, PeekMessageW,
     RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
-    SetWindowPos, ShowWindow, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    SetWindowDisplayAffinity, SetWindowPos, ShowWindow, WDA_EXCLUDEFROMCAPTURE, WINDOW_EX_STYLE,
+    WNDCLASSW, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_NOREDIRECTIONBITMAP, WS_EX_TOPMOST,
+    WS_POPUP, WS_VISIBLE,
 };
 use windows::core::{BOOL, w};
 
@@ -53,7 +55,7 @@ impl Colored {
     pub fn here(area: Area) -> Colored {
         let ((tell, made), (end, has_ended)) = (channel(), channel::<()>());
         let thread = thread::spawn(move || {
-            let window = open(area);
+            let window = open(area, Does::Nothing);
             tell.send(window.0 as usize).unwrap();
             while has_ended.recv_timeout(Duration::from_millis(5)) == Err(RecvTimeoutError::Timeout)
             {
@@ -88,25 +90,34 @@ unsafe extern "system" fn on_message(
     unsafe { DefWindowProcW(window, message, first, second) }
 }
 
-fn open(area: Area) -> HWND {
+fn open(area: Area, does: Does) -> HWND {
     static CLASS: Once = Once::new();
     system::count_in_pixels();
-    let class = w!("openctrl-test-colored");
+    let (ours, other) = (w!("openctrl-test-colored"), w!("openctrl-test-gray"));
     CLASS.call_once(|| {
-        let about = WNDCLASSW {
-            lpfnWndProc: Some(on_message),
-            lpszClassName: class,
-            // SAFETY: lives until the process ends, as the class does. Blue, green and red from the left.
-            hbrBackground: unsafe { CreateSolidBrush(COLORREF(0x00A0_00FF)) },
-            ..WNDCLASSW::default()
-        };
-        // SAFETY: all of it lives during the call.
-        assert_ne!(unsafe { RegisterClassW(&about) }, 0);
+        // Blue, green and red from the left.
+        for (class, color) in [(ours, 0x00A0_00FF), (other, 0x0060_6060)] {
+            let about = WNDCLASSW {
+                lpfnWndProc: Some(on_message),
+                lpszClassName: class,
+                // SAFETY: lives until the process ends, as the class does.
+                hbrBackground: unsafe { CreateSolidBrush(COLORREF(color)) },
+                ..WNDCLASSW::default()
+            };
+            // SAFETY: all of it lives during the call.
+            assert_ne!(unsafe { RegisterClassW(&about) }, 0);
+        }
     });
+    // Those that lie over another one look like the window of a usual app, and only such a window counts as solid.
+    let (class, kind) = match does {
+        Does::StaysOut => (other, WS_EX_APPWINDOW),
+        Does::IsGlass => (other, WS_EX_APPWINDOW | WS_EX_NOREDIRECTIONBITMAP),
+        _ => (ours, WINDOW_EX_STYLE(0)),
+    };
     // SAFETY: the class is there, and the window belongs to this thread.
     let window = unsafe {
         CreateWindowExW(
-            WS_EX_TOPMOST | WS_EX_NOACTIVATE,
+            WS_EX_TOPMOST | WS_EX_NOACTIVATE | kind,
             class,
             w!("openctrl test color"),
             WS_POPUP | WS_VISIBLE,
@@ -121,6 +132,10 @@ fn open(area: Area) -> HWND {
         )
     };
     let window = window.unwrap();
+    if does == Does::StaysOut {
+        // SAFETY: a window of this thread.
+        unsafe { SetWindowDisplayAffinity(window, WDA_EXCLUDEFROMCAPTURE) }.unwrap();
+    }
     answer();
     window
 }
@@ -144,10 +159,20 @@ pub enum Does {
     Moves,
     /// After a while nobody sees it any more, as on another virtual desktop.
     GoesElsewhere,
+    /// Lies there in another color, and leaves itself out of every picture.
+    StaysOut,
+    /// Lies there and shows nothing, so one sees what is behind it. Nothing in its style says that.
+    IsGlass,
 }
 
 impl Does {
-    const ALL: [Does; 3] = [Does::Nothing, Does::Moves, Does::GoesElsewhere];
+    const ALL: [Does; 5] = [
+        Does::Nothing,
+        Does::Moves,
+        Does::GoesElsewhere,
+        Does::StaysOut,
+        Does::IsGlass,
+    ];
 }
 
 /// What the other process is told.
@@ -172,7 +197,7 @@ impl Other {
         Other::new(&program, &wanted).expect("the other process shows no window")
     }
 
-    /// The same, standing still, as an app that is not the one of the other windows of these tests. Windows tells apps apart by the
+    /// The same, standing still and as an app that is not the one of the other windows of these tests. Windows tells apps apart by the
     /// names of their programs, so this one gets a name of its own in the folder.
     pub fn of_another_app(area: Area, folder: &Folder) -> Other {
         let program = folder.file("openctrl-test-another.exe");
@@ -244,9 +269,10 @@ fn the_process_that_other_tests_start() {
             };
             let mut all = Does::ALL.into_iter();
             let does = all.find(|it| format!("{it:?}") == does);
-            let window = open(area);
+            let does = does.unwrap();
+            let window = open(area, does);
             println!("{READY}");
-            stay(window, area, does.unwrap());
+            stay(window, area, does);
         }
         _ => panic!("{wanted:?}"),
     }
@@ -262,7 +288,7 @@ fn stay(window: HWND, area: Area, does: Does) {
         thread::sleep(Duration::from_millis(40));
         turn += 1;
         match does {
-            Does::Nothing => {}
+            Does::Nothing | Does::StaysOut | Does::IsGlass => {}
             Does::Moves => moves(window, area, turn),
             Does::GoesElsewhere if turn == A_WHILE => goes_elsewhere(window),
             Does::GoesElsewhere => {}

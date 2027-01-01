@@ -2,7 +2,7 @@
 //!
 //! What decides something (which controls to show, whether it is still the same one, when an app is done, where a pixel is)
 //! only computes, so its tests run on every system: everything in `seen`, which the Mac uses too, and here `bitmap`, `kind`,
-//! `habits`, `keys`, `input`, `points`, `monitors`, `pixels`, `names`, `same`, `sheet`, `notice`, `pages`. The rest talks to the
+//! `habits`, `keys`, `input`, `points`, `monitors`, `pixels`, `names`, `same`, `sheet`, `solid`, `notice`, `pages`. The rest talks to the
 //! system.
 #![cfg_attr(not(target_os = "windows"), allow(dead_code))]
 
@@ -19,6 +19,7 @@ pub(crate) mod pixels;
 pub(crate) mod points;
 mod same;
 mod sheet;
+pub(crate) mod solid;
 
 #[cfg_attr(not(target_os = "windows"), allow(unused_imports))]
 use crate::seen::{aim, around, drawing, matching, menus, near, page, quiet, reading, tree, typed};
