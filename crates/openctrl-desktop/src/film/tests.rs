@@ -7,7 +7,7 @@ use super::pieces::Piece;
 use super::*;
 use crate::keep;
 use crate::video::tests::{Folder, strength};
-use crate::video::{Picture, RATE, Reader};
+use crate::video::{Picture, RATE, Reader, fail_at_the_end};
 use openctrl_core::editor::Area;
 use openctrl_core::film::{
     Changes, During, End, Format, Kind, Millis, NotOpened, Over, Part, Phase, Pointed, RESERVE,
@@ -667,6 +667,27 @@ fn a_mistake_in_the_worker_loses_nothing() {
     assert_eq!(end, End::Broken);
     assert!(recording.recorded.length >= Millis(1_000));
     assert!(!pictures(&recording.screen()).is_empty());
+}
+
+/// The disk is pulled out or full in the last second. The person hears of it, and the recording says how long it really is.
+#[test]
+fn an_end_that_cannot_be_written_is_told() {
+    let folder = Folder::new();
+    let recorder = start(&wanted(What::Front, ALL), &MadeUp::default(), &folder);
+    if !records_for(&recorder, 4_000) {
+        return;
+    }
+    let file = folders(&folder)[0].join("screen.mp4");
+    fail_at_the_end(&file, crate::video::Trouble::TooSlow);
+    recorder.stop();
+    let state = wait_for(&recorder, |it| !it.is_running());
+    let why = crate::video::Trouble::TooSlow.to_string();
+    let is_told = state.notes.iter().any(|it| it.words.contains(&why));
+    assert!(is_told, "{:?}", state.notes);
+    let (recording, _) = kept(recorder.wait());
+    let really = Reader::open(&file).unwrap().about().length;
+    println!("{really:?} of {}", state.length);
+    assert_eq!(recording.recorded.length, really.into());
 }
 
 /// Copies the folder while it records, as if the computer had stopped at that moment.

@@ -11,8 +11,8 @@ use crate::microphone::level;
 use crate::video::{self, Format, Pace, Picture, Sound, Writer};
 use openctrl_core::editor::{Area, Color};
 use openctrl_core::film::{
-    Allowed, Check, End, Event, Guard, Kind, Millis, Over, Recorded, Recording, Source, Track,
-    TrailFile, What, With, frames, has_to_end, minutes_left, time,
+    Allowed, Check, End, Event, Guard, Kind, Millis, Note, Over, Recorded, Recording, Source,
+    Track, TrailFile, What, With, frames, has_to_end, minutes_left, time,
 };
 use openctrl_core::screen;
 use openctrl_core::taking::Of;
@@ -606,9 +606,7 @@ impl Worker {
             return Over::Nothing((why != End::Stopped).then_some(words));
         }
         self.cover_everything();
-        if let Some(writer) = self.files.screen.take() {
-            self.check(writer.finish(length));
-        }
+        let is_whole = self.complete_screen(length);
         if let Some(writer) = self.files.camera.take()
             && let Err(why) = writer.finish(length)
         {
@@ -623,13 +621,15 @@ impl Worker {
         self.update();
         let left_out = self.left_out();
         let recording = &mut self.files.recording;
-        recording.recorded.length = length.into();
-        recording.recorded.end = Some(why);
+        if is_whole {
+            recording.recorded.length = length.into();
+            recording.recorded.end = Some(why);
+        } // otherwise whoever opens it finds out how long it is, as after a crash
         // No picture came, so the file is not there.
         recording.recorded.tracks.camera &= recording.camera().exists();
         let folder = recording.folder().to_owned();
         if let Err(why) = recording.write() {
-            // Whoever opens it finds out how long it is, as after a crash.
+            // Then it is opened as after a crash, too.
             self.shared
                 .note(Source::Screen, Trouble::from(why).to_string());
         }
@@ -643,7 +643,27 @@ impl Worker {
             false => Over::Kept(folder, why),
         }
     }
+
+    /// False if something of the end is missing in the file. The person is told, whatever ended the recording.
+    fn complete_screen(&mut self, length: Duration) -> bool {
+        let writer = self.files.screen.take();
+        let Some(Err(why)) = writer.map(|it| it.finish(length)) else {
+            return true;
+        };
+        let words = why.to_string();
+        // It may have ended just because of that.
+        let is_told = |it: &Note| it.about == Source::Screen && it.words == words;
+        let is_told = self.shared.lock().state.notes.iter().any(is_told);
+        if !is_told {
+            self.shared
+                .note(Source::Screen, format!("{NO_END}. {words}"));
+        }
+        false
+    }
 }
+
+const NO_END: &str =
+    "The end of this video could not be written, and everything before it is there";
 
 const NOT_SEEN: &str = "openctrl cannot see which windows are open. Until it can, the video shows no new pictures, because something \
                         hidden could be on them";

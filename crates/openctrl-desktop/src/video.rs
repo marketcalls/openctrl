@@ -61,6 +61,8 @@ pub use trouble::Trouble;
 #[cfg(target_os = "windows")]
 pub(crate) use windows::camera;
 pub use writer::Writer;
+#[cfg(test)]
+pub(crate) use writer::tests::fail_at_the_end;
 
 /// What is seen from a moment on.
 #[derive(Clone, PartialEq)]

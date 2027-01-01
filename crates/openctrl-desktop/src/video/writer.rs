@@ -87,6 +87,10 @@ impl Writer {
     /// Completes the file. The last picture is seen until this time at least, because nobody else knows how long it stood. After an
     /// error the file keeps what was written before, if it can be read.
     pub fn finish(&self, until: Duration) -> Result<(), Trouble> {
+        #[cfg(test)]
+        if let Some(trouble) = tests::trouble_at_the_end(&self.file) {
+            self.line.give_up(trouble);
+        }
         self.line.finish(until)
     }
 
@@ -121,3 +125,22 @@ impl Drop for Writer {
 }
 
 const TOO_MANY: &str = "a video has two tracks of sound at most, and each has one or two channels";
+
+#[cfg(test)]
+pub(crate) mod tests {
+    use super::*;
+    use std::sync::{Mutex, PoisonError};
+
+    static FAILS: Mutex<Vec<(PathBuf, Trouble)>> = Mutex::new(Vec::new());
+
+    /// The system will write everything into this file, and then it cannot complete it.
+    pub fn fail_at_the_end(file: &Path, why: Trouble) {
+        let mut all = FAILS.lock().unwrap_or_else(PoisonError::into_inner);
+        all.push((file.into(), why));
+    }
+
+    pub(super) fn trouble_at_the_end(file: &Path) -> Option<Trouble> {
+        let all = FAILS.lock().unwrap_or_else(PoisonError::into_inner);
+        all.iter().find(|it| it.0 == file).map(|it| it.1.clone())
+    }
+}
