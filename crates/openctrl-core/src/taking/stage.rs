@@ -481,6 +481,7 @@ impl Stage {
             person: &mut Nobody,
             judge: &|action, target, told| rules.judge(action, target, told),
             signal: &self.signal,
+            presenter: None,
             did: false,
             entered: false,
         };

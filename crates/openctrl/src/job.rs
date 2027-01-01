@@ -338,6 +338,7 @@ impl Job {
             computer,
             workshop: None, // what the AI writes waits until they have finished speaking
             hears,
+            presenter: None,
         };
         worker.go_on(self.rest);
     }
@@ -523,6 +524,7 @@ impl Job {
             computer,
             workshop: workshop.as_deref(),
             hears: hears.as_deref(),
+            presenter: None,
         };
         let mut rest = std::mem::replace(&mut self.rest, Rest::new(Told::default()));
         rest.comes_before(std::mem::take(&mut self.next));
@@ -606,6 +608,7 @@ impl Job {
             person: face,
             judge: &|action, target, told| rules.judge(action, target, told),
             signal,
+            presenter: None,
             did: false,
             entered: false,
         };
@@ -808,6 +811,7 @@ impl Job {
             person: face,
             judge: &|action, target, told| rules.judge(action, target, told),
             signal,
+            presenter: None,
             did: false,
             entered: false,
         };

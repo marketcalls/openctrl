@@ -6,6 +6,7 @@ use crate::projects::Work;
 use crate::screen::ControlId;
 use crate::screen::Signal;
 use crate::sketch::{Aim, Sketch};
+use crate::slides::Order;
 use std::ops::ControlFlow;
 use std::time::Duration;
 
@@ -26,6 +27,8 @@ pub struct Request {
     pub thought: Thought,
     /// openctrl can listen to what an app plays here. Only then the AI is told of that step.
     pub hears: bool,
+    /// The same for writing presentations and the three steps for them.
+    pub presents: bool,
 }
 
 /// How long the AI may think before it answers. A better answer comes later.
@@ -101,6 +104,8 @@ pub enum Step {
     Show(Sketch<Aim>),
     /// Works on the software that the AI writes for the person.
     Project(Work),
+    /// Makes, changes or reads a presentation.
+    Slides(Order),
     /// Something only the person knows. With answers to choose from, or none for free text.
     Ask(String, Vec<String>),
     /// An answer that changes nothing on the screen.

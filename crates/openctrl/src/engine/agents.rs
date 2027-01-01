@@ -10,7 +10,7 @@ use openctrl_core::agent::{Call, Reply, SHOW, SPEAKS, Wants};
 use openctrl_core::ai::Step;
 use openctrl_core::safety::{ForAgent, Rules};
 use openctrl_core::screen::{Running, Signal, Trouble};
-use openctrl_core::steps::read_step;
+use openctrl_core::steps::{read_step, why_not};
 use openctrl_core::task::{Done, Hands, Heard, Limit, Person, Visit};
 use openctrl_core::touch::Typed;
 use openctrl_desktop::link::{Line, Listener};
@@ -391,6 +391,7 @@ impl Agents {
             person: face,
             judge: &|action, target, told| rules.judge(action, target, told),
             signal,
+            presenter: None,
             did: false,
             entered: false,
         };
@@ -552,8 +553,10 @@ fn understand(wants: Wants) -> Result<Work, String> {
             let read = |(place, step): (usize, &Value)| {
                 read_step(step).ok_or_else(|| {
                     let place = place + 1;
+                    let why = why_not(step).map(|why| format!(" {why}"));
                     format!(
-                        "Nothing was done. Step {place} does not fit the description of this tool."
+                        "Nothing was done. Step {place} does not fit the description of this tool.{}",
+                        why.unwrap_or_default()
                     )
                 })
             };

@@ -909,6 +909,7 @@ mod tests {
             person: &mut Someone::default(),
             judge: &|action, target, _| fake::go(action, target),
             signal: &Signal::default(),
+            presenter: None,
             did: false,
             entered: false,
         };
@@ -939,6 +940,7 @@ mod tests {
                 person: &mut Someone::default(),
                 judge: &|action, target, _| fake::go(action, target),
                 signal: &Signal::default(),
+                presenter: None,
                 did: false,
                 entered: false,
             };
@@ -964,6 +966,7 @@ mod tests {
             person,
             judge,
             signal: &Signal::default(),
+            presenter: None,
             did: false,
             entered: false,
         };

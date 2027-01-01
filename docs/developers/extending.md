@@ -162,7 +162,7 @@ rg "Action::(DoubleClick|RightClick)" crates
 |---|---|
 | `ai.rs` | The new variant of `Step` |
 | `steps.rs` | `OFFERS` and `read_step` |
-| `steps.rs`, the lists | `TALK` or `FILES` if a coding agent must not get it, `WITH_PICTURE` or `WITH_SOUND` if it needs that |
+| `steps.rs`, the lists | `TALK` or `FILES` if a coding agent must not get it, `WITH_PICTURE` or `WITH_SOUND` if it needs that. `STEPS` in `steps/slides.rs` are offered only where there is a `Presenter` |
 | `task/run.rs` | `take`: what happens |
 | `early.rs` | `Moved::touches` |
 | `task/rules.rs` | One sentence for the AI, if it would not use it rightly without |

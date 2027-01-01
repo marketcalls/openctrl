@@ -70,7 +70,8 @@ Three rules keep this picture true:
 1. Only `openctrl-desktop` and `openctrl-ui` may depend on one operating system. The app has a few `cfg` lines that choose between
    them.
 2. The core has traits, and the other crates fill them in: `Desktop` (the system), `Ai` (the AI), `Person` (who answers
-   questions), `Workshop` (files of software that the AI writes), `Hears` (what an app plays).
+   questions), `Workshop` (files of software that the AI writes), `Hears` (what an app plays), `Presenter` (presentations,
+   and nobody fills that one in yet).
 3. The app has more traits for what surrounds a task: `Tools` in `job.rs`, `System` in `engine.rs`, `Body`, `Microphone` and
    `Recognizer` in `voice.rs`. The UI defines `Engine`, `Home`, `Ears`, `Updater` and `Shortcuts`, and the app implements them.
 
@@ -188,6 +189,7 @@ let mut worker = Worker {
     computer,                      // Computer: system, date, what openctrl knows about itself
     workshop: workshop.as_deref(), // Option<&dyn Workshop>: files that the AI writes
     hears: hears.as_deref(),       // Option<&dyn Hears>: what an app plays
+    presenter: None,               // Option<&dyn Presenter>: presentations, not built yet
 };
 let report = worker.go_on(rest);   // or worker.work(told) for a new task
 ```

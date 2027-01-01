@@ -66,7 +66,7 @@ fn every_example_of_a_step_is_understood() {
 #[test]
 fn every_step_for_a_coding_agent_has_its_part() {
     let text = page("reference/steps.md");
-    let offered = steps::list_of_actions();
+    let offered = steps::list_of_actions(false);
     let kinds = offered["items"]["anyOf"].as_array().unwrap();
     assert!(kinds.len() > 15);
     for kind in kinds {

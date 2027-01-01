@@ -574,6 +574,7 @@ mod tests {
                 computer: computer.clone(),
                 workshop: None,
                 hears: None,
+                presenter: None,
             };
             let told = openctrl_core::safety::Told {
                 words: Some(words.into()),

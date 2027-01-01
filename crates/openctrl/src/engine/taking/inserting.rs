@@ -28,6 +28,7 @@ pub(super) fn insert(
         person: face,
         judge: &|action, target, told| rules.judge(action, target, told),
         signal,
+        presenter: None,
         did: false,
         entered: false,
     };

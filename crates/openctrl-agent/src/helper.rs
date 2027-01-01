@@ -42,6 +42,9 @@ const ASK_USER: &str = "\
 Asks the person something that only they know, in openctrl's window. Not for permission: an answer given here allows nothing, and \
 a question that only needs yes or no may not be shown. Decide that yourself by what the person asked you for.";
 
+/// The app has nobody who writes presentations yet, see `docs/plans/presentations.md`. So no agent is told of those steps.
+const PRESENTS: bool = false;
+
 const NOT_OPEN: &str = "\
 openctrl is not open, or coding agents may not use it. Ask the person to open openctrl and to turn on “MCP server for \
 coding agents” in its settings, under “MCP”.";
@@ -179,7 +182,7 @@ fn tools() -> Vec<Tool> {
         tool(
             "do_steps",
             &do_steps,
-            json!({"steps": steps::list_of_actions()}),
+            json!({"steps": steps::list_of_actions(PRESENTS)}),
             json!(["steps"]),
             false,
         ),

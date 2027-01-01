@@ -247,7 +247,7 @@ impl OwnAgent {
             thought: request.thought,
             rules: words::rules(request, self.sees(), leads),
             steps: match leads {
-                true => steps::list_at_once(self.sees(), request.hears),
+                true => steps::list_at_once(self.sees(), request.hears, request.presents),
                 false => Value::Null,
             },
         }

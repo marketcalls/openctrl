@@ -13,6 +13,7 @@ use crate::privacy::Masked;
 use crate::safety::{Told, Verdict};
 use crate::scene::State;
 use crate::screen::{Desktop, Signal, Target};
+use crate::slides::Presenter;
 use std::fmt;
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
@@ -113,6 +114,8 @@ pub struct Hands<'a> {
     /// `Rules::judge`. Whatever stands here, only the rules can make an approval.
     pub judge: &'a dyn Fn(&Action, &Target, &Told) -> Verdict,
     pub signal: &'a Signal,
+    /// As in [`Worker`].
+    pub presenter: Option<&'a dyn Presenter>,
     /// Set as soon as something was done without an AI that a second time would do once more, or may have been.
     pub did: bool,
     /// The Return key did something else than begin a new line, as far as anybody knows: it sent a message or a form, or opened
@@ -158,6 +161,7 @@ impl Hands<'_> {
             computer: Computer::default(),
             workshop: None,
             hears: None,
+            presenter: self.presenter,
         };
         // The agent decides for itself how often it tries something.
         visit.rest.failed.clear();

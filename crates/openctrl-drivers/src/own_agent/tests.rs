@@ -561,6 +561,11 @@ fn it_is_told_how_to_work_and_which_steps_there_are() {
         ..request()
     };
     assert!(!text.contains("\"listen\"") && rules(&hears, true, false).contains("\"listen\""));
+    let presents = Request {
+        presents: true,
+        ..request()
+    };
+    assert!(!text.contains("make_slides") && rules(&presents, true, false).contains("make_slides"));
 }
 
 #[test]
