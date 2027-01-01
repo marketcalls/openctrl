@@ -145,6 +145,7 @@ windows = { version = "0.62", features = [
   "Win32_System_Ole",
   "Win32_System_Pipes",
   "Win32_System_Power",
+  "Win32_System_ProcessStatus",
   "Win32_System_Registry",
   "Win32_System_Shutdown",
   "Win32_System_StationsAndDesktops",
@@ -167,3 +168,9 @@ windows-core = "0.62"
 # The part for Windows that only computes is tested on every system.
 [dev-dependencies]
 png = "0.18.1"
+
+# The trial that plays a video in a window.
+[target.'cfg(any(target_os = "macos", target_os = "windows"))'.dev-dependencies]
+gpui = { version = "=0.3.0", default-features = false }
+gpui_platform = { version = "=0.3.0", default-features = false, features = ["runtime_shaders"] }
+image = { version = "0.25", default-features = false }
