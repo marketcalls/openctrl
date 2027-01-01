@@ -16,7 +16,7 @@ const UPWARDS: f32 = 0.86;
 /// How thick the roll is, as a part of the way from the corner to where the page begins to rise.
 const ROLL: f32 = 0.17;
 /// How dark its shadow is.
-const SHADOW: f32 = 0.42;
+const SHADOW: f32 = 0.3;
 const PAPER: [f32; 3] = [250.0, 249.0, 247.0];
 
 pub(super) fn curl(picture: &mut Pixmap, curl: &Curl) {
@@ -34,7 +34,7 @@ pub(super) fn curl(picture: &mut Pixmap, curl: &Curl) {
             let (from, to) = roll.columns();
             let pixels = row.as_chunks_mut::<4>().0[from..to].iter_mut();
             for (column, pixel) in pixels.enumerate() {
-                *pixel = roll.color((roll.across(from + column), down));
+                *pixel = bytes(roll.smooth_color((roll.across(from + column), down)));
             }
         }
     });
@@ -113,45 +113,75 @@ impl Roll<'_> {
         }
     }
 
-    fn color(&self, place: (f32, f32)) -> [u8; 4] {
-        // How far beyond the line on which the page rises, towards the corner.
-        let beyond = self.rises - place.0 * self.way.0 - place.1 * self.way.1;
-        // The same pixel of the page, if the page had rolled so far from here.
-        let rolled = |far: f32| (place.0 - self.way.0 * far, place.1 - self.way.1 * far);
+    /// How far a place is beyond the line on which the page rises, towards the corner.
+    fn beyond(&self, place: (f32, f32)) -> f32 {
+        self.rises - place.0 * self.way.0 - place.1 * self.way.1
+    }
+
+    /// Which place of the page comes to lie here, if the page rolls so far.
+    fn rolled(&self, place: (f32, f32), far: f32) -> (f32, f32) {
+        (place.0 - self.way.0 * far, place.1 - self.way.1 * far)
+    }
+
+    /// Around the roll the page is squeezed together, so a pixel there shows more than one of the page.
+    fn smooth_color(&self, place: (f32, f32)) -> [f32; 4] {
+        const PARTS: [f32; 3] = [-1.0 / 3.0, 0.0, 1.0 / 3.0];
+        let beyond = self.beyond(place);
+        // Where the page lies flat, its words stay as sharp as they are.
+        let back = self.rolled(place, self.thick * PI - 2.0 * beyond);
+        let flat = beyond < -1.0 && nearest(back).abs() > 4.0;
+        if flat || beyond > self.thick + 2.0 {
+            return self.color(place);
+        }
+        let mut sum = [0.0; 4];
+        for (right, down) in PARTS.iter().flat_map(|x| PARTS.iter().map(move |y| (x, y))) {
+            let part = self.color((place.0 + right, place.1 + down));
+            sum.iter_mut()
+                .zip(part)
+                .for_each(|(sum, cell)| *sum += cell / 9.0);
+        }
+        sum
+    }
+
+    fn color(&self, place: (f32, f32)) -> [f32; 4] {
+        let beyond = self.beyond(place);
         let round = (beyond / self.thick).clamp(0.0, 1.0);
         let angle = round.asin();
         // The upper side of the roll and what falls back over the picture.
-        let back = rolled(self.thick * (PI - angle) + (-beyond).max(0.0) - beyond);
+        let back = self.rolled(
+            place,
+            self.thick * (PI - angle) + (-beyond).max(0.0) - beyond,
+        );
         let below = if beyond > self.thick {
             self.shadow_outside(beyond)
         } else if beyond > 0.0 {
             // The page goes up here, and turns away from the light.
             self.front(
-                rolled(self.thick * angle - beyond),
+                self.rolled(place, self.thick * angle - beyond),
                 1.0 - 0.45 * round * round,
             )
         } else {
-            let shade = SHADOW * (1.0 - smooth(-nearest(back) / (self.thick * 2.2)));
+            let shade = SHADOW * (1.0 - smooth(-nearest(back) / (self.thick * 2.6)));
             self.front(place, 1.0 - shade)
         };
         // Smooth over one pixel at the edges of the page, and where the roll ends.
-        let seen =
-            (nearest(back) + 0.5).clamp(0.0, 1.0) * (self.thick - beyond + 0.5).clamp(0.0, 1.0);
+        let seen = (nearest(back) / 2.0 + 0.5).clamp(0.0, 1.0)
+            * (self.thick - beyond + 0.5).clamp(0.0, 1.0);
         if seen <= 0.0 {
-            return bytes(below);
+            return below;
         }
         let back_seen = seen * self.pixel(back)[3] / 255.0;
         let light = 1.0 - 0.34 * round.powi(3) - 0.07 * smooth(1.0 + beyond / (self.thick * 3.0));
-        bytes([0, 1, 2, 3].map(|cell| {
+        [0, 1, 2, 3].map(|cell| {
             let over = PAPER.get(cell).map_or(255.0, |paper| paper * light);
             below[cell] + (over - below[cell]) * back_seen
-        }))
+        })
     }
 
     /// A little shadow beside the roll, where the corner was.
     fn shadow_outside(&self, beyond: f32) -> [f32; 4] {
         let far = (beyond - self.thick) / (self.thick * 1.6);
-        [0.0, 0.0, 0.0, 255.0 * 0.3 * (1.0 - smooth(far))]
+        [0.0, 0.0, 0.0, 255.0 * 0.2 * (1.0 - smooth(far))]
     }
 
     fn front(&self, place: (f32, f32), light: f32) -> [f32; 4] {

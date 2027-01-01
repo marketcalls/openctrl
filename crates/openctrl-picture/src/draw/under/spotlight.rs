@@ -61,9 +61,9 @@ struct Light {
     from: Area,
     /// Where it is shown: the same, or bigger around the same middle.
     to: Area,
-    round: bool,
     bigger: f32,
     soft: f32,
+    /// How round its corners are. As much as fits makes a circle, or a long shape with round ends.
     corner: f32,
 }
 
@@ -87,20 +87,10 @@ impl Light {
             height: height / 2.0,
         };
         let on = on.unwrap_or(middle);
-        let from = if spotlight.round {
-            // So that the corners of the box are inside, too.
-            let more = (std::f32::consts::SQRT_2 - 1.0) / 2.0;
-            let (x, y) = (on.width * more, on.height * more);
-            Area {
-                x: on.x - x,
-                y: on.y - y,
-                width: on.width + 2.0 * x,
-                height: on.height + 2.0 * y,
-            }
-            .grown(ROOM * scale / 2.0)
-        } else {
-            on.grown(ROOM * scale)
-        };
+        let shorter = on.width.min(on.height);
+        // A round light needs more room, so that the corners of a box are inside, too.
+        let round = if spotlight.round { shorter / 4.0 } else { 0.0 };
+        let from = on.grown(round + ROOM * scale);
         let bigger = sane(spotlight.bigger, 1.0, 8.0);
         let middle = from.center();
         let mut to = Area {
@@ -116,13 +106,17 @@ impl Light {
             to.y = to.y.min(height - to.height + y).max(-y);
         }
         let shorter = to.width.min(to.height);
+        let corner = if spotlight.round {
+            shorter
+        } else {
+            ROUND * scale
+        };
         Light {
             from,
             to,
-            round: spotlight.round,
             bigger,
             soft: (SOFT * scale).min(shorter * 0.3).max(1.0),
-            corner: (ROUND * scale).min(shorter / 2.0),
+            corner: corner.min(shorter / 2.0),
         }
     }
 
@@ -130,23 +124,12 @@ impl Light {
     fn at(&self, place: Point) -> f32 {
         let middle = self.to.center();
         let (x, y) = ((place.x - middle.x).abs(), (place.y - middle.y).abs());
-        let (wide, high) = (self.to.width / 2.0, self.to.height / 2.0);
+        let (x, y) = (
+            x - self.to.width / 2.0 + self.corner,
+            y - self.to.height / 2.0 + self.corner,
+        );
         // How far outside of the edge. Less than nothing is inside.
-        let outside = if self.round {
-            let far = (x / wide).hypot(y / high);
-            // So long is the way to the edge in this direction.
-            let slope = (x / (wide * wide))
-                .hypot(y / (high * high))
-                .max(f32::MIN_POSITIVE);
-            if far > 0.0 {
-                (far - 1.0) * far / slope
-            } else {
-                -wide.min(high)
-            }
-        } else {
-            let (x, y) = (x - wide + self.corner, y - high + self.corner);
-            x.max(0.0).hypot(y.max(0.0)) + x.max(y).min(0.0) - self.corner
-        };
+        let outside = x.max(0.0).hypot(y.max(0.0)) + x.max(y).min(0.0) - self.corner;
         1.0 - smooth(outside / self.soft + 0.5)
     }
 

@@ -37,21 +37,20 @@ impl EdgeLine {
         match self.form {
             EdgeForm::Torn => self.torn(length),
             EdgeForm::Waves => {
-                self.repeated(length, 4.0, 16, |part| (1.0 - (part * TAU).cos()) / 2.0)
+                self.repeated(length, 4.0, 16, |part| (1.0 + (part * TAU).cos()) / 2.0)
             }
-            EdgeForm::Zigzag => {
-                self.repeated(length, 2.0, 2, |part| 1.0 - (2.0 * part - 1.0).abs())
-            }
+            EdgeForm::Zigzag => self.repeated(length, 2.0, 2, |part| (2.0 * part - 1.0).abs()),
             EdgeForm::Round => self.round(length),
             EdgeForm::Fade => Vec::new(),
         }
     }
 
-    /// Whole parts side by side, so that both ends look the same. Each is about `wide` times as wide as the line is deep.
+    /// Whole parts side by side. Each is about `wide` times as wide as the line is deep.
     fn parts(&self, length: f32, wide: f32) -> usize {
         (length / (self.size * wide)).round().clamp(1.0, MOST_PARTS) as usize
     }
 
+    /// Both ends lie deep inside, so two sides that meet cut their corner off. Otherwise it would end in a thin spike.
     fn repeated(
         &self,
         length: f32,

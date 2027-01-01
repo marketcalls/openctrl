@@ -149,10 +149,16 @@ pub(super) fn write_below(
     put_over(&picture, (0, 0), &mut new, (0, 0), 1.0);
     let top = picture.height() as f32;
     let strip = Rect::from_xywh(0.0, top, new.width() as f32, high as f32);
-    let mut white = Paint::default();
-    white.set_color_rgba8(255, 255, 255, 255);
+    let mut paint = Paint::default();
+    paint.set_color_rgba8(255, 255, 255, 255);
     if let Some(strip) = strip {
-        new.fill_rect(strip, &white, Transform::identity(), None);
+        new.fill_rect(strip, &paint, Transform::identity(), None);
+    }
+    // On a white page nobody would see where the picture ends.
+    let edge_line = Rect::from_xywh(0.0, top, new.width() as f32, size.points(1.0).max(1.0));
+    if let Some(edge_line) = edge_line {
+        paint.set_color_rgba8(226, 222, 230, 255);
+        new.fill_rect(edge_line, &paint, Transform::identity(), None);
     }
     let edge = sheet
         .whole
@@ -166,8 +172,11 @@ pub(super) fn write_below(
         wide: room_across(sheet),
     };
     let strip = Strip::of(caption, sheet);
-    let mut line = top + size.points(ROOM);
-    for words in writer.broken(&strip.words, strip.for_words) {
+    let lines = writer.broken(&strip.words, strip.for_words);
+    // If the guess was too careful, what is left over goes above and below.
+    let over = strip.for_words.saturating_sub(lines.len()) as f32 * LINE;
+    let mut line = top + size.points(ROOM + over / 2.0);
+    for words in lines {
         writer.write(&mut new, &words, Color::INK, line, false);
         line += size.points(LINE);
     }

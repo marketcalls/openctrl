@@ -8,8 +8,9 @@ use openctrl_core::editor::Color;
 use std::f32::consts::PI;
 use tiny_skia::Pixmap;
 
-/// With less than this a color is a gray, and its hue says nothing.
+/// With less than this a color is a gray, and its hue says nothing. In the dark nobody sees a hue that is a little stronger.
 const GRAY: f32 = 0.035;
+const DARK_GRAY: f32 = 0.09;
 
 pub(super) fn replace(picture: &mut Pixmap, replaced: &Replaced) {
     let change = Change::new(replaced);
@@ -54,6 +55,10 @@ impl Seen {
     fn strong(self) -> f32 {
         self.red.hypot(self.yellow)
     }
+
+    fn is_gray(self) -> bool {
+        self.strong() < if self.bright < 0.35 { DARK_GRAY } else { GRAY }
+    }
 }
 
 /// A number in a file is not how much light it means.
@@ -95,7 +100,7 @@ impl Change {
     fn of(&self, color: [f32; 3]) -> [f32; 3] {
         let is = Seen::of(color);
         // How much of the old color is in it, and how sure it is that it belongs to it.
-        let (part, sure) = if self.from.strong() < GRAY {
+        let (part, sure) = if self.from.is_gray() {
             (1.0, self.sure_of_gray(is))
         } else {
             self.sure_of_hue(is)
@@ -119,13 +124,13 @@ impl Change {
         if self.alike >= 1.0 {
             return 1.0;
         }
-        1.0 - smooth((distance - most) / (most * 0.5))
+        1.0 - smooth((distance - most) / (most * 0.3))
     }
 
     /// A gray is another one as soon as it is lighter or darker.
     fn sure_of_gray(&self, is: Seen) -> f32 {
-        let color = (is.red - self.from.red).hypot(is.yellow - self.from.yellow) * 3.0;
-        self.near((is.bright - self.from.bright).hypot(color))
+        let color = (is.red - self.from.red).hypot(is.yellow - self.from.yellow) * 6.0;
+        self.near(((is.bright - self.from.bright) * 1.5).hypot(color))
     }
 
     /// A color with its light and dark has one hue. A soft edge holds only a part of it, and so it gets only a part of the new one.
@@ -134,10 +139,11 @@ impl Change {
         let (red, yellow) = (self.from.red / strong, self.from.yellow / strong);
         let along = is.red * red + is.yellow * yellow;
         let beside = (is.yellow * red - is.red * yellow).abs();
-        let part = (along / strong).clamp(0.0, 1.6);
-        let sure = self.near(beside.atan2(along) / PI);
-        // A pale color may have the same hue, and is another one all the same.
-        let pale = 0.3 * (1.0 - self.alike);
-        (part, sure * smooth((part - pale) / 0.2))
+        let part = (along / strong).max(0.0);
+        let sure = self.near(beside.atan2(along) / PI * 1.5);
+        // A pale color and a much stronger one may have the same hue, and are other ones all the same.
+        let pale = smooth((part - 0.3 * (1.0 - self.alike)) / 0.2);
+        let stronger = smooth((part - 2.0 - self.alike) / 0.5);
+        (part, sure * pale * (1.0 - stronger))
     }
 }

@@ -10,7 +10,7 @@ use openctrl_core::editor::FilterKind;
 use tiny_skia::Pixmap;
 
 /// How far the lines of a pencil and the sharper edges reach, in points.
-const PENCIL: f32 = 2.4;
+const PENCIL: f32 = 1.1;
 const SHARP: f32 = 0.9;
 
 pub(super) fn change(picture: &mut Pixmap, filter: &Filter, scale: f32) {
@@ -80,7 +80,7 @@ fn sharp(picture: &mut Pixmap, reach: f32, strength: f32) {
     in_bands(picture.data_mut(), width * 4, |first, rows| {
         for (number, pixel) in rows.as_chunks_mut::<4>().0.iter_mut().enumerate() {
             let place = first * width + number;
-            let more = (bright.at(place) - around.at(place)) * 1.3 * strength;
+            let more = (bright.at(place) - around.at(place)) * 0.9 * strength;
             let [red, green, blue, alpha] = pixel.map(f32::from);
             *pixel = bytes([red + more, green + more, blue + more, alpha]);
         }
