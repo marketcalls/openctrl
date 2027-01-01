@@ -22,6 +22,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **Dates and times on web pages can be read and set on Windows,** such as the day of a flight: "2027-01-15 14:00", or only the day or
   only the time.
 - **Old fields for searching on web pages,** which lie in a list to choose from, can be filled on Windows.
+- **On Windows, openctrl knows the page of some chat apps as a part of the app.** It took the page for another app and stopped before it
+  typed a message. In one such app letters still get lost at times. openctrl notices that and sends nothing.
 - **"Full screen" on Windows also works in the player, the picture viewer and the terminal of Windows.**
 - **On Windows, a click at a point no longer fails because the window was just painting itself.** openctrl looks at the place again
   before it says that something has changed there. What really lies over it is still never clicked.

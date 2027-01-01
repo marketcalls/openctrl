@@ -295,13 +295,10 @@ fn way_to_page(uia: &Uia, window: HWND, until: Instant) -> Option<Reading> {
 /// A menu of a menu of a window.
 const MOST_OWNERS: usize = 5;
 
-/// Whether this is the part of Windows that shows the web pages inside of other apps. A menu on such a page belongs to it and not to
-/// the app. Any other program that opens a window for this one, such as the console of a tool, is no part of what the person sees.
-fn shows_pages(program: &str) -> bool {
-    program == "msedgewebview2.exe"
-}
-
 /// Menus and lists that opened beside this window and belong to the same app.
+///
+/// A menu on a web page inside of an app belongs to the part of Windows that shows the page. Any other program that opens a window
+/// for this one, such as the console of a tool, is no part of what the person sees.
 pub fn popups(window: HWND) -> Vec<HWND> {
     let (pid, (_, process)) = (system::app_of(window), system::thread_and_process(window));
     let above = system::windows().into_iter().take_while(|it| *it != window);
@@ -310,7 +307,7 @@ pub fn popups(window: HWND) -> Vec<HWND> {
         let owners = std::iter::successors(system::owner(*it), |it| system::owner(*it));
         let program = || names::program_id(&system::program(other).unwrap_or_default());
         [pid, process].contains(&other)
-            || owners.take(MOST_OWNERS).any(|it| it == window) && shows_pages(&program())
+            || owners.take(MOST_OWNERS).any(|it| it == window) && names::shows_pages(&program())
     };
     let is_open = |it: &HWND| {
         let has_size = system::outer(*it).is_some_and(|it| it.width() > 1 && it.height() > 1);

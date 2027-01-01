@@ -1,10 +1,12 @@
 //! Processes, their windows and their names.
 
+use super::apps::parents;
 use super::names::{self, Traits, is_app_window, is_app_window_anywhere, program_id, program_name};
 use super::points::{Area, Scale};
 use super::same::Shown;
 use super::uia::{ABOVE_US, from_rect};
 use openctrl_core::screen::{InFront, Running, Trouble, visible};
+use std::cell::Cell;
 use std::collections::HashMap;
 use std::ffi::c_void;
 use std::process;
@@ -92,10 +94,44 @@ unsafe extern "system" fn add(window: HWND, found: LPARAM) -> BOOL {
     true.into()
 }
 
+/// The window in front, as a person sees it. If that is only the page of an app, it is the window of this app.
 pub fn front_window() -> Option<HWND> {
     // SAFETY: takes nothing and only reads a state.
     let window = unsafe { GetForegroundWindow() };
-    (!window.is_invalid()).then_some(window)
+    (!window.is_invalid()).then(|| around_the_page(window).unwrap_or(window))
+}
+
+/// The app window that this window with a page is a part of. Some apps show their page in a window of its own that lies exactly in
+/// theirs and has no owner. It is the one in front as soon as something on the page has the keyboard.
+fn around_the_page(page: HWND) -> Option<HWND> {
+    let (_, process) = thread_and_process(page);
+    let program = program_id(&program(process)?);
+    if !names::shows_pages(&program) {
+        return None;
+    }
+    let mut below = windows().into_iter().skip_while(|it| *it != page).skip(1);
+    let window = below.find(|it| is_app_window(&traits(*it)))?;
+    let (starter, areas) = (starter(process)?, (outer(page)?, outer(window)?));
+    names::is_page_of(&program, starter, areas.0, app_of(window), areas.1).then_some(window)
+}
+
+/// The process that started this one, if it still runs. This is asked before every letter, and it never changes, so the last answer
+/// is kept.
+fn starter(pid: u32) -> Option<u32> {
+    thread_local! {
+        static LAST: Cell<Option<((u32, u64), u32)>> = const { Cell::new(None) };
+    }
+    let this = (pid, started(pid)?);
+    if let Some((_, starter)) = LAST.get().filter(|(it, _)| *it == this) {
+        return Some(starter);
+    }
+    let (_, starter) = parents().into_iter().find(|(it, _)| *it == pid)?;
+    // Otherwise it has ended, and another process got its number.
+    let was_there = started(starter)? <= this.1;
+    was_there.then(|| {
+        LAST.set(Some((this, starter)));
+        starter
+    })
 }
 
 pub fn in_front(window: HWND) -> InFront {

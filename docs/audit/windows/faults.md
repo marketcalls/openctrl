@@ -9,7 +9,7 @@ page](README.md). Paths begin at `crates/`, only `third-party/` lies beside it. 
 |---|---|---|---|---|
 | [1](#1-music-starts-again-and-again) | Music starts again and again, because a song counts as a command | Cause proved, effect likely | Yes | [ ] Repaired, to try in the app |
 | [2](#2-spoken-words-appear-vanish-and-appear-again) | Spoken words appear, vanish and appear again | Cause proved, effect likely | Yes | [ ] The first kind is repaired with 1, to try in the app |
-| [3](#3-a-message-is-not-sent-in-a-chat-app) | A chat app can be searched, but no message goes out | Reproduced on a page of our own | Yes | [ ] Repaired, to try in the app |
+| [3](#3-a-message-is-not-sent-in-a-chat-app) | A chat app can be searched, but no message goes out | Reproduced in a chat app | Yes | [ ] Two causes repaired. Letters still get lost in one app |
 | [4](#4-the-menu-of-a-code-editor-does-not-open-a-terminal) | A code editor opens no new terminal | Proved for the names, effect likely | Yes, system not known | [ ] Repaired, to try in the app |
 | [5](#5-cells-of-a-spreadsheet-app-can-be-neither-read-nor-filled) | Cells of a spreadsheet app can be neither read nor filled | Both proved |  | [x] In one app, not yet by voice |
 | [6](#6-stop-the-music-and-continue-can-do-the-opposite) | "Stop the music" and "continue" can do the opposite | Proved, how often is open |  | [ ] Repaired, to try in the app |
@@ -88,7 +88,18 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
   (`stays_and_goes` in `windows/act/field.rs`).
 - **Tried:** with a page of our own that works like a chat, in a window of our own with the part of Windows that shows web pages.
   Before, a second message ended after 1.2 seconds with "nobody knows". Now it takes 0.1 seconds, and the page got every message, with
-  Return and with the button. Not yet tried in a real chat app, where one of the other places can matter as well.
+  Return and with the button.
+- **Found in a real chat app:** its page is a window of its own that belongs to the part of Windows that shows pages. As soon as a
+  field on it has the keyboard, this window is in front and not the one of the app. openctrl took it for another app and stopped before
+  the first letter. Now it counts as the app, but only if this app started it, the window of the app is directly below it, and all of it
+  lies inside (`around_the_page` in `windows/system.rs`, `is_page_of` in `windows/names.rs`). A page of our own did not show this,
+  because there the page is a part of the window.
+- **Tried there:** one short message arrived, once. "Send this message?" was asked, because that was not switched off.
+- **Still open:** in the same app, letters often do not arrive, although Windows and the page both say that the field has the keyboard.
+  The first try in the field for messages was lost, the second one arrived. In the field for searching, each of 45 tries was lost.
+  openctrl notices it and says that nobody knows whether they arrived, so nothing wrong is sent. These are not the reason: too short a
+  wait after the focus (up to 600 ms), the place of the caret, and the focus through accessibility instead of a click. Not tried:
+  keys instead of letters, and the clipboard.
 
 ### 4. The menu of a code editor does not open a terminal
 

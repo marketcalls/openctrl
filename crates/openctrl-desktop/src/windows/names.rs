@@ -6,6 +6,7 @@
 
 use super::keys::shortcut;
 use super::kind::tidy;
+use super::points::Area;
 
 /// The part after the last slash, in small letters.
 pub fn program_id(path: &str) -> String {
@@ -110,6 +111,23 @@ pub struct Traits {
     pub class: String,
 }
 
+/// Whether this is the part of Windows that shows the web pages inside of other apps.
+pub fn shows_pages(program: &str) -> bool {
+    program == "msedgewebview2.exe"
+}
+
+/// Whether a window with a page is a part of the app window directly below it, although it belongs to another process and has no
+/// owner. `starter` is who started the process of the page, and `app` the process of the window below.
+///
+/// What is typed there goes to that app. So all of it has to fit: a page of another app that only lies over this one is none of it.
+pub fn is_page_of(program: &str, starter: u32, page: Area, app: u32, window: Area) -> bool {
+    let is_inside = window.left <= page.left
+        && window.top <= page.top
+        && window.right >= page.right
+        && window.bottom >= page.bottom;
+    shows_pages(program) && starter != 0 && starter == app && !page.is_empty() && is_inside
+}
+
 /// Whether a person would call it a window: what the task bar shows on this desktop.
 pub fn is_app_window(window: &Traits) -> bool {
     window.visible
@@ -208,6 +226,29 @@ pub fn is_called(title: &str, name: &str) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// Measured in a chat app: its page is a window of its own in front of everything, without an owner, and takes the keys.
+    #[test]
+    fn the_page_of_an_app_counts_as_this_app_only_if_everything_fits() {
+        let area = |left, top, right, bottom| Area {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        let (page, window) = (area(0, 0, 1920, 1032), area(-8, -8, 1928, 1040));
+        let program = "msedgewebview2.exe";
+        assert!(is_page_of(program, 7, page, 7, window));
+        assert!(!is_page_of("chat.exe", 7, page, 7, window), "any program");
+        assert!(!is_page_of(program, 8, page, 7, window), "of another app");
+        assert!(!is_page_of(program, 0, page, 0, window), "nobody knows");
+        let beside = area(1000, 0, 2920, 1032);
+        assert!(!is_page_of(program, 7, beside, 7, window), "hangs out");
+        assert!(
+            !is_page_of(program, 7, area(0, 0, 0, 0), 7, window),
+            "empty"
+        );
+    }
 
     #[test]
     fn an_item_is_found_with_and_without_its_dots_but_not_by_half_a_name() {
