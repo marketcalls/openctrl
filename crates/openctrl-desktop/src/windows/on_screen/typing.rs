@@ -273,7 +273,7 @@ fn type_while_a_window_comes(place: Place, special: &str, most: usize) -> Option
 }
 
 /// Windows 10 takes a moment longer to say that another window is in front, and gives it the letters of that moment. Measured on a
-/// server of the same age: one or two.
+/// server of the same age, 20 times: one or two, and once three. The owner allowed three on 2027-01-01.
 fn on_their_way(most: usize) -> usize {
     const FIRST_WINDOWS_11: u32 = 22_000;
     let said = std::process::Command::new("cmd")
@@ -286,7 +286,7 @@ fn on_their_way(most: usize) -> usize {
         .next()
         .and_then(|it| it.parse().ok())
         .expect("no version");
-    if build < FIRST_WINDOWS_11 { 2 } else { most }
+    if build < FIRST_WINDOWS_11 { 3 } else { most }
 }
 
 /// Once because of a letter, as with an app that says that this text cannot be changed. And where letters go to the field
