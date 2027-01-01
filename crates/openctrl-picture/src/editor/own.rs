@@ -15,6 +15,8 @@ const LONGEST_NAME: usize = 60;
 #[derive(Clone, Debug, PartialEq)]
 pub struct OwnStyle {
     pub name: String,
+    /// Such as "Work colors". Empty if it belongs to none.
+    pub set: String,
     /// What it was made with. Other tools take over what they have, too.
     pub tool: Tool,
     /// Without the words and the number of the mark that it was taken from.
@@ -64,6 +66,21 @@ fn has_letters(tool: Tool) -> bool {
     matches!(tool, Tool::Text | Tool::Bubble)
 }
 
+/// Those that only change the picture have one, too.
+fn has_a_look(tool: Tool) -> bool {
+    tool.leaves_a_mark() || matches!(tool, Tool::Fill | Tool::Eraser)
+}
+
+/// For a file, whoever keeps them. [`read_own_styles`] takes it again.
+pub fn own_styles_as_text(styles: &[OwnStyle]) -> String {
+    text::write(styles)
+}
+
+/// All of them, or what is wrong with the text.
+pub fn read_own_styles(text: &str) -> Result<Vec<OwnStyle>, String> {
+    text::read(text)
+}
+
 #[derive(Default)]
 pub struct OwnStyles(Vec<OwnStyle>);
 
@@ -74,7 +91,7 @@ impl OwnStyles {
 
     pub fn keep(&mut self, name: &str, tool: Tool, style: &Style) -> Result<String, Stop> {
         let name = cleaned(name)?;
-        if !tool.leaves_a_mark() {
+        if !has_a_look(tool) {
             let words = "Choose a mark whose look you want to keep, or take a tool first.";
             return Err(Stop::Not(words.into()));
         }
@@ -85,6 +102,7 @@ impl OwnStyles {
         };
         let new = OwnStyle {
             name: name.clone(),
+            set: String::new(),
             tool,
             style,
         };

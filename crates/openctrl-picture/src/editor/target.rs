@@ -245,7 +245,7 @@ impl Editor {
             0 => {
                 let name = short(name);
                 Err(Stop::Not(format!(
-                    "I do not see anything called {name} here."
+                    "I see no {name} in this picture. Say where it should go, or show the numbers."
                 )))
             }
             1 => Ok(found.remove(0)),

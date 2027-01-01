@@ -39,7 +39,12 @@ use tiny_skia::Pixmap;
 pub use list::{Listed, step as step_sign};
 pub use look::fits as tool_has;
 pub use mouse::AreaBy;
-pub use own::OwnStyle;
+pub use own::{OwnStyle, own_styles_as_text, read_own_styles};
+
+/// What can be done to the picture although somebody should know something about it. They hear it behind what was done.
+const BLUR_IS_WEAK: &str = "Blurred words can sometimes be read again. Black out is safe.";
+const OLDEST_ARE_GONE: &str = "The oldest steps cannot be taken back any more, because they took too much memory. The original is \
+    still there.";
 
 pub struct Editor {
     now: Moment,
@@ -84,6 +89,18 @@ pub enum Done {
     AddPicture(Option<usize>),
     /// The app shows the picture in another size. The same as in `Order::Zoom`.
     Zoom(Option<Amount>),
+}
+
+impl Done {
+    /// What the person should hear also where the change itself can be seen.
+    pub fn warning(&self) -> Option<&str> {
+        let Done::Changed(words) = self else {
+            return None;
+        };
+        let begins = [BLUR_IS_WEAK, OLDEST_ARE_GONE].map(|warning| words.find(warning));
+        let first = begins.into_iter().flatten().min()?;
+        words.get(first..)
+    }
 }
 
 /// What lies below the mouse.
@@ -184,6 +201,11 @@ impl Editor {
             last_id: last_id.unwrap_or(0),
             last_group: last_group.unwrap_or(0),
         }
+    }
+
+    /// The fonts are there now. Whoever began without them goes on with what they have done.
+    pub fn use_letters(&mut self, letters: Letters) {
+        self.letters = letters;
     }
 
     pub fn sheet(&self) -> &Sheet {
@@ -309,11 +331,7 @@ impl Editor {
         }
         self.answers.clear();
         if self.keep(sentence.before) {
-            add_words(
-                &mut all,
-                "The oldest steps cannot be taken back any more, because they took too much memory. \
-                 The original is still there.",
-            );
+            add_words(&mut all, OLDEST_ARE_GONE);
         }
         all
     }
@@ -470,7 +488,7 @@ impl Editor {
             return words;
         }
         self.warned_of_blur = true;
-        format!("{words}. Blurred words can sometimes be read again. Black out is safe.")
+        format!("{words}. {BLUR_IS_WEAK}")
     }
 
     pub fn can_undo(&self) -> bool {

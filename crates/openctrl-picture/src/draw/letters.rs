@@ -55,6 +55,12 @@ impl Letters {
         Letters::with(FontSystem::new())
     }
 
+    /// Without any font, at once. Words only keep a place as large as they probably are, until the real ones come.
+    pub fn none() -> Letters {
+        let nothing = cosmic_text::fontdb::Database::new();
+        Letters::with(FontSystem::new_with_locale_and_db("en-US".into(), nothing))
+    }
+
     fn with(system: FontSystem) -> Letters {
         Letters(Arc::new(Mutex::new(Fonts::new(system))))
     }

@@ -4,13 +4,14 @@
 //! ```text
 //! openctrl styles 1
 //! style Red and wide
+//! set Work colors
 //! tool Arrow
 //! color e0362c
 //! width 8
 //! complete
 //! ```
 
-use super::OwnStyle;
+use super::{OwnStyle, has_a_look};
 use crate::editor::look;
 use crate::editor::words::plain;
 use crate::mark::{Shadow, Style};
@@ -214,6 +215,9 @@ pub fn write(styles: &[OwnStyle]) -> String {
     for own in styles {
         // Writing into a text cannot fail.
         let _ = writeln!(text, "style {}", own.name.write());
+        if !own.set.is_empty() {
+            let _ = writeln!(text, "set {}", own.set.write());
+        }
         let _ = writeln!(text, "tool {}", own.tool.write());
         write_style(&mut text, &own.style);
         let _ = writeln!(text, "{LAST}");
@@ -255,9 +259,15 @@ fn read_one<'a>(
     lines: &mut impl Iterator<Item = (usize, &'a str)>,
 ) -> Result<OwnStyle, String> {
     let cut_off = || format!("The style {name} is not complete.");
-    let (at, line) = lines.next().ok_or_else(cut_off)?;
+    let (mut at, mut line) = lines.next().ok_or_else(cut_off)?;
+    let mut set = String::new();
+    if let Some(name) = line.strip_prefix("set ") {
+        set = Value::read(name)
+            .ok_or_else(|| format!("Line {} of the styles cannot be read.", at + 1))?;
+        (at, line) = lines.next().ok_or_else(cut_off)?;
+    }
     let tool: Option<Tool> = line.strip_prefix("tool ").and_then(Value::read);
-    let tool = tool.filter(|tool| tool.leaves_a_mark());
+    let tool = tool.filter(|tool| has_a_look(*tool));
     let tool = tool.ok_or_else(|| format!("Line {} of the styles names no tool.", at + 1))?;
     let mut style = Style::of(tool);
     let mut seen = Vec::new();
@@ -274,7 +284,12 @@ fn read_one<'a>(
         seen.push(field);
     }
     look::limited(&mut style, tool);
-    Ok(OwnStyle { name, tool, style })
+    Ok(OwnStyle {
+        name,
+        set,
+        tool,
+        style,
+    })
 }
 
 #[cfg(test)]
@@ -290,14 +305,15 @@ mod tests {
             symbol: Symbol::Own("my sign.png".into()),
             ..Style::of(Tool::Arrow)
         };
-        let own = |name: &str, tool, style| OwnStyle {
+        let own = |name: &str, set: &str, tool, style| OwnStyle {
             name: name.into(),
+            set: set.into(),
             tool,
             style,
         };
         vec![
-            own("Red and wide", Tool::Arrow, arrow),
-            own("लाल", Tool::Bubble, Style::of(Tool::Bubble)),
+            own("Red and wide", "Work colors", Tool::Arrow, arrow),
+            own("लाल", "", Tool::Bubble, Style::of(Tool::Bubble)),
         ]
     }
 
@@ -305,9 +321,11 @@ mod tests {
     fn what_was_written_is_read_again() {
         assert_eq!(read(&write(&some())).unwrap(), some());
         assert_eq!(read(&write(&[])).unwrap(), []);
-        for tool in Tool::ALL.into_iter().filter(|tool| tool.leaves_a_mark()) {
+        let with_a_look = Tool::ALL.into_iter().filter(|tool| has_a_look(*tool));
+        for tool in with_a_look {
             let one = vec![OwnStyle {
                 name: "one".into(),
+                set: "My styles".into(),
                 tool,
                 style: Style::of(tool),
             }];
@@ -349,6 +367,7 @@ mod tests {
             ("color e0362c", "colour e0362c"),
             ("tool Arrow", "tool Move"),
             ("tool Arrow", "tool Hammer"),
+            ("set Work colors", "set Work\nset colors"),
             ("style Red and wide", "style ..."),
             ("लाल", "red and WIDE"),
         ] {
@@ -363,8 +382,10 @@ mod tests {
     #[test]
     fn what_is_not_mentioned_is_as_usual() {
         let text = write(&some()).replacen("width 8.25\n", "", 1);
-        let style = &read(&text).unwrap()[0].style;
-        assert_eq!(style.width, Style::of(Tool::Arrow).width);
+        let text = text.replacen("set Work colors\n", "", 1);
+        let first = &read(&text).unwrap()[0];
+        assert_eq!(first.style.width, Style::of(Tool::Arrow).width);
+        assert_eq!(first.set, "");
     }
 
     #[test]

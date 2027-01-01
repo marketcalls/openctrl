@@ -157,8 +157,8 @@ fn a_font_that_is_missing_has_a_second_choice() {
 }
 
 #[test]
-fn a_computer_without_any_font_keeps_a_place() {
-    let letters = Letters::only(Vec::new());
+fn without_any_font_words_keep_a_place() {
+    let letters = Letters::none();
     let (width, height) = letters.size(&plain("abc"), 1.0, None);
     assert!(width > 10.0 && close(height, 30.0));
     assert!(letters.names().is_empty());

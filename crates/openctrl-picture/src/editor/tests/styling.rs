@@ -181,3 +181,36 @@ fn styles_come_back_from_their_text() {
     assert!(other.read_own_styles(cut).is_err());
     assert_eq!(other.own_styles().len(), 1);
 }
+
+/// The change itself can be seen, and this cannot.
+#[test]
+fn what_one_should_know_about_a_change_stands_alone() {
+    let mut editor = page(1.0);
+    let black = editor.carry_out(&put(Tool::Hide, named("Save")));
+    assert_eq!(black.warning(), None);
+    let blur = || {
+        let cover = vec![Setting::Cover(openctrl_core::editor::Cover::Blur)];
+        put_with(Tool::Hide, named("Cancel"), cover)
+    };
+    let warning = "Blurred words can sometimes be read again. Black out is safe.";
+    assert_eq!(editor.carry_out(&blur()).warning(), Some(warning));
+    assert_eq!(editor.carry_out(&blur()).warning(), None, "only once");
+    assert_eq!(Done::Not("It is too small.".into()).warning(), None);
+}
+
+/// Until the fonts are loaded, the picture is on the screen already, and the first mark may be, too.
+#[test]
+fn the_letters_can_come_later() {
+    let things = page(1.0).sheet().clone();
+    let mut editor = Editor::new(things, Letters::none());
+    does(
+        &mut editor,
+        put_with(Tool::Text, At::Spot(Spot::Top), words("Here it is")),
+    );
+    let size = |editor: &Editor| editor.ruler().bounds(mark(editor, 1));
+    let guessed = size(&editor);
+    editor.use_letters(letters());
+    assert_ne!(size(&editor), guessed);
+    does(&mut editor, Order::Undo(1));
+    assert!(editor.sheet().marks.is_empty(), "nothing else is lost");
+}
