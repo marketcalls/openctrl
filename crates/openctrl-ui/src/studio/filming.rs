@@ -102,6 +102,13 @@ impl Studio {
         self.filming.film.is_some()
     }
 
+    /// What was recorded is kept, as with "stop".
+    pub fn stops_recording(&self) {
+        if let Some(film) = &self.filming.film {
+            film.stop();
+        }
+    }
+
     /// The sign comes, and stays until it is over.
     fn filming_begins(&mut self, film: Arc<dyn RunningFilm>, cx: &mut Context<Self>) {
         self.filming.film = Some(film.clone());

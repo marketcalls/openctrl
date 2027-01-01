@@ -78,6 +78,12 @@ impl Overlay {
         self.opens_in_studio(ForStudio::ChooseAreaOfVideo(record), cx);
     }
 
+    pub fn stops_recording(&self, cx: &App) {
+        if let Some(studio) = &self.studio {
+            studio.read(cx).stops_recording();
+        }
+    }
+
     pub fn shows_pictures(&mut self, cx: &mut Context<Self>) {
         let all = Find {
             does: Does::Show(Search::default()),
