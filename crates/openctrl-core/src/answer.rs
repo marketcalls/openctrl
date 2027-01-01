@@ -614,6 +614,21 @@ pub(crate) fn one_number(word: &str) -> Option<u32> {
     written.or_else(|| (0..100).find(|number| in_one_word(*number) == Some(word)))
 }
 
+/// "First" and "1st", "second" and so on.
+pub(crate) fn nth(word: &str) -> Option<usize> {
+    const NAMES: [&str; 12] = [
+        "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth",
+        "tenth", "eleventh", "twelfth",
+    ];
+    let written = || {
+        let endings = ["st", "nd", "rd", "th"].iter();
+        let mut digits = endings.filter_map(|ending| word.strip_suffix(ending));
+        digits.next()?.parse().ok().filter(|it| *it > 0)
+    };
+    let named = NAMES.iter().position(|name| *name == word);
+    named.map(|place| place + 1).or_else(written)
+}
+
 fn digit(word: &str) -> Option<u32> {
     let spoken = DIGITS.iter().position(|digit| *digit == word);
     spoken

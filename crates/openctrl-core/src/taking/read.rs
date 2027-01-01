@@ -32,7 +32,7 @@ const AREAS: [&str; 7] = [
     "rectangle",
     "selection",
 ];
-const SCREENS: [&str; 4] = ["screen", "display", "monitor", "desktop"];
+pub(super) const SCREENS: [&str; 4] = ["screen", "display", "monitor", "desktop"];
 const WHOLE: [&str; 6] = ["whole", "entire", "full", "complete", "long", "all"];
 /// What goes on below the window.
 const PAGES: [&str; 11] = [
@@ -192,7 +192,7 @@ impl Asked {
     }
 }
 
-fn without_pointer<'a>(words: &'a [&'a str]) -> Option<&'a [&'a str]> {
+pub(super) fn without_pointer<'a>(words: &'a [&'a str]) -> Option<&'a [&'a str]> {
     let words = match words {
         [words @ .., "pointer" | "cursor"] => words,
         [words @ .., "mouse"] if words.last() == Some(&"with") => words,
@@ -233,7 +233,7 @@ fn without_way_down<'a>(words: &'a [&'a str]) -> Option<&'a [&'a str]> {
     }
 }
 
-fn without_then<'a>(words: &'a [&'a str]) -> Option<(&'a [&'a str], Then)> {
+pub(super) fn without_then<'a>(words: &'a [&'a str]) -> Option<(&'a [&'a str], Then)> {
     let is_it = |word: &str| matches!(word, "it" | "that" | "this" | "them");
     match words {
         [words @ .., "and", "copy"] | [words @ .., "to" | "into" | "on", "clipboard"] => {
@@ -264,7 +264,7 @@ fn without_then<'a>(words: &'a [&'a str]) -> Option<(&'a [&'a str], Then)> {
 }
 
 /// Nothing for a time that is too long. Otherwise the same words if none is in them.
-fn without_wait<'a>(words: &'a [&'a str]) -> Option<(&'a [&'a str], Duration)> {
+pub(super) fn without_wait<'a>(words: &'a [&'a str]) -> Option<(&'a [&'a str], Duration)> {
     let Some(unit) = words.iter().position(|it| unit(it).is_some()) else {
         return Some((words, Duration::ZERO));
     };
@@ -303,7 +303,7 @@ fn without_wait<'a>(words: &'a [&'a str]) -> Option<(&'a [&'a str], Duration)> {
     Some((rest, wait(count, seconds)?))
 }
 
-fn unit(word: &str) -> Option<u32> {
+pub(super) fn unit(word: &str) -> Option<u32> {
     match word {
         "second" | "seconds" | "sec" | "secs" => Some(1),
         "moment" => Some(SHORT_WAIT),
@@ -317,7 +317,7 @@ fn unit_of(word: &str) -> u32 {
 }
 
 /// How many seconds or minutes.
-fn amount(words: &[&str]) -> Option<u32> {
+pub(super) fn amount(words: &[&str]) -> Option<u32> {
     match words {
         ["a" | "one"] => Some(1),
         ["a", "few"] | ["few"] | ["some"] => Some(SHORT_WAIT),
@@ -325,7 +325,7 @@ fn amount(words: &[&str]) -> Option<u32> {
     }
 }
 
-fn wait(count: u32, seconds: u32) -> Option<Duration> {
+pub(super) fn wait(count: u32, seconds: u32) -> Option<Duration> {
     let wait = Duration::from_secs(u64::from(count) * u64::from(seconds));
     (wait <= LONGEST_WAIT).then_some(wait)
 }

@@ -3,6 +3,7 @@
 //!
 //! What may be in a picture is decided here. The desktop crates only photograph what they are told.
 
+pub mod choose;
 mod join;
 mod page;
 mod read;
