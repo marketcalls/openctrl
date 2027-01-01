@@ -5,7 +5,7 @@ use super::{About, FORBIDS, Found, Gap, Request, Verbs, Within, is_in};
 const EVERYBODY: &str = "all everyone everybody";
 const MESSAGES: &str = "message messages comment comments reply replies answer post";
 
-fn only(verb: &str) -> Verbs<'_> {
+pub(super) fn only(verb: &str) -> Verbs<'_> {
     Verbs {
         all: verb,
         on_buttons: verb,

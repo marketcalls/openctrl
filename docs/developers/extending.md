@@ -427,6 +427,7 @@ correct them:
 | `POLITE`, `LEADS`, `NO` | Words that change nothing, and a no |
 | `indian/orders.rs` | What a request orders, for the safety rules when questions are off |
 | `indian/asks.rs`, `indian/hearing.rs` | Not to ask, and listening to what plays |
+| `indian/slides.rs` | Ordering a presentation or a change of its slides |
 
 **A stop word is a promise.** Add one only if you speak the language. It has to stop also when it is said twice, politely or with
 a word in front, and it must not stop anything when it is only a part of another sentence. In `indian/orders.rs` the opposite

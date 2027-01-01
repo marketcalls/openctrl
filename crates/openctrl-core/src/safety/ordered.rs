@@ -11,6 +11,7 @@ mod kept;
 mod listening;
 mod price;
 pub(super) use price::Limit;
+mod slides;
 mod talk;
 mod time;
 pub(super) use time::WEEKDAYS;
