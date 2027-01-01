@@ -72,7 +72,7 @@ could not be opened, the person hears in one sentence where it is, and nothing s
 ## Order of work
 
 - [x] **1. Types and steps.** What a slide is, the limits, the changes, the three steps, and `wants_slides`, which tells whether
-      the person ordered a presentation. No AI is told of the steps yet.
+      the person ordered a presentation.
 - [x] **2. The writer.** The crate `openctrl-slides` makes the file and measures the text: eight layouts, three sets of colors, and
       the right font, language and side for every script. Its tests and the published description of the format find no fault.
       Measured on a Mac, in a finished build: 200 slides with four points each take less than a tenth of a second. 200 that are as
@@ -80,7 +80,8 @@ could not be opened, the person hears in one sentence where it is, and nothing s
       needs five to eight times as long. "Stop" counts between two slides. Not opened in the real app yet.
 - [x] **3. Running it** in a task and for coding agents, with every answer that the AI gets. `write_file` refuses such files.
       `taken` on a slide that was divided is only for the writer, and the AI does not get to see it. Before a change, openctrl closes
-      the window that shows the file, by the same rules as everything else. Tried with a pretend computer only.
+      the window that shows the file, by the same rules as everything else. Coding agents are told of the steps. Tried with a pretend
+      computer only.
 - [ ] **4. The app.** Ask the system for it and open the file, on both systems. Without any app the folder opens.
 - [ ] **5. Wiring.** The kept content, undo and redo.
 - [x] **6. No questions.** How many slides, which style and "does this look good?" stay with the AI, in both modes. An outline in

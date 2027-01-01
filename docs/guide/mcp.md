@@ -500,7 +500,7 @@ which agent works with it. What was measured so far is in [the benchmark](../ben
 ## For those who want to know more
 
 - [Tools](../reference/tools.md): the three tools with every input, answer and error
-- [Steps](../reference/steps.md): the 23 steps, each with an example
+- [Steps](../reference/steps.md): the 27 steps, each with an example
 - [Keys and controls](../reference/keys-and-controls.md)
 - [Safety](safety.md): how questions work in your own tasks
 - [How it works](../developers/how-it-works.md): the way from the agent to the screen

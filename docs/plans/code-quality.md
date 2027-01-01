@@ -42,8 +42,8 @@ Counted on 2027-01-02:
 | 1598 | `crates/openctrl-core/src/task/seeing.rs` |
 | 1530 | `crates/openctrl/src/engine.rs` |
 | 1436 | `crates/openctrl-desktop/src/mac/act.rs` |
-| 1362 | `crates/openctrl-core/src/safety/meaning.rs` |
-| 1344 | `crates/openctrl-core/src/safety/ordered.rs` |
+| 1376 | `crates/openctrl-core/src/safety/meaning.rs` |
+| 1345 | `crates/openctrl-core/src/safety/ordered.rs` |
 | 1249 | `crates/openctrl-ui/src/bar.rs` |
 | 1133 | `crates/openctrl-core/src/indian.rs` |
 | 1124 | `crates/openctrl/src/job.rs` |
