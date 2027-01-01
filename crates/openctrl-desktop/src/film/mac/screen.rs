@@ -358,14 +358,16 @@ impl Drawing {
                 // By the list of the system, because nobody says from which corner of the screen the stream counts.
                 let place = (self.place)().zip(about.content);
                 let place = place.and_then(|(place, content)| whole(self.size, content, place));
-                // Without its place nobody could paint anything over, and nobody knows where the pointer is in it.
-                if let Some(newest) = pixels.zip(place) {
-                    let mut now = self.lock();
-                    now.newest = Some(newest);
-                    now.stills.new_one(at);
-                    drop(now);
-                    self.give(at);
+                // Without its place nobody could paint anything over, and nobody knows where the pointer is in it. The one before is
+                // over all the same.
+                let mut now = self.lock();
+                now.newest = pixels.zip(place);
+                match now.newest {
+                    Some(_) => now.stills.new_one(at),
+                    None => now.stills.nothing(),
                 }
+                drop(now);
+                self.give(at);
             }
             SCFrameStatus::Idle if self.lock().stills.same(at) => self.give(at),
             SCFrameStatus::Blank | SCFrameStatus::Suspended | SCFrameStatus::Stopped => {
@@ -698,6 +700,21 @@ mod tests {
         assert_eq!(stage.given(), []);
         stage.system(SCFrameStatus::Complete, 1_710, BLUE);
         assert_eq!(stage.given(), [(BLUE, 1_700)]);
+    }
+
+    /// Something has changed since the last one, and nobody can say what. It can be a window that has to be hidden.
+    #[test]
+    fn after_a_picture_that_cannot_be_used_the_old_one_does_not_come_again() {
+        let stage = Stage::new();
+        stage.system(SCFrameStatus::Complete, 110, RED);
+        assert_eq!(stage.given(), [(RED, 100)]);
+        let at = stage.began + Duration::from_millis(210);
+        let nowhere = made_up::screen(SCFrameStatus::Complete, at, SIZE, BLUE, CGRect::ZERO);
+        stage.drawing.comes(&nowhere);
+        stage.system(SCFrameStatus::Idle, 810, BLUE);
+        assert_eq!(stage.given(), []);
+        stage.system(SCFrameStatus::Complete, 910, BLUE);
+        assert_eq!(stage.given(), [(BLUE, 900)]);
     }
 
     #[test]
