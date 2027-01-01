@@ -158,12 +158,26 @@ The owner said "start" on 2027-01-01. What nobody had decided by then follows th
 | "Take a screenshot" | Saves at once, as before. "Take a picture" opens the editor |
 | "Send" in the editor | Puts the picture into the app that was used before, and sends nothing. Only "send it to Mara" sends |
 | Where pictures go | Into the library and as a file into the folder for screenshots, because nobody should have to search |
-| What the library holds | What openctrl took. Other files can be opened by name |
+| What the library holds | What openctrl took. Other files can be opened, for now only in the dialog that "open a file" shows |
 | Marks on a video | Only "hide" in 0.4.0, arrows and words later |
 | Recording sound without a picture | Yes, because the timeline and the recording are the same |
 | The longest recording | One hour. openctrl says so ten minutes before |
 | Spoken commands in a recording | openctrl cuts out its own at the end, and one word brings them back |
 | Simple orders without an AI | English completely, the most common ones also in Hindi and Tamil. Everything else goes to the AI |
+
+## Still open for pictures
+
+Each row goes away in the commit that does it. What changes the look needs a drawing first, and the owner's yes.
+
+| What | How it is today |
+|---|---|
+| Opening a file by its name | "Open a file" shows the dialog of the system. openctrl does not look for a file by the name that somebody says |
+| Saving as JPEG or PDF with the mouse | Only by voice. The button saves a PNG. It needs a place in the editor and in the menu of the library |
+| Presets with the mouse | They are kept, renamed and forgotten by voice only. It needs a drawing |
+| A shortcut for a preset | It has a name and no keys yet |
+| The dark screen on Windows | No check tries it on a real screen, nor whether it gets the keyboard after a start by voice |
+| Many own pictures | The editor reads all of them before the first order. With a few hundred large ones, the first order waits for that |
+| A picture that could not be read | It stays so. openctrl says why, and does not try once more by itself |
 
 ## Done when
 

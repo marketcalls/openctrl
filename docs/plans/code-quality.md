@@ -8,13 +8,13 @@ and no function over 100 lines.
 
 ## Where it stands
 
-Counted on 2026-12-31:
+Counted on 2027-01-01:
 
 - No `unwrap` and no `panic` in the program. The few `expect` say why they cannot fail.
 - The core depends on none of the other crates.
 - 13 functions of the program and one of the test app are longer than 100 lines. Each has a mark. A new one fails the check, and
   so does a mark that is no longer needed.
-- 10 files have more than 1,000 lines without their tests. No check counts that.
+- 11 files have more than 1,000 lines without their tests. No check counts that.
 
 ## Functions to split
 
@@ -26,7 +26,7 @@ Counted on 2026-12-31:
 | 196 | `carry_out` | `crates/openctrl-core/src/touch.rs` |
 | 187 | `speech` | `crates/openctrl-ui/src/settings/speech.rs` |
 | 172 | `open` | `crates/openctrl-test-app/src/controls.rs` |
-| 159 | `try_to_run` | `crates/openctrl/src/job.rs` |
+| 166 | `try_to_run` | `crates/openctrl/src/job.rs` |
 | 137 | `attend` | `crates/openctrl/src/voice.rs` |
 | 135 | `understand` | `crates/openctrl-desktop/src/mac/read.rs` |
 | 132 | `search` | `crates/openctrl-desktop/src/mac/find.rs` |
@@ -39,16 +39,17 @@ Counted on 2026-12-31:
 
 | Lines | File |
 |---|---|
-| 1641 | `crates/openctrl-core/src/task/step.rs` |
-| 1581 | `crates/openctrl-core/src/task/seeing.rs` |
-| 1485 | `crates/openctrl/src/engine.rs` |
+| 1640 | `crates/openctrl-core/src/task/step.rs` |
+| 1598 | `crates/openctrl-core/src/task/seeing.rs` |
+| 1521 | `crates/openctrl/src/engine.rs` |
 | 1454 | `crates/openctrl-core/src/safety/ordered.rs` |
-| 1418 | `crates/openctrl-desktop/src/mac/act.rs` |
-| 1362 | `crates/openctrl-core/src/safety/meaning.rs` |
-| 1186 | `crates/openctrl-ui/src/bar.rs` |
-| 1122 | `crates/openctrl-core/src/indian.rs` |
+| 1423 | `crates/openctrl-desktop/src/mac/act.rs` |
+| 1361 | `crates/openctrl-core/src/safety/meaning.rs` |
+| 1222 | `crates/openctrl-ui/src/bar.rs` |
+| 1130 | `crates/openctrl-core/src/indian.rs` |
+| 1118 | `crates/openctrl/src/job.rs` |
 | 1081 | `crates/openctrl/src/ears.rs` |
-| 1067 | `crates/openctrl/src/job.rs` |
+| 1004 | `crates/openctrl-core/src/task/run.rs` |
 
 ## How
 
