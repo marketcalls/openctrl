@@ -3,7 +3,7 @@
 //! "Record" has other meanings: a song, a call, a macro, and names such as "my lesson video", which are for
 //! [`preset`](crate::preset). So each word has to fit, and whatever openctrl does at once today stays as it is.
 
-use crate::film::{COUNTDOWN, Record, Then, What, With};
+use crate::film::{COUNTDOWN, Record, Source, Then, What, With};
 use crate::indian::film::start_in_english;
 use crate::spoken::plain_words;
 use crate::taking::read::{place, without_then, without_wait};
@@ -309,6 +309,16 @@ fn items<'a, 'b>(words: &'b [&'a str]) -> impl Iterator<Item = &'b [&'a str]> {
 /// "With my voice and the camera in the corner but without the pointer". As usual if nothing is said.
 fn sources(words: &[&str]) -> Option<With> {
     let mut with = With::default();
+    for (source, is_on) in named_sources(words)? {
+        with.set(source, is_on);
+    }
+    Some(with)
+}
+
+/// What is to be recorded and what is not, in the order in which it was said. Without "the" and "my", and nothing if anything else is
+/// in these words.
+pub(crate) fn named_sources(words: &[&str]) -> Option<Vec<(Source, bool)>> {
+    let mut all = Vec::new();
     let mut is_on = true;
     let is_joint = |word: &str| {
         matches!(
@@ -329,40 +339,39 @@ fn sources(words: &[&str]) -> Option<With> {
             continue;
         }
         // Nobody hears the comma in "my voice, the sound of the computer and the camera", so the longest name counts.
-        let end = (1..=rest.len().min(LONGEST_NAME))
+        let (end, named) = (1..=rest.len().min(LONGEST_NAME))
             .rev()
-            .find(|end| source(&mut with, &rest[..*end], is_on).is_some())?;
+            .find_map(|end| Some((end, source(&rest[..end], is_on)?)))?;
+        all.extend(named);
         rest = &rest[end..];
     }
-    Some(with)
+    Some(all)
 }
 
-fn source(with: &mut With, name: &[&str], is_on: bool) -> Option<()> {
+fn source(name: &[&str], is_on: bool) -> Option<Vec<(Source, bool)>> {
     let (is_only, name) = match name {
         ["only", name @ ..] | [name @ .., "only"] => (true, name),
         name => (false, name),
     };
     let name = name.join(" ");
     let is = |known: &[&str]| known.contains(&&*name);
-    match () {
+    let sounds = vec![(Source::Voice, is_on), (Source::Computer, is_on)];
+    Some(match () {
         // "Without sound" is without any.
-        () if !is_on && is(&["sound", "sounds", "audio", "any sound"]) => {
-            (with.my_voice, with.computer) = (false, false);
-        }
-        () if is(&["both sounds", "both tracks"]) => {
-            (with.my_voice, with.computer) = (is_on, is_on)
-        }
+        () if !is_on && is(&["sound", "sounds", "audio", "any sound"]) => sounds,
+        () if is(&["both sounds", "both tracks"]) => sounds,
         () if is(&["everything", "all of it"]) && is_on => {
-            (with.my_voice, with.computer, with.camera) = (true, true, true);
+            vec![
+                (Source::Voice, true),
+                (Source::Computer, true),
+                (Source::Camera, true),
+            ]
         }
-        () if is(VOICE) => {
-            with.my_voice = is_on;
-            with.computer &= !is_only;
-        }
-        () if is(COMPUTER) => with.computer = is_on,
-        () if is(CAMERA) => with.camera = is_on,
-        () if is(POINTER) => with.pointer = is_on,
+        () if is(VOICE) && is_only => vec![(Source::Voice, is_on), (Source::Computer, false)],
+        () if is(VOICE) => vec![(Source::Voice, is_on)],
+        () if is(COMPUTER) => vec![(Source::Computer, is_on)],
+        () if is(CAMERA) => vec![(Source::Camera, is_on)],
+        () if is(POINTER) => vec![(Source::Pointer, is_on)],
         _ => return None,
-    }
-    Some(())
+    })
 }

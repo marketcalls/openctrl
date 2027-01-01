@@ -55,6 +55,8 @@ pub enum Then {
     Edit,
     Copy,
     Save,
+    /// Only for a video. It is kept, and the bar offers to open it.
+    Keep,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,7 +124,8 @@ impl Way {
             seconds => words += &format!(" after {seconds} seconds"),
         }
         words += match self.then {
-            Then::Edit => "",
+            Then::Edit if is_video => ", opened at once",
+            Then::Edit | Then::Keep => "",
             Then::Copy => ", copied at once",
             Then::Save => ", saved at once",
         };
@@ -635,12 +638,18 @@ mod tests {
             my_voice: true,
             computer_sound: true,
             camera: true,
+            then: Then::Keep,
             ..Way::default()
         };
         assert_eq!(
             video.in_words(),
             "a video of an area with your voice, the sound of the computer and the camera"
         );
+        let opened = Way {
+            what: What::VideoOfWindow,
+            ..Way::default()
+        };
+        assert_eq!(opened.in_words(), "a video of the window, opened at once");
         let silent = Way {
             what: What::Screen,
             ..video

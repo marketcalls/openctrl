@@ -23,6 +23,7 @@ mod when;
 
 pub use ask::{answer, request};
 pub use during::during;
+pub(crate) use start::named_sources;
 pub use start::read;
 
 use super::{Cut, Millis, Order};

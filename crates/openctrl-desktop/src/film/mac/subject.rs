@@ -22,6 +22,11 @@ pub(super) fn subject(what: &What, shown: &Shown, front: Option<u32>) -> Result<
     match what {
         What::Front => of_window(in_front(windows, front).ok_or_else(no_window)?, shown),
         What::App(name) => of_window(window_of(name, windows)?, shown),
+        What::Window(number) => {
+            let window = windows.iter().find(|it| it.number == *number);
+            let closed = || refused("This window is closed. Choose another one");
+            of_window(window.ok_or_else(closed)?, shown)
+        }
         What::Screen => {
             let place = in_front(windows, front)
                 .map(|it| it.place)
@@ -202,6 +207,9 @@ mod tests {
         assert_eq!((chat.width, chat.height), (1_400, 1_002));
         assert_eq!(chat.place, at(100.0, 100.0, 700.0, 500.5));
         assert_eq!(chat.rate, 30);
+        assert_eq!(of(&What::Window(7)).of, Of::Window(7), "chosen by hand");
+        let closed = subject(&What::Window(70), &shown(), Some(30)).unwrap_err();
+        assert!(closed.to_string().contains("closed"), "{closed}");
         // The app with the keyboard shows no window. Then it is the first one that somebody sees.
         let other = subject(&What::Front, &shown(), Some(99)).unwrap();
         assert_eq!(other.of, Of::Window(6));

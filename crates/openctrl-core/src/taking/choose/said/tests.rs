@@ -1,5 +1,6 @@
 use super::changes::Side;
 use super::*;
+use crate::film::Source;
 use crate::taking::choose::{Change, Much};
 
 fn only(text: &str) -> Option<Order> {
@@ -163,7 +164,7 @@ fn an_area_is_changed_by_voice() {
 fn how_it_is_taken_can_be_said_and_then_that_it_is() {
     all_mean(
         &[Order::Take],
-        "take it|Take it now.|ok|done|that's it|take the picture|now",
+        "take it|Take it now.|ok|done|that's it|now|start|begin|start now",
     );
     all_mean(
         &[Order::Leave],
@@ -196,7 +197,7 @@ fn how_it_is_taken_can_be_said_and_then_that_it_is() {
     );
     all_mean(
         &[Order::Window(3), Order::Pointer(Some(true)), Order::Take],
-        "take window three with the pointer|take a picture of window three with the pointer",
+        "take window three with the pointer",
     );
     all_mean(
         &[
@@ -311,4 +312,138 @@ fn what_means_something_else_is_left_alone() {
     ] {
         assert_eq!(read(text), None, "{text}");
     }
+}
+
+fn with(source: Source, is_on: bool) -> Order {
+    Order::With(source, Some(is_on))
+}
+
+#[test]
+fn it_can_be_a_video_or_a_picture() {
+    all_mean(
+        &[Order::Video(true)],
+        "Video|make it a video|a video instead|as a video|switch to video|record a video|make a video|not a picture but a video",
+    );
+    all_mean(
+        &[Order::Video(false)],
+        "Picture|make it a picture|a picture instead|a screenshot|switch to picture|make it a photo",
+    );
+    // A picture is never a recording, whatever stands in the bar, and the other way round.
+    all_mean(
+        &[Order::Video(false), Order::Take],
+        "take a picture|take the picture|take a photo now",
+    );
+    all_mean(
+        &[Order::Video(false), Order::Window(3), Order::Take],
+        "take a picture of window three",
+    );
+    all_mean(
+        &[Order::Video(true), Order::Take],
+        "record|record it|record this now|start recording|start the recording|start to record|film it|start the video",
+    );
+    all_mean(
+        &[Order::Video(true), Order::Window(3), Order::Take],
+        "record window three|film the third window|make a video of window three",
+    );
+}
+
+#[test]
+fn what_is_recorded_with_a_video_can_be_said() {
+    all_mean(
+        &[with(Source::Voice, true)],
+        "My voice|with my voice|my voice on|turn on my voice|turn the microphone on|record my voice|with the microphone",
+    );
+    all_mean(
+        &[with(Source::Voice, false)],
+        "without my voice|no microphone|my voice off|turn off my voice|mute the microphone|leave out my voice|don't record my voice",
+    );
+    all_mean(
+        &[with(Source::Computer, true)],
+        "Sound of the computer|with the sound of the computer|computer sound on|the system sound",
+    );
+    all_mean(
+        &[with(Source::Camera, true)],
+        "Camera|with the camera|camera on|show the camera|with me",
+    );
+    all_mean(
+        &[with(Source::Camera, false)],
+        "without the camera|no camera|turn the camera off|camera off",
+    );
+    all_mean(
+        &[with(Source::Voice, false), with(Source::Computer, false)],
+        "without sound|no sound",
+    );
+    all_mean(
+        &[
+            with(Source::Voice, true),
+            with(Source::Camera, true),
+            Order::Pointer(Some(false)),
+        ],
+        "with my voice and the camera but without the pointer|with my voice, the camera, no pointer",
+    );
+    all_mean(
+        &[
+            Order::Video(true),
+            Order::Window(3),
+            with(Source::Voice, true),
+            Order::Wait(Duration::from_secs(10)),
+            Order::Take,
+        ],
+        "record window three with my voice in ten seconds|record window three with my voice, in ten seconds",
+    );
+    all_mean(
+        &[
+            part(0.0, 0.0, 0.5, 1.0),
+            with(Source::Voice, true),
+            Order::Pointer(Some(true)),
+            Order::Then(Then::Save),
+        ],
+        "the left half with my voice and the pointer, then save it",
+    );
+    for text in [
+        "me",
+        "everything in order",
+        "with Mara",
+        "no idea",
+        "the sound of music",
+    ] {
+        assert_eq!(read(text), None, "{text}");
+    }
+}
+
+#[test]
+fn a_video_works_in_hindi_and_tamil() {
+    all_mean(
+        &[Order::Video(true)],
+        "वीडियो|वीडियो बनाओ|video banao|வீடியோ|வீடியோ எடு|வீடியோ ஆக்கு",
+    );
+    all_mean(&[Order::Video(false)], "फोटो बनाओ|படமா ஆக்கு|picture banao");
+    all_mean(
+        &[with(Source::Voice, true)],
+        "मेरी आवाज़ के साथ|meri awaaz ke saath|मेरी आवाज़|என் குரலோட|என் குரலுடன்|என் குரல்",
+    );
+    all_mean(
+        &[with(Source::Computer, true)],
+        "कंप्यूटर की आवाज़ के साथ|computer ki awaaz|கம்ப்யூட்டர் சத்தம்",
+    );
+    all_mean(
+        &[with(Source::Camera, false)],
+        "बिना कैमरे के|कैमरा बंद करो|camera band karo|कैमरा नहीं चाहिए|கேமரா இல்லாம|கேமரா வேண்டாம்|camera vendam",
+    );
+    all_mean(
+        &[with(Source::Camera, true)],
+        "कैमरा चालू करो|camera on karo|कैमरे के साथ|கேமரா உடன்",
+    );
+    all_mean(
+        &[Order::Take],
+        "शुरू करो|शुरू|shuru karo|ஆரம்பி|ஸ்டார்ட் பண்ணு|thodangu",
+    );
+    all_mean(
+        &[Order::Video(true), Order::Take],
+        "रिकॉर्डिंग शुरू करो|रिकॉर्ड करो|recording shuru karo|ரெக்கார்டிங் ஆரம்பி|ரெக்கார்ட் பண்ணு",
+    );
+    all_mean(
+        &[Order::Window(2), with(Source::Voice, true)],
+        "दूसरी विंडो मेरी आवाज़ के साथ|ரெண்டாவது விண்டோ என் குரலோட",
+    );
 }

@@ -1,14 +1,15 @@
-//! Choosing an area on the screen, and the way in which its picture is taken. The voice, the mouse and the keys give the same
-//! [`Order`]s, and [`Choice`] knows what came of them. Only computes.
+//! Choosing an area on the screen, and the way in which its picture is taken or its video is recorded. The voice, the mouse and the
+//! keys give the same [`Order`]s, and [`Choice`] knows what came of them. Only computes.
 //!
 //! Places count in the units of the system here, points on macOS and pixels on Windows, because only so the displays lie beside each
 //! other without a gap. Everybody else counts in points, so they are changed on the way in, from [`Shown`](super::Shown), and on the
-//! way out, into a [`Take`].
+//! way out, into a [`Take`] or a [`Record`](crate::film::Record).
 
 mod change;
 mod ground;
 mod mouse;
 mod said;
+mod video;
 
 pub use change::{Change, Much, Sides};
 pub use ground::{Number, Screen};
@@ -16,11 +17,13 @@ pub use mouse::{Grip, Under};
 pub use said::read;
 
 use super::{ShownWindow, Take, Then, What};
+use crate::film::Source;
 use crate::preset::{self, Preset, Way};
 use crate::screen::Place;
 use ground::Ground;
 use mouse::Pull;
 use std::time::Duration;
+use video::Video;
 
 const NOTHING_CHOSEN: &str =
     "Nothing is chosen yet. Draw an area, or say “window one” or “the left half”.";
@@ -28,7 +31,7 @@ const NO_WINDOW: &str = "No window is open. Say “the whole screen” or “the
 const NOTHING_BEFORE: &str = "There is nothing to take back.";
 const NO_LAST_AREA: &str = "You have not taken an area yet. Draw one, or say “window one”.";
 
-/// What the picture shows. These are the words on the buttons.
+/// What the picture or the video shows. These are the words on the buttons.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Area,
@@ -63,6 +66,8 @@ impl Kind {
 /// One thing that a person wants while they choose.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Order {
+    /// A video, or else a picture. What was chosen stays.
+    Video(bool),
     Kind(Kind),
     /// By its number. The one in front is 1.
     Window(usize),
@@ -84,6 +89,8 @@ pub enum Order {
     Back,
     /// On or off. Nothing changes what it is now.
     Pointer(Option<bool>),
+    /// The same for what is recorded with a video. Whoever turns one on wants a video.
+    With(Source, Option<bool>),
     Wait(Duration),
     Then(Then),
     /// A way with a name. Only the one that is set then is meant, and the area is still to be chosen.
@@ -116,7 +123,7 @@ pub enum Of {
 #[derive(Clone, Debug, PartialEq)]
 pub enum Done {
     Yes,
-    /// The person wants the picture now: ask [`Choice::take`].
+    /// The person wants it now: ask [`Choice::take`], or [`Choice::record`] if it is a video.
     Takes,
     Leaves,
     /// Nothing has changed. Why, and what the person can do.
@@ -129,7 +136,8 @@ enum Chosen {
     #[default]
     Nothing,
     Area(Place),
-    Window(Place),
+    /// With the number by which the system knows it.
+    Window(Place, u64),
     /// All displays.
     Screen,
     /// The place in the list, which begins with 0.
@@ -155,6 +163,7 @@ pub struct Choice {
     /// Several windows fit what was said, so their numbers have to be seen.
     asks: bool,
     pull: Option<Pull>,
+    video: Video,
 }
 
 impl Choice {
@@ -176,6 +185,7 @@ impl Choice {
             last_change: None,
             asks: false,
             pull: None,
+            video: Video::default(),
         }
     }
 
@@ -194,6 +204,7 @@ impl Choice {
                 }
             }
         }
+        self.fits_video();
         let is_back = orders.contains(&Order::Back);
         if was.chosen != self.chosen && !is_back {
             self.before.push(was.chosen);
@@ -204,13 +215,17 @@ impl Choice {
     fn follow(&mut self, order: &Order) -> Result<Done, String> {
         match order {
             Order::Take => {
-                self.take()?;
+                match self.is_video() {
+                    true => drop(self.record()?),
+                    false => drop(self.take()?),
+                }
                 return Ok(Done::Takes);
             }
             Order::Leave => return Ok(Done::Leaves),
             Order::Back => {
                 self.chosen = self.before.pop().ok_or(NOTHING_BEFORE)?;
             }
+            Order::Video(is_video) => self.becomes_video(*is_video),
             Order::Kind(kind) => self.becomes(*kind)?,
             Order::Change(change) => self.changes(*change)?,
             Order::More(much) => {
@@ -224,10 +239,13 @@ impl Choice {
                 let area = self.area().ok_or(NOTHING_CHOSEN)?;
                 self.chosen = Chosen::Area(self.ground.sized(area, *width, *height));
             }
+            Order::Pointer(on) if self.is_video() => self.records_with(Source::Pointer, *on),
             Order::Pointer(on) => {
                 self.pointer = on.unwrap_or(!self.pointer);
             }
+            Order::With(source, on) => self.records_with(*source, *on),
             Order::Wait(wait) => self.wait = *wait,
+            Order::Then(then) if self.is_video() => self.then_video(*then)?,
             Order::Then(then) => {
                 self.words = *then == Then::Words;
                 if !self.words {
@@ -244,11 +262,11 @@ impl Choice {
     fn found(&mut self, order: &Order) -> Result<Chosen, String> {
         let ground = &self.ground;
         Ok(match order {
-            Order::Window(number) => Chosen::Window(ground.window(*number)?),
+            Order::Window(number) => self.window(*number)?,
             Order::Windows(first, last) => Chosen::Area(ground.windows(*first, *last)?),
             Order::Named(name) => match ground.named(name)[..] {
                 [] => return Err(ground.unknown(name)),
-                [number] => Chosen::Window(ground.window(number)?),
+                [number] => self.window(number)?,
                 [first, second, ..] => {
                     self.asks = true;
                     return Err(format!(
@@ -277,16 +295,27 @@ impl Choice {
         })
     }
 
+    /// The one with this number, which a person counts from 1.
+    fn window(&self, number: usize) -> Result<Chosen, String> {
+        let (place, number) = self.ground.window_with(number)?;
+        Ok(Chosen::Window(place, number))
+    }
+
     fn becomes(&mut self, kind: Kind) -> Result<(), String> {
+        self.can_be(kind)?;
         self.chosen = match (kind, self.chosen) {
             (Kind::Words, now) => now,
-            (Kind::Area, Chosen::Window(at) | Chosen::Page(at) | Chosen::Area(at)) => {
+            (Kind::Area, Chosen::Window(at, _) | Chosen::Page(at) | Chosen::Area(at)) => {
                 Chosen::Area(at)
             }
             // Everything is in that, so a part of it is meant.
             (Kind::Area, _) => Chosen::Nothing,
-            (Kind::Window, _) => Chosen::Window(self.ground.in_front().ok_or(NO_WINDOW)?),
+            (Kind::Window, _) => self.window(1)?,
             (Kind::LongPage, _) => Chosen::Page(self.ground.in_front().ok_or(NO_WINDOW)?),
+            (Kind::Screen, now) if self.is_video() => {
+                let area = self.area().filter(|_| now != Chosen::Screen);
+                Chosen::Display(self.ground.here(area))
+            }
             (Kind::Screen, _) => Chosen::Screen,
         };
         self.words = kind == Kind::Words;
@@ -302,19 +331,25 @@ impl Choice {
 
     fn goes_by(&mut self, preset: &Preset) -> Result<(), String> {
         let way = &preset.way;
+        if let Some(kind) = self.goes_by_video(way) {
+            self.becomes(kind)?;
+            self.fits_video();
+            self.is_kept_as(&preset.name);
+            return Ok(());
+        }
+        self.becomes_video(false);
         let kind = match way.what {
             preset::What::Window => Kind::Window,
             preset::What::Screen => Kind::Screen,
             preset::What::LongPage => Kind::LongPage,
             preset::What::Words => Kind::Words,
-            preset::What::Area => Kind::Area,
-            _ => return Err(format!("“{}” is for a video.", preset.name)),
+            _ => Kind::Area,
         };
         self.becomes(kind)?;
         self.pointer = way.pointer;
         self.wait = Duration::from_secs(way.wait_seconds.into()).min(super::LONGEST_WAIT);
         self.then = match way.then {
-            preset::Then::Edit => Then::Edit,
+            preset::Then::Edit | preset::Then::Keep => Then::Edit,
             preset::Then::Copy => Then::Copy,
             preset::Then::Save => Then::Save,
         };
@@ -322,8 +357,11 @@ impl Choice {
         Ok(())
     }
 
-    /// How the picture would be taken now, to keep it under a name.
+    /// How it would be taken or recorded now, to keep that under a name.
     pub fn way(&self) -> Way {
+        if self.is_video() {
+            return self.way_of_video();
+        }
         Way {
             what: match self.kind() {
                 Kind::Area => preset::What::Area,
@@ -352,7 +390,7 @@ impl Choice {
     pub fn take(&self) -> Result<Take, String> {
         let what = match self.chosen {
             Chosen::Nothing => return Err(NOTHING_CHOSEN.into()),
-            Chosen::Area(area) | Chosen::Window(area) => What::Area(self.ground.in_points(area)),
+            Chosen::Area(area) | Chosen::Window(area, _) => What::Area(self.ground.in_points(area)),
             Chosen::Screen => What::Screen,
             Chosen::Display(at) => What::Display(at + 1),
             Chosen::Page(_) => What::LongPage,
@@ -371,16 +409,19 @@ impl Choice {
     /// The button that is chosen.
     pub fn kind(&self) -> Kind {
         match self.chosen {
-            _ if self.words => Kind::Words,
+            _ if self.words && !self.is_video() => Kind::Words,
             Chosen::Nothing | Chosen::Area(_) => Kind::Area,
-            Chosen::Window(_) => Kind::Window,
+            Chosen::Window(..) => Kind::Window,
             Chosen::Screen | Chosen::Display(_) => Kind::Screen,
             Chosen::Page(_) => Kind::LongPage,
         }
     }
 
     pub fn pointer(&self) -> bool {
-        self.pointer
+        match self.is_video() {
+            true => self.with().pointer,
+            false => self.pointer,
+        }
     }
 
     pub fn wait(&self) -> Duration {
@@ -403,7 +444,7 @@ impl Choice {
     pub fn area(&self) -> Option<Place> {
         match self.chosen {
             Chosen::Nothing => None,
-            Chosen::Area(at) | Chosen::Window(at) | Chosen::Page(at) => Some(at),
+            Chosen::Area(at) | Chosen::Window(at, _) | Chosen::Page(at) => Some(at),
             Chosen::Screen => Some(self.ground.all()),
             Chosen::Display(at) => Some(self.ground.place_of(at)),
         }
@@ -438,7 +479,7 @@ impl Choice {
 
     /// Where each window has its number. None while an area is there, because they would only be in the way.
     pub fn numbers(&self) -> Vec<Number> {
-        let is_open = matches!(self.chosen, Chosen::Nothing | Chosen::Window(_));
+        let is_open = matches!(self.chosen, Chosen::Nothing | Chosen::Window(..));
         match (is_open || self.asks) && self.pull.is_none() {
             true => self.ground.numbers(),
             false => Vec::new(),

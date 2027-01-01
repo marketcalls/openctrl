@@ -61,6 +61,8 @@ impl Screen {
 /// A window that a person can see.
 #[derive(Clone, Debug)]
 struct Framed {
+    /// By which the system knows it.
+    number: u64,
     app: String,
     title: String,
     /// Only what is on the screen.
@@ -117,6 +119,7 @@ impl Ground {
             let free = free.filter(|it| it.width >= least && it.height >= least);
             if let Some(free) = free.filter(|_| !window.is_beside) {
                 ground.windows.push(Framed {
+                    number: window.number,
                     app: window.app.name.clone(),
                     title: window.title.clone(),
                     place: super::change::rounded(place),
@@ -166,9 +169,14 @@ impl Ground {
     }
 
     pub fn window(&self, number: usize) -> Result<Place, String> {
+        self.window_with(number).map(|(place, _)| place)
+    }
+
+    /// Where it is, and the number by which the system knows it.
+    pub fn window_with(&self, number: usize) -> Result<(Place, u64), String> {
         let found = number.checked_sub(1).and_then(|at| self.windows.get(at));
         found
-            .map(|it| it.place)
+            .map(|it| (it.place, it.number))
             .ok_or_else(|| match self.windows.len() {
                 0 => super::NO_WINDOW.into(),
                 1 => "There is only one window. Say “window one”.".into(),

@@ -40,7 +40,7 @@ fn taking(way: &Way) -> Option<Taking> {
     };
     let then = match way.then {
         _ if way.what == preset::What::Words => Then::Words,
-        preset::Then::Edit => Then::Edit,
+        preset::Then::Edit | preset::Then::Keep => Then::Edit,
         preset::Then::Copy => Then::Copy,
         preset::Then::Save => Then::Save,
     };

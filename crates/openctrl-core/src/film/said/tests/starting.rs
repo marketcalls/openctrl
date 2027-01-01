@@ -16,6 +16,7 @@ fn described(record: &Record) -> String {
     let mut all = match &record.what {
         What::Front => "front".to_string(),
         What::App(name) => format!("app {name}"),
+        What::Window(number) => format!("window {number}"),
         What::Screen => "screen".into(),
         What::Display(number) => format!("display {number}"),
         What::Area(_) => "a place".into(),

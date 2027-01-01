@@ -20,6 +20,7 @@ use windows::Win32::Foundation::HWND;
 /// An app that hangs could hold up whoever asks for its window.
 const PATIENCE: Duration = Duration::from_secs(10);
 const NO_ANSWER: &str = "Windows did not answer. Say it again.";
+const CLOSED: &str = "This window is closed. Choose another one.";
 /// Pictures a second.
 pub const RATE: u32 = 30;
 /// A smaller area was a click and no area, in points.
@@ -58,6 +59,11 @@ pub fn find(what: &What, between: &Between) -> Result<Subject, Trouble> {
         What::App(name) => {
             let windows = shown()?;
             of_window(window_of(name, &windows)?, between)
+        }
+        What::Window(number) => {
+            let windows = shown()?;
+            let found = windows.iter().find(|it| it.number == *number);
+            of_window(found.ok_or_else(|| failed(CLOSED))?, between)
         }
         What::Screen => {
             let monitors = system::monitors();

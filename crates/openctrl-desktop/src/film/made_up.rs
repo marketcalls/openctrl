@@ -296,12 +296,12 @@ impl Sources for MadeUp {
         self.open(Source::Screen)?;
         Ok(Subject {
             of: match what {
-                What::Front | What::App(_) => Of::Window(ITSELF),
+                What::Front | What::App(_) | What::Window(_) => Of::Window(ITSELF),
                 What::Area(_) => Of::Area(PLACE),
                 _ => Of::Screen,
             },
             kind: match what {
-                What::Front | What::App(_) => Kind::Window,
+                What::Front | What::App(_) | What::Window(_) => Kind::Window,
                 What::Area(_) => Kind::Area,
                 _ => Kind::Screen,
             },

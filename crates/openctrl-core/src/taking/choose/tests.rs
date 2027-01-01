@@ -2,6 +2,8 @@ use super::*;
 use crate::screen::Running;
 use crate::taking::Shown;
 
+mod video;
+
 const fn at(x: f32, y: f32, width: f32, height: f32) -> Place {
     Place {
         x,
@@ -283,13 +285,6 @@ fn a_preset_sets_everything_but_the_area() {
     assert_eq!(choice.preset(), None);
     choice.is_kept_as("plain picture");
     assert_eq!(choice.preset(), Some("plain picture"));
-    // There are none of these yet.
-    let video = Way {
-        what: preset::What::VideoOfArea,
-        ..Way::default()
-    };
-    let video = Order::Preset(preset("lesson", video));
-    assert!(matches!(choice.give(&[video]), Done::No(_)));
 }
 
 #[test]
