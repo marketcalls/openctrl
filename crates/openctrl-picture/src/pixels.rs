@@ -2,6 +2,7 @@
 
 pub(crate) mod bands;
 mod behind;
+pub(crate) mod blur;
 mod cut;
 pub(crate) mod edge;
 mod fill;

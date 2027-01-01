@@ -17,6 +17,8 @@ mod mark;
 )]
 mod pixels;
 mod sheet;
+#[cfg(test)]
+mod testing;
 
 pub use draw::{Layout, Letters, Painter};
 pub use editor::{Done, Editor, Frame, Grip, Hit};

@@ -1,48 +1,11 @@
 use super::*;
+use crate::testing::*;
 use openctrl_core::editor::{Across, Area, Behind, EdgeForm, Turn};
 use tiny_skia::PremultipliedColorU8;
-
-const SEEN_THROUGH: [u8; 4] = [0, 0, 0, 0];
-
-fn opaque(color: Color) -> [u8; 4] {
-    [color.0, color.1, color.2, 255]
-}
-
-/// Draws a picture by asking for the color of each place.
-fn picture(width: u32, height: u32, color: impl Fn(u32, u32) -> Color) -> Pixmap {
-    let mut new = Pixmap::new(width, height).unwrap();
-    for (index, pixel) in new.pixels_mut().iter_mut().enumerate() {
-        let Color(red, green, blue) = color(index as u32 % width, index as u32 / width);
-        *pixel = PremultipliedColorU8::from_rgba(red, green, blue, 255).unwrap();
-    }
-    new
-}
 
 /// Every pixel has a color of its own, as long as the picture is small.
 fn many_colors(width: u32, height: u32) -> Pixmap {
     picture(width, height, |x, y| Color(x as u8, y as u8, 77))
-}
-
-fn plain(width: u32, height: u32, color: Color) -> Pixmap {
-    picture(width, height, |_, _| color)
-}
-
-fn at(picture: &Pixmap, x: u32, y: u32) -> [u8; 4] {
-    let pixel = picture.pixel(x, y).unwrap();
-    [pixel.red(), pixel.green(), pixel.blue(), pixel.alpha()]
-}
-
-fn size(picture: &Pixmap) -> (u32, u32) {
-    (picture.width(), picture.height())
-}
-
-fn area(x: f32, y: f32, width: f32, height: f32) -> Area {
-    Area {
-        x,
-        y,
-        width,
-        height,
-    }
 }
 
 fn mask_of(picture: &Pixmap, has: impl Fn(u32, u32) -> bool) -> Mask {
@@ -52,22 +15,6 @@ fn mask_of(picture: &Pixmap, has: impl Fn(u32, u32) -> bool) -> Mask {
         *covered = 255 * u8::from(has(index as u32 % width, index as u32 / width));
     }
     mask
-}
-
-/// How far two colors are from each other, by the channel that differs most.
-fn apart(one: [u8; 4], other: [u8; 4]) -> u8 {
-    let channels = one.iter().zip(other);
-    channels
-        .map(|(one, other)| one.abs_diff(other))
-        .max()
-        .unwrap()
-}
-
-/// What no picture may have: a color that is stronger than what can be seen of it.
-fn is_sound(picture: &Pixmap) -> bool {
-    let pixels = picture.pixels().iter();
-    let mut strongest = pixels.map(|p| (p.red().max(p.green()).max(p.blue()), p.alpha()));
-    strongest.all(|(color, alpha)| color <= alpha)
 }
 
 #[test]

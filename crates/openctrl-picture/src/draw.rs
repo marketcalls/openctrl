@@ -9,9 +9,10 @@ mod marks;
 mod under;
 mod whole;
 
+use crate::pixels::resized;
 use crate::sheet::Sheet;
 use openctrl_core::editor::Point;
-use tiny_skia::{FilterQuality, IntSize, Pixmap, PixmapPaint, Transform};
+use tiny_skia::Pixmap;
 
 pub use letters::Letters;
 
@@ -51,18 +52,6 @@ impl Painter {
 /// So many times as big. Never without any pixel.
 fn scaled(picture: &Pixmap, zoom: f32) -> Pixmap {
     let side = |pixels: u32| ((pixels as f32 * zoom).round() as u32).max(1);
-    let size = IntSize::from_wh(side(picture.width()), side(picture.height()));
-    let Some(mut new) = size.and_then(|size| Pixmap::new(size.width(), size.height())) else {
-        return picture.clone();
-    };
-    let transform = Transform::from_scale(
-        new.width() as f32 / picture.width() as f32,
-        new.height() as f32 / picture.height() as f32,
-    );
-    let paint = PixmapPaint {
-        quality: FilterQuality::Bilinear,
-        ..PixmapPaint::default()
-    };
-    new.draw_pixmap(0, 0, picture.as_ref(), &paint, transform, None);
-    new
+    let new = resized(picture, side(picture.width()), side(picture.height()));
+    new.unwrap_or_else(|| picture.clone())
 }

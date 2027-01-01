@@ -73,6 +73,10 @@ impl Taps {
     /// The next new pixel: what lies around `center`, with `step` old pixels for each new one.
     pub(crate) fn add(&mut self, old: usize, center: f32, step: f32, beyond: Beyond) {
         let wide = step.max(1.0);
+        let center = match beyond {
+            Beyond::IsLikeTheEdge => center.clamp(0.0, old as f32 - 1.0),
+            Beyond::IsEmpty => center,
+        };
         let first = (center - 2.0 * wide).ceil();
         let last = (center + 2.0 * wide).floor();
         let begin = self.weights.len();
