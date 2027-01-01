@@ -625,6 +625,13 @@ impl<S: System> Engine for LocalEngine<S> {
         }
     }
 
+    fn choose_aloud(&self, choice: usize) {
+        if let Now::Working(buttons) = &lock(&self.task).now {
+            return buttons.choose_aloud(choice);
+        }
+        self.press(Action::Choose(choice));
+    }
+
     fn is_working(&self) -> bool {
         lock(&self.task).is_at_work()
     }

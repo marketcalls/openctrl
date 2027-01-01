@@ -1197,6 +1197,8 @@ pub mod tests {
     pub struct FakeEngine {
         pub submitted: RefCell<Vec<String>>,
         pub pressed: RefCell<Vec<Action>>,
+        /// Of these, the answers that were spoken.
+        pub aloud: RefCell<Vec<usize>>,
         pub answered: RefCell<Vec<String>>,
         pub added: RefCell<Vec<String>>,
         /// What the last words mean.
@@ -1247,6 +1249,11 @@ pub mod tests {
 
         fn press(&self, action: Action) {
             self.pressed.borrow_mut().push(action);
+        }
+
+        fn choose_aloud(&self, choice: usize) {
+            self.aloud.borrow_mut().push(choice);
+            self.press(Action::Choose(choice));
         }
 
         fn is_working(&self) -> bool {
@@ -1353,7 +1360,7 @@ pub mod tests {
             cx.simulate_input(self.any(), text);
         }
 
-        fn keys(&self, keys: &str, cx: &mut TestAppContext) {
+        pub fn keys(&self, keys: &str, cx: &mut TestAppContext) {
             cx.simulate_keystrokes(self.any(), keys);
         }
 

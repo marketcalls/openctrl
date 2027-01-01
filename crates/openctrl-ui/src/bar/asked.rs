@@ -6,7 +6,7 @@ use gpui::{Context, Window};
 use openctrl_core::answer::{ByVoice, Said, answer};
 use openctrl_core::short::Short;
 use openctrl_core::touch::says_thanks;
-use openctrl_core::{Action, Choice, Scene, Weight, Wish};
+use openctrl_core::{Choice, Scene, Weight, Wish};
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 
@@ -142,7 +142,7 @@ impl Bar {
             (said, _) => said,
         };
         match said {
-            Said::Choice(place) => self.engine.press(Action::Choose(place)),
+            Said::Choice(place) => self.engine.choose_aloud(place),
             Said::NumberMissing => {
                 let hint = format!("Say the number too: {}", self.yes());
                 self.asked.hint = Some(Hint::Words(hint));
@@ -212,7 +212,7 @@ impl Bar {
             (said, _) => said,
         };
         match said {
-            Said::Choice(place) => self.engine.press(Action::Choose(place)),
+            Said::Choice(place) => self.engine.choose_aloud(place),
             Said::NumberWrong => self.number_was_wrong(),
             Said::HandMissing => self.asked.hint = Some(Hint::Hand),
             Said::NumberMissing | Said::Other => {}
@@ -287,11 +287,12 @@ impl Bar {
 
 #[cfg(test)]
 mod tests {
+    use super::super::TOO_SOON;
     use super::super::tests::*;
     use super::*;
     use crate::voice::{Aside, Open};
     use gpui::TestAppContext;
-    use openctrl_core::Progress;
+    use openctrl_core::{Action, Progress};
 
     fn asked(by_voice: ByVoice, choices: &[(&str, Weight)]) -> Scene {
         let choice = |(label, weight): &(&str, Weight)| Choice {
@@ -348,6 +349,22 @@ mod tests {
             );
             assert!(desk.engine.added.borrow().is_empty());
         }
+    }
+
+    /// The engine cannot see who it was, so the bar has to say it. A key could be pressed by a program as well.
+    #[gpui::test]
+    fn the_engine_knows_what_was_said_aloud(cx: &mut TestAppContext) {
+        let desk = asks(ByVoice::Plainly, cx);
+        say(&desk, "yes", cx);
+        assert_eq!(*desk.engine.aloud.borrow(), [0]);
+        let desk = asks(ByVoice::Plainly, cx);
+        beside(&desk, yes(number(&desk, cx)), cx);
+        assert_eq!(*desk.engine.aloud.borrow(), [0]);
+        let desk = asks(ByVoice::Plainly, cx);
+        cx.executor().advance_clock(TOO_SOON);
+        desk.keys("enter", cx);
+        assert_eq!(*desk.engine.pressed.borrow(), [Action::Choose(0)]);
+        assert_eq!(*desk.engine.aloud.borrow(), [0; 0]);
     }
 
     #[gpui::test]
