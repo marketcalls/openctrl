@@ -121,10 +121,10 @@ impl Store {
     }
 
     /// The person said these to openctrl, and the recording had ended before they were understood. So they are cut out like all others, if
-    /// nobody has worked on the video since.
+    /// nobody has worked on the video since. `commands` are all of the recording, and there are never fewer of them later.
     pub fn cuts_out_late(&self, id: &Id, commands: &[Part]) -> Result<(), String> {
         let mut recording = self.recordings.look_into(&self.entry(id)?)?;
-        if recording.was_changed() || *recording.recorded.own_commands == *commands {
+        if recording.was_changed() || recording.recorded.own_commands.len() >= commands.len() {
             return Ok(());
         }
         recording.recorded.own_commands = commands.to_vec().into();
