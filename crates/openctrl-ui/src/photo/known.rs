@@ -1,0 +1,32 @@
+//! What the app has to know about the window to understand a sentence, and all that anybody else may hear of the picture.
+
+use crate::photo::PhotoWindow;
+use openctrl_core::editor::Seen;
+use openctrl_picture::Thing;
+
+impl PhotoWindow {
+    /// For `openctrl_core::editor::understand`, as it is at this moment.
+    pub fn seen(&self) -> Seen {
+        let styles = self.host.own_styles().into_iter();
+        Seen {
+            marks: self.work.sheet().marks.len(),
+            is_chosen: !self.work.chosen().is_empty(),
+            has_part: !self.work.chosen_part().is_empty(),
+            tool: self.work.tool(),
+            numbers: self.asked.as_ref().map_or(0, |asked| asked.places.len()),
+            styles: styles.map(|style| style.name).collect(),
+        }
+    }
+
+    /// What can be named in the picture, without what a mark hides. Nothing else may go to an AI, into the library or anywhere else.
+    pub fn readable(&self) -> Vec<Thing> {
+        self.work.readable()
+    }
+
+    /// "Text Click here", in the order of their numbers. This is for others, too, so nobody reads in it what a mark hides.
+    pub fn marks_in_words(&self) -> Vec<String> {
+        let marks = self.work.readable_list().into_iter();
+        let in_words = marks.map(|mark| format!("{} {}", mark.tool.name(), mark.name));
+        in_words.map(|words| words.trim_end().to_owned()).collect()
+    }
+}

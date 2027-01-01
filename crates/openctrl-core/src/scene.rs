@@ -1,8 +1,11 @@
 //! What a task can show, and what the person can answer. How it looks is up to the UI.
 
+use crate::album::Find;
 use crate::answer::ByVoice;
 use crate::screen::Place;
 use crate::sketch::OnScreen;
+use crate::taking::{Take, Taken};
+use std::sync::Arc;
 use std::time::Duration;
 
 /// One picture of a running or finished task. Before the first and after the last one, the person types.
@@ -33,6 +36,8 @@ pub enum Scene {
     Numbers(Vec<Place>),
     /// It stands on the screen besides everything else, and the bar goes on showing what it shows.
     Sketch(OnScreen),
+    /// It goes on in a window of openctrl. Nothing more comes of the command, so the bar is free for the next one.
+    Studio(ForStudio),
     Done {
         progress: Progress,
         text: String,
@@ -44,6 +49,27 @@ pub enum Scene {
         text: String,
         fix: Option<Fix>,
     },
+}
+
+/// What the windows for pictures do with a command that was about them.
+#[derive(Clone, Debug, PartialEq)]
+pub enum ForStudio {
+    /// The editor opens with it. Shared, because it is large. Nobody has kept it yet.
+    Picture {
+        taken: Arc<Taken>,
+        /// What else was said in the same breath, for the editor: "put a red arrow on Save". Often empty.
+        more: String,
+    },
+    /// The person shows the area first. Then the same is wanted once more, with that area in it.
+    ChooseArea {
+        take: Take,
+        /// As with the picture.
+        more: String,
+    },
+    /// Something with the pictures that there are.
+    Find(Find),
+    /// What the AI answered to the last words for the editor, for `editor::answer`. It may be anything, and is only data.
+    Orders(String),
 }
 
 /// What "copy that" and "close it" mean while an answer is shown.

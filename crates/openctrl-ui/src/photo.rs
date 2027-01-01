@@ -5,7 +5,7 @@
 //! - `orders.rs` carries out orders, whoever gives them, and `hear.rs` those that were said.
 //! - `desk.rs` and `mouse.rs` are the picture in the middle, `draw.rs` draws it away from the UI thread.
 //! - `rows.rs` says what stands in the settings on the right, `panel.rs` draws that.
-//! - `host.rs` is what the window leaves to the app.
+//! - `host.rs` is what the window leaves to the app, and `known.rs` what the app may know about it.
 
 mod art;
 mod color;
@@ -16,6 +16,7 @@ mod hear;
 mod host;
 mod icon;
 mod keys;
+mod known;
 mod lining;
 mod list;
 mod mouse;

@@ -1,0 +1,309 @@
+//! A library in memory, for everybody who tests something around the studio. It writes down what it was asked for.
+
+use crate::studio::{Card, Counts, Finished, Left, Pictures, SaveAs, Told};
+use openctrl_core::album::{Id, Kind, Search, Time};
+use openctrl_core::screen::{Place, Role, Signal};
+use openctrl_core::taking::{Display, Seen, Shown, Taken};
+use openctrl_picture::{Letters, Pixmap, Sheet};
+use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex, OnceLock};
+
+/// Small and gray, with one button "Save" in it.
+pub fn taken() -> Taken {
+    let place = |x, y, width, height| Place {
+        x,
+        y,
+        width,
+        height,
+    };
+    Taken {
+        width: 200,
+        height: 100,
+        rgba: [200, 210, 220, 255].repeat(200 * 100),
+        scale: 1.0,
+        place: place(0.0, 0.0, 200.0, 100.0),
+        seen: vec![Seen {
+            name: "Save".into(),
+            role: Role::Button,
+            place: place(20.0, 20.0, 60.0, 20.0),
+            begins_line: None,
+        }],
+        app: "Browser".into(),
+        title: "Our cabin".into(),
+        time: [2027, 1, 1, 10, 42, 7],
+        incomplete: None,
+        secrets: Vec::new(),
+    }
+}
+
+/// Loading the fonts takes a moment, so all tests share them.
+pub fn letters() -> Letters {
+    static LETTERS: OnceLock<Letters> = OnceLock::new();
+    LETTERS.get_or_init(Letters::new).clone()
+}
+
+pub struct FakePictures {
+    /// The newest first. A test can put its own in here.
+    pub cards: Mutex<Vec<Card>>,
+    /// How each was left.
+    pub sheets: Mutex<Vec<(Id, Sheet)>>,
+    /// Each step that can be brought back.
+    deleted: Mutex<Vec<Vec<Card>>>,
+    /// Such as "keep" and "copy 200 x 100", in the order in which it was asked.
+    pub did: Mutex<Vec<String>>,
+    /// Whatever can go wrong goes wrong, and this is why.
+    pub fails: Mutex<Option<String>>,
+    /// There is a mistake in openctrl.
+    pub has_a_fault: AtomicBool,
+    pub shown: Mutex<Shown>,
+    pub styles: Mutex<String>,
+    pub own: Mutex<Vec<String>>,
+}
+
+impl Default for FakePictures {
+    /// One display, and nothing in the library.
+    fn default() -> FakePictures {
+        let shown = Shown {
+            displays: vec![Display {
+                place: Place {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 1440.0,
+                    height: 900.0,
+                },
+                scale: 2.0,
+            }],
+            windows: Vec::new(),
+        };
+        FakePictures {
+            cards: Mutex::default(),
+            sheets: Mutex::default(),
+            deleted: Mutex::default(),
+            did: Mutex::default(),
+            fails: Mutex::default(),
+            has_a_fault: AtomicBool::default(),
+            shown: Mutex::new(shown),
+            styles: Mutex::default(),
+            own: Mutex::default(),
+        }
+    }
+}
+
+impl FakePictures {
+    /// What it was asked for since this was called last.
+    pub fn did(&self) -> Vec<String> {
+        std::mem::take(&mut *self.did.lock().unwrap())
+    }
+
+    fn does(&self, what: impl Into<String>) -> Result<(), String> {
+        assert!(!self.has_a_fault.load(Ordering::Relaxed), "as it was told");
+        self.did.lock().unwrap().push(what.into());
+        self.fails.lock().unwrap().clone().map_or(Ok(()), Err)
+    }
+
+    fn change(&self, ids: &[Id], change: impl Fn(&mut Card)) {
+        let mut cards = self.cards.lock().unwrap();
+        cards
+            .iter_mut()
+            .filter(|card| ids.contains(&card.id))
+            .for_each(change);
+    }
+}
+
+fn size(picture: &Finished) -> String {
+    format!("{} x {}", picture.picture.width(), picture.picture.height())
+}
+
+impl Pictures for FakePictures {
+    fn shown(&self) -> Result<Shown, String> {
+        self.does("shown")?;
+        Ok(self.shown.lock().unwrap().clone())
+    }
+
+    fn now(&self) -> Time {
+        [2027, 1, 1, 11, 0, 0]
+    }
+
+    fn keep(&self, taken: &Taken) -> Result<Id, String> {
+        self.does("keep")?;
+        let mut cards = self.cards.lock().unwrap();
+        let id = Id::read(&format!("20270101-104207-{}", cards.len() + 1)).unwrap();
+        cards.insert(
+            0,
+            Card {
+                id: id.clone(),
+                kind: Kind::Picture,
+                name: taken.title.clone(),
+                app: taken.app.clone(),
+                taken: taken.time,
+                own_words: Vec::new(),
+                seconds: 0.0,
+                is_saved: false,
+                has_marks: true,
+            },
+        );
+        let sheet = Sheet::of(taken).unwrap();
+        self.sheets.lock().unwrap().push((id.clone(), sheet));
+        Ok(id)
+    }
+
+    fn open(&self, id: &Id) -> Result<Sheet, String> {
+        self.does(format!("open {id}"))?;
+        let sheets = self.sheets.lock().unwrap();
+        let found = sheets.iter().find(|(it, _)| it == id);
+        found
+            .map(|(_, sheet)| sheet.clone())
+            .ok_or_else(|| "This picture is not in your pictures any more.".into())
+    }
+
+    fn open_file(&self, _: &Path) -> Result<Sheet, String> {
+        self.does("open a file")?;
+        Ok(Sheet::of(&taken()).unwrap())
+    }
+
+    fn leave(&self, id: &Id, left: &Left) -> Result<(), String> {
+        self.does(format!("leave {id} with {} marks", left.sheet.marks.len()))?;
+        let mut sheets = self.sheets.lock().unwrap();
+        sheets.retain(|(it, _)| it != id);
+        sheets.push((id.clone(), left.sheet.clone()));
+        Ok(())
+    }
+
+    fn letters(&self) -> Letters {
+        let _ = self.does("letters");
+        letters()
+    }
+
+    fn own_styles(&self) -> Result<String, String> {
+        Ok(self.styles.lock().unwrap().clone())
+    }
+
+    fn keep_own_styles(&self, text: &str) -> Result<(), String> {
+        self.does("keep own styles")?;
+        *self.styles.lock().unwrap() = text.into();
+        Ok(())
+    }
+
+    fn own_pictures(&self) -> Vec<String> {
+        self.own.lock().unwrap().clone()
+    }
+
+    fn own_picture(&self, name: &str) -> Option<Arc<Pixmap>> {
+        let is_there = self.own.lock().unwrap().iter().any(|it| it == name);
+        is_there.then(|| Arc::new(Pixmap::new(10, 10).unwrap()))
+    }
+
+    fn add_own_picture(&self, file: &Path) -> Result<String, String> {
+        self.does("add own picture")?;
+        let name = file.file_stem().unwrap().to_string_lossy().into_owned();
+        self.own.lock().unwrap().push(name.clone());
+        Ok(name)
+    }
+
+    fn copy(&self, picture: &Finished) -> Told {
+        self.does(format!("copy {}", size(picture)))?;
+        Ok("Copied".into())
+    }
+
+    fn copy_words(&self, words: &str) -> Told {
+        self.does(format!("copy words {words}"))?;
+        Ok("Copied".into())
+    }
+
+    fn save(&self, id: Option<&Id>, picture: &Finished, how: &SaveAs) -> Told {
+        self.does(format!("save {} {how:?}", size(picture)))?;
+        self.change(id.map_or(&[], std::slice::from_ref), |card| {
+            card.is_saved = true;
+        });
+        Ok("Saved as “Our cabin” in Screenshots".into())
+    }
+
+    fn print(&self, picture: &Finished, _: &Signal) -> Told {
+        self.does(format!("print {}", size(picture)))?;
+        Ok("Sent to the printer".into())
+    }
+
+    /// Only by the words in its name, its app and its own words. The real one reads more.
+    fn search(&self, search: &Search) -> Result<Vec<Card>, String> {
+        self.does("search")?;
+        let cards = self.cards.lock().unwrap();
+        let fits = |card: &&Card| {
+            let text = format!("{} {} {:?}", card.name, card.app, card.own_words).to_lowercase();
+            let mut words = search
+                .words
+                .iter()
+                .chain(&search.app)
+                .chain(&search.own_word);
+            words.all(|word| text.contains(&word.to_lowercase()))
+        };
+        let most = search.most.unwrap_or(usize::MAX);
+        Ok(cards.iter().filter(fits).take(most).cloned().collect())
+    }
+
+    fn counts(&self) -> Result<Counts, String> {
+        self.does("counts")?;
+        let pictures = self.cards.lock().unwrap().len();
+        Ok(Counts {
+            pictures,
+            ..Counts::default()
+        })
+    }
+
+    fn cannot_read(&self) -> Option<String> {
+        None
+    }
+
+    fn small(&self, id: &Id) -> Option<Arc<Pixmap>> {
+        self.does(format!("small {id}")).ok()?;
+        Some(Arc::new(Pixmap::new(200, 100).unwrap()))
+    }
+
+    fn finished(&self, id: &Id) -> Result<Finished, String> {
+        self.does(format!("finished {id}"))?;
+        Ok(Left::of(self.open(id)?, &letters()).finished)
+    }
+
+    fn add_words(&self, ids: &[Id], words: &[String]) -> Told {
+        self.does(format!("add {words:?}"))?;
+        self.change(ids, |card| card.own_words.extend_from_slice(words));
+        Ok("Done".into())
+    }
+
+    fn take_words_off(&self, ids: &[Id], words: &[String]) -> Told {
+        self.does(format!("take off {words:?}"))?;
+        self.change(ids, |card| card.own_words.retain(|it| !words.contains(it)));
+        Ok("Done".into())
+    }
+
+    fn delete(&self, ids: &[Id]) -> Told {
+        self.does(format!("delete {}", ids.len()))?;
+        let mut cards = self.cards.lock().unwrap();
+        let (gone, left) = cards.drain(..).partition(|card| ids.contains(&card.id));
+        *cards = left;
+        self.deleted.lock().unwrap().push(gone);
+        Ok("Deleted".into())
+    }
+
+    fn bring_back(&self) -> Told {
+        self.does("bring back")?;
+        let last = self.deleted.lock().unwrap().pop();
+        let mut cards = self.cards.lock().unwrap();
+        cards.extend(last.ok_or("There is nothing to bring back.")?);
+        cards.sort_by(|one, other| (other.taken, &other.id).cmp(&(one.taken, &one.id)));
+        Ok("It is back".into())
+    }
+
+    fn show_in_folder(&self, id: &Id) -> Told {
+        self.does(format!("show {id}"))?;
+        Ok(String::new())
+    }
+
+    fn rests(&self) {
+        let _ = self.does("rests");
+    }
+
+    fn ends(&self) {
+        let _ = self.does("ends");
+    }
+}

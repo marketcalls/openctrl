@@ -1,0 +1,88 @@
+//! Brings the bar and the windows for pictures together.
+
+use super::{Overlay, Slot};
+use crate::studio::{InFront, Studio};
+use futures::StreamExt;
+use gpui::{Context, Entity};
+use openctrl_core::ForStudio;
+
+impl Overlay {
+    /// Once, before the person can do anything.
+    pub fn works_with(&mut self, studio: Entity<Studio>, cx: &mut Context<Self>) {
+        cx.subscribe(&studio, |this, _, _: &InFront, cx| {
+            this.settings_are_in_front(cx);
+        })
+        .detach();
+        if let Some(lines) = studio.update(cx, |studio, _| studio.lines()) {
+            self.show_lines(lines, cx);
+        }
+        self.studio = Some(studio);
+        self.tell_bar_about_studio(cx);
+    }
+
+    pub(super) fn tell_bar_about_studio(&self, cx: &mut Context<Self>) {
+        if let (Slot::Open { window, .. }, Some(studio)) = (&self.slot, self.studio.clone()) {
+            let _ = window.update(cx, |bar, _, _| bar.works_with(studio));
+        }
+    }
+
+    /// The bar stays until its window is in front. Otherwise the app from before would come back in front of it.
+    pub(super) fn opens_in_studio(&mut self, what: ForStudio, cx: &mut Context<Self>) {
+        if let Some(studio) = self.studio.clone() {
+            self.asked_for_settings = true;
+            studio.update(cx, |studio, cx| studio.opens(what, cx));
+        }
+    }
+
+    /// As for a coding agent: the bar comes by itself as soon as there is a scene.
+    fn show_lines(&self, mut lines: crate::studio::Lines, cx: &mut Context<Self>) {
+        cx.spawn(async move |this, cx| {
+            while let Some(scenes) = lines.next().await {
+                let window = this.update(cx, |this, _| {
+                    this.asked_for_settings = false; // a line came instead of a window
+                    match this.slot {
+                        Slot::Open { window, .. } => Some(window),
+                        _ => None,
+                    }
+                });
+                if let Ok(Some(window)) = window {
+                    let _ = window.update(cx, |bar, window, cx| {
+                        bar.follow_studio(scenes, window, cx);
+                    });
+                }
+            }
+        })
+        .detach();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::overlay::State;
+    use crate::studio::tests::Desk;
+    use gpui::TestAppContext;
+    use openctrl_core::Scene;
+
+    /// Then the bar makes room. The app from before must not come back in front of the window.
+    #[gpui::test]
+    fn the_bar_leaves_for_a_window_that_was_asked_for(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        let wanted = |cx: &TestAppContext| desk.overlay.read_with(cx, |it, _| it.wanted);
+        let comes_to_the_front = |cx: &mut TestAppContext| {
+            desk.studio.update(cx, |_, cx| cx.emit(InFront));
+            cx.run_until_parked();
+        };
+        desk.says("what the AI says", cx);
+        let orders = Scene::Studio(ForStudio::Orders("nothing".into()));
+        desk.engine_shows(orders, cx);
+        // Only a line came of it.
+        assert_eq!(wanted(cx), State::Watching);
+        comes_to_the_front(cx);
+        assert_eq!(wanted(cx), State::Watching, "they still read it");
+        desk.overlay
+            .update(cx, |it, _| it.asked_for_settings = true);
+        comes_to_the_front(cx);
+        assert_eq!(wanted(cx), State::Hidden);
+    }
+}

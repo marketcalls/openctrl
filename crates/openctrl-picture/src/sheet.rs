@@ -1,5 +1,7 @@
 //! The picture at one moment.
 
+mod taken;
+
 use crate::mark::Mark;
 use openctrl_core::editor::{Area, Color, Corner, EdgeForm, FilterKind, Side, Sides};
 use std::sync::Arc;

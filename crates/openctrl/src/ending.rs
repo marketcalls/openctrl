@@ -223,6 +223,11 @@ fn stuck(trouble: Trouble) -> Problem {
     problem("I got stuck", &text, None)
 }
 
+/// Only what happened and what the person can do, for somebody who has their own title for it.
+pub fn in_words(trouble: Trouble) -> String {
+    stuck(trouble).text
+}
+
 /// As the settings of openctrl call them.
 pub const SEE_THE_SCREEN: &str = "See the screen";
 pub const CONTROL_APPS: &str = "Control other apps";

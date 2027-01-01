@@ -6,22 +6,25 @@ use crate::home;
 use crate::job::{Service, Tools};
 use crate::learned::Learned;
 use crate::models::Models;
+use crate::pictures::Store;
 use crate::purse::Purse;
 use crate::services;
 use openctrl_core::ai::{AiTrouble, Thought};
 use openctrl_core::hearing::Hears;
 use openctrl_core::learned::Task;
+use openctrl_core::preset::Presets;
 use openctrl_core::projects::Workshop;
-use openctrl_core::safety::Rules;
+use openctrl_core::safety::{Rules, Told};
 use openctrl_core::screen::{Desktop, Running, Signal};
 use openctrl_core::settings::{AiChoice, Settings, SpeechBy};
-use openctrl_core::task::{Budget, Report};
+use openctrl_core::taking::{NotTaken, Take, Taken};
+use openctrl_core::task::{Budget, Hands, Report};
 use openctrl_core::{Part, Way};
 use openctrl_desktop::projects::Here;
 use openctrl_desktop::stop::{StopProof, StopWatch};
-use openctrl_desktop::{Press, apps, keys, last_press, microphone};
+use openctrl_desktop::{Press, apps, keys, last_press, microphone, taking};
 use openctrl_drivers::{AgentKind, Connection, OwnAgent, Provider};
-use openctrl_ui::{NotConnected, ServiceAt};
+use openctrl_ui::{NotConnected, Pictures, ServiceAt};
 use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -33,6 +36,7 @@ pub struct RealTools {
     learned: Learned,
     /// What understands speech on this computer. Without it, openctrl listens to no app.
     models: Option<Models>,
+    pictures: Arc<Store>,
 }
 
 impl RealTools {
@@ -40,6 +44,7 @@ impl RealTools {
         RealTools {
             purse: Purse::new(&folder),
             learned: Learned::new(&folder),
+            pictures: Arc::new(Store::new(&folder)),
             folder,
             models: None,
         }
@@ -221,6 +226,25 @@ impl Tools for RealTools {
         if self.learns() {
             self.learned.learn(report);
         }
+    }
+
+    fn pictures(&self) -> Arc<dyn Pictures> {
+        self.pictures.clone()
+    }
+
+    fn take(
+        &self,
+        take: &Take,
+        told: &Told,
+        rules: &Rules,
+        hands: &mut Hands,
+    ) -> Result<Taken, NotTaken> {
+        taking::take(take, told, rules, hands)
+    }
+
+    fn presets(&self) -> Presets {
+        self.settings()
+            .map_or_else(Presets::default, |settings| settings.presets)
     }
 
     fn forget(&self, words: &str) {

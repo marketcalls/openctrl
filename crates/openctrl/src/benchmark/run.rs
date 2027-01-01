@@ -1,11 +1,12 @@
 //! The app as a person starts it, with the benchmark in the place of the person.
 
 use super::{engine, forget_tasks};
+use crate::job::Tools;
 use crate::services::LastAgent;
 use crate::system::settings_folder;
 use crate::tools::RealTools;
 use crate::{home_and_ears, models, this_computer};
-use openctrl_ui::{Events, Job, NewVersion, Options, Updater};
+use openctrl_ui::{Events, Job, NewVersion, Options, Parts, Updater};
 use std::io::{BufReader, stdin};
 use std::process::ExitCode;
 
@@ -25,16 +26,25 @@ pub fn run(options: Options, forget: bool) -> ExitCode {
     let events = Events::new(true);
     let computer = this_computer(&folder);
     let models = models();
+    let tools = RealTools::new(folder.clone()).with_speech(models.clone());
+    let pictures = tools.pictures();
     let engine = engine(
         computer.clone(),
-        RealTools::new(folder.clone()).with_speech(models.clone()),
+        tools,
         &folder,
         move |event| events.send_more(event.name(), &event.more()),
         BufReader::new(stdin()),
     );
     let (home, ears) = home_and_ears(folder, LastAgent::default(), computer, models);
     let (_, never) = futures::channel::mpsc::unbounded();
-    openctrl_ui::run(options, engine, home, ThisVersion, ears, never, || {});
+    let parts = Parts {
+        engine,
+        home,
+        updater: ThisVersion,
+        ears,
+        pictures,
+    };
+    openctrl_ui::run(options, parts, never, || {});
     ExitCode::SUCCESS
 }
 
