@@ -32,8 +32,6 @@ mod on_screen;
 #[cfg(target_os = "windows")]
 mod own;
 #[cfg(target_os = "windows")]
-mod pages;
-#[cfg(target_os = "windows")]
 mod pointer;
 #[cfg(target_os = "windows")]
 mod quick;

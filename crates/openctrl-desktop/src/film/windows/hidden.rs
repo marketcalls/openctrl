@@ -2,13 +2,13 @@
 //! are is said by the core. Only computes.
 
 use super::veil::Veiled;
+use crate::film::pages::Page;
 use crate::windows::monitors::{Layer, to_cover};
 use crate::windows::points::Area;
 use openctrl_core::film::must_be_hidden;
 use openctrl_core::safety::Rules;
-use openctrl_core::screen::{Look, Unreadable, Window};
+use openctrl_core::screen::{Look, Window};
 use openctrl_core::taking::{Of, Shown, ShownWindow};
-use std::time::Duration;
 
 /// One window, as somebody saw it on the screen.
 #[derive(Clone, Debug)]
@@ -28,8 +28,6 @@ pub struct Seen {
     /// It belongs to Windows and shows small pictures of other windows, such as while the person switches between them.
     pub shows_others: bool,
 }
-
-pub type Page = (u64, Result<String, Unreadable>);
 
 /// All windows at one moment.
 #[derive(Clone, Debug, Default)]
@@ -181,27 +179,6 @@ fn look(shown: &Shown, pages: &[Page]) -> Look {
     Look {
         others: pages.iter().filter_map(window).collect(),
         ..Look::default()
-    }
-}
-
-/// How long an address still counts as the newest one if its browser does not answer. In this time there are no pictures, because
-/// nobody knows the page. After it the window counts as hidden, and the others can be seen again.
-const PATIENT: Duration = Duration::from_millis(900);
-
-/// What the rules get to hear about a page. `known` is the last address of this window and how old it is. An error means that there
-/// must be no picture now.
-pub fn page(
-    rules: &Rules,
-    answer: Option<Result<String, Unreadable>>,
-    known: Option<(&str, Duration)>,
-) -> Result<Result<String, Unreadable>, Unreadable> {
-    if let Some(Ok(address)) = answer {
-        return Ok(Ok(address));
-    }
-    match known.filter(|it| it.1 <= PATIENT) {
-        Some(_) if !rules.hidden.is_empty() => Err(Unreadable),
-        Some((address, _)) => Ok(Ok(address.into())),
-        None => Ok(Err(Unreadable)),
     }
 }
 

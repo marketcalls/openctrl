@@ -1,16 +1,13 @@
 //! Which windows must not be in the video, out of what the system says about all of them. The rules are those of the core. Only
 //! computes.
 
+use crate::film::pages::Page;
 use crate::seen::page::overlap;
 use openctrl_core::film::{Kept, must_be_hidden};
 use openctrl_core::safety::Rules;
 use openctrl_core::screen::{Look, Place, Running, Unreadable, Window};
 use openctrl_core::taking::{Of, Shown, ShownWindow};
 use std::collections::BTreeMap;
-use std::time::Duration;
-
-/// What a browser shows, by the number of its window: the address of the page, or why nobody knows it.
-pub(super) type Page = (u64, Result<String, Unreadable>);
 
 /// All windows at one moment.
 #[derive(Clone, Debug, Default)]
@@ -139,27 +136,6 @@ fn of_hidden_apps(rules: &Rules, others: Vec<(u64, Running)>) -> Vec<u64> {
     let hidden = must_be_hidden(rules, &shown, None);
     let of_hidden = others.iter().filter(|it| hidden.contains(&it.1.pid.into()));
     of_hidden.map(|it| it.0).collect()
-}
-
-/// How long an address still counts as the newest one if its browser does not answer. In this time there are no pictures, because
-/// nobody knows the page. After it the window counts as hidden, and the others can be seen again.
-const PATIENT: Duration = Duration::from_millis(900);
-
-/// What the rules get to hear about a page. `known` is the last address of this window and how old it is. An error means that there
-/// must be no picture now.
-pub(super) fn page(
-    rules: &Rules,
-    answer: Option<Result<String, Unreadable>>,
-    known: Option<(&str, Duration)>,
-) -> Result<Result<String, Unreadable>, Unreadable> {
-    if let Some(Ok(address)) = answer {
-        return Ok(Ok(address));
-    }
-    match known.filter(|it| it.1 <= PATIENT) {
-        Some(_) if !rules.hidden.is_empty() => Err(Unreadable),
-        Some((address, _)) => Ok(Ok(address.into())),
-        None => Ok(Err(Unreadable)),
-    }
 }
 
 #[cfg(test)]
@@ -359,23 +335,5 @@ mod tests {
         assert!(of(90, &page, false).is_empty() && of(90, &rules(&[]), true).is_empty());
         let screen = all().with_recorded(Of::Screen, |_| true);
         assert_eq!((screen.shown.len(), screen.others.len()), (2, 3));
-    }
-
-    #[test]
-    fn without_the_address_there_is_no_picture_for_a_moment_and_then_no_window() {
-        let old = |millis| Some(("https://example.org/", Duration::from_millis(millis)));
-        let site = || Ok("https://example.com/".to_string());
-        let (hidden, nothing) = (rules(&["private.example.com"]), rules(&[]));
-        assert_eq!(page(&hidden, Some(site()), None), Ok(site()));
-        for answer in [None, Some(Err(Unreadable))] {
-            let page = |rules, known| page(rules, answer.clone(), known);
-            assert_eq!(page(&hidden, old(300)), Err(Unreadable));
-            assert_eq!(page(&hidden, old(3_000)), Ok(Err(Unreadable)));
-            assert_eq!(page(&hidden, None), Ok(Err(Unreadable)));
-            // Who has hidden nothing only needs the sites of password managers, and there the last address is the best guess.
-            let last = Ok("https://example.org/".to_string());
-            assert_eq!(page(&nothing, old(300)), Ok(last));
-            assert_eq!(page(&nothing, old(3_000)), Ok(Err(Unreadable)));
-        }
     }
 }

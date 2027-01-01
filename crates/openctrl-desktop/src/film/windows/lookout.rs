@@ -5,26 +5,29 @@
 //! and while nobody knows where that is, there are no pictures.
 
 use super::between::Between;
-use super::hidden::{All, Page, Recorded, Seen, hidden};
+use super::hidden::{All, Recorded, Seen, hidden};
 use super::news::News;
 use super::own::{Left, Own, is_own};
-use super::pages::Pages;
 use super::sight::{Sight, is_shown};
+use super::subject::handle;
 use super::system::stamp;
 use super::veil::{Veil, Veiled};
 use crate::film::Trouble;
+use crate::film::pages::{Page, Pages};
 use crate::film::source::{Lookout, Subject};
 use crate::microphone::prepare;
 use crate::session;
 use crate::windows::points::Area;
 use crate::windows::system::{self, Browsers};
 use crate::windows::taking::{number, on_screen};
+use crate::windows::uia::Uia;
+use crate::windows::window::Windows;
 use openctrl_core::film::Kept;
 use openctrl_core::safety::Rules;
 use openctrl_core::screen::Unreadable;
 use openctrl_core::taking::{Of, ShownWindow};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// So long a picture can be on its way that still shows what was before.
 const LATE: Duration = Duration::from_millis(100);
@@ -36,7 +39,7 @@ pub fn open(subject: &Subject, between: &Arc<Between>) -> Result<Box<dyn Lookout
         of: subject.of,
         between: between.clone(),
         news: News::open(&own)?,
-        pages: Pages::open()?,
+        pages: Pages::open(addresses)?,
         own,
         sight: Sight::default(),
         browsers: Browsers::default(),
@@ -44,6 +47,21 @@ pub fn open(subject: &Subject, between: &Arc<Between>) -> Result<Box<dyn Lookout
         last: Vec::new(),
         passed: Vec::new(),
     }))
+}
+
+/// Reads the addresses of pages. Nothing if Windows gives no access to other apps.
+fn addresses() -> Option<impl FnMut(&[ShownWindow], Instant) -> Vec<Page>> {
+    system::count_in_pixels();
+    prepare();
+    let uia = Uia::new().ok()?;
+    let mut windows = Windows::default();
+    Some(move |of: &[ShownWindow], until| {
+        let read = |it: &ShownWindow| {
+            let found = windows.address_from_outside(&uia, handle(it.number), it.app.pid, until)?;
+            Some((it.number, found))
+        };
+        of.iter().filter_map(read).collect()
+    })
 }
 
 struct Looks {
@@ -159,8 +177,9 @@ impl Looks {
         let is_it = |it: &Seen| recorded.of == Of::Window(it.window.number);
         let counts = |it: &&Seen| !it.window.is_beside && (is_it(it) || recorded.holds(it.area));
         let seen = all.seen.iter().filter(counts);
-        let seen = seen.map(|it| (it.window.number, it.window.app.pid));
-        let seen: Vec<(u64, u32)> = seen.filter(|it| self.browsers.has(it.1)).collect();
+        let seen = seen.map(|it| &it.window);
+        let seen = seen.filter(|it| self.browsers.has(it.app.pid)).cloned();
+        let seen: Vec<ShownWindow> = seen.collect();
         let mut pages = self.pages.of(seen, rules)?;
         // Nobody can read those of a window that one does not see.
         let elsewhere = all.elsewhere.iter();

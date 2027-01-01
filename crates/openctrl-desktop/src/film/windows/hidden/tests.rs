@@ -1,7 +1,9 @@
 use super::super::veil::Veil;
 use super::*;
 use openctrl_core::film::{Check, Guard, Kept};
+use openctrl_core::screen::Unreadable;
 use openctrl_core::screen::{Place, Running};
+use std::time::Duration;
 
 const DISPLAY: Area = Area {
     left: -1_920,
@@ -269,20 +271,6 @@ fn small_pictures_of_hidden_windows_are_covered() {
     let (found, _) = hidden(&hides, &display(), &of_browser);
     assert_eq!(covered(&found, 9), Some(400_000), "{found:?}");
     assert_eq!(hidden(&rules(&[]), &display(), &of_browser).0, []);
-}
-
-#[test]
-fn an_address_that_does_not_come_stops_the_pictures_only_for_a_moment() {
-    let (someone, nobody) = (rules(&["bank.example.com"]), rules(&[]));
-    let soon = Some(("https://news.example.com/", Duration::from_millis(200)));
-    let late = Some(("https://news.example.com/", Duration::from_secs(3)));
-    let address = Ok("https://a.example.com/".to_string());
-    assert_eq!(page(&someone, Some(address.clone()), soon), Ok(address));
-    assert_eq!(page(&someone, None, soon), Err(Unreadable));
-    assert_eq!(page(&someone, None, late), Ok(Err(Unreadable)));
-    assert_eq!(page(&someone, None, None), Ok(Err(Unreadable)));
-    let still = Ok(Ok("https://news.example.com/".to_string()));
-    assert_eq!(page(&nobody, Some(Err(Unreadable)), soon), still);
 }
 
 /// A hidden window opens, is dragged around and closes, and the pictures show it a little later than Windows says it, as in real life.

@@ -34,6 +34,7 @@ mod many_cuts;
 mod open;
 #[cfg(test)]
 mod page;
+mod pages;
 mod pieces;
 mod pointing;
 mod preview;

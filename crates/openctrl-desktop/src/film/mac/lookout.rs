@@ -1,8 +1,9 @@
 //! Looks at the windows ten times a second while it records. The list of the system is there at once. What takes longer, the
 //! addresses of pages, is asked by a thread of its own, and another one notices windows that come and go between two looks.
 
-use super::hidden::{All, Page, must_go, page};
+use super::hidden::{All, must_go};
 use crate::film::Trouble;
+use crate::film::pages::{Page, Pages};
 use crate::film::source::{Lookout, Subject};
 use crate::mac::system::{self, Listed};
 use crate::mac::taking::shown;
@@ -10,20 +11,16 @@ use crate::mac::window::Windows;
 use objc2::rc::autoreleasepool;
 use openctrl_core::film::Kept;
 use openctrl_core::safety::Rules;
-use openctrl_core::screen::{Place, Running, Unreadable};
+use openctrl_core::screen::{Place, Running};
 use openctrl_core::taking::{Of, Shown, ShownWindow};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
-use std::sync::mpsc::{Receiver, Sender, channel};
 use std::sync::{Arc, Mutex, PoisonError, Weak};
 use std::time::{Duration, Instant};
 use std::{process, thread};
 
 /// Windows that nobody sees are looked at less often, because there are hundreds of them. They only matter before they are shown.
 const EVERYWHERE: Duration = Duration::from_secs(1);
-/// So long a look waits for the addresses of pages, if the person has hidden something, and if not.
-const PAGES: Duration = Duration::from_millis(350);
-const PAGES_OF_OTHERS: Duration = Duration::from_millis(150);
 /// A window that is open for less time than this is missed.
 const BETWEEN: Duration = Duration::from_millis(25);
 /// No computer opens so many in a tenth of a second.
@@ -34,11 +31,17 @@ pub(super) fn open(subject: &Subject) -> Result<Box<dyn Lookout>, Trouble> {
         of: subject.of,
         place: subject.place,
         apps: Apps::default(),
-        pages: Pages::open()?,
+        pages: Pages::open(addresses)?,
         passing: Passing::open()?,
         everywhere: Vec::new(),
         next: None,
     }))
+}
+
+/// Reads the addresses of pages.
+fn addresses() -> Option<impl FnMut(&[ShownWindow], Instant) -> Vec<Page>> {
+    let mut windows = Windows::default();
+    Some(move |of: &[ShownWindow], until| autoreleasepool(|_| windows.addresses(of, until)))
 }
 
 struct Looks {
@@ -150,97 +153,6 @@ impl Apps {
         let is_one = system::is_one_of(pid, browsers);
         self.are_browsers.insert(pid, (started, is_one));
         is_one
-    }
-}
-
-/// Asks the browsers for the addresses of their pages, on a thread of its own, because a browser can take long for an answer.
-struct Pages {
-    ask: Sender<Ask>,
-    answers: Receiver<(u64, Vec<Page>)>,
-    round: u64,
-    /// The last address of each window, and when it was there.
-    known: HashMap<u64, (Instant, String)>,
-}
-
-struct Ask {
-    round: u64,
-    windows: Vec<ShownWindow>,
-    until: Instant,
-}
-
-impl Pages {
-    fn open() -> Result<Pages, Trouble> {
-        let (ask, asked) = channel::<Ask>();
-        let (answer, answers) = channel();
-        let work = move || {
-            let mut windows = Windows::default();
-            while let Ok(mut ask) = asked.recv() {
-                while let Ok(newer) = asked.try_recv() {
-                    ask = newer; // nobody waits for the older one any more
-                }
-                let found = autoreleasepool(|_| windows.addresses(&ask.windows, ask.until));
-                if answer.send((ask.round, found)).is_err() {
-                    return;
-                }
-            }
-        };
-        begin("recording pages", work)?;
-        Ok(Pages {
-            ask,
-            answers,
-            round: 0,
-            known: HashMap::new(),
-        })
-    }
-
-    /// Only an address that was asked for after this look began counts. An older one can be that of the page before.
-    fn of(&mut self, windows: Vec<ShownWindow>, rules: &Rules) -> Result<Vec<Page>, Unreadable> {
-        if windows.is_empty() {
-            self.known.clear();
-            return Ok(Vec::new());
-        }
-        self.round += 1;
-        let numbers: Vec<u64> = windows.iter().map(|it| it.number).collect();
-        let patience = if rules.hidden.is_empty() {
-            PAGES_OF_OTHERS
-        } else {
-            PAGES
-        };
-        let until = Instant::now() + patience;
-        let ask = Ask {
-            round: self.round,
-            windows,
-            until,
-        };
-        let _ = self.ask.send(ask); // without the thread there is no answer, and that is dealt with below
-        let mut answer = self.answer(until);
-        let now = Instant::now();
-        self.known.retain(|number, _| numbers.contains(number));
-        let mut pages = Vec::new();
-        for number in numbers {
-            let known = self.known.get(&number);
-            let known = known.map(|(at, address)| (&**address, now.duration_since(*at)));
-            let new = answer.remove(&number);
-            if let Some(Ok(address)) = &new {
-                let address = address.clone();
-                pages.push((number, Ok(address.clone())));
-                self.known.insert(number, (now, address));
-                continue;
-            }
-            pages.push((number, page(rules, new, known)?));
-        }
-        Ok(pages)
-    }
-
-    fn answer(&self, until: Instant) -> HashMap<u64, Result<String, Unreadable>> {
-        loop {
-            let left = until.saturating_duration_since(Instant::now());
-            match self.answers.recv_timeout(left) {
-                Ok((round, found)) if round == self.round => return found.into_iter().collect(),
-                Ok(_) => {} // from a look that did not wait for it
-                Err(_) => return HashMap::new(),
-            }
-        }
     }
 }
 
