@@ -4,7 +4,8 @@
 //! - `library` has the album, `marks` writes a sheet into it, and `small` holds the small pictures that are shown. What is large goes
 //!   out of memory with `idle`.
 //! - `saved` notes a screenshot that is a file already, `deleted` brings back what was deleted, and `forgets` lets an original go for
-//!   good. `own` has the styles and the pictures of the person, and `files` opens any picture.
+//!   good. `own` has the styles and the pictures of the person, `files` opens any picture, and `drafts` has what somebody does with one
+//!   that is not in the library.
 //! - `desk` is the computer around it.
 //!
 //! What this part may rely on:
@@ -25,6 +26,7 @@
 
 mod deleted;
 mod desk;
+mod drafts;
 mod files;
 mod forgets;
 mod idle;
@@ -39,6 +41,7 @@ pub mod tests;
 use crate::ending;
 use deleted::Deleted;
 use desk::{Desk, System};
+use drafts::Drafts;
 use idle::{Idle, LONG};
 use library::{FRESH, Library};
 use marks::Names;
@@ -64,6 +67,7 @@ pub struct Store {
     small: small::Shown,
     deleted: Deleted,
     own: Own,
+    drafts: Drafts,
     /// Loading them takes a second, so they stay until all windows are closed.
     letters: Idle<Letters>,
     /// Counts the calls of [`Pictures::leave`]. Two can come at the same time, and the last one has to win.
@@ -117,6 +121,7 @@ impl Store {
             small: small::Shown::default(),
             deleted: Deleted::default(),
             own: Own::new(folder),
+            drafts: Drafts::new(folder),
             letters: Idle::new(LONG),
             left: AtomicU64::default(),
             written: Mutex::default(),
@@ -515,6 +520,19 @@ impl Pictures for Store {
             saved.told += &format!("\n{why}");
         }
         Ok(saved.told)
+    }
+
+    fn keep_draft(&self, number: u64, picture: &Finished) -> Result<(), String> {
+        self.drafts.keep(number, picture)
+    }
+
+    fn let_draft_go(&self, number: u64) {
+        self.drafts.let_go(number);
+    }
+
+    fn save_drafts(&self) -> Option<Told> {
+        self.drafts
+            .save_all(|bytes, name, ending| self.desk.save(bytes, name, ending))
     }
 
     fn print(&self, picture: &Finished, signal: &Signal) -> Told {

@@ -235,6 +235,15 @@ impl Stage {
             .unwrap()
     }
 
+    /// By the clock of the windows, so nobody really waits.
+    pub fn waits(&mut self, time: Duration) {
+        // In steps, because what happens after one pause may wait for the next.
+        for _ in 0..time.as_secs() {
+            self.cx.executor().advance_clock(Duration::from_secs(1));
+            self.goes_on();
+        }
+    }
+
     /// openctrl ends, as if the person quits with the menu.
     pub fn quits(mut self) {
         self.cx.update(quit::quit);

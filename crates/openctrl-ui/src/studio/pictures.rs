@@ -170,6 +170,17 @@ pub trait Pictures: Send + Sync {
     /// The fonts of this computer. Takes a second, and needs much memory, so the studio asks once and lets go of them later.
     fn letters(&self) -> Letters;
 
+    /// What the person has done so far with a file of their own, which [`Pictures::save`] only gets when they are done. It takes the
+    /// place of the one before with this number, and survives a crash.
+    fn keep_draft(&self, number: u64, picture: &Finished) -> Result<(), String>;
+
+    /// It was saved, or nothing of it is worth saving.
+    fn let_draft_go(&self, number: u64);
+
+    /// Saves those that an openctrl before this one has left behind, as [`Pictures::save`] would have. Nothing if there is none, which
+    /// is nearly always.
+    fn save_drafts(&self) -> Option<Told>;
+
     /// As the editor writes and reads them. Empty if there are none.
     fn own_styles(&self) -> Result<String, String>;
 

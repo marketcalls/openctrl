@@ -267,6 +267,18 @@ impl Pictures for FakePictures {
         letters()
     }
 
+    fn keep_draft(&self, number: u64, _: &Finished) -> Result<(), String> {
+        self.does(format!("draft {number}"))
+    }
+
+    fn let_draft_go(&self, number: u64) {
+        let _ = self.does(format!("no draft {number}"));
+    }
+
+    fn save_drafts(&self) -> Option<Told> {
+        None
+    }
+
     fn own_styles(&self) -> Result<String, String> {
         Ok(self.styles.lock().unwrap().clone())
     }

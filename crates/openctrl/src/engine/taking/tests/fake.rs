@@ -66,6 +66,18 @@ impl Pictures for Library {
         panic!("the fonts take a second and much memory, and nothing here needs them")
     }
 
+    fn keep_draft(&self, _: u64, _: &Finished) -> Result<(), String> {
+        unreachable!()
+    }
+
+    fn let_draft_go(&self, _: u64) {
+        unreachable!()
+    }
+
+    fn save_drafts(&self) -> Option<Told> {
+        unreachable!()
+    }
+
     fn shown(&self) -> Result<Shown, String> {
         unreachable!()
     }

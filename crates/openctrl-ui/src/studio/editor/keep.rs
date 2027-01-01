@@ -6,8 +6,9 @@
 //! - What is not kept yet, or could not be kept, stays in memory. It is tried once more as soon as something else could be, and
 //!   whoever opens that picture again gets it from there.
 //!
-//! A file of the person is not for the library. If it was changed, the finished picture is saved beside the screenshots instead, and
-//! the file itself stays as it is.
+//! A file of the person is not for the library. If it was changed, the finished picture is saved beside the screenshots instead, as soon
+//! as they are done with it, and the file itself stays as it is. Until then a draft is put aside in the same pauses. Only if openctrl
+//! breaks does anybody need it: the next start saves it ([`Studio::saves_drafts`]).
 
 use super::Studio;
 use crate::photo::is_the_same;
@@ -31,6 +32,7 @@ pub(super) const PAUSE: Duration = Duration::from_secs(2);
 pub(super) const AT_THE_LATEST: usize = 5;
 
 const NOT_KEPT: &str = "I could not keep this picture";
+const NOT_SAVED: &str = "I could not save what you did last";
 const TRIED_AGAIN: &str =
     "I keep it here until openctrl ends, and try it again with the next picture.";
 
@@ -63,6 +65,8 @@ pub struct OnDesk {
     told: Cell<bool>,
     /// The person wants nothing to be left of the original. So whatever is kept from now on, the original goes with it.
     forgets: Cell<bool>,
+    /// What was put aside of a file, and the number of it.
+    draft: RefCell<Option<(u64, Sheet)>>,
 }
 
 impl OnDesk {
@@ -73,6 +77,7 @@ impl OnDesk {
             times: Cell::new(0),
             told: Cell::new(false),
             forgets: Cell::new(false),
+            draft: RefCell::new(None),
         }
     }
 
@@ -95,6 +100,13 @@ impl OnDesk {
     fn has(&self, sheet: &Sheet) -> bool {
         let is_there = self.is_file() || self.id().is_some();
         is_there && matches!(&*self.kept.borrow(), Kept::Like(kept) if is_the_same(kept, sheet))
+    }
+
+    /// The same, as long as the person is not done with it. Of a file, a draft is enough until then.
+    fn is_safe(&self, sheet: &Sheet) -> bool {
+        let draft = self.draft.borrow();
+        let has_draft = matches!(&*draft, Some((_, draft)) if is_the_same(draft, sheet));
+        has_draft || self.has(sheet)
     }
 
     fn is_on_its_way(&self) -> bool {
@@ -158,6 +170,8 @@ pub struct Keeping {
     unkept: Vec<(Rc<OnDesk>, Sheet)>,
     /// Waits for a pause of the person.
     watches: bool,
+    /// How many files had a draft.
+    drafts: u64,
 }
 
 impl Keeping {
@@ -216,6 +230,7 @@ impl Studio {
         cx: &mut Context<Self>,
     ) -> Task<Result<Option<String>, String>> {
         if desk.has(&sheet) {
+            self.lets_draft_go(desk, cx);
             return Task::ready(Ok(None));
         }
         let time = desk.goes(sheet.clone());
@@ -225,6 +240,7 @@ impl Studio {
         let fonts = self.letters(cx);
         let (pictures, in_library) = (self.pictures.clone(), desk.in_library());
         let forgets = desk.forgets.get();
+        let draft = desk.draft.borrow().as_ref().map(|(number, _)| *number);
         let left = self.in_turn(
             async move {
                 let id = in_library(&*pictures)?;
@@ -238,9 +254,13 @@ impl Studio {
                         }
                         Ok(None)
                     }
-                    None => pictures
-                        .save(None, &left.finished, &SaveAs::default())
-                        .map(Some),
+                    None => {
+                        let saved = pictures.save(None, &left.finished, &SaveAs::default())?;
+                        if let Some(draft) = draft {
+                            pictures.let_draft_go(draft);
+                        }
+                        Ok(Some(saved))
+                    }
                 }
             },
             cx,
@@ -322,9 +342,7 @@ impl Studio {
                 cx.background_executor().timer(PAUSE).await;
                 pauses += 1;
                 let goes_on = this.update(cx, |this, cx| {
-                    let now = this
-                        .on_desk(cx)
-                        .filter(|(desk, now)| !desk.is_file() && !desk.has(now));
+                    let now = this.on_desk(cx).filter(|(desk, now)| !desk.is_safe(now));
                     let Some((desk, now)) = now else {
                         return false;
                     };
@@ -351,13 +369,77 @@ impl Studio {
     }
 
     fn leaves_in_a_pause(&mut self, desk: Rc<OnDesk>, sheet: Sheet, cx: &mut Context<Self>) {
-        let left = self.leaves(&desk, sheet, cx);
+        let left = match desk.is_file() {
+            true => self.puts_aside(&desk, sheet, cx),
+            false => self.leaves(&desk, sheet, cx),
+        };
         cx.spawn(async move |this, cx| {
             if let Err(why) = left.await
                 && !desk.told.replace(true)
             {
                 let _ = this.update(cx, |this, cx| this.regrets(NOT_KEPT, why, cx));
             }
+        })
+        .detach();
+    }
+
+    /// A draft of a file that the person still works on, in the place of the one before.
+    fn puts_aside(
+        &mut self,
+        desk: &OnDesk,
+        sheet: Sheet,
+        cx: &mut Context<Self>,
+    ) -> Task<Result<Option<String>, String>> {
+        let before = desk.draft.borrow().as_ref().map(|(number, _)| *number);
+        let number = before.unwrap_or_else(|| {
+            self.editor.keeping.drafts += 1;
+            self.editor.keeping.drafts
+        });
+        *desk.draft.borrow_mut() = Some((number, sheet.clone()));
+        let (pictures, fonts) = (self.pictures.clone(), self.letters(cx));
+        let done = self.in_turn(
+            async move {
+                let letters = fonts.await.unwrap_or_else(Letters::none);
+                let left = Left::drawn(sheet, &letters, |name| pictures.own_picture(name));
+                pictures.keep_draft(number, &left.finished)
+            },
+            cx,
+        );
+        cx.background_spawn(async move {
+            let done = done.await.unwrap_or_else(|_| Err(A_FAULT.into()));
+            done.map(|()| None)
+        })
+    }
+
+    /// The person is done with the file, or has saved it.
+    pub(super) fn lets_draft_go(&mut self, desk: &OnDesk, cx: &Context<Self>) {
+        if let Some((number, _)) = desk.draft.take() {
+            let pictures = self.pictures.clone();
+            let gone = async move {
+                pictures.let_draft_go(number);
+                Ok(())
+            };
+            drop(self.in_turn(gone, cx)); // it runs also if nobody waits
+        }
+    }
+
+    /// At the start, for what an openctrl that broke has left behind. Closing the file would have saved it, so this does.
+    pub(crate) fn saves_drafts(&mut self, cx: &mut Context<Self>) {
+        let saved = self.in_turn(
+            {
+                let pictures = self.pictures.clone();
+                async move { Ok(pictures.save_drafts()) }
+            },
+            cx,
+        );
+        cx.spawn(async move |this, cx| {
+            let Ok(Ok(Some(saved))) = saved.await else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| match saved {
+                Ok(told) => this.says(told),
+                Err(why) => this.regrets(NOT_SAVED, why, cx),
+            });
         })
         .detach();
     }

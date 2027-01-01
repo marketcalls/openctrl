@@ -15,6 +15,7 @@ use openctrl_ui::{Pictures, Stage};
 use std::fs;
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::time::Duration;
 
 /// It is in two parts, so that nobody takes it for a real one.
 const MAIL: &str = concat!("mara", "@", "example.org");
@@ -149,6 +150,12 @@ impl Story {
         Story::starts(self.room, self.tools)
     }
 
+    /// openctrl breaks, so nothing more can be kept. Then it starts once more.
+    fn breaks(self) -> Story {
+        drop(self.stage);
+        Story::starts(self.room, self.tools)
+    }
+
     /// A picture of the window, with an arrow on the button and a cover on the mail address.
     fn with_a_cover(name: &str, replies: impl IntoIterator<Item = Vec<Step>>) -> Story {
         let mut story = Story::new(name, replies);
@@ -279,6 +286,44 @@ fn a_picture_from_the_screen_to_mara() {
     story.closes();
     story.shows_library();
     assert!(story.finds("example"), "one can read it again");
+}
+
+/// Nobody has saved it yet, and the library does not have files of the person.
+#[test]
+fn work_on_a_file_survives_a_fault() {
+    let mut story = Story::new("file-breaks", []);
+    let receipt = story
+        .room
+        .file("Our receipt.png", &file::png(&drawn(), SCALE).unwrap());
+    let edits = |story: &mut Story| {
+        story.shows_library();
+        story.stage.hears("open a file");
+        story.stage.chooses_file(receipt.clone());
+        story.stage.hears("hide the mail address");
+        story.stage.waits(Duration::from_secs(12)); // nobody does anything, and nobody closes it
+        assert!(story.room.desk.screenshots().is_empty());
+    };
+    edits(&mut story);
+    let mut story = story.breaks();
+    story.stage.until("it is saved", |stage| {
+        stage.line().starts_with("Saved as “Our receipt”")
+    });
+    assert!(!shows_ground(&story.saved()), "with the cover");
+    assert_eq!(story.room.desk.screenshots(), ["Our receipt.png"]);
+
+    // Once is enough.
+    let mut story = story.breaks();
+    story.shows_library();
+    assert_eq!(story.room.desk.screenshots(), ["Our receipt.png"]);
+
+    // Nothing of it is left either after it was closed in the usual way.
+    fs::remove_file(story.room.desk.place("Screenshots").join("Our receipt.png")).unwrap();
+    edits(&mut story);
+    story.closes();
+    assert_eq!(story.room.desk.screenshots(), ["Our receipt.png"]);
+    let mut story = story.breaks();
+    story.shows_library();
+    assert_eq!(story.room.desk.screenshots(), ["Our receipt.png"]);
 }
 
 /// The same with a file of the person, which is not in the library and stays as it is.
