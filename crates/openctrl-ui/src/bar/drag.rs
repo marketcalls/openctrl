@@ -70,6 +70,7 @@ impl Bar {
         if window.default_prevented() {
             return;
         }
+        window.prevent_default(); // or GPUI would take the keyboard away from the text
         if self.drag.by_the_system {
             window.start_window_move();
         }
@@ -79,7 +80,7 @@ impl Bar {
         });
     }
 
-    /// Whether the window goes with the mouse now.
+    /// Whether the person holds the bar, also if it does not move yet.
     fn mouse_moved(&mut self, event: &MouseMoveEvent, cx: &mut Context<Self>) -> bool {
         let Some(held) = &mut self.drag.held else {
             return false;
@@ -94,16 +95,17 @@ impl Bar {
         if held.moves && !self.drag.by_the_system {
             cx.emit(BarEvent::Dragged(held.grip));
         }
-        held.moves
+        true
     }
 }
 
-/// Hears the mouse everywhere, because it can be faster than the window. What is in the bar does not hear of it meanwhile.
+/// Hears the mouse everywhere, because it can be faster than the window. What is in the bar does not hear of it meanwhile, or a hand
+/// that shakes would select words: the text keeps the keyboard.
 pub(super) fn follow_the_mouse(bar: Entity<Bar>) -> impl IntoElement {
     let listen = move |_, (), window: &mut Window, _: &mut App| {
-        let moves = bar.clone();
+        let moved = bar.clone();
         window.on_mouse_event(move |event: &MouseMoveEvent, phase, _, cx| {
-            if phase.capture() && moves.update(cx, |bar, cx| bar.mouse_moved(event, cx)) {
+            if phase.capture() && moved.update(cx, |bar, cx| bar.mouse_moved(event, cx)) {
                 cx.stop_propagation();
             }
         });
@@ -157,6 +159,13 @@ mod tests {
 
         fn view(&self, cx: &mut TestAppContext) -> VisualTestContext {
             VisualTestContext::from_window(self.window.into(), cx)
+        }
+
+        fn text(&self, cx: &mut TestAppContext) -> String {
+            let read = |bar: &mut Bar, _: &mut Window, cx: &mut Context<Bar>| {
+                bar.input.read(cx).text().to_string()
+            };
+            self.window.update(cx, read).unwrap()
         }
 
         /// How often it was pulled since the last question, and always at this place.
@@ -236,5 +245,53 @@ mod tests {
             view.simulate_mouse_up(at(-300.0, 700.0), left, none);
             assert_eq!(desk.pulled(place), 0, "{place:?}");
         }
+    }
+
+    /// The bar stops at the edge of a display and the pointer goes on, so it can come over the text.
+    #[gpui::test]
+    fn after_pulling_the_bar_the_person_writes_on(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        cx.simulate_input(desk.window.into(), "call the office");
+        cx.run_until_parked();
+        let view = &mut desk.view(cx);
+        let (left, none) = (MouseButton::Left, Modifiers::none());
+        let grip = at(EDGE.0, EDGE.1);
+        view.simulate_mouse_down(grip, left, none);
+        view.simulate_mouse_move(at(70.0, 31.0), left, none);
+        view.simulate_mouse_up(at(70.0, 31.0), left, none);
+        assert_eq!(desk.pulled(grip), 1);
+        cx.simulate_input(desk.window.into(), "!");
+        assert_eq!(desk.text(cx), "call the office!");
+    }
+
+    /// Otherwise the words from there to the end would be selected, and the next letter would replace them.
+    #[gpui::test]
+    fn a_click_beside_the_text_with_a_hand_that_shakes_selects_nothing(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        cx.simulate_input(desk.window.into(), "call the office");
+        cx.run_until_parked();
+        let view = &mut desk.view(cx);
+        let (left, none) = (MouseButton::Left, Modifiers::none());
+        // The letters begin 5 points below its upper edge and end 5 above the lower one.
+        let text = view.debug_bounds("the text").unwrap();
+        let (above, below) = (text.top() + px(3.0), text.bottom() - px(3.0));
+        for (beside, way) in [(above, px(3.0)), (below, px(-3.0))] {
+            let [beside, on_it] = [beside, beside + way].map(|y| point(px(90.0), y));
+            view.simulate_mouse_down(beside, left, none);
+            view.simulate_mouse_move(on_it, left, none);
+            view.simulate_mouse_up(on_it, left, none);
+            assert_eq!(desk.pulled(beside), 0);
+            view.simulate_input("!");
+        }
+        assert_eq!(desk.text(cx), "call the office!!");
+
+        // On the letters themselves, the mouse still selects.
+        let view = &mut desk.view(cx);
+        let line = |x| point(px(x), text.center().y);
+        view.simulate_mouse_down(line(300.0), left, none);
+        view.simulate_mouse_move(line(60.0), left, none);
+        view.simulate_mouse_up(line(60.0), left, none);
+        view.simulate_input("?");
+        assert_eq!(desk.text(cx), "?");
     }
 }

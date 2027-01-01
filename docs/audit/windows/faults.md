@@ -345,6 +345,7 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
      mouse away: it leaves.
   5. Pull it with a finger and with a pen. Press the right button for a moment while you pull.
   6. Buttons, suggestions and the text do what they did before, also if the hand shakes a little.
+  7. Type a few words, pull the bar or click right above or below the words, and type on: nothing is selected or replaced.
 
 ## Never tried on Windows
 

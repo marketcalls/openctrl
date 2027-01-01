@@ -1488,6 +1488,7 @@ impl Bar {
             .child(pointer)
             .child(
                 div()
+                    .debug_selector(|| "the text".into())
                     .flex_1()
                     .min_w_0()
                     .pl(px(4.0))

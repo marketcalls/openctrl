@@ -8,6 +8,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - Next: the full [benchmark](benchmarks/README.md), and repairs of what it shows.
 - **On Windows, the bar can be pulled to another place with the mouse, also to another display.** Before, it stayed where it was. It
   also no longer leaves while the pointer is over its right or lower part, on a display where Windows shows everything larger.
+- **After you have pulled the bar or clicked beside its text, you can type on.** Before, the letters went nowhere until you clicked
+  into the text. On a Mac, too.
 
 ## 0.3.0 (2027-01-01)
 
