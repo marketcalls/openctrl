@@ -1,4 +1,4 @@
-use super::{jpeg, name, pdf, png, read};
+use super::{jpeg, name, pdf, png, quick_png, read, scale, small};
 use crate::testing::{SEEN_THROUGH, apart, at, difference, opaque, picture, plain, size};
 use openctrl_core::editor::Color;
 use tiny_skia::{Pixmap, PremultipliedColorU8};
@@ -92,6 +92,67 @@ fn a_png_says_how_big_a_point_is_and_nothing_else() {
 }
 
 #[test]
+fn a_quick_file_has_the_same_pixels() {
+    let mut was = corners(300, 200);
+    for _ in 0..2 {
+        let quick = quick_png(&was, 2.0).unwrap();
+        assert_eq!(read(&quick).unwrap().data(), was.data());
+        assert_eq!(scale(&quick), 2.0);
+        // And once more with something that one can see through.
+        was.data_mut()[..400].fill(90);
+    }
+}
+
+#[test]
+fn a_file_tells_how_many_pixels_a_point_has() {
+    let was = corners(30, 20);
+    for wanted in [1.0, 1.25, 1.5, 2.0, 3.0] {
+        assert_eq!(scale(&png(&was, wanted).unwrap()), wanted);
+        assert_eq!(scale(&jpeg(&was, 80, wanted).unwrap()), wanted);
+    }
+    // A paper that was scanned in has very many, and a file for the web sometimes one for a whole inch.
+    assert_eq!(scale(&png(&was, 9.0).unwrap()), 4.0);
+    let mut odd = jpeg(&was, 80, 1.0).unwrap();
+    for (unit, dots, expected) in [
+        (1, [0, 1], 1.0),
+        (0, [1, 44], 1.0),
+        (1, [0, 96], 1.0),
+        (2, [0, 57], 2.01),
+    ] {
+        odd[13] = unit;
+        odd[14..16].copy_from_slice(&dots);
+        assert_eq!(scale(&odd), expected, "{unit}");
+    }
+    let plain = png_of(
+        (1, 1),
+        png::ColorType::Grayscale,
+        png::BitDepth::Eight,
+        &[0],
+        |_| {},
+    );
+    for none in [&plain[..], b"", b"\xff\xd8\xff", b"no picture"] {
+        assert_eq!(scale(none), 1.0);
+    }
+    for end in 0..odd.len().min(200) {
+        scale(&odd[..end]);
+    }
+}
+
+#[test]
+fn a_small_one_fits_into_its_place() {
+    let fits = |width, height| size(&small(&corners(width, height), 40, 20).unwrap());
+    assert_eq!(fits(400, 200), (40, 20));
+    assert_eq!(fits(400, 100), (40, 10));
+    assert_eq!(fits(100, 200), (10, 20));
+    assert_eq!(fits(30, 10), (30, 10), "nothing gets bigger");
+    assert_eq!(fits(4_000, 1), (40, 1));
+    // Of a long page one sees the beginning, or there would be a line that says nothing.
+    let long = small(&corners(100, 5_000), 40, 20).unwrap();
+    assert_eq!(size(&long), (10, 20));
+    assert_eq!(at(&long, 2, 18), opaque(Color::RED));
+}
+
+#[test]
 fn every_kind_of_png_is_read() {
     use png::{BitDepth, ColorType};
     let none = |_: &mut png::Encoder<&mut Vec<u8>>| {};
@@ -150,7 +211,7 @@ fn a_jpeg_looks_like_the_picture_and_is_white_where_one_sees_through() {
         tiny_skia::Transform::identity(),
         None,
     );
-    let back = read(&jpeg(&was, 90).unwrap()).unwrap();
+    let back = read(&jpeg(&was, 90, 2.0).unwrap()).unwrap();
     assert_eq!(size(&back), (160, 96));
     assert!(apart(at(&back, 8, 8), [255; 4]) < 8);
     assert!(apart(at(&back, 60, 10), opaque(Color::RED)) < 12);
@@ -166,7 +227,7 @@ fn a_better_jpeg_is_larger_and_an_odd_quality_still_works() {
             (x * y % 256) as u8,
         )
     });
-    let long = |quality| jpeg(&was, quality).unwrap().len();
+    let long = |quality| jpeg(&was, quality, 2.0).unwrap().len();
     assert!(long(30) < long(80) && long(80) < long(100));
     assert_eq!(long(0), long(1));
     assert_eq!(long(255), long(100));
@@ -189,7 +250,7 @@ fn held(jpeg: &[u8], note: u8) -> Vec<u8> {
 
 #[test]
 fn a_photo_is_turned_as_the_camera_was_held() {
-    let bytes = jpeg(&corners(64, 32), 95).unwrap();
+    let bytes = jpeg(&corners(64, 32), 95, 2.0).unwrap();
     let [red, green, blue, amber] =
         [Color::RED, Color::GREEN, Color::BLUE, Color::AMBER].map(opaque);
     // What is at the top left, top right, bottom left and bottom right after each of the eight.
@@ -233,7 +294,7 @@ fn a_broken_file_gives_nothing_and_never_ends_the_app() {
         assert!(read(nothing).is_none());
     }
     let was = corners(48, 32);
-    for whole in [png(&was, 2.0).unwrap(), jpeg(&was, 80).unwrap()] {
+    for whole in [png(&was, 2.0).unwrap(), jpeg(&was, 80, 2.0).unwrap()] {
         let good = read(&whole).unwrap();
         for long in 0..whole.len() {
             // Without its last bytes all pixels may still be there. Half a picture is nothing.
@@ -270,7 +331,7 @@ fn a_picture_larger_than_any_display_is_not_read() {
         bytes[29..33].copy_from_slice(&check.to_be_bytes());
         assert!(read(&bytes).is_none(), "{width} x {height}");
     }
-    let mut photo = jpeg(&corners(8, 8), 80).unwrap();
+    let mut photo = jpeg(&corners(8, 8), 80, 2.0).unwrap();
     let frame = photo
         .windows(2)
         .position(|two| two == [0xff, 0xc0])
@@ -324,7 +385,7 @@ fn every_part_of_a_pdf_is_where_its_table_says() {
 #[test]
 fn no_file_says_anything_about_the_person() {
     let was = corners(64, 48);
-    let files = [png(&was, 2.0), jpeg(&was, 90), pdf(&was, 2.0)].map(Option::unwrap);
+    let files = [png(&was, 2.0), jpeg(&was, 90, 2.0), pdf(&was, 2.0)].map(Option::unwrap);
     let telling = [
         "Date", "Author", "Creator", "Producer", "Title", "Info", "Exif", "XMP", "tEXt", "iTXt",
         "zTXt", "tIME", "eXIf", "openctrl", "/ID",
@@ -336,7 +397,7 @@ fn no_file_says_anything_about_the_person() {
     }
     // The same picture makes the same file, so not even the time is in it.
     assert_eq!(files[0], png(&was, 2.0).unwrap());
-    assert_eq!(files[1], jpeg(&was, 90).unwrap());
+    assert_eq!(files[1], jpeg(&was, 90, 2.0).unwrap());
     assert_eq!(files[2], pdf(&was, 2.0).unwrap());
 }
 
@@ -376,9 +437,9 @@ fn hidden_means_gone_in_every_kind_of_file() {
     }
     let (one, other) = (covered(&one), covered(&other));
     assert_eq!(png(&one, 2.0), png(&other, 2.0));
-    assert_eq!(jpeg(&one, 100), jpeg(&other, 100));
+    assert_eq!(jpeg(&one, 100, 2.0), jpeg(&other, 100, 2.0));
     assert_eq!(pdf(&one, 2.0), pdf(&other, 2.0));
-    for file in [png(&one, 2.0), jpeg(&one, 100)] {
+    for file in [png(&one, 2.0), jpeg(&one, 100, 2.0)] {
         let back = read(&file.unwrap()).unwrap();
         for pixel in back.pixels() {
             let color = [pixel.red(), pixel.green(), pixel.blue(), pixel.alpha()];

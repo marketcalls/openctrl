@@ -42,7 +42,6 @@ pub use hear::Author;
 pub use host::{Another, Answer, Brought, Host, KeptStyle, LastPicture, OwnPicture};
 pub(crate) use icon::Sign;
 pub(crate) use keys::main_key;
-pub use known::in_words;
 pub use work::is_the_same;
 
 use crate::home::{Changed, Preferences};

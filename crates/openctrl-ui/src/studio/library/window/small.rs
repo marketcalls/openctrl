@@ -3,7 +3,7 @@
 
 use super::LibraryWindow;
 use crate::photo::for_the_screen;
-use crate::studio::in_background;
+use crate::studio::{Card, in_background};
 use gpui::{App, Context, RenderImage};
 use openctrl_core::album::Id;
 use std::collections::HashMap;
@@ -25,8 +25,16 @@ pub struct SmallPictures {
 struct Small {
     /// Nothing if there is none for it.
     picture: Option<Arc<RenderImage>>,
+    /// It was saved, and somebody moved or deleted the file.
+    has_no_file: bool,
     /// It may look different by now. Until the new one is there, this one is shown.
     is_old: bool,
+}
+
+/// What came from the disk for one of them.
+struct Loaded {
+    picture: Option<RenderImage>,
+    has_no_file: bool,
 }
 
 /// What a card has to show.
@@ -34,13 +42,16 @@ pub enum Has {
     Picture(Arc<RenderImage>),
     /// It is on its way.
     NotYet,
+    /// Its file was all that there is, and that is gone.
+    Gone,
     /// There is none.
     None,
 }
 
 impl SmallPictures {
-    pub fn of(&self, id: &Id) -> Has {
-        match self.there.get(id) {
+    pub fn of(&self, card: &Card) -> Has {
+        match self.there.get(&card.id) {
+            Some(small) if small.has_no_file && !card.has_marks => Has::Gone,
             Some(small) => small.picture.clone().map_or(Has::None, Has::Picture),
             None => Has::NotYet,
         }
@@ -58,9 +69,10 @@ impl SmallPictures {
         missing.take(AT_ONCE).cloned().collect()
     }
 
-    fn put(&mut self, id: Id, picture: Option<RenderImage>, cx: &mut App) {
+    fn put(&mut self, id: Id, loaded: Loaded, cx: &mut App) {
         let small = Small {
-            picture: picture.map(Arc::new),
+            picture: loaded.picture.map(Arc::new),
+            has_no_file: loaded.has_no_file,
             is_old: false,
         };
         let before = self.there.insert(id, small);
@@ -124,8 +136,11 @@ impl LibraryWindow {
             &self.pictures,
             move |pictures| {
                 let small = |id: &Id| {
-                    let small = Arc::unwrap_or_clone(pictures.small(id)?);
-                    for_the_screen(small)
+                    let small = pictures.small(id).map(Arc::unwrap_or_clone);
+                    Loaded {
+                        picture: small.and_then(for_the_screen),
+                        has_no_file: pictures.is_gone(id),
+                    }
                 };
                 Ok(ids.iter().map(small).collect::<Vec<_>>())
             },
@@ -133,12 +148,18 @@ impl LibraryWindow {
         );
         cx.spawn(async move |this, cx| {
             // After a fault they have none, or it would be tried for ever.
-            let none = || next.iter().map(|_| None).collect();
+            let none = || {
+                let nothing = next.iter().map(|_| Loaded {
+                    picture: None,
+                    has_no_file: false,
+                });
+                nothing.collect()
+            };
             let loaded = loaded.await.unwrap_or_else(|_| none());
             let _ = this.update(cx, |this, cx| {
                 this.small.loads = false;
-                for (id, picture) in next.into_iter().zip(loaded) {
-                    this.small.put(id, picture, cx);
+                for (id, loaded) in next.into_iter().zip(loaded) {
+                    this.small.put(id, loaded, cx);
                 }
                 this.small.make_room(cx);
                 this.load_small(cx);

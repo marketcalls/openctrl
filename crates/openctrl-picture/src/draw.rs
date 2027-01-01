@@ -16,7 +16,7 @@ mod look;
 mod marks;
 mod part;
 #[cfg(test)]
-mod samples;
+pub(crate) mod samples;
 mod seen;
 mod soft;
 #[cfg(test)]

@@ -170,7 +170,7 @@ fn library() {
     *store.cannot_read.lock().unwrap() = Some(why.into());
     let gone = store.cards.lock().unwrap()[4].id.clone();
     store.cards.lock().unwrap()[4].has_marks = false;
-    store.without_small.lock().unwrap().push(gone);
+    store.gone.lock().unwrap().push(gone);
     let window = open(&mut cx, &store, (WIDTH, HEIGHT), false);
     types(&mut cx, window, "invoice");
     save(&mut cx, window.into(), "library-cannot-read.png");

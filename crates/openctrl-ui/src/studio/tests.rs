@@ -297,8 +297,8 @@ fn the_words_of_a_picture_leave_out_what_is_hidden() {
     price.place.y = 60.0;
     taken.seen.push(price);
     let mut editor = Editor::new(Sheet::of(&taken).unwrap(), letters());
-    let all = Left::of(editor.sheet().clone(), &letters());
-    assert_eq!(all.words, "Save\nPrice 20");
+    let all = Left::drawn(editor.sheet().clone(), &letters(), |_| None);
+    assert_eq!(all.sheet.words(), "Save\nPrice 20");
     editor.carry_out(&Order::Put {
         tool: Tool::Hide,
         settings: Vec::new(),
@@ -309,8 +309,8 @@ fn the_words_of_a_picture_leave_out_what_is_hidden() {
             height: 40.0,
         }),
     });
-    let left = Left::of(editor.sheet().clone(), &letters());
-    assert_eq!(left.words, "Save");
+    let left = Left::drawn(editor.sheet().clone(), &letters(), |_| None);
+    assert_eq!(left.sheet.words(), "Save");
     assert_eq!(left.sheet.marks.len(), 1);
     let (before, after) = (all.finished.picture, left.finished.picture);
     assert_ne!(before.pixel(30, 70), after.pixel(30, 70));

@@ -72,6 +72,8 @@ pub struct FakePictures {
     pub small: Mutex<Vec<(Id, Arc<Pixmap>)>>,
     /// These have no small picture.
     pub without_small: Mutex<Vec<Id>>,
+    /// Those whose file is not there any more.
+    pub gone: Mutex<Vec<Id>>,
 }
 
 impl Default for FakePictures {
@@ -103,6 +105,7 @@ impl Default for FakePictures {
             written: Mutex::default(),
             small: Mutex::default(),
             without_small: Mutex::default(),
+            gone: Mutex::default(),
         }
     }
 }
@@ -117,6 +120,14 @@ impl FakePictures {
         assert!(!self.has_a_fault.load(Ordering::Relaxed), "as it was told");
         self.did.lock().unwrap().push(what.into());
         self.fails.lock().unwrap().clone().map_or(Ok(()), Err)
+    }
+
+    fn sheet(&self, id: &Id) -> Result<Sheet, String> {
+        let sheets = self.sheets.lock().unwrap();
+        let found = sheets.iter().find(|(it, _)| it == id);
+        found
+            .map(|(_, sheet)| sheet.clone())
+            .ok_or_else(|| "This picture is not in your pictures any more.".into())
     }
 
     fn change(&self, ids: &[Id], change: impl Fn(&mut Card)) {
@@ -167,11 +178,18 @@ impl Pictures for FakePictures {
 
     fn open(&self, id: &Id) -> Result<Sheet, String> {
         self.does(format!("open {id}"))?;
-        let sheets = self.sheets.lock().unwrap();
-        let found = sheets.iter().find(|(it, _)| it == id);
-        found
-            .map(|(_, sheet)| sheet.clone())
-            .ok_or_else(|| "This picture is not in your pictures any more.".into())
+        self.sheet(id)
+    }
+
+    fn original(&self, id: &Id) -> Result<Sheet, String> {
+        self.does(format!("original {id}"))?;
+        Ok(Sheet::of(&taken()).unwrap())
+    }
+
+    fn forget_original(&self, ids: &[Id]) -> Told {
+        self.does(format!("forget {} originals", ids.len()))?;
+        self.change(ids, |card| card.has_marks = false);
+        Ok("Done".into())
     }
 
     fn open_file(&self, _: &Path) -> Result<Sheet, String> {
@@ -306,9 +324,19 @@ impl Pictures for FakePictures {
         Some(small.map_or_else(empty, |(_, small)| small.clone()))
     }
 
+    fn is_gone(&self, id: &Id) -> bool {
+        self.gone.lock().unwrap().contains(id)
+    }
+
+    fn words(&self, id: &Id) -> Result<String, String> {
+        self.does(format!("words {id}"))?;
+        Ok(self.sheet(id)?.words())
+    }
+
     fn finished(&self, id: &Id) -> Result<Finished, String> {
         self.does(format!("finished {id}"))?;
-        Ok(Left::of(self.open(id)?, &letters()).finished)
+        let own = |name: &str| self.own_picture(name);
+        Ok(Left::drawn(self.open(id)?, &letters(), own).finished)
     }
 
     fn add_words(&self, ids: &[Id], words: &[String]) -> Told {

@@ -6,7 +6,7 @@ use super::shape::{box_of, square};
 use super::target::Target;
 use super::{Editor, Stop};
 use crate::draw::as_it_may_be_seen;
-use crate::mark::{Kind, Mark, Style};
+use crate::mark::{Kind, Style};
 use crate::pixels;
 use crate::sheet::Thing;
 use openctrl_core::editor::{Area, At, Behind, Color, Form, Point, Setting, Tool};
@@ -93,21 +93,9 @@ impl Editor {
         is_in.then(|| self.color_in(&self.safe_ground(), point).ok())?
     }
 
-    /// What can be named, without what a mark hides. This is for whoever reads the words of the picture or passes them on.
+    /// See [`Sheet::readable`].
     pub fn readable(&self) -> Vec<Thing> {
-        let sheet = &self.now.sheet;
-        let hidden: Vec<Area> = sheet.marks.iter().flat_map(|mark| hides(mark)).collect();
-        // The lines of a text lie close together, so a hair of a neighbor does not count.
-        let is_hidden = |thing: &Thing| {
-            let shared = hidden
-                .iter()
-                .filter_map(|area| area.shared_with(&thing.area));
-            shared
-                .into_iter()
-                .any(|it| it.width >= 1.0 && it.height > 0.25 * thing.area.height)
-        };
-        let things = sheet.things.iter().filter(|thing| !is_hidden(thing));
-        things.cloned().collect()
+        self.now.sheet.readable()
     }
 
     /// The picture with everything covered that is hidden. Or else a color, a part that is moved away or what flows into a hole
@@ -271,15 +259,6 @@ impl Editor {
             self.now.sheet.ground = Arc::new(new);
         }
         Ok("Erased".into())
-    }
-}
-
-/// The places that nobody may see any more because of this mark.
-fn hides(mark: &Mark) -> Vec<Area> {
-    match &mark.kind {
-        Kind::Hide(areas) => areas.clone(),
-        Kind::Simplify { words, pictures } => [&words[..], pictures].concat(),
-        _ => Vec::new(),
     }
 }
 

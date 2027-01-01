@@ -227,11 +227,12 @@ fn files() {
     let page = page(LAPTOP);
     println!("files, {} x {}", LAPTOP.0, LAPTOP.1);
     time("png", || file::png(&page, 2.0));
-    time("jpeg", || file::jpeg(&page, 90));
+    time("quick png", || file::quick_png(&page, 2.0));
+    time("jpeg", || file::jpeg(&page, 90, 2.0));
     time("pdf", || file::pdf(&page, 2.0));
     let (png, jpeg) = (
         file::png(&page, 2.0).unwrap(),
-        file::jpeg(&page, 90).unwrap(),
+        file::jpeg(&page, 90, 2.0).unwrap(),
     );
     println!(
         "{} and {} thousand bytes",

@@ -135,7 +135,9 @@ fn run(
     let folder = system::settings_folder();
     let computer = this_computer(&folder);
     let models = models();
-    let tools = tools::RealTools::new(folder.clone()).with_speech(models.clone());
+    let tools = tools::RealTools::new(folder.clone())
+        .with_pictures(&system::large_folder())
+        .with_speech(models.clone());
     let pictures = tools.pictures();
     let engine = engine::LocalEngine::new(computer.clone(), tools);
     let updater = update::Releases::new(&folder, before);
@@ -144,7 +146,7 @@ fn run(
     // Beside the openctrl that the person uses, a test must not start another one.
     if !options.events {
         let (listens, works) = (ears.is_wanted(), engine.works());
-        fault::starts_anew(fault::RAN, move || {
+        fault::starts_anew(fault::RAN, pictures::give_back_in_time, move || {
             fault::start_the_next(listens.load(std::sync::atomic::Ordering::Relaxed), works());
         });
     }

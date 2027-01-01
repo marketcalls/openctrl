@@ -1,16 +1,14 @@
 //! What can be done with pictures without opening them, and how it is taken back.
 
 use super::Looking;
-use crate::studio::{Card, Finished, Left, Part, Pictures, SaveAs, Studio, Told};
+use crate::studio::{Card, Finished, Part, Pictures, SaveAs, Studio, Told};
 use gpui::Context;
 use openctrl_core::album::Id;
 use openctrl_core::editor::Use;
-use openctrl_picture::Letters;
 
 const UNDO: &str = "Undo";
 const NO_WORDS: &str = "There are no words in this picture";
 const HERE: &str = "Here it is";
-const SAY_AGAIN: &str = "Say it once more.";
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Act {
@@ -108,7 +106,14 @@ impl Studio {
         match act.clone() {
             Act::Open => self.opens_kept(first, cx),
             Act::Insert => self.inserts(act, first, cx),
-            Act::CopyWords => self.copies_words(act, first, cx),
+            Act::CopyWords => self.library_tells(
+                act,
+                move |pictures| match pictures.words(&first)?.as_str() {
+                    "" => Ok(NO_WORDS.into()),
+                    words => pictures.copy_words(words),
+                },
+                cx,
+            ),
             Act::Copy => self.library_tells(
                 act,
                 move |pictures| pictures.copy(&pictures.finished(&first)?),
@@ -241,29 +246,6 @@ impl Studio {
             });
         })
         .detach();
-    }
-
-    /// Those that can still be read, as for an AI: what a mark hides is not among them.
-    fn copies_words(&mut self, act: Act, id: Id, cx: &mut Context<Self>) {
-        let letters = self.letters(cx);
-        cx.spawn(async move |this, cx| {
-            let letters = letters.await;
-            let _ = this.update(cx, |this, cx| match letters {
-                Some(letters) => {
-                    this.library_tells(act, move |pictures| words_of(pictures, &id, &letters), cx);
-                }
-                None => this.regrets(act.failed(), SAY_AGAIN.into(), cx),
-            });
-        })
-        .detach();
-    }
-}
-
-fn words_of(pictures: &dyn Pictures, id: &Id, letters: &Letters) -> Told {
-    let words = Left::of(pictures.open(id)?, letters).words;
-    match words.is_empty() {
-        true => Ok(NO_WORDS.into()),
-        false => pictures.copy_words(&words),
     }
 }
 

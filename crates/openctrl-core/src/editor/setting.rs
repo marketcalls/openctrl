@@ -1,6 +1,7 @@
 //! How a mark looks, and what can be changed about it.
 
 use super::Color;
+use serde::{Deserialize, Serialize};
 
 /// How much of something. "Wider" and "a little wider" are steps, "width 8" says it exactly.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -85,7 +86,8 @@ pub enum ShadowSetting {
 }
 
 /// Where a shadow falls. Nine, because it can also lie evenly around.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Direction {
     TopLeft,
     Top,
@@ -99,7 +101,8 @@ pub enum Direction {
     BottomRight,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Dashes {
     #[default]
     Full,
@@ -108,7 +111,8 @@ pub enum Dashes {
 }
 
 /// The end of a line or of an arrow.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Tip {
     /// Round, as the line is.
     #[default]
@@ -118,7 +122,8 @@ pub enum Tip {
     Dot,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Form {
     #[default]
     Box,
@@ -132,7 +137,8 @@ pub enum Form {
     Drop,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum BubbleForm {
     #[default]
     Rounded,
@@ -170,7 +176,8 @@ impl BubbleForm {
 }
 
 /// Those that openctrl draws itself, and those of the person by the name of their file.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Symbol {
     #[default]
     Check,
@@ -200,7 +207,8 @@ pub enum Symbol {
     Own(String),
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Align {
     #[default]
     Left,
@@ -208,7 +216,8 @@ pub enum Align {
     Right,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Count {
     #[default]
     Numbers,
@@ -216,7 +225,8 @@ pub enum Count {
     Letters,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Cover {
     /// The only one that nobody can undo from the saved picture.
     #[default]
@@ -226,7 +236,8 @@ pub enum Cover {
 }
 
 /// What stays where something was taken out of the picture.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Behind {
     /// Nothing, so one sees through.
     Empty,

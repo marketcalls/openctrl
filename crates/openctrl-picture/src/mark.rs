@@ -1,17 +1,21 @@
 //! One thing that was put on a picture. It stays what it is, so an arrow can become blue or point elsewhere at any time.
+//!
+//! All of it is also written into a file by the names that it has here, see `sheet/text.rs`.
 
 use openctrl_core::editor::{
     Align, Area, Behind, BubbleForm, Color, Count, Cover, Dashes, Direction, Form, Point, Symbol,
     Tip, Tool,
 };
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tiny_skia::Pixmap;
 
 /// Stays the same as long as the picture is open. What the person sees is the number in the list, which changes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct MarkId(pub u32);
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Mark {
     pub id: MarkId,
     pub kind: Kind,
@@ -25,7 +29,8 @@ pub struct Mark {
 }
 
 /// What it is and where. All places are in pixels of the picture, and nothing is rounded before it is drawn.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Kind {
     Arrow {
         from: Point,
@@ -69,9 +74,16 @@ pub enum Kind {
     },
     /// A part of a picture that can be moved.
     Piece {
+        /// `sheet/text.rs` writes them beside the text and brings them back.
+        #[serde(skip, default = "no_pixels")]
         pixels: Arc<Pixmap>,
         area: Area,
     },
+}
+
+/// One that nobody sees, until the real ones are there.
+fn no_pixels() -> Arc<Pixmap> {
+    Arc::new(Pixmap::new(1, 1).expect("one pixel is a picture"))
 }
 
 impl Kind {
@@ -97,7 +109,8 @@ impl Kind {
 
 /// How a mark looks. All tools share it, and each uses what the design gives it. Sizes are in points, so a line of 4 is as thick in
 /// a picture of a fine display as in one of a coarse display.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Style {
     /// Of a line, of letters (also of those in a bubble), of a symbol and of the circle of a step. Of the bars, if they do not take
     /// it from the picture.
@@ -152,7 +165,8 @@ pub struct Style {
     pub pictures_too: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Shadow {
     pub direction: Direction,
     pub color: Color,

@@ -1,6 +1,6 @@
 //! One page with the picture on it. The pixels are packed in the same way as in a PNG, so they are taken from there as they are.
 
-use super::{on_white, png_of, sound_scale};
+use super::{SMALL, on_white, png_of, sound_scale};
 use png::ColorType;
 use tiny_skia::Pixmap;
 
@@ -9,7 +9,13 @@ const LONGEST_PAGE: f64 = 14_400.0;
 
 /// One page as big as the picture, on white.
 pub fn pdf(picture: &Pixmap, scale: f32) -> Option<Vec<u8>> {
-    let packed = pixels_of(&png_of(picture, ColorType::Rgb, &on_white(picture), scale)?)?;
+    let packed = pixels_of(&png_of(
+        picture,
+        ColorType::Rgb,
+        &on_white(picture),
+        scale,
+        SMALL,
+    )?)?;
     let (width, height) = (picture.width(), picture.height());
     let scale = f64::from(sound_scale(scale));
     let (wide, high) = (f64::from(width) / scale, f64::from(height) / scale);

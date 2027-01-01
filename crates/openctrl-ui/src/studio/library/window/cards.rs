@@ -170,9 +170,9 @@ impl LibraryWindow {
         let detail = self.detail(place, card);
         let length = words::length(card);
         let problem = self.problem_of(card);
-        let picture = match self.small.of(&card.id) {
+        let picture = match self.small.of(card) {
             Has::Picture(picture) => Some(picture),
-            Has::NotYet | Has::None => None,
+            Has::NotYet | Has::Gone | Has::None => None,
         };
         let thumb = Thumb {
             width: rows::WIDTH,
@@ -257,9 +257,9 @@ impl LibraryWindow {
 
     /// Why it cannot be seen.
     pub(super) fn problem_of(&self, card: &Card) -> Option<&'static str> {
-        match self.small.of(&card.id) {
+        match self.small.of(card) {
             Has::Picture(_) | Has::NotYet => None,
-            Has::None if card.is_saved && !card.has_marks => Some(FILE_IS_GONE),
+            Has::Gone => Some(FILE_IS_GONE),
             Has::None => Some(NOT_SHOWN),
         }
     }

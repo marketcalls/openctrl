@@ -198,10 +198,21 @@ fn title_for(wish: &str) -> String {
     }
 }
 
-/// Into the trash of the system, never away for good. An error says why the file is still where it was.
+/// Into the trash of the system, never away for good. An error says why the file is still where it was. A copy of it stays in the
+/// folder `beside`, because a system can keep openctrl out of its trash. Only the person may look into that folder.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-pub fn to_trash(file: &Path) -> Result<Trashed, Trouble> {
-    Trashed::put(file, system::to_trash)
+pub fn to_trash(file: &Path, beside: &Path) -> Result<Trashed, Trouble> {
+    Trashed::put(file, beside, system::to_trash)
+}
+
+/// Opens the folder of this file where the system shows files, with the file chosen in it.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub fn show_in_folder(file: &Path) -> Result<(), Trouble> {
+    let is_there = file.is_file() && system::show_in_folder(file);
+    is_there.then_some(()).ok_or_else(|| {
+        let why = "I could not show this file. Maybe somebody moved or deleted it.";
+        Trouble::Failed(why.into())
+    })
 }
 
 /// For the person. The whole path has their name in it, and nobody says it aloud.

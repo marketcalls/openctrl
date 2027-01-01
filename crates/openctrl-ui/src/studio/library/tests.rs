@@ -569,7 +569,7 @@ fn the_menu_has_the_rest(cx: &mut TestAppContext) {
     library.click("Copy its words");
     assert_eq!(
         library.did(),
-        ["letters", "open 20270101-104207-2", "copy words Save"]
+        ["words 20270101-104207-2", "copy words Save"]
     );
     menu(&mut library);
     library.click("Add a word");
@@ -676,14 +676,12 @@ fn what_is_gone_says_so_and_can_be_taken_out(cx: &mut TestAppContext) {
     cards[1].has_marks = false;
     let desk_cards = cards.clone();
     let mut library = Library::with(cards, cx);
-    let gone = desk_cards[1].id.clone();
-    library
-        .desk
-        .pictures
-        .without_small
-        .lock()
-        .unwrap()
-        .push(gone);
+    let pictures = library.desk.pictures.clone();
+    // The first one can still be opened with its marks, so there is nothing to say about it.
+    let gone = desk_cards[..2].iter().map(|card| card.id.clone());
+    pictures.gone.lock().unwrap().extend(gone);
+    let damaged = desk_cards[4].id.clone();
+    pictures.without_small.lock().unwrap().push(damaged);
     library.cx.deactivate_window();
     library
         .window
@@ -692,7 +690,10 @@ fn what_is_gone_says_so_and_can_be_taken_out(cx: &mut TestAppContext) {
     library.cx.run_until_parked();
     assert_eq!(
         library.look(LibraryWindow::problems),
-        ["Way to the lake: Its file is gone"]
+        [
+            "Way to the lake: Its file is gone",
+            "Floor plan: It can’t be shown"
+        ]
     );
     library.hears("delete number 2");
     assert_eq!(library.numbered().len(), 6);
@@ -822,7 +823,7 @@ fn a_screen_reader_says_what_there_is(cx: &mut TestAppContext) {
     let gone = cards[3].id.clone();
     let desk = Desk::new(cx);
     *desk.pictures.cards.lock().unwrap() = cards;
-    desk.pictures.without_small.lock().unwrap().push(gone);
+    desk.pictures.gone.lock().unwrap().push(gone);
     asks(&desk, "show my pictures with the invoice", cx);
     let mut library = Library::in_front(desk, cx);
     library.cx.simulate_accessibility_activation();

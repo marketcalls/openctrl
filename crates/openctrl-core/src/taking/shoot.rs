@@ -352,10 +352,8 @@ impl Taker<'_, '_> {
 
     /// Without words the picture is still a good one.
     pub fn recognize(&mut self, taken: &mut Taken) {
-        if self.hands.signal.check() != Err(Trouble::Stopped)
-            && let Ok(lines) = seen::words_in(taken, self.hands.desktop)
-        {
-            taken.seen.extend(seen::from_words(lines));
+        if self.hands.signal.check() != Err(Trouble::Stopped) {
+            let _ = seen::recognize(taken, &mut |it| self.hands.desktop.words(it));
         }
     }
 }

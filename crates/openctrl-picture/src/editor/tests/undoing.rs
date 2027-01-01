@@ -103,6 +103,22 @@ fn the_original_always_comes_back() {
     assert_eq!(count(&editor), 1);
 }
 
+/// It was cropped yesterday, and today the window opened with that.
+#[test]
+fn the_original_is_what_was_taken_and_not_what_was_opened() {
+    let mut editor = page(1.0);
+    let taken = editor.sheet().clone();
+    let crop = Crop::To(At::Area(area(0.0, 0.0, 400.0, 400.0)));
+    does(&mut editor, Order::Crop(crop));
+    let mut editor = Editor::new(editor.sheet().clone(), letters());
+    refuses(&mut editor, Order::Original);
+    editor.know_original(taken.clone());
+    does(&mut editor, Order::Original);
+    assert!(editor.now.looks_like(&taken));
+    does(&mut editor, Order::Undo(1));
+    assert_eq!(editor.sheet().ground.width(), 400);
+}
+
 #[test]
 fn it_is_known_whether_there_is_something_to_save() {
     let mut editor = page(1.0);

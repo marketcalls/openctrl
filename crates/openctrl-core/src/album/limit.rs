@@ -25,18 +25,35 @@ pub struct Tidied {
 }
 
 impl Album {
-    /// Once a day is enough, and never while somebody edits. `now` is what the clock of the person shows.
-    pub fn tidy(&mut self, now: Time) -> Tidied {
-        self.tidy_to(now, MOST_BYTES, MOST_ENTRIES)
+    /// Once a day is enough. `now` is what the clock of the person shows. Whatever becomes of the others, those that are `open` stay as
+    /// they are.
+    pub fn tidy(&mut self, now: Time, open: &[Id]) -> Tidied {
+        self.tidy_to(now, open, MOST_BYTES, MOST_ENTRIES)
     }
 
-    pub(super) fn tidy_to(&mut self, now: Time, most_bytes: u64, most_entries: usize) -> Tidied {
+    pub(super) fn tidy_to(
+        &mut self,
+        now: Time,
+        open: &[Id],
+        most_bytes: u64,
+        most_entries: usize,
+    ) -> Tidied {
         self.disk.sweep(SystemTime::now());
         let mut tidied = Tidied::default();
+        let stays = |id: &Id| open.contains(id);
         for id in self.too_many(most_entries) {
-            tidied.entries += usize::from(self.remove(&id).is_ok());
+            if stays(&id) {
+                continue;
+            }
+            if let Ok(removed) = self.remove(&id) {
+                self.forget(removed);
+                tidied.entries += 1;
+            }
         }
         for id in self.too_old(now, most_bytes) {
+            if stays(&id) {
+                continue;
+            }
             let is_gone = self.disk.drop_original(&id).is_ok();
             if is_gone && self.change(&id, |entry| entry.original = None).is_ok() {
                 tidied.originals += 1;

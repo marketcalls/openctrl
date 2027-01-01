@@ -573,6 +573,12 @@ impl Editor {
         }
     }
 
+    /// The picture as it was taken, if it was opened again with what somebody had done to it before. "Back to the original" means
+    /// this one then, and not how it was when the window opened.
+    pub fn know_original(&mut self, original: Sheet) {
+        self.history.original = original;
+    }
+
     /// A picture of the person that a watermark can show by its name.
     pub fn know_picture(&mut self, name: &str, picture: Arc<Pixmap>) {
         self.pictures.retain(|(known, _)| known != name);

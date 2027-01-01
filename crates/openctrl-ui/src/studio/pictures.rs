@@ -6,12 +6,11 @@
 //! the UI thread: [`Studio::ask`](super::Studio::ask) runs it in the background and also catches a fault in it. Two can be called
 //! at the same time. An error is a whole sentence for the person: what is wrong, and then what they can do.
 
-use crate::photo::{self, OwnPicture};
 use openctrl_core::album::{Id, Kind, Search, Time};
 use openctrl_core::editor::Format;
 use openctrl_core::screen::Signal;
 use openctrl_core::taking::{Shown, Taken};
-use openctrl_picture::{About, Editor, Letters, Pixmap, Sheet};
+use openctrl_picture::{About, Letters, Painter, Pixmap, Sheet};
 use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
@@ -43,31 +42,28 @@ impl fmt::Debug for Finished {
 pub struct Left {
     pub sheet: Sheet,
     pub finished: Finished,
-    /// Those that can still be read, to find it again. Never what a mark hides.
-    pub words: String,
 }
 
 impl Left {
-    /// Draws it, so this is for the background.
-    pub fn of(sheet: Sheet, letters: &Letters) -> Left {
-        Left::with(sheet, letters, &[])
-    }
-
-    /// The same for a picture that may have symbols of the person on it.
-    pub fn with(sheet: Sheet, letters: &Letters, own: &[OwnPicture]) -> Left {
-        let editor = Editor::new(sheet, letters.clone());
-        let words = photo::in_words(&editor.readable());
-        let sheet = editor.sheet().clone();
+    /// Draws it, so this is for the background. `own` brings a picture of the person by its name, such as [`Pictures::own_picture`].
+    /// A sheet only has the names of those that are symbols on it.
+    pub fn drawn(
+        sheet: Sheet,
+        letters: &Letters,
+        own: impl Fn(&str) -> Option<Arc<Pixmap>>,
+    ) -> Left {
+        let mut painter = Painter::new(letters.clone());
+        for name in sheet.own_symbols() {
+            if let Some(picture) = own(name) {
+                painter.keep_symbol(name, picture);
+            }
+        }
         let finished = Finished {
-            picture: Arc::new(photo::painter(letters.clone(), own).draw(&sheet, 1.0)),
+            picture: Arc::new(painter.draw(&sheet, 1.0)),
             scale: sheet.scale,
             about: sheet.about.clone(),
         };
-        Left {
-            sheet,
-            finished,
-            words,
-        }
+        Left { sheet, finished }
     }
 }
 
@@ -121,6 +117,14 @@ pub trait Pictures: Send + Sync {
     /// To go on with it, with all its marks.
     fn open(&self, id: &Id) -> Result<Sheet, String>;
 
+    /// As it was taken, without any mark, for [`Editor::know_original`](openctrl_picture::Editor::know_original). Call it after
+    /// [`Pictures::open`]: if nobody cropped the picture, both share their pixels.
+    fn original(&self, id: &Id) -> Result<Sheet, String>;
+
+    /// From now on, nothing is left of what is hidden in these pictures, and their marks stay for good. Only for those that were
+    /// saved, because of the others it is the only picture that there is.
+    fn forget_original(&self, ids: &[Id]) -> Told;
+
     /// A file of the person that is not in the library. It can be anything, also something that is no picture or a huge one.
     fn open_file(&self, file: &Path) -> Result<Sheet, String>;
 
@@ -165,6 +169,12 @@ pub trait Pictures: Send + Sync {
 
     /// As it was left, 400 pixels wide or 224 high at most. Nothing if there is none.
     fn small(&self, id: &Id) -> Option<Arc<Pixmap>>;
+
+    /// Whether it was saved and its file is not there any more. Looks at the disk, so ask only for those that are shown.
+    fn is_gone(&self, id: &Id) -> bool;
+
+    /// Those that can be read in it, as it was left. Never what a mark hides.
+    fn words(&self, id: &Id) -> Result<String, String>;
 
     /// To copy, print or insert it without opening it.
     fn finished(&self, id: &Id) -> Result<Finished, String>;

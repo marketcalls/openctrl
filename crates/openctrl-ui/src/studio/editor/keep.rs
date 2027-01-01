@@ -9,7 +9,6 @@
 //! the file itself stays as it is.
 
 use super::Studio;
-use super::known::Own;
 use crate::photo::is_the_same;
 use crate::studio::{A_FAULT, Left, Pictures, SaveAs};
 use futures::FutureExt;
@@ -162,19 +161,12 @@ impl Studio {
             return Task::ready(Ok(None));
         }
         let fonts = self.letters(cx);
-        let is_ready = self
-            .editor
-            .ready
-            .as_ref()
-            .is_some_and(|ready| ready.peek().is_some());
-        let own = is_ready.then(|| self.editor.known.borrow().own.pictures.clone());
         let (pictures, place, now) = (self.pictures.clone(), desk.place.clone(), sheet.clone());
         let left = self.in_turn(
             async move {
                 let id = put_into_library(&place, &*pictures)?;
                 let letters = fonts.await.unwrap_or_else(Letters::none);
-                let own = own.unwrap_or_else(|| Own::read(&*pictures).pictures);
-                let left = Left::with(now, &letters, &own);
+                let left = Left::drawn(now, &letters, |name| pictures.own_picture(name));
                 match id {
                     Some(id) => pictures.leave(&id, &left).map(|()| None),
                     None => pictures

@@ -1,10 +1,10 @@
 //! What a Mac has for finished pictures.
 
-use objc2_app_kit::NSBitmapImageRep;
-use objc2_foundation::NSData;
+use objc2_app_kit::{NSBitmapImageRep, NSWorkspace};
+use objc2_foundation::{NSArray, NSData, NSURL};
 use openctrl_core::folder::Folder;
 use openctrl_core::screen::{Signal, Trouble};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 pub use super::clipboard::{Lent, copy_picture, copy_words, lend_instead, lend_picture};
 pub use super::dials::now;
@@ -16,6 +16,15 @@ pub fn screenshots() -> Option<PathBuf> {
 
 pub fn folder(folder: Folder) -> Option<PathBuf> {
     std::env::home_dir().map(|home| super::folders::place(&home, folder))
+}
+
+pub fn show_in_folder(file: &Path) -> bool {
+    let Some(url) = NSURL::from_file_path(file) else {
+        return false;
+    };
+    NSWorkspace::sharedWorkspace()
+        .activateFileViewerSelectingURLs(&NSArray::from_retained_slice(&[url]));
+    true
 }
 
 pub fn print(png: &[u8], title: &str, signal: &Signal) -> Result<(), Trouble> {

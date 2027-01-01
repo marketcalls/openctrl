@@ -1,6 +1,7 @@
 //! Thousands of orders and drags in any order, as no person would ever give them. The numbers are the same in every run.
 
 use super::*;
+use crate::testing::comes_back;
 use openctrl_core::editor::{
     Across, Amount, Behind, BubbleForm, Cover, Crop, Effect, EffectSetting, Form, Layer, LineUp,
     OwnStyle, Ratio, Shift, Symbol, Turn,
@@ -321,6 +322,7 @@ fn nothing_breaks_and_everything_can_be_taken_back() {
             sound(&editor, dice.keeps_size);
         }
         editor.give_up_question();
+        comes_back(editor.sheet());
         let last = editor.now.clone();
         let changed = !last.looks_like(&first);
         if matches!(editor.carry_out(&Order::Undo(usize::MAX)), Done::Changed(_)) {

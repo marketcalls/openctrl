@@ -1,5 +1,8 @@
 //! What a person can ask the editor of pictures for. A click, a sentence and an AI all end up as the same orders, so nothing works
 //! only with the mouse or only by voice. What an order does to the picture is up to `openctrl-picture`.
+//!
+//! What can be seen of a mark is also written into files, by the names that it has here. So whoever gives one of these another name
+//! also raises the version in `openctrl-picture`, in `sheet/text.rs`, and a test there reminds them.
 
 mod effect;
 mod order;
@@ -21,8 +24,10 @@ pub use setting::{
 };
 pub use tool::Tool;
 
+use serde::{Deserialize, Serialize};
+
 /// A color as the file holds it: red, green, blue.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Color(pub u8, pub u8, pub u8);
 
 impl Color {
@@ -46,14 +51,16 @@ impl Color {
 }
 
 /// In pixels of the picture, from its top left corner. Never in points of the screen, which have a type of their own.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Point {
     pub x: f32,
     pub y: f32,
 }
 
 /// A part of the picture, in its pixels.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Area {
     pub x: f32,
     pub y: f32,

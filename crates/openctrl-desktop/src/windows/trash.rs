@@ -243,10 +243,13 @@ mod tests {
         let name = format!("openctrl-test-{}.txt", std::process::id());
         let file = std::env::temp_dir().join(name);
         std::fs::write(&file, "nothing").unwrap();
-        let trashed = crate::keep::to_trash(&file).unwrap();
+        let beside = file.with_extension("beside");
+        std::fs::create_dir(&beside).unwrap();
+        let trashed = crate::keep::to_trash(&file, &beside).unwrap();
         assert!(!file.exists());
         assert_eq!(trashed.back().unwrap().file, file);
         assert_eq!(std::fs::read(&file).unwrap(), b"nothing");
         std::fs::remove_file(&file).unwrap();
+        std::fs::remove_dir_all(&beside).unwrap();
     }
 }

@@ -4322,6 +4322,7 @@ dependencies = [
  "openctrl-ui",
  "openctrl-update",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
@@ -4439,6 +4440,8 @@ dependencies = [
  "image",
  "openctrl-core",
  "png",
+ "serde",
+ "serde_json",
  "tiny-skia",
 ]
 
