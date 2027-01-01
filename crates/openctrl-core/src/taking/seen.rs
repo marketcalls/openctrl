@@ -94,12 +94,20 @@ pub(super) fn secrets_in(look: &Look, shot: &Shot) -> Vec<Place> {
     secret.filter_map(|it| shot.shows(it.place)).collect()
 }
 
+/// Finds the words in a picture that comes from a file, and puts them into it. An error if nobody can read pictures here, and then
+/// it is still a good picture. `reads` is what the system recognizes in a part of it.
+pub fn recognize(taken: &mut Taken, reads: Reads) -> Result<(), Trouble> {
+    let lines = words_in(taken, reads)?;
+    taken.seen.extend(from_words(lines));
+    Ok(())
+}
+
+/// The words in a picture, line by line.
+pub type Reads<'a> = &'a mut dyn FnMut(&Picture) -> Result<Vec<Vec<Word>>, Trouble>;
+
 /// The words in the picture, line by line, without those in a field for something secret. An error if nobody can read pictures
 /// here.
-pub(super) fn words_in(
-    taken: &Taken,
-    desktop: &mut dyn Desktop,
-) -> Result<Vec<Vec<Word>>, Trouble> {
+fn words_in(taken: &Taken, reads: Reads) -> Result<Vec<Vec<Word>>, Trouble> {
     let shared_rows = ((SHARED * taken.scale) as u32).clamp(1, BAND / 4);
     let mut lines: Vec<Vec<Word>> = Vec::new();
     let mut top = 0;
@@ -107,11 +115,11 @@ pub(super) fn words_in(
         let bottom = (top + BAND).min(taken.height);
         let band = band(taken, top, bottom)
             .ok_or_else(|| Trouble::Failed("This picture cannot be read.".into()))?;
-        let found = desktop.words(&band)?;
+        let found = reads(&band)?;
         let is_known = |line: &Vec<Word>| lines.iter().rev().take(80).any(|it| is_same(it, line));
         let new: Vec<_> = found.into_iter().filter(|it| !is_known(it)).collect();
         // A line at the edge of the band can be cut. The next band has all of it.
-        let edge = taken.place.y + (bottom - shared_rows / 2) as f32 / taken.scale;
+        let edge = taken.place.y + bottom.saturating_sub(shared_rows / 2) as f32 / taken.scale;
         let is_last = bottom == taken.height;
         lines.extend(new.into_iter().filter(|it| is_last || end_of(it) < edge));
         if is_last {
@@ -170,7 +178,7 @@ fn band(taken: &Taken, top: u32, bottom: u32) -> Option<Picture> {
 }
 
 /// As things in the picture, each word by itself.
-pub(super) fn from_words(lines: Vec<Vec<Word>>) -> Vec<Seen> {
+fn from_words(lines: Vec<Vec<Word>>) -> Vec<Seen> {
     let words = lines.into_iter().flat_map(|line| {
         line.into_iter().enumerate().map(|(index, word)| Seen {
             name: word.text,
@@ -184,7 +192,7 @@ pub(super) fn from_words(lines: Vec<Vec<Word>>) -> Vec<Seen> {
 
 /// All the text that can be seen in a picture, line by line, recognized on this computer. Nothing of a field for something secret.
 pub fn text_of(taken: &Taken, desktop: &mut dyn Desktop) -> Result<String, Trouble> {
-    let lines = words_in(taken, desktop)?;
+    let lines = words_in(taken, &mut |it| desktop.words(it))?;
     let text = |line: &Vec<Word>| {
         let words: Vec<_> = line.iter().map(|it| it.text.as_str()).collect();
         words.join(" ")
@@ -193,5 +201,70 @@ pub fn text_of(taken: &Taken, desktop: &mut dyn Desktop) -> Result<String, Troub
     match lines.is_empty() {
         true => Err(Trouble::Failed("I found no text there.".into())),
         false => Ok(lines.join("\n")),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn from_a_file(width: u32, height: u32) -> Taken {
+        let (scale, all) = (2.0, width as usize * height as usize * 4);
+        Taken {
+            width,
+            height,
+            rgba: vec![255; all],
+            scale,
+            place: Place {
+                x: 0.0,
+                y: 0.0,
+                width: width as f32 / scale,
+                height: height as f32 / scale,
+            },
+            seen: Vec::new(),
+            app: String::new(),
+            title: "Our cabin".into(),
+            time: [2027, 1, 1, 10, 42, 7],
+            incomplete: None,
+            secrets: Vec::new(),
+        }
+    }
+
+    #[test]
+    fn the_words_of_a_file_get_into_it() {
+        let mut taken = from_a_file(40, 20);
+        let word = |text: &str, x| Word {
+            text: text.into(),
+            place: Place {
+                x,
+                y: 2.0,
+                width: 5.0,
+                height: 4.0,
+            },
+        };
+        let line = vec![word("The", 1.0), word("lake", 8.0)];
+        let mut asked = 0;
+        let mut reads = |part: &Picture| {
+            asked += 1;
+            assert_eq!((part.place.width, part.place.height), (20.0, 10.0));
+            Ok(vec![line.clone()])
+        };
+        assert_eq!(recognize(&mut taken, &mut reads), Ok(()));
+        let words: Vec<_> = taken
+            .seen
+            .iter()
+            .map(|it| (&it.name[..], it.begins_line))
+            .collect();
+        assert_eq!(words, [("The", Some(true)), ("lake", Some(false))]);
+        assert_eq!(asked, 1);
+        assert_eq!(taken.area_of(&taken.seen[1]).x, 16.0);
+    }
+
+    #[test]
+    fn a_computer_that_cannot_read_leaves_the_picture_as_it_is() {
+        let mut taken = from_a_file(40, 5_000);
+        let why = Trouble::Failed("No languages here.".into());
+        let done = recognize(&mut taken, &mut |_| Err(why.clone()));
+        assert_eq!((done, taken.seen.len()), (Err(why), 0));
     }
 }

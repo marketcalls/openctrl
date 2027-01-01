@@ -52,10 +52,11 @@ pub(super) fn put_back(file: &Path, to: &Path) -> io::Result<PathBuf> {
     Place::reserve(folder, name, ending)?.take(file)
 }
 
-/// The same with what was in the file.
-pub(super) fn write_back(bytes: &[u8], to: &Path) -> io::Result<PathBuf> {
+/// The same with a copy of it, which can lie on another disk and stays where it is.
+pub(super) fn copy_back(copy: &Path, to: &Path) -> io::Result<PathBuf> {
     let (folder, name, ending) = parts(to).ok_or(ErrorKind::InvalidFilename)?;
-    put_new(folder, name, ending, bytes)
+    let beside = Beside::copy(folder, copy)?;
+    Place::reserve(folder, name, ending)?.take(&beside.0)
 }
 
 fn parts(file: &Path) -> Option<(&Path, &str, &str)> {
@@ -67,11 +68,20 @@ fn parts(file: &Path) -> Option<(&Path, &str, &str)> {
 struct Beside(PathBuf);
 
 impl Beside {
-    fn write(folder: &Path, bytes: &[u8]) -> io::Result<Beside> {
+    fn place(folder: &Path) -> PathBuf {
         static COUNT: AtomicU32 = AtomicU32::new(0);
         let number = COUNT.fetch_add(1, Ordering::Relaxed);
-        let name = format!(".openctrl-{}-{number}.part", std::process::id());
-        let path = folder.join(name);
+        folder.join(format!(".openctrl-{}-{number}.part", std::process::id()))
+    }
+
+    fn copy(folder: &Path, file: &Path) -> io::Result<Beside> {
+        let beside = Beside(Self::place(folder));
+        fs::copy(file, &beside.0)?;
+        Ok(beside)
+    }
+
+    fn write(folder: &Path, bytes: &[u8]) -> io::Result<Beside> {
+        let path = Self::place(folder);
         let mut file = File::create_new(&path)?;
         let beside = Beside(path);
         file.write_all(bytes)?;
@@ -292,7 +302,9 @@ mod tests {
         assert_eq!(fs::read(&place).unwrap(), b"one");
         assert!(put_back(&away, &place).is_err());
         let bare = folder.0.join("bare");
-        assert_eq!(write_back(b"three", &bare).unwrap(), bare);
+        assert_eq!(copy_back(&place, &bare).unwrap(), bare);
+        assert_eq!(fs::read(&bare).unwrap(), b"one");
+        assert!(copy_back(&folder.0.join("none"), &bare).is_err());
         assert_eq!(folder.names().len(), 3);
     }
 

@@ -33,7 +33,7 @@ mod selected;
 mod settings;
 pub(crate) mod system;
 pub(crate) mod taking;
-mod text;
+pub(crate) mod text;
 mod trash;
 mod wake;
 mod watch;

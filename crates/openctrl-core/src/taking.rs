@@ -18,7 +18,7 @@ use std::fmt;
 use std::time::Duration;
 
 pub use read::{LONGEST_WAIT, read, read_with_more};
-pub use seen::text_of;
+pub use seen::{Reads, recognize, text_of};
 pub use shoot::{last_area, take, with_room};
 pub use shot::{Part, Shot};
 

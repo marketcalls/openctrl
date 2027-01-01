@@ -4,7 +4,6 @@ use super::{Saved, name_of, save};
 use openctrl_core::screen::Trouble;
 use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::SystemTime;
 
 /// A file that is in the trash now. Keep this as long as the person can say "undo".
@@ -22,49 +21,46 @@ fn traits(about: &Metadata) -> Traits {
     (about.len(), about.modified().ok())
 }
 
-/// What was in the file, because a system can keep openctrl out of the trash. Then the file is written once more.
-#[derive(Debug)]
-struct Copy(Vec<u8>);
+/// In bytes. A larger one is a video, and copying it would take long.
+const MOST: u64 = 200_000_000;
 
-/// In bytes, of all copies together.
-static COPIED: AtomicU64 = AtomicU64::new(0);
-const MOST_OF_ONE: u64 = 30_000_000;
-const MOST_OF_ALL: u64 = 200_000_000;
+/// What was in the file, because a system can keep openctrl out of the trash. On a Mac it needs no room, as long as it lies on the
+/// same disk.
+#[derive(Debug)]
+struct Copy(PathBuf);
 
 impl Copy {
-    /// Nothing for what is too large, such as a video.
-    fn of(file: &Path, size: u64) -> Option<Copy> {
-        let has_room = |all: u64| (all + size <= MOST_OF_ALL).then_some(all + size);
-        let order = Ordering::Relaxed;
-        if size > MOST_OF_ONE || COPIED.try_update(order, order, has_room).is_err() {
+    /// Nothing for what is too large, or if the disk has no room for it. The file goes to the trash anyway.
+    fn of(file: &Path, size: u64, beside: &Path) -> Option<Copy> {
+        if size > MOST {
             return None;
         }
-        let bytes = fs::read(file).unwrap_or_default();
-        if bytes.len() as u64 == size {
-            return Some(Copy(bytes));
-        }
-        COPIED.fetch_sub(size, order);
-        None
+        let copy = Copy(beside.join("file"));
+        let is_whole = fs::copy(file, &copy.0).is_ok_and(|copied| copied == size);
+        is_whole.then_some(copy)
     }
 }
 
 impl Drop for Copy {
     fn drop(&mut self) {
-        COPIED.fetch_sub(self.0.len() as u64, Ordering::Relaxed);
+        // It is not there any more if it was used.
+        let _ = fs::remove_file(&self.0);
     }
 }
 
 impl Trashed {
-    /// `put` gives back where the file is then, if the system says so, or why it is still where it was.
-    pub(super) fn put(
+    /// Use [`super::to_trash`]. Here `put` is the system, so that a test does not fill the trash of whoever runs it. It gives back
+    /// where the file is then, if it knows that, or why it is still where it was.
+    pub fn put(
         file: &Path,
+        beside: &Path,
         put: impl FnOnce(&Path) -> Result<Option<PathBuf>, String>,
     ) -> Result<Trashed, Trouble> {
         let about = fs::symlink_metadata(file).ok();
         let about = about.filter(Metadata::is_file).ok_or_else(|| {
             Trouble::Failed("The file is not there any more. Somebody moved or deleted it.".into())
         })?;
-        let copy = Copy::of(file, about.len());
+        let copy = Copy::of(file, about.len(), beside);
         let now = put(file).map_err(Trouble::Failed)?;
         Ok(Trashed {
             from: file.into(),
@@ -80,7 +76,7 @@ impl Trashed {
 
     /// If not, tell the person right after deleting it, and not only when they want it back.
     pub fn can_come_back(&self) -> bool {
-        self.copy.is_some() || self.in_trash().is_some()
+        self.copy.as_ref().is_some_and(|it| it.0.is_file()) || self.in_trash().is_some()
     }
 
     fn in_trash(&self) -> Option<&Path> {
@@ -96,7 +92,7 @@ impl Trashed {
             (Some(Ok(file)), _) => file,
             (Some(Err(_)) | None, Some(copy)) => {
                 let folder = self.from.parent().map(name_of).unwrap_or_default();
-                let written = save::write_back(&copy.0, &self.from);
+                let written = save::copy_back(&copy.0, &self.from);
                 written.map_err(|why| Trouble::Failed(save::in_words(&why, &folder)))?
             }
             _ => return Err(Trouble::Failed(NOT_BACK.into())),
@@ -112,13 +108,6 @@ const NOT_BACK: &str = "I cannot bring it back myself.\nSay “open the trash”
 #[cfg(test)]
 mod tests {
     use super::*;
-    use std::sync::{Mutex, MutexGuard, PoisonError};
-
-    /// They all count the same bytes.
-    fn alone() -> MutexGuard<'static, ()> {
-        static ONE: Mutex<()> = Mutex::new(());
-        ONE.lock().unwrap_or_else(PoisonError::into_inner)
-    }
 
     /// A folder with a trash of its own, so that nothing gets into the real one.
     struct Folder(PathBuf);
@@ -128,7 +117,9 @@ mod tests {
             let name = format!("openctrl-test-{}-trash-{name}", std::process::id());
             let folder = std::env::temp_dir().join(name);
             let _ = fs::remove_dir_all(&folder);
-            fs::create_dir_all(folder.join("trash")).unwrap();
+            for inside in ["trash", "beside"] {
+                fs::create_dir_all(folder.join(inside)).unwrap();
+            }
             Folder(folder)
         }
 
@@ -142,12 +133,21 @@ mod tests {
             self.0.join("trash").join("Report.png")
         }
 
+        /// Where the copies lie.
+        fn beside(&self) -> PathBuf {
+            self.0.join("beside")
+        }
+
+        fn copies(&self) -> usize {
+            fs::read_dir(self.beside()).unwrap().count()
+        }
+
         fn put(&self, file: &Path) -> Trashed {
             let put = |file: &Path| {
                 fs::rename(file, self.in_trash()).unwrap();
                 Ok(Some(self.in_trash()))
             };
-            Trashed::put(file, put).unwrap()
+            Trashed::put(file, &self.beside(), put).unwrap()
         }
     }
 
@@ -159,7 +159,6 @@ mod tests {
 
     #[test]
     fn it_comes_back_to_where_it_was() {
-        let _alone = alone();
         let folder = Folder::new("back");
         let file = folder.file(b"picture");
         let trashed = folder.put(&file);
@@ -171,11 +170,30 @@ mod tests {
         );
         assert_eq!(fs::read(&file).unwrap(), b"picture");
         assert!(!folder.in_trash().exists());
+        drop(trashed);
+        assert_eq!(folder.copies(), 0);
+    }
+
+    /// A Mac says where it is, and lets nobody look.
+    #[test]
+    fn a_copy_helps_where_the_trash_is_closed() {
+        let folder = Folder::new("closed");
+        let file = folder.file(b"picture");
+        let gone = |file: &Path| {
+            fs::remove_file(file).unwrap();
+            Ok(Some(folder.0.join("trash").join("nobody knows")))
+        };
+        let trashed = Trashed::put(&file, &folder.beside(), gone).unwrap();
+        assert_eq!((trashed.can_come_back(), folder.copies()), (true, 1));
+        assert_eq!(trashed.back().unwrap().file, file);
+        assert_eq!(fs::read(&file).unwrap(), b"picture");
+        // Somebody cleaned up, or the disk was full when it was deleted.
+        let trashed = Trashed::put(&file, &folder.0.join("no folder"), gone).unwrap();
+        assert!(!trashed.can_come_back());
     }
 
     #[test]
     fn what_has_its_name_now_stays() {
-        let _alone = alone();
         let folder = Folder::new("taken");
         let trashed = folder.put(&folder.file(b"old"));
         let file = folder.file(b"new");
@@ -188,7 +206,6 @@ mod tests {
     /// The trash was emptied, and another file with the same name is in it now.
     #[test]
     fn another_file_in_the_trash_is_not_taken_for_it() {
-        let _alone = alone();
         let folder = Folder::new("other");
         let trashed = folder.put(&folder.file(b"mine"));
         fs::write(folder.in_trash(), b"somebody else's").unwrap();
@@ -199,36 +216,36 @@ mod tests {
 
     #[test]
     fn whoever_cannot_get_it_back_hears_that() {
-        let _alone = alone();
         let folder = Folder::new("large");
         let file = folder.file(b"");
         let large = fs::File::options().write(true).open(&file).unwrap();
-        large.set_len(MOST_OF_ONE + 1).unwrap();
+        large.set_len(MOST + 1).unwrap();
         drop(large);
         let gone = |file: &Path| {
             fs::remove_file(file).unwrap();
             Ok(None)
         };
-        let trashed = Trashed::put(&file, gone).unwrap();
+        let trashed = Trashed::put(&file, &folder.beside(), gone).unwrap();
         assert!(!trashed.can_come_back());
         assert_eq!(trashed.back(), Err(Trouble::Failed(NOT_BACK.into())));
     }
 
     #[test]
     fn what_could_not_be_deleted_is_still_there() {
-        let _alone = alone();
         let folder = Folder::new("refused");
         let file = folder.file(b"picture");
-        let refused = Trashed::put(&file, |_| Err("No trash here.".into()));
+        let refused = Trashed::put(&file, &folder.beside(), |_| Err("No trash here.".into()));
         assert_eq!(
             refused.unwrap_err(),
             Trouble::Failed("No trash here.".into())
         );
         assert!(file.exists());
         for nothing in [folder.0.join("none.png"), folder.0.join("trash")] {
-            let put = Trashed::put(&nothing, |_| panic!("there is nothing to delete"));
+            let put = Trashed::put(&nothing, &folder.beside(), |_| {
+                panic!("there is nothing to delete")
+            });
             assert!(put.is_err());
         }
-        assert_eq!(COPIED.load(Ordering::Relaxed), 0, "no copy stays in memory");
+        assert_eq!(folder.copies(), 0, "no copy stays behind");
     }
 }
