@@ -1,4 +1,5 @@
 use super::*;
+use crate::draft::OnlyLooks;
 use crate::job::tests::{FakeTools, press};
 use openctrl_bench::said::{Outcome as Heard, Said, answer as answer_line};
 use openctrl_bench::tasks::TASKS;
@@ -182,6 +183,17 @@ impl Desktop for Slow {
         Err(Trouble::Gone)
     }
 
+    fn person_did(&mut self) -> PersonDid {
+        PersonDid {
+            holds: true,
+            ..PersonDid::default()
+        }
+    }
+
+    fn person_clicked_here(&mut self) -> Option<Instant> {
+        Some(Instant::now())
+    }
+
     fn settle(&mut self, _: Duration) -> Settled {
         Settled::Quiet
     }
@@ -220,6 +232,21 @@ fn a_look_at_the_front_window_stays_one() {
         tell: Arc::new(|_: &Event| ()),
     };
     assert_eq!(desktop.look_at_front(false), Ok(Look::default()));
+}
+
+/// Without that everything compiles, but no window is brought back, and nobody sees that the person has ordered it already.
+#[test]
+fn whoever_wraps_a_desktop_passes_on_what_the_hands_of_the_person_did() {
+    let acting = Acting {
+        desktop: Box::new(Slow),
+        tell: Arc::new(|_: &Event| ()),
+    };
+    let only_looks = OnlyLooks(Box::new(Slow));
+    let wrappers: [Box<dyn Desktop>; 2] = [Box::new(acting), Box::new(only_looks)];
+    for mut desktop in wrappers {
+        assert!(desktop.person_did().holds);
+        assert!(desktop.person_clicked_here().is_some());
+    }
 }
 
 #[test]

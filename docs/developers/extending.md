@@ -478,6 +478,9 @@ window into a list of `seen::tree::Node`, and use what is there.
 | `texts_in(window)` | for `watch` on a window behind | `This window cannot be read.` |
 | `person_left()` | to let the display go dark | It stays on |
 
+Whoever wraps a desktop, as the benchmark does, passes on every one of these. What is left out compiles all the same, and then
+nothing says that it is missing.
+
 What the four main ones have to guarantee:
 
 **`look`**
