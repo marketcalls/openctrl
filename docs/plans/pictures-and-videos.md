@@ -85,9 +85,12 @@ Each step has its own acceptance tests, which the owner sees first, and each is 
 6. **Recording** with my voice, the sound of the computer, the camera and the pointer.
 7. **Editing videos and their sound.**
 8. **Three faults in other apps,** found while this was explored. They can be repaired at any time:
+   - Done: "Open" found an app only by its exact name in the start menu, not if a year stands in the middle of it.
    - A slow window is read only in part. One with 88 controls showed 4 to 20 of them within the limit of one second.
-   - A button without a name stays without one, although a text inside it says what it is.
-   - "Open" finds an app only by its exact name in the start menu, not if a year stands in the middle of it.
+   - A button without a name stays without one, although a text inside it says what it is. openctrl does take the text inside a button
+     as its name, so in that window something else was wrong. Perhaps the text was not read in time either.
+
+   The last two were seen on the Windows computer. Their cause has to be measured there, before anything is changed.
 
 ## Built on a Mac, and right on Windows
 

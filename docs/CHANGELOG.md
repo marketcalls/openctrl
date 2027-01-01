@@ -6,6 +6,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 ## Not released yet
 
 - **A Codex that is too old says so.** openctrl now asks you to update it. Before, the card only said "failed to load configuration".
+- **"Open" finds an app without the year or the version in its name.** Before, a number in the middle of the name had to be said, too. If
+  two years of the same app are there, openctrl asks which one.
 - Next: the full [benchmark](benchmarks/README.md), and repairs of what it shows.
 
 ## 0.3.0 (2027-01-01)

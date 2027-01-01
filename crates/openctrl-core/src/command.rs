@@ -251,18 +251,29 @@ fn called(name: &str, apps: &[App]) -> Vec<App> {
         let is_it = |app: &&App| is(&app.name.to_lowercase());
         apps.iter().filter(is_it).cloned().collect()
     };
-    let has = |app: &str, is: fn(&str, &str) -> bool| {
-        let app: Vec<_> = app.split_whitespace().collect();
+    let has = |app: &[&str], is: fn(&str, &str) -> bool| {
         let mut parts = app.windows(words.len());
         parts.any(|part| words.iter().zip(part).all(|(a, b)| is(a, b)))
     };
     let mut found = all(&|app| is_nearly(name, app));
-    for is in [|a: &str, b: &str| a == b, is_nearly] {
-        if found.is_empty() {
-            found = all(&|app| has(app, is));
+    // Nobody says the year or the version in the middle of a name.
+    for is_left_out in [|_: &str| false, is_version] {
+        for is in [|a: &str, b: &str| a == b, is_nearly] {
+            if found.is_empty() {
+                found = all(&|app| {
+                    let app = app.split_whitespace().filter(|word| !is_left_out(word));
+                    has(&app.collect::<Vec<_>>(), is)
+                });
+            }
         }
     }
     found
+}
+
+/// "2027", "9.5", "v3" or "(x64)".
+fn is_version(word: &str) -> bool {
+    let number = word.trim_start_matches(['(', 'v', 'x']);
+    number.starts_with(|c: char| c.is_ascii_digit())
 }
 
 /// "Photo" for "Photos" and "voice memo" for "VoiceMemos". People leave out the last "s", and so does the model that hears them.
@@ -578,6 +589,36 @@ mod tests {
         let apps = apps();
         let found = suggest(text, &apps);
         found.iter().map(|(app, _)| app.name.clone()).collect()
+    }
+
+    /// Nobody says the year or the version, and it can stand in the middle.
+    #[test]
+    fn a_year_in_the_name_of_an_app_need_not_be_said() {
+        let named = |name: &str| App {
+            name: name.into(),
+            path: PathBuf::from(format!("/Apps/{name}.app")),
+        };
+        let apps = [
+            "Film Cutter 2027 Pro",
+            "Film Player",
+            "Sheet Maker 9.5 (x64)",
+        ]
+        .map(named);
+        let opened = |text: &str| match understand(text, &apps) {
+            Meaning::Open(app) => app.name,
+            meaning => format!("{meaning:?}"),
+        };
+        assert_eq!(opened("open film cutter pro"), "Film Cutter 2027 Pro");
+        assert_eq!(opened("open film cutter 2027 pro"), "Film Cutter 2027 Pro");
+        assert_eq!(opened("open film cutter"), "Film Cutter 2027 Pro");
+        assert_eq!(opened("open sheet maker"), "Sheet Maker 9.5 (x64)");
+        assert_eq!(opened("open film player pro"), "Unknown");
+        // Two years of the same app are two apps.
+        let both = ["Film Cutter 2026 Pro", "Film Cutter 2027 Pro"].map(named);
+        let several = understand("open film cutter pro", &both);
+        assert!(matches!(several, Meaning::Several(apps) if apps.len() == 2));
+        let one = understand("open film cutter 2026 pro", &both);
+        assert!(matches!(one, Meaning::Open(app) if app.name.contains("2026")));
     }
 
     #[test]
