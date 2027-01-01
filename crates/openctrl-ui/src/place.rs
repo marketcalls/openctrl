@@ -440,6 +440,8 @@ pub fn moved(displays: &[Display], corner: Point<Pixels>) -> Moved {
 }
 
 /// The display that shows the middle of the bar, or else the nearest one.
+///
+/// At the border to one with a much larger scale, both show it, each in its own size. Then it is the one that the bar begins on.
 fn display_of(displays: &[Display], corner: Point<Pixels>) -> Option<Display> {
     let away = |display: &Display| {
         let middle = Bounds::new(corner, in_units(SMALLEST, display.scale)).center();
@@ -448,7 +450,11 @@ fn display_of(displays: &[Display], corner: Point<Pixels>) -> Option<Display> {
             .min(&display.area.bottom_right());
         f32::from((middle.x - nearest.x).abs() + (middle.y - nearest.y).abs())
     };
-    let nearest = |a: &&Display, b: &&Display| away(a).total_cmp(&away(b));
+    let begins_elsewhere = |display: &Display| !display.area.contains(&corner);
+    let nearest = |a: &&Display, b: &&Display| {
+        let first = away(a).total_cmp(&away(b));
+        first.then(begins_elsewhere(a).cmp(&begins_elsewhere(b)))
+    };
     displays.iter().min_by(nearest).copied()
 }
 
@@ -630,6 +636,44 @@ mod tests {
                     let whole = (first, last) == (shown.origin, shown.bottom_right());
                     assert!(whole, "{scales:?} {step}: {shown:?}");
                 }
+            }
+        }
+    }
+
+    /// The system names its first display first, wherever it lies. At its border, the middle of the bar is on both displays: on
+    /// this one with its small scale, and on the large one with the large scale.
+    #[test]
+    fn a_bar_at_the_border_stays_on_its_display_if_the_next_one_is_much_larger() {
+        let card = size(px(433.0), px(300.0));
+        for scale in [2.0, 2.25, 2.5, 3.0] {
+            for [first, second] in [
+                [
+                    area(0.0, 0.0, 2000.0, 1200.0),
+                    area(-2000.0, 0.0, 2000.0, 1200.0),
+                ],
+                [
+                    area(0.0, 0.0, 2000.0, 1200.0),
+                    area(0.0, -1200.0, 2000.0, 1200.0),
+                ],
+            ] {
+                let displays = [Display { scale, ..first }, second];
+                let last = second.area.bottom_right();
+                for grip in [at(15.0, 20.0), at(216.0, 30.0), at(425.0, 290.0)] {
+                    for before in 1..300 {
+                        let before = px(before as f32);
+                        let pointer = point(last.x - before, last.y - before);
+                        let corner = under_pointer(&displays, pointer, grip);
+                        let shown = fit(&displays, corner, card);
+                        assert_eq!(shown.size, card, "{scale} {before:?}");
+                        assert!(
+                            shown.right() <= last.x && shown.bottom() <= last.y,
+                            "{shown:?}"
+                        );
+                    }
+                }
+                let there = second.area.center();
+                let (corner, _) = sent(&displays, there, &[Edge::Bottom, Edge::Right]);
+                assert_eq!(fit(&displays, corner, card).size, card, "{scale}, by voice");
             }
         }
     }

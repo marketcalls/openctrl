@@ -340,7 +340,7 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
   2. Pull it at its left and right edge, slowly and fast, while you type, while a task works, and with a long answer open. Hide it and
      open it again: it is where you left it.
   3. Take it to a second display with another scale and back: 100 percent on the right, and 150, 200, 225 and 250 percent on the left.
-     Then the same with one display above the other.
+     Then the same with one display above the other, and with the 100 percent on the left. Leave the bar at the border between them.
   4. Hold the card of a finished task at its right edge for ten seconds, and once over the task bar. It stays. Let go and take the
      mouse away: it leaves.
   5. Pull it with a finger and with a pen. Press the right button for a moment while you pull.
