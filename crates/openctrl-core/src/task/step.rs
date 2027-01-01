@@ -7,7 +7,6 @@ use super::back::Back;
 use super::drafts;
 use super::memory::{Filled, Key, Last, Whose, control, controls_of, found_again};
 use super::page::{self, Hidden};
-use super::read_on::LongText;
 use super::run::Run;
 use super::same::{is_same_title, say_the_same, still_say};
 use super::sums;
@@ -818,8 +817,7 @@ impl Run<'_, '_> {
         let (text, sign) = without_sign(text);
         self.remember_reading(text);
         let masked = page::masked(text, &mut self.memory.masker);
-        self.memory.long_text = LongText::new(&masked, sign.is_none());
-        let first = self.memory.long_text.as_mut().and_then(LongText::next);
+        let first = self.first_part(&masked, sign.is_none());
         let (text, rest) = first.unwrap_or_else(|| {
             let rest = match sign {
                 Some(GOES_ON) => NOT_ALL,
