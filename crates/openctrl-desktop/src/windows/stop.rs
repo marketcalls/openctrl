@@ -6,8 +6,10 @@
 
 use super::input::marker;
 use super::notice::{Event, Held, Seen, TEST_KEY, press};
+use super::person::reached;
 use super::system::count_in_pixels;
-use crate::press::{Press, Watching};
+use crate::person;
+use crate::press::Watching;
 use openctrl_core::escape::EscapeTwice;
 use openctrl_core::screen::Signal;
 use std::cell::RefCell;
@@ -76,6 +78,8 @@ struct Watcher {
     escape: Option<EscapeTwice>,
     /// The same.
     presses: Option<Watching>,
+    /// The same.
+    hands: Option<person::Watching>,
     held: Held,
 }
 
@@ -154,7 +158,8 @@ fn watch(seen: Sender<()>, started: &Sender<Option<u32>>, task: Option<Signal>) 
         seen,
         since: Instant::now(),
         escape: task.map(EscapeTwice::new),
-        presses: is_task.then(Watching::begin),
+        presses: is_task.then_some(Watching),
+        hands: is_task.then(person::Watching::begin),
         held: Held::default(),
     }));
     let mut message = MSG::default();
@@ -233,12 +238,12 @@ unsafe extern "system" fn on_mouse(code: i32, message: WPARAM, event: LPARAM) ->
     if code == HC_ACTION as i32 {
         // SAFETY: with this code Windows passes the place of an event that lives during this call.
         let mouse = unsafe { &*(event.0 as *const MSLLHOOKSTRUCT) };
+        let pixel = (mouse.pt.x, mouse.pt.y);
         let event = match message.0 as u32 {
-            WM_MOUSEMOVE | WM_MOUSEWHEEL | WM_MOUSEHWHEEL => Event::Moved,
-            WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN => {
-                Event::Button(Some((mouse.pt.x, mouse.pt.y)))
-            }
-            WM_LBUTTONUP | WM_RBUTTONUP | WM_MBUTTONUP | WM_XBUTTONUP => Event::Button(None),
+            WM_MOUSEMOVE => Event::Moved(pixel),
+            WM_MOUSEWHEEL | WM_MOUSEHWHEEL => Event::Turned,
+            WM_LBUTTONDOWN | WM_RBUTTONDOWN | WM_MBUTTONDOWN | WM_XBUTTONDOWN | WM_LBUTTONUP
+            | WM_RBUTTONUP | WM_MBUTTONUP | WM_XBUTTONUP => Event::Button(pixel),
             _ => Event::Other,
         };
         let made = mouse.flags & (LLMHF_INJECTED | LLMHF_LOWER_IL_INJECTED);
@@ -250,19 +255,23 @@ unsafe extern "system" fn on_mouse(code: i32, message: WPARAM, event: LPARAM) ->
 
 /// Only Escape does something to the task. Whoever uses the mouse goes on, and so does openctrl.
 ///
-/// `made` is whether Windows says that a program made it. No program can take that back.
+/// `made` is whether Windows says that a program made it. No program can take that back. For the question who has pressed something,
+/// that counts. What the hands of the person do can come from such a program as well, such as one that controls this computer from afar.
 fn tell(event: &Event, marked: usize, made: bool) {
     WATCHER.with_borrow_mut(|watcher| {
         let Some(watcher) = watcher else { return };
         let now = watcher.since.elapsed();
-        let seen = watcher.held.read(event, marked == marker(), now);
+        let ours = marked == marker();
+        let seen = watcher.held.read(event, ours, now);
         if let Some(presses) = &watcher.presses
             && let Some(press) = press(event, &seen, made)
         {
             presses.note(press);
-            if let (Press::Person, Event::Button(Some(place))) = (press, event) {
-                presses.clicks_at(*place);
-            }
+        }
+        if let Some(hands) = watcher.hands.as_ref().filter(|_| !ours)
+            && let Some(hand) = watcher.held.hand(event, reached)
+        {
+            hands.sees(hand);
         }
         match seen {
             Seen::Test => {
@@ -271,11 +280,6 @@ fn tell(event: &Event, marked: usize, made: bool) {
             Seen::Key { escape } => {
                 if let Some(twice) = &mut watcher.escape {
                     twice.key(escape, now);
-                }
-            }
-            Seen::Mouse => {
-                if let Some(presses) = &watcher.presses {
-                    presses.hand_moves();
                 }
             }
             Seen::Nothing => {}
@@ -406,17 +410,19 @@ pub mod tests {
             escape: Some(EscapeTwice::new(signal.clone())),
             // The notes are for all tests at once, so this one leaves them alone.
             presses: None,
+            hands: None,
             held: Held::default(),
         }));
         for _ in 0..600 {
-            tell(&Event::Moved, 0, false);
-            tell(&Event::Button(Some((3, 4))), 0, false);
+            tell(&Event::Moved((3, 4)), 0, false);
+            tell(&Event::Turned, 0, false);
+            tell(&Event::Button((3, 4)), 0, false);
             assert_eq!(signal.check(), Ok(()));
         }
         // Escape still counts after all of that.
         for _ in 0..2 {
             tell(&Event::Down(VK_ESCAPE.0.into()), 0, false);
-            tell(&Event::Moved, 0, false);
+            tell(&Event::Moved((5, 6)), 0, false);
             tell(&Event::Up(VK_ESCAPE.0.into()), 0, false);
         }
         assert_eq!(signal.check(), Err(Trouble::Stopped));

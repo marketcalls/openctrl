@@ -1,7 +1,6 @@
 //! Notices that the person presses Escape twice, which stops whatever openctrl does. The watchers of the systems feed it.
 //!
-//! The mouse is no sign to stop or to wait: it belongs to the person all the time, and openctrl goes on beside
-//! it.
+//! The mouse is no sign to stop or to wait: it belongs to the person all the time, and openctrl goes on beside it.
 
 use crate::screen::Signal;
 use std::time::Duration;

@@ -55,9 +55,11 @@ mod on_windows;
 #[cfg(target_os = "windows")]
 pub mod permissions;
 #[cfg(target_os = "windows")]
+pub(crate) mod person;
+#[cfg(target_os = "windows")]
 mod picture;
 #[cfg(target_os = "windows")]
-mod post;
+pub(crate) mod post;
 #[cfg(target_os = "windows")]
 pub mod programs;
 #[cfg(target_os = "windows")]
@@ -92,7 +94,7 @@ pub use desktop::Windows;
 mod desktop {
     use super::clipboard;
     use super::worker::{Silence, Worker};
-    use crate::press;
+    use crate::person;
     use crate::session::Session;
     use openctrl_core::action::Action;
     use openctrl_core::hands::PersonDid;
@@ -204,16 +206,16 @@ mod desktop {
         }
 
         fn person_did(&mut self) -> PersonDid {
-            press::person_did()
+            let did = person::did();
+            PersonDid {
+                holds: did.holds || super::post::holds_anything(),
+                ..did
+            }
         }
 
         fn person_clicked_here(&mut self) -> Option<Instant> {
-            let (at, pixel) = press::last_click()?;
-            let is_here = self.worker.ask(Some(LIMIT), None, move |desk| {
-                let front = desk.front_window().ok();
-                front.is_some() && front == super::system::at(pixel)
-            });
-            is_here.ok()?.then_some(at)
+            let front = self.in_front()?.window;
+            person::last_click_into(|window| window == front)
         }
 
         fn out_of_sight(&mut self, look: &Look, controls: &[ControlId]) -> Vec<ControlId> {

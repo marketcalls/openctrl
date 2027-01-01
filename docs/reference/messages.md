@@ -48,7 +48,8 @@ One line names the step that runs now. The name in it comes from the control on 
 | `Taking a screenshot`, `Taking a screenshot of {app}`, `Opening the screenshot` | Screenshots |
 | `Writing {file}`, `Changing {file}`, `Reading {file}`, `Saving {file}`, `Looking into {project}`, `Looking for your projects` | Files of a project |
 | `Waiting for {window}`, `Waiting for the page in front` | It needs a moment |
-| `Waiting until you are done there` | You went to another window. It brings its own back once your hands rest, after 5 seconds at most |
+| `Waiting until you are done there` | You went to another window. It brings its own back once your hands rest. If they do not for 10 seconds, the AI decides |
+| `Waiting until you let go of the key or the button` | You hold down something that its next key or click would get mixed up with |
 | `Waiting for “{words}”`, `Waiting until “{words}” is gone`, `Waiting for an answer`, `Waiting until it is finished` | A long wait. You can go on working |
 | `Listening to what plays`, `Listening to what plays, with {service}` | It hears the app in front, because you asked for it |
 
@@ -88,6 +89,7 @@ Texts below `I got stuck` that openctrl writes for any app. All others come from
 | `Nothing changed on the screen any more.` | Three times in a row, a reply of the AI had no effect. Look what is in the way |
 | `The address of the page in front cannot be read.` | The browser is still busy, or shows a page without an address. Wait, or open the page anew |
 | `{other} came to the front, so I did not go on.` | Another window jumped in front by itself. Close it, then say `go on` |
+| `A key or a button of the mouse was held down, so I did not go on.` | Nothing was done. Let go of it, then say `go on`. If you hold nothing, press each of Ctrl, Alt and Shift once |
 | `The computer is locked.` | Unlock it, then say `go on` |
 | `Something private was only on the screen, and I do not copy that. Say “click” and the name of the field, and then “type” and the value.` | Card numbers, passwords and keys on the screen are masked for the AI, so it cannot copy them |
 
@@ -336,7 +338,7 @@ another way by itself.
 | `Windows takes no keys and clicks from apps right now, for example because the screen is locked.` | Windows | Unlock, or answer the question of the system |
 | `Windows does not let openctrl read the screen right now.` | Windows | The same |
 | `Windows takes these keys only from a real keyboard.` | Windows | Press them yourself |
-| `Someone holds a key on the keyboard.` | Windows | Let go of all keys |
+| `The person holds down a key or a button of the mouse.` | Windows, and on a Mac only for drags, drawings and pointing at something | Let go of it |
 | `No app is in front.` | Both | Click a window |
 | `This app is not running.`, `It has no window open.` | Both, Mac | Open it first |
 | `Nobody knows whether it worked.` | Both | Look yourself |
@@ -645,6 +647,7 @@ If something goes wrong after you spoke, nothing is typed or started. The words 
 | `I stopped listening too early.` | The same |
 | `The rest got lost, because recognizing them stopped.` | The end is missing |
 | `Something else came to the front.` | Another window took the place of yours |
+| `A key or a button of the mouse is held down.` | Windows. Let go of it, and speak again |
 | `You stopped it.`, `The computer is locked.` | As it says |
 | `The system hides your keys right now, so Esc could not stop it.` | Mac. A password is being typed somewhere |
 | `The caret is not where you began to speak any more.` | It types only where you began |
@@ -839,7 +842,11 @@ Why a step was `not done`, besides the reasons in [Why a step did not work](#why
 | `The control is not there any more, or it changed, or the newest list has no such number.` | Use the newest list |
 | `More than one control fits. Find another way to the right one.` | Name another control |
 | `Something else came to the front.` | Look, then go on. It was no click of the person: after one, openctrl brings the window back itself |
+| `Something else came to the front while the person clicked or typed.` | Look what it is. It was not there before |
 | `The person works in another window at the moment, and the one that you work in did not stay in front, although openctrl brought it back 3 times. Nothing was done in theirs. Bring yours to the front and go on, or end and tell them what is left.` | As it says |
+| `The person is typing or clicking in another window without a stop, so openctrl did not take it away from them. Nothing was done in theirs. Bring yours to the front and go on, or end and tell them what is left.` | As it says |
+| `The person holds down a key or a button of the mouse, and an input would get mixed up with that. Nothing was done. Try it again, or end and tell them what is left.` | openctrl has waited for it already |
+| `The person clicked or typed in this window themselves since you last saw it. What you want to do may be done already, or something else may be open now. Look at what is there, and do only what is left.` | Before a text, and before what sends, pays or deletes |
 | `The app did not answer in time.` | Look, then try again |
 | `The app answers so slowly that openctrl cannot tell whether the control is still the same. Nothing was done. It may work in a moment.` | Wait a little, then send the step again |
 | `This window is out of reach for openctrl. {why}` | Work in another one |

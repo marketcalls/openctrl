@@ -5,6 +5,8 @@
 
 use crate::apps;
 use crate::mac::marker;
+use crate::mac::person::{leads_elsewhere, reached};
+use crate::person::{self, Hand};
 use crate::press::{Press, Watching};
 use objc2_core_foundation::{
     CFMachPort, CFNumber, CFRetained, CFRunLoop, CFRunLoopRunResult, CFString, CFType,
@@ -77,6 +79,8 @@ struct Watcher {
     escape: RefCell<Option<EscapeTwice>>,
     /// The same.
     presses: Option<Watching>,
+    /// The same.
+    hands: Option<person::Watching>,
     tap: OnceCell<CFRetained<CFMachPort>>,
 }
 
@@ -90,11 +94,6 @@ impl Watcher {
             Seen::Key { escape } => {
                 if let Some(twice) = &mut *self.escape.borrow_mut() {
                     twice.key(escape, self.since.elapsed());
-                }
-            }
-            Seen::Mouse => {
-                if let Some(presses) = &self.presses {
-                    presses.hand_moves();
                 }
             }
             Seen::Nothing => {}
@@ -174,11 +173,7 @@ fn proof(
 #[derive(Debug, PartialEq)]
 enum Seen {
     Test,
-    Key {
-        escape: bool,
-    },
-    /// It moves, or its wheel turns.
-    Mouse,
+    Key { escape: bool },
     Nothing,
 }
 
@@ -193,11 +188,6 @@ fn read(kind: CGEventType, marker: i64, ours: i64, key: i64, again: bool) -> See
         CGEventType::KeyDown if !again => Seen::Key {
             escape: key == ESCAPE,
         },
-        CGEventType::MouseMoved
-        | CGEventType::LeftMouseDragged
-        | CGEventType::RightMouseDragged
-        | CGEventType::OtherMouseDragged
-        | CGEventType::ScrollWheel => Seen::Mouse,
         _ => Seen::Nothing,
     }
 }
@@ -224,12 +214,33 @@ fn press(kind: CGEventType, ours: bool, again: bool, source: i64) -> Option<Pres
     }
 }
 
-/// Whether a button of the mouse is pressed with this event, and not let go.
-fn goes_down(kind: CGEventType) -> bool {
-    matches!(
-        kind,
-        CGEventType::LeftMouseDown | CGEventType::RightMouseDown | CGEventType::OtherMouseDown
-    )
+/// What the hands of the person do with an event that openctrl did not make. Nothing of it does anything to the task.
+fn hand(kind: CGEventType, event: &CGEvent) -> Option<Hand> {
+    let field = |field| CGEvent::integer_value_field(Some(event), field);
+    let place = || CGEvent::location(Some(event));
+    Some(match kind {
+        CGEventType::KeyDown => Hand::Types {
+            switches: leads_elsewhere(
+                field(CGEventField::KeyboardEventKeycode),
+                CGEvent::flags(Some(event)),
+            ),
+        },
+        CGEventType::MouseMoved
+        | CGEventType::LeftMouseDragged
+        | CGEventType::RightMouseDragged
+        | CGEventType::OtherMouseDragged => Hand::Moves((place().x as i32, place().y as i32)),
+        CGEventType::ScrollWheel => Hand::Turns,
+        CGEventType::LeftMouseDown
+        | CGEventType::LeftMouseUp
+        | CGEventType::RightMouseDown
+        | CGEventType::RightMouseUp
+        | CGEventType::OtherMouseDown
+        | CGEventType::OtherMouseUp => Hand::Clicks(reached(
+            (place().x as f32, place().y as f32),
+            field(CGEventField::MouseEventWindowUnderMousePointerThatCanHandleThisEvent),
+        )),
+        _ => return None,
+    })
 }
 
 fn watch(
@@ -257,7 +268,8 @@ fn watch(
     let asked = task.clone();
     let kinds = kinds.iter().fold(0, |all, kind| all | (1 << kind.0));
     let watcher = Watcher {
-        presses: task.is_some().then(Watching::begin),
+        presses: task.is_some().then_some(Watching),
+        hands: task.is_some().then(person::Watching::begin),
         marker,
         seen,
         since: Instant::now(),
@@ -369,11 +381,13 @@ unsafe extern "C-unwind" fn on_event(
         && let Some(press) = press(kind, marker == watcher.marker, again, source)
     {
         presses.note(press);
-        if press == Press::Person && goes_down(kind) {
-            // SAFETY: as above.
-            let place = CGEvent::location(Some(unsafe { event.as_ref() }));
-            presses.clicks_at((place.x as i32, place.y as i32));
-        }
+    }
+    if let Some(hands) = &watcher.hands
+        && marker != watcher.marker
+        // SAFETY: as above.
+        && let Some(hand) = hand(kind, unsafe { event.as_ref() })
+    {
+        hands.sees(hand);
     }
     let seen = read(
         kind,
@@ -416,6 +430,8 @@ pub fn who_hides_keys() -> Option<String> {
 mod tests {
     use super::*;
     use crate::last_press;
+    use objc2_core_foundation::CGPoint;
+    use objc2_core_graphics::{CGEventFlags, CGMouseButton};
     use openctrl_core::screen::Trouble;
     use std::cell::Cell;
     use std::sync::Arc;
@@ -439,7 +455,7 @@ mod tests {
         assert_eq!(key(0, false), Seen::Key { escape: false });
         assert_eq!(read(CGEventType::KeyUp, 0, 4711, 53, false), Seen::Nothing);
         for kind in HAND {
-            assert_eq!(read(kind, 0, 4711, 0, false), Seen::Mouse);
+            assert_eq!(read(kind, 0, 4711, 0, false), Seen::Nothing);
         }
     }
 
@@ -457,8 +473,32 @@ mod tests {
             escape: RefCell::new(Some(EscapeTwice::new(signal.clone()))),
             // The notes are for all tests at once, so this one leaves them alone.
             presses: None,
+            hands: None,
             tap: OnceCell::new(),
         }
+    }
+
+    /// The events are only made here and go nowhere.
+    #[test]
+    fn what_the_hands_do_is_told_in_few_words() {
+        let key = |code, flags| {
+            let event = CGEvent::new_keyboard_event(None, code, true).unwrap();
+            CGEvent::set_flags(Some(&event), flags);
+            hand(CGEventType::KeyDown, &event)
+        };
+        let letter = key(0, CGEventFlags::empty());
+        assert!(matches!(letter, Some(Hand::Types { switches: false })));
+        let next_app = key(48, CGEventFlags::MaskCommand);
+        assert!(matches!(next_app, Some(Hand::Types { switches: true })));
+        let (at, button) = (CGPoint::new(30.5, 40.0), CGMouseButton::Left);
+        let event = CGEvent::new_mouse_event(None, CGEventType::MouseMoved, at, button).unwrap();
+        let moved = hand(CGEventType::MouseMoved, &event);
+        assert!(matches!(moved, Some(Hand::Moves((30, 40)))));
+        assert!(matches!(
+            hand(CGEventType::ScrollWheel, &event),
+            Some(Hand::Turns)
+        ));
+        assert!(hand(CGEventType::KeyUp, &event).is_none());
     }
 
     /// The owner decided it on 2027-01-01: whoever moves the mouse wants openctrl to go on.

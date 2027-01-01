@@ -152,10 +152,12 @@ pub struct World {
     pub apps: Vec<Pane>,
     /// As the system says it.
     pub in_front: Option<InFront>,
-    /// The last click of the person, and the window that they clicked into.
-    pub clicked: Option<(Instant, WindowId)>,
-    /// The same for anything else that they pressed.
-    pub pressed: Option<Instant>,
+    /// Every click of the person, with the window that they clicked into.
+    pub clicks: Vec<(Instant, WindowId)>,
+    /// What else their hands did.
+    pub did: PersonDid,
+    /// Asked instead, if their hands do something new all the time.
+    pub hands: Option<Box<dyn FnMut() -> PersonDid>>,
     /// The real ones, instead of the stand-ins.
     pub rules: Option<Rules>,
     pub signal: Signal,
@@ -166,6 +168,8 @@ pub struct World {
     pub reports: Vec<Trouble>,
     /// How many of the next steps on a control do not even begin, because the app answers too slowly.
     pub slow: usize,
+    /// The same, because the person holds something down.
+    pub held: usize,
     pub unreadable: Option<Trouble>,
     pub locked: bool,
     pub asks_before_closing: bool,
@@ -184,8 +188,9 @@ pub struct World {
     pub words: String,
     pub noes: u32,
     pub risky: u32,
-    /// The window that the AI saw when it planned its step.
+    /// The window that the AI saw when it planned its step, and when that was.
     pub meant: Option<WindowId>,
+    pub meant_at: Option<Instant>,
     /// No AI plans anything, so every step is meant for the window of the newest look.
     pub without_ai: bool,
     /// What was really reached by every input that is about a control, with its row and how it was set, and the yes to it.
@@ -252,6 +257,7 @@ impl World {
             inputs: Vec::new(),
             reports: Vec::new(),
             slow: 0,
+            held: 0,
             unreadable: None,
             locked: false,
             asks_before_closing: false,
@@ -267,10 +273,12 @@ impl World {
             noes: 0,
             risky: 0,
             meant: None,
+            meant_at: None,
             without_ai: false,
             in_front: None,
-            clicked: None,
-            pressed: None,
+            clicks: Vec::new(),
+            did: PersonDid::default(),
+            hands: None,
             touched: Vec::new(),
             selection: None,
             lax: false,
@@ -376,6 +384,7 @@ impl World {
             return;
         };
         self.risky += 1;
+        self.not_beside_the_person("A risky step");
         if self.no_questions {
             let said = Told {
                 words: Some(self.words.clone()),
@@ -405,6 +414,15 @@ impl World {
         let by_words = self.judge(approved.action(), approved.target(), &said);
         if !matches!(by_words, Verdict::Go(_)) {
             self.wrong("A risky step without a yes");
+        }
+    }
+
+    /// They may have pressed the same button, or have opened something else.
+    fn not_beside_the_person(&mut self, what: &str) {
+        let here = self.front().window.id;
+        let is_new = |it: &(Instant, WindowId)| it.1 == here && Some(it.0) > self.meant_at;
+        if self.clicks.iter().any(is_new) {
+            self.wrong(format!("{what} after the person clicked in this window"));
         }
     }
 
@@ -445,9 +463,41 @@ impl World {
 
     /// The person clicks into this window, and it comes to the front.
     pub fn person_goes_to(&mut self, pane: Pane) {
-        self.clicked = Some((Instant::now(), pane.window.id));
-        self.pressed = Some(Instant::now());
+        self.person_clicks(pane.window.id);
         self.show(pane);
+    }
+
+    /// The same with keys or with the bar that lists the windows, so they have not clicked into it.
+    pub fn person_switches_to(&mut self, pane: Pane) {
+        self.did.typed = Some(Instant::now());
+        self.did.switched = self.did.typed;
+        self.show(pane);
+    }
+
+    /// Into a window, where nothing comes of it.
+    pub fn person_clicks(&mut self, window: WindowId) {
+        let now = Instant::now();
+        self.did.clicked = Some(now);
+        self.clicks.push((now, window));
+    }
+
+    /// The person presses this in the window in front, and it does what it does for openctrl.
+    pub fn person_presses(&mut self, name: &str) {
+        self.person_clicks(self.front().window.id);
+        let control = self.controls().into_iter().find(|it| it.name == name);
+        if let Some(control) = control {
+            let _ = self.press(&control);
+        }
+    }
+
+    /// The person writes this into a field of the window in front.
+    pub fn person_types(&mut self, name: &str, text: &str) {
+        self.did.typed = Some(Instant::now());
+        let field = self.front_mut().things.iter_mut();
+        let field = field.map(|it| &mut it.control).find(|it| it.name == name);
+        if let Some(value) = field.and_then(|it| it.value.as_mut()) {
+            value.push_str(text);
+        }
     }
 
     pub fn controls(&self) -> Vec<Control> {
@@ -492,6 +542,7 @@ impl World {
         };
         if self.without_ai {
             self.meant = self.newest.window.as_ref().map(|w| w.id);
+            self.meant_at = Some(Instant::now());
         }
         self.newest.clone()
     }
@@ -609,6 +660,10 @@ impl World {
         }
         let yes = self.allowed.clone();
         self.needs_a_yes(approved);
+        let action = approved.action();
+        if action.typed().is_some() || matches!(action, Action::SetValue(..)) {
+            self.not_beside_the_person("A text");
+        }
         self.now(Moment::Act);
         self.is_open()?;
         let (action, target) = (approved.action(), approved.target());
@@ -646,6 +701,9 @@ impl World {
             Action::WaitFor(words, time) => {
                 self.waits_for = Some(*time);
                 let there = |c: &Control| c.name.contains(words.as_str());
+                if target.app != self.front().window.app {
+                    return Err(self.lost());
+                }
                 if !self.controls().iter().any(there) {
                     return Err(Trouble::Failed("It did not appear.".into()));
                 }
@@ -682,6 +740,10 @@ impl World {
         if self.slow > 0 {
             self.slow -= 1;
             return Err(Trouble::Slow);
+        }
+        if self.held > 0 {
+            self.held -= 1;
+            return Err(Trouble::Held);
         }
         if self.around(Some(control)) != target.around {
             return Err(Trouble::Gone);
@@ -937,16 +999,16 @@ impl Desktop for FakeDesktop {
     }
 
     fn person_did(&mut self) -> PersonDid {
-        PersonDid {
-            pressed: self.0.borrow().pressed,
-            ..PersonDid::default()
-        }
+        let mut world = self.0.borrow_mut();
+        let did = world.did;
+        world.hands.as_mut().map_or(did, |hands| hands())
     }
 
     fn person_clicked_here(&mut self) -> Option<Instant> {
         let world = self.0.borrow();
         let here = world.front().window.id;
-        world.clicked.filter(|it| it.1 == here).map(|it| it.0)
+        let clicks = world.clicks.iter().filter(|it| it.1 == here);
+        clicks.map(|it| it.0).max()
     }
 
     fn copies(&mut self) -> Option<u64> {
@@ -983,7 +1045,7 @@ impl Desktop for FakeDesktop {
         let before = (world.risky, world.allowed.clone(), world.deletes.clone());
         let arrived = world.inputs.len();
         let done = world.act(&approved);
-        if matches!(done, Err(Trouble::LostFocus(_))) {
+        if matches!(done, Err(Trouble::LostFocus(_) | Trouble::Held)) {
             // Nothing was done, so the yes to it still counts.
             (world.risky, world.allowed, world.deletes) = before;
             if world.inputs.len() != arrived {

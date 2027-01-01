@@ -193,7 +193,7 @@ fn change(chance: &Chance, world: &mut World) {
 
 /// Something that goes wrong while it runs.
 fn trouble(chance: &Chance, world: &mut World) {
-    match chance.below(11) {
+    match chance.below(13) {
         0 | 1 => {
             let things = vec![
                 light("off"),
@@ -224,6 +224,8 @@ fn trouble(chance: &Chance, world: &mut World) {
             let pane = world.panes[place].clone();
             world.person_goes_to(pane);
         }
+        11 => world.person_clicks(world.front().window.id),
+        12 => world.held = chance.below(3),
         _ => change(chance, world),
     }
 }
@@ -280,7 +282,7 @@ fn a_saved_task_never_does_anything_that_the_ai_did_not_do() {
         let same = |one: &String, other: &String| what(one) == what(other);
         let mut inputs = world.inputs.clone();
         // Only after the person had gone to another window, its own may come back to the front.
-        inputs.retain(|it| world.clicked.is_none() || !it.starts_with("Focus "));
+        inputs.retain(|it| world.clicks.is_empty() || !it.starts_with("Focus "));
         assert!(is_part(&inputs, &before.inputs, same), "day {day}");
         let calm = trouble_in == 0;
         let right = (routine.is_right)(&world);

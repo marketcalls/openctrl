@@ -369,6 +369,8 @@ pub enum Trouble {
     NotInMenu(String),
     /// Something else came to the front, so nothing was done. With its name.
     LostFocus(String),
+    /// The person holds down a key or a button of the mouse, and an input would get mixed up with that. Nothing was done.
+    Held,
     /// The person pressed Stop.
     Stopped,
     /// The person is speaking or said "wait", or nobody would notice Escape at this moment. It goes on later.
@@ -447,7 +449,7 @@ pub trait Desktop {
         PersonDid::default()
     }
 
-    /// When the person clicked into what is in front now, if that was their last click. Nothing if nobody can tell.
+    /// When the person last clicked into what is in front now. Nothing if they did not, or if nobody can tell.
     fn person_clicked_here(&mut self) -> Option<Instant> {
         None
     }

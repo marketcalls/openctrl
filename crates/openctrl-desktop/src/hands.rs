@@ -1,11 +1,15 @@
 //! How openctrl goes on beside the hands of the person where it needs the one pointer that both of them have.
 //!
-//! Most of what it does needs none of this, because a press carries its own place and nothing gets in between. What is left is a
-//! movement that takes a while or has to stay where it went, and a button that the person holds down themselves.
+//! Typing needs none of this, and neither does a press on a Mac, which goes to the app alone. What is left is a press with the real
+//! pointer, which jumps away under the hand, a movement that takes a while, and a button that the person holds down themselves.
 
 #[cfg(target_os = "macos")]
+use crate::mac::person::{is_button_held as is_held, pointer};
+#[cfg(target_os = "macos")]
 use crate::mac::watch::listen;
-use crate::press::{is_watched, person_did};
+use crate::person::{did, has_moved, is_watched};
+#[cfg(target_os = "windows")]
+use crate::windows::post::{is_anything_held as is_held, pointer};
 #[cfg(target_os = "windows")]
 use crate::windows::watch::listen;
 use openctrl_core::hands::wait_until_still;
@@ -15,81 +19,179 @@ use std::time::{Duration, Instant};
 
 /// A hand that did not move the mouse for so long has come to rest.
 const REST: Duration = Duration::from_millis(300);
-/// Then it goes on in any case, so that nobody can hold it up by moving the mouse.
+/// Then a step goes on in any case, so that nobody can hold it up by moving the mouse.
 const LONGEST: Duration = Duration::from_secs(2);
 /// Whoever moves a file or marks a text needs a moment for it.
 const DRAGS: Duration = Duration::from_secs(4);
+/// So often a step looks again because the hand went on meanwhile.
+const LOOKS: usize = 3;
 
-const HOLDS: &str = "Someone holds a button of the mouse, and a click would let go of what they move. Nothing was done. Try it again in \
-    a moment.";
+/// How long one step still waits for the hand, in all. Otherwise a drawing of a hundred lines would wait before each of them.
+pub(crate) struct Patience(Duration);
 
-/// Before openctrl moves the pointer along a line, or to where it has to stay. A movement of the person would bend the line, or take
-/// the pointer away again.
-pub(crate) fn until_the_mouse_rests(
-    pointer: impl Fn() -> Option<(i32, i32)>,
-    signal: &Signal,
-) -> Result<(), Trouble> {
-    until_it_rests(is_watched(), pointer, signal)
-}
-
-fn until_it_rests(
-    is_watched: bool,
-    pointer: impl Fn() -> Option<(i32, i32)>,
-    signal: &Signal,
-) -> Result<(), Trouble> {
-    if is_watched {
-        return wait_until_still(|| person_did().moved, (REST, LONGEST), signal, listen);
+impl Patience {
+    /// Before the pointer goes along a line, or to where it has to stay. A movement of the person would bend the line, or take it away
+    /// again.
+    pub(crate) fn for_a_way() -> Patience {
+        Patience(LONGEST)
     }
-    // Nobody watches the hands for a command that needs no AI. Then only the pointer tells, and that takes a moment.
-    let seen = Cell::new((pointer(), Instant::now()));
-    let moved = || {
-        let now = pointer();
-        if now != seen.get().0 {
-            seen.set((now, Instant::now()));
-        }
-        now.map(|_| seen.get().1)
-    };
-    wait_until_still(moved, (REST, LONGEST), signal, listen)
-}
 
-/// Before openctrl presses, turns or moves anything with the pointer itself. What the person moves at this moment would drop where
-/// openctrl clicks. Here it does not go on in any case, because nobody could take that back.
-pub(crate) fn until_no_button_is_held(
-    is_held: impl Fn() -> bool,
-    signal: &Signal,
-) -> Result<(), Trouble> {
-    until_released(is_held, DRAGS, signal)
+    /// Before a press with the real pointer. It would jump away under the hand, and what the person clicks next would be something
+    /// else. Where nobody watches the hands, only to look whether they rest would take longer than that is worth.
+    #[cfg(target_os = "windows")]
+    pub(crate) fn for_a_press() -> Patience {
+        Patience(if is_watched() {
+            LONGEST
+        } else {
+            Duration::ZERO
+        })
+    }
+
+    /// Waits for the hand, and then `look` finds out whether everything is as it should be, and where. That takes a moment. If the
+    /// hand is at it again after that, all of this begins anew.
+    ///
+    /// What the person holds with a button would drop where openctrl presses, and nobody could take that back. So while they do, it
+    /// does not go on in any case, as it does beside a mere movement.
+    pub(crate) fn beside_the_hand<T>(
+        &mut self,
+        signal: &Signal,
+        look: impl FnMut() -> Result<T, Trouble>,
+    ) -> Result<T, Trouble> {
+        self.beside(&pointer, &is_held, signal, look)
+    }
+
+    fn beside<T>(
+        &mut self,
+        pointer: &dyn Fn() -> Option<(i32, i32)>,
+        is_held: &dyn Fn() -> bool,
+        signal: &Signal,
+        mut look: impl FnMut() -> Result<T, Trouble>,
+    ) -> Result<T, Trouble> {
+        for look_again in (0..LOOKS).rev() {
+            // The button first, because whoever lets go of something may still be on the way.
+            until_released(is_held, DRAGS, signal)?;
+            self.until_it_rests(pointer, signal)?;
+            let seen = look()?;
+            let may_wait = look_again > 0 && !self.0.is_zero();
+            let moves = || did().moved.is_some_and(|it| it.elapsed() < REST);
+            if !is_held() && !(may_wait && moves()) {
+                return Ok(seen);
+            }
+        }
+        Err(Trouble::Held)
+    }
+
+    fn until_it_rests(
+        &mut self,
+        pointer: &dyn Fn() -> Option<(i32, i32)>,
+        signal: &Signal,
+    ) -> Result<(), Trouble> {
+        let (began, limit) = (Instant::now(), (REST, self.0));
+        let rests = if is_watched() {
+            wait_until_still(|| did().moved, limit, signal, listen)
+        } else {
+            // Nobody watches the hands for a command that needs no AI. Then only the pointer tells, and that takes a moment.
+            let seen = Cell::new((pointer(), began));
+            let moved = || {
+                let now = pointer();
+                let (before, _) = seen.get();
+                let has_moved = now.zip(before).is_some_and(|(now, it)| has_moved(it, now));
+                if has_moved || now.is_some() != before.is_some() {
+                    seen.set((now, Instant::now()));
+                }
+                now.map(|_| seen.get().1)
+            };
+            wait_until_still(moved, limit, signal, listen)
+        };
+        self.0 = self.0.saturating_sub(began.elapsed());
+        rests
+    }
 }
 
 fn until_released(
-    is_held: impl Fn() -> bool,
+    is_held: &dyn Fn() -> bool,
     limit: Duration,
     signal: &Signal,
 ) -> Result<(), Trouble> {
     let held_now = || is_held().then(Instant::now);
     wait_until_still(held_now, (Duration::from_millis(1), limit), signal, listen)?;
-    match is_held() {
-        true => Err(Trouble::Failed(HOLDS.into())),
-        false => Ok(()),
-    }
+    (!is_held()).then_some(()).ok_or(Trouble::Held)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::press::tests::pretend;
+    use crate::person::tests::{asked, pretend};
     use openctrl_core::hands::PersonDid;
+
+    fn moved(moved: Instant) -> PersonDid {
+        PersonDid {
+            moved: Some(moved),
+            ..PersonDid::default()
+        }
+    }
+
+    /// Nobody holds anything, and how often it looked is counted.
+    fn line(patience: &mut Patience, pointer: &dyn Fn() -> Option<(i32, i32)>) -> usize {
+        let looks = Cell::new(0);
+        let look = || {
+            looks.set(looks.get() + 1);
+            Ok(())
+        };
+        let signal = Signal::default();
+        assert_eq!(patience.beside(pointer, &|| false, &signal, look), Ok(()));
+        looks.get()
+    }
 
     #[test]
     fn a_line_begins_only_after_the_hand_has_come_to_rest() {
-        let moved = Instant::now();
-        let _hand = pretend(PersonDid {
-            moved: Some(moved),
-            ..PersonDid::default()
-        });
+        let start = Instant::now();
+        let _hand = pretend(moved(start));
         let never = || panic!("whoever is watched needs no other sign");
-        assert_eq!(until_the_mouse_rests(never, &Signal::default()), Ok(()));
-        assert!(moved.elapsed() >= REST, "{:?}", moved.elapsed());
+        assert_eq!(line(&mut Patience::for_a_way(), &never), 1);
+        assert!(start.elapsed() >= REST, "{:?}", start.elapsed());
+    }
+
+    /// Somebody who moves the mouse all the time would otherwise wait two seconds for each line of a drawing.
+    #[test]
+    fn all_lines_of_a_drawing_together_wait_only_once() {
+        let start = Instant::now();
+        let _hand = pretend(moved(start + Duration::from_secs(3600)));
+        let limit = Duration::from_millis(100);
+        let mut patience = Patience(limit);
+        line(&mut patience, &|| None);
+        assert!(start.elapsed() >= limit);
+        assert_eq!(patience.0, Duration::ZERO);
+        asked();
+        for _ in 0..30 {
+            assert_eq!(line(&mut patience, &|| None), 1);
+            assert_eq!(asked(), 1, "it goes on at once");
+        }
+    }
+
+    #[test]
+    fn whoever_moves_the_mouse_during_the_look_is_waited_for_again() {
+        let (signal, looks) = (Signal::default(), Cell::new(0));
+        let _hand = pretend(PersonDid::default());
+        let look = || {
+            looks.set(looks.get() + 1);
+            if looks.get() == 1 {
+                std::mem::forget(pretend(moved(Instant::now())));
+            }
+            Ok(looks.get())
+        };
+        // On a slow computer the hand may have come to rest before anybody asks, but not before that time is over.
+        let start = Instant::now();
+        let seen = Patience::for_a_way().beside(&|| None, &|| false, &signal, look);
+        let seen = seen.unwrap();
+        assert!(seen == 2 || start.elapsed() >= REST, "{seen}");
+        // A mere movement is never a reason to give up.
+        let each_time = || {
+            std::mem::forget(pretend(moved(Instant::now())));
+            Ok(())
+        };
+        let done = Patience::for_a_way().beside(&|| None, &|| false, &signal, each_time);
+        assert_eq!(done, Ok(()));
     }
 
     #[test]
@@ -101,9 +203,9 @@ mod tests {
             if asked.get() < 5 {
                 last.set(Instant::now());
             }
-            Some((asked.get().min(5), 0))
+            Some((asked.get().min(5) * 20, 0))
         };
-        assert_eq!(until_it_rests(false, pointer, &Signal::default()), Ok(()));
+        line(&mut Patience::for_a_way(), &pointer);
         assert!(last.get().elapsed() >= REST, "{:?}", last.get().elapsed());
         // Nobody can tell where it is, so nobody waits for it.
         let asked = Cell::new(0);
@@ -111,20 +213,21 @@ mod tests {
             asked.set(asked.get() + 1);
             None
         };
-        assert_eq!(until_it_rests(false, nowhere, &Signal::default()), Ok(()));
+        line(&mut Patience::for_a_way(), &nowhere);
         assert_eq!(asked.get(), 2, "once to begin with, and once more");
     }
 
     /// Typing does not move the pointer.
     #[test]
     fn a_key_of_the_person_holds_up_no_line() {
-        let now = Instant::now();
         let _hand = pretend(PersonDid {
-            pressed: Some(now + DRAGS),
+            typed: Some(Instant::now() + DRAGS),
             ..PersonDid::default()
         });
-        assert_eq!(until_the_mouse_rests(|| None, &Signal::default()), Ok(()));
-        assert!(now.elapsed() < LONGEST);
+        let mut patience = Patience::for_a_way();
+        asked();
+        line(&mut patience, &|| None);
+        assert_eq!(asked(), 2, "once before the look and once after it");
     }
 
     #[test]
@@ -134,16 +237,47 @@ mod tests {
             asked.set(asked.get() + 1);
             asked.get() < 5
         };
-        let signal = Signal::default();
-        assert_eq!(until_no_button_is_held(for_a_while, &signal), Ok(()));
+        let (signal, mut patience) = (Signal::default(), Patience(Duration::ZERO));
+        assert_eq!(
+            patience.beside(&|| None, &for_a_while, &signal, || Ok(())),
+            Ok(())
+        );
         assert!(asked.get() >= 5, "it waited until the button was up");
         let limit = Duration::from_millis(60);
-        let for_ever = until_released(|| true, limit, &signal);
-        assert_eq!(for_ever, Err(Trouble::Failed(HOLDS.into())));
+        assert_eq!(until_released(&|| true, limit, &signal), Err(Trouble::Held));
         signal.stop();
         assert_eq!(
-            until_no_button_is_held(|| true, &signal),
+            patience.beside(&|| None, &|| true, &signal, || Ok(())),
             Err(Trouble::Stopped)
+        );
+    }
+
+    /// The look takes a moment, and they can begin to mark a text just then.
+    #[test]
+    fn whoever_presses_a_button_during_the_look_is_not_disturbed() {
+        let (signal, held) = (Signal::default(), Cell::new(false));
+        let (looks, asked) = (Cell::new(0), Cell::new(0));
+        let is_held = || {
+            asked.set(asked.get() + 1);
+            // They let go of it while openctrl waits.
+            held.replace(false)
+        };
+        let mut patience = Patience(Duration::ZERO);
+        let once = || {
+            looks.set(looks.get() + 1);
+            held.set(looks.get() == 1);
+            Ok(())
+        };
+        assert_eq!(patience.beside(&|| None, &is_held, &signal, once), Ok(()));
+        assert_eq!(looks.get(), 2);
+        // Whoever does that each time is told to the AI, and nothing is pressed.
+        let each_time = || {
+            held.set(true);
+            Ok(())
+        };
+        assert_eq!(
+            patience.beside(&|| None, &is_held, &signal, each_time),
+            Err(Trouble::Held)
         );
     }
 }

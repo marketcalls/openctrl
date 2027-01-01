@@ -1,6 +1,7 @@
 //! Works on what the person asked for, until it is done.
 
 mod back;
+mod beside;
 mod computer;
 mod conversation;
 mod earlier;
@@ -70,6 +71,7 @@ use std::fmt;
 use std::thread;
 use std::time::{Duration, Instant};
 
+pub use back::FOR_THEIR_HANDS;
 pub use computer::{Computer, System};
 pub use earlier::{Earlier, End, Words};
 pub use memory::Rest;

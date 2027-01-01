@@ -101,12 +101,17 @@ impl Field for Keyboard<'_> {
     }
 
     fn still_has_keys(&self) -> Result<(), Trouble> {
+        let is_the_same = || {
+            if NextKey::now() == self.next.get() {
+                return Ok(());
+            }
+            let front = system::front_window().map(system::title);
+            Err(Trouble::LostFocus(front.unwrap_or_default()))
+        };
+        // Whoever holds a key in another window has gone there, and that comes first.
+        is_the_same()?;
         nobody_holds(self.signal)?;
-        if NextKey::now() == self.next.get() {
-            return Ok(());
-        }
-        let front = system::front_window().map(system::title);
-        Err(Trouble::LostFocus(front.unwrap_or_default()))
+        is_the_same()
     }
 
     fn send(&self, input: &Input) -> Result<(), Trouble> {

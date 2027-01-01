@@ -171,6 +171,18 @@ pub fn is_part_of_system(class: &str) -> bool {
     )
 }
 
+/// The task bar with its small pictures, and what shows all windows side by side. A click there goes to another window.
+pub fn lists_windows(class: &str) -> bool {
+    matches!(
+        class,
+        "Shell_TrayWnd"
+            | "Shell_SecondaryTrayWnd"
+            | "TaskListThumbnailWnd"
+            | "MultitaskingViewFrame"
+            | "XamlExplorerHostIslandWindow"
+    )
+}
+
 /// The name of a classic menu item and the keys beside it. `&` marks the letter to press while the menu is open.
 pub fn menu_text(text: &str) -> (String, &str) {
     let (name, keys) = text.split_once('\t').unwrap_or((text, ""));
@@ -414,6 +426,17 @@ mod tests {
         assert!(is_app_window(&window("Notes")));
         for class in ["Progman", "WorkerW", "Shell_TrayWnd"] {
             assert!(!is_app_window(&window(class)), "{class}");
+        }
+    }
+
+    #[test]
+    fn a_click_into_the_task_bar_goes_to_another_window() {
+        for class in ["Shell_TrayWnd", "MultitaskingViewFrame"] {
+            assert!(lists_windows(class), "{class}");
+        }
+        // The desktop is one itself.
+        for class in ["Progman", "WorkerW", MENU, "Notes", ""] {
+            assert!(!lists_windows(class), "{class}");
         }
     }
 

@@ -14,8 +14,21 @@ const ASK: Duration = Duration::from_millis(20);
 pub struct PersonDid {
     /// The last movement of the mouse, or turn of its wheel.
     pub moved: Option<Instant>,
+    /// The last click, wherever it was.
+    pub clicked: Option<Instant>,
+    /// The last key, also one that repeats itself because it is held down.
+    pub typed: Option<Instant>,
+    /// When they last went to another window with keys, or with the bar of the system that lists them.
+    pub switched: Option<Instant>,
+    /// A key or a button of the mouse is down at this moment.
+    pub holds: bool,
+}
+
+impl PersonDid {
     /// The last click or key.
-    pub pressed: Option<Instant>,
+    pub fn pressed(&self) -> Option<Instant> {
+        self.clicked.max(self.typed)
+    }
 }
 
 /// Waits until `last` is `rest` ago, and at most `limit`. Then it goes on in any case. Only Stop and a pause end it early. `nap`

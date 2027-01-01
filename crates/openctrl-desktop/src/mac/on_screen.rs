@@ -767,7 +767,7 @@ fn something_is_moved_without_the_pointer_and_pointed_at_with_it() {
     assert_eq!(desk.run(&look, Action::Hover(canvas)), Ok(None));
     desk.expect("hovered", "Canvas");
     thread::sleep(Duration::from_millis(300));
-    assert_eq!(crate::press::person_did().moved, None);
+    assert_eq!(crate::person::did().moved, None);
     assert_eq!(signal.check(), Ok(()));
 }
 

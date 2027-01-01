@@ -101,8 +101,9 @@ impl Mac {
             Action::WaitFor(words, limit) => self.wait_for(found, words, *limit, signal),
             Action::ClickAt { x, y, how } => self.click_at(found, (*x, *y), *how, signal),
             Action::DragAt { from, to } => {
-                self.looks_the_same(found, &[*from, *to])?;
-                drag_between(found, *from, *to, signal)
+                let ends = [*from, *to];
+                let is_the_same = || self.looks_the_same(found, &ends).map(|()| (*from, *to));
+                drag_between(found, is_the_same, signal)
             }
             Action::Press(_) => press(found, signal),
             Action::Also(_) => more::add(found, signal),

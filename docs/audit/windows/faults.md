@@ -326,22 +326,36 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
   presses "Resume".
 - **Why:** it was built that way on both systems. A movement of more than 24 points counted as taking over. On 2027-01-01 the owner
   decided that openctrl has to go on.
-- **Repair:** nothing that the person does with the mouse changes the task (`openctrl-desktop/src/windows/stop.rs`). Each click and
-  each turn of the wheel goes to Windows in one piece with its own place (`windows/input.rs`), so a movement in between cannot lead
-  it astray. Before a drag, a drawn line and pointing at something, openctrl waits until the mouse was still for 0.3 seconds, 2
-  seconds at most (`openctrl-desktop/src/hands.rs`). If the person clicks into another window or types there, openctrl sends
-  nothing to it. It waits until their hands rest for a second, 5 seconds at most, brings its own window back and does the step that
-  was not done (`openctrl-core/src/task/back.rs`).
+- **Repair:** nothing that the person does with the mouse changes the task (`openctrl-desktop/src/windows/stop.rs`). Each press and
+  each turn of the wheel carries its own place in the same event (`windows/input.rs`, `windows/post.rs`). Before everything that
+  needs the real pointer, openctrl waits until no button is held and the mouse was still for 0.3 seconds, 2 seconds at most for one
+  step (`openctrl-desktop/src/hands.rs`). If the person lets go of the button in the middle of a drag, openctrl ends it there and
+  says that it does not know what came of it. If the person goes to another window, openctrl sends nothing to it. It waits until
+  their hands rest and hold nothing down, brings its own window back and does the step that was not done
+  (`openctrl-core/src/task/back.rs`). If they pressed something in its own window, it looks again before it writes or sends
+  (`openctrl-core/src/task/beside.rs`).
+- **Ask the computer first:** the watcher of the stop keys is told of every event of the mouse, and while it is asked, a movement
+  of the person could come in between the movement of openctrl and its press. Run the test
+  `a_press_arrives_while_the_mouse_moves_and_this_prints_how_far_from_its_place` on Windows 10 and on Windows 11, and write here how
+  far the presses were off. If that is more than a few pixels, the watcher has to let go of the mouse for the moment of a press.
 - **Try it:** say "write a letter to the landlord about the heating" with an empty document in front, and move the mouse in circles
   all the time. The text has to arrive complete, and the bar must not say "Your turn". Then the same with "draw a house" in a
-  drawing app: openctrl waits for your hand for a moment before a line. Move the mouse also in the middle of a line, and look how
-  far it bends. At last press Esc twice while the mouse moves: it has to stop at once.
+  drawing app: openctrl waits for your hand for 2 seconds before the first line, and not again before the others. Move the mouse
+  also in the middle of a line, and look how far it bends. Move a file to another folder by voice, and click in the middle of it:
+  openctrl must not say that it is done if the file is somewhere else. While openctrl clicks in a picture, go to "Stop" in the bar
+  with the mouse: the pointer may not jump away under your hand. At last press Esc twice while the mouse moves: it has to stop at
+  once.
 - **Try it with a second window:** begin the same letter and click into a chat app while the AI thinks, and once more while
   openctrl types. Nothing of the letter may stand in the chat. The bar says "Waiting until you are done there", the document comes
-  back to the front after about a second, and the letter ends up complete and only once. Do the same with Alt + Tab and with the
-  button in the task bar. Then click into the chat again each time the document comes back: after the third time within one step,
-  the AI says what is going on or tries something else, and nothing is stuck. At last type in the chat without a pause for longer
-  than 5 seconds, and note how many of your letters go to the document.
+  back to the front after about a second, and the letter ends up complete and only once. Do the same with Alt + Tab, with the
+  Windows key and a number, with the button in the task bar, with its small picture, and with a window in the view of all windows.
+  Then write in the chat for 15 seconds without a pause: the window must not be taken from you. Write again and hold down Backspace
+  for 3 seconds: the document may come back only after you let go. Click into the chat each time the document comes back: after the
+  third time within one step, the AI says what is going on or tries something else, and nothing is stuck.
+- **Try it with what was only thought about:** go to the other window with a finger, with a pen, with the keyboard on the screen and
+  through a program that controls this computer from afar. If openctrl does not come back then, the AI hears that something else came
+  to the front, and nothing may be typed into the other window. A private window, such as a password manager, stays in front on
+  purpose.
 - **How sure:** written and checked on a Mac. The tests with a real pointer are in `windows/on_screen/hands.rs`. Not tried on
   Windows yet.
 

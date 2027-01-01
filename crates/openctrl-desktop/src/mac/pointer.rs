@@ -1,6 +1,8 @@
 //! What is done with the mouse beside clicking: drawing, moving things, and pointing at something.
 //!
-//! Drawing and moving go to the app alone, so the person keeps their pointer. Only to point at something, it moves there.
+//! Drawing and moving go to the app alone, so the person keeps their pointer. Only to point at something, it moves there. All three
+//! wait a moment for a hand that moves the mouse: over the same window, a page gets its movements in between those of openctrl, and
+//! many pages take a movement without a button for the end of a line.
 
 use super::act::{Done, place_of};
 use super::aim;
@@ -14,8 +16,7 @@ use super::page::overlap;
 use super::read::{Limits, read};
 use super::system::{self, Listed, windows};
 use super::watch::listen;
-use crate::hands::{until_no_button_is_held, until_the_mouse_rests};
-use objc2_core_graphics::{CGEvent, CGEventSource, CGEventSourceStateID, CGMouseButton};
+use crate::hands::Patience;
 use openctrl_core::drawing::{Drawing, Spot};
 use openctrl_core::screen::{Control, NEEDS_POINTER, Place, Signal, Trouble};
 use std::time::Instant;
@@ -125,37 +126,10 @@ fn dot((x, y): Spot) -> Place {
 /// Points at it and presses nothing, for what shows more by that. The pointer stays there, or a menu would close again. It is the one
 /// of the person, so a hand that moves it comes first.
 pub fn hover(found: &Found, signal: &Signal) -> Done {
-    until_the_mouse_rests(place_of_the_pointer, signal)?;
-    until_no_button_is_held(is_button_held, signal)?;
-    let (x, y) = middle_of(found, found.element()?, found.control()?)?;
+    let there = || middle_of(found, found.element()?, found.control()?);
+    let (x, y) = Patience::for_a_way().beside_the_hand(signal, there)?;
     let there = [vec![Event::Move { x, y }]];
     send_mouse(found, &there, x, y, signal).map(|()| None)
-}
-
-/// In whole points. Nothing if nobody can tell.
-fn place_of_the_pointer() -> Option<(i32, i32)> {
-    #[cfg(test)]
-    if super::fake::is_on() {
-        return None;
-    }
-    let at = CGEvent::location(CGEvent::new(None).as_deref());
-    Some((at.x as i32, at.y as i32))
-}
-
-/// Whether the person holds a button of the mouse. Nothing that goes to one app alone counts.
-fn is_button_held() -> bool {
-    #[cfg(test)]
-    if super::fake::is_on() {
-        return false;
-    }
-    let devices = CGEventSourceStateID::HIDSystemState;
-    let all = [
-        CGMouseButton::Left,
-        CGMouseButton::Right,
-        CGMouseButton::Center,
-    ];
-    all.into_iter()
-        .any(|it| CGEventSource::button_state(devices, it))
 }
 
 /// Takes something, moves it onto something else and lets go. Whatever ends that before, it goes back to where it was.
@@ -166,16 +140,24 @@ pub fn drag(found: &Found, signal: &Signal) -> Done {
     }
     let onto = found.target.drop.as_ref().zip(found.drop.as_ref());
     let (onto, onto_element) = onto.ok_or(Trouble::Gone)?;
-    let from = spot_on(found, found.element()?, control)?;
-    let to = middle_of(found, onto_element, onto)?;
-    if overlap(control.place, dot(to)).is_some() {
-        return Err(same_place());
-    }
-    drag_between(found, from, to, signal)
+    let ends = || {
+        let from = spot_on(found, found.element()?, control)?;
+        let to = middle_of(found, onto_element, onto)?;
+        match overlap(control.place, dot(to)) {
+            Some(_) => Err(same_place()),
+            None => Ok((from, to)),
+        }
+    };
+    drag_between(found, ends, signal)
 }
 
-/// The same from one point to another, whatever is there.
-pub fn drag_between(found: &Found, from: Spot, to: Spot, signal: &Signal) -> Done {
+/// The same from one point to another, whatever is there. `ends` says where they are, if the way may still begin.
+pub fn drag_between(
+    found: &Found,
+    ends: impl FnMut() -> Result<(Spot, Spot), Trouble>,
+    signal: &Signal,
+) -> Done {
+    let (from, to) = Patience::for_a_way().beside_the_hand(signal, ends)?;
     let line = way(from, to)?;
     let under = under_mouse(found, from)?;
     let before = system::drags();
@@ -232,24 +214,34 @@ pub fn draw(found: &Found, drawing: &Drawing, signal: &Signal) -> Done {
     let free = fits(drawing, seen.control.free)?;
     let window = found.target.window.as_ref().ok_or(Trouble::Gone)?.place;
     let moved = (window.x - seen.window.x, window.y - seen.window.y);
+    let mut patience = Patience::for_a_way();
     for (done, line) in strokes(drawing, free, moved).iter().enumerate() {
-        draw_line(found, line, signal).map_err(|trouble| half_done(done > 0, trouble))?;
+        draw_line(found, line, &mut patience, signal)
+            .map_err(|trouble| half_done(done > 0, trouble))?;
     }
     Ok(None)
 }
 
-fn draw_line(found: &Found, line: &[Spot], signal: &Signal) -> Result<(), Trouble> {
+fn draw_line(
+    found: &Found,
+    line: &[Spot],
+    patience: &mut Patience,
+    signal: &Signal,
+) -> Result<(), Trouble> {
     let (Some(&first), Some(&last)) = (line.first(), line.last()) else {
         return Ok(());
     };
     let sheet = found.element()?;
-    for (x, y) in [first, last] {
-        let hit = found.owner().at(x, y)?;
-        let is_layer = || covers(place_of(&hit), place_of(sheet));
-        if !is_inside(&hit, sheet) && !is_inside(sheet, &hit) && !is_layer() {
-            return Err(covered());
+    patience.beside_the_hand(signal, || {
+        for (x, y) in [first, last] {
+            let hit = found.owner().at(x, y)?;
+            let is_layer = || covers(place_of(&hit), place_of(sheet));
+            if !is_inside(&hit, sheet) && !is_inside(sheet, &hit) && !is_layer() {
+                return Err(covered());
+            }
         }
-    }
+        Ok(())
+    })?;
     let (pid, window) = under_mouse(found, first)?;
     let check = || found.is_in_front();
     let (sent, held) = hold_along(line, &(pid, window), check, signal);

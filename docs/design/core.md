@@ -323,10 +323,13 @@ These were the first names. The steps as they are called today: [Steps](../refer
   already be on its way when another window jumps to the front, and nobody can call it back: up to 20 letters on a Mac, one on
   Windows 11 and up to three on Windows 10. openctrl notices it, stops and says so.
 - *If the person clicks into another window or types there,* nothing of openctrl goes to that window. It waits until their hands
-  have rested for a second, and for 5 seconds at most. Then it puts its own window in front again and does the step that was not
-  done. What may have happened already is never done again. After three times within one step, the AI hears it and decides. The
-  owner wanted this on 2027-01-01: one click of theirs had ended the work. A window that comes up by itself stays in front as
-  before, and so does a private one.
+  have rested for a second and hold nothing down. After 5 seconds the first half second without a key or a click is enough. Then it
+  puts its own window in front again and does the step that was not done. What may have happened already is never done again. If they
+  do not pause for 10 seconds, or after three times within one step, the AI hears it and decides. The owner wanted this on
+  2027-01-01: one click of theirs had ended the work. A window that comes up by itself stays in front as before, and so does a
+  private one.
+- *If the person clicks or types in the window that openctrl works in,* no text is written and nothing is sent, paid or deleted
+  before the AI has looked again. They may have pressed the same button themselves, or have opened another chat.
 - *`click_at` and `press_text`:* the screenshot was taken after the last action that ran, and the area around the point still
   looks the same.
 - *Spoken commands* without AI count for the window that was in front when the person began to speak. If another app or a new
@@ -556,10 +559,9 @@ Rules live in `core` and judge the real control found on screen, never the model
   allowed again. Esc twice counts only during a call.
 - **Stop:** Esc twice stops at once, checked before every single input. "Wait" pauses and offers to resume. Moving the mouse does
   neither. It paused the task until the owner changed that on 2027-01-01: on Windows a hand at the mouse stopped the work again and
-  again, and the person wanted it to go on. So no click may depend on a hand that rests: it carries its own place, and a line with
-  the real pointer waits a moment for the hand. A Stop button is always visible while a task runs. openctrl's own input
-  is marked, so that it never stops itself. While the system blocks key monitoring (for example in a password field), the task
-  pauses. Before each task openctrl sends itself a marked test event: if stop does not see it, no task starts. The newest macOS
+  again, and the person wanted it to go on. So each press carries its own place, and what needs the real pointer waits a moment for
+  the hand, but never for long. A Stop button is always visible while a task runs. openctrl's own input is marked, so that it never
+  stops itself. While the system blocks key monitoring (for example in a password field), the task pauses. Before each task openctrl sends itself a marked test event: if stop does not see it, no task starts. The newest macOS
   can leave stop without any events while every permission check still looks fine.
 - **Spending:** pauses and asks at a daily limit, $5 by default, and when a single command gets expensive. For a model whose price
   is unknown neither can work, and the settings say so.

@@ -295,6 +295,7 @@ fn why_not(trouble: &Trouble) -> String {
     match trouble {
         Trouble::Gone | Trouble::Several | Trouble::NotInMenu(_) => GONE.into(),
         Trouble::LostFocus(_) => "Something else came to the front.".into(),
+        Trouble::Held => "A key or a button of the mouse is held down.".into(),
         Trouble::Stopped => "You stopped it.".into(),
         // Nobody can say "wait" here, so the watcher of the stop keys did it.
         Trouble::Paused => "The system hides your keys right now, so Esc could not stop it.".into(),

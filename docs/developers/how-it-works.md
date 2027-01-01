@@ -250,18 +250,26 @@ A task that can go on keeps everything it knows in `Report::rest`. "Go on" or th
     `done, but nothing changed on the screen.` or what is different.
 
 **If the person goes to another window,** `find` or `act` ends with `Trouble::LostFocus`, and nothing was done. Then `task/back.rs`
-waits until their hands rest (1 second without a movement, a click or a key, 5 seconds at most), puts the window back in front with
-a `FocusWindow` that the rules judge as well, and the step begins anew. The same happens if a look shows that they went away while
-the AI was thinking, or right after a step. It has to be them:
+waits until their hands rest: 1 second without a movement, a click or a key, and nothing held down. After 5 seconds it takes the
+first half second without a key or a click. Then it puts the window back in front with a `FocusWindow` that the rules judge as well,
+and the step begins anew. If there is no such moment for another 5 seconds, it leaves the window to them, and the AI decides. The same
+happens if a look shows that they went away while the AI was thinking, or right after a step. `Trouble::Held` means that they hold down
+a key or a button that an input would get mixed up with. Then it only waits until they let go.
 
-| The look comes | Another window is in front because of the person if |
-|---|---|
-| After `LostFocus`, or after the AI was thinking | They pressed something since the last look, and it belongs to another app. In the same app, they have to have clicked into it, and it has to have been there before |
-| Right after a step, or while a saved task waits | They clicked into it, it belongs to another app, and it was there before. The step itself can have opened anything else |
+It has to be them, because a question that comes up by itself has to be read. So two things have to be true:
+
+- The window that is in front now was there at the last look.
+- Since then they have clicked into it, or have gone to another window with Cmd+Tab, Alt+Tab and the like, the Dock or the task bar.
+
+Right after a step, a window of the same app stays in front in any case, because the step itself can have brought it up.
 
 Otherwise everything is as if nobody was there: the AI hears that something came to the front. That also holds for a private
-window, for the first look of a task, after words of the person, and after a long wait. After three times within one step, the AI
-is told and decides.
+window, for the first look of a task, after words of the person, for `wait_for`, and after a long wait. After three times within one
+step, the AI is told and decides.
+
+**If the person presses something in the window that openctrl works in,** `task/beside.rs` asks before every step that writes a text
+or would need a yes. If they clicked or typed there since the AI last saw it, nothing is done, and the AI has to look first. They may
+have pressed the same button themselves, or have opened another chat.
 
 If a step fails, the reply ends there, and the AI hears `Nothing after that step was carried out.` The steps after it were planned
 for a world in which it worked. If the very same step fails twice, the task ends as `Stuck`.
@@ -564,21 +572,30 @@ input it is asked again.
 
 `stop()` is final. A new task gets a new signal. The mouse and all keys but Esc change nothing about a task.
 
-The `stop` thread only notes when a hand moved the mouse or pressed something last (`press::person_did`), and where it clicked
-(`press::last_click`). Two parts ask for that: what brings the window back, see
+The `stop` thread only notes what the hands of the person do (`person.rs` in `openctrl-desktop`): the last movement, the last key,
+the last switch to another window, and the last click with the window that it reached at that moment. Which key it was is not kept.
+Everything counts that openctrl did not make itself, so also a program that controls the computer from afar. That is why a question of
+openctrl asks `press::last_press` instead, which trusts no program. Two parts use these notes: what brings the window back, see
 [One step](#one-step-from-the-reply-to-the-input), and the inputs that a movement could spoil, in
 `openctrl-desktop/src/hands.rs`:
 
 | Input | On a Mac | On Windows |
 |---|---|---|
-| Click, double click, wheel | Goes to the process, with its place. The pointer stays where it is | One `SendInput` holds the movement, the press and the release. Windows lets nothing of the person in between |
-| Drag, drawn line | The same | Each of its parts begins with its own movement. Before the first, it waits for the hand |
+| Click, double click, wheel | Goes to the process, with its place. The pointer stays where it is, and nobody waits | One `SendInput` holds the movement, the press and the release, and each of them carries the place. It waits for the hand if somebody watches it |
+| Drag, drawn line | Goes to the process, but a page also gets the movements of the real mouse over it. It waits for the hand | Each of its parts is a movement of its own. It waits for the hand before the first one. Before each other one, it asks whether the button is still down |
 | Pointing at something | Moves the real pointer. It waits for the hand | The same |
 | Keys and text | Go to the process | Go to the window in front. They wait for no mouse |
 
-To wait for the hand means 0.3 seconds without a movement, and 2 seconds at most. A command that needs no AI has no watcher, so there
-the place of the pointer itself is asked again and again. If the person holds a button of the mouse, the
-real pointer waits up to 4 seconds for it, and then the step is left out.
+To wait for the hand means 0.3 seconds without a movement of more than 5 pixels, and 2 seconds at most for the whole step
+(`Patience`). First the person has to let go of what they hold: a button of the mouse, and on Windows also Ctrl, Alt, Shift and the
+Windows key. That takes 4 seconds at most, and then the step ends with `Trouble::Held`. What the control looks like is asked after the
+wait, and if the hand is at it again after that, all of it begins anew. A command that needs no AI has no watcher, so there the place
+of the pointer itself is asked again and again, and clicks do not wait.
+
+Microsoft says that the events of one `SendInput` are not mixed with those of the person. But a program that watches the mouse, as
+openctrl does during a task, is asked about each of them, and the person's own can come in meanwhile. So no event relies on the one
+before it. How far a click can still be off is for a test on a real screen to say, see number 20 in
+[the faults on Windows](../audit/windows/faults.md).
 
 ## Memory between tasks
 

@@ -1,7 +1,7 @@
 //! Pointing at something, and moving something with the mouse.
 
 use super::*;
-use crate::press::tests::pretend;
+use crate::person::tests::{asked, pretend};
 use openctrl_core::hands::PersonDid;
 use openctrl_core::screen::NEEDS_POINTER;
 
@@ -345,30 +345,48 @@ fn the_pointer_goes_there_only_when_the_hand_of_the_person_rests() {
     assert_eq!(desk.sent(), ["move 50 520"]);
 }
 
-/// They go to one app and one window and carry their own place, so nobody has to wait for the hand.
+/// They go to one app and one window and carry their own place. So nobody even has to ask what the hand does.
 #[test]
-fn presses_scrolls_and_drags_do_not_wait_for_the_mouse_of_the_person() {
+fn presses_and_scrolls_do_not_wait_for_the_mouse_of_the_person() {
     let (mut desk, _drawn) = board();
     let look = desk.look();
-    // A hand that never comes to rest.
     let _hand = pretend(PersonDid {
-        moved: Some(Instant::now() + Duration::from_secs(600)),
+        moved: Some(Instant::now()),
         ..PersonDid::default()
     });
-    let began = Instant::now();
+    asked();
     let signal = Signal::default();
     for action in [
         Action::DoubleClick(id(&look, "Delete")),
         Action::RightClick(id(&look, "Delete")),
-        to_finished(&look),
+        Action::Scroll {
+            control: Some(id(&look, "Open")),
+            direction: openctrl_core::action::Direction::Down,
+            pages: 1.0,
+        },
     ] {
         let target = desk.mac.find(&action, &look).unwrap();
         assert_eq!(desk.mac.act(approve(&action, &target), &signal), Ok(None));
+        let sent = desk.sent();
+        assert!(!sent.is_empty(), "{action:?}");
+        assert!(!sent.iter().any(|it| it.starts_with("move")), "{sent:?}");
+        assert_eq!(asked(), 0, "{action:?}");
     }
-    let sent = desk.sent();
-    assert!(!sent.is_empty() && !sent.iter().any(|it| it.starts_with("move")));
-    assert_eq!(signal.check(), Ok(()));
-    println!("took {:?}", began.elapsed());
+}
+
+/// Over the same page, the movements of both would come in turn, and a page takes one without a button for the end of the way.
+#[test]
+fn a_drag_begins_only_when_the_hand_of_the_person_rests() {
+    let (mut desk, _drawn) = board();
+    let look = desk.look();
+    let moved = Instant::now();
+    let _hand = pretend(PersonDid {
+        moved: Some(moved),
+        ..PersonDid::default()
+    });
+    assert_eq!(desk.run(&look, to_finished(&look)), Ok(None));
+    assert!(moved.elapsed() >= Duration::from_millis(300));
+    assert!(ends(&desk.sent()).len() >= 2);
 }
 
 #[test]

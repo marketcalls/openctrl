@@ -1,6 +1,6 @@
 //! One step: find what it would reach, let the rules judge that, perhaps ask the person, do it, and see what came of it.
 
-use super::back::{AWAY, Back};
+use super::back::Back;
 use super::memory::{Filled, Key, Last, Whose, control, controls_of, found_again};
 use super::no_questions;
 use super::page::{self, Hidden};
@@ -318,7 +318,7 @@ impl Run<'_, '_> {
                 Err(Trouble::NotInMenu(_)) if self.shown.hidden.is_some() => {
                     return Ok(not(Trouble::Gone));
                 }
-                Err(trouble) => match self.not_begun(trouble)? {
+                Err(trouble) => match self.not_begun(action, trouble)? {
                     Some(fate) => return Ok(fate),
                     None => continue,
                 },
@@ -350,6 +350,9 @@ impl Run<'_, '_> {
             let partner = &self.memory.partner;
             told.conversation.is_elsewhere = partner.is_elsewhere(&target, &words.join(" "));
             let (verdict, risky) = self.verdict(action, &target);
+            if let Some(why) = self.was_changed_by_them(action, risky.is_some()) {
+                return Ok(Fate::Look(why));
+            }
             // The last moment to notice it before a question or an input.
             if self.worker.signal.check().is_err() {
                 continue;
@@ -414,6 +417,7 @@ impl Run<'_, '_> {
                         // The app comes back to the front, because the question had the focus.
                         self.settle()?;
                         self.waited = true;
+                        self.away.until = Some(Instant::now());
                         if !self.sees_the_same(action, &target)? {
                             return Ok(not(Trouble::Failed(CHANGED.into())));
                         }
@@ -545,15 +549,17 @@ impl Run<'_, '_> {
                 // The app may still do it when it comes back.
                 Err(Trouble::NoAnswer) if risky.is_some() || !harmless => Ok(Fate::Unclear(whose)),
                 Err(Trouble::Slow) => failed(Trouble::Slow),
-                Err(trouble @ Trouble::LostFocus(_)) => match self.not_begun(trouble)? {
-                    Some(fate) => Ok(in_part(fate)),
-                    None => {
-                        // Nothing was done, so nothing is remembered of it.
-                        self.memory.risky.truncate(before.0);
-                        self.memory.record = before.1;
-                        continue;
+                Err(trouble @ (Trouble::LostFocus(_) | Trouble::Held)) => {
+                    match self.not_begun(action, trouble)? {
+                        Some(fate) => Ok(in_part(fate)),
+                        None => {
+                            // Nothing was done, so nothing is remembered of it.
+                            self.memory.risky.truncate(before.0);
+                            self.memory.record = before.1;
+                            continue;
+                        }
                     }
-                },
+                }
                 Err(trouble) => failed(trouble).map(in_part),
             };
         }
@@ -561,11 +567,11 @@ impl Run<'_, '_> {
 
     /// What comes of a step of which nothing was done. Nothing if it begins anew, because the person had gone to another window and
     /// the one of openctrl is back in front.
-    fn not_begun(&mut self, trouble: Trouble) -> Result<Option<Fate>, Outcome> {
-        Ok(Some(match self.comes_back(&trouble)? {
+    fn not_begun(&mut self, action: &Action, trouble: Trouble) -> Result<Option<Fate>, Outcome> {
+        Ok(Some(match self.comes_back(action, &trouble)? {
             Back::There => return Ok(None),
             Back::No => failed(trouble)?,
-            Back::TooOften => Fate::Look(format!("not done. {AWAY}")),
+            Back::Look(why) => Fate::Look(format!("not done. {why}")),
             Back::Corrected => Fate::Corrected,
             Back::Late => Fate::Late,
         }))

@@ -211,6 +211,7 @@ fn stuck(trouble: Trouble) -> Problem {
         Trouble::Gone | Trouble::Several => "I could not find the right place in the window.".into(),
         Trouble::NotInMenu(_) => "I could not find the right item in the menus.".into(),
         Trouble::LostFocus(other) => format!("{other} came to the front, so I did not go on."),
+        Trouble::Held => "A key or a button of the mouse was held down, so I did not go on.".into(),
         Trouble::Locked => "The computer is locked.".into(),
         Trouble::Failed(why) if why == NOT_FILLED => {
             "Something private was only on the screen, and I do not copy that. Say \u{201c}click\u{201d} and the name of the field, \

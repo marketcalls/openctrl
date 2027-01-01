@@ -33,15 +33,18 @@ first, and begin with things that you can undo.
 - Any other key between the two presses of Esc cancels the first one. Holding Esc does not count.
 
 **The mouse is yours.** Moving it pauses nothing and ends nothing. Up to version 0.3.0 it paused the task, and that came too often
-by accident. Your hand cannot lead a click of openctrl to a wrong place either:
+by accident. Your hand shall not lead a click of openctrl to a wrong place either:
 
-- A click, a double click and a turn of the wheel carry their own place. On a Mac they go to the app itself and leave your pointer
-  where it is. On Windows they go out in one piece with the movement to that place, so nothing of yours comes in between.
-- A drag and a drawn line on Windows, and pointing at something on both systems, need the pointer for longer. openctrl first waits
-  until the mouse has been still for 0.3 seconds, but never longer than 2 seconds. If you move it in the middle of a line, the line
-  can get a bend. It still ends where it should.
-- While you hold a button of the mouse yourself, openctrl waits for up to 4 seconds with what would let go of it. After that it
-  leaves the step out and says so.
+- **Each click and each turn of the wheel carries its own place.** On a Mac they go to the app itself and leave your pointer where
+  it is. Windows has only one pointer, and it jumps to that place. So there openctrl first waits until the mouse has been still for
+  0.3 seconds, but never longer than 2 seconds for one step. Whether a mouse that moves on even then can shift a click by a little
+  has not been tried on Windows yet.
+- **Drags, drawn lines and pointing at something** wait for your hand in the same way on both systems, a whole drawing not longer
+  than one line. If you move the mouse in the middle of a line, the line can get a bend. If you click in the middle of a drag on
+  Windows, that ends it there. Then openctrl looks where the thing is now, and does not say that it is done.
+- **While you hold down a button of the mouse,** or on Windows Ctrl, Alt, Shift or the Windows key, openctrl waits with everything
+  that would get mixed up with it. The bar then says `Waiting until you let go of the key or the button`. After about 15 seconds the
+  AI decides how to go on.
 
 **If you leave during a pause,** the computer may lock itself after 5 minutes as usual. While a task works, the display stays on.
 When the computer is locked, openctrl does nothing.
@@ -385,8 +388,16 @@ If a coding agent works your apps through [MCP](mcp.md), openctrl does not know 
 - **A key on its way cannot be called back.** openctrl checks right before each key and click which window is in front. If another
   window comes to the front in the moment after that, the key arrives there.
 - **You and openctrl share one screen.** If you click into another window while it works, it does not go on there. It waits until
-  your hands have rested for a second, 5 seconds at most, and then puts the window back in front that it works in. If you go on
-  typing for longer than that, your letters land there. So say "wait" before you write something yourself.
+  your hands have rested for a second and hold nothing down, and then puts the window back in front that it works in. After 5
+  seconds half a second without a key or a click is enough. If there is none for another 5 seconds, it leaves your window where it
+  is, and the AI decides how to go on. If you begin to write again just when the window comes back, your letters land there. So say
+  "wait" before you write something yourself.
+- **If you click or type in the window that openctrl works in,** it looks again before it writes or sends anything there. So nothing
+  goes out twice, and nothing to somebody else whose chat you have just opened.
+- **It has to notice that you went to another window.** It knows that from a click into it, from the Dock or the task bar, and from
+  Cmd+Tab, Alt+Tab and the like. A finger or a pen on the screen has not been tried yet. If you go to a private window, such as your
+  password manager, openctrl leaves that in front. In such a case the AI hears that something else is there, and nothing is typed
+  into it.
 - **What is only painted has no names:** games, drawings, video timelines, some apps. openctrl sees a picture there, and asks more
   often.
 - **Texts can try to give orders.** What openctrl reads is marked as data for the AI, and the rules become stricter. A clever text

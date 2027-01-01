@@ -8,12 +8,15 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **Moving the mouse pauses nothing any more.** openctrl goes on working, also if you click or turn the wheel. Esc twice and "stop"
   still stop at once, and "wait" holds it until you say "go on". Before, a movement of 24 points stopped the work and waited for
   "Resume". On Windows that came again and again.
-- **Your hand at the mouse leads no click astray.** A click goes out in one piece with its place. Before openctrl drags or draws a line
-  on Windows, or points at something, it waits until the mouse has been still for a moment, 2 seconds at most. Not tried on Windows
-  yet.
+- **Your hand at the mouse shall lead no click astray.** Every click carries its own place. Before openctrl drags, draws or points at
+  something, and on Windows before each click, it waits until the mouse has been still for a moment, 2 seconds at most for one step.
+  Not tried on Windows yet.
 - **A click into another window does not end the work.** openctrl does not go on there. It waits until your hands have rested for a
-  second, 5 seconds at most, brings its own window back and goes on with the step that was not done. Nothing is done twice. Before,
+  second, brings its own window back and goes on with the step that was not done. The same after Cmd+Tab, Alt+Tab, the Dock and the
+  task bar. If you write there without a pause, it does not take the window from you, and the AI decides after 10 seconds. Before,
   the work stopped there or began anew. Tried with a made-up desktop only, not yet on a real screen.
+- **If you press something yourself in the window that openctrl works in,** it looks again before it writes or sends anything there.
+  So nothing goes out twice, or to somebody else whose chat you have just opened.
 - Next: the full [benchmark](benchmarks/README.md), and repairs of what it shows.
 
 ## 0.3.0 (2027-01-01)

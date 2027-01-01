@@ -1,10 +1,7 @@
-//! Whether the last click or key came from a person's device, so that no program answers a question of openctrl, and when their hand
-//! was last at the mouse.
+//! Whether the last click or key came from a person's device, so that no program answers a question of openctrl.
 //!
 //! The watcher of the stop keys tells this. Which key it was is neither passed on nor kept.
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
-use openctrl_core::hands::PersonDid;
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
 
@@ -28,60 +25,15 @@ pub fn last_press() -> Press {
     presses().last(Instant::now())
 }
 
-/// What the hands of the person did last. Known only while a task runs, so without one nobody is waited for.
-#[cfg(any(target_os = "macos", target_os = "windows"))]
-pub(crate) fn person_did() -> PersonDid {
-    #[cfg(test)]
-    if let Some(did) = tests::pretended() {
-        return did;
-    }
-    let now = presses();
-    PersonDid {
-        moved: now.moved,
-        pressed: now.person,
-    }
-}
-
-/// When and where a button of their mouse went down last.
-#[cfg(any(target_os = "macos", target_os = "windows"))]
-pub(crate) fn last_click() -> Option<Click> {
-    #[cfg(test)]
-    if let Some(click) = tests::pretended_click() {
-        return Some(click);
-    }
-    presses().clicked
-}
-
-/// Whether anybody would know what the person does.
-#[cfg(any(target_os = "macos", target_os = "windows"))]
-pub(crate) fn is_watched() -> bool {
-    #[cfg(test)]
-    if tests::pretended().is_some() {
-        return true;
-    }
-    presses().is_watched
-}
-
-/// In the numbers of the system for places on the screen.
-type Click = (Instant, (i32, i32));
-
 #[derive(Default)]
 struct Presses {
-    is_watched: bool,
     person: Option<Instant>,
     program: Option<Instant>,
-    /// Only by the person.
-    moved: Option<Instant>,
-    /// The same.
-    clicked: Option<Click>,
 }
 
 static PRESSES: Mutex<Presses> = Mutex::new(Presses {
-    is_watched: false,
     person: None,
     program: None,
-    moved: None,
-    clicked: None,
 });
 
 fn presses() -> MutexGuard<'static, Presses> {
@@ -109,30 +61,14 @@ impl Presses {
     }
 }
 
-/// While this lives, somebody notes every press, and every movement of the mouse.
+/// While this lives, somebody notes every press.
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
-pub(crate) struct Watching(());
+pub(crate) struct Watching;
 
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
 impl Watching {
-    pub(crate) fn begin() -> Watching {
-        presses().is_watched = true;
-        Watching(())
-    }
-
     pub(crate) fn note(&self, press: Press) {
         presses().note(press, Instant::now());
-    }
-
-    /// The person pressed a button of the mouse. Which window that was has to be asked later, because a watcher that takes its time
-    /// is taken off.
-    pub(crate) fn clicks_at(&self, place: (i32, i32)) {
-        presses().clicked = Some((Instant::now(), place));
-    }
-
-    /// The hand of the person is at the mouse: it moves, or its wheel turns.
-    pub(crate) fn hand_moves(&self) {
-        presses().moved = Some(Instant::now());
     }
 }
 
@@ -145,43 +81,8 @@ impl Drop for Watching {
 }
 
 #[cfg(test)]
-pub(crate) mod tests {
+mod tests {
     use super::*;
-    use std::cell::Cell;
-
-    thread_local! {
-        static PRETENDED: Cell<Option<PersonDid>> = const { Cell::new(None) };
-        static CLICKED: Cell<Option<Click>> = const { Cell::new(None) };
-    }
-
-    pub(super) fn pretended_click() -> Option<Click> {
-        CLICKED.get()
-    }
-
-    /// The same for a click. See [`pretend`].
-    pub(crate) fn pretend_click(click: Click) -> impl Drop {
-        CLICKED.set(Some(click));
-        Pretends
-    }
-
-    pub(super) fn pretended() -> Option<PersonDid> {
-        PRETENDED.get()
-    }
-
-    /// Until this is dropped, and only on this thread, the person did that.
-    pub(crate) fn pretend(did: PersonDid) -> impl Drop {
-        PRETENDED.set(Some(did));
-        Pretends
-    }
-
-    struct Pretends;
-
-    impl Drop for Pretends {
-        fn drop(&mut self) {
-            PRETENDED.set(None);
-            CLICKED.set(None);
-        }
-    }
 
     const LATER: Duration = Duration::from_millis(1100);
 
@@ -224,20 +125,10 @@ pub(crate) mod tests {
 
     #[test]
     fn nobody_knows_who_pressed_once_the_watching_is_over() {
-        assert!(!is_watched());
-        let watching = Watching::begin();
-        assert!(is_watched());
+        let watching = Watching;
         watching.note(Press::Person);
-        watching.hand_moves();
-        watching.clicks_at((3, 4));
-        assert_eq!(last_click().map(|it| it.1), Some((3, 4)));
         assert_eq!(last_press(), Press::Person);
-        let did = person_did();
-        assert!(did.pressed.is_some() && did.moved.is_some());
         drop(watching);
         assert_eq!(last_press(), Press::Unknown);
-        assert_eq!(person_did(), PersonDid::default());
-        assert_eq!(last_click(), None);
-        assert!(!is_watched());
     }
 }
