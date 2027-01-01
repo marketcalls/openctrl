@@ -180,6 +180,11 @@ fn attend<B: Body>(
                 shown = None;
             }
         }
+        if let Now::Sentence(sentence) = &mut now
+            && sentence.is_recorded_by_now(body, show)
+        {
+            shown = None;
+        }
         let was_called = body.was_called();
         // Nobody can be heard, so nobody was silent.
         if around.besides.is_some() && !was_called {
@@ -586,6 +591,21 @@ impl Sentence {
         })
     }
 
+    /// Whoever explains something does not wait until the recorder is there, and the whole sentence is for their video. Whether words were on
+    /// the screen that are gone now.
+    fn is_recorded_by_now(&mut self, body: &impl Body, show: &mut dyn FnMut(Moment)) -> bool {
+        if self.recorded.is_some() {
+            return false;
+        }
+        let film = body.recording().filter(filming::runs);
+        self.recorded = film.map(|film| Recorded { film });
+        let had_words = self.recorded.is_some() && self.shown.take().is_some();
+        if had_words {
+            show(Moment::Over(Wish::default()));
+        }
+        had_words
+    }
+
     /// Nobody else can be meant, neither somebody in a call nor whoever watches the video later, and no video can have said it.
     fn is_for_the_bar(&self) -> bool {
         self.besides.is_none() && self.recorded.is_none() && !self.beside_player
@@ -858,7 +878,7 @@ mod tests {
     use openctrl_core::film::{Record, What};
     use openctrl_core::hold::Cancel;
     use openctrl_speech::{Heard, Lost};
-    use openctrl_ui::Open;
+    use openctrl_ui::{Open, RunningFilm};
     use std::cell::Cell;
     use std::rc::Rc;
     use std::sync::Arc;
@@ -1048,6 +1068,33 @@ mod tests {
             assert!(commands.is_empty(), "by then they explain something");
             assert_eq!(told, [meant.clone()]);
         }
+    }
+
+    /// They began to speak a moment before the recorder was there.
+    #[test]
+    fn whoever_begins_too_early_has_their_sentence_in_the_video() {
+        let says = |words: &'static str| {
+            let film = Arc::new(Running::new(Record::of(What::Screen)));
+            let (later, begins) = (Rc::default(), film.clone());
+            let mut world = world([]);
+            world.begins_later = Rc::clone(&later);
+            let begins = move || *later.borrow_mut() = Some(begins as Arc<dyn RunningFilm>);
+            let next = room(5).chain(voice(3)).chain([so_far(words)]);
+            let next = next.chain(voice(1)).chain([Next::Does(Box::new(begins))]);
+            let next = next.chain(voice(3)).chain(room(13)).chain([STOP]);
+            *world.next.borrow_mut() = next.collect();
+            world.final_words = words;
+            let (shown, _) = run(world);
+            let commands = commands(&shown).into_iter().map(String::from);
+            (commands.collect::<Vec<_>>(), film.told())
+        };
+        let (commands, told) = says("so today we delete all of them");
+        assert_eq!(commands, [""], "the words on the screen go away");
+        assert!(told.is_empty());
+        let (commands, told) = says("openctrl, open the calculator");
+        assert_eq!(commands, ["", "open the calculator"]);
+        assert_eq!(told, ["openctrl was meant"]);
+        assert_eq!(says("stop").1, ["Stop"]);
     }
 
     /// Whoever explains something in a video may not pause for minutes.

@@ -196,7 +196,7 @@ pub(super) fn whose(said: Said, besides: Option<Besides>) -> For {
 
 /// The same in English, and the text that says so. What somebody explains is translated as well, and then "enough" or "that's all" stands
 /// there for many everyday words. So the end has to be named, and only who says the name of openctrl throws something away like this.
-fn in_translation(said: Said, is_called: bool) -> Option<(During, &str)> {
+fn in_translation(said: Said<'_>, is_called: bool) -> Option<(During, &str)> {
     const ENDS: [&str; 7] = ["stop", "end", "finish", "cancel", "halt", "abort", "off"];
     let text = without_name(said.english?);
     let what = during(text)?;

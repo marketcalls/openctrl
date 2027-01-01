@@ -447,6 +447,8 @@ pub mod tests {
         pub had_microphone: bool,
         pub was_called: bool,
         pub recording: Option<Arc<dyn RunningFilm>>,
+        /// One that begins while somebody speaks.
+        pub begins_later: Rc<RefCell<Option<Arc<dyn RunningFilm>>>>,
         pub begins_with_name: bool,
         pub begins_beside_player: bool,
         bank: Rc<RefCell<bool>>,
@@ -485,6 +487,7 @@ pub mod tests {
                 had_microphone: false,
                 was_called: false,
                 recording: None,
+                begins_later: Rc::default(),
                 begins_with_name: false,
                 begins_beside_player: false,
                 bank: Rc::default(),
@@ -661,7 +664,8 @@ pub mod tests {
         }
 
         fn recording(&self) -> Option<Arc<dyn RunningFilm>> {
-            self.recording.clone()
+            let later = || self.begins_later.borrow().clone();
+            self.recording.clone().or_else(later)
         }
 
         fn recognize(&mut self, tell: Box<dyn FnMut(Heard) + Send>) -> Option<Box<dyn Recognizer>> {
