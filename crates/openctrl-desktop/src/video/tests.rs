@@ -40,7 +40,7 @@ impl Drop for Folder {
 }
 
 /// Nothing if this computer has no part for videos, which is said.
-pub(super) fn writer(file: &Path, format: &Format) -> Option<Writer> {
+pub(crate) fn writer(file: &Path, format: &Format) -> Option<Writer> {
     match Writer::new(file, format) {
         Ok(writer) => Some(writer),
         Err(Trouble::Missing) => {
@@ -51,7 +51,7 @@ pub(super) fn writer(file: &Path, format: &Format) -> Option<Writer> {
     }
 }
 
-pub(super) fn format((width, height): (u32, u32), sounds: &[u16], pace: Pace) -> Format {
+pub(crate) fn format((width, height): (u32, u32), sounds: &[u16], pace: Pace) -> Format {
     Format {
         width,
         height,
@@ -61,12 +61,12 @@ pub(super) fn format((width, height): (u32, u32), sounds: &[u16], pace: Pace) ->
     }
 }
 
-pub(super) fn time_of(index: u32) -> Duration {
+pub(crate) fn time_of(index: u32) -> Duration {
     Duration::from_secs(1) * index / RATE_OF_PICTURES
 }
 
 /// Gray, with ten fields that say the number in zeros and ones.
-pub(super) fn numbered(index: u32, (width, height): (u32, u32)) -> Picture {
+pub(crate) fn numbered(index: u32, (width, height): (u32, u32)) -> Picture {
     let mut pixels = vec![128; (width * height * 4) as usize];
     for bit in 0..10 {
         let color = if index >> bit & 1 == 1 { 255 } else { 0 };
@@ -89,7 +89,7 @@ fn gray(picture: &Picture, x: u32, y: u32) -> u8 {
 }
 
 /// The number that is seen in a picture, also if it is smaller than it was.
-pub(super) fn number(picture: &Picture, (width, _): (u32, u32)) -> u32 {
+pub(crate) fn number(picture: &Picture, (width, _): (u32, u32)) -> u32 {
     let smaller = f64::from(picture.width) / f64::from(width);
     let place = |at: u32| (f64::from(at * FIELD + FIELD / 2) * smaller) as u32;
     let bit = |bit: u32| u32::from(gray(picture, place(bit % 5), place(bit / 5)) > 128) << bit;
@@ -528,6 +528,25 @@ fn a_recording_without_a_picture_leaves_no_file() {
     assert_eq!(writer.finish(Duration::from_secs(1)), Err(Trouble::Empty));
     thread::sleep(Duration::from_millis(300));
     assert!(!file.exists());
+}
+
+/// In the middle of a long one, of which most waits for the encoder.
+#[test]
+fn a_video_that_nobody_wants_any_more_is_gone_at_once() {
+    let folder = Folder::new();
+    let file = folder.file("unwanted.mp4");
+    for count in [0, 1, 40] {
+        let Some(writer) = writer(&file, &format((1_920, 1_080), &[2], Pace::Patient)) else {
+            return;
+        };
+        for index in 0..count {
+            let (from, to) = (time_of(index), time_of(index + 1));
+            writer.sound(0, &tone(440.0, 2, from, to - from)).unwrap();
+            writer.picture(numbered(index, (1_920, 1_080))).unwrap();
+        }
+        writer.throw_away();
+        assert!(!file.exists(), "after {count} pictures");
+    }
 }
 
 const KILLED: &str = "OPENCTRL_TEST_VIDEO";

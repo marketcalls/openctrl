@@ -2,13 +2,13 @@
 //! read.
 
 use super::player::{BLOCK, Block};
-use super::{Cuts, Picture, Sound, Trouble};
+use super::{Cuts, Picture, Pictures, Reader, Sound, Sounds, Trouble};
 use openctrl_core::film::{frames, time};
 use std::collections::VecDeque;
 use std::time::Duration;
 
 /// Where pictures and sound come from: a file, or something made up in a test.
-pub(super) trait Film {
+pub(crate) trait Film {
     type Pictures: Iterator<Item = Result<Picture, Trouble>>;
     type Sounds: Iterator<Item = Result<Sound, Trouble>>;
     /// Beginning with the one that is seen at this moment.
@@ -18,11 +18,36 @@ pub(super) trait Film {
     fn channels(&self) -> Vec<u16>;
 }
 
-/// The sound gets quiet before a cut and loud after it within this time. Otherwise one hears a click at every cut.
+/// The file as one thread reads it.
+pub(crate) struct File {
+    pub reader: Reader,
+    /// The pictures come no larger than this. Nothing for the size that they have.
+    pub at_most: Option<(u32, u32)>,
+}
+
+impl Film for File {
+    type Pictures = Pictures;
+    type Sounds = Sounds;
+
+    fn pictures_from(&self, time: Duration) -> Result<Pictures, Trouble> {
+        self.reader.pictures_from(time, self.at_most)
+    }
+
+    fn sound_from(&self, track: usize, time: Duration) -> Result<Sounds, Trouble> {
+        self.reader.sound_from(track, time)
+    }
+
+    fn channels(&self) -> Vec<u16> {
+        self.reader.about().sounds.clone()
+    }
+}
+
+/// The sound gets quiet before a cut and loud after it within this time. Otherwise one hears a click at every cut, and where a video
+/// begins or ends in the middle of a word.
 const FADE: u64 = frames(Duration::from_millis(4));
 
 /// The sound of all tracks from one place on.
-pub(super) struct Feed<F: Film> {
+pub(crate) struct Feed<F: Film> {
     cuts: Cuts,
     part: usize,
     /// In samples of the file.
@@ -68,12 +93,11 @@ impl<F: Film> Feed<F> {
         for voice in &mut self.voices {
             tracks.push(voice.read(self.place, length)?);
         }
-        let last = self.cuts.parts().len() - 1;
-        if self.part > 0 && self.place < part.start + FADE {
+        if part.start > 0 && self.place < part.start + FADE {
             let since = self.place - part.start;
             fade(&mut tracks, |index| since + index);
         }
-        if self.part < last && self.place + length + FADE > part.end {
+        if self.place + length + FADE > part.end {
             let left = part.end - self.place;
             fade(&mut tracks, |index| left - index - 1);
         }
@@ -150,7 +174,7 @@ fn copy(from: &[f32], into: &mut [f32]) {
 }
 
 /// The pictures from one place on, each with the time at which one sees it.
-pub(super) struct Reel<F: Film> {
+pub(crate) struct Reel<F: Film> {
     cuts: Cuts,
     part: usize,
     place: u64,
@@ -198,6 +222,8 @@ pub(super) struct Screen {
     missed: u64,
     /// Whether the next one is shown even if its time has not come, because something else is on the screen.
     is_new: bool,
+    /// One that is only near the next one, for somebody who would have to wait for it.
+    rough: Option<Picture>,
 }
 
 impl Screen {
@@ -207,6 +233,7 @@ impl Screen {
             room,
             missed: 0,
             is_new: true,
+            rough: None,
         }
     }
 
@@ -214,6 +241,7 @@ impl Screen {
     pub fn clear(&mut self) {
         self.waiting.clear();
         self.is_new = true;
+        self.rough = None;
     }
 
     pub fn has_room(&self) -> bool {
@@ -222,6 +250,16 @@ impl Screen {
 
     pub fn add(&mut self, seen: Duration, picture: Picture) {
         self.waiting.push_back((seen, picture));
+        self.rough = None;
+    }
+
+    pub fn add_rough(&mut self, picture: Picture) {
+        self.rough = Some(picture);
+    }
+
+    /// Only once, and only as long as the right one is not there.
+    pub fn rough(&mut self) -> Option<Picture> {
+        self.rough.take()
     }
 
     /// The picture for this moment, if it is another one than before. Those that nobody saw count as missed.
@@ -384,7 +422,8 @@ mod tests {
         let all = all_sound(&film, cuts(film.length, &[]), 0);
         for track in all {
             assert_eq!(track.len(), 12 * RATE as usize);
-            for (place, heard) in track.iter().enumerate().step_by(97) {
+            let end = track.len() - FADE as usize;
+            for (place, heard) in track[..end].iter().enumerate().step_by(97) {
                 let wanted = match is_silent(place as u64 / PACKET * PACKET) {
                     true => 0.0,
                     false => sample(place as u64),
@@ -409,6 +448,10 @@ mod tests {
             assert!((heard - in_file).abs() < 0.002, "{heard} at {seen}");
         }
         assert!(all[0][rate - 1] < 1e-5 && all[0][rate] < 1e-5);
+        // Also where it was trimmed.
+        let trimmed = all_sound(&film, cuts(film.length, &[(0, 1_000), (5_000, 7_000)]), 0);
+        let (first, last) = (trimmed[0][0], trimmed[0][4 * rate - 1]);
+        assert!(first < 1e-5 && last < 1e-5, "{first} {last}");
         // From the middle of the second part on
         let rest = all_sound(&film, cuts(film.length, &[(1_000, 2_500)]), 2 * RATE as u64);
         assert!((second(rest[0][0]) - 3.5).abs() < 0.002);

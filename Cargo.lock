@@ -4388,6 +4388,7 @@ dependencies = [
  "block2 0.6.2",
  "cpal",
  "dispatch2",
+ "gif",
  "gpui",
  "gpui_platform",
  "image",
@@ -4436,6 +4437,7 @@ name = "openctrl-picture"
 version = "0.3.0"
 dependencies = [
  "cosmic-text",
+ "gif",
  "image",
  "openctrl-core",
  "png",

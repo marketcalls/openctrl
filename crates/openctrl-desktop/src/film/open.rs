@@ -16,6 +16,11 @@ pub fn open(folder: &Path) -> Result<Recording, Trouble> {
     if recording.recorded.end.is_none() {
         mend(&mut recording)?;
     }
+    // A camera that never gave a picture leaves no file, and after a crash there may be one that nobody can read. Everything else is
+    // still good.
+    if recording.recorded.tracks.camera && Reader::open(&recording.camera()).is_err() {
+        recording.recorded.tracks.camera = false;
+    }
     Ok(recording)
 }
 

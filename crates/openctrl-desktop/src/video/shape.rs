@@ -41,7 +41,7 @@ pub(super) fn encoded(format: &Format) -> Result<(u32, u32), Trouble> {
 }
 
 /// Enough that small letters stay sharp. What does not move needs much less, and the encoder knows that.
-pub(super) fn bits_a_second(width: u32, height: u32, rate: u32) -> u32 {
+pub(crate) fn bits_a_second(width: u32, height: u32, rate: u32) -> u32 {
     let pixels = u64::from(width) * u64::from(height) * u64::from(rate.clamp(1, 120));
     (pixels / 9).clamp(1_000_000, 40_000_000) as u32
 }

@@ -6,6 +6,7 @@ use std::fs::{self, File};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
+use std::time::Duration;
 
 /// More with the same name are a mistake.
 const MOST: usize = 1_000;
@@ -17,32 +18,7 @@ pub(crate) fn put_new(
     ending: &str,
     bytes: &[u8],
 ) -> io::Result<PathBuf> {
-    let beside = Beside::write(folder, bytes)?;
-    let place = Place::reserve(folder, name, ending)?;
-    place.take(&beside.0)
-}
-
-/// In the place of the file that has this name. Says so if that one is open in another app or protected: then it stays, and the new
-/// one gets another name.
-pub(super) fn put_over(
-    folder: &Path,
-    name: &str,
-    ending: &str,
-    bytes: &[u8],
-) -> io::Result<(PathBuf, bool)> {
-    let beside = Beside::write(folder, bytes)?;
-    let file = folder.join(format!("{name}.{ending}"));
-    if file.is_file() {
-        match private_file::rename(&beside.0, &file) {
-            Ok(()) => return Ok((file, false)),
-            Err(why)
-                if why.kind() == ErrorKind::PermissionDenied || private_file::is_held(&why) => {}
-            Err(why) => return Err(why),
-        }
-    }
-    let is_kept = file.exists();
-    let place = Place::reserve(folder, name, ending)?;
-    place.take(&beside.0).map(|file| (file, is_kept))
+    Beside::write(folder, bytes)?.put_new(name, ending)
 }
 
 /// Moves a file to where it was. If something else is there now, it gets another name.
@@ -63,27 +39,97 @@ fn parts(file: &Path) -> Option<(&Path, &str, &str)> {
     Some((file.parent()?, file.file_stem()?.to_str()?, ending))
 }
 
-/// A finished file with a name that nobody looks for. It is gone afterwards, whatever happens.
-struct Beside(PathBuf);
+/// A file with a name that nobody looks for, in the folder where it will get its real one. So nobody finds half of it, and it never
+/// has to go from one disk to another. It is gone afterwards, whatever happens.
+pub(crate) struct Beside {
+    folder: PathBuf,
+    path: PathBuf,
+}
+
+const FIRST: &str = ".openctrl-";
+const LAST: &str = ".part";
+/// Nobody writes a file for so long. One that is older was left by a crash.
+const OLD: Duration = Duration::from_secs(24 * 3_600);
 
 impl Beside {
-    fn write(folder: &Path, bytes: &[u8]) -> io::Result<Beside> {
+    /// Only its name. Nothing is there yet.
+    fn new(folder: &Path) -> Beside {
         static COUNT: AtomicU32 = AtomicU32::new(0);
         let number = COUNT.fetch_add(1, Ordering::Relaxed);
-        let name = format!(".openctrl-{}-{number}.part", std::process::id());
-        let path = folder.join(name);
-        let mut file = File::create_new(&path)?;
-        let beside = Beside(path);
+        let name = format!("{FIRST}{}-{number}{LAST}", std::process::id());
+        Beside {
+            folder: folder.into(),
+            path: folder.join(name),
+        }
+    }
+
+    /// Nothing is there yet, but it can be written. What a crash left here goes now.
+    pub(super) fn empty(folder: &Path) -> io::Result<Beside> {
+        sweep(folder);
+        let beside = Beside::new(folder);
+        File::create_new(&beside.path)?;
+        fs::remove_file(&beside.path)?;
+        Ok(beside)
+    }
+
+    pub(super) fn write(folder: &Path, bytes: &[u8]) -> io::Result<Beside> {
+        let beside = Beside::new(folder);
+        let mut file = File::create_new(&beside.path)?;
         file.write_all(bytes)?;
         file.sync_all()?;
         Ok(beside)
+    }
+
+    pub(crate) fn folder(&self) -> &Path {
+        &self.folder
+    }
+
+    /// Where it is to be written.
+    pub(crate) fn path(&self) -> &Path {
+        &self.path
+    }
+
+    /// In the first place that is free.
+    pub(super) fn put_new(self, name: &str, ending: &str) -> io::Result<PathBuf> {
+        Place::reserve(&self.folder, name, ending)?.take(&self.path)
+    }
+
+    /// In the place of the file that has this name. Says so if that one is open in another app or protected: then it stays, and the
+    /// new one gets another name.
+    pub(super) fn put_over(self, name: &str, ending: &str) -> io::Result<(PathBuf, bool)> {
+        let file = self.folder.join(format!("{name}.{ending}"));
+        if file.is_file() {
+            match private_file::rename(&self.path, &file) {
+                Ok(()) => return Ok((file, false)),
+                Err(why)
+                    if why.kind() == ErrorKind::PermissionDenied || private_file::is_held(&why) => {
+                }
+                Err(why) => return Err(why),
+            }
+        }
+        let is_kept = file.exists();
+        self.put_new(name, ending).map(|file| (file, is_kept))
+    }
+}
+
+/// Deletes what a crash left in this folder. Half of a long video can be large, and nobody would ever find it.
+fn sweep(folder: &Path) {
+    let files = fs::read_dir(folder).into_iter().flatten().flatten();
+    for file in files {
+        let name = file.file_name();
+        let name = name.to_string_lossy();
+        let is_ours = name.starts_with(FIRST) && name.ends_with(LAST);
+        let age = || file.metadata().ok()?.modified().ok()?.elapsed().ok();
+        if is_ours && age().is_some_and(|it| it > OLD) {
+            let _ = fs::remove_file(file.path()); // the next time then
+        }
     }
 }
 
 impl Drop for Beside {
     fn drop(&mut self) {
         // It is there only if it did not get into its place.
-        let _ = fs::remove_file(&self.0);
+        let _ = fs::remove_file(&self.path);
     }
 }
 
@@ -197,6 +243,7 @@ pub(super) fn in_words(why: &io::Error, folder: &str) -> String {
 mod tests {
     use super::*;
     use std::thread;
+    use std::time::SystemTime;
 
     struct Folder(PathBuf);
 
@@ -264,19 +311,43 @@ mod tests {
     fn it_replaces_only_what_it_is_told_to() {
         let folder = Folder::new("over");
         put_new(&folder.0, "Report", "png", b"old").unwrap();
-        let (file, is_kept) = put_over(&folder.0, "Report", "png", b"new").unwrap();
+        let put_over = |name: &str| {
+            let beside = Beside::write(&folder.0, b"new").unwrap();
+            beside.put_over(name, "png").unwrap()
+        };
+        let (file, is_kept) = put_over("Report");
         assert_eq!(
             (fs::read(&file).unwrap(), is_kept),
             (b"new".to_vec(), false)
         );
         assert_eq!(folder.names(), ["Report.png"]);
         // Nothing is there, so there is nothing to replace.
-        let (file, is_kept) = put_over(&folder.0, "Other", "png", b"new").unwrap();
+        let (file, is_kept) = put_over("Other");
         assert_eq!((file, is_kept), (folder.0.join("Other.png"), false));
         // A folder with this name is never replaced.
         fs::create_dir(folder.0.join("Trip.png")).unwrap();
-        let (file, is_kept) = put_over(&folder.0, "Trip", "png", b"new").unwrap();
+        let (file, is_kept) = put_over("Trip");
         assert_eq!((file, is_kept), (folder.0.join("Trip (2).png"), true));
+    }
+
+    #[test]
+    fn what_a_crash_left_goes_after_a_day() {
+        let folder = Folder::new("sweep");
+        let leave = |name: &str, age: Duration| {
+            let file = File::create_new(folder.0.join(name)).unwrap();
+            file.set_modified(SystemTime::now() - age).unwrap();
+        };
+        leave(".openctrl-1-7.part", OLD * 2);
+        leave(".openctrl-1-8.part", OLD / 2);
+        leave("trip.part", OLD * 2);
+        let beside = Beside::empty(&folder.0).unwrap();
+        assert!(!beside.path().exists());
+        assert_eq!(folder.names(), [".openctrl-1-8.part", "trip.part"]);
+        fs::write(beside.path(), b"video").unwrap();
+        drop(beside);
+        assert_eq!(folder.names().len(), 2, "nobody wanted it");
+        let missing = Beside::empty(&folder.0.join("missing"));
+        assert!(missing.is_err_and(|it| it.kind() == ErrorKind::NotFound));
     }
 
     #[test]

@@ -4,6 +4,7 @@
 mod packets;
 
 use super::{channels, from_time, key, number, place, settings, to_time, trouble, yes_or_no};
+use crate::video::since::Since;
 use crate::video::{About, Picture, RATE, Sound, Trouble};
 use block2::RcBlock;
 use objc2::rc::{Retained, autoreleasepool};
@@ -35,6 +36,9 @@ use std::time::Duration;
 
 /// So long the system may take to look into the file, or to find one small picture.
 const LIMIT: Duration = Duration::from_secs(10);
+/// If one asks the system for a part, it says that the first picture begins where the part does. So the part begins a little earlier,
+/// and then the picture of the moment has its own time, unless it stands for longer than this. Two pictures usually fit into it.
+const BEFORE: Duration = Duration::from_millis(70);
 
 pub struct Source {
     asset: Retained<AVURLAsset>,
@@ -112,7 +116,12 @@ impl Source {
                 Some(&wanted),
             )
         };
-        Ok(Pictures(Run::start(&self.asset, output, from)?))
+        let frames = Frames(Run::start(
+            &self.asset,
+            output,
+            from.saturating_sub(BEFORE),
+        )?);
+        Ok(Pictures(Since::new(frames, from)))
     }
 
     pub fn sounds(&self, track: usize, from: Duration, channels: u16) -> Result<Sounds, Trouble> {
@@ -253,17 +262,29 @@ impl Drop for Run {
     }
 }
 
-pub struct Pictures(Run);
+/// The pictures as the system has them, which costs nothing.
+struct Frames(Run);
+
+type Frame = (Duration, CFRetained<CVPixelBuffer>);
+
+impl Iterator for Frames {
+    type Item = Result<Frame, Trouble>;
+
+    fn next(&mut self) -> Option<Result<Frame, Trouble>> {
+        // SAFETY: only reads.
+        self.0
+            .next(|piece, time| unsafe { piece.image_buffer() }.map(|it| (time, it)))
+    }
+}
+
+pub struct Pictures(Since<Frames, CFRetained<CVPixelBuffer>>);
 
 impl Iterator for Pictures {
     type Item = Result<Picture, Trouble>;
 
     fn next(&mut self) -> Option<Result<Picture, Trouble>> {
-        self.0.next(|piece, time| {
-            // SAFETY: only reads.
-            let pixels = unsafe { piece.image_buffer() }?;
-            copied(&pixels, time)
-        })
+        let next = self.0.next()?;
+        Some(next.and_then(|(time, pixels)| copied(&pixels, time).ok_or(Trouble::Unreadable)))
     }
 }
 

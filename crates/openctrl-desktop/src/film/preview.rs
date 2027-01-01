@@ -2,11 +2,11 @@
 //! picture.
 
 use super::Trouble;
+use super::finished::{camera_at_most, finish, has_camera, overlay};
 use crate::video::{Picture, Show};
-use openctrl_core::film::{Changes, Millis, Part, Recorded, Recording, Track, Trail};
-use openctrl_picture::film::{Canvas, Overlay};
-use std::path::Path;
-use std::sync::Arc;
+use openctrl_core::film::{Changes, Millis, Part, Recorded, Recording, Track};
+use openctrl_picture::film::Overlay;
+use std::ops::Range;
 use std::time::Duration;
 
 /// For the window in which the person cuts. All times are those of the recording, also where something is cut out. Everything but
@@ -19,38 +19,59 @@ pub struct Preview {
     recorded: Recorded,
     changes: Changes,
     overlay: Overlay,
+    /// What is left out of what one sees now. Not always that of the changes, see [`listen`](Preview::listen).
+    left_out: Vec<Range<Duration>>,
     /// The newest picture of the screen, without anything over it. Needed again when the pointer moves over a screen that stands still.
     screen: Option<Picture>,
+    /// That one is only near the moment that the person wants to see.
+    is_rough: bool,
+    camera: Option<Picture>,
+    /// The size that the pictures have to fit into. Nothing for the whole size.
+    window: Option<(u32, u32)>,
     /// For which time the window has a picture, up to which one it is right, and nothing if it has to be drawn in any case.
     drawn: Option<(Millis, Option<Millis>)>,
     /// Where it stops by itself, and what is cut out again then.
     listens: Option<Part>,
 }
 
+/// What is further away than this is not the next picture.
+const LONG: Duration = Duration::from_millis(50);
+/// Enough to be surely before something.
+const HAIR: Duration = Duration::from_micros(100);
+
 impl Preview {
     /// Stands at the beginning. Reads the files, so not on the UI thread.
     pub fn open(recording: &Recording, changes: &Changes) -> Result<Preview, Trouble> {
-        Preview::with(recording, changes, Show::open)
+        Preview::with(recording, changes, true)
     }
 
     /// The same without any sound, also if the computer has a loudspeaker.
     pub fn open_silently(recording: &Recording, changes: &Changes) -> Result<Preview, Trouble> {
-        Preview::with(recording, changes, Show::open_silently)
+        Preview::with(recording, changes, false)
     }
 
     fn with(
         recording: &Recording,
         changes: &Changes,
-        open: fn(&Path) -> Result<Show, crate::video::Trouble>,
+        has_speaker: bool,
     ) -> Result<Preview, Trouble> {
-        let trail = Arc::new(Trail::read(&recording.pointer()));
         let recorded = recording.recorded.clone();
+        let screen = recording.screen();
+        let show = match (recorded.tracks.camera, has_speaker) {
+            (true, _) => Show::open_both(&screen, &recording.camera(), has_speaker),
+            (false, true) => Show::open(&screen),
+            (false, false) => Show::open_silently(&screen),
+        };
         let mut preview = Preview {
-            show: open(&recording.screen())?,
-            overlay: Overlay::new(&recorded, trail),
+            show: show?,
+            overlay: overlay(recording),
             recorded,
             changes: changes.clone(),
+            left_out: Vec::new(),
             screen: None,
+            is_rough: false,
+            camera: None,
+            window: None,
             drawn: None,
             listens: None,
         };
@@ -66,14 +87,41 @@ impl Preview {
     }
 
     fn use_changes(&mut self) {
-        self.show.cut_out(&self.changes.left_out(&self.recorded));
+        self.cut_out(self.changes.left_out(&self.recorded));
         for track in [Track::Voice, Track::Computer] {
             if let Some(number) = self.recorded.tracks.number(track) {
                 let loudness = self.changes.loudness(track).factor();
                 self.show.set_loudness(number, loudness);
             }
         }
+        self.show_camera();
         self.drawn = None;
+    }
+
+    /// Only if something else is cut out now. It is a jump for the files, and nobody wants to hear one because a sound gets louder.
+    fn cut_out(&mut self, parts: Vec<Range<Duration>>) {
+        if self.left_out == parts {
+            return;
+        }
+        let before = self.time();
+        self.show.cut_out(&parts);
+        self.left_out = parts;
+        if self.time() != before {
+            // What one saw is cut out now.
+            (self.screen, self.drawn) = (None, None);
+        }
+    }
+
+    /// Nobody reads its pictures if they are not in the video.
+    fn show_camera(&mut self) {
+        let about = self.show.about();
+        let (width, height) = self.window.unwrap_or((about.width, about.height));
+        let is_on = has_camera(&self.recorded, &self.changes);
+        self.show
+            .show_beside(is_on.then(|| camera_at_most(width, height)));
+        if !is_on {
+            self.camera = None;
+        }
     }
 
     /// From the beginning again, if it was at the end.
@@ -94,38 +142,73 @@ impl Preview {
     /// In something that is cut out, it is the place where the cut is.
     pub fn go_to(&mut self, time: Millis) {
         self.stop_listening();
-        self.seek(time);
+        self.seek(time.into());
     }
 
-    fn seek(&mut self, time: Millis) {
-        self.show.go_to(self.show.cuts().seen_at(time.into()));
+    /// `time` is one of the recording.
+    fn seek(&mut self, time: Duration) {
+        self.jump(self.show.cuts().seen_at(time));
+    }
+
+    fn jump(&mut self, seen: Duration) {
+        self.show.go_to(seen);
         // The picture from before the jump may show something that is hidden there and not here.
         (self.screen, self.drawn) = (None, None);
+    }
+
+    /// Stands still at the next picture of what is left.
+    pub fn step_on(&mut self) {
+        self.pause();
+        let now = self.show.time();
+        let next = self.show.next_picture().filter(|it| *it < now + LONG);
+        let last = self.show.length().saturating_sub(HAIR);
+        self.jump(next.unwrap_or(now + self.step()).min(last).max(now));
+    }
+
+    /// How far it is to the next picture, as long as nobody knows that, or if the screen stands still. The pointer and the camera go
+    /// on there. A little too much, because too little would be the same picture.
+    fn step(&self) -> Duration {
+        let many = self.show.about().rate > 45.0;
+        Duration::from_millis(if many { 17 } else { 34 })
+    }
+
+    /// Stands still at the picture before this one.
+    pub fn step_back(&mut self) {
+        self.pause();
+        let now = self.show.time();
+        let cuts = self.show.cuts();
+        let began = self.screen.as_ref().map(|it| cuts.seen_at(it.time));
+        let began = began.filter(|it| *it <= now && now < *it + LONG);
+        let before = began.map_or(now.saturating_sub(self.step()), |it| {
+            it.saturating_sub(HAIR)
+        });
+        self.jump(before);
     }
 
     /// Plays only this part, also what is cut out of it, and stops then.
     pub fn listen(&mut self, part: Part) {
         let everything: Duration = self.recorded.length.into();
         let (from, to) = (part.from.into(), part.to.into());
-        self.show.cut_out(&[Duration::ZERO..from, to..everything]);
+        self.cut_out(vec![Duration::ZERO..from, to..everything]);
         self.listens = Some(part);
-        self.seek(part.from);
+        self.seek(from);
         self.show.play();
     }
 
     fn stop_listening(&mut self) {
         if self.listens.take().is_some() {
             let time = self.time();
-            self.show.cut_out(&self.changes.left_out(&self.recorded));
-            self.seek(time);
+            self.cut_out(self.changes.left_out(&self.recorded));
+            self.seek(time.into());
         }
     }
 
-    /// 1 is as usual. Only that works until now.
+    /// 1 is as usual. A voice stays as high as it is. The saved video has its usual speed in any case.
     pub fn set_speed(&mut self, speed: f32) -> Result<(), Trouble> {
-        match speed {
-            1.0 => Ok(()),
-            _ => Err(Trouble::Failed(ONE_SPEED.into())),
+        self.show.set_speed(speed);
+        match self.show.speed() == speed {
+            true => Ok(()),
+            false => Err(Trouble::Failed(NO_SPEED.into())),
         }
     }
 
@@ -141,13 +224,27 @@ impl Preview {
 
     /// The pictures come no larger than this from now on. A small window needs much less work then.
     pub fn fit_into(&mut self, width: u32, height: u32) {
+        self.window = Some((width, height));
         self.show.fit_into(width, height);
+        self.show_camera();
     }
 
-    /// The finished picture of this moment, if it is another one than before.
+    /// The finished picture of this moment, if it is another one than before. After a jump on a slow computer there is first one that
+    /// is only near, see [`is_rough`](Preview::is_rough).
     pub fn picture(&mut self) -> Option<Picture> {
+        if let Some(picture) = self.show.beside() {
+            (self.camera, self.drawn) = (Some(picture), None);
+        }
         if let Some(picture) = self.show.picture() {
-            (self.screen, self.drawn) = (Some(picture), None);
+            (self.screen, self.is_rough, self.drawn) = (Some(picture), false, None);
+        } else if let Some(picture) = self.show.rough_picture() {
+            (self.screen, self.is_rough, self.drawn) = (Some(picture), true, None);
+        }
+        if self.is_rough {
+            return self.near();
+        }
+        if self.show.is_beside_late() {
+            return None; // both belong together
         }
         let at = self.time();
         if let Some((from, next)) = self.drawn
@@ -156,12 +253,36 @@ impl Preview {
         {
             return None;
         }
-        let mut picture = self.screen.clone()?;
-        let (width, height) = (picture.width, picture.height);
-        let mut canvas = Canvas::new(width, height, &mut picture.pixels)?;
-        self.overlay.finish(&self.changes, at, &mut canvas, None);
+        let picture = self.finished_picture(at)?;
         self.drawn = Some((at, self.overlay.next_change(&self.changes, at)));
         Some(picture)
+    }
+
+    /// Everything on it is as it was at its own moment, because something may be hidden there and not at the wanted one.
+    fn near(&mut self) -> Option<Picture> {
+        if self.drawn.is_some() {
+            return None;
+        }
+        let at = self.screen.as_ref()?.time.into();
+        self.drawn = Some((at, None));
+        self.finished_picture(at)
+    }
+
+    fn finished_picture(&mut self, at: Millis) -> Option<Picture> {
+        let mut picture = self.screen.clone()?;
+        finish(
+            &mut self.overlay,
+            &self.changes,
+            at,
+            &mut picture,
+            self.camera.as_ref(),
+        );
+        Some(picture)
+    }
+
+    /// Whether the last picture is only near the moment that the person wants to see. The right one follows by itself.
+    pub fn is_rough(&self) -> bool {
+        self.is_rough
     }
 
     /// When to ask again. Nothing if the picture stays until somebody does something.
@@ -169,7 +290,8 @@ impl Preview {
         let screen = self.show.until_next();
         let next = self.drawn.and_then(|it| it.1).filter(|_| self.plays());
         let soon = Duration::from_millis(1);
-        let overlay = next.map(|it| Duration::from_millis(it.0.saturating_sub(self.time().0)));
+        let left = |next: Millis| Duration::from_millis(next.0.saturating_sub(self.time().0));
+        let overlay = next.map(|it| left(it).div_f32(self.show.speed()));
         screen
             .into_iter()
             .chain(overlay.map(|it| it.max(soon)))
@@ -188,4 +310,231 @@ impl Preview {
     }
 }
 
-const ONE_SPEED: &str = "The video cannot play faster or slower yet";
+const NO_SPEED: &str = "The video can play from a quarter of its speed to four times as fast";
+
+#[cfg(test)]
+mod tests {
+    use super::super::sample::{SIZE, Sample};
+    use super::super::{Job, Saving, open};
+    use super::*;
+    use crate::keep::Where;
+    use crate::video::Reader;
+    use crate::video::tests::{Folder, number, time_of};
+    use openctrl_core::film::{Format, Size, Tracks};
+    use std::time::Instant;
+    use std::{fs, thread};
+
+    const LIMIT: Duration = Duration::from_secs(120);
+
+    fn wait_for<T>(mut look: impl FnMut() -> Option<T>) -> T {
+        let since = Instant::now();
+        loop {
+            if let Some(found) = look() {
+                return found;
+            }
+            assert!(since.elapsed() < LIMIT);
+            thread::sleep(Duration::from_millis(3));
+        }
+    }
+
+    /// The right one, and its number.
+    fn shown(preview: &mut Preview) -> u32 {
+        let picture = wait_for(|| {
+            assert_eq!(preview.trouble(), None);
+            preview.picture().filter(|_| !preview.is_rough())
+        });
+        number(&picture, SIZE)
+    }
+
+    fn cut(recording: &Recording, parts: &[(u64, u64)]) -> Changes {
+        let mut changes = Changes::first(&recording.recorded);
+        for (from, to) in parts {
+            changes.cut_out(Part::between(Millis(*from), Millis(*to)));
+        }
+        changes
+    }
+
+    #[test]
+    fn steps_go_from_picture_to_picture_over_every_cut() {
+        let folder = Folder::new();
+        let Some(recording) = Sample::default().record(&folder) else {
+            return;
+        };
+        let changes = cut(&recording, &[(1_000, 2_500)]);
+        let mut preview = Preview::open_silently(&recording, &changes).unwrap();
+        assert_eq!(shown(&mut preview), 0);
+        preview.step_back();
+        assert_eq!(shown(&mut preview), 0, "nothing is before the first one");
+        preview.go_to(Millis(905));
+        let mut seen = vec![shown(&mut preview)];
+        let mut steps = |forward: bool, count: u32, preview: &mut Preview| {
+            for _ in 0..count {
+                match forward {
+                    true => preview.step_on(),
+                    false => preview.step_back(),
+                }
+                seen.push(shown(preview));
+            }
+            std::mem::take(&mut seen)
+        };
+        assert_eq!(steps(true, 5, &mut preview), [27, 28, 29, 75, 76, 77]);
+        assert_eq!(steps(false, 6, &mut preview), [76, 75, 29, 28, 27, 26]);
+        assert_eq!(steps(true, 2, &mut preview), [27, 28]);
+        preview.go_to(Millis(9_000));
+        shown(&mut preview);
+        assert_eq!(steps(true, 2, &mut preview), [179, 179]);
+        assert!(!preview.plays());
+    }
+
+    /// A screen that stands still has few pictures, and the pointer moves on it.
+    #[test]
+    fn steps_are_short_even_if_nothing_moves() {
+        let folder = Folder::new();
+        let sample = Sample {
+            each: 90,
+            ..Sample::default()
+        };
+        let Some(recording) = sample.record(&folder) else {
+            return;
+        };
+        let changes = cut(&recording, &[]);
+        let mut preview = Preview::open_silently(&recording, &changes).unwrap();
+        shown(&mut preview);
+        preview.go_to(Millis(1_500));
+        shown(&mut preview);
+        for (forward, at) in [(true, 1_534), (true, 1_568), (false, 1_534), (false, 1_500)] {
+            match forward {
+                true => preview.step_on(),
+                false => preview.step_back(),
+            }
+            assert_eq!(shown(&mut preview), 0);
+            assert!(preview.time().0.abs_diff(at) <= 1, "{:?}", preview.time());
+        }
+    }
+
+    #[test]
+    fn another_speed_stays_at_the_same_place() {
+        let folder = Folder::new();
+        let Some(recording) = Sample::default().record(&folder) else {
+            return;
+        };
+        let changes = cut(&recording, &[]);
+        let mut preview = Preview::open_silently(&recording, &changes).unwrap();
+        preview.go_to(Millis(2_010));
+        preview.set_speed(0.5).unwrap();
+        assert_eq!(shown(&mut preview), 60);
+        assert!(preview.set_speed(50.0).is_err());
+        assert_eq!(preview.time(), Millis(2_010));
+        preview.play();
+        preview.set_speed(2.0).unwrap();
+        assert!(preview.plays());
+        wait_for(|| (preview.time() > Millis(3_000)).then_some(()));
+    }
+
+    #[test]
+    fn only_a_cut_makes_the_files_jump() {
+        let folder = Folder::new();
+        let Some(recording) = Sample::default().record(&folder) else {
+            return;
+        };
+        let mut changes = cut(&recording, &[]);
+        let mut preview = Preview::open_silently(&recording, &changes).unwrap();
+        preview.go_to(Millis(2_010));
+        assert_eq!(shown(&mut preview), 60);
+        changes.voice.percent = 30;
+        changes.computer.is_on = false;
+        preview.change(&changes);
+        assert_eq!(
+            preview.until_next(),
+            None,
+            "nobody has to wait for anything"
+        );
+        let track = |it| recording.recorded.tracks.number(it).unwrap();
+        let loud = [Track::Voice, Track::Computer].map(|it| preview.show.loudness(track(it)));
+        assert!((loud[0] - 0.3).abs() < 1e-3 && loud[1] == 0.0, "{loud:?}");
+        changes.cut_out(Part::between(Millis(2_000), Millis(3_000)));
+        preview.change(&changes);
+        assert_eq!(shown(&mut preview), 90, "what one saw is gone");
+        assert_eq!(preview.time(), Millis(3_000));
+    }
+
+    #[test]
+    fn the_camera_belongs_to_its_picture() {
+        let folder = Folder::new();
+        let sample = Sample {
+            tracks: Tracks {
+                camera: true,
+                ..Tracks::default()
+            },
+            ..Sample::default()
+        };
+        let Some(recording) = sample.record(&folder) else {
+            return;
+        };
+        let mut changes = cut(&recording, &[(0, 500)]);
+        let mut preview = Preview::open_silently(&recording, &changes).unwrap();
+        for at in [1_400, 4_020, 2_500] {
+            preview.go_to(Millis(at));
+            shown(&mut preview);
+            let camera = preview.camera.as_ref().unwrap();
+            let right = super::super::sample::camera_color(at as u32 / 1_000);
+            let pairs = camera.pixels.iter().zip(right);
+            assert!(pairs.clone().all(|it| it.0.abs_diff(it.1) < 40), "{at}");
+        }
+        changes.camera.is_on = false;
+        preview.change(&changes);
+        preview.go_to(Millis(3_000));
+        assert_eq!(shown(&mut preview), 90);
+        assert!(preview.camera.is_none() && preview.until_next().is_none());
+    }
+
+    /// The file ends somewhere in the middle, as after a pulled plug, and the camera left nothing that anybody can read.
+    #[test]
+    fn what_a_crash_left_can_be_watched_and_saved() {
+        let folder = Folder::new();
+        let sample = Sample {
+            seconds: 8,
+            size: (640, 480),
+            tracks: Tracks {
+                camera: true,
+                ..Sample::default().tracks
+            },
+            crashes_after: Some(6),
+            ..Sample::default()
+        };
+        let Some(recording) = sample.record(&folder) else {
+            return;
+        };
+        fs::write(recording.camera(), "nothing").unwrap();
+        let recording = open(recording.folder()).unwrap();
+        let length = recording.recorded.length;
+        println!("{length} s of 8 are left");
+        assert!(length >= Millis(1_000) && length < Millis(8_000));
+        assert!(!recording.recorded.tracks.camera);
+
+        let changes = cut(&recording, &[(500, 800)]);
+        let mut preview = Preview::open_silently(&recording, &changes).unwrap();
+        preview.play();
+        wait_for(|| {
+            assert_eq!(preview.trouble(), None);
+            preview.picture();
+            (!preview.plays() && preview.until_next().is_none()).then_some(())
+        });
+        assert!(preview.time().0.abs_diff(length.0) < 50);
+        preview.close();
+        let job = Job {
+            recording,
+            changes,
+            format: Format::Mp4,
+            size: Size::Usual,
+            name: "After a crash".into(),
+            place: Where::Path(folder.file("")),
+            replaces: false,
+        };
+        let saving = Saving::start(job).unwrap();
+        let saved = wait_for(|| saving.result()).unwrap();
+        let about = Reader::open(&saved.file).unwrap().about().clone();
+        let right = Duration::from(length) - Duration::from_millis(300);
+        assert!(about.length.abs_diff(right) < time_of(2), "{about:?}");
+    }
+}

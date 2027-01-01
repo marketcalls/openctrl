@@ -3,16 +3,18 @@
 use super::line::Line;
 use super::{Format, Picture, Sound, Trouble, system};
 use std::fs;
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::channel;
-use std::thread;
+use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 /// An MP4 that is being written. All of it can be used from any thread. Without [`finish`](Writer::finish) the file is completed
 /// when this is dropped, and that waits as well.
 pub struct Writer {
+    file: PathBuf,
     line: Arc<Line>,
+    thread: Option<JoinHandle<()>>,
 }
 
 /// The first video after the start of the computer can take some seconds.
@@ -45,11 +47,13 @@ impl Writer {
                 }
             }
         };
-        let thread = thread::Builder::new().name("video".into());
-        thread
-            .spawn(work)
-            .map_err(|error| Trouble::Broken(error.to_string()))?;
-        let writer = Writer { line };
+        let thread = thread::Builder::new().name("video".into()).spawn(work);
+        let thread = thread.map_err(|error| Trouble::Broken(error.to_string()))?;
+        let writer = Writer {
+            file: file.to_owned(),
+            line,
+            thread: Some(thread),
+        };
         match has_begun.recv_timeout(LIMIT) {
             Ok(Ok(())) => Ok(writer),
             Ok(Err(trouble)) => {
@@ -84,6 +88,29 @@ impl Writer {
     /// error the file keeps what was written before, if it can be read.
     pub fn finish(&self, until: Duration) -> Result<(), Trouble> {
         self.line.finish(until)
+    }
+
+    /// The same, and nobody has the file open any more when this returns. Windows does not move one that is open.
+    pub fn close(mut self, until: Duration) -> Result<(), Trouble> {
+        let result = self.finish(until);
+        match &result {
+            Ok(()) => self.wait(),
+            Err(_) => self.throw_away(),
+        }
+        result
+    }
+
+    /// Nobody wants it any more. Nothing is left of the file when this returns, and nobody waits for what was not written yet.
+    pub fn throw_away(mut self) {
+        self.line.give_up(Trouble::Empty);
+        self.wait();
+        let _ = fs::remove_file(&self.file); // it may be gone already, and it was not there before
+    }
+
+    fn wait(&mut self) {
+        if let Some(thread) = self.thread.take() {
+            let _ = thread.join(); // it has nothing to say any more
+        }
     }
 }
 
