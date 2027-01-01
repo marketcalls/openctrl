@@ -1,4 +1,6 @@
 //! Gives every piece of a sound the time when it was heard, by the clock of the recording, and the number of samples that a video has.
+//! My voice goes through this on both systems, and the sound of the computer on Windows. A Mac gives that one with exact times and with
+//! the right number of samples already.
 //!
 //! A system writes a time on each piece, but it notes that time in the middle of other work, so the times tremble, and sometimes one is
 //! missing or makes no sense. The samples themselves come in a steady beat. So many times together say where that beat is, and it
@@ -242,6 +244,30 @@ mod tests {
             }
             println!("at most {:.2} ms off", worst * 1_000.0);
             assert!(worst < 0.003, "{worst}");
+        }
+    }
+
+    /// My voice comes like this: with times that hardly tremble, and often with another number of samples than a video has. Those take
+    /// long to convert, so they are followed for half a minute. What is wrong shows after some seconds, and then it stays the same.
+    #[test]
+    fn a_microphone_that_runs_wrong_stays_together_with_the_pictures() {
+        for (rate, pieces) in [(48_000_u32, 360_000_u32), (44_100, 3_000), (16_000, 3_000)] {
+            for wrong in [1.000_2, 0.999_8] {
+                let mut steady = Steady::new(rate, 1);
+                let sound = vec![0.5; rate as usize / 100];
+                let (mut given, mut worst) = (0_u64, 0.0_f64);
+                for index in 0..pieces {
+                    let tremble = f64::from(index % 7) * 1e-4;
+                    let stamp = f64::from(index) * 0.01 * wrong + tremble;
+                    for sound in steady.take(&heard(Duration::from_secs_f64(stamp), &sound)) {
+                        let real = given as f64 / f64::from(RATE) * wrong;
+                        worst = worst.max(apart(sound.time, real));
+                        given += sound.samples.len() as u64;
+                    }
+                }
+                println!("{rate} {wrong}: at most {:.2} ms off", worst * 1_000.0);
+                assert!(worst < 0.001, "{rate} {wrong}: {worst}");
+            }
         }
     }
 

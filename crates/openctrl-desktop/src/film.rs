@@ -37,8 +37,6 @@ mod recorder;
 mod sample;
 mod save;
 mod source;
-// Each system needs it for its sounds.
-#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
 mod steady;
 mod strip;
 #[cfg(test)]

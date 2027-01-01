@@ -2,10 +2,11 @@
 
 use super::pieces::{Piece, Pieces};
 use super::source::Opened;
-use super::{Trouble, system};
-use crate::microphone::{self, Converter, Heard, Permission};
+use super::steady::{self, Steady};
+use crate::film::Trouble;
+use crate::microphone::{self, Heard, Permission};
 use crate::video::Sound;
-use openctrl_core::film::{RATE, Source};
+use openctrl_core::film::Source;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, SyncSender, channel, sync_channel};
@@ -136,38 +137,43 @@ impl Listener {
 
     /// Until it changes, which has no reason, or until it does not go on.
     fn listen(&mut self, came: &Receiver<Came>, rate: u32) -> Option<microphone::Trouble> {
-        let mut ears = Ears::new(rate);
+        let mut steady = Steady::new(rate, 1);
         let mut last = Instant::now();
-        while !self.end.load(Ordering::Relaxed) {
+        let why = loop {
+            if self.end.load(Ordering::Relaxed) {
+                break None;
+            }
             match came.recv_timeout(TICK) {
                 Ok(Came::Sound(samples, at)) => {
                     last = Instant::now();
-                    self.hear(&mut ears, samples, at, rate);
+                    self.hear(&mut steady, &samples, at);
                 }
-                Ok(Came::Other(Heard::Ended(why))) => return Some(why),
-                Ok(Came::Other(_)) => return None,
+                Ok(Came::Other(Heard::Ended(why))) => break Some(why),
+                Ok(Came::Other(_)) => break None,
                 Err(RecvTimeoutError::Timeout) if last.elapsed() < SILENT => {}
                 // It is opened again, and if that does not help, it is lost after some tries.
-                Err(_) => return None,
+                Err(_) => break None,
             }
-        }
-        None
+        };
+        self.give(steady.finish());
+        why
     }
 
-    fn hear(&mut self, ears: &mut Ears, samples: Vec<f32>, at: Duration, rate: u32) {
-        let length = Duration::from_secs_f64(samples.len() as f64 / f64::from(rate.max(1)));
-        let at = likely(at, system::stamp(), length);
+    fn hear(&mut self, steady: &mut Steady, samples: &[f32], at: Duration) {
         if let Some(began) = self.began.take() {
             let _ = began.send(Ok(())); // whoever waited may have given up
         }
         let clock = self.pieces.clock();
-        let sound = ears.hear(at, samples);
-        // What was heard before the clock was started is not wanted.
-        let sound = sound.and_then(|it| {
-            let time = clock.of_system(it.time)?;
-            Some(Sound { time, ..it })
-        });
-        if let Some(sound) = sound {
+        self.give(steady.take(&steady::Heard {
+            at: clock.of_system(at),
+            arrived: clock.now(),
+            is_new: false,
+            samples,
+        }));
+    }
+
+    fn give(&self, sounds: impl IntoIterator<Item = Sound>) {
+        for sound in sounds {
             self.pieces.give(Piece::Voice(sound));
         }
     }
@@ -185,166 +191,13 @@ impl Listener {
     }
 }
 
-/// When a piece of this length was heard. A driver can say nonsense about it, or nothing. Then it was just now.
-fn likely(at: Duration, now: Duration, length: Duration) -> Duration {
-    const FAR: Duration = Duration::from_secs(2);
-    match at.abs_diff(now) > FAR + length {
-        true => now.saturating_sub(length),
-        false => at,
-    }
-}
-
-/// When each sample was heard, by the clock of the computer.
-///
-/// A microphone has a clock of its own that runs a little too fast or too slow. So its samples are never counted to know the time:
-/// each piece comes with the moment at which it was heard, and only within a piece the samples are counted. What is too much or too
-/// little in the end is taken out or put in by whoever writes the file.
-struct Times {
-    /// Samples a second that the microphone says it gives.
-    rate: u32,
-    /// How many came before the newest piece, and when that began.
-    before: u64,
-    at: Duration,
-    /// How many came in all, and how many were given on with the rate of a video.
-    came: u64,
-    given: u64,
-}
-
-impl Times {
-    fn new(rate: u32) -> Times {
-        Times {
-            rate: rate.max(1),
-            before: 0,
-            at: Duration::ZERO,
-            came: 0,
-            given: 0,
-        }
-    }
-
-    /// So many samples came, and the first one was heard then.
-    fn came(&mut self, at: Duration, samples: u64) {
-        (self.before, self.at) = (self.came, at);
-        self.came += samples;
-    }
-
-    /// So many are given on. Gives back when the first of them was heard.
-    fn given(&mut self, samples: u64) -> Duration {
-        let (ours, theirs) = (i128::from(RATE), i128::from(self.rate));
-        // In such small parts of a second both are whole numbers. What was held back is from before the newest piece.
-        let after = i128::from(self.given) * theirs - i128::from(self.before) * ours;
-        let after = after * 1_000_000_000 / (ours * theirs);
-        self.given += samples;
-        let apart = Duration::from_nanos(u64::try_from(after.unsigned_abs()).unwrap_or(u64::MAX));
-        match after < 0 {
-            true => self.at.saturating_sub(apart),
-            false => self.at + apart,
-        }
-    }
-}
-
-/// Turns what the microphone gives into what a video wants.
-struct Ears {
-    times: Times,
-    /// Nothing if nothing has to be changed.
-    converter: Option<Converter>,
-}
-
-impl Ears {
-    fn new(rate: u32) -> Ears {
-        Ears {
-            times: Times::new(rate),
-            converter: (rate != RATE).then(|| Converter::between(rate, RATE)),
-        }
-    }
-
-    /// One channel, and when its first sample was heard. Nothing if all of it is still held back.
-    fn hear(&mut self, at: Duration, samples: Vec<f32>) -> Option<Sound> {
-        self.times.came(at, samples.len() as u64);
-        let samples = match &mut self.converter {
-            Some(converter) => {
-                let mut converted = Vec::new();
-                converter.convert(&samples, &mut converted);
-                converted
-            }
-            None => samples,
-        };
-        let time = self.times.given(samples.len() as u64);
-        (!samples.is_empty()).then_some(Sound { time, samples })
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::film::clock::Clock;
-    use openctrl_core::film::time;
+    use crate::film::system;
+    use openctrl_core::film::{RATE, time};
     use std::sync::Mutex;
-
-    /// `wrong` is by how many parts in a million the clock of the microphone is too fast. Gives back how far the times of the pieces
-    /// are from the truth at most, in seconds.
-    fn apart(rate: u32, wrong: f64, hours: f64) -> f64 {
-        let real = f64::from(rate) * (1.0 + wrong / 1e6);
-        let piece = u64::from(rate / 100);
-        let mut times = Times::new(rate);
-        let (mut came, mut given) = (0_u64, 0_u64);
-        let mut most = 0.0_f64;
-        while (came as f64) < hours * 3_600.0 * real {
-            let heard = came as f64 / real;
-            // The system says it with a small tremble.
-            let trembling = (came / piece % 7) as f64 * 1e-4;
-            times.came(Duration::from_secs_f64(heard + trembling), piece);
-            came += piece;
-            // The converter keeps the last thousandths of a second back.
-            let held = u64::from(rate / 300);
-            let ready = (came - held.min(came)) * u64::from(RATE) / u64::from(rate);
-            let first = times.given(ready - given).as_secs_f64();
-            let truth = given as f64 * f64::from(rate) / f64::from(RATE) / real;
-            if ready > given {
-                most = most.max((first - truth).abs());
-            }
-            given = ready;
-        }
-        most
-    }
-
-    #[test]
-    fn a_microphone_with_a_wrong_clock_stays_together_with_the_pictures_for_an_hour() {
-        for rate in [48_000, 44_100, 16_000] {
-            for wrong in [200.0, -200.0, 0.0] {
-                let apart = apart(rate, wrong, 1.0);
-                println!("{rate} {wrong}: {apart} s apart at most");
-                assert!(apart < 0.001, "{rate} {wrong}: {apart} s");
-            }
-        }
-    }
-
-    /// Whatever is done to the sound on its way, somebody who claps is heard when one sees it.
-    #[test]
-    fn a_clap_is_heard_when_it_happened() {
-        for rate in [48_000_u32, 44_100, 16_000] {
-            let began = Duration::from_millis(2_500);
-            let clap = rate / 4 + 7;
-            let mut ears = Ears::new(rate);
-            let each = rate / 100;
-            let mut heard = Vec::new();
-            for piece in 0..50 {
-                let first = piece * each;
-                let samples = (first..first + each).map(|it| f32::from(u8::from(it == clap)));
-                let at = began + Duration::from_secs_f64(f64::from(first) / f64::from(rate));
-                let Some(sound) = ears.hear(at, samples.collect()) else {
-                    continue;
-                };
-                let all = sound.samples.iter().enumerate();
-                let all = all.map(|(index, it)| (it.abs(), sound.time + time(index as u64)));
-                heard.extend(all);
-            }
-            let loudest = heard.iter().max_by(|a, b| a.0.total_cmp(&b.0)).unwrap();
-            let wanted = began.as_secs_f64() + f64::from(clap) / f64::from(rate);
-            let apart = (loudest.1.as_secs_f64() - wanted).abs();
-            assert!(apart < 0.000_1, "{rate}: {apart} s, {loudest:?}");
-            assert!(heard.len() > 23_000, "{rate}: {}", heard.len());
-        }
-    }
 
     /// A made-up microphone. It says what it gets to say each time it is opened, and the last one goes on until it is turned off.
     struct Made {
@@ -445,15 +298,6 @@ mod tests {
         let why = record(silent, &pieces, Duration::from_millis(50)).err();
         assert_eq!(why, Some(Trouble::Failed(NO_SOUND.into())));
         assert!(pieces.next(Duration::ZERO).is_none());
-    }
-
-    #[test]
-    fn a_time_that_makes_no_sense_is_now() {
-        let (now, length) = (Duration::from_secs(100), Duration::from_millis(10));
-        let usual = now - Duration::from_millis(30);
-        assert_eq!(likely(usual, now, length), usual);
-        assert_eq!(likely(Duration::ZERO, now, length), now - length);
-        assert_eq!(likely(now * 2, now, length), now - length);
     }
 
     /// Speak for five seconds. What was heard is thrown away at once.
