@@ -3,8 +3,9 @@
 use super::{FakeHost, FakeWork, preferences};
 use crate::photo::color::Ink;
 use crate::photo::rows::Part;
-use crate::photo::{HEIGHT, KeptStyle, LEAST_HEIGHT, LEAST_WIDTH, LastPicture, PhotoWindow, WIDTH};
+use crate::photo::{KeptStyle, LastPicture, PhotoWindow};
 use crate::pictures::save;
+use crate::window_bar::{HEIGHT, LEAST_HEIGHT, LEAST_WIDTH, WIDTH};
 use gpui::{
     AnyWindowHandle, App, AppContext, Div, FontWeight, HeadlessAppContext, IntoElement,
     ParentElement, Render, Styled, Window, WindowHandle, div, px, rgb, size, svg,

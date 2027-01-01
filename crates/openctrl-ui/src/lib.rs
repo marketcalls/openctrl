@@ -6,6 +6,7 @@ mod app;
 mod bar;
 mod bubble;
 mod controls;
+mod day;
 mod edit;
 mod engine;
 mod events;
@@ -31,8 +32,10 @@ mod sketch;
 mod studio;
 mod text_input;
 mod theme;
+mod thumb;
 mod updates;
 mod voice;
+mod window_bar;
 
 pub use app::{Parts, run};
 pub use engine::{AskedOfEditor, Engine, Show, Suggestion};

@@ -1,0 +1,146 @@
+//! What the windows with pictures have at the top. It is their title bar, too, so the three buttons of a Mac stand in it, and on
+//! Windows openctrl draws those itself.
+
+use crate::parts::{pressable, reachable};
+use crate::photo::Sign;
+use crate::theme::Theme;
+use gpui::{
+    AnyElement, App, Bounds, Div, FontWeight, InteractiveElement, IntoElement, MouseButton,
+    MouseDownEvent, ParentElement, Role, Stateful, StatefulInteractiveElement, Styled,
+    TitlebarOptions, Window, WindowBounds, WindowControlArea, WindowOptions, div, point,
+    prelude::FluentBuilder, px, size, svg,
+};
+
+const MAC: bool = cfg!(target_os = "macos");
+
+pub const WIDTH: f32 = 1440.0;
+pub const HEIGHT: f32 = 900.0;
+pub const LEAST_WIDTH: f32 = 900.0;
+pub const LEAST_HEIGHT: f32 = 600.0;
+
+/// How high the bar is.
+pub const BAR: f32 = 52.0;
+/// The three buttons of a Mac stand before the first thing in it.
+pub const BESIDE_THE_BUTTONS: f32 = 78.0;
+/// Each of the three buttons of Windows, so that they stand as the design shows them.
+const WINDOW_BUTTON: f32 = 38.0;
+
+/// For a window that has such a bar. It is as large as the design shows it, or as much of that as fits on the display.
+pub fn options(title: &'static str, cx: &App) -> WindowOptions {
+    let room = cx.primary_display().map(|display| display.bounds().size);
+    let side = |wanted: f32, least: f32, room: Option<gpui::Pixels>| {
+        let most = room.map_or(wanted, |room| f32::from(room) - 80.0);
+        px(wanted.min(most).max(least))
+    };
+    let size_of_it = size(
+        side(WIDTH, LEAST_WIDTH, room.map(|room| room.width)),
+        side(HEIGHT, LEAST_HEIGHT, room.map(|room| room.height)),
+    );
+    WindowOptions {
+        window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
+            None, size_of_it, cx,
+        ))),
+        titlebar: Some(TitlebarOptions {
+            title: Some(title.into()),
+            appears_transparent: true,
+            traffic_light_position: Some(point(px(18.0), px(19.0))),
+        }),
+        window_min_size: Some(size(px(LEAST_WIDTH), px(LEAST_HEIGHT))),
+        ..Default::default()
+    }
+}
+
+/// Whether those of a Mac are in it now.
+pub fn has_buttons_before(window: &Window) -> bool {
+    MAC && !window.is_fullscreen()
+}
+
+/// A button without a ground of its own. It stays readable when there is nothing to take back.
+pub fn quiet(name: &'static str, sign: Sign, works: bool, theme: &Theme) -> Stateful<Div> {
+    let theme = *theme;
+    reachable(pressable(name, name), &theme)
+        .debug_selector(move || name.into())
+        .h(px(34.0))
+        .flex_none()
+        .flex()
+        .items_center()
+        .gap(px(7.0))
+        .pl(px(10.0))
+        .pr(px(11.0))
+        .rounded(px(6.0))
+        .when(works, |button| {
+            button
+                .hover(|button| button.bg(theme.quiet))
+                .active(|button| button.opacity(0.85))
+        })
+        .when(!works, |button| button.opacity(0.5))
+        .text_size(px(14.0))
+        .line_height(px(20.0))
+        .font_weight(FontWeight::MEDIUM)
+        .whitespace_nowrap()
+        .child(sign.draw(px(17.0), theme.text))
+        .child(name)
+}
+
+/// Windows itself does what they say, and shows its menu for snapping at the middle one.
+pub fn window_buttons(window: &Window, theme: &Theme) -> AnyElement {
+    let theme = *theme;
+    let button = |name: &'static str, path: &str, area: WindowControlArea| {
+        let source = format!(
+            r#"<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16" viewBox="0 0 16 16"><path d="{path}" fill="none" stroke="black" stroke-width="1.3"/></svg>"#
+        );
+        let hover = match area {
+            WindowControlArea::Close => theme.danger,
+            _ => theme.quiet_hover,
+        };
+        div()
+            .id(name)
+            .role(Role::Button)
+            .aria_label(name)
+            .debug_selector(move || name.into())
+            .window_control_area(area)
+            .w(px(WINDOW_BUTTON))
+            .h_full()
+            .flex()
+            .items_center()
+            .justify_center()
+            .hover(move |button| button.bg(hover))
+            .child(
+                svg()
+                    .data(source.as_bytes())
+                    .size(px(16.0))
+                    .text_color(theme.text),
+            )
+    };
+    let larger = match window.is_maximized() {
+        true => "M3.5 5.5H10.5V12.5H3.5ZM5.5 5.5V3.5H12.5V10.5H10.5",
+        false => "M3 3H13V13H3Z",
+    };
+    div()
+        .h_full()
+        .flex_none()
+        .flex()
+        .pl(px(15.0))
+        .child(button("Minimize", "M3 8H13", WindowControlArea::Min))
+        .child(button("Maximize", larger, WindowControlArea::Max))
+        .child(button(
+            "Close",
+            "M3 3L13 13M13 3L3 13",
+            WindowControlArea::Close,
+        ))
+        .into_any_element()
+}
+
+/// On Windows the system moves it. On a Mac the window has to ask for it.
+pub fn moves_the_window(bar: Stateful<Div>) -> Stateful<Div> {
+    if !MAC {
+        return bar.window_control_area(WindowControlArea::Drag);
+    }
+    bar.on_mouse_down(
+        MouseButton::Left,
+        |event: &MouseDownEvent, window, _| match event.click_count {
+            2 => window.titlebar_double_click(),
+            _ => window.start_window_move(),
+        },
+    )
+}
