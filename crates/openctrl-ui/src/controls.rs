@@ -554,6 +554,7 @@ impl Render for Pick {
         reachable(button, &theme)
             .track_focus(&self.focus)
             .flex_none()
+            .max_w_full()
             .on_key_down(cx.listener(Self::key))
             .on_mouse_down(
                 MouseButton::Left,
@@ -567,7 +568,7 @@ impl Render for Pick {
                     this.open(cx);
                 }
             }))
-            .child(label)
+            .child(div().min_w_0().truncate().child(label))
             .child(Icon::Down.draw(icon::SIZE, theme.muted))
             .children(menu.map(|menu| div().absolute().right_0().bottom_0().child(menu)))
     }

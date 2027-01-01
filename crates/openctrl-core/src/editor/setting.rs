@@ -43,6 +43,7 @@ pub enum Setting {
     GrowsWithWords(bool),
     Symbol(Symbol),
     Words(String),
+    /// By its name. Without a name it is the font of the system again.
     Font(String),
     Bold(bool),
     Italic(bool),
@@ -126,6 +127,8 @@ pub enum Form {
     Star,
     Hexagon,
     Diamond,
+    /// A circle with its point below, for the number of a step.
+    Drop,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -191,6 +194,8 @@ pub enum Symbol {
     Fire,
     Clock,
     Eye,
+    Person,
+    Key,
     Own(String),
 }
 

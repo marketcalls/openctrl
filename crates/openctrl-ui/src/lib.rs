@@ -19,6 +19,7 @@ mod overlay;
 mod own;
 mod panel;
 mod parts;
+mod photo;
 #[cfg(all(test, target_os = "macos"))]
 mod pictures;
 mod place;
@@ -42,5 +43,6 @@ pub use home::{
     SpeechModel, SpeechNow, SpeechService, Understands,
 };
 pub use overlay::Options;
+pub use photo::{Answer, Host, KeptStyle, LastPicture, PhotoWindow, open as open_picture};
 pub use updates::{Job, NewVersion, Updater};
 pub use voice::{Aim, Aside, Ears, Listening, Moment, Open};

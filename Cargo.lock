@@ -4460,6 +4460,7 @@ dependencies = [
  "objc2-core-graphics",
  "objc2-foundation 0.3.2",
  "openctrl-core",
+ "openctrl-picture",
  "raw-window-handle",
  "tray-icon",
  "unicode-segmentation",
