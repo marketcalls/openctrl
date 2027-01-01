@@ -125,7 +125,9 @@ impl Ground {
         self.full = OnceCell::new();
 
         let output = Region::new(self.picture.width(), self.picture.height());
-        let region = Region::touched(changed.area(zoom)).grown(2).shared(&output);
+        let region = Region::touched(changed.area(zoom))
+            .grown(fit::around(zoom))
+            .shared(&output);
         if let Some(part) = fit::part(&self.safe, output.area(1.0), region) {
             layer::copy(&part, region, &mut self.picture, output, region);
         }

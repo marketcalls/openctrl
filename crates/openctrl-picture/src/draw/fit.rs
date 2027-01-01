@@ -45,6 +45,12 @@ pub fn part(picture: &Pixmap, area: Area, region: Region) -> Option<Pixmap> {
     Some(new)
 }
 
+/// So many pixels around a place can look another way when something changes there and the picture is drawn in this size. A bigger
+/// picture has bigger pixels, and they flow into each other.
+pub fn around(zoom: f32) -> i32 {
+    2 + (2.0 * zoom).ceil() as i32
+}
+
 /// Where it is, if no pixel has to change. What is a hair beside a whole pixel comes from counting back and forth.
 fn unchanged(picture: &Pixmap, area: Area) -> Option<Region> {
     let same = |one: f32, other: f32| (one - other).abs() < 0.01;

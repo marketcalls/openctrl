@@ -11,6 +11,7 @@ mod symbols;
 #[cfg(test)]
 mod tests;
 
+use crate::draw::fit;
 use crate::draw::layer::{Fall, Layer, Region, Way};
 use crate::draw::letters::Letters;
 use crate::draw::part::{self, Part};
@@ -115,7 +116,7 @@ pub fn reach(mark: &Mark, paper: &Paper) -> Region {
     let place = turned(mark, paper).post_scale(paper.zoom, paper.zoom);
     area(mark, paper.scale, paper.letters).map_or(Region::default(), |area| {
         Region::touched(part::moved(area, place))
-            .grown(2)
+            .grown(fit::around(paper.zoom))
             .shared(&paper.limit)
     })
 }
@@ -139,18 +140,17 @@ pub fn looks_at(mark: &Mark, paper: &Paper) -> Option<Region> {
     let region = match &mark.kind {
         Kind::Magnify { from, at } => {
             let lens = Lens::new(*from, *at, &mark.style)?;
-            zoomed(lens.from, Transform::identity()).grown(2)
+            zoomed(lens.from, Transform::identity()).grown(fit::around(paper.zoom))
         }
         Kind::Marker(_) => {
             let wide = part::size(mark.style.width, 1.0, 500.0) * point;
             let all = area(mark, paper.scale, paper.letters)?;
-            zoomed(all, turned(mark, paper)).grown(wide as i32)
+            zoomed(all, turned(mark, paper)).grown(wide as i32 + 2)
         }
         Kind::Hide(_) if blacks_out(mark) => return None,
         Kind::Hide(_) | Kind::Simplify { .. } => {
             let soft = covers::blur(mark.style.strength) * point * 3.0;
-            let all = area(mark, paper.scale, paper.letters)?;
-            zoomed(all, turned(mark, paper)).grown(soft as i32 + 4)
+            reach(mark, paper).grown(soft as i32 + 2)
         }
         _ => return None,
     };

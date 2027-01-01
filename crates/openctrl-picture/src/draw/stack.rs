@@ -212,9 +212,6 @@ struct Under<'a> {
 
 impl Below for Under<'_> {
     fn seen(&self, region: Region, zoom: f32) -> Option<Pixmap> {
-        if u64::from(region.width()) * u64::from(region.height()) > LARGEST {
-            return None;
-        }
         let mut picture = if zoom == self.paper.zoom {
             self.here(region)?
         } else {
@@ -243,6 +240,9 @@ impl Under<'_> {
 
     /// Everything is drawn again at this zoom. Only a magnifier in a magnifier is pulled wide, or there would be no end to it.
     fn closer(&self, region: Region, zoom: f32) -> Option<Pixmap> {
+        if u64::from(region.width()) * u64::from(region.height()) > LARGEST {
+            return None;
+        }
         let mut picture = self
             .ground
             .closer(self.sheet, region, zoom)
@@ -254,7 +254,7 @@ impl Under<'_> {
         };
         let bigger = zoom / self.paper.zoom;
         for (at, drawn) in self.drawn.iter().enumerate() {
-            let place = Region::around(drawn.region.area(bigger)).grown(2);
+            let place = Region::around(drawn.region.area(bigger)).grown(fit::around(bigger));
             if drawn.region.is_empty() || !place.touches(&region) {
                 continue;
             }

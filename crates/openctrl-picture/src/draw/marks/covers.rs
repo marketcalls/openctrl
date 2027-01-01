@@ -4,13 +4,14 @@
 //! counted back from a pixel that was covered only in part. That it can be a pixel larger than the area is meant so.
 
 use super::{Below, Paper};
+use crate::draw::cut;
 use crate::draw::layer::{self, Layer, Region, Way};
 use crate::draw::part::{self, Part};
 use crate::draw::soft;
 use crate::draw::trace::{circle, point, polygon, round_box};
 use crate::mark::Style;
 use openctrl_core::editor::{Area, Color, Cover};
-use tiny_skia::{FillRule, Paint, Pixmap, PremultipliedColorU8, Transform};
+use tiny_skia::{ColorU8, Paint, Pixmap, PremultipliedColorU8, Transform};
 
 /// One covered area in pixels of the output.
 struct Covered {
@@ -41,28 +42,26 @@ pub fn hide(
         let covered = Covered::new(area, turned, paper)?;
         let region = covered.region;
         let pixels = match style.cover {
-            Cover::BlackOut => filled(region, style.color)?,
-            Cover::Blur => {
-                let sigma = blur(style.strength) * paper.scale * paper.zoom;
-                // What lies around it belongs to the mean, as far as it can be seen at all.
-                let wide = region.grown((sigma * 3.0) as i32).shared(&paper.limit);
-                let soft = soft::picture(&below.seen(wide, paper.zoom)?, sigma);
-                layer::copied(&soft, wide, region)?
-            }
+            Cover::BlackOut => None,
+            Cover::Blur => blurred(region, style.strength, paper, below),
             Cover::Squares => {
                 let side = square(style.strength) * paper.scale;
-                squares(
-                    below.seen(region, paper.zoom)?,
-                    region,
-                    area,
-                    side,
-                    paper.zoom,
-                )
+                let seen = below.seen(region, paper.zoom);
+                seen.map(|seen| squares(seen, region, area, side, paper.zoom))
             }
         };
-        Some(covered.layer(pixels))
+        // Whatever goes wrong, hidden is hidden.
+        Some(covered.layer(pixels.or_else(|| filled(region, style.color))?))
     });
     covers.collect()
+}
+
+fn blurred(region: Region, strength: f32, paper: &Paper, below: &dyn Below) -> Option<Pixmap> {
+    let sigma = blur(strength) * paper.scale * paper.zoom;
+    // What lies around it belongs to the mean, as far as it can be seen at all.
+    let wide = region.grown((sigma * 3.0) as i32).shared(&paper.limit);
+    let soft = soft::picture(&below.seen(wide, paper.zoom)?, sigma);
+    layer::copied(&soft, wide, region)
 }
 
 /// A bar for each word, and a box for each picture.
@@ -76,7 +75,7 @@ pub fn simplify(
     let pictures = sound(pictures).filter(|_| style.pictures_too);
     let boxes = pictures.filter_map(|area| {
         let covered = Covered::new(area, turned, paper)?;
-        let (around, _, mean) = covered.colors(paper, below)?;
+        let (around, _, mean) = covered.colors(paper, below);
         let (plate, sign) = if style.colors_from_picture {
             let sign = if part::light(mean) > 0.6 {
                 Color::INK
@@ -96,7 +95,7 @@ pub fn simplify(
     });
     let bars = sound(words).filter_map(|area| {
         let covered = Covered::new(area, turned, paper)?;
-        let (around, ink, _) = covered.colors(paper, below)?;
+        let (around, ink, _) = covered.colors(paper, below);
         let color = if style.colors_from_picture {
             part::mixed(ink, opaque(around), 0.45)
         } else {
@@ -174,7 +173,7 @@ impl Covered {
             ..Paint::default()
         };
         let place = place.post_translate(-region.left as f32, -region.top as f32);
-        only.fill_path(&polygon(&corners)?, &paint, FillRule::Winding, place, None);
+        cut::fill(&mut only, &polygon(&corners)?, &paint, place);
         Some(Covered {
             region,
             only: Some(only),
@@ -219,8 +218,15 @@ impl Covered {
         Some(self.layer(pixels))
     }
 
-    /// The color around it, the one of what is written there, and the mean of all.
-    fn colors(
+    /// The color around it, the one of what is written there, and the mean of all. All dark if nobody can look.
+    fn colors(&self, paper: &Paper, below: &dyn Below) -> (PremultipliedColorU8, Color, Color) {
+        let Color(red, green, blue) = Color::INK;
+        let ink = ColorU8::from_rgba(red, green, blue, 255).premultiply();
+        self.colors_seen(paper, below)
+            .unwrap_or((ink, Color::INK, Color::INK))
+    }
+
+    fn colors_seen(
         &self,
         paper: &Paper,
         below: &dyn Below,

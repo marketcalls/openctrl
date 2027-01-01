@@ -68,13 +68,19 @@ fn change(sheet: &mut Sheet, dice: &mut Dice, next: &mut u32) {
 #[test]
 fn what_is_kept_is_the_same_as_drawing_everything_anew() {
     let letters = samples::letters();
-    for (seed, zoom) in [(1, 1.0), (2, 0.6), (3, 1.25), (4, 2.0)] {
+    for (seed, zoom, steps) in [
+        (1, 1.0, 60),
+        (2, 0.6, 60),
+        (3, 1.25, 60),
+        (4, 2.0, 60),
+        (5, 5.3, 30),
+    ] {
         let mut dice = Dice(seed);
         let mut next = 100;
         let mut sheet = sheet(colorful(300, 200, seed), 1.5, every_kind(300.0, 200.0));
         let mut painter = Painter::new(letters.clone());
         painter.draw(&sheet, zoom);
-        for step in 0..60 {
+        for step in 0..steps {
             change(&mut sheet, &mut dice, &mut next);
             let kept = painter.draw(&sheet, zoom);
             let difference = first_difference(&kept, &fresh(&sheet, zoom, &letters));

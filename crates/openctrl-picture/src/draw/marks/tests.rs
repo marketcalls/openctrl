@@ -362,6 +362,40 @@ fn a_magnifier_shows_the_ground_and_the_marks_below_it_bigger() {
 }
 
 #[test]
+fn what_cannot_be_made_soft_is_blacked_out() {
+    struct Nothing;
+    impl Below for Nothing {
+        fn seen(&self, _region: Region, _zoom: f32) -> Option<Pixmap> {
+            None
+        }
+    }
+    let place = area(10.0, 10.0, 30.0, 20.0);
+    let limit = Region::new(100, 80);
+    let paper = Paper {
+        zoom: 1.0,
+        scale: 1.0,
+        letters: &samples::letters(),
+        own: &HashMap::new(),
+        limit,
+    };
+    let hide = |cover| styled(1, Kind::Hide(vec![place]), |style| style.cover = cover);
+    let simple = Kind::Simplify {
+        words: vec![place],
+        pictures: vec![],
+    };
+    for mark in [hide(Cover::Blur), hide(Cover::Squares), mark(1, simple)] {
+        let mut picture = samples::paper(100, 80, WHITE);
+        for layer in layers(&mark, &paper, &Nothing) {
+            layer.onto(&mut picture, limit, limit);
+        }
+        let hidden = (10..40).flat_map(|x| (10..30).map(move |y| (x, y)));
+        for (x, y) in hidden {
+            assert_ne!(pixel(&picture, x, y), WHITE, "{:?}", mark.style.cover);
+        }
+    }
+}
+
+#[test]
 fn simplified_words_cannot_be_read() {
     let mut ground = paper(300, 200, WHITE);
     for x in 0..30 {
