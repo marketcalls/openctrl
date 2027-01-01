@@ -254,9 +254,7 @@ impl Worker {
                 continue;
             }
             let length = self.length();
-            if let Some(why) = has_to_end(length, None) {
-                self.shared.end(why);
-            }
+            self.shared.end_in_time(None);
             if !self.has_picture && length >= NO_PICTURE
                 || self.subject.is_none() && !length.is_zero()
             {
@@ -280,7 +278,7 @@ impl Worker {
 
     fn length(&self) -> Duration {
         let now = self.shared.clock.now();
-        self.shared.lock().timeline.length(now)
+        self.shared.lock().course.length(now)
     }
 
     fn take(&mut self, piece: Piece) {
@@ -332,7 +330,7 @@ impl Worker {
     }
 
     fn recorded(&self, at: Duration) -> Option<Duration> {
-        self.shared.lock().timeline.recorded(at)
+        self.shared.lock().course.recorded(at)
     }
 
     /// It goes on without this one, and the person is told.
@@ -435,7 +433,7 @@ impl Worker {
             Track::Computer => 2,
         }] = until;
         self.shared.heard(track, level(&sound.samples));
-        let parts = self.shared.lock().timeline.pieces(sound.time, until);
+        let parts = self.shared.lock().course.pieces(sound.time, until);
         for part in parts {
             let samples = |length: Duration| frames(length) as usize * channels;
             let wanted = sound.samples.iter().skip(samples(part.skip));
@@ -492,9 +490,7 @@ impl Worker {
         now.state.minutes_left = room.map(|it| minutes_left(it, written, length));
         now.state.left_out = self.left_out();
         drop(now);
-        if let Some(why) = has_to_end(length, room) {
-            self.shared.end(why);
-        }
+        self.shared.end_in_time(room);
     }
 
     fn left_out(&self) -> u64 {
@@ -520,9 +516,9 @@ impl Worker {
     fn update(&mut self) {
         let now = self.shared.lock();
         let recorded = &mut self.files.recording.recorded;
-        recorded.pauses = now.timeline.pauses();
-        recorded.own_commands.clone_from(&now.own_commands);
-        recorded.marks.clone_from(&now.marks);
+        recorded.pauses = now.course.pauses();
+        recorded.own_commands = now.course.own_commands().to_vec();
+        recorded.marks = now.course.marks().to_vec();
     }
 
     /// Completes the files. Whatever fails now, what was written stays.
@@ -574,7 +570,7 @@ impl Worker {
         }
         let mut now = self.shared.lock();
         now.state.left_out = left_out;
-        match now.is_unwanted {
+        match now.course.is_unwanted() {
             true => Over::ThrownAway(folder),
             false => Over::Kept(folder, why),
         }

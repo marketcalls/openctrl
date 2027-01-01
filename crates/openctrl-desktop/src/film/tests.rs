@@ -9,8 +9,8 @@ use crate::video::tests::{Folder, strength};
 use crate::video::{Picture, RATE, Reader};
 use openctrl_core::editor::Area;
 use openctrl_core::film::{
-    Changes, End, Format, Hidden, Kind, Millis, Over, Part, Phase, Pointed, RESERVE, Record,
-    Recording, Size, Source, State, Trail, What, With,
+    Changes, During, End, Format, Hidden, Kind, Millis, Over, Part, Phase, Pointed, RESERVE,
+    Record, Recording, Size, Source, State, Trail, What, With,
 };
 use openctrl_core::safety::{ForAgent, Rules};
 use openctrl_core::screen::Signal;
@@ -147,9 +147,9 @@ fn everything_is_recorded_and_a_pause_is_not() {
         it.length.0 >= here + 1_000 && it.voice > 0.0 && it.computer > 0.0
     });
     assert_eq!((state.phase, state.kind), (Phase::Records, Kind::Window));
-    let now = Instant::now();
-    recorder.own_command(now - MILLI(400), now);
-    recorder.stop();
+    let begun = Instant::now() - MILLI(400);
+    assert!(!recorder.said(During::GoOn, begun), "it goes on already");
+    assert!(recorder.said(During::Stop, begun));
     let (recording, end) = kept(recorder.wait());
 
     let recorded = &recording.recorded;
@@ -162,7 +162,9 @@ fn everything_is_recorded_and_a_pause_is_not() {
     assert_eq!(pause.at, before.length);
     assert!(pause.length >= Millis(700), "{pause:?}");
     assert!(recorded.marks[0] <= pause.at, "{:?}", recorded.marks);
-    let command = recorded.own_commands[0];
+    let [command] = recorded.own_commands[..] else {
+        panic!("{:?}", recorded.own_commands);
+    };
     assert!(command.length() >= Millis(390) && command.to <= recorded.length);
     let changes = recording.changes().unwrap();
     assert!(changes.cuts(recorded).length() < recorded.length.into());

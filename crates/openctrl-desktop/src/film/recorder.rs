@@ -4,7 +4,7 @@ use super::clock::Clock;
 use super::source::Sources;
 use super::{Trouble, system, worker};
 use openctrl_core::film::{
-    End, Millis, Note, Over, Part, Phase, Record, Source, State, Timeline, Track, What, With,
+    Course, During, End, Note, Over, Phase, Record, Source, State, Track, What, With,
 };
 use openctrl_core::safety::Rules;
 use openctrl_core::screen::Signal;
@@ -108,21 +108,21 @@ impl Recorder {
         self.shared.state()
     }
 
+    /// What the person began to say to openctrl at `from`. It is carried out, and the sentence is not in the video, because it is cut
+    /// out when that is opened. One word brings it back. False if it changes nothing: then they said it in their video.
+    pub fn said(&self, what: During, from: Instant) -> bool {
+        let from = self.shared.clock.at(from).unwrap_or_default();
+        self.shared
+            .change(|course, now| course.said(what, from, now))
+    }
+
     /// From this moment on nothing is recorded, until [`go_on`](Recorder::go_on).
     pub fn pause(&self) {
-        let mut now = self.shared.lock();
-        if now.state.phase == Phase::Records {
-            now.state.phase = Phase::Paused;
-            now.timeline.pause(self.shared.clock.now());
-        }
+        self.shared.change(Course::pause);
     }
 
     pub fn go_on(&self) {
-        let mut now = self.shared.lock();
-        if now.state.phase == Phase::Paused {
-            now.state.phase = Phase::Records;
-            now.timeline.go_on(self.shared.clock.now());
-        }
+        self.shared.change(Course::go_on);
     }
 
     /// Ends it and keeps what was recorded. During the countdown nothing is left of it.
@@ -132,29 +132,18 @@ impl Recorder {
 
     /// Ends it, and the person wants nothing of it. The app puts the folder into the trash of the system afterwards.
     pub fn throw_away(&self) {
-        self.shared.lock().is_unwanted = true;
-        self.stop();
+        self.shared.change(Course::throw_away);
     }
 
     /// Notes this place, for "cut out everything up to the second mark".
     pub fn mark(&self) {
-        let mut now = self.shared.lock();
-        if now.state.phase == Phase::Records {
-            let mark = now.timeline.nearest(self.shared.clock.now()).into();
-            now.marks.push(mark);
-        }
+        self.shared.change(Course::mark);
     }
 
-    /// The person said something to openctrl itself, and that does not belong in the video. It is cut out when it is opened, and one
-    /// word brings it back. Say this before the order is carried out. For a pause and for the end `to` is now, so that the moment that
-    /// openctrl needed to understand them goes as well.
+    /// The person said something to openctrl that is no [`During`], such as "hide this app". See [`Course::own_command`].
     pub fn own_command(&self, from: Instant, to: Instant) {
         let at = |moment| self.shared.clock.at(moment).unwrap_or_default();
-        let mut now = self.shared.lock();
-        let part = now.timeline.part(at(from), at(to));
-        if !part.is_empty() {
-            now.own_commands.push(part);
-        }
+        self.shared.lock().course.own_command(at(from), at(to));
     }
 
     /// The person has hidden another app, or shows one again. It counts from the next look at the windows on.
@@ -195,18 +184,12 @@ pub(super) struct Shared {
 }
 
 pub(super) struct Now {
+    /// Its phase is the one of the course, until the thread says that everything is over.
     pub state: State,
-    pub timeline: Timeline,
+    pub course: Course,
     pub rules: Rules,
-    pub own_commands: Vec<Part>,
-    pub marks: Vec<Millis>,
-    pub is_unwanted: bool,
     /// As soon as there is one.
     pub folder: Option<PathBuf>,
-    /// The end of the countdown, by the clock.
-    begins: Duration,
-    /// Why and when.
-    end: Option<(End, Duration)>,
     /// When something was heard the last time.
     heard: [Duration; 2],
 }
@@ -224,14 +207,9 @@ impl Shared {
             signal: signal.clone(),
             now: Mutex::new(Now {
                 state,
-                timeline: Timeline::default(),
+                course: Course::new(clock.now() + wait),
                 rules: rules.clone(),
-                own_commands: Vec::new(),
-                marks: Vec::new(),
-                is_unwanted: false,
                 folder: None,
-                begins: clock.now() + wait,
-                end: None,
                 heard: [Duration::ZERO; 2],
             }),
             has_ended: Condvar::new(),
@@ -246,11 +224,10 @@ impl Shared {
         let at = self.clock.now();
         let now = self.lock();
         let mut state = now.state.clone();
-        if let Phase::GetsReady(seconds) = &mut state.phase {
-            let left = now.begins.saturating_sub(at).as_millis();
-            *seconds = u32::try_from(left.div_ceil(1_000)).unwrap_or(u32::MAX);
+        if state.is_running() {
+            state.phase = now.course.phase(at);
         }
-        state.length = now.timeline.length(at).into();
+        state.length = now.course.length(at).into();
         let is_heard = |at_last: Duration| {
             state.phase != Phase::Paused && at.saturating_sub(at_last) < QUIET_AFTER
         };
@@ -260,40 +237,36 @@ impl Shared {
         state
     }
 
-    /// Begins if the countdown is over. False if it is not, or if it has begun before.
-    pub fn begin(&self) -> bool {
+    /// Whether something is different now. Everybody who waits hears about an end.
+    fn change(&self, change: impl FnOnce(&mut Course, Duration) -> bool) -> bool {
         let at = self.clock.now();
-        let mut now = self.lock();
-        let begins = at >= now.begins && now.end.is_none() && !now.timeline.has_begun();
-        if begins {
-            now.timeline.go_on(at);
-            now.state.phase = Phase::Records;
-        }
-        begins
-    }
-
-    /// Nothing that happens from now on is in the recording. Only the first reason counts.
-    pub fn end(&self, why: End) -> bool {
-        let at = self.clock.now();
-        let mut now = self.lock();
-        let is_new = now.end.is_none();
-        if is_new {
-            now.end = Some((why, at));
-            now.timeline.end(at);
-            now.state.phase = Phase::Ends;
-        }
-        drop(now);
+        let is_new = change(&mut self.lock().course, at);
         self.has_ended.notify_all();
         is_new
     }
 
+    /// Begins if the countdown is over. False if it is not, or if it has begun before.
+    pub fn begin(&self) -> bool {
+        self.change(Course::begin)
+    }
+
+    /// Nothing that happens from now on is in the recording. Only the first reason counts.
+    pub fn end(&self, why: End) -> bool {
+        self.change(|course, now| course.end(why, now))
+    }
+
+    /// Ends it if its time is up, or the room on the disk.
+    pub fn end_in_time(&self, room: Option<u64>) {
+        self.change(|course, now| course.end_in_time(now, room));
+    }
+
     pub fn ended(&self) -> Option<(End, Duration)> {
-        self.lock().end
+        self.lock().course.ended()
     }
 
     /// Returns early if the recording ends.
     pub fn sleep(&self, limit: Duration) {
-        let goes_on = |now: &mut Now| now.end.is_none();
+        let goes_on = |now: &mut Now| now.course.ended().is_none();
         let _ = self
             .has_ended
             .wait_timeout_while(self.lock(), limit, goes_on);
