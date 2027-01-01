@@ -17,7 +17,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   longer" after that changes it there.
 - **A long document no longer stops the work.** The AI gets only the beginning of a text of more than 2,000 letters. So every further
   part of a long story looked as if nothing had changed, and after three of them the task ended. Now a part that the app has taken
-  counts as done, and the AI hears that only the beginning is shown.
+  counts as done, and the AI hears that only the beginning is shown. An AI that pressed Return between two paragraphs was told that
+  a form may have been refused, and wrote one more part after each "done". In a document, Return now only breaks the line.
 - **Long texts go in by part, not by letter.** More than 1,000 letters with line breaks are pasted in one piece, and what you had on
   the clipboard comes back. Before, openctrl typed them letter by letter, which took long, and every line break was a press of Return.
   openctrl also looks whether the end of the text has arrived. If only half of it is there, it says so and does not write it twice.

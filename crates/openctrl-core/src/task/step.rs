@@ -1393,6 +1393,7 @@ fn finishes(action: &Action, look: &Look, risky: bool) -> bool {
     };
     match action {
         Action::Press(id) => risky || control(look, *id).is_some_and(is_named_so),
+        Action::Key(..) if drafts::only_breaks_a_line(action, look) => false,
         Action::DoubleClick(_) | Action::Key(..) | Action::Menu(_) | Action::ClickAt { .. } => {
             risky
         }

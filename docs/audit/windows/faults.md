@@ -333,12 +333,16 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
   - After 2,000 letters, each further part looked as if nothing had changed. The task ended after three of them.
   - Every line break was a press of Return, and the letters came one after the other.
   - In a document of more than about 20,000 letters, openctrl did not see that a pasted text had arrived.
+  - After a press of Return in a long document, "done" was no end: the AI heard that a form is still there. A small model wrote a new
+    part four times because of that, until the play was cut off.
 - **Repair:** `openctrl-core/src/task/questions.rs` shows only what the person alone knows. `task/drafts.rs` notices a story that
   stands only in the answer, and an answer before anything was typed. `in_one_piece` in `openctrl-desktop/src/seen/typed.rs` pastes
-  long texts, and `arrival` in `windows/act/keyboard.rs` looks whether their end is there.
-- **Tried on a Mac with a small model and a made-up document,** once each: "write a very long story about a lighthouse in the
-  document" gave 3,300 words in 10 parts, and "make it longer" added to the end. No question came up. That shows what the AI does, and
-  nothing about typing on Windows.
+  long texts, and `arrival` in `windows/act/keyboard.rs` looks whether their end is there. Return in a text of several lines sends
+  nothing, except in a chat and in a terminal (`only_breaks_a_line` in `task/drafts.rs`).
+- **Tried on a Mac with a small model and a made-up document:** "write a very long story about a lighthouse in the document" gave
+  3,300 words in 10 parts and, the second time, 2,600 words in 7 parts. "Make it longer" was played three times. It added to the end
+  each time. One of them never ended and showed the fault with Return, and after the repair it ended at once. No question came up.
+  That shows what the AI does, and nothing about typing on Windows.
 - **Try it**, with the word processor of Windows and with one in a browser. First look in Settings, Safety, whether "Ask before
   paying, deleting and sending" is off. Write down the words of every card that comes up.
   1. Empty document, "write a very long story about a lighthouse in the document". No card, and the story stands in the document, in

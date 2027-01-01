@@ -6,7 +6,7 @@ use super::memory::{Key, control};
 use super::step::the_same;
 use crate::action::Action;
 use crate::safety::typing::is_cut;
-use crate::safety::{is_for_messages, pastes};
+use crate::safety::{is_for_messages, is_terminal, pastes};
 use crate::screen::{Control, Look, Role, Target};
 use crate::spoken::plain_words;
 
@@ -165,6 +165,18 @@ pub(super) fn goes_out_of_sight(action: &Action, before: &Look, now: &Look) -> b
     there.is_some_and(|it| it.value.as_deref().is_some_and(is_cut))
 }
 
+/// Return sends off a form, a message or a command. In a document it does nothing of that.
+pub(super) fn only_breaks_a_line(action: &Action, look: &Look) -> bool {
+    let Action::Key(id, keys) = action else {
+        return false;
+    };
+    let is_return = keys.key == "return" && !(keys.main || keys.alt || keys.other);
+    is_return
+        && control(look, *id).is_some_and(|it| it.role == Role::TextArea)
+        && !is_terminal(&look.front.id)
+        && !is_for_messages(&look.front, look.window.as_ref())
+}
+
 fn letters(text: &str) -> usize {
     text.chars().count()
 }
@@ -183,6 +195,7 @@ mod tests {
     use super::super::stage::{Stage, stage};
     use super::super::{Outcome, Report};
     use crate::Wish;
+    use crate::action::{Action, Keys};
     use crate::ai::Step;
     use crate::safety::{Rules, Told};
     use crate::screen::{Role, Trouble};
@@ -592,5 +605,62 @@ mod tests {
         let (stage, report) = play("put it into the document", vec![heard()], replies);
         assert_eq!(text(&report), "It is there.");
         assert_eq!(stage.value("Page"), STORY);
+    }
+
+    /// A small model pressed Return between its parts. It was sent back after each "done", and wrote a new part each time.
+    #[test]
+    fn return_between_two_parts_is_no_reason_to_write_on_after_the_end() {
+        let press = |name: &str| {
+            let keys = Keys {
+                key: name.into(),
+                main: name == "end",
+                ..Keys::default()
+            };
+            on("Page", move |id| Action::Key(id, keys.clone()))
+        };
+        for is_long in [false, true] {
+            let more = says([
+                press("end"),
+                press("return"),
+                types("Page", "The lamp was lit by the time the sun had gone."),
+                press("return"),
+                press("return"),
+                types("Page", "Far below, the tide was turning."),
+                done("The story is longer now."),
+            ]);
+            let mut stage = writes_for_them([more]);
+            if is_long {
+                let mut world = stage.world.borrow_mut();
+                let page = world.panes[0].things.iter_mut();
+                let page = page.map(|it| &mut it.control).find(|it| it.name == "Page");
+                page.expect("it is there").value = Some(PARTS.concat());
+            }
+            let report = stage.play("make it longer");
+            assert_eq!(text(&report), "The story is longer now.", "{is_long}");
+            assert_eq!(stage.requests(), 1, "{is_long}");
+        }
+        // In a chat it sends, and then a message that is still there may not have gone out.
+        let keys = || Keys {
+            key: "return".into(),
+            ..Keys::default()
+        };
+        let sends = on("Message", move |id| Action::Key(id, keys()));
+        let replies = [
+            says([fill("Message", "I am late"), sends, done("Sent.")]),
+            says([done("It is still there.")]),
+            says([done("It is still there.")]),
+        ];
+        let mut panes = vec![chat()];
+        panes[0].things[0].control.role = Role::TextArea;
+        panes[0].things[1] = button("Send", Effect::Nothing);
+        let mut stage = stage(panes, replies);
+        stage.world.borrow_mut().rules = Some(Rules::default());
+        stage.person.wants_no_questions = true;
+        let report = stage.play("send Sam a message that I am late");
+        assert!(stage.told_ai(1).contains("the form is still there"));
+        assert!(
+            text(&report).starts_with("It is still there."),
+            "{report:?}"
+        );
     }
 }

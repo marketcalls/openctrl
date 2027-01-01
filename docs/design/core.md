@@ -345,8 +345,8 @@ control has not appeared by then fails.
 
 **At the end,** the AI has to look at the screen once more if there is a sign that something was missed: the last step failed or
 changed nothing, a dialog came up, also one inside a page, the page was still loading after a button that finishes something, or
-the form is still there with what was written into it. Without such a sign, "done" counts at once, because a second look costs
-another AI call.
+the form is still there with what was written into it. Return in a document sends no form. Without such a sign, "done" counts at
+once, because a second look costs another AI call.
 
 **A field that changes the text.** Some fields cut a number or read a date in their own way. If a field with one line holds
 something else than what was written, the reply ends there, and the AI hears what the field holds now. Many fields change a text

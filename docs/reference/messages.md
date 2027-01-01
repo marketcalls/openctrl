@@ -946,7 +946,7 @@ After the third time in a row the task ends with `The AI gave no answer that I c
 | `So this is not finished yet. Look at the screen as it is now and do what is missing. If nothing is missing, say again that it is done.` | It has to look once more |
 | `After the last step the system asked something.` | Before the line above |
 | `After the last step a dialog opened that you have not seen.`, `After the last step the page asks something that you have not seen, so it may not be done yet.` | The same |
-| `After the last step the form is still there, with what you wrote into it. It may have been refused, so look for a message about that.` | The same |
+| `After the last step the form is still there, with what you wrote into it. It may have been refused, so look for a message about that.` | The same. Not after Return in a document, where it only breaks the line |
 | `What came of the last step shows only in the picture, so look at it.` | The same |
 | `You told the person something after a step, but not that the task is done. They did not see it. Do what is missing. If nothing is missing, answer with done, or with the answer alone if they wanted to know something.` | |
 | `A step of your last reply was passed over, because the reply before had begun with the same one. Look whether it is missing now, and do it if it is. If nothing is missing, say again that it is done.` | |
