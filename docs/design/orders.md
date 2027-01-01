@@ -17,6 +17,9 @@ This page says for each one which tests hold it, so that no release loses it aga
 | No confirmations | What the person ordered is done without a question | `whoever_wants_no_questions_gets_what_they_ordered_and_nothing_else` |
 | No confirmations | A coding agent over MCP is asked about nothing | `without_questions_an_agent_begins_at_once_and_is_asked_about_nothing`, `without_questions_an_agent_is_not_asked_about_either` |
 | No confirmations | The AI never asks whether to paste, go on or how to proceed, in any wording | open |
+| No confirmations | YOLO mode is the standard: no question, and no stop before the work is done | open |
+| No confirmations | Safe mode asks once before it sends, pays, deletes or changes access, also for a coding agent, and takes the answer by voice | open |
+| No confirmations | The person changes between both modes by voice. A coding agent, a page or a file never can | open |
 | The mouse never pauses the work | A movement, a click or the wheel neither pauses nor ends a task, and nothing lands in the wrong place because of it | open |
 | It goes on by itself | Something in the way does not end a task | `a_task_goes_on_as_soon_as_nothing_is_in_the_way`, `a_task_waits_while_the_computer_is_locked_and_then_goes_on` |
 | It goes on by itself | A long job has no end before its work is done | `a_whole_job_goes_on_where_a_task_would_be_stopped` |

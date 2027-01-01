@@ -30,8 +30,9 @@ such a test is gone, and no release is built while an order has none.
   Work that stops and waits for a hand is a fault.
 - **No confirmations.** Neither openctrl nor the AI asks whether it may, whether to paste, send, save or go on, how to proceed, or
   whether a text is good. It asks only what nobody but the person can know and what it cannot go on without. What can be taken back
-  is done at once, with Undo. Whoever wants questions switches them on. What openctrl never touches stays closed, see
-  `docs/design/core.md`.
+  is done at once, with Undo. This is **YOLO mode**, and it is the standard. Whoever wants questions chooses **safe mode**: it asks
+  before it sends, pays, deletes or changes access, and hears the answer. Both count for coding agents, too. What openctrl never
+  touches stays closed in both, see `docs/design/core.md`.
 - **The mouse never pauses the work.** A movement, a click or the wheel of the person neither pauses nor ends a task. Only Esc twice,
   the Stop button, "stop" and "wait" do.
 - **It goes on by itself.** If one way fails or something else comes to the front, openctrl takes another way and finishes the job.
