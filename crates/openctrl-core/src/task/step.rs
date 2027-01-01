@@ -1,5 +1,8 @@
 //! One step: find what it would reach, let the rules judge that, perhaps ask the person, do it, and see what came of it.
 
+mod ran;
+
+use self::ran::Begun;
 use super::back::Back;
 use super::drafts;
 use super::memory::{Filled, Key, Last, Whose, control, controls_of, found_again};
@@ -452,59 +455,17 @@ impl Run<'_, '_> {
                 .begin(action, approved.target(), look, asked, foreign);
             let places = page::painted(action, approved.target(), &memory.newest.look);
             self.memory.touched.extend(places);
-            let painted = self.painted_by(action, approved.target(), asked);
             self.reply.ran = true;
             self.reply.risky = risky.is_some();
-            let selects = selects_much(action);
-            let selected_in = place_of(&approved.target().app, approved.target().window.as_ref());
-            let about = words::about(approved.target(), is_message);
-            let to = approved.target().clone();
+            let begun = Begun {
+                painted: self.painted_by(action, approved.target(), asked),
+                to: approved.target().clone(),
+                doing,
+                risky,
+                deed,
+            };
             let result = self.worker.desktop.act(approved, self.worker.signal);
-            if let (Some(painted), Ok(_)) = (painted, &result) {
-                let all = &mut self.memory.painted;
-                all.retain(|it| it.place != painted.place);
-                all.push(painted);
-            }
-            let may_have_run = matches!(
-                result,
-                Ok(_) | Err(Trouble::Paused | Trouble::Unclear | Trouble::NoAnswer)
-            );
-            if risky.is_some_and(|it| it.counts) && may_have_run {
-                self.memory.for_good.push(ForGood {
-                    step: doing.clone(),
-                    about,
-                    is_message,
-                    is_certain: result.is_ok(),
-                });
-            }
-            if risky.is_some() && may_have_run {
-                self.memory.ran.push(doing);
-            }
-            if may_have_run {
-                self.memory.partner.has_done(action, &to);
-                self.memory.drafts.has_done(action, &to);
-            }
-            if is_message && may_have_run {
-                self.memory.partner.has_sent(&to);
-                self.memory.drafts.is_there();
-                self.memory.told.sent = true;
-                self.memory.told.conversation.messages += 1;
-            }
-            if let Action::Type(_, text)
-            | Action::SetValue(_, text)
-            | Action::Replace { new: text, .. } = action
-                && may_have_run
-            {
-                self.memory.told.has_typed(text);
-            }
-            if let Some((deed, at)) = deed.filter(|_| may_have_run) {
-                self.memory.deeds.add(deed, at);
-            }
-            match selects {
-                Some(true) if may_have_run => self.memory.told.selected_in = selected_in,
-                Some(false) if result.is_ok() => self.memory.told.selected_in = None,
-                _ => {}
-            }
+            self.remember_what_ran(action, begun, &result);
             return match result {
                 Ok(text) => Ok(Fate::Ran(text)),
                 Err(Trouble::Paused | Trouble::Locked) => Ok(Fate::Interrupted),
@@ -526,41 +487,6 @@ impl Run<'_, '_> {
                 }
                 Err(trouble) => failed(trouble).map(in_part),
             };
-        }
-    }
-
-    /// What the person agreed to with this step, so that they are not asked about the same once more. `agreed` is nothing if
-    /// nobody was asked.
-    fn remember_the_yes(&mut self, action: &Action, agreed: Option<&(Question, Target)>) {
-        // Whoever is asked about the same site again and again stops reading.
-        if let Some((_, target)) = agreed
-            && let Some(site) = site(action, target)
-            && !self.memory.told.fills_in_secret
-        {
-            let told = &mut self.memory.told;
-            let types = matches!(
-                action,
-                Action::Type(..) | Action::SetValue(..) | Action::Replace { .. }
-            );
-            if types && !told.agreed_to_type.contains(&site) {
-                told.agreed_to_type.push(site.clone());
-            }
-            if !told.agreed_sites.contains(&site) {
-                told.agreed_sites.push(site);
-            }
-        }
-        let key = agreed.and_then(|(_, target)| key_there(action, target));
-        self.memory.told.agreed_keys.extend(key);
-        if let Action::OpenUrl(address) = action {
-            self.memory.told.opens(address, agreed.is_some());
-        }
-        // For the question of the app itself that may follow.
-        if !matches!(action, Action::WaitFor(..)) {
-            let deletes = agreed.and_then(|(question, target)| {
-                let place = place_of(&target.app, target.window.as_ref())?;
-                Some((place, question.deletes.clone()?))
-            });
-            self.memory.told.agreed_to_delete = deletes;
         }
     }
 
@@ -770,10 +696,6 @@ impl Run<'_, '_> {
 
     /// Gives back whether a field now holds something else than what was written into it. The steps after that were planned for the
     /// right text.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/plans/code-quality.md"
-    )]
     fn see_what_came_of_it(
         &mut self,
         action: &Action,
@@ -797,22 +719,7 @@ impl Run<'_, '_> {
         if let Some(why) = nothing {
             self.tell_step(known, why);
         } else if let Some(text) = text {
-            let (text, sign) = without_sign(&text);
-            self.remember_reading(text);
-            let masked = page::masked(text, &mut self.memory.masker);
-            self.memory.long_text = LongText::new(&masked, sign.is_none());
-            let first = self.memory.long_text.as_mut().and_then(LongText::next);
-            let (text, rest) = first.unwrap_or_else(|| {
-                let rest = match sign {
-                    Some(GOES_ON) => NOT_ALL,
-                    Some(_) => ONLY_THE_START,
-                    None => "",
-                };
-                (masked, rest.into())
-            });
-            let text = page::lines(&text, usize::MAX);
-            let told = format!("done. This is the text:\n{text}\n{rest}");
-            self.tell_step(known, told.trim_end_matches('\n'));
+            self.tell_the_text(known, &text);
         }
         if matches!(action, Action::ReadText(_)) {
             self.end_step(State::Done(self.began.elapsed()));
@@ -904,6 +811,26 @@ impl Run<'_, '_> {
         }
         self.tell_step(known, &result);
         Ok(is_different)
+    }
+
+    /// What was read, or its first part if it is long.
+    fn tell_the_text(&mut self, known: &str, text: &str) {
+        let (text, sign) = without_sign(text);
+        self.remember_reading(text);
+        let masked = page::masked(text, &mut self.memory.masker);
+        self.memory.long_text = LongText::new(&masked, sign.is_none());
+        let first = self.memory.long_text.as_mut().and_then(LongText::next);
+        let (text, rest) = first.unwrap_or_else(|| {
+            let rest = match sign {
+                Some(GOES_ON) => NOT_ALL,
+                Some(_) => ONLY_THE_START,
+                None => "",
+            };
+            (masked, rest.into())
+        });
+        let text = page::lines(&text, usize::MAX);
+        let told = format!("done. This is the text:\n{text}\n{rest}");
+        self.tell_step(known, told.trim_end_matches('\n'));
     }
 
     /// Whether this step was to copy something, and nothing new is on the clipboard.

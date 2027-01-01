@@ -398,7 +398,7 @@ All ways side by side: [Choosing your AI](choosing-your-ai.md#what-each-way-cost
 - The rules for masking: `crates/openctrl-core/src/privacy/`, with several hundred examples of what must be hidden and what must
   stay in `privacy/tests/tables.rs`.
 - What the AI hears of the screen: `crates/openctrl-core/src/task/page.rs`. What is left out before: `without_private` in
-  `task/run.rs`.
+  `task/run/looking.rs`.
 - The format of the files: [The settings file](../reference/settings-file.md).
 - A value that was not covered and should be is a fault. Please report it, without the value:
   <https://github.com/marketcalls/openctrl/issues>.
