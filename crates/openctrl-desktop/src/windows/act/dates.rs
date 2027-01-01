@@ -4,10 +4,11 @@
 use super::super::date_field::{Part, Small, number_in, small_fields};
 use super::super::desk::Desk;
 use super::super::find::Found;
+use super::super::input::letters::NO_TYPING;
 use super::super::input::{half_done, key};
 use super::super::uia::{Element, Failed};
 use super::keyboard::BACKSPACE;
-use super::{Done, SIGN, wait_until};
+use super::{Done, SIGN, uncover, wait_until};
 use openctrl_core::moment::Moment;
 use openctrl_core::screen::{Role, Signal, Trouble};
 use std::time::Duration;
@@ -152,6 +153,10 @@ impl Desk {
             if set.is_err() || !wait_until(SIGN, has_focus) {
                 return Err(Trouble::LostFocus(String::new()));
             }
+        }
+        // The parts of a date do not show letter by letter what arrives in them.
+        if uncover(found.window()?)? {
+            return Err(Trouble::Failed(NO_TYPING.into()));
         }
         if again {
             // Otherwise the new digits are added to those that did arrive.

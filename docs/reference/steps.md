@@ -645,6 +645,8 @@ Adds text where the caret is in a field. What is there stays.
 ```
 
 - **It goes in pieces** of at most 20 letters. Each next piece waits until the field shows the one before.
+- **Some apps on Windows do not say where the keyboard is,** such as chat apps that paint their page themselves. There the field has to
+  show what is typed, and `\n` or `\t` can only be the last sign of a step.
 - **In a chat, Return sends.** Type the first line, press `shift+return`, type the next one. A text with line breaks is asked about:
   `Send this in several messages?`
 - **Cells of a sheet:** one value for each step, with `\t` or `\n` at its end: `A cell takes one value. Type one, press tab or
@@ -660,6 +662,8 @@ Adds text where the caret is in a field. What is there stays.
 | `This control takes no text.` | |
 | `Something else in this window has the keyboard, perhaps a cell that is not finished yet. Press return or escape there first, and then go on with this cell.` | Windows, in a spreadsheet app. Without that, the app would write the name of the new cell into the open one |
 | `The text in this field would be replaced. Set the whole text of the field instead.` | Something in it is selected |
+| `This app does not say where the keyboard is, so openctrl cannot tell whether a text would arrive in this field, and types nothing.` | Windows, such as for a password in such an app |
+| `This app does not say where the keyboard is, so nothing can follow a line break or a tab here. Type one line in each step.` | Windows. Nothing was typed |
 | `openctrl does not type or press anything where commands are run.` | Terminals and consoles, if a coding agent asks for it. For a person, see [Terminals](../guide/safety.md#terminals) |
 
 ### key
@@ -684,6 +688,7 @@ Presses keys while a control has the focus.
 | Fails with | |
 |---|---|
 | `“Save” cannot have the keyboard. “Message” has it. Name that one instead.` | Take the number of the other one |
+| `This app does not say where the keyboard is, so openctrl presses no key here. Use a button instead, or type a text and the line break behind it in one step.` | Windows, in some apps that paint their page themselves |
 | `This keyboard does not have this key.` | A character that the layout in use does not have |
 | `Windows takes these keys only from a real keyboard.` | Control + Alt + Delete |
 

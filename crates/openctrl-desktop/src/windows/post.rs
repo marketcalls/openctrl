@@ -2,7 +2,7 @@
 
 use super::input::{self, Button, Event, Input, marker};
 use super::points::{Area, on_square};
-use super::system::{exists, front_window};
+use super::system::{self, exists};
 use openctrl_core::screen::Trouble;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
@@ -160,6 +160,14 @@ pub struct NextKey {
 }
 
 impl NextKey {
+    /// Whether it goes to the part of this app window that hands it on to the page. Right after the app has come to the front, the
+    /// window around that part still has it for a moment.
+    pub fn is_for_the_page_in(&self, window: HWND) -> bool {
+        let hands_on = || system::class(self.focus).starts_with("Chrome_WidgetWin_");
+        let is_a_part = self.focus != window && system::root(self.focus) == window;
+        !self.menu && is_a_part && hands_on()
+    }
+
     pub fn now() -> NextKey {
         let mut told = GUITHREADINFO {
             cbSize: size_of::<GUITHREADINFO>() as u32,
@@ -169,7 +177,7 @@ impl NextKey {
         let _ = unsafe { GetGUIThreadInfo(0, &mut told) };
         let menus = GUI_INMENUMODE | GUI_POPUPMENUMODE | GUI_SYSTEMMENUMODE;
         NextKey {
-            front: front_window(),
+            front: system::foreground(),
             focus: told.hwndFocus,
             menu: told.flags & menus != Default::default(),
         }

@@ -6,7 +6,7 @@
 
 use super::super::keys::Piece;
 use super::{Input, can_move_focus, half_done, send, typing};
-use crate::seen::shown::{Wanted, settle, until_shown};
+use crate::seen::shown::{Wanted, settle, until_shown, words};
 use openctrl_core::screen::{Signal, Trouble};
 use std::cell::Cell;
 use std::time::Duration;
@@ -21,6 +21,16 @@ pub const MOST_ON_THE_WAY: usize = 20;
 /// The same for a field that does not say what is in it, where openctrl can only wait for a change of any kind.
 pub const MOST_UNSEEN: usize = 4;
 
+/// What openctrl says where nothing would show in which field a key arrives.
+pub const NO_KEY: &str = "This app does not say where the keyboard is, so openctrl presses no key here. Use a button instead, or type \
+    a text and the line break behind it in one step.";
+/// The same for a text.
+pub const NO_TYPING: &str = "This app does not say where the keyboard is, so openctrl cannot tell whether a text would arrive in this \
+    field, and types nothing.";
+/// The same for a text that goes on after a key.
+pub const ONE_LINE: &str = "This app does not say where the keyboard is, so nothing can follow a line break or a tab here. Type one \
+    line in each step.";
+
 /// How openctrl learns that letters have arrived.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Sign {
@@ -28,6 +38,9 @@ pub enum Sign {
     Certain,
     /// The field says what is in it.
     Content,
+    /// The same, but nobody would say if the focus moved to another field of the page. So only few letters go out before the field
+    /// has to show them, a key only goes out directly behind letters that were seen there, and nothing after that.
+    OnlyContent,
     /// It says nothing, such as one for a password.
     Change,
 }
@@ -54,8 +67,15 @@ pub fn type_into(
     mut replaced: usize,
     signal: &Signal,
 ) -> Result<(), Trouble> {
-    let (mut begun, mut moved) = (false, false);
+    if sign == Sign::OnlyContent {
+        can_be_followed(pieces)?;
+    }
+    let (mut begun, mut moved, mut shown) = (false, false, false);
     for part in parts(pieces, sign) {
+        let is_key = !matches!(part, Piece::Text(_));
+        if is_key && !shown && sign == Sign::OnlyContent {
+            return Err(Trouble::Unclear);
+        }
         if moved && sign != Sign::Certain {
             // A page moves the focus some time after it got the key.
             settle(|limit| field.wait(limit));
@@ -63,7 +83,7 @@ pub fn type_into(
         // Letters that go to the field itself cannot arrive anywhere else, so only a key makes a new question necessary.
         let ask = !begun || moved || sign != Sign::Certain;
         let done = type_part(field, &part, sign, replaced, ask, signal);
-        done.map_err(|trouble| half_done(begun, trouble))?;
+        shown = done.map_err(|trouble| half_done(begun, trouble))?;
         moved = typing(std::slice::from_ref(&part))
             .iter()
             .any(can_move_focus);
@@ -72,6 +92,19 @@ pub fn type_into(
     Ok(())
 }
 
+/// Whether the field can show where all of this goes. That has to be clear before the first letter, because whoever says the rest
+/// again would say the beginning again too.
+fn can_be_followed(pieces: &[Piece]) -> Result<(), Trouble> {
+    let is_key = |it: &Piece| !matches!(it, Piece::Text(_));
+    let why = match pieces.iter().position(is_key) {
+        Some(0) => NO_KEY,
+        Some(at) if at + 1 < pieces.len() => ONE_LINE,
+        _ => return Ok(()),
+    };
+    Err(Trouble::Failed(why.into()))
+}
+
+/// Gives back whether the field shows something else than before. Only `OnlyContent` needs to know.
 fn type_part(
     field: &impl Field,
     part: &Piece,
@@ -79,9 +112,9 @@ fn type_part(
     replaced: usize,
     ask: bool,
     signal: &Signal,
-) -> Result<(), Trouble> {
+) -> Result<bool, Trouble> {
     let before = match (part, sign) {
-        (Piece::Text(_), Sign::Content) => field.content()?,
+        (Piece::Text(_), Sign::Content | Sign::OnlyContent) => field.content()?,
         _ => None,
     };
     let first = Cell::new(ask);
@@ -92,21 +125,48 @@ fn type_part(
     let inputs = typing(std::slice::from_ref(part));
     send(&inputs, signal, check, |input| field.send(input))?;
     match (part, sign, before) {
-        (Piece::Text(text), Sign::Content, Some(before)) => {
+        (Piece::Text(text), Sign::Content | Sign::OnlyContent, Some(before)) => {
             let wanted = Wanted::new(&before, text, replaced);
             until_shown(
                 &wanted,
                 || field.content(),
                 |limit| field.wait(limit),
                 signal,
-            )
+            )?;
+            if sign == Sign::OnlyContent {
+                // The letters are on their way, so a field that is gone now has not stayed as it was.
+                let now = field.content().ok().flatten().ok_or(Trouble::Unclear)?;
+                let has_come = has_all(&before, &now, text, replaced);
+                return has_come.then_some(now != before).ok_or(Trouble::Unclear);
+            }
+            Ok(true)
         }
+        (Piece::Text(_), Sign::OnlyContent, None) => Err(Trouble::Unclear),
         (Piece::Text(_), Sign::Content | Sign::Change, _) => {
             settle(|limit| field.wait(limit));
-            Ok(())
+            Ok(true)
         }
-        _ => Ok(()),
+        _ => Ok(true),
     }
+}
+
+/// Whether all of these letters are in the field. If only some have come, the others went somewhere else. They come one after the
+/// other, so if the last one is there, all of them are, and the field may write the signs between them in its own way.
+fn has_all(before: &str, now: &str, text: &str, replaced: usize) -> bool {
+    // A page may drop a space at the end.
+    let text = text.trim_end();
+    if text.is_empty() {
+        return true;
+    }
+    // An empty field of some pages has a line break in it, which goes away with the first letter.
+    let length = |text: &str| text.trim_end_matches(['\r', '\n']).chars().count();
+    let letters = |text: &str| words(text).chars().count();
+    let has_more =
+        |count: &dyn Fn(&str) -> usize| count(now) + replaced >= count(before) + count(text);
+    let ends_with_letter = text.ends_with(char::is_alphanumeric);
+    // A letter in the place of the same one changes nothing. What is typed behind it does.
+    let may_stay = replaced == 1 && before.contains(text);
+    (now != before || may_stay) && has_more(&letters) && (ends_with_letter || has_more(&length))
 }
 
 /// What goes out before openctrl looks again. Where letters could go astray without a sign, the first one goes alone: a page
@@ -115,7 +175,7 @@ fn parts(pieces: &[Piece], sign: Sign) -> Vec<Piece> {
     let most = match sign {
         Sign::Certain => return pieces.to_vec(),
         Sign::Content => MOST_ON_THE_WAY,
-        Sign::Change => MOST_UNSEEN,
+        Sign::OnlyContent | Sign::Change => MOST_UNSEEN,
     };
     let mut parts = Vec::new();
     let mut alone = true;

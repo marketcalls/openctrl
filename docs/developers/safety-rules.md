@@ -343,6 +343,10 @@ What cannot be done: a key press that is already on its way when another window 
 Windows at most 20 letters are on their way to a field, and at most 4 to one that does not say what is in it. On a Mac the events
 go to one process.
 
+Some apps on Windows paint their page themselves, and nobody says there when the focus moves (`Sign::OnlyContent` in
+`windows/input/letters.rs`). In these, at most 4 letters are on their way, and the field has to show each of them. Return and Tab
+only go out directly behind such letters. Every other key, a text over the clipboard, a password and a date are refused.
+
 If something was sent and nobody knows what came of it, the answer is `Trouble::Unclear`. Such a step is never tried again by
 openctrl itself.
 

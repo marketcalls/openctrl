@@ -9,7 +9,7 @@ page](README.md). Paths begin at `crates/`, only `third-party/` lies beside it. 
 |---|---|---|---|---|
 | [1](#1-music-starts-again-and-again) | Music starts again and again, because a song counts as a command | Cause proved, effect likely | Yes | [ ] Repaired, to try in the app |
 | [2](#2-spoken-words-appear-vanish-and-appear-again) | Spoken words appear, vanish and appear again | Cause proved, effect likely | Yes | [ ] The first kind is repaired with 1, to try in the app |
-| [3](#3-a-message-is-not-sent-in-a-chat-app) | A chat app can be searched, but no message goes out | Reproduced in a chat app | Yes | [ ] Two causes repaired. Letters still get lost in one app |
+| [3](#3-a-message-is-not-sent-in-a-chat-app) | A chat app can be searched, but no message goes out | Reproduced in a chat app | Yes | [x] In one chat app, not yet by voice |
 | [4](#4-the-menu-of-a-code-editor-does-not-open-a-terminal) | A code editor opens no new terminal | Proved for the names, effect likely | Yes, system not known | [ ] Repaired, to try in the app |
 | [5](#5-cells-of-a-spreadsheet-app-can-be-neither-read-nor-filled) | Cells of a spreadsheet app can be neither read nor filled | Both proved |  | [x] In one app, not yet by voice |
 | [6](#6-stop-the-music-and-continue-can-do-the-opposite) | "Stop the music" and "continue" can do the opposite | Proved, how often is open |  | [ ] Repaired, to try in the app |
@@ -89,17 +89,27 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
 - **Tried:** with a page of our own that works like a chat, in a window of our own with the part of Windows that shows web pages.
   Before, a second message ended after 1.2 seconds with "nobody knows". Now it takes 0.1 seconds, and the page got every message, with
   Return and with the button.
-- **Found in a real chat app:** its page is a window of its own that belongs to the part of Windows that shows pages. As soon as a
-  field on it has the keyboard, this window is in front and not the one of the app. openctrl took it for another app and stopped before
-  the first letter. Now it counts as the app, but only if this app started it, the window of the app is directly below it, and all of it
-  lies inside (`around_the_page` in `windows/system.rs`, `is_page_of` in `windows/names.rs`). A page of our own did not show this,
-  because there the page is a part of the window.
-- **Tried there:** one short message arrived, once. "Send this message?" was asked, because that was not switched off.
-- **Still open:** in the same app, letters often do not arrive, although Windows and the page both say that the field has the keyboard.
-  The first try in the field for messages was lost, the second one arrived. In the field for searching, each of 45 tries was lost.
-  openctrl notices it and says that nobody knows whether they arrived, so nothing wrong is sent. These are not the reason: too short a
-  wait after the focus (up to 600 ms), the place of the caret, and the focus through accessibility instead of a click. Not tried:
-  keys instead of letters, and the clipboard.
+- **Found in a real chat app:** the app paints its page itself, and the page has an invisible window of its own besides, in another
+  process. If openctrl gives the focus to a field through the interface for screen readers, this window comes to the front. It takes
+  every click and key, also those of the person, and nothing comes of them. openctrl took it for another app and stopped.
+- **Repaired:** the field says that it has the focus, then the app itself comes back to the front at once, and the keys go the way they
+  go for a person (`trust` in `windows/act/keyboard.rs`, `uncover` in `windows/act.rs`). From then on nobody tells whether the page
+  moves the focus. So openctrl only does there what it can see:
+  - At most 4 letters go out before the field has to show every one of them.
+  - Return and Tab only go out directly behind letters that were seen there, as the last thing of a step.
+  - No other key goes out, and nothing over the clipboard. openctrl says so, and the AI takes a button instead. So a field for
+    messages cannot be emptied there, and no words can be taken out of it. Putting other words in their place works.
+  - Nothing is typed into a field that does not show it, such as one for a password or a date.
+
+  The invisible window counts as the app only if this app started it, the window of the app is directly below it, and all of it lies
+  inside (`is_page_of` in `windows/names.rs`).
+- **Tried there:** 38 of 38 times letters arrived in the field for searching, the last 10 with the finished repair. Before, it was 0 of
+  45. Three messages went out in the chat of the person with themselves. The list of chats showed the last one.
+- **Still open:** the text of the messages in that chat was not among what openctrl saw in the window, only who sent them and when.
+  Right after openctrl itself has emptied the field for searching, the first letter can get lost. It notices that, and the
+  next try works. And in such an app no field says that it has the focus. So "type hello" without the name of a field may not find the
+  one that the person has clicked. To try it on a page of your own, set `COREWEBVIEW2_FORCED_HOSTING_MODE` to
+  `COREWEBVIEW2_HOSTING_MODE_WINDOW_TO_VISUAL` for an app that shows pages in itself.
 
 ### 4. The menu of a code editor does not open a terminal
 

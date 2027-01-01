@@ -351,6 +351,9 @@ another way by itself.
 | `Choose another one instead.` | Both | A note to the AI: one of several choices goes off only when another goes on |
 | `This cell has no value to set. Type into it instead, which replaces what is in it.` | Mac | A note to the AI |
 | `“{name}” cannot have the keyboard. “{other}” has it. Name that one instead.` | Both | A note to the AI |
+| `This app does not say where the keyboard is, so openctrl presses no key here. Use a button instead, or type a text and the line break behind it in one step.` | Windows | A note to the AI, in some apps that paint their page themselves. Say "click send" |
+| `This app does not say where the keyboard is, so nothing can follow a line break or a tab here. Type one line in each step.` | Windows | A note to the AI, in the same apps |
+| `This app does not say where the keyboard is, so openctrl cannot tell whether a text would arrive in this field, and types nothing.` | Windows | Type it yourself, such as a password |
 | `Something else in this window has the keyboard, perhaps a cell that is not finished yet. Press return or escape there first, and then go on with this cell.` | Windows | A note to the AI, in a spreadsheet app |
 | `Only words in a field can be selected.`, `These words could not be selected.` | Both | Select them yourself |
 | `Only things in a list can be selected together, and this is in none.` | Both | Select one after the other |

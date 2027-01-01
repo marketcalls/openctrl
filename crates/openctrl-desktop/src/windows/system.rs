@@ -54,9 +54,10 @@ use windows::Win32::UI::Shell::{
 };
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GA_ROOT, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor,
-    GetClassNameW, GetForegroundWindow, GetLastActivePopup, GetWindow, GetWindowLongPtrW,
-    GetWindowRect, GetWindowThreadProcessId, InternalGetWindowText, IsIconic, IsWindow,
-    IsWindowVisible, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WindowFromPoint,
+    GetClassNameW, GetForegroundWindow, GetLastActivePopup, GetLayeredWindowAttributes, GetWindow,
+    GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, InternalGetWindowText, IsIconic,
+    IsWindow, IsWindowVisible, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, WS_EX_APPWINDOW,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WindowFromPoint,
 };
 use windows::core::{BOOL, GUID, HSTRING, PCWSTR, PWSTR, w};
 
@@ -94,16 +95,25 @@ unsafe extern "system" fn add(window: HWND, found: LPARAM) -> BOOL {
     true.into()
 }
 
-/// The window in front, as a person sees it. If that is only the page of an app, it is the window of this app.
+/// The window in front, as a person sees it. If that is only the invisible page of an app, it is the window of this app.
 pub fn front_window() -> Option<HWND> {
-    // SAFETY: takes nothing and only reads a state.
-    let window = unsafe { GetForegroundWindow() };
-    (!window.is_invalid()).then(|| around_the_page(window).unwrap_or(window))
+    foreground().map(|it| around_the_page(it).unwrap_or(it))
 }
 
-/// The app window that this window with a page is a part of. Some apps show their page in a window of its own that lies exactly in
-/// theirs and has no owner. It is the one in front as soon as something on the page has the keyboard.
-fn around_the_page(page: HWND) -> Option<HWND> {
+/// The window in front, as Windows counts it.
+pub fn foreground() -> Option<HWND> {
+    // SAFETY: takes nothing and only reads a state.
+    let window = unsafe { GetForegroundWindow() };
+    (!window.is_invalid()).then_some(window)
+}
+
+/// The app window that this window with a page is a part of. Some apps paint their page themselves, and the page has a window of its
+/// own besides that, without an owner. It is invisible and lies exactly in the one of the app. It comes to the front if something on
+/// the page gets the focus through the interface for screen readers.
+pub fn around_the_page(page: HWND) -> Option<HWND> {
+    if !is_invisible(page) {
+        return None;
+    }
     let (_, process) = thread_and_process(page);
     let program = program_id(&program(process)?);
     if !names::shows_pages(&program) {
@@ -229,6 +239,15 @@ pub fn traits(window: HWND) -> Traits {
         titled: !title(window).is_empty(),
         class: class(window),
     }
+}
+
+/// Whether nobody can see this window, because all of it is transparent.
+fn is_invisible(window: HWND) -> bool {
+    let (mut alpha, mut told) = (u8::MAX, LAYERED_WINDOW_ATTRIBUTES_FLAGS::default());
+    // SAFETY: both are valid places for the answers.
+    let has_any =
+        unsafe { GetLayeredWindowAttributes(window, None, Some(&mut alpha), Some(&mut told)) };
+    has_any.is_ok() && told & LWA_ALPHA == LWA_ALPHA && alpha == 0
 }
 
 /// Whether Windows shows the window nowhere, although it counts as visible.

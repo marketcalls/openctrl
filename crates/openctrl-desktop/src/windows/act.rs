@@ -56,6 +56,10 @@ type Done = Result<Option<String>, Trouble>;
 
 impl Desk {
     pub fn carry_out(&mut self, found: &Found, signal: &Signal) -> Done {
+        self.confirmed = None;
+        if let Some(window) = found.window {
+            uncover(window)?;
+        }
         self.give_way(found, signal)?;
         match &found.action {
             Action::OpenApp(_) => self.open_app(found, signal),
@@ -630,10 +634,11 @@ impl Found {
         self.window.ok_or(Trouble::Gone)
     }
 
-    /// Whether the window that was judged is still the one in front.
+    /// Whether the window that was judged is still the one in front. The invisible one of its page does not count, because nothing
+    /// comes of a click or a key there.
     fn is_in_front(&self) -> Result<(), Trouble> {
         let window = self.window()?;
-        match front_window() {
+        match system::foreground() {
             Some(front) if front == window => Ok(()),
             Some(front) => Err(Trouble::LostFocus(system::title(front))),
             None => Err(Trouble::LostFocus("another app".into())),
@@ -741,6 +746,25 @@ fn wait_until(limit: Duration, mut is_so: impl FnMut() -> bool) -> bool {
     }
 }
 
+/// Puts the app back in front of its own page, if that has an invisible window. Such a window takes every click and every key, also
+/// those of the person, and nothing comes of them. Gives back whether it was there.
+pub fn uncover(window: HWND) -> Result<bool, Trouble> {
+    let is_covered = || {
+        let front = system::foreground().filter(|it| *it != window);
+        front.and_then(system::around_the_page) == Some(window)
+    };
+    if !is_covered() {
+        return Ok(false);
+    }
+    take_part();
+    // SAFETY: a window that is gone only gives an error.
+    let _ = unsafe { SetForegroundWindow(window) };
+    match wait_until(SIGN / 2, || system::foreground() == Some(window)) {
+        true => Ok(true),
+        false => Err(Trouble::LostFocus(system::title(window))),
+    }
+}
+
 /// Puts this window in front, or the question that it waits for.
 pub fn bring(window: HWND, signal: &Signal) -> Result<(), Trouble> {
     signal.check()?;
@@ -753,7 +777,7 @@ pub fn bring(window: HWND, signal: &Signal) -> Result<(), Trouble> {
     // One that is still minimized can count as the one in front, and nobody sees it.
     let is_there = || {
         let wanted = [window, system::asking(window)];
-        front_window().is_some_and(|it| wanted.contains(&it)) && !system::is_minimized(window)
+        system::foreground().is_some_and(|it| wanted.contains(&it)) && !system::is_minimized(window)
     };
     let end = Instant::now() + SIGN * 2;
     while !is_there() {

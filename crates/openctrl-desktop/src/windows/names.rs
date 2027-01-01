@@ -116,10 +116,10 @@ pub fn shows_pages(program: &str) -> bool {
     program == "msedgewebview2.exe"
 }
 
-/// Whether a window with a page is a part of the app window directly below it, although it belongs to another process and has no
-/// owner. `starter` is who started the process of the page, and `app` the process of the window below.
+/// Whether an invisible window with a page is a part of the app window directly below it, although it belongs to another process
+/// and has no owner. `starter` is who started the process of the page, and `app` the process of the window below.
 ///
-/// What is typed there goes to that app. So all of it has to fit: a page of another app that only lies over this one is none of it.
+/// What a person sees there is that app. So all of it has to fit: a page of another app that only lies over this one is none of it.
 pub fn is_page_of(program: &str, starter: u32, page: Area, app: u32, window: Area) -> bool {
     let is_inside = window.left <= page.left
         && window.top <= page.top

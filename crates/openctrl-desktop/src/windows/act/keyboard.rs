@@ -4,7 +4,7 @@ use super::super::clipboard;
 use super::super::desk::Desk;
 use super::super::find::Found;
 use super::super::habits::{has_same_lines, is_all, is_typed_over, last_letters, misses_a_change};
-use super::super::input::letters::{Field, Sign, type_into};
+use super::super::input::letters::{Field, NO_KEY, NO_TYPING, Sign, type_into};
 use super::super::input::{self, Button, Event, Input, chord, half_done, key};
 use super::super::keys::{OnlyByHand, Piece, code_of, only_by_hand, pieces, plain};
 use super::super::post::{
@@ -18,7 +18,9 @@ use super::super::watch::{Watch, listen};
 use super::field::{
     Chosen, Selected, content, is_at_end, is_whole, select, select_words, stays_and_goes,
 };
-use super::{BUSY, Done, SIGN, after_sending, is_same_text, nobody_holds, sent, wait_until, ways};
+use super::{
+    BUSY, Done, SIGN, after_sending, is_same_text, nobody_holds, sent, uncover, wait_until, ways,
+};
 use crate::seen::focus::no_focus;
 use crate::seen::terminal;
 use crate::seen::typed::{NOT_SELECTED, ONLY_IN_FIELDS, holds, is_code};
@@ -54,11 +56,17 @@ pub struct Keyboard<'a> {
 
 impl Keyboard<'_> {
     /// `also` has to be true besides, and may take a moment.
+    ///
+    /// Where only the control itself has said that it has the focus, no key goes out. Nobody would say if the page has moved the
+    /// focus since, and then Return could send a draft in another field.
     pub fn send_key(
         &self,
         input: &Input,
         also: impl Fn() -> Result<(), Trouble>,
     ) -> Result<(), Trouble> {
+        if self.desk.confirmed.is_some() {
+            return Err(Trouble::Failed(NO_KEY.into()));
+        }
         let check = || {
             self.has_keys()?;
             also()?;
@@ -139,6 +147,18 @@ impl Desk {
     /// focus.
     fn has_keys(&self, found: &Found, anywhere: bool) -> Result<(), Trouble> {
         found.is_in_front()?;
+        let (element, next) = (found.element()?, NextKey::now());
+        let confirmed = self.confirmed.as_ref();
+        if confirmed.is_some_and(|(it, then)| it == element && *then == next) {
+            return Ok(());
+        }
+        // There something on the page can have it, and the app does not say so.
+        let may_be_hidden = anywhere && next.is_for_the_page_in(found.window()?);
+        self.says_focus(found, anywhere && !may_be_hidden)
+    }
+
+    /// The part of this that the app says.
+    fn says_focus(&self, found: &Found, anywhere: bool) -> Result<(), Trouble> {
         let element = found.element()?;
         let focus = match self.uia.focus() {
             Ok(focus) => focus,
@@ -185,7 +205,15 @@ impl Desk {
         found.ready(signal)?;
         // SAFETY: the element belongs to this thread.
         let set = unsafe { found.element()?.raw.SetFocus() };
-        if set.is_ok() && wait_until(SIGN / 2, || self.has_keys(found, false).is_ok()) {
+        let window = found.window()?;
+        // The invisible window of its page may be in front now, but only until `uncover`.
+        let says_it =
+            || system::front_window() == Some(window) && self.says_focus(found, false).is_ok();
+        let has_it = set.is_ok() && wait_until(SIGN / 2, says_it);
+        if uncover(window)? {
+            return self.trust(found, has_it).map(|()| true);
+        }
+        if has_it {
             return Ok(true);
         }
         if takes_text(found.control()?.role) {
@@ -203,6 +231,23 @@ impl Desk {
             }
             keys => keys.map(|()| true),
         }
+    }
+
+    /// For an app with an invisible window for its page. In that window, keys get lost. In the one of the app they arrive, but there
+    /// nothing on the page says any more that it has the focus. So the control says it first, then the app comes to the front, and
+    /// from then on it counts as long as the keys go to the same place. `has_it` is what the control said.
+    fn trust(&mut self, found: &Found, has_it: bool) -> Result<(), Trouble> {
+        let (element, window) = (found.element()?, found.window()?);
+        let mut next = NextKey::default();
+        let hands_on = || {
+            next = NextKey::now();
+            next.is_for_the_page_in(window)
+        };
+        if !has_it || !wait_until(SIGN / 2, hands_on) {
+            return Err(Trouble::Failed(NO_TYPING.into()));
+        }
+        self.confirmed = Some((element.clone(), next));
+        Ok(())
     }
 
     /// The same for a cell of a spreadsheet app, which gets chosen and never the focus: as soon as such an app is asked for that, it
@@ -305,7 +350,9 @@ impl Desk {
         signal: &Signal,
     ) -> Result<(), Trouble> {
         let has_lines = found.control()?.role == Role::TextArea;
+        // Nothing would show where a text goes that comes in one piece.
         if has_lines
+            && self.confirmed.is_none()
             && is_code(text)
             && let Some(sent) = self.paste(found, text, before, signal)
         {
@@ -363,9 +410,13 @@ impl Desk {
         let focus = NextKey::now().focus;
         let itself = found.element()?.handle().filter(|it| *it == focus);
         let itself = itself.filter(|it| takes_letters(*it));
-        let sign = match (itself, before) {
-            (Some(_), _) => Sign::Certain,
-            (None, Some(before)) if is_whole(before) => Sign::Content,
+        let (is_shown, trusts) = (before.is_some_and(is_whole), self.confirmed.is_some());
+        let sign = match itself {
+            Some(_) => Sign::Certain,
+            None if is_shown && trusts => Sign::OnlyContent,
+            None if is_shown => Sign::Content,
+            // Neither the focus nor the text would say where the letters go.
+            None if trusts => return Err(Trouble::Failed(NO_TYPING.into())),
             _ => Sign::Change,
         };
         // A classic field needs three times as long for each letter while somebody listens to the app.
@@ -501,7 +552,12 @@ impl Desk {
         match wanted {
             "" => {
                 let keyboard = self.keyboard(found, false, signal)?;
-                keyboard.send_key(&key(BACKSPACE), || Ok(()))?;
+                let sent = keyboard.send_key(&key(BACKSPACE), || Ok(()));
+                if let Err(Trouble::Failed(_)) = sent {
+                    // Otherwise the next letter of the person would replace all of it.
+                    select(element, false);
+                }
+                sent?;
             }
             _ => self.send(found, wanted, Some(old), old, signal)?,
         }
@@ -602,7 +658,11 @@ impl Desk {
         }
         let left = [&text[..place.start], &text[place.end..]].concat();
         let keyboard = self.keyboard(found, false, signal)?;
-        keyboard.send_key(&key(BACKSPACE), || Ok(()))?;
+        let sent = keyboard.send_key(&key(BACKSPACE), || Ok(()));
+        if let Err(Trouble::Failed(_)) = sent {
+            self.put_back(found, &chosen, signal);
+        }
+        sent?;
         let element = found.element()?;
         // A page may drop a space at the end.
         let is_out = || {

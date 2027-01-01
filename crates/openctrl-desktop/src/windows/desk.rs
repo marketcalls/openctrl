@@ -1,7 +1,7 @@
 //! Everything that openctrl keeps about the screen between two calls. Lives on one thread, because UI Automation, the listeners
 //! and the way of counting pixels belong to a thread.
 
-use super::act::bring;
+use super::act::{bring, uncover};
 use super::aside::Aside;
 use super::find::Found;
 use super::habits::{is_ready, up_to};
@@ -10,7 +10,7 @@ use super::matching::{self, Note};
 use super::picture::{self, Shot};
 use super::pixels::Pixels;
 use super::points::{Area, Scale};
-use super::post::has_kept_up;
+use super::post::{NextKey, has_kept_up};
 use super::quiet::{Deed, Quiet};
 use super::read::{Limits, Reading, Roots, is_secret, read, read_steadily};
 use super::same::is_same_window;
@@ -76,6 +76,9 @@ pub struct Desk {
     pub clicked: Option<(Instant, (i32, i32))>,
     /// What openctrl wrote into fields itself.
     pub typed: History<Element>,
+    /// During one step: the control that has just said that it has the focus, and where the next key went then. Only where nobody
+    /// says so any more, see `take_focus`.
+    pub confirmed: Option<(Element, NextKey)>,
     /// Tests see and touch no other app than this one.
     pub only: Option<u32>,
 }
@@ -137,6 +140,7 @@ impl Desk {
             awake: Vec::new(),
             clicked: None,
             typed: History::default(),
+            confirmed: None,
             only,
         })
     }
@@ -478,6 +482,8 @@ impl Desk {
         let before = self.watch.as_ref().map(|it| it.listen(Duration::ZERO));
         self.deed.begin(Instant::now(), before.unwrap_or_default());
         let done = self.carry_out(&now, signal);
+        // Whatever came of it, the mouse and the keyboard have to work for the person.
+        let _ = now.window.map(uncover);
         let role = now.target.control.as_ref().map(|it| it.role);
         let field = now.element.as_ref().map(|it| (it, now.content.clone()));
         self.typed.add(&now.action, role, field, self.number);
