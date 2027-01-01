@@ -2,6 +2,7 @@ use super::super::stage::{Stage, app, control, place};
 use super::super::{Then, last_area};
 use super::*;
 use crate::screen::{Role, Unreadable, WindowId, Word};
+use std::time::{Duration, Instant};
 
 const SCALES: [f32; 4] = [1.0, 1.25, 1.5, 2.0];
 
