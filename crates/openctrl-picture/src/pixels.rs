@@ -7,6 +7,7 @@ mod cut;
 pub(crate) mod edge;
 mod fill;
 mod same;
+pub(crate) mod screen;
 pub(crate) mod size;
 mod turn;
 

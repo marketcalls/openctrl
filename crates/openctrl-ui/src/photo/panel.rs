@@ -5,6 +5,7 @@ use crate::icon::Icon;
 use crate::parts::{Button, Kind, SEMIBOLD, pressable, reachable};
 use crate::photo::art::{self, Paper};
 use crate::photo::color::{Ink, SWATCHES};
+use crate::photo::draw::View;
 use crate::photo::icon::Sign;
 use crate::photo::mouse::Mouse;
 use crate::photo::rows::{self, Choice, Now, Part, Press, Row, Slide, Words};
@@ -51,7 +52,7 @@ impl PhotoWindow {
             sheet: self.work.sheet(),
             ways: &self.ways,
             paper: Paper::new(self.is_dark()),
-            own_pictures: &self.own_pictures,
+            own_pictures: &self.own_names,
             chosen: self.work.chosen().len(),
         };
         let (title, keeps, rows) = self.settings(&now);
@@ -114,7 +115,8 @@ impl PhotoWindow {
         }
         if self.ways.my_styles {
             let name = Tool::MyStyles.name().into();
-            return (name, false, self.kept.rows(&now.paper));
+            let rows = self.kept.rows(self.work.own_styles(), &now.paper);
+            return (name, false, rows);
         }
         let tool = self.tool_of_chosen().unwrap_or(self.work.tool());
         let keeps = tool.leaves_a_mark();
@@ -195,7 +197,6 @@ impl PhotoWindow {
 
     fn presses(&self, press: Press, cx: &mut Context<Self>) -> Click {
         Box::new(cx.listener(move |this, _, window, cx| {
-            this.end_typing(window, cx);
             this.press(press.clone(), window, cx);
         }))
     }
@@ -801,10 +802,13 @@ impl PhotoWindow {
         let layout = self.painter.layout(&sheet);
         let (wide, high) = IN_PREVIEW;
         let fits = (wide / layout.width.max(1.0)).min(high / layout.height.max(1.0));
-        let size = (layout.width, layout.height);
-        let scale = window.scale_factor();
+        let view = View {
+            zoom: fits * window.scale_factor(),
+            size: (layout.width, layout.height),
+            seen: None,
+        };
         let drawn = self.preview.update(cx, |preview, cx| {
-            preview.want(&sheet, fits * scale, size, cx);
+            preview.want(&sheet, &view, cx);
             preview.shown().map(|shown| shown.picture.clone())
         });
         let picture = drawn.map(|picture| {

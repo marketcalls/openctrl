@@ -1,12 +1,28 @@
 //! What the window leaves to the app: everything that is not about the marks on the picture.
 
 use futures::channel::oneshot;
-use openctrl_core::editor::{Tool, Use};
-use openctrl_picture::{Pixmap, Sheet, Style};
+use openctrl_core::editor::Use;
+pub use openctrl_picture::OwnStyle as KeptStyle;
+use openctrl_picture::{Pixmap, Sheet};
 use std::sync::Arc;
 
 /// Says whether it worked, or why not, in words for the person. Whoever drops it says that nothing came of it.
 pub type Answer = oneshot::Sender<Result<(), String>>;
+
+/// A picture that the app brings, and how many pixels a point has in it. Or why there is none, in words for the person. Whoever
+/// drops it says that the person wants none any more.
+pub type Brought = oneshot::Sender<Result<(Pixmap, f32), String>>;
+
+/// Which picture comes beside the one on the desk.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Another {
+    /// By its number in the library, as the person says it.
+    Number(usize),
+    /// The newest one of the library that is not on the desk already.
+    Last,
+    /// The person chooses a file.
+    File,
+}
 
 /// The app around the window. Nothing here may block, because it is called on the UI thread.
 pub trait Host {
@@ -32,8 +48,17 @@ pub trait Host {
     /// Pictures of the person for symbols and watermarks, by their names.
     fn own_pictures(&self) -> Vec<String>;
 
+    /// One of them by its name, read in the background and no larger than a symbol or a watermark ever is, which is about 1,000
+    /// pixels. Nothing comes if it is gone.
+    fn own_picture(&self, _name: &str, _answer: oneshot::Sender<Arc<Pixmap>>) {}
+
     /// Lets the person choose a file for it.
     fn add_own_picture(&self);
+
+    /// For "several pictures in one". Hidden parts of a picture with marks are gone in it, as in everything that leaves the editor.
+    fn bring_picture(&self, _which: Another, answer: Brought) {
+        let _ = answer.send(Err("I can’t bring another picture here yet.".into()));
+    }
 
     /// Year, month, day, hour, minute and second, as the clock of the person shows it.
     fn now(&self) -> [i32; 6];
@@ -59,14 +84,4 @@ pub struct LastPicture {
     pub small: Arc<Pixmap>,
     /// The one that stands on the desk.
     pub open: bool,
-}
-
-/// A style that the person gave a name.
-#[derive(Clone, Debug, PartialEq)]
-pub struct KeptStyle {
-    pub name: String,
-    /// Such as "Work colors".
-    pub set: String,
-    pub tool: Tool,
-    pub style: Style,
 }

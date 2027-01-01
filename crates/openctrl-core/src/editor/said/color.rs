@@ -13,7 +13,7 @@ const NAMES: &[(&str, Color)] = &[
     ("white", Color::WHITE),
     ("black", Color(0, 0, 0)),
     ("gray|grey", Color(0x80, 0x80, 0x80)),
-    ("yellow", Color(0xfa, 0xd2, 0x1e)),
+    ("yellow", Color::YELLOW),
     ("orange", Color(0xf2, 0x7a, 0x1a)),
     ("pink", Color(0xee, 0x5a, 0xa0)),
     ("purple", Color(0x7d, 0x3c, 0xb5)),

@@ -15,6 +15,7 @@ mod private;
 mod put;
 mod restyle;
 mod room;
+mod series;
 mod shape;
 mod target;
 #[cfg(test)]
@@ -31,15 +32,17 @@ use openctrl_core::editor::{
     Amount, Area, Order, OwnStyle as OwnStyleOrder, Point, Tool, Use, Which,
 };
 use own::OwnStyles;
-use shape::Ruler;
+use series::Series;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use tiny_skia::Pixmap;
 
 pub use list::{Listed, step as step_sign};
-pub use look::fits as tool_has;
+pub use look::{fits as tool_has, main_color};
 pub use mouse::AreaBy;
-pub use own::OwnStyle;
+pub use own::{FIRST_SET, OwnStyle, read_styles, write_styles};
+pub(crate) use room::is_in;
+pub(crate) use shape::{Ruler, moved};
 
 pub struct Editor {
     now: Moment,
@@ -50,6 +53,8 @@ pub struct Editor {
     /// What each tool puts next, in the order of `Tool::ALL`.
     styles: [Style; Tool::ALL.len()],
     history: History,
+    /// A slider that is pulled, or words that are being written.
+    series: Option<Series>,
     question: Option<Sentence>,
     /// What the person said to questions about the sentence at hand.
     answers: Vec<(Asked, usize)>,
@@ -171,6 +176,7 @@ impl Editor {
             tool: Tool::Move,
             keeps_tool: false,
             styles: Tool::ALL.map(Style::of),
+            series: None,
             question: None,
             answers: Vec::new(),
             hand: Hand::Free,
@@ -219,6 +225,7 @@ impl Editor {
     pub fn carry_out_all(&mut self, orders: &[Order]) -> Vec<Done> {
         self.release();
         self.give_up_question();
+        self.end_series();
         self.go_on(Sentence {
             orders: orders.iter().cloned().collect(),
             before: self.now.clone(),
@@ -425,10 +432,11 @@ impl Editor {
 
     /// Twice the same one stays in the hand.
     fn take(&mut self, tool: Tool) -> String {
-        self.keeps_tool = tool == self.tool && tool != Tool::Move;
+        self.keeps_tool = tool == self.tool && !matches!(tool, Tool::Move | Tool::MyStyles);
         self.tool = tool;
         self.corners_so_far.clear();
-        if tool != Tool::Move {
+        // A style of the person is for the marks that are chosen.
+        if !matches!(tool, Tool::Move | Tool::MyStyles) {
             self.now.chosen.clear();
         }
         if self.keeps_tool {
@@ -474,8 +482,10 @@ impl Editor {
     }
 
     pub fn can_undo(&self) -> bool {
-        let is_changed = |it: &Sentence| !self.now.looks_like(&it.before.sheet);
-        self.history.can_go_back() || self.question.as_ref().is_some_and(is_changed)
+        let is_changed = |before: &Moment| !self.now.looks_like(&before.sheet);
+        let asks = self.question.as_ref().map(|it| &it.before);
+        let tries = self.series.as_ref().map(Series::before);
+        self.history.can_go_back() || asks.into_iter().chain(tries).any(is_changed)
     }
 
     pub fn can_redo(&self) -> bool {
@@ -506,20 +516,32 @@ impl Editor {
         self.own.all()
     }
 
-    /// For a file. `read_own_styles` takes it again.
-    pub fn own_styles_as_text(&self) -> String {
-        self.own.as_text()
+    /// Instead of those that are there. `read_styles` and `write_styles` are for the file that they come from.
+    pub fn know_own_styles(&mut self, all: Vec<OwnStyle>) {
+        self.own.know(all);
     }
 
-    /// Instead of the styles that are there. If anything is wrong with the text, those stay, and the error says what it is.
-    pub fn read_own_styles(&mut self, text: &str) -> Result<(), String> {
-        self.own.read(text)
+    /// The one that somebody means, also with "my" and "style" around its name.
+    pub fn own_style(&self, name: &str) -> Option<&OwnStyle> {
+        self.own.named(name).ok()
+    }
+
+    /// `Order::KeepStyle` puts new ones into this set.
+    pub fn keep_styles_in(&mut self, set: &str) {
+        self.own.keep_in(set);
+    }
+
+    pub fn rename_set(&mut self, old: &str, new: &str) -> Done {
+        self.own
+            .rename_set(old, new)
+            .map_or_else(refused, Done::Changed)
     }
 
     /// What the app brings after `Done::AddPicture`. `scale` is how many pixels a point has in it.
     pub fn add_picture(&mut self, picture: Pixmap, scale: f32) -> Done {
         self.release();
         self.give_up_question();
+        self.end_series();
         let before = self.now.clone();
         match self.put_beside(picture, scale) {
             Ok(words) => {

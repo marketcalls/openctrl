@@ -7,6 +7,7 @@ mod finding;
 mod mouse;
 mod picture;
 mod putting;
+mod series;
 mod styling;
 mod undoing;
 

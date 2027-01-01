@@ -27,7 +27,7 @@ pub fn small_pictures(pictures: Vec<LastPicture>) -> Vec<Small> {
         .map(|about| {
             let picture = for_the_screen(about.small.as_ref().clone());
             Small {
-                picture: picture.map(|(picture, _)| Arc::new(picture)),
+                picture: picture.map(Arc::new),
                 about,
             }
         })

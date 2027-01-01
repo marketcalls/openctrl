@@ -19,8 +19,12 @@ mod testing;
 mod whole_settings;
 
 pub use draw::{Layout, Letters, Painter};
-pub use editor::{AreaBy, Done, Editor, Frame, Grip, Hit, Listed, OwnStyle, step_sign, tool_has};
+pub use editor::{
+    AreaBy, Done, Editor, FIRST_SET, Frame, Grip, Hit, Listed, OwnStyle, main_color, read_styles,
+    step_sign, tool_has, write_styles,
+};
 pub use mark::{Kind, Mark, MarkId, Shadow, Style};
+pub use pixels::{crop, screen::for_a_window};
 pub use sheet::{
     About, Background, Border, Caption, Curl, Edges, Filter, Light, Replaced, SharedPicture, Sheet,
     Slant, Spotlight, Thing, ThingKind, Watermark, Whole, WholeShadow,

@@ -150,35 +150,34 @@ impl View {
 }
 
 impl Placed {
-    /// From points on the desk to pixels of the sheet, which are the places of the marks.
+    /// From points on the desk to pixels of the sheet, which are the places of the marks. Also on a picture that has a slant.
     pub fn on_sheet(&self, x: f32, y: f32) -> Point {
         let pixel = |points: f32, corner: f32| (points * self.scale - corner) / self.zoom;
-        Point {
-            x: pixel(x, self.left) - self.layout.sheet.x,
-            y: pixel(y, self.top) - self.layout.sheet.y,
-        }
+        self.layout.to_sheet(Point {
+            x: pixel(x, self.left),
+            y: pixel(y, self.top),
+        })
     }
 
     /// The way back, in points from the corner of the desk.
     pub fn on_desk(&self, at: Point) -> (f32, f32) {
         let points = |pixel: f32, corner: f32| (corner + pixel * self.zoom) / self.scale;
-        (
-            points(at.x + self.layout.sheet.x, self.left),
-            points(at.y + self.layout.sheet.y, self.top),
-        )
+        let seen = self.layout.from_sheet(at);
+        (points(seen.x, self.left), points(seen.y, self.top))
     }
 
+    /// The four corners of a box of the sheet that is turned to the right around its center. With a slant they are no box.
+    pub fn corners_on_desk(&self, area: &Area, turned: f32) -> [(f32, f32); 4] {
+        corners_of(area, turned).map(|corner| self.on_desk(corner))
+    }
+
+    /// The box around what such a part of the sheet takes up on the desk.
     pub fn area_on_desk(&self, area: &Area) -> Area {
-        let (x, y) = self.on_desk(Point {
-            x: area.x,
-            y: area.y,
+        let [first, rest @ ..] = self.corners_on_desk(area, 0.0).map(|(x, y)| {
+            let at = Point { x, y };
+            Area::between(at, at)
         });
-        Area {
-            x,
-            y,
-            width: self.points(area.width),
-            height: self.points(area.height),
-        }
+        rest.iter().fold(first, |all, corner| all.with(corner))
     }
 
     /// The whole finished picture, in points from the corner of the desk.
@@ -188,6 +187,33 @@ impl Placed {
             y: self.top / self.scale,
             width: self.points(self.layout.width),
             height: self.points(self.layout.height),
+        }
+    }
+
+    /// How large the finished picture is, in its own pixels.
+    pub fn size(&self) -> (f32, f32) {
+        (self.layout.width, self.layout.height)
+    }
+
+    /// What of the sheet is in view. With a slant, only about so much.
+    pub fn seen(&self) -> Area {
+        let (width, height) = self.desk;
+        Area::between(self.on_sheet(0.0, 0.0), self.on_sheet(width, height))
+    }
+
+    /// Where a part of the sheet lies that is drawn alone, in points. It begins at a whole pixel of the display, or it would not
+    /// be sharp.
+    pub fn part(&self, part: &Area) -> Area {
+        let (x, y) = self.on_desk(Point {
+            x: part.x,
+            y: part.y,
+        });
+        let whole = |points: f32| (points * self.scale).round() / self.scale;
+        Area {
+            x: whole(x),
+            y: whole(y),
+            width: self.points(part.width),
+            height: self.points(part.height),
         }
     }
 
@@ -204,6 +230,25 @@ impl Placed {
     pub fn pixels(&self, points: f32) -> f32 {
         points * self.scale / self.zoom
     }
+}
+
+/// From the top left one on, turned to the right around the center.
+pub fn corners_of(area: &Area, turned: f32) -> [Point; 4] {
+    let center = area.center();
+    let (sin, cos) = turned.to_radians().sin_cos();
+    let corners = [
+        (area.x, area.y),
+        (area.right(), area.y),
+        (area.right(), area.bottom()),
+        (area.x, area.bottom()),
+    ];
+    corners.map(|(x, y)| {
+        let (x, y) = (x - center.x, y - center.y);
+        Point {
+            x: center.x + x * cos - y * sin,
+            y: center.y + x * sin + y * cos,
+        }
+    })
 }
 
 #[cfg(test)]
@@ -297,6 +342,19 @@ mod tests {
                 assert!((back.x - at.x).abs() < 0.01 && (back.y - at.y).abs() < 0.01);
             }
         }
+    }
+
+    #[test]
+    fn a_frame_turns_around_its_center() {
+        let area = Area {
+            x: 10.0,
+            y: 20.0,
+            width: 40.0,
+            height: 20.0,
+        };
+        assert_eq!(corners_of(&area, 0.0)[0], Point { x: 10.0, y: 20.0 });
+        let [first, ..] = corners_of(&area, 90.0);
+        assert!((first.x - 40.0).abs() < 0.01 && (first.y - 10.0).abs() < 0.01);
     }
 
     #[test]

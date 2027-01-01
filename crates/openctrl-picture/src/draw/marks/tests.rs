@@ -46,7 +46,7 @@ fn an_arrow_ends_exactly_where_it_points() {
                 bend: None,
             };
             let arrow = styled(1, arrow, |style| {
-                (style.end, style.width) = (tip, width);
+                (style.end, style.width, style.shadow) = (tip, width, None);
             });
             let ink = ink(&on_white(vec![arrow])).expect("an arrow");
             let more = if tip == Tip::Plain { width / 2.0 } else { 0.0 };
@@ -221,7 +221,7 @@ fn every_bubble_points_to_its_place() {
                     tip: at(x, y),
                 };
                 let mut bubble = styled(1, kind, |style| {
-                    style.bubble = form;
+                    (style.bubble, style.shadow) = (form, None);
                     (style.inside, style.edge) = (Some(BLACK), Some(BLACK));
                 });
                 bubble.turned = turned;
@@ -286,7 +286,7 @@ fn words_stay_inside_of_their_bubble() {
                 tip: at(135.0, 190.0),
             };
             let bubble = styled(1, kind, |style| {
-                (style.bubble, style.grows) = (form, grows);
+                (style.bubble, style.grows, style.shadow) = (form, grows, None);
                 (style.inside, style.edge) = (Some(WHITE), None);
                 style.words = "It is open until Friday at noon".to_owned();
                 style.color = BLACK;
@@ -323,6 +323,7 @@ fn steps_show_their_number_in_their_form() {
             let step = styled(1, Kind::Step(at(150.0, 100.0)), |style| {
                 (style.form, style.number, style.size) = (form, number, 60.0);
                 (style.color, style.number_color) = (BLACK, WHITE);
+                style.shadow = None;
             });
             let picture = on_white(vec![step]);
             let ink = ink(&picture).expect("a step");
@@ -340,12 +341,14 @@ fn steps_show_their_number_in_their_form() {
 fn a_magnifier_shows_the_ground_and_the_marks_below_it_bigger() {
     let mut ground = paper(400, 300, WHITE);
     fill(&mut ground, area(40.0, 40.0, 10.0, 10.0), Color::BLUE);
-    let dot = styled(1, Kind::Shape(area(60.0, 40.0, 10.0, 10.0)), |style| {
-        (style.edge, style.inside) = (None, Some(Color::GREEN));
-    });
-    let late = styled(3, Kind::Shape(area(50.0, 55.0, 10.0, 10.0)), |style| {
-        (style.edge, style.inside) = (None, Some(Color::RED));
-    });
+    let full = |id, at, color| {
+        styled(id, Kind::Shape(at), |style| {
+            (style.edge, style.inside) = (None, Some(color));
+            (style.form, style.shadow) = (Form::Box, None);
+        })
+    };
+    let dot = full(1, area(60.0, 40.0, 10.0, 10.0), Color::GREEN);
+    let late = full(3, area(50.0, 55.0, 10.0, 10.0), Color::AMBER);
     let lens = Kind::Magnify {
         from: area(35.0, 35.0, 40.0, 40.0),
         at: area(150.0, 80.0, 160.0, 160.0),
@@ -364,7 +367,7 @@ fn a_magnifier_shows_the_ground_and_the_marks_below_it_bigger() {
     let (blue, green) = (count(Color::BLUE), count(Color::GREEN));
     assert!((1200..=1700).contains(&blue), "{blue}");
     assert!((1500..=1700).contains(&green), "{green}");
-    assert_eq!(count(Color::RED), 0, "what lies above it is not in it");
+    assert_eq!(count(Color::AMBER), 0, "what lies above it is not in it");
 }
 
 #[test]

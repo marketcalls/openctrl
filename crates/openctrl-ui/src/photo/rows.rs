@@ -31,6 +31,8 @@ pub enum Press {
     Gap(f32),
     AllAtOnce(bool),
     AddOwnPicture,
+    /// A picture from a file, beside this one.
+    AddFile,
     Open(Part),
     OwnWords(bool),
     WatermarkPicture(bool),
@@ -43,6 +45,8 @@ pub enum Part {
     Size,
     Canvas,
     CanvasColor,
+    /// Which other picture comes beside this one.
+    Another,
 }
 
 /// How a part of the picture is chosen with the mouse.
@@ -516,7 +520,7 @@ mod writing;
 use covering::covering;
 use cutting::cutting;
 use drawing::drawing;
-pub use whole::{begins_with, of_whole, with_effect};
+pub use whole::{begins_with, is_on, of_whole, with_effect};
 use writing::writing;
 
 /// One of a few, by what each of them sets.

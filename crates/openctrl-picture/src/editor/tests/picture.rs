@@ -243,10 +243,11 @@ fn half_as_big_is_everything_half_as_big() {
         ),
     );
     let (_, old) = ends(mark(&editor, 1));
+    let width = mark(&editor, 1).style.width;
     does(&mut editor, Order::PicturePercent(50.0));
     let (_, new) = ends(mark(&editor, 1));
     assert!(near(new.x, old.x / 2.0) && near(new.y, old.y / 2.0));
-    assert!(near(mark(&editor, 1).style.width, 2.0));
+    assert!(near(mark(&editor, 1).style.width, width / 2.0));
     assert!(near(editor.sheet().whole.edges.unwrap().size, 10.0));
     same_area(&thing_area(&editor, "Save").unwrap(), &SAVE);
 }

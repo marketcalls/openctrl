@@ -57,6 +57,8 @@ pub struct History {
     before: VecDeque<Moment>,
     /// The last one is the next to come again.
     after: Vec<Moment>,
+    /// What could come again before the last step, in case that step is given up.
+    cleared: Vec<Moment>,
     /// As the picture was when it was opened.
     pub original: Sheet,
     saved: Sheet,
@@ -74,6 +76,7 @@ impl History {
         History {
             before: VecDeque::new(),
             after: Vec::new(),
+            cleared: Vec::new(),
             saved: sheet.clone(),
             original: sheet,
             most,
@@ -87,16 +90,37 @@ impl History {
             return false;
         }
         self.before.push_back(before);
-        self.after.clear();
+        self.cleared = std::mem::take(&mut self.after);
         let knew = self.forgot;
+        if self.cost(now) > self.most {
+            self.cleared.clear();
+        }
         while self.cost(now) > self.most && self.before.pop_front().is_some() {
             self.forgot = true;
         }
         self.forgot && !knew
     }
 
+    /// As if the last step was not done yet: the state before it, and what could come again then can come again.
+    pub fn reopen(&mut self) -> Option<Moment> {
+        let before = self.before.pop_back()?;
+        self.after = std::mem::take(&mut self.cleared);
+        Some(before)
+    }
+
+    /// How many steps can be taken back.
+    pub fn steps(&self) -> usize {
+        self.before.len()
+    }
+
+    /// All after so many are one step.
+    pub fn join(&mut self, since: usize) {
+        self.before.truncate(since.saturating_add(1));
+    }
+
     /// How many steps it went back.
     pub fn back(&mut self, now: &mut Moment, steps: usize) -> usize {
+        self.cleared.clear();
         let mut done = 0;
         while done < steps
             && let Some(before) = self.before.pop_back()
@@ -108,6 +132,7 @@ impl History {
     }
 
     pub fn forward(&mut self, now: &mut Moment, steps: usize) -> usize {
+        self.cleared.clear();
         let mut done = 0;
         while done < steps
             && let Some(after) = self.after.pop()
@@ -137,7 +162,8 @@ impl History {
     /// The bytes that would be free without the states before and after. What is on the screen or is the original does not count.
     fn cost(&self, now: &Moment) -> usize {
         let mut kept: HashMap<*const (), usize> = HashMap::new();
-        for moment in self.before.iter().chain(&self.after) {
+        let all = self.before.iter().chain(&self.after);
+        for moment in all.chain(&self.cleared) {
             kept.extend(pictures(&moment.sheet));
             kept.extend(moment.part.as_ref().and_then(Part::in_memory));
         }

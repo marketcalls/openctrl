@@ -1,26 +1,19 @@
-//! An editor that does the few things that the window has to show, and an app that remembers what it was asked for.
+//! The editor with somebody who writes down what it is ordered to do, and an app that remembers what it was asked for.
 
-use crate::photo::host::{Answer, Host, KeptStyle, LastPicture};
+use crate::photo::host::{Another, Answer, Brought, Host, KeptStyle, LastPicture};
 use crate::photo::work::Work;
-use openctrl_core::editor::{
-    Area, At, Color, Effect, EffectSetting, Order, Point, Setting, ShadowSetting, Shift, Tool, Use,
-    Which,
-};
-use openctrl_picture::{
-    About, Caption, Done, Frame, Grip, Hit, Kind, Listed, Mark, MarkId, Pixmap, Sheet, Style,
-    Thing, ThingKind, Whole, WholeShadow,
-};
+use futures::channel::oneshot;
+use openctrl_core::editor::{Area, Order, Use};
+use openctrl_picture::{About, Done, Editor, Letters, Pixmap, Sheet, Thing, ThingKind, Whole};
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
+use std::ops::{Deref, DerefMut};
 use std::rc::Rc;
 use std::sync::Arc;
 
 /// Gray, with a control called "Book" from (600, 400) to (720, 434) and a text above it.
 pub fn sheet(width: u32, height: u32) -> Sheet {
-    let mut ground = Pixmap::new(width, height).unwrap();
-    for pixel in ground.data_mut().as_chunks_mut::<4>().0 {
-        pixel.copy_from_slice(&[200, 210, 220, 255]);
-    }
+    let ground = one_color(width, height, [200, 210, 220, 255]);
     let thing = |name: &str, kind, x, y, width, height| Thing {
         name: name.into(),
         kind,
@@ -49,389 +42,70 @@ pub fn sheet(width: u32, height: u32) -> Sheet {
     }
 }
 
-pub struct FakeWork {
-    sheet: Sheet,
-    before: Vec<Sheet>,
-    after: Vec<Sheet>,
-    tool: Tool,
-    style: Style,
-    chosen: Vec<MarkId>,
-    part: Vec<Vec<Point>>,
-    /// What the mouse draws or moves at the moment, and where it was.
-    follows: Option<(MarkId, Point)>,
-    next: u32,
-    orders: Rc<RefCell<Vec<Order>>>,
-    answers: Rc<RefCell<VecDeque<Done>>>,
+pub fn one_color(width: u32, height: u32, color: [u8; 4]) -> Pixmap {
+    let mut picture = Pixmap::new(width, height).unwrap();
+    for pixel in picture.data_mut().as_chunks_mut::<4>().0 {
+        pixel.copy_from_slice(&color);
+    }
+    picture
 }
 
 pub type Orders = Rc<RefCell<Vec<Order>>>;
 pub type Answers = Rc<RefCell<VecDeque<Done>>>;
 
-impl FakeWork {
-    pub fn new(sheet: Sheet) -> (FakeWork, Orders, Answers) {
+/// The real editor, and everything that it is ordered to do is written down.
+pub struct Watched {
+    editor: Editor,
+    orders: Orders,
+    answers: Answers,
+}
+
+impl Watched {
+    pub fn new(sheet: Sheet, letters: Letters) -> (Watched, Orders, Answers) {
         let (orders, answers) = (Orders::default(), Answers::default());
-        let next = sheet.marks.iter().map(|mark| mark.id.0 + 1).max();
-        let work = FakeWork {
-            sheet,
-            before: Vec::new(),
-            after: Vec::new(),
-            tool: Tool::Move,
-            style: Style::of(Tool::Move),
-            chosen: Vec::new(),
-            part: Vec::new(),
-            follows: None,
-            next: next.unwrap_or(1),
+        let mut editor = Editor::new(sheet, letters);
+        // Places stay where the test puts them. Snapping has tests of its own.
+        editor.carry_out(&Order::Snap(false));
+        let watched = Watched {
+            editor,
             orders: orders.clone(),
             answers: answers.clone(),
         };
-        (work, orders, answers)
-    }
-
-    fn remember(&mut self) {
-        self.before.push(self.sheet.clone());
-        self.after.clear();
-    }
-
-    fn change(&mut self, change: impl Fn(&mut Mark)) {
-        for mark in &mut self.sheet.marks {
-            if self.chosen.contains(&mark.id) {
-                change(Arc::make_mut(mark));
-            }
-        }
-    }
-
-    fn choose(&mut self, chosen: Vec<MarkId>) {
-        self.chosen = chosen;
-        if let [one, ..] = self.chosen[..]
-            && let Some(mark) = self.sheet.marks.iter().find(|mark| mark.id == one)
-        {
-            self.style = mark.style.clone();
-        }
-    }
-
-    fn put(&mut self, kind: Kind) -> MarkId {
-        self.remember();
-        let id = MarkId(self.next);
-        self.next += 1;
-        self.sheet.marks.push(Arc::new(Mark {
-            id,
-            kind,
-            style: self.style.clone(),
-            turned: 0.0,
-            group: None,
-            fixed: false,
-        }));
-        self.chosen = vec![id];
-        id
-    }
-
-    fn area(&self, id: MarkId) -> Area {
-        let mark = self.sheet.marks.iter().find(|mark| mark.id == id).unwrap();
-        crate::photo::list::area_of(mark, 1.0, &openctrl_picture::Letters::new())
-    }
-
-    fn set(&mut self, settings: &[Setting]) {
-        for setting in settings {
-            let apply = |style: &mut Style| put_into(style, setting);
-            apply(&mut self.style);
-            self.change(|mark| apply(&mut mark.style));
-        }
-    }
-
-    fn effect(&mut self, effect: Effect, settings: &[EffectSetting]) {
-        let whole = &mut self.sheet.whole;
-        match effect {
-            Effect::Shadow => {
-                let shadow = whole.shadow.get_or_insert(WholeShadow {
-                    soft: 18.0,
-                    distance: 12.0,
-                    dark: 0.4,
-                });
-                for setting in settings {
-                    if let EffectSetting::Soft(openctrl_core::editor::Amount::To(soft)) = setting {
-                        shadow.soft = *soft;
-                    }
-                }
-            }
-            Effect::Caption => {
-                let caption = whole.caption.get_or_insert(Caption {
-                    date: false,
-                    app: false,
-                    words: String::new(),
-                });
-                for setting in settings {
-                    match setting {
-                        EffectSetting::Date(on) => caption.date = *on,
-                        EffectSetting::App(on) => caption.app = *on,
-                        EffectSetting::Words(words) => caption.words.clone_from(words),
-                        _ => {}
-                    }
-                }
-            }
-            _ => {}
-        }
-    }
-
-    fn back(&mut self) -> Done {
-        let Some(before) = self.before.pop() else {
-            return Done::Not("There is nothing to take back.".into());
-        };
-        self.after.push(std::mem::replace(&mut self.sheet, before));
-        let marks = &self.sheet.marks;
-        self.chosen
-            .retain(|id| marks.iter().any(|mark| mark.id == *id));
-        Done::Changed("Taken back".into())
+        (watched, orders, answers)
     }
 }
 
-fn put_into(style: &mut Style, setting: &Setting) {
-    use openctrl_core::editor::Amount::To;
-    match setting {
-        Setting::Color(color) => style.color = *color,
-        Setting::Inside(color) => style.inside = *color,
-        Setting::Edge(color) => style.edge = *color,
-        Setting::Width(To(width)) => style.width = *width,
-        Setting::EdgeWidth(To(width)) => style.edge_width = *width,
-        Setting::SeeThrough(To(percent)) => style.see_through = percent / 100.0,
-        Setting::Curved(on) => style.curved = *on,
-        Setting::Line(line) => style.line = *line,
-        Setting::Start(tip) => style.start = *tip,
-        Setting::End(tip) => style.end = *tip,
-        Setting::Form(form) => style.form = *form,
-        Setting::Words(words) => style.words.clone_from(words),
-        Setting::Size(To(size)) => style.size = *size,
-        Setting::Bold(on) => style.bold = *on,
-        Setting::Cover(cover) => style.cover = *cover,
-        Setting::Shadow(ShadowSetting::On(on)) => {
-            style.shadow = on.then(openctrl_picture::Shadow::default);
-        }
-        _ => {}
+impl Deref for Watched {
+    type Target = Editor;
+
+    fn deref(&self) -> &Editor {
+        &self.editor
     }
 }
 
-impl Work for FakeWork {
-    fn sheet(&self) -> &Sheet {
-        &self.sheet
+impl DerefMut for Watched {
+    fn deref_mut(&mut self) -> &mut Editor {
+        &mut self.editor
     }
+}
 
-    fn tool(&self) -> Tool {
-        self.tool
-    }
-
-    fn style(&self) -> &Style {
-        &self.style
-    }
-
-    fn chosen(&self) -> &[MarkId] {
-        &self.chosen
-    }
-
+impl Work for Watched {
     fn carry_out(&mut self, order: &Order) -> Done {
         self.orders.borrow_mut().push(order.clone());
-        if let Some(answer) = self.answers.borrow_mut().pop_front() {
-            return answer;
-        }
-        match order {
-            Order::Take(tool) => {
-                (self.tool, self.style) = (*tool, Style::of(*tool));
-                (self.chosen, self.part) = (Vec::new(), Vec::new());
-            }
-            Order::Set { settings, .. } => {
-                if !self.chosen.is_empty() {
-                    self.remember();
-                }
-                self.set(settings);
-            }
-            Order::Put { .. } => {
-                self.put(Kind::Simplify {
-                    words: vec![self.sheet.things[0].area],
-                    pictures: Vec::new(),
-                });
-            }
-            Order::Choose(Which::All) => {
-                self.choose(self.sheet.marks.iter().map(|mark| mark.id).collect());
-            }
-            Order::Choose(Which::Numbers(numbers)) => {
-                let marks = &self.sheet.marks;
-                let chosen = numbers.iter().filter_map(|number| marks.get(number - 1));
-                self.choose(chosen.map(|mark| mark.id).collect());
-            }
-            Order::LetGo => (self.chosen, self.part) = (Vec::new(), Vec::new()),
-            Order::Delete(which) => {
-                self.remember();
-                let marks = &self.sheet.marks;
-                let gone = match which {
-                    Which::Numbers(numbers) => {
-                        numbers.iter().map(|number| marks[number - 1].id).collect()
-                    }
-                    _ => std::mem::take(&mut self.chosen),
-                };
-                self.sheet.marks.retain(|mark| !gone.contains(&mark.id));
-                self.chosen.clear();
-            }
-            Order::Move(_, Shift::By(x, y)) => {
-                self.remember();
-                self.change(|mark| {
-                    if let Kind::Shape(area) = &mut mark.kind {
-                        (area.x, area.y) = (area.x + x, area.y + y);
-                    }
-                });
-            }
-            Order::Area(_, At::Area(area)) => {
-                let corner = |x, y| Point { x, y };
-                self.part = vec![vec![
-                    corner(area.x, area.y),
-                    corner(area.right(), area.y),
-                    corner(area.right(), area.bottom()),
-                    corner(area.x, area.bottom()),
-                ]];
-            }
-            Order::Corners(corners) => self.part = vec![corners.clone()],
-            Order::Effect(effect, settings) => {
-                self.remember();
-                self.effect(*effect, settings);
-            }
-            Order::TakeOff(Effect::Shadow) => {
-                self.remember();
-                self.sheet.whole.shadow = None;
-            }
-            Order::Undo(_) => return self.back(),
-            Order::Redo(_) => {
-                if let Some(after) = self.after.pop() {
-                    self.before.push(std::mem::replace(&mut self.sheet, after));
-                }
-            }
-            _ => {}
-        }
-        Done::Changed("Done".into())
+        let answer = self.answers.borrow_mut().pop_front();
+        answer.unwrap_or_else(|| self.editor.carry_out(order))
+    }
+
+    fn try_out(&mut self, order: &Order) -> Done {
+        self.orders.borrow_mut().push(order.clone());
+        self.editor.try_out(order)
     }
 
     fn answer(&mut self, number: usize) -> Done {
-        Done::Changed(format!("Number {number}"))
-    }
-
-    fn can_undo(&self) -> bool {
-        !self.before.is_empty()
-    }
-
-    fn can_redo(&self) -> bool {
-        !self.after.is_empty()
-    }
-
-    fn press(&mut self, at: Point, reach: f32, _: bool) {
-        if let Hit::Mark(mark) | Hit::Grip(mark, _) = self.hit(at, reach) {
-            if !self.chosen.contains(&mark) {
-                self.choose(vec![mark]);
-            }
-            self.remember();
-            self.follows = Some((mark, at));
-            return;
+        match self.editor.waiting().is_empty() {
+            true => Done::Changed(format!("Number {number}")), // the test asked, not the editor
+            false => self.editor.answer(number),
         }
-        let kind = match self.tool {
-            Tool::Arrow => Kind::Arrow {
-                from: at,
-                to: at,
-                bend: None,
-            },
-            Tool::Text => Kind::Text { at, width: None },
-            Tool::Shape => Kind::Shape(Area::between(at, at)),
-            Tool::Steps => Kind::Step(at),
-            _ => {
-                (self.chosen, self.part) = (Vec::new(), Vec::new());
-                return;
-            }
-        };
-        self.follows = Some((self.put(kind), at));
-    }
-
-    fn drag(&mut self, to: Point, _: bool) {
-        let Some((id, last)) = self.follows else {
-            return;
-        };
-        self.follows = Some((id, to));
-        let (x, y) = (to.x - last.x, to.y - last.y);
-        let draws = self.tool != Tool::Move;
-        self.change(|mark| match &mut mark.kind {
-            Kind::Arrow { to: end, .. } => *end = to,
-            Kind::Shape(area) if draws => {
-                (area.width, area.height) = (area.width + x, area.height + y);
-            }
-            Kind::Shape(area) => (area.x, area.y) = (area.x + x, area.y + y),
-            Kind::Text { at, .. } => *at = to,
-            _ => {}
-        });
-    }
-
-    fn release(&mut self) -> Option<Done> {
-        self.follows.take()?;
-        Some(Done::Changed("Put".into()))
-    }
-
-    fn hit(&self, at: Point, reach: f32) -> Hit {
-        let mut marks = self.sheet.marks.iter().rev();
-        let hit = marks.find(|mark| self.area(mark.id).grown(reach).has(at));
-        hit.map_or(Hit::Nothing, |mark| Hit::Mark(mark.id))
-    }
-
-    fn frames(&self) -> Vec<Frame> {
-        self.chosen
-            .iter()
-            .map(|id| {
-                let mark = self.sheet.marks.iter().find(|mark| mark.id == *id).unwrap();
-                let area = self.area(*id);
-                let corner = |grip, x, y| (grip, Point { x, y });
-                let grips = match &mark.kind {
-                    Kind::Arrow { from, to, bend } => {
-                        let bend = bend.map(|bend| (Grip::Bend, bend));
-                        [(Grip::Start, *from), (Grip::End, *to)]
-                            .into_iter()
-                            .chain(bend)
-                            .collect()
-                    }
-                    _ => vec![
-                        corner(Grip::TopLeft, area.x, area.y),
-                        corner(Grip::TopRight, area.right(), area.y),
-                        corner(Grip::BottomLeft, area.x, area.bottom()),
-                        corner(Grip::BottomRight, area.right(), area.bottom()),
-                    ],
-                };
-                Frame {
-                    mark: *id,
-                    area,
-                    turned: 0.0,
-                    grips,
-                }
-            })
-            .collect()
-    }
-
-    fn chosen_part(&self) -> Vec<Vec<Point>> {
-        self.part.clone()
-    }
-
-    fn color_at(&self, at: Point) -> Option<Color> {
-        let is_in = at.x >= 0.0 && at.y >= 0.0;
-        let pixel = is_in.then(|| self.sheet.ground.pixel(at.x as u32, at.y as u32))??;
-        Some(Color(pixel.red(), pixel.green(), pixel.blue()))
-    }
-
-    fn readable(&self) -> Vec<Thing> {
-        self.sheet.things.to_vec()
-    }
-
-    fn readable_list(&self) -> Vec<Listed> {
-        let marks = self.sheet.marks.iter().enumerate();
-        let listed = marks.map(|(at, mark)| Listed {
-            number: at + 1,
-            id: mark.id,
-            tool: mark.kind.tool(),
-            name: mark.style.words.clone(),
-            color: None,
-            chosen: self.chosen.contains(&mark.id),
-            fixed: mark.fixed,
-            group: mark.group,
-        });
-        listed.collect()
     }
 }
 
@@ -450,6 +124,9 @@ pub struct FakeHost {
     pub opened: RefCell<Vec<u64>>,
     pub closed: RefCell<Vec<Sheet>>,
     pub own: RefCell<Vec<String>>,
+    /// Which other pictures the window wanted, and who waits for one.
+    pub wanted: RefCell<Vec<Another>>,
+    pub brought: RefCell<Vec<Brought>>,
     pub library: Cell<usize>,
     pub taken: Cell<usize>,
     pub now: Cell<[i32; 6]>,
@@ -469,6 +146,8 @@ impl Default for FakeHost {
             opened: RefCell::default(),
             closed: RefCell::default(),
             own: RefCell::default(),
+            wanted: RefCell::default(),
+            brought: RefCell::default(),
             library: Cell::default(),
             taken: Cell::default(),
             now: Cell::new([2027, 1, 1, 11, 0, 0]),
@@ -514,6 +193,16 @@ impl Host for FakeHost {
 
     fn own_pictures(&self) -> Vec<String> {
         self.own.borrow().clone()
+    }
+
+    /// Red, whatever it is called.
+    fn own_picture(&self, _: &str, answer: oneshot::Sender<Arc<Pixmap>>) {
+        let _ = answer.send(Arc::new(one_color(30, 20, [255, 0, 0, 255])));
+    }
+
+    fn bring_picture(&self, which: Another, answer: Brought) {
+        self.wanted.borrow_mut().push(which);
+        self.brought.borrow_mut().push(answer);
     }
 
     fn add_own_picture(&self) {

@@ -2,7 +2,7 @@
 
 use crate::photo::PhotoWindow;
 use crate::photo::color::Ink;
-use crate::photo::draw::part_of;
+use crate::photo::host::Another;
 use crate::photo::mouse::Mouse;
 use crate::photo::ready::STRIPS;
 use crate::photo::rows::{Part, Press, Words, begins_with};
@@ -10,94 +10,15 @@ use crate::photo::work::is_the_same;
 use futures::channel::oneshot;
 use gpui::{AppContext, Context, Window};
 use openctrl_core::editor::{
-    Amount, Area, At, Crop, Effect, EffectSetting, Order, OwnStyle, Point, Ratio, Setting, Shift,
-    Tool, Use, Which,
+    Amount, Area, At, Crop, Effect, EffectSetting, Order, Point, Ratio, Setting, Tool, Use, Which,
 };
-use openctrl_picture::{Done, MarkId, Painter, Sheet};
+use openctrl_picture::{Done, MarkId, Painter, Sheet, crop};
 use std::sync::Arc;
 
 /// What one press of plus or minus does to the zoom.
 const ZOOM_STEP: f32 = 1.25;
 
-/// A slider that is pulled, words that are typed and a key that is held give many orders. For the person they are one change, so
-/// each takes back the one before, and one undo takes back all of them.
-#[derive(Debug)]
-pub struct Series {
-    about: &'static str,
-    /// The last order changed the picture, so there is something to take back.
-    changed: bool,
-    chosen: Vec<MarkId>,
-    moved: (f32, f32),
-}
-
 impl PhotoWindow {
-    /// One order of the mouse or the keyboard. Only what went wrong needs words, because the rest can be seen.
-    pub fn give(&mut self, order: Order, window: &mut Window, cx: &mut Context<Self>) {
-        self.series = None;
-        self.waiting.clear();
-        let done = self.carry_out(&order, window, cx);
-        self.ask_if_needed(&done, cx);
-        self.tell_why_not(&done);
-    }
-
-    pub fn tell_why_not(&self, done: &Done) {
-        if let Done::Not(why) = done
-            && !why.is_empty()
-        {
-            self.host.tell(why);
-        }
-    }
-
-    /// The next step of a series. `about` keeps two of them apart.
-    pub fn steer(
-        &mut self,
-        about: &'static str,
-        order: Order,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let same = self.series.take().filter(|series| series.about == about);
-        let mut series = same.unwrap_or_else(|| Series {
-            about,
-            changed: false,
-            chosen: self.work.chosen().to_vec(),
-            moved: (0.0, 0.0),
-        });
-        if series.changed {
-            self.work.carry_out(&Order::Undo(1));
-            self.choose_again(&series.chosen);
-        }
-        let order = match order {
-            // So far together.
-            Order::Move(which, Shift::By(x, y)) => {
-                series.moved = (series.moved.0 + x, series.moved.1 + y);
-                Order::Move(which, Shift::By(series.moved.0, series.moved.1))
-            }
-            order => order,
-        };
-        let before = self.work.sheet().clone();
-        let done = self.carry_out(&order, window, cx);
-        series.changed = !is_the_same(&before, self.work.sheet());
-        series.chosen = self.work.chosen().to_vec();
-        self.series = Some(series);
-        self.tell_why_not(&done);
-    }
-
-    /// Taking something back may have let go of the marks.
-    fn choose_again(&mut self, chosen: &[MarkId]) {
-        if self.work.chosen() == chosen {
-            return;
-        }
-        let marks = self.work.sheet().marks.iter().enumerate();
-        let numbers: Vec<usize> = marks
-            .filter(|(_, mark)| chosen.contains(&mark.id))
-            .map(|(place, _)| place + 1)
-            .collect();
-        if !numbers.is_empty() {
-            self.work.carry_out(&Order::Choose(Which::Numbers(numbers)));
-        }
-    }
-
     pub fn carry_out(
         &mut self,
         order: &Order,
@@ -123,9 +44,7 @@ impl PhotoWindow {
             }
             Order::Take(tool) => self.take(*tool),
             Order::KeepStyle(name) => self.keep_style(name),
-            Order::Style(OwnStyle::Use(name)) => self.use_style(name),
-            Order::Style(OwnStyle::Rename(from, to)) => self.rename_style(from, to),
-            Order::Style(OwnStyle::Forget(name)) => self.forget_style(name),
+            Order::Style(what) => self.work_with_styles(what),
             Order::Use(what) => self.use_it(what, window, cx),
             order => self.work.carry_out(order),
         };
@@ -133,6 +52,8 @@ impl PhotoWindow {
             Done::ForTheApp(what) if *order != Order::Use(what.clone()) => {
                 self.use_it(&what, window, cx)
             }
+            Done::AddPicture(Some(number)) => self.bring(Another::Number(number), window, cx),
+            Done::AddPicture(None) => self.bring(Another::Last, window, cx),
             done => done,
         };
         self.after(&before, window, cx);
@@ -150,9 +71,6 @@ impl PhotoWindow {
 
     fn take(&mut self, tool: Tool) -> Done {
         self.ways.taken(tool);
-        if tool == Tool::MyStyles {
-            return Done::Changed(tool.name().into()); // whatever is used from there has a tool of its own
-        }
         self.work.carry_out(&Order::Take(tool))
     }
 
@@ -181,9 +99,14 @@ impl PhotoWindow {
         let part = (*what == Use::CopyWords)
             .then(|| self.chosen_area())
             .flatten();
+        let own = self.own_pictures.clone();
         let drawing = cx.background_spawn(async move {
-            let picture = Painter::new(letters).draw(&sheet, 1.0);
-            let part = part.and_then(|part| part_of(&picture, &part));
+            let mut painter = Painter::new(letters);
+            for (name, picture) in own {
+                painter.keep_symbol(&name, picture);
+            }
+            let picture = painter.draw(&sheet, 1.0);
+            let part = part.and_then(|part| crop(&picture, part));
             part.unwrap_or(picture)
         });
         let (host, wanted) = (self.host.clone(), what.clone());
@@ -211,26 +134,19 @@ impl PhotoWindow {
 
     /// Around the chosen part, in pixels of the finished picture.
     fn chosen_area(&self) -> Option<Area> {
-        let points = self.work.chosen_part();
-        let first = *points.first()?.first()?;
-        let area = points
-            .iter()
-            .flatten()
-            .fold(Area::between(first, first), |area, point| {
-                area.with(&Area::between(*point, *point))
-            });
-        let sheet = self.layout().sheet;
-        Some(Area {
-            x: area.x + sheet.x,
-            y: area.y + sheet.y,
-            ..area
-        })
+        let layout = self.layout();
+        let points = self.work.chosen_part().into_iter().flatten();
+        let seen = points.map(|point| {
+            let seen = layout.from_sheet(point);
+            Area::between(seen, seen)
+        });
+        seen.reduce(|all, one| all.with(&one))
     }
 
     /// What a press in the settings does.
     pub fn press(&mut self, press: Press, window: &mut Window, cx: &mut Context<Self>) {
         match press {
-            Press::Order(order) => return self.give(order, window, cx),
+            Press::Order(order) => return self.give(self.as_shown(order), window, cx),
             Press::AnyColor(ink) => {
                 let other = self.ways.any_color != Some(ink);
                 self.ways.any_color = other.then_some(ink);
@@ -258,6 +174,10 @@ impl PhotoWindow {
             Press::Gap(gap) => self.ways.gap = gap,
             Press::AllAtOnce(on) => self.simplify_all(on, window, cx),
             Press::AddOwnPicture => self.host.add_own_picture(),
+            Press::AddFile => {
+                let done = self.bring(Another::File, window, cx);
+                self.tell_why_not(&done);
+            }
             Press::Open(part) => self.unfold(part),
             Press::OwnWords(on) => self.own_words(on, window, cx),
             Press::WatermarkPicture(on) => {
@@ -267,6 +187,7 @@ impl PhotoWindow {
                 }
             }
         }
+        self.write_on(window, cx);
         self.show_what_is_set(cx);
     }
 
@@ -347,7 +268,8 @@ impl PhotoWindow {
         let caption = self.work.sheet().whole.caption.as_ref();
         if caption.map_or("", |caption| caption.words.as_str()) != words {
             let words = vec![EffectSetting::Words(words)];
-            self.give(Order::Effect(Effect::Caption, words), window, cx);
+            let order = self.as_shown(Order::Effect(Effect::Caption, words));
+            self.give(order, window, cx);
         }
     }
 
@@ -365,7 +287,7 @@ impl PhotoWindow {
         self.ways.takes_color = None;
         let color = self.work.color_at(at);
         if let Some(order) = ink.order(color) {
-            self.give(order, window, cx);
+            self.give(self.as_shown(order), window, cx);
         }
         cx.notify();
     }

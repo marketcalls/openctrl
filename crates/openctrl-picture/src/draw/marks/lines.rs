@@ -14,6 +14,9 @@ pub struct Course {
     to: Point,
 }
 
+/// How long a head of size 1 is, in widths of its line.
+const LONG_HEAD: f32 = 1.15;
+
 /// A tip at one end, in pixels of the picture.
 struct End {
     tip: Tip,
@@ -134,7 +137,7 @@ impl End {
     fn new(tip: Tip, size: f32, width: f32) -> End {
         // A tip that is as thin as its line is none.
         let size = match tip {
-            Tip::Head => part::size(size, 1.8, 50.0),
+            Tip::Head => part::size(size, 1.8, 50.0) * LONG_HEAD,
             Tip::Dot => part::size(size, 1.8, 50.0) * 0.8,
             Tip::Plain | Tip::Flat => 0.0,
         };
@@ -168,7 +171,7 @@ impl End {
     }
 }
 
-/// A triangle with a small notch at its back and corners that are a little round.
+/// A plain triangle, a little broader than long.
 fn head(at: Point, back: Point, style: &Style) -> Vec<Part> {
     let long = distance(at, back);
     if long <= 0.0 {
@@ -181,12 +184,12 @@ fn head(at: Point, back: Point, style: &Style) -> Vec<Part> {
             back.y + along.y * far + along.x * aside,
         )
     };
-    let round = long * 0.06;
-    let half = long * 0.5 - round;
+    // Corners that are cut off sharply look frayed when the picture is made smaller.
+    let round = long * 0.02;
+    let half = long * 0.54 - round;
     let corners = [
-        place(long - round, 0.0),
+        place(long - 2.0 * round, 0.0),
         place(round, half),
-        place(long * 0.16 + round, 0.0),
         place(round, -half),
     ];
     let Some(path) = polygon(&corners) else {

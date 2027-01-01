@@ -56,6 +56,7 @@ pub enum Setting {
     Count(Count),
     /// Of a step. Those that are put later go on from it.
     Number(u32),
+    /// Of what stands in the circle of a step, and of the words in a bubble. `Color` is the circle or the bubble itself.
     NumberColor(Color),
     /// How many times as big a magnifier shows it.
     Bigger(Amount),

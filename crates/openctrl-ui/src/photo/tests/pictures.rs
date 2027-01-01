@@ -1,9 +1,13 @@
 //! The window of the editor as the design shows it, in light and in dark, and the settings of every tool.
 
-use super::{FakeHost, FakeWork, preferences};
+mod marks;
+
+use super::{FakeHost, letters, preferences};
 use crate::photo::color::Ink;
-use crate::photo::rows::Part;
-use crate::photo::{HEIGHT, KeptStyle, LEAST_HEIGHT, LEAST_WIDTH, LastPicture, PhotoWindow, WIDTH};
+use crate::photo::rows::{Part, Ways};
+use crate::photo::{
+    HEIGHT, KeptStyle, LEAST_HEIGHT, LEAST_WIDTH, LastPicture, PhotoWindow, WIDTH, ready_to_work,
+};
 use crate::pictures::save;
 use gpui::{
     AnyWindowHandle, App, AppContext, Div, FontWeight, HeadlessAppContext, IntoElement,
@@ -11,12 +15,10 @@ use gpui::{
 };
 use gpui_platform_apple::AppleTextSystem;
 use openctrl_core::editor::{
-    Area, Color, Effect, Form, Order, OwnStyle, Point, Setting, ShadowSetting, Tool, Which,
+    Amount, Area, Color, Effect, Form, Order, OwnStyle, Point, Setting, ShadowSetting, Tool, Which,
 };
 use openctrl_core::settings::Appearance;
-use openctrl_picture::{
-    About, Kind, Letters, Mark, MarkId, Pixmap, Sheet, Style, Thing, ThingKind, Whole,
-};
+use openctrl_picture::{About, Kind, Mark, MarkId, Pixmap, Sheet, Style, Thing, ThingKind, Whole};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -359,6 +361,18 @@ fn sheet(ground: Arc<Pixmap>, title: &str, marks: Vec<(Kind, Style)>) -> Sheet {
             thing("Your mail", control, area(356.0, 381.0, 264.0, 55.0)),
             thing("Book", control, area(632.0, 402.0, 120.0, 34.0)),
             thing("the dates", ThingKind::Text, area(366.0, 344.0, 62.0, 18.0)),
+            thing("14 June", ThingKind::Text, area(570.0, 344.0, 62.0, 18.0)),
+            thing(
+                "Heron cabin",
+                ThingKind::Text,
+                area(26.0, 316.0, 142.0, 28.0),
+            ),
+            thing(
+                "On the north shore, sleeps two",
+                ThingKind::Text,
+                area(26.0, 351.0, 204.0, 18.0),
+            ),
+            thing("186", ThingKind::Text, area(26.0, 420.0, 52.0, 28.0)),
         ]),
         marks: marks.collect(),
         whole: Whole::default(),
@@ -413,7 +427,7 @@ fn cabin(ground: Arc<Pixmap>) -> Sheet {
         (
             Kind::Bubble {
                 area: area(360.0, 474.0, 178.0, 40.0),
-                tip: at(449.0, 440.0),
+                tip: at(449.0, 494.0), // in the bubble, so it has none
             },
             bubble,
         ),
@@ -433,7 +447,7 @@ fn cabin(ground: Arc<Pixmap>) -> Sheet {
 fn steps(ground: Arc<Pixmap>) -> Sheet {
     let text = of(Tool::Text, |style| {
         (style.words, style.size) = ("Four steps to the lake".into(), 22.0);
-        style.color = Color::INK;
+        (style.color, style.bold) = (Color::INK, true);
     });
     let stroke = |x: f32| vec![at(x, 352.0), at(x + 62.0, 352.0)];
     let marker = of(Tool::Marker, |style| style.width = 22.0);
@@ -447,7 +461,7 @@ fn steps(ground: Arc<Pixmap>) -> Sheet {
     let marks = vec![
         (
             Kind::Text {
-                at: at(26.0, 8.0),
+                at: at(26.0, 58.0),
                 width: None,
             },
             text,
@@ -481,19 +495,11 @@ fn window_of(
         true => Appearance::Dark,
         false => Appearance::Light,
     };
-    let (work, ..) = FakeWork::new(sheet);
+    let letters = letters();
+    let work = ready_to_work(sheet, &letters, &Ways::default());
     let preferences = cx.update(|cx| preferences(look, cx));
     let editor = move |window: &mut Window, cx: &mut App| {
-        cx.new(|cx| {
-            PhotoWindow::new(
-                Box::new(work),
-                Letters::new(),
-                host,
-                preferences,
-                window,
-                cx,
-            )
-        })
+        cx.new(|cx| PhotoWindow::new(work, letters, host, preferences, window, cx))
     };
     let window = cx.open_window(size(px(width), px(height)), editor).unwrap();
     cx.run_until_parked();
@@ -602,6 +608,22 @@ fn unfolded(cx: &mut HeadlessAppContext, sheet: Sheet, host: Rc<FakeHost>) {
     save(cx, one.into(), "editor-tool-my-styles-chosen.png");
 }
 
+/// The whole picture with the grid, in a window that is high enough for every row. And the same, looked at closely.
+fn all_about_the_picture(cx: &mut HeadlessAppContext, sheet: Sheet, host: Rc<FakeHost>) {
+    let one = window_of(cx, (1440.0, 1500.0), sheet, host, false);
+    one.update(cx, |editor, _, cx| {
+        editor.ways.whole = true;
+        editor.ways.open = Some(Part::Another);
+        cx.notify();
+    })
+    .unwrap();
+    hear(cx, one, vec![Order::Grid(true)]);
+    save(cx, one.into(), "editor-whole-picture.png");
+    let closer = Order::Zoom(Some(Amount::To(4.0)));
+    hear(cx, one, vec![Order::Grid(false), closer]);
+    save(cx, one.into(), "editor-closer.png");
+}
+
 /// The settings of every tool, beside each other in one picture would be too wide, so each window is its own.
 #[test]
 #[ignore = "draws pictures to look at"]
@@ -617,6 +639,7 @@ fn editor_settings() {
         save(&mut cx, one.into(), &format!("editor-tool-{name}.png"));
     }
     unfolded(&mut cx, plain(), host.clone());
+    all_about_the_picture(&mut cx, plain(), host.clone());
     let whole = window(&mut cx, plain(), host, true);
     for effect in Effect::ALL {
         whole

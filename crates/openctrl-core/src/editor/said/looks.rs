@@ -675,21 +675,22 @@ fn colored(p: &mut Phrase, about: &mut About) -> Option<Vec<Setting>> {
         let found = color(p).map(Setting::Color);
         return Some(found.into_iter().chain([many]).collect());
     }
-    if p.read(|p| {
+    let named = p.read(|p| {
         p.skip("the");
-        p.eat("color|colour|line color|letter color|text color|letters|writing")
-            .then_some(())
-    })
-    .is_some()
-    {
+        let of_words = p.eat("letter color|text color|letters|writing");
+        (of_words || p.eat("color|colour|line color")).then_some(of_words)
+    });
+    if named.is_some() {
         about.owned(p);
         p.skip("to|into|is|be");
     }
     p.skip("a|an");
     let found = color(p)?;
     // "Red letters" are red. "Red arrow" is for the one who knows about arrows.
-    if !about.before_noun && p.mark_before() == Mark::Nothing {
-        p.skip("letters|writing|print");
+    let may_follow = !about.before_noun && p.mark_before() == Mark::Nothing;
+    let of_words = may_follow && p.eat("letters|writing|print") || named == Some(true);
+    if of_words && about.is(Tool::Bubble) {
+        return Some(vec![Setting::NumberColor(found)]); // the bubble itself has another color
     }
     Some(vec![Setting::Color(found)])
 }

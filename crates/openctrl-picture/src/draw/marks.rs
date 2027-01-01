@@ -180,7 +180,9 @@ pub fn layers(mark: &Mark, paper: &Paper, below: &dyn Below) -> Vec<Layer> {
             };
             ink.way = ink_way(&ink, paper, below);
             let shadow = fall.and_then(|fall| ink.shadow(&fall, paper.limit));
-            let cover = 1.0 - part::share(style.see_through);
+            // Light letters on a dark page would be lost in much light.
+            let most = if ink.way == Way::Lighter { 0.45 } else { 1.0 };
+            let cover = (1.0 - part::share(style.see_through)).min(most);
             shadow
                 .into_iter()
                 .chain([ink])

@@ -1,6 +1,6 @@
 //! Changes the look of marks that are there already, or of what a tool puts next.
 
-use super::look;
+use super::look::{self, ALREADY};
 use super::put::{bend, check_words, side_of};
 use super::shape::sized;
 use super::words::short;
@@ -31,9 +31,7 @@ impl Editor {
             return Err(Stop::Not(format!("{tool} does not have that.")));
         }
         if self.now.sheet.marks == before {
-            return Err(Stop::Not(
-                "It is like that already, or it goes no further.".into(),
-            ));
+            return Err(Stop::Not(ALREADY.into()));
         }
         Ok(self.said(&ids, "changed"))
     }

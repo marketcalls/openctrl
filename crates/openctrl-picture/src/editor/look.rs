@@ -1,5 +1,6 @@
 //! Changes how a mark looks. Nothing here gets outside of what makes sense, whatever somebody asks for.
 
+use crate::draw::light;
 use crate::mark::{Shadow, Style};
 use openctrl_core::editor::{Amount, Color, Setting, ShadowSetting, Tool};
 use std::ops::RangeInclusive;
@@ -73,10 +74,10 @@ impl Scale {
     }
 }
 
-/// A number that somebody changes, between two limits. `step` is what one step adds.
-pub fn changed(now: f32, by: Amount, limits: RangeInclusive<f32>, step: f32) -> f32 {
-    plus(limits, step).changed(now, by)
-}
+/// An order that was understood and leaves everything as it is.
+pub const ALREADY: &str = "It is like that already, or it goes no further.";
+/// The same for a size.
+pub const NO_FURTHER: &str = "It goes no further than this.";
 
 /// The size as one step more or less makes it. 1 is as it is now, and a number above 10 is meant in percent.
 pub fn factor(by: Amount) -> f32 {
@@ -102,7 +103,7 @@ pub fn fits(tool: Tool, setting: &Setting) -> bool {
         Setting::Color(_) | Setting::Lighter(_) | Setting::Stronger(_) => {
             tool.leaves_a_mark() || tool == Fill
         }
-        Setting::Inside(_) => matches!(tool, Shape | Bubble | Steps),
+        Setting::Inside(_) => matches!(tool, Shape | Text | Bubble | Steps),
         Setting::Edge(_) | Setting::EdgeWidth(_) => {
             matches!(tool, Shape | Bubble | Text | Magnify)
         }
@@ -133,7 +134,8 @@ pub fn fits(tool: Tool, setting: &Setting) -> bool {
         }
         Setting::Font(_) | Setting::Bold(_) | Setting::Italic(_) => has_words || tool == Steps,
         Setting::Size(_) => has_words || matches!(tool, Symbol | Steps),
-        Setting::Count(_) | Setting::Number(_) | Setting::NumberColor(_) => tool == Steps,
+        Setting::NumberColor(_) => matches!(tool, Steps | Bubble),
+        Setting::Count(_) | Setting::Number(_) => tool == Steps,
         Setting::Bigger(_) => tool == Magnify,
         Setting::Cover(_) | Setting::Strength(_) => tool == Hide,
         Setting::Alike(_) | Setting::Everywhere(_) => matches!(tool, SameColor | Fill),
@@ -220,6 +222,7 @@ fn apply_to_words(style: &mut Style, tool: Tool, setting: &Setting) {
         Setting::LineSpace(by) => LINE_SPACE.change(&mut style.line_space, *by),
         Setting::Count(count) => style.count = *count,
         Setting::Number(number) => style.number = *number,
+        Setting::NumberColor(color) if tool == Tool::Bubble => style.color = *color,
         Setting::NumberColor(color) => style.number_color = *color,
         Setting::Bigger(by) => BIGGER.change(&mut style.bigger, *by),
         Setting::Cover(cover) => style.cover = *cover,
@@ -255,27 +258,49 @@ fn cast(style: &mut Style, setting: &ShadowSetting) {
 pub fn main_color(style: &Style, tool: Tool) -> Color {
     match tool {
         Tool::Magnify => style.edge.unwrap_or(style.color),
-        Tool::Shape => style.edge.or(style.inside).unwrap_or(style.color),
+        Tool::Shape | Tool::Bubble => style.edge.or(style.inside).unwrap_or(style.color),
         _ => style.color,
     }
 }
 
-/// "Blue" is about the line, and about everything that had the same color as the line before.
+/// "Blue" is about what somebody sees first, such as the line, and about everything that had the same color as that.
 fn recolor(style: &mut Style, tool: Tool, color: Color) {
     let old = main_color(style, tool);
-    style.color = color;
+    let same = |it: &mut Option<Color>| {
+        if *it == Some(old) {
+            *it = Some(color);
+        }
+    };
     match tool {
         Tool::Shape | Tool::Magnify | Tool::Bubble | Tool::Steps => {
-            let same = |it: &mut Option<Color>| {
-                if *it == Some(old) {
-                    *it = Some(color);
-                }
-            };
             same(&mut style.edge);
             same(&mut style.inside);
         }
         Tool::Simplify => style.colors_from_picture = false,
         _ => {}
+    }
+    match style.inside {
+        // The color of a bubble is that of its words, and a red bubble with white words becomes a blue one with white words.
+        Some(inside) if tool == Tool::Bubble => {
+            if style.color == old {
+                style.color = color;
+            }
+            style.color = readable(style.color, inside);
+        }
+        _ => style.color = color,
+    }
+}
+
+/// Words that could not be told from what is behind them become dark or light.
+fn readable(words: Color, behind: Color) -> Color {
+    const APART: f32 = 0.4;
+    let far = |color: Color| (light(color) - light(behind)).abs();
+    if far(words) >= APART {
+        return words;
+    }
+    match far(Color::INK) > far(Color::WHITE) {
+        true => Color::INK,
+        false => Color::WHITE,
     }
 }
 
@@ -452,11 +477,32 @@ mod tests {
         assert_eq!(blue(Tool::Shape, &none).edge, Some(Color::BLUE));
         let bubble = blue(Tool::Bubble, &[]);
         assert_eq!(
-            (bubble.color, bubble.edge),
-            (Color::BLUE, Some(Color::BLUE))
+            (bubble.inside, bubble.edge, bubble.color),
+            (Some(Color::BLUE), None, Color::WHITE)
         );
-        assert_eq!(bubble.inside, Some(Color::WHITE));
+        let open = [
+            Setting::Inside(Some(Color::WHITE)),
+            Setting::Edge(Some(Color::INK)),
+            Setting::NumberColor(Color::INK),
+        ];
+        let bubble = blue(Tool::Bubble, &open);
+        assert_eq!(
+            (bubble.inside, bubble.edge, bubble.color),
+            (Some(Color::WHITE), Some(Color::BLUE), Color::BLUE)
+        );
         assert!(!blue(Tool::Simplify, &[]).colors_from_picture);
+    }
+
+    #[test]
+    fn the_words_of_a_bubble_can_always_be_read() {
+        let bubble = |color| with(Tool::Bubble, &[Setting::Color(color)]);
+        assert_eq!(bubble(Color::WHITE).color, Color::INK);
+        assert_eq!(bubble(Color::YELLOW).color, Color::INK);
+        assert_eq!(bubble(Color::INK).color, Color::WHITE);
+        // Who chooses the color of the words gets it.
+        let words = with(Tool::Bubble, &[Setting::NumberColor(Color::RED)]);
+        assert_eq!(words.color, Color::RED);
+        assert_eq!(words.inside, Some(Color::RED));
     }
 
     #[test]

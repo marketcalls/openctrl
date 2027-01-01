@@ -629,6 +629,14 @@ fn bubbles() {
                 ]),
             ),
             (
+                "put a green bubble on Save saying hello, with white letters",
+                bubble(vec![
+                    ink("green"),
+                    words("hello"),
+                    Setting::NumberColor(color("white")),
+                ]),
+            ),
+            (
                 "put a bubble on Save saying hello, with a red edge, size 20",
                 bubble(vec![
                     words("hello"),

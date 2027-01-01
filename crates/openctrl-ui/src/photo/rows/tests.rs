@@ -203,7 +203,6 @@ fn every_effect_can_be_unfolded_and_shows_how_it_begins() {
             .unwrap();
         assert_eq!(rows[at + 1], Row::Preview(effect));
         assert!(!matches!(rows[at + 2], Row::Effect(..)), "{effect:?}");
-        assert!(!begins_with(effect).is_empty());
     }
 }
 
@@ -253,7 +252,26 @@ fn a_shadow_is_switched_with_one_order() {
     let Some(Row::Switches(switches)) = rows.last() else {
         panic!("the last row is the shadow");
     };
-    let on = set(Setting::Shadow(ShadowSetting::On(true)));
-    assert_eq!(switches[0].press, on);
-    assert!(!switches[0].on && switches[0].more.is_none());
+    let off = set(Setting::Shadow(ShadowSetting::On(false)));
+    assert_eq!(switches[0].press, off);
+    assert!(switches[0].on && switches[0].more.is_some());
+}
+
+#[test]
+fn the_color_with_which_an_effect_begins_has_its_ring() {
+    use openctrl_core::editor::Effect;
+    for (effect, label, color) in [
+        (Effect::Border, "Color", Color::INK),
+        (Effect::Background, "Color", Color::AMBER),
+        (Effect::ReplaceColor, "New color", Color::BLUE),
+    ] {
+        let rows = whole(|ways, _| ways.open = Some(Part::Effect(effect)), 0);
+        let ringed = rows.iter().find_map(|row| match row {
+            Row::Inks {
+                label: this, now, ..
+            } if *this == label => Some(*now),
+            _ => None,
+        });
+        assert_eq!(ringed, Some(Some(color)), "{effect:?}");
+    }
 }

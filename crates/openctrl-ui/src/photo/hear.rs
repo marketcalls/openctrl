@@ -1,7 +1,6 @@
 //! Orders that were said. If a place or a mark is not clear, numbers stand on all that fit, and the rest waits for the answer.
 
 use crate::photo::PhotoWindow;
-use crate::photo::list::area_of;
 use gpui::{Context, Window};
 use openctrl_core::editor::{Area, Order};
 use openctrl_picture::Done;
@@ -22,7 +21,8 @@ impl PhotoWindow {
         cx: &mut Context<Self>,
     ) -> Done {
         self.end_typing(window, cx);
-        self.series = None;
+        self.end_series();
+        self.ask_no_more();
         self.waiting = orders.into();
         self.go_on(Done::Not(String::new()), window, cx)
     }
@@ -48,17 +48,19 @@ impl PhotoWindow {
         self.asked.is_some()
     }
 
-    fn go_on(&mut self, mut done: Done, window: &mut Window, cx: &mut Context<Self>) -> Done {
+    /// At the end all of it is one step to take back.
+    pub fn go_on(&mut self, mut done: Done, window: &mut Window, cx: &mut Context<Self>) -> Done {
         loop {
             self.ask_if_needed(&done, cx);
             let failed = matches!(&done, Done::Not(why) if !why.is_empty());
             if failed {
                 self.waiting.clear(); // the next one may have been about what did not happen
             }
-            if self.asked.is_some() {
+            if self.asked.is_some() || self.brings.is_some() {
                 return done;
             }
             let Some(order) = self.waiting.pop_front() else {
+                self.work.join_steps(self.sentence);
                 return done;
             };
             done = self.carry_out(&order, window, cx);
@@ -73,7 +75,7 @@ impl PhotoWindow {
                 marks
                     .iter()
                     .filter_map(|id| sheet.marks.iter().find(|mark| mark.id == *id))
-                    .map(|mark| area_of(mark, sheet.scale, &self.letters))
+                    .map(|mark| mark.area(sheet.scale, &self.letters))
                     .collect()
             }
             _ => return,

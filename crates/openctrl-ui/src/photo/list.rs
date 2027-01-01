@@ -10,45 +10,12 @@ use gpui::{
     SharedString, StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
 };
 use openctrl_core::editor::{Area, Form, Order, Point, Symbol, Which};
-use openctrl_picture::{Kind, Letters, Mark, MarkId, Sheet, Thing, ThingKind};
+use openctrl_picture::{Kind, Mark, MarkId, Sheet, Thing, ThingKind};
 
 /// Something so near to the end of an arrow is what it points to, in points.
 const NEAR: f32 = 14.0;
 /// More of a text does not fit into a row.
 const LONGEST: usize = 40;
-
-/// Around all of it, in pixels of the sheet.
-pub fn area_of(mark: &Mark, scale: f32, letters: &Letters) -> Area {
-    let dot = |at: &Point| Area::between(*at, *at);
-    let around = |points: &mut dyn Iterator<Item = Area>| {
-        let first = points.next().unwrap_or_default();
-        points.fold(first, |all, one| all.with(&one))
-    };
-    let half_a_line = mark.style.width * scale / 2.0;
-    match &mark.kind {
-        Kind::Arrow { from, to, bend } | Kind::Line { from, to, bend } => {
-            let points = [Some(from), Some(to), bend.as_ref()];
-            around(&mut points.into_iter().flatten().map(dot)).grown(half_a_line)
-        }
-        Kind::Pen(points) => around(&mut points.iter().map(dot)).grown(half_a_line),
-        Kind::Marker(strokes) => around(&mut strokes.iter().flatten().map(dot)).grown(half_a_line),
-        Kind::Shape(area) | Kind::Symbol(area) | Kind::Piece { area, .. } => *area,
-        Kind::Text { at, width } => {
-            let size = letters.size(&mark.style, scale, *width);
-            Area {
-                x: at.x,
-                y: at.y,
-                width: size.0,
-                height: size.1,
-            }
-        }
-        Kind::Bubble { area, tip } => area.with(&dot(tip)),
-        Kind::Step(center) => dot(center).grown(mark.style.size * scale / 2.0),
-        Kind::Magnify { at, .. } => *at,
-        Kind::Hide(areas) => around(&mut areas.iter().copied()),
-        Kind::Simplify { words, pictures } => around(&mut words.iter().chain(pictures).copied()),
-    }
-}
 
 /// What the person sees in the list, and what an order about it is called.
 pub fn name_of(mark: &Mark, sheet: &Sheet) -> String {
@@ -74,7 +41,7 @@ pub fn name_of(mark: &Mark, sheet: &Sheet) -> String {
         Kind::Symbol(_) => symbol(&mark.style.symbol),
         Kind::Text { .. } => words("Text"),
         Kind::Bubble { .. } => words("Bubble"),
-        Kind::Step(center) => match at(*center) {
+        Kind::Step(center) => match numbered(sheet, *center) {
             Some(name) => format!("Step {}, {}", mark.style.number, name.trim()),
             None => format!("Step {}", mark.style.number),
         },
@@ -145,6 +112,19 @@ pub fn thing_at(sheet: &Sheet, at: Point, reach: f32) -> Option<&Thing> {
         let (one, other) = (key(one), key(other));
         one.0.cmp(&other.0).then(one.1.total_cmp(&other.1))
     })
+}
+
+/// What a step counts. Beside a field it stands at its first corner, and that can be closer to the field before.
+fn numbered(sheet: &Sheet, at: Point) -> Option<&str> {
+    let reach = NEAR * sheet.scale;
+    let named = sheet.things.iter().filter(|it| !it.name.trim().is_empty());
+    let far = |it: &Thing| (it.area.x - at.x).hypot(it.area.y - at.y);
+    let corner = named
+        .filter(|it| far(it) <= 1.5 * reach)
+        .min_by(|one, other| far(one).total_cmp(&far(other)));
+    let below = thing_at(sheet, at, 0.0);
+    let found = below.or(corner).or_else(|| thing_at(sheet, at, reach));
+    found.map(|it| it.name.as_str())
 }
 
 /// What a form goes around: the largest thing that lies in it with nearly all of it.
@@ -356,6 +336,29 @@ mod tests {
         assert_eq!(named(around, circle), "Circle around Book");
         let step = Kind::Step(Point { x: 560.0, y: 417.0 });
         assert_eq!(named(step, |style| style.number = 3), "Step 3, Your mail");
+    }
+
+    #[test]
+    fn a_step_between_two_fields_counts_the_one_at_whose_corner_it_stands() {
+        let thing = |name: &str, area| Thing {
+            name: name.into(),
+            kind: ThingKind::Control,
+            area,
+        };
+        let sheet = Sheet {
+            things: std::sync::Arc::new([
+                thing("From", area(356.0, 314.0, 192.0, 55.0)),
+                thing("To", area(560.0, 314.0, 192.0, 55.0)),
+                thing("Your mail", area(356.0, 381.0, 264.0, 55.0)),
+            ]),
+            ..sheet(780, 520)
+        };
+        let at = |x, y| numbered(&sheet, Point { x, y });
+        assert_eq!(at(552.0, 312.0), Some("To"));
+        assert_eq!(at(343.0, 374.0), Some("Your mail"));
+        assert_eq!(at(540.0, 340.0), Some("From"), "on it");
+        assert_eq!(at(630.0, 420.0), Some("Your mail"), "behind it");
+        assert_eq!(at(20.0, 20.0), None);
     }
 
     #[test]
