@@ -121,7 +121,7 @@ impl History {
     /// All after so many are one step.
     pub fn join(&mut self, since: usize) {
         // If the state before all of them had no room, nothing leads back to a place in the middle.
-        let left = (since + 1).checked_sub(self.gone).unwrap_or_default();
+        let left = (since + 1).saturating_sub(self.gone);
         self.gone = self.gone.min(since + 1);
         self.before.truncate(left);
     }
@@ -250,7 +250,7 @@ mod tests {
         let first = sheet();
         let mut history = History::with_room(first.clone(), 1_300);
         let mut now = moment(first);
-        let mut change = |history: &mut History, now: &mut Moment| {
+        let change = |history: &mut History, now: &mut Moment| {
             let before = std::mem::replace(now, moment(sheet()));
             history.keep(before, now);
         };
