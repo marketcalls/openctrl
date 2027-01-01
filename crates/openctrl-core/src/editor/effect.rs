@@ -64,6 +64,7 @@ pub enum EffectSetting {
     Dark(Amount),
     Edge(EdgeForm),
     Sides(Sides),
+    /// Of edges and of a watermark in points, and of a page curl from 0 to 100.
     Size(Amount),
     Date(bool),
     App(bool),
@@ -89,6 +90,7 @@ pub enum EffectSetting {
     /// What a spotlight is on, or where a color is replaced.
     At(At),
     Round(bool),
+    /// How many times as big: 1.5 is one and a half times.
     Bigger(Amount),
     /// From 0 to 100.
     SeeThrough(Amount),
