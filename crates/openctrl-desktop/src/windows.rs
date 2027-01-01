@@ -1,10 +1,12 @@
 //! Windows, as the task loop sees it.
 //!
 //! What decides something (which controls to show, whether it is still the same one, when an app is done, where a pixel is)
-//! only computes, so its tests run on every system: everything in `seen`, which the Mac uses too, and here `kind`, `habits`,
-//! `keys`, `input`, `points`, `monitors`, `pixels`, `names`, `same`, `sheet`, `notice`, `pages`. The rest talks to the system.
+//! only computes, so its tests run on every system: everything in `seen`, which the Mac uses too, and here `bitmap`, `kind`,
+//! `habits`, `keys`, `input`, `points`, `monitors`, `pixels`, `names`, `same`, `sheet`, `notice`, `pages`. The rest talks to the
+//! system.
 #![cfg_attr(not(target_os = "windows"), allow(dead_code))]
 
+mod bitmap;
 mod habits;
 mod input;
 mod keys;
@@ -42,6 +44,8 @@ mod find;
 #[cfg(target_os = "windows")]
 mod folders;
 #[cfg(target_os = "windows")]
+pub(crate) mod keep;
+#[cfg(target_os = "windows")]
 mod known;
 #[cfg(target_os = "windows")]
 mod media;
@@ -59,6 +63,8 @@ pub mod permissions;
 mod picture;
 #[cfg(target_os = "windows")]
 mod post;
+#[cfg(target_os = "windows")]
+mod print;
 #[cfg(target_os = "windows")]
 pub mod programs;
 #[cfg(target_os = "windows")]
@@ -79,6 +85,8 @@ pub mod terminal;
 mod test_window;
 #[cfg(target_os = "windows")]
 pub mod text;
+#[cfg(target_os = "windows")]
+mod trash;
 #[cfg(target_os = "windows")]
 mod uia;
 #[cfg(target_os = "windows")]

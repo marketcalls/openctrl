@@ -216,6 +216,7 @@ impl Write for Stream {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::link::no_program_starts;
     use std::sync::Barrier;
     use std::thread;
 
@@ -230,6 +231,7 @@ mod tests {
 
     #[test]
     fn a_socket_that_a_crash_left_behind_is_no_obstacle() {
+        let _alone = no_program_starts();
         let same = Place::for_test("crash").unwrap();
         let left = Listener::open(&same).unwrap();
         let place = left.place.clone();
@@ -244,6 +246,7 @@ mod tests {
     /// Whatever happens to its file, or to a call that somebody makes only to look whether it is there.
     #[test]
     fn as_long_as_one_runs_nobody_takes_its_place() {
+        let _alone = no_program_starts();
         let same = Place::for_test("lives").unwrap();
         let first = Listener::open(&same).unwrap();
         fs::remove_file(&first.place).unwrap();
@@ -255,6 +258,7 @@ mod tests {
 
     #[test]
     fn of_two_that_start_at_the_same_time_after_a_crash_only_one_gets_it() {
+        let _alone = no_program_starts();
         for round in 0..100 {
             let same = Place::for_test("both").unwrap();
             drop(UnixListener::bind(&same.0));

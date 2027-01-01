@@ -2,6 +2,7 @@
 
 use crate::ai::Thought;
 use crate::hold::HoldKey;
+use crate::preset::{Preset, Presets};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -37,6 +38,8 @@ pub struct Settings {
     pub learn: bool,
     pub check_for_updates: bool,
     pub speech: Speech,
+    /// Ways of taking pictures and videos that have a name.
+    pub presets: Presets,
     /// What a newer version wrote. It is still there after going back to this one and forward again.
     #[serde(flatten)]
     pub unknown: Map<String, Value>,
@@ -146,6 +149,7 @@ impl Default for Settings {
             learn: true,
             check_for_updates: true,
             speech: Speech::default(),
+            presets: Presets::default(),
             unknown: Map::new(),
         }
     }
@@ -180,6 +184,7 @@ impl Settings {
             learn: file.take("learn", first.learn),
             check_for_updates: file.take("check_for_updates", first.check_for_updates),
             speech: file.take("speech", first.speech),
+            presets: file.take_list::<Preset>("presets").into(),
             unknown: file.entries,
         };
         (settings, file.lost)
@@ -225,25 +230,23 @@ impl File {
         }
     }
 
-    /// Every entry counts for itself, because these lists say what openctrl must not touch.
-    fn take_list(&mut self, name: &str) -> Vec<String> {
+    /// Every entry counts for itself. Some of these lists say what openctrl must not touch.
+    fn take_list<T: DeserializeOwned>(&mut self, name: &str) -> Vec<T> {
         let list: Vec<Value> = self.take(name, Vec::new());
         let count = list.len();
-        let texts = list.into_iter().filter_map(|entry| match entry {
-            Value::String(text) => Some(text),
-            _ => None,
-        });
-        let texts: Vec<String> = texts.collect();
-        if texts.len() < count {
+        let entries = list.into_iter().map(serde_json::from_value::<T>);
+        let entries: Vec<T> = entries.filter_map(Result::ok).collect();
+        if entries.len() < count {
             self.lost.push(name.into());
         }
-        texts
+        entries
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::preset::{Way, What};
 
     #[test]
     fn the_ai_before_is_kept_with_its_model() {
@@ -299,6 +302,15 @@ mod tests {
                 wakes: true,
                 ..Speech::default()
             },
+            presets: vec![Preset {
+                name: "report picture".into(),
+                way: Way {
+                    what: What::Window,
+                    wait_seconds: 3,
+                    ..Way::default()
+                },
+            }]
+            .into(),
             ..Settings::default()
         }
     }
@@ -334,6 +346,15 @@ mod tests {
         let (settings, lost) = Settings::read(text);
         assert_eq!(settings.hidden, changed().hidden);
         assert_eq!(lost, ["hidden"]);
+    }
+
+    #[test]
+    fn a_way_of_taking_pictures_that_is_too_new_does_not_take_the_others_with_it() {
+        let text = r#"{"presets": [{"name": "lesson", "way": {"what": "dream"}}, {"name": "report picture"}]}"#;
+        let (settings, lost) = Settings::read(text);
+        assert_eq!(lost, ["presets"]);
+        assert_eq!(settings.presets.all().len(), 1);
+        assert_eq!(settings.presets.all()[0].way, Way::default());
     }
 
     #[test]

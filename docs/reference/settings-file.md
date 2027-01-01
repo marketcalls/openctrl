@@ -44,6 +44,7 @@ no API key.
 | `learn` | true or false | `true` | Saves tasks that worked, and does them again without the AI | Saved tasks, Do them again without the AI |
 | `check_for_updates` | true or false | `true` | Looks for a new version once a day | Updates, Check once a day |
 | `speech` | An object, see below | see below | How you speak to openctrl | Speech |
+| `presets` | A list of [ways of taking pictures](#a-way-of-taking-pictures) | `[]` | Ways of taking pictures and videos that have a name, such as "my report picture". At most 50 | none |
 
 The words for `thinks` and what the window calls them:
 
@@ -125,6 +126,21 @@ To find the id of an app:
 An app or site that openctrl always stays out of cannot be opened with `messengers`. That works only for the encrypted mail and
 messaging apps. See [Safety](../guide/safety.md).
 
+### A way of taking pictures
+
+Each entry of `presets` has a `name`, as you say it but without "my", and a `way`. What is missing in the way has its first value.
+
+| Key | Type and allowed values | First value | What it does |
+|---|---|---|---|
+| `what` | `"area"`, `"window"`, `"screen"`, `"long_page"`, `"words"`, `"video_of_area"`, `"video_of_window"`, `"video_of_screen"` | `"area"` | What is taken |
+| `pointer` | true or false | `false` | The pointer is in the picture |
+| `wait_seconds` | A whole number | `0` | How long openctrl waits before it takes it |
+| `then` | `"edit"`, `"copy"`, `"save"` | `"edit"` | What happens right after that |
+| `saved_as` | null, `"png"`, `"jpeg"`, `"pdf"` | `null` | How it is saved. `null` means as always |
+| `my_voice` | true or false | `false` | Only for a video: what you say is in it |
+| `computer_sound` | true or false | `false` | Only for a video: what the computer plays is in it |
+| `camera` | true or false | `false` | Only for a video: the picture of the camera is in it |
+
 ### Language codes
 
 For `speech.language`:
@@ -193,13 +209,29 @@ Every key is here. The file of a new installation has the first values from the 
     "sites": [
       "example.com"
     ]
-  }
+  },
+  "presets": [
+    {
+      "name": "report picture",
+      "way": {
+        "what": "window",
+        "pointer": false,
+        "wait_seconds": 3,
+        "then": "copy",
+        "saved_as": null,
+        "my_voice": false,
+        "computer_sound": false,
+        "camera": false
+      }
+    }
+  ]
 }
 ```
 
 What it says: Control + Option + Space opens the bar. openctrl is dark and uses Claude Code. A day may cost $10.00 before it asks,
 which counts only if the AI has a price. Coding agents may connect. openctrl stays out of one more app and one more site. Holding
-Right Option writes what you say into a text field, in British English.
+Right Option writes what you say into a text field, in British English. "Take my report picture" takes the window after 3 seconds
+and copies it.
 
 A small file is enough, too. This one changes two things and leaves everything else at its first value:
 
@@ -219,6 +251,7 @@ It also shows the first start again, because `first_start_done` is missing.
 | A wrong value inside `speech` | All of `speech` has its first values again |
 | One wrong entry in `ais_before` | The whole list is empty again |
 | An entry in `hidden` or `messengers` that is no text | The other entries stay, but the list counts as damaged |
+| An entry in `presets` with a wrong value | The same. The entry is gone, the others stay |
 | No JSON at all, an empty file, or a list instead of an object | Everything has its first value again |
 
 **What happens then,** when openctrl starts or its settings are read for the window:
@@ -254,6 +287,7 @@ It is best to quit openctrl first. If it runs, this is when it notices a change 
 | `speech.key`, `speech.only_bar`, `speech.wakes` | Within a minute |
 | `shortcut`, `keep_visible`, `appearance`, `hides_from_others`, `check_for_updates`, `speech.start_at_once`, `speech.hands_free` | When a task or a command ends, or the settings window is opened |
 | `first_start_done`, `ai_asked` | After a new start |
+| `presets` | The next time that one of them is asked for |
 
 ## What is not in this file
 
@@ -274,6 +308,7 @@ It is best to quit openctrl first. If it runs, this is when it notices a change 
 | Reading, repairing and writing the file | `crates/openctrl/src/home.rs` |
 | The folder | `crates/openctrl/src/system.rs` |
 | The keys to hold | `crates/openctrl-core/src/hold.rs`, `HoldKey` |
+| The ways of taking pictures | `crates/openctrl-core/src/preset.rs`, `Preset` and `Way` |
 | How an entry of `hidden` is compared | `crates/openctrl-core/src/safety/places.rs`, `is_app` and `is_site` |
 
 How to add a setting: [Extending openctrl](../developers/extending.md).

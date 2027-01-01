@@ -123,6 +123,16 @@ impl Line {
     }
 }
 
+/// For a test that gives a place back and takes it again, and for one that starts a program. Every program holds all open files of its
+/// starter for a moment, also the lock of a place, and then the place would not be free yet.
+#[cfg(test)]
+pub(crate) fn no_program_starts() -> std::sync::MutexGuard<'static, ()> {
+    static ALONE: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    ALONE
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -245,6 +255,7 @@ mod tests {
 
     #[test]
     fn only_one_app_listens_and_after_it_the_next_can() {
+        let _alone = no_program_starts();
         let place = place("one");
         let first = Listener::open(&place).unwrap();
         assert!(Listener::open(&place).is_err());

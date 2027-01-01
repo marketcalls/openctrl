@@ -1,5 +1,6 @@
 //! Tests that the pages in `docs` say what the code does. People and coding agents work with them without looking at the code.
 
+use crate::preset::Way;
 use crate::settings::Settings;
 use crate::steps;
 use serde_json::{Value, json};
@@ -83,6 +84,9 @@ fn the_page_about_the_settings_file_has_every_entry() {
         sorted(rows(&text, "### Inside `speech`")),
         sorted(names(&first["speech"]))
     );
+    let way = serde_json::to_value(Way::default()).unwrap();
+    let heading = "### A way of taking pictures";
+    assert_eq!(sorted(rows(&text, heading)), sorted(names(&way)));
 }
 
 #[test]
