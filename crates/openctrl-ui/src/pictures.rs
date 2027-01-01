@@ -2,7 +2,7 @@
 //!
 //!     cargo test -p openctrl-ui pictures -- --ignored
 //!
-//! They land in `target/pictures/`.
+//! They land in `target/pictures/`, or in the folder that `OPENCTRL_PICTURES` names.
 #![allow(clippy::unwrap_used, reason = "a test ends when something is missing")]
 
 mod sketches;
@@ -564,9 +564,10 @@ impl Render for Speaking {
     }
 }
 
-fn save(cx: &mut HeadlessAppContext, window: AnyWindowHandle, name: &str) {
+pub fn save(cx: &mut HeadlessAppContext, window: AnyWindowHandle, name: &str) {
     let picture = cx.capture_screenshot(window).unwrap();
-    let folder = PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/pictures");
+    let usual = || PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("../../target/pictures");
+    let folder = std::env::var_os("OPENCTRL_PICTURES").map_or_else(usual, PathBuf::from);
     std::fs::create_dir_all(&folder).unwrap();
     picture.save(folder.join(name)).unwrap();
 }
