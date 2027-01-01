@@ -104,6 +104,13 @@ impl<F> Guard<F> {
         allowed
     }
 
+    /// Somebody wanted to look, and nobody can say what was there. Nothing that is from before the next look gets in.
+    pub fn unknown(&mut self) {
+        self.left_out += self.waiting.len() as u64;
+        self.waiting.clear();
+        self.checks.clear();
+    }
+
     /// So many pictures will never be in the video.
     pub fn left_out(&self) -> u64 {
         self.left_out
@@ -114,6 +121,13 @@ impl<F> Guard<F> {
         let before = self.checks.iter().rposition(|it| it.to <= picture.at)?;
         let after = self.checks.iter().position(|it| it.from >= picture.at)?;
         let checks = self.checks.range(before..=after);
+        let pairs = checks.clone().zip(self.checks.range(before + 1..));
+        if pairs
+            .take(after - before)
+            .any(|(one, next)| next.to.saturating_sub(one.from) > APART)
+        {
+            return None;
+        }
         let must_go = |check: &Check| {
             let hidden = check.hidden.iter();
             let mut left: Vec<Kept> = hidden
@@ -131,6 +145,8 @@ impl<F> Guard<F> {
     }
 }
 
+/// If nobody looked for so long, such as on a computer that stood still, a window may have come and gone.
+const APART: Duration = Duration::from_secs(1);
 /// A picture comes at most some seconds late, and somebody looks ten times a second.
 const MOST_CHECKS: usize = 100;
 
@@ -243,5 +259,22 @@ mod tests {
             guard.add(MILLI(at), vec![], "one");
         }
         assert_eq!(guard.left_out(), 67);
+    }
+
+    /// A window can have opened and closed while nobody looked, or while nobody could say what was there.
+    #[test]
+    fn a_picture_from_a_long_gap_is_not_used() {
+        let mut guard = Guard::new(9);
+        guard.checked(check(0, &[]));
+        guard.add(MILLI(500), vec![], "in the gap");
+        assert_eq!(guard.checked(check(1_200, &[])), []);
+        guard.add(MILLI(1_250), vec![], "before nobody knew");
+        guard.unknown();
+        guard.add(MILLI(1_270), vec![], "after it");
+        assert_eq!(guard.checked(check(1_300, &[])), []);
+        guard.add(MILLI(1_350), vec![], "good again");
+        let allowed = guard.checked(check(1_400, &[]));
+        assert_eq!(frames(&allowed), ["good again"]);
+        assert_eq!(guard.left_out(), 3);
     }
 }
