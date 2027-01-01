@@ -19,6 +19,8 @@ pub use setting::{
 };
 pub use tool::Tool;
 
+use serde::{Deserialize, Serialize};
+
 /// A color as the file holds it: red, green, blue.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub struct Color(pub u8, pub u8, pub u8);
@@ -49,7 +51,7 @@ pub struct Point {
 }
 
 /// A part of the picture, in its pixels.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
 pub struct Area {
     pub x: f32,
     pub y: f32,

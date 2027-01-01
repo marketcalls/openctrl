@@ -1,6 +1,7 @@
 //! What changes the whole picture. Nothing of it is final: each can be changed or taken off at any time.
 
 use super::{Amount, At, Color, Side};
+use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Effect {
@@ -132,7 +133,8 @@ pub enum Sides {
     Bottom,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Corner {
     TopLeft,
     TopRight,

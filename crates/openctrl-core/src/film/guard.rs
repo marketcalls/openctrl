@@ -1,0 +1,247 @@
+//! Which pictures of the screen may be in a video. Correct comes before smooth: what nobody can be sure about is left out.
+//!
+//! openctrl's own windows, password managers and what the person hid are in no video, as they are in no picture. But in a video they
+//! can open and move at any moment, and the system gives its pictures faster than anybody can ask for the windows. So every picture
+//! waits until somebody has looked at the windows once more after it. It gets in only if both looks, the one before and the one after
+//! it, found the same: then nothing that is hidden can have been where it is not covered.
+//!
+//! What the system left out by itself counts as gone. On a Mac that is the usual case, and nothing has to be covered. Windows leaves
+//! out only openctrl's own windows, so there the places of the others are painted over.
+
+use crate::safety::Rules;
+use crate::screen::{Look, Place};
+use crate::taking::{self, Shown};
+use std::collections::VecDeque;
+use std::time::Duration;
+
+/// The numbers of the windows that must be in no video, by the same rules as for a picture. `look` tells the addresses of open pages.
+/// Without it a hidden page is not noticed, so whoever has hidden one needs it, or has to count every browser as hidden.
+pub fn must_be_hidden(rules: &Rules, shown: &Shown, look: Option<&Look>) -> Vec<u64> {
+    taking::hidden(rules, shown, look)
+}
+
+/// What somebody saw who looked at all windows once. Times are those of the clock.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct Check {
+    /// Before they began to look, and after they had seen everything.
+    pub from: Duration,
+    pub to: Duration,
+    /// Those that must not be in the video and could be in it. A window that is recorded alone is the only one in its pictures, so
+    /// then the others do not count. One that came and went since the last look belongs in it too, if the system tells of such.
+    pub hidden: Vec<Kept>,
+}
+
+/// A window that is kept out of the video.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Kept {
+    pub number: u64,
+    /// Where one sees something of it, in points of the screen. What lies under other windows needs no cover.
+    pub seen: Vec<Place>,
+}
+
+/// A picture that may be in the video.
+#[derive(Clone, Debug, PartialEq)]
+pub struct Allowed<F> {
+    pub at: Duration,
+    /// These places have to be painted over before it goes anywhere, in points of the screen.
+    pub cover: Vec<Place>,
+    pub frame: F,
+}
+
+struct Waiting<F> {
+    at: Duration,
+    without: Vec<u64>,
+    frame: F,
+}
+
+/// Holds every picture back until it is certain.
+pub struct Guard<F> {
+    checks: VecDeque<Check>,
+    waiting: VecDeque<Waiting<F>>,
+    most: usize,
+    left_out: u64,
+}
+
+impl<F> Guard<F> {
+    /// At most so many pictures wait, because each can take 30 MB. If there are more, the oldest one goes.
+    pub fn new(most: usize) -> Guard<F> {
+        Guard {
+            checks: VecDeque::new(),
+            waiting: VecDeque::new(),
+            most: most.max(1),
+            left_out: 0,
+        }
+    }
+
+    /// A picture of this moment. `without` are the windows that the system did not draw in it.
+    pub fn add(&mut self, at: Duration, without: Vec<u64>, frame: F) {
+        if self.waiting.len() >= self.most {
+            self.waiting.pop_front();
+            self.left_out += 1;
+        }
+        self.waiting.push_back(Waiting { at, without, frame });
+    }
+
+    /// Gives back the pictures about which this look makes certain that they may be in the video. They come in the order of `add`.
+    pub fn checked(&mut self, check: Check) -> Vec<Allowed<F>> {
+        self.checks.push_back(check);
+        let last = self.checks.back().map_or(Duration::ZERO, |it| it.from);
+        let mut allowed = Vec::new();
+        while let Some(next) = self.waiting.pop_front_if(|it| it.at <= last) {
+            match self.cover(&next) {
+                Some(cover) => allowed.push(Allowed {
+                    at: next.at,
+                    cover,
+                    frame: next.frame,
+                }),
+                None => self.left_out += 1,
+            }
+        }
+        // Whatever comes next was taken after a look that is over, or nobody can judge it anyway.
+        while self.checks.len() > MOST_CHECKS {
+            self.checks.pop_front();
+        }
+        allowed
+    }
+
+    /// So many pictures will never be in the video.
+    pub fn left_out(&self) -> u64 {
+        self.left_out
+    }
+
+    /// What has to be painted over. Nothing if the picture must not be used.
+    fn cover(&self, picture: &Waiting<F>) -> Option<Vec<Place>> {
+        let before = self.checks.iter().rposition(|it| it.to <= picture.at)?;
+        let after = self.checks.iter().position(|it| it.from >= picture.at)?;
+        let checks = self.checks.range(before..=after);
+        let must_go = |check: &Check| {
+            let hidden = check.hidden.iter();
+            let mut left: Vec<Kept> = hidden
+                .filter(|it| !picture.without.contains(&it.number) && !it.seen.is_empty())
+                .cloned()
+                .collect();
+            left.sort_by_key(|it| it.number);
+            left
+        };
+        let mut all = checks.map(must_go);
+        let first = all.next()?;
+        // One that came, went or moved between two looks was in the picture at a place that nobody knows.
+        all.all(|it| it == first)
+            .then(|| first.into_iter().flat_map(|it| it.seen).collect())
+    }
+}
+
+/// A picture comes at most some seconds late, and somebody looks ten times a second.
+const MOST_CHECKS: usize = 100;
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const MILLI: fn(u64) -> Duration = Duration::from_millis;
+
+    fn place(x: f32) -> Place {
+        Place {
+            x,
+            y: 0.0,
+            width: 10.0,
+            height: 10.0,
+        }
+    }
+
+    /// Takes 10 ms.
+    fn check(from: u64, hidden: &[(u64, f32)]) -> Check {
+        let kept = |(number, x): &(u64, f32)| Kept {
+            number: *number,
+            seen: vec![place(*x)],
+        };
+        Check {
+            from: MILLI(from),
+            to: MILLI(from + 10),
+            hidden: hidden.iter().map(kept).collect(),
+        }
+    }
+
+    fn frames(allowed: &[Allowed<&'static str>]) -> Vec<&'static str> {
+        allowed.iter().map(|it| it.frame).collect()
+    }
+
+    #[test]
+    fn a_picture_waits_until_somebody_looked_after_it() {
+        let mut guard = Guard::new(9);
+        guard.add(MILLI(5), vec![], "before the first look");
+        assert_eq!(guard.checked(check(0, &[])), []);
+        guard.add(MILLI(50), vec![], "one");
+        guard.add(MILLI(60), vec![], "two");
+        let allowed = guard.checked(check(100, &[]));
+        assert_eq!(frames(&allowed), ["one", "two"]);
+        assert!(allowed.iter().all(|it| it.cover.is_empty()));
+        assert_eq!(guard.left_out(), 1);
+    }
+
+    /// The picture is from the time in which somebody looked, so that look may have seen the screen before it or after it.
+    #[test]
+    fn a_picture_from_during_a_look_needs_the_next_one() {
+        let mut guard = Guard::new(9);
+        guard.checked(check(0, &[]));
+        guard.add(MILLI(105), vec![], "during");
+        assert_eq!(guard.checked(check(100, &[])), []);
+        let allowed = guard.checked(check(200, &[(7, 0.0)]));
+        assert_eq!(allowed, [], "the hidden window may have been there already");
+        assert_eq!(guard.left_out(), 1);
+        guard.checked(check(300, &[]));
+        guard.add(MILLI(405), vec![], "during");
+        assert_eq!(guard.checked(check(400, &[])), []);
+        let allowed = guard.checked(check(500, &[]));
+        assert_eq!(frames(&allowed), ["during"], "it only had to wait");
+    }
+
+    #[test]
+    fn a_hidden_window_that_stands_still_is_covered() {
+        let mut guard = Guard::new(9);
+        guard.checked(check(0, &[(7, 5.0)]));
+        guard.add(MILLI(50), vec![], "one");
+        let allowed = guard.checked(check(100, &[(7, 5.0)]));
+        assert_eq!(allowed[0].cover, [place(5.0)]);
+    }
+
+    #[test]
+    fn a_hidden_window_that_opens_moves_or_closes_costs_the_picture() {
+        for (before, after) in [
+            (vec![], vec![(7, 5.0)]),
+            (vec![(7, 5.0)], vec![]),
+            (vec![(7, 5.0)], vec![(7, 6.0)]),
+            (vec![(7, 5.0)], vec![(7, 5.0), (8, 20.0)]),
+        ] {
+            let mut guard = Guard::new(9);
+            guard.checked(check(0, &before));
+            guard.add(MILLI(50), vec![], "one");
+            guard.add(MILLI(60), vec![7, 8], "without both");
+            let allowed = guard.checked(check(100, &after));
+            assert_eq!(frames(&allowed), ["without both"], "{before:?} {after:?}");
+            assert!(allowed[0].cover.is_empty());
+        }
+    }
+
+    #[test]
+    fn too_many_pictures_do_not_fill_the_memory() {
+        let mut guard = Guard::new(2);
+        guard.checked(check(0, &[]));
+        for (at, name) in [(20, "one"), (30, "two"), (40, "three")] {
+            guard.add(MILLI(at), vec![], name);
+        }
+        assert_eq!(frames(&guard.checked(check(100, &[]))), ["two", "three"]);
+        assert_eq!(guard.left_out(), 1);
+    }
+
+    /// Nobody can look any more, for example because the system does not answer. Then there is no picture either.
+    #[test]
+    fn without_a_look_nothing_gets_in() {
+        let mut guard = Guard::new(3);
+        guard.checked(check(0, &[]));
+        for at in 20..90 {
+            guard.add(MILLI(at), vec![], "one");
+        }
+        assert_eq!(guard.left_out(), 67);
+    }
+}

@@ -1,0 +1,137 @@
+//! What a person can say or press while it records, and afterwards to cut it. All times are those of the recording.
+
+use super::{Millis, Track};
+use crate::editor::{Amount, At, Corner};
+
+/// While it records.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum During {
+    Pause,
+    GoOn,
+    /// What was recorded until then is kept.
+    Stop,
+    /// It ends, and nothing of it is kept. The app puts the folder into the trash of the system, so it can be brought back.
+    ThrowAway,
+    /// A place to find again when it is cut: "remember this place".
+    Mark,
+}
+
+/// In the window for cutting.
+#[derive(Clone, Debug, PartialEq)]
+pub enum Order {
+    Play,
+    Pause,
+    GoTo(Moment),
+    /// Plays only this, such as what is about to be cut out.
+    Listen(Stretch),
+    /// Only while one watches. The saved video has its usual speed.
+    Speed(Speed),
+    /// The part that [`Stretch::Chosen`] means from now on.
+    Choose(Moment, Moment),
+
+    /// Nothing before it is in the video.
+    TrimStart(Moment),
+    /// Nothing after it is in the video.
+    TrimEnd(Moment),
+    CutOut(Stretch),
+    BringBack(Back),
+
+    /// In percent: 100 is as it was recorded. Of one sound, or of both.
+    Loudness(Option<Track>, Amount),
+    /// `false` turns it off and keeps how loud it was.
+    Sound(Option<Track>, bool),
+    Camera(bool),
+    CameraIn(Corner),
+    CameraBig(bool),
+    /// Pointer and clicks.
+    Pointer(bool),
+    /// Blacks out an area for a time.
+    Hide(At, Stretch),
+    /// Takes one of those off again, by its number from 1, or the last one.
+    ShowAgain(Option<usize>),
+
+    Undo(usize),
+    Redo(usize),
+    /// As it was when it was opened for the first time.
+    Original,
+
+    /// This moment as a picture, which opens in the editor for pictures.
+    Picture(Moment),
+    Use(Use),
+}
+
+/// A place in the recording, as people say it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Moment {
+    /// Where the person is now.
+    Here,
+    /// "0:12", as the timeline shows it.
+    At(Millis),
+    /// So much after the beginning of what is left, so 0 is the beginning itself.
+    AfterStart(Millis),
+    /// So much before the end of what is left.
+    BeforeEnd(Millis),
+    /// So many thousandths of a second further, or back if it is less than nothing.
+    By(i64),
+    /// One that they marked while it recorded, from 1.
+    Mark(usize),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Stretch {
+    /// The part that is chosen in the timeline.
+    Chosen,
+    Between(Moment, Moment),
+    /// All of it, for hiding something from the beginning to the end.
+    Everything,
+}
+
+/// What comes back after it was cut out.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Back {
+    /// What was cut out last.
+    Last,
+    Part(Stretch),
+    /// The sentences to openctrl itself, such as "pause" and "stop".
+    OwnCommands,
+    Everything,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Speed {
+    Faster,
+    Slower,
+    /// 1 is as usual.
+    Times(f32),
+}
+
+/// What happens with the finished video. The state of the video does nothing with it, the app does.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Use {
+    Copy,
+    Save(Format, Size),
+    /// With a name.
+    SaveAs(String, Format, Size),
+    /// Into the app that was used before.
+    Insert,
+    Close,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Format {
+    #[default]
+    Mp4,
+    /// A moving GIF, which has no sound.
+    Gif,
+}
+
+/// How large the saved pictures are.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Size {
+    /// As recorded. A GIF becomes smaller than that, because it would need far too much room.
+    #[default]
+    Usual,
+    Percent(u32),
+    /// As large as fits into this, in pixels, and never larger than it was recorded.
+    Within(u32, u32),
+}

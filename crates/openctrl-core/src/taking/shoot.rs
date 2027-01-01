@@ -390,7 +390,7 @@ fn window_of<'a>(name: &str, windows: &'a [ShownWindow]) -> Result<&'a ShownWind
 }
 
 /// The windows that are in no picture, as far as their app, their title and a look tell, with what opened out of them.
-fn hidden(rules: &Rules, shown: &Shown, look: Option<&Look>) -> Vec<u64> {
+pub(crate) fn hidden(rules: &Rules, shown: &Shown, look: Option<&Look>) -> Vec<u64> {
     let is_hidden = |it: &&ShownWindow| rules.hides(&it.app, Some(&without_address(it))).is_some();
     let windows = shown.windows.iter().filter(is_hidden);
     let mut numbers: Vec<u64> = windows.map(|it| it.number).collect();
