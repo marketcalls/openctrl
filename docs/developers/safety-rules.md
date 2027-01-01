@@ -273,7 +273,8 @@ No key is pressed for a presentation, so no rule about buttons sees it. `task/sl
 
 - Before the AI has read a foreign text, and for a coding agent, slides are always written.
 - After it, the own words have to order some (`wants_slides` in `safety/slides.rs`), or this task has written some already. Whoever says
-  the name of the presentation app that is installed means a presentation as well.
+  the name of a presentation app that is installed means a presentation as well, also in two words or in Indian letters
+  (`indian/sounds.rs`). The names come from the system (`Presenter::names_of_apps`), and no list of them stands in the code.
 - "Make it shorter" or "the title should be Rain" is enough for a change, if the presentation is in front or was ordered just before.
 
 What was hidden from the AI goes into the file only if the person gave it, or if it stood in this presentation before.

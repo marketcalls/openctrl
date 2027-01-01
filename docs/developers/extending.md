@@ -429,6 +429,7 @@ correct them:
 | `indian/orders.rs` | What a request orders, for the safety rules when questions are off |
 | `indian/asks.rs`, `indian/hearing.rs` | Not to ask, and listening to what plays |
 | `indian/slides.rs` | Ordering a presentation or a change of its slides |
+| `indian/sounds.rs` | No words, but how the letters sound: so the name of an installed app is known in every script |
 
 **A stop word is a promise.** Add one only if you speak the language. It has to stop also when it is said twice, politely or with
 a word in front, and it must not stop anything when it is only a part of another sentence. In `indian/orders.rs` the opposite

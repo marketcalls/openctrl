@@ -209,6 +209,10 @@ impl Presenter for OneCommand {
         self.slides.desk.app_for(wished)
     }
 
+    fn names_of_apps(&self) -> Vec<String> {
+        self.slides.desk.names_of_apps()
+    }
+
     fn open(&self, file: &Path, app: &Running, signal: &Signal) -> Result<(), Trouble> {
         if self.slides.kept.of(file).is_none() {
             return Err(Trouble::Failed(NOT_OURS.into()));
@@ -252,6 +256,10 @@ impl Presenter for OnlyTells {
 
     fn app_for(&self, wished: Option<&str>) -> Option<Running> {
         self.0.app_for(wished)
+    }
+
+    fn names_of_apps(&self) -> Vec<String> {
+        self.0.names_of_apps()
     }
 
     fn open(&self, _: &Path, _: &Running, _: &Signal) -> Result<(), Trouble> {

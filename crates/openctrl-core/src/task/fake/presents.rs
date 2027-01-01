@@ -161,6 +161,11 @@ impl Presenter for Presents {
         wished.or(apps.first()).cloned()
     }
 
+    fn names_of_apps(&self) -> Vec<String> {
+        let apps = self.apps.borrow();
+        apps.iter().map(|it| it.name.clone()).collect()
+    }
+
     fn open(&self, file: &Path, app: &Running, signal: &Signal) -> Result<(), Trouble> {
         self.world.borrow_mut().not_after_the_end("Opening slides");
         signal.check()?;

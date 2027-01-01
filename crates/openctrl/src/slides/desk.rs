@@ -19,6 +19,9 @@ pub trait Desk: Send + Sync {
     /// See [`slides::app`].
     fn app_for(&self, wished: Option<&str>) -> Option<Running>;
 
+    /// See [`slides::names_of_apps`].
+    fn names_of_apps(&self) -> Vec<String>;
+
     /// See [`slides::open`].
     fn open(&self, file: &Path, app: &Running, signal: &Signal) -> Result<(), Trouble>;
 
@@ -49,6 +52,10 @@ impl Desk for System {
 
     fn app_for(&self, wished: Option<&str>) -> Option<Running> {
         slides::app(wished)
+    }
+
+    fn names_of_apps(&self) -> Vec<String> {
+        slides::names_of_apps()
     }
 
     fn open(&self, file: &Path, app: &Running, signal: &Signal) -> Result<(), Trouble> {

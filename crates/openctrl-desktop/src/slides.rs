@@ -35,6 +35,16 @@ pub fn app(wished: Option<&str>) -> Option<Running> {
     choose(wished, apps::for_files(ENDING))
 }
 
+/// What the apps are called that change presentations, the one of the person first.
+pub fn names_of_apps() -> Vec<String> {
+    names(apps::for_files(ENDING))
+}
+
+fn names(mut apps: Vec<Running>) -> Vec<String> {
+    apps.retain(changes_slides);
+    apps.into_iter().map(|app| app.name).collect()
+}
+
 /// `apps` are all that the system names for such files. The one that it would take itself is the first.
 fn choose(wished: Option<&str>, mut apps: Vec<Running>) -> Option<Running> {
     apps.retain(changes_slides);

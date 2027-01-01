@@ -113,11 +113,24 @@ fn an_app_that_only_previews_files_does_not_count() {
     assert_eq!(chosen(Some("deck"), &[]), None);
 }
 
+/// People say such a name instead of "presentation". One that only previews files is none of them.
+#[test]
+fn every_app_that_changes_presentations_is_named() {
+    for apps in computers() {
+        let all: Vec<_> = apps[..2].iter().map(|it| it.name.clone()).collect();
+        assert_eq!(names(apps), all);
+    }
+}
+
 /// Only asks, and prints what this computer says.
 #[test]
 fn the_system_can_be_asked_which_app_it_takes() {
     let apps = apps::for_files(ENDING);
-    println!("{apps:?}\nso it is {:?}", app(None));
+    println!(
+        "{apps:?}\nso it is {:?} of {:?}",
+        app(None),
+        names_of_apps()
+    );
     assert!(apps.iter().all(|it| !it.id.is_empty() && it.pid == 0));
     assert!(app(None).is_none_or(|app| apps.contains(&app)));
     assert_eq!(apps::for_files("no-app-opens-this"), []);

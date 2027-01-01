@@ -122,6 +122,29 @@ fn an_outline_is_not_the_work() {
     }
 }
 
+/// Many say the name of an app instead of "presentation". It can be any that is installed, and not only the one that the system takes.
+#[test]
+fn the_name_of_an_app_orders_a_presentation_too() {
+    for words in [
+        "make a Lampmaker with eight slides about water",
+        "make a lamp maker about water",
+        "पानी पर एक लैंपमेकर बनाओ",
+        "தண்ணீர் பத்தி ஒரு லேம்ப்மேக்கர் பண்ணு",
+    ] {
+        in_both_modes(|wants_no_questions| {
+            let made = says([makes("Water", 8), done("It is open.")]);
+            let (mut stage, presents) = desk([says([say(OUTLINE)]), made]);
+            let second = slides_app("Example Lampmaker", "example.lampmaker");
+            presents.apps.borrow_mut().push(second);
+            stage.person.wants_no_questions = wants_no_questions;
+            let report = stage.play(words);
+            nobody_was_asked(&stage);
+            assert_eq!(says_done(&report), "It is open.", "{words}");
+            assert_eq!(presents.titles("Water").len(), 8);
+        });
+    }
+}
+
 /// They get what there is, and it does not go on for ever.
 #[test]
 fn an_ai_that_only_writes_outlines_ends_with_what_there_is() {

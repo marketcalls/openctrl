@@ -170,6 +170,9 @@ pub trait Presenter {
     /// none. Only asks, and opens nothing.
     fn app_for(&self, wished: Option<&str>) -> Option<Running>;
 
+    /// The names of all apps that can show one. People say such a name instead of "presentation". Only asks, too.
+    fn names_of_apps(&self) -> Vec<String>;
+
     /// Opens a file that openctrl has written in this app, and starts nothing else. Blocks until the system has handed it over.
     fn open(&self, file: &Path, app: &Running, signal: &Signal) -> Result<(), Trouble>;
 

@@ -14,7 +14,7 @@ impl Run<'_, '_> {
         let is_own = self.memory.shelf.at(&kept.file).is_some();
         if !is_own {
             // Whoever may change it before reading it may do so afterwards.
-            self.memory.shelf.may_go_on |= self.may_write_slides(presenter, None, Some(kept));
+            self.memory.shelf.may_go_on |= self.may_write_slides(presenter, Some(kept));
             // An AI wrote it, and it may have got its words from a page.
             self.memory.told.has_read(None);
         }

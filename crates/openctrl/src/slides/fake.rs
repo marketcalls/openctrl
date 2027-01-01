@@ -99,6 +99,11 @@ impl Desk for Computer {
         self.0.app.lock().unwrap().clone()
     }
 
+    fn names_of_apps(&self) -> Vec<String> {
+        let app = self.0.app.lock().unwrap();
+        app.iter().map(|it| it.name.clone()).collect()
+    }
+
     fn open(&self, file: &Path, app: &Running, _: &Signal) -> Result<(), Trouble> {
         let opened = format!("{} in {}", super::called(file), app.name);
         self.0.opened.lock().unwrap().push(opened);

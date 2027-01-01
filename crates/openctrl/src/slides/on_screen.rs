@@ -41,6 +41,10 @@ impl Desk for Here {
         self.system.app_for(wished)
     }
 
+    fn names_of_apps(&self) -> Vec<String> {
+        self.system.names_of_apps()
+    }
+
     fn open(&self, file: &Path, app: &Running, signal: &Signal) -> Result<(), Trouble> {
         self.system.open(file, app, signal)
     }

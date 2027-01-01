@@ -3,7 +3,7 @@
 
 use super::Told;
 use super::ordered::{About, Request, Verbs};
-use crate::indian;
+use crate::indian::{self, sounds};
 use crate::spoken::plain_words;
 
 /// "Make a presentation about water pollution", "ten slides on rivers", "make the heading on slide 3 larger", and the same in Hindi
@@ -85,17 +85,62 @@ fn says_how_it_should_be(words: &str) -> bool {
 /// With "presentation" for the name of each of these apps, and for its last word, because people leave out who made it.
 fn with_plain_names(words: &str, apps: &[String]) -> String {
     const SHORTEST: usize = 5;
+    /// As a last word, these do not tell which app it is.
+    const IN_MANY: [&str; 6] = ["office", "suite", "studio", "editor", "editors", "viewer"];
     let mut words = words.to_lowercase();
-    for name in apps.iter().map(|it| it.trim().to_lowercase()) {
-        let last = name.split_whitespace().last().unwrap_or_default();
-        for name in [name.as_str(), last] {
+    for app in apps {
+        let app = app.to_lowercase();
+        let parts = app.split_whitespace();
+        // Windows writes the year behind some of them.
+        let parts: Vec<_> = parts
+            .filter(|part| !part.starts_with(|it: char| it.is_ascii_digit()))
+            .collect();
+        let last = parts.last().filter(|last| !IN_MANY.contains(last));
+        for name in [parts.join(" "), last.copied().unwrap_or_default().into()] {
             if name.chars().count() >= SHORTEST {
-                words = words.replace(name, "presentation");
+                words = as_presentation(&words.replace(&name, PRESENTATION), &name);
             }
         }
     }
     words
 }
+
+const PRESENTATION: &str = "presentation";
+
+/// The same where speech to text has cut the name into several words, or has written it in the letters of an Indian language.
+fn as_presentation(words: &str, name: &str) -> String {
+    const MOST_PARTS: usize = 3;
+    let name = name.replace(' ', "");
+    let is_it = |parts: &[&str]| {
+        let parts = parts.iter().map(|it| it.trim_matches(MARKS));
+        let said: String = parts.collect::<String>().replace('-', "");
+        said == name || sounds::says(&said, &name)
+    };
+    let line = |line: &str| {
+        let all: Vec<_> = line.split_whitespace().collect();
+        let (mut said, mut at) = (Vec::new(), 0);
+        while let Some(word) = all.get(at) {
+            let most = MOST_PARTS.min(all.len() - at);
+            match (1..=most).find(|parts| is_it(&all[at..at + parts])) {
+                Some(parts) => {
+                    let end = all[at + parts - 1];
+                    let mark = &end[end.trim_end_matches(MARKS).len()..];
+                    said.push(format!("{PRESENTATION}{mark}"));
+                    at += parts;
+                }
+                None => {
+                    said.push((*word).to_owned());
+                    at += 1;
+                }
+            }
+        }
+        said.join(" ")
+    };
+    let lines: Vec<_> = words.lines().map(line).collect();
+    lines.join("\n")
+}
+
+const MARKS: [char; 8] = [',', '.', '!', '?', ';', ':', '।', '…'];
 
 /// What one part of a request says about slides, in any language.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -170,6 +215,10 @@ mod tests {
         for words in ["open Deckmaker", "close Deckmaker", "what is Deckmaker?"] {
             assert!(!told(words).wants_slides(&apps), "{words}");
         }
+        // Windows writes the year behind it, and whoever made a whole "office" gave it a word that means many things.
+        let apps = ["Deckmaker 2027".to_owned(), "Example Office".to_owned()];
+        assert!(told("make a Deckmaker about tea").wants_slides(&apps));
+        assert!(!told("make an office plan for Kim").wants_slides(&apps));
         // "Slides" can be the name of one, too.
         let apps = ["Slides".to_owned()];
         assert!(told("ten slides on rivers").wants_slides(&apps));
@@ -180,6 +229,36 @@ mod tests {
         };
         assert!(hindi.wants_slides(&[]));
         assert!(!Told::default().wants_slides(&apps));
+    }
+
+    /// Speech to text writes the names of apps in the letters of the language, and cuts them as it likes.
+    #[test]
+    fn the_name_of_an_app_counts_however_speech_to_text_writes_it() {
+        let apps = ["Lantern".to_owned(), "Example Lampmaker".to_owned()];
+        for words in [
+            "Make a lamp maker about water pollution with eight slides",
+            "make a lamp-maker about tea",
+            "जल प्रदूषण पर एक Lampmaker बनाओ",
+            "जल प्रदूषण पर एक लैंपमेकर बनाओ",
+            "पानी के प्रदूषण पर लैंप मेकर बना दो।",
+            "நீர் மாசுபாடு பற்றி ஒரு Lampmaker உருவாக்கு",
+            "தண்ணி மாசு பத்தி ஒரு லேம்ப்மேக்கர் பண்ணு",
+            "தண்ணி மாசு பத்தி ஒரு லேம்ப் மேக்கர் பண்ணு.",
+        ] {
+            assert!(told(words).wants_slides(&apps), "{words}");
+            assert!(
+                !told(words).wants_slides(&apps[..1]) || words.contains("slides"),
+                "{words}"
+            );
+        }
+        for words in [
+            "लैंपमेकर खोलो",
+            "லேம்ப்மேக்கர் திற",
+            "एक कहानी लिखो",
+            "தண்ணி மாசு பத்தி ஒரு கதை எழுது",
+        ] {
+            assert!(!told(words).wants_slides(&apps), "{words}");
+        }
     }
 
     #[test]

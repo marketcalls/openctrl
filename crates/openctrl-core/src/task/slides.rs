@@ -79,7 +79,7 @@ impl Run<'_, '_> {
         };
         if memory.shelf.heard != *words {
             memory.shelf.heard.clone_from(words);
-            memory.shelf.ordered = memory.told.slides(&names_of_apps(presenter, None));
+            memory.shelf.ordered = memory.told.slides(&presenter.names_of_apps());
         }
     }
 
@@ -126,11 +126,7 @@ impl Run<'_, '_> {
         if !self.fills_in(order, &there.unwrap_or_default()) {
             return Err(NOT_FILLED);
         }
-        let wished = match &*order {
-            Order::Make(portion) => portion.app.as_deref(),
-            _ => None,
-        };
-        if !self.may_write_slides(presenter, wished, kept) {
+        if !self.may_write_slides(presenter, kept) {
             return Err(NOT_ORDERED);
         }
         let pictures = order.newest_pictures();
@@ -157,19 +153,14 @@ impl Run<'_, '_> {
 
     /// Once the AI has read a page or a mail, only if the person ordered slides, or if this task has written some already. Nobody knows
     /// the words behind a coding agent, and its person decides there.
-    fn may_write_slides(
-        &self,
-        presenter: &dyn Presenter,
-        wished: Option<&str>,
-        kept: Option<&Kept>,
-    ) -> bool {
+    fn may_write_slides(&self, presenter: &dyn Presenter, kept: Option<&Kept>) -> bool {
         let memory = &self.memory;
         let told = &memory.told;
         let is_about_it = |kept: &Kept| self.speaks_of(presenter, kept) && told.changes_something();
         told.words.is_none()
             || !told.read_foreign_text
             || memory.shelf.may_go_on
-            || told.wants_slides(&names_of_apps(presenter, wished))
+            || told.wants_slides(&presenter.names_of_apps())
             || kept.is_some_and(is_about_it)
     }
 
@@ -180,7 +171,7 @@ impl Run<'_, '_> {
             .as_ref()
             .is_some_and(|it| is_title_of(&it.title, name_of(&kept.file)));
         is_in_front || {
-            let apps = names_of_apps(presenter, None);
+            let apps = presenter.names_of_apps();
             let mut earlier = self.memory.earlier.iter().map(|it| &it.wish);
             earlier.any(|wish| wants_slides_in(wish, &apps))
         }
@@ -558,12 +549,6 @@ fn wants_slides_in(wish: &Wish, apps: &[String]) -> bool {
         ..Told::default()
     };
     told.wants_slides(apps)
-}
-
-/// Of the apps that can show presentations, as far as somebody has to know them here.
-fn names_of_apps(presenter: &dyn Presenter, wished: Option<&str>) -> Vec<String> {
-    let apps = [None, wished].map(|name| presenter.app_for(name));
-    apps.into_iter().flatten().map(|it| it.name).collect()
 }
 
 /// Whether the app is the one that they named. People leave out who made it.
