@@ -278,7 +278,8 @@ impl Studio {
             return;
         };
         self.editor.asked = Some(Asked { desk, marks, sends });
-        self.engine.orders(&asked, self.show());
+        let show = self.show();
+        self.engine.orders(&asked, show);
     }
 
     /// What the AI answered to the last words. It can only change the picture. Who gets it then, the person has said.

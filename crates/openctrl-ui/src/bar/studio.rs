@@ -1,6 +1,7 @@
 //! What the bar has to do with the windows for pictures. They hear a sentence first while they are in use, and get what the engine
 //! has for them.
 
+use super::meant::is_still_meant;
 use super::{Bar, BarEvent};
 use crate::scene_view::Pressed;
 use crate::studio::Studio;
@@ -8,6 +9,7 @@ use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{Context, Entity, Window};
 use openctrl_core::touch::takes_back;
 use openctrl_core::{Action, ForStudio, Scene, Wish};
+use std::time::SystemTime;
 
 impl Bar {
     pub fn works_with(&mut self, studio: Entity<Studio>) {
@@ -22,7 +24,7 @@ impl Bar {
         cx: &mut Context<Self>,
     ) {
         self.follow(String::new(), scenes, window, cx);
-        self.for_studio = true;
+        self.for_studio = Some(SystemTime::now());
     }
 
     /// Whether the words were for a window of the studio. Then they are done or under way.
@@ -31,7 +33,7 @@ impl Bar {
             return false;
         };
         let mut texts = std::iter::once(&wish.words).chain(&wish.english);
-        let takes_back = self.for_studio && texts.any(|text| takes_back(text));
+        let takes_back = self.undoes_for_studio() && texts.any(|text| takes_back(text));
         let is_for_it = studio.clone().update(cx, |it, cx| {
             // Also if its window is not in front any more: the button is still there.
             it.hear(wish, cx) || takes_back && it.press(Action::Undo, cx)
@@ -40,6 +42,15 @@ impl Bar {
             self.own = None; // "undo" is not about the settings any more
         }
         is_for_it
+    }
+
+    /// Whether "undo that" can be about what the studio said last. Not if something about openctrl itself came later, such as "move the
+    /// bar down". The button below it stays what it is.
+    fn undoes_for_studio(&self) -> bool {
+        self.for_studio.is_some_and(|since| {
+            let own_came_later = self.own.as_ref().is_some_and(|(_, own)| *own >= since);
+            is_still_meant(&since) && !own_came_later
+        })
     }
 
     /// Then the words may be for one of its windows, so nothing begins with the first of them.
@@ -66,14 +77,120 @@ impl Bar {
         match scene {
             Scene::Done {
                 undo: Some(label), ..
-            } if self.for_studio => Some((label, Pressed::Action(Action::Undo))),
+            } if self.for_studio.is_some() => Some((label, Pressed::Action(Action::Undo))),
             _ => None,
         }
     }
 
     /// Whether the button belongs to something that the studio said.
     pub(super) fn studio_presses(&self, action: Action, cx: &mut Context<Self>) -> bool {
-        let studio = self.studio.clone().filter(|_| self.for_studio);
+        let studio = self.studio.clone().filter(|_| self.for_studio.is_some());
         studio.is_some_and(|studio| studio.update(cx, |it, cx| it.press(action, cx)))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::bar::STILL_MEANT;
+    use crate::studio::Part;
+    use crate::studio::tests::Desk;
+    use gpui::TestAppContext;
+    use openctrl_core::Progress;
+    use openctrl_core::taking::{Take, What};
+    use std::cell::Cell;
+    use std::rc::Rc;
+
+    /// Each of them shows this button, whatever it is that it takes back.
+    fn done() -> Scene {
+        Scene::Done {
+            progress: Progress::default(),
+            text: "Inserted".into(),
+            undo: Some("Undo".into()),
+        }
+    }
+
+    fn offers(desk: &Desk, part: Part, cx: &mut TestAppContext) {
+        desk.studio
+            .update(cx, |studio, _| studio.offers("Deleted", "Undo", part));
+        cx.run_until_parked();
+    }
+
+    fn in_bar(
+        desk: &Desk,
+        cx: &mut TestAppContext,
+        change: impl FnOnce(&mut Bar, &mut Context<Bar>),
+    ) {
+        let bar = desk.bar(cx);
+        bar.update(cx, |bar, _, cx| change(bar, cx)).unwrap();
+        cx.run_until_parked();
+    }
+
+    /// Whether the studio would still take something back.
+    fn is_offered(desk: &Desk, cx: &mut TestAppContext) -> bool {
+        desk.studio
+            .update(cx, |studio, cx| studio.press(Action::Undo, cx))
+    }
+
+    /// "Delete number 3", "insert number 1", and then the button brought back what was deleted, and what was inserted stayed.
+    #[gpui::test]
+    fn the_button_takes_back_what_the_engine_did_for_the_studio(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        let begins = |part, cx: &mut TestAppContext| {
+            offers(&desk, part, cx);
+            desk.studio
+                .update(cx, |studio, _| studio.takes(&Take::of(What::Screen), ""));
+            cx.run_until_parked();
+            desk.engine_shows(done(), cx);
+        };
+        for part in [Part::Library, Part::Area] {
+            begins(part, cx);
+            in_bar(&desk, cx, |bar, cx| {
+                bar.press(Pressed::Action(Action::Undo), cx);
+            });
+            assert_eq!(desk.engine.pressed.take(), [Action::Undo], "{part:?}");
+            begins(part, cx);
+            desk.hears("undo that", cx);
+            assert_eq!(desk.engine.submitted.take(), ["undo that"], "{part:?}");
+            assert!(!is_offered(&desk, cx), "{part:?}");
+        }
+    }
+
+    /// An hour later they mean something else, perhaps in another app.
+    #[gpui::test]
+    fn what_was_offered_long_ago_is_not_meant(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        offers(&desk, Part::Library, cx);
+        in_bar(&desk, cx, |bar, _| {
+            *bar.for_studio.as_mut().unwrap() -= STILL_MEANT;
+        });
+        desk.hears("undo that", cx);
+        assert_eq!(*desk.engine.submitted.borrow(), ["undo that"]);
+    }
+
+    #[gpui::test]
+    fn what_came_last_is_what_undo_is_about(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        let moved_back = Rc::new(Cell::new(false));
+        let (moves, bar) = (moved_back.clone(), desk.bar(cx));
+        let bar = bar.entity(cx).unwrap();
+        cx.update(|cx| {
+            let sees = move |_, event: &BarEvent, _: &mut _| {
+                moves.set(moves.get() || *event == BarEvent::MoveBack);
+            };
+            cx.subscribe(&bar, sees).detach();
+        });
+        offers(&desk, Part::Library, cx);
+        desk.hears("move the bar down", cx);
+        desk.hears("undo that", cx);
+        assert!(moved_back.replace(false));
+        assert!(is_offered(&desk, cx), "nobody took that back");
+        // And the other way around.
+        desk.hears("move the bar down", cx);
+        offers(&desk, Part::Library, cx);
+        desk.hears("undo that", cx);
+        assert!(!moved_back.get());
+        assert!(!is_offered(&desk, cx));
+        assert!(desk.engine.submitted.borrow().is_empty());
     }
 }

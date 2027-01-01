@@ -160,8 +160,8 @@ pub struct Bar {
     /// What the engine heard last about whether the person uses the bar.
     is_used: bool,
     studio: Option<Entity<Studio>>,
-    /// What is shown comes from there.
-    for_studio: bool,
+    /// Since when what is shown comes from there.
+    for_studio: Option<SystemTime>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -285,7 +285,7 @@ impl Bar {
             begins_to_type: None,
             is_used: false,
             studio: None,
-            for_studio: false,
+            for_studio: None,
         }
     }
 
@@ -979,7 +979,7 @@ impl Bar {
         cx: &mut Context<Self>,
     ) {
         self.submitted = submitted;
-        self.for_studio = false;
+        self.for_studio = None;
         self.steps_open = false;
         if self.has_drawn {
             self.draws(OnScreen::Nothing, cx); // it was about the last one

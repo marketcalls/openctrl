@@ -266,10 +266,13 @@ impl Studio {
             let _ = this.update(cx, |this, cx| {
                 match finished {
                     // The engine says what came of it.
-                    Ok(finished) => match &act {
-                        Act::Send(wish) => this.engine.send(wish, &finished, this.show()),
-                        _ => this.engine.insert(&finished, this.show()),
-                    },
+                    Ok(finished) => {
+                        let show = this.show();
+                        match &act {
+                            Act::Send(wish) => this.engine.send(wish, &finished, show),
+                            _ => this.engine.insert(&finished, show),
+                        }
+                    }
                     Err(why) => this.regrets(act.failed(), why, cx),
                 }
                 this.library_rests(cx);

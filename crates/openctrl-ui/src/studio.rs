@@ -197,8 +197,9 @@ impl Studio {
 impl Studio {
     /// Takes a picture, as if the person had said it. `more` is what they have said for the editor already, from
     /// [`ForStudio::ChooseArea`]. A button has nothing of that.
-    pub(crate) fn takes(&self, take: &Take, more: &str) {
-        self.engine.take(take, more, self.show());
+    pub(crate) fn takes(&mut self, take: &Take, more: &str) {
+        let show = self.show();
+        self.engine.take(take, more, show);
     }
 
     /// Runs this in the background. A fault in it becomes an error like any other.
@@ -238,8 +239,10 @@ impl Studio {
         })
     }
 
-    /// Where something goes that the bar shows, also several scenes one after the other: give it to the engine.
-    pub(crate) fn show(&self) -> Show {
+    /// Where something goes that the bar shows, also several scenes one after the other: give it to the engine. What was offered before
+    /// is no more to be seen, and "undo" is about what comes now.
+    pub(crate) fn show(&mut self) -> Show {
+        self.offered = None;
         let (show, scenes) = Show::new();
         let _ = self.lines.unbounded_send(scenes); // without a bar, nobody looks any more
         show
@@ -257,7 +260,7 @@ impl Studio {
     }
 
     fn line(&mut self, text: String, undo: Option<String>) {
-        self.offered = None;
+        self.offered = None; // also if it is not shown
         if !self.engine.is_working() {
             self.show().scene(Scene::Done {
                 progress: Progress::default(),
@@ -289,7 +292,7 @@ impl Studio {
                     Err(_) => return,
                 }
             }
-            let _ = this.read_with(cx, |this, _| this.show().scene(problem));
+            let _ = this.update(cx, |this, _| this.show().scene(problem));
         })
         .detach();
     }

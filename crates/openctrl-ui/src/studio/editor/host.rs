@@ -165,7 +165,8 @@ impl Studio {
             }
             Asks::Send(wish, sheet, picture) => {
                 let finished = finished(&sheet, picture);
-                self.engine.send(&wish, &finished, self.show());
+                let show = self.show();
+                self.engine.send(&wish, &finished, show);
             }
             Asks::CopyWords(words) => {
                 let told = self.ask(move |pictures| pictures.copy_words(&words), cx);
@@ -228,7 +229,10 @@ impl Studio {
                 self.saves(desk, sheet, finished, how, answer, cx);
             }
             Use::Print => self.prints(finished, cx),
-            Use::Insert => self.engine.insert(&finished, self.show()),
+            Use::Insert => {
+                let show = self.show();
+                self.engine.insert(&finished, show);
+            }
             Use::CopyWords | Use::Close => {} // they need no picture, and the window does not send them here
         }
     }

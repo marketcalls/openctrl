@@ -266,7 +266,8 @@ impl Studio {
             cx.emit(InFront);
             for wish in early {
                 if !this.area_hears(&wish, cx) {
-                    this.engine.submit(&wish, this.show());
+                    let show = this.show();
+                    this.engine.submit(&wish, show);
                 }
             }
             Some(())
