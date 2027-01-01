@@ -10,7 +10,11 @@ mod draw;
 mod editor;
 pub mod file;
 mod mark;
-#[allow(dead_code, reason = "the editor begins to use it in the next commit")]
+#[allow(
+    dead_code,
+    unused_imports,
+    reason = "the editor begins to use it in the next commit"
+)]
 mod pixels;
 mod sheet;
 

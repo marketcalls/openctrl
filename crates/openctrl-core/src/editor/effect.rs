@@ -100,12 +100,26 @@ pub enum EffectSetting {
     Corners(Amount),
 }
 
+/// Of the edges of a picture, and of both sides of a strip that was cut out. Nothing for a straight one.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub enum EdgeForm {
     #[default]
     Torn,
     Waves,
     Fade,
+    Zigzag,
+    /// Half circles side by side.
+    Round,
+}
+
+impl EdgeForm {
+    pub const ALL: [EdgeForm; 5] = [
+        EdgeForm::Torn,
+        EdgeForm::Waves,
+        EdgeForm::Fade,
+        EdgeForm::Zigzag,
+        EdgeForm::Round,
+    ];
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
