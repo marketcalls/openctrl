@@ -13,6 +13,10 @@ pub trait Engine {
     /// The person pressed a button of the scene that is shown.
     fn press(&self, action: Action);
 
+    /// The person said aloud which answer of the question they take. Any program can press a button, so a question can count this
+    /// where a press would need a hand.
+    fn choose_aloud(&self, choice: usize);
+
     /// Whether a task runs or waits for the person, whoever asked for it.
     fn is_working(&self) -> bool;
 

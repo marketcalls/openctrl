@@ -23,7 +23,7 @@ use openctrl_core::{
 };
 use openctrl_ui::{Engine, Show, Suggestion};
 use std::borrow::Cow;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant, SystemTime};
@@ -57,13 +57,12 @@ pub struct LocalEngine<S> {
     /// When the line to the AI was opened in advance. By the clock, because no other time goes on while the computer sleeps.
     warmed: Mutex<Option<SystemTime>>,
     /// Where the bar learns about work for others, and the end that it takes.
-    visits: (
-        Visits,
-        Mutex<Option<UnboundedReceiver<UnboundedReceiver<Scene>>>>,
-    ),
+    visits: (Visits, Unseen),
 }
 
 type Visits = UnboundedSender<UnboundedReceiver<Scene>>;
+/// Nothing as soon as the bar is there and has taken it.
+type Unseen = Arc<Mutex<Option<UnboundedReceiver<UnboundedReceiver<Scene>>>>>;
 
 /// The apps on this computer. Looking for them takes a moment, so it happens in the background.
 #[derive(Default)]
@@ -121,8 +120,8 @@ struct Task {
     said_to: Option<InFront>,
     /// What was typed for the person a moment ago. They may go on with it.
     typed: Option<Typed>,
-    /// The coding agent that called last.
-    agent: Option<LastCall>,
+    /// The last call of each coding agent that may go on, by the process that it comes from.
+    agents: HashMap<u32, LastCall>,
     /// The last one that changed something.
     agent_did: Option<LastCall>,
     /// When the person stopped the agents between two calls. Each one that worked before has to be allowed again.
@@ -304,7 +303,7 @@ impl<S: System> LocalEngine<S> {
     pub fn new(system: S, tools: impl Tools) -> Self {
         let (visits, shown) = unbounded();
         let engine = LocalEngine {
-            visits: (visits, Mutex::new(Some(shown))),
+            visits: (visits, Arc::new(Mutex::new(Some(shown)))),
             system: Arc::new(system),
             apps: Arc::default(),
             task: Arc::default(),
@@ -336,7 +335,7 @@ impl<S: System> LocalEngine<S> {
         Agents::new(
             self.task.clone(),
             self.worker.clone(),
-            self.visits.0.clone(),
+            (self.visits.0.clone(), self.visits.1.clone()),
             last,
             Box::new(show),
         )
@@ -623,6 +622,13 @@ impl<S: System> Engine for LocalEngine<S> {
             }
             (now, _) => task.now = now,
         }
+    }
+
+    fn choose_aloud(&self, choice: usize) {
+        if let Now::Working(buttons) = &lock(&self.task).now {
+            return buttons.choose_aloud(choice);
+        }
+        self.press(Action::Choose(choice));
     }
 
     fn is_working(&self) -> bool {
@@ -990,10 +996,9 @@ impl Task {
         if let Now::Finished = last
             && matches!(wish.short(), Some(Short::Stop | Short::Wait))
             && !pauses_something(wish)
-            && let Some(name) = self.stops_the_agent()
+            && let Some(stopped) = self.stops_the_agents()
         {
-            let text = format!("Stopped. {name} does nothing more until you allow it");
-            return Begun::Says(text.into());
+            return Begun::Says(stopped.into());
         }
         let says = match (wish.short(), last) {
             (Some(Short::Afresh), _) => {
@@ -1046,17 +1051,24 @@ impl Task {
     }
 
     fn has_agent(&self) -> bool {
-        let agent = self.agent.as_ref();
-        agent.is_some_and(|agent| agent.is_within(AGENT_THINKS))
+        let mut agents = self.agents.values();
+        agents.any(|agent| agent.is_within(AGENT_THINKS))
     }
 
-    /// Its name, if one may be about to go on.
-    fn stops_the_agent(&mut self) -> Option<String> {
+    /// All of them, if one may be about to go on: nobody can tell which one the person means. Gives back what to say then.
+    fn stops_the_agents(&mut self) -> Option<String> {
         if !self.has_agent() {
             return None;
         }
         self.agents_stopped = Some(Instant::now());
-        Some(self.agent.take()?.name)
+        let agents = std::mem::take(&mut self.agents).into_values();
+        let mut names: Vec<_> = agents.map(|agent| agent.name).collect();
+        names.sort_unstable();
+        names.dedup();
+        Some(match &names[..] {
+            [name] => format!("Stopped. {name} does nothing more until you allow it"),
+            _ => "Stopped. Your coding agents do nothing more until you allow them".into(),
+        })
     }
 
     /// Its name, if the last thing that was done is something that a coding agent did.

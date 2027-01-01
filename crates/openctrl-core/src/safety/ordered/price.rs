@@ -79,12 +79,19 @@ impl Request {
 
     /// "Pay the electricity bill" and "order it again" order a payment, also after one that may have gone out already.
     pub(in crate::safety) fn pays_again(&self) -> bool {
-        let orders = |at: usize| {
-            let mut behind = at..self.end(at, Gap::Comma);
-            self.text(at) == "pay" || behind.any(|it| self.text(it) == "again")
+        let orders = |at: usize| self.text(at) == "pay" && self.is_told_to_buy(at);
+        self.lets_it_cost_more(0) || (0..self.words.len()).any(orders) || self.pays_once_more()
+    }
+
+    /// Only "pay it again", "order the same once more".
+    pub(in crate::safety) fn pays_once_more(&self) -> bool {
+        let is_again = |at: usize| match self.text(at) {
+            "again" => true,
+            "more" => at > 0 && self.text(at - 1) == "once",
+            _ => false,
         };
-        self.lets_it_cost_more(0)
-            || (0..self.words.len()).any(|at| self.is_told_to_buy(at) && orders(at))
+        let again = |at: usize| (at..self.end(at, Gap::Comma)).any(is_again);
+        (0..self.words.len()).any(|at| self.is_told_to_buy(at) && again(at))
     }
 
     fn is_told_to_buy(&self, at: usize) -> bool {

@@ -3,10 +3,10 @@
 use super::{Bar, SAY_AGAIN};
 use crate::voice::{Listening, Moment, PLAYS_BUT_STOP, THE_KEYS};
 use gpui::{Context, Window};
-use openctrl_core::answer::{ByVoice, Said, answer};
+use openctrl_core::answer::{ByVoice, Said, answer, answer_about_going_on};
 use openctrl_core::short::Short;
 use openctrl_core::touch::says_thanks;
-use openctrl_core::{Action, Choice, Scene, Weight, Wish};
+use openctrl_core::{Choice, Scene, Weight, Wish};
 use std::collections::hash_map::RandomState;
 use std::hash::BuildHasher;
 
@@ -47,6 +47,21 @@ impl Asked {
             (TRIES.., _) => ByVoice::Never,
             (_, ByVoice::Plainly | ByVoice::WhileDictating) if beside => ByVoice::WithNumber,
             _ => by_voice,
+        }
+    }
+
+    /// What these words say to the question.
+    fn hears(&self, wish: &Wish, choices: &[Choice], by_voice: ByVoice, beside: bool) -> Said {
+        // Where the rules ask whether to go on, a plain yes never counts.
+        let reads = match by_voice {
+            ByVoice::Plainly => answer_about_going_on,
+            _ => answer,
+        };
+        let takes = self.takes(by_voice, beside);
+        let said = |words: &str| reads(words, choices, takes, self.number);
+        match (said(&wish.words), &wish.english) {
+            (Said::Other, Some(english)) => said(english),
+            (said, _) => said,
         }
     }
 }
@@ -135,14 +150,8 @@ impl Bar {
         if wish.is_empty() {
             return;
         }
-        let takes = self.asked.takes(*by_voice, false);
-        let said = |words: &str| answer(words, choices, takes, self.asked.number);
-        let said = match (said(&wish.words), &wish.english) {
-            (Said::Other, Some(english)) => said(english),
-            (said, _) => said,
-        };
-        match said {
-            Said::Choice(place) => self.engine.press(Action::Choose(place)),
+        match self.asked.hears(&wish, choices, *by_voice, false) {
+            Said::Choice(place) => self.engine.choose_aloud(place),
             Said::NumberMissing => {
                 let hint = format!("Say the number too: {}", self.yes());
                 self.asked.hint = Some(Hint::Words(hint));
@@ -205,14 +214,8 @@ impl Bar {
         else {
             return;
         };
-        let takes = self.asked.takes(*by_voice, true);
-        let said = |words: &str| answer(words, choices, takes, self.asked.number);
-        let said = match (said(&wish.words), &wish.english) {
-            (Said::Other, Some(english)) => said(english),
-            (said, _) => said,
-        };
-        match said {
-            Said::Choice(place) => self.engine.press(Action::Choose(place)),
+        match self.asked.hears(wish, choices, *by_voice, true) {
+            Said::Choice(place) => self.engine.choose_aloud(place),
             Said::NumberWrong => self.number_was_wrong(),
             Said::HandMissing => self.asked.hint = Some(Hint::Hand),
             Said::NumberMissing | Said::Other => {}
@@ -287,11 +290,12 @@ impl Bar {
 
 #[cfg(test)]
 mod tests {
+    use super::super::TOO_SOON;
     use super::super::tests::*;
     use super::*;
     use crate::voice::{Aside, Open};
     use gpui::TestAppContext;
-    use openctrl_core::Progress;
+    use openctrl_core::{Action, Progress};
 
     fn asked(by_voice: ByVoice, choices: &[(&str, Weight)]) -> Scene {
         let choice = |(label, weight): &(&str, Weight)| Choice {
@@ -348,6 +352,22 @@ mod tests {
             );
             assert!(desk.engine.added.borrow().is_empty());
         }
+    }
+
+    /// The engine cannot see who it was, so the bar has to say it. A key could be pressed by a program as well.
+    #[gpui::test]
+    fn the_engine_knows_what_was_said_aloud(cx: &mut TestAppContext) {
+        let desk = asks(ByVoice::Plainly, cx);
+        say(&desk, "yes", cx);
+        assert_eq!(*desk.engine.aloud.borrow(), [0]);
+        let desk = asks(ByVoice::Plainly, cx);
+        beside(&desk, yes(number(&desk, cx)), cx);
+        assert_eq!(*desk.engine.aloud.borrow(), [0]);
+        let desk = asks(ByVoice::Plainly, cx);
+        cx.executor().advance_clock(TOO_SOON);
+        desk.keys("enter", cx);
+        assert_eq!(*desk.engine.pressed.borrow(), [Action::Choose(0)]);
+        assert_eq!(*desk.engine.aloud.borrow(), [0; 0]);
     }
 
     #[gpui::test]
@@ -586,6 +606,22 @@ mod tests {
         }
         assert!(desk.engine.pressed.borrow().is_empty());
         assert!(line(&desk, cx).contains("“yes”"));
+    }
+
+    /// Only for the card about a coding agent they count as a yes. The rules have a button of the same name.
+    #[gpui::test]
+    fn other_words_for_going_on_answer_only_the_question_about_an_agent(cx: &mut TestAppContext) {
+        let go_on = [("Go on", Weight::Main), ("Don’t go on", Weight::No)];
+        let desk = at_work(cx);
+        desk.show(asked(ByVoice::Plainly, &go_on), cx);
+        say(&desk, "let it continue", cx);
+        assert_eq!(*desk.engine.pressed.borrow(), [Action::Choose(0)]);
+        let desk = at_work(cx);
+        desk.show(asked(ByVoice::WithNumber, &go_on), cx);
+        let words = format!("continue {}", number(&desk, cx));
+        say(&desk, &words, cx);
+        assert!(desk.engine.pressed.borrow().is_empty());
+        assert_eq!(*desk.engine.added.borrow(), [words]);
     }
 
     /// An address that was heard wrong, for example.

@@ -8,6 +8,31 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **A Codex that is too old says so.** openctrl now asks you to update it. Before, the card only said "failed to load configuration".
 - **"Open" finds an app without the year or the version in its name.** Before, a number in the middle of the name had to be said, too. If
   two years of the same app are there, openctrl asks which one.
+- **No more questions about coding agents.** If "Ask before paying, deleting and sending" is off, as it is at first, openctrl does not
+  ask about an agent that uses it over MCP either: not whether it may begin, not before it sends, pays or deletes, and not after an
+  hour's pause. Before, agents were asked about in any case. **Know what it means:** openctrl cannot know what you asked your agent
+  for, so what the agent sends is done. Banks, password managers, terminals and everything else that openctrl never touches stay
+  closed. The same button is not pressed twice while nothing has changed on the screen, and the same payment is not made again for a
+  day. Without questions, openctrl saves no picture of the whole screen for an agent, because it shows what is closed to it.
+  Whoever wants to be asked switches the questions on. [More](guide/mcp.md#does-openctrl-ask-you)
+- **A clock on the page is no reason to do something twice.** Beside "Your tickets are held for 09:58", openctrl took the same button
+  for another one each second. Now it counts as the same, for you and for agents.
+- **A coding agent that gave up hears what ran,** also if it left while openctrl was reading the screen for the answer.
+- **The guide tells the two kinds of questions apart:** those of openctrl, and those with which your agent asks whether it may use a
+  tool. openctrl cannot switch off the second kind. [How to do that](guide/mcp.md#questions-that-come-from-your-agent)
+- **Let an agent go on by voice.** After you stopped an agent, openctrl asks whether it may go on, also without questions. You can now
+  say "yes" or "let it go on" instead of clicking. While your computer plays sound, it takes the number on the card. The bar listens
+  for your answer by itself, as long as the question is there. And if you said no and change your mind, just tell your agent to try
+  again.
+- **"Stop" reaches every coding agent.** With two of them, a stop or a no to one of them hid the other, so "stop" found nothing. And a
+  stop during the work of one no longer stops a second one of the same name.
+- **Switching off the MCP server ends what an agent is doing.** Before, a call that ran was still finished.
+- **An agent that calls while openctrl starts** hears that it is too early. Before, that counted as a stop.
+- **A stopped agent stays stopped** if you want no questions, also if it is started again.
+- **A coding agent can ask you again after a question that you missed.** Before, the one after it was not shown, and the next one
+  ended with "openctrl could not go on."
+- **Stop stays a stop for a coding agent.** One that gave up right after your Stop, or that you stopped in the last moment of a call,
+  could simply begin again. Now openctrl asks you first whether it may go on.
 - Next: the full [benchmark](benchmarks/README.md), and repairs of what it shows.
 
 ## 0.3.0 (2027-01-01)

@@ -19,7 +19,7 @@ openctrl cannot recognize everything that is private. Names, mail addresses, pho
 | A task for the AI | Your words, the window in front as text, sometimes a picture of it | The AI that you chose |
 | The same with a model on your own computer | Nothing | Nobody |
 | "What does he say in this video?" | The words, as text. With Sarvam also the sound of the app | Your AI. Sarvam |
-| Your coding agent works through openctrl | The window in front as text, without pictures | That agent, and so its company |
+| Your coding agent works through openctrl | The window in front as text. Also [pictures of an app](#coding-agents-through-mcp) that it lets openctrl save and then opens itself | That agent, and so its company |
 | The look for updates, once a day | A request for a file, without anything about you | GitHub |
 | You load a speech model | A request for a file | GitHub |
 | You connect a service in the settings | Your key, and the question which models there are | That service |
@@ -207,6 +207,10 @@ The settings say it shorter: "Keys, tokens, ID and card numbers are masked first
 
 - **When it listens:** "only while you hold the key or the bar shows that it listens". That is so until you switch on "Listen for
   its name".
+- **After you stopped a coding agent,** the bar comes by itself and asks whether it may go on. If you want no questions, it listens for
+  your answer, and only as long as the question is there. Without an answer it leaves after 45 seconds, and comes again at the next
+  call of the agent. No other question of an agent turns on the microphone. If you don't want that, switch off "Listen while the bar
+  is open".
 - **If it waits for its name,** the microphone stays on while the bar is closed. Only your own computer looks for the name, also
   with Sarvam. What is said without the name is forgotten when the sentence is over, and no log says that somebody spoke. The
   sentence with the name goes the usual way, and so does what is said while the bar then listens. That ends after 10 seconds
@@ -251,12 +255,17 @@ If you ask what is said in a video or a clip, openctrl records the sound of the 
 The MCP server is off at first. If you switch it on, a coding agent such as Claude Code or Codex can work your apps through
 openctrl. Then
 
-- the agent sees the window in front as text, masked as above, and never a picture
+- the agent sees the window in front as text, masked as above. openctrl gives it no picture
+- but it can let openctrl save a picture of one app as a file, and it can open that file with its own tools. **Nothing is covered in
+  such a picture.** If you [want questions](mcp.md#does-openctrl-ask-you), openctrl asks you before each one. If not, it asks nobody.
+  A picture of the whole screen it then saves for no agent, and one of an app that is closed to agents it never saves
 - what it sees goes on to the company of that agent
-- openctrl has no influence on what the agent does with its own tools: "can’t limit what the agent does with its own tools"
+- openctrl has no influence on what the agent does with its own tools
 - it goes through a file (macOS) or a named pipe (Windows) on your computer, never through the network. Only your own user can open
   it
-- openctrl asks you before an agent begins
+- openctrl asks you before an agent begins only if you [want questions](mcp.md#does-openctrl-ask-you). If not, every program that
+  runs under your account can look at the window in front at any time while the switch is on, also one that you did not connect. The
+  bar shows it
 
 More about it: [MCP](mcp.md).
 
@@ -307,7 +316,8 @@ Besides that:
 
 - **Your projects** are in the folder `openctrl-projects` in your home folder.
 - **Screenshots** that you ask for are pictures in the folder where your system puts them, such as
-  `Screenshot 2026-12-31 at 10.45.33.png`. No AI gets them.
+  `Screenshot 2026-12-31 at 10.45.33.png`. openctrl gives them to no AI. A coding agent on your computer can open them like your
+  other files, if its own settings let it.
 - **The API keys** are in the key store of the system.
 
 **Not on the disk at all:** your commands, the answers, what was on the screen, pictures for the AI and your voice. When openctrl

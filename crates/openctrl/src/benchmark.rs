@@ -297,6 +297,11 @@ impl<E: Engine + Send + Sync + 'static> Engine for Watched<E> {
         self.engine.press(action);
     }
 
+    fn choose_aloud(&self, choice: usize) {
+        self.observer.person_pressed(Action::Choose(choice));
+        self.engine.choose_aloud(choice);
+    }
+
     fn wait(&self) -> bool {
         self.engine.wait()
     }

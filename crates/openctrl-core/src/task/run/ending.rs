@@ -9,7 +9,7 @@ impl Run<'_, '_> {
         self.memory.record.spoil();
         if self.worker.person.wants_no_questions() && no_questions::is_yes_or_no(question, choices)
         {
-            self.note(no_questions::NOT_SHOWN.into());
+            self.note(self.hints().not_shown.into());
             return Ok(());
         }
         if !self.memory.unanswered.is_empty() {
@@ -142,7 +142,7 @@ impl Run<'_, '_> {
             self.memory.remember(heard.said);
             self.note(format!(
                 "{} {}",
-                no_questions::NOT_SHOWN,
+                self.hints().not_shown,
                 no_questions::ONLY_ASKED
             ));
             return Ok(());

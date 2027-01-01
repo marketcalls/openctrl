@@ -1,7 +1,6 @@
 //! One step: find what it would reach, let the rules judge that, perhaps ask the person, do it, and see what came of it.
 
 use super::memory::{Filled, Key, Last, Whose, control, controls_of, found_again};
-use super::no_questions;
 use super::page::{self, Hidden};
 use super::read_on::LongText;
 use super::run::Run;
@@ -18,8 +17,8 @@ use crate::moment::{Moment, parts_of_a_day};
 use crate::passage;
 use crate::safety::typing::{is_a_cell, is_correction, is_in_sheet, selects_much};
 use crate::safety::{
-    Boxes, Painted, Question, Told, Unasked, Verdict, is_for_people, is_painted, only_shows,
-    place_of, recipients, words_of,
+    Boxes, Deed, Painted, Question, Told, Verdict, is_for_people, is_painted, only_shows, place_of,
+    recipients, words_of,
 };
 use crate::scene::{State, Step};
 use crate::screen::{
@@ -30,14 +29,14 @@ use crate::touch::has_copied;
 use std::borrow::Cow;
 use std::hash::{DefaultHasher, Hash, Hasher};
 use std::ops::ControlFlow;
-use std::time::{Duration, Instant};
+use std::time::{Duration, Instant, SystemTime};
 
 /// Longer than this, the AI should look again instead.
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
 /// So many waits may run out while nothing else is done, and the last of them ends the task.
 const WAITS: u32 = 10;
 
-enum Fate {
+pub(super) enum Fate {
     /// With the text of what was read.
     Ran(Option<String>),
     /// It did not work or was not allowed. For the person, and for the AI.
@@ -298,7 +297,7 @@ impl Run<'_, '_> {
     )]
     fn attempt(&mut self, action: &Action, key: &Key) -> Result<Fate, Outcome> {
         let mut agreed: Option<(Question, Target)> = None;
-        let mut unasked = None;
+        let mut deed = None;
         let mut was_a_question = false;
         let mut asked_at = Instant::now();
         loop {
@@ -329,7 +328,7 @@ impl Run<'_, '_> {
             let whose = Whose::of(&target);
             let mut unsure = self.memory.unsure.iter();
             if unsure.any(|(it, before)| it == key && !before.is_for_another(&whose)) {
-                return Ok(Fate::Not(Trouble::Unclear, MAY_BE_DONE.into()));
+                return Ok(Fate::Not(Trouble::Unclear, self.hints().may_be_done.into()));
             }
             let doing = words::doing(action, &target);
             let is_shown = self.types_a_sum || doing == self.memory.progress.now();
@@ -360,30 +359,10 @@ impl Run<'_, '_> {
                     if agreed.is_none()
                         && let Some(answer) = self.unasked(&question) =>
                 {
-                    if let Unasked::LeftOut(why) = answer {
-                        self.memory.left_out = Some(why.clone());
-                        let known = self.for_the_ai(&why, &target);
-                        let instead = question.instead(&self.memory.told).map(Cow::from);
-                        let what_now = instead.unwrap_or(no_questions::STAYS_UNDONE.into());
-                        return Ok(Fate::LeftOut(Trouble::Failed(why), known, what_now));
+                    if let Some(fate) = self.stays_undone(answer, &question, &target) {
+                        return Ok(fate);
                     }
-                    let what = question.deed();
-                    if question.counts() && self.memory.paid.contains(&what) {
-                        self.memory.left_out = Some(no_questions::MAY_BE_PAID.into());
-                        let why = Trouble::Failed(no_questions::MAY_BE_PAID.into());
-                        let known = no_questions::PAID_ALREADY.into();
-                        return Ok(Fate::LeftOut(
-                            why,
-                            known,
-                            no_questions::NOT_PAID_TWICE.into(),
-                        ));
-                    }
-                    if question.counts() && self.memory.unasked.contains(&what) {
-                        let why = Trouble::Failed(no_questions::TWICE.into());
-                        let known = no_questions::DONE_ALREADY.into();
-                        return Ok(Fate::LeftOut(why, known, no_questions::NOT_TWICE.into()));
-                    }
-                    unasked = question.counts().then_some(what);
+                    deed = counted(&question);
                     was_a_question = true;
                     question.person_said_yes()
                 }
@@ -424,6 +403,7 @@ impl Run<'_, '_> {
                     if !same_question(yes, &question, &target, passed) {
                         return Ok(not(Trouble::Failed(CHANGED.into())));
                     }
+                    deed = counted(&question);
                     question.person_said_yes()
                 }
             };
@@ -438,37 +418,7 @@ impl Run<'_, '_> {
             if risky.is_some() && can_commit(action) {
                 self.memory.risky.push(doing.clone());
             }
-            // Whoever is asked about the same site again and again stops reading.
-            if let Some((_, target)) = &agreed
-                && let Some(site) = site(action, target)
-                && !self.memory.told.fills_in_secret
-            {
-                let told = &mut self.memory.told;
-                let types = matches!(
-                    action,
-                    Action::Type(..) | Action::SetValue(..) | Action::Replace { .. }
-                );
-                if types && !told.agreed_to_type.contains(&site) {
-                    told.agreed_to_type.push(site.clone());
-                }
-                if !told.agreed_sites.contains(&site) {
-                    told.agreed_sites.push(site);
-                }
-            }
-            let key = agreed.as_ref();
-            let key = key.and_then(|(_, target)| key_there(action, target));
-            self.memory.told.agreed_keys.extend(key);
-            if let Action::OpenUrl(address) = action {
-                self.memory.told.opens(address, agreed.is_some());
-            }
-            // For the question of the app itself that may follow.
-            if !matches!(action, Action::WaitFor(..)) {
-                let deletes = agreed.as_ref().and_then(|(question, target)| {
-                    let place = place_of(&target.app, target.window.as_ref())?;
-                    Some((place, question.deletes.clone()?))
-                });
-                self.memory.told.agreed_to_delete = deletes;
-            }
+            self.remember_the_yes(action, agreed.as_ref());
             // That yes counts from now on, so a saved task needs none of its own.
             let asked = agreed.is_some() || was_a_question;
             let harmless = !commits_late(action) || only_shows(action, approved.target());
@@ -529,7 +479,9 @@ impl Run<'_, '_> {
             {
                 self.memory.told.has_typed(text);
             }
-            self.memory.unasked.extend(unasked.filter(|_| may_have_run));
+            if let Some((deed, at)) = deed.filter(|_| may_have_run) {
+                self.memory.deeds.add(deed, at);
+            }
             match selects {
                 Some(true) if may_have_run => self.memory.told.selected_in = selected_in,
                 Some(false) if result.is_ok() => self.memory.told.selected_in = None,
@@ -544,6 +496,41 @@ impl Run<'_, '_> {
                 Err(Trouble::Slow) => failed(Trouble::Slow),
                 Err(trouble) => failed(trouble).map(in_part),
             };
+        }
+    }
+
+    /// What the person agreed to with this step, so that they are not asked about the same once more. `agreed` is nothing if
+    /// nobody was asked.
+    fn remember_the_yes(&mut self, action: &Action, agreed: Option<&(Question, Target)>) {
+        // Whoever is asked about the same site again and again stops reading.
+        if let Some((_, target)) = agreed
+            && let Some(site) = site(action, target)
+            && !self.memory.told.fills_in_secret
+        {
+            let told = &mut self.memory.told;
+            let types = matches!(
+                action,
+                Action::Type(..) | Action::SetValue(..) | Action::Replace { .. }
+            );
+            if types && !told.agreed_to_type.contains(&site) {
+                told.agreed_to_type.push(site.clone());
+            }
+            if !told.agreed_sites.contains(&site) {
+                told.agreed_sites.push(site);
+            }
+        }
+        let key = agreed.and_then(|(_, target)| key_there(action, target));
+        self.memory.told.agreed_keys.extend(key);
+        if let Action::OpenUrl(address) = action {
+            self.memory.told.opens(address, agreed.is_some());
+        }
+        // For the question of the app itself that may follow.
+        if !matches!(action, Action::WaitFor(..)) {
+            let deletes = agreed.and_then(|(question, target)| {
+                let place = place_of(&target.app, target.window.as_ref())?;
+                Some((place, question.deletes.clone()?))
+            });
+            self.memory.told.agreed_to_delete = deletes;
         }
     }
 
@@ -656,14 +643,6 @@ impl Run<'_, '_> {
         }
     }
 
-    /// Nothing if the person has to be asked.
-    fn unasked(&self, question: &Question) -> Option<Unasked> {
-        let wants_none = self.worker.person.wants_no_questions();
-        wants_none
-            .then(|| question.unasked(&self.memory.told))
-            .flatten()
-    }
-
     /// `find` sees only the control. What a saved task needs around it can have changed while openctrl waited for the person.
     fn is_still_expected(&mut self) -> Result<bool, Outcome> {
         if self.expected.is_none() || !self.waited {
@@ -698,7 +677,7 @@ impl Run<'_, '_> {
     }
 
     /// The reason may name what the AI must not know about.
-    fn for_the_ai(&self, why: &str, target: &Target) -> String {
+    pub(super) fn for_the_ai(&self, why: &str, target: &Target) -> String {
         let private = self.private(&target.app, target.window.as_ref()).is_some();
         if private { OUT_OF_REACH } else { why }.to_owned()
     }
@@ -1169,7 +1148,7 @@ impl Run<'_, '_> {
             self.memory.last = Last::Unseen;
             let what_now = if in_part || self.reply.risky {
                 self.memory.unsure.push(step);
-                NOT_AGAIN
+                self.hints().not_again
             } else {
                 AGAIN_IF_IT_FAILED
             };
@@ -1204,9 +1183,10 @@ impl Run<'_, '_> {
             }
             None => {
                 self.memory.unsure.push(step);
+                let not_again = self.hints().not_again;
                 self.tell_step(
                     known,
-                    &format!("{unclear} The person did not answer. {NOT_AGAIN}"),
+                    &format!("{unclear} The person did not answer. {not_again}"),
                 );
             }
         }
@@ -1292,9 +1272,6 @@ const ALL_OF_IT: &str = "Yes, all of it";
 const A_PART: &str = "No, only a part";
 const UNCLEAR_PART: &str = "it ended after the first part, because nobody can see whether it arrives. Look at what is there, and \
     if you cannot see it either, do not write the beginning again.";
-const NOT_AGAIN: &str = "It will not be done again in this task.";
-const MAY_BE_DONE: &str = "It may have been done already, and openctrl cannot tell the two apart, so it is left out. Do the \
-    rest, and name at the end what is missing.";
 const AGAIN_IF_IT_FAILED: &str =
     "Look at the screen, and do it again only if it shows that it did not work.";
 const OUT_OF_REACH: &str = "This app or site is out of reach for openctrl.";
@@ -1603,6 +1580,11 @@ fn filled(action: &Action, fill: impl Fn(&str) -> Option<String>) -> Option<Acti
         }
         other => other.clone(),
     })
+}
+
+/// What must not happen twice by accident, and when it was read.
+fn counted(question: &Question) -> Option<(Deed, SystemTime)> {
+    (question.counts()).then(|| (question.deed(), SystemTime::now()))
 }
 
 /// Whether the person said yes to exactly this. `passed` is the time since it was found for the question.

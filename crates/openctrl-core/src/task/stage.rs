@@ -147,6 +147,11 @@ impl Stage {
     }
 
     pub fn hands<T>(&mut self, run: impl FnOnce(&mut Hands) -> T) -> T {
+        {
+            let mut world = self.world.borrow_mut();
+            world.no_questions = self.person.wants_no_questions;
+            world.is_for_an_agent = true;
+        }
         let signal = self.world.borrow().signal.clone();
         let front = self.world.borrow().panes.last().map(|pane| pane.window.id);
         self.world.borrow_mut().meant = front;

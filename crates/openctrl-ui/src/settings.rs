@@ -416,9 +416,32 @@ impl SettingsWindow {
     }
 }
 
+/// What the switch for the questions means. It counts for coding agents as well.
+fn about_questions(asks: bool) -> &'static str {
+    match asks {
+        true => {
+            "Only what you already said word for word, and to whom, goes out without a question."
+        }
+        false => {
+            "openctrl does what you say at once, also if it heard you wrong. What you did not ask for is left out. You are not asked \
+             about a coding agent that uses openctrl over MCP either."
+        }
+    }
+}
+
 /// About chat apps and sites.
-const WHAT_ALLOWING_MEANS: &str = "What you ask for works in all of them. A coding agent that uses openctrl over MCP can read and use \
-    only what you allow here, and it still asks before it sends.";
+fn what_allowing_means(asks: bool) -> &'static str {
+    match asks {
+        true => {
+            "What you ask for works in all of them. A coding agent that uses openctrl over MCP can read and use only what you allow \
+             here, and openctrl still asks you before it sends."
+        }
+        false => {
+            "What you ask for works in all of them. A coding agent that uses openctrl over MCP can read and use only what you allow \
+             here, and it can send there without a question to you."
+        }
+    }
+}
 
 fn chat_apps(allowed: usize) -> String {
     match allowed {
@@ -558,16 +581,12 @@ impl SettingsWindow {
             ),
         ];
         const NAME: &str = "Ask before paying, deleting and sending";
-        let text = match asks {
-            true => {
-                "Only what you already said word for word, and to whom, goes out without a question."
-            }
-            false => {
-                "openctrl does what you say at once, also if it heard you wrong. What you did not ask for is left out. \
-                 Coding agents still have to ask."
-            }
-        };
-        let first = row(NAME, text, theme, switch(NAME, asks, theme, change));
+        let first = row(
+            NAME,
+            about_questions(asks),
+            theme,
+            switch(NAME, asks, theme, change),
+        );
         div()
             .flex()
             .flex_col()
@@ -702,7 +721,8 @@ impl SettingsWindow {
 
     fn messengers(&self, cx: &mut Context<Self>) -> Div {
         let theme = &self.theme;
-        let on = self.preferences.read(cx).settings().messengers.clone();
+        let settings = self.preferences.read(cx).settings();
+        let (on, asks) = (settings.messengers.clone(), settings.asks);
         let entry = |name: String, id: String| {
             let (label, on) = (name.clone(), on.contains(&id));
             let click = cx.listener(move |this, _, _, cx| {
@@ -739,7 +759,7 @@ impl SettingsWindow {
             .flex()
             .flex_col()
             .gap(px(4.0))
-            .child(small(WHAT_ALLOWING_MEANS, theme))
+            .child(small(what_allowing_means(asks), theme))
             .child(heading("Apps"))
             .children(found)
             .child(rows(apps, theme))
@@ -1911,7 +1931,46 @@ pub mod tests {
             assert!(text.contains("for you like any other app"), "{text}");
             assert!(text.ends_with(allowed), "{text}");
         }
-        assert!(WHAT_ALLOWING_MEANS.contains("What you ask for works in all of them"));
+        for asks in [true, false] {
+            assert!(what_allowing_means(asks).contains("What you ask for works in all of them"));
+        }
+    }
+
+    /// Whoever lets an agent in has to know whether somebody will ask them.
+    #[test]
+    fn every_page_says_what_the_switch_for_the_questions_means_for_agents() {
+        let texts = |asks| {
+            [
+                about_questions(asks),
+                what_allowing_means(asks),
+                ai::about_agents(asks),
+            ]
+        };
+        for text in texts(false) {
+            assert!(text.contains("agent"), "{text}");
+            assert!(
+                !text.contains("openctrl asks") && !text.contains("still ask"),
+                "{text}"
+            );
+        }
+        let [_, chats, agents] = texts(true);
+        assert!(chats.contains("still asks you before it sends"), "{chats}");
+        assert!(
+            agents.contains("asks you before anything is sent"),
+            "{agents}"
+        );
+        // Not everybody reads this page before they let an agent in.
+        let without = ai::about_agents(false);
+        // Nothing tells an agent from another program of theirs, and Esc counts only while something is being done.
+        for says in [
+            "without a question to you",
+            "any other program of yours",
+            "start programs",
+            "say “stop”",
+            "Esc twice while it works",
+        ] {
+            assert!(without.contains(says), "{says}");
+        }
     }
 
     /// Many people use their messages in the browser.

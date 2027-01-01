@@ -120,6 +120,7 @@ While it runs and shortly after:
 | `Nothing is running. Say “press space” to pause a video` | You said "pause", and nothing was at work |
 | `Part of it may have been done already. Say the command itself once more` | You said "try again", and openctrl cannot know how much of the short command was done |
 | `Stopped. {name} does nothing more until you allow it` | You said "stop" within 2 minutes after a coding agent used openctrl |
+| `Stopped. Your coding agents do nothing more until you allow them` | The same, if there are several |
 | `{name} did that. Ask it to take it back, or say “undo” for the window in front` | You said "undo that", and a coding agent had done it |
 | `You are welcome` | You said thanks |
 
@@ -414,8 +415,9 @@ another way by itself.
 
 ## Questions
 
-openctrl asks before it does something that cannot be taken back, or that it cannot judge. The rules are in
-[Safety rules](../developers/safety-rules.md). How a question is built:
+Nearly all of these come only if "Ask before paying, deleting and sending" is switched on. openctrl then asks before it does
+something that cannot be taken back, or that it cannot judge. The rules are in [Safety rules](../developers/safety-rules.md). How
+a question is built:
 
 - **The title** names the step. If the button in the app says what it does, its name is the title, such as `Delete 3 files?`.
 - **Below it** stands what is concerned: the text, the address or the files. The last line is the place: `On {site}`,
@@ -472,6 +474,7 @@ Lines that can stand in any of them:
 | `Part of it has no name that openctrl can read.` | Something else is concerned, too |
 | `openctrl has done this step before in this task.` | A yes does it twice, unless two people are to get the same |
 | `A program pressed this, or nobody could tell. Only the mouse, the touchpad or the keyboard of this computer can say yes to what a coding agent wants.` | Press the button yourself, with a real device |
+| `A program pressed this, or nobody could tell. Please say “yes”, or use the mouse, the touchpad or the keyboard of this computer.` | The same on the card `Let “{name}” go on?`, if you want no questions. Your voice is enough there |
 
 Questions about what came of a step:
 
@@ -482,10 +485,10 @@ Questions about what came of a step:
 
 Questions about a coding agent:
 
-| Title | Text | Buttons |
-|---|---|---|
-| `Let “{name}” use openctrl?` | `It runs in {app}. It can look at your windows, press and type. I ask you before anything is sent, paid or deleted.` | `Allow`, `Don’t allow` |
-| `Let “{name}” go on?` | `You stopped it before.` | `Go on`, `Don’t go on` |
+| Title | Text | Buttons | When |
+|---|---|---|---|
+| `Let “{name}” use openctrl?` | `It runs in {app}. It can look at your windows, press and type. I ask you before anything is sent, paid or deleted.` | `Allow`, `Don’t allow` | Only if you switched the questions on: before its first step, and after an hour without a call |
+| `Let “{name}” go on?` | `You stopped it before.` | `Go on`, `Don’t go on` | After your stop, also without questions. Then you can answer it aloud, see [After a stop](../guide/mcp.md#after-a-stop) |
 
 Afterwards the bar says `Not allowed`, `Not allowed yet` (nobody answered), `{name} looked at your screen`,
 `{name} has changed nothing`, `{name} did 1 step` or `{name} did {many} steps`.
@@ -752,9 +755,11 @@ What an agent gets as the answer of a call through MCP. The tools themselves are
 | Text | When | What the agent should do |
 |---|---|---|
 | `openctrl is not open, or coding agents may not use it. Ask the person to open openctrl and to turn on “MCP server for coding agents” in its settings, under “MCP”.` | The helper reached nobody | Tell the person |
-| `The person has not allowed coding agents to use openctrl. They can switch on “MCP server for coding agents” in the settings of openctrl, under “MCP”.` | The switch is off | Tell the person |
+| `The person has not allowed coding agents to use openctrl. They can switch on “MCP server for coding agents” in the settings of openctrl, under “MCP”.` | The switch is off. In the middle of a call, some steps may have run before it. The first answer after it is on again says which | Tell the person |
 | `The person did not say whether you may use openctrl. Ask them to look at the openctrl bar.` | No answer within 45 seconds | Tell the person, then try once more |
-| `The person does not want you to use openctrl. Do not try again unless they ask you to. If they changed their mind, they turn “MCP server for coding agents” off and on in the settings of openctrl.` | They chose `Don’t allow` | Stop |
+| `The person does not want you to use openctrl. Do not try again unless they ask you to. If they changed their mind, they turn “MCP server for coding agents” off and on in the settings of openctrl.` | They chose `Don’t allow` or `Don’t go on`, with the questions on | Stop |
+| `The person does not want you to go on. Do not try again unless they ask you to. At your next call, openctrl asks them once more.` | They said no at `Let “{name}” go on?`, with the questions off | Stop. Call again only if the person says so |
+| `openctrl is still starting. Try again a little later.` | The bar is not there yet | Wait |
 | `openctrl is doing something else for the person right now. Try again a little later.` | A task runs, the bar is in use, or the person dictates | Wait |
 | `openctrl was updated and no longer understands this helper. Restart your coding agent.` | An old helper still runs | Restart the agent |
 | `openctrl cannot tell which program is calling, so it does nothing.` | The system did not name the caller | Restart the agent |
@@ -781,11 +786,17 @@ The cards of [Before a task begins](#before-a-task-begins) come here, too, as `{
 
 ### Answers of ask_user
 
-`The person said: {words}` or `The person did not answer.`
+`My answer to your question: {words}` or `The person did not answer.`
+
+If the person wants no questions, one that only yes or no would answer is not shown. The agent gets: `Nobody was asked. The person
+wants no questions that yes or no would answer, so openctrl does not show this one, and that is neither a yes nor a no. Decide it
+yourself by what they asked you for. What they asked for they also allowed. What they did not ask for, leave out, and tell them
+so.`
 
 ### Results of single steps
 
-Coding agents and your AI get the same. Each step stands in one line, `Step {n}: {step}: {result}` or with the step alone in front.
+Coding agents and your AI get nearly the same. What differs is in [Steps that came twice](#steps-that-came-twice). Each step
+stands in one line, `Step {n}: {step}: {result}` or with the step alone in front.
 
 | Result | Meaning |
 |---|---|
@@ -821,14 +832,33 @@ Coding agents and your AI get the same. Each step stands in one line, `Step {n}:
 | `not sent yet. To does not show the name that you wrote. Look who gets it, and send it only if that is who is meant.` | The name is not to be seen |
 | `the person took the mouse or locked the computer while it ran, so it may have run in part. Look at what is there now.` | |
 | `nobody can tell whether it worked.` | Followed by one of the next two |
-| `It will not be done again in this task.` | A step that sends, pays or deletes |
+| `It will not be done again in this task.` | A step that sends, pays or deletes. A coding agent reads: `openctrl does not do it a second time. Look at what is there now, and if that does not show whether it worked, tell the person.` |
 | `nobody can tell whether it worked. The person did not answer. It will not be done again in this task.` | openctrl asked the person, and nobody answered |
 | `nobody can tell whether it worked. The person says: {answer}` | openctrl asked the person. The answers are `Yes, it worked`, `No, it did not`, `Yes, all of it` and `No, only a part` |
 | `Part of it may have run, so look at what is there now.` | Behind the reason why a longer step ended |
 | `Look at the screen, and do it again only if it shows that it did not work.` | A harmless step |
 | `it ended after the first part, because nobody can see whether it arrives. Look at what is there, and if you cannot see it either, do not write the beginning again.` | A long text into an app that shows nothing of it |
-| `It may have been done already, and openctrl cannot tell the two apart, so it is left out. Do the rest, and name at the end what is missing.` | |
+| `It may have been done already, and openctrl cannot tell the two apart, so it is left out. Do the rest, and name at the end what is missing.` | For a coding agent it ends with `Go on with the rest, and tell the person what may be missing.` |
 | `Nothing after that step was carried out.` | The first step that fails ends the list |
+
+#### Steps that came twice
+
+If the person wants no questions, a step that sends, pays, shares or deletes is not done a second time by accident. Your AI reads
+other words, see [Questions are turned off](#questions-are-turned-off), because it can end its task and the person can order the
+step once more. A coding agent is not the person, so it reads:
+
+| Text | When |
+|---|---|
+| `openctrl has done exactly this already, and has seen nothing change since.`, then ``Do not send this step again. Look with `see` at what came of it, and go on with what is still missing. If it has to be done twice, tell the person. They can say so to openctrl themselves.`` | The same step a second time, also by another agent |
+| `openctrl has done exactly this before, and it may have been paid already.`, then `Do not try it again, also not in another way. Tell the person to look at their payments. If it is to be paid twice, they can say so to openctrl themselves.` | The same payment, for a day, also by another agent |
+
+#### A picture of the whole screen
+
+| Text | When |
+|---|---|
+| `openctrl does not save a picture of the whole screen for a coding agent while the questions are off, because it could show what is closed to the agent.`, then ``Do not take one in another way. If a picture of one app is enough, `screenshot_app` saves it. If it has to be the whole screen, tell the person. They can say “take a screenshot” to openctrl themselves.`` | `adjust` with the whole screen, and the person wants no questions |
+
+#### Why it was not done
 
 Why a step was `not done`, besides the reasons in [Why a step did not work](#why-a-step-did-not-work) and
 [What openctrl never does](#what-openctrl-never-does):

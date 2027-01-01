@@ -3,7 +3,7 @@
 
 use super::{Body, LOOK_AGAIN};
 use openctrl_core::action::Dial;
-use openctrl_core::answer::{ByVoice, Said, answer};
+use openctrl_core::answer::{ByVoice, Said, answer_about_going_on};
 use openctrl_core::indian;
 use openctrl_core::local::Local;
 use openctrl_core::short::Short;
@@ -147,15 +147,18 @@ fn stops_what_plays(text: &str) -> bool {
 }
 
 /// A question shows one from 22 to 98. In a film somebody may say "yes, two", and after two wrong numbers only a hand counts.
+/// Whether it fits the question decides the bar. "Go on 47" is a yes to only one of them.
 fn has_yes_and_number(wish: &Wish) -> bool {
-    let choices = [Choice {
-        label: String::new(),
-        weight: Weight::Main,
-    }];
     let is_it = |words: &str| {
-        let with = |number| answer(words, &choices, ByVoice::WithNumber, number);
-        answer(words, &choices, ByVoice::Never, 0) == Said::HandMissing
-            && (20..100).any(|number| with(number) == Said::Choice(0))
+        ["", "Go on"].into_iter().any(|label| {
+            let choices = [Choice {
+                label: label.into(),
+                weight: Weight::Main,
+            }];
+            let with = |yes, number| answer_about_going_on(words, &choices, yes, number);
+            with(ByVoice::Never, 0) == Said::HandMissing
+                && (20..100).any(|number| with(ByVoice::WithNumber, number) == Said::Choice(0))
+        })
     };
     is_it(&wish.words) || wish.english.as_deref().is_some_and(is_it)
 }
@@ -311,12 +314,25 @@ mod tests {
             let wish = Wish::spoken(words, None);
             assert!(read(&wish) == Some(Aside::Yes(wish)), "{words}");
         }
+        // "Let “…” go on?" The question decides then whether that is an answer to it.
+        for words in [
+            "Go on 47.",
+            "let it go on, 47",
+            "continue 47",
+            "जारी रखो 47",
+        ] {
+            let wish = Wish::spoken(words, None);
+            assert!(read(&wish) == Some(Aside::Yes(wish)), "{words}");
+        }
         for words in [
             "47",
             "Yes, two.",
             "yes 1947",
             "Yes, 47 people came",
             "No 47",
+            "go on",
+            "go on, two",
+            "continue the song 47",
             "send 47",
         ] {
             assert!(said(words).is_none(), "{words}");

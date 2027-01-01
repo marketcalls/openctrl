@@ -222,6 +222,8 @@ pub struct World {
     agreed_keys: Vec<(String, Keys)>,
     /// The person's words are the yes to all that they ordered.
     pub no_questions: bool,
+    /// A coding agent works here, so nobody knows the words of the person.
+    pub is_for_an_agent: bool,
     /// What the last yes was for, if it was to delete one thing.
     deletes: Option<(String, String)>,
     happenings: Vec<(Moment, u32, Happening)>,
@@ -280,6 +282,7 @@ impl World {
             judged_around: Vec::new(),
             agreed_keys: Vec::new(),
             no_questions: false,
+            is_for_an_agent: false,
             deletes: None,
             happenings: Vec::new(),
         }
@@ -371,11 +374,11 @@ impl World {
         self.risky += 1;
         if self.no_questions {
             let said = Told {
-                words: Some(self.words.clone()),
+                words: (!self.is_for_an_agent).then(|| self.words.clone()),
                 ..Told::default()
             };
             match question.unasked(&said) {
-                Some(Unasked::Goes) => return,
+                Unasked::Goes => return,
                 _ => return self.wrong("A risky step that nobody ordered"),
             }
         }
