@@ -5,17 +5,17 @@ reports nothing.
 
 | | Downloads |
 |---|---:|
-| All | 153 |
-| Last 30 days | 153 |
-| macOS | 45 |
-| Windows | 108 |
+| All | 223 |
+| Last 30 days | 223 |
+| macOS | 52 |
+| Windows | 171 |
 
-Installed apps looked for a new version 80 times. That is no download, so no number above has it.
+Installed apps looked for a new version 185 times. That is no download, so no number above has it.
 
 | Version | macOS | macOS update | Windows | Windows update | All |
 |---|---:|---:|---:|---:|---:|
-| v0.3.0 | 8 | 2 | 10 | 3 | 23 |
-| v0.2.0 | 24 | 3 | 73 | 4 | 104 |
-| v0.1.0 | 7 | 1 | 17 | 1 | 26 |
+| v0.3.0 | 13 | 3 | 66 | 8 | 90 |
+| v0.2.0 | 25 | 3 | 73 | 4 | 105 |
+| v0.1.0 | 7 | 1 | 19 | 1 | 28 |
 
 Every day by itself: [downloads.csv](downloads.csv)
