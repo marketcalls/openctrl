@@ -5,6 +5,7 @@
 //! computer, and the pictures follow. If sound comes too late, the picture waits for it.
 
 use super::Cuts;
+use super::mix::Mixer;
 use openctrl_core::film::{frames, time};
 use std::collections::VecDeque;
 use std::ops::Range;
@@ -14,29 +15,24 @@ use std::time::Duration;
 pub(super) const BLOCK: u64 = 480;
 /// So much sound is ready. Enough for a file that has to be opened again behind a cut, and little enough to follow a jump at once.
 const AHEAD: u64 = frames(Duration::from_millis(300));
-/// A track gets louder and quieter over this time, because a jump is heard as a click.
-const TURNING: f32 = 480.0;
 
 pub struct Player {
     length: Duration,
     cuts: Cuts,
-    tracks: Vec<Loudness>,
+    mixer: Mixer,
     plays: bool,
     /// Counts jumps. Sound that was made ready for an older one is worth nothing.
     jump: u64,
     /// Where the last jump led to.
     start: u64,
     line: VecDeque<Block>,
-    /// Of the first block that waits.
+    /// The first block that waits, with all tracks together. Nothing before the loudspeaker asks for it.
+    mixed: Vec<f32>,
+    /// So much of it the loudspeaker has already.
     taken: usize,
     /// What the loudspeaker gets next.
     place: u64,
     heard: Heard,
-}
-
-struct Loudness {
-    wanted: f32,
-    now: f32,
 }
 
 /// The last sound that the loudspeaker got, and when its first sample is heard.
@@ -63,18 +59,15 @@ pub(super) struct Wanted {
 impl Player {
     /// For a video of this length with so many tracks of sound. It stands at the beginning.
     pub fn new(length: Duration, tracks: usize) -> Player {
-        let loud = || Loudness {
-            wanted: 1.0,
-            now: 1.0,
-        };
         Player {
             length,
             cuts: Cuts::new(length, &[]),
-            tracks: std::iter::repeat_with(loud).take(tracks).collect(),
+            mixer: Mixer::new(tracks),
             plays: false,
             jump: 0,
             start: 0,
             line: VecDeque::new(),
+            mixed: Vec::new(),
             taken: 0,
             place: 0,
             heard: Heard {
@@ -111,6 +104,8 @@ impl Player {
         let place = place.min(self.cuts.frames());
         self.jump += 1;
         self.line.clear();
+        self.mixed.clear();
+        self.mixer.jump();
         self.taken = 0;
         (self.start, self.place) = (place, place);
         self.heard = Heard {
@@ -133,15 +128,11 @@ impl Player {
 
     /// From 0, which is off, over 1, which is as it was recorded, to 4.
     pub fn set_loudness(&mut self, track: usize, loudness: f32) {
-        if let Some(track) = self.tracks.get_mut(track)
-            && loudness.is_finite()
-        {
-            track.wanted = loudness.clamp(0.0, 4.0);
-        }
+        self.mixer.set_loudness(track, loudness);
     }
 
     pub fn loudness(&self, track: usize) -> f32 {
-        self.tracks.get(track).map_or(0.0, |it| it.wanted)
+        self.mixer.loudness(track)
     }
 
     /// How long it is without the parts that are cut out.
@@ -201,13 +192,14 @@ impl Player {
             let Some(block) = self.line.front() else {
                 break;
             };
+            if self.taken == 0 {
+                self.mixed = self.mixer.mix(block, self.line.get(1));
+            }
             let length = (block.length as usize - self.taken).min(out.len());
             let (now, rest) = std::mem::take(&mut out).split_at_mut(length);
             out = rest;
-            for (track, samples) in self.tracks.iter_mut().zip(&block.tracks) {
-                let samples = samples.as_chunks::<2>().0;
-                track.add(samples.get(self.taken..).unwrap_or_default(), now);
-            }
+            let ready = self.mixed.as_chunks().0;
+            now.copy_from_slice(&ready[self.taken..self.taken + length]);
             self.taken += length;
             self.place += length as u64;
             if self.taken as u64 >= block.length {
@@ -228,20 +220,6 @@ impl Player {
     }
 }
 
-impl Loudness {
-    fn add(&mut self, samples: &[[f32; 2]], out: &mut [[f32; 2]]) {
-        for (sample, out) in samples.iter().zip(out) {
-            if self.now != self.wanted {
-                let step = (self.wanted - self.now).clamp(-1.0 / TURNING, 1.0 / TURNING);
-                self.now += step;
-            }
-            for (out, sample) in out.iter_mut().zip(sample) {
-                *out = (*out + sample * self.now).clamp(-1.0, 1.0);
-            }
-        }
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -250,12 +228,12 @@ mod tests {
     const SECOND: fn(u64) -> Duration = Duration::from_secs;
 
     /// Makes everything ready that is wanted. The left channel of the sound says which sample it is.
-    fn feed(player: &mut Player) {
+    fn feed(player: &mut Player, tracks: usize) {
         while let Some(wanted) = player.wants() {
             let samples = (wanted.from..wanted.from + BLOCK).flat_map(|it| [it as f32 / 1e6, 0.0]);
             let block = Block {
                 length: BLOCK,
-                tracks: vec![samples.collect(); player.tracks.len()],
+                tracks: vec![samples.collect(); tracks],
             };
             player.take(wanted, block);
         }
@@ -264,7 +242,7 @@ mod tests {
     fn playing(seconds: u64, tracks: usize) -> Player {
         let mut player = Player::new(SECOND(seconds), tracks);
         player.play();
-        feed(&mut player);
+        feed(&mut player, tracks);
         player
     }
 
@@ -295,7 +273,7 @@ mod tests {
         player.fill(&mut out, MILLI(100));
         assert!(out.iter().all(|it| *it == 0.0));
         assert_eq!(player.time(SECOND(5)), Duration::ZERO);
-        feed(&mut player);
+        feed(&mut player, 1);
         player.fill(&mut out, SECOND(5));
         assert_eq!(player.time(SECOND(5) + MILLI(4)), MILLI(4));
     }
@@ -333,7 +311,7 @@ mod tests {
         );
         player.fill(&mut out, MILLI(60));
         assert!(out.iter().all(|it| *it == 0.0), "the old sound is heard");
-        feed(&mut player);
+        feed(&mut player, 1);
         player.fill(&mut out, MILLI(70));
         assert_eq!(out[0], 336_000.0 / 1e6);
         // Before the first new sample is heard, the time does not go back behind the jump.
@@ -348,7 +326,7 @@ mod tests {
         let mut out = [0.0; 960];
         for index in 0..200 {
             player.fill(&mut out, MILLI(index * 10));
-            feed(&mut player);
+            feed(&mut player, 1);
         }
         assert!(!player.plays());
         assert_eq!(player.time(SECOND(9)), SECOND(1));

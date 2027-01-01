@@ -18,7 +18,8 @@ pub(super) trait Film {
     fn channels(&self) -> Vec<u16>;
 }
 
-/// The sound gets quiet before a cut and loud after it within this time. Otherwise one hears a click at every cut.
+/// The sound gets quiet before a cut and loud after it within this time. Otherwise one hears a click at every cut, and where a video
+/// begins or ends in the middle of a word.
 const FADE: u64 = frames(Duration::from_millis(4));
 
 /// The sound of all tracks from one place on.
@@ -68,12 +69,11 @@ impl<F: Film> Feed<F> {
         for voice in &mut self.voices {
             tracks.push(voice.read(self.place, length)?);
         }
-        let last = self.cuts.parts().len() - 1;
-        if self.part > 0 && self.place < part.start + FADE {
+        if part.start > 0 && self.place < part.start + FADE {
             let since = self.place - part.start;
             fade(&mut tracks, |index| since + index);
         }
-        if self.part < last && self.place + length + FADE > part.end {
+        if self.place + length + FADE > part.end {
             let left = part.end - self.place;
             fade(&mut tracks, |index| left - index - 1);
         }
@@ -384,7 +384,8 @@ mod tests {
         let all = all_sound(&film, cuts(film.length, &[]), 0);
         for track in all {
             assert_eq!(track.len(), 12 * RATE as usize);
-            for (place, heard) in track.iter().enumerate().step_by(97) {
+            let end = track.len() - FADE as usize;
+            for (place, heard) in track[..end].iter().enumerate().step_by(97) {
                 let wanted = match is_silent(place as u64 / PACKET * PACKET) {
                     true => 0.0,
                     false => sample(place as u64),
@@ -409,6 +410,10 @@ mod tests {
             assert!((heard - in_file).abs() < 0.002, "{heard} at {seen}");
         }
         assert!(all[0][rate - 1] < 1e-5 && all[0][rate] < 1e-5);
+        // Also where it was trimmed.
+        let trimmed = all_sound(&film, cuts(film.length, &[(0, 1_000), (5_000, 7_000)]), 0);
+        let (first, last) = (trimmed[0][0], trimmed[0][4 * rate - 1]);
+        assert!(first < 1e-5 && last < 1e-5, "{first} {last}");
         // From the middle of the second part on
         let rest = all_sound(&film, cuts(film.length, &[(1_000, 2_500)]), 2 * RATE as u64);
         assert!((second(rest[0][0]) - 3.5).abs() < 0.002);
