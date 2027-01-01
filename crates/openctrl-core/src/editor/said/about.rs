@@ -1,9 +1,9 @@
 //! What a sentence is about that is no order. What has to be thought about goes to an AI, and what has nothing to do with the
 //! picture to the rest of openctrl.
 
-use super::Seen;
 use super::phrase::{Phrase, Sentence};
 use super::reading::{Joint, joint, without_politeness};
+use super::{Seen, sends};
 use crate::indian::pictures;
 use crate::spoken::plain_words;
 
@@ -59,7 +59,7 @@ pub(super) fn is_about_the_picture(sentence: &Sentence) -> bool {
 
 /// Whether a part of it sends, pays or closes something, wherever that is.
 pub fn has_consequences(text: &str) -> bool {
-    begins_somewhere(text, HAS_CONSEQUENCES)
+    begins_somewhere(text, HAS_CONSEQUENCES) || sends(text).is_some()
 }
 
 /// Whether nothing is lost if an AI is wrong about what this sentence is for.

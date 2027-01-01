@@ -131,7 +131,7 @@ fn preset_or_picture(wish: &Wish, meaning: &Meaning, worker: &Worker) -> Option<
     }
     let (take, more) = says(wish, |text| {
         let (take, more) = taking::read_with_more(text)?;
-        is_for_the_editor(more).then(|| (take, more.to_owned()))
+        is_for_the_editor(&take, more).then(|| (take, more.to_owned()))
     })?;
     Some(Wanted::Take(Taking {
         more,
@@ -177,12 +177,14 @@ fn says<T>(wish: &Wish, read: impl Fn(&str) -> Option<T>) -> Option<T> {
     read(wish.in_english()).or_else(|| read(&wish.words))
 }
 
-/// "Close it" after a picture is about the window in it, and "send it to Sam" needs the AI, so the whole sentence does.
-fn is_for_the_editor(more: &str) -> bool {
+/// "Close it" after a picture is about the window in it, and "send it to Sam" needs an AI for the whole computer, so the whole sentence
+/// does. What only has to be thought about, the editor asks its own AI, if the picture comes to it at all.
+fn is_for_the_editor(take: &Take, more: &str) -> bool {
     let closes = |order: &Order| matches!(order, Order::Use(Use::Close));
     match editor::understand(more, &Seen::default()) {
         Said::Orders(orders) => !orders.iter().any(closes),
-        Said::ForTheAi | Said::NotForTheEditor => false,
+        Said::ForTheAi => take.then == Then::Edit && !editor::has_consequences(more),
+        Said::NotForTheEditor => false,
     }
 }
 

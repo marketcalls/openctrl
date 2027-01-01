@@ -105,7 +105,8 @@ fn what_is_for_others_is_told_apart_from_what_is_not_possible() {
 #[test]
 fn what_would_matter_elsewhere() {
     let sends = "send it to Mara|hide the name and mail it to Sam|explain it, then post it|please share it|\
-        make it gray and close the window|close it|order two of them|put an arrow on Save and then submit the form|text Mara";
+        make it gray and close the window|close it|order two of them|put an arrow on Save and then submit the form|text Mara|\
+        इसे Mara को भेजो";
     for text in sends.split('|') {
         assert!(has_consequences(text) && !is_harmless(text), "{text}");
     }

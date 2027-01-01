@@ -130,18 +130,45 @@ fn what_is_said_behind_it_goes_to_the_editor_too() {
     assert_eq!(desk.took(), [Take::of(What::Front)]);
 }
 
+/// The editor asks the AI about it, which then puts marks on the picture. An AI for the whole computer has no picture, and would look
+/// for another app that can draw.
+#[test]
+fn what_has_to_be_thought_about_goes_to_the_editor_as_well() {
+    for more in [
+        "explain it with three steps",
+        "make it look friendlier",
+        "remove the person on the left",
+    ] {
+        let mut desk = Desk::new();
+        let words = format!("Take a picture of this window and {more}");
+        assert_eq!(desk.says(&*words), picture(more));
+        assert_eq!(desk.took(), [Take::of(What::Front)]);
+        assert_eq!(desk.asked_the_ai(), 0);
+    }
+}
+
 /// A task with more in it than a picture stays one.
 #[test]
 fn what_the_editor_cannot_do_is_still_for_the_ai() {
+    let indian = "इस window की picture लो और इसे Mara को भेजो";
     for words in [
-        "Take a picture of this window and send it to Mara",
-        "Take a picture of this window and close it",
+        "Take a picture of this window and send it to Mara".into(),
+        "Take a picture of this window and close it".into(),
+        "Take a picture of this window, explain it with three steps and close the window".into(),
+        "Take a picture of this window, make it look friendlier and mail it to Mara".into(),
+        "Take a picture of this window and copy it, then make it look friendlier".into(),
+        Wish::from(indian),
+        Wish::spoken(
+            indian,
+            Some("Take a picture of this window and send it to Mara."),
+        ),
     ] {
+        let said = words.words.clone();
         let mut desk = Desk::new();
         let scene = desk.says(words);
-        assert!(!matches!(scene, Scene::Studio(_)), "{words}");
-        assert!(desk.took().is_empty(), "{words}");
-        assert!(desk.asked_the_ai() > 0, "{words}");
+        assert!(!matches!(scene, Scene::Studio(_)), "{said}");
+        assert!(desk.took().is_empty(), "{said}");
+        assert!(desk.asked_the_ai() > 0, "{said}");
     }
 }
 
