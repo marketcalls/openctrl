@@ -15,6 +15,7 @@ use openctrl_core::editor::{Color, Point};
 use tiny_skia::{Mask, Pixmap, PremultipliedColorU8};
 
 pub use behind::taken_out;
+pub(crate) use cut::less;
 pub use cut::{crop, cut_out, on_canvas, without_empty_edges};
 pub use fill::{erased, filled, lifted};
 pub use same::same_color;

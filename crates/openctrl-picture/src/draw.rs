@@ -28,6 +28,8 @@ pub struct Layout {
     pub height: f32,
     /// Where the top left corner of the sheet is.
     pub sheet: Point,
+    /// What `to_sheet` and `from_sheet` need, which also work with a slant.
+    slanted: whole::Slanted,
 }
 
 impl Painter {

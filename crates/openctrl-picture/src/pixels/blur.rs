@@ -18,8 +18,34 @@ pub(crate) struct Plane {
 
 impl Plane {
     /// How much of each pixel can be seen.
+    #[cfg(test)]
     pub(crate) fn of_alpha(picture: &Pixmap) -> Plane {
         Plane::of(picture, |pixel| pixel[3])
+    }
+
+    /// The same with room around it: the picture begins at this place. What goes beyond the room is left out.
+    pub(crate) fn placed(picture: &Pixmap, size: (u32, u32), at: (usize, usize)) -> Plane {
+        let (width, height) = (size.0 as usize, size.1 as usize);
+        let (old_width, old) = (picture.width() as usize, picture.pixels());
+        let mut cells = vec![0; width * height];
+        in_bands(&mut cells, width.max(1), |first, rows| {
+            for (number, row) in rows.chunks_exact_mut(width.max(1)).enumerate() {
+                let Some(line) = (first + number).checked_sub(at.1) else {
+                    continue;
+                };
+                let Some(old) = old.chunks_exact(old_width).nth(line) else {
+                    break;
+                };
+                for (cell, pixel) in row.iter_mut().skip(at.0).zip(old) {
+                    *cell = u16::from(pixel.alpha()) * FINE as u16;
+                }
+            }
+        });
+        Plane {
+            width,
+            height,
+            cells,
+        }
     }
 
     pub(crate) fn of(picture: &Pixmap, value: impl Fn(&[u8; 4]) -> u8 + Sync) -> Plane {
