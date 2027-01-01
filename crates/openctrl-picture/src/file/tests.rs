@@ -101,7 +101,12 @@ fn a_file_tells_how_many_pixels_a_point_has() {
     // A paper that was scanned in has very many, and a file for the web sometimes one for a whole inch.
     assert_eq!(scale(&png(&was, 9.0).unwrap()), 4.0);
     let mut odd = jpeg(&was, 80, 1.0).unwrap();
-    for (unit, dots, expected) in [(1, [0, 1], 1.0), (0, [1, 44], 1.0), (2, [0, 57], 2.01)] {
+    for (unit, dots, expected) in [
+        (1, [0, 1], 1.0),
+        (0, [1, 44], 1.0),
+        (1, [0, 96], 1.0),
+        (2, [0, 57], 2.01),
+    ] {
         odd[13] = unit;
         odd[14..16].copy_from_slice(&dots);
         assert_eq!(scale(&odd), expected, "{unit}");

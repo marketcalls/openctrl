@@ -10,7 +10,7 @@ use openctrl_core::album::{Id, Kind, Search, Time};
 use openctrl_core::editor::Format;
 use openctrl_core::screen::Signal;
 use openctrl_core::taking::{Shown, Taken};
-use openctrl_picture::{About, Editor, Letters, Painter, Pixmap, Sheet, ThingKind};
+use openctrl_picture::{About, Letters, Painter, Pixmap, Sheet};
 use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
@@ -47,23 +47,29 @@ pub struct Left {
 }
 
 impl Left {
-    /// Draws it, so this is for the background.
+    /// Draws it, so this is for the background. Without the pictures that the person keeps for symbols, see [`Left::drawn`].
     pub fn of(sheet: Sheet, letters: &Letters) -> Left {
-        let editor = Editor::new(sheet, letters.clone());
-        let mut words = String::new();
-        for thing in editor.readable() {
-            let goes_on = matches!(thing.kind, ThingKind::Word { first: false });
-            if !words.is_empty() {
-                words.push(if goes_on { ' ' } else { '\n' });
+        Left::drawn(sheet, letters, |_| None)
+    }
+
+    /// `own` brings a picture of the person by its name, such as [`Pictures::own_picture`].
+    pub fn drawn(
+        sheet: Sheet,
+        letters: &Letters,
+        own: impl Fn(&str) -> Option<Arc<Pixmap>>,
+    ) -> Left {
+        let mut painter = Painter::new(letters.clone());
+        for name in sheet.own_symbols() {
+            if let Some(picture) = own(name) {
+                painter.keep_symbol(name, picture);
             }
-            words.push_str(&thing.name);
         }
-        let sheet = editor.sheet().clone();
         let finished = Finished {
-            picture: Arc::new(Painter::new(letters.clone()).draw(&sheet, 1.0)),
+            picture: Arc::new(painter.draw(&sheet, 1.0)),
             scale: sheet.scale,
             about: sheet.about.clone(),
         };
+        let words = sheet.words();
         Left {
             sheet,
             finished,
@@ -122,6 +128,14 @@ pub trait Pictures: Send + Sync {
     /// To go on with it, with all its marks.
     fn open(&self, id: &Id) -> Result<Sheet, String>;
 
+    /// As it was taken, without any mark, for [`Editor::know_original`](openctrl_picture::Editor::know_original). Call it after
+    /// [`Pictures::open`]: if nobody cropped the picture, both share their pixels.
+    fn original(&self, id: &Id) -> Result<Sheet, String>;
+
+    /// From now on, nothing is left of what is hidden in these pictures, and their marks stay for good. Only for those that were
+    /// saved, because of the others it is the only picture that there is.
+    fn forget_original(&self, ids: &[Id]) -> Told;
+
     /// A file of the person that is not in the library. It can be anything, also something that is no picture or a huge one.
     fn open_file(&self, file: &Path) -> Result<Sheet, String>;
 
@@ -166,6 +180,9 @@ pub trait Pictures: Send + Sync {
 
     /// As it was left, 400 pixels wide or 224 high at most. Nothing if there is none.
     fn small(&self, id: &Id) -> Option<Arc<Pixmap>>;
+
+    /// Whether it was saved and its file is not there any more. Looks at the disk, so ask only for those that are shown.
+    fn is_gone(&self, id: &Id) -> bool;
 
     /// To copy, print or insert it without opening it.
     fn finished(&self, id: &Id) -> Result<Finished, String>;

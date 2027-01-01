@@ -28,11 +28,15 @@ pub fn read(bytes: &[u8]) -> Option<Pixmap> {
 /// How many pixels a point has in this file. One if it does not say so, and never so many that a mark would fill the picture.
 pub fn scale(bytes: &[u8]) -> f32 {
     const MOST: f32 = 4.0;
+    /// So many dots most programs of Windows write if a point is one pixel.
+    const ON_WINDOWS: f32 = 96.0;
     let in_an_inch = match bytes.starts_with(PNG) {
         true => dots_of_png(bytes),
         false => dots_of_jpeg(bytes),
     };
-    let scale = in_an_inch.unwrap_or(POINTS_IN_AN_INCH) / POINTS_IN_AN_INCH;
+    let usual = |dots: &f32| (dots - ON_WINDOWS).abs() > 0.5;
+    let dots = in_an_inch.filter(usual).unwrap_or(POINTS_IN_AN_INCH);
+    let scale = dots / POINTS_IN_AN_INCH;
     // A PNG counts in whole dots for each meter, so 1.25 comes back as a little less.
     sane((scale * 100.0).round() / 100.0, 1.0, MOST)
 }

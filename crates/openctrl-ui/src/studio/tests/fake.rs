@@ -59,6 +59,8 @@ pub struct FakePictures {
     pub shown: Mutex<Shown>,
     pub styles: Mutex<String>,
     pub own: Mutex<Vec<String>>,
+    /// Those whose file is not there any more.
+    pub gone: Mutex<Vec<Id>>,
 }
 
 impl Default for FakePictures {
@@ -86,6 +88,7 @@ impl Default for FakePictures {
             shown: Mutex::new(shown),
             styles: Mutex::default(),
             own: Mutex::default(),
+            gone: Mutex::default(),
         }
     }
 }
@@ -155,6 +158,17 @@ impl Pictures for FakePictures {
         found
             .map(|(_, sheet)| sheet.clone())
             .ok_or_else(|| "This picture is not in your pictures any more.".into())
+    }
+
+    fn original(&self, id: &Id) -> Result<Sheet, String> {
+        self.does(format!("original {id}"))?;
+        Ok(Sheet::of(&taken()).unwrap())
+    }
+
+    fn forget_original(&self, ids: &[Id]) -> Told {
+        self.does(format!("forget {} originals", ids.len()))?;
+        self.change(ids, |card| card.has_marks = false);
+        Ok("Done".into())
     }
 
     fn open_file(&self, _: &Path) -> Result<Sheet, String> {
@@ -257,6 +271,10 @@ impl Pictures for FakePictures {
     fn small(&self, id: &Id) -> Option<Arc<Pixmap>> {
         self.does(format!("small {id}")).ok()?;
         Some(Arc::new(Pixmap::new(200, 100).unwrap()))
+    }
+
+    fn is_gone(&self, id: &Id) -> bool {
+        self.gone.lock().unwrap().contains(id)
     }
 
     fn finished(&self, id: &Id) -> Result<Finished, String> {
