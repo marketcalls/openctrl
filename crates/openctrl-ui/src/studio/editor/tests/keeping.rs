@@ -1,0 +1,220 @@
+//! Nothing that the person did with a picture is ever lost, and nobody asks them about it.
+
+use super::keep::{AT_THE_LATEST, PAUSE};
+use super::*;
+use std::sync::atomic::Ordering;
+
+fn waits(time: Duration, cx: &mut TestAppContext) {
+    cx.executor().advance_clock(time);
+    cx.run_until_parked();
+}
+
+fn left(story: &Story) -> Vec<String> {
+    let mut did = story.did();
+    did.retain(|it| it.starts_with("leave"));
+    did
+}
+
+/// A crash then costs no more than the last moments.
+#[gpui::test]
+fn in_a_pause_the_picture_is_kept(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    waits(PAUSE * 3, cx);
+    assert!(left(&story).is_empty(), "nothing has changed");
+    story.hears("hide the price", cx);
+    assert!(left(&story).is_empty(), "they may go on at once");
+    waits(PAUSE * 3, cx);
+    let did = left(&story);
+    assert_eq!(did.len(), 1, "{did:?}");
+    assert!(did[0].ends_with("with 1 marks"));
+    waits(PAUSE * 3, cx);
+    assert!(left(&story).is_empty(), "once is enough");
+    // Whoever makes no pause does not lose everything either.
+    for _ in 0..AT_THE_LATEST {
+        story.hears("put an arrow on Save", cx);
+        waits(PAUSE, cx);
+    }
+    assert!(!left(&story).is_empty());
+}
+
+#[gpui::test]
+fn closing_by_mouse_keeps_it_and_says_nothing(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.hears("hide the price", cx);
+    story.closes_window(cx);
+    assert_eq!(left(&story).len(), 1);
+    assert_eq!(story.lines(cx), "");
+    assert!(!cx.has_pending_prompt(), "nobody asks");
+}
+
+#[gpui::test]
+fn what_was_closed_can_be_opened_again(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.hears("hide the price", cx);
+    story.hears("close it", cx);
+    assert!(Story::windows(cx).is_empty());
+    let back = |cx: &mut TestAppContext| {
+        let press = |studio: &mut Studio, cx: &mut Context<Studio>| studio.press(Action::Undo, cx);
+        story.desk.studio.update(cx, press)
+    };
+    assert!(back(cx));
+    cx.run_until_parked();
+    assert_eq!(story.marks(cx), ["Hide Black out"]);
+    // The same by voice, with the words on the button.
+    story.hears("close it", cx);
+    story.desk.hears("open again", cx);
+    assert_eq!(story.marks(cx), ["Hide Black out"]);
+}
+
+#[gpui::test]
+fn another_picture_takes_the_place_of_the_first(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.hears("hide the price", cx);
+    story.takes("", cx);
+    assert!(story.marks(cx).is_empty(), "a new one");
+    let did = left(&story);
+    assert_eq!(did.len(), 1, "{did:?}");
+    assert!(did[0].contains("with 1 marks"));
+    assert_eq!(story.pictures().cards.lock().unwrap().len(), 2);
+}
+
+/// Two at once, for example by voice and by the menu.
+#[gpui::test]
+fn the_last_one_counts(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    desk.studio.update(cx, |studio, cx| {
+        for more in ["hide the price", "put an arrow on Save"] {
+            studio.edits(Arc::new(cabin()), more.into(), cx);
+        }
+    });
+    cx.run_until_parked();
+    let story = Story { desk };
+    assert_eq!(story.marks(cx), ["Arrow Save"]);
+    assert_eq!(
+        story.pictures().cards.lock().unwrap().len(),
+        2,
+        "both are kept"
+    );
+}
+
+#[gpui::test]
+fn a_picture_that_cannot_be_kept_stays_until_it_can(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.hears("hide the price", cx);
+    *story.pictures().fails.lock().unwrap() = Some("The disk is full. Make some room.".into());
+    story.closes_window(cx);
+    let says = story.lines(cx);
+    assert!(
+        says.contains("The disk is full") && says.contains("try it again"),
+        "{says}"
+    );
+    *story.pictures().fails.lock().unwrap() = None;
+    story.did();
+    story.takes("", cx);
+    story.hears("hide the price", cx);
+    waits(PAUSE * 3, cx);
+    assert_eq!(left(&story).len(), 2, "this one and the one before");
+}
+
+/// The first step fails already, so there is no place for it yet.
+#[gpui::test]
+fn a_new_picture_opens_also_if_it_cannot_be_kept(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    *desk.pictures.fails.lock().unwrap() = Some("The disk is full. Make some room.".into());
+    let story = Story { desk };
+    story.takes("", cx);
+    assert_eq!(story.lines(cx), "The disk is full. Make some room.");
+    story.hears("hide the price", cx);
+    *story.pictures().fails.lock().unwrap() = None;
+    story.did();
+    story.closes_window(cx);
+    let did = story.did();
+    assert_eq!(did[0], "keep");
+    assert!(did[1].starts_with("leave"), "{did:?}");
+}
+
+#[gpui::test]
+fn the_app_ends_only_after_everything_is_kept(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.hears("hide the price", cx);
+    story.did();
+    let ends = story.desk.studio.update(cx, |studio, cx| studio.ends(cx));
+    cx.run_until_parked();
+    assert!(ends.is_ready());
+    let did = story.did();
+    assert!(did.contains(&"ends".into()));
+    assert!(did.iter().any(|it| it.starts_with("leave")), "{did:?}");
+    // The system says it once more, and there is nothing left to do.
+    let ends = story.desk.studio.update(cx, |studio, cx| studio.ends(cx));
+    cx.run_until_parked();
+    assert!(ends.is_ready() && story.did().is_empty());
+}
+
+/// It is not in the library, and the file itself stays as it was.
+#[gpui::test]
+fn a_changed_file_is_saved_as_a_new_one(cx: &mut TestAppContext) {
+    let story = Story {
+        desk: Desk::new(cx),
+    };
+    let opens = |cx: &mut TestAppContext| {
+        story.desk.studio.update(cx, |studio, cx| {
+            studio.opens_file(PathBuf::from("our map.png"), cx);
+        });
+        cx.run_until_parked();
+    };
+    opens(cx);
+    story.closes_window(cx);
+    assert_eq!(story.did(), ["open a file", "rests"], "nobody changed it");
+    opens(cx);
+    story.hears("put an arrow on Save", cx);
+    story.closes_window(cx);
+    let did = story.did();
+    assert!(did[1].starts_with("save 200 x 100"), "{did:?}");
+    assert!(story.lines(cx).starts_with("Saved as"));
+    assert!(story.pictures().cards.lock().unwrap().is_empty());
+    opens(cx);
+    story.hears("put an arrow on Save", cx);
+    story.hears("save it", cx);
+    story.did();
+    story.closes_window(cx);
+    assert_eq!(story.did(), ["rests"], "they have saved it already");
+}
+
+#[gpui::test]
+fn what_cannot_be_opened_is_told(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    desk.says("open my picture", cx);
+    let id = Id::read("20270101-104207-9").unwrap();
+    desk.studio
+        .update(cx, |studio, cx| studio.opens_kept(id, cx));
+    cx.run_until_parked();
+    assert_eq!(
+        desk.line(cx),
+        "This picture is not in your pictures any more."
+    );
+    assert!(Story::windows(cx).is_empty());
+}
+
+#[gpui::test]
+fn a_fault_in_the_library_does_not_keep_the_window_away(cx: &mut TestAppContext) {
+    let story = Story {
+        desk: Desk::new(cx),
+    };
+    story.pictures().has_a_fault.store(true, Ordering::Relaxed);
+    story.takes("", cx);
+    assert_eq!(story.lines(cx), crate::studio::A_FAULT);
+    story.hears("hide the price", cx);
+    assert_eq!(story.marks(cx).len(), 1, "without any font");
+}
+
+/// Without that, the styles that could not be read would be gone for good.
+#[gpui::test]
+fn styles_that_cannot_be_read_are_not_replaced(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    *desk.pictures.styles.lock().unwrap() = "what is this".into();
+    let story = Story { desk };
+    story.takes("put an arrow on Save", cx);
+    let says = story.hears("save this style as Work red", cx);
+    assert!(!says.is_empty());
+    assert_eq!(*story.pictures().styles.lock().unwrap(), "what is this");
+}

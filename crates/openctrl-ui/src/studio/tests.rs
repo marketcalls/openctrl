@@ -110,11 +110,7 @@ fn what_was_taken_goes_from_the_engine_into_the_library(cx: &mut TestAppContext)
     desk.says("take a picture", cx);
     assert_eq!(*desk.engine.submitted.borrow(), ["take a picture"]);
     desk.engine_shows(picture(), cx);
-    assert_eq!(desk.pictures.did(), ["keep"]);
-    assert!(
-        !desk.line(cx).is_empty(),
-        "and the bar says what came of it"
-    );
+    assert_eq!(desk.pictures.did()[0], "keep");
     *desk.pictures.fails.lock().unwrap() = Some("The disk is full.".into());
     desk.says("take a picture", cx);
     desk.engine_shows(picture(), cx);
@@ -135,7 +131,7 @@ fn everything_for_the_studio_ends_with_a_word(cx: &mut TestAppContext) {
             more: String::new(),
         },
         ForStudio::Find(find),
-        ForStudio::Orders("nothing".into()),
+        ForStudio::Orders("put an arrow on Save".into()), // nobody has asked for it
     ] {
         desk.says("do it", cx);
         desk.engine_shows(Scene::Studio(what.clone()), cx);

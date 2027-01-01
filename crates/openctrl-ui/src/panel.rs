@@ -6,12 +6,19 @@ mod mac;
 mod windows;
 
 #[cfg(target_os = "macos")]
-pub use mac::{Panel, chosen_accent, displays, front, pointer, scrolls, touches};
+pub use mac::{Panel, chosen_accent, front, numbered_displays, pointer, scrolls, touches};
 #[cfg(target_os = "windows")]
-pub use windows::{Panel, chosen_accent, displays, front, pointer, scrolls, touches};
+pub use windows::{Panel, chosen_accent, front, numbered_displays, pointer, scrolls, touches};
 
+use crate::place::Display;
 use gpui::{Bounds, Pixels};
 use std::sync::atomic::{AtomicBool, Ordering};
+
+/// The first display first.
+pub fn displays() -> Vec<Display> {
+    let numbered = numbered_displays().into_iter();
+    numbered.map(|(_, display)| display).collect()
+}
 
 /// The window that the person works in.
 #[derive(Clone, Copy, Debug, PartialEq)]

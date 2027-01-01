@@ -1,6 +1,7 @@
 //! Looks for a new version once a day, and installs it when the person says so.
 
 use crate::home::Preferences;
+use crate::quit;
 use futures::StreamExt;
 use futures::channel::mpsc::unbounded;
 use gpui::{App, AppContext, Context, Entity, EventEmitter, Task};
@@ -234,6 +235,7 @@ impl Updates {
             while let Ok(true) = this.read_with(cx, |this, cx| (this.busy)(cx)) {
                 cx.background_executor().timer(TASK_ENDED).await;
             }
+            cx.update(quit::keep).await;
             let hand_over = this.update(cx, |this, cx| {
                 let listens = (this.listens)(cx);
                 cx.emit(Leaving);
@@ -241,7 +243,7 @@ impl Updates {
             });
             if let Ok(hand_over) = hand_over {
                 cx.background_spawn(async move { hand_over() }).await;
-                cx.update(|cx| cx.quit());
+                cx.update(quit::quit);
             }
         });
     }
@@ -263,6 +265,7 @@ impl Updates {
 pub mod tests {
     use super::*;
     use crate::home::tests::{FakeHome, preferences};
+    use crate::studio::tests::FakePictures;
     use gpui::TestAppContext;
     use openctrl_core::settings::Settings;
     use std::cell::Cell;
@@ -281,6 +284,20 @@ pub mod tests {
         pub cannot_open_again: bool,
         /// Everything it did, in order.
         pub did: Arc<Mutex<Vec<&'static str>>>,
+        /// A library that wants to know when there is another openctrl.
+        pub library: Option<Arc<FakePictures>>,
+    }
+
+    impl FakeUpdater {
+        /// "another openctrl" stands between what this one did before and afterwards.
+        fn another(&self) -> impl FnOnce() + Send + use<> {
+            let library = self.library.clone();
+            move || {
+                if let Some(library) = library {
+                    library.did.lock().unwrap().push("another openctrl".into());
+                }
+            }
+        }
     }
 
     impl Default for FakeUpdater {
@@ -296,6 +313,7 @@ pub mod tests {
                 broke_off: false,
                 cannot_open_again: false,
                 did: Arc::default(),
+                library: None,
             }
         }
     }
@@ -353,7 +371,11 @@ pub mod tests {
                 true => "hand over and listen",
                 false => "hand over",
             };
-            Box::new(move || did.lock().unwrap().push(what))
+            let another = self.another();
+            Box::new(move || {
+                another();
+                did.lock().unwrap().push(what);
+            })
         }
 
         fn open_again(&self, listens: bool) -> Job<bool> {
@@ -362,7 +384,9 @@ pub mod tests {
                 true => "open again and listen",
                 false => "open again",
             };
+            let another = self.another();
             Box::new(move || {
+                another();
                 did.lock().unwrap().push(what);
                 works
             })

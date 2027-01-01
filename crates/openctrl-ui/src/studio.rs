@@ -11,7 +11,7 @@
 //!
 //! Who does what:
 //!
-//! - `editor.rs` opens `PhotoWindow` and is its `Host`, and gives the sentences to the editor.
+//! - `editor.rs` and its folder open `PhotoWindow`, are its `Host`, keep every picture, and give the sentences to the editor.
 //! - `area.rs` lets the person choose an area, and has the bar with the ways to take a picture.
 //! - `library.rs` shows all pictures.
 //! - `pictures.rs` is what the app does for them: files, clipboard, printer. It blocks, so ask it only through [`Studio::ask`].
@@ -58,7 +58,6 @@ pub type Lines = UnboundedReceiver<UnboundedReceiver<Scene>>;
 pub struct Studio {
     pictures: Arc<dyn Pictures>,
     engine: Rc<dyn Engine>,
-    #[expect(dead_code, reason = "for the windows, which do not open yet")]
     preferences: Entity<Preferences>,
     /// As long as somebody needs them. Nothing came of it if there was a fault.
     letters: Option<Shared<Task<Option<Letters>>>>,
@@ -70,6 +69,8 @@ pub struct Studio {
     shown: Option<Lines>,
     /// Which part has offered to take back what it did last.
     offered: Option<Part>,
+    /// openctrl is on its way out.
+    has_ended: bool,
 }
 
 /// One of its windows is in front now, so the bar makes room for it.
@@ -104,6 +105,7 @@ impl Studio {
             lines,
             shown: Some(shown),
             offered: None,
+            has_ended: false,
         }
     }
 
@@ -118,7 +120,7 @@ impl Studio {
             ForStudio::Picture { taken, more } => self.edits(taken, more, cx),
             ForStudio::ChooseArea { take, more } => self.chooses_area(take, more, cx),
             ForStudio::Find(find) => self.finds(find, cx),
-            ForStudio::Orders(answer) => self.editor_gets(answer, cx),
+            ForStudio::Orders(answer) => self.editor_gets(&answer, cx),
         }
     }
 
@@ -152,12 +154,21 @@ impl Studio {
         true
     }
 
+    /// Everything that is open, as it is now. What comes back is over when it is done, or cannot be done.
+    pub fn keeps(&mut self, cx: &mut Context<Self>) -> Task<()> {
+        self.editor_keeps(cx)
+    }
+
     /// openctrl is about to end. Nothing that the person did may be lost, and nobody is asked. GPUI waits for 200 milliseconds.
     pub fn ends(&mut self, cx: &mut Context<Self>) -> Task<()> {
-        let kept = self.editor_ends(cx);
+        let kept = self.keeps(cx);
+        // Whoever quits comes by here twice: first with time enough, and then when the app really ends.
+        let is_first = !std::mem::replace(&mut self.has_ended, true);
         let pictures = self.pictures.clone();
         cx.background_spawn(async move {
-            pictures.ends(); // the quick one first
+            if is_first {
+                pictures.ends(); // the quick one first
+            }
             kept.await;
         })
     }
@@ -180,10 +191,6 @@ impl Studio {
 impl Studio {
     /// Takes a picture, as if the person had said it. `more` is what they have said for the editor already, from
     /// [`ForStudio::ChooseArea`]. A button has nothing of that.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "for the buttons, which are not there yet")
-    )]
     pub(crate) fn takes(&self, take: &Take, more: &str) {
         self.engine.take(take, more, self.show());
     }
@@ -202,10 +209,6 @@ impl Studio {
     }
 
     /// The fonts. They are there at once if somebody needed them before, and stay until the last window is closed.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "for the editor, which does not open yet")
-    )]
     pub(crate) fn letters(&mut self, cx: &App) -> Shared<Task<Option<Letters>>> {
         if let Some(letters) = &self.letters {
             return letters.clone();
@@ -230,10 +233,6 @@ impl Studio {
     }
 
     /// The same with a button that takes it back. Then `press` comes to this part.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "for what can be taken back, which is nothing yet")
-    )]
     pub(crate) fn offers(&mut self, text: impl Into<String>, undo: &str, part: Part) {
         self.line(text.into(), Some(undo.into()));
         self.offered = Some(part);
@@ -278,10 +277,6 @@ impl Studio {
     }
 
     /// The window of a part is gone. With the last one, the memory goes.
-    #[cfg_attr(
-        not(test),
-        expect(dead_code, reason = "for the windows, which do not open yet")
-    )]
     pub(crate) fn window_left(&mut self, cx: &App) {
         if self.editor.is_open() || self.area.is_open() || self.library.is_open() {
             return;
