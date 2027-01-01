@@ -69,6 +69,8 @@ pub struct Entry {
     pub height: u32,
     /// Of a video.
     pub seconds: f32,
+    /// The name of its folder among the recordings, as long as it can go on being cut. See [`crate::film::Recording`].
+    pub recording: Option<String>,
     /// As long as it can go on being edited.
     pub original: Option<Kept>,
     /// What a newer version wrote. It is still there after going back to this one and forward again.

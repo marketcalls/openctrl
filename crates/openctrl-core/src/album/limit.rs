@@ -48,7 +48,8 @@ impl Album {
     /// The oldest ones. One of which nothing was saved would be lost with its entry, so it stays.
     fn too_many(&self, most: usize) -> Vec<Id> {
         let late = self.all.iter().skip(most);
-        let saved = late.filter(|shelf| shelf.entry.original.is_none() || is_saved(&shelf.entry));
+        let can_be_edited = |it: &Entry| it.original.is_some() || it.recording.is_some();
+        let saved = late.filter(|shelf| !can_be_edited(&shelf.entry) || is_saved(&shelf.entry));
         saved.map(|shelf| shelf.id.clone()).collect()
     }
 

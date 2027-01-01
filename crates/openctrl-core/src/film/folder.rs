@@ -7,13 +7,16 @@
 //! | `camera.mp4` | The pictures of the camera, without a sound |
 //! | `pointer.trail` | Where the pointer was, see [`super::Trail`] |
 //! | `changes.json` | [`Changes`]: how the person cut it |
+//! | `small.jpg` | One finished picture for the library, see `listed.rs` |
 //!
 //! All times in all of them are times of the recording, so they fit together without counting. `recording.json` is there before the
 //! first picture, and is replaced as a whole each time. The others only grow. So a crash at any moment leaves something that can be
 //! opened, and the first one who opens it writes down how long it is.
 
+use super::listed::SMALL;
 use super::{Changes, End, Kind, Millis, Part, Pause, Track, TrailFile, With};
 use crate::private_file::{make_folder, replace};
+use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::path::{Path, PathBuf};
@@ -24,8 +27,8 @@ const SCREEN: &str = "screen.mp4";
 const CAMERA: &str = "camera.mp4";
 const POINTER: &str = "pointer.trail";
 const CHANGES: &str = "changes.json";
-/// Goes up when an older openctrl would read a recording wrongly. What is only new does not count.
-const VERSION: u32 = 1;
+/// Of both text files. Goes up when an older openctrl would read one of them wrongly. What is only new does not count.
+pub(super) const VERSION: u32 = 1;
 /// In bytes. No text file here is that large.
 const LARGEST: u64 = 8 << 20;
 /// Two recordings never begin in the same second. If a folder is there anyway, the next one gets a number.
@@ -125,7 +128,7 @@ impl Default for Recorded {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum NotOpened {
     NotThere,
-    /// A newer openctrl wrote it.
+    /// A newer openctrl recorded or cut it.
     Newer,
     /// The recording is good, but not the file with the changes. Nobody may pass over that: an area that was hidden would be seen
     /// again without a word.
@@ -183,14 +186,12 @@ impl Recording {
     /// Without looking into the videos. If [`Recorded::end`] is nothing, somebody who can read them has to say how long it is. If
     /// the text file is damaged, the videos are still good, and then nearly nothing is known about them.
     pub fn open(folder: &Path) -> Result<Recording, NotOpened> {
-        let recorded: Option<Recorded> = read(&folder.join(RECORDED));
-        if recorded.is_none() && !folder.join(SCREEN).is_file() {
-            return Err(NotOpened::NotThere);
-        }
-        let recorded = recorded.unwrap_or_default();
-        if recorded.version > VERSION {
-            return Err(NotOpened::Newer);
-        }
+        let recorded = match read(&folder.join(RECORDED)) {
+            Ok(recorded) => recorded,
+            Err(Unread::Newer) => return Err(NotOpened::Newer),
+            Err(Unread::Damaged) if folder.join(SCREEN).is_file() => Recorded::default(),
+            Err(Unread::Damaged) => return Err(NotOpened::NotThere),
+        };
         Ok(Recording {
             folder: folder.into(),
             recorded,
@@ -206,18 +207,28 @@ impl Recording {
     /// first ones.
     pub fn changes(&self) -> Result<Changes, NotOpened> {
         let file = self.folder.join(CHANGES);
-        match file.exists() {
-            true => read(&file).ok_or(NotOpened::ChangesLost),
-            false => Ok(Changes::first(&self.recorded)),
+        if !file.exists() {
+            return Ok(Changes::first(&self.recorded));
         }
+        read(&file).map_err(|why| match why {
+            Unread::Newer => NotOpened::Newer,
+            Unread::Damaged => NotOpened::ChangesLost,
+        })
     }
 
+    /// The small picture goes, because it may show something that is hidden now.
     pub fn keep_changes(&self, changes: &Changes) -> io::Result<()> {
-        write(&self.folder.join(CHANGES), changes)
+        write(&self.folder.join(CHANGES), changes)?;
+        remove(&self.folder.join(SMALL))
     }
 
     pub fn folder(&self) -> &Path {
         &self.folder
+    }
+
+    /// Nobody ended it: openctrl or the computer did in the middle, or it still records. Then nobody knows yet how long it is.
+    pub fn was_cut_short(&self) -> bool {
+        self.recorded.end.is_none()
     }
 
     pub fn screen(&self) -> PathBuf {
@@ -245,20 +256,38 @@ impl Recording {
 
     /// For one that never really began. Deletes only what openctrl put there, and the folder only if nothing else is in it.
     pub fn take_back(self) -> io::Result<()> {
-        for name in [SCREEN, CAMERA, POINTER, CHANGES, RECORDED] {
-            match fs::remove_file(self.folder.join(name)) {
-                Err(why) if why.kind() != io::ErrorKind::NotFound => return Err(why),
-                _ => {}
-            }
+        for name in [SCREEN, CAMERA, POINTER, SMALL, CHANGES, RECORDED] {
+            remove(&self.folder.join(name))?;
         }
         fs::remove_dir(&self.folder)
     }
 }
 
-fn read<T: for<'a> Deserialize<'a>>(file: &Path) -> Option<T> {
-    let length = fs::metadata(file).ok()?.len();
-    let bytes = (length <= LARGEST).then(|| fs::read(file).ok())??;
-    serde_json::from_slice(&bytes).ok()
+/// If it is there.
+fn remove(file: &Path) -> io::Result<()> {
+    match fs::remove_file(file) {
+        Err(why) if why.kind() != io::ErrorKind::NotFound => Err(why),
+        _ => Ok(()),
+    }
+}
+
+enum Unread {
+    /// What is in it may have no name here yet, so nobody may take it for damaged and write over it.
+    Newer,
+    /// Or not there at all.
+    Damaged,
+}
+
+fn read<T: DeserializeOwned>(file: &Path) -> Result<T, Unread> {
+    let is_usual = fs::metadata(file).is_ok_and(|it| it.len() <= LARGEST);
+    let bytes = is_usual.then(|| fs::read(file).ok()).flatten();
+    let all: Option<Value> = bytes.and_then(|it| serde_json::from_slice(&it).ok());
+    let all = all.ok_or(Unread::Damaged)?;
+    let version = all.get("version").and_then(Value::as_u64);
+    if version.is_some_and(|it| it > VERSION.into()) {
+        return Err(Unread::Newer);
+    }
+    serde_json::from_value(all).map_err(|_| Unread::Damaged)
 }
 
 fn write(file: &Path, what: &impl Serialize) -> io::Result<()> {
@@ -419,5 +448,60 @@ pub(super) mod tests {
         assert_eq!(one.number(Track::Voice), None);
         assert_eq!(one.number(Track::Computer), Some(0));
         assert_eq!(one.channels(), [2]);
+    }
+
+    /// A newer openctrl may record things that have no name here yet. Whoever takes such a file for a damaged one writes over it.
+    #[test]
+    fn what_only_a_newer_openctrl_understands_is_no_damaged_file() {
+        let place = Place::new();
+        let recording = Recording::create(&place.0, recorded()).unwrap();
+        let file = recording.folder().join(RECORDED);
+        fs::write(recording.screen(), "a video").unwrap();
+        let newer = "{ \"version\": 2, \"kind\": \"hologram\", \"end\": \"faded\" }";
+        fs::write(&file, newer).unwrap();
+        assert_eq!(Recording::open(recording.folder()), Err(NotOpened::Newer));
+        recording.write().unwrap();
+        let changes = "{ \"version\": 2, \"cuts\": \"everywhere\" }";
+        fs::write(recording.folder().join(CHANGES), changes).unwrap();
+        assert_eq!(recording.changes(), Err(NotOpened::Newer));
+    }
+
+    /// Cut off at every single byte, as a computer leaves it that was switched off while it wrote.
+    #[test]
+    fn whatever_a_crash_leaves_of_the_text_files_is_told_as_what_it_is() {
+        let place = Place::new();
+        let mut recording = Recording::create(&place.0, recorded()).unwrap();
+        recording.recorded.end = Some(End::Stopped);
+        recording.recorded.marks = vec![Millis(3)];
+        recording.write().unwrap();
+        let changes = Changes::first(&recording.recorded);
+        recording.keep_changes(&changes).unwrap();
+        let (one, other) = (
+            recording.folder().join(RECORDED),
+            recording.folder().join(CHANGES),
+        );
+        let (whole, whole_changes) = (fs::read(&one).unwrap(), fs::read(&other).unwrap());
+        for length in 0..whole.len() {
+            fs::write(&one, &whole[..length]).unwrap();
+            let open = Recording::open(recording.folder());
+            assert_eq!(open, Err(NotOpened::NotThere), "no video either, {length}");
+        }
+        fs::write(recording.screen(), "a video").unwrap();
+        for length in 0..whole.len() {
+            fs::write(&one, &whole[..length]).unwrap();
+            let open = Recording::open(recording.folder()).unwrap();
+            assert_eq!(open.recorded, Recorded::default(), "{length}");
+            assert!(open.was_cut_short());
+        }
+        fs::write(&one, &whole).unwrap();
+        assert_eq!(Recording::open(recording.folder()).unwrap(), recording);
+        assert!(!recording.was_cut_short());
+        for length in 0..whole_changes.len() {
+            fs::write(&other, &whole_changes[..length]).unwrap();
+            let lost = Err(NotOpened::ChangesLost);
+            assert_eq!(recording.changes(), lost, "{length}");
+        }
+        fs::write(&other, &whole_changes).unwrap();
+        assert_eq!(recording.changes(), Ok(changes));
     }
 }

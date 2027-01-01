@@ -1,6 +1,7 @@
 //! How a person cut a recording. Only data: `openctrl-picture` changes it by orders and draws what it says, and the desktop crates
 //! play and save with it. The recording itself stays as it was, so everything can be changed again.
 
+use super::folder::VERSION;
 use super::{Cuts, Millis, Part, Recorded, Track};
 use crate::editor::{Area, Corner};
 use serde::{Deserialize, Serialize};
@@ -12,6 +13,7 @@ use std::time::Duration;
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Changes {
+    pub version: u32,
     /// Nothing before it is in the video.
     pub start: Millis,
     /// Nothing after it is in the video. Nothing for the end of the recording.
@@ -92,6 +94,7 @@ pub struct Hidden {
 impl Default for Changes {
     fn default() -> Changes {
         Changes {
+            version: VERSION,
             start: Millis(0),
             end: None,
             cuts: Vec::new(),

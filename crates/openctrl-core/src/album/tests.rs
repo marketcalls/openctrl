@@ -408,6 +408,29 @@ fn old_originals_go_and_saved_files_stay() {
     assert_eq!(fs::read(&file).unwrap(), b"saved");
 }
 
+/// The video lies in a folder of its own, which nobody would find any more.
+#[test]
+fn a_recording_that_was_never_saved_stays_in_the_list() {
+    let folder = Folder::new("recording");
+    let mut album = folder.album();
+    let recording = Entry {
+        kind: Kind::Video,
+        recording: Some("20260101-000000".into()),
+        ..entry([2026, 1, 1, 0, 0, 0], "", "")
+    };
+    let id = album.add(recording, None).unwrap();
+    for _ in 0..3 {
+        album.add(entry(NOW, "", ""), None).unwrap();
+    }
+    assert_eq!(album.tidy_to(NOW, u64::MAX, 1).entries, 2);
+    assert!(album.get(&id).is_some());
+    let file = folder.0.join("saved.mp4");
+    fs::write(&file, b"saved").unwrap();
+    album.change(&id, |it| it.saved_as(file.clone())).unwrap();
+    assert_eq!(album.tidy_to(NOW, u64::MAX, 1).entries, 1);
+    assert!(album.get(&id).is_none() && file.exists());
+}
+
 #[test]
 fn what_was_left_behind_is_swept_after_a_day() {
     let folder = Folder::new("sweep");
