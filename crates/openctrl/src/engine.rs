@@ -2,6 +2,7 @@
 
 mod agents;
 mod early;
+pub mod numbers;
 pub mod taking;
 
 use crate::ending::{answer, hint, problem, with_what_waits};
@@ -11,6 +12,7 @@ use crate::services::{LastAgent, about_ai};
 use agents::Agents;
 use early::Early;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use numbers::Numbers;
 use openctrl_core::action::Dial;
 use openctrl_core::answer::ByVoice;
 use openctrl_core::local::{self, Local};
@@ -18,7 +20,7 @@ use openctrl_core::screen::{InFront, Signal, Trouble};
 use openctrl_core::short::{Short, goes_on_playing};
 use openctrl_core::taking::Take;
 use openctrl_core::task::{Earlier, End};
-use openctrl_core::touch::{self, Numbered, Touch, Typed, says_no_thanks};
+use openctrl_core::touch::{self, Touch, Typed, says_no_thanks};
 use openctrl_core::{
     Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Step, Weight, Wish,
     asks_for_the_browser, meant, suggest, understand,
@@ -29,7 +31,7 @@ use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant, SystemTime};
-use taking::Wanted;
+use taking::{Last, Wanted};
 
 /// Why something did not open, in words for the person.
 pub type Outcome = Result<(), String>;
@@ -250,7 +252,7 @@ enum Now {
     /// It ended early, and the person can let it go on.
     Unfinished(Box<Job>),
     /// These have their numbers on the screen.
-    Numbered(Numbered),
+    Numbered(Numbers),
 }
 
 struct Opening {
@@ -315,6 +317,7 @@ impl<S: System> LocalEngine<S> {
                 tools: Arc::new(tools),
                 turn: Arc::default(),
                 patience: LONGEST_OPENING,
+                last: Last::default(),
             },
             warmed: Mutex::default(),
         };
@@ -412,8 +415,8 @@ impl<S: System> LocalEngine<S> {
             };
             drop(now);
             let wish = wish.clone();
-            if let Some(touch) = numbered {
-                return worker.work(&task, number, Job::touch(wish, touch));
+            if let Some(job) = numbered {
+                return worker.work(&task, number, job);
             }
             let start = move |known: &Known| {
                 start(&system, &worker, &task, number, &wish, no, known);
@@ -624,7 +627,13 @@ impl<S: System> Engine for LocalEngine<S> {
                 buttons.press(action);
                 task.now = Now::Working(buttons);
             }
-            (now, _) => task.now = now,
+            (now, action) => {
+                task.now = now;
+                drop(task);
+                if action == Action::Undo {
+                    self.takes_back();
+                }
+            }
         }
     }
 
@@ -740,8 +749,7 @@ impl<S: System> Engine for LocalEngine<S> {
     }
 
     fn take(&self, take: &Take, more: &str, show: Show) {
-        let (take, more) = (take.clone(), more.into());
-        self.carries_out("take a picture", Wanted::Take { take, more }, show);
+        self.takes(take, more, show);
     }
 
     fn insert(&self, picture: &Finished, show: Show) {
@@ -749,11 +757,11 @@ impl<S: System> Engine for LocalEngine<S> {
     }
 
     fn send(&self, wish: &Wish, picture: &Finished, show: Show) {
-        self.carries_out(wish.clone(), Wanted::Send(picture.clone()), show);
+        self.sends(wish, picture, show);
     }
 
     fn orders(&self, asked: &AskedOfEditor, show: Show) {
-        self.carries_out(&*asked.words, Wanted::Orders(asked.clone()), show);
+        self.carries_out(&*asked.words, Wanted::Orders(asked.clone(), 0.0), show);
     }
 }
 
@@ -765,6 +773,8 @@ struct Worker {
     turn: Arc<Mutex<()>>,
     /// How long the next command waits for an app that opens.
     patience: Duration,
+    /// What is known about the last picture.
+    last: Last,
 }
 
 impl Worker {
@@ -874,7 +884,7 @@ impl Worker {
                 task.ended_late(number, ended.end);
             } else {
                 let needed_no_ai = matches!(&task.now, Now::Working(buttons) if !buttons.hears);
-                let worked = matches!(ended.end, End::Done(_));
+                let worked = taking::has_worked(&ended);
                 let is_over = taking::is_over(&ended);
                 let shows_numbers = ended.numbered.is_some();
                 task.now = match (ended.job, ended.numbered) {
@@ -944,12 +954,11 @@ impl Task {
     }
 
     /// What they mean if the numbers are on the screen.
-    fn has_the_number(&self, wish: &Wish) -> Option<Touch> {
-        let Now::Numbered(numbered) = &self.now else {
-            return None;
-        };
-        let read = |words| touch::read_number(words, numbered);
-        read(wish.in_english()).or_else(|| read(&wish.words))
+    fn has_the_number(&self, wish: &Wish) -> Option<Job> {
+        match &self.now {
+            Now::Numbered(numbers) => numbers.chosen(wish),
+            _ => None,
+        }
     }
 
     /// The words of the last command, if they say now that it was wrong. It must not be done like that once more.
@@ -1274,7 +1283,7 @@ fn start<S: System>(
     if lock(task).early.has_opened(&meaning) {
         return is_there(task, number, &meaning);
     }
-    if let Some(job) = taking::comes_first(wish, &meaning, worker) {
+    if let Some(job) = taking::comes_first(wish, &meaning, worker, task) {
         return worker.work(task, number, job);
     }
     let scene = match meaning {
@@ -1301,13 +1310,7 @@ fn start<S: System>(
         )
         .into(),
         Meaning::Do(local) => return worker.work(task, number, Job::local(wish.clone(), local)),
-        Meaning::Take(take) => {
-            let wanted = Wanted::Take {
-                take,
-                more: String::new(),
-            };
-            return worker.work(task, number, Job::picture(wish.clone(), wanted));
-        }
+        Meaning::Take(take) => return worker.work(task, number, worker.takes(wish.clone(), take)),
         Meaning::Find(find) => return taking::finds(task, number, find),
         Meaning::Touch(touch) => {
             let is_about_the_last = touch::takes_back(wish.in_english());

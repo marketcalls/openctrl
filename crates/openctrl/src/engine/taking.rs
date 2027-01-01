@@ -1,69 +1,109 @@
 //! Everything with pictures of the screen that is a command: taking one, putting it into the app used before, sending it, and asking
 //! the AI for the orders of the editor.
 //!
-//! So far a picture is taken for the editor. For the rest the person hears that it does not work yet.
-//!
 //! How a command gets here:
 //!
 //! - What was said comes by [`comes_first`], before `engine::start` looks at the meaning, and then as [`Meaning::Take`].
 //! - What the windows for pictures want comes by the four functions of [`Engine`](openctrl_ui::Engine) with the same names, and by
 //!   [`LocalEngine::carries_out`]. It ends the command before, like one that was said.
-//! - Each of them is a [`Job`] with a [`Wanted`], which [`Wanted::run`] carries out on a thread of its own, in its turn, with the
-//!   stop keys watched. An error that it returns is what the person reads.
+//! - Each of them is a [`Job`] with a [`Command`], which [`Command::run`] carries out on a thread of its own, in its turn. An error that it
+//!   returns is what the person reads. Only "send it to Mara" is a task of the AI, see [`sending`].
 //!
-//! What this part may rely on:
-//!
-//! - [`Tools::take`] is the camera of the system. It asks the rules what may be in a picture, and waits for the seconds that were said.
-//! - [`Tools::pictures`] is the library, the clipboard and the files. It is the same one that the windows have, so what is kept there is
-//!   in the library at once. A picture for the editor is kept by the editor, and every other one has to be kept here: also one that
-//!   was only copied.
-//! - For inserting there is `openctrl_core::insert::insert`, which needs `openctrl_desktop::keep::lend_picture`. Both are for this
-//!   thread. Give [`Tools`] a function for the second, so that a test needs no clipboard.
-//! - "Send it to Mara" is [`Job::new`] with their words, so a task of the AI with all its rules, while the picture is lent to the
-//!   clipboard. The AI is told that it is there, and never gets to see it.
-//! - For the orders, mask each part of [`AskedOfEditor`] by itself with one `Masker`, make `editor::request` of them, ask the AI once
-//!   without tools, and fill in the answer what was masked. The cost counts like that of a task.
-//! - Several controls with the same name are [`NotTaken::Which`]. Numbers on the screen are `Scene::Numbers`, but what a number means then
-//!   is a `Numbered` so far, and that is only for clicks.
+//! What becomes of a picture: the editor keeps the ones that it gets in the library by itself. Every other one is kept here, see
+//! [`without_editor`]. What the next command may mean by "this" and "undo that" is in [`Last`].
 //!
 //! What the others rely on: everything that is for a window ends with [`Scene::Studio`], and nothing comes after that. What leaves the
-//! computer is masked. No Return and no button is pressed when a picture is inserted.
+//! computer is masked. No Return and no button is pressed when a picture is inserted. Nothing here is ever learned, and "again"
+//! repeats only what came to nothing. A coding agent has no way to get here, because its steps are carried out elsewhere.
 
+mod inserting;
+mod last;
+mod orders;
+mod presets;
+pub mod sending;
 #[cfg(test)]
-mod tests;
+pub mod tests;
+mod without_editor;
 
+use super::numbers::Numbers;
 use super::{LocalEngine, Now, System, Task, Worker, goes_on_or_shows, lock};
 use crate::ending::{self, Problem, problem};
 use crate::face::Face;
 use crate::job::{Ended, Job, Tools};
+pub use last::Last;
+use last::{Deed, NoPreset};
 use openctrl_core::album::Find;
 use openctrl_core::editor::{self, Order, Said, Seen, Use};
-use openctrl_core::preset;
+use openctrl_core::preset::{self, SavedAs};
 use openctrl_core::safety::Told;
-use openctrl_core::screen::Signal;
-use openctrl_core::taking::{self, NotTaken, Take, Then};
+use openctrl_core::screen::{Place, Signal};
+use openctrl_core::taking::{self, NotTaken, Take, Taken, Then, What};
 use openctrl_core::task::{End, Hands, Outcome};
-use openctrl_core::{Action, ForStudio, Meaning, Scene, Wish};
+use openctrl_core::{Action, ForStudio, Meaning, Progress, Scene, Wish, touch};
+use openctrl_picture::Sheet;
 use openctrl_ui::{AskedOfEditor, Finished, Show};
+use orders::Orders;
 use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
-/// What is done with a picture.
-pub enum Wanted {
-    Take {
-        take: Take,
-        /// What else was said, for the editor.
-        more: String,
-    },
-    /// One of the ways that the person gave a name, or something about them.
-    Preset(#[expect(dead_code, reason = "nothing is done with it yet")] preset::Said),
-    Insert(#[expect(dead_code, reason = "nothing is done with it yet")] Finished),
-    Send(#[expect(dead_code, reason = "nothing is done with it yet")] Finished),
-    Orders(#[expect(dead_code, reason = "nothing is done with it yet")] AskedOfEditor),
+/// A command about pictures, and what is known of the one before it.
+pub struct Command {
+    wanted: Wanted,
+    last: Last,
 }
 
-/// What is about pictures although the words alone do not say so: the person's own name for a way to take one, and a picture with
-/// more behind it that only the editor can do.
-pub(super) fn comes_first(wish: &Wish, meaning: &Meaning, worker: &Worker) -> Option<Job> {
+pub(super) enum Wanted {
+    Take(Taking),
+    /// Something about the ways to take a picture that have a name.
+    Preset(preset::Said),
+    /// What the last command about pictures did. Nothing if that was taken back already.
+    TakeBack(Option<Deed>),
+    Insert(Finished),
+    /// What the editor does not understand, and how many dollars more than the limit that may cost.
+    Orders(AskedOfEditor, f64),
+}
+
+/// A picture that somebody wants.
+#[derive(Clone)]
+pub(super) struct Taking {
+    take: Take,
+    /// What else was said, for the editor.
+    more: String,
+    /// If it is saved at once. Nothing means as always.
+    saved_as: Option<SavedAs>,
+}
+
+impl From<Take> for Taking {
+    fn from(take: Take) -> Taking {
+        Taking {
+            take,
+            more: String::new(),
+            saved_as: None,
+        }
+    }
+}
+
+/// What is about pictures although the words alone do not say so: the person's own name for a way to take one, a picture with more
+/// behind it that only the editor can do, and "undo that" after a picture was saved.
+pub(super) fn comes_first(
+    wish: &Wish,
+    meaning: &Meaning,
+    worker: &Worker,
+    task: &Mutex<Task>,
+) -> Option<Job> {
+    let wanted = match touch::takes_back(wish.in_english()) {
+        true => lock(task)
+            .picture_to_take_back(&worker.last)
+            .map(Wanted::TakeBack),
+        false => preset_or_picture(wish, meaning, worker),
+    };
+    if wanted.is_none() && !matches!(meaning, Meaning::Take(_) | Meaning::Find(_)) {
+        worker.last.is_about_something_else();
+    }
+    Some(worker.about_pictures(wish.clone(), wanted?))
+}
+
+fn preset_or_picture(wish: &Wish, meaning: &Meaning, worker: &Worker) -> Option<Wanted> {
     let can_be = matches!(
         meaning,
         Meaning::Take(_) | Meaning::Find(_) | Meaning::Unknown
@@ -73,9 +113,12 @@ pub(super) fn comes_first(wish: &Wish, meaning: &Meaning, worker: &Worker) -> Op
     }
     let presets = worker.tools.presets();
     let said = says(wish, |text| preset::read(text, &presets));
-    // "Keep this as" can be about anything. It is for here only after a picture, and nobody remembers the last one yet.
-    if let Some(said) = said.filter(|said| !matches!(said, preset::Said::Keep(_))) {
-        return Some(Job::picture(wish.clone(), Wanted::Preset(said)));
+    if let Some(said) = said.filter(|said| presets::is_meant(said, &worker.last)) {
+        let taking = match &said {
+            preset::Said::Take(preset) => presets::taking(&preset.way),
+            _ => None,
+        };
+        return Some(taking.map_or(Wanted::Preset(said), Wanted::Take));
     }
     if *meaning != Meaning::Unknown {
         return None;
@@ -84,7 +127,27 @@ pub(super) fn comes_first(wish: &Wish, meaning: &Meaning, worker: &Worker) -> Op
         let (take, more) = taking::read_with_more(text)?;
         is_for_the_editor(more).then(|| (take, more.to_owned()))
     })?;
-    Some(Job::picture(wish.clone(), Wanted::Take { take, more }))
+    Some(Wanted::Take(Taking {
+        more,
+        ..Taking::from(take)
+    }))
+}
+
+impl Worker {
+    fn about_pictures(&self, wish: Wish, wanted: Wanted) -> Job {
+        let last = self.last.clone();
+        Job::picture(wish, Command { wanted, last })
+    }
+
+    pub(super) fn takes(&self, wish: Wish, take: Take) -> Job {
+        self.about_pictures(wish, Wanted::Take(take.into()))
+    }
+}
+
+/// Whether nothing of it is left for "try again". What goes on in a window of openctrl worked, although nothing has changed on the
+/// computer.
+pub(super) fn has_worked(ended: &Ended) -> bool {
+    matches!(ended.end, End::Done(_)) || matches!(ended.scene, Scene::Studio(_))
 }
 
 /// Whether what waits can begin. A window of openctrl does the rest by itself, so nothing of it is left here.
@@ -117,7 +180,7 @@ fn is_for_the_editor(more: &str) -> bool {
     }
 }
 
-impl Wanted {
+impl Command {
     /// Blocks until it is done. `begins` gives the keyboard back to the app in front.
     pub fn run(
         &self,
@@ -127,8 +190,9 @@ impl Wanted {
         signal: &Signal,
         begins: &dyn Fn(bool),
     ) -> Result<Ended, Problem> {
-        match self {
-            Wanted::Take { take, more } => {
+        let words = told.words.as_deref().unwrap_or_default();
+        match &self.wanted {
+            Wanted::Take(taking) => {
                 // Stop has to work, because it can wait for a menu or scroll through a long page.
                 let _watch = tools.watch(signal)?;
                 let mut desktop = tools.desktop()?;
@@ -142,37 +206,181 @@ impl Wanted {
                     did: false,
                     entered: false,
                 };
-                let taken = tools.take(take, told, &rules, &mut hands);
-                match taken {
-                    Ok(taken) if take.then == Then::Edit => Ok(goes_on(ForStudio::Picture {
-                        taken: Arc::new(taken),
-                        more: more.clone(),
-                    })),
-                    Ok(_) => Err(not_yet("Say “take a screenshot” to save one.")),
-                    Err(NotTaken::ByHand) => Ok(goes_on(ForStudio::ChooseArea {
-                        take: take.clone(),
-                        more: more.clone(),
-                    })),
-                    Err(NotTaken::Which(_)) => Err(problem(
-                        "I see that more than once",
-                        "Say “take a picture of this window”. Then you can cut out the part that you want.",
-                        None,
-                    )),
-                    Err(NotTaken::Refused(why)) => Ok(ends(Outcome::Said(why), face)),
-                    Err(NotTaken::Trouble(trouble)) => Ok(ends(Outcome::Stuck(trouble), face)),
-                }
+                let taken = match tools.take(&taking.take, told, &rules, &mut hands) {
+                    Ok(taken) => taken,
+                    Err(why) => return Ok(taking.not_taken(why, &self.last)),
+                };
+                self.last.was_taken(taking);
+                taking.goes_on(taken, words, &mut Kit { tools, hands }, &self.last)
             }
-            Wanted::Preset(_) => Err(not_yet("Say what you want a picture of.")),
-            Wanted::Insert(_) | Wanted::Send(_) => {
-                Err(not_yet("Say “copy it”, and paste it where you want it."))
+            Wanted::Preset(said) => presets::carry_out(said, words, tools, &self.last),
+            Wanted::TakeBack(deed) => take_back(deed.as_ref(), tools, &self.last),
+            Wanted::Insert(picture) => {
+                inserting::insert(picture, told, tools, face, signal, begins)
             }
-            Wanted::Orders(_) => Err(not_yet("Say it in smaller steps.")),
+            Wanted::Orders(asked, more) => {
+                let last = &self.last;
+                let more = *more;
+                Orders { asked, more, last }.ask(told, tools, face, signal, begins)
+            }
         }
     }
 }
 
-fn not_yet(instead: &str) -> Problem {
-    problem("This does not work yet", instead, None)
+struct Kit<'a, 'b> {
+    tools: &'a dyn Tools,
+    hands: Hands<'b>,
+}
+
+impl Taking {
+    fn goes_on(
+        &self,
+        taken: Taken,
+        words: &str,
+        kit: &mut Kit,
+        last: &Last,
+    ) -> Result<Ended, Problem> {
+        let pictures = || kit.tools.pictures();
+        match self.take.then {
+            Then::Edit => Ok(goes_on(ForStudio::Picture {
+                taken: Arc::new(taken),
+                more: self.more.clone(),
+            })),
+            Then::Save => {
+                let (done, id) = without_editor::save(&taken, self, &*pictures())?;
+                let can_be_undone = id.is_some();
+                if let Some(id) = id {
+                    last.did(words, Deed::Saved(id));
+                }
+                Ok(done.ends(can_be_undone))
+            }
+            Then::Copy => Ok(without_editor::copy(&taken, &*pictures())?.ends(false)),
+            Then::Words => {
+                let desktop = &mut *kit.hands.desktop;
+                let done = without_editor::copy_words(&taken, desktop, &*pictures())?;
+                Ok(done.ends(false))
+            }
+        }
+    }
+
+    fn not_taken(&self, why: NotTaken, last: &Last) -> Ended {
+        match why {
+            NotTaken::ByHand => {
+                last.waits_for_an_area(self.saved_as);
+                goes_on(ForStudio::ChooseArea {
+                    take: self.take.clone(),
+                    more: self.more.clone(),
+                })
+            }
+            NotTaken::Which(seen) => {
+                let places: Vec<_> = seen.into_iter().map(|it| it.place).collect();
+                Ended {
+                    numbered: Some(Numbers::Picture(Several {
+                        places: places.clone(),
+                        taking: self.clone(),
+                        last: last.clone(),
+                    })),
+                    ..ended(Scene::Numbers(places))
+                }
+            }
+            NotTaken::Refused(why) => ends(Outcome::Said(why)),
+            NotTaken::Trouble(trouble) => ends(Outcome::Stuck(trouble)),
+        }
+    }
+}
+
+/// Several things with the name that the person said, and each has its number on the screen.
+pub struct Several {
+    places: Vec<Place>,
+    taking: Taking,
+    last: Last,
+}
+
+impl Several {
+    pub(super) fn chosen(&self, words: &str, wish: &Wish) -> Option<Job> {
+        let place = *self
+            .places
+            .get(touch::read_one_of(words, self.places.len())?)?;
+        let mut taking = self.taking.clone();
+        taking.take.what = What::Area(taking::with_room(place));
+        // They have waited already, and then looked for the number.
+        taking.take.wait = Duration::ZERO;
+        let command = Command {
+            wanted: Wanted::Take(taking),
+            last: self.last.clone(),
+        };
+        Some(Job::picture(wish.clone(), command))
+    }
+}
+
+fn take_back(deed: Option<&Deed>, tools: &dyn Tools, last: &Last) -> Result<Ended, Problem> {
+    let cannot = |why: String| problem("I could not take that back", &why, None);
+    let text = match deed {
+        None => return Ok(ends(Outcome::Said("That is taken back already.".into()))),
+        Some(Deed::Saved(id)) => {
+            let id = std::slice::from_ref(id);
+            tools.pictures().delete(id).map_err(cannot)?
+        }
+        Some(Deed::Presets(before)) => {
+            tools.keep_presets(before.clone())?;
+            "Your presets are as they were".into()
+        }
+    };
+    last.is_taken_back();
+    Ok(ends(Outcome::Done(text)))
+}
+
+/// As it is, without a mark. To draw nothing on it needs no letters.
+fn finished(taken: &Taken) -> Result<Finished, Problem> {
+    let no_picture = || {
+        problem(
+            "I cannot use this picture",
+            "It may be too large. Take one of a smaller part.",
+            None,
+        )
+    };
+    let sheet = Sheet::of(taken).ok_or_else(no_picture)?;
+    Ok(Finished {
+        picture: sheet.ground,
+        scale: sheet.scale,
+        about: sheet.about,
+    })
+}
+
+/// Something that worked.
+struct Done {
+    text: String,
+    /// What else the person has to know.
+    more: Vec<String>,
+}
+
+impl Done {
+    fn new(text: String, taken: &Taken) -> Done {
+        let more = taken.incomplete.iter().cloned().collect();
+        Done { text, more }
+    }
+
+    fn ends(self, can_be_undone: bool) -> Ended {
+        let Done { text, more } = self;
+        let end = End::Done(text.clone().into());
+        let has_more = !more.is_empty();
+        let scene = match has_more {
+            true => {
+                let all = format!("{text}\n{}", more.join("\n"));
+                ending::hint(ending::answer(&all, None), &end)
+            }
+            false => Scene::Done {
+                progress: Progress::default(),
+                text,
+                undo: can_be_undone.then(|| "Undo".into()),
+            },
+        };
+        Ended {
+            end,
+            must_be_read: has_more,
+            ..ended(scene)
+        }
+    }
 }
 
 /// It goes on in one of the windows. Nothing has changed on the computer.
@@ -180,12 +388,13 @@ fn goes_on(there: ForStudio) -> Ended {
     ended(Scene::Studio(there))
 }
 
-fn ends(outcome: Outcome, face: &Face) -> Ended {
+fn ends(outcome: Outcome) -> Ended {
     let end = match &outcome {
+        Outcome::Done(text) => End::Done(text.clone().into()),
         Outcome::Said(text) => End::Answered(text.clone().into()),
         _ => End::nothing(),
     };
-    let scene = ending::scene(outcome, None, face.progress().clone(), "");
+    let scene = ending::scene(outcome, None, Progress::default(), "");
     let scene = ending::hint(scene, &end);
     Ended {
         end,
@@ -211,12 +420,42 @@ impl<S: System> LocalEngine<S> {
     pub(super) fn carries_out(&self, wish: impl Into<Wish>, wanted: Wanted, show: Show) {
         let wish = wish.into();
         let number = lock(&self.task).makes_room(&wish, show);
-        let job = Job::picture(wish, wanted);
+        let job = self.worker.about_pictures(wish, wanted);
         self.worker.work(&self.task, number, job);
+    }
+
+    /// A window for pictures wants one, such as of the area that was just drawn.
+    pub(super) fn takes(&self, take: &Take, more: &str, show: Show) {
+        let taking = Taking {
+            take: take.clone(),
+            more: more.into(),
+            saved_as: self.worker.last.area_is_there(),
+        };
+        self.carries_out("take a picture", Wanted::Take(taking), show);
+    }
+
+    /// The button at the end of the last command.
+    pub(super) fn takes_back(&self) {
+        let (deed, show) = {
+            let task = lock(&self.task);
+            let deed = task.picture_to_take_back(&self.worker.last);
+            (deed, task.show.clone())
+        };
+        if let (Some(deed), Some(show)) = (deed, show) {
+            self.carries_out("undo that", Wanted::TakeBack(deed), show);
+        }
     }
 }
 
 impl Task {
+    /// Only if nothing else was done since.
+    fn picture_to_take_back(&self, last: &Last) -> Option<Option<Deed>> {
+        if self.agent_did_it().is_some() {
+            return None;
+        }
+        last.to_take_back(&self.last_done()?.earlier.wish.words)
+    }
+
     /// As `begin` does it, for something that was not said and so has only one meaning.
     fn makes_room(&mut self, wish: &Wish, show: Show) -> u64 {
         self.over(End::nothing()); // what was done of it follows when it has really ended

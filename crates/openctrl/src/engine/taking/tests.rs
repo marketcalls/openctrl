@@ -1,12 +1,19 @@
+pub mod fake;
+mod inserting;
+mod numbers;
+mod orders;
+mod presets;
+mod sending;
+mod without_editor;
+
 use super::*;
 use crate::engine::tests::FakeSystem;
-use crate::job::tests::{FakeTools, taken};
+use crate::job::tests::{FakeTools, press, taken};
 use futures::channel::mpsc::UnboundedReceiver;
 use openctrl_core::ai::Step;
 use openctrl_core::album::{Does, Kind};
-use openctrl_core::preset::{Presets, Way};
-use openctrl_core::screen::{Place, Role, Trouble};
-use openctrl_core::taking::{Seen as SeenThing, What};
+use openctrl_core::screen::{Place, Trouble};
+use openctrl_core::taking::What;
 use openctrl_picture::{About, Pixmap};
 use openctrl_ui::Engine;
 use std::thread::sleep;
@@ -69,6 +76,21 @@ impl Desk {
 
     fn asked_the_ai(&self) -> usize {
         *self.tools.0.asked.lock().unwrap()
+    }
+
+    /// What the library was asked for since the last time.
+    fn did(&self) -> Vec<String> {
+        std::mem::take(&mut *self.tools.0.library.did.lock().unwrap())
+    }
+
+    /// Whatever begins with this word goes wrong there.
+    fn fails(&self, word: &'static str, why: &'static str) {
+        *self.tools.0.library.fails.lock().unwrap() = Some((word, why));
+    }
+
+    fn presses(&mut self, action: Action) -> Scene {
+        self.engine.press(action);
+        self.next()
     }
 }
 
@@ -151,21 +173,9 @@ fn an_area_is_chosen_first() {
 
 #[test]
 fn whoever_gets_no_picture_hears_why() {
-    let seen = SeenThing {
-        name: "Save".into(),
-        role: Role::Button,
-        place: Place {
-            x: 0.0,
-            y: 0.0,
-            width: 1.0,
-            height: 1.0,
-        },
-        begins_line: None,
-    };
     for why in [
         NotTaken::Refused("Passwords stay out of pictures.".into()),
         NotTaken::Trouble(Trouble::Failed("There is no window.".into())),
-        NotTaken::Which(vec![seen.clone(), seen]),
     ] {
         let mut desk = Desk::new();
         desk.cannot(why.clone());
@@ -173,12 +183,10 @@ fn whoever_gets_no_picture_hears_why() {
             Scene::Answer { title, text, .. } | Scene::Problem { title, text, .. } => title + &text,
             other => panic!("{other:?}"),
         };
-        match why {
-            NotTaken::Refused(why) | NotTaken::Trouble(Trouble::Failed(why)) => {
-                assert!(words.contains(why.trim_end_matches('.')), "{words}");
-            }
-            _ => assert!(words.contains("more than once"), "{words}"),
-        }
+        let (NotTaken::Refused(why) | NotTaken::Trouble(Trouble::Failed(why))) = why else {
+            unreachable!("only these two");
+        };
+        assert!(words.contains(why.trim_end_matches('.')), "{words}");
     }
 }
 
@@ -218,45 +226,6 @@ fn what_waits_behind_a_picture_follows_it() {
     });
     assert_eq!(desk.next(), picture(""));
     assert!(matches!(desk.next(), Scene::Studio(ForStudio::Find(_))));
-}
-
-/// The names of the person count, also if the sentence would mean something else without them.
-#[test]
-fn a_preset_comes_before_everything_else() {
-    let mut presets = Presets::default();
-    presets.keep("my report picture", Way::default()).unwrap();
-    let mut desk = Desk::new();
-    *desk.tools.0.presets.lock().unwrap() = presets;
-    for words in ["take my report picture", "delete my report picture"] {
-        assert!(matches!(desk.says(words), Scene::Problem { .. }), "{words}");
-    }
-    assert!(desk.took().is_empty());
-    assert_eq!(desk.asked_the_ai(), 0);
-}
-
-/// Nothing of it does anything yet, and above all it says so.
-#[test]
-fn what_does_not_work_yet_says_so() {
-    let mut desk = Desk::new();
-    let asked = AskedOfEditor {
-        words: "explain this".into(),
-        seen: Seen::default(),
-        things: Vec::new(),
-        marks: Vec::new(),
-    };
-    for what in ["insert", "send", "orders"] {
-        desk.asks(|engine, show| match what {
-            "insert" => engine.insert(&finished(), show),
-            "send" => engine.send(&"send it to Mara".into(), &finished(), show),
-            _ => engine.orders(&asked, show),
-        });
-        let Scene::Problem { title, .. } = desk.next() else {
-            panic!("it says that it was done");
-        };
-        assert_eq!(title, "This does not work yet");
-    }
-    assert_eq!(desk.asked_the_ai(), 0);
-    assert_eq!(*desk.tools.0.pressed.lock().unwrap(), 0);
 }
 
 /// Two at once would share one mouse and one keyboard.

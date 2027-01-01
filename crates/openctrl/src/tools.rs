@@ -11,6 +11,7 @@ use crate::purse::Purse;
 use crate::services;
 use openctrl_core::ai::{AiTrouble, Thought};
 use openctrl_core::hearing::Hears;
+use openctrl_core::insert::Loan;
 use openctrl_core::learned::Task;
 use openctrl_core::preset::Presets;
 use openctrl_core::projects::Workshop;
@@ -22,7 +23,7 @@ use openctrl_core::task::{Budget, Hands, Report};
 use openctrl_core::{Part, Way};
 use openctrl_desktop::projects::Here;
 use openctrl_desktop::stop::{StopProof, StopWatch};
-use openctrl_desktop::{Press, apps, keys, last_press, microphone, taking};
+use openctrl_desktop::{Press, apps, keep, keys, last_press, microphone, taking};
 use openctrl_drivers::{AgentKind, Connection, OwnAgent, Provider};
 use openctrl_ui::{NotConnected, Pictures, ServiceAt};
 use std::any::Any;
@@ -245,6 +246,17 @@ impl Tools for RealTools {
     fn presets(&self) -> Presets {
         self.settings()
             .map_or_else(Presets::default, |settings| settings.presets)
+    }
+
+    fn keep_presets(&self, presets: Presets) -> Result<(), Problem> {
+        home::keep_presets(&self.folder, presets).map_err(|error| {
+            let why = format!("Your settings could not be saved: {error}.");
+            problem("I can’t change your presets", &why, None)
+        })
+    }
+
+    fn lend(&self, png: &[u8]) -> Result<Box<dyn Loan>, String> {
+        keep::lend_picture(png)
     }
 
     fn forget(&self, words: &str) {
