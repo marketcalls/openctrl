@@ -115,8 +115,8 @@ pub(crate) fn before_keys(keys: &Keys) {
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 static SLOT: LazyLock<Slot<system::Lent>> = LazyLock::new(Slot::new);
 
-#[cfg(any(target_os = "macos", target_os = "windows"))]
 /// Its number in [`SLOT`].
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 struct Lent(u64);
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]

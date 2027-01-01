@@ -355,8 +355,16 @@ fn corner(names: &[&str]) -> Option<String> {
     }
 }
 
-/// "0:30 par jao", "5 second peeche".
+/// "0:30 par jao", "5 second peeche", "ek frame aage".
 fn go(names: &[&str], has_verb: bool) -> Option<String> {
+    if let ["a", "picture", way] = names {
+        let way = match *way {
+            "back" => "back",
+            "forward" | "before" => "further",
+            _ => return None,
+        };
+        return Some(format!("one picture {way}"));
+    }
     // "Before" and "to the front" are one word in Tamil.
     if let [length @ .., way @ ("back" | "forward" | "before")] = names {
         let way = if *way == "back" { "back" } else { "forward" };

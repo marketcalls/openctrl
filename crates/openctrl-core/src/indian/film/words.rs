@@ -1,4 +1,5 @@
-//! The words for everything but what is done, see `verbs.rs`. Each is written as people write it, and [`plain`](super::plain) makes one of its many spellings.
+//! The words for everything but what is done, see `verbs.rs`. Each is written as people write it, and [`plain`](super::plain) makes one
+//! of its many spellings.
 
 /// What an English word is called.
 pub(super) type Words = &'static [(&'static str, &'static [&'static str])];
@@ -528,6 +529,10 @@ pub(super) const WORDS: Words = &[
             "படத்தை",
             "padam",
             "padama",
+            "frame",
+            "फ्रेम",
+            "ஃப்ரேம்",
+            "பிரேம்",
         ],
     ),
     (

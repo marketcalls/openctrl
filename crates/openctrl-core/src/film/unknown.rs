@@ -29,7 +29,7 @@ impl fmt::Display for Unclear {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(
             "A newer openctrl changed this video, and this one does not know everything that was changed. Something in it may have to \
-             stay hidden, so I do not save, copy or show it. Update openctrl first",
+             stay hidden, so I only play it here, and do not cut, save or copy it. Say “update openctrl”, and open it then",
         )
     }
 }

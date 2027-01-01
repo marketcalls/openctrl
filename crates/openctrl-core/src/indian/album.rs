@@ -90,6 +90,25 @@ const ADD: &[&str] = &[
 ];
 const COPY: &[&str] = &["copy", "कॉपी", "காப்பி"];
 const PRINT: &[&str] = &["print", "प्रिंट", "பிரிண்ட்"];
+/// For a video that is not open yet. What is cut out of one that is open stands in `film`.
+const CUT: &[&str] = &[
+    "cut",
+    "trim",
+    "काटो",
+    "काटिए",
+    "काट",
+    "कट",
+    "kaato",
+    "kato",
+    "kaat",
+    "வெட்டு",
+    "வெட்டுங்க",
+    "வெட்டிடு",
+    "கட்",
+    "vettu",
+    "vettidu",
+];
+const EDIT: &[&str] = &["edit", "एडिट", "எடிட்"];
 
 const PICTURE: &[&str] = &[
     "picture",
@@ -603,13 +622,15 @@ enum Says {
     Other,
 }
 
-const MEANINGS: [(Says, &[&str]); 25] = [
+const MEANINGS: [(Says, &[&str]); 27] = [
     (Says::Verb("show"), SHOW),
     (Says::Verb("find"), FIND),
     (Says::Verb("delete"), DELETE),
     (Says::Verb("add"), ADD),
     (Says::Verb("copy"), COPY),
     (Says::Verb("print"), PRINT),
+    (Says::Verb("cut"), CUT),
+    (Says::Verb("edit"), EDIT),
     (Says::Verb("open"), OPEN),
     (Says::Verb("open"), ENGLISH_OPEN),
     (Says::Noun("picture"), PICTURE),
@@ -649,10 +670,10 @@ fn says(word: &str) -> Says {
 
 /// Only those that say what to do, because short words mean too many things in other languages.
 fn is_indian_in_latin_letters(word: &str) -> bool {
-    const ENGLISH: [&str; 9] = [
-        "show", "find", "search", "open", "delete", "remove", "add", "only", "just",
+    const ENGLISH: [&str; 11] = [
+        "show", "find", "search", "open", "delete", "remove", "add", "only", "just", "cut", "trim",
     ];
-    let lists = [DOES, SHOW, FIND, OPEN, DELETE, ADD, ONLY];
+    let lists = [DOES, SHOW, FIND, OPEN, DELETE, ADD, CUT, ONLY];
     !is(&ENGLISH, word) && lists.iter().any(|list| is(list, word))
 }
 

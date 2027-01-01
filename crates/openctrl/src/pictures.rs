@@ -102,16 +102,16 @@ const DAMAGED: &str = "The marks on this picture are damaged, so I cannot show t
                        is hidden in it then.";
 const OUT_OF_REACH: &str =
     "So I cannot use it now.\nIf its disk is not connected, connect it, and say it again.";
-const IS_GONE: &str = "The file of this picture is not where it was saved. Somebody moved or deleted it.\nIf it is in the trash, say “open \
+/// The next two are said of videos as well.
+const IS_GONE: &str = "The file is not where it was saved. Somebody moved or deleted it.\nIf it is in the trash, say “open \
                        the trash”.";
 const NOTHING_LEFT: &str =
     "Nothing of this picture is left. Say “delete it” to take it out of your pictures.";
-const NOT_SAVED: &str =
-    "You have not saved this picture yet, so it has no file.\nSay “save it” first.";
+const NOT_SAVED: &str = "You have not saved it yet, so it has no file.\nSay “save it” first.";
 const OTHER_FILE: &str = "The file that you saved may be from before your last changes, so I do not use it. What came after it is not there \
                           any more.\nSay “show it in its folder” to look at the file.";
 const NO_VIDEO: &str =
-    "The editor is only for pictures. Say “show it in its folder” to play this one.";
+    "This is a video, and the editor is only for pictures.\nSay “open it” to play and cut it.";
 const NOT_LOOKED: &str =
     "I have not looked for words in this picture yet.\nSay “open it”, and then “copy the words”.";
 const NOT_READ: &str = "I could not read the words in this picture.";
@@ -169,7 +169,7 @@ impl Store {
             Whereabouts::OutOfReach => {
                 let folder = files::folder_of(&saved.file);
                 Err(format!(
-                    "This picture is in {folder}, and that is not there. {OUT_OF_REACH}"
+                    "It is in {folder}, and that is not there. {OUT_OF_REACH}"
                 ))
             }
         }

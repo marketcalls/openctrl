@@ -381,6 +381,6 @@ mod tests {
             ..Recorded::default()
         };
         let why = Changes::default().understood(&recorded).unwrap_err();
-        assert!(why.to_string().contains("Update openctrl"));
+        assert!(why.to_string().contains("update openctrl"));
     }
 }

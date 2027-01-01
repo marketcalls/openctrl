@@ -1085,6 +1085,11 @@ mod tests {
             ("trim my latest video", Kind::Video),
             ("मेरा आखिरी वीडियो खोलो", Kind::Video),
             ("கடைசி வீடியோவை திற", Kind::Video),
+            ("मेरा आखिरी वीडियो काटो", Kind::Video),
+            ("mera aakhri video kaat do", Kind::Video),
+            ("आखिरी तस्वीर एडिट करो", Kind::Picture),
+            ("என் கடைசி வீடியோவை வெட்டு", Kind::Video),
+            ("kadaisi video edit pannu", Kind::Video),
         ] {
             let find = read(said).unwrap_or_else(|| panic!("{said}"));
             assert_eq!(find.does, last(kind), "{said}");
@@ -1109,6 +1114,10 @@ mod tests {
             "trim the start of the video",
             "cut my videos",
             "edit the document",
+            "इस वीडियो को काटो",
+            "आखिरी 10 सेकंड काट दो",
+            "शुरुआत काट दो",
+            "கடைசி 10 நொடியை வெட்டு",
         ] {
             assert_eq!(read(said), None, "{said}");
         }
