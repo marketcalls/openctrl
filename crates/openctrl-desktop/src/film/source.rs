@@ -2,6 +2,7 @@
 
 use super::pieces::Pieces;
 use super::{Trouble, disk};
+use crate::session::StayAwake;
 use openctrl_core::film::{Kept, Kind, What};
 use openctrl_core::safety::Rules;
 use openctrl_core::screen::{Place, Running};
@@ -35,6 +36,16 @@ pub(super) trait Sources: Send + Sync {
     /// Where the pointer is on the screen and what it does, if something changes, and at most some 60 times a second. The first piece
     /// comes at once.
     fn pointer(&self, pieces: &Pieces) -> Result<Opened, Trouble>;
+
+    /// Ends the recording when the computer is locked or goes to sleep, with a [`Piece::Lost`](super::pieces::Piece::Lost) for the
+    /// screen. Nobody knows what is on the screen then, and nobody sees the sign of the recording.
+    fn watch(&self, pieces: &Pieces) -> Result<Opened, Trouble>;
+
+    /// Meanwhile the display does not go dark by itself, because whoever speaks or shows a video to somebody touches nothing for a
+    /// long time.
+    fn stay_awake(&self) -> Opened {
+        Box::new(StayAwake::new())
+    }
 
     /// What the disk with this folder has left, in bytes. Nothing if nobody can tell.
     fn room(&self, folder: &Path) -> Option<u64> {

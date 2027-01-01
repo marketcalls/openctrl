@@ -4,18 +4,16 @@
 use super::lookout::begin;
 use crate::film::Trouble;
 use crate::film::pieces::{Piece, Pieces};
-use crate::session::{self, StayAwake};
+use crate::session;
 use openctrl_core::film::Source;
 use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
 use std::time::Duration;
 
 const EVERY: Duration = Duration::from_millis(250);
 
-/// Until it is dropped. Meanwhile the display does not go dark by itself, because whoever speaks or shows a video to somebody touches
-/// nothing for a long time.
+/// Until it is dropped.
 pub(super) struct Watch {
     _end: Sender<()>,
-    _awake: StayAwake,
 }
 
 impl Watch {
@@ -43,10 +41,7 @@ impl Watch {
             }
         };
         begin("recording watch", work)?;
-        Ok(Watch {
-            _end: end,
-            _awake: StayAwake::new(),
-        })
+        Ok(Watch { _end: end })
     }
 }
 

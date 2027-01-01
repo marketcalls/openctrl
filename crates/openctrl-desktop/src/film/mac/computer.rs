@@ -10,7 +10,6 @@
 
 use super::lookout::begin;
 use super::stream::{BY_THE_PERSON, Calls, Stopped, Stream};
-use super::watch::Watch;
 use super::{may_see, sample};
 use crate::film::Trouble;
 use crate::film::pieces::{Piece, Pieces};
@@ -49,7 +48,6 @@ const ON_ITS_WAY: Duration = Duration::from_millis(50);
 
 pub(super) fn open(pieces: &Pieces, rules: RulesNow) -> Result<Opened, Trouble> {
     may_see(Source::Computer)?;
-    let watch = Watch::open(pieces, || true)?;
     let (tell, stopped) = channel();
     let mut computer = Computer {
         pieces: pieces.clone(),
@@ -68,7 +66,7 @@ pub(super) fn open(pieces: &Pieces, rules: RulesNow) -> Result<Opened, Trouble> 
     let pieces = pieces.clone();
     let keep = move || keep(stream, &mut computer, &stopped, &ended, &pieces);
     begin("recording computer", keep)?;
-    Ok(Box::new((end, watch)))
+    Ok(Box::new(end))
 }
 
 /// What [`keep`] keeps open.

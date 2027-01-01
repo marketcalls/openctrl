@@ -5,7 +5,6 @@ use super::between::{Bell, Running};
 use crate::film::Trouble;
 use crate::film::pieces::{Piece, Pieces};
 use crate::microphone::prepare;
-use crate::session::StayAwake;
 use openctrl_core::film::Source;
 use std::ffi::c_void;
 use std::sync::{Arc, Mutex, MutexGuard, Once, PoisonError};
@@ -30,8 +29,7 @@ const SLEEPS: &str =
 /// So often it looks whether the computer was locked.
 const TURN: Duration = Duration::from_millis(250);
 
-/// Ends the recording when nobody is there any more, and keeps the display on until then, because somebody who only watches or speaks
-/// presses nothing. All sources of one recording share it, so it is also there if only a sound is recorded.
+/// Ends the recording when nobody is there any more.
 pub struct Watch {
     _running: Running,
     _until_sleep: UntilSleep,
@@ -47,7 +45,6 @@ impl Watch {
         let pieces = pieces.clone();
         let work = move || {
             prepare();
-            let _awake = StayAwake::new();
             while !bell.is_over() {
                 if is_locked() {
                     pieces.give(Piece::Lost(Source::Screen, LOCKED.into()));

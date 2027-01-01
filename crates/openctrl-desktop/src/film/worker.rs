@@ -1,21 +1,21 @@
 //! Takes the pieces as they come and writes them into the folder. One thread does all of it, in the order in which they came.
 
+use super::beside::Beside;
 use super::gaps::Gaps;
 use super::open::InUse;
 use super::pieces::{Frame, Piece, Pieces};
 use super::pointing::Pointer;
 use super::recorder::{Job, Shared};
-use super::source::{Eye, Lookout, Opened, Screen, Sources, Subject};
+use super::source::{Lookout, Screen, Sources, Subject};
 use super::{Trouble, disk};
 use crate::keep;
 use crate::microphone::level;
 use crate::video::{self, Format, Pace, Picture, Sound, Writer};
 use openctrl_core::editor::{Area, Color};
 use openctrl_core::film::{
-    Allowed, Check, End, Event, Guard, Kind, Millis, Note, Over, Recorded, Recording, Source,
-    Track, TrailFile, What, With, frames, has_to_end, minutes_left, time,
+    Allowed, Check, End, Event, Guard, Kind, Millis, Note, Over, Phase, Recorded, Recording,
+    Source, Track, TrailFile, What, With, frames, has_to_end, minutes_left, time,
 };
-use openctrl_core::screen;
 use openctrl_core::taking::Of;
 use openctrl_picture::film::Canvas;
 use std::path::PathBuf;
@@ -28,6 +28,8 @@ use std::time::Duration;
 const LOOK_EVERY: Duration = Duration::from_millis(100);
 /// So long a browser may take until it says which page it shows. Until then the window counts as hidden.
 const PAGE: Duration = Duration::from_secs(2);
+/// So many seconds before it begins, everything is opened. A wireless headset and a camera need some.
+const SOON: u32 = 20;
 /// At least so often it sees whether it has to end.
 const TICK: Duration = Duration::from_millis(50);
 /// So often it looks at the disk and writes down what is new.
@@ -49,14 +51,14 @@ const BLACK_SIZE: (u32, u32) = (640, 360);
 const COVER: Color = Color(128, 128, 128);
 
 /// From the countdown to the finished files.
-pub(super) fn record(shared: &Arc<Shared>, sources: &dyn Sources, job: &Job) -> Over {
+pub(super) fn record(shared: &Arc<Shared>, sources: &Arc<dyn Sources>, job: &Job) -> Over {
     let mut worker = match Worker::open(shared, sources, job) {
         Ok(worker) => worker,
         // Whoever stopped it meanwhile does not want to know.
         Err(_) if shared.ended().is_some() => return Over::Nothing(None),
         Err(trouble) => return Over::Nothing(Some(trouble.to_string())),
     };
-    worker.run(sources);
+    worker.run(&**sources);
     worker.finish()
 }
 
@@ -66,8 +68,7 @@ struct Worker {
     /// Nothing if there is only sound.
     subject: Option<Subject>,
     files: Files,
-    /// Everything that gives pieces, except for the screen.
-    opened: Vec<Opened>,
+    beside: Beside,
     looking: Option<JoinHandle<()>>,
     guard: Guard<Frame>,
     gaps: Gaps,
@@ -179,52 +180,6 @@ impl Drop for Files {
     }
 }
 
-/// Everything beside the pictures of the screen. The camera stays apart, because its file needs its size.
-fn open_beside(
-    shared: &Arc<Shared>,
-    sources: &dyn Sources,
-    job: &Job,
-    pieces: &Pieces,
-) -> Result<(Vec<Opened>, Option<Eye>), Trouble> {
-    let (with, devices) = (job.with, &job.devices);
-    let mut opened = Vec::new();
-    if with.my_voice {
-        let voice = sources.voice(devices.microphone.as_deref(), pieces);
-        opened.extend(if_allowed(shared, voice)?);
-    }
-    if with.computer {
-        let now = shared.clone();
-        let rules = Box::new(move || now.lock().rules.clone());
-        opened.extend(if_allowed(shared, sources.computer(pieces, rules))?);
-    }
-    if opened.is_empty() && job.what == What::OnlySound {
-        let refused = match with.my_voice {
-            true => Source::Voice,
-            false => Source::Computer,
-        };
-        return Err(Trouble::NotAllowed(refused));
-    }
-    if with.pointer {
-        opened.extend(if_allowed(shared, sources.pointer(pieces))?);
-    }
-    let eye = match with.camera {
-        true => if_allowed(shared, sources.camera(devices.camera.as_deref(), pieces))?,
-        false => None,
-    };
-    Ok((opened, eye))
-}
-
-/// Nothing if the person has not allowed it, and then they are told.
-fn if_allowed<T>(shared: &Shared, opened: Result<T, Trouble>) -> Result<Option<T>, Trouble> {
-    match opened {
-        Err(Trouble::NotAllowed(source)) => {
-            shared.lose(source, Trouble::NotAllowed(source).to_string());
-            Ok(None)
-        }
-        opened => opened.map(Some),
-    }
-}
-
 /// A window of its own of which there may be no picture. Without this, the video would be gray from its beginning to its end.
 fn refuse_hidden(
     shared: &Shared,
@@ -257,6 +212,22 @@ fn refuse_hidden(
     }
 }
 
+/// A countdown can last ten minutes, and nobody is to be heard or seen in all that time. Waits until everything has to be opened, and
+/// says whether it had to.
+fn wait_until_soon(shared: &Shared) -> Result<bool, Trouble> {
+    let mut has_waited = false;
+    loop {
+        shared.heed_the_signal();
+        match shared.state().phase {
+            Phase::GetsReady(left) if left > SOON => shared.sleep(LOOK_EVERY),
+            // Nobody is told, because they stopped it.
+            Phase::Ends => return Err(Trouble::Failed(End::Stopped.in_words().into())),
+            _ => return Ok(has_waited),
+        }
+        has_waited = true;
+    }
+}
+
 const HIDDEN_PAGE: &str = "This window shows a page that you hid from openctrl, or a page whose address openctrl cannot see. Open \
                            another page and say it again";
 
@@ -264,32 +235,40 @@ impl Worker {
     /// Opens everything, which takes some seconds at worst. If one thing fails that the person wanted, there is no recording: nobody
     /// should talk for half an hour and find out then that the microphone was off. What the person has not allowed is another matter.
     /// They said no themselves, so it does without that and says so.
-    fn open(shared: &Arc<Shared>, sources: &dyn Sources, job: &Job) -> Result<Worker, Trouble> {
+    fn open(
+        shared: &Arc<Shared>,
+        sources: &Arc<dyn Sources>,
+        job: &Job,
+    ) -> Result<Worker, Trouble> {
         let subject = match job.what {
             What::OnlySound => None,
             _ => Some(sources.subject(&job.what)?),
         };
         shared.lock().state.kind = subject.as_ref().map_or(Kind::Sound, |it| it.kind);
         // First of all, so that not even the microphone is on for a window that is refused.
-        let lookout = match &subject {
-            Some(subject) => {
-                let mut lookout = sources.lookout(subject)?;
-                refuse_hidden(shared, subject, &mut *lookout)?;
-                Some(lookout)
-            }
+        let mut lookout = match &subject {
+            Some(subject) => Some(sources.lookout(subject)?),
             None => None,
         };
+        let mut refuse_hidden = || match subject.as_ref().zip(lookout.as_mut()) {
+            Some((subject, lookout)) => refuse_hidden(shared, subject, &mut **lookout),
+            None => Ok(()),
+        };
+        refuse_hidden()?;
         let pieces = Pieces::new(shared.clock);
-        let (mut opened, eye) = open_beside(shared, sources, job, &pieces)?;
+        let mut beside = Beside::new(shared, sources, &pieces)?;
+        if wait_until_soon(shared)? {
+            refuse_hidden()?; // much can have changed
+        }
+        let camera = beside.open(job, &pieces)?;
         let with = shared.lock().state.with;
         let mut files = Files::create(job, with, subject.as_ref())?;
         let folder = files.recording.folder().to_owned();
         if has_to_end(Duration::ZERO, sources.room(&folder)).is_some() {
             return Err(Trouble::NoRoom);
         }
-        if let Some(eye) = eye {
-            files.open_camera(eye.width, eye.height)?;
-            opened.push(eye.opened);
+        if let Some((width, height)) = camera {
+            files.open_camera(width, height)?;
         }
         let looking = match subject.as_ref().zip(lookout) {
             Some((subject, lookout)) => {
@@ -310,7 +289,7 @@ impl Worker {
             ),
             subject,
             files,
-            opened,
+            beside,
             looking,
             guard: Guard::new(WAITING),
             gaps: Gaps::default(),
@@ -326,10 +305,7 @@ impl Worker {
             if let Some(piece) = self.pieces.next(TICK) {
                 self.take(piece);
             }
-            // Only "stop" ends it. A pause means that the person uses their mouse, and that belongs in the video.
-            if self.shared.signal.check() == Err(screen::Trouble::Stopped) {
-                self.shared.end(End::Stopped);
-            }
+            self.shared.heed_the_signal();
             if self.shared.begin() {
                 self.files.has_begun = true;
                 self.files.recording.recorded.began = keep::now();
@@ -421,10 +397,7 @@ impl Worker {
                 self.shared.end(End::Gone);
             }
             Piece::Note(about, words) => self.shared.note(about, words),
-            Piece::Back(source, words) => {
-                self.shared.find(source);
-                self.shared.note(source, words);
-            }
+            Piece::Back(source, words) => self.shared.find(source, words),
             Piece::Lost(Source::Screen, why) => {
                 if self.shared.end(End::Broken) {
                     self.shared.note(Source::Screen, why);
@@ -435,6 +408,7 @@ impl Worker {
                     self.gaps.lost();
                 }
                 self.shared.lose(source, why);
+                self.beside.lost(source);
             }
         }
     }
@@ -566,6 +540,9 @@ impl Worker {
         self.write_down();
         let room = sources.room(self.files.recording.folder());
         let written = self.files.recording.bytes();
+        let at = self.shared.clock.now();
+        let is_away = self.shared.lock().course.is_left_alone(at);
+        self.beside.person_is_away(is_away);
         let mut now = self.shared.lock();
         now.state.minutes_left = room.map(|it| minutes_left(it, written, length));
         now.state.left_out = self.left_out();
@@ -605,7 +582,7 @@ impl Worker {
 
     /// Completes the files. Whatever fails now, what was written stays.
     fn finish(mut self) -> Over {
-        self.opened.clear();
+        self.beside.close();
         if let Some(looking) = self.looking.take() {
             let _ = looking.join(); // its last look waits in the line
         }

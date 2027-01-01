@@ -20,6 +20,7 @@
 //! What a system has to bring stands in `source.rs`. It decides nothing: which windows must not be in a video is said by the core, and a
 //! recording only begins if a person wants it.
 
+mod beside;
 mod clock;
 mod disk;
 mod finished;

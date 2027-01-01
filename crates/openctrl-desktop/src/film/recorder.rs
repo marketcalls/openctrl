@@ -7,7 +7,7 @@ use openctrl_core::film::{
     Course, During, End, Note, Over, Phase, Record, Source, State, Track, What, With,
 };
 use openctrl_core::safety::Rules;
-use openctrl_core::screen::Signal;
+use openctrl_core::screen::{self, Signal};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -89,7 +89,7 @@ impl Recorder {
             let shared = shared.clone();
             move || {
                 let _last = Last(shared.clone());
-                let over = worker::record(&shared, &*sources, &job);
+                let over = worker::record(&shared, &sources, &job);
                 shared.lock().state.phase = Phase::Over(over);
             }
         };
@@ -198,7 +198,7 @@ pub(super) struct Now {
 const QUIET_AFTER: Duration = Duration::from_millis(300);
 
 impl Shared {
-    fn new(with: With, rules: &Rules, wait: Duration, signal: &Signal) -> Shared {
+    pub fn new(with: With, rules: &Rules, wait: Duration, signal: &Signal) -> Shared {
         let clock = Clock::start();
         // What it is gets known when the window was found.
         let state = State::new(Default::default(), with, 0);
@@ -220,7 +220,7 @@ impl Shared {
         self.now.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    fn state(&self) -> State {
+    pub fn state(&self) -> State {
         let at = self.clock.now();
         let now = self.lock();
         let mut state = now.state.clone();
@@ -254,6 +254,13 @@ impl Shared {
     /// Nothing that happens from now on is in the recording. Only the first reason counts.
     pub fn end(&self, why: End) -> bool {
         self.change(|course, now| course.end(why, now))
+    }
+
+    /// Only "stop" ends it. A pause means that the person uses their mouse, and that belongs in the video.
+    pub fn heed_the_signal(&self) {
+        if self.signal.check() == Err(screen::Trouble::Stopped) {
+            self.end(End::Stopped);
+        }
     }
 
     /// Ends it if its time is up, or the room on the disk.
@@ -290,9 +297,12 @@ impl Shared {
         }
     }
 
-    /// One that was lost is there again.
-    pub fn find(&self, source: Source) {
-        self.set_there(source, true);
+    /// It gives something again, and the person is told if they thought that it was lost.
+    pub fn find(&self, source: Source, words: String) {
+        let is_new = self.set_there(source, true);
+        if is_new {
+            self.note(source, words);
+        }
     }
 
     /// Whether the sign said something else before. Without the screen nothing is recorded, so nobody says that it is there.

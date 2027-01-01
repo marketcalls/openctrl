@@ -44,6 +44,10 @@ struct World {
     is_blind: AtomicBool,
     /// Somebody pulled the camera out.
     has_no_camera: Arc<AtomicBool>,
+    /// How many of each are on.
+    on: Mutex<Vec<Source>>,
+    /// How many want the display to stay on.
+    awake: Arc<()>,
     /// Where the pointer stands in the beginning, if nobody moves it.
     rests: Mutex<Option<(f32, f32)>>,
     /// Something happens that nobody thought of.
@@ -95,6 +99,26 @@ impl MadeUp {
     pub fn pull_out_the_camera(&self) {
         self.0.has_no_camera.store(true, Ordering::Relaxed);
         self.give(Piece::Lost(Source::Camera, "It was unplugged".into()));
+    }
+
+    pub fn plug_in_the_camera(&self) {
+        self.0.has_no_camera.store(false, Ordering::Relaxed);
+    }
+
+    /// Microphone and camera, if they are on.
+    pub fn on(&self) -> Vec<Source> {
+        let mut on = self.0.on.lock().unwrap().clone();
+        on.sort_by_key(|it| *it == Source::Camera);
+        on
+    }
+
+    pub fn stays_awake(&self) -> bool {
+        Arc::strong_count(&self.0.awake) > 1
+    }
+
+    fn turn_on(&self, source: Source) -> On {
+        self.0.on.lock().unwrap().push(source);
+        On(self.clone(), source)
     }
 
     /// The pointer stands still there, in points beside the corner of what is recorded. So its source speaks only once, and then each
@@ -174,6 +198,17 @@ fn stands(pieces: &Pieces, (x, y): (f32, f32)) -> Piece {
         x,
         y,
         what: Pointed::Moved(Shape::Hand),
+    }
+}
+
+/// Until it is dropped.
+struct On(MadeUp, Source);
+
+impl Drop for On {
+    fn drop(&mut self) {
+        let mut on = self.0.0.on.lock().unwrap();
+        let at = on.iter().position(|it| *it == self.1);
+        at.map(|it| on.remove(it));
     }
 }
 
@@ -265,9 +300,10 @@ impl Sources for MadeUp {
     fn voice(&self, _: Option<&str>, pieces: &Pieces) -> Result<Opened, Trouble> {
         self.open(Source::Voice)?;
         *self.0.pieces.lock().unwrap() = Some(pieces.clone());
-        Ok(Box::new(again(pieces, SOUND, |pieces, from, to| {
+        let running = again(pieces, SOUND, |pieces, from, to| {
             pieces.give(Piece::Voice(tone(VOICE, 1, from, to - from)));
-        })))
+        });
+        Ok(Box::new((running, self.turn_on(Source::Voice))))
     }
 
     fn computer(&self, pieces: &Pieces, rules: RulesNow) -> Result<Opened, Trouble> {
@@ -284,6 +320,9 @@ impl Sources for MadeUp {
         self.open(Source::Camera)?;
         let (width, height) = (128, 96);
         let is_gone = self.0.has_no_camera.clone();
+        if is_gone.load(Ordering::Relaxed) {
+            return Err(Trouble::Missing(Source::Camera));
+        }
         let running = again(pieces, EACH, move |pieces, _, time| {
             if is_gone.load(Ordering::Relaxed) {
                 return;
@@ -296,7 +335,7 @@ impl Sources for MadeUp {
             }));
         });
         Ok(Eye {
-            opened: Box::new(running),
+            opened: Box::new((running, self.turn_on(Source::Camera))),
             width,
             height,
         })
@@ -321,6 +360,14 @@ impl Sources for MadeUp {
             let y = PLACE.y + 60.0;
             pieces.give(Piece::Pointer { at, x, y, what });
         })))
+    }
+
+    fn watch(&self, _: &Pieces) -> Result<Opened, Trouble> {
+        Ok(Box::new(()))
+    }
+
+    fn stay_awake(&self) -> Opened {
+        Box::new(self.0.awake.clone())
     }
 
     fn room(&self, _: &Path) -> Option<u64> {

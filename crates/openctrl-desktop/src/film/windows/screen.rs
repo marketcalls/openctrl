@@ -6,7 +6,6 @@
 
 use super::between::{Bell, Between, Running};
 use super::draw::tiles;
-use super::ending::Watch;
 use super::pace::{Next, Pace};
 use super::quick::Quick;
 use super::target::{Drawn, Target};
@@ -41,12 +40,11 @@ const BETWEEN_TRIES: Duration = Duration::from_millis(400);
 
 const NO_PICTURES: &str = "Windows gives openctrl no pictures of this";
 
-/// Returns when the first picture is there. `watch` lives as long as this.
+/// Returns when the first picture is there.
 pub fn open(
     subject: &Subject,
     between: &Arc<Between>,
     pieces: &Pieces,
-    watch: Arc<Watch>,
 ) -> Result<Box<dyn Screen>, Trouble> {
     let bell = Arc::new(Bell::default());
     let running = Running(bell.clone());
@@ -76,10 +74,7 @@ pub fn open(
         .spawn(work)
         .map_err(|why| Trouble::Failed(why.to_string()))?;
     match has_begun.recv_timeout(PATIENCE) {
-        Ok(()) => Ok(Box::new(Films {
-            _running: running,
-            _watch: watch,
-        })),
+        Ok(()) => Ok(Box::new(Films(running))),
         // It was closed a moment ago.
         Err(_) if window.is_some_and(|it| !system::exists(it)) => {
             Err(Trouble::Missing(Source::Screen))
@@ -88,10 +83,8 @@ pub fn open(
     }
 }
 
-struct Films {
-    _running: Running,
-    _watch: Arc<Watch>,
-}
+/// Until it is dropped.
+struct Films(#[expect(dead_code, reason = "it ends the thread")] Running);
 
 impl Screen for Films {
     /// Windows can leave out only the windows of openctrl, and it does that from the first look on. All others are painted over.

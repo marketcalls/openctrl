@@ -104,6 +104,10 @@ color, how soft it is and how far it falls.
 A recording counts down three seconds. Then the sign shows the length, how loud it is, what is recorded, Pause and Stop. "Wait"
 pauses, "go on" goes on, and "stop" or Esc twice ends it. The sign is never in the video itself.
 
+Nobody is heard or seen longer than they need to be. In a long countdown, microphone and camera go on twenty seconds before it
+begins. After ten minutes in a pause they go off, and the computer may lock itself as usual; both are back when it goes on. After an
+hour in one pause the recording ends and is kept, with a warning ten minutes before.
+
 ## Videos and their sound
 
 - **Trim** the start and the end, and **cut out** a part: "cut out from 0:12 to 0:18". The timeline shows the pictures, the sound

@@ -8,7 +8,7 @@ use crate::film::pieces::Pieces;
 use crate::film::source::{Eye, Lookout, Opened, RulesNow, Screen, Sources, Subject};
 use crate::film::{May, Trouble, voice};
 use openctrl_core::film::What;
-use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
+use std::sync::{Arc, OnceLock};
 use std::time::Duration;
 use windows::Win32::System::Performance::{QueryPerformanceCounter, QueryPerformanceFrequency};
 
@@ -40,24 +40,11 @@ pub fn of_system(time: i64) -> Duration {
 #[derive(Default)]
 pub(in crate::film) struct System {
     pub(super) between: Arc<Between>,
-    /// As long as one source is open.
-    watch: Mutex<Weak<Watch>>,
 }
 
 impl System {
     pub fn new() -> System {
         System::default()
-    }
-
-    /// What ends every recording, whatever is in it.
-    fn watch(&self, pieces: &Pieces) -> Result<Arc<Watch>, Trouble> {
-        let mut known = self.watch.lock().unwrap_or_else(PoisonError::into_inner);
-        if let Some(watch) = known.upgrade() {
-            return Ok(watch);
-        }
-        let watch = Arc::new(Watch::new(pieces)?);
-        *known = Arc::downgrade(&watch);
-        Ok(watch)
     }
 }
 
@@ -68,8 +55,7 @@ impl Sources for System {
     }
 
     fn screen(&self, subject: &Subject, pieces: &Pieces) -> Result<Box<dyn Screen>, Trouble> {
-        let watch = self.watch(pieces)?;
-        screen::open(subject, &self.between, pieces, watch)
+        screen::open(subject, &self.between, pieces)
     }
 
     fn lookout(&self, subject: &Subject) -> Result<Box<dyn Lookout>, Trouble> {
@@ -77,13 +63,11 @@ impl Sources for System {
     }
 
     fn voice(&self, microphone: Option<&str>, pieces: &Pieces) -> Result<Opened, Trouble> {
-        let watch = self.watch(pieces)?;
-        Ok(Box::new((voice::open(microphone, pieces)?, watch)))
+        voice::open(microphone, pieces)
     }
 
     fn computer(&self, pieces: &Pieces, rules: RulesNow) -> Result<Opened, Trouble> {
-        let watch = self.watch(pieces)?;
-        Ok(Box::new((computer::open(pieces, rules)?, watch)))
+        computer::open(pieces, rules)
     }
 
     fn camera(&self, camera: Option<&str>, pieces: &Pieces) -> Result<Eye, Trouble> {
@@ -92,6 +76,10 @@ impl Sources for System {
 
     fn pointer(&self, pieces: &Pieces) -> Result<Opened, Trouble> {
         pointer::open(&self.between, pieces)
+    }
+
+    fn watch(&self, pieces: &Pieces) -> Result<Opened, Trouble> {
+        Ok(Box::new(Watch::new(pieces)?))
     }
 }
 

@@ -94,9 +94,7 @@ impl Sources for System {
     }
 
     fn voice(&self, microphone: Option<&str>, pieces: &Pieces) -> Result<Opened, Trouble> {
-        let voice = voice::open(microphone, pieces)?;
-        // Also if there is no picture, a recording ends when the computer goes to sleep.
-        Ok(Box::new((voice, Watch::open(pieces, || true)?)))
+        voice::open(microphone, pieces)
     }
 
     fn computer(&self, pieces: &Pieces, rules: RulesNow) -> Result<Opened, Trouble> {
@@ -109,6 +107,10 @@ impl Sources for System {
 
     fn pointer(&self, pieces: &Pieces) -> Result<Opened, Trouble> {
         pointer::open(pieces)
+    }
+
+    fn watch(&self, pieces: &Pieces) -> Result<Opened, Trouble> {
+        Ok(Box::new(Watch::open(pieces, || true)?))
     }
 }
 

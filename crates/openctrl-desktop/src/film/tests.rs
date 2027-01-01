@@ -384,22 +384,27 @@ fn nobody_but_the_person_begins_one() {
 #[test]
 fn what_never_began_leaves_nothing() {
     let folder = Folder::new();
-    let record = Record {
-        wait: Duration::from_secs(600),
-        ..wanted(What::Front, ALL)
-    };
-    let recorder = start(&record, &MadeUp::default(), &folder);
-    let state = recorder.state();
-    assert!(
-        matches!(state.phase, Phase::GetsReady(500..=600)),
-        "{state:?}"
-    );
-    thread::sleep(MILLI(300));
-    recorder.pause(); // there is nothing to pause yet
-    recorder.stop();
-    let over = recorder.wait();
-    assert!(matches!(over, Over::Nothing(_)), "{over:?}");
-    assert_eq!(folders(&folder), Vec::<PathBuf>::new());
+    // Nobody is heard or seen for ten minutes before it begins.
+    for (seconds, is_opened) in [(600, false), (18, true)] {
+        let record = Record {
+            wait: Duration::from_secs(seconds),
+            ..wanted(What::Front, ALL)
+        };
+        let sources = MadeUp::default();
+        let recorder = start(&record, &sources, &folder);
+        let state = recorder.state();
+        assert!(matches!(state.phase, Phase::GetsReady(1..)), "{state:?}");
+        match is_opened {
+            true => drop(wait_for(&recorder, |_| sources.is_opened())),
+            false => thread::sleep(MILLI(300)),
+        }
+        recorder.pause(); // there is nothing to pause yet
+        assert_eq!(sources.is_opened(), is_opened, "{seconds}");
+        recorder.stop();
+        let over = recorder.wait();
+        assert!(matches!(over, Over::Nothing(_)), "{over:?}");
+        assert_eq!(folders(&folder), Vec::<PathBuf>::new());
+    }
     let sounds = With {
         computer: false,
         ..ALL
@@ -490,7 +495,7 @@ fn a_lost_microphone_is_told_and_can_come_back_and_a_closed_window_ends_it() {
 
 /// Its last picture would stand in the corner until the end, as if the person had frozen.
 #[test]
-fn a_camera_that_is_lost_is_not_seen_any_more() {
+fn a_camera_that_is_lost_is_not_seen_until_it_is_back() {
     let (folder, sources) = (Folder::new(), MadeUp::default());
     let recorder = start(&wanted(What::Front, ALL), &sources, &folder);
     if !records_for(&recorder, 1_000) {
@@ -499,6 +504,9 @@ fn a_camera_that_is_lost_is_not_seen_any_more() {
     sources.pull_out_the_camera();
     let here = recorder.state().length;
     records_for(&recorder, here.0 + 1_000);
+    sources.plug_in_the_camera();
+    let back = wait_for(&recorder, |it| it.with.camera && it.notes.len() > 1);
+    records_for(&recorder, back.length.0 + 1_000);
     recorder.stop();
     let (recording, _) = kept(recorder.wait());
 
@@ -512,14 +520,22 @@ fn a_camera_that_is_lost_is_not_seen_any_more() {
     };
     let all = finished::Finished::open(&recording, &changes, None, pace).unwrap();
     let all: Vec<Picture> = all.map(Result::unwrap).collect();
-    let when = |it: bool| all.iter().filter(move |all| sees_it(all) == it);
-    let last = when(true).next_back().expect("it was there before").time;
-    let without = when(false).next().expect("it is still there").time;
-    println!("lost at {here}, seen until {last:?}, and away from {without:?} on");
-    assert!(last < without && last < Duration::from(here));
-    for at in [Millis(500), Millis(here.0 + 500)] {
+    let gone = all.iter().position(|it| !sees_it(it));
+    let (before, after) = all.split_at(gone.expect("it is still there"));
+    let again = after.iter().position(sees_it).expect("it never came back");
+    println!(
+        "lost at {here}, away from {:?} to {:?}",
+        after[0].time, after[again].time
+    );
+    assert!(!before.is_empty() && after[0].time < Duration::from(here) + MILLI(200));
+    assert!(after[again..].iter().all(sees_it));
+    for (at, is_there) in [
+        (Millis(500), true),
+        (Millis(here.0 + 500), false),
+        (Millis(back.length.0 + 500), true),
+    ] {
         let picture = picture_at(&recording, &changes, at).unwrap();
-        assert_eq!(sees_it(&picture), at < here, "{at}");
+        assert_eq!(sees_it(&picture), is_there, "{at}");
     }
 }
 
