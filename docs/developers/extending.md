@@ -417,15 +417,15 @@ Tests: `every_language_has_a_model_and_every_model_only_languages_that_we_know`,
 
 ### Commands without an AI
 
-For Indian languages, all words are in `indian.rs`, in their own letters and in Latin ones, so that people who speak them can
-correct them:
+For Indian languages, all words are in `indian.rs` and the files in `indian/`, in their own letters and in Latin ones, so that
+people who speak them can correct them:
 
 | List | Meaning |
 |---|---|
-| `STOP`, `ENOUGH`, `CLOSED`, `DO`, `AROUND_STOP` | Ending what runs |
-| `WAIT`, `ONE`, `MOMENT`, `AGAIN` | "One moment", "again" |
-| `SHORT` | Whole short answers |
-| `POLITE`, `LEADS`, `NO` | Words that change nothing, and a no |
+| `STOP`, `ENOUGH`, `AROUND_STOP` in `indian/answers.rs`, `CLOSED`, `DO` | Ending what runs |
+| `WAIT`, `ONE`, `MOMENT`, `AGAIN` in `indian/answers.rs` | "One moment", "again" |
+| `SHORT` in `indian/answers.rs` | Whole short answers |
+| `POLITE` in `indian/answers.rs`, `LEADS`, `NO` | Words that change nothing, and a no |
 | `indian/orders.rs` | What a request orders, for the safety rules when questions are off |
 | `indian/asks.rs`, `indian/hearing.rs` | Not to ask, and listening to what plays |
 | `indian/slides.rs` | Ordering a presentation or a change of its slides |
