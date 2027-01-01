@@ -74,6 +74,12 @@ fn seconds(millis: u64) -> String {
 }
 
 fn by(steps: i64) -> String {
+    const BACK: i64 = -Moment::ONE_PICTURE;
+    match steps {
+        Moment::ONE_PICTURE => return "one picture further".into(),
+        BACK => return "one picture back".into(),
+        _ => {}
+    }
     let way = if steps < 0 { "back" } else { "forward" };
     format!("go {way} {}", seconds(steps.unsigned_abs()))
 }
@@ -226,6 +232,8 @@ mod tests {
             "go to the next marker",
             "go back five seconds",
             "go forward 2.5 seconds",
+            "one picture further",
+            "one picture back",
             "play from 0:12 to 0:18",
             "faster",
             "slower",

@@ -12,7 +12,7 @@ const START: Moment = Moment::AfterStart(Millis(0));
 const IT: &str = "it|this|that|the video|the recording|the film";
 
 pub(super) fn read(p: Phrase, now: Now) -> Option<Vec<Order>> {
-    const READERS: [Reader; 5] = [play, pause, speed, further, go_to];
+    const READERS: [Reader; 6] = [play, pause, speed, one_picture, further, go_to];
     READERS.iter().find_map(|read| read(p, now))
 }
 
@@ -110,9 +110,40 @@ fn speed(mut p: Phrase, _now: Now) -> Option<Vec<Order>> {
     (is_named && found > 0.0).then(|| p.over(order(Speed::Times(found))))?
 }
 
+/// "One picture back", "back one frame", "the next frame".
+fn one_picture(mut p: Phrase, _now: Now) -> Option<Vec<Order>> {
+    const PICTURE: &str = "one picture|one frame|one image|a picture|a frame|a single frame";
+    p.skip("go|jump|move|step|to|the");
+    let way = |p: &mut Phrase| {
+        p.one_of(&[
+            ("back|backward|backwards", true),
+            ("forward|forwards|ahead|further|on", false),
+        ])
+    };
+    let is_back = p
+        .one_of(&[("next frame", false), ("previous frame|frame before", true)])
+        .or_else(|| {
+            p.read(|p| {
+                p.eat(PICTURE).then_some(())?;
+                way(p)
+            })
+        })
+        .or_else(|| {
+            p.read(|p| {
+                let is_back = way(p)?;
+                p.skip("by");
+                p.eat(PICTURE).then_some(is_back)
+            })
+        })?;
+    let one = Moment::ONE_PICTURE;
+    let step = Moment::By(if is_back { -one } else { one });
+    p.over(vec![Order::GoTo(step)])
+}
+
 /// "Back five seconds", "a little further", "rewind".
 fn further(mut p: Phrase, _now: Now) -> Option<Vec<Order>> {
     let has_verb = p.eat("go|jump|skip|move|scroll");
+    p.skip("a little|a bit");
     let before = p.read(|p| {
         p.skip("by");
         length(p)
