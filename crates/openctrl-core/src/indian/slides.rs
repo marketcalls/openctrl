@@ -496,13 +496,28 @@ const TELLS: &[&str] = &[
 
 /// Whether these words order slides or a change of some. What was said last counts.
 pub(crate) fn orders_slides(text: &str) -> bool {
-    const PARTS: [char; 11] = [',', '.', '!', '?', ';', ':', '\n', '।', '۔', '؟', '،'];
-    let mut parts = text.split(PARTS).filter_map(|part| {
+    const PARTS: [char; 10] = [',', '.', '!', '?', ';', ':', '।', '۔', '؟', '،'];
+    let parts = text
+        .lines()
+        .flat_map(|line| for_openctrl(line).split(PARTS));
+    let mut parts = parts.filter_map(|part| {
         let words = plain_words(&plain(&without_endings(part)));
         let words: Vec<_> = words.iter().map(String::as_str).collect();
         says(&words)
     });
     parts.next_back() == Some(true)
+}
+
+/// A line without what somebody else is to read: "राम को लिखो: एक प्रेजेंटेशन बनाओ".
+fn for_openctrl(line: &str) -> &str {
+    let writes = |words: &str| {
+        let words = plain_words(words);
+        words.iter().any(|word| is(WRITE, word) || is(TELLS, word))
+    };
+    match line.split_once(':') {
+        Some((before, _)) if writes(before) => before,
+        _ => line,
+    }
 }
 
 /// Nothing if this part of a sentence does not speak of making or changing slides.
@@ -571,20 +586,13 @@ fn denies(words: &[&str], from: usize, to: usize) -> bool {
 
 /// Whether slides are what is made there: right before the verb, as these languages say it, or right behind it.
 fn is_made(words: &[&str], from: usize, to: usize) -> bool {
-    let first = |mut near: Box<dyn Iterator<Item = &&str> + '_>| {
-        let word = near
-            .by_ref()
-            .take(MOST_BETWEEN + 1)
-            .find(|word| !is(LITTLE, word) && !is(ONE, word));
-        word.is_some_and(|word| is_slides(word))
-    };
+    let is_little = |word: &&str| is(LITTLE, word) || is(ONE, word);
+    let counts = |word: Option<&&str>| word.is_some_and(|word| is_slides(word));
+    let mut before = words[..from].iter().rev().take(MOST_BETWEEN + 1);
+    let mut behind = words[to..].iter().take(MOST_BETWEEN + 1);
     // "चाय बनाओ presentation के लिए" makes tea.
-    let begins = || {
-        words[..from]
-            .iter()
-            .all(|word| is(LITTLE, word) || is(ONE, word))
-    };
-    first(Box::new(words[..from].iter().rev())) || begins() && first(Box::new(words[to..].iter()))
+    counts(before.find(|word| !is_little(word)))
+        || words[..from].iter().all(is_little) && counts(behind.find(|word| !is_little(word)))
 }
 
 /// "मुझे बारिश पर एक प्रेजेंटेशन चाहिए"

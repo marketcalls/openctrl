@@ -237,6 +237,8 @@ mod tests {
                 "Sam says I should give a presentation",
                 "राम को बोलो कि एक प्रेजेंटेशन बनाओ",
                 "ரவிகிட்ட ஒரு presentation பண்ண சொல்லு",
+                "राम को लिखो: एक प्रेजेंटेशन बनाओ",
+                "ரவிக்கு எழுது: ஒரு presentation பண்ணு",
             ],
         );
     }
