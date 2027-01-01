@@ -17,25 +17,11 @@ const EARLY: Duration = Duration::from_secs(10);
 /// The window never stays longer than the video and this.
 const SPARE: Duration = Duration::from_secs(4);
 
-/// What is on the screen.
-enum Seen {
-    Nothing,
-    Image(Arc<RenderImage>),
-    #[cfg(target_os = "macos")]
-    Surface(crate::surfaces::Buffer),
-}
-
-/// Where the pictures come from.
-enum Source {
-    Nothing,
-    Show(Box<Show>),
-    #[cfg(target_os = "macos")]
-    Surfaces(crate::surfaces::Surfaces),
-}
-
 struct Trial {
-    source: Source,
-    seen: Seen,
+    /// Nothing when it is over.
+    show: Option<Show>,
+    /// What is on the screen.
+    seen: Option<Arc<RenderImage>>,
     counts: Counts,
 }
 
@@ -52,15 +38,14 @@ struct Counts {
     painting: Vec<Duration>,
     /// How long after its time a picture was taken.
     late: Vec<Duration>,
-    due: Duration,
 }
 
-pub fn show(file: &Path, as_surfaces: bool) {
+pub fn show(file: &Path) {
     let file = file.to_owned();
     gpui_platform::application().run(move |cx: &mut App| {
         cx.set_activation_policy(ActivationPolicy::Accessory);
-        let source = match open(&file, as_surfaces) {
-            Ok(source) => source,
+        let show = match Show::open_silently(&file) {
+            Ok(show) => show,
             Err(trouble) => {
                 println!("{trouble}");
                 let _ = fs::remove_file(&file); // the system cleans up this folder, too
@@ -81,8 +66,8 @@ pub fn show(file: &Path, as_surfaces: bool) {
         };
         let opened = cx.open_window(options, |_, cx| {
             cx.new(|_| Trial {
-                source,
-                seen: Seen::Nothing,
+                show: Some(show),
+                seen: None,
                 counts: Counts::default(),
             })
         });
@@ -97,18 +82,6 @@ pub fn show(file: &Path, as_surfaces: bool) {
         })
         .detach();
     });
-}
-
-fn open(file: &Path, as_surfaces: bool) -> Result<Source, String> {
-    #[cfg(target_os = "macos")]
-    if as_surfaces {
-        return Ok(Source::Surfaces(crate::surfaces::Surfaces::open(file)?));
-    }
-    if as_surfaces {
-        return Err("Only a Mac has surfaces.".into());
-    }
-    let show = Show::open_silently(file).map_err(|trouble| trouble.to_string())?;
-    Ok(Source::Show(Box::new(show)))
 }
 
 async fn play(trial: &WeakEntity<Trial>, window: gpui::WindowHandle<Trial>, cx: &mut AsyncApp) {
@@ -129,7 +102,7 @@ async fn play(trial: &WeakEntity<Trial>, window: gpui::WindowHandle<Trial>, cx: 
     let _ = trial.update(cx, |trial, _| {
         trial.say();
         // Windows does not delete a file that is still open.
-        if let Source::Show(show) = std::mem::replace(&mut trial.source, Source::Nothing) {
+        if let Some(show) = trial.show.take() {
             show.close();
         }
     });
@@ -138,42 +111,27 @@ async fn play(trial: &WeakEntity<Trial>, window: gpui::WindowHandle<Trial>, cx: 
 impl Trial {
     fn begin(&mut self) -> Duration {
         self.counts.began = Used::now().map(|used| (Instant::now(), used));
-        match &mut self.source {
-            Source::Nothing => Duration::ZERO,
-            Source::Show(show) => {
-                show.play();
-                show.length()
-            }
-            #[cfg(target_os = "macos")]
-            Source::Surfaces(surfaces) => surfaces.play(),
-        }
+        let show = self.show.as_ref();
+        show.inspect(|it| it.play())
+            .map_or(Duration::ZERO, Show::length)
     }
 
     /// Takes the picture that is due. Says when to come again, or nothing at the end.
     fn tick(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<Duration> {
         let began = Instant::now();
-        let (new, next, due) = match &mut self.source {
-            Source::Nothing => return None,
-            Source::Show(show) => {
-                let time = show.time();
-                let new = show.picture().map(|it| (it.time, Seen::Image(image(it))));
-                let is_over = !show.plays() && new.is_none();
-                let next = (!is_over).then(|| show.until_next().unwrap_or_default());
-                (new, next, time)
-            }
-            #[cfg(target_os = "macos")]
-            Source::Surfaces(surfaces) => {
-                let new = surfaces.due().map(|it| (it.0, Seen::Surface(it.1)));
-                (new, surfaces.until_next(), surfaces.time())
-            }
-        };
-        if let Some((time, new)) = new {
-            if let Seen::Image(old) = std::mem::replace(&mut self.seen, new) {
+        let show = self.show.as_ref()?;
+        let time = show.time();
+        let new = show.picture();
+        let is_over = !show.plays() && new.is_none();
+        let next = (!is_over).then(|| show.until_next().unwrap_or_default());
+        if let Some(new) = new {
+            let late = time.saturating_sub(new.time);
+            if let Some(old) = self.seen.replace(image(new)) {
                 let _ = window.drop_image(old); // it is only asked for
             }
             let counts = &mut self.counts;
             counts.preparing.push(began.elapsed());
-            counts.due = due.saturating_sub(time);
+            counts.late.push(late);
             counts.shown += 1;
             counts.is_new = true;
             cx.notify();
@@ -191,12 +149,7 @@ impl Trial {
             return println!("This computer does not say what was used.");
         };
         let took = began.elapsed().as_secs_f64();
-        let missed = match &self.source {
-            Source::Nothing => 0,
-            Source::Show(show) => show.missed(),
-            #[cfg(target_os = "macos")]
-            Source::Surfaces(surfaces) => surfaces.missed(),
-        };
+        let missed = self.show.as_ref().map_or(0, Show::missed);
         println!(
             "{took:.1} s: {} pictures, {} painted, {missed} missed",
             counts.shown, counts.painted
@@ -254,28 +207,15 @@ impl Render for Trial {
             |_, _, _| {},
             move |bounds, (), window, cx| {
                 trial.update(cx, |trial, _| {
-                    let began = Instant::now();
-                    match &trial.seen {
-                        Seen::Nothing => return,
-                        Seen::Image(image) => {
-                            let corners = gpui::Corners::default();
-                            let _ = window.paint_image(
-                                bounds,
-                                bounds,
-                                corners,
-                                image.clone(),
-                                0,
-                                false,
-                            );
-                        }
-                        #[cfg(target_os = "macos")]
-                        Seen::Surface(buffer) => window.paint_surface(bounds, buffer.0.clone()),
-                    }
+                    let Some(image) = trial.seen.clone() else {
+                        return;
+                    };
+                    let (began, corners) = (Instant::now(), gpui::Corners::default());
+                    let _ = window.paint_image(bounds, bounds, corners, image, 0, false);
                     let counts = &mut trial.counts;
                     if std::mem::take(&mut counts.is_new) {
                         counts.painted += 1;
                         counts.painting.push(began.elapsed());
-                        counts.late.push(counts.due);
                     }
                 });
             },

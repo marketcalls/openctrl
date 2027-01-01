@@ -10,20 +10,19 @@
 mod made;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod shown;
-#[cfg(target_os = "macos")]
-mod surfaces;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod used;
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn main() -> Result<(), openctrl_desktop::video::Trouble> {
     use std::{env, fs, process, time::Duration, time::Instant};
-    let words: Vec<String> = env::args().skip(1).collect();
-    let seconds = words.iter().find_map(|it| it.parse().ok()).unwrap_or(30);
-    let as_surfaces = words.iter().any(|it| it == "surfaces");
+    let seconds = env::args().nth(1).and_then(|it| it.parse().ok());
     let file = env::temp_dir().join(format!("openctrl trial {}.mp4", process::id()));
     let began = Instant::now();
-    let done = made::make(&file, Duration::from_secs(seconds.clamp(1, 600)));
+    let done = made::make(
+        &file,
+        Duration::from_secs(seconds.unwrap_or(30).clamp(1, 600)),
+    );
     let size = fs::metadata(&file).map_or(0, |it| it.len()) / 1_000;
     println!("made in {:.1?}, {size} kB", began.elapsed());
     if done.is_err() {
@@ -31,7 +30,7 @@ fn main() -> Result<(), openctrl_desktop::video::Trouble> {
         return done;
     }
     // On a Mac the program ends with its window, so the file is deleted there.
-    shown::show(&file, as_surfaces);
+    shown::show(&file);
     Ok(())
 }
 
