@@ -2,10 +2,11 @@
 
 use super::Editor;
 use super::look::main_color;
-use super::shape::to_area;
+use super::room::corners;
+use super::shape::{between, to_area};
 use super::words::short;
 use crate::mark::{Kind, Mark, MarkId};
-use crate::sheet::Thing;
+use crate::sheet::{Sheet, Thing};
 use openctrl_core::editor::{Color, Count, Cover, Form, Point, Symbol, Tool};
 
 /// "3 Text Click here"
@@ -128,6 +129,23 @@ fn form(form: Form) -> &'static str {
         Form::Diamond => "Diamond",
         Form::Drop => "Drop",
     }
+}
+
+/// What a step counts: the thing at one of whose corners its circle has its middle, or not further from it than `reach`. All in
+/// pixels of the picture.
+pub fn beside(sheet: &Sheet, center: Point, size: f32, reach: f32) -> Option<&Thing> {
+    let named = sheet.things.iter().filter(|it| !it.name.trim().is_empty());
+    let far = named.flat_map(|thing| {
+        let corners = corners(&thing.area, size).into_iter().enumerate();
+        corners.map(move |(order, corner)| (between(corner, center), order, thing))
+    });
+    let near = far.filter(|(far, ..)| *far <= reach);
+    // Two things can share a place. It belongs to the one for which it is the better one.
+    let best = near.min_by(|one, other| {
+        let (one, other) = ((one.0.round(), one.1), (other.0.round(), other.1));
+        one.0.total_cmp(&other.0).then(one.1.cmp(&other.1))
+    });
+    best.map(|(.., thing)| thing)
 }
 
 /// What stands in the circle of a step: 3, C or c. After Z comes AA.

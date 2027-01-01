@@ -1,6 +1,6 @@
 //! Where there is room for something new. It never covers what it is about, and never leaves the picture.
 
-use super::shape::{between, box_of, corner, curve, middle, moved, sized, square};
+use super::shape::{between, box_of, curve, middle, moved, sized, square};
 use openctrl_core::editor::{Area, Point, Side, Spot};
 
 /// All in points.
@@ -231,36 +231,16 @@ impl Room {
 
     /// The middle of the circle of a step: at a corner, without covering anything of what it belongs to.
     pub fn at_corner(&self, target: &Area, size: f32) -> Point {
-        let away = size / 2.0 * std::f32::consts::FRAC_1_SQRT_2;
-        let (left, right) = (target.x - away, target.right() + away);
-        let (top, bottom) = (target.y - away, target.bottom() + away);
-        let (center, half) = (target.center(), size / 2.0);
-        let all = [
-            (left, top),
-            (right, top),
-            (left, bottom),
-            (right, bottom),
-            (target.x - half, center.y),
-            (target.right() + half, center.y),
-            (center.x, target.y - half),
-            (center.x, target.bottom() + half),
-        ];
-        let all = all
-            .iter()
-            .map(|(x, y)| square(Point { x: *x, y: *y }, size));
-        let places = all
-            .enumerate()
-            .filter(|(_, area)| is_in(&self.picture, area));
+        let all = corners(target, size).map(|center| square(center, size));
+        let places = all.into_iter().enumerate();
+        let places = places.filter(|(_, area)| is_in(&self.picture, area));
         let cost = |(order, area): &(usize, Area)| {
             let (marks, things) = self.covered(area);
             5.0 * marks + 0.3 * things + *order as f32 * 0.1
         };
         let best = places.min_by(|one, other| cost(one).total_cmp(&cost(other)));
         let area = best.map(|(_, area)| area);
-        let area = area.unwrap_or_else(|| {
-            let corner = moved(corner(target), -away, -away);
-            self.inside(square(corner, size))
-        });
+        let area = area.unwrap_or_else(|| self.inside(square(corners(target, size)[0], size)));
         area.center()
     }
 
@@ -295,6 +275,27 @@ impl Room {
         let best = costs.min_by(|one, other| one.0.total_cmp(&other.0));
         best.map(|(_, area)| area)
     }
+}
+
+/// Where a step can stand that belongs to this, the best place first. Also how somebody finds out what a step is about, so that the
+/// two cannot differ.
+pub fn corners(target: &Area, size: f32) -> [Point; 8] {
+    let half = size / 2.0;
+    let away = half * std::f32::consts::FRAC_1_SQRT_2;
+    let (left, right) = (target.x - away, target.right() + away);
+    let (top, bottom) = (target.y - away, target.bottom() + away);
+    let center = target.center();
+    [
+        (left, top),
+        (right, top),
+        (left, bottom),
+        (right, bottom),
+        (target.x - half, center.y),
+        (target.right() + half, center.y),
+        (center.x, target.y - half),
+        (center.x, target.bottom() + half),
+    ]
+    .map(|(x, y)| Point { x, y })
 }
 
 /// Small areas along a line, so that what stands beside an arrow does not count as covered by it.

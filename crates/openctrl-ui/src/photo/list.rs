@@ -10,7 +10,7 @@ use gpui::{
     SharedString, StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
 };
 use openctrl_core::editor::{Area, Form, Order, Point, Symbol, Which};
-use openctrl_picture::{Kind, Mark, MarkId, Sheet, Thing, ThingKind};
+use openctrl_picture::{Kind, Mark, MarkId, Sheet, Thing, ThingKind, beside_step};
 
 /// Something so near to the end of an arrow is what it points to, in points.
 const NEAR: f32 = 14.0;
@@ -41,7 +41,7 @@ pub fn name_of(mark: &Mark, sheet: &Sheet) -> String {
         Kind::Symbol(_) => symbol(&mark.style.symbol),
         Kind::Text { .. } => words("Text"),
         Kind::Bubble { .. } => words("Bubble"),
-        Kind::Step(center) => match numbered(sheet, *center) {
+        Kind::Step(center) => match numbered(sheet, *center, mark.style.size) {
             Some(name) => format!("Step {}, {}", mark.style.number, name.trim()),
             None => format!("Step {}", mark.style.number),
         },
@@ -114,16 +114,15 @@ pub fn thing_at(sheet: &Sheet, at: Point, reach: f32) -> Option<&Thing> {
     })
 }
 
-/// What a step counts. Beside a field it stands at its first corner, and that can be closer to the field before.
-fn numbered(sheet: &Sheet, at: Point) -> Option<&str> {
-    let reach = NEAR * sheet.scale;
-    let named = sheet.things.iter().filter(|it| !it.name.trim().is_empty());
-    let far = |it: &Thing| (it.area.x - at.x).hypot(it.area.y - at.y);
-    let corner = named
-        .filter(|it| far(it) <= 1.5 * reach)
-        .min_by(|one, other| far(one).total_cmp(&far(other)));
-    let below = thing_at(sheet, at, 0.0);
-    let found = below.or(corner).or_else(|| thing_at(sheet, at, reach));
+/// What a step counts. It stands at a corner of that, and this can be closer to the field before. Once somebody has pulled it away,
+/// what lies below it counts more than the nearest corner.
+fn numbered(sheet: &Sheet, at: Point, size: f32) -> Option<&str> {
+    const AS_IT_WAS_PUT: f32 = 1.5;
+    let (scale, size) = (sheet.scale, size * sheet.scale);
+    let found = beside_step(sheet, at, size, AS_IT_WAS_PUT * scale)
+        .or_else(|| thing_at(sheet, at, 0.0))
+        .or_else(|| beside_step(sheet, at, size, NEAR * scale))
+        .or_else(|| thing_at(sheet, at, NEAR * scale));
     found.map(|it| it.name.as_str())
 }
 
@@ -296,8 +295,9 @@ fn number_of_it(number: usize, theme: &crate::theme::Theme) -> Div {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::photo::tests::sheet;
-    use openctrl_picture::Style;
+    use crate::photo::tests::{letters, sheet};
+    use openctrl_core::editor::{At, Tool};
+    use openctrl_picture::{Done, Editor, Style};
 
     fn named(kind: Kind, change: impl FnOnce(&mut Style)) -> String {
         let mut style = Style::of(kind.tool());
@@ -353,12 +353,58 @@ mod tests {
             ]),
             ..sheet(780, 520)
         };
-        let at = |x, y| numbered(&sheet, Point { x, y });
+        let at = |x, y| numbered(&sheet, Point { x, y }, 30.0);
         assert_eq!(at(552.0, 312.0), Some("To"));
         assert_eq!(at(343.0, 374.0), Some("Your mail"));
         assert_eq!(at(540.0, 340.0), Some("From"), "on it");
         assert_eq!(at(630.0, 420.0), Some("Your mail"), "behind it");
         assert_eq!(at(20.0, 20.0), None);
+    }
+
+    /// A step stands at one of several corners, wherever there is room. Beside two near fields it is still called after the one
+    /// that it was put on.
+    #[test]
+    fn a_step_is_called_after_what_it_was_put_on() {
+        let thing = |name: &str, area| Thing {
+            name: name.into(),
+            kind: ThingKind::Control,
+            area,
+        };
+        let (width, height) = (190.0, 54.0);
+        let mut wrong = Vec::new();
+        for gap in [4.0, 8.0, 12.0, 16.0, 20.0, 30.0] {
+            for (x, y) in [(0.0, 0.0), (10.0, 4.0), (200.0, 200.0), (300.0, 440.0)] {
+                for is_below in [false, true] {
+                    let second = match is_below {
+                        true => area(x, y + height + gap, width, height),
+                        false => area(x + width + gap, y, width, height),
+                    };
+                    let things = [
+                        thing("From", area(x, y, width, height)),
+                        thing("To", second),
+                    ];
+                    let sheet = Sheet {
+                        things: std::sync::Arc::new(things),
+                        ..sheet(780, 620)
+                    };
+                    let mut editor = Editor::new(sheet, letters());
+                    for name in ["From", "To", "To", "From"] {
+                        let done = editor.carry_out(&Order::Put {
+                            tool: Tool::Steps,
+                            settings: Vec::new(),
+                            at: At::Named(name.into()),
+                        });
+                        assert!(matches!(done, Done::Changed(_)), "{done:?}");
+                        let mark = editor.sheet().marks.last().unwrap();
+                        let called = name_of(mark, editor.sheet());
+                        if !called.ends_with(name) {
+                            wrong.push((gap, x, y, is_below, name, called));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{} are wrong: {wrong:#?}", wrong.len());
     }
 
     #[test]
