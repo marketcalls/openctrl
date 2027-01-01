@@ -39,13 +39,13 @@ Counted on 2026-12-31:
 
 | Lines | File |
 |---|---|
-| 1840 | `crates/openctrl-ui/src/bar.rs` |
 | 1644 | `crates/openctrl-core/src/task/step.rs` |
 | 1581 | `crates/openctrl-core/src/task/seeing.rs` |
 | 1473 | `crates/openctrl/src/engine.rs` |
 | 1454 | `crates/openctrl-core/src/safety/ordered.rs` |
 | 1418 | `crates/openctrl-desktop/src/mac/act.rs` |
 | 1362 | `crates/openctrl-core/src/safety/meaning.rs` |
+| 1186 | `crates/openctrl-ui/src/bar.rs` |
 | 1122 | `crates/openctrl-core/src/indian.rs` |
 | 1081 | `crates/openctrl/src/ears.rs` |
 | 1067 | `crates/openctrl/src/job.rs` |
