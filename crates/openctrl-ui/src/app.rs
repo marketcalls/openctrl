@@ -6,7 +6,7 @@ use crate::events::Events;
 use crate::home::{Changed, Home, OpenAgain, Preferences};
 use crate::menu_bar::{MenuBar, MenuChoice, MenuChoices};
 use crate::overlay::{Back, Listens, Options, Overlay, Update, WantsSettings};
-use crate::panel::Panel;
+use crate::own;
 use crate::settings::{self, Page, SettingsWindow, View};
 use crate::setup::{self, SetupWindow, Wants};
 use crate::shortcut::Shortcut;
@@ -395,10 +395,8 @@ impl Windows {
 
     /// Brings the window to the front, and makes a new one only if there is none.
     fn settings(&mut self, view: Option<View>, cx: &mut Context<Self>) {
-        cx.activate(true);
         self.preferences.update(cx, Preferences::catch_up);
         let front = |shown: &mut SettingsWindow, window: &mut Window, cx: &mut Context<_>| {
-            window.activate_window();
             if let Some(view) = view {
                 shown.show(view, window, cx);
             }
@@ -406,16 +404,11 @@ impl Windows {
         if let Some(window) = self.settings
             && window.update(cx, front).is_ok()
         {
-            cx.spawn(async move |_, cx| {
-                let panel = window.update(cx, |_, window, _| Panel::of(window));
-                if let Ok(Some(panel)) = panel {
-                    panel.restore();
-                }
-            })
-            .detach();
+            own::bring_to_front(window, cx);
             self.overlay.update(cx, Overlay::settings_are_in_front);
             return;
         }
+        cx.activate(true);
         let options = gpui::WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(centered(cx))),
             ..settings::window_options()
