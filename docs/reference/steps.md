@@ -590,7 +590,7 @@ Two boxes with an arrow, and a name in each:
   "words": [
     {"text": "Order", "x": 120, "y": 70, "width": 140},
     {"text": "Invoice", "x": 400, "y": 70, "width": 140}
-]
+  ]
 }
 ```
 

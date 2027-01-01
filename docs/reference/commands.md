@@ -421,8 +421,8 @@ Only while you choose an area or a window.
 
 ### In the editor
 
-Only while the editor is in use. Otherwise "bigger" and "close" mean something else. `THING` is a name that stands in the picture, a
-place such as "the top right corner", "here", or "number 5" from the list of marks. Words that a picture should show can stand in
+Only while the editor is in use. Otherwise "bigger" and "close" mean something else. What a mark belongs to is a name that stands in
+the picture, a place such as "the top right corner", or "number 5" from the list of marks. Words that a mark shows can stand in
 quotes.
 
 | Order | You say |
@@ -442,7 +442,8 @@ quotes.
 | View | "zoom in", "show the whole picture" |
 | Use | "copy it", "copy the words", "save it", "save it as a pdf", "save it as invoice march", "print it", "insert it", "close it" |
 
-- "Show the numbers" gives each thing in the picture a number, and then you say one: "put an arrow on 3".
+- If the editor does not find what you named, it asks. Then a place is enough, such as "on Save", or "show the numbers" and after
+  that only the number.
 - "Send it to NAME" gives your AI the task to send it. "Insert it" and a mere "send" paste it where you worked before, and send
   nothing.
 - "Show in folder", "forget the original" and "delete this picture" mean the same as in the library.

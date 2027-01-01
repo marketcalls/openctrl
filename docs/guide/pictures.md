@@ -80,7 +80,8 @@ for words in a picture from a file as well.
 | "show the price bigger" | A magnifier |
 
 If a name is there twice, both get a number, and you say one. Where a thing has no name, say a place: "in the top left corner",
-"next to Save", "in the middle". "Show the numbers" gives every thing in the picture a number.
+"next to Save", "in the middle". If openctrl does not find what you named, say only the place, such as "on Save", or "show the
+numbers" and then the number that stands there.
 
 ### Change it
 
