@@ -126,6 +126,66 @@ fn it_speaks_of_the_keys_only_as_long_as_they_do_something(cx: &mut TestAppConte
     assert_eq!(width(window), with_keys);
 }
 
+fn ends_by(end: End) -> Became {
+    Became::Kept {
+        id: id(),
+        length: Millis::of_seconds(3600),
+        end,
+    }
+}
+
+/// Without this the person would show something for hours that is not recorded any more.
+fn says_why_it_ended(desk: &Desk, film: &FakeFilm, cx: &mut TestAppContext) {
+    is_over(film, ends_by(End::TimeUp), cx);
+    for _ in 0..140 {
+        looks_again(cx);
+    }
+    let seen = read(cx, |sign| sign.seen().clone());
+    assert_eq!((seen.mark, &*seen.line), (Mark::Ends, "Video kept"));
+    assert_eq!(seen.told.unwrap().words, End::TimeUp.in_words());
+    assert!(!desk.studio.read_with(cx, |studio, _| studio.is_recording()));
+    for _ in 0..20 {
+        looks_again(cx);
+    }
+    assert!(signs(cx).is_empty(), "long enough to read it");
+}
+
+/// The bar belongs to the task, and that can take hours.
+#[gpui::test]
+fn beside_a_long_task_the_sign_says_why_it_ended(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    let film = records(&desk, usual(), cx);
+    desk.works(cx);
+    says_why_it_ended(&desk, &film, cx);
+}
+
+/// Each of its calls takes the bar again.
+#[gpui::test]
+fn beside_an_agent_the_sign_says_why_it_ended(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    let film = records(&desk, usual(), cx);
+    desk.engine.has_agent.set(true);
+    says_why_it_ended(&desk, &film, cx);
+}
+
+#[gpui::test]
+fn the_sign_goes_at_once_if_they_know_it_or_something_new_is_recorded(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    let film = records(&desk, usual(), cx);
+    is_over(&film, ends_by(End::TimeUp), cx);
+    assert!(signs(cx).is_empty(), "the bar says it");
+    desk.engine.has_agent.set(true);
+    let film = records(&desk, usual(), cx);
+    is_over(&film, ends_by(End::Stopped), cx);
+    assert!(signs(cx).is_empty(), "they did it");
+    let film = records(&desk, usual(), cx);
+    is_over(&film, ends_by(End::Gone), cx);
+    assert_eq!(signs(cx).len(), 1);
+    records(&desk, usual(), cx);
+    looks_again(cx);
+    assert_eq!(read(cx, |sign| sign.seen().mark), Mark::Records);
+}
+
 /// Each of them ends the recording, and the person hears why it is over.
 #[gpui::test]
 fn without_a_sign_nothing_is_recorded(cx: &mut TestAppContext) {

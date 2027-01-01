@@ -1,11 +1,12 @@
 //! What the sign shows of a recording, from its [`State`]. It is asked ten times a second for up to an hour, and nothing is drawn as
 //! long as the answer stays the same.
 
-use openctrl_core::film::{Millis, Note, Phase, Source, State, Warned, Warning};
+use crate::studio::Became;
+use openctrl_core::film::{End, Millis, Note, Phase, Source, State, Warned, Warning};
 use std::time::{Duration, Instant};
 
 /// Time enough to read two lines.
-const NOTE_STAYS: Duration = Duration::from_secs(15);
+pub const NOTE_STAYS: Duration = Duration::from_secs(15);
 /// The person waits for these few words.
 const MARK_STAYS: Duration = Duration::from_secs(4);
 /// Lines of the loudness, one for each look.
@@ -183,6 +184,28 @@ impl Sees {
         self.is_warned &= words.is_some();
         words.filter(|_| self.is_warned)
     }
+}
+
+/// What is left to say of a recording that ended by itself. Nothing if the person did it, because then they know.
+pub fn of_its_end(became: &Became) -> Option<Seen> {
+    let (line, length, why) = match became {
+        Became::Kept { length, end, .. } if *end != End::Stopped => {
+            ("Video kept", *length, end.in_words())
+        }
+        Became::Nothing(Some(why)) => ("Nothing was recorded", Millis(0), why.as_str()),
+        _ => return None,
+    };
+    Some(Seen {
+        mark: Mark::Ends,
+        time: length.to_string(),
+        loudness: [SILENCE; LINES],
+        line: line.into(),
+        told: Some(Told {
+            words: why.into(),
+            is_warning: true,
+        }),
+        spoken: format!("{line}. {why}"),
+    })
 }
 
 /// Somebody can ask for more than a minute.

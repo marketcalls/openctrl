@@ -4,7 +4,7 @@
 //! Ten times a second it asks the recording how it is, whether the sign can still be seen, and once a second for the displays. The sign
 //! is drawn only if something on it has changed.
 
-use super::seen::{Mark, Seen, Sees};
+use super::seen::{Mark, NOTE_STAYS, Seen, Sees, of_its_end};
 use super::sign::{SMALLEST, Sign};
 use super::spot::{Recorded, display_with, grows_up};
 use crate::home::Preferences;
@@ -79,8 +79,8 @@ pub(super) async fn stands(
     let mut had_no_sign = false;
     loop {
         if let Some(became) = film.became() {
-            if let Some(Standing { window, .. }) = standing {
-                let _ = studio.update(cx, |_, cx| close(&mut Some(window), cx));
+            if let Some(standing) = standing {
+                standing.goes(studio, &became, cx);
             }
             return End {
                 became,
@@ -166,6 +166,38 @@ fn goes_if_it_comes(opening: Opening, cx: &mut AsyncApp) {
 }
 
 impl Standing {
+    /// The bar says why it is over. But a task or an agent can have that for hours, and the person goes on showing something. So if they
+    /// did not end it themselves, the sign says it then, for as long as one needs to read it.
+    fn goes(mut self, studio: &WeakEntity<Studio>, became: &Became, cx: &mut AsyncApp) {
+        let has_bar = studio.read_with(cx, |studio, _| {
+            studio.engine.is_working() || studio.engine.has_agent()
+        });
+        let window = self.window;
+        let closes = move |studio: &WeakEntity<Studio>, cx: &mut AsyncApp| {
+            let _ = studio.update(cx, |_, cx| close(&mut Some(window), cx));
+        };
+        let Some(seen) = of_its_end(became).filter(|_| has_bar.unwrap_or_default()) else {
+            return closes(studio, cx);
+        };
+        let studio = studio.clone();
+        cx.spawn(async move |cx| {
+            let until = cx.background_executor().now() + NOTE_STAYS;
+            // A new recording has a sign of its own.
+            let is_alone = |cx: &AsyncApp| {
+                let other = studio.read_with(cx, |studio, _| studio.is_recording());
+                !other.unwrap_or(true)
+            };
+            while self.looks(&studio, seen.clone(), cx) {
+                cx.background_executor().timer(LOOK_AGAIN).await;
+                if cx.background_executor().now() >= until || !is_alone(cx) {
+                    break;
+                }
+            }
+            closes(&studio, cx);
+        })
+        .detach();
+    }
+
     /// False if nobody can see it any more.
     fn looks(&mut self, studio: &WeakEntity<Studio>, seen: Seen, cx: &mut AsyncApp) -> bool {
         // No call of a panel inside an update, because the system calls back into GPUI at once.
