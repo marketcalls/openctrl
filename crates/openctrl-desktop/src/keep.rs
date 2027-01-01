@@ -15,6 +15,8 @@ mod trash;
 use crate::screenshot::{self, Whose};
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use loan::Slot;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use openctrl_core::action::Keys;
 use openctrl_core::folder::Folder;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use openctrl_core::insert::Loan;
@@ -78,6 +80,15 @@ pub fn give_back_now() {
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(crate) fn makes_room_for_words() -> bool {
     SLOT.makes_room()
+}
+
+/// Before these keys go to an app. Whoever says "paste" means what they copied, and not the picture that still lies there for an app that
+/// has had its time to fetch it.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub(crate) fn before_keys(keys: &Keys) {
+    if loan::pastes(keys) {
+        SLOT.makes_room(); // a picture that is pasted right now stays
+    }
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]

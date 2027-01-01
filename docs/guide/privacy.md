@@ -337,7 +337,7 @@ How to remove the app itself: [Install and update](install-and-update.md).
 
 ## The clipboard
 
-openctrl types letter by letter, and leaves the clipboard alone. There is one exception: program code with several lines, for a
+openctrl types letter by letter, and leaves the clipboard alone. There are two exceptions. One is program code with several lines, for a
 field with several lines, because an editor would add brackets and spaces of its own to typed letters. openctrl puts that text on
 the clipboard, pastes it, and then gives back what was there.
 
@@ -347,6 +347,10 @@ the clipboard, pastes it, and then gives back what was there.
 - Its own text is marked as something for a moment, so that histories of the clipboard and other devices leave it out, if they
   respect that.
 - If you copy something else in that moment, yours stays.
+
+The other one is a picture of the screen that you insert or send. openctrl puts it on the clipboard and pastes it. What you had copied
+before comes back after 30 seconds, because some apps fetch a picture only after a while. If you say “paste” before that, or openctrl ends,
+it comes back at once. If you press the keys for it yourself in this time, you still get the picture.
 
 ## While you share your screen
 

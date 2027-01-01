@@ -1,5 +1,6 @@
 //! A picture that lies on the clipboard only until an app has pasted it.
 
+use openctrl_core::action::Keys;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
@@ -41,6 +42,11 @@ pub(crate) trait Lease: Send + 'static {
     fn is_there(&self) -> bool;
     /// What somebody has copied since stays.
     fn give_back(self);
+}
+
+pub(super) fn pastes(keys: &Keys) -> bool {
+    let key = keys.key.to_lowercase();
+    !keys.alt && (keys.main && key == "v" || keys.shift && key == "insert")
 }
 
 /// The one picture that lies there, in use or only until an app has fetched it. Whoever lends the next one takes it from here, because
@@ -188,6 +194,29 @@ mod tests {
         slot.give_back_after(Duration::from_secs(60), slot.keep(fake("third")));
         is_there.store(false, Ordering::SeqCst);
         assert!(slot.take().is_none());
+    }
+
+    /// They mean what they have copied themselves. Before, a second picture came for half a minute after "insert it".
+    #[test]
+    fn only_a_paste_needs_the_clipboard_as_it_was() {
+        let keys = |key: &str, main, shift| Keys {
+            key: key.into(),
+            main,
+            shift,
+            alt: false,
+            other: false,
+        };
+        assert!(pastes(&keys("v", true, false)));
+        assert!(pastes(&keys("V", true, true)), "without its look");
+        assert!(pastes(&keys("insert", false, true)));
+        for other in [
+            keys("v", false, false),
+            keys("c", true, false),
+            keys("insert", false, false),
+            keys("return", true, false),
+        ] {
+            assert!(!pastes(&other), "{other:?}");
+        }
     }
 
     #[test]
