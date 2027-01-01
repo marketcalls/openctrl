@@ -1,8 +1,8 @@
 //! The file beside a recording in which the strip of its timeline is kept. It can be deleted at any time, and is made again then.
 //!
-//! All numbers have their lowest byte first. After [`BEGINS`] comes the length of `screen.mp4` in bytes, then the pictures as JPEGs and
-//! the loudness of each track, each with its length before it, and at the end a sum over everything. So a file that is damaged or that
-//! belongs to another video is noticed.
+//! All numbers have eight bytes, the lowest first. After [`BEGINS`] comes the length of `screen.mp4` in bytes, then the pictures, each
+//! with its time in billionths of a second and a JPEG, then the loudness of each track, and at the end a sum over everything. Each
+//! picture and each track has its length before it. So a file that is damaged or that belongs to another video is noticed.
 
 use super::{PICTURES, StripNow};
 use crate::video::Picture;
@@ -106,13 +106,16 @@ fn swapped(from: &[u8], into: &mut [u8]) {
 fn packed(picture: &Picture) -> Option<Vec<u8>> {
     let mut pixels = Pixmap::new(picture.width, picture.height)?;
     swapped(&picture.pixels, pixels.data_mut());
-    file::jpeg(&pixels, QUALITY)
+    let mut piece = (picture.time.as_nanos() as u64).to_le_bytes().to_vec();
+    piece.extend(file::jpeg(&pixels, QUALITY)?);
+    Some(piece)
 }
 
-fn unpacked(jpeg: &[u8]) -> Option<Picture> {
-    let pixels = file::read(jpeg)?;
+fn unpacked(mut piece: &[u8]) -> Option<Picture> {
+    let time = Duration::from_nanos(number(&mut piece)?);
+    let pixels = file::read(piece)?;
     let mut picture = Picture {
-        time: Duration::ZERO, // nobody asks for the time of a small one
+        time,
         width: pixels.width(),
         height: pixels.height(),
         pixels: vec![0; pixels.data().len()],

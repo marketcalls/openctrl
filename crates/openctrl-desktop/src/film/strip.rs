@@ -6,9 +6,11 @@
 mod kept;
 
 use super::Trouble;
+use super::finished::finish;
 use crate::microphone::level;
 use crate::video::{Picture, Reader, Sound};
-use openctrl_core::film::{Millis, RATE, Recording, frames};
+use openctrl_core::film::{Changes, Millis, RATE, Recorded, Recording, Trail, frames};
+use openctrl_picture::film::Overlay;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread::{self, JoinHandle};
@@ -28,9 +30,8 @@ const NEWS: Duration = Duration::from_millis(200);
 /// As much of it as is known now.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StripNow {
-    /// Each stands for an equal part of the whole recording and shows its middle, or a moment shortly before. Nothing is hidden on them,
-    /// so they are only for the window in which the person cuts.
-    pub pictures: Vec<Option<Arc<Picture>>>,
+    /// As they were recorded, so nobody outside gets them without what is hidden now. See [`Strip::picture`].
+    pictures: Vec<Option<Arc<Picture>>>,
     /// For each track of sound in the order of the file, see [`Tracks::number`](openctrl_core::film::Tracks::number): one number for
     /// each [`Strip::EACH`], from 0 for silence to 255. A track that is not read to its end yet is shorter.
     pub loudness: Vec<Vec<u8>>,
@@ -40,6 +41,7 @@ pub struct StripNow {
 
 /// Makes it, or finds it beside the recording. Everything returns at once. If it is dropped, the work ends.
 pub struct Strip {
+    recorded: Recorded,
     shared: Arc<Shared>,
     thread: Option<JoinHandle<()>>,
 }
@@ -51,6 +53,8 @@ struct Shared {
 }
 
 impl Strip {
+    /// So many small pictures there are. Each stands for an equal part of the whole recording.
+    pub const PICTURES: usize = PICTURES;
     /// How long each number of the loudness stands for.
     pub const EACH: Millis = Millis(1_000 * LOUDNESS / RATE as u64);
 
@@ -65,6 +69,7 @@ impl Strip {
         };
         let thread = thread::Builder::new().name("timeline".into()).spawn(work);
         Ok(Strip {
+            recorded: recording.recorded.clone(),
             shared,
             thread: Some(thread.map_err(|why| Trouble::Failed(why.to_string()))?),
         })
@@ -73,6 +78,18 @@ impl Strip {
     /// The same one as before if nothing is new, which [`Arc::ptr_eq`] says.
     pub fn now(&self) -> Arc<StripNow> {
         self.shared.lock().clone()
+    }
+
+    /// The small picture of one of these parts, with black over everything that is hidden then. It shows the middle of the part, or a moment
+    /// shortly before. Nothing as long as it is not there yet. Ask again after every change of what is hidden.
+    pub fn picture(&self, index: usize, changes: &Changes) -> Option<Picture> {
+        let now = self.now();
+        let mut picture = Picture::clone(now.pictures.get(index)?.as_ref()?);
+        // Nobody would see the pointer on such a small one.
+        let mut overlay = Overlay::new(&self.recorded, Arc::new(Trail::default()));
+        let at = picture.time.into();
+        finish(&mut overlay, changes, at, &mut picture, None);
+        Some(picture)
     }
 
     /// Waits until the files are free, because Windows neither moves nor deletes one that is still open. Otherwise it is enough to
@@ -258,7 +275,8 @@ mod tests {
     use super::super::sample::{RATE as EACH_SECOND, Sample, VOICE};
     use super::*;
     use crate::video::tests::{Folder, number, tone};
-    use openctrl_core::film::time;
+    use openctrl_core::editor::Area;
+    use openctrl_core::film::{Hidden, Part, time};
     use std::fs;
 
     const LIMIT: Duration = Duration::from_secs(300);
@@ -324,7 +342,6 @@ mod tests {
         let first = complete(&strip);
         assert!(Arc::ptr_eq(&first, &strip.now()), "nothing is new");
         strip.close();
-        assert_eq!(first.pictures.len(), PICTURES);
         for (index, picture) in first.pictures.iter().enumerate() {
             let picture = picture.as_ref().unwrap();
             assert_eq!((picture.width, picture.height), (200, 150));
@@ -350,9 +367,34 @@ mod tests {
         fs::write(recording.screen(), vec![0; screen.len()]).unwrap();
         let strip = Strip::start(&recording).unwrap();
         let again = complete(&strip);
-        strip.close();
         assert_eq!(again.loudness, first.loudness);
-        assert!(again.pictures.iter().all(Option::is_some));
+        // The same ones, and what is hidden is hidden here, too.
+        let (width, height) = sample.size;
+        let mut changes = Changes::first(&recording.recorded);
+        changes.hidden.push(Hidden {
+            area: Area {
+                x: 0.0,
+                y: 0.0,
+                width: width as f32,
+                height: height as f32,
+            },
+            during: Part::between(Millis(2_000), Millis(4_000)),
+        });
+        for (index, kept) in first.pictures.iter().enumerate() {
+            let picture = strip.picture(index, &changes).unwrap();
+            let time = kept.as_ref().unwrap().time;
+            assert_eq!(picture.time, time);
+            let is_black = picture.pixels.as_chunks::<4>().0.iter();
+            let is_black = is_black.clone().all(|it| it[..3] == [0; 3]);
+            let is_hidden = (16..32).contains(&index);
+            assert_eq!(is_black, is_hidden, "{index}");
+            if !is_hidden {
+                let right = (time.as_secs_f32() * EACH_SECOND as f32).round() as u32;
+                assert_eq!(number(&picture, sample.size), right, "{index}");
+            }
+        }
+        assert_eq!(strip.picture(Strip::PICTURES, &changes), None);
+        strip.close();
         // But it belongs to this video and to no other.
         fs::write(recording.screen(), &screen[1..]).unwrap();
         let strip = Strip::start(&recording).unwrap();
