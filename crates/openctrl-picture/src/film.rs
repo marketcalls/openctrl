@@ -5,13 +5,17 @@
 //!   [`Changes`](openctrl_core::film::Changes), which are all that playing and saving need.
 //! - [`Overlay`] makes the finished picture out of the recorded one: what is hidden, the pointer with its clicks, and the camera. The
 //!   window and the saved file get the same one, so nothing is anywhere else in the file than it was on the screen.
+//! - [`Gif`] makes a moving GIF of such pictures.
 //!
 //! The pictures come and go as plain pixels, because nobody here knows how a system reads or writes a video.
 
+mod colors;
 mod cutter;
+mod gif;
 mod overlay;
 #[cfg(test)]
 mod tests;
 
 pub use cutter::{Cutter, Done, Watch};
+pub use gif::{Gif, LONGEST_SIDE};
 pub use overlay::{Canvas, Overlay, Still};

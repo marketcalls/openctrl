@@ -14,6 +14,8 @@ workspace = true
 [dependencies]
 # Sets letters of every script in lines, also those of Indian languages, and finds another font if one has no sign for a letter.
 cosmic-text = { version = "0.19.0", default-features = false, features = ["std", "swash"] }
+# Puts the pictures of a moving GIF into their file. Which colors they get is decided here, so nothing else of it is used.
+gif = { version = "0.14.2", default-features = false, features = ["std"] }
 image = { version = "0.25.10", default-features = false, features = ["jpeg"] }
 openctrl-core = { path = "../openctrl-core" }
 png = "0.18.1"

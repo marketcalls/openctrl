@@ -172,6 +172,8 @@ windows-core = "0.62"
 
 # The part for Windows that only computes is tested on every system.
 [dev-dependencies]
+# Reads the moving GIFs that were saved here.
+gif = { version = "0.14.2", default-features = false, features = ["std"] }
 png = "0.18.1"
 
 # The trial that plays a video in a window.
