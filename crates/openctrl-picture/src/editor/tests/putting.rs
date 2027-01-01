@@ -242,6 +242,24 @@ fn hiding_the_mail_address_means_the_address_and_not_its_label() {
     assert!(ends(mark(&editor, 2)).1.x < 101.0);
 }
 
+/// The window tells one place for it, and the recognition saw it a little further to the right.
+#[test]
+fn hiding_covers_all_places_where_it_was_seen() {
+    let mail = concat!("anna", "@", "example.org");
+    let (told, seen) = (area(10.0, 10.0, 100.0, 20.0), area(30.0, 14.0, 110.0, 20.0));
+    for at in [At::Private, named("the mail address"), named(mail)] {
+        let things = vec![
+            thing(mail, ThingKind::Text, told),
+            thing(mail, ThingKind::Word { first: true }, seen),
+        ];
+        let mut editor = Editor::new(sheet(400, 200, 1.0, things), letters());
+        does(&mut editor, put(Tool::Hide, at));
+        assert_eq!(count(&editor), 1);
+        let hidden = bounds(&editor, 1);
+        assert_eq!(hidden.with(&told).with(&seen), hidden);
+    }
+}
+
 #[test]
 fn nothing_private_is_said_and_not_guessed() {
     refuses(&mut page(1.0), put(Tool::Hide, At::Private));

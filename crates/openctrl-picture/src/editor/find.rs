@@ -13,6 +13,8 @@ pub struct Found {
     pub lines: Vec<Area>,
     /// Lower is better. Of two at the same place only the better one counts.
     rank: u8,
+    /// With the places of the others that were the same thing. The window and the recognition do not agree about every edge.
+    reach: Area,
 }
 
 impl Found {
@@ -22,6 +24,7 @@ impl Found {
             area,
             lines,
             rank: 0,
+            reach: area,
         }
     }
 
@@ -31,7 +34,7 @@ impl Found {
         if self.rank == WORDS {
             &self.lines
         } else {
-            std::slice::from_ref(&self.area)
+            std::slice::from_ref(&self.reach)
         }
     }
 }
@@ -107,7 +110,18 @@ impl Name<'_> {
             area: self.area,
             lines: lines_in(self.thing, self.area, lines),
             rank,
+            reach: self.with_words_on_it(lines),
         }
+    }
+
+    /// Words that were seen on it can reach over its edge.
+    fn with_words_on_it(&self, lines: &[Vec<Token>]) -> Area {
+        let words = lines.iter().flatten().map(|token| token.area);
+        let on_it = words.filter(|word| {
+            let shared = self.area.shared_with(word);
+            shared.is_some_and(|both| both.width * both.height >= 0.4 * word.width * word.height)
+        });
+        on_it.fold(self.area, |all, word| all.with(&word))
     }
 }
 
@@ -221,11 +235,13 @@ fn of_tokens(parts: &[&[Token]]) -> Option<Found> {
         .flat_map(|part| part.iter().map(|token| token.written.as_str()))
         .collect();
     written.dedup();
+    let area = around(lines.iter().copied())?;
     Some(Found {
         name: short(&written.join(" ")),
-        area: around(lines.iter().copied())?,
+        area,
         lines,
         rank: WORDS,
+        reach: area,
     })
 }
 
@@ -281,13 +297,14 @@ pub fn each_once(mut found: Vec<Found>) -> Vec<Found> {
     found.sort_by(|one, other| (one.rank.cmp(&other.rank)).then(size(other).total_cmp(&size(one))));
     let mut kept: Vec<Found> = Vec::new();
     for one in found {
-        let is_there = kept.iter().any(|it| {
+        let same = kept.iter_mut().find(|it| {
             let shared = it.area.shared_with(&one.area);
             let shared = shared.map_or(0.0, |both| both.width * both.height);
             shared >= 0.6 * size(&one).min(size(it))
         });
-        if !is_there {
-            kept.push(one);
+        match same {
+            Some(better) => better.reach = better.reach.with(&one.area),
+            None => kept.push(one),
         }
     }
     kept
