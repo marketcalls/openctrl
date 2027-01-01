@@ -1,11 +1,14 @@
 //! Plays a video from a file: reads ahead on threads of its own, gives the sound to the loudspeaker, and has the picture for this
 //! moment.
 
-use super::feed::{Feed, File, Reel, Screen};
-use super::player::{Player, Wanted};
-use super::speaker::Speaker;
+mod pictures;
+mod sound;
+
+use super::feed::Screen;
+use super::player::Player;
 use super::{About, Cuts, Picture, Reader, Trouble};
-use openctrl_core::film::frames;
+use pictures::show_pictures;
+use sound::play_sound;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
@@ -284,183 +287,9 @@ fn start(name: &str, shared: &Arc<Shared>, work: Work) -> Result<JoinHandle<()>,
     thread.map_err(|error| Trouble::Broken(error.to_string()))
 }
 
-/// The pictures of one turn.
-struct Run {
-    turn: u64,
-    cuts: Cuts,
-    reel: Reel<File>,
-}
-
-fn show_pictures(shared: &Arc<Shared>) -> Result<(), Trouble> {
-    let mut file = File {
-        reader: Reader::open(&shared.file)?,
-        at_most: None,
-    };
-    let rate = file.reader.about().rate;
-    let (mut turn, mut run) = (None, None);
-    loop {
-        // Another turn begins at the place where the player is. At the end there is nothing to do until somebody jumps.
-        let found = shared.wait_for(|state| match turn == Some(state.turn) {
-            true => (state.screen.has_room() && run.is_some()).then_some(None),
-            false => {
-                let place = state.player.time(shared.now());
-                let cuts = state.player.cuts().clone();
-                Some(Some((state.turn, state.at_most, cuts, place)))
-            }
-        });
-        let Some(found) = found else {
-            return Ok(());
-        };
-        if let Some((new, at_most, cuts, place)) = found {
-            turn = Some(new);
-            file.at_most = at_most;
-            // At the end one sees the last picture.
-            let place = frames(place).min(cuts.frames().saturating_sub(1));
-            let reel = Reel::new(cuts.clone(), place);
-            run = Some(Run {
-                turn: new,
-                cuts,
-                reel,
-            });
-        }
-        let Some(now) = run.as_mut() else {
-            continue;
-        };
-        let next = now.reel.next(&file)?;
-        let mut state = shared.lock();
-        if now.turn != state.turn {
-            continue;
-        }
-        let Some((seen, picture)) = next else {
-            state.screen.end();
-            run = None;
-            continue;
-        };
-        let time = state.player.time(shared.now());
-        let late = time.saturating_sub(seen);
-        state.screen.add(seen, picture);
-        if late > TOO_LATE && state.player.plays() {
-            let skipped = (late + TOO_LATE / 2).as_secs_f32() * rate;
-            state.screen.skip(skipped as u64);
-            now.reel = Reel::new(now.cuts.clone(), frames(time + TOO_LATE / 2));
-        }
-    }
-}
-
-/// What the thread for the sound has to do.
-enum Task {
-    Play,
-    /// The loudspeaker is gone or does not ask any more.
-    Replace,
-    StandStill,
-    Read(Wanted, Cuts),
-}
-
-/// The loudspeaker, if it is needed.
-#[derive(Default)]
-struct Sounding {
-    speaker: Option<Speaker>,
-    plays: bool,
-    /// How many of them did not ask for sound since it plays.
-    deaf: u32,
-}
-
-impl Sounding {
-    fn task(&self, state: &State, now: Duration) -> Option<Task> {
-        let plays = state.player.plays();
-        if plays != self.plays {
-            // What is on its way is still heard.
-            return match plays {
-                true => Some(Task::Play),
-                false => state.player.is_heard(now).then_some(Task::StandStill),
-            };
-        }
-        let is_lost = self.speaker.as_ref().is_some_and(Speaker::is_lost);
-        if plays && (is_lost || now.saturating_sub(state.asked) > DEAF) {
-            return Some(Task::Replace);
-        }
-        let wanted = state.player.wants()?;
-        Some(Task::Read(wanted, state.player.cuts().clone()))
-    }
-
-    fn open(&mut self, shared: &Arc<Shared>) {
-        // A device that only one program may use would be busy before the old one is closed.
-        drop(self.speaker.take());
-        let has_speaker = shared.has_speaker && self.deaf < 2;
-        self.speaker = Some(open_speaker(shared, has_speaker));
-        let mut state = shared.lock();
-        state.asked = shared.now();
-    }
-}
-
-fn play_sound(shared: &Arc<Shared>) -> Result<(), Trouble> {
-    let file = File {
-        reader: Reader::open(&shared.file)?,
-        at_most: None,
-    };
-    let mut sounding = Sounding::default();
-    let mut feed: Option<(u64, Feed<File>)> = None;
-    while let Some(task) = shared.wait_for(|state| sounding.task(state, shared.now())) {
-        match task {
-            Task::Play => {
-                shared.lock().asked = shared.now();
-                match &sounding.speaker {
-                    Some(speaker) if !speaker.is_lost() => speaker.stand_still(false),
-                    _ => sounding.open(shared),
-                }
-                sounding.plays = true;
-            }
-            Task::Replace => {
-                sounding.deaf += 1;
-                sounding.open(shared);
-            }
-            Task::StandStill => {
-                // The next time there may be a real one.
-                let speaker = sounding.speaker.take();
-                sounding.speaker = speaker.filter(Speaker::is_real);
-                if let Some(speaker) = &sounding.speaker {
-                    speaker.stand_still(true);
-                }
-                (sounding.plays, sounding.deaf) = (false, 0);
-            }
-            Task::Read(wanted, cuts) => {
-                let (_, feed) = match feed.take().filter(|it| it.0 == wanted.jump) {
-                    Some(known) => feed.insert(known),
-                    None => feed.insert((wanted.jump, Feed::new(&file, cuts, wanted.from)?)),
-                };
-                let block = feed.next(&file)?;
-                shared.lock().player.take(wanted, block);
-            }
-        }
-    }
-    Ok(())
-}
-
-fn open_speaker(shared: &Arc<Shared>, has_speaker: bool) -> Speaker {
-    let fill = |shared: &Arc<Shared>| {
-        let shared = shared.clone();
-        move |out: &mut [f32], delay: Duration| {
-            let now = shared.now();
-            let mut state = shared.lock();
-            state.asked = now;
-            state.player.fill(out, now + delay);
-            drop(state);
-            shared.changed.notify_all();
-        }
-    };
-    let lost = {
-        let shared = shared.clone();
-        move || shared.changed.notify_all()
-    };
-    let real = match has_speaker {
-        true => Speaker::open(fill(shared), lost).ok(),
-        false => None,
-    };
-    real.unwrap_or_else(|| Speaker::nobody(fill(shared)))
-}
-
 #[cfg(test)]
 mod tests {
+    use super::sound::{Sounding, Task};
     use super::*;
     use crate::video::Pace;
     use crate::video::tests::{Folder, SIZE, number, time_of, write};
