@@ -2,7 +2,8 @@
 
 use super::*;
 use crate::film::rows::{End, Now, Press, Pull, Pulled, Row, of_tool, orders_for};
-use openctrl_core::film::{Kind, Size, Steps, Tracks};
+use openctrl_core::album::{self, Does, Search};
+use openctrl_core::film::{Kind, Size, Steps, Tracks, What};
 
 fn now<'a>(cutter: &'a Cutter, recorded: &'a Recorded, ways: &'a Ways) -> Now<'a> {
     Now {
@@ -200,6 +201,15 @@ fn neither_end_goes_past_the_other() {
     assert_eq!(pull.result(), part(17_900, 18_000));
     (pull.end, pull.to) = (End::To, Millis(0));
     assert_eq!(pull.result(), part(12_000, 12_100));
+}
+
+/// The same for the two that lead to another window. What they ask the app for stands in `studio/cutting/host.rs`.
+#[test]
+fn the_words_of_library_and_take_do_the_same() {
+    let library = album::read(title::LIBRARY).unwrap();
+    assert_eq!(library.does, Does::Show(Search::default()));
+    let take = openctrl_core::film::read(title::TAKE).unwrap();
+    assert_eq!(take.what, What::AreaByHand);
 }
 
 /// Whatever a tooltip tells somebody to say has to be understood, and do the same as the button.

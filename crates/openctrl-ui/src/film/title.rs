@@ -11,6 +11,10 @@ use gpui::{
 };
 use openctrl_core::film::{Order, Use};
 
+/// What somebody can say instead of these buttons. Both lead to another window.
+pub(super) const LIBRARY: &str = "show my pictures and videos";
+pub(super) const TAKE: &str = "record an area";
+
 impl FilmWindow {
     /// Such as "Video, 0:48, taken yesterday at 10:42".
     pub(super) fn detail(&self) -> String {
@@ -66,10 +70,10 @@ impl FilmWindow {
             .child(button("Send", Kind::Quiet, "", Order::Use(Use::Insert)))
             .child(button("Save", Kind::Main, with_main_key!("S"), self.save()));
         let library = quiet("Library", Sign::Library, true, &theme)
-            .tooltip(tip("show my pictures", "", &theme))
+            .tooltip(tip(LIBRARY, "", &theme))
             .on_click(cx.listener(|this, _, _, _| this.host.show_library()));
         let take = quiet("Take", Sign::Camera, true, &theme)
-            .tooltip(tip("record this window", "", &theme))
+            .tooltip(tip(TAKE, "", &theme))
             .on_click(cx.listener(|this, _, _, _| this.host.take_another()));
         let (undoes, redoes) = (
             is_clear && self.cutter.can_undo(),
