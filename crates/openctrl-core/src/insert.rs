@@ -6,7 +6,7 @@
 
 use crate::action::{Action, Keys};
 use crate::local;
-use crate::safety::{Told, Verdict};
+use crate::safety::{Told, Verdict, pastes};
 use crate::screen::{Control, FILE_MANAGERS, Look, Role, Target, Trouble};
 use crate::task::{Hands, Outcome};
 use std::time::Duration;
@@ -103,6 +103,22 @@ fn press(
     let pasted = local::step(paste, look, told, &mut same);
     (hands.did, hands.entered) = (same.did, same.entered);
     pasted.map(drop)
+}
+
+const NOT_THERE: &str = "Something else was copied in the meantime, so the picture is not on the clipboard any more, and I did not paste.";
+
+/// The same for a task of the AI that has such a picture: it goes by the rules as always, and pastes only as long as the picture lies
+/// there. What the person copied meanwhile is not for the one who gets it.
+pub fn while_it_is_there(
+    loan: &dyn Loan,
+    action: &Action,
+    target: &Target,
+    judge: impl FnOnce() -> Verdict,
+) -> Verdict {
+    match pastes(action, target) && !loan.is_there() {
+        true => Verdict::Never(NOT_THERE.into()),
+        false => judge(),
+    }
 }
 
 /// What has the keyboard. If nothing says that it does, anything stands for the window, and the desktop decides whether that is
@@ -475,6 +491,42 @@ mod tests {
             };
             assert!(text.contains('“'), "{text}");
             assert_eq!((desk.pasted, desk.told()), (0, vec![]), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_task_pastes_only_while_the_picture_is_there() {
+        let board = Rc::new(Board::default());
+        let loan = Lent(board.clone());
+        let key = |key: &str| {
+            let keys = Keys {
+                key: key.into(),
+                main: true,
+                ..Keys::default()
+            };
+            Action::Key(ControlId(1), keys)
+        };
+        let menu = |name: &str| Action::Menu(vec!["Edit".into(), name.into()]);
+        for is_there in [true, false] {
+            board.has_picture.set(is_there);
+            for (action, pastes) in [
+                (key("v"), true),
+                (menu("Paste"), true),
+                (key("k"), false),
+                (menu("Select All"), false),
+            ] {
+                let mut asked = 0;
+                let verdict = while_it_is_there(&loan, &action, &Target::default(), || {
+                    asked += 1;
+                    Verdict::Never("The rules say so.".into())
+                });
+                let Verdict::Never(why) = verdict else {
+                    panic!("nobody allowed it");
+                };
+                let is_refused = pastes && !is_there;
+                assert_eq!(asked, usize::from(!is_refused), "{action:?}");
+                assert_eq!(why == NOT_THERE, is_refused, "{action:?}");
+            }
         }
     }
 }
