@@ -243,6 +243,14 @@ impl Rest {
         self.opened = opened;
     }
 
+    /// The AI hears this from openctrl before its first step, and not as the words of the person. What was done then belongs to this
+    /// one time, so nobody can do it again without the AI.
+    pub fn with_note(mut self, note: &'static str) -> Rest {
+        self.notes.push(note.into());
+        self.record.spoil();
+        self
+    }
+
     pub fn mark(&self) -> Mark {
         self.masker.mark()
     }
