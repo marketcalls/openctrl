@@ -955,6 +955,22 @@ mod tests {
         }
     }
 
+    /// If a service listens, it says what the words mean.
+    #[test]
+    fn the_recording_hears_what_was_translated() {
+        for begins in [None, Some(Next::Plays(true))] {
+            let film = Arc::new(Running::new(Record::of(What::Screen)));
+            let words = "రికార్డింగ్ ఆపండి";
+            let next = begins.into_iter().chain(room(25)).chain(sentence(words));
+            let mut world = world(next.chain([STOP]));
+            (world.final_words, world.final_english) = (words, Some("Stop recording."));
+            world.recording = Some(film.clone());
+            let (shown, _) = run(world);
+            assert!(commands(&shown).is_empty());
+            assert_eq!(film.told(), ["Stop"]);
+        }
+    }
+
     /// The bar ends what runs besides, if anything does.
     #[test]
     fn stop_alone_reaches_the_bar_as_well() {

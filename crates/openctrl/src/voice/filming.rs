@@ -20,7 +20,7 @@ use super::after::{self, may_not_know};
 use super::aside::Besides;
 use openctrl_core::film::{During, during};
 use openctrl_core::name::{Called, calls, without_name};
-use openctrl_core::short::{Short, short};
+use openctrl_core::short::{Short, is_enough, short};
 use openctrl_core::spoken::plain_words;
 use openctrl_speech::SAMPLES_A_SECOND;
 use openctrl_ui::{Aside, Films, RunningFilm};
@@ -76,7 +76,8 @@ pub struct Said<'a> {
 
 impl Said<'_> {
     fn is_for_openctrl(self) -> bool {
-        self.is_called || calls(self.words) == Some(Called::Surely)
+        let calls = |text| calls(text) == Some(Called::Surely);
+        self.is_called || calls(self.words) || self.english.is_some_and(calls)
     }
 }
 
@@ -173,9 +174,12 @@ pub(super) fn whose(said: Said, besides: Option<Besides>) -> For {
         true => without_name(words),
         false => words,
     };
-    match during(rest) {
-        Some(what) if besides.is_none_or(|it| counts_beside(what, rest, is_called, it)) => {
-            let is_all = what == During::Stop && short(rest) == Some(Short::Stop);
+    // The words themselves are certain, and a translation is asked only if nobody here knows them.
+    let own = during(rest).map(|what| (what, rest));
+    let found = own.or_else(|| in_translation(said, is_called));
+    match found {
+        Some((what, text)) if besides.is_none_or(|it| counts_beside(what, text, is_called, it)) => {
+            let is_all = what == During::Stop && short(text) == Some(Short::Stop);
             For::Recording { what, is_all }
         }
         // In a call they may say all of that to somebody else, and a film says many things.
@@ -183,6 +187,23 @@ pub(super) fn whose(said: Said, besides: Option<Besides>) -> For {
         None if is_called => For::Openctrl(rest.trim().into()),
         None => For::Video,
     }
+}
+
+/// The same in English, and the text that says so. What somebody explains is translated as well, and then "enough" or "that's all" stands
+/// there for many everyday words. So the end has to be named, and only who says the name of openctrl throws something away like this.
+fn in_translation(said: Said, is_called: bool) -> Option<(During, &str)> {
+    const ENDS: [&str; 7] = ["stop", "end", "finish", "cancel", "halt", "abort", "off"];
+    let text = without_name(said.english?);
+    let what = during(text)?;
+    let counts = match what {
+        During::Stop => {
+            let words = plain_words(text);
+            words.iter().any(|word| ENDS.contains(&word.as_str())) && !is_enough(said.words)
+        }
+        During::ThrowAway => is_called,
+        During::Pause | During::GoOn | During::Mark => true,
+    };
+    counts.then_some((what, text))
 }
 
 /// Whether this counts although somebody else may have said it. What was recorded is kept after "stop", and a pause ends with one word.
@@ -301,6 +322,56 @@ mod tests {
             for_whom("open the mail", true, None),
             For::Openctrl("open the mail".into())
         );
+    }
+
+    fn translated(words: &str, english: &str) -> For {
+        let said = Said {
+            words,
+            english: Some(english),
+            is_called: false,
+        };
+        whose(said, None)
+    }
+
+    /// For some languages only the small words are known here, and the service for speech says what the rest means.
+    #[test]
+    fn the_few_words_count_in_their_translation_too() {
+        use During::{Mark, Pause, Stop};
+        for (words, english, what) in [
+            ("రికార్డింగ్ ఆపండి", "Stop recording.", Stop),
+            ("ఈ చోటు గుర్తుంచుకో", "Remember this place.", Mark),
+            (
+                "രെക്കോർഡിംഗ് താൽക്കാലികമായി നിർത്തുക",
+                "Pause the recording.",
+                Pause,
+            ),
+        ] {
+            let heard = translated(words, english);
+            assert!(
+                matches!(heard, For::Recording { what: heard, .. } if heard == what),
+                "{words}"
+            );
+        }
+        for (words, english) in [
+            ("ఇప్పుడు అన్నీ తొలగిద్దాం", "Now we delete all of them."),
+            // A model that translates makes short sentences sound like orders, and this one takes the most away.
+            ("దీన్ని పారేయండి", "Throw it away."),
+            // "Enough" and "not needed" are everyday words in every language.
+            ("చాలు", "Enough."),
+            ("போதும்", "That's enough."),
+            ("వద్దు", "No need, leave it."),
+        ] {
+            assert_eq!(translated(words, english), For::Video, "{words}");
+        }
+        let called = translated("ఓపెన్‌కంట్రోల్ దీన్ని పారేయండి", "openctrl, throw it away.");
+        let throws = matches!(
+            called,
+            For::Recording {
+                what: During::ThrowAway,
+                ..
+            }
+        );
+        assert!(throws, "{called:?}");
     }
 
     /// Whoever wants everything to end says no more than that.
