@@ -24,7 +24,7 @@ pub struct Stage {
     pub computer: Computer,
     pub workshop: Option<Shop>,
     pub ears: Option<Ears>,
-    pub presenter: Option<Box<dyn Presenter>>,
+    pub presenter: Option<Rc<dyn Presenter>>,
     /// To find a random world again.
     pub seed: u64,
 }

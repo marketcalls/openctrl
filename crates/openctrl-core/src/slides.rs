@@ -2,6 +2,7 @@
 //! the numbers of the look. Who writes the file, and which app shows it, is the work of a [`Presenter`].
 
 mod change;
+mod closing;
 pub mod look;
 mod slide;
 mod taken;
@@ -15,6 +16,7 @@ use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
 pub use change::Change;
+pub use closing::{Closed, close};
 pub use look::Look;
 pub use slide::{
     COLUMNS, Column, Field, LONGEST_CELL, LONGEST_LINE, LONGEST_NOTES, LONGEST_NUMBER, MOST_CELLS,

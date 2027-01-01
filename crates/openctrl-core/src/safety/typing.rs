@@ -43,25 +43,32 @@ pub(crate) fn is_a_cell(control: &Control) -> bool {
 
 /// A word processor, or an app for slides or notes. Return only begins a new paragraph in their documents.
 pub(crate) fn is_for_documents(app: &str) -> bool {
-    const APPS: [&str; 13] = [
+    const APPS: [&str; 10] = [
         "com.apple.notes",
         "com.apple.textedit",
         "com.apple.iwork.pages",
-        "com.apple.iwork.keynote",
         "com.microsoft.word",
-        "com.microsoft.powerpoint",
         "com.microsoft.onenote.mac",
         "notepad.exe",
         "microsoft.windowsnotepad_8wekyb3d8bbwe",
         "wordpad.exe",
         "winword.exe",
-        "powerpnt.exe",
         "onenote.exe",
     ];
     let is = |entry: &&str| {
         places::is_app(app, entry) || app.to_lowercase().starts_with(&format!("{entry}!"))
     };
-    APPS.iter().any(is)
+    is_for_slides(app) || APPS.iter().any(is)
+}
+
+/// One that shows nothing but presentations.
+pub(crate) fn is_for_slides(app: &str) -> bool {
+    const APPS: [&str; 3] = [
+        "com.apple.iwork.keynote",
+        "com.microsoft.powerpoint",
+        "powerpnt.exe",
+    ];
+    APPS.iter().any(|entry| places::is_app(app, entry))
 }
 
 /// Control and minus delete cells there, or whole rows. In other apps they only make everything smaller.
