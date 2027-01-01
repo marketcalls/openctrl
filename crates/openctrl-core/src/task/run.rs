@@ -123,6 +123,8 @@ pub(super) const BREAK: ControlFlow<()> = ControlFlow::Break(());
 
 /// So long openctrl waits in all for the answer to one request. Then only the person knows whether it is worth it.
 const PATIENCE: Duration = Duration::from_secs(60);
+/// The same without internet. Such a request costs nothing, and the line can be back at any moment.
+const PATIENCE_OFFLINE: Duration = Duration::from_mins(10);
 /// How often to ask again whether the computer is locked.
 const STILL_LOCKED: Duration = Duration::from_secs(1);
 /// A browser that was just asked for its controls has told the address of its page within some seconds.
@@ -132,7 +134,14 @@ const MOST_LOOKS_FOR_A_PAGE: u32 = 10;
 /// The pauses between the tries of one request.
 #[derive(Default)]
 pub(super) struct Waits {
-    tries: u32,
+    offline: Tries,
+    /// Somebody can be reached, but there is no answer.
+    online: Tries,
+}
+
+#[derive(Default)]
+struct Tries {
+    count: u32,
     so_far: Duration,
 }
 
@@ -140,14 +149,18 @@ impl Waits {
     /// Each one is longer than the one before, and never shorter than the service asks. Nothing if it would take too long.
     /// `took` is what the last try needed. The first one does not count, so that a service that says nothing gets another.
     pub(super) fn next(&mut self, trouble: &AiTrouble, took: Duration) -> Option<Duration> {
-        let longer = Duration::from_secs(1 << self.tries.min(4));
+        let (tries, longest) = match trouble {
+            AiTrouble::NoInternet => (&mut self.offline, PATIENCE_OFFLINE),
+            _ => (&mut self.online, PATIENCE),
+        };
+        let longer = Duration::from_secs(1 << tries.count.min(4));
         let pause = trouble.waits()?.max(longer);
-        if self.tries > 0 {
-            self.so_far += took;
+        if tries.count > 0 {
+            tries.so_far += took;
         }
-        self.tries += 1;
-        self.so_far += pause;
-        (self.so_far <= PATIENCE).then_some(pause)
+        tries.count += 1;
+        tries.so_far += pause;
+        (tries.so_far <= longest).then_some(pause)
     }
 }
 

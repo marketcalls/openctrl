@@ -695,7 +695,7 @@ check sends no ID, no version and nothing about the user. [Call]
 
 | Problem | What happens |
 |---|---|
-| No internet, the provider is down, or it asks for a pause | Wait and try again by itself, longer each time and for a minute at most. A service that takes the request and stays silent gets one more try. The bar says so, and Stop works. After that, offer to go on. Local and learned commands keep working |
+| No internet, the provider is down, or it asks for a pause | Wait and try again by itself, longer each time and for a minute at most. Without internet for 10 minutes at most, because such a request costs nothing, and a long job has to go on when the line is back. A service that takes the request and stays silent gets one more try. The bar says so, and Stop works. After that, offer to go on. Local and learned commands keep working |
 | The task has become too long for the model | Leave out the old screens and the long texts, and go on |
 | A window that the system keeps from openctrl, such as one of an administrator | Tell the model, which can work in other windows |
 | Key missing or refused | Say so and open the key setting |

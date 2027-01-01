@@ -55,7 +55,7 @@ You need an AI for all of this: your own agent or a key, see [Choosing your AI](
 | Three answers of the AI in a row change nothing | It ends with "I got stuck" |
 | The same step leads to the same screen for the third time | The AI hears that it goes round in circles, and thinks longer about another way |
 | It costs as much as you allowed | "This would cost more than you allowed". "Keep going" allows at most $1 more. At first, the limits are $5 for a day and $1 for one command. With your own agent there is no price and no limit |
-| No internet | It tries again for about a minute |
+| No internet | It tries again for 10 minutes, at least every 16 seconds, and goes on by itself when the connection is back. The bar says so, and "stop" counts at any time |
 | It ended in the middle | It says what the last steps were. Say "go on" |
 
 ### How hard the AI thinks

@@ -85,11 +85,11 @@ fn a_gap_in_the_connection_costs_no_task_and_the_pauses_grow() {
 
 #[test]
 fn nobody_waits_for_ever() {
-    for (trouble, least) in [
-        (AiTrouble::NoInternet, 5),
-        (AiTrouble::Unreachable("Is it running?".into()), 5),
-        (needs(8), 3),
-        (needs(90), 0),
+    for (trouble, least, longest) in [
+        (AiTrouble::NoInternet, 35, 600),
+        (AiTrouble::Unreachable("Is it running?".into()), 5, 60),
+        (needs(8), 3, 60),
+        (needs(90), 0, 60),
     ] {
         let mut stage = stage(page(), []);
         let always = trouble.clone();
@@ -99,8 +99,30 @@ fn nobody_waits_for_ever() {
         assert!(report.rest.is_some(), "it can go on");
         let waits = &stage.person.waits;
         assert!(waits.len() >= least, "{trouble:?}: {waits:?}");
-        assert!(waits.iter().sum::<Duration>() <= seconds(60), "{waits:?}");
+        let in_all = waits.iter().sum::<Duration>();
+        assert!(in_all <= seconds(longest), "{waits:?}");
     }
+}
+
+/// A request that gets nowhere costs nothing, and nobody should have to say "go on" when the connection is back.
+#[test]
+fn a_connection_that_is_gone_for_minutes_does_not_end_a_task() {
+    let mut stage = stage(page(), []);
+    let count = std::cell::Cell::new(0);
+    stage.ai.otherwise = Some(Box::new(move |_| {
+        count.set(count.get() + 1);
+        match count.get() {
+            ..=20 => fails(AiTrouble::NoInternet),
+            // The line is there again, and the service needs a moment more.
+            21..=23 => fails(AiTrouble::Unreachable("Is it running?".into())),
+            _ => light_on(),
+        }
+    }));
+    assert_eq!(stage.play("light").outcome, done_with("It is on."));
+    let waits = &stage.person.waits;
+    assert!(waits.iter().sum::<Duration>() > seconds(240), "{waits:?}");
+    assert!(waits.iter().all(|it| *it <= seconds(16)), "{waits:?}");
+    assert_eq!(waits[20..], [1, 2, 4].map(seconds));
 }
 
 /// The bar has shown that it heard them, and "try again" goes on from here.
