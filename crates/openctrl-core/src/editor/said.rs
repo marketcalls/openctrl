@@ -29,7 +29,8 @@ mod which;
 mod wider;
 mod words;
 
-pub use ask::{answer, request};
+pub use about::{has_consequences, is_harmless};
+pub use ask::{answer, is_for_others, request};
 pub use asked::Asked;
 pub use further::{Sends, answered_number, place, sends, shows_numbers};
 

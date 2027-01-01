@@ -224,6 +224,36 @@ fn the_ai_helps_with_the_rest(cx: &mut TestAppContext) {
     assert!(!did.iter().any(leaves), "{did:?}");
 }
 
+/// Only the AI can tell what "explain" is about. The person need not say it once more after they closed the editor.
+#[gpui::test]
+fn what_is_not_about_the_picture_goes_its_way(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    let elsewhere = || Scene::Studio(ForStudio::Orders("elsewhere".into()));
+    story.engine().submitted.take();
+    story.hears("explain what a mortgage is", cx);
+    assert_eq!(story.engine().orders.borrow().len(), 1);
+    story.desk.engine_shows(elsewhere(), cx);
+    let submitted = story.engine().submitted.take();
+    assert_eq!(submitted, ["explain what a mortgage is"]);
+    // An AI can be wrong about these, and then something would be gone or sent. Or it has to be about the picture.
+    for words in [
+        "remove the person on the left",
+        "explain this to a beginner and send it to Mara",
+    ] {
+        story.hears(words, cx);
+        story.desk.engine_shows(elsewhere(), cx);
+        assert!(story.lines(cx).contains("with the picture"), "{words}");
+    }
+    story.takes("explain it with three steps", cx);
+    let taken = story.engine().submitted.take();
+    story.desk.engine_shows(elsewhere(), cx);
+    assert!(story.lines(cx).contains("with the picture"));
+    assert_eq!(taken, ["take a picture of this window"]);
+    assert!(story.engine().submitted.borrow().is_empty());
+    assert!(story.engine().sent.borrow().is_empty());
+    assert!(story.marks(cx).is_empty());
+}
+
 /// The person has gone on in another app, and types there.
 #[gpui::test]
 fn the_answer_of_the_ai_pulls_no_window_to_the_front(cx: &mut TestAppContext) {

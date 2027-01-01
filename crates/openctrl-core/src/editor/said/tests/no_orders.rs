@@ -55,6 +55,9 @@ fn what_is_written_for_somebody_else() {
     let texts = "write my boss I am sick|write my boss: see you at five|write our landlord that the heating is broken|\
         write the team that I am late|write a draft to Kim but don't send it|write a program that sorts my photos|\
         write me a snake game|write the class that reads the file|write a prompt for a logo|\
+        write to Mara that I am late|write to mara that I will be late|type to Mara: I am on my way|write to my landlord|\
+        write to the team that I am late|please write to our doctor|write to her that I am late|\
+        connect my headphones|change the language|\
         move it to the trash|move them to the archive|show numbers|show numbers again|fine|Fine!|thinking";
     check_said(&fresh(), &Said::NotForTheEditor, texts);
     for text in texts.split('|') {
@@ -65,7 +68,8 @@ fn what_is_written_for_somebody_else() {
         &chosen(),
         &Said::ForTheAi,
         "write it into my notes|write this into Word, please|write it down|write on the button hello|write my name|\
-            close this group|\
+            close this group|write to the left of it that it is free|change the language of the caption|\
+            connect this phone and that one|write to do in big letters|\
          type hello and press enter|write hello but don't send it|type Sam at example dot com|high contrast",
     );
 }

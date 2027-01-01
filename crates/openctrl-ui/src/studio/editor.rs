@@ -29,7 +29,7 @@ use openctrl_core::Wish;
 use openctrl_core::album::Id;
 use openctrl_core::taking::Taken;
 use openctrl_picture::Sheet;
-use said::Asked;
+use said::{Asked, Heard};
 use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::path::PathBuf;
@@ -58,7 +58,7 @@ pub(super) struct Editing {
     looks: u64,
     ready: Option<Shared<Task<()>>>,
     /// Said, and not carried out yet, because something is still missing for that.
-    heard: VecDeque<Wish>,
+    heard: VecDeque<Heard>,
     waits: bool,
     asked: Option<Asked>,
     /// Why the picture is not all of what they wanted, until they have heard it.
@@ -231,7 +231,7 @@ impl Studio {
         }
         let host = self.host_of(&desk, cx);
         // Nothing of what was said before is about this one.
-        self.editor.heard = next.more.into_iter().collect();
+        self.editor.heard = next.more.into_iter().map(Heard::with_picture).collect();
         self.editor.asked = None;
         self.editor.missing = next.missing;
         let (again, for_it) = (picture.clone(), host.clone());

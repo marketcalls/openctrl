@@ -1,6 +1,7 @@
 //! What an AI gets, and what may come back from it.
 
-use super::super::ask::{EXAMPLES, answer, request};
+use super::super::about::{has_consequences, is_harmless};
+use super::super::ask::{EXAMPLES, answer, is_for_others, request};
 use super::*;
 use crate::editor::{Cover, Form, Use};
 
@@ -84,6 +85,38 @@ fn an_answer_is_orders_line_by_line() {
     ];
     assert_eq!(found, Ok(all));
     assert_eq!(answer("copy it", &fresh()), Ok(vec![Order::Use(Use::Copy)]));
+}
+
+/// "Explain what a mortgage is" begins like a wish for the editor, and only the AI can tell.
+#[test]
+fn what_is_for_others_is_told_apart_from_what_is_not_possible() {
+    for answered in ["elsewhere", "Elsewhere.", " \"elsewhere\"\n"] {
+        assert!(is_for_others(answered), "{answered}");
+    }
+    for answered in ["nothing", "", "put an arrow on \"Save\"\nelsewhere"] {
+        assert!(!is_for_others(answered), "{answered}");
+    }
+    // Whoever cannot give it to somebody else says that it is not possible.
+    let why = answer("elsewhere", &fresh()).unwrap_err();
+    assert_eq!(Err(why), answer("nothing", &fresh()));
+}
+
+/// An AI can be wrong, and the words in a picture can trick it. Then nothing may be sent, paid or deleted somewhere else.
+#[test]
+fn what_would_matter_elsewhere() {
+    let sends = "send it to Mara|hide the name and mail it to Sam|explain it, then post it|please share it|\
+        make it gray and close the window|close it|order two of them|put an arrow on Save and then submit the form|text Mara";
+    for text in sends.split('|') {
+        assert!(has_consequences(text) && !is_harmless(text), "{text}");
+    }
+    for text in "delete the red one|explain it and remove the rest|clear everything".split('|') {
+        assert!(!has_consequences(text) && !is_harmless(text), "{text}");
+    }
+    let harmless = "explain it with three steps|explain how to order a book|put an arrow on Send|connect my headphones|\
+        put a box around the text|make the text bigger|number the steps to buy a ticket|explain what a mortgage is";
+    for text in harmless.split('|') {
+        assert!(is_harmless(text), "{text}");
+    }
 }
 
 /// An AI may not decide what happens with the picture, and half of an answer is none.

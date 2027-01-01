@@ -1,7 +1,8 @@
 //! What the person says, types or answers while the editor is in front.
 //!
 //! [`meant`] decides what a sentence is, without doing anything. Most of it `editor::understand` knows, and the AI is asked only for
-//! the rest. Whatever is not about the picture goes the ordinary way, for example "open the calculator".
+//! the rest. Whatever is not about the picture goes the ordinary way, for example "open the calculator". If only the AI can tell that,
+//! as of "explain what a mortgage is", it goes that way a moment later.
 //!
 //! Something can wait for the person: a number, because a name is there twice, or a place, because a name is not there at all. The
 //! window remembers what was said after that, also if it is about sending.
@@ -16,7 +17,8 @@ use gpui::{App, Context};
 use openctrl_core::Wish;
 use openctrl_core::album::{self, Does, Which};
 use openctrl_core::editor::{
-    At, Order, Said, Seen, Use, answer, answered_number, place, shows_numbers, understand,
+    At, Order, Said, Seen, Use, answer, answered_number, is_for_others, is_harmless, place,
+    shows_numbers, understand,
 };
 use openctrl_core::short::Short;
 use openctrl_picture::{Done, MarkId};
@@ -100,8 +102,33 @@ fn forgets_original(text: &str) -> bool {
 pub struct Asked {
     desk: Rc<OnDesk>,
     marks: Vec<MarkId>,
-    /// Who gets the picture afterwards.
-    sends: Option<Sending>,
+    rest: Rest,
+}
+
+/// What comes after the answer.
+enum Rest {
+    None,
+    /// Somebody gets the picture.
+    Sends(Sending),
+    /// The AI may say that these words are not about the picture. Only if it does no harm should it be wrong: then the rest of
+    /// openctrl carries them out.
+    Alone(Wish),
+}
+
+/// Said, and not carried out yet.
+pub struct Heard {
+    wish: Wish,
+    /// What was said together with taking the picture is about the picture, whatever it is.
+    with_picture: bool,
+}
+
+impl Heard {
+    pub fn with_picture(wish: Wish) -> Heard {
+        Heard {
+            wish,
+            with_picture: true,
+        }
+    }
 }
 
 impl Studio {
@@ -109,7 +136,10 @@ impl Studio {
     pub(in crate::studio) fn editor_hears(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
         let is_meant = self.meant(wish, cx).is_some();
         if is_meant {
-            self.editor.heard.push_back(wish.clone());
+            self.editor.heard.push_back(Heard {
+                wish: wish.clone(),
+                with_picture: false,
+            });
             self.hears_what_waits(cx);
         }
         is_meant
@@ -154,11 +184,10 @@ impl Studio {
         }
         while self.editor.window.is_some()
             && !self.waits_for_a_picture(cx)
-            && let Some(wish) = self.editor.heard.pop_front()
+            && let Some(Heard { wish, with_picture }) = self.editor.heard.pop_front()
         {
-            // What was said together with taking the picture is about the picture, whatever it is.
             let meant = self.meant(&wish, cx).unwrap_or(Meant::Ask(wish));
-            self.does(meant, cx);
+            self.does(meant, with_picture, cx);
         }
     }
 
@@ -186,7 +215,7 @@ impl Studio {
         self.in_window(cx, |photo, _, _| photo.forgets_what_waits());
     }
 
-    fn does(&mut self, meant: Meant, cx: &mut Context<Self>) {
+    fn does(&mut self, meant: Meant, with_picture: bool, cx: &mut Context<Self>) {
         match meant {
             Meant::ShowNumbers => {
                 let done = self.in_window(cx, |photo, _, cx| photo.show_numbers(cx));
@@ -212,7 +241,17 @@ impl Studio {
             }
             Meant::Send(sending) => self.does_and_sends(sending, cx),
             Meant::ForgetOriginal => self.editor_forgets_original(cx),
-            Meant::Ask(wish) => self.asks_the_ai(wish.words, None, cx),
+            Meant::Ask(wish) => {
+                let texts = || std::iter::once(&wish.words).chain(&wish.english);
+                let words = wish.words.clone();
+                let is_alone = !with_picture && texts().all(|text| is_harmless(text));
+                let rest = if is_alone {
+                    Rest::Alone(wish)
+                } else {
+                    Rest::None
+                };
+                self.asks_the_ai(words, rest, cx);
+            }
         }
     }
 
@@ -246,7 +285,7 @@ impl Studio {
             Some(Meant::Orders(orders)) => {
                 self.gives(orders, Some(sending), Author::Person, cx);
             }
-            _ => self.asks_the_ai(before.words, Some(sending), cx),
+            _ => self.asks_the_ai(before.words, Rest::Sends(sending), cx),
         }
     }
 
@@ -279,7 +318,7 @@ impl Studio {
         says
     }
 
-    fn asks_the_ai(&mut self, words: String, sends: Option<Sending>, cx: &mut Context<Self>) {
+    fn asks_the_ai(&mut self, words: String, rest: Rest, cx: &mut Context<Self>) {
         let Some(desk) = self.editor.desk.clone() else {
             return;
         };
@@ -296,13 +335,21 @@ impl Studio {
         let Some((asked, marks)) = about else {
             return;
         };
-        self.editor.asked = Some(Asked { desk, marks, sends });
+        self.editor.asked = Some(Asked { desk, marks, rest });
         let show = self.show();
         self.engine.orders(&asked, show);
     }
 
     /// What the AI answered to the last words. It can only change the picture. Who gets it then, the person has said.
     pub(in crate::studio) fn editor_gets(&mut self, text: &str, cx: &mut Context<Self>) {
+        if is_for_others(text)
+            && let Some(Rest::Alone(wish)) = self.editor.asked.as_ref().map(|asked| &asked.rest)
+        {
+            let wish = wish.clone();
+            self.editor.asked = None;
+            let show = self.show();
+            return self.engine.submit(&wish, show);
+        }
         let says = match self.orders_of(text, cx) {
             Ok((orders, sends)) => self.gives(orders, sends, Author::Ai, cx),
             Err(why) => {
@@ -330,7 +377,11 @@ impl Studio {
         if marks != asked.marks {
             return Err(OTHER_MARKS.into());
         }
-        Ok((answer(text, &seen)?, asked.sends))
+        let sends = match asked.rest {
+            Rest::Sends(sending) => Some(sending),
+            Rest::None | Rest::Alone(_) => None,
+        };
+        Ok((answer(text, &seen)?, sends))
     }
 }
 
