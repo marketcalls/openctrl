@@ -17,6 +17,7 @@ while read -r file; do
   case $(basename "$file") in
     openctrl-*) files+=("$file") ;;
     SHA256SUMS.txt) ;; # from an earlier try, and written again
+    ._*) ;; # what a Mac has noted about the file of that name
     *) fail "$file does not belong to a release" ;;
   esac
 done < <(find "$folder" -mindepth 1 -maxdepth 1 | sort)

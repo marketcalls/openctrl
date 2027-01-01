@@ -106,6 +106,11 @@ passes "with every file and its checksum" everything_is_there
 passes "publishing the same files once more" publish
 passes "also then without a checksum of the checksums" everything_is_there
 passes "a computer of CI that may publish" publish CI=true GH_TOKEN=x
+touch "$work/files/._openctrl-$version-macos-arm64.dmg"
+passes "files that a Mac has handed on" publish CI=true GH_TOKEN=x
+only_what_belongs_there() { if grep -qF "/._" "$work/asked"; then echo "the stray file went out, too"; return 1; fi; }
+passes "without the stray one beside them" only_what_belongs_there
+rm "$work/files/._openctrl-$version-macos-arm64.dmg"
 rm "$work/asked"
 stops "a computer of CI that may not" "GH_TOKEN is missing" publish CI=true
 touch "$work/files/notes.txt"

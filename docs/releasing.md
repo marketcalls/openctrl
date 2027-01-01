@@ -160,7 +160,7 @@ Say so in the notes and on the page where people download it.
         bash scripts/check-signed.sh 0.1.0 loaded/signed
         bash scripts/publish.sh 0.1.0 loaded/signed
 
-    A file that begins with `._` may lie beside them. It belongs to no release, so take it out first.
+    A file that begins with `._` may lie beside them. It belongs to no release, and `publish.sh` leaves it out.
 11. Install openctrl from the release page, and let an older version update itself.
 12. Look through the README, the documentation and the changelog for what the release has made outdated, and push that to `main`.
 

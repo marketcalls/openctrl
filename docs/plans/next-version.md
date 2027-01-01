@@ -75,7 +75,8 @@ Except for the terminal and one message in a chat app, none of it was tried on a
   root". The second try worked without any change, and at 0.3.0 the first one did. Probably the file with our certificate lacks the one between it and Apple's
   root, so that the computer has to load that from Apple each time. Not proven yet. If it is so, `scripts/sign-macos.sh` should
   bring that public certificate along.
-- [ ] CI hands on a stray `._` file beside the installer for the Mac. Somebody has to take it out before publishing.
+- [x] CI hands on a stray `._` file beside the installer for the Mac, and `publish.sh` stopped there. Now it leaves the file out.
+  Tried with a stand-in for the release page. The job `publish` itself has not run with it yet, because `GH_TOKEN` is missing.
 
 ## After that
 
