@@ -39,6 +39,8 @@ pub fn aside<T: Send + 'static>(
     answer.unwrap_or_else(|_| Err(failed(NO_ANSWER)))
 }
 
+const IS_GONE: &str = "This window is not there any more. Open it, and say it again.";
+
 fn failed(why: impl Into<String>) -> Trouble {
     Trouble::Failed(why.into())
 }
@@ -58,6 +60,11 @@ pub fn find(what: &What, between: &Between) -> Result<Subject, Trouble> {
         What::App(name) => {
             let windows = shown()?;
             of_window(window_of(name, &windows)?, between)
+        }
+        What::Window(number) => {
+            let windows = shown()?;
+            let window = windows.iter().find(|it| it.number == *number);
+            of_window(window.ok_or_else(|| failed(IS_GONE))?, between)
         }
         What::Screen => {
             let monitors = system::monitors();

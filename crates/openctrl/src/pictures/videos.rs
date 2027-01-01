@@ -1,0 +1,251 @@
+//! The videos in the library that they share with the pictures. What is made of one stands in `films/`.
+//!
+//! As long as there is a recording, everything that is shown of a video is made of it, with the changes that were kept last. The album
+//! only says that they are the same ones as those in the file that the person saved.
+
+use super::disks::FOR_THE_PERSON;
+use super::library::Library;
+use super::{Store, files, locked, small};
+use crate::films::folders::Folders;
+use openctrl_core::album::{Album, Entry, Id, Kept, NOT_THERE, Time, Whereabouts};
+use openctrl_core::film::{Changes, NextId, Recording, Steps};
+use openctrl_desktop::{film, video};
+use openctrl_picture::{About, Pixmap, Thing, file};
+use openctrl_ui::Pictures;
+use sha2::{Digest, Sha256};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::{fs, io};
+
+const NOT_KEPT: &str = "I could not keep what you changed in this video, because the disk did not take it.\nMake some room on it, and say it \
+                        again.";
+const HELD: &str = "What you changed in this video is kept, but another app has a copy of it open that is from before that.\nClose it \
+                    there, and say “copy it” again.";
+const NOT_LET_GO: &str = "I could not delete the recording of this video. Another app may have it open.\nClose it there, and say it again.";
+/// What a video is called that shows more than one app, or none.
+const RECORDING: &str = "Recording";
+
+/// Two videos with the same text here look and sound the same.
+pub fn looks(changes: &Changes) -> String {
+    let changes = Changes {
+        next_id: NextId(0), // it says nothing about the video
+        ..changes.clone()
+    };
+    let text = serde_json::to_vec(&changes).unwrap_or_default();
+    Sha256::digest(&text)
+        .iter()
+        .map(|it| format!("{it:02x}"))
+        .collect()
+}
+
+/// As the library shows it, and how its file is called: "Notes 2027-01-01 at 10.42.07". Never the title of the window.
+pub fn usual_name(entry: &Entry) -> String {
+    let app = match entry.app.trim() {
+        "" => RECORDING.into(),
+        app => app.into(),
+    };
+    files::usual_name(&About {
+        app,
+        title: String::new(),
+        taken: entry.taken,
+        unread: None,
+    })
+}
+
+/// The colors are in another order there. Nothing is transparent, so nothing else has to change.
+pub fn pixmap(picture: &video::Picture) -> Option<Pixmap> {
+    let mut same = Pixmap::new(picture.width, picture.height)?;
+    let from = picture.pixels.as_chunks::<4>().0;
+    for (to, [blue, green, red, _]) in same.data_mut().as_chunks_mut().0.iter_mut().zip(from) {
+        *to = [*red, *green, *blue, 255];
+    }
+    Some(same)
+}
+
+impl Store {
+    pub fn recordings(&self) -> &Folders {
+        &self.recordings
+    }
+
+    /// A video that can still be cut.
+    pub fn video(&self, id: &Id) -> Result<(Entry, Recording), String> {
+        let entry = self.entry(id)?;
+        let recording = self.recordings.open(&entry)?;
+        Ok((entry, recording))
+    }
+
+    /// Each recording is there only once, however many ask for it at the same time.
+    pub fn add_recording(&self, recording: &Recording, changes: &Changes) -> Result<Id, String> {
+        let name = recording.name();
+        let entry = Entry {
+            held: Some(held(recording, self.now())),
+            looks: Some(looks(changes)),
+            ..recording.entry(changes)
+        };
+        self.library.with(|album| match of_recording(album, &name) {
+            Some(id) => Ok(id),
+            None => album.add(entry, None),
+        })
+    }
+
+    /// The video that was made of this recording.
+    pub fn of_recording(&self, name: &str) -> Option<Id> {
+        self.library.with(|album| of_recording(album, name))
+    }
+
+    /// Nothing of the library shows any more how it was before, as soon as this is back. First the album: if only one of the two works,
+    /// nobody may take an old file for a new one.
+    pub fn keep_changes(&self, id: &Id, changes: &Changes, steps: &Steps) -> Result<(), String> {
+        let recording = self.recordings.look_into(&self.entry(id)?)?;
+        self.library.uses(id);
+        let now = recording.entry(changes);
+        let held = held(&recording, self.now());
+        self.change_entry(id, |entry| {
+            (entry.title, entry.seconds) = (now.title, now.seconds);
+            entry.looks = Some(looks(changes));
+            entry.held = Some(held);
+        })?;
+        let kept = recording.keep_changes(changes, steps);
+        self.small.forget(id);
+        kept.map_err(|why| {
+            let is_written = recording.changes().is_ok_and(|it| it == *changes);
+            let is_held = is_written && why.kind() != io::ErrorKind::StorageFull;
+            if is_held { HELD } else { NOT_KEPT }.into()
+        })
+    }
+
+    /// Recordings that were deleted before openctrl ended. Nobody can say "undo" any more.
+    pub fn trashes_what_was_deleted(&self) {
+        for folder in self.recordings.left_aside() {
+            let _ = self.desk.recording_to_trash(&folder); // or the next start does it
+        }
+    }
+
+    /// Somebody works on it, so nobody lets go of its recording.
+    pub fn uses_video(&self, id: &Id) {
+        self.library.uses(id);
+        let now = self.now();
+        // If that cannot be noted, its recording goes a little earlier.
+        let _ = self.change_entry(id, |entry| {
+            if let Some(held) = &mut entry.held {
+                held.used = now;
+            }
+        });
+    }
+
+    pub fn change_entry(&self, id: &Id, change: impl FnOnce(&mut Entry)) -> Result<(), String> {
+        self.library.with(|album| album.change(id, change))
+    }
+
+    /// Its saved file, if that shows the video as it is now. Nothing that was hidden later is in it.
+    pub fn file_as_it_looks(&self, id: &Id) -> Option<PathBuf> {
+        let is_same = self.entry(id).is_ok_and(|it| it.file_is_as_it_looks());
+        match is_same.then(|| self.look(id, FOR_THE_PERSON))?? {
+            (_, Whereabouts::There(file) | Whereabouts::Renamed(file)) => Some(file),
+            _ => None,
+        }
+    }
+
+    /// `looks` is that of a file that has everything that the video has. A GIF and a smaller one do not, and they never take the place
+    /// of one that does.
+    pub fn video_is_saved(
+        &self,
+        id: &Id,
+        file: &Path,
+        looks: Option<String>,
+    ) -> Result<(), String> {
+        self.change_entry(id, |entry| {
+            if looks.is_some() || !entry.file_is_as_it_looks() {
+                entry.saved_as(file.into(), looks);
+            }
+        })
+    }
+
+    /// What can be read in a picture of a video. Nothing if this computer cannot read.
+    pub fn things_in(&self, picture: &Pixmap, scale: f32, about: &About) -> Vec<Thing> {
+        let sheet = files::sheet(picture, scale, about, &*self.desk);
+        sheet.map(|it| it.things.to_vec()).unwrap_or_default()
+    }
+
+    /// A new picture, as if it had just been taken.
+    pub fn keep_moment(&self, picture: &Pixmap, scale: f32, about: &About) -> Result<Id, String> {
+        self.keep(&files::with_words(picture, scale, about, &*self.desk))
+    }
+
+    /// The finished picture of one moment, for the library.
+    pub(super) fn small_of_video(&self, id: &Id, entry: &Entry) -> Option<Arc<Pixmap>> {
+        let Some(folder) = self.recordings.of(entry) else {
+            // Only the file is left, and nothing of it is hidden any more.
+            let bytes = self.library.with(|album| album.small(id))?;
+            return file::read(&bytes).map(Arc::new);
+        };
+        let _only_once = locked(&self.drawing);
+        if let Some(known) = self.small.get(id) {
+            return known;
+        }
+        let recording = film::open(&folder).ok()?;
+        let changes = recording.changes().ok()?;
+        let small = small_picture(&recording, &changes);
+        self.small.put(id, small.clone());
+        // Whoever keeps changes writes them first, and then forgets this picture. So one of the two sees the other.
+        if recording.changes().ok().as_ref() == Some(&changes) {
+            return small;
+        }
+        self.small.forget(id);
+        None
+    }
+}
+
+/// Once a day, with everything else that the library lets go.
+pub(super) fn tidy(library: &Library, recordings: &Folders, now: Time) {
+    let open = library.in_use();
+    let goes = library.with(|album| album.recordings_to_let_go(now, &open));
+    for (id, _) in goes {
+        let _ = let_go(&id, library, recordings); // or tomorrow
+    }
+}
+
+/// Only the saved file is left. The person knows that one, so the library shows what it showed.
+pub(super) fn let_go(id: &Id, library: &Library, recordings: &Folders) -> Result<(), String> {
+    let entry = library.with(|album| album.get(id).cloned());
+    let entry = entry.ok_or(NOT_THERE)?;
+    let recording = recordings.open(&entry)?;
+    let small = recording
+        .changes()
+        .ok()
+        .and_then(|it| small_picture(&recording, &it))
+        .and_then(|it| small::of(&it));
+    if let Some((_, bytes)) = small {
+        let _ = library.with(|album| album.keep_small(id, Some(&bytes)));
+    }
+    recording.take_back().map_err(|_| NOT_LET_GO)?;
+    library.with(|album| album.recording_is_gone(id))
+}
+
+fn of_recording(album: &Album, name: &str) -> Option<Id> {
+    let mut all = album.entries();
+    let is_it = |entry: &Entry| entry.recording.as_deref() == Some(name);
+    all.find(|(_, entry)| is_it(entry))
+        .map(|(id, _)| id.clone())
+}
+
+fn held(recording: &Recording, now: [i32; 6]) -> Kept {
+    Kept {
+        bytes: recording.bytes(),
+        used: now,
+    }
+}
+
+/// The one that lies beside the recording, or a new one.
+fn small_picture(recording: &Recording, changes: &Changes) -> Option<Arc<Pixmap>> {
+    let there = recording.small().and_then(|it| fs::read(it).ok());
+    if let Some(small) = there.and_then(|it| file::read(&it)) {
+        return Some(Arc::new(small));
+    }
+    let at = changes.moment_to_show(&recording.recorded);
+    let picture = film::picture_at(recording, changes, at).ok()?;
+    let (small, bytes) = small::of(&pixmap(&picture)?)?;
+    // If it cannot be kept, somebody makes it once more after the next start.
+    let _ = recording.keep_small(&bytes, changes);
+    Some(small)
+}

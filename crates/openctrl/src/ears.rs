@@ -1,6 +1,8 @@
 //! Knows when to listen, and does it on a thread of its own: watches the keys for speech, and connects the microphone, the
 //! recognizer and the field.
 
+mod nearby;
+
 use crate::home;
 use crate::models::{Models, language};
 use crate::services::Store;
@@ -10,17 +12,18 @@ use crate::voice;
 use crate::voice::filming::with_my_voice;
 use crate::voice::names::Names;
 use crate::voice::{
-    Body, Carried, Ended, Microphone, Place, Recognizer, listen, listen_on, missed, next_or_name,
-    no_sound, password, problem,
+    Body, Carried, Ended, Microphone, Recognizer, listen, listen_on, missed, next_or_name,
+    no_sound, password, problem, without_own_sound,
 };
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use nearby::{Knows, Nearby};
 use openctrl_cloud_speech::{Before, Service};
 use openctrl_core::dictation::{Dictation, Ending, Field, Refused};
 use openctrl_core::hold::{Cancel, Change, HoldKey};
 use openctrl_core::name;
 use openctrl_core::safety::Rules;
 use openctrl_core::screen::{Desktop, Signal};
-use openctrl_core::settings::{Settings, SpeechBy};
+use openctrl_core::settings::{Settings, Speech as Speaking, SpeechBy};
 use openctrl_desktop::apps;
 use openctrl_desktop::hold::{CHOICES, HoldWatch};
 use openctrl_desktop::microphone::{self, Event, Permission, Trouble};
@@ -265,9 +268,10 @@ impl Listener {
         self.carried = None;
         let set = home::look(&self.folder).map(|settings| settings.speech);
         // The switch is only there for whoever can be understood, and nobody else could turn the microphone off.
-        let set = set.filter(|set| set.wakes && self.understands());
-        let model = set.as_ref().and_then(|_| self.models.ready_for_the_name());
-        let (Some(set), Some(model)) = (set, model) else {
+        let film = with_my_voice(&*self.films);
+        let set = set.filter(|set| film.is_some() || set.wakes && self.understands());
+        let knows = |set: &Speaking| Knows::now(set, film.is_some(), &self.models);
+        let (Some(set), Some(knows)) = (set.as_ref(), set.as_ref().and_then(knows)) else {
             self.waits_with = None;
             return orders.recv_timeout(limit);
         };
@@ -285,17 +289,24 @@ impl Listener {
             }
             Permission::Refused => return orders.recv_timeout(limit),
         }
-        if self.waits_with.is_none() {
-            self.waits_with = Speech::new().ok();
+        // The one that recognizes everything else has the model of the person already.
+        let helper = match knows.is_usual {
+            true => &mut self.speech,
+            false => &mut self.waits_with,
+        };
+        if helper.is_none() {
+            *helper = Speech::new().ok();
         }
-        let Some(speech) = &self.waits_with else {
+        let Some(speech) = &*helper else {
             return orders.recv_timeout(limit);
         };
         let mut place = Nearby {
             microphone: set.microphone.clone(),
-            model,
+            knows,
             speech,
             expected: name::EXPECTED.map(String::from).into(),
+            film,
+            show: &self.show,
         };
         let waits = voice::Waits {
             private: UNLOCKED,
@@ -306,7 +317,7 @@ impl Listener {
         };
         let mut has_to_look = || {
             // Whoever switches it off in the file wants the microphone to go off.
-            if home::look(&self.folder).is_none_or(|now| now.speech != set) {
+            if home::look(&self.folder).is_none_or(|now| now.speech != *set) {
                 return true;
             }
             let watches = self.watch.as_ref().is_some_and(HoldWatch::is_watching);
@@ -457,6 +468,7 @@ impl Listener {
             }),
             locked_key,
             installed: language.and_then(|language| self.models.ready_for(language)),
+            for_the_name: self.models.ready_for_the_name(),
             can_know: language.is_none_or(|language| self.models.can_know(language)),
             language,
             settings,
@@ -464,6 +476,7 @@ impl Listener {
             notes: self.folder.join("asked-apps-speech"),
             hands: None,
             router: &self.router,
+            by_key: key.is_some(),
             microphone: &self.microphone,
             carried,
             locked: (None, false),
@@ -605,6 +618,8 @@ struct ThisComputer<'a> {
     locked_key: Option<String>,
     language: Option<&'static Language>,
     installed: Option<Installed>,
+    /// The model that waits for the name of openctrl. It is there also if a service recognizes everything else.
+    for_the_name: Option<Installed>,
     /// This build has an engine that knows the language.
     can_know: bool,
     speech: Option<&'a Speech>,
@@ -615,6 +630,8 @@ struct ThisComputer<'a> {
     /// Only if the words go into a field.
     hands: Option<(Box<dyn Desktop>, Rules)>,
     router: &'a Router,
+    /// Whoever holds a key speaks for certain, also while openctrl plays a video.
+    by_key: bool,
     /// The one that is on.
     microphone: &'a Mutex<Option<String>>,
     /// One that is on already, because it heard the name. It goes off with this, also if nobody ever took it.
@@ -700,7 +717,10 @@ impl Body for ThisComputer<'_> {
         let id = chosen(wanted)?;
         let recording = microphone::record(&id)?;
         *lock(self.microphone) = Some(id);
-        Ok(Box::new(recording))
+        Ok(match self.by_key {
+            true => Box::new(recording),
+            false => without_own_sound(recording),
+        })
     }
 
     fn was_called(&self) -> bool {
@@ -722,6 +742,18 @@ impl Body for ThisComputer<'_> {
         let recording =
             self.speech?
                 .listen(self.installed.as_ref()?, self.language?, &self.names, tell);
+        Some(Box::new(recording))
+    }
+
+    fn recognize_here(
+        &mut self,
+        tell: Box<dyn FnMut(Heard) + Send>,
+    ) -> Option<Box<dyn Recognizer>> {
+        let (model, language) = match (self.by_service(), &self.installed) {
+            (false, Some(installed)) => (installed, self.language?),
+            _ => (self.for_the_name.as_ref()?, Language::english()),
+        };
+        let recording = self.speech?.listen(model, language, &self.names, tell);
         Some(Box::new(recording))
     }
 
@@ -761,50 +793,6 @@ fn chosen(wanted: Option<&str>) -> Result<String, Trouble> {
     let all = microphone::list()?;
     let choice = microphone::choose(&all, wanted).ok_or(Trouble::Gone)?;
     Ok(choice.microphone.id.clone())
-}
-
-/// The one that may be on all the time. Nothing if that is a headset only because there is no other: its music would sound bad all
-/// day.
-fn for_the_name<'a>(all: &'a [microphone::Microphone], wanted: Option<&str>) -> Option<&'a str> {
-    let choice = microphone::choose(all, wanted)?;
-    let is_good = choice.why != microphone::Why::OnlyHeadset;
-    is_good.then_some(choice.microphone.id.as_str())
-}
-
-/// What waiting for the name needs. The words go nowhere from here.
-struct Nearby<'a> {
-    /// The one that the person has chosen.
-    microphone: Option<String>,
-    model: Installed,
-    speech: &'a Speech,
-    expected: Vec<String>,
-}
-
-impl Place for Nearby<'_> {
-    fn microphone(&mut self) -> Result<Box<dyn Microphone>, Trouble> {
-        let all = microphone::list()?;
-        let id = for_the_name(&all, self.microphone.as_deref()).ok_or(Trouble::Gone)?;
-        Ok(Box::new(microphone::record(id)?))
-    }
-
-    fn recognize_name(
-        &mut self,
-        tell: Box<dyn FnMut(Heard) + Send>,
-    ) -> Option<Box<dyn Recognizer>> {
-        let english = Language::english();
-        let recording = self
-            .speech
-            .listen(&self.model, english, &self.expected, tell);
-        Some(Box::new(recording))
-    }
-
-    fn is_private(&mut self) -> bool {
-        session::is_locked() || session::is_dark() || microphone::others_record()
-    }
-
-    fn plays(&mut self) -> bool {
-        microphone::computer_plays()
-    }
 }
 
 impl Microphone for microphone::Recording {
@@ -1184,24 +1172,6 @@ mod tests {
         let stopped = [Change::Cancel(Cancel::OtherKey)];
         assert_eq!(changes.iter().collect::<Vec<_>>(), stopped);
         assert!(router.pass_on(BAR, Change::End(End::Released)).is_none());
-    }
-
-    /// The music of a wireless headset gets much worse while its microphone is on. For a command that is short.
-    #[test]
-    fn nobody_waits_for_the_name_with_a_headset_that_nobody_chose() {
-        let one = |id: &str, kind, is_default| microphone::Microphone {
-            id: id.into(),
-            name: id.into(),
-            kind,
-            is_default,
-        };
-        let headset = one("headset", microphone::Kind::Bluetooth, true);
-        let desk = one("desk", microphone::Kind::Cable, false);
-        let all = [headset.clone(), desk];
-        assert_eq!(for_the_name(&all, None), Some("desk"));
-        assert_eq!(for_the_name(&all, Some("headset")), Some("headset"));
-        assert_eq!(for_the_name(&[headset], None), None);
-        assert_eq!(for_the_name(&[], None), None);
     }
 
     /// Many people only type. They must not read about speech each time that the bar opens.

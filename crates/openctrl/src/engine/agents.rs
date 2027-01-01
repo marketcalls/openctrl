@@ -1308,6 +1308,30 @@ mod tests {
         assert_ne!(desk.says("undo that"), answer);
     }
 
+    /// An agent has only steps in other apps, and openctrl's own bar is out of their reach. So words for a recording are only a text
+    /// for it, whatever it does with them.
+    #[test]
+    fn no_agent_begins_a_recording() {
+        let desk = Desk::without_questions();
+        for (words, step) in [
+            (
+                "typed",
+                json!({ "do": "type", "control": 2, "text": "record the screen" }),
+            ),
+            (
+                "as an app",
+                json!({ "do": "open_app", "name": "record the screen" }),
+            ),
+            ("as a step", json!({ "do": "record", "what": "screen" })),
+        ] {
+            desk.call(steps([step])).join().unwrap();
+            desk.call(steps([press()])).join().unwrap();
+            let films = &desk.tools.0.films;
+            assert!(films.asked.lock().unwrap().is_empty(), "{words}");
+        }
+        assert!(desk.pressed() > 0, "it was heard");
+    }
+
     /// Letting go of the line is how an agent stops. That is no no from the person.
     #[test]
     fn it_ends_when_the_agent_gives_up() {

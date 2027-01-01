@@ -43,16 +43,21 @@ pub struct RealTools {
     films: Arc<Films>,
 }
 
-/// Both share the library and the trash.
-fn kept_in(folder: &Path) -> (Arc<Store>, Arc<Films>) {
+/// Both share the library and the trash, which lie in `folder`. `settings` is the folder with the settings.
+fn kept_in(folder: &Path, settings: &Path) -> (Arc<Store>, Arc<Films>) {
     let pictures = Arc::new(Store::new(folder));
-    let films = Arc::new(Films::new(folder, pictures.clone()));
+    let films = Arc::new(Films::new(settings, pictures.clone()));
     (pictures, films)
 }
 
 impl RealTools {
+    /// For the ears, which have to know when a recording begins.
+    pub fn recorder(&self) -> Arc<Films> {
+        self.films.clone()
+    }
+
     pub fn new(folder: PathBuf) -> RealTools {
-        let (pictures, films) = kept_in(&folder);
+        let (pictures, films) = kept_in(&folder, &folder);
         RealTools {
             purse: Purse::new(&folder),
             learned: Learned::new(&folder),
@@ -65,7 +70,7 @@ impl RealTools {
 
     /// The pictures and the videos of the person lie in this folder. Nothing may have asked for them before.
     pub fn with_pictures(self, folder: &Path) -> RealTools {
-        let (pictures, films) = kept_in(folder);
+        let (pictures, films) = kept_in(folder, &self.folder);
         RealTools {
             pictures,
             films,

@@ -92,7 +92,7 @@ impl Recorder {
             move || {
                 let _last = Last(shared.clone());
                 let over = worker::record(&shared, &sources, &job);
-                shared.lock().state.phase = Phase::Over(over);
+                shared.is_over(over);
             }
         };
         let thread = thread::Builder::new().name("recording".into());
@@ -110,12 +110,12 @@ impl Recorder {
         self.shared.state()
     }
 
-    /// What the person began to say to openctrl at `from`. It is carried out, and the sentence is not in the video, because it is cut
+    /// What the person said to openctrl from `from` to `to`. It is carried out, and the sentence is not in the video, because it is cut
     /// out when that is opened. One word brings it back. False if it changes nothing: then they said it in their video.
-    pub fn said(&self, what: During, from: Instant) -> bool {
-        let from = self.shared.clock.at(from).unwrap_or_default();
+    pub fn said(&self, what: During, from: Instant, to: Instant) -> bool {
+        let [from, to] = [from, to].map(|it| self.shared.clock.at(it).unwrap_or_default());
         self.shared
-            .change(|course, now| course.said(what, from, now))
+            .change(|course, now| course.said(what, from, to, now))
     }
 
     /// From this moment on nothing is recorded, until [`go_on`](Recorder::go_on).
@@ -153,13 +153,14 @@ impl Recorder {
         self.shared.lock().rules = rules.clone();
     }
 
-    /// Until it is over.
-    pub fn wait(mut self) -> Over {
-        self.join();
-        match self.shared.state().phase {
-            Phase::Over(over) => over,
-            // Nobody gets here, because the thread says it before it ends.
-            _ => Over::Nothing(None),
+    /// Until it is over, and its files are complete. Others can go on using it meanwhile.
+    pub fn wait(&self) -> Over {
+        let goes_on = |now: &mut Now| now.state.is_running();
+        let now = self.shared.changes.wait_while(self.shared.lock(), goes_on);
+        let now = now.unwrap_or_else(PoisonError::into_inner);
+        match &now.state.phase {
+            Phase::Over(over) => over.clone(),
+            _ => Over::Nothing(None), // nobody gets here
         }
     }
 
@@ -182,7 +183,8 @@ pub(super) struct Shared {
     pub clock: Clock,
     pub signal: Signal,
     now: Mutex<Now>,
-    has_ended: Condvar,
+    /// Somebody gave an order, or everything is over.
+    changes: Condvar,
 }
 
 pub(super) struct Now {
@@ -214,7 +216,7 @@ impl Shared {
                 folder: None,
                 heard: [Duration::ZERO; 2],
             }),
-            has_ended: Condvar::new(),
+            changes: Condvar::new(),
         }
     }
 
@@ -244,8 +246,14 @@ impl Shared {
     fn change(&self, change: impl FnOnce(&mut Course, Duration) -> bool) -> bool {
         let at = self.clock.now();
         let is_new = change(&mut self.lock().course, at);
-        self.has_ended.notify_all();
+        self.changes.notify_all();
         is_new
+    }
+
+    /// Nothing more comes, and nobody writes any more.
+    fn is_over(&self, over: Over) {
+        self.lock().state.phase = Phase::Over(over);
+        self.changes.notify_all();
     }
 
     /// Begins if the countdown is over. False if it is not, or if it has begun before.
@@ -277,9 +285,7 @@ impl Shared {
     /// Returns early if the recording ends.
     pub fn sleep(&self, limit: Duration) {
         let goes_on = |now: &mut Now| now.course.ended().is_none();
-        let _ = self
-            .has_ended
-            .wait_timeout_while(self.lock(), limit, goes_on);
+        let _ = self.changes.wait_timeout_while(self.lock(), limit, goes_on);
     }
 
     pub fn heard(&self, track: Track, loudness: f32) {
@@ -334,8 +340,8 @@ impl Drop for Last {
             return;
         }
         self.0.end(End::Broken);
-        let mut now = self.0.lock();
-        now.state.phase = Phase::Over(match now.folder.clone() {
+        let folder = self.0.lock().folder.clone();
+        self.0.is_over(match folder {
             Some(folder) => Over::Kept(folder, End::Broken),
             None => Over::Nothing(Some(End::Broken.in_words().into())),
         });

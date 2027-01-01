@@ -4,6 +4,7 @@ use super::*;
 use crate::studio::tests::Desk;
 use crate::studio::tests::films::{FakeFilm, usual};
 use crate::studio::{Deletion, Made};
+use crate::voice::{Aside, Moment};
 use gpui::TestAppContext;
 use openctrl_core::Scene;
 use openctrl_core::film::{End, Millis, Record};
@@ -50,17 +51,63 @@ fn the_few_words_for_a_recording_come_to_it_and_nothing_else(cx: &mut TestAppCon
     assert_eq!(desk.engine.submitted.take(), ["open the calculator"]);
 }
 
-/// A task runs as well. A short word is for that, as always, and the recording goes on.
+/// A task runs as well. "Stop" is said in a hurry, and whoever says it wants everything to end: the recording is kept, so nothing is
+/// lost by it. All other short words are for the task, as always.
 #[gpui::test]
-fn beside_a_task_only_plain_words_are_for_the_recording(cx: &mut TestAppContext) {
+fn stop_ends_the_recording_and_the_task_beside_it(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    let film = records(&desk, usual(), cx);
+    let told = || std::mem::take(&mut *film.told.lock().unwrap());
+    desk.works(cx);
+    desk.hears("wait", cx);
+    desk.hears("never mind", cx);
+    assert!(told().is_empty());
+    desk.engine.added.take();
+    desk.works(cx);
+    desk.hears("stop", cx);
+    assert_eq!(told(), [During::Stop]);
+    assert_eq!(desk.engine.added.take(), ["stop"]);
+}
+
+/// Who names the recording means only that.
+#[gpui::test]
+fn stop_recording_lets_a_task_go_on(cx: &mut TestAppContext) {
     let desk = Desk::new(cx);
     let film = records(&desk, usual(), cx);
     desk.works(cx);
-    desk.hears("stop", cx);
-    assert!(film.told.lock().unwrap().is_empty());
-    assert_eq!(desk.engine.added.take(), ["stop"]);
     desk.hears("stop recording", cx);
     assert_eq!(*film.told.lock().unwrap(), [During::Stop]);
+    assert!(desk.engine.added.borrow().is_empty());
+}
+
+/// Something plays, or the person talks to somebody else meanwhile.
+#[gpui::test]
+fn beside_other_sound_a_recording_hears_few_words(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    let beside = |aside, cx: &mut TestAppContext| {
+        desk.hear(Moment::Starting, cx);
+        desk.hear(Moment::Aside(aside), cx);
+    };
+    beside(Aside::Recording(During::Stop), cx); // nothing runs
+    let film = records(&desk, usual(), cx);
+    let told = || std::mem::take(&mut *film.told.lock().unwrap());
+    for (aside, heard) in [
+        (Aside::Wait, During::Pause),
+        (Aside::Recording(During::Mark), During::Mark),
+        (Aside::Stop, During::Stop),
+        (Aside::Recording(During::Stop), During::Stop),
+    ] {
+        beside(aside, cx);
+        assert_eq!(told(), [heard]);
+    }
+    beside(Aside::Sound("next song"), cx);
+    assert_eq!(desk.engine.submitted.take(), ["next song"]);
+    desk.works(cx);
+    beside(Aside::Wait, cx);
+    assert!(told().is_empty(), "the task waits");
+    beside(Aside::Stop, cx);
+    assert_eq!(told(), [During::Stop]);
+    assert!(desk.engine.added.take().contains(&"stop".into()));
 }
 
 #[gpui::test]

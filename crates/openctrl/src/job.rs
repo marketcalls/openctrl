@@ -364,6 +364,11 @@ impl Job {
         matches!(touch, Touch::Keys(..) | Touch::Type(..))
     }
 
+    /// Whether the person wants a recording to begin. That is never done because of "again".
+    pub fn is_recording(&self) -> bool {
+        matches!(&self.local, Some((AtOnce::Picture(command), _)) if command.is_recording())
+    }
+
     /// What came of it until now, for the next request.
     pub fn end(&self) -> &End {
         &self.end

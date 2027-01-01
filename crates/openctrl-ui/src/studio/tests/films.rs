@@ -163,7 +163,7 @@ impl RunningFilm for FakeFilm {
         self.state.lock().unwrap().clone()
     }
 
-    fn said(&self, what: During, _: Instant) -> bool {
+    fn said(&self, what: During, _: Instant, _: Instant) -> bool {
         self.tell(what);
         true
     }

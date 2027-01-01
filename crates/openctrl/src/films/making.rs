@@ -1,0 +1,318 @@
+//! Files that are made of a video: one that the person saves, and one that they copy.
+//!
+//! Both show the changes that were kept last when they begin. What is hidden afterwards must not get out with them:
+//!
+//! - **A copy** lies with its recording, in the folder that loses everything finished with every change. Nobody hands it out if something
+//!   has changed meanwhile, and a change stops one that is still being made.
+//! - **A saved file** belongs to the person, and they said when. So it goes on, and they hear that it is from before. The library knows
+//!   what each file shows, so none from before a change is ever taken for the video as it is now.
+
+use super::{Kit, in_words, locked};
+use crate::ending;
+use crate::pictures::videos;
+use openctrl_core::album::Id;
+use openctrl_core::film::{Changes, Format, Size, Steps};
+use openctrl_desktop::film::{self, Job, Trouble};
+use openctrl_desktop::keep::{Saved, Where};
+use openctrl_picture::file;
+use openctrl_ui::{Made, SaveFilm, Saving, Told};
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Condvar, Mutex};
+use std::thread;
+use std::time::Duration;
+
+const COPIED: &str = "Copied";
+const OTHER_PLACE: &str = "The folder for videos did not take it.";
+const IS_OLDER: &str =
+    "It shows the video as it was when you said so. Say “save it” for one with your last changes.";
+const CHANGED: &str =
+    "You changed the video meanwhile, so I did not copy the old one.\nSay “copy it” again.";
+const NOT_BEGUN: &str = "I could not begin, because the disk did not take the file.\nMake some room on it, and say it again.";
+const FAULT: &str = "Something went wrong, and there is no file.\nSay it again.";
+const TOO_BUSY: &str = "The computer is too busy now. Close something and say it again.";
+
+/// One file, from the moment the person wants it. It can take a second try in another folder.
+pub struct Work {
+    /// The one that is written now.
+    now: Mutex<Option<Arc<film::Saving>>>,
+    is_stopped: AtomicBool,
+    /// It was stopped because the video looks otherwise now.
+    is_outdated: AtomicBool,
+    /// What was written, as soon as it is whole.
+    file: Mutex<Option<PathBuf>>,
+    made: Mutex<Option<Made>>,
+    has_made: Condvar,
+}
+
+impl Work {
+    fn new() -> Arc<Work> {
+        Arc::new(Work {
+            now: Mutex::default(),
+            is_stopped: AtomicBool::default(),
+            is_outdated: AtomicBool::default(),
+            file: Mutex::default(),
+            made: Mutex::default(),
+            has_made: Condvar::new(),
+        })
+    }
+
+    /// For what is there already.
+    fn done(told: Told) -> Arc<Work> {
+        let work = Work::new();
+        work.ends(Made::Done(told));
+        work
+    }
+
+    /// On a thread of its own. It ends with what `makes` gives back.
+    fn begin(
+        kit: &Arc<Kit>,
+        makes: impl FnOnce(&Kit, &Work) -> Result<String, Failed> + Send + 'static,
+    ) -> Result<Arc<Work>, String> {
+        let work = Work::new();
+        let (own, kit) = (work.clone(), kit.clone());
+        let makes = move || {
+            let ends = Ends(own);
+            let made = match makes(&kit, &ends.0) {
+                Ok(told) => Made::Done(Ok(told)),
+                Err(Failed::Stopped) => Made::Stopped,
+                Err(Failed::Why(why)) => Made::Done(Err(why)),
+            };
+            ends.0.ends(made);
+        };
+        let thread = thread::Builder::new().name("making a file".into());
+        thread.spawn(makes).map_err(|_| TOO_BUSY)?;
+        Ok(work)
+    }
+
+    fn ends(&self, made: Made) {
+        locked(&self.made).get_or_insert(made);
+        self.has_made.notify_all();
+    }
+
+    fn goes_on(&self) -> bool {
+        locked(&self.made).is_none()
+    }
+
+    /// Until it is over. It looks after every picture whether somebody stopped it.
+    fn wait(&self, at_most: Duration) {
+        let goes_on = |made: &mut Option<Made>| made.is_none();
+        let made = locked(&self.made);
+        drop(self.has_made.wait_timeout_while(made, at_most, goes_on));
+    }
+
+    fn write(&self, job: Job) -> Result<Saved, (Trouble, bool)> {
+        let saving = film::Saving::start(job).map_err(|why| (why, false))?;
+        let saving = Arc::new(saving);
+        *locked(&self.now) = Some(saving.clone());
+        // Whoever stopped it a moment ago did not know this one yet.
+        if self.is_stopped.load(Ordering::SeqCst) {
+            saving.stop();
+        }
+        let written = saving.wait();
+        written.map_err(|why| (why, saving.progress() > 0.0))
+    }
+
+    /// Into the first of these places that takes it. What goes wrong in the middle would do so in every other one, too.
+    fn write_in_first(&self, job: &Job, places: Vec<Where>) -> Result<Saved, Trouble> {
+        let mut first = None;
+        for place in places {
+            let job = Job {
+                place,
+                ..job.clone()
+            };
+            match (self.write(job), &first) {
+                (Ok(saved), None) => return Ok(saved),
+                (Ok(mut saved), Some(_)) => {
+                    saved.told += &format!("\n{OTHER_PLACE}");
+                    return Ok(saved);
+                }
+                (Err((why @ Trouble::Failed(_), false)), None) => first = Some(why),
+                (Err((Trouble::Failed(_), false)), Some(_)) => {}
+                (Err((why, _)), _) => return Err(why),
+            }
+        }
+        Err(first.unwrap_or_else(|| Trouble::Failed(NOT_BEGUN.into())))
+    }
+}
+
+/// Why there is no file.
+enum Failed {
+    Stopped,
+    Why(String),
+}
+
+impl From<Trouble> for Failed {
+    fn from(why: Trouble) -> Failed {
+        match why {
+            Trouble::Stopped => Failed::Stopped,
+            why => Failed::Why(in_words(&why)),
+        }
+    }
+}
+
+impl From<&str> for Failed {
+    fn from(why: &str) -> Failed {
+        Failed::Why(why.into())
+    }
+}
+
+/// If a mistake in the code ends the thread, the person still hears of it.
+struct Ends(Arc<Work>);
+
+impl Drop for Ends {
+    fn drop(&mut self) {
+        self.0.ends(Made::Done(Err(FAULT.into())));
+    }
+}
+
+impl Saving for Work {
+    fn progress(&self) -> f32 {
+        if !self.goes_on() {
+            return 1.0;
+        }
+        locked(&self.now).as_ref().map_or(0.0, |it| it.progress())
+    }
+
+    fn stop(&self) {
+        self.is_stopped.store(true, Ordering::SeqCst);
+        if let Some(saving) = &*locked(&self.now) {
+            saving.stop();
+        }
+    }
+
+    fn result(&self) -> Option<Made> {
+        locked(&self.made).clone()
+    }
+}
+
+/// The last copy of each video, as long as it shows what the video looks like.
+#[derive(Default)]
+pub struct Copies(Mutex<HashMap<Id, Arc<Work>>>);
+
+/// The MP4 or the GIF as the person wants it. Goes on by itself.
+pub fn save(kit: &Arc<Kit>, id: &Id, how: &SaveFilm) -> Result<Arc<Work>, String> {
+    let job = job(kit, id, how)?;
+    kit.store.uses_video(id);
+    let id = id.clone();
+    Work::begin(kit, move |kit, work| {
+        let saved = work.write_in_first(&job, kit.desk.places())?;
+        let mut told = saved.told;
+        if job.recording.changes().ok().as_ref() != Some(&job.changes) {
+            told += &format!("\n{IS_OLDER}");
+        }
+        let has_everything = job.format == Format::Mp4 && job.size == Size::default();
+        let looks = has_everything.then(|| videos::looks(&job.changes));
+        // The file is there, and that is what they wanted. If the library does not take the note, it makes a new one the next time.
+        let _ = kit.store.video_is_saved(&id, &saved.file, looks);
+        Ok(told)
+    })
+}
+
+/// The file that is there, or a new one that goes with the next change.
+pub fn copy(kit: &Arc<Kit>, id: &Id) -> Result<Arc<Work>, String> {
+    if let Some(file) = kit.store.file_as_it_looks(id) {
+        return hand_out(kit, &file).map(|()| Work::done(Ok(COPIED.into())));
+    }
+    let job = job(kit, id, &SaveFilm::default())?;
+    kit.store.uses_video(id);
+    // Nobody changes the video between the look at the last copy and the new one.
+    let mut copies = locked(&kit.copies.0);
+    if let Some(last) = copies.get(id) {
+        if last.goes_on() {
+            return Ok(last.clone());
+        }
+        let file = locked(&last.file).clone().filter(|it| it.is_file());
+        if let Some(file) = file {
+            return hand_out(kit, &file).map(|()| Work::done(Ok(COPIED.into())));
+        }
+    }
+    let folder = job.recording.room_for_copy().map_err(|_| NOT_BEGUN)?;
+    let job = Job {
+        place: Where::Path(folder),
+        ..job
+    };
+    let work = Work::begin(kit, move |kit, work| {
+        let is_outdated = || work.is_outdated.load(Ordering::SeqCst);
+        let saved = work.write(job).map_err(|(why, _)| match why {
+            Trouble::Stopped if is_outdated() => CHANGED.into(),
+            why => Failed::from(why),
+        })?;
+        *locked(&work.file) = Some(saved.file.clone());
+        hand_out(kit, &saved.file).map_err(Failed::Why)?;
+        Ok(COPIED.into())
+    })?;
+    copies.insert(id.clone(), work.clone());
+    Ok(work)
+}
+
+fn hand_out(kit: &Kit, file: &Path) -> Result<(), String> {
+    kit.desk.copy_file(file).map_err(ending::in_words)
+}
+
+/// A copy that is being made would be from before, and on Windows its open file would be in the way. So it ends first, and nobody begins
+/// another one meanwhile.
+pub fn keep_changes(kit: &Kit, id: &Id, changes: &Changes, steps: &Steps) -> Result<(), String> {
+    /// It looks after every picture whether somebody stopped it.
+    const AT_MOST: Duration = Duration::from_secs(5);
+    let mut copies = locked(&kit.copies.0);
+    if let Some(last) = copies.remove(id).filter(|it| it.goes_on()) {
+        last.is_outdated.store(true, Ordering::SeqCst);
+        last.stop();
+        last.wait(AT_MOST);
+    }
+    kit.store.keep_changes(id, changes, steps)
+}
+
+/// Such as "about 14 MB".
+pub fn how_large(kit: &Kit, id: &Id, how: &SaveFilm) -> Result<String, String> {
+    let job = job(kit, id, how)?;
+    let bytes = film::about_how_large(&job).map_err(|why| in_words(&why))?;
+    Ok(size_in_words(bytes))
+}
+
+fn size_in_words(bytes: u64) -> String {
+    const MEGA: f64 = 1_000_000.0;
+    let megabytes = bytes as f64 / MEGA;
+    match megabytes {
+        ..1.0 => "less than 1 MB".into(),
+        1.0..10.0 => format!("about {megabytes:.1} MB"),
+        10.0..999.5 => format!("about {megabytes:.0} MB"),
+        _ => format!("about {:.1} GB", megabytes / 1_000.0),
+    }
+}
+
+fn job(kit: &Kit, id: &Id, how: &SaveFilm) -> Result<Job, String> {
+    let (entry, recording) = kit.store.video(id)?;
+    let changes = recording.changes().map_err(|why| in_words(&why.into()))?;
+    let name = how.name.as_deref().and_then(file::name);
+    Ok(Job {
+        name: name.unwrap_or_else(|| videos::usual_name(&entry)),
+        recording,
+        changes,
+        format: how.format,
+        size: how.size,
+        place: Where::Screenshots, // whoever makes the file says where
+        replaces: false,
+    })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_size_is_said_so_that_somebody_understands_it() {
+        for (bytes, words) in [
+            (0, "less than 1 MB"),
+            (999_999, "less than 1 MB"),
+            (1_440_000, "about 1.4 MB"),
+            (14_200_000, "about 14 MB"),
+            (999_900_000, "about 1.0 GB"),
+            (2_340_000_000, "about 2.3 GB"),
+        ] {
+            assert_eq!(size_in_words(bytes), words);
+        }
+    }
+}

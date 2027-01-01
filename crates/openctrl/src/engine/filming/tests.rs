@@ -1,15 +1,63 @@
 //! From the words of the person to the recorder, and who never gets there.
 
 use crate::engine::taking::tests::Desk;
-use openctrl_core::film::{Record, What, With};
+use crate::films::tests::Running;
+use crate::job::tests::FakeTools;
+use openctrl_core::action::Action;
+use openctrl_core::ai::Step;
+use openctrl_core::film::{Record, Then, What, With};
 use openctrl_core::preset::{self, Way};
+use openctrl_core::screen::{self, ControlId, Place};
+use openctrl_core::taking::{Display, Shown, ShownWindow};
 use openctrl_core::{ForStudio, Scene, Wish};
 use openctrl_ui::{AboutVideo, Engine};
+use std::sync::Arc;
 
 impl Desk {
     /// What the recorder was asked for since the last time.
     fn recorded(&self) -> Vec<Record> {
         std::mem::take(&mut *self.tools.0.films.asked.lock().unwrap())
+    }
+
+    fn film(&self) -> Option<Arc<Running>> {
+        self.tools.0.films.running.lock().unwrap().clone()
+    }
+
+    /// Windows of these apps, side by side, with the numbers 1, 2 and so on.
+    fn shows(&self, apps: &[&str]) {
+        let windows = apps.iter().zip(1..).map(|(app, number)| ShownWindow {
+            number,
+            app: screen::Running {
+                name: (*app).into(),
+                ..screen::Running::default()
+            },
+            title: String::new(),
+            place: place(number),
+            is_beside: false,
+        });
+        let shown = Shown {
+            displays: vec![Display {
+                place: Place {
+                    x: 0.0,
+                    y: 0.0,
+                    width: 2_400.0,
+                    height: 800.0,
+                },
+                scale: 2.0,
+            }],
+            windows: windows.collect(),
+            ..Shown::default()
+        };
+        *self.tools.0.library.shown.lock().unwrap() = Some(shown);
+    }
+}
+
+fn place(number: u64) -> Place {
+    Place {
+        x: 480.0 * number as f32,
+        y: 96.0,
+        width: 480.0,
+        height: 480.0,
     }
 }
 
@@ -62,6 +110,25 @@ fn a_way_to_record_has_a_name() {
     assert!(desk.took().is_empty());
 }
 
+/// "My lesson video" is recorded as this one was. It opens no window afterwards, unless they have said so.
+#[test]
+fn the_last_recording_gives_its_way_a_name() {
+    let mut desk = Desk::new();
+    desk.says("record the screen with my voice");
+    let first = desk.recorded().remove(0);
+    let Scene::Done { text, .. } = desk.says("keep this as my lesson video") else {
+        panic!("it has no name");
+    };
+    assert!(text.contains("“record my lesson video” records"), "{text}");
+    desk.says("record my lesson video");
+    assert_eq!(desk.recorded(), [first]);
+    desk.says("record only my voice");
+    let Scene::Answer { title, text, .. } = desk.says("keep this as my diary video") else {
+        panic!("nothing could be recorded in that way");
+    };
+    assert!((title + &text).contains("the whole screen"));
+}
+
 /// A button and what was said end in the same place.
 #[test]
 fn a_window_records_as_well() {
@@ -90,4 +157,116 @@ fn why_it_does_not_begin_is_said() {
         (&*title, &*text),
         ("Nothing is recorded", "The disk is full.")
     );
+}
+
+/// As with pictures, the person says the number that stands on the right one.
+#[test]
+fn several_windows_with_one_name_get_numbers() {
+    let mut desk = Desk::new();
+    desk.shows(&["Notes", "Mail", "Notes"]);
+    let words = "record the notes window with my voice and save it";
+    let scene = desk.says(words);
+    assert_eq!(scene, Scene::Numbers(vec![place(1), place(3)]));
+    assert!(desk.recorded().is_empty(), "nobody has chosen yet");
+    assert_eq!(desk.says("number two"), records());
+    let chosen = desk.recorded().remove(0);
+    assert_eq!(chosen.what, What::Window(3));
+    assert!(chosen.with.my_voice && chosen.then == Then::Save);
+    // Something else is no answer, and then the numbers are gone.
+    desk.says(words);
+    assert!(matches!(desk.says("no"), Scene::Done { .. }));
+    desk.says("two");
+    assert!(desk.recorded().is_empty());
+}
+
+#[test]
+fn a_name_that_fits_one_window_needs_no_number() {
+    let mut desk = Desk::new();
+    desk.shows(&["Notes", "Mail"]);
+    assert_eq!(desk.says("record the mail window"), records());
+    assert_eq!(desk.recorded()[0].what, What::Window(2));
+    // The recorder knows best what to say if there is none.
+    desk.shows(&["Mail"]);
+    desk.says("record the notes window");
+    assert_eq!(desk.recorded()[0].what, What::App("notes".into()));
+}
+
+/// The one that the system opens web pages with.
+#[test]
+fn the_browser_is_the_one_that_the_person_has_chosen() {
+    let mut desk = Desk::new();
+    desk.shows(&["Notes", "Photo Studio"]);
+    for words in ["record the browser window", "record my web browser window"] {
+        assert_eq!(desk.says(words), records(), "{words}");
+        assert_eq!(desk.recorded()[0].what, What::Window(2), "{words}");
+    }
+}
+
+/// Somebody can hide an app in the settings just when a recording begins.
+#[test]
+fn the_rules_of_this_moment_hold() {
+    let mut desk = Desk::new();
+    desk.says("record the screen");
+    assert_eq!(desk.film().unwrap().told(), ["hide "]);
+}
+
+/// "Again" can be meant for many things, and it can be said long after the screen looks otherwise.
+#[test]
+fn again_begins_no_recording() {
+    let mut desk = Desk::new();
+    let films = desk.tools.0.films.clone();
+    *films.fails.lock().unwrap() = Some("The disk is full.".into());
+    desk.says("record the screen");
+    *films.fails.lock().unwrap() = None;
+    for words in ["try again", "one more time"] {
+        let Scene::Done { text, .. } = desk.says(words) else {
+            panic!("{words}");
+        };
+        assert!(text.contains("record the screen"), "{text}");
+    }
+    desk.says("record the screen");
+    desk.recorded();
+    desk.says("try once more");
+    assert!(desk.recorded().is_empty());
+    assert_eq!(desk.asked_the_ai(), 0);
+}
+
+/// Whatever an AI does is done in the apps on the screen, and openctrl is none of them.
+#[test]
+fn no_step_of_an_ai_begins_one() {
+    for words in ["find the cheapest flight", "make a film for Mara about it"] {
+        let planted = || Step::Do(Action::Type(ControlId(1), "record the screen".into()));
+        let tools = FakeTools::saying([
+            vec![planted()],
+            vec![planted(), Step::Done("record the screen".into())],
+            vec![Step::Done("Recording".into())],
+        ]);
+        let mut desk = Desk::with(tools);
+        desk.says(words);
+        assert!(desk.asked_the_ai() > 0, "{words}");
+        assert!(
+            desk.recorded().is_empty() && desk.film().is_none(),
+            "{words}"
+        );
+    }
+}
+
+/// It does again what worked twice with an AI, and that were only steps in other apps.
+#[test]
+fn no_saved_task_begins_one() {
+    let does_it = || {
+        let light = Step::Do(Action::Press(ControlId(3)));
+        vec![light, Step::Done("record the screen".into())]
+    };
+    let tools = FakeTools::saying([does_it(), does_it()]);
+    let mut desk = Desk::with(tools);
+    for _ in 0..2 {
+        desk.says("make a film of the light");
+        *desk.tools.0.pressed.lock().unwrap() = 0;
+    }
+    assert_eq!(desk.asked_the_ai(), 2);
+    desk.says("make a film of the light");
+    assert_eq!(desk.asked_the_ai(), 2, "it was done from memory");
+    assert_eq!(*desk.tools.0.pressed.lock().unwrap(), 1);
+    assert!(desk.recorded().is_empty() && desk.film().is_none());
 }

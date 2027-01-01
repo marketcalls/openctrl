@@ -11,6 +11,11 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# A made-up screen with made-up sounds, for tests of the app, see src/film/made_up.rs. Only as a dev-dependency, so no build for people
+# has it.
+test-support = []
+
 [dependencies]
 openctrl-core = { path = "../openctrl-core" }
 # What lies over the pictures of a video is drawn when it is saved and when it is played.

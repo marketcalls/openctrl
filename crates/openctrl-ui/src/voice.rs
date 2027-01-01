@@ -3,6 +3,7 @@
 use crate::theme::Theme;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{Div, ParentElement, Styled, div, px};
+use openctrl_core::film::During;
 use openctrl_core::{Part, Wish};
 use std::fmt;
 use std::time::Instant;
@@ -85,6 +86,8 @@ pub enum Aside {
     Pause,
     /// About the sound of the computer, in words that mean nothing else.
     Sound(&'static str),
+    /// For the recording that runs, in words that name it.
+    Recording(During),
     /// A yes with a number. Only the bar knows whether it is the right one.
     Yes(Wish),
 }
@@ -128,6 +131,7 @@ impl fmt::Debug for Aside {
             Aside::Wait => "wait",
             Aside::Pause => "pause",
             Aside::Sound(words) => words,
+            Aside::Recording(_) => "recording",
             Aside::Yes(_) => "yes",
         })
     }

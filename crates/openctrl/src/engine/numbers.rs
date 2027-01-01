@@ -1,5 +1,6 @@
 //! What has a number on the screen, and what openctrl does as soon as the person says one of them.
 
+use super::filming;
 use super::taking::Several;
 use crate::job::Job;
 use openctrl_core::Wish;
@@ -10,6 +11,8 @@ pub enum Numbers {
     Touch(Numbered),
     /// A picture of it is wanted.
     Picture(Several),
+    /// This window is recorded.
+    Film(filming::Several),
 }
 
 impl Numbers {
@@ -21,6 +24,7 @@ impl Numbers {
                 Some(Job::touch(wish.clone(), touch))
             }
             Numbers::Picture(several) => several.chosen(words, wish),
+            Numbers::Film(several) => several.chosen(words, wish),
         };
         read(wish.in_english()).or_else(|| read(&wish.words))
     }

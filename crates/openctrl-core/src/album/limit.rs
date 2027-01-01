@@ -5,6 +5,8 @@
 //! 2. All originals together need at most 2 GB. Those that were not used for the longest time go first.
 //! 3. The album lists the newest 10,000. What leaves the list stays where it was saved.
 //!
+//! Recordings have limits of their own, see `recordings.rs`.
+//!
 //! Where nothing was ever saved, or something was changed after that, the original is the only one that shows the picture as it is now.
 //! It does not go because of its age, and under the second rule it goes last.
 
@@ -62,11 +64,12 @@ impl Album {
         tidied
     }
 
-    /// The oldest ones. One that no file shows as it looks now would be lost with its entry, so it stays.
+    /// The oldest ones. One that no file shows as it looks now would be lost with its entry, so it stays. So does one with a recording:
+    /// nobody else knows where that lies.
     fn too_many(&self, most: usize) -> Vec<Id> {
         let late = self.all.iter().skip(most);
-        let can_be_edited = |it: &Entry| it.original.is_some() || it.recording.is_some();
-        let saved = late.filter(|shelf| !can_be_edited(&shelf.entry) || is_saved(&shelf.entry));
+        let late = late.filter(|shelf| shelf.entry.recording.is_none());
+        let saved = late.filter(|shelf| shelf.entry.original.is_none() || is_saved(&shelf.entry));
         saved.map(|shelf| shelf.id.clone()).collect()
     }
 

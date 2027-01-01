@@ -4,6 +4,8 @@
 use super::bitmap::Bitmap;
 use super::watch::listen;
 use crate::keep::{Lease, Stays};
+use std::os::windows::ffi::OsStrExt;
+use std::path::Path;
 use std::ptr::copy_nonoverlapping;
 use std::thread;
 use std::time::Duration;
@@ -76,6 +78,23 @@ pub fn copy_picture(png: &[u8]) -> bool {
 
 pub fn copy_words(text: &str) -> bool {
     Open::new().is_some_and(|it| it.write(&words(text)))
+}
+
+/// The file itself, and not what it is called. It is read when somebody pastes it.
+pub fn copy_file(file: &Path) -> bool {
+    Open::new().is_some_and(|it| it.write(&place(file)))
+}
+
+/// Where a file is, as all apps take it: a list with one name in it.
+fn place(file: &Path) -> Vec<Form> {
+    /// Of what stands before the names, in bytes.
+    const HEAD: u32 = 20;
+    // Where the names begin, a point and a kind that only count when something is dragged, and that the letters have two bytes.
+    let head = [HEAD, 0, 0, 0, 1].into_iter().flat_map(u32::to_le_bytes);
+    // The name ends with one zero, and the list with another one.
+    let names = file.as_os_str().encode_wide().chain([0, 0]);
+    let all = head.chain(names.flat_map(u16::to_le_bytes)).collect();
+    vec![(u32::from(CF_HDROP.0), all)]
 }
 
 fn words(text: &str) -> Vec<Form> {
@@ -368,6 +387,28 @@ pub mod tests {
         assert_eq!(numbers, [number_of(PNG), 17, 8]);
         assert_eq!(forms[0].1, FOUR);
         assert!(picture(b"no picture").is_none());
+    }
+
+    /// As a mail does it that somebody pastes into.
+    #[test]
+    fn a_file_is_there_as_the_file_that_it_is() {
+        use windows::Win32::UI::Shell::{DragQueryFileW, HDROP};
+        let file = r"C:\Videos\Our cabin – größer 100%.mp4";
+        let all = &place(Path::new(file))[0].1;
+        let mut name = [0; 260];
+        // SAFETY: the memory is made like that of the clipboard, and freed once after it was read.
+        let (count, length) = unsafe {
+            let memory = GlobalAlloc(GMEM_MOVEABLE, all.len()).unwrap();
+            copy_nonoverlapping(all.as_ptr(), GlobalLock(memory).cast(), all.len());
+            let _ = GlobalUnlock(memory);
+            let list = HDROP(memory.0);
+            let count = DragQueryFileW(list, u32::MAX, None);
+            let length = DragQueryFileW(list, 0, Some(&mut name));
+            let _ = GlobalFree(Some(memory));
+            (count, length)
+        };
+        assert_eq!(count, 1);
+        assert_eq!(String::from_utf16_lossy(&name[..length as usize]), file);
     }
 
     #[test]

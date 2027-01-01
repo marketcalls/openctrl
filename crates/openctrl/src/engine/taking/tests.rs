@@ -30,7 +30,7 @@ impl Desk {
         Desk::with(FakeTools::default())
     }
 
-    fn with(tools: FakeTools) -> Desk {
+    pub fn with(tools: FakeTools) -> Desk {
         let engine = LocalEngine::new(FakeSystem::default(), tools.clone());
         engine.apps.wait();
         let (_, scenes) = Show::new();

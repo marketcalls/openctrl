@@ -4,13 +4,13 @@ use std::fs;
 use std::time::{Duration, Instant, SystemTime};
 
 /// A Friday.
-const NOW: Time = [2027, 1, 1, 15, 30, 0];
+pub(super) const NOW: Time = [2027, 1, 1, 15, 30, 0];
 
 /// A folder that is gone at the end of the test.
-struct Folder(PathBuf);
+pub(super) struct Folder(PathBuf);
 
 impl Folder {
-    fn new(name: &str) -> Folder {
+    pub fn new(name: &str) -> Folder {
         let name = format!("openctrl-test-{}-album-{name}", std::process::id());
         let folder = std::env::temp_dir().join(name);
         let _ = fs::remove_dir_all(&folder);
@@ -18,11 +18,11 @@ impl Folder {
         Folder(folder)
     }
 
-    fn album(&self) -> Album {
+    pub fn album(&self) -> Album {
         Album::open(&self.0.join("album"))
     }
 
-    fn file(&self, name: &str, bytes: &[u8]) -> PathBuf {
+    pub fn file(&self, name: &str, bytes: &[u8]) -> PathBuf {
         let file = self.0.join(name);
         fs::write(&file, bytes).unwrap();
         file
@@ -35,7 +35,7 @@ impl Drop for Folder {
     }
 }
 
-fn entry(taken: Time, app: &str, words: &str) -> Entry {
+pub(super) fn entry(taken: Time, app: &str, words: &str) -> Entry {
     Entry {
         taken,
         app: app.into(),
@@ -682,7 +682,7 @@ fn old_originals_go_and_saved_files_stay() {
 
 /// The video lies in a folder of its own, which nobody would find any more.
 #[test]
-fn a_recording_that_was_never_saved_stays_in_the_list() {
+fn a_recording_stays_in_the_list_as_long_as_it_is_there() {
     let folder = Folder::new("recording");
     let mut album = folder.album();
     let recording = Entry {
@@ -713,6 +713,8 @@ fn a_recording_that_was_never_saved_stays_in_the_list() {
     album.change(&id, save(Some("whole"))).unwrap();
     assert_eq!(album.tidy_to(NOW, &[], u64::MAX, 1).entries, 0);
     album.change(&id, save(Some("cut"))).unwrap();
+    assert_eq!(album.tidy_to(NOW, &[], u64::MAX, 1).entries, 0);
+    album.recording_is_gone(&id).unwrap();
     assert_eq!(album.tidy_to(NOW, &[], u64::MAX, 1).entries, 1);
     assert!(album.get(&id).is_none() && folder.0.join("saved.mp4").exists());
 }

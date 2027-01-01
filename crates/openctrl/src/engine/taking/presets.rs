@@ -1,4 +1,4 @@
-//! The ways of taking a picture that have a name. They are in the settings, and a change by voice can be undone.
+//! The ways of taking a picture or a video that have a name. They are in the settings, and a change by voice can be undone.
 
 use super::{Deed, Done, Last, NoPreset, Taking, Wanted, ends};
 use crate::ending::{Problem, problem};
@@ -40,7 +40,7 @@ fn taking(way: &Way) -> Option<Taking> {
     };
     let then = match way.then {
         _ if way.what == preset::What::Words => Then::Words,
-        preset::Then::Edit => Then::Edit,
+        preset::Then::Edit | preset::Then::Keep => Then::Edit,
         preset::Then::Copy => Then::Copy,
         preset::Then::Save => Then::Save,
     };
@@ -132,7 +132,7 @@ fn keep(name: &str, presets: &mut Presets, last: &Last) -> Result<String, String
     let way = match last.way() {
         None => {
             return Err(
-                "There is no picture yet that I could take again.\nTake one first, and then say how you want to call it."
+                "There is no picture and no video yet that I could take again.\nTake one first, and then say how you want to call it."
                     .into(),
             );
         }
@@ -146,9 +146,13 @@ fn keep(name: &str, presets: &mut Presets, last: &Last) -> Result<String, String
         Some(Ok(way)) => way,
     };
     let in_words = way.in_words();
+    let (take, takes) = match way.what.is_video() {
+        true => ("record", "records"),
+        false => ("take", "takes"),
+    };
     presets.keep(name, way)?;
     let kept = presets.find(name).map_or(name, |it| it.name.as_str());
-    Ok(format!("Kept: “take my {kept}” takes {in_words}"))
+    Ok(format!("Kept: “{take} my {kept}” {takes} {in_words}"))
 }
 
 fn list(presets: &Presets) -> String {

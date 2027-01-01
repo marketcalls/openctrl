@@ -26,7 +26,7 @@ pub(super) fn wait(
         if left.is_zero() {
             break Ok(());
         }
-        let seconds = left.as_millis().div_ceil(1000);
+        let seconds = whole_seconds(left);
         if seconds != shown {
             person.show(counts(seconds));
             shown = seconds;
@@ -37,7 +37,12 @@ pub(super) fn wait(
     waited
 }
 
-fn counts(seconds: u128) -> Scene {
+/// As somebody counts down: also the last moment belongs to "1 second", however short it is.
+fn whole_seconds(left: Duration) -> u64 {
+    left.as_secs() + u64::from(left.subsec_nanos() > 0)
+}
+
+fn counts(seconds: u64) -> Scene {
     let title = match seconds {
         1 => "The picture is taken in 1 second".into(),
         _ => format!("The picture is taken in {seconds} seconds"),
@@ -109,6 +114,14 @@ mod tests {
             assert!(all.any(|it| it == seen), "{:?}", person.seen);
         }
         assert!(!signal.is_only_watching());
+    }
+
+    /// Seen on a busy computer: it woke up half a millisecond before the end, and the bar said "in 0 seconds".
+    #[test]
+    fn it_never_says_zero() {
+        let seconds = [1, 1_000_000, 1_000_000_000, 1_000_000_001]
+            .map(|nanos| whole_seconds(Duration::from_nanos(nanos)));
+        assert_eq!(seconds, [1, 1, 1, 2]);
     }
 
     #[test]

@@ -7,10 +7,11 @@ use objc2::runtime::ProtocolObject;
 use objc2::sel;
 use objc2_app_kit::{
     NSBitmapImageRep, NSPasteboard, NSPasteboardAccessBehavior, NSPasteboardContentsOptions,
-    NSPasteboardItem, NSPasteboardTypePNG, NSPasteboardTypeString, NSPasteboardTypeTIFF,
-    NSPasteboardWriting, NSTIFFCompression,
+    NSPasteboardItem, NSPasteboardTypeFileURL, NSPasteboardTypePNG, NSPasteboardTypeString,
+    NSPasteboardTypeTIFF, NSPasteboardWriting, NSTIFFCompression,
 };
-use objc2_foundation::{NSArray, NSData, NSString};
+use objc2_foundation::{NSArray, NSData, NSString, NSURL};
+use std::path::Path;
 use std::sync::atomic::{AtomicIsize, Ordering};
 use std::thread;
 use std::time::Duration;
@@ -78,6 +79,11 @@ pub fn copy_words(text: &str) -> bool {
     copy_to(&NSPasteboard::generalPasteboard(), words(text))
 }
 
+/// The file itself, and not what it is called. It is read when somebody pastes it.
+pub fn copy_file(file: &Path) -> bool {
+    place(file).is_some_and(|it| copy_to(&NSPasteboard::generalPasteboard(), it))
+}
+
 fn copy_to(board: &NSPasteboard, item: Item) -> bool {
     board.clearContents();
     let is_there = write(board, &[item]);
@@ -89,6 +95,14 @@ fn words(text: &str) -> Item {
     // SAFETY: a constant of the system.
     let plain = unsafe { NSPasteboardTypeString }.to_string();
     vec![(plain, text.as_bytes().to_vec())]
+}
+
+/// Where a file is, as all apps take it.
+fn place(file: &Path) -> Option<Item> {
+    let address = NSURL::from_file_path(file)?.absoluteString()?;
+    // SAFETY: a constant of the system.
+    let kind = unsafe { NSPasteboardTypeFileURL }.to_string();
+    Some(vec![(kind, address.to_string().into_bytes())])
 }
 
 /// As the file that it is, and as the kind of picture that older apps know. Nothing if the system cannot read it.
@@ -254,6 +268,23 @@ mod tests {
         // SAFETY: a constant of the system.
         let text = board.stringForType(unsafe { NSPasteboardTypeString });
         text.map(|it| it.to_string())
+    }
+
+    /// As a mail does it that somebody pastes into.
+    #[test]
+    fn a_file_is_there_as_the_file_that_it_is() {
+        let _alone = alone();
+        let file = Path::new("/tmp/Our cabin – 100%.mp4");
+        let board = copied(&[place(file).unwrap()]);
+        let class = <NSURL as objc2::ClassType>::class();
+        // SAFETY: these are classes that the clipboard can read, and there are no options.
+        let found =
+            unsafe { board.readObjectsForClasses_options(&NSArray::from_slice(&[class]), None) };
+        let found = found.unwrap().firstObject().unwrap();
+        let found = found.downcast::<NSURL>().unwrap();
+        assert!(found.isFileURL());
+        assert_eq!(found.to_file_path().as_deref(), Some(file));
+        away(&board);
     }
 
     #[test]

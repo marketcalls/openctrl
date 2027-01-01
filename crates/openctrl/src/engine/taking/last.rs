@@ -3,6 +3,7 @@
 
 use super::{Taking, presets};
 use openctrl_core::album::Id;
+use openctrl_core::film::Record;
 use openctrl_core::preset::{Presets, SavedAs, Way};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, SystemTime};
@@ -52,6 +53,11 @@ impl Last {
 
     pub(super) fn was_taken(&self, taking: &Taking) {
         self.known().way = Some(presets::way(taking));
+    }
+
+    /// So "keep this as my lesson video" is about it.
+    pub(in crate::engine) fn was_recorded(&self, record: &Record) {
+        self.known().way = Some(record.way().ok_or(NoPreset));
     }
 
     pub(super) fn way(&self) -> Option<Result<Way, NoPreset>> {

@@ -1,6 +1,11 @@
 //! Who may begin a recording, and one that is only numbers for everybody who tests something around it.
 
+mod desk;
+mod making;
+mod recording;
+
 use super::*;
+use desk::{Studio, ended, notes};
 use openctrl_core::film::{During, Kind, Phase, State, What};
 use openctrl_core::safety::ForAgent;
 use openctrl_ui::{Became, Films as _};
@@ -11,6 +16,8 @@ pub struct Running {
     record: Record,
     /// Such as "stop" and "openctrl was meant".
     pub told: Mutex<Vec<String>>,
+    /// From when to when they said each sentence that was told.
+    pub times: Mutex<Vec<(Instant, Instant)>>,
     /// What the recorder says to the next word, see [`RunningFilm::said`].
     pub changes_something: bool,
     pub became: Mutex<Option<Became>>,
@@ -21,6 +28,7 @@ impl Running {
         Running {
             record,
             told: Mutex::default(),
+            times: Mutex::default(),
             changes_something: true,
             became: Mutex::default(),
         }
@@ -28,6 +36,11 @@ impl Running {
 
     fn tell(&self, what: impl Into<String>) {
         self.told.lock().unwrap().push(what.into());
+    }
+
+    fn was_said(&self, from: Instant, to: Instant) {
+        assert!(from <= to);
+        self.times.lock().unwrap().push((from, to));
     }
 
     /// All since the last time.
@@ -48,13 +61,14 @@ impl RunningFilm for Running {
         }
     }
 
-    fn said(&self, what: During, _: Instant) -> bool {
+    fn said(&self, what: During, from: Instant, to: Instant) -> bool {
+        self.was_said(from, to);
         self.tell(format!("{what:?}"));
         self.changes_something
     }
 
     fn own_command(&self, from: Instant, to: Instant) {
-        assert!(from <= to);
+        self.was_said(from, to);
         self.tell("openctrl was meant");
     }
 
@@ -93,7 +107,7 @@ pub struct Recorder {
     pub asked: Mutex<Vec<Record>>,
     /// From now on nothing begins, and this is why.
     pub fails: Mutex<Option<String>>,
-    /// The one that a test has begun.
+    /// The one that began last, or that a test has put there.
     pub running: Mutex<Option<Arc<Running>>>,
 }
 
@@ -110,7 +124,9 @@ impl openctrl_ui::Films for Recorder {
             return Err(why.clone());
         }
         self.asked.lock().unwrap().push(record.clone());
-        Ok(Arc::new(Running::new(record.clone())))
+        let film = Arc::new(Running::new(record.clone()));
+        *self.running.lock().unwrap() = Some(film.clone());
+        Ok(film)
     }
 
     fn begun(&self) -> Option<UnboundedReceiver<Arc<dyn RunningFilm>>> {
@@ -165,58 +181,61 @@ impl openctrl_ui::Films for Recorder {
     fn ends(&self) {}
 }
 
-/// Nothing is written into it before somebody records.
-fn films() -> Films {
-    let folder = std::env::temp_dir().join("openctrl-no-recordings");
-    Films::new(&folder, Arc::new(Store::new(&folder)))
-}
-
-fn screen() -> Record {
-    Record::of(What::Screen)
-}
-
 /// Why it does not.
 fn refuses(films: &Films, asker: Asker, rules: &Rules) -> String {
-    let begun = films.begin(asker, &screen(), rules);
+    let begun = films.begin(asker, &notes(), rules);
     begun.err().expect("it must not begin")
 }
 
 #[test]
 fn only_the_person_begins_a_recording() {
-    let films = films();
-    let _sign = films.begun().unwrap();
+    let studio = Studio::new("who");
     let agent = Rules {
         agent: Some(ForAgent::default()),
         ..Rules::default()
     };
     for asker in [Asker::SavedTask, Asker::Ai, Asker::CodingAgent] {
-        assert_eq!(refuses(&films, asker, &Rules::default()), NOT_YOU);
+        assert_eq!(refuses(&studio.films, asker, &Rules::default()), NOT_YOU);
     }
-    assert_eq!(refuses(&films, Asker::Person, &agent), NOT_YOU);
+    assert_eq!(refuses(&studio.films, Asker::Person, &agent), NOT_YOU);
+    assert!(!studio.desk.made_up.is_opened());
 }
 
 #[test]
 fn nothing_records_without_a_sign() {
-    let films = films();
-    let person = |films: &Films| refuses(films, Asker::Person, &Rules::default());
-    assert_eq!(person(&films), NO_SIGN);
-    let sign = films.begun().unwrap();
+    let Studio {
+        films, sign, desk, ..
+    } = Studio::new("sign");
     assert!(films.begun().is_none(), "there is only one");
-    assert_ne!(person(&films), NO_SIGN);
     drop(sign);
-    assert_eq!(person(&films), NO_SIGN);
+    assert_eq!(refuses(&films, Asker::Person, &Rules::default()), NO_SIGN);
+    assert!(!desk.made_up.is_opened());
 }
 
 #[test]
 fn only_one_records_at_a_time() {
-    let films = films();
-    let _sign = films.begun().unwrap();
-    let running = Arc::new(Running::new(screen()));
-    films.now().running = Some(running.clone());
-    let person = || refuses(&films, Asker::Person, &Rules::default());
+    let studio = Studio::new("only-one");
+    let film = studio.begin(&notes());
+    let person = || refuses(&studio.films, Asker::Person, &Rules::default());
     assert_eq!(person(), RECORDS_ALREADY);
-    *running.became.lock().unwrap() = Some(Became::Nothing(None));
-    assert_ne!(person(), RECORDS_ALREADY);
+    film.stop();
+    ended(&*film);
+    studio.begin(&notes()).stop();
+}
+
+/// Otherwise nobody would listen for "stop" while the bar is closed.
+#[test]
+fn the_ears_learn_that_one_has_begun() {
+    let studio = Studio::new("ears");
+    let (tell, heard) = std::sync::mpsc::channel();
+    let hears = move || tell.send(()).unwrap();
+    studio.films.when_one_begins(hears);
+    refuses(&studio.films, Asker::Ai, &Rules::default());
+    assert!(heard.try_recv().is_err());
+    let film = studio.begin(&notes());
+    assert!(heard.try_recv().is_ok());
+    assert!(studio.films.running().is_some(), "they ask for it at once");
+    film.stop();
 }
 
 /// The window for cutting gets them from a thread in the background.

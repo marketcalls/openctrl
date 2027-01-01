@@ -55,6 +55,8 @@ pub enum Then {
     Edit,
     Copy,
     Save,
+    /// A video is in the library, and no window opens. A picture never gets this.
+    Keep,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
@@ -122,7 +124,8 @@ impl Way {
             seconds => words += &format!(" after {seconds} seconds"),
         }
         words += match self.then {
-            Then::Edit => "",
+            Then::Edit if is_video => ", opened for cutting right after",
+            Then::Edit | Then::Keep => "",
             Then::Copy => ", copied at once",
             Then::Save => ", saved at once",
         };
@@ -637,10 +640,14 @@ mod tests {
             camera: true,
             ..Way::default()
         };
-        assert_eq!(
-            video.in_words(),
-            "a video of an area with your voice, the sound of the computer and the camera"
-        );
+        let words = "a video of an area with your voice, the sound of the computer and the camera";
+        let cut = format!("{words}, opened for cutting right after");
+        assert_eq!(video.in_words(), cut);
+        let only_kept = Way {
+            then: Then::Keep,
+            ..video.clone()
+        };
+        assert_eq!(only_kept.in_words(), words);
         let silent = Way {
             what: What::Screen,
             ..video

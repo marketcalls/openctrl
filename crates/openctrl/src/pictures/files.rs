@@ -62,9 +62,14 @@ fn in_words(why: &io::Error) -> String {
 /// For the editor, with the words that the system recognizes in it. Without them it is still a good picture. `about` says where it
 /// comes from.
 pub fn sheet(picture: &Pixmap, scale: f32, about: &About, desk: &dyn Desk) -> Option<Sheet> {
+    Sheet::of(&with_words(picture, scale, about, desk))
+}
+
+/// The same as if it had been taken just now.
+pub fn with_words(picture: &Pixmap, scale: f32, about: &About, desk: &dyn Desk) -> Taken {
     let mut taken = taken(picture, scale, about);
     let _ = read_words(&mut taken, desk);
-    Sheet::of(&taken)
+    taken
 }
 
 /// To put it beside another one. Here it counts whether anybody could read it.

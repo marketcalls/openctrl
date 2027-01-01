@@ -5,7 +5,7 @@ use openctrl_core::album::{SavedFile, Time, Whereabouts};
 use openctrl_core::folder::Folder;
 use openctrl_core::screen::{Picture, Signal, Trouble, Word};
 use openctrl_desktop::keep::{self, NotTrashed, Saved, Trashed, Where};
-use openctrl_desktop::taking;
+use openctrl_desktop::{film, taking};
 use std::path::Path;
 use std::thread;
 
@@ -30,6 +30,9 @@ pub trait Desk: Send + Sync {
     fn look(&self, saved: &SavedFile) -> Whereabouts {
         saved.look()
     }
+
+    /// The whole folder of a recording, see [`film::to_trash`].
+    fn recording_to_trash(&self, folder: &Path) -> Result<(), film::Trouble>;
 
     fn show_in_folder(&self, file: &Path) -> Result<(), Trouble>;
 
@@ -75,6 +78,10 @@ impl Desk for System {
 
     fn to_trash(&self, file: &Path, beside: &Path) -> Result<Trashed, NotTrashed> {
         keep::to_trash(file, beside)
+    }
+
+    fn recording_to_trash(&self, folder: &Path) -> Result<(), film::Trouble> {
+        film::to_trash(folder).map(drop)
     }
 
     fn show_in_folder(&self, file: &Path) -> Result<(), Trouble> {

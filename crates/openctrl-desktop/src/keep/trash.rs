@@ -90,7 +90,7 @@ impl Trashed {
     }
 
     /// The same with a folder and everything in it. What is in one can be large, so there is no copy of it.
-    pub(super) fn put_folder(
+    pub(crate) fn put_folder(
         folder: &Path,
         put: impl FnOnce(&Path) -> Result<Option<PathBuf>, NotTrashed>,
     ) -> Result<Trashed, NotTrashed> {

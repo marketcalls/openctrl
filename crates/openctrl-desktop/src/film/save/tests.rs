@@ -41,6 +41,7 @@ fn wait(saving: &Saving) -> Result<Saved, Trouble> {
     let since = Instant::now();
     loop {
         if let Some(result) = saving.result() {
+            assert_eq!(saving.wait(), result);
             return result;
         }
         assert!(since.elapsed() < LIMIT, "{}", saving.progress());

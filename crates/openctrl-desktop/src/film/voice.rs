@@ -48,7 +48,7 @@ pub(super) fn open(microphone: Option<&str>, pieces: &Pieces) -> Result<Opened, 
         let chosen = chosen.ok_or(microphone::Trouble::Gone)?.microphone;
         let trouble = tell.clone();
         // Both are called by a thread of the system that must not wait. If nobody takes the sound for seconds, it is lost.
-        let sound = move |samples, at| drop(tell.try_send(Came::Sound(samples, at)));
+        let sound = move |samples, at, _| drop(tell.try_send(Came::Sound(samples, at)));
         let interrupted = move |heard| drop(trouble.try_send(Came::Other(heard)));
         let (stream, rate) = microphone::listen(&chosen.id, sound, interrupted)?;
         Ok(Open {

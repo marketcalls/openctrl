@@ -1,11 +1,16 @@
 //! What was deleted, as long as openctrl runs: each step with everything that it takes to bring it back.
+//!
+//! With a video its whole recording goes, too. As long as somebody can bring it back, it waits in a folder of openctrl, because a Mac
+//! lets nobody take anything out of its trash. Then it goes into the trash of the system. If openctrl ends before that, the next start
+//! does it.
 
 use super::desk::Desk;
 use super::files;
 use super::library::Library;
 use super::locked;
 use crate::ending;
-use openctrl_core::album::{Id, NOT_THERE, Removed, SavedFile, TOO_LATE, Whereabouts};
+use crate::films::folders::{Aside, Folders};
+use openctrl_core::album::{Id, Kind, NOT_THERE, Removed, SavedFile, TOO_LATE, Whereabouts};
 use openctrl_desktop::keep::{NotTrashed, Trashed};
 use openctrl_ui::{Back, Deletion};
 use std::collections::VecDeque;
@@ -33,9 +38,12 @@ struct Steps {
 
 struct One {
     removed: Removed,
+    kind: Kind,
     /// Nothing if there was no file, or if it stays.
     file: Option<Trashed>,
     stays: Option<Stays>,
+    /// Of a video.
+    recording: Option<Aside>,
 }
 
 /// A file that is not deleted although its picture is out of the library. Otherwise nobody would ever get that out.
@@ -51,18 +59,21 @@ const TRASH: &str = match cfg!(windows) {
     false => "the trash",
 };
 
+/// What somebody needs who deletes one.
+pub struct Around<'a> {
+    pub library: &'a Library,
+    pub recordings: &'a Folders,
+    pub desk: &'a dyn Desk,
+    /// The file of a picture or a video, and where it is now.
+    pub look: &'a dyn Fn(&Id) -> Option<(SavedFile, Whereabouts)>,
+}
+
 impl Deleted {
     /// What cannot go stays as a whole, and the person hears why.
-    pub fn delete(
-        &self,
-        ids: &[Id],
-        library: &Library,
-        desk: &dyn Desk,
-        look: &Look,
-    ) -> Result<Deletion, String> {
+    pub fn delete(&self, ids: &[Id], around: &Around) -> Result<Deletion, String> {
         let (mut step, mut stays) = (Step::new(), None);
         for id in ids {
-            match delete(id, library, desk, look) {
+            match delete(id, around) {
                 Ok(one) => step.push(one),
                 Err(why) => stays = stays.or(Some(why)),
             }
@@ -70,13 +81,13 @@ impl Deleted {
         if step.is_empty() {
             return Err(stays.unwrap_or_else(|| NOT_THERE.into()));
         }
+        let kinds: Vec<_> = step.iter().map(|it| it.kind).collect();
         let mut left = step.iter().filter_map(|it| it.stays.as_ref());
         let (first, more) = (left.next(), left.count());
-        let mut told = match (step.len(), first) {
-            (1, None) => "The picture is deleted".into(),
-            (1, Some(_)) => "It is out of your pictures".into(),
-            (count, None) => format!("{count} pictures are deleted"),
-            (count, Some(_)) => format!("{count} are out of your pictures"),
+        let mut told = match (&kinds[..], first) {
+            (_, None) => format!("{} deleted", are(&kinds)),
+            ([_], Some(_)) => format!("It is out of your {}", what(&kinds)),
+            (all, Some(_)) => format!("{} are out of your {}", all.len(), what(&kinds)),
         };
         if let Some(why) = stays {
             told += &format!(", but not all. {why}");
@@ -91,12 +102,12 @@ impl Deleted {
             told += &format!("\n{NO_COPY}");
         }
         Ok(Deletion {
-            number: self.keeps(step, library),
+            number: self.keeps(step, around.library, around.desk),
             told,
         })
     }
 
-    fn keeps(&self, step: Step, library: &Library) -> u64 {
+    fn keeps(&self, step: Step, library: &Library, desk: &dyn Desk) -> u64 {
         let mut steps = locked(&self.0);
         steps.count += 1;
         let number = steps.count;
@@ -107,7 +118,7 @@ impl Deleted {
         };
         drop(steps);
         if let Some((_, step)) = oldest {
-            forget(step, library);
+            forget(step, library, desk);
         }
         number
     }
@@ -123,13 +134,19 @@ impl Deleted {
             };
         };
         drop(steps);
-        let (mut left, mut count) = (Step::new(), 0);
-        let (mut stays, mut file) = (None, None);
+        let (mut left, mut kinds) = (Step::new(), Vec::new());
+        let (mut stays, mut lost) = (None, None);
         for one in step {
+            // Before its entry, or the library would show a video that is not there.
+            if let Some(why) = one.recording.as_ref().and_then(|it| it.back().err()) {
+                left.push(one);
+                stays = stays.or(Some(why));
+                continue;
+            }
             match library.with(|album| album.put_back(&one.removed)) {
                 Ok(id) => {
-                    count += 1;
-                    file = file.or(file_back(&id, one, library).err());
+                    kinds.push(one.kind);
+                    lost = lost.or(file_back(&id, one, library).err());
                 }
                 Err(why) => {
                     if why != TOO_LATE {
@@ -145,17 +162,14 @@ impl Deleted {
             let at = steps.all.partition_point(|(it, _)| *it < number);
             steps.all.insert(at, (number, left));
         }
-        if count == 0 {
+        if kinds.is_empty() {
             return Back {
                 told: Err(stays.unwrap_or_else(|| TOO_LATE.into())),
                 is_left,
             };
         }
-        let mut told = match count {
-            1 => "The picture is back".into(),
-            count => format!("{count} pictures are back"),
-        };
-        if let Some(why) = file {
+        let mut told = format!("{} back", are(&kinds));
+        if let Some(why) = lost {
             told += &format!(", but its file is not. {why}");
         }
         if let Some(why) = stays {
@@ -168,15 +182,12 @@ impl Deleted {
     }
 
     /// openctrl is about to end, and then nobody can bring it back.
-    pub fn let_go(&self, library: &Library) {
+    pub fn let_go(&self, library: &Library, desk: &dyn Desk) {
         for (_, step) in std::mem::take(&mut locked(&self.0).all) {
-            forget(step, library);
+            forget(step, library, desk);
         }
     }
 }
-
-/// The file of a picture, and where it is now.
-type Look<'a> = dyn Fn(&Id) -> Option<(SavedFile, Whereabouts)> + 'a;
 
 impl Stays {
     fn why(&self) -> String {
@@ -194,17 +205,64 @@ impl Stays {
     }
 }
 
+/// The beginning of what the person hears, such as "The video is".
+fn are(kinds: &[Kind]) -> String {
+    match kinds {
+        [Kind::Picture] => "The picture is".into(),
+        [_] => "The video is".into(),
+        _ => format!("{} {} are", kinds.len(), what(kinds)),
+    }
+}
+
+fn what(kinds: &[Kind]) -> &'static str {
+    let is_picture = |kind: &Kind| *kind == Kind::Picture;
+    match (kinds.iter().any(is_picture), kinds.iter().all(is_picture)) {
+        (_, true) => "pictures",
+        (true, false) => "pictures and videos",
+        (false, _) => "videos",
+    }
+}
+
 impl One {
     fn has_lost_its_file(&self) -> bool {
         self.file.as_ref().is_some_and(|it| !it.can_come_back())
     }
 }
 
-fn delete(id: &Id, library: &Library, desk: &dyn Desk, look: &Look) -> Result<One, String> {
-    let found = look(id);
+fn delete(id: &Id, around: &Around) -> Result<One, String> {
+    let entry = around.library.with(|album| album.get(id).cloned());
+    let entry = entry.ok_or(NOT_THERE)?;
+    // First, because it may have to stay, and nothing else has happened yet.
+    let recording = around.recordings.set_aside(&entry)?;
+    match delete_entry(id, around) {
+        Ok(gone) => Ok(One {
+            removed: gone.removed,
+            kind: entry.kind,
+            file: gone.file,
+            stays: gone.stays,
+            recording,
+        }),
+        Err(why) => {
+            // If that fails, it goes into the trash with the next start, and the person finds it there.
+            let _ = recording.map(|it| it.back());
+            Err(why)
+        }
+    }
+}
+
+/// What is not in the library any more, and the file that the person has saved.
+struct Gone {
+    removed: Removed,
+    file: Option<Trashed>,
+    stays: Option<Stays>,
+}
+
+fn delete_entry(id: &Id, around: &Around) -> Result<Gone, String> {
+    let library = around.library;
+    let found = (around.look)(id);
     let removed = library.with(|album| album.remove(id))?;
     let gone = |removed, file, stays| {
-        Ok(One {
+        Ok(Gone {
             removed,
             file,
             stays,
@@ -223,7 +281,7 @@ fn delete(id: &Id, library: &Library, desk: &dyn Desk, look: &Look) -> Result<On
         }
         Some((_, Whereabouts::Gone)) | None => return gone(removed, None, None),
     };
-    match desk.to_trash(&file, removed.folder()) {
+    match around.desk.to_trash(&file, removed.folder()) {
         Ok(trashed) => gone(removed, Some(trashed), None),
         Err(NotTrashed::NoTrash) => gone(removed, None, stays(file, false)),
         // Somebody else was quicker.
@@ -258,9 +316,12 @@ fn file_back(id: &Id, one: One, library: &Library) -> Result<(), String> {
     })
 }
 
-fn forget(step: Step, library: &Library) {
+fn forget(step: Step, library: &Library, desk: &dyn Desk) {
     for one in step {
         drop(one.file);
+        if let Some(recording) = one.recording {
+            let _ = desk.recording_to_trash(recording.folder()); // or the next start does it
+        }
         library.with(|album| album.forget(one.removed));
     }
 }

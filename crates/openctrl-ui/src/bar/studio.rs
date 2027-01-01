@@ -5,8 +5,10 @@ use super::meant::is_still_meant;
 use super::{Bar, BarEvent};
 use crate::scene_view::Pressed;
 use crate::studio::Studio;
+use crate::voice::Aside;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{Context, Entity, Window};
+use openctrl_core::film::During;
 use openctrl_core::short::Short;
 use openctrl_core::touch::takes_back;
 use openctrl_core::{Action, ForStudio, Scene, Wish};
@@ -59,7 +61,7 @@ impl Bar {
     /// Whether the task that runs has nothing to do with these words, and goes on: a window did that, or it is about openctrl.
     pub(super) fn is_beside_task(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
         if wish.short() == Some(Short::Stop) {
-            self.stops_studio(cx);
+            self.stops_studio(wish, cx);
         }
         let studio = self.studio.clone();
         let is_for_window =
@@ -70,12 +72,32 @@ impl Bar {
         is_for_window || self.is_about_openctrl(wish, cx)
     }
 
-    /// What is on its way to somebody does not go out, whatever else "stop" is for.
-    pub(super) fn stops_studio(&self, cx: &mut Context<Self>) {
+    /// Whatever else "stop" is for: what is on its way to somebody does not go out, and a recording ends.
+    pub(super) fn stops_studio(&self, wish: &Wish, cx: &mut Context<Self>) {
         if let Some(studio) = self.studio.clone() {
             studio.update(cx, |studio, cx| {
-                studio.is_stopped(&Wish::spoken("stop", None), cx)
+                studio.is_stopped(wish, cx);
+                studio.stops_recording(wish);
             });
+        }
+    }
+
+    /// While something else can be heard as well. "Wait" is for the recording if nothing else runs, and "pause" is for the music as
+    /// always. "Stop" ends whatever there is.
+    pub(super) fn recording_hears_beside(
+        &self,
+        aside: &Aside,
+        is_free: bool,
+        cx: &mut Context<Self>,
+    ) {
+        let what = match aside {
+            Aside::Stop => return self.stops_studio(&Wish::spoken("stop", None), cx),
+            Aside::Recording(what) => *what,
+            Aside::Wait if is_free => During::Pause,
+            _ => return,
+        };
+        if let Some(studio) = self.studio.clone() {
+            studio.update(cx, |studio, cx| studio.recording_hears(what, cx));
         }
     }
 

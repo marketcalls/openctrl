@@ -69,6 +69,18 @@ impl Saving {
         self.shared.is_stopped.store(true, Ordering::Relaxed);
     }
 
+    /// The same as [`result`](Saving::result), but only once there is one. Others can look and stop it meanwhile.
+    pub fn wait(&self) -> Result<Saved, Trouble> {
+        let goes_on = |result: &mut Option<_>| result.is_none();
+        let result = self
+            .shared
+            .has_result
+            .wait_while(self.shared.result(), goes_on);
+        let result = result.unwrap_or_else(PoisonError::into_inner);
+        let failed = || Err(Trouble::Failed(NOT_SAVED.into())); // nobody gets here
+        result.clone().unwrap_or_else(failed)
+    }
+
     /// Nothing as long as it goes on. Then where the file is, and how to tell the person.
     pub fn result(&self) -> Option<Result<Saved, Trouble>> {
         self.shared.result().clone()

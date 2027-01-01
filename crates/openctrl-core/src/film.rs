@@ -38,6 +38,7 @@ mod timeline;
 mod trail;
 mod unfinished;
 mod unknown;
+mod which;
 mod words;
 
 use crate::preset::{self, Way};
@@ -67,6 +68,7 @@ pub use timeline::{Pause, Piece, Timeline};
 pub use trail::{Button, Event, Pointed, Shape, Trail, TrailFile};
 pub use unfinished::{Making, Unfinished};
 pub use unknown::{List, Unclear};
+pub use which::{Choice, windows_called};
 
 /// What the person wants to record, and what happens with it.
 #[derive(Clone, Debug, PartialEq)]
@@ -100,6 +102,8 @@ pub enum What {
     Front,
     /// The window of an app, by the name of the app.
     App(String),
+    /// This very one, by the number that the system has for it. The person chose it among several with the same name.
+    Window(u64),
     /// The display with the window in front. Both systems give the pictures of each display by themselves, and two of them in one
     /// video would be too small to read.
     Screen,
@@ -216,7 +220,38 @@ impl Record {
                 preset::Then::Edit => Then::Edit,
                 preset::Then::Copy => Then::Copy,
                 preset::Then::Save => Then::Save,
+                preset::Then::Keep => Then::Keep,
             },
+        })
+    }
+
+    /// The other way round, to give this one a name. Nothing if it shows something that is there only this once, or that has no
+    /// picture at all.
+    pub fn way(&self) -> Option<Way> {
+        let what = match self.what {
+            What::Area(_) | What::AreaByHand => preset::What::VideoOfArea,
+            What::Front => preset::What::VideoOfWindow,
+            What::Screen => preset::What::VideoOfScreen,
+            What::App(_) | What::Window(_) | What::Display(_) | What::OnlySound => return None,
+        };
+        let seconds = match self.wait {
+            wait if wait <= COUNTDOWN => 0,
+            wait => wait.as_secs().try_into().unwrap_or(u32::MAX),
+        };
+        Some(Way {
+            what,
+            pointer: self.with.pointer,
+            wait_seconds: seconds,
+            then: match self.then {
+                Then::Keep => preset::Then::Keep,
+                Then::Edit => preset::Then::Edit,
+                Then::Copy => preset::Then::Copy,
+                Then::Save => preset::Then::Save,
+            },
+            saved_as: None,
+            my_voice: self.with.my_voice,
+            computer_sound: self.with.computer,
+            camera: self.with.camera,
         })
     }
 }
@@ -255,5 +290,13 @@ mod tests {
         );
         assert_eq!((record.wait.as_secs(), record.then), (10, Then::Save));
         assert_eq!(Record::in_this_way(&Way::default()), None);
+        // And back, so that what was recorded can get a name.
+        assert_eq!(record.way(), Some(way));
+        let simple = Record::of(What::Screen);
+        let way = simple.way().unwrap();
+        assert_eq!((way.wait_seconds, way.then), (0, preset::Then::Keep));
+        assert_eq!(Record::in_this_way(&way), Some(simple));
+        assert_eq!(Record::of(What::App("Notes".into())).way(), None);
+        assert_eq!(Record::of(What::OnlySound).way(), None);
     }
 }

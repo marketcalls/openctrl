@@ -30,7 +30,7 @@ mod gaps;
 mod hovering;
 #[cfg(target_os = "macos")]
 mod mac;
-#[cfg(test)]
+#[cfg(any(test, feature = "test-support"))]
 mod made_up;
 #[cfg(test)]
 mod many_cuts;
@@ -66,7 +66,11 @@ use mac as system;
 use windows as system;
 
 pub use finished::picture_at;
-pub use open::{open, to_trash};
+#[cfg(feature = "test-support")]
+pub use made_up::MadeUp;
+#[cfg(feature = "test-support")]
+pub use open::to_this_trash;
+pub use open::{open, set_aside, to_trash};
 pub use preview::Preview;
 pub use recorder::{Devices, Recorder};
 pub use save::{Job, Saving, about_how_large, end_all_savings, unfinished};
