@@ -119,7 +119,7 @@ pub(super) fn at<'a>(p: &mut Phrase<'a>, wanted: Wanted, ends: Ends) -> Option<A
 }
 
 /// The corner or the side of the picture, with everything that people say around it.
-pub(super) fn spot(p: &mut Phrase) -> Option<Spot> {
+pub(crate) fn spot(p: &mut Phrase) -> Option<Spot> {
     p.read(|p| {
         p.skip("the");
         // "The corner at the top left".

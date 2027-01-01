@@ -25,7 +25,7 @@ const MORE: &str = "more|further|farther";
 const UNITS: &str = "points|point|pixels|pixel|percent|per cent|degrees";
 
 /// How many steps "a little" and "much" are.
-pub(super) fn steps(p: &mut Phrase) -> Option<f32> {
+pub(crate) fn steps(p: &mut Phrase) -> Option<f32> {
     let known = p.one_of(&[
         (
             "a little bit|a little|a bit|a tiny bit|a tiny little bit|a tad|a touch|slightly|somewhat|bit|little bit|little",
@@ -46,7 +46,7 @@ pub(super) fn steps(p: &mut Phrase) -> Option<f32> {
 }
 
 /// As digits or spoken, also with a part of one: "1.5", "one point five", "two and a half".
-pub(super) fn number(p: &mut Phrase) -> Option<f32> {
+pub(crate) fn number(p: &mut Phrase) -> Option<f32> {
     p.read(|p| {
         let is_less = p.eat("minus|negative");
         if !is_less {
@@ -133,7 +133,7 @@ fn part(p: &mut Phrase) -> f32 {
 }
 
 /// A whole number from 1, such as that of a mark or how many pixels.
-pub(super) fn count(p: &mut Phrase) -> Option<u32> {
+pub(crate) fn count(p: &mut Phrase) -> Option<u32> {
     p.read(|p| {
         let found = number(p)?;
         (found >= 1.0 && found.fract() == 0.0).then_some(found as u32)
@@ -158,7 +158,7 @@ pub(super) fn times(p: &mut Phrase) -> Option<f32> {
 }
 
 /// With "percent" behind it.
-pub(super) fn percent(p: &mut Phrase) -> Option<f32> {
+pub(crate) fn percent(p: &mut Phrase) -> Option<f32> {
     p.read(|p| {
         let found = number(p)?;
         p.eat("percent|per cent").then_some(found)
@@ -239,7 +239,7 @@ fn compared(p: &mut Phrase, it: &Measure) -> Option<f32> {
 }
 
 /// First, second and so on.
-pub(super) fn nth(p: &mut Phrase) -> Option<usize> {
+pub(crate) fn nth(p: &mut Phrase) -> Option<usize> {
     const NAMES: [&str; 12] = [
         "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth",
         "tenth", "eleventh", "twelfth",

@@ -134,7 +134,7 @@ pub(super) fn is_written_elsewhere(mut p: Phrase) -> bool {
 }
 
 /// "Write Sam a message", "write a mail to Sam", "write Sam that I am late".
-pub(super) fn tells_somebody(p: Phrase) -> bool {
+pub(crate) fn tells_somebody(p: Phrase) -> bool {
     let rest = p.rest();
     let mut pairs = rest.windows(2);
     pairs.any(|two| {

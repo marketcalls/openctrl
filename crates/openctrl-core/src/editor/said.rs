@@ -3,21 +3,23 @@
 //!
 //! [`reading`] cuts a sentence into its orders. Each kind of order has a module that reads it from the first to the last word, out
 //! of the same few pieces: how much, which color, which marks, where, and how something looks.
+//!
+//! The pieces that are open to the crate also read what somebody says about a video, see [`crate::film`].
 
-mod about;
-mod amount;
+pub(crate) mod about;
+pub(crate) mod amount;
 mod ask;
 mod change;
 mod color;
 mod effect;
-mod heard;
+pub(crate) mod heard;
 mod indian;
 mod looks;
 mod open;
 mod part;
-mod phrase;
+pub(crate) mod phrase;
 mod picture;
-mod place;
+pub(crate) mod place;
 mod put;
 mod reading;
 mod take;
@@ -25,7 +27,7 @@ mod take;
 mod tests;
 mod which;
 mod wider;
-mod words;
+pub(crate) mod words;
 
 pub use ask::{answer, request};
 

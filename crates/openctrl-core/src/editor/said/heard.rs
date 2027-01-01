@@ -4,8 +4,10 @@
 use super::phrase::Sentence;
 use super::words::Word;
 
-/// What was heard, and what was said. The place in the text stays, so a name is never changed by this.
-const HEARD: &[(&[&str], &str)] = &[
+/// What was heard, and what was said.
+pub(crate) type Heard = &'static [(&'static [&'static str], &'static str)];
+
+const HEARD: Heard = &[
     (&["aero"], "arrow"),
     (&["aerow"], "arrow"),
     (&["arow"], "arrow"),
@@ -43,6 +45,11 @@ const OBJECTS: [&str; 8] = [
 
 /// The sentence as it was probably said. Nothing if no such word is in it.
 pub(super) fn otherwise<'a>(sentence: &Sentence<'a>) -> Option<Sentence<'a>> {
+    with_others(sentence, HEARD)
+}
+
+/// The same with other words. The place in the text stays, so a name is never changed by this.
+pub(crate) fn with_others<'a>(sentence: &Sentence<'a>, known: Heard) -> Option<Sentence<'a>> {
     let mut words: Vec<Word> = Vec::new();
     let mut at = 0;
     while let Some(word) = sentence.words.get(at) {
@@ -57,7 +64,7 @@ pub(super) fn otherwise<'a>(sentence: &Sentence<'a>) -> Option<Sentence<'a>> {
         let verb = VERBS
             .iter()
             .find(|(heard, _)| at == 0 && has_object && *heard == word.plain);
-        let (length, plain) = match HEARD.iter().find(is_it) {
+        let (length, plain) = match known.iter().find(is_it) {
             Some((heard, said)) => (heard.len(), *said),
             None => (1, verb.map_or(word.plain.as_str(), |(_, said)| said)),
         };

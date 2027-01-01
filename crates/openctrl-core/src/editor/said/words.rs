@@ -4,7 +4,7 @@ use crate::spoken::words_with_places;
 use std::ops::Range;
 
 #[derive(Clone, Debug, PartialEq)]
-pub(super) struct Word {
+pub(crate) struct Word {
     /// In small letters and without signs. What stands in quotes is one word, and this is [`QUOTED`].
     pub plain: String,
     pub place: Range<usize>,
@@ -30,7 +30,7 @@ impl Word {
 
 /// The signs of a sentence. Speech sets them where somebody takes a breath, so they are only a hint.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
-pub(super) enum Mark {
+pub(crate) enum Mark {
     Nothing,
     Comma,
     Stop,
@@ -41,7 +41,7 @@ const STOPS: &str = ".!?;\u{2026}\u{964}\u{6d4}\u{61f}";
 /// They say nothing at all.
 const FILLERS: [&str; 5] = ["um", "uh", "uhm", "erm", "hmm"];
 
-pub(super) fn words(text: &str) -> Vec<Word> {
+pub(crate) fn words(text: &str) -> Vec<Word> {
     let mut words: Vec<Word> = Vec::new();
     let mut at = 0;
     while let Some(next) = text[at..].chars().next() {

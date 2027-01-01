@@ -3,7 +3,7 @@
 
 mod effect;
 mod order;
-mod said;
+pub(crate) mod said;
 mod setting;
 mod tool;
 

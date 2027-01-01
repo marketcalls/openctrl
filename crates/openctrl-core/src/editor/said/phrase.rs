@@ -14,7 +14,7 @@ pub(super) type Reader = fn(Phrase) -> Option<Vec<Order>>;
 type Known = HashMap<(usize, Now), Option<Vec<Order>>>;
 
 /// All that was said, and what is known about it.
-pub(super) struct Sentence<'a> {
+pub(crate) struct Sentence<'a> {
     pub text: &'a str,
     pub words: Vec<Word>,
     pub seen: &'a Seen,
@@ -24,7 +24,7 @@ pub(super) struct Sentence<'a> {
 
 /// What an order finds. In "put an arrow on Save and make it blue" the arrow is there when the second one is carried out.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
-pub(super) struct Now {
+pub(crate) struct Now {
     /// There is a mark on the picture.
     pub has_marks: bool,
     /// "It" is a mark.
@@ -79,7 +79,7 @@ impl<'a> Sentence<'a> {
 
 /// Some of its words that follow each other. A copy goes its own way, so trying something costs nothing.
 #[derive(Clone, Copy)]
-pub(super) struct Phrase<'a> {
+pub(crate) struct Phrase<'a> {
     pub sentence: &'a Sentence<'a>,
     pub at: usize,
     pub end: usize,
