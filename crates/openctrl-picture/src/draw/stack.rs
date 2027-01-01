@@ -255,7 +255,9 @@ impl Under<'_> {
         let bigger = zoom / self.paper.zoom;
         for (at, drawn) in self.drawn.iter().enumerate() {
             let place = Region::around(drawn.region.area(bigger)).grown(fit::around(bigger));
-            if drawn.region.is_empty() || !place.touches(&region) {
+            // A magnifier also looks over the edge of the picture. What lies there covered has its cover only there, too.
+            let is_out_of_view = drawn.region.is_empty() || !place.touches(&region);
+            if is_out_of_view && !marks::covers(&drawn.mark) {
                 continue;
             }
             if matches!(drawn.mark.kind, Kind::Magnify { .. }) {

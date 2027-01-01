@@ -4,7 +4,7 @@ use super::samples::{
     Dice, area, at, colorful, every_kind, fill, mark, moved, paper, pixel, sheet, styled,
 };
 use super::{Letters, Painter, samples};
-use crate::mark::{Kind, Mark, MarkId, Shadow};
+use crate::mark::{Kind, Mark, MarkId, Shadow, Style};
 use crate::sheet::{Sheet, Spotlight};
 use openctrl_core::editor::{Color, Cover, Form, Point, Symbol};
 use std::sync::Arc;
@@ -320,6 +320,32 @@ fn a_magnifier_shows_blurred_words_only_blurred() {
             }
         }
     }
+}
+
+/// A part of another picture hangs over the edge, and the cover lies only on what hangs over. The magnifier looks there, too.
+#[test]
+fn a_magnifier_shows_nothing_hidden_beside_the_picture() {
+    let letters = samples::letters();
+    let secret = Arc::new(paper(40, 20, Color::GREEN));
+    let piece = Kind::Piece {
+        pixels: secret,
+        area: area(98.0, 40.0, 40.0, 20.0),
+    };
+    let hide = Kind::Hide(vec![area(100.0, 38.0, 40.0, 24.0)]);
+    let lens = Kind::Magnify {
+        from: area(90.0, 30.0, 40.0, 40.0),
+        at: area(5.0, 5.0, 80.0, 80.0),
+    };
+    let plain = |style: &mut Style| (style.form, style.shadow) = (Form::Box, None);
+    let marks = vec![mark(1, piece), mark(2, hide), styled(3, lens, plain)];
+    let picture = fresh(
+        &sheet(paper(100, 100, Color::WHITE), 1.0, marks),
+        1.0,
+        &letters,
+    );
+    // Two pixels of it are not covered, and here they are twice as wide.
+    let row = (5..85).filter(|x| pixel(&picture, *x, 45) == Color::GREEN);
+    assert!(row.count() <= 5);
 }
 
 /// Every pixel that shows a clear mark in one picture has to have one in the other picture, at most one pixel beside it.
