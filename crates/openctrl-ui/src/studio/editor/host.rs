@@ -11,7 +11,7 @@ use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use gpui::{AppContext, Context, Task};
 use openctrl_core::album::{Does, Find, Kind, Search};
-use openctrl_core::editor::Use;
+use openctrl_core::editor::{Order, Use};
 use openctrl_core::taking::{Take, What};
 use openctrl_core::{ForStudio, Wish};
 use openctrl_picture::{Done, Pixmap, Sheet, write_styles};
@@ -239,12 +239,28 @@ impl Studio {
                 self.saves(desk, sheet, finished, how, answer, cx);
             }
             Use::Insert => {
+                (self.editor.inserted, self.inserted) = (Rc::downgrade(desk), desk.id());
                 let show = self.show();
                 self.engine.insert(&finished, show);
             }
             // The printer has its own way, and the others need no picture, so the window does not send them here.
             Use::Print | Use::CopyWords | Use::Close => {}
         }
+    }
+
+    /// Whether the picture that went to another app last is still open, and goes there once more.
+    pub(in crate::studio) fn editor_inserts_again(&mut self, cx: &mut Context<Self>) -> bool {
+        let desk = self.editor.inserted.upgrade();
+        // One of the library may have gone there since.
+        let is_last = |desk: &OnDesk| self.inserted.is_none() || desk.id() == self.inserted;
+        let is_it = |desk: &Rc<OnDesk>| self.is_on_desk(desk) && is_last(desk);
+        if !desk.as_ref().is_some_and(is_it) {
+            return false;
+        }
+        let insert = vec![Order::Use(Use::Insert)];
+        let done = self.in_window(cx, |photo, window, cx| photo.hear(insert, window, cx));
+        self.came_of(&done.unwrap_or_default(), &[]);
+        true
     }
 
     fn saves(

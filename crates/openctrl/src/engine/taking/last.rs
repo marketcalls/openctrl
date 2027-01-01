@@ -5,6 +5,7 @@ use super::{Taking, presets};
 use openctrl_core::album::Id;
 use openctrl_core::preset::{Presets, SavedAs, Way};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::{Duration, SystemTime};
 
 /// One for all commands. Clones belong together.
 #[derive(Clone, Default)]
@@ -17,7 +18,12 @@ struct Known {
     /// For the area that the person draws right now.
     saved_as: Option<SavedAs>,
     did: Option<Did>,
+    /// When a picture found no place in another app.
+    not_inserted: Option<SystemTime>,
 }
+
+/// So long the person looks for a place where the picture can go.
+const LOOKS_FOR_A_PLACE: Duration = Duration::from_secs(10 * 60);
 
 /// It shows something that is there only this once, such as one button.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -79,6 +85,23 @@ impl Last {
         let known = self.known();
         let did = known.did.as_ref().filter(|did| did.words == words);
         did.map(|did| did.deed.clone())
+    }
+
+    /// Whether the picture can still go somewhere with the same words. Not if the key went out, because it may be there already.
+    pub(super) fn may_be_inserted_again(&self, may: bool) {
+        self.known().not_inserted = may.then(SystemTime::now);
+    }
+
+    pub(super) fn waits_for_a_place(&self) -> bool {
+        let since = self.known().not_inserted;
+        let ago = since.and_then(|since| since.elapsed().ok());
+        ago.is_some_and(|ago| ago < LOOKS_FOR_A_PLACE)
+    }
+
+    #[cfg(test)]
+    pub(super) fn was_long_ago(&self) {
+        let since = &mut self.known().not_inserted;
+        *since = since.map(|since| since - LOOKS_FOR_A_PLACE);
     }
 
     pub(super) fn is_taken_back(&self) {

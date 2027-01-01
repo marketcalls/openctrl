@@ -22,6 +22,29 @@ fn save_print_and_insert_each_end_with_one_line(cx: &mut TestAppContext) {
     assert!(story.engine().sent.borrow().is_empty());
 }
 
+/// The app in front had no place for it. By the time the person has found one, the picture may have changed, or the editor is closed.
+#[gpui::test]
+fn what_found_no_place_goes_there_as_it_is_now(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    let again = |cx: &mut TestAppContext| {
+        story
+            .desk
+            .engine_shows(Scene::Studio(ForStudio::InsertAgain), cx);
+        let inserted = story.engine().inserted.take();
+        assert_eq!(inserted.len(), 1);
+        inserted[0].picture.pixel(240, 30).unwrap()
+    };
+    story.hears("insert it", cx);
+    let before = story.engine().inserted.take()[0].picture.pixel(240, 30);
+    assert_eq!(Some(again(cx)), before);
+    story.hears_by_mouse("hide the price", cx);
+    let hidden = again(cx);
+    assert_ne!(Some(hidden), before, "the price is hidden by now");
+    story.closes_window(cx);
+    story.desk.says("do it", cx);
+    assert_eq!(again(cx), hidden);
+}
+
 #[gpui::test]
 fn what_goes_wrong_is_told_once_and_says_what_to_do(cx: &mut TestAppContext) {
     let story = Story::begins(cx);

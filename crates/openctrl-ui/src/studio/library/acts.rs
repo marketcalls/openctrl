@@ -251,8 +251,15 @@ impl Studio {
         true
     }
 
+    pub(in crate::studio) fn library_inserts(&mut self, id: Id, cx: &mut Context<Self>) {
+        self.hands_over(Act::Insert, id, cx);
+    }
+
     /// To the engine, which goes on with it in another app.
     fn hands_over(&mut self, act: Act, id: Id, cx: &mut Context<Self>) {
+        if act == Act::Insert {
+            self.inserted = Some(id.clone());
+        }
         let way = self.leaving.begins();
         let finished = self.ask_as_left(move |library| library.finished(&id), cx);
         cx.spawn(async move |this, cx| {

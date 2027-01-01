@@ -61,6 +61,8 @@ pub(super) enum Wanted {
     /// What the last command about pictures did. Nothing if that was taken back already.
     TakeBack(Option<Deed>),
     Insert(Finished),
+    /// The one that found no place a moment ago. The windows for pictures have it.
+    InsertAgain,
     /// What the editor does not understand, and how many dollars more than the limit that may cost.
     Orders(AskedOfEditor, f64),
 }
@@ -97,12 +99,22 @@ pub(super) fn comes_first(
         true => lock(task)
             .picture_to_take_back(&worker.last)
             .map(Wanted::TakeBack),
+        false if inserts_again(wish, &worker.last) => Some(Wanted::InsertAgain),
         false => preset_or_picture(wish, meaning, worker),
     };
     if wanted.is_none() && !matches!(meaning, Meaning::Take(_) | Meaning::Find(_)) {
         worker.last.is_about_something_else();
     }
     Some(worker.about_pictures(wish.clone(), wanted?))
+}
+
+/// "Insert it" and "try again", wherever the person is by now. Only after a picture that found no place.
+fn inserts_again(wish: &Wish, last: &Last) -> bool {
+    let inserts = |text: &str| match editor::understand(text, &Seen::default()) {
+        Said::Orders(orders) => matches!(orders[..], [Order::Use(Use::Insert)]).then_some(()),
+        Said::ForTheAi | Said::NotForTheEditor => None,
+    };
+    last.waits_for_a_place() && (wish.says_again() || says(wish, inserts).is_some())
 }
 
 fn preset_or_picture(wish: &Wish, meaning: &Meaning, worker: &Worker) -> Option<Wanted> {
@@ -225,8 +237,14 @@ impl Command {
             Wanted::Cannot(why) => Ok(ends(Outcome::Said(why.clone()))),
             Wanted::TakeBack(deed) => take_back(deed.as_ref(), tools, &self.last),
             Wanted::Insert(picture) => {
-                inserting::insert(picture, told, tools, face, signal, begins)
+                self.last.may_be_inserted_again(false);
+                let ended = inserting::insert(picture, told, tools, face, signal, begins);
+                let is_gone = |ended: &Ended| ended.in_part || ended.wrote;
+                let may = !ended.as_ref().is_ok_and(is_gone);
+                self.last.may_be_inserted_again(may);
+                ended
             }
+            Wanted::InsertAgain => Ok(goes_on(ForStudio::InsertAgain)),
             Wanted::Orders(asked, more) => {
                 let last = &self.last;
                 let more = *more;

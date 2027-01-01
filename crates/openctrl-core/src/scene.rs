@@ -68,6 +68,8 @@ pub enum ForStudio {
     },
     /// Something with the pictures that there are.
     Find(Find),
+    /// The picture that found no place in another app a moment ago goes there after all, as it looks now.
+    InsertAgain,
     /// What the AI answered to the last words for the editor, for `editor::answer`. It may be anything, and is only data.
     Orders(String),
 }

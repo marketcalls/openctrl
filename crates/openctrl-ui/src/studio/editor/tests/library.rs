@@ -121,6 +121,25 @@ fn a_picture_comes_into_another_one_as_it_was_left(cx: &mut TestAppContext) {
     );
 }
 
+/// "Try again" is about the one that went out last, and not about the one in the window.
+#[gpui::test]
+fn what_found_no_place_may_come_from_the_library(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    let first = story.first();
+    story.takes("", cx);
+    let newest = story.pictures().cards.lock().unwrap()[0].id.clone();
+    story.opens(&first, cx);
+    story.hears("insert it", cx);
+    story.uses(Use::Insert, cx);
+    assert_eq!(story.engine().inserted.take().len(), 2);
+    story.did();
+    let again = Scene::Studio(ForStudio::InsertAgain);
+    story.desk.engine_shows(again, cx);
+    assert_eq!(story.engine().inserted.take().len(), 1);
+    let did = story.did();
+    assert!(did.contains(&format!("finished {newest}")), "{did:?}");
+}
+
 /// As long as the library is open, the person reads the numbers there.
 #[gpui::test]
 fn a_number_means_the_card_that_has_it(cx: &mut TestAppContext) {

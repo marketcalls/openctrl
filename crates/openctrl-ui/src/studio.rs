@@ -48,6 +48,7 @@ use futures::FutureExt;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use futures::future::Shared;
 use gpui::{App, AppContext, Context, DisplayId, Entity, EventEmitter, PathPromptOptions, Task};
+use openctrl_core::album::Id;
 use openctrl_core::taking::Take;
 use openctrl_core::{Action, ForStudio, Progress, Scene, Wish};
 use openctrl_picture::Letters;
@@ -59,6 +60,7 @@ use std::time::Duration;
 
 /// How often to look whether the task is over that the bar belongs to.
 const LOOK_AGAIN: Duration = Duration::from_millis(500);
+const NOT_KNOWN: &str = "The picture is not open any more. Open it, and say “insert it” there.";
 const A_FAULT: &str = "This is a fault in openctrl. Say it once more.";
 
 /// Each entry holds the scenes of one thing that the bar shows.
@@ -78,6 +80,8 @@ pub struct Studio {
     shown: Option<Lines>,
     /// What goes to somebody, into another app, or to the printer.
     leaving: Leaving,
+    /// The picture that went to another app last, if the library has it.
+    inserted: Option<Id>,
     /// Which part has offered to take back what it did last.
     offered: Option<Part>,
     /// openctrl is on its way out.
@@ -116,6 +120,7 @@ impl Studio {
             lines,
             shown: Some(shown),
             leaving: Leaving::default(),
+            inserted: None,
             offered: None,
             has_ended: false,
         }
@@ -133,6 +138,7 @@ impl Studio {
             ForStudio::ChooseArea { take, more } => self.chooses_area(take, more, cx),
             ForStudio::Find(find) => self.finds(find, cx),
             ForStudio::Orders(answer) => self.editor_gets(&answer, cx),
+            ForStudio::InsertAgain => self.inserts_again(cx),
         }
     }
 
@@ -222,6 +228,18 @@ impl Studio {
     pub(crate) fn takes(&mut self, take: &Take, more: &str) {
         let show = self.show();
         self.engine.take(take, more, show);
+    }
+
+    /// The app in front had no place for it, and by now the person has found one. It goes there as it looks now, because something may
+    /// have been hidden in it meanwhile.
+    fn inserts_again(&mut self, cx: &mut Context<Self>) {
+        if self.editor_inserts_again(cx) {
+            return;
+        }
+        match self.inserted.clone() {
+            Some(id) => self.library_inserts(id, cx),
+            None => self.regrets("I could not insert it", NOT_KNOWN.into(), cx),
+        }
     }
 
     /// Runs this in the background. A fault in it becomes an error like any other.

@@ -160,6 +160,7 @@ fn everything_for_the_studio_ends_with_a_word_or_a_window(cx: &mut TestAppContex
             more: String::new(),
         },
         ForStudio::Orders("put an arrow on Save".into()), // nobody has asked for it
+        ForStudio::InsertAgain,
     ] {
         desk.says("do it", cx);
         desk.engine_shows(Scene::Studio(what.clone()), cx);
