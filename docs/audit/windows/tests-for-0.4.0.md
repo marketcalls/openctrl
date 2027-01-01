@@ -93,11 +93,36 @@ The window for this is being built. Begin once "record this window" opens it.
 - [ ] "Stop" stops the agent at once. Afterwards it goes on only when you allow it.
 - [ ] A password manager, a page of a bank and a terminal stay closed to it.
 
-## Part 5: what worked before
+## Part 5: long texts, and your hands beside openctrl
+
+Both stopped the owner's own work, so they matter as much as part 2.
+
+- [ ] A very long story goes into a document without a question: everything under "Try it" in
+      [number 20](faults.md#20-a-long-story-is-written-and-then-openctrl-asks-whether-to-paste-it).
+- [ ] The mouse pauses nothing, and a click into another window ends nothing: everything under "Try it" in
+      [number 21](faults.md#21-a-hand-at-the-mouse-stops-the-work).
+- [ ] Both together: while the long story goes in, click into a chat with yourself, several times and also in the moment in which a
+      part appears. Nothing of the story stands in the chat, and no part is missing or there twice. Then click into the middle of the
+      document. The AI is told to put the caret at the end before it writes on. Nobody knows yet whether it does: the next part must
+      not stand where you clicked.
+- [ ] "Take a picture of this window in 5 seconds". Move the mouse all the time and open a menu. The bar counts down to 1 and never
+      says 0, and the menu is in the picture.
+- [ ] "Take a picture of the whole page" in a browser, and click into another window while it scrolls. Your window does not scroll,
+      the page comes back, and the picture goes to its end.
+- [ ] "Insert it", and click into another window at once. The picture stands once in the app that was in front before, and nothing of
+      it in the other window.
+- [ ] Move the mouse over the dark screen after "take a picture of an area" and "window one": what you chose stays chosen.
+- [ ] Record a window and move, click and turn the wheel all the time. The recording neither pauses nor ends.
+
+The tests of number 3 in part 1 that belong to this have never run: `a_long_story_is_pasted_part_by_part` in
+`windows/on_screen.rs`, and all of `windows/on_screen/hands.rs`. They have to pass several times in a small job on the server before
+they reach `main`.
+
+## Part 6: what worked before
 
 - [ ] Start, speak a command, type a command, "stop".
 - [ ] Update from 0.3.0: settings and key are still there.
-- [ ] The [list of faults](faults.md): the rows that say "to try in the app".
+- [ ] The [list of faults](faults.md): the other rows that say "to try in the app".
 
 ## Good to know
 

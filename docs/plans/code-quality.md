@@ -22,7 +22,7 @@ Counted on 2027-01-01:
 |---|---|---|
 | 228 | `harm_of` | `crates/openctrl-core/src/safety/shell.rs` |
 | 225 | `attend` | `crates/openctrl/src/voice/hands_free.rs` |
-| 203 | `attempt` | `crates/openctrl-core/src/task/step.rs` |
+| 216 | `attempt` | `crates/openctrl-core/src/task/step.rs` |
 | 196 | `carry_out` | `crates/openctrl-core/src/touch.rs` |
 | 187 | `speech` | `crates/openctrl-ui/src/settings/speech.rs` |
 | 172 | `open` | `crates/openctrl-test-app/src/controls.rs` |
@@ -31,7 +31,7 @@ Counted on 2027-01-01:
 | 135 | `understand` | `crates/openctrl-desktop/src/mac/read.rs` |
 | 132 | `search` | `crates/openctrl-desktop/src/mac/find.rs` |
 | 125 | `hear` | `crates/openctrl-ui/src/bar.rs` |
-| 127 | `see_what_came_of_it` | `crates/openctrl-core/src/task/step.rs` |
+| 111 | `see_what_came_of_it` | `crates/openctrl-core/src/task/step.rs` |
 | 109 | `pressed` | `crates/openctrl-core/src/safety/press.rs` |
 | 109 | `press_named` | `crates/openctrl-core/src/safety/press.rs` |
 
@@ -39,7 +39,7 @@ Counted on 2027-01-01:
 
 | Lines | File |
 |---|---|
-| 1698 | `crates/openctrl-core/src/task/step.rs` |
+| 1687 | `crates/openctrl-core/src/task/step.rs` |
 | 1598 | `crates/openctrl-core/src/task/seeing.rs` |
 | 1521 | `crates/openctrl/src/engine.rs` |
 | 1454 | `crates/openctrl-core/src/safety/ordered.rs` |
@@ -49,7 +49,7 @@ Counted on 2027-01-01:
 | 1130 | `crates/openctrl-core/src/indian.rs` |
 | 1118 | `crates/openctrl/src/job.rs` |
 | 1081 | `crates/openctrl/src/ears.rs` |
-| 1004 | `crates/openctrl-core/src/task/run.rs` |
+| 1024 | `crates/openctrl-core/src/task/run.rs` |
 
 ## How
 
