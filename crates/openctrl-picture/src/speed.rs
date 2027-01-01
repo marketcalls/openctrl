@@ -21,6 +21,8 @@ use tiny_skia::{Mask, Paint, PathBuilder, Pixmap, Rect, Transform};
 /// The display of a large laptop, and one of the largest that people have.
 const LAPTOP: (u32, u32) = (2880, 1800);
 const LARGE: (u32, u32) = (5120, 2880);
+/// A page of sixteen displays below each other. A longer one is not taken.
+const PAGE: (u32, u32) = (2880, 30_000);
 
 /// Something like a page: white, with lines of small dark signs, a header, a photo that changes softly, and a button.
 fn page((width, height): (u32, u32)) -> Pixmap {
@@ -131,6 +133,31 @@ fn pixels() {
         .collect();
     time("erase along a line", || {
         erased(&page, &line, 60.0, 0.5, 0.0)
+    });
+}
+
+/// What changes the picture itself happens on the thread of the window, so this is how long the window stands still. Turned by
+/// seven degrees it would be larger than any picture may be.
+#[test]
+#[ignore = "measures, and only a release build says something"]
+fn a_very_long_page() {
+    let page = page(PAGE);
+    let (width, height) = (PAGE.0 as f32, PAGE.1 as f32);
+    println!("pixels, {} x {}", PAGE.0, PAGE.1);
+    time("a copy, to compare", || page.clone());
+    time("crop", || {
+        crop(&page, area(100.0, 100.0, width - 200.0, height - 200.0))
+    });
+    time("cut out a strip", || {
+        cut_out(&page, (600.0, 900.0), Across::LeftToRight, None, 16.0)
+    });
+    time("turn right", || turned(&page, Turn::Right));
+    time("half as big", || resized(&page, PAGE.0 / 2, PAGE.1 / 2));
+    time("empty edges", || without_empty_edges(&page));
+    let button = part(&page, width * 0.55, height * 0.6, 500.0, 120.0);
+    time("fill a button", || filled(&page, &button, Color::BLUE, 0.0));
+    time("take a button out, filled in", || {
+        taken_out(&page, &button, Behind::FilledIn)
     });
 }
 
