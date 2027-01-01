@@ -1,0 +1,90 @@
+//! Videos: writing one while it is recorded, and reading one. The system brings the parts that know MP4, so none is shipped.
+//!
+//! - [`Writer`] makes an MP4 from pictures and up to two tracks of sound.
+//! - [`Reader`] says what is in a video, and gives its pictures and its sound.
+//!
+//! All of it can take a moment, so none of it may run on the UI thread.
+
+mod line;
+#[cfg(target_os = "macos")]
+mod mac;
+mod reader;
+mod shape;
+#[cfg(test)]
+mod tests;
+mod track;
+mod trouble;
+mod writer;
+
+#[cfg(target_os = "macos")]
+use mac as system;
+
+use std::fmt;
+use std::time::Duration;
+
+pub use reader::{About, Pictures, Reader, Sounds};
+pub use shape::fitting;
+pub use trouble::Trouble;
+pub use writer::Writer;
+
+/// Samples a second of all sound here, in each channel.
+pub const RATE: u32 = 48_000;
+
+/// What is seen from a moment on.
+#[derive(Clone, PartialEq)]
+pub struct Picture {
+    /// From the beginning of the video.
+    pub time: Duration,
+    pub width: u32,
+    pub height: u32,
+    /// Blue, green, red and one byte that is not used, row by row from the top and without gaps.
+    pub pixels: Vec<u8>,
+}
+
+/// A piece of sound.
+#[derive(Clone, PartialEq)]
+pub struct Sound {
+    /// When its first sample is heard, from the beginning of the video.
+    pub time: Duration,
+    /// From -1 to 1. Of two channels, left and right follow each other.
+    pub samples: Vec<f32>,
+}
+
+/// What is on the screen of a person belongs in no log.
+impl fmt::Debug for Picture {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(
+            f,
+            "Picture({:?}, {}x{})",
+            self.time, self.width, self.height
+        )
+    }
+}
+
+impl fmt::Debug for Sound {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        write!(f, "Sound({:?}, {} samples)", self.time, self.samples.len())
+    }
+}
+
+/// What a video will be like.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Format {
+    /// Of the pictures that will come. [`fitting`] makes a size out of any other that a video can have.
+    pub width: u32,
+    pub height: u32,
+    /// How many pictures come in a second at most. They may come less often, such as only when something changes.
+    pub rate: u32,
+    /// How many channels each track of sound has, one or two. Two tracks at most, such as a voice and the computer.
+    pub sounds: Vec<u16>,
+    pub pace: Pace,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Pace {
+    /// Something is recorded while it happens. Nobody waits for the encoder, and pictures are left out if it is too slow. What was
+    /// written can also be read if openctrl ends in the middle.
+    Live,
+    /// Something finished is saved. Everything gets into the file, however long it takes.
+    Patient,
+}

@@ -29,17 +29,60 @@ objc2-app-kit = "0.3.2"
 objc2-application-services = "0.3.2"
 objc2-av-foundation = { version = "0.3.2", default-features = false, features = [
     "std",
+    "AVAsset",
+    "AVAssetImageGenerator",
+    "AVAssetReader",
+    "AVAssetReaderOutput",
+    "AVAssetTrack",
+    "AVAssetWriter",
+    "AVAssetWriterInput",
     "AVCaptureDevice",
+    "AVError",
     "AVMediaFormat",
+    "AVVideoSettings",
     "block2",
+    "objc2-core-foundation",
+    "objc2-core-graphics",
+    "objc2-core-media",
+    "objc2-core-video",
+] }
+# Only the names of its settings.
+objc2-avf-audio = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "AVAudioSettings",
 ] }
 objc2-core-audio = { version = "0.3.2", default-features = false, features = [
     "std",
     "AudioHardware",
     "objc2-core-audio-types",
 ] }
+objc2-core-audio-types = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "CoreAudioBaseTypes",
+] }
 objc2-core-foundation = "0.3.2"
 objc2-core-graphics = "0.3.2"
+# The pictures, the sound and the times of a video.
+objc2-core-media = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "CMBase",
+    "CMBlockBuffer",
+    "CMFormatDescription",
+    "CMSampleBuffer",
+    "CMTime",
+    "CMTimeRange",
+    "objc2-core-audio-types",
+    "objc2-core-video",
+] }
+objc2-core-video = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "CVBase",
+    "CVBuffer",
+    "CVImageBuffer",
+    "CVPixelBuffer",
+    "CVPixelBufferPool",
+    "CVReturn",
+] }
 objc2-foundation = "0.3.2"
 objc2-service-management = "0.3.2"
 objc2-vision = { version = "0.3.2", default-features = false, features = [
