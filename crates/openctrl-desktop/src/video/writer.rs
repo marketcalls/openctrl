@@ -10,7 +10,8 @@ use std::thread::{self, JoinHandle};
 use std::time::Duration;
 
 /// An MP4 that is being written. All of it can be used from any thread. Without [`finish`](Writer::finish) the file is completed
-/// when this is dropped, and that waits as well.
+/// when this is dropped, and that waits as well. Nobody has the file open any more after that, because Windows neither moves nor
+/// deletes one that is open.
 pub struct Writer {
     file: PathBuf,
     line: Arc<Line>,
@@ -120,7 +121,11 @@ impl Writer {
 
 impl Drop for Writer {
     fn drop(&mut self) {
-        let _ = self.finish(Duration::ZERO); // whoever wants to know has asked before
+        let result = self.finish(Duration::ZERO); // whoever wants to know has asked before
+        // The thread still has to close the file. If the system hangs, nobody waits for it again.
+        if result != Err(Trouble::TooSlow) {
+            self.wait();
+        }
     }
 }
 
@@ -129,6 +134,8 @@ const TOO_MANY: &str = "a video has two tracks of sound at most, and each has on
 #[cfg(test)]
 pub(crate) mod tests {
     use super::*;
+    use crate::video::Pace;
+    use crate::video::tests::{Folder, SIZE, format, numbered, writer};
     use std::sync::{Mutex, PoisonError};
 
     static FAILS: Mutex<Vec<(PathBuf, Trouble)>> = Mutex::new(Vec::new());
@@ -137,6 +144,29 @@ pub(crate) mod tests {
     pub fn fail_at_the_end(file: &Path, why: Trouble) {
         let mut all = FAILS.lock().unwrap_or_else(PoisonError::into_inner);
         all.push((file.into(), why));
+    }
+
+    /// Windows neither moves nor deletes a file that somebody has open, and the encoder lives on that thread.
+    #[test]
+    fn nobody_has_the_file_open_any_more_afterwards() {
+        let format = format(SIZE, &[], Pace::Live);
+        let folder = Folder::new();
+        for round in 0..10 {
+            let file = folder.file(&format!("{round}.mp4"));
+            let Some(writer) = writer(&file, &format) else {
+                return;
+            };
+            let fails = round % 2 == 1;
+            if fails {
+                fail_at_the_end(&file, Trouble::NoSpace);
+            }
+            writer.picture(numbered(0, SIZE)).unwrap();
+            let line = writer.line.clone();
+            let result = writer.finish(Duration::from_secs(1));
+            assert_eq!(result.is_err(), fails, "{result:?}");
+            drop(writer);
+            assert_eq!(Arc::strong_count(&line), 1, "round {round}");
+        }
     }
 
     pub(super) fn trouble_at_the_end(file: &Path) -> Option<Trouble> {
