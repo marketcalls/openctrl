@@ -1,8 +1,8 @@
 //! Texts as they can stand in the file. A single sign that the format does not allow makes the app say that the file is damaged.
 
-use openctrl_core::slides::{Presentation, Slide};
+use openctrl_core::slides::{Column, Number, Presentation, Slide};
 
-/// The same presentation with clean texts, and without points that say nothing.
+/// The same presentation with clean texts, and without points, columns and tables that say nothing.
 pub fn presentation(presentation: &Presentation) -> Presentation {
     Presentation {
         name: text(&presentation.name).replace('\n', " "),
@@ -19,21 +19,25 @@ fn slide(mut slide: Slide) -> Slide {
     for column in &mut slide.columns {
         column.points.retain(|point| !point.is_empty());
     }
-    let says_something =
-        |it: &openctrl_core::slides::Number| !(it.value.is_empty() && it.about.is_empty());
+    let says_something = |it: &Number| !(it.value.is_empty() && it.about.is_empty());
     slide.number = slide.number.filter(says_something);
+    let is_empty = |column: &Column| column.title.is_empty() && column.points.is_empty();
+    if slide.columns.iter().all(is_empty) {
+        slide.columns.clear();
+    }
     // Every row of a table in the file has the same number of cells.
     let cells = slide.table.iter().map(Vec::len).max().unwrap_or(0);
     for row in &mut slide.table {
         row.resize(cells, String::new());
     }
-    if cells == 0 {
+    if slide.table.iter().flatten().all(String::is_empty) {
         slide.table.clear();
     }
     slide
 }
 
-/// Every kind of new line becomes the same one, a tab becomes a blank, and what nobody can see goes.
+/// Every kind of new line becomes the same one, a tab becomes a blank, and what nobody can see goes. Signs that only say how the
+/// letters beside them are written stay, but not alone.
 pub fn text(text: &str) -> String {
     let text = text.replace("\r\n", "\n");
     let letters = text.chars().filter_map(|letter| match letter {
@@ -42,7 +46,19 @@ pub fn text(text: &str) -> String {
         letter if letter.is_control() || is_no_letter(letter) => None,
         letter => Some(letter),
     });
-    letters.collect::<String>().trim().to_owned()
+    let text: String = letters.collect();
+    if text.chars().all(shows_nothing) {
+        return String::new();
+    }
+    text.trim().to_owned()
+}
+
+/// Blanks of every width, and signs that join letters, part them or say from which side they are read.
+fn shows_nothing(letter: char) -> bool {
+    letter.is_whitespace()
+        || matches!(letter, '\u{ad}' | '\u{34f}' | '\u{61c}' | '\u{115f}' | '\u{1160}' | '\u{180b}'..='\u{180e}'
+            | '\u{200b}'..='\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2060}'..='\u{206f}' | '\u{3164}'
+            | '\u{fe00}'..='\u{fe0f}' | '\u{ffa0}')
 }
 
 /// Codes that will never stand for anything, and the mark at the beginning of some files.
@@ -54,7 +70,6 @@ fn is_no_letter(letter: char) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use openctrl_core::slides::{Column, Number};
 
     #[test]
     fn what_the_format_forbids_goes_and_everything_else_stays() {
@@ -69,6 +84,7 @@ mod tests {
         // Joins letters in Hindi, in Persian and in an emoji, and says from where a text is read.
         let needed = "क्\u{200d}ष می\u{200c}خواهم \u{1f469}\u{200d}\u{1f4bb} \u{200f}abc\u{200e}";
         assert_eq!(text(needed), needed);
+        assert_eq!(text("\u{200b}\u{200d}\u{2060} \u{3164}\u{fe0f}"), "");
         let marks = "<a> & \"b\" 'c' ]]> %";
         assert_eq!(text(marks), marks);
     }

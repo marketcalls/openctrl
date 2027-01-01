@@ -459,7 +459,10 @@ fn what_cannot_be_made_says_which_slide_it_is() {
         ..with_points(&["one".into()])
     };
     let one_column = Slide {
-        columns: vec![Column::default()],
+        columns: vec![Column {
+            title: "Alone".into(),
+            points: Vec::new(),
+        }],
         ..titled("Columns")
     };
     let newest = Slide {
@@ -493,6 +496,40 @@ fn what_cannot_be_made_says_which_slide_it_is() {
             "{error}"
         );
     }
+}
+
+/// A title that is nothing but a control character is no title, and nobody wants a slide without anything on it.
+#[test]
+fn a_slide_on_which_nobody_would_see_anything_is_refused() {
+    for nothing in [
+        "\u{7}",
+        "\u{200b}\u{200b}",
+        "\u{2060}\u{fe0f}\u{ad}",
+        " \u{1}\n\u{feff} ",
+    ] {
+        let presentation = of_slides(vec![titled("One"), titled(nothing)]);
+        let error = make(&presentation, &Letters::none(), &river).err();
+        let error = error.map(|it| it.to_string()).unwrap_or_default();
+        assert!(
+            error.starts_with("Slide 2: there would be nothing"),
+            "{nothing:?}: {error}"
+        );
+    }
+    // Beside something else it only disappears.
+    let slide = Slide {
+        under: "\u{200b}".into(),
+        columns: vec![
+            Column::default(),
+            Column {
+                points: vec!["\u{7}".into()],
+                ..Column::default()
+            },
+        ],
+        ..titled("Two")
+    };
+    let made = made(&of_slides(vec![titled("One"), slide, titled("Three")]));
+    assert_eq!(made.presentation.slides[1], titled("Two"));
+    assert_eq!(seen(read(&made).slides()[1].1), ["Two"]);
 }
 
 #[test]

@@ -84,11 +84,12 @@ pub fn make(
     letters: &Letters,
     picture: &dyn Fn(&str) -> Option<PictureFile>,
 ) -> Result<Made, NotMade> {
+    // First clean, because a title of signs that nobody can see is none.
+    let mut presentation = clean::presentation(presentation);
     for (number, slide) in (1..).zip(&presentation.slides) {
         is_allowed(slide).map_err(|why| NotMade::Slide { number, why })?;
     }
     let pictures = pictures(&presentation.slides, picture)?;
-    let mut presentation = clean::presentation(presentation);
     let writing = writing(&mut presentation);
     let measure = Measure::new(letters);
     let (pages, divided) = place::pages(&presentation, &measure);
