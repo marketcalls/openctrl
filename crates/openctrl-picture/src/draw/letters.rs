@@ -39,6 +39,14 @@ pub struct Words {
     pub colored: Vec<ColoredSign>,
 }
 
+/// How words break into lines.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Lines {
+    pub count: usize,
+    /// How wide the longest one is, without the blanks around it.
+    pub longest: f32,
+}
+
 /// An emoji. It brings its own colors.
 #[derive(Clone, Debug)]
 pub struct ColoredSign {
@@ -70,6 +78,13 @@ impl Letters {
         let scale = part::sound_scale(scale);
         let words = self.set(&style.words, style, width.map(|width| width / scale));
         (words.width * scale, words.height * scale)
+    }
+
+    /// Into how many lines the words of this style break at this width. For whoever writes them into a file that another app shows, and
+    /// so has to know before whether they fit. All of it is in the unit of the size of the letters.
+    pub fn lines(&self, style: &Style, width: Option<f32>) -> Lines {
+        let wish = Wish::new(&style.words, style, width);
+        self.fonts().count(&wish)
     }
 
     /// Where a mark is, in pixels of the picture: without its edge and its shadow, and before it is turned. It is turned around the

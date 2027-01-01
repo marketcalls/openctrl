@@ -1,8 +1,8 @@
 //! Sets words in lines.
 
-use super::Words;
 use super::fonts::{Fonts, Strength};
 use super::signs::Sign;
+use super::{Lines, Words};
 use crate::draw::part;
 use crate::mark::Style;
 use cosmic_text::fontdb::ID;
@@ -17,6 +17,8 @@ use tiny_skia::{Path, PathBuilder, Rect, Transform};
 /// Bold letters that the font does not have get a line around them, of this part of their size.
 const BOLDER: f32 = 0.035;
 const TAB: u16 = 4;
+/// How wide a letter probably is, as a part of its size, where there is no font to ask.
+const GUESSED: f32 = 0.55;
 /// Stands behind a sign that is meant as an emoji.
 const COLORED: char = '\u{fe0f}';
 
@@ -96,14 +98,9 @@ impl Fonts {
         let strength = self.strength(&family, wish.bold);
         let (up, down) = self.height(&family, strength);
         let (up, down) = (up * wish.size, down * wish.size);
-        let lines: Vec<Line> = wish
-            .words
-            .split('\n')
-            .flat_map(|words| self.lines(words, wish, &family, strength, (up, down)))
-            .collect();
+        let lines = self.all_lines(wish, &family, strength, (up, down));
 
-        let longest = lines.iter().map(|line| line.right - line.left);
-        let longest = longest.fold(0.0, f32::max);
+        let longest = longest(lines.iter().map(|line| line.right - line.left));
         // A letter that is wider than the width still counts as a whole.
         let width = wish.width.map_or(longest, |width| width.max(longest));
         let space = wish.size * wish.line_space;
@@ -135,6 +132,32 @@ impl Fonts {
         words.bolder = outlines.bolder.finish();
         words.underline = outlines.underline.finish();
         words
+    }
+
+    /// The same lines, without drawing them.
+    pub(super) fn count(&mut self, wish: &Wish) -> Lines {
+        let Some(family) = self.family(wish.font.as_deref()) else {
+            return guessed_lines(wish);
+        };
+        let strength = self.strength(&family, wish.bold);
+        let lines = self.all_lines(wish, &family, strength, (0.0, 0.0));
+        Lines {
+            count: lines.len(),
+            longest: longest(lines.iter().map(|line| line.right - line.left)),
+        }
+    }
+
+    fn all_lines(
+        &mut self,
+        wish: &Wish,
+        family: &str,
+        strength: Strength,
+        height: (f32, f32),
+    ) -> Vec<Line> {
+        let words = wish.words.split('\n');
+        words
+            .flat_map(|words| self.lines(words, wish, family, strength, height))
+            .collect()
     }
 
     fn lines(
@@ -271,6 +294,10 @@ impl Outlines {
     }
 }
 
+fn longest(lines: impl Iterator<Item = f32>) -> f32 {
+    lines.fold(0.0, f32::max)
+}
+
 fn attributes<'a>(family: &'a str, strength: Strength, wish: &Wish) -> Attrs<'a> {
     let style = if wish.italic {
         cosmic_text::Style::Italic
@@ -315,10 +342,39 @@ fn colored(words: &str) -> Vec<Range<usize>> {
 /// On a computer without any font nothing can be drawn, but a place for the words is still kept.
 fn guessed(wish: &Wish) -> Words {
     let lines = || wish.words.split('\n').map(|line| line.chars().count());
-    let longest = lines().max().unwrap_or(0) as f32 * wish.size * 0.55;
+    let longest = lines().max().unwrap_or(0) as f32 * wish.size * GUESSED;
     Words {
         width: wish.width.map_or(longest, |width| width.max(longest)),
         height: lines().count() as f32 * wish.size * wish.line_space,
         ..Words::default()
+    }
+}
+
+/// The same for lines that are only counted. They break between words, and a word that is too long goes on in the next line.
+fn guessed_lines(wish: &Wish) -> Lines {
+    let letter = wish.size * GUESSED;
+    let fit = wish.width.map(|width| (width / letter).max(1.0) as usize);
+    let fit = fit.unwrap_or(usize::MAX);
+    let (mut count, mut most) = (0, 0);
+    for line in wish.words.split('\n') {
+        let mut here = 0;
+        for word in line.split_whitespace().map(|word| word.chars().count()) {
+            let with_it = if here == 0 { word } else { here + 1 + word };
+            if with_it <= fit {
+                here = with_it;
+            } else {
+                // What was there is a line of its own, and so is every full one of a long word.
+                let full = word.div_ceil(fit) - 1;
+                count += usize::from(here > 0) + full;
+                here = word - full * fit;
+                most = most.max(if full > 0 { fit } else { here });
+            }
+            most = most.max(here);
+        }
+        count += 1;
+    }
+    Lines {
+        count,
+        longest: most as f32 * letter,
     }
 }

@@ -167,6 +167,28 @@ fn without_any_font_words_keep_a_place() {
 }
 
 #[test]
+fn lines_can_be_counted_without_drawing_them() {
+    let style = plain("one two three four");
+    for letters in [letters(), Letters::none()] {
+        // Without a font a letter is taken to be a little narrower, and the lines still break at the same words.
+        let all = letters.lines(&style, None);
+        assert_eq!(all.count, 1);
+        let wide = all.longest / 18.0;
+        assert!((10.0..=12.1).contains(&wide), "{wide}");
+        let found = letters.lines(&style, Some(9.5 * wide));
+        assert_eq!(found.count, 3);
+        assert!(close(found.longest, 7.0 * wide), "{found:?}");
+        // A word that is longer than the line goes on in the next one.
+        let one = Style {
+            words: "abcdefgh\n\nx".to_owned(),
+            ..plain("")
+        };
+        assert_eq!(letters.lines(&one, Some(3.5 * wide)).count, 5);
+        assert_eq!(letters.lines(&plain(""), Some(100.0)).count, 1);
+    }
+}
+
+#[test]
 fn an_underline_goes_as_far_as_the_words() {
     let style = Style {
         underlined: true,
