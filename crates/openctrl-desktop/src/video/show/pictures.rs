@@ -35,8 +35,7 @@ struct Run {
 impl Begin {
     fn of(state: &State, view: &View, now: Duration) -> Begin {
         let cuts = state.player.cuts().clone();
-        // At the end one sees the last picture.
-        let place = frames(soon(state.player.time(now))).min(cuts.frames().saturating_sub(1));
+        let place = place_of(&cuts, soon(state.player.time(now)));
         Begin {
             turn: view.turn,
             at_most: view.at_most,
@@ -45,6 +44,17 @@ impl Begin {
             slow: view.jumped.filter(|_| view.took > SLOW),
         }
     }
+}
+
+/// In samples of what one sees. At the end one sees the last picture.
+fn place_of(cuts: &Cuts, seen: Duration) -> u64 {
+    frames(seen).min(cuts.frames().saturating_sub(1))
+}
+
+/// Where it goes on after a picture that came too late. Nothing if it was in time.
+fn goes_on_at(cuts: &Cuts, seen: Duration, now: Duration) -> Option<u64> {
+    let is_late = now.saturating_sub(seen) > TOO_LATE;
+    is_late.then(|| place_of(cuts, now + TOO_LATE / 2))
 }
 
 pub(super) fn show_pictures(shared: &Arc<Shared>, view: usize) -> Result<(), Trouble> {
@@ -103,11 +113,11 @@ pub(super) fn show_pictures(shared: &Arc<Shared>, view: usize) -> Result<(), Tro
             continue;
         };
         view.screen.add(seen, picture);
-        let late = time.saturating_sub(seen);
-        if late > TOO_LATE && plays {
-            let skipped = (late + TOO_LATE / 2).as_secs_f32() * rate;
+        if plays && let Some(place) = goes_on_at(&now.cuts, seen, time) {
+            let skipped = place.saturating_sub(frames(seen));
+            let skipped = openctrl_core::film::time(skipped).as_secs_f32() * rate;
             view.screen.skip(skipped as u64);
-            now.reel = Reel::new(now.cuts.clone(), frames(time + TOO_LATE / 2));
+            now.reel = Reel::new(now.cuts.clone(), place);
         }
     }
 }
@@ -130,4 +140,24 @@ fn show_rough(shared: &Arc<Shared>, view: usize, file: &File, begin: &Begin) -> 
     }
     let until = begin.slow.unwrap_or_default() + STILL;
     shared.is_still(until, |state| state.views[view].turn == begin.turn)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// That one stays on the screen, so whoever is late may leave out everything but it.
+    #[test]
+    fn who_is_late_still_shows_the_last_picture() {
+        let second = Duration::from_secs(1);
+        let cuts = Cuts::new(second * 3, &[second..second * 2]);
+        let at = |now: f32| goes_on_at(&cuts, second / 4, second.mul_f32(now));
+        assert_eq!(at(0.7), None, "that is not late");
+        assert_eq!(at(1.0), Some(frames(second * 5 / 4)));
+        for now in [1.8, 1.95, 2.0] {
+            let place = at(now).unwrap();
+            assert!(cuts.in_file(time(place)) < second * 3, "{now}");
+            assert_eq!(place, cuts.frames() - 1, "{now}");
+        }
+    }
 }
