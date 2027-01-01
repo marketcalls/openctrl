@@ -27,6 +27,7 @@ pub struct Sign {
     film: Arc<dyn RunningFilm>,
     preferences: Entity<Preferences>,
     seen: Seen,
+    stops_with_escape: bool,
     /// What is really drawn, so that the window becomes as large as that.
     size: Size<Pixels>,
     /// Near the lower edge of the screen it grows to the top, so that the buttons stay where they are.
@@ -38,6 +39,7 @@ pub struct Sign {
 impl Sign {
     pub fn new(film: Arc<dyn RunningFilm>, preferences: Entity<Preferences>, seen: Seen) -> Sign {
         Sign {
+            stops_with_escape: film.stops_with_escape(),
             film,
             preferences,
             seen,
@@ -50,8 +52,9 @@ impl Sign {
 
     /// Draws only if it is something new.
     pub fn sees(&mut self, seen: Seen, cx: &mut Context<Self>) {
-        if seen != self.seen {
-            self.seen = seen;
+        let stops_with_escape = self.film.stops_with_escape();
+        if seen != self.seen || stops_with_escape != self.stops_with_escape {
+            (self.seen, self.stops_with_escape) = (seen, stops_with_escape);
             cx.notify();
         }
     }
@@ -85,7 +88,7 @@ impl Sign {
         };
         let stop = |label| {
             let stop = button(label, |film| film.stop());
-            match self.film.stops_with_escape() {
+            match self.stops_with_escape {
                 true => stop.shortcut(KEYS),
                 false => stop,
             }

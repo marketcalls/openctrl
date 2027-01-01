@@ -109,6 +109,23 @@ fn without_the_keys_it_does_not_speak_of_them(cx: &mut TestAppContext) {
     assert!(without < with_keys);
 }
 
+/// Somebody types a password, and the system hides the keys until they are done. Nothing else on the sign changes with that.
+#[gpui::test]
+fn it_speaks_of_the_keys_only_as_long_as_they_do_something(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    let film = records(&desk, usual(), cx);
+    becomes(&film, Phase::Paused, cx);
+    let window = &mut window(cx);
+    let width = |cx: &mut VisualTestContext| cx.debug_bounds("Stop").unwrap().size.width;
+    let with_keys = width(window);
+    film.has_no_keys.store(true, Ordering::SeqCst);
+    looks_again(window);
+    assert!(width(window) < with_keys);
+    film.has_no_keys.store(false, Ordering::SeqCst);
+    looks_again(window);
+    assert_eq!(width(window), with_keys);
+}
+
 /// Each of them ends the recording, and the person hears why it is over.
 #[gpui::test]
 fn without_a_sign_nothing_is_recorded(cx: &mut TestAppContext) {

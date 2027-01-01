@@ -199,17 +199,27 @@ impl Stage {
 
     /// What stands in the bar. Nothing if it shows something else than a line.
     pub fn line(&mut self) -> String {
-        let scene = self.bar().and_then(|bar| {
-            let scene = bar.update(&mut self.cx, |bar, _, _| bar.scene().cloned());
-            scene.ok().flatten()
-        });
-        match scene {
+        match self.scene() {
             Some(Scene::Done { text, .. } | Scene::Offer { text, .. }) => text,
             Some(Scene::Answer { title, text, .. } | Scene::Problem { title, text, .. }) => {
                 format!("{title}: {text}")
             }
             _ => String::new(),
         }
+    }
+
+    /// What a task waits for until it goes on by itself.
+    pub fn waits_for(&mut self) -> Option<String> {
+        match self.scene() {
+            Some(Scene::Paused(progress)) => progress.waits_for,
+            _ => None,
+        }
+    }
+
+    fn scene(&mut self) -> Option<Scene> {
+        let bar = self.bar()?;
+        let scene = bar.update(&mut self.cx, |bar, _, _| bar.scene().cloned());
+        scene.ok().flatten()
     }
 
     pub fn has_editor(&mut self) -> bool {

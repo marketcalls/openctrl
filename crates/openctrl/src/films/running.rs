@@ -25,7 +25,9 @@ pub struct Film {
     kit: Arc<Kit>,
     record: Record,
     recorder: Recorder,
-    /// The system lets openctrl see the keys.
+    /// Esc twice ends it with this.
+    signal: Signal,
+    /// The system lets openctrl see the keys, if it does not hide them at this moment.
     sees_keys: AtomicBool,
     became: Mutex<Option<Became>>,
     is_known: Condvar,
@@ -42,11 +44,11 @@ impl Film {
         rules: &Rules,
     ) -> Result<Arc<Film>, String> {
         // First the thread. A recording without one would never get into the library.
-        let (begun, follows) = channel::<(Arc<Film>, Signal)>();
+        let (begun, follows) = channel::<Arc<Film>>();
         let own = kit.clone();
         let follow = move || {
-            if let Ok((film, signal)) = follows.recv() {
-                film.follow(&own, &signal);
+            if let Ok(film) = follows.recv() {
+                film.follow(&own);
             }
         };
         let thread = thread::Builder::new().name("recording".into());
@@ -59,18 +61,19 @@ impl Film {
             kit: kit.clone(),
             record: record.clone(),
             recorder: recorder.map_err(|why| in_words(&why))?,
+            signal,
             sees_keys: AtomicBool::default(),
             became: Mutex::default(),
             is_known: Condvar::new(),
             unnoticed: Mutex::default(),
         });
-        let _ = begun.send((film.clone(), signal)); // it waits for this
+        let _ = begun.send(film.clone()); // it waits for this
         Ok(film)
     }
 
-    fn follow(&self, kit: &Kit, signal: &Signal) {
+    fn follow(&self, kit: &Kit) {
         let ends = Ends(self);
-        let keys = kit.desk.stop_keys(signal);
+        let keys = kit.desk.stop_keys(&self.signal);
         self.sees_keys.store(keys.is_some(), Ordering::Relaxed);
         let over = self.recorder.wait();
         drop(keys);
@@ -195,7 +198,7 @@ impl RunningFilm for Film {
     }
 
     fn stops_with_escape(&self) -> bool {
-        self.sees_keys.load(Ordering::Relaxed)
+        self.sees_keys.load(Ordering::Relaxed) && !self.signal.waits_for_keys()
     }
 
     fn throw_away(&self) {

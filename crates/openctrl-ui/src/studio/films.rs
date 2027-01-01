@@ -114,8 +114,8 @@ pub trait RunningFilm: Send + Sync {
     /// What was recorded is kept. During the countdown nothing is left of it.
     fn stop(&self);
 
-    /// Whether pressing Esc twice does the same. Not if the system does not let openctrl see the keys, and then the sign does not say
-    /// so.
+    /// Whether pressing Esc twice does the same. Not if the system does not let openctrl see the keys, or hides them while somebody types
+    /// a password, and then the sign does not say so.
     fn stops_with_escape(&self) -> bool;
 
     /// It ends and goes into the trash. [`Became::ThrownAway`] says how to bring it back.

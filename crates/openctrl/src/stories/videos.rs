@@ -9,6 +9,7 @@ use crate::voice::wake::tests::wait_in;
 use openctrl_core::editor::Area;
 use openctrl_core::film::{Millis, Phase, Source, What};
 use openctrl_core::hold::{Cancel, Change};
+use openctrl_core::screen::Signal;
 use openctrl_desktop::video::Reader;
 use openctrl_ui::{Films, RunningFilm};
 use std::time::Instant;
@@ -472,6 +473,75 @@ fn esc_twice_ends_it() {
     let mut story = Recording::new("esc");
     story.records("record this window", Millis(300));
     story.desk.keys.lock().unwrap().as_ref().unwrap().stop();
+    story.is_kept();
+}
+
+impl Recording {
+    /// The task and the recording each have a watcher, and the system tells both of them what happens to the keys.
+    fn for_both_watchers(&self, tells: impl Fn(&Signal)) {
+        tells(self.desk.keys.lock().unwrap().as_ref().unwrap());
+        tells(self.tools.0.watched.lock().unwrap().as_ref().unwrap());
+    }
+}
+
+/// Nobody finds out first what it is for. The same as "stop".
+#[test]
+fn esc_twice_ends_a_task_and_the_recording_beside_it() {
+    if !has_videos() {
+        return;
+    }
+    let mut story = Recording::new("esc-beside-a-task");
+    story.says_soon([vec![press(), Step::Done("A new note is open.".into())]]);
+    story.records("record the screen", Millis(300));
+    let tools = story.tools.clone();
+    let thinks = tools.0.thinking.lock().unwrap();
+    story.stage.hears("make a new note");
+    story
+        .stage
+        .until("the AI is asked", |_| *tools.0.asked.lock().unwrap() > 0);
+    story.for_both_watchers(Signal::stop);
+    drop(thinks);
+    story.is_kept();
+    assert_eq!(*tools.0.pressed.lock().unwrap(), 0);
+}
+
+/// The task waits, because nobody could stop it with Esc then, and the bar says so. The recording does nothing that somebody had to stop
+/// at once, so it goes on, and its sign does not speak of Esc meanwhile.
+#[test]
+fn a_password_field_holds_the_task_and_not_the_recording() {
+    if !has_videos() {
+        return;
+    }
+    let mut story = Recording::new("password-beside-a-task");
+    story.says_soon([vec![press(), Step::Done("A new note is open.".into())]]);
+    story.records("record the screen", Millis(300));
+    let film = story.film();
+    story
+        .stage
+        .until("it sees the keys", |_| film.stops_with_escape());
+    let tools = story.tools.clone();
+    let thinks = tools.0.thinking.lock().unwrap();
+    story.stage.hears("make a new note");
+    story
+        .stage
+        .until("the AI is asked", |_| *tools.0.asked.lock().unwrap() > 0);
+    story.for_both_watchers(Signal::keys_are_hidden);
+    drop(thinks);
+    story.stage.until("the bar says why it waits", |stage| {
+        stage.waits_for().is_some()
+    });
+    assert!(!film.stops_with_escape());
+    let length = film.state().length;
+    story.records_until(Millis(length.0 + 300));
+    assert_eq!(film.state().phase, Phase::Records);
+    assert_eq!(*tools.0.pressed.lock().unwrap(), 0);
+    // Nobody has to say "go on".
+    story.for_both_watchers(Signal::keys_are_back);
+    story.stage.until("the task is over", |stage| {
+        stage.line() == "A new note is open"
+    });
+    assert!(film.stops_with_escape());
+    story.stage.hears("stop recording");
     story.is_kept();
 }
 

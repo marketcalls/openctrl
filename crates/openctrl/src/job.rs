@@ -1207,6 +1207,8 @@ pub mod tests {
         pub cannot_stop: Mutex<bool>,
         /// Somebody types a password right after the task has begun.
         pub hides_keys: Mutex<bool>,
+        /// Of the newest task that watches the keys.
+        pub watched: Mutex<Option<Signal>>,
         pub no_agents: Mutex<bool>,
         pub no_questions: Mutex<bool>,
         /// There is something to pay in the window, and nothing to delete.
@@ -1379,6 +1381,7 @@ pub mod tests {
             if *self.0.hides_keys.lock().unwrap() {
                 signal.keys_are_hidden();
             }
+            *self.0.watched.lock().unwrap() = Some(signal.clone());
             Ok(Box::new(self.0.watching.clone()))
         }
 
