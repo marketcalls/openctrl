@@ -123,8 +123,15 @@ impl Desk for TestDesk {
 
     fn recording_to_trash(&self, folder: &Path) -> Result<(), film::Trouble> {
         let name = folder.file_name().unwrap().to_string_lossy().into_owned();
+        // As the system does: two recordings of the same second have the same name once the first one has gone.
+        let trash = self.place("Trash");
+        let names = (1..).map(|number| match number {
+            1 => name.clone(),
+            _ => format!("{name} {number}"),
+        });
+        let free = names.map(|name| trash.join(name)).find(|it| !it.exists());
         let put = |folder: &Path| {
-            rename(folder, &self.place("Trash").join(name)).unwrap();
+            rename(folder, &free.unwrap()).unwrap();
             Ok(None)
         };
         film::to_this_trash(folder, put).map(drop)
