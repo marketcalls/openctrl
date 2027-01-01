@@ -24,6 +24,10 @@ const AGAIN: &str = "openctrl has done this step before in this task.";
 const NO_PERSON: &str = "A program pressed this, or nobody could tell. Only the mouse, the touchpad or the keyboard of this computer can \
                          say yes to what a coding agent wants.";
 
+/// The same where a spoken yes counts.
+const SAY_YES: &str = "A program pressed this, or nobody could tell. Please say “yes”, or use the mouse, the touchpad or the keyboard of \
+                       this computer.";
+
 /// The side of the task.
 pub struct Face {
     show: Show,
@@ -325,7 +329,11 @@ impl Face {
             if is_no || !question.is_a_yes || by_voice || self.is_from_a_person() {
                 return Some(answer);
             }
-            question.about = format!("{NO_PERSON}\n\n{about}");
+            let why = match question.by_voice {
+                ByVoice::Never => NO_PERSON,
+                _ => SAY_YES,
+            };
+            question.about = format!("{why}\n\n{about}");
         }
     }
 
@@ -808,6 +816,38 @@ mod tests {
         assert_eq!(says(true, |it| it.choose_aloud(0)), (ByVoice::Never, None));
         let no = says(true, |it| it.choose_aloud(1));
         assert_eq!(no, (ByVoice::Never, Some(false)));
+    }
+
+    /// Voice control presses as a program does. Whoever uses it has no hand for what the card would ask of them.
+    #[test]
+    fn after_a_press_of_a_program_the_card_says_what_counts_instead() {
+        let about = |asks| {
+            let mut desk = Desk::new(Duration::from_millis(600));
+            desk.face = desk.face.only_from_a_person(|| Press::Program);
+            desk.face.asks(asks);
+            let mut scenes = std::mem::replace(&mut desk.scenes, Show::new().1);
+            let buttons = desk.buttons.clone();
+            let cards = thread::spawn(move || {
+                let mut cards = Vec::new();
+                while cards.len() < 2 {
+                    if let Scene::Question { about, .. } = block_on(scenes.next()).unwrap() {
+                        cards.push(about);
+                        buttons.press(Action::Choose(0));
+                    }
+                }
+                cards
+            });
+            let signal = desk.signal.clone();
+            let title = "Let “Agent” go on?".to_owned();
+            let said = (desk.face).confirms(title, String::new(), "Go on", "No", &signal);
+            assert_eq!(said, None);
+            let cards = cards.join().unwrap();
+            assert_eq!(cards[0], "");
+            cards[1].clone()
+        };
+        assert!(about(false).contains("say “yes”"));
+        assert!(!about(true).contains("say “yes”"));
+        assert!(about(true).contains("Only the mouse"));
     }
 
     /// Otherwise nothing could be done without a hand until the card is gone.

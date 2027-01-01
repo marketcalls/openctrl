@@ -388,7 +388,7 @@ These words count only if you say nothing else.
 |---|---|
 | Something harmless, such as "Which one?" | "Yes", "no", the name, "the second one", "the last one" |
 | Whether to send, pay or delete | "Yes" **with the number on the card,** such as "yes 47", so that a film in the room cannot say it for you |
-| Whether a coding agent may go on after you stopped it | "Yes", "go on", "let it go on", or "no". While your computer plays sound, "yes" with the number on the card |
+| Whether a coding agent may go on after you stopped it | "Yes", "go on", "let it go on", or "no". While your computer plays sound, with the number on the card: "yes 47" or "go on 47" |
 | Anything about a coding agent, if you switched the questions on | Only "no" works by voice. A yes needs a click or a key |
 
 - "No", or what to do instead, always works: "No, send it to Kim".

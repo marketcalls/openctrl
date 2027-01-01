@@ -473,6 +473,7 @@ Lines that can stand in any of them:
 | `Part of it has no name that openctrl can read.` | Something else is concerned, too |
 | `openctrl has done this step before in this task.` | A yes does it twice, unless two people are to get the same |
 | `A program pressed this, or nobody could tell. Only the mouse, the touchpad or the keyboard of this computer can say yes to what a coding agent wants.` | Press the button yourself, with a real device |
+| `A program pressed this, or nobody could tell. Please say “yes”, or use the mouse, the touchpad or the keyboard of this computer.` | The same on the card `Let “{name}” go on?`, if you want no questions. Your voice is enough there |
 
 Questions about what came of a step:
 

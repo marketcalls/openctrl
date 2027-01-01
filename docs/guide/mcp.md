@@ -370,10 +370,11 @@ same list again. At its next call the bar asks:
 | It does not | Click "Don’t go on", or say "no" |
 | Something else | Just say it. openctrl does what you said, and the agent stays stopped |
 
-- **While your computer plays sound,** "yes" needs the number that stands on the card, such as "yes 47". Otherwise a film in the
-  room could say it. After two wrong numbers only a click or a key counts.
+- **While your computer plays sound,** a yes needs the number that stands on the card, such as "yes 47" or "go on 47". Otherwise a
+  film in the room could say it. After two wrong numbers only a click or a key counts.
 - **With the questions on,** only a real press on the mouse, the touchpad or the keyboard lets it go on. "No" works by voice.
-- **A program cannot press it for you.** That counts in both cases.
+- **A program cannot press it for you.** That counts in both cases, also for the voice control of your computer. The card comes
+  again then, and says what counts: with the questions off, just say "yes".
 - **You have 45 seconds.** After that the agent hears that you did not answer, and the next call asks again.
 - **With the questions off, openctrl remembers a stop by the name of the agent,** so it does not help an agent to be started again.
   It remembers it until you let the agent go on, or until openctrl itself is started again. A program that lies about its name can

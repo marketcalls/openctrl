@@ -112,14 +112,21 @@ pub fn answer(words: &str, choices: &[Choice], yes: ByVoice, number: u8) -> Said
         Said::Other => in_english(&words).map_or(Said::Other, |words| judge(&words)),
         said => said,
     };
-    let said = match said {
-        Said::Other => going_on(&words, choices).map_or(Said::Other, |words| judge(&words)),
-        said => said,
-    };
     match said {
         Said::Other => write_or_do(&words, choices).map_or(said, Said::Choice),
         said => said,
     }
+}
+
+/// The same for the question whether somebody may go on, such as a coding agent after a stop. People repeat it then, or say it in
+/// words of their own. Other questions have a button "Go on" too, but there "continue" is what somebody says to a player.
+pub fn answer_about_going_on(words: &str, choices: &[Choice], yes: ByVoice, number: u8) -> Said {
+    let said = answer(words, choices, yes, number);
+    let in_its_words = match said {
+        Said::Other => going_on(&without_do(plain_words(words)), choices),
+        _ => None,
+    };
+    in_its_words.map_or(said, |words| answer(&words.join(" "), choices, yes, number))
 }
 
 /// "Type this" and "लिखो" choose "Write it", and "कर दो" chooses "Do it". Only if an answer is called exactly that.
@@ -1405,7 +1412,7 @@ mod tests {
             "தொடரு",
         ] {
             assert_eq!(
-                answer(words, &go_on(), ByVoice::Plainly, 47),
+                answer_about_going_on(words, &go_on(), ByVoice::Plainly, 47),
                 YES,
                 "{words}"
             );
@@ -1419,7 +1426,11 @@ mod tests {
             "never let it go on",
             "नहीं",
         ] {
-            assert_eq!(answer(words, &go_on(), ByVoice::Plainly, 47), NO, "{words}");
+            assert_eq!(
+                answer_about_going_on(words, &go_on(), ByVoice::Plainly, 47),
+                NO,
+                "{words}"
+            );
         }
     }
 
@@ -1435,12 +1446,12 @@ mod tests {
             "open the calendar",
             "is it still going on",
         ] {
-            let said = answer(words, &go_on(), ByVoice::Plainly, 47);
+            let said = answer_about_going_on(words, &go_on(), ByVoice::Plainly, 47);
             assert_eq!(said, Said::Other, "{words}");
         }
         // To any other question, it is no answer.
         for words in ["let it carry on", "जारी रखो"] {
-            let said = answer(words, &send(), ByVoice::Plainly, 47);
+            let said = answer_about_going_on(words, &send(), ByVoice::Plainly, 47);
             assert_eq!(said, Said::Other, "{words}");
         }
     }
@@ -1459,8 +1470,25 @@ mod tests {
             ("continue", Said::NumberMissing),
             ("no", NO),
         ] {
-            let heard = answer(words, &go_on(), ByVoice::WithNumber, 47);
+            let heard = answer_about_going_on(words, &go_on(), ByVoice::WithNumber, 47);
             assert_eq!(heard, said, "{words}");
         }
+    }
+
+    /// "Go on? It cannot be undone." The one who says "continue" there may mean the music.
+    #[test]
+    fn to_a_question_of_the_rules_other_words_for_going_on_are_no_yes() {
+        for words in [
+            "continue 47",
+            "let it go on, 47",
+            "carry on 47",
+            "जारी रखो 47",
+        ] {
+            let heard = answer(words, &go_on(), ByVoice::WithNumber, 47);
+            assert_eq!(heard, Said::Other, "{words}");
+        }
+        // That stands on the button.
+        let heard = answer("go on 47", &go_on(), ByVoice::WithNumber, 47);
+        assert_eq!(heard, YES);
     }
 }
