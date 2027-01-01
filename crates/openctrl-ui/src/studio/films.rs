@@ -93,9 +93,9 @@ pub trait RunningFilm: Send + Sync {
 
     fn state(&self) -> State;
 
-    /// What the person began to say to openctrl at `from`. It is carried out, and the sentence is not in the video. False if it
+    /// What the person said to openctrl from `from` to `to`. It is carried out, and the sentence is not in the video. False if it
     /// changes nothing, such as "go on" while it records. Then they said it in their video.
-    fn said(&self, what: During, from: Instant) -> bool;
+    fn said(&self, what: During, from: Instant, to: Instant) -> bool;
 
     /// This was for openctrl, such as "openctrl, open the calculator". It is cut out when the video is opened, and one word brings it
     /// back.

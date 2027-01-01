@@ -11,6 +11,7 @@
 //! | `saving-….json` | Only while a file is made of it: where the half of that one lies, see `unfinished.rs` |
 //! | `made/strip.bin` | Small pictures and the loudness for the timeline, as they were recorded |
 //! | `made/small.jpg` | One finished picture for the library, see `listed.rs` |
+//! | `made/copy/` | The finished video that lies on the clipboard |
 //!
 //! Everything in `made/` can be made again at any time. What is finished in there, such as the small picture, goes with every change,
 //! because it could show or say what is hidden since then. So nobody outside may keep anything that is finished in another place.
@@ -39,6 +40,7 @@ const STEPS: &str = "steps.json";
 /// The folder of what can be made again.
 const MADE: &str = "made";
 const STRIP: &str = "strip.bin";
+const COPY: &str = "copy";
 /// How the names of those begin in there that show the recording itself. Whoever shows one of them covers what is hidden. All others
 /// are finished, also those that only a newer openctrl makes.
 const AS_RECORDED: [&str; 1] = ["strip."];
@@ -245,6 +247,19 @@ impl Recording {
         write(&self.folder.join(CHANGES), changes)?;
         self.forget_finished()?;
         steps
+    }
+
+    /// An empty folder for a finished file that another app gets, such as by the clipboard. It goes with the next change, with everything
+    /// that is in it then.
+    pub fn room_for_copy(&self) -> io::Result<PathBuf> {
+        if !self.is_there() {
+            return Err(io::ErrorKind::NotFound.into());
+        }
+        let folder = self.made(COPY);
+        // One that another app still has open may stay. The new one gets another name then.
+        let _ = remove_folder(&folder);
+        make_folder(&folder)?;
+        Ok(folder)
     }
 
     fn forget_finished(&self) -> io::Result<()> {
@@ -752,6 +767,22 @@ pub(super) mod tests {
         assert_eq!(recording.bytes(), before + 2 * 5);
         recording.clone().take_back().unwrap();
         assert_eq!(recording.bytes(), 0);
+    }
+
+    #[test]
+    fn a_copy_for_another_app_goes_with_the_next_change() {
+        let place = Place::new();
+        let recording = Recording::create(&place.0, recorded()).unwrap();
+        let changes = recording.changes().unwrap();
+        let file = recording.room_for_copy().unwrap().join("Notes.mp4");
+        fs::write(&file, b"a video").unwrap();
+        let again = recording.room_for_copy().unwrap();
+        assert!(again.is_dir() && !file.exists(), "there is only one");
+        fs::write(&file, b"a video").unwrap();
+        recording.keep_changes(&changes, &Steps::default()).unwrap();
+        assert!(!file.exists());
+        fs::rename(recording.folder(), place.0.join("trash")).unwrap();
+        assert!(recording.room_for_copy().is_err() && !recording.folder().exists());
     }
 
     /// The last cut is still written down while somebody already deletes the video. If its folder came back with one file in it, the

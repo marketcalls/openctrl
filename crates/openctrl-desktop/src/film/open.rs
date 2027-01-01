@@ -5,6 +5,7 @@ use super::save::is_being_saved;
 use crate::keep::{self, Trashed};
 use crate::video::Reader;
 use openctrl_core::film::{End, NotOpened, Recording, Tracks};
+use openctrl_core::private_file::rename;
 use openctrl_core::screen;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
@@ -33,6 +34,33 @@ pub fn open(folder: &Path) -> Result<Recording, Trouble> {
 /// Close its [`Preview`](super::Preview) and its [`Strip`](super::Strip) before, because Windows does not move a file that is open. While
 /// a [`Saving`](super::Saving) makes a file of it, it stays. This can take a moment, so not on the UI thread.
 pub fn to_trash(folder: &Path) -> Result<Trashed, Trouble> {
+    put_away(folder, keep::folder_to_trash)
+}
+
+/// The same with a trash of its own, for a test of the app. `put` is the system, as for [`Trashed::put`].
+#[cfg(feature = "test-support")]
+pub fn to_this_trash(
+    folder: &Path,
+    put: impl FnOnce(&Path) -> Result<Option<PathBuf>, String>,
+) -> Result<Trashed, Trouble> {
+    put_away(folder, |folder| Trashed::put_folder(folder, put))
+}
+
+/// As [`to_trash`], but into a folder of openctrl on the same disk. A Mac lets nobody look into its trash, so from there nothing comes
+/// back when the person says "undo". From here it does, by giving the folder its old name.
+pub fn set_aside(folder: &Path, to: &Path) -> Result<(), Trouble> {
+    put_away(folder, |folder| {
+        rename(folder, to).map_err(|_| screen::Trouble::Failed(IS_OPEN.into()))
+    })
+}
+
+const IS_OPEN: &str =
+    "Another app has this video open, so I did not delete it. Close it there, and say it again";
+
+fn put_away<T>(
+    folder: &Path,
+    put: impl FnOnce(&Path) -> Result<T, screen::Trouble>,
+) -> Result<T, Trouble> {
     if in_use().iter().any(|it| it == folder) {
         return Err(Trouble::StillRecords);
     }
@@ -42,7 +70,7 @@ pub fn to_trash(folder: &Path) -> Result<Trashed, Trouble> {
     if is_being_saved(folder) {
         return Err(Trouble::StillSaves);
     }
-    keep::folder_to_trash(folder).map_err(|why| match why {
+    put(folder).map_err(|why| match why {
         screen::Trouble::Failed(why) => Trouble::Failed(why),
         _ => Trouble::Failed("The video could not be deleted. It is still there".into()),
     })

@@ -51,7 +51,7 @@ impl Recorded {
     pub fn ends(&self, words: &str) -> Option<String> {
         match whose(words, self.is_called) {
             For::Recording(what) => {
-                self.film.said(what, self.began);
+                self.film.said(what, self.began, Instant::now());
                 None
             }
             For::Openctrl(words) => {

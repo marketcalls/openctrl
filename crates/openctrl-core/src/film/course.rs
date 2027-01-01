@@ -96,10 +96,13 @@ impl Course {
         runs
     }
 
-    /// What the person began to say at `from` and what was understood now. A sentence that changes nothing, such as "go on" while it
+    /// What the person said from `from` to `to`, and what was understood `now`. A sentence that changes nothing, such as "go on" while it
     /// records, was said in the video and not to openctrl, so it stays there.
-    pub fn said(&mut self, what: During, from: Duration, now: Duration) -> bool {
-        let before = self.timeline.part(from, now);
+    pub fn said(&mut self, what: During, from: Duration, to: Duration, now: Duration) -> bool {
+        // Nothing is recorded after the others, so the moment that openctrl needed to understand them goes as well. After "remember this
+        // place" the person speaks on.
+        let to = if what == During::Mark { to } else { now };
+        let before = self.timeline.part(from, to);
         let changes = match what {
             During::Pause => self.pause(now),
             During::GoOn => self.go_on(now),
@@ -120,8 +123,7 @@ impl Course {
     }
 
     /// This was said to openctrl and does not belong in the video. It is cut out when the video is opened, and one word brings it
-    /// back. Say this before the order is carried out. For a pause and for the end `to` is now, so that the moment that openctrl
-    /// needed to understand them goes as well.
+    /// back.
     pub fn own_command(&mut self, from: Duration, to: Duration) {
         self.note_command(self.timeline.part(from, to));
     }
@@ -250,25 +252,26 @@ mod tests {
     #[test]
     fn what_is_stopped_in_the_countdown_never_begins() {
         let mut course = Course::new(MILLI(3_000));
-        assert!(course.said(During::Stop, MILLI(500), MILLI(1_000)));
+        assert!(course.said(During::Stop, MILLI(500), MILLI(1_000), MILLI(1_000)));
         assert!(!course.begin(MILLI(4_000)) && !course.has_begun());
         assert_eq!(course.length(MILLI(9_000)), Duration::ZERO);
         assert!(course.own_commands().is_empty());
     }
 
-    /// "Pause" from 5 s to 6 s, "go on" in the pause, "stop" from 14 s to 15 s, all by the clock.
+    /// "Pause" from 5 s to 6 s, "go on" in the pause, and "stop" from 14 s on, all by the clock. Each but the first was understood a
+    /// moment after its end.
     #[test]
     fn what_was_said_to_openctrl_is_noted_from_its_first_sound_on() {
         let mut course = begun();
-        assert!(course.said(During::Pause, MILLI(5_000), MILLI(6_000)));
-        assert!(course.said(During::GoOn, MILLI(8_000), MILLI(9_000)));
+        assert!(course.said(During::Pause, MILLI(5_000), MILLI(6_000), MILLI(6_000)));
+        assert!(course.said(During::GoOn, MILLI(8_000), MILLI(9_000), MILLI(9_000)));
         assert!(
-            !course.said(During::GoOn, MILLI(10_000), MILLI(11_000)),
+            !course.said(During::GoOn, MILLI(10_000), MILLI(11_000), MILLI(11_000)),
             "it goes on already, so this is a part of the video"
         );
-        assert!(course.said(During::Mark, MILLI(12_000), MILLI(13_000)));
-        assert!(course.said(During::Stop, MILLI(14_000), MILLI(15_000)));
-        assert!(!course.said(During::Stop, MILLI(15_500), MILLI(16_000)));
+        assert!(course.said(During::Mark, MILLI(12_000), MILLI(13_000), MILLI(13_400)));
+        assert!(course.said(During::Stop, MILLI(14_000), MILLI(14_500), MILLI(15_000)));
+        assert!(!course.said(During::Stop, MILLI(15_500), MILLI(16_000), MILLI(16_000)));
         // The recording is 9 s long: from 3 s to 6 s, and from 9 s to 15 s.
         assert_eq!(course.length(MILLI(99_000)), MILLI(9_000));
         assert_eq!(
@@ -284,7 +287,7 @@ mod tests {
     fn a_sentence_across_a_pause_counts_only_where_it_was_recorded() {
         let mut course = begun();
         course.pause(MILLI(5_000));
-        assert!(course.said(During::GoOn, MILLI(4_500), MILLI(6_000)));
+        assert!(course.said(During::GoOn, MILLI(4_500), MILLI(6_000), MILLI(6_000)));
         course.own_command(MILLI(1_000), MILLI(2_000));
         assert_eq!(course.own_commands(), [part(1_500, 2_000)]);
     }
@@ -297,7 +300,7 @@ mod tests {
         assert!(course.is_unwanted());
         assert_eq!(course.ended(), Some((End::TimeUp, MILLI(4_000))));
         let mut course = begun();
-        assert!(course.said(During::ThrowAway, MILLI(4_000), MILLI(5_000)));
+        assert!(course.said(During::ThrowAway, MILLI(4_000), MILLI(5_000), MILLI(5_000)));
         assert!(course.is_unwanted() && course.ended().is_some());
     }
 

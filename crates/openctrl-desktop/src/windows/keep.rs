@@ -7,7 +7,7 @@ use std::thread;
 use windows::Win32::UI::Shell::{ILCreateFromPathW, ILFree, SHOpenFolderAndSelectItems};
 use windows::core::HSTRING;
 
-pub use super::clipboard::{Lent, copy_picture, copy_words, lend_instead, lend_picture};
+pub use super::clipboard::{Lent, copy_file, copy_picture, copy_words, lend_instead, lend_picture};
 pub use super::dials::now;
 pub use super::print::print;
 pub use super::trash::put as to_trash;

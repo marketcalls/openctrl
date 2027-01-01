@@ -1,13 +1,15 @@
-//! Sources for tests. Everything they give is made up, and nothing of the computer gets in.
+//! Sources for tests, also for those of the app. Everything they give is made up, and nothing of the computer gets in.
+#![allow(clippy::unwrap_used, clippy::panic, reason = "a test ends with them")]
+#![cfg_attr(not(test), allow(dead_code, reason = "the app needs only some of it"))]
 
-use super::Trouble;
 use super::pieces::{Frame, Piece, Pieces};
 use super::source::{Eye, Lookout, Opened, RulesNow, Screen, Sources, Subject};
+use super::{Devices, Recorder, Trouble};
 use crate::video::Picture;
-use crate::video::tests::tone;
-use openctrl_core::film::{Button, Kept, Kind, Pointed, Shape, Source, What};
+use crate::video::tone::tone;
+use openctrl_core::film::{Asker, Button, Kept, Kind, Pointed, Record, Shape, Source, What};
 use openctrl_core::safety::Rules;
-use openctrl_core::screen::Place;
+use openctrl_core::screen::{Place, Signal};
 use openctrl_core::taking::Of;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -83,6 +85,20 @@ pub const SECRET: &str = "Letter to the bank";
 pub const ID: &str = "com.example.notes";
 
 impl MadeUp {
+    /// As [`Recorder::start`], with this instead of the computer.
+    pub fn record(
+        &self,
+        asker: Asker,
+        record: &Record,
+        devices: &Devices,
+        rules: &Rules,
+        among: &Path,
+        signal: &Signal,
+    ) -> Result<Recorder, Trouble> {
+        let sources = Arc::new(self.clone());
+        Recorder::with(sources, asker, record, devices, rules, among, signal)
+    }
+
     fn hidden(&self) -> MutexGuard<'_, Hidden> {
         self.0.hidden.lock().unwrap()
     }
@@ -189,7 +205,7 @@ impl MadeUp {
     }
 
     /// Cannot be opened.
-    pub fn without(self, source: Source, why: Why) -> MadeUp {
+    pub(super) fn without(self, source: Source, why: Why) -> MadeUp {
         *self.0.fails.lock().unwrap() = Some((source, why));
         self
     }
@@ -204,7 +220,7 @@ impl MadeUp {
     }
 
     /// As a source that breaks while it records.
-    pub fn give(&self, piece: Piece) {
+    pub(super) fn give(&self, piece: Piece) {
         let pieces = self.0.pieces.lock().unwrap();
         pieces.as_ref().unwrap().give(piece);
     }

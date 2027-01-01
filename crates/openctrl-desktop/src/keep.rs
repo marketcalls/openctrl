@@ -46,6 +46,13 @@ pub fn copy_words(text: &str) -> Result<(), Trouble> {
     copied(system::copy_words(text))
 }
 
+/// As if the person had copied it where the system shows files, so it comes along when they paste it into a mail or a chat. Nobody reads
+/// it before that, so it has to stay where it is.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub fn copy_file(file: &Path) -> Result<(), Trouble> {
+    copied(file.is_file() && system::copy_file(file))
+}
+
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn copied(is_there: bool) -> Result<(), Trouble> {
     is_there.then_some(()).ok_or_else(|| {

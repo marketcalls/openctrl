@@ -30,6 +30,8 @@ mod speaker;
 mod stretch;
 #[cfg(test)]
 pub(crate) mod tests;
+#[cfg(any(test, feature = "test-support"))]
+pub(crate) mod tone;
 mod track;
 mod trouble;
 #[cfg(target_os = "windows")]

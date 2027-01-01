@@ -4,6 +4,7 @@
 //! part for videos. There the tests say so and check only that openctrl says it, too. Where the checks run there has to be one, see
 //! [`not_tried`].
 
+pub(crate) use super::tone::tone;
 use super::*;
 use std::f64::consts::TAU;
 use std::path::{Path, PathBuf};
@@ -104,18 +105,6 @@ pub(crate) fn number(picture: &Picture, (width, _): (u32, u32)) -> u32 {
     let place = |at: u32| (f64::from(at * FIELD + FIELD / 2) * smaller) as u32;
     let bit = |bit: u32| u32::from(gray(picture, place(bit % 5), place(bit / 5)) > 128) << bit;
     (0..10).map(bit).sum()
-}
-
-pub(crate) fn tone(hertz: f64, channels: u16, from: Duration, length: Duration) -> Sound {
-    let rate = f64::from(RATE);
-    let first = (from.as_secs_f64() * rate).round() as u64;
-    let count = (length.as_secs_f64() * rate).round() as u64;
-    let sample = |at: u64| ((at as f64 * hertz / rate).fract() * TAU).sin() as f32 * 0.5;
-    let all = (first..first + count).flat_map(|at| vec![sample(at); usize::from(channels)]);
-    Sound {
-        time: from,
-        samples: all.collect(),
-    }
 }
 
 /// How much of this tone is in the sound, from 0 to about 0.5.

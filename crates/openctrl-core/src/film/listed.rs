@@ -58,14 +58,19 @@ impl Recording {
     }
 
     /// For the library. There is no file in it, because nobody has saved one yet: what lies in the folder still shows everything that
-    /// was cut out or hidden.
+    /// was cut out or hidden. As soon as anything is hidden, the title is not there either. It stands in the window, and nobody knows
+    /// whether that is the place that nobody is to see.
     pub fn entry(&self, changes: &Changes) -> Entry {
         let recorded = &self.recorded;
+        let title = match changes.hidden.is_empty() {
+            true => recorded.title.clone(),
+            false => String::new(),
+        };
         Entry {
             kind: Kind::Video,
             taken: recorded.began,
             app: recorded.app.clone(),
-            title: recorded.title.clone(),
+            title,
             width: recorded.width,
             height: recorded.height,
             seconds: changes.cuts(recorded).length().as_secs_f32(),
@@ -144,6 +149,8 @@ mod tests {
         assert_eq!((entry.kind, entry.seconds), (Kind::Video, 37.5));
         assert_eq!(entry.recording.as_deref(), Some("20270102-090507"));
         assert_eq!(entry.file, None, "nobody saved it yet");
+        changes.hide(Area::default(), Part::between(Millis(0), Millis(9)));
+        assert_eq!(recording.entry(&changes).title, "");
     }
 
     /// The small picture would show what the person has just hidden.

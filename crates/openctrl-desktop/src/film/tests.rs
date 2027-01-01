@@ -169,8 +169,11 @@ fn everything_is_recorded_and_a_pause_is_not() {
     });
     assert_eq!((state.phase, state.kind), (Phase::Records, Kind::Window));
     let begun = Instant::now() - MILLI(400);
-    assert!(!recorder.said(During::GoOn, begun), "it goes on already");
-    assert!(recorder.said(During::Stop, begun));
+    assert!(
+        !recorder.said(During::GoOn, begun, Instant::now()),
+        "it goes on already"
+    );
+    assert!(recorder.said(During::Stop, begun, Instant::now()));
     let (recording, end) = kept(recorder.wait());
 
     let recorded = &recording.recorded;
