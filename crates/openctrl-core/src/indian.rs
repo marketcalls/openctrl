@@ -1,6 +1,7 @@
 //! The few words of Indian languages that openctrl knows without any AI, all in one place, so that people who speak them can
 //! correct them. A service for speech writes them in their own letters or in Latin ones, so both are here.
 
+pub(crate) mod album;
 pub mod asks;
 pub mod hearing;
 pub mod language;
