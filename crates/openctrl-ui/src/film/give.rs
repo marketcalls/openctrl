@@ -1,7 +1,7 @@
 //! Every order comes through here, whoever gives it: a button, a key, a sentence or an AI. So all of them do the same, and what cannot be
 //! done is refused in one place.
 
-use super::{Files, FilmWindow};
+use super::{AT_REST, Files, FilmWindow};
 use crate::editors::State;
 use crate::film::rows::{Now, Press};
 use crate::film::tools::Tool;
@@ -260,10 +260,11 @@ impl FilmWindow {
         if self.unclear().is_some() {
             return;
         }
-        let (answer, comes) = oneshot::channel();
         let (format, size) = (self.ways.format, self.ways.size);
-        self.host.how_large(format, size, answer);
         self.asks_size = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(AT_REST).await;
+            let (answer, comes) = oneshot::channel();
+            let _ = this.update(cx, |this, _| this.host.how_large(format, size, answer));
             if let Ok(large) = comes.await {
                 let _ = this.update(cx, |this, cx| {
                     this.large = Some(large);

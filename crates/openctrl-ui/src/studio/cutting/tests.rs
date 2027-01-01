@@ -12,7 +12,7 @@ use crate::studio::tests::{Desk, taken};
 use crate::voice::Moment;
 use gpui::{Modifiers, TestAppContext, VisualTestContext};
 use openctrl_core::album::Kind;
-use openctrl_core::film::Millis;
+use openctrl_core::film::{Changes, Millis};
 use openctrl_core::{Action, ForStudio, Scene};
 use openctrl_picture::Sheet;
 
@@ -89,6 +89,29 @@ fn click(name: &'static str, cx: &mut TestAppContext) {
     let middle = bounds.unwrap_or_else(|| panic!("no {name}")).center();
     view.simulate_click(middle, Modifiers::default());
     cx.run_until_parked();
+}
+
+/// To read a picture can take five seconds, and it needs the whole computer. The window takes its question back when it shows another
+/// moment.
+#[gpui::test]
+fn nobody_reads_a_picture_that_is_not_shown_any_more(cx: &mut TestAppContext) {
+    let desk = opened(cx);
+    let host = desk.studio.update(cx, |studio, cx| {
+        let time = studio.cutting.shown;
+        studio.host_of_video(&id(), time, cx)
+    });
+    cx.run_until_parked();
+    desk.films.read.lock().unwrap().clear();
+    let reads = |at| {
+        let (answer, comes) = oneshot::channel();
+        host.read(Millis(at), Changes::default(), answer);
+        comes
+    };
+    drop((reads(1_000), reads(2_000)));
+    let mut last = reads(3_000);
+    cx.run_until_parked();
+    assert_eq!(*desk.films.read.lock().unwrap(), [Millis(3_000)]);
+    assert!(last.try_recv().unwrap().is_some());
 }
 
 #[gpui::test]

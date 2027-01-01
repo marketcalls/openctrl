@@ -114,6 +114,12 @@ impl Desk {
         self.played.lock().time
     }
 
+    /// Until the window asks what is in the picture, and how large the file will be.
+    fn stands_still(&self, cx: &mut TestAppContext) {
+        cx.executor().advance_clock(AT_REST);
+        cx.run_until_parked();
+    }
+
     fn goes_to(&self, seconds: u64, cx: &mut TestAppContext) {
         self.gives(Order::GoTo(Moment::At(Millis(seconds * 1_000))), cx);
     }

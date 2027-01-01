@@ -24,8 +24,10 @@ fn the_settings_follow_what_was_said(cx: &mut TestAppContext) {
 #[gpui::test]
 fn it_is_saved_as_the_settings_say(cx: &mut TestAppContext) {
     let desk = Desk::new(cx);
+    desk.stands_still(cx);
     assert_eq!(*desk.host.sizes.borrow(), [(Format::Mp4, Size::Usual)]);
     desk.click("Moving GIF", cx);
+    desk.stands_still(cx);
     assert_eq!(
         desk.host.sizes.borrow().last(),
         Some(&(Format::Gif, Size::Usual))

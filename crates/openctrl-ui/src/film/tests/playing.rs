@@ -47,6 +47,33 @@ fn it_goes_one_picture_on_and_back(cx: &mut TestAppContext) {
     assert_eq!(*desk.host.pictures.borrow(), [Millis(33)]);
 }
 
+/// To read all words of a picture takes a second, and a held key comes thirty times in that.
+#[gpui::test]
+fn a_held_key_reads_only_where_it_stops(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    desk.stands_still(cx);
+    let (reads, sizes) = (&desk.host.reads, &desk.host.sizes);
+    assert_eq!((reads.take(), sizes.take().len()), (vec![Millis(0)], 1));
+    for _ in 0..30 {
+        desk.keys("right", cx);
+    }
+    assert!(reads.borrow().is_empty());
+    let last = desk.time();
+    desk.stands_still(cx);
+    assert_eq!((reads.take(), sizes.take().len()), (vec![last], 0));
+    // The same for one change after the other.
+    for second in [10, 20, 30] {
+        desk.says(
+            &format!("cut out from {second} to {} seconds", second + 1),
+            cx,
+        )
+        .unwrap();
+    }
+    assert!(reads.borrow().is_empty() && sizes.borrow().is_empty());
+    desk.stands_still(cx);
+    assert_eq!((reads.take().len(), sizes.take().len()), (1, 1));
+}
+
 #[gpui::test]
 fn the_line_goes_where_the_mouse_is(cx: &mut TestAppContext) {
     let desk = Desk::new(cx);

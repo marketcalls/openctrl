@@ -5,7 +5,7 @@ use super::keep::NotKept;
 use crate::editors::{Answer, LastPicture};
 use crate::film::{Files, Host, HowLarge, Read};
 use crate::studio::last::Row;
-use crate::studio::{Pictures, SaveFilm, Studio};
+use crate::studio::{Films, Pictures, SaveFilm, Studio};
 use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use gpui::{AppContext, Context};
@@ -153,15 +153,23 @@ impl Studio {
                 .detach();
             }
             Asks::Read(at, changes, answer) => {
-                let of = id.clone();
-                let read = self.ask_films(move |films| films.read(&of, &changes, at), cx);
-                cx.background_spawn(async move {
-                    if let Ok(things) = read.await {
+                let (of, one_by_one) = (id.clone(), self.cutting.reading.clone());
+                cx.spawn(async move |this, cx| {
+                    let _others_wait = one_by_one.lock().await;
+                    if answer.is_canceled() {
+                        return; // the window shows another moment by now
+                    }
+                    let read = move |films: &dyn Films| films.read(&of, &changes, at);
+                    let read = this.update(cx, |this, cx| this.ask_films(read, cx));
+                    if let Ok(read) = read
+                        && let Ok(things) = read.await
+                    {
                         let _ = answer.send(things);
                     }
                 })
                 .detach();
             }
+            Asks::HowLarge(_, _, answer) if answer.is_canceled() => {}
             Asks::HowLarge(format, size, answer) => {
                 let (of, how) = (
                     id.clone(),

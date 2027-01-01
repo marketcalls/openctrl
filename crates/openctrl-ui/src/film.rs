@@ -117,6 +117,10 @@ struct Began {
     played: bool,
 }
 
+/// So long nothing changes before anybody asks what is in the picture, or how large the file will be. Both take the computer a second or
+/// more, and a held key or a button that is pressed again comes sooner.
+const AT_REST: Duration = Duration::from_millis(300);
+
 /// In the finished video, and at the speed at which it plays.
 fn before(at: Millis, by: Duration, speed: f32) -> Millis {
     Millis(at.0.saturating_sub(Millis::from(by.mul_f32(speed)).0))
@@ -334,10 +338,11 @@ impl FilmWindow {
             self.reads = None;
             return;
         }
-        let (answer, comes) = oneshot::channel();
-        self.host
-            .read(self.here(), self.cutter.changes().clone(), answer);
+        let (at, changes) = (self.here(), self.cutter.changes().clone());
         self.reads = Some(cx.spawn(async move |this, cx| {
+            cx.background_executor().timer(AT_REST).await; // and the next step takes this back
+            let (answer, comes) = oneshot::channel();
+            let _ = this.update(cx, |this, _| this.host.read(at, changes, answer));
             if let Ok(things) = comes.await {
                 let _ = this.update(cx, |this, _| this.cutter.sees(things));
             }

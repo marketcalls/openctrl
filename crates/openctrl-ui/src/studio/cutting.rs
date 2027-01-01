@@ -37,10 +37,12 @@ use aloud::Aloud;
 use futures::FutureExt;
 use futures::channel::oneshot;
 use futures::future::{Shared, join_all};
+use futures::lock::Mutex;
 use gpui::{AnyWindowHandle, App, AppContext, Context, Task, Window, WindowHandle};
 use keep::NotKept;
 use openctrl_core::album::Id;
 use said::Hearing;
+use std::rc::Rc;
 use std::time::Instant;
 
 const NOT_OPENED: &str = "I could not open this video";
@@ -64,6 +66,8 @@ pub(super) struct Cutting {
     not_kept: NotKept,
     /// One after the other, or an older state could take the place of a newer one.
     keeping: Option<Shared<Task<()>>>,
+    /// To read a picture can need the whole computer for some seconds, so nobody reads two at the same time.
+    reading: Rc<Mutex<()>>,
     hearing: Hearing,
     aloud: Aloud,
     /// The person said that it should close, so they hear that it did.
