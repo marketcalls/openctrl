@@ -4,6 +4,7 @@
 use openctrl_core::album::{SavedFile, Time, Whereabouts};
 use openctrl_core::folder::Folder;
 use openctrl_core::screen::{Picture, Signal, Trouble, Word};
+use openctrl_core::taking::Shown;
 use openctrl_desktop::keep::{self, NotTrashed, Saved, Trashed, Where};
 use openctrl_desktop::{film, taking};
 use std::path::Path;
@@ -35,6 +36,9 @@ pub trait Desk: Send + Sync {
     fn recording_to_trash(&self, folder: &Path) -> Result<(), film::Trouble>;
 
     fn show_in_folder(&self, file: &Path) -> Result<(), Trouble>;
+
+    /// What could be taken from the screen now. Without a picture of it.
+    fn shown(&self) -> Result<Shown, Trouble>;
 
     /// What the system recognizes in a part of a picture, line by line.
     fn words(&self, picture: &Picture) -> Result<Vec<Vec<Word>>, Trouble>;
@@ -86,6 +90,10 @@ impl Desk for System {
 
     fn show_in_folder(&self, file: &Path) -> Result<(), Trouble> {
         keep::show_in_folder(file)
+    }
+
+    fn shown(&self) -> Result<Shown, Trouble> {
+        taking::shown()
     }
 
     fn words(&self, picture: &Picture) -> Result<Vec<Vec<Word>>, Trouble> {

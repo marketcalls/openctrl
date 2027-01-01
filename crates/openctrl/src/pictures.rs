@@ -56,7 +56,7 @@ use openctrl_core::album::{
 use openctrl_core::editor::Format;
 use openctrl_core::screen::Signal;
 use openctrl_core::taking::{Shown, Taken};
-use openctrl_desktop::{keep, taking};
+use openctrl_desktop::keep;
 use openctrl_picture::{Letters, Neighbor, NotRead, Pixmap, Sheet, Whole, file};
 use openctrl_ui::{Back, Card, Counts, Deletion, Finished, Left, Pictures, SaveAs, Told};
 use own::Own;
@@ -392,7 +392,7 @@ pub fn give_back_in_time() {
 
 impl Pictures for Store {
     fn shown(&self) -> Result<Shown, String> {
-        taking::shown().map_err(ending::in_words)
+        self.desk.shown().map_err(ending::in_words)
     }
 
     fn now(&self) -> Time {

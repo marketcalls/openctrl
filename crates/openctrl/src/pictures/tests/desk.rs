@@ -5,7 +5,7 @@ use crate::pictures::desk::Desk;
 use openctrl_core::album::{SavedFile, Time, Whereabouts};
 use openctrl_core::private_file::rename;
 use openctrl_core::screen::{Picture, Place, Role, Signal, Trouble, Word};
-use openctrl_core::taking::{Seen, Taken};
+use openctrl_core::taking::{Display, Seen, Shown, Taken};
 use openctrl_desktop::film;
 use openctrl_desktop::keep::{self, NotTrashed, Saved, Trashed, Where};
 use openctrl_picture::{Pixmap, file};
@@ -134,6 +134,20 @@ impl Desk for TestDesk {
         let name = file.file_name().unwrap().to_string_lossy();
         self.does(format!("show {name}"));
         Ok(())
+    }
+
+    /// The same display as that of [`openctrl_ui::Stage`], and no window.
+    fn shown(&self) -> Result<Shown, Trouble> {
+        let place = Place {
+            x: 0.0,
+            y: 0.0,
+            width: 1440.0,
+            height: 900.0,
+        };
+        Ok(Shown {
+            displays: vec![Display { place, scale: 1.0 }],
+            ..Shown::default()
+        })
     }
 
     fn words(&self, picture: &Picture) -> Result<Vec<Vec<Word>>, Trouble> {
