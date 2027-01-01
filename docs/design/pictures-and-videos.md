@@ -1,7 +1,9 @@
 # Pictures and videos: the look, and everything it can do
 
-Date: 2027-01-01. Status: designed for 0.4.0, nothing of it is built. The order of work, the safety and what differs on Windows
-stand in [the plan](../plans/pictures-and-videos.md).
+Date: 2027-01-01. Status: built for 0.4.0, and tested with made-up pictures and sound only. Nobody has tried it with a real screen,
+microphone or camera yet, and on Windows it has only been compiled. The order of work, the safety, what differs on Windows and what
+is still missing stand in [the plan](../plans/pictures-and-videos.md). How people use it: [Pictures](../guide/pictures.md) and
+[Videos](../guide/videos.md).
 
 This page is the complete list. Whoever builds a part takes its settings from here, and its sizes, colors and words from the
 owner's design file, page "Screens · Pictures and videos". The pictures below are for a first look and not for measuring.
@@ -137,7 +139,15 @@ are written in a picture. What it finds has numbers, so that "open the second on
 
 ## Not drawn yet
 
-- Saving as PNG, JPEG or PDF, and printing.
-- Messages when something fails: no space on the disk, no microphone, no camera, a part of the system that is missing.
-- The first start, where the Mac asks for the camera.
-- Taking a long page while it scrolls.
+These work already, and their look was made without a drawing. So each waits for the owner's yes:
+
+- Saving as PNG, JPEG or PDF, and printing. The last two kinds have only words and no button.
+- Messages when something fails: no space on the disk, no microphone, no camera, a part of the system that is missing. They stand in
+  the bar and on the sign.
+- The questions of the Mac for the microphone and the camera. They come when somebody wants them in a video for the first time, and
+  not in the first start.
+- Taking a long page while it scrolls. The bar says what it does.
+- The window for cutting. It has more in it than picture 5: three sizes of the camera, the tool Hide, buttons for one step, handles
+  in the timeline, and the size beside "Save as".
+
+This has no place yet: a button for recording only sound. It works by voice.

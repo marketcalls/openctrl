@@ -64,19 +64,20 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 
 ## Pictures, videos and sound
 
-Planned for 0.4.0 on macOS and Windows, nothing of it is built. Linux follows with its own stage. Every tool and setting stands in
-[the design](pictures-and-videos.md), the order of work in [the plan](../plans/pictures-and-videos.md).
+Built for 0.4.0 on macOS and Windows, and tested with made-up pictures and sound. Not tried with a real screen, microphone or camera
+yet, and on Windows it has only been compiled. Linux follows with its own stage. Every tool and setting stands in [the
+design](pictures-and-videos.md), and what is missing in [the plan](../plans/pictures-and-videos.md#still-open).
 
 | Feature | Stage |
 |---|---|
-| Take a picture of an area, of a control by its name, or of a long page that scrolls; after some seconds; with or without the pointer; presets with a name | 5 |
-| Take the words out of a picture or an area, into the clipboard | 5 |
-| An editor with 20 tools, among them arrow, text, bubble, steps, marker and hide, each by voice and with the mouse. Every mark stays changeable | 5 |
-| 12 effects for the whole picture; size, turning, order, lining up and groups; own styles with a name | 5 |
-| Copy, print, and save as PNG, JPEG or PDF. What was blacked out is in no byte of it | 5 |
-| Find pictures and videos again by day, by app, by own words and by the words in the picture | 5 |
-| Record the screen, a window or an area with the own voice, the sound of the computer, the camera and the pointer; countdown, pause, and a sign all the time; hidden apps left out | 5 |
-| Edit videos and their sound: trim, cut out, loudness of each sound, one moment as a picture, save as MP4 or moving GIF | 5 |
+| Take a picture of an area, of a control by its name, or of a long page that scrolls; after some seconds; with or without the pointer; presets with a name (built, presets by voice only) | 5 |
+| Take the words out of a picture or an area, into the clipboard (built) | 5 |
+| An editor with 20 tools, among them arrow, text, bubble, steps, marker and hide, each by voice and with the mouse. Every mark stays changeable (built) | 5 |
+| 12 effects for the whole picture; size, turning, order, lining up and groups; own styles with a name (built) | 5 |
+| Copy, print, and save as PNG, JPEG or PDF. What was blacked out is in no byte of it (built, JPEG and PDF by voice only) | 5 |
+| Find pictures and videos again by day, by app, by own words and by the words in the picture (built) | 5 |
+| Record the screen, a window or an area with the own voice, the sound of the computer, the camera and the pointer; countdown, pause, and a sign all the time; hidden apps left out. Also only sound (built, only sound by voice only) | 5 |
+| Edit videos and their sound: trim, cut out, loudness of each sound, one moment as a picture, save as MP4 or moving GIF (built) | 5 |
 
 ## Teaching, watching, repeating
 

@@ -610,9 +610,9 @@ Rules live in `core` and judge the real control found on screen, never the model
 - **Everything that leaves the computer is masked first:** controls, window titles, text that was read or copied, the clipboard
   and every picture. Keys, tokens, ID and card numbers are found by pattern, in pictures with on-device OCR. **One exception:** a
   voice cannot be masked. It leaves the computer only for a person who chose a cloud service for speech, and Settings says so.
-- **What an app plays** is recorded only during the step `listen`, and only in memory. It goes where the person's own voice goes:
-  to the model on this computer, or to the service that they chose, and then the card names it. The AI gets only the words, masked.
-  Neither the sound nor the words come into a file or a log, and such a task is not learned.
+- **What an app plays,** as far as an AI asks for it, is recorded only during the step `listen`, and only in memory. It goes where
+  the person's own voice goes: to the model on this computer, or to the service that they chose, and then the card names it. The AI
+  gets only the words, masked. Neither the sound nor the words come into a file or a log, and such a task is not learned.
 - **The user's own request is masked too.** The real value is filled in on this computer, and only if it came from that request. A
   task with anything masked in it is never saved. It goes into the site that the request names, or into the page that was in front
   when they gave it: as an order to write it ("enter the code 482913"), as nothing but "the code is 482913", or as the answer to a
@@ -634,6 +634,12 @@ Rules live in `core` and judge the real control found on screen, never the model
 - openctrl's own windows are left out of its screenshots. On Windows they are also hidden while a person shares the screen, unless
   they switch that off in Settings. Then they are missing in the person's own screenshots and recordings as well. macOS offers no
   dependable way, and Settings says so.
+- **Recordings,** from 0.4.0: only the person's own word or click begins one. No AI, saved task or coding agent can, and a sign
+  shows it the whole time. It holds the screen and, if they want that, their voice, the sound of the computer and the camera. All of
+  it stays in files on this computer, and openctrl sends one only if the person says so. Password managers, bank and payment apps
+  and whatever the user hides are not in it. How long it stays: [Videos](../guide/videos.md#where-everything-is-and-for-how-long).
+- **Pictures that the person takes,** from 0.4.0: the original stays in the folder of openctrl, so that a mark can be taken off
+  again. What a mark hides is in no file, no copy and no word of the library.
 - **Stored on this computer:** saved tasks and the conversation history. Both can hold what the user typed, are readable only by
   the user, and can be turned off and deleted. A trace is written only on request, warns that it holds screen content, and is
   never part of a problem report.
@@ -667,11 +673,11 @@ offered only for steps that openctrl can reverse exactly, several steps back, an
 match, several displays, asking about a question before answering it, an extra warning before private or public messages, start
 at login, and an activity log that holds kinds of steps, times and results, never content.
 
-**First start:** choose the AI (the own agent or an API key), then allow three things, each with one sentence on why:
-control of other apps, watching for Esc and the mouse, and Screen Recording. macOS may want the app reopened after the last one,
-so openctrl does that itself and carries on where it was. From macOS 27.3 the user can allow control of only some apps. openctrl
-then works in those and says so, and checks access for each app instead of once for all. Both ways are tested in step 1. A demo
-works without any AI.
+**First start:** choose the AI (the own agent or an API key), then allow three things, each with one sentence on why: control of
+other apps, watching for Esc and the mouse, and Screen Recording. macOS may want the app reopened after the last one, so openctrl
+does that itself and carries on where it was. From macOS 27.3 the user can allow control of only some apps. openctrl then works in
+those and says so, and checks access for each app instead of once for all. Both ways are tested in step 1. A demo works without any
+AI. The microphone and the camera are asked for later, when somebody wants to use them for the first time.
 
 **From a terminal** (not built yet)**:** one command can be handed to the running app, with machine-readable output, a turn limit
 and a time limit. Off until the user turns it on. Such a command may come from a program instead of the user, so it follows the

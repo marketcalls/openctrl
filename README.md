@@ -93,7 +93,8 @@ nothing about you. We only see how often each file was downloaded. [All the deta
 
 ## What comes next
 
-1. Pictures and videos: take them, edit them and find them again, by voice. [The plan](docs/plans/pictures-and-videos.md)
+1. **Coming with 0.4.0:** take, mark and find [pictures](docs/guide/pictures.md), and record and cut [videos](docs/guide/videos.md), by
+   voice and with the mouse
 2. A full [benchmark](docs/benchmarks/README.md) that anyone can run, and repairs of what it shows.
    [What was measured so far](docs/benchmarks/0.3.0.md) is little
 3. Linux

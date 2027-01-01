@@ -134,7 +134,7 @@ recording, as the timeline shows them, and they do not move when you cut somethi
 | "make my voice louder", "my voice to 80 percent" | Only your voice |
 | "the computer quieter", "mute the computer" | Only the sound of the computer, in the video |
 | "only my voice", "no sound at all" | |
-| "the camera smaller, bottom left", "the camera round" | Three sizes, four corners |
+| "the camera smaller, bottom left", "the camera round" | Three sizes, four corners. You are seen as in a mirror |
 | "without the camera", "without the pointer" | They are kept beside the video, so you can also bring them back |
 
 "Louder" and "mute" alone change the loudspeaker of your computer, and not the video.

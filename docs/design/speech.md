@@ -135,9 +135,9 @@ All of this is a [Call].
   [live.md](../plans/live.md).
 - **Never sent by itself.** Line breaks become spaces, and openctrl never presses Return after dictating.
 - **Never listening** where typing is not allowed: password fields, password managers, bank apps and hidden apps.
-- **Privacy.** The recording exists only in memory and is dropped after the final text. It is never saved, and
-  sent only to a service that the person chose. Logs hold length, time and errors, not words. Dictated words go to no AI. A
-  spoken command is masked like a typed one.
+- **Privacy.** What is said to openctrl exists only in memory and is dropped after the final text. It is never saved, apart from a
+  video with the own voice that the person records, and sent only to a service that the person chose. Logs hold length, time and
+  errors, not words. Dictated words go to no AI. A spoken command is masked like a typed one.
 
 ## Indian languages
 

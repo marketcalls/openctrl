@@ -1,8 +1,9 @@
 # Pictures and videos: take, edit, find again
 
-Date: 2027-01-01. Status: being built for 0.4.0. The owner asked for the complete set, with videos and their
-sound in the same version, and builds it on a Mac. Every tool, its settings and the screens stand in
-[the design](../design/pictures-and-videos.md).
+Date: 2027-01-01. Status: steps 2 to 7 are built for 0.4.0 and tested with made-up pictures and sound. Nothing was tried with a real
+screen, microphone or camera yet, and on Windows it has only been compiled. What is missing stands in [Still open](#still-open). The
+owner asked for the complete set, with videos and their sound in the same version, and builds it on a Mac. Every tool, its settings
+and the screens stand in [the design](../design/pictures-and-videos.md).
 
 **Goal:** a person takes a picture or a video of the screen, changes it and uses it, without leaving openctrl. All of it works by
 voice alone, and all of it works with the mouse, too.
@@ -133,10 +134,11 @@ The lessons of 0.3.0 stand in [Windows from a Mac](../developers/building-and-te
 
 ### What the Mac needs
 
-- **Two promises of today become wrong with the first recording,** so they change in the same commit: "the recording is not kept" in
-  `scripts/bundle-macos.sh`, and in [core.md](../design/core.md) that the sound of an app is recorded only in memory. The pages on
-  privacy say then what is kept, where, and for how long.
-- **The camera** needs an entry in `packaging/macos/entitlements.plist` and a reason in `Info.plist`, or macOS refuses without asking.
+- **Two promises became wrong with the first recording,** and both are changed: in `scripts/bundle-macos.sh` that the voice is never
+  kept, and in [core.md](../design/core.md) that the sound of an app is recorded only in memory. The page on
+  [privacy](../guide/privacy.md#what-is-stored-on-your-computer) says what is kept, where, and for how long.
+- **The camera** has its entry in `packaging/macos/entitlements.plist` and its reason in `Info.plist`. Without them, macOS refuses
+  without asking. Whether the question comes up in a signed app is to try.
 - **macOS 14 is the oldest that openctrl supports.** The system's own recording to a file and the microphone in the stream of the
   screen [came with macOS 15](https://developer.apple.com/videos/play/wwdc2024/10088/). So openctrl writes the file itself on both,
   and takes the voice from its own microphone.
@@ -166,12 +168,17 @@ The owner said "start" on 2027-01-01. What nobody had decided by then follows th
 | Spoken commands in a recording | openctrl cuts out its own at the end, and one word brings them back |
 | Simple orders without an AI | English completely, the most common ones also in Hindi and Tamil. Everything else goes to the AI |
 
-## Still open for pictures
+## Still open
 
 Each row goes away in the commit that does it. What changes the look needs a drawing first, and the owner's yes.
 
 | What | How it is today |
 |---|---|
+| Trying all of it | On a real screen with a real microphone and camera, on a Mac and on Windows 10 and 11: [what to try](../audit/windows/tests-for-0.4.0.md) |
+| The window for cutting | It has more in it than its drawing. The owner sees both side by side and decides which one changes |
+| Recording only sound with the mouse | Only by voice. It needs a place in the bar for taking, for example beside "Whole screen" when "Video" is chosen |
+| A file for each picture | Decided was the library and a file in the folder for screenshots. Today, "take a picture" puts it only into the library, and "save it" makes the file. "Take a screenshot" does both. The owner decides whether that may stay |
+| Hindi and Tamil | Nobody who speaks them has checked the words |
 | Opening a file by its name | "Open a file" shows the dialog of the system. openctrl does not look for a file by the name that somebody says |
 | Saving as JPEG or PDF with the mouse | Only by voice. The button saves a PNG. It needs a place in the editor and in the menu of the library |
 | Presets with the mouse | They are kept, renamed and forgotten by voice only. It needs a drawing |
