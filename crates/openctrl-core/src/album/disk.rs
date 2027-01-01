@@ -1,7 +1,7 @@
 //! The files of the entries. Each is one, and nothing else holds what is in it. What is large stands in `large.rs`.
 
 use super::{Entry, Id, Shelf, Time};
-use crate::private_file::{UNFINISHED, make_folder, replace};
+use crate::private_file::{UNFINISHED, make_folder, patiently, replace};
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -170,7 +170,7 @@ pub(super) fn entries(folder: &Path) -> impl Iterator<Item = fs::DirEntry> + use
 }
 
 pub(super) fn gone(file: &Path) -> io::Result<()> {
-    match fs::remove_file(file) {
+    match patiently(|| fs::remove_file(file)) {
         Err(why) if why.kind() != io::ErrorKind::NotFound => Err(why),
         _ => Ok(()),
     }

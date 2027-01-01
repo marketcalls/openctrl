@@ -28,18 +28,31 @@ pub fn replace(file: &Path, bytes: &[u8]) -> io::Result<()> {
     put().inspect_err(|_| drop(fs::remove_file(&beside)))
 }
 
-/// Puts it in the place of the other one. On Windows a program that looks for viruses often holds a file for a moment right after
-/// it was written, and then this tries again for a quarter of a second.
+/// Puts it in the place of the other one, patiently.
 pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
-    const AGAIN: u32 = 9;
-    let mut left = AGAIN;
-    loop {
-        match fs::rename(from, to) {
-            Err(why) if is_held(&why) && left > 0 => thread::sleep(Duration::from_millis(25)),
+    patiently(|| fs::rename(from, to))
+}
+
+/// On Windows, a program that looks for viruses or brings files into the cloud often holds a file for a moment right after it was
+/// written. So this tries again as long as somebody holds it, for [`PAUSES`].
+pub fn patiently<T>(work: impl FnMut() -> io::Result<T>) -> io::Result<T> {
+    again_while(is_held, work)
+}
+
+/// In milliseconds. Mostly it is free again at once, and a large file takes a second or two.
+const PAUSES: [u64; 8] = [25, 25, 50, 100, 200, 400, 800, 900];
+
+fn again_while<T>(
+    is_held: impl Fn(&io::Error) -> bool,
+    mut work: impl FnMut() -> io::Result<T>,
+) -> io::Result<T> {
+    for pause in PAUSES {
+        match work() {
+            Err(why) if is_held(&why) => thread::sleep(Duration::from_millis(pause)),
             done => return done,
         }
-        left -= 1;
     }
+    work()
 }
 
 /// Whether another program has the file open. Windows also says "access denied" then.
@@ -93,6 +106,28 @@ mod tests {
     fn folder(name: &str) -> std::path::PathBuf {
         let name = format!("openctrl-test-{}-private-{name}", std::process::id());
         std::env::temp_dir().join(name)
+    }
+
+    /// Such as by a program that looks for viruses. It lets go by itself, but not always within a quarter of a second.
+    #[test]
+    fn a_file_that_somebody_holds_for_a_moment_is_waited_for() {
+        let all: u64 = PAUSES.iter().sum();
+        assert!((2_000..=3_000).contains(&all), "{all}");
+        let held = || io::Error::from(io::ErrorKind::ResourceBusy);
+        let is_held = |why: &io::Error| why.kind() == io::ErrorKind::ResourceBusy;
+        let mut times = 0;
+        let free_soon = || {
+            times += 1;
+            if times < 4 { Err(held()) } else { Ok(times) }
+        };
+        assert_eq!(again_while(is_held, free_soon).unwrap(), 4);
+        let mut times = 0;
+        let other = || {
+            times += 1;
+            Err::<(), _>(io::ErrorKind::NotFound.into())
+        };
+        assert!(again_while(is_held, other).is_err());
+        assert_eq!(times, 1, "waiting would not help");
     }
 
     #[test]
