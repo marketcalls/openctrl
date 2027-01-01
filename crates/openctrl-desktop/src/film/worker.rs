@@ -180,7 +180,7 @@ impl Drop for Files {
 
 /// Everything beside the pictures of the screen. The camera stays apart, because its file needs its size.
 fn open_beside(
-    shared: &Shared,
+    shared: &Arc<Shared>,
     sources: &dyn Sources,
     job: &Job,
     pieces: &Pieces,
@@ -192,7 +192,9 @@ fn open_beside(
         opened.extend(if_allowed(shared, voice)?);
     }
     if with.computer {
-        opened.extend(if_allowed(shared, sources.computer(pieces))?);
+        let now = shared.clone();
+        let rules = Box::new(move || now.lock().rules.clone());
+        opened.extend(if_allowed(shared, sources.computer(pieces, rules))?);
     }
     if opened.is_empty() && job.what == What::OnlySound {
         let refused = match with.my_voice {

@@ -43,6 +43,7 @@ mod strip;
 mod tests;
 mod there;
 mod trouble;
+mod unheard;
 mod voice;
 // What only computes there is tested on every system.
 #[cfg(any(test, target_os = "windows"))]

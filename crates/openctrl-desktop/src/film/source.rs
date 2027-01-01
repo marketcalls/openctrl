@@ -24,9 +24,10 @@ pub(super) trait Sources: Send + Sync {
     /// Pieces with one channel. Without an id it is the microphone that the person chose in the system.
     fn voice(&self, microphone: Option<&str>, pieces: &Pieces) -> Result<Opened, Trouble>;
 
-    /// Everything that the computer plays, except for openctrl itself. Pieces with two channels. While nothing plays, nothing has to
-    /// come.
-    fn computer(&self, pieces: &Pieces) -> Result<Opened, Trouble>;
+    /// Everything that the computer plays, except for openctrl itself and for the apps that nobody may hear, as
+    /// [`must_be_silent`](openctrl_core::film::must_be_silent) says with these rules. If the system cannot leave one of them out, that
+    /// is a [`Piece::Note`](super::pieces::Piece::Note). Pieces with two channels. While nothing plays, nothing has to come.
+    fn computer(&self, pieces: &Pieces, rules: RulesNow) -> Result<Opened, Trouble>;
 
     /// Without an id it is the one that the system offers first.
     fn camera(&self, camera: Option<&str>, pieces: &Pieces) -> Result<Eye, Trouble>;
@@ -40,6 +41,9 @@ pub(super) trait Sources: Send + Sync {
         disk::room(folder)
     }
 }
+
+/// The rules of this moment. The person can hide another app while it records.
+pub(super) type RulesNow = Box<dyn Fn() -> Rules + Send>;
 
 /// Something that is open until this is dropped.
 pub(super) type Opened = Box<dyn Send>;

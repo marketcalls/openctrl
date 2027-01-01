@@ -35,8 +35,8 @@ pub(crate) use system::prepare;
 #[cfg(target_os = "windows")]
 pub(crate) use windows::it_was_paused;
 
-#[cfg(target_os = "windows")]
-pub(crate) use windows::players;
+/// Whoever plays something right now, also if nobody hears it. Nobody before macOS 14.2, which does not tell.
+pub(crate) use system::players;
 
 /// Opens the page of the system's settings with the switch for the microphone.
 pub const SETTINGS: &str = system::SETTINGS;

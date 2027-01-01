@@ -163,8 +163,31 @@ fn a_screen_on_which_nothing_moves_gives_pictures_all_the_time() {
 fn the_sound_of_the_computer_arrives_without_a_gap() {
     let _app = App::new("--tone");
     thread::sleep(Duration::from_secs(2));
+    let (loudest, apart) = listen(Rules::default());
+    println!("at most {apart:?} between two pieces, and {loudest} loud");
+    assert!(loudest > 0.05, "{loudest}");
+    assert!(apart < Duration::from_millis(40), "{apart:?}");
+}
+
+#[test]
+#[ignore = "plays a quiet tone, opens a window, and needs the permission to record the screen"]
+fn the_sound_of_a_hidden_app_is_not_recorded() {
+    let app = App::new("--tone");
+    thread::sleep(Duration::from_secs(2));
+    let hidden = vec![system::running(app.0.id()).id];
+    let (loudest, _) = listen(Rules {
+        hidden,
+        agent: None,
+    });
+    println!("{loudest} loud");
+    assert!(loudest < 0.001, "{loudest}");
+}
+
+/// For three seconds. How loud it was at most, and how far two pieces were apart.
+fn listen(rules: Rules) -> (f32, Duration) {
     let pieces = Pieces::new(Clock::start());
-    let computer = System.computer(&pieces).unwrap();
+    let rules = move || rules.clone();
+    let computer = System.computer(&pieces, Box::new(rules)).unwrap();
     let (mut loudest, mut apart) = (0.0_f32, Duration::ZERO);
     let (mut next, end) = (None, pieces.clock().now() + Duration::from_secs(3));
     while pieces.clock().now() < end {
@@ -182,9 +205,7 @@ fn the_sound_of_the_computer_arrives_without_a_gap() {
             .fold(loudest, |most, it| most.max(it.abs()));
     }
     drop(computer);
-    println!("at most {apart:?} between two pieces, and {loudest} loud");
-    assert!(loudest > 0.05, "{loudest}");
-    assert!(apart < Duration::from_millis(40), "{apart:?}");
+    (loudest, apart)
 }
 
 /// Everything but the microphone and the camera, from the countdown to the files.

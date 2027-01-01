@@ -483,6 +483,29 @@ fn a_hidden_window_is_refused_before_anything_is_recorded() {
     }
 }
 
+/// The sound of the computer goes by them as well, also if nothing of the screen is recorded.
+#[test]
+fn an_app_that_is_hidden_in_the_middle_counts_from_then_on() {
+    let (folder, sources) = (Folder::new(), MadeUp::default());
+    let with = With {
+        my_voice: false,
+        ..With::default()
+    };
+    let recorder = start(&wanted(What::OnlySound, with), &sources, &folder);
+    if !records_for(&recorder, 100) {
+        return;
+    }
+    let counts = || sources.rules().unwrap().hidden;
+    assert!(counts().is_empty());
+    recorder.set_rules(&Rules {
+        hidden: vec![ID.into()],
+        agent: None,
+    });
+    assert_eq!(counts(), [ID]);
+    recorder.throw_away();
+    assert!(matches!(recorder.wait(), Over::ThrownAway(_)));
+}
+
 #[test]
 fn it_ends_by_the_signal_and_when_the_disk_is_full() {
     let (folder, sources) = (Folder::new(), MadeUp::default());

@@ -49,13 +49,9 @@ pub fn open(app: &Running, tell: Sender<Vec<f32>>) -> Result<Stream, Trouble> {
     }
     let failed = |why: &str| Trouble::Failed(why.into());
     let content = content().ok_or(failed(NO_ANSWER))?;
-    // SAFETY: only reads lists of the content.
-    let (displays, apps) = unsafe { (content.displays(), content.applications()) };
-    let file = program(app.pid);
-    let is_wanted = |other: &Retained<SCRunningApplication>| {
-        is_part_of(app, file.as_deref(), &describe(other), None)
-    };
-    let apps: Vec<_> = apps.iter().filter(is_wanted).collect();
+    // SAFETY: only reads a list of the content.
+    let displays = unsafe { content.displays() };
+    let apps = with_all_parts(&content, std::slice::from_ref(app));
     let display = displays.firstObject().ok_or(failed(NO_ANSWER))?;
     if apps.is_empty() {
         return Err(failed(NO_WINDOW));
@@ -104,6 +100,22 @@ pub fn open(app: &Running, tell: Sender<Vec<f32>>) -> Result<Stream, Trouble> {
 
 const NO_ANSWER: &str = "The system did not say in time what plays.";
 const NO_WINDOW: &str = "The system knows no window of this app, so openctrl cannot listen to it.";
+
+/// These apps as the system lists them, each with all programs that belong to it.
+pub(crate) fn with_all_parts(
+    content: &SCShareableContent,
+    apps: &[Running],
+) -> Vec<Retained<SCRunningApplication>> {
+    let files: Vec<_> = apps.iter().map(|it| program(it.pid)).collect();
+    // SAFETY: only reads a list of the content.
+    let all = unsafe { content.applications() };
+    let is_wanted = |other: &Retained<SCRunningApplication>| {
+        let other = describe(other);
+        let mut apps = apps.iter().zip(&files);
+        apps.any(|(app, file)| is_part_of(app, file.as_deref(), &other, None))
+    };
+    all.iter().filter(is_wanted).collect()
+}
 
 fn describe(app: &SCRunningApplication) -> Program {
     // SAFETY: only reads a number and a name.

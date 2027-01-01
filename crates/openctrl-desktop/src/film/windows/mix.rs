@@ -38,6 +38,14 @@ pub fn plays_for(own: u32, players: &[u32], parents: &[(u32, u32)]) -> bool {
     players.iter().any(is_ours)
 }
 
+/// Whom Windows is to leave out, with everything that it started. That can be only one. Those that nobody may hear come before
+/// openctrl. `hidden` are those of them that play now, and `before` is the one that is left out already, if it still runs: it stays,
+/// because its next sound would be heard for a moment otherwise. `own` is openctrl, if it can be left out at all.
+pub fn left_out(hidden: &[u32], before: Option<u32>, own: Option<u32>) -> Option<u32> {
+    let stays = before.filter(|it| hidden.is_empty() || hidden.contains(it));
+    stays.or(hidden.first().copied()).or(own)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -87,6 +95,17 @@ mod tests {
         assert!(!plays_for(10, &[10], &parents), "openctrl itself");
         assert!(!plays_for(10, &[], &parents), "nobody plays");
         assert!(!plays_for(10, &[99, 0], &parents), "one that is gone again");
+    }
+
+    #[test]
+    fn a_hidden_app_is_left_out_before_openctrl() {
+        const OWN: Option<u32> = Some(10);
+        assert_eq!(left_out(&[], None, OWN), OWN);
+        assert_eq!(left_out(&[], None, None), None, "everything is heard");
+        assert_eq!(left_out(&[20, 30], None, OWN), Some(20));
+        assert_eq!(left_out(&[20, 30], Some(30), OWN), Some(30), "it stays");
+        assert_eq!(left_out(&[], Some(30), OWN), Some(30), "it may play again");
+        assert_eq!(left_out(&[20], Some(30), None), Some(20));
     }
 
     #[test]

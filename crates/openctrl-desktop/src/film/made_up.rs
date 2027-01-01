@@ -2,7 +2,7 @@
 
 use super::Trouble;
 use super::pieces::{Frame, Piece, Pieces};
-use super::source::{Eye, Lookout, Opened, Screen, Sources, Subject};
+use super::source::{Eye, Lookout, Opened, RulesNow, Screen, Sources, Subject};
 use crate::video::Picture;
 use crate::video::tests::tone;
 use openctrl_core::film::{Button, Kept, Kind, Pointed, Shape, Source, What};
@@ -45,6 +45,8 @@ struct World {
     /// Something happens that nobody thought of.
     breaks: AtomicBool,
     fails: Mutex<Option<(Source, Why)>>,
+    /// What the sound of the computer has to go by.
+    rules: Mutex<Option<RulesNow>>,
     room: Mutex<Option<u64>>,
 }
 
@@ -107,6 +109,11 @@ impl MadeUp {
     pub fn without(self, source: Source, why: Why) -> MadeUp {
         *self.0.fails.lock().unwrap() = Some((source, why));
         self
+    }
+
+    /// Nothing if nobody listens to the computer.
+    pub fn rules(&self) -> Option<Rules> {
+        self.0.rules.lock().unwrap().as_ref().map(|now| now())
     }
 
     pub fn set_room(&self, bytes: u64) {
@@ -220,8 +227,9 @@ impl Sources for MadeUp {
         })))
     }
 
-    fn computer(&self, pieces: &Pieces) -> Result<Opened, Trouble> {
+    fn computer(&self, pieces: &Pieces, rules: RulesNow) -> Result<Opened, Trouble> {
         self.open(Source::Computer)?;
+        *self.0.rules.lock().unwrap() = Some(rules);
         *self.0.pieces.lock().unwrap() = Some(pieces.clone());
         Ok(Box::new(again(pieces, SOUND, |pieces, from, to| {
             pieces.give(Piece::Computer(tone(COMPUTER, 2, from, to - from)));

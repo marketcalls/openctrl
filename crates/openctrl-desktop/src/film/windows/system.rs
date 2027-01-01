@@ -5,7 +5,7 @@ use super::ending::Watch;
 use super::subject::{aside, find};
 use super::{camera, computer, lookout, pointer, screen};
 use crate::film::pieces::Pieces;
-use crate::film::source::{Eye, Lookout, Opened, Screen, Sources, Subject};
+use crate::film::source::{Eye, Lookout, Opened, RulesNow, Screen, Sources, Subject};
 use crate::film::{May, Trouble, voice};
 use openctrl_core::film::What;
 use std::sync::{Arc, Mutex, OnceLock, PoisonError, Weak};
@@ -81,9 +81,9 @@ impl Sources for System {
         Ok(Box::new((voice::open(microphone, pieces)?, watch)))
     }
 
-    fn computer(&self, pieces: &Pieces) -> Result<Opened, Trouble> {
+    fn computer(&self, pieces: &Pieces, rules: RulesNow) -> Result<Opened, Trouble> {
         let watch = self.watch(pieces)?;
-        Ok(Box::new((computer::open(pieces)?, watch)))
+        Ok(Box::new((computer::open(pieces, rules)?, watch)))
     }
 
     fn camera(&self, camera: Option<&str>, pieces: &Pieces) -> Result<Eye, Trouble> {

@@ -53,12 +53,14 @@ fn what_another_app_plays_is_recorded() {
         return;
     }
     let pieces = Pieces::new(Clock::start());
-    let _open = System::new().computer(&pieces).unwrap();
+    let _open = System::new()
+        .computer(&pieces, Box::new(Rules::default))
+        .unwrap();
     let Some(_other) = Other::with_a_tone() else {
         println!("NOT TRIED: the other process cannot play");
         return;
     };
-    // It looks twice a second who plays.
+    // It looks some times a second who plays.
     thread::sleep(Duration::from_secs(2));
     while pieces.next(Duration::ZERO).is_some() {}
     let samples = heard(&pieces);
@@ -79,17 +81,45 @@ fn what_openctrl_plays_is_left_out_if_windows_can_do_that() {
         return;
     };
     prepare();
-    let can = sound::Stream::without_openctrl();
+    let can = sound::Stream::without(std::process::id());
     println!(
         "Windows can leave openctrl out: {:?}",
         can.as_ref().map(|it| it.rate()).ok()
     );
     let pieces = Pieces::new(Clock::start());
-    let _open = System::new().computer(&pieces).unwrap();
+    let _open = System::new()
+        .computer(&pieces, Box::new(Rules::default))
+        .unwrap();
     let samples = heard(&pieces);
     let own = strength(&samples, 2, 1_000.0);
     println!("openctrl's own tone: {own}, of 0.05 that were played");
     assert!(can.is_err() || own < 0.005, "openctrl hears itself");
+}
+
+/// Only Windows 11 can leave it out. On Windows 10 the person is told, which stands in the output.
+#[test]
+#[ignore = "plays a quiet tone"]
+fn what_a_hidden_app_plays_is_left_out_if_windows_can_do_that() {
+    if !has_speaker() {
+        return;
+    }
+    let Some(other) = Other::with_a_tone() else {
+        println!("NOT TRIED: the other process cannot play");
+        return;
+    };
+    prepare();
+    let can = sound::Stream::without(std::process::id());
+    let hidden = vec![system::Programs::default().running(other.id()).id];
+    println!("{hidden:?} is hidden");
+    let rules = move || Rules {
+        hidden: hidden.clone(),
+        agent: None,
+    };
+    let pieces = Pieces::new(Clock::start());
+    let _open = System::new().computer(&pieces, Box::new(rules)).unwrap();
+    let its = strength(&heard(&pieces), 2, 440.0);
+    println!("its tone: {its}");
+    assert!(can.is_err() || its < 0.005, "one hears the hidden app");
 }
 
 #[test]

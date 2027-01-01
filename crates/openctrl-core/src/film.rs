@@ -41,7 +41,7 @@ pub use changes::{Camera, CameraForm, CameraSize, Changes, Hidden, Loudness};
 pub use course::Course;
 pub use cuts::Cuts;
 pub use folder::{NotOpened, Recorded, Recording, Tracks};
-pub use guard::{Allowed, Check, Guard, Kept, must_be_hidden};
+pub use guard::{Allowed, Check, Guard, Kept, must_be_hidden, must_be_silent};
 pub use limit::{LONGEST, RESERVE, WARN_BEFORE, Warned, has_to_end, minutes_left};
 pub use millis::{Millis, Part};
 pub use order::{Back, During, Format, Grow, Moment, Order, Size, Speed, Stretch, Use};

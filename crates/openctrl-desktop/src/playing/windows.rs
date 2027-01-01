@@ -83,7 +83,7 @@ const CANNOT: &str =
     "This Windows does not give openctrl the sound of one app, so it cannot listen here.";
 
 /// A browser plays from another process than the one that its window belongs to, and both come from the same first one.
-fn root(process: u32) -> u32 {
+pub(crate) fn root(process: u32) -> u32 {
     let Some(file) = microphone::file(process) else {
         return process;
     };

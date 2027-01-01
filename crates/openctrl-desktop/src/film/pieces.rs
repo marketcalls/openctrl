@@ -28,7 +28,6 @@ pub(super) enum Piece {
     /// The window was closed, or the display is not connected any more. The recording ends, and what came before is good.
     Gone,
     /// Something about this one is not as usual, but it goes on. In words for the person.
-    #[cfg_attr(not(target_os = "windows"), allow(dead_code))]
     Note(Source, String),
     /// This one does not go on, and why, in words for the person. Without the screen the recording ends, and without anything else it
     /// goes on.

@@ -9,7 +9,7 @@
 //! out only openctrl's own windows, so there the places of the others are painted over.
 
 use crate::safety::Rules;
-use crate::screen::{Look, Place};
+use crate::screen::{Look, Place, Running};
 use crate::taking::{self, Shown};
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -18,6 +18,12 @@ use std::time::Duration;
 /// Without it a hidden page is not noticed, so whoever has hidden one needs it, or has to count every browser as hidden.
 pub fn must_be_hidden(rules: &Rules, shown: &Shown, look: Option<&Look>) -> Vec<u64> {
     taking::hidden(rules, shown, look)
+}
+
+/// Whether nobody may hear this app in a video, by the same rules. Nobody can tell the pages of a browser apart by their sound, so a
+/// hidden page is not seen, and can be heard.
+pub fn must_be_silent(rules: &Rules, app: &Running) -> bool {
+    rules.hides(app, None).is_some()
 }
 
 /// What somebody saw who looked at all windows once. Times are those of the clock.
@@ -251,6 +257,25 @@ mod tests {
     }
 
     /// Nobody can look any more, for example because the system does not answer. Then there is no picture either.
+    #[test]
+    fn a_hidden_app_is_not_heard_and_a_browser_is() {
+        let rules = Rules {
+            hidden: vec!["com.example.diary".into(), "private.example.com".into()],
+            agent: None,
+        };
+        let app = |id: &str| Running {
+            name: "Some".into(),
+            id: id.into(),
+            pid: 7,
+        };
+        assert!(must_be_silent(&rules, &app("com.example.diary")));
+        assert!(!must_be_silent(&rules, &app("com.example.browser")));
+        assert!(!must_be_silent(
+            &Rules::default(),
+            &app("com.example.diary")
+        ));
+    }
+
     #[test]
     fn without_a_look_nothing_gets_in() {
         let mut guard = Guard::new(3);

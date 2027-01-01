@@ -30,7 +30,7 @@ mod watch;
 
 use self::watch::Watch;
 use super::pieces::Pieces;
-use super::source::{Eye, Lookout, Opened, Screen, Sources, Subject};
+use super::source::{Eye, Lookout, Opened, RulesNow, Screen, Sources, Subject};
 use super::there::may_use;
 use super::{Camera, May, Trouble, voice};
 use crate::mac::system::front_pid;
@@ -99,8 +99,8 @@ impl Sources for System {
         Ok(Box::new((voice, Watch::open(pieces, || true)?)))
     }
 
-    fn computer(&self, pieces: &Pieces) -> Result<Opened, Trouble> {
-        computer::open(pieces)
+    fn computer(&self, pieces: &Pieces, rules: RulesNow) -> Result<Opened, Trouble> {
+        computer::open(pieces, rules)
     }
 
     fn camera(&self, camera: Option<&str>, pieces: &Pieces) -> Result<Eye, Trouble> {

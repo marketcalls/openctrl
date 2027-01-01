@@ -5,7 +5,6 @@
 use super::mix::two_channels;
 use super::system::of_system;
 use crate::playing::windows::{Event, activate};
-use std::process;
 use std::time::Duration;
 use windows::Win32::Foundation::E_UNEXPECTED;
 use windows::Win32::Media::Audio::{
@@ -132,12 +131,12 @@ pub fn speaker() -> Result<(IMMDevice, String)> {
 }
 
 impl Stream {
-    /// Everything that is played on any speaker, except by openctrl and by what it started. Its manual promises this from build 20348
-    /// on, which is a Windows for servers, and Windows 11.
-    pub fn without_openctrl() -> Result<Stream> {
+    /// Everything that is played on any speaker, except by this process and by what it started. Its manual promises this from build
+    /// 20348 on, which is a Windows for servers, and Windows 11.
+    pub fn without(process: u32) -> Result<Stream> {
         let open = |form| {
             let mode = PROCESS_LOOPBACK_MODE_EXCLUDE_TARGET_PROCESS_TREE;
-            let client = activate(process::id(), mode)?;
+            let client = activate(process, mode)?;
             Stream::of(client, form, true)
         };
         open(WANTED).or_else(|_| open(SURE))

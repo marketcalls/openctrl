@@ -8,9 +8,9 @@ pub(crate) mod windows;
 
 #[cfg(target_os = "macos")]
 use mac as system;
-/// Videos ask for the same list.
+/// Videos ask for the same lists.
 #[cfg(target_os = "macos")]
-pub(crate) use mac::content;
+pub(crate) use mac::{content, with_all_parts};
 #[cfg(target_os = "windows")]
 use windows as system;
 

@@ -86,6 +86,18 @@ pub fn computer_plays() -> bool {
     })
 }
 
+/// The programs that play something right now.
+pub fn players() -> Vec<u32> {
+    let system = kAudioObjectSystemObject as AudioObjectID;
+    let programs = numbers(system, kAudioHardwarePropertyProcessObjectList).unwrap_or_default();
+    let plays =
+        |program: &u32| property(*program, kAudioProcessPropertyIsRunningOutput, None) == Some(1);
+    let playing = programs.into_iter().filter(plays);
+    playing
+        .filter_map(|it| property(it, kAudioProcessPropertyPID, None))
+        .collect()
+}
+
 /// The programs that record right now, with what the system knows them by. None before macOS 14.2, which does not tell.
 pub fn recorders() -> Vec<(u32, Option<String>)> {
     let system = kAudioObjectSystemObject as AudioObjectID;
