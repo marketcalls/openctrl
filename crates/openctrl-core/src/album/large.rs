@@ -137,23 +137,32 @@ impl Disk {
         of(&self.original_of(id).join(PICTURE)) + parts + new.marks.len() as u64
     }
 
-    pub fn original(&self, id: &Id) -> Option<Original> {
+    /// Nothing if there is none. What is there and cannot be read now is an error: whoever took it for gone would use another picture,
+    /// in which nothing is hidden.
+    pub fn original(&self, id: &Id) -> io::Result<Option<Original>> {
         let folder = self.original_of(id);
-        let picture = fs::read(folder.join(PICTURE)).ok()?;
-        let parts = entries(&folder).filter_map(|file| {
+        let Some(picture) = read(&folder.join(PICTURE))? else {
+            return Ok(None);
+        };
+        let mut parts = Vec::new();
+        for file in entries(&folder) {
             let path = file.path();
-            let name = path.file_stem()?.to_str()?;
-            let is_part = path.extension()? == PART;
-            is_part.then(|| Some((name.to_owned(), fs::read(&path).ok()?)))?
-        });
-        let mut parts: Vec<_> = parts.collect();
+            let is_part = path.extension().is_some_and(|it| it == PART);
+            let name = path.file_stem().filter(|_| is_part);
+            if let Some(name) = name.and_then(|it| it.to_str())
+                && let Some(bytes) = read(&path)?
+            {
+                parts.push((name.to_owned(), bytes));
+            }
+        }
         parts.sort_unstable_by(|one, other| one.0.cmp(&other.0));
-        Some(Original {
+        // Without its marks it is still the picture as it was taken. Damaged ones are for whoever understands them.
+        let marks = read(&folder.join(MARKS))?.unwrap_or_default();
+        Ok(Some(Original {
             picture,
-            // Without its marks it is still the picture as it was taken.
-            marks: fs::read_to_string(folder.join(MARKS)).unwrap_or_default(),
+            marks: String::from_utf8(marks).unwrap_or_default(),
             parts,
-        })
+        }))
     }
 
     pub fn small(&self, id: &Id) -> Option<Vec<u8>> {
@@ -258,6 +267,13 @@ impl Disk {
                 }
             }
         }
+    }
+}
+
+fn read(file: &Path) -> io::Result<Option<Vec<u8>>> {
+    match fs::read(file) {
+        Err(why) if why.kind() == io::ErrorKind::NotFound => Ok(None),
+        read => read.map(Some),
     }
 }
 

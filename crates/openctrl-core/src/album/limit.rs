@@ -5,8 +5,8 @@
 //! 2. All originals together need at most 2 GB. Those that were not used for the longest time go first.
 //! 3. The album lists the newest 10,000. What leaves the list stays where it was saved.
 //!
-//! Where nothing was ever saved, the original is the only picture that there is. It does not go because of its age, and under the
-//! second rule it goes last.
+//! Where nothing was ever saved, or something was changed after that, the original is the only one that shows the picture as it is now.
+//! It does not go because of its age, and under the second rule it goes last.
 
 use super::day::Day;
 use super::{Album, Entry, Id, Time};
@@ -62,7 +62,7 @@ impl Album {
         tidied
     }
 
-    /// The oldest ones. One of which nothing was saved would be lost with its entry, so it stays.
+    /// The oldest ones. One that no file shows as it looks now would be lost with its entry, so it stays.
     fn too_many(&self, most: usize) -> Vec<Id> {
         let late = self.all.iter().skip(most);
         let saved = late.filter(|shelf| shelf.entry.original.is_none() || is_saved(&shelf.entry));
@@ -90,7 +90,7 @@ impl Album {
     }
 }
 
-/// Also if the person has deleted the file since: then they want neither.
+/// As it looks now, and not before something in it was hidden. Also if the person has deleted the file since: then they want neither.
 fn is_saved(entry: &Entry) -> bool {
-    entry.file.is_some()
+    entry.file_is_as_it_looks()
 }

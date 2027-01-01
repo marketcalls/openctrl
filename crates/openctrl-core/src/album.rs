@@ -74,6 +74,10 @@ pub struct Entry {
     pub seconds: f32,
     /// As long as it can go on being edited.
     pub original: Option<Kept>,
+    /// Two pictures with the same text here look the same. Nothing as long as nobody has changed or saved it.
+    pub looks: Option<String>,
+    /// How it looked when its file was written.
+    pub file_looks: Option<String>,
     /// What a newer version wrote. It is still there after going back to this one and forward again.
     #[serde(flatten)]
     pub unknown: Map<String, Value>,
@@ -351,19 +355,23 @@ impl Album {
         self.disk.has_original(id)
     }
 
-    /// To go on editing. Nothing if it was dropped, or if somebody deleted it.
-    pub fn original(&self, id: &Id) -> Option<Original> {
-        self.disk.original(id)
+    /// To go on editing. Nothing if it was dropped, or if somebody deleted it. An error if it is there and cannot be read now.
+    pub fn original(&self, id: &Id) -> Result<Option<Original>, String> {
+        self.disk.original(id).map_err(|_| NOT_READ.into())
     }
 
-    /// Only what was saved is left then, with nothing behind what is hidden in it. Not if that is the only picture that there is.
+    /// Only what was saved is left then, with nothing behind what is hidden in it. Not if that is the only picture that there is. Whoever
+    /// calls this has looked whether the file shows the same.
     pub fn forget_original(&mut self, id: &Id) -> Result<(), String> {
         let at = self.still_there(id)?;
         if self.all[at].entry.file.is_none() {
             return Err(ONLY_ONE.into());
         }
         self.disk.drop_original(id).map_err(|it| reason(&it))?;
-        self.change(id, |entry| entry.original = None)
+        self.change(id, |entry| {
+            entry.original = None;
+            entry.looks.clone_from(&entry.file_looks);
+        })
     }
 
     /// How it looks now takes the place of the original, as if it had been taken like that. Nothing of the old one is left.
@@ -453,10 +461,18 @@ impl Album {
 }
 
 impl Entry {
-    /// Notes where it was saved, and what tells that file from others.
-    pub fn saved_as(&mut self, file: PathBuf) {
+    /// Notes where it was saved, and what tells that file from others. `looks` is what the file shows, as in [`Entry::looks`]. Nothing if
+    /// openctrl cannot open it again.
+    pub fn saved_as(&mut self, file: PathBuf, looks: Option<String>) {
         (self.bytes, self.written) = disk::traits(&file).unwrap_or_default();
         self.file = Some(file);
+        self.file_looks = looks;
+    }
+
+    /// Whether its file can stand for it. Not if something was changed after that: it may show what is hidden now.
+    pub fn file_is_as_it_looks(&self) -> bool {
+        let is_known = self.looks.is_some() || self.original.is_none();
+        self.file.is_some() && is_known && self.looks == self.file_looks
     }
 
     /// So that it can be read again, and quickly: a long page has more words than anybody looks for.
@@ -506,6 +522,8 @@ fn counted<'a>(names: impl Iterator<Item = &'a str>) -> Vec<(String, usize)> {
 pub const NOT_THERE: &str = "This picture is not in your pictures any more.";
 const TOO_LATE: &str = "It was deleted too long ago, so I cannot bring it back.\nSay “open the trash”. If you had saved it, its file can still \
                         be there.";
+const NOT_READ: &str = "I cannot read this picture now. Another app may have it open, such as one that makes backups.\nSay it again in a \
+                        moment.";
 const ONLY_ONE: &str =
     "You never saved this picture, so its original is the only one.\nSay “save it” first.";
 

@@ -90,6 +90,8 @@ const NOTHING_LEFT: &str =
     "Nothing of this picture is left. Say “delete it” to take it out of your pictures.";
 const NOT_SAVED: &str =
     "You have not saved this picture yet, so it has no file.\nSay “save it” first.";
+const OTHER_FILE: &str = "The file that you saved may be from before your last changes, so I do not use it. What came after it is not there \
+                          any more.\nSay “show it in its folder” to look at the file.";
 const NO_VIDEO: &str =
     "The editor is only for pictures. Say “show it in its folder” to play this one.";
 const NOT_LOOKED: &str =
@@ -128,9 +130,9 @@ impl Store {
     }
 
     /// With all its marks. Nothing if there is no original, and then only its file is left.
-    fn marked(&self, id: &Id) -> Option<Result<Sheet, NotRead>> {
+    fn marked(&self, id: &Id) -> Result<Option<Result<Sheet, NotRead>>, String> {
         let original = self.library.with(|album| album.original(id))?;
-        Some(self.names.read(id, &original))
+        Ok(original.map(|original| self.names.read(id, &original)))
     }
 
     /// Where its file is now, or why there is none.
@@ -149,6 +151,57 @@ impl Store {
             false => why,
         })?;
         files::picture(&file)
+    }
+
+    /// The same in place of an original that is gone. Nothing in it may be open that was hidden later.
+    fn saved_as_it_looks(&self, id: &Id, entry: &Entry) -> Result<(Pixmap, f32), String> {
+        let saved = self.saved(id)?;
+        match entry.file_is_as_it_looks() {
+            true => Ok(saved),
+            false => Err(OTHER_FILE.into()),
+        }
+    }
+
+    /// Its original is gone, or it never had one.
+    fn open_saved(&self, id: &Id, entry: &Entry) -> Result<Sheet, String> {
+        let (picture, scale) = self.saved_as_it_looks(id, entry)?;
+        let sheet = files::sheet(&picture, scale, &marks::about(entry), &*self.desk);
+        let sheet = sheet.ok_or(NO_PICTURE)?;
+        let looks = Some(self.names.of(&sheet.ground));
+        let note = |it: &mut Entry| {
+            // Otherwise somebody has changed it in this moment.
+            if it.original.is_none() {
+                (it.looks, it.file_looks) = (looks.clone(), looks);
+            }
+        };
+        // If this cannot be noted, an original of it stays longer than it has to.
+        let _ = self.library.with(|album| album.change(id, note));
+        Ok(sheet)
+    }
+
+    /// So that everybody knows later what this file shows. The picture may be one that nobody has left yet.
+    fn note_file(
+        &self,
+        id: &Id,
+        file: PathBuf,
+        picture: &Finished,
+        can_be_opened: bool,
+    ) -> Result<(), String> {
+        let looks = can_be_opened.then(|| self.names.of(&picture.picture));
+        let is_untouched = self.entry(id)?.looks.is_none();
+        let now = match self.library.with(|album| album.has_original(id)) {
+            true if is_untouched => self.names.name_of_taken(id, &self.library),
+            true => None,
+            false => looks.clone(), // it came out of its file before
+        };
+        let note = |entry: &mut Entry| {
+            entry.looks = now.or(entry.looks.take());
+            // Another file is worth more than one that cannot be opened.
+            if can_be_opened || entry.file.is_none() {
+                entry.saved_as(file, looks);
+            }
+        };
+        self.library.with(|album| album.change(id, note))
     }
 
     fn with_everything(&self, id: &Id, sheet: Sheet) -> Finished {
@@ -185,7 +238,9 @@ impl Store {
         if let (Some((picture, _)), Ok(())) = (small, &shown) {
             self.small.put(id, Some(picture));
         }
+        let looks = self.names.of(finished);
         let change = |entry: &mut Entry| {
+            entry.looks = Some(looks.clone());
             entry.words = sheet.words();
             entry.title = sheet.title().into();
             (entry.width, entry.height) = (finished.width(), finished.height());
@@ -330,7 +385,7 @@ impl Pictures for Store {
             return Err(NO_VIDEO.into());
         }
         self.library.uses(id);
-        let sheet = match self.marked(id) {
+        let sheet = match self.marked(id)? {
             Some(Ok(sheet)) => sheet,
             Some(Err(NotRead::Newer)) => return Err(NEWER.into()),
             // First they have to know that nothing is hidden any more.
@@ -340,11 +395,7 @@ impl Pictures for Store {
             Some(Err(NotRead::Broken)) => {
                 return self.original(id)?.ok_or_else(|| NOTHING_LEFT.into());
             }
-            None => {
-                let (picture, scale) = self.saved(id)?;
-                let sheet = files::sheet(&picture, scale, &marks::about(&entry), &*self.desk);
-                return sheet.ok_or_else(|| NO_PICTURE.into());
-            }
+            None => return self.open_saved(id, &entry),
         };
         let now = self.now();
         // If that cannot be noted, its original goes a little earlier.
@@ -360,7 +411,7 @@ impl Pictures for Store {
 
     fn original(&self, id: &Id) -> Result<Option<Sheet>, String> {
         let entry = self.entry(id)?;
-        let Some(original) = self.library.with(|album| album.original(id)) else {
+        let Some(original) = self.library.with(|album| album.original(id))? else {
             return Ok(None);
         };
         let first = self.names.read_first(id, &entry, &original);
@@ -449,15 +500,8 @@ impl Pictures for Store {
         let Some(id) = id else {
             return Ok(saved.told);
         };
-        let noted = self.library.with(|album| {
-            album.change(id, |entry| {
-                // A PDF cannot be opened in the editor, so another file is worth more.
-                if ending != "pdf" || entry.file.is_none() {
-                    entry.saved_as(saved.file);
-                }
-            })
-        });
-        if let Err(why) = noted {
+        let can_be_opened = ending != "pdf";
+        if let Err(why) = self.note_file(id, saved.file, picture, can_be_opened) {
             saved.told += &format!("\n{why}");
         }
         Ok(saved.told)
@@ -531,18 +575,13 @@ impl Pictures for Store {
 
     fn finished(&self, id: &Id) -> Result<Finished, String> {
         let entry = self.entry(id)?;
-        let why = match self.marked(id) {
+        // Never the original or its file instead: nobody would see that something in it was hidden.
+        let (picture, scale) = match self.marked(id)? {
             Some(Ok(sheet)) => return Ok(self.with_everything(id, sheet)),
-            Some(Err(NotRead::Newer)) => NEWER,
-            // Never the original instead: nobody would see that something in it was hidden.
-            Some(Err(NotRead::Broken)) => DAMAGED,
-            None => "",
+            Some(Err(NotRead::Newer)) => return Err(NEWER.into()),
+            Some(Err(NotRead::Broken)) => return Err(DAMAGED.into()),
+            None => self.saved_as_it_looks(id, &entry)?,
         };
-        let saved = self.saved(id);
-        let (picture, scale) = saved.map_err(|it| match why.is_empty() {
-            true => it,
-            false => why.into(),
-        })?;
         Ok(Finished {
             picture: Arc::new(picture),
             scale,

@@ -154,7 +154,11 @@ fn file_back(id: &Id, one: One, library: &Library) -> Result<(), String> {
     library.with(|album| {
         album.forget(one.removed);
         match back {
-            Ok(Some(saved)) => album.change(id, |entry| entry.saved_as(saved.file)),
+            Ok(Some(saved)) => album.change(id, |entry| {
+                // The same file, only in another place.
+                let looks = entry.file_looks.clone();
+                entry.saved_as(saved.file, looks);
+            }),
             Ok(None) => Ok(()),
             Err(why) => Err(ending::in_words(why)),
         }

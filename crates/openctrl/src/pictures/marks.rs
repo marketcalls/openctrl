@@ -48,7 +48,7 @@ pub struct Names {
 }
 
 impl Names {
-    fn of(&self, picture: &Arc<Pixmap>) -> String {
+    pub fn of(&self, picture: &Arc<Pixmap>) -> String {
         let is_it = |(known, _): &&(Weak<Pixmap>, String)| known.as_ptr() == Arc::as_ptr(picture);
         if let Some((_, name)) = locked(&self.known).iter().find(is_it) {
             return name.clone();
@@ -89,10 +89,10 @@ impl Names {
     }
 
     /// What was taken is called so, whether or not somebody holds it. Nothing if there is no original, or if it is damaged.
-    fn name_of_taken(&self, id: &Id, library: &Library) -> Option<String> {
+    pub fn name_of_taken(&self, id: &Id, library: &Library) -> Option<String> {
         let known = locked(&self.taken).get(id).cloned();
         known.or_else(|| {
-            let original = library.with(|album| album.original(id))?;
+            let original = library.with(|album| album.original(id)).ok()??;
             self.taken(id, &original.picture).map(|it| self.of(&it))
         })
     }

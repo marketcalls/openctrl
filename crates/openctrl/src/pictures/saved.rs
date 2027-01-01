@@ -15,7 +15,7 @@ pub fn add(album: &mut Album, file: &Path, taken: Time) -> Result<Id, String> {
         height,
         ..Entry::default()
     };
-    entry.saved_as(file.into());
+    entry.saved_as(file.into(), None); // as nobody has changed it, it looks like its file
     album.add(entry, None)
 }
 

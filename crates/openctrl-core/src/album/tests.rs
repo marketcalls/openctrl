@@ -133,7 +133,7 @@ fn what_was_taken_is_still_there_after_a_start() {
     let again = folder.album();
     let same: Vec<_> = album.entries().collect();
     assert_eq!(again.entries().collect::<Vec<_>>(), same);
-    assert_eq!(again.original(&id), Some(kept));
+    assert_eq!(again.original(&id).unwrap(), Some(kept));
     assert_eq!(again.get(&id).unwrap().unknown["from_later"], 7);
     assert_eq!(again.unreadable(), 0);
 }
@@ -227,7 +227,7 @@ fn what_the_other_start_deleted_does_not_come_back() {
     assert_eq!(one.get(&id), None);
     let after = folder.album();
     assert_eq!((after.entries().len(), after.unreadable()), (4, 0));
-    assert_eq!(after.original(&id), None);
+    assert_eq!(after.original(&id).unwrap(), None);
 }
 
 #[test]
@@ -271,11 +271,11 @@ fn what_was_taken_out_can_come_back_with_everything() {
     let before = album.get(&id).unwrap().clone();
     let removed = album.remove(&id).unwrap();
     assert_eq!(album.get(&id), None);
-    assert_eq!(folder.album().original(&id), None);
+    assert_eq!(folder.album().original(&id).unwrap(), None);
     assert!(album.remove(&id).is_err());
     assert_eq!(album.put_back(&removed).unwrap(), id);
     assert_eq!(album.get(&id), Some(&before));
-    assert_eq!(folder.album().original(&id), Some(kept));
+    assert_eq!(folder.album().original(&id).unwrap(), Some(kept));
 }
 
 /// Two openctrl run, and the other one has the name now.
@@ -290,7 +290,7 @@ fn what_comes_back_takes_no_name_away() {
     assert_eq!(other.add(entry(NOW, "Mail", "two"), None).unwrap(), id);
     let second = album.put_back(&removed).unwrap();
     assert_ne!(second, id);
-    assert_eq!(folder.album().original(&second), Some(kept));
+    assert_eq!(folder.album().original(&second).unwrap(), Some(kept));
     assert_eq!(folder.album().get(&id).unwrap().words, "two");
 }
 
@@ -332,7 +332,7 @@ fn what_cannot_be_taken_out_stays_as_a_whole() {
     fs::write(&aside, b"").unwrap();
     assert!(album.remove(&id).is_err());
     assert!(album.get(&id).is_some());
-    assert_eq!(folder.album().original(&id), Some(kept.clone()));
+    assert_eq!(folder.album().original(&id).unwrap(), Some(kept.clone()));
     assert_eq!(album.small(&id).as_deref(), Some(&b"small"[..]));
     // And the other way round: it stays aside until it fits again.
     fs::remove_file(&aside).unwrap();
@@ -344,7 +344,7 @@ fn what_cannot_be_taken_out_stays_as_a_whole() {
     assert_eq!(folder.album().entries().len(), 0);
     fs::remove_file(&originals).unwrap();
     assert_eq!(album.put_back(&removed), Ok(id.clone()));
-    assert_eq!(folder.album().original(&id), Some(kept));
+    assert_eq!(folder.album().original(&id).unwrap(), Some(kept));
     assert_eq!(album.small(&id).as_deref(), Some(&b"small"[..]));
 }
 
@@ -364,7 +364,7 @@ fn marks_and_their_pictures_belong_together() {
     assert!(album.has_part(&id, "a1") && album.has_original(&id));
     assert_eq!(album.part(&id, "a1").as_deref(), Some(&b"piece"[..]));
     assert_eq!(album.get(&id).unwrap().words, "words");
-    let now = folder.album().original(&id).unwrap();
+    let now = folder.album().original(&id).unwrap().unwrap();
     assert_eq!((&now.picture[..], &now.marks[..]), (&b"taken"[..], "one"));
     assert_eq!(
         now.parts,
@@ -378,7 +378,7 @@ fn marks_and_their_pictures_belong_together() {
     album
         .keep_marks(&id, &changed("two", &second), later, |_| {})
         .unwrap();
-    let now = folder.album().original(&id).unwrap();
+    let now = folder.album().original(&id).unwrap().unwrap();
     assert_eq!((now.marks.as_str(), now.parts.len()), ("two", 1));
     assert_eq!(album.get(&id).unwrap().original.unwrap().used, later);
 }
@@ -406,7 +406,7 @@ fn marks_that_miss_a_picture_are_not_written() {
         assert!(!album.has_part(&id, name), "{name}");
         assert_eq!(album.part(&id, name), None, "{name}");
     }
-    assert_eq!(album.original(&id), Some(original(b"taken")));
+    assert_eq!(album.original(&id).unwrap(), Some(original(b"taken")));
 }
 
 /// Somebody opened the saved file, because the original was gone, and went on with that.
@@ -422,14 +422,14 @@ fn a_saved_file_can_become_the_original() {
         ..changed("new", &[])
     };
     album.keep_marks(&id, &with, NOW, |_| {}).unwrap();
-    assert_eq!(album.original(&id).unwrap().picture, b"saved");
+    assert_eq!(album.original(&id).unwrap().unwrap().picture, b"saved");
     // What was taken never changes.
     let other = Changed {
         picture: Some(b"other"),
         ..changed("newer", &[])
     };
     album.keep_marks(&id, &other, NOW, |_| {}).unwrap();
-    let now = album.original(&id).unwrap();
+    let now = album.original(&id).unwrap().unwrap();
     assert_eq!(
         (&now.picture[..], now.marks.as_str()),
         (&b"saved"[..], "newer")
@@ -447,10 +447,10 @@ fn the_original_can_be_forgotten_if_something_else_is_left() {
     album.keep_small(&id, Some(b"small")).unwrap();
     assert!(album.forget_original(&id).is_err(), "it is the only one");
     album
-        .change(&id, |entry| entry.saved_as(file.clone()))
+        .change(&id, |entry| entry.saved_as(file.clone(), None))
         .unwrap();
     album.forget_original(&id).unwrap();
-    assert_eq!(album.original(&id), None);
+    assert_eq!(album.original(&id).unwrap(), None);
     assert!(!album.has_original(&id));
     assert_eq!(album.get(&id).unwrap().original, None);
     assert!(album.small(&id).is_some() && file.exists());
@@ -478,7 +478,7 @@ fn nothing_of_an_original_is_left_behind_the_one_in_its_place() {
     };
     album.replace_original(&id, &flat, NOW).unwrap();
     for album in [&album, &folder.album()] {
-        assert_eq!(album.original(&id).as_ref(), Some(&flat));
+        assert_eq!(album.original(&id).unwrap().as_ref(), Some(&flat));
         let kept = album.get(&id).unwrap().original.unwrap();
         assert_eq!(kept.bytes, 4 + 4 + 4);
     }
@@ -514,7 +514,7 @@ fn a_file_with_another_name_is_found_again() {
     let file = folder.file("one.png", b"1234");
     folder.file("other.png", b"12345");
     let mut saved = entry(NOW, "Mail", "");
-    saved.saved_as(file.clone());
+    saved.saved_as(file.clone(), None);
     let mut album = folder.album();
     let id = album.add(saved, None).unwrap();
     assert_eq!(album.whereabouts(&id), Whereabouts::There(file.clone()));
@@ -617,7 +617,8 @@ fn old_originals_go_and_saved_files_stay() {
     let mut add = |taken: Time, is_saved: bool| {
         let mut entry = entry(taken, "", "");
         if is_saved {
-            entry.saved_as(file.clone());
+            entry.looks = Some("as taken".into());
+            entry.saved_as(file.clone(), entry.looks.clone());
         }
         album.add(entry, Some(&original(b"0123456789"))).unwrap()
     };
@@ -641,23 +642,84 @@ fn old_originals_go_and_saved_files_stay() {
             entries: 0
         }
     );
-    assert_eq!(album.original(&old), None);
+    assert_eq!(album.original(&old).unwrap(), None);
     assert_eq!(album.get(&old).unwrap().original, None);
     for id in [&young, &old_and_never_saved, &old_but_used] {
-        assert!(album.original(id).is_some());
+        assert!(album.original(id).unwrap().is_some());
     }
     // Room for two of the three. What was never saved goes last.
     let each = album.get(&young).unwrap().original.unwrap().bytes;
     assert_eq!(album.tidy_to(NOW, &[], each * 2, 100).originals, 1);
-    assert_eq!(album.original(&young), None);
+    assert_eq!(album.original(&young).unwrap(), None);
     assert_eq!(album.tidy_to(NOW, &[], each, 100).originals, 1);
-    assert!(album.original(&old_and_never_saved).is_some());
+    assert!(album.original(&old_and_never_saved).unwrap().is_some());
     // Only one entry is left, and the one that would be lost altogether.
     let open = [old.clone(), young.clone(), old_but_used.clone()];
     assert_eq!(album.tidy_to(NOW, &open, u64::MAX, 1).entries, 0);
     assert_eq!(album.tidy_to(NOW, &[], u64::MAX, 1).entries, 2);
     assert_eq!(album.entries().len(), 2);
     assert_eq!(fs::read(&file).unwrap(), b"saved");
+}
+
+/// The file may show what was hidden later, so it counts as if there were none.
+#[test]
+fn an_original_with_newer_marks_than_its_file_stays() {
+    let folder = Folder::new("newer-marks");
+    let file = folder.file("saved.png", b"saved");
+    let mut album = folder.album();
+    let mut add = |second: i32, before: Option<&str>, after: &str| {
+        let mut entry = entry([2026, 9, 1, 0, 0, second], "", "");
+        entry.looks = before.map(Into::into);
+        entry.saved_as(file.clone(), entry.looks.clone());
+        let id = album.add(entry, Some(&original(b"0123456789"))).unwrap();
+        let used = [2026, 9, 1, 0, 1, second];
+        let hides = |entry: &mut Entry| entry.looks = Some(after.into());
+        let marks = changed("{\"marks\":[]}", &[]);
+        album.keep_marks(&id, &marks, used, hides).unwrap();
+        id
+    };
+    let hidden = add(0, Some("as taken"), "hidden");
+    let never_known = add(1, None, "hidden");
+    let same = add(2, Some("as taken"), "as taken");
+    let is_as_it_looks = |album: &Album, id| album.get(id).unwrap().file_is_as_it_looks();
+    assert!(!is_as_it_looks(&album, &hidden) && !is_as_it_looks(&album, &never_known));
+    assert_eq!(album.tidy(NOW, &[]).originals, 1);
+    assert!(album.original(&same).unwrap().is_none() && is_as_it_looks(&album, &same));
+    for id in [&hidden, &never_known] {
+        assert!(album.original(id).unwrap().is_some());
+    }
+    // The list is too long, and what would be lost altogether stays.
+    assert_eq!(album.tidy_to(NOW, &[], u64::MAX, 0).entries, 1);
+    // Without any room even these go, and then everybody can see that the file is another one.
+    assert_eq!(album.tidy_to(NOW, &[], 0, 100).originals, 2);
+    let album = folder.album();
+    assert!(!is_as_it_looks(&album, &hidden) && !is_as_it_looks(&album, &never_known));
+}
+
+/// A folder in its place cannot be read on any system.
+#[test]
+fn what_cannot_be_read_now_is_not_gone() {
+    let folder = Folder::new("held");
+    let mut album = folder.album();
+    let kept = original(b"taken");
+    let id = album.add(entry(NOW, "", ""), Some(&kept)).unwrap();
+    let inside = folder
+        .0
+        .join("album")
+        .join("originals")
+        .join(id.to_string());
+    for name in ["picture", "marks"] {
+        let bytes = fs::read(inside.join(name)).unwrap();
+        fs::remove_file(inside.join(name)).unwrap();
+        fs::create_dir(inside.join(name)).unwrap();
+        let why = album.original(&id).unwrap_err();
+        assert!(why.contains("again in a moment"), "{why}");
+        fs::remove_dir(inside.join(name)).unwrap();
+        fs::write(inside.join(name), bytes).unwrap();
+        assert_eq!(album.original(&id).unwrap().as_ref(), Some(&kept));
+    }
+    fs::remove_dir_all(&inside).unwrap();
+    assert_eq!(album.original(&id).unwrap(), None);
 }
 
 #[test]
@@ -702,7 +764,7 @@ fn what_was_left_behind_is_swept_after_a_day() {
     }
     assert_eq!((count(&originals), count(&deleted)), (2, 0));
     assert!(others.iter().all(|it| it.exists()));
-    assert!(album.original(&id).is_some() && album.small(&id).is_some());
+    assert!(album.original(&id).unwrap().is_some() && album.small(&id).is_some());
 }
 
 #[test]

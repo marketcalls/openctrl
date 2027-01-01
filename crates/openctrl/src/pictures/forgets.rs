@@ -51,7 +51,7 @@ impl Store {
             let file = album.whereabouts(id);
             matches!(file, Whereabouts::There(_) | Whereabouts::Renamed(_))
         });
-        let Some(original) = self.library.with(|album| album.original(id)) else {
+        let Some(original) = self.library.with(|album| album.original(id))? else {
             return Ok(Forgotten::default());
         };
         let finished = self.finished(id)?;
