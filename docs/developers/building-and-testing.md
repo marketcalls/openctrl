@@ -98,8 +98,9 @@ safety rules are in it. **Only the crates for the desktop and the windows** may 
 | `openctrl-ui` | What a person sees: bar, settings, first start, drawings on the screen. Built with GPUI | core |
 | `openctrl-speech` | Turns speech into text on this computer, in a process of its own | |
 | `openctrl-cloud-speech` | Turns speech into text with Sarvam | speech |
+| `openctrl-slides` | Writes a presentation as a `.pptx` file. Nothing calls it yet | core, and `openctrl-picture` for measuring text |
 | `openctrl-update` | Finds, checks and installs a new version | |
-| `openctrl` | The app: puts all of it together | all above |
+| `openctrl` | The app: puts all of it together | all above but `openctrl-slides` |
 | `openctrl-agent` | The MCP server that a coding agent starts. Passes calls on to the app | core, desktop |
 | `openctrl-bench` | The benchmark. Looks at openctrl from outside | core, only in tests |
 | `openctrl-test-app` | A window with known controls, so that tests never touch your own apps. Only on a Mac | |
@@ -194,6 +195,8 @@ Run one group of tests: `cargo test -p openctrl-core task::tests`. All of the co
 | `openctrl-drivers/src/own_agent/` | Own agents, with a prepared program in their place |
 | `openctrl-ui/src/` | Windows and bar, without showing anything |
 | `openctrl-speech/tests/` | The process for speech, also with one that breaks |
+| `openctrl-slides/src/tests.rs` | Finished presentations, read again. `tests/check.rs` holds what the apps are strict about, and `tests/looks.rs` that every text has its place, size, font and color |
+| `openctrl-slides/src/place/tests.rs` | That nothing on a slide stands outside or over something else |
 | `openctrl-update/src/` | Loading, checking, installing and going back, in folders for the test |
 | `openctrl/tests/who_may_answer.rs` | That a normal build cannot let a program say yes |
 

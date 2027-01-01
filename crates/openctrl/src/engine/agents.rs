@@ -11,7 +11,7 @@ use openctrl_core::agent::{Call, Reply, SHOW, SPEAKS, Wants};
 use openctrl_core::ai::Step;
 use openctrl_core::safety::{ForAgent, Rules};
 use openctrl_core::screen::{Running, Signal, Trouble};
-use openctrl_core::steps::read_step;
+use openctrl_core::steps::{read_step, why_not};
 use openctrl_core::task::{Done, Hands, Heard, Limit, Person, Visit};
 use openctrl_core::touch::Typed;
 use openctrl_desktop::link::{Line, Listener};
@@ -402,6 +402,7 @@ impl Agents {
             person: face,
             judge: &|action, target, told| rules.judge(action, target, told),
             signal,
+            presenter: None,
             did: false,
             entered: false,
         };
@@ -564,8 +565,10 @@ fn understand(wants: Wants) -> Result<Work, String> {
             let read = |(place, step): (usize, &Value)| {
                 read_step(step).ok_or_else(|| {
                     let place = place + 1;
+                    let why = why_not(step).map(|why| format!(" {why}"));
                     format!(
-                        "Nothing was done. Step {place} does not fit the description of this tool."
+                        "Nothing was done. Step {place} does not fit the description of this tool.{}",
+                        why.unwrap_or_default()
                     )
                 })
             };
@@ -1014,6 +1017,20 @@ mod tests {
         );
         assert_eq!(desk.pressed(), 0);
         assert!(desk.scenes.try_recv().is_err() && desk.visits.try_recv().is_err());
+    }
+
+    /// Its slides have limits, and it can only keep them if it hears which one it went over.
+    #[test]
+    fn an_agent_hears_what_is_wrong_with_a_presentation() {
+        let why = |name: &str| {
+            let step = json!({"do": "make_slides", "name": name, "slides": []});
+            let wants = Wants::DoSteps { steps: vec![step] };
+            understand(wants).err().unwrap()
+        };
+        assert!(why("Water").contains(
+            "Step 1 does not fit the description of this tool. One step takes 1 to 10 slides"
+        ));
+        assert!(why("").contains("\"make_slides\" needs \"name\""));
     }
 
     #[test]

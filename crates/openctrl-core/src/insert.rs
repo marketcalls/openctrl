@@ -159,6 +159,7 @@ fn press(
         person: &mut *hands.person,
         judge: &judge,
         signal: hands.signal,
+        presenter: hands.presenter,
         did: hands.did,
         entered: hands.entered,
     };
@@ -564,6 +565,7 @@ mod tests {
             person: &mut Someone { says: Consent::No },
             judge,
             signal,
+            presenter: None,
             did: false,
             entered: false,
         };

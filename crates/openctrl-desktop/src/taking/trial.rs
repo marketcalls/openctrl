@@ -40,6 +40,7 @@ pub fn take(desktop: &mut dyn Desktop, what: What) -> Result<Taken, NotTaken> {
         person: &mut Nobody,
         judge: &|action, target, told| rules.judge(action, target, told),
         signal: &Signal::default(),
+        presenter: None,
         did: false,
         entered: false,
     };

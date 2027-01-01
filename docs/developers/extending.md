@@ -10,6 +10,7 @@ The places that it cannot show are marked, and some of them are safety rules.
 | A setting | [A setting](#a-setting) | Small |
 | An AI service with a known format | [An AI service](#an-ai-service) | Small |
 | A language | [A language](#a-language) | Small to large |
+| A color, a size or a layout of slides | [The look of slides](#the-look-of-slides) | Small to middle |
 | A step for the AI | [A step](#a-step) | Middle |
 | An agent of the person, such as Codex | [An agent](#an-agent) | Middle |
 | A safety rule, a forbidden app or site | [safety-rules.md](safety-rules.md#how-to-add-a-rule) | Small to middle |
@@ -162,7 +163,7 @@ rg "Action::(DoubleClick|RightClick)" crates
 |---|---|
 | `ai.rs` | The new variant of `Step` |
 | `steps.rs` | `OFFERS` and `read_step` |
-| `steps.rs`, the lists | `TALK` or `FILES` if a coding agent must not get it, `WITH_PICTURE` or `WITH_SOUND` if it needs that |
+| `steps.rs`, the lists | `TALK` or `FILES` if a coding agent must not get it, `WITH_PICTURE` or `WITH_SOUND` if it needs that. `STEPS` in `steps/slides.rs` are offered only where there is a `Presenter` |
 | `task/run.rs` | `take`: what happens |
 | `early.rs` | `Moved::touches` |
 | `task/rules.rs` | One sentence for the AI, if it would not use it rightly without |
@@ -427,6 +428,7 @@ correct them:
 | `POLITE`, `LEADS`, `NO` | Words that change nothing, and a no |
 | `indian/orders.rs` | What a request orders, for the safety rules when questions are off |
 | `indian/asks.rs`, `indian/hearing.rs` | Not to ask, and listening to what plays |
+| `indian/slides.rs` | Ordering a presentation or a change of its slides |
 
 **A stop word is a promise.** Add one only if you speak the language. It has to stop also when it is said twice, politely or with
 a word in front, and it must not stop anything when it is only a part of another sentence. In `indian/orders.rs` the opposite
@@ -439,6 +441,75 @@ them.
 
 `safety/foreign.rs` has a list for each `Kind`, such as `Kind::Delete`. A `=` in front counts only as the whole name. Two more
 places know other languages: `ONLY_ABOUT_IT_ELSEWHERE` in `safety/opening.rs`, and `TOTALS` in `safety/money.rs`.
+
+## The look of slides
+
+`openctrl-slides` turns a `slides::Presentation` of the core into the bytes of a `.pptx` file. It writes nothing to the disk and
+knows no system. Nothing calls it yet, see [the plan](../plans/presentations.md).
+
+```rust
+pub fn make(
+    presentation: &Presentation,
+    letters: &Letters,                                 // of openctrl-picture, which measures the text
+    picture: &dyn Fn(&str) -> Option<PictureFile>,     // the picture that was put aside under this name
+    signal: &Signal,                                   // asked before each slide
+) -> Result<Made, NotMade>;                            // the bytes, the slides as they stand in the file, what was divided
+```
+
+| In `crates/openctrl-slides/src` | What |
+|---|---|
+| `clean.rs` | Takes out the signs that the format forbids, and what nobody would see |
+| `script.rs`, `writing.rs` | Which script, which language, which font, and from which side it is read |
+| `role.rs` | What a text on a slide is, and how it looks because of that |
+| `layout.rs` | The eight layouts and their places |
+| `measure.rs`, `divide.rs` | How much room a text needs, and on how many slides it goes |
+| `place.rs`, `place/` | Puts one slide together: points, columns, number, table, picture |
+| `picture.rs` | Which kind a picture is, how large, and what is cut off |
+| `file.rs`, `file/` | Writes the parts of the file and packs them |
+
+**A color, a size or a font** stands in `slides/look.rs` of the core and nowhere else. `place/tests.rs` fails if something no longer
+has room.
+
+**A new layout:**
+
+1. A variant at the end of `Layout` in `layout.rs`, with its name and its places. Its number is the number of its part in the file.
+2. What goes onto it: `Board::pages` in `place.rs`, with a module of its own in `place/` if it needs to compute something.
+3. A slide for it in `tests/samples.rs`, in every language there. The tests then check it in every set of colors.
+
+**A text that does not fit** becomes one size smaller, then two. Points first take the whole width, and at the end stand closer. Only
+then it goes onto a second slide with the same title. Two exceptions: if nothing but a word is too long for its line, two more sizes
+are tried before the word is torn, and a table becomes up to five sizes smaller. `divide.rs` decides that for everything. Only so much
+of a width is used that another font may be 5 % wider, and 10 % for Indian scripts, Arabic and others, because each system has its own
+fonts for them. A line counts as 1.21 times as high as its letters, because the app makes it about that high in every font. Measuring is
+what takes the time, so `measure.rs` asks the fonts once for each text and only counts the lines again.
+
+**Every change writes the whole file again,** from the slides as they stand in it, and the others have to look the same then. So a part
+of a longer slide notes in `Slide::taken` how large its texts became together with the others, and how wide the columns of its table
+are. `parts_of` in `divide.rs` takes that again as long as it has room. Whoever computes something new from more than one slide notes
+it there, too. `a_file_that_is_written_again_is_the_same` compares the bytes.
+
+**The apps are stricter than the published description of the format,** and never say what disturbs them. What is known about it is
+in `tests/check.rs`, and every file of the tests goes through it:
+
+- Every part has its kind and is linked from somewhere, and every link leads to a part.
+- The theme has all names, twelve colors, three fonts twice and three of each style, and the page for notes has one of its own.
+- No number comes twice. Slides count from 256, the master and its layouts from 2,147,483,648.
+- Whatever fills a place on a slide finds it in the layout, and the parts of a tag stand in their order.
+
+**What a finished file looks like** is in `tests/looks.rs`. `tests/shown.rs` reads a file as the app does: what a text does not say
+itself comes from its place in the layout, then from the master and the theme. The tests compare that with the page that was computed,
+and with the numbers of the drawing. So whoever changes `slides/look.rs` changes the numbers there as well.
+
+To look at the slides, write some into a folder. Each language has one file for every set of colors:
+
+```sh
+cargo run -p openctrl-slides --example samples -- FOLDER
+```
+
+On a Mac, `qlmanage -t -s 1280 -o FOLDER FILE` draws the first slide as a picture and opens no window. That preview is no proof for
+the app. In Arabic it puts the dash at the wrong end, and it does not turn the columns of a table around. A word that is longer than
+its line runs out of the box, unless the text stands at the top. It also ignores a map of colors that exchanges dark and light,
+which is why the theme for the look "night" calls a light color dark.
 
 ## An operating system
 

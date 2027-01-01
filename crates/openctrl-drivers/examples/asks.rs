@@ -176,6 +176,7 @@ fn with_ai(
         },
         workshop: None,
         hears: None,
+        presenter: None,
     };
     let report = worker.go_on(Rest::new(told).after(before));
     json!({

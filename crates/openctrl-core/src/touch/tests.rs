@@ -412,6 +412,7 @@ fn ask_for(
         person,
         judge,
         signal: &Signal::default(),
+        presenter: None,
         did: false,
         entered: false,
     };
@@ -814,6 +815,7 @@ fn a_text_stays_open_while_the_person_answers_or_speaks() {
         person: &mut Nobody,
         judge: &judge,
         signal: &Signal::default(),
+        presenter: None,
         did: false,
         entered: false,
     };

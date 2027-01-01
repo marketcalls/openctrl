@@ -596,6 +596,7 @@ impl<'w, 'a> Run<'w, 'a> {
             kept: self.memory.kept.clone().filter(|_| self.worker.ai.sees()),
             thought: (self.worker.computer.thinks).unwrap_or_else(|| self.memory.thought()),
             hears: self.worker.hears.is_some(),
+            presents: self.worker.presenter.is_some(),
         };
         let mut tried = false;
         let mut waits = Waits::default();
@@ -740,7 +741,7 @@ impl<'w, 'a> Run<'w, 'a> {
         if ended_with_answer
             && matches!(
                 step,
-                Step::Do(_) | Step::Project(_) | Step::Ask(..) | Step::Done(_)
+                Step::Do(_) | Step::Project(_) | Step::Slides(_) | Step::Ask(..) | Step::Done(_)
             )
             && let Some(said) = self.reply.said.pop()
         {
@@ -755,6 +756,7 @@ impl<'w, 'a> Run<'w, 'a> {
                 Err(why) => self.note(why.into()),
             },
             Step::Project(work) => return self.work_on(work),
+            Step::Slides(_) => self.note(NO_SLIDES.into()),
             Step::Look => self.look_closer(),
             Step::Keep => return Ok(self.keep_picture()),
             Step::ReadOn(about) => {
@@ -854,5 +856,6 @@ impl<'w, 'a> Run<'w, 'a> {
 
 pub(super) const KEYS_HIDDEN: &str = "The person is typing a password, or an app keeps the keyboard for itself. Until that is over, they \
     could not stop openctrl with Esc, so nothing more was done in this call. Try it again in a moment, and tell them if it does not end.";
+const NO_SLIDES: &str = "Nothing was made: openctrl cannot write presentations here. Make it in the presentation app itself.";
 const NOT_ASKED: &str =
     "Your question was not asked, because the person has just added something. Read it first.";

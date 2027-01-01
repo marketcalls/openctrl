@@ -210,6 +210,7 @@ impl Moved {
             // Places in a picture, as below.
             Step::Project(Work::Picture { .. }) => return true,
             Step::Project(_)
+            | Step::Slides(_)
             | Step::Look
             | Step::Keep
             | Step::ReadOn(_)
@@ -305,6 +306,7 @@ pub fn is_as_good(sent: &Request, said: &str, request: &Request, words: &str) ->
         && sent.rules == request.rules
         && sent.thought == request.thought
         && sent.hears == request.hears
+        && sent.presents == request.presents
         && sent.turns.len() == request.turns.len();
     if !is_same {
         return None;
@@ -559,9 +561,14 @@ mod tests {
             hears: true,
             ..request(same, "[1] New note")
         };
+        let with_slides = Request {
+            presents: true,
+            ..request(same, "[1] New note")
+        };
         for (other, words) in [
             (with_more_thought, "Make a note."),
             (with_ears, "Make a note."),
+            (with_slides, "Make a note."),
             (request(same, "[1] Delete note"), "Make a note."),
             (
                 request("Before: buy a note\nMake a note.\n(aloud)", "[1] New note"),

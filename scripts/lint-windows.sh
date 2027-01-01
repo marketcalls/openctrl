@@ -54,7 +54,7 @@ export AWS_LC_SYS_PREBUILT_NASM=1 PATH=$stand_ins/by-name:$PATH
 crates=()
 if [ $# -eq 0 ]; then
   set -- openctrl openctrl-agent openctrl-bench openctrl-cloud-speech openctrl-core openctrl-desktop openctrl-drivers \
-    openctrl-picture openctrl-speech openctrl-ui openctrl-update
+    openctrl-picture openctrl-slides openctrl-speech openctrl-ui openctrl-update
 fi
 for crate in "$@"; do crates+=(-p "$crate"); done
 cargo clippy --locked --target "$target" "${crates[@]}" --all-targets -- -D warnings

@@ -119,6 +119,7 @@ impl Run<'_, '_> {
             person: &mut *self.worker.person,
             judge: self.worker.judge,
             signal: self.worker.signal,
+            presenter: self.worker.presenter,
             did: false,
             entered: false,
         };
