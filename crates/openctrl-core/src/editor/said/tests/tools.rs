@@ -107,6 +107,48 @@ fn what_happens_to_the_chosen_part() {
     );
 }
 
+/// If somebody hides one half, less would leave something for others to see.
+#[test]
+fn a_half_is_a_half() {
+    let (crop, half) = (|crop| vec![Order::Crop(crop)], At::Half);
+    let covered = |at| {
+        let black = vec![Setting::Cover(Cover::BlackOut)];
+        vec![put(Tool::Hide, black, at)]
+    };
+    check(
+        &fresh(),
+        vec![
+            ("hide the top half", covered(half(Side::Above))),
+            (
+                "hide the lower half of the picture",
+                covered(half(Side::Below)),
+            ),
+            ("hide the left half", covered(half(Side::Left))),
+            ("hide the top third", covered(At::Spot(Spot::Top))),
+            (
+                "crop it to the right half",
+                crop(Crop::To(half(Side::Right))),
+            ),
+            (
+                "keep only the upper half",
+                crop(Crop::To(half(Side::Above))),
+            ),
+            (
+                "cut off the bottom half",
+                crop(Crop::Off(half(Side::Below))),
+            ),
+            (
+                "choose the left half",
+                vec![Order::Area(Form::Box, half(Side::Left))],
+            ),
+            (
+                "put an arrow in the top half",
+                vec![put(Tool::Arrow, vec![], half(Side::Above))],
+            ),
+        ],
+    );
+}
+
 #[test]
 fn cropping() {
     let crop = |crop| vec![Order::Crop(crop)];

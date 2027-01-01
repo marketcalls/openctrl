@@ -180,6 +180,40 @@ fn a_quarter_to_the_right() {
     assert!(near(save.x, SAVE.y) && near(save.y, 800.0 - SAVE.right()));
 }
 
+/// "Hide the top" and "hide the top half": whatever stands there is covered from one side to the other.
+#[test]
+fn a_side_and_a_half_reach_from_edge_to_edge() {
+    let mut editor = Editor::new(sheet(300, 120, 1.0, Vec::new()), letters());
+    let all = [
+        (At::Spot(Spot::Top), area(0.0, 0.0, 300.0, 40.0)),
+        (At::Spot(Spot::Bottom), area(0.0, 80.0, 300.0, 40.0)),
+        (At::Spot(Spot::Left), area(0.0, 0.0, 100.0, 120.0)),
+        (At::Spot(Spot::Right), area(200.0, 0.0, 100.0, 120.0)),
+        (At::Spot(Spot::TopRight), area(200.0, 0.0, 100.0, 40.0)),
+        (At::Spot(Spot::Middle), area(100.0, 40.0, 100.0, 40.0)),
+        (At::Half(Side::Above), area(0.0, 0.0, 300.0, 60.0)),
+        (At::Half(Side::Below), area(0.0, 60.0, 300.0, 60.0)),
+        (At::Half(Side::Left), area(0.0, 0.0, 150.0, 120.0)),
+        (At::Half(Side::Right), area(150.0, 0.0, 150.0, 120.0)),
+    ];
+    for (at, wanted) in all {
+        does(&mut editor, put(Tool::Hide, at.clone()));
+        let covered = bounds(&editor, 1);
+        for corner in [
+            point(wanted.x, wanted.y),
+            point(wanted.right(), wanted.bottom()),
+        ] {
+            assert!(covered.grown(0.1).has(corner), "{at:?}: {covered:?}");
+        }
+        does(&mut editor, Order::Undo(1));
+        does(&mut editor, Order::Crop(Crop::To(at.clone())));
+        let picture = editor.picture();
+        let size = (picture.width, picture.height);
+        assert_eq!(size, (wanted.width, wanted.height), "{at:?}");
+        does(&mut editor, Order::Undo(1));
+    }
+}
+
 #[test]
 fn what_is_hidden_stays_covered_when_the_picture_is_turned() {
     for turn in [

@@ -186,8 +186,10 @@ pub enum At {
     Named(String),
     /// Each of these gets one.
     Each(Vec<At>),
-    /// One of the nine parts of the picture.
+    /// A corner, the middle, or a third of the picture along this side.
     Spot(Spot),
+    /// Half of the picture on this side.
+    Half(Side),
     Point(Point),
     Area(Area),
     /// Drawn by hand.

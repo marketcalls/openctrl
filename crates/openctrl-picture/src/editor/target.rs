@@ -7,7 +7,7 @@ use super::shape::{box_of, corner, middle, moved, square};
 use super::words::{plain, short};
 use super::{Asked, Editor, Stop};
 use crate::mark::{Kind, Mark};
-use openctrl_core::editor::{Area, At, Point, Side, Tool, Which};
+use openctrl_core::editor::{Area, At, Point, Side, Spot, Tool, Which};
 
 /// One place for one mark.
 #[derive(Clone, Debug)]
@@ -19,7 +19,7 @@ pub enum Target {
     Beside(Found, Side),
     /// From one to the other. `true` if that is the way of an arrow, and not only the place between them.
     Between(Box<Target>, Box<Target>, bool),
-    Spot(openctrl_core::editor::Spot),
+    Spot(Spot),
     Point(Point),
     /// Exactly this.
     Area(Area),
@@ -40,7 +40,7 @@ impl Target {
                 gap.unwrap_or_else(|| square(center, 0.0))
             }
             Target::Between(one, other, true) => one.area(picture)?.with(&other.area(picture)?),
-            Target::Spot(spot) => ninth(*spot, picture),
+            Target::Spot(spot) => third(*spot, picture),
             Target::Point(point) => square(*point, 0.0),
             Target::Area(area) => *area,
             Target::Stroke(points) => box_of(points),
@@ -61,6 +61,42 @@ impl Target {
             _ => return None,
         };
         Some(name)
+    }
+}
+
+/// A corner, the middle, or all of the picture along one side. If somebody hides "the top", nothing beside the middle of it may stay.
+fn third(spot: Spot, picture: &Area) -> Area {
+    let area = ninth(spot, picture);
+    match spot {
+        Spot::Top | Spot::Bottom => Area {
+            x: picture.x,
+            width: picture.width,
+            ..area
+        },
+        Spot::Left | Spot::Right => Area {
+            y: picture.y,
+            height: picture.height,
+            ..area
+        },
+        _ => area,
+    }
+}
+
+fn half(side: Side, picture: &Area) -> Area {
+    let (width, height) = (picture.width / 2.0, picture.height / 2.0);
+    match side {
+        Side::Left => Area { width, ..*picture },
+        Side::Right => Area {
+            x: picture.x + width,
+            width,
+            ..*picture
+        },
+        Side::Above => Area { height, ..*picture },
+        Side::Below => Area {
+            y: picture.y + height,
+            height,
+            ..*picture
+        },
     }
 }
 
@@ -134,6 +170,7 @@ impl Editor {
             At::Named(name) => self.by_name(name, tool),
             At::Each(all) => self.each(all, tool),
             At::Spot(spot) => one(Target::Spot(*spot)),
+            At::Half(side) => one(Target::Area(half(*side, &picture))),
             At::Point(point) if is_finite(point) => {
                 one(Target::Point(self.empty_room().nearest_in(*point)))
             }

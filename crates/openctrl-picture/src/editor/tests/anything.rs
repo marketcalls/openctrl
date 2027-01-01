@@ -98,7 +98,12 @@ impl Dice {
             10 => At::Between(deep(self), deep(self)),
             11 => At::FromTo(deep(self), deep(self)),
             12 => At::Beyond(deep(self), self.side()),
-            13 => self.one(&[At::Everything, At::Private, At::Spot(Spot::Left)]),
+            13 => self.one(&[
+                At::Everything,
+                At::Private,
+                At::Spot(Spot::Left),
+                At::Half(Side::Above),
+            ]),
             _ => At::Each((0..self.next(4)).map(|_| self.at()).collect()),
         }
     }

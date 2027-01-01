@@ -2,7 +2,7 @@
 
 use crate::editor::said::amount::{number, steps};
 use crate::editor::said::phrase::Phrase;
-use crate::editor::said::place::{self, Wanted, spot, thing};
+use crate::editor::said::place::{self, Wanted, spot_or_half, thing};
 use crate::editor::said::which::surely;
 use crate::editor::{At, Behind, Order, Shift, Side, Which};
 
@@ -114,9 +114,9 @@ fn to(mut p: Phrase) -> Option<At> {
     let is_over = |p: Phrase| p.is_over();
     if let Some(found) = p.read(|p| {
         p.eat("all the way to|to|in|on|at|into").then_some(())?;
-        spot(p).filter(|_| p.is_over())
+        spot_or_half(p).filter(|_| p.is_over())
     }) {
-        return Some(At::Spot(found));
+        return Some(found);
     }
     let found = place::at(&mut p, Wanted::ONE, &is_over).or_else(|| {
         // "Move it there" says where only for somebody who sees the finger.
