@@ -135,8 +135,9 @@ impl Model {
                         next.cuts[cut].fill(false);
                         break;
                     }
-                    Gone::Off(start, end) if (start, end) != (next.start, next.end) => {
-                        (next.start, next.end) = (start, end);
+                    Gone::Off(start, end) if start < next.start || end > next.end => {
+                        next.start = start.min(next.start);
+                        next.end = end.max(next.end);
                         break;
                     }
                     _ => {} // it came back in another way
@@ -234,6 +235,12 @@ fn compare(cutter: &Cutter, model: &Model, what: &str) {
     assert_eq!(cutter.in_recording(after), last, "{what}");
 }
 
+/// Every thousandth of the recording that one sees.
+fn seen(cutter: &Cutter) -> Vec<Millis> {
+    let finished = (0..cutter.length().0).map(Millis);
+    finished.map(|it| cutter.in_recording(it)).collect()
+}
+
 /// The list itself: in order, nothing empty in it, and every id stands for one thing only, as long as somebody works.
 fn look_at_the_list(cutter: &Cutter, known: &mut HashMap<u64, (Part, CutKind)>, what: &str) {
     let cuts = &cutter.changes().cuts;
@@ -264,7 +271,13 @@ fn no_cut_is_anywhere_else_than_in_a_slow_and_simple_model() {
             let order = order(dice);
             let here = dice.next(LENGTH + 1);
             let what = format!("{seed}, {step}: {order:?} at {here}");
+            let before = seen(&cutter);
             let done = cutter.carry_out(&order, Millis(here));
+            if let Order::BringBack(_) = order {
+                let after = seen(&cutter);
+                let is_there = |it: &Millis| after.binary_search(it).is_ok();
+                assert!(before.iter().all(is_there), "took something away, {what}");
+            }
             let is_changed = matches!(done, Done::Changed(_));
             match order {
                 Order::Undo(steps) => {

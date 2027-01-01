@@ -112,6 +112,32 @@ fn bringing_back_a_cut_brings_back_nothing_else() {
     }
 }
 
+/// Start and end were cut off, and one of them came back by its name. The other one comes back after that, and then there is nothing left.
+#[test]
+fn bring_it_back_takes_nothing_away_that_is_back_already() {
+    let (start, end) = (Order::TrimStart(Moment::Here), Order::TrimEnd(Moment::Here));
+    for (orders, back) in [
+        ([(&start, 5), (&end, 40)], Back::Start),
+        ([(&start, 5), (&end, 40)], Back::End),
+        ([(&end, 40), (&start, 5)], Back::Start),
+        ([(&end, 40), (&start, 5)], Back::End),
+    ] {
+        let mut cutter = cutter();
+        let whole = cutter.length();
+        for (order, at) in orders {
+            cutter.carry_out(order, SECOND(at));
+        }
+        for order in [Order::BringBack(back), Order::BringBack(Back::Last)] {
+            let before = cutter.length();
+            let done = cutter.carry_out(&order, SECOND(0));
+            assert!(is_changed(&done) && cutter.length() > before, "{done:?}");
+        }
+        assert_eq!(cutter.length(), whole, "{orders:?}");
+        let done = cutter.carry_out(&Order::BringBack(Back::Last), SECOND(0));
+        assert!(matches!(done, Done::Not(_)), "{done:?}");
+    }
+}
+
 /// The ids tell what came last, and what was cut off comes after that.
 #[test]
 fn bring_it_back_works_in_a_video_that_is_opened_again() {

@@ -205,11 +205,15 @@ fn last(next: &mut Moments) -> Result<String, String> {
     let changes = &mut next.changes;
     while let Some(gone) = next.gone.pop() {
         match gone {
-            Gone::Off(start, end) if (start, end) != (changes.start, changes.end) => {
-                (changes.start, changes.end) = (start, end);
-                return Ok("It is back.".into());
+            Gone::Off(start, end) => {
+                // One of both can have come back already in another way, and then it stays.
+                let start = start.min(changes.start);
+                let end = end.and_then(|it| Some(it.max(changes.end?)));
+                if (start, end) != (changes.start, changes.end) {
+                    (changes.start, changes.end) = (start, end);
+                    return Ok("It is back.".into());
+                }
             }
-            Gone::Off(..) => {}
             Gone::Cut(ids) => {
                 let cuts = changes.cuts.iter();
                 let cuts = cuts.filter(|it| it.is_out() && ids.contains(&it.id));
