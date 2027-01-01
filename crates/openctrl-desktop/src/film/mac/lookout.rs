@@ -82,16 +82,14 @@ impl Looks {
             .filter(|it| !now.contains(&it.number))
             .chain(shown.collect::<Vec<_>>())
             .collect();
-        let pages = self.pages(&shown, rules)?;
-        Ok(All {
-            own: own
-                .iter()
-                .map(|it| (it.0.number.into(), it.0.place))
-                .collect(),
+        let own = own.iter().map(|it| (it.0.number.into(), it.0.place));
+        let all = All {
+            own: own.collect(),
             others: self.others(&now),
+            pages: self.pages(&shown, rules)?,
             shown,
-            pages,
-        })
+        };
+        Ok(all.with_recorded(self.of, |app| self.apps.is_browser(app)))
     }
 
     fn others(&mut self, now: &HashSet<u64>) -> Vec<(u64, Running)> {

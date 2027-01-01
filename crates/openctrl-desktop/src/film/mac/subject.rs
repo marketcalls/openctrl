@@ -6,7 +6,7 @@ use crate::seen::page::overlap;
 use crate::taking::layout::layout;
 use crate::video::fitting;
 use openctrl_core::film::{Kind, What};
-use openctrl_core::screen::{self, Place};
+use openctrl_core::screen::{self, Place, Running};
 use openctrl_core::taking::{Display, NotTaken, Of, Shown, ShownWindow, window_of};
 
 /// More does not help anybody to follow what happens, and every picture costs time and room.
@@ -87,7 +87,7 @@ fn of_window(window: &ShownWindow, shown: &Shown) -> Result<Subject, Trouble> {
     let subject = display.and_then(|it| of_place(of, Kind::Window, window.place, it));
     let subject = subject.ok_or_else(|| refused("This window cannot be recorded"))?;
     Ok(Subject {
-        app: window.app.name.clone(),
+        app: window.app.clone(),
         title: window.title.clone(),
         ..subject
     })
@@ -105,7 +105,7 @@ fn of_place(of: Of, kind: Kind, place: Place, display: &Display) -> Option<Subje
     Some(Subject {
         of,
         kind,
-        app: String::new(),
+        app: Running::default(),
         title: String::new(),
         place,
         width,
@@ -147,7 +147,6 @@ pub(super) fn moved(area: Place, display: Place, now: Place) -> Option<Place> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use openctrl_core::screen::Running;
 
     fn at(x: f32, y: f32, width: f32, height: f32) -> Place {
         Place {
@@ -205,7 +204,7 @@ mod tests {
     fn the_window_in_front_is_no_menu_and_has_the_pixels_of_its_display() {
         let front = of(&What::Front);
         assert_eq!((front.of, front.kind), (Of::Window(6), Kind::Window));
-        assert_eq!((&*front.app, &*front.title), ("Notes", "Notes 6"));
+        assert_eq!((&*front.app.name, &*front.title), ("Notes", "Notes 6"));
         assert_eq!((front.width, front.height), (802, 600), "even numbers");
         let chat = of(&What::App("chat".into()));
         assert_eq!(chat.of, Of::Window(7));
@@ -224,7 +223,7 @@ mod tests {
         assert_eq!(screen.kind, Kind::Screen);
         assert_eq!(screen.place, at(1_512.0, 0.0, 1_920.0, 1_080.0));
         assert_eq!((screen.width, screen.height), (1_920, 1_080));
-        assert!(screen.app.is_empty() && screen.title.is_empty());
+        assert_eq!((screen.app, &*screen.title), (Running::default(), ""));
         let first = of(&What::Display(1));
         assert_eq!((first.width, first.height), (3_024, 1_964));
         let empty = Shown {

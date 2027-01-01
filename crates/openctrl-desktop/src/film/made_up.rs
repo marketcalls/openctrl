@@ -7,7 +7,7 @@ use crate::video::Picture;
 use crate::video::tests::tone;
 use openctrl_core::film::{Button, Kept, Kind, Pointed, Shape, Source, What};
 use openctrl_core::safety::Rules;
-use openctrl_core::screen::{Place, WindowId};
+use openctrl_core::screen::Place;
 use openctrl_core::taking::Of;
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -38,6 +38,8 @@ struct World {
     pieces: Mutex<Option<Pieces>>,
     /// The system leaves the hidden window out by itself, as a Mac does.
     leaves_out: AtomicBool,
+    /// For so many looks the recorded window itself must not be seen.
+    hides_itself: Mutex<u32>,
     /// Nobody can say which windows are open.
     is_blind: AtomicBool,
     /// Something happens that nobody thought of.
@@ -56,6 +58,10 @@ struct Hidden {
 }
 
 pub const HIDDEN: u64 = 7;
+/// The window that is recorded, if it is one.
+const ITSELF: u64 = 3;
+/// By which the person hides its app.
+pub const ID: &str = "com.example.notes";
 
 impl MadeUp {
     fn hidden(&self) -> MutexGuard<'_, Hidden> {
@@ -73,6 +79,16 @@ impl MadeUp {
         let mut hidden = self.hidden();
         hidden.places.extend(place);
         hidden.place = place;
+    }
+
+    /// As a browser that only says after some looks that its page may be seen, or never.
+    pub fn hide_itself(&self, looks: u32) {
+        *self.0.hides_itself.lock().unwrap() = looks;
+    }
+
+    /// Whether anything of the computer was opened.
+    pub fn is_opened(&self) -> bool {
+        self.0.pieces.lock().unwrap().is_some()
     }
 
     pub fn leave_out(&self) {
@@ -144,13 +160,21 @@ impl Sources for MadeUp {
     fn subject(&self, what: &What) -> Result<Subject, Trouble> {
         self.open(Source::Screen)?;
         Ok(Subject {
-            of: Of::Window(WindowId(3).0),
+            of: match what {
+                What::Front | What::App(_) => Of::Window(ITSELF),
+                What::Area(_) => Of::Area(PLACE),
+                _ => Of::Screen,
+            },
             kind: match what {
                 What::Front | What::App(_) => Kind::Window,
                 What::Area(_) => Kind::Area,
                 _ => Kind::Screen,
             },
-            app: "Notes".into(),
+            app: openctrl_core::screen::Running {
+                name: "Notes".into(),
+                id: ID.into(),
+                pid: 30,
+            },
             title: "Plan".into(),
             place: PLACE,
             width: SIZE.0,
@@ -267,6 +291,14 @@ impl Lookout for MadeUpLookout {
     fn look(&mut self, _: &Rules) -> Result<Vec<Kept>, Trouble> {
         if self.0.0.is_blind.load(Ordering::Relaxed) {
             return Err(Trouble::Failed("nobody answers".into()));
+        }
+        let mut looks = self.0.0.hides_itself.lock().unwrap();
+        if *looks > 0 {
+            *looks -= 1;
+            return Ok(vec![Kept {
+                number: ITSELF,
+                seen: vec![PLACE],
+            }]);
         }
         let mut hidden = self.0.hidden();
         let mut seen = std::mem::take(&mut hidden.places);

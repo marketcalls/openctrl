@@ -14,6 +14,7 @@ use openctrl_core::film::{
     TrailFile, What, With, frames, has_to_end, minutes_left, time,
 };
 use openctrl_core::screen::{self, Place};
+use openctrl_core::taking::Of;
 use openctrl_picture::film::Canvas;
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -23,6 +24,8 @@ use std::time::Duration;
 
 /// So often somebody looks at the windows.
 const LOOK_EVERY: Duration = Duration::from_millis(100);
+/// So long a browser may take until it says which page it shows. Until then the window counts as hidden.
+const PAGE: Duration = Duration::from_secs(2);
 /// At least so often it sees whether it has to end.
 const TICK: Duration = Duration::from_millis(50);
 /// So often it looks at the disk and writes down what is new.
@@ -93,7 +96,7 @@ impl Files {
         let (width, height) = subject.map_or(BLACK_SIZE, |it| (it.width, it.height));
         let recorded = Recorded {
             kind: subject.map_or(Kind::Sound, |it| it.kind),
-            app: subject.map_or_else(String::new, |it| it.app.clone()),
+            app: subject.map_or_else(String::new, |it| it.app.name.clone()),
             title: subject.map_or_else(String::new, |it| it.title.clone()),
             began: keep::now(),
             width,
@@ -219,6 +222,41 @@ fn if_allowed<T>(shared: &Shared, opened: Result<T, Trouble>) -> Result<Option<T
     }
 }
 
+/// A window of its own of which there may be no picture. Without this, the video would be gray from its beginning to its end.
+fn refuse_hidden(
+    shared: &Shared,
+    subject: &Subject,
+    lookout: &mut dyn Lookout,
+) -> Result<(), Trouble> {
+    let Of::Window(itself) = subject.of else {
+        return Ok(()); // what is hidden is kept out of it, and the rest can be seen
+    };
+    if let Some(why) = shared.lock().rules.hides(&subject.app, None) {
+        return Err(Trouble::Refused(why));
+    }
+    let until = shared.clock.now() + PAGE;
+    loop {
+        let rules = shared.lock().rules.clone();
+        let is_hidden = lookout
+            .look(&rules)
+            .map(|kept| kept.iter().any(|it| it.number == itself));
+        if is_hidden == Ok(false) || shared.ended().is_some() {
+            return Ok(());
+        }
+        if shared.clock.now() >= until {
+            // If nobody can see the windows at all, the person is told while it records, and it may get better.
+            return match is_hidden {
+                Ok(_) => Err(Trouble::Refused(HIDDEN_PAGE.into())),
+                Err(_) => Ok(()),
+            };
+        }
+        shared.sleep(LOOK_EVERY);
+    }
+}
+
+const HIDDEN_PAGE: &str = "This window shows a page that you hid from openctrl, or a page whose address openctrl cannot see. Open \
+                           another page and say it again";
+
 impl Worker {
     /// Opens everything, which takes some seconds at worst. If one thing fails that the person wanted, there is no recording: nobody
     /// should talk for half an hour and find out then that the microphone was off. What the person has not allowed is another matter.
@@ -229,6 +267,15 @@ impl Worker {
             _ => Some(sources.subject(&job.what)?),
         };
         shared.lock().state.kind = subject.as_ref().map_or(Kind::Sound, |it| it.kind);
+        // First of all, so that not even the microphone is on for a window that is refused.
+        let lookout = match &subject {
+            Some(subject) => {
+                let mut lookout = sources.lookout(subject)?;
+                refuse_hidden(shared, subject, &mut *lookout)?;
+                Some(lookout)
+            }
+            None => None,
+        };
         let pieces = Pieces::new(shared.clock);
         let (mut opened, eye) = open_beside(shared, sources, job, &pieces)?;
         let with = shared.lock().state.with;
@@ -241,9 +288,8 @@ impl Worker {
             files.open_camera(eye.width, eye.height)?;
             opened.push(eye.opened);
         }
-        let looking = match &subject {
-            Some(subject) => {
-                let lookout = sources.lookout(subject)?;
+        let looking = match subject.as_ref().zip(lookout) {
+            Some((subject, lookout)) => {
                 let screen = sources.screen(subject, &pieces)?;
                 Some(look(shared, &pieces, screen, lookout)?)
             }

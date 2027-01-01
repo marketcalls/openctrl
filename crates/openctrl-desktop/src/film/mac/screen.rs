@@ -61,7 +61,11 @@ pub(super) fn open(subject: &Subject, pieces: &Pieces) -> Result<Box<dyn Screen>
     let wishes = wishes(subject, target);
     let calls = calls(&drawing, target);
     let stream = Stream::open(&filter, &wishes, SCStreamOutputType::Screen, calls);
-    let stream = stream.map_err(|why| failed(&why))?;
+    // It may have been closed a moment ago.
+    let stream = stream.map_err(|why| match target.is_there() {
+        true => failed(&why),
+        false => gone(),
+    })?;
     let watch = Watch::open(pieces, move || target.is_there())?;
     let (wish, wished) = channel();
     let keeper = Keeper {
@@ -590,7 +594,7 @@ mod tests {
         let subject = Subject {
             of: Of::Area(place),
             kind: Kind::Area,
-            app: String::new(),
+            app: openctrl_core::screen::Running::default(),
             title: String::new(),
             place,
             width: 800,

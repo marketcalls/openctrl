@@ -51,6 +51,7 @@ pub fn open(
     let bell = Arc::new(Bell::default());
     let running = Running(bell.clone());
     let (target, pieces) = (Target::new(subject, between), pieces.clone());
+    let window = target.window();
     let (began, has_begun) = channel();
     let work = move || {
         system::count_in_pixels();
@@ -79,6 +80,10 @@ pub fn open(
             _running: running,
             _watch: watch,
         })),
+        // It was closed a moment ago.
+        Err(_) if window.is_some_and(|it| !system::exists(it)) => {
+            Err(Trouble::Missing(Source::Screen))
+        }
         Err(_) => Err(Trouble::Failed(NO_PICTURES.into())),
     }
 }

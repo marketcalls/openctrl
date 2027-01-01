@@ -4,7 +4,7 @@ use super::pieces::Pieces;
 use super::{Trouble, disk};
 use openctrl_core::film::{Kept, Kind, What};
 use openctrl_core::safety::Rules;
-use openctrl_core::screen::Place;
+use openctrl_core::screen::{Place, Running};
 use openctrl_core::taking::Of;
 use std::path::Path;
 
@@ -57,7 +57,7 @@ pub(super) struct Subject {
     pub of: Of,
     pub kind: Kind,
     /// Of the window. Empty if it is none.
-    pub app: String,
+    pub app: Running,
     pub title: String,
     /// Where it is now, in points of the screen.
     pub place: Place,

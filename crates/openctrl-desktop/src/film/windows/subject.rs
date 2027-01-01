@@ -10,7 +10,7 @@ use crate::windows::points::{Area, Scale};
 use crate::windows::system;
 use crate::windows::taking::{WindowsCamera, number};
 use openctrl_core::film::{Kind, Source, What};
-use openctrl_core::screen::{self, Place};
+use openctrl_core::screen::{self, Place, Running};
 use openctrl_core::taking::{Camera, NotTaken, Of, ShownWindow, window_of};
 use std::sync::mpsc::channel;
 use std::thread;
@@ -121,7 +121,7 @@ fn of_window(window: &ShownWindow, between: &Between) -> Result<Subject, Trouble
     let area = system::seen(handle).filter(|it| !it.is_empty());
     let area = area.ok_or(Trouble::Missing(Source::Screen))?;
     Ok(Subject {
-        app: window.app.name.clone(),
+        app: window.app.clone(),
         title: window.title.clone(),
         ..subject(Kind::Window, area, system::scale(handle), between, |_| {
             Of::Window(window.number)
@@ -158,7 +158,7 @@ fn subject(
     Subject {
         of: of(scale.place(area)),
         kind,
-        app: String::new(),
+        app: Running::default(),
         title: String::new(),
         place: place_of((area.left, area.top), measure.shows(wide, high), scale),
         width: measure.size.0,

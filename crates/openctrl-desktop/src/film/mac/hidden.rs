@@ -25,6 +25,30 @@ pub(super) struct All {
     pub others: Vec<(u64, Running)>,
 }
 
+impl All {
+    /// A window that is recorded alone can go on giving pictures where nobody sees it, such as on another desktop. So it counts like
+    /// one that is seen. If it is a browser, nobody knows its page there.
+    pub fn with_recorded(mut self, of: Of, is_browser: impl FnOnce(u32) -> bool) -> All {
+        let is_it = |number: u64| of == Of::Window(number);
+        let is_shown = self.shown.iter().any(|it| is_it(it.number));
+        let other = self.others.iter().position(|it| is_it(it.0));
+        if let Some(at) = other.filter(|_| !is_shown) {
+            let (number, app) = self.others.swap_remove(at);
+            if is_browser(app.pid) {
+                self.pages.push((number, Err(Unreadable)));
+            }
+            self.shown.push(ShownWindow {
+                number,
+                app,
+                title: String::new(),
+                place: Place::default(),
+                is_beside: false,
+            });
+        }
+        self
+    }
+}
+
 /// So large that nothing of a picture is left.
 const EVERYTHING: Place = Place {
     x: -1.0e9,
@@ -277,6 +301,24 @@ mod tests {
         let seen = kept[0].seen[0];
         assert!(seen.x < -1.0e6 && seen.x + seen.width > 1.0e6, "{seen:?}");
         assert!(seen.y < -1.0e6 && seen.y + seen.height > 1.0e6, "{seen:?}");
+    }
+
+    /// It was hidden before, and goes to another desktop. Its last picture must not come back.
+    #[test]
+    fn a_window_that_is_recorded_alone_stays_hidden_on_another_desktop() {
+        let of = |number, rules: &Rules, is_browser| {
+            let of = Of::Window(number);
+            let all = all().with_recorded(of, |_| is_browser);
+            numbers(&must_go(rules, of, PLACE, all))
+        };
+        let diary = rules(&["com.example.diary"]);
+        assert_eq!(of(70, &diary, false), [70]);
+        assert!(of(80, &diary, false).is_empty() && of(8, &diary, false).is_empty());
+        let page = rules(&["private.example.com"]);
+        assert_eq!(of(90, &page, true), [90], "nobody knows its page");
+        assert!(of(90, &page, false).is_empty() && of(90, &rules(&[]), true).is_empty());
+        let screen = all().with_recorded(Of::Screen, |_| true);
+        assert_eq!((screen.shown.len(), screen.others.len()), (2, 3));
     }
 
     #[test]

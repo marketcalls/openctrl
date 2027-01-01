@@ -2,7 +2,7 @@
 //!
 //! Some editions of Windows have no part for videos. There the tests say so and check only that openctrl says it, too.
 
-use super::made_up::{COMPUTER, MadeUp, SIZE, VOICE};
+use super::made_up::{COMPUTER, ID, MadeUp, SIZE, VOICE};
 use super::pieces::Piece;
 use super::*;
 use crate::keep;
@@ -423,6 +423,64 @@ fn a_lost_microphone_is_told_and_a_closed_window_ends_it() {
     let (recording, end) = kept(recorder.wait());
     assert_eq!(end, End::Gone);
     assert!(recording.recorded.length >= Millis(300));
+}
+
+/// It would be a gray video, and nobody would know why.
+#[test]
+fn a_hidden_window_is_refused_before_anything_is_recorded() {
+    let folder = Folder::new();
+    let signal = Signal::default();
+    let hidden = Rules {
+        hidden: vec![ID.into()],
+        agent: None,
+    };
+    let begin = |what, sources: &MadeUp, rules: &Rules| {
+        let (sources, among) = (Arc::new(sources.clone()), folder.file("recordings"));
+        let record = wanted(what, ALL);
+        Recorder::with(
+            sources,
+            &record,
+            &Devices::default(),
+            rules,
+            &among,
+            &signal,
+        )
+        .unwrap()
+    };
+    let refused = |over: Over, sources: &MadeUp| {
+        let Over::Nothing(Some(why)) = over else {
+            panic!("{over:?}");
+        };
+        assert!(!sources.is_opened(), "also no microphone: {why}");
+        assert_eq!(folders(&folder), Vec::<PathBuf>::new());
+        why
+    };
+    for what in [What::Front, What::App("Notes".into())] {
+        let sources = MadeUp::default();
+        let why = refused(begin(what, &sources, &hidden).wait_by_itself(), &sources);
+        assert!(why.contains("You hid this app"), "{why}");
+    }
+    // Nobody knows its page, or it is a hidden one.
+    let sources = MadeUp::default();
+    sources.hide_itself(u32::MAX);
+    let why = refused(
+        begin(What::Front, &sources, &Rules::default()).wait_by_itself(),
+        &sources,
+    );
+    assert!(why.contains("page"), "{why}");
+
+    // A browser needs a moment for the address of its page, and on the whole screen a hidden app is left out.
+    let sources = MadeUp::default();
+    sources.hide_itself(3);
+    for (what, rules) in [(What::Front, Rules::default()), (What::Screen, hidden)] {
+        let recorder = begin(what, &sources, &rules);
+        if !records_for(&recorder, 300) {
+            return;
+        }
+        recorder.stop();
+        let (recording, _) = kept(recorder.wait());
+        something_got_in(&pictures(&recording.screen()));
+    }
 }
 
 #[test]
