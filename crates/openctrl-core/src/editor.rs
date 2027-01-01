@@ -12,7 +12,7 @@ pub use order::{
     Across, At, Crop, Format, Layer, LineUp, Nth, Order, OwnStyle, Ratio, Shift, Side, Spot, Turn,
     Use, Which,
 };
-pub use said::{Seen, answer, request, understand};
+pub use said::{Asked, Seen, answer, request, understand};
 pub use setting::{
     Align, Amount, Behind, BubbleForm, Count, Cover, Dashes, Direction, Form, Setting,
     ShadowSetting, Symbol, Tip,

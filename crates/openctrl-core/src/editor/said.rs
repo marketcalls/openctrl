@@ -7,6 +7,7 @@
 mod about;
 mod amount;
 mod ask;
+mod asked;
 mod change;
 mod color;
 mod effect;
@@ -28,6 +29,7 @@ mod wider;
 mod words;
 
 pub use ask::{answer, request};
+pub use asked::Asked;
 
 use super::{Order, Said, Tool};
 use phrase::Sentence;
