@@ -12,6 +12,7 @@ mod command;
 pub mod dictation;
 pub mod drawing;
 pub mod early;
+pub mod echo;
 pub mod editor;
 pub mod film;
 pub mod folder;

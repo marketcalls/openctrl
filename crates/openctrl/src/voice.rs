@@ -5,6 +5,7 @@ mod aside;
 pub mod filming;
 mod hands_free;
 pub mod names;
+mod own_sound;
 mod wake;
 
 pub use hands_free::{Ended, listen_on};
@@ -17,6 +18,7 @@ use openctrl_core::{Part, Wish};
 use openctrl_desktop::microphone::{Event, Trouble};
 use openctrl_speech::{Heard, Lost, SAMPLES_A_SECOND};
 use openctrl_ui::{Aim, Listening, Moment, RunningFilm};
+pub use own_sound::without_own_sound;
 use std::any::Any;
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};

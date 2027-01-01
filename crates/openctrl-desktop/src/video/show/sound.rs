@@ -1,12 +1,13 @@
 //! Reads the sound ahead and keeps the loudspeaker, on a thread of its own.
 
 use super::{DEAF, Shared, State};
+use crate::video::aloud::Listens;
 use crate::video::feed::{Feed, File};
 use crate::video::player::Wanted;
 use crate::video::speaker::Speaker;
 use crate::video::{Cuts, Reader, Trouble};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// What the thread for the sound has to do.
 pub(super) enum Task {
@@ -115,7 +116,14 @@ fn open_speaker(shared: &Arc<Shared>, has_speaker: bool) -> Speaker {
         move || shared.changed.notify_all()
     };
     let real = match has_speaker {
-        true => Speaker::open(fill(shared), lost).ok(),
+        true => {
+            let (fill, mut listens) = (fill(shared), Listens::new());
+            let fill = move |out: &mut [f32], delay: Duration| {
+                fill(out, delay);
+                listens.hears(out, Instant::now() + delay);
+            };
+            Speaker::open(fill, lost).ok()
+        }
         false => None,
     };
     real.unwrap_or_else(|| Speaker::nobody(fill(shared)))

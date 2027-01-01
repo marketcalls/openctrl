@@ -7,6 +7,7 @@
 //!
 //! Writing and reading can take a moment, so they never run on the UI thread. Only a [`Show`] is made for it.
 
+mod aloud;
 #[cfg(any(target_os = "windows", test))]
 mod colors;
 #[cfg(any(target_os = "windows", test))]
@@ -46,6 +47,7 @@ use windows as system;
 use std::fmt;
 use std::time::Duration;
 
+pub use aloud::{Aloud, aloud};
 pub(crate) use feed::{Feed, File, Reel, soon};
 pub(crate) use front::list_first;
 /// A recording gets its pictures and times in the same form as a video that is read.

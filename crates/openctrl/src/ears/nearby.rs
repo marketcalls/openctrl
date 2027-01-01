@@ -2,7 +2,7 @@
 
 use super::chosen;
 use crate::models::{Models, language};
-use crate::voice::{Microphone, Place, Recognizer};
+use crate::voice::{Microphone, Place, Recognizer, without_own_sound};
 use futures::channel::mpsc::UnboundedSender;
 use openctrl_core::settings::{Speech as Speaking, SpeechBy};
 use openctrl_desktop::microphone::{self, Trouble};
@@ -70,11 +70,11 @@ impl Place for Nearby<'_> {
         if self.film.is_some() {
             // It is on already for that, also a headset.
             let id = chosen(self.microphone.as_deref())?;
-            return Ok(Box::new(microphone::record(&id)?));
+            return Ok(without_own_sound(microphone::record(&id)?));
         }
         let all = microphone::list()?;
         let id = for_the_name(&all, self.microphone.as_deref()).ok_or(Trouble::Gone)?;
-        Ok(Box::new(microphone::record(id)?))
+        Ok(without_own_sound(microphone::record(id)?))
     }
 
     fn recognize_name(

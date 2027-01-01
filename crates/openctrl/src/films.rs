@@ -32,9 +32,8 @@
 //!   and [`Became::ThrownAway`](openctrl_ui::Became::ThrownAway) has a number of it.
 //! - A folder moves only if nobody has it open: the window for cutting lets go of it before, and this lets go of everything else.
 //! - After [`Films::ends`](openctrl_ui::Films::ends) no file is half done.
-//! - The voice in a video is no command. `microphone::computer_plays` asks only about other programs, so the ears would take the sound of
-//!   the player that [`Films::open`](openctrl_ui::Films::open) gives away for the person. Whoever makes that player tells the ears when
-//!   and how loud it plays.
+//! - The voice in a video is no command. `microphone::computer_plays` asks only about other programs, so the player writes down how loud
+//!   it is, see `video::aloud`, and the ears leave that out of what they hear, see `voice/own_sound.rs`.
 
 mod asking;
 mod desk;

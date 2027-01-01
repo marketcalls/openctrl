@@ -13,7 +13,7 @@ use crate::voice::filming::with_my_voice;
 use crate::voice::names::Names;
 use crate::voice::{
     Body, Carried, Ended, Microphone, Recognizer, listen, listen_on, missed, next_or_name,
-    no_sound, password, problem,
+    no_sound, password, problem, without_own_sound,
 };
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use nearby::{Knows, Nearby};
@@ -476,6 +476,7 @@ impl Listener {
             notes: self.folder.join("asked-apps-speech"),
             hands: None,
             router: &self.router,
+            by_key: key.is_some(),
             microphone: &self.microphone,
             carried,
             locked: (None, false),
@@ -629,6 +630,8 @@ struct ThisComputer<'a> {
     /// Only if the words go into a field.
     hands: Option<(Box<dyn Desktop>, Rules)>,
     router: &'a Router,
+    /// Whoever holds a key speaks for certain, also while openctrl plays a video.
+    by_key: bool,
     /// The one that is on.
     microphone: &'a Mutex<Option<String>>,
     /// One that is on already, because it heard the name. It goes off with this, also if nobody ever took it.
@@ -714,7 +717,10 @@ impl Body for ThisComputer<'_> {
         let id = chosen(wanted)?;
         let recording = microphone::record(&id)?;
         *lock(self.microphone) = Some(id);
-        Ok(Box::new(recording))
+        Ok(match self.by_key {
+            true => Box::new(recording),
+            false => without_own_sound(recording),
+        })
     }
 
     fn was_called(&self) -> bool {
