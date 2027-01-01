@@ -4,7 +4,7 @@ Every message that openctrl shows to a person or gives to an AI or a coding agen
 
 - Words `in this type` are exact. `{name}`, `{time}` and the like stand for something that openctrl fills in.
 - Search this page for a few words of what you see. Leave out names and numbers.
-- What a person sees is in the first twelve parts. What only an AI or a coding agent gets is in the last two.
+- What a person sees is in the first thirteen parts. What only an AI or a coding agent gets is in the last two.
 - Not here: the explanations in the settings window ([Settings](../guide/settings.md)), the descriptions of the tools and steps
   ([Tools](tools.md), [Steps](steps.md)), and the words with which an AI is told how to work.
 - openctrl has these texts in English only. An answer of your AI is in whatever language the AI writes, and is not listed here.
@@ -17,6 +17,7 @@ Every message that openctrl shows to a person or gives to an AI or a coding agen
 | The bar, and it is about your AI service | [Trouble with the AI](#trouble-with-the-ai) |
 | The bar, and nothing has begun | [Before a task begins](#before-a-task-begins) |
 | The bar, after a short command | [Opening things and short commands](#opening-things-and-short-commands) |
+| The bar, the sign of a recording, and the windows for pictures and videos | [Pictures and videos](#pictures-and-videos) |
 | The card `I got stuck` | [Why a step did not work](#why-a-step-did-not-work) |
 | A question with buttons | [Questions](#questions) |
 | A text that begins with `openctrl never`, or like that | [What openctrl never does](#what-openctrl-never-does) |
@@ -49,7 +50,7 @@ One line names the step that runs now. The name in it comes from the control on 
 | `Writing {file}`, `Changing {file}`, `Reading {file}`, `Saving {file}`, `Looking into {project}`, `Looking for your projects` | Files of a project |
 | `Waiting for {window}`, `Waiting for the page in front` | It needs a moment |
 | `Waiting until you are done there` | You went to another window. It brings its own back once your hands rest. If they do not for 10 seconds, the AI decides |
-| `Taking the picture of the whole page`, `Putting the picture into the app` | It waited for your hands, and now it goes on |
+| `Taking the picture of the whole page`, `Putting the picture into the app`, `Putting the video into the app` | It waited for your hands, and now it goes on |
 | `Waiting until you let go of the key or the button` | You hold down something that its next key or click would get mixed up with |
 | `Waiting for “{words}”`, `Waiting until “{words}” is gone`, `Waiting for an answer`, `Waiting until it is finished` | A long wait. You can go on working |
 | `Listening to what plays`, `Listening to what plays, with {service}` | It hears the app in front, because you asked for it |
@@ -330,6 +331,201 @@ If a short command could not be done:
 | `I only caught a translation of that.` `Please say it once more in your own words.` | Your own words got lost on the way |
 | `This is my own window`: `I press nothing in it. Say “close this window” to go on.` | openctrl never works in its own windows |
 | `I see only one screen`: `Say “move the bar down” if it is in the way here.` | You asked for the bar on another display |
+
+## Pictures and videos
+
+From 0.4.0. What these do: [Pictures](../guide/pictures.md) and [Videos](../guide/videos.md). The answers stand in the bar, or below
+the picture in the window that you work in.
+
+### Taking a picture
+
+| Message | When, and what to do |
+|---|---|
+| `The picture is taken in {n} seconds` | It counts down. Use the mouse meanwhile, or say "stop" |
+| `The picture is in your pictures.` | It is kept, but something after that did not work. The title says what |
+| `There is no window in front that I could take a picture of.` | Open one, or say "take a picture of the screen" |
+| `I see no window of “{name}”. Open it first, and say it again.` | |
+| `{one} and {other} are both open. Say the whole name.` | Two apps fit the name |
+| `I see nothing called “{name}” in this window. Say “show numbers” to see what is there.` | For one button or field |
+| `There is no last area yet. Say “take a picture of an area” first.` | |
+| `This area is on no display. Say “take a picture of an area” and draw it again.` | A display is gone |
+| `This computer has only one display.`, `This computer has {count} displays.` | You named one that is not there |
+| `This window belongs to a page that you hid from openctrl.` | It is on your list in the settings, page "Safety". Other closed windows give the reason from [What openctrl never does](#what-openctrl-never-does) |
+| `Windows opened while I took the picture. Say it again.` | Something that must not be in it came up each time |
+| `The picture could not be taken. Try it again.` | |
+| `This did not become a picture. Say it again, or choose a smaller part of the screen.` | |
+| `I could not save the picture`, `I could not copy the picture`, `I could not copy the words` | Titles, with the reason below |
+
+If a long page is not complete, you get what there is, with one of these:
+
+| Message | What to do |
+|---|---|
+| `You stopped it, so the rest of the page is missing.` | |
+| `The page is longer than a picture can be, so its end is missing.` | Take the rest as a second picture |
+| `Too much moves on this page while it scrolls, so I could not put the rest of it together.` | Pause a video or an animation on the page |
+| `Another window came to the front, so the rest of the page is missing.` | It waited for your hands and came back three times at most |
+| `I could not scroll this page any further, so the rest of it is missing.`, `I can no longer see this window, so the rest of the page is missing.` | |
+
+### Choosing an area
+
+| Message | When, and what to do |
+|---|---|
+| `I did not understand that. Say “window one”, “bigger”, “take it” or “cancel”.` | For a video: `… “window one”, “with my voice”, “start” or “cancel”.` |
+| `Nothing is chosen yet. Draw an area, or say “window one” or “the left half”.` | You said "take it" too early |
+| `There is only one window. Say “window one”.`, `There are {count} windows. Each one shows its number.` | |
+| `I see no window “{name}”. Say “window one”, or another number.` | |
+| `There is only one screen. Say “the whole screen”.`, `There are {count} screens. Say “screen one” or “the whole screen”.` | |
+| `You have not taken an area yet. Draw one, or say “window one”.` | For "the same area as last time" |
+| `A video has no long page. Say “a window”, or “make it a picture” for the page.` | |
+| `Only a picture has words to copy. Say “make it a picture” first.` | |
+| `The screens have changed. Say “take a picture of an area” once more.` | Or `… “record an area” once more.` |
+| `The system keeps the keys for another app. Say what you want to take, or draw it with the mouse.` | The keys of the keyboard do nothing there. Your voice and the mouse do |
+| `No area was chosen, so there is no picture.`, `No area was chosen, so nothing is recorded.` | |
+
+### In the editor
+
+| Message | When, and what to do |
+|---|---|
+| `I see no {name} in this picture. Say where it should go, or show the numbers.` | Say a place: "in the top right corner" |
+| `{name} is in the picture {count} times. Say a few more words of it.` | |
+| `Which one? Say its number.`, `Which one do you mean? Say “show the numbers”, and then the number of it.` | |
+| `I see nothing here that looks private. Say what to hide, or draw around it.` | openctrl found nothing. That is no proof, so look yourself |
+| `I could not read the words in this picture, so I could miss something. Say where it is, such as the top right, or draw around it.` | Nothing was hidden. Hide it by its place |
+| `There is no mark on this picture yet.`, `There is no number {number} here. The last one is {last}.` | |
+| `Nothing of the picture would be left.`, `That is the whole picture already.` | For cropping |
+| `That would be too large. A picture can have 100 million pixels, and 30000 on one side.` | |
+| `I cannot do that with the picture. Say it in smaller steps, such as “put an arrow on Save”.` | Neither openctrl nor your AI made something of it |
+| `The AI wanted to change what hides something, so I changed nothing.` | Only you can uncover something. Say "uncover it" |
+| `Only you decide what happens with the picture. Say “copy it”, “save it”, “print it” or “close it” yourself.` | The AI tried it |
+| `The picture has changed in the meantime. Say it once more.`, `The picture is not open any more, so I changed nothing.` | The answer of the AI came too late |
+| `I could not keep this picture`, `I could not save what you did last` | Titles. `I keep it here until openctrl ends, and try it again with the next picture.` Make room on the disk |
+| `I can only open PNG and JPEG files. This one is something else, or it is damaged or too large.` | |
+| `This file is not there. Somebody moved or deleted it.`, `This is a folder and no picture.`, `This file is too large for the editor.` | `Say the name of another one.` |
+| `A newer openctrl worked on this picture, and this one does not understand its marks.` | `Say “update openctrl”, and open it then.` |
+| `The marks on this picture are damaged, so I cannot show them.` | `Open it once more to get it as it was taken. Nothing is hidden in it then.` So hide again what nobody may see |
+| `There is no style {name}. You have {names}.` | |
+
+### In the library
+
+| Message | When, and what to do |
+|---|---|
+| `Say “take a picture”, and your first one stands here.`, `There are none of these yet.`, `Nothing found for “{words}”` | |
+| `The picture is deleted`, `The video is deleted`, `{n} pictures and videos are deleted` | With `Undo`. Files went into the trash |
+| `Its file “{name}” is not deleted: {folder} is not there now, for example because its disk is not connected.` | Connect the disk, and delete the file yourself |
+| `It was deleted too long ago, so I cannot bring it back.` | `Say “open the trash”.` openctrl knows the last 20 |
+| `I cannot bring it back myself.` | `Say “open the trash”. If it is still there, the system can put it back.` |
+| `The file is not where it was saved. Somebody moved or deleted it.` | `If it is in the trash, say “open the trash”.` |
+| `You have not saved it yet, so it has no file.` | `Say “save it” first.` |
+| `The original is gone for good. The picture stays as it looks now.` | After "forget the original" |
+| `You never saved this picture, so its original is the only one.` | Save it, and then forget the original |
+| `This picture is a file of yours, and I keep no original of it. The file stays as it is.` | |
+| `The file that you saved before is still as it was then. Say “save it” for a new one.` | It may show what you hide now |
+| `I do not read the words in a video.` | `Open it, say “take this moment as a picture”, and then “copy the words”.` |
+| `A video cannot be printed. Open it, and say “this moment as a picture”.` | |
+| `That works only with pictures. A video keeps what you cut out of it, so that you can bring it back. Delete it if nobody should find that.` | "Forget the original" of a video |
+
+### Ways with a name
+
+| Message | When, and what to do |
+|---|---|
+| `There is no picture and no video yet that I could take again.` | `Take one first, and then say how you want to call it.` |
+| `I can’t take this one again in the same way.` | `It works with the window in front, the whole screen, an area and a whole page.` |
+| `You have {n} of them already. Say “forget my”, and the name of one that you do not need.` | |
+| `I know no “{name}”. You have {names}.` | |
+| `“{name}” means something else already. Say another name, such as “my report picture”.` | |
+| `Your presets are as they were` | After "undo" |
+
+### Before and while it records
+
+| Message | When, and what to do |
+|---|---|
+| `Only you can begin a recording. Say “record the screen”.` | An AI, a saved task or a coding agent tried it |
+| `Say once more what I should record, such as “record the screen”` | "Try again" begins no recording |
+| `A recording runs already. Say “stop recording” first.` | |
+| `openctrl cannot show that it records, so it does not. Close openctrl and open it again.` | No sign, no recording |
+| `I see no window that could be recorded. Open one, and say it again`, `This window is not there any more. Open it, and say it again` | |
+| `This window shows a page that you hid from openctrl, or a page whose address openctrl cannot see. Bring it to the front or open another page, and say it again` | |
+| `No microphone is connected`, `No camera is connected` | It records without it, and the sign says so |
+| `The disk is nearly full. Make some room on it and try again` | 1 GB has to stay free |
+| `The computer is too busy to record now. Close something and say it again.` | |
+| `Windows does not let openctrl use the camera. In the settings of Windows, under Privacy and Camera, switch on “Camera access” and “Let desktop apps access your camera”` | |
+| `This edition of Windows comes without its part for videos.` | The message goes on with where to add the Media Feature Pack |
+
+| On the sign | Meaning |
+|---|---|
+| `Starts in a moment`, `One window, with your voice`, `The whole screen`, `Only your voice`, `Nothing is recorded`, `It is kept in a moment` | What goes on. `Nothing is recorded` is a pause |
+| `Place {n} is remembered` | After "remember this place" |
+| `It ends {when}, because no recording is longer than an hour`, `… because it was paused for so long. Say “go on”`, `… because the disk is almost full. Make some room on it` | Ten minutes before |
+| `The camera is not connected any more`, `The camera is recorded again` | It goes on without the camera, and takes it again |
+| `Your voice is recorded by “{name}” now`, `Your voice is not recorded any more: {why}. openctrl goes on looking for a microphone` | |
+| `No new pictures come at the moment, so the video shows the last one. A window that is minimized has none` | Open the window again |
+| `For some seconds no new picture got into the video, because openctrl was not sure where something hidden is on the screen. It goes on by itself as soon as that is clear` | Nothing hidden gets in meanwhile |
+| `You can hear “{app}” in this recording, although it is hidden, because {system} cannot leave it out` | Windows 10. Close that app |
+| `Windows does not give openctrl the pictures of this screen by itself, so openctrl copies it eight times a second. The video moves less smoothly than usual` | |
+
+| In the bar, while your voice is recorded | What to do |
+|---|---|
+| `Something plays, so I did not do that. Pause it, or hold the keys, and say it again.` | openctrl cannot be sure who spoke |
+| `Another app uses the microphone, so I did not do that. Hold the keys, and say it again.` | You are in a call |
+| `The recording is over, so this is not in your video. If it was for me, say it again with “openctrl” before it.` | For 20 seconds after one that ended by itself |
+
+### When a recording is over
+
+| Message | When, and what to do |
+|---|---|
+| `Video kept, {length}` | With `Copy` and `Open it`. Also by voice |
+| `It ended after an hour, because no recording is longer.`, `It ended because it was paused for an hour.`, `It ended because the disk is almost full.`, `It ended because what it recorded was closed.`, `It ended because the system did not go on.` | Everything until then is kept |
+| `The computer was locked, so the recording ended. Everything up to then is kept.`, `The computer went to sleep, so the recording ended. Everything up to then is kept.` | |
+| `You stopped it in the menu bar of the system` | On a Mac |
+| `Nothing was recorded` | It could not begin. Why stands below. If you stop it yourself during the countdown, openctrl says nothing |
+| `Your last recording was kept, although openctrl ended` | At the next start, after a crash or quitting |
+| `“{name}” was not finished before openctrl ended` | The file of a video. Say "open my last video" and "save it" |
+| `It is not lost: openctrl puts it among your videos when it starts the next time.` | |
+
+### Cutting a video
+
+| Message | When, and what to do |
+|---|---|
+| `Cut out from {from} to {to}.`, `It is {length} long now.`, `Number {n} is back.`, `It can be seen again.` | Done |
+| `Then nothing would be left of the video.` | |
+| `That changes nothing. Go to the place first, or say it, such as “the first five seconds” or “from 0:12 to 0:18”.` | |
+| `Nothing that you cut out is left to bring back. Say the place, such as “from 0:12 to 0:18”.` | |
+| `There is nothing to take back.` | |
+| `The recording is only {length} long.`, `No place was marked while this was recorded.`, `There are only {count} marked places.` | |
+| `This sound is not in the recording.`, `The camera was not recorded in this video.`, `The pointer was not recorded in this video.` | It cannot be added later |
+| `I do not see {name} in this picture.` | `Draw the area that is to be hidden, or say where it is, such as “top right”.` Or go to where it can be seen |
+| `I see nothing here that looks private.` | The same. It looks only at the picture that you see now |
+| `I could not read the words in the video at this moment.` | `Say where it is, such as “hide the top left corner”, or press “Hide” and draw around it.` |
+| `That may have been the video. Say it once more.` | It played while you spoke. What cannot be taken back counts only in silence |
+| `I cannot do that with the video. Say it in smaller steps, such as “cut out from 0:12 to 0:18”.` | |
+| `Only you decide what happens with the video and what can be seen again. Say that yourself.` | The AI tried it |
+| `I changed nothing. The AI wanted “{line}”. {why}` | |
+| `The video has changed in the meantime. Say it once more.`, `So I did nothing of what you said after that.` | |
+| `I could not keep what you did with this video` | `I keep it here until openctrl ends, and try it again with the next change.` Make room on the disk |
+| `The recording of this video is not kept any more, because you had saved it. So I cannot cut it again.` | `Say “show it in its folder” to play the video.` |
+| `A newer openctrl changed this video, and this one does not know everything that was changed.` | It only plays here until you update |
+| `I could not make a picture of this moment. Go to another one and say it again.` | |
+
+### Saving, copying and sending
+
+| Message | When, and what to do |
+|---|---|
+| `Saving, {n} percent` | With `Stop`. You can close the window |
+| `Saved as “{name}” in {folder}`, `“{name}” was there already.`, `“{name}” is open in another app or protected, so it stayed as it was.` | The new file has a number behind its name |
+| `The folder for videos did not take it.`, `The folder for screenshots did not take it.` | The file is in the folder that the message names |
+| `I could not begin, because the disk did not take the file.` | `Make some room on it, and say it again.` |
+| `It shows the video as it was when you said so. Say “save it” for one with your last changes.` | You went on cutting meanwhile |
+| `This recording has only sound, and a GIF has none. Save it as a video` | |
+| `Putting the picture into the app`, `Putting the video into the app`, `Pasted into {app}` | |
+| `I see no place for the {picture or video} in {app}.` | `Open the app and the text that it should go into, and say “insert it” again.` That works for 10 minutes |
+| `Something else is open in {app} now, so I did not paste.`, `The video is ready, but {app} shows something else now, so I did not paste it.` | Go back there, and say "insert it" |
+| `Something else was copied in the meantime, so I did not paste.` | `Say “insert it” again.` |
+| `{app} takes a picture only as a file.` | `Say “save it”, and say the folder if you want another one.` |
+| `I pasted it, but I see no change in {app}.` | `Look whether it is there. If not, say “copy it” or “save it”.` |
+| `You changed the video meanwhile, so I did not copy the old one.`, `… so I did not paste the old one.`, `… so I did not send the old one.` | Say it again, and the new one is made |
+| `You changed the video after I had pasted the old one, so I stopped.` | `Look whether it was sent, and delete it there if you do not want that.` |
+| `I could not insert the video`, `I could not send the video`, `I could not print the picture` | Titles, with the reason below |
+| `I could not bring back what you copied before, so I left it there.` | The picture or the video is still on the clipboard |
 
 ## Why a step did not work
 

@@ -104,8 +104,8 @@ codex mcp add openctrl -- "…\AppData\Local\Programs\openctrl\openctrl-agent.ex
     "openctrl": {
       "command": "/Applications/openctrl.app/Contents/MacOS/openctrl-agent",
       "args": []
-}
-}
+    }
+  }
 }
 ```
 
@@ -117,8 +117,8 @@ On Windows, each `\` is written twice, as JSON wants it:
     "openctrl": {
       "command": "C:\\Users\\you\\AppData\\Local\\Programs\\openctrl\\openctrl-agent.exe",
       "args": []
-}
-}
+    }
+  }
 }
 ```
 
@@ -217,7 +217,7 @@ or deleted. That works without your hands, and it leaves everything to the agent
 {
   "permissions": {
     "allow": ["mcp__openctrl__*"]
-}
+  }
 }
 ```
 

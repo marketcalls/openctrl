@@ -228,8 +228,8 @@ When it is on, these rows appear:
     "openctrl": {
       "command": "/Applications/openctrl.app/Contents/MacOS/openctrl-agent",
       "args": []
-}
-}
+    }
+  }
 }
 ```
 

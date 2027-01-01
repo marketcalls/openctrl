@@ -1,12 +1,13 @@
 # Commands
 
 **In short:** openctrl carries out a fixed set of sentences by itself, without an AI, without costs and without the internet:
-opening and closing apps, opening folders and websites, sound, brightness, music, screenshots, windows, scrolling, clicking by name or number,
-keys, typing, changing words, and short words such as "stop". A sentence counts only if **all** of its words fit a pattern on this
-page. Everything else goes to your AI, or gets a hint if you have none.
+opening and closing apps, opening folders and websites, sound, brightness, music, screenshots, windows, scrolling, clicking by name
+or number, keys, typing, changing words, and short words such as "stop". From 0.4.0 also pictures and videos. A sentence counts only
+if **all** of its words fit a pattern on this page. Everything else goes to your AI, or gets a hint if you have none.
 
-This page is the complete list for version 0.3.0, taken from the code. The same commands, sorted by what you want to do and without
-the fine print: [Everything you can say](../guide/everything-you-can-say.md). How to speak: [Speaking](../guide/speaking.md).
+This page is the complete list for version 0.3.0, taken from the code. What comes with 0.4.0 is marked. The same commands, sorted by
+what you want to do and without the fine print: [Everything you can say](../guide/everything-you-can-say.md). How to speak:
+[Speaking](../guide/speaking.md).
 
 - [How to read the patterns](#how-to-read-the-patterns)
 - [Who gets a sentence first](#who-gets-a-sentence-first)
@@ -15,6 +16,8 @@ the fine print: [Everything you can say](../guide/everything-you-can-say.md). Ho
 - [Close or end an app](#close-or-end-an-app)
 - [Sound, brightness, music and colors](#sound-brightness-music-and-colors)
 - [Screenshots](#screenshots)
+- [Pictures](#pictures)
+- [Videos](#videos)
 - [Windows and displays](#windows-and-displays)
 - [Scroll](#scroll)
 - [Click and choose by name](#click-and-choose-by-name)
@@ -71,6 +74,10 @@ A sentence goes down this list and stops at the first place that knows it.
 | 14 | A task that openctrl has [remembered](../guide/saved-tasks.md) | yes | yes |
 | 15 | Your AI | yes | yes |
 
+- **From 0.4.0,** a [window for pictures or videos](#pictures) gets a sentence right after 3, as long as you use it. What it does
+  not know goes on. While your voice is in a [recording](#while-a-recording-runs), hardly anything gets on this list at all. "Take a
+  picture" and its kind are looked at before 9. The library and then "record ..." come after 11, so they take nothing away from the
+  names of your apps.
 - Clicks, choices and keys (10) are first looked for on the screen. If nothing in the front window fits, the sentence goes on to 15.
 - Without an AI, 15 is a hint. In general it says "This needs an AI". If the sentence began with "click", "choose" or "type ... in
   the ... field", it says what is missing, for example "I see nothing called “Budget” here.\nSay “show numbers”, and everything
@@ -340,9 +347,9 @@ more" is one step.
 | Pattern | What it does | Answer |
 |---|---|---|
 | `[take \| make \| save \| grab \| capture] [a \| an \| one] screenshot \| screenshots \| screen shot \| screen capture [now]`, also with `of [this \| entire \| whole] screen`, `of this`, `of it` | macOS: a picture of every display, one file for each. Windows: one picture with all displays. Password managers and what the person hid are not in it | "The screenshot is in FOLDER" |
-| `capture screen`, `take \| make \| ... [a] picture of [this \| entire \| whole] screen` | The same | |
+| `capture screen`, `save \| capture [a] picture of [this \| entire \| whole] screen` | The same. From 0.4.0, `take`, `make` and `grab a picture` open the [editor](#pictures) instead | |
 | `[VERB [a]] screenshot \| screen shot of \| from NAME [window \| app]` | Only the window of that app | "The screenshot is in FOLDER" |
-| `[VERB [a]] NAME [window \| app] screenshot`, `screenshot NAME`, `capture NAME window`, `VERB [a] picture of NAME window` | The same | |
+| `[VERB [a]] NAME [window \| app] screenshot`, `screenshot NAME`, `capture NAME window`, `save \| capture [a] picture of NAME window` | The same. `take`, `make` and `grab` as above | |
 | `screenshot of this window \| this app \| current window \| active window \| front window` | The front window | |
 | `open \| show [me] \| display [this \| that \| last \| latest \| newest] screenshot [that] [you just took \| you have taken \| you made \| you saved] [now]` | Opens the last one that openctrl saved | "The screenshot is open" |
 
@@ -351,6 +358,7 @@ more" is one step.
 - A file is called `Screenshot 2026-01-31 at 09.05.07.png`. If there are more with the same second, ` (2)`, ` (3)` and so on is
   added. No file is ever replaced.
 - openctrl itself is not in the picture.
+- From 0.4.0, the file is also among your [pictures](#in-the-library), without the words in it.
 - "The last screenshot" is the last one since openctrl was started, and with several files the one of the main display. If there is
   none, the AI looks for it. Without an AI: "I have not taken a screenshot since I was started."
 
@@ -361,6 +369,189 @@ more" is one step.
 
 If the app has no window: "This app has no open window that I could take a picture of. Open it first." If it cannot be saved: "I
 could not save the picture in the folder FOLDER."
+
+## Pictures
+
+From 0.4.0, and for people only: no [step](steps.md) and no [tool](tools.md) does any of this. What it is good for, and how far it
+is tried, stands in [Pictures](../guide/pictures.md).
+
+These parts understand whole sentences with many ways to say one thing. So this page lists **what can be ordered,** each with
+sentences that a test reads from here. Sentences in Hindi and Tamil work as well, see [Indian languages](#indian-languages).
+
+### To take one
+
+`VERB [a] NOUN [of WHAT] [with \| without the pointer] [in N seconds \| minutes] [and THEN]`
+
+| Part | Words |
+|---|---|
+| `VERB` | `take`, `make`, `grab`, `get`, `snap`. Also `capture WHAT` without a noun. `save` and `copy` say with it what happens then |
+| `NOUN` | `picture`, `photo`, `photograph`, `pic`, `image`, `snapshot` |
+| `WHAT` | Nothing or `this window`: the front window. `NAME window \| app`. `[whole] screen`, `second display`. `an area`, also region, part, section, rectangle. `last area`. `whole page`, also a document, an article, a chat or a list, `from top to bottom`. `NAME button \| link \| field \| menu \| icon` and other kinds of controls |
+| `THEN` | `copy it`, `save it`, `open it`, `copy the text`. Without it, the editor opens |
+| The wait | 10 minutes at most. "In a moment" is five seconds |
+
+| You say | What it does |
+|---|---|
+| "take a picture of this window with the pointer in five seconds" | Waits, and the editor opens |
+| "save a picture of this page", "capture the search field" | The first becomes a file at once, the second opens in the editor |
+| "take a long picture of this page", "take a picture of this page from top to bottom" | Scrolls and puts it together |
+| "copy the words on the screen", "copy the text in this area" | Only words, to the clipboard. Not what stands in fields for passwords |
+
+- **A second sentence may follow:** "Take a picture of this window. Put a red arrow on Save." It counts only if the editor
+  understands all of it. Otherwise your AI gets the whole text.
+- **"Screenshot" never opens the editor,** see [Screenshots](#screenshots).
+- Not taken: "take a picture of mail" without `window` or `app`, and "make a picture of a cat on a table". These are for your AI.
+
+### On the darker screen
+
+Only while you choose an area or a window.
+
+| You say | What it does |
+|---|---|
+| "window one", "windows one and three", "the calculator window" | Chooses windows, by number or name |
+| "screen two", "this screen", "the whole screen" | A display |
+| "the left half", "the top right corner of window two", "the middle", "the same area as last time" | A part |
+| "800 by 600", "bigger", "smaller", "wider", "a little lower", "the top edge 50 pixels up" | Size and place |
+| "area", "window", "the whole page", "copy the words" | What kind it is |
+| "with the pointer", "without the pointer", "in five seconds", "no wait" | The switches |
+| "then copy it", "then save it", "then edit it" | What comes afterwards |
+| "make it a video", "with my voice", "without the camera", "make it a picture" | For a recording, and back |
+| "take it", "now", "done", "start", "copy it", "save it" | Takes it |
+| "undo", "cancel", "stop" | One word back, or nothing is taken |
+
+### In the editor
+
+Only while the editor is in use. Otherwise "bigger" and "close" mean something else. `THING` is a name that stands in the picture, a
+place such as "the top right corner", "here", or "number 5" from the list of marks. Words that a picture should show can stand in
+quotes.
+
+| Order | You say |
+|---|---|
+| Arrow, line, pen, marker, shape, symbol | "put a red arrow on Save", "draw a line under the price", "mark the two dates in yellow", "draw a circle around the price", "put a green check next to the price" |
+| Text, bubble, steps, magnifier | "write Click here next to Save", "put a bubble on Book that says free until Friday", "number From, To and Book", "show the price bigger" |
+| Hide | "hide the price", "black out the name", "blur the name", "pixelate the name", "hide the top half", "hide everything private", "turn all words into gray bars" |
+| Show again | "uncover it", "uncover everything" |
+| Erase, fill | "erase the sun", "make the button blue" |
+| Choose, move, size | "choose number 2", "move number 5 a little to the left", "make it bigger", "turn it a little to the right" |
+| Look of a mark | "make it blue", "make it thicker", "make it dashed", "make it half transparent", "use my red style", "keep this as my soft style" |
+| Delete | "delete it", "delete number 2", "delete all arrows" |
+| Crop and cut out | "crop it to 16 by 9", "cut off everything below Book", "trim the edges", "take out the strip between the photo and the price" |
+| The whole picture | "make the picture 800 pixels wide", "turn the picture to the right", "mirror the picture", "add another picture", "put picture 3 next to this one" |
+| Effects | "add a soft shadow to the picture", "put a thick red border around the picture", "black and white", "make the picture brighter", "put a spotlight on the price", "add a caption with the date and the app" |
+| Back | "undo", "undo the last three things", "redo", "back to the original" |
+| View | "zoom in", "show the whole picture" |
+| Use | "copy it", "copy the words", "save it", "save it as a pdf", "save it as invoice march", "print it", "insert it", "close it" |
+
+- "Show the numbers" gives each thing in the picture a number, and then you say one: "put an arrow on 3".
+- "Send it to NAME" gives your AI the task to send it. "Insert it" and a mere "send" paste it where you worked before, and send
+  nothing.
+- "Show in folder", "forget the original" and "delete this picture" mean the same as in the library.
+- Several orders in one sentence are one step for "undo".
+- What the editor does not understand goes to your AI once. Its answer can only be orders of this table, apart from Use, Back and
+  Show again.
+
+### In the library
+
+The first table works everywhere, the second only while the library is in use.
+
+| You say | What it does |
+|---|---|
+| "show my pictures", "show my videos", "show my pictures and videos" | Opens it. "Open my pictures" opens the folder of the system |
+| "show my last 5 screenshots", "find the picture with the invoice from last week", "show me the screenshot that says access denied", "find the video called Summer Holiday" | Looks for words in pictures, your own words, the app and the day |
+| "open my last picture", "edit my last picture", "cut my last video" | Opens the newest one |
+| "copy the last picture", "delete the picture with the invoice" | Without opening anything |
+
+| You say | What it does |
+|---|---|
+| "only videos", "only those from yesterday", "only from the browser" | Fewer of them |
+| "open number 2", "the second one", "select number 3" | `it` is the chosen one, otherwise the first |
+| "copy it", "insert number 2", "print number 2", "copy the words from it" | Uses it |
+| "add the word tax to it", "take the word tax off", "show it in the folder" | |
+| "delete it", "delete numbers 1, 2 and 3", "forget the original of number 2" | The last one cannot be taken back |
+
+"Save number 2 as invoice", "next page", "scroll down", "open a file" and "undo" work there, too.
+
+### Ways with a name
+
+| You say | What it does |
+|---|---|
+| "keep this as my report picture", "remember this way as my report picture" | Keeps how the last one was taken. 50 at most, 60 letters each |
+| "take my report picture", "record my lesson video", "my report picture" | The same again. Only names that you kept count |
+| "rename my report picture to weekly picture", "forget my report picture", "show my presets" | |
+
+## Videos
+
+From 0.4.0, for people only, and so far tried with made-up pictures and sound. What it is good for: [Videos](../guide/videos.md).
+
+### To begin a recording
+
+`VERB [WHAT] [with \| without SOURCE [and SOURCE]] [in N seconds \| minutes] [and THEN]`
+
+| Part | Words |
+|---|---|
+| `VERB` | `record`, `film`, `start recording`, `make \| take \| shoot \| create a video of`, `start \| make a [screen] recording [of]` |
+| `WHAT` | `this`, `this window`, `this page`, `the [whole] screen`, `the second display`, `NAME window \| app`, `an area`, `only my voice`, `only the sound of the computer`. Without it, the front window |
+| `SOURCE` | `my voice` (microphone, commentary), `the sound of the computer` (sound, audio), `the camera` (webcam, my face, me), `the pointer` (mouse, clicks), `everything`. Also `with only my voice`, `without sound` |
+| `THEN` | `save it`, `copy it`, `open it`. Without it, the bar offers them |
+| The countdown | 3 seconds at least, 10 minutes at most |
+
+| You say | What is recorded |
+|---|---|
+| "record this window", "start recording", "record what I do" | The front window, with the sound of the computer and the pointer |
+| "record the whole screen with the sound of the computer and the camera in the corner" | |
+| "record my voice and the sound of the computer" | Only sound |
+| "make a video of this window with my voice and open it" | The window for cutting opens at the end |
+| "record this window with only my voice", "record the screen without sound" | |
+
+Not taken: "record" alone, "record this song", "record the meeting", "record a macro", "make a video about dogs", and every sentence
+with something else in it. Nobody but you can say it: an AI, a saved task, a coding agent and "try again" begin no recording.
+
+### While a recording runs
+
+If your voice is in it, these sentences count, alone and between two short pauses. They also count with "openctrl" before them.
+
+| You say | What it does |
+|---|---|
+| "pause", "pause the recording", "pause for a moment", "wait", "hold on" | Nothing is recorded |
+| "go on", "continue", "continue recording", "resume recording", "start again" | It goes on |
+| "stop", "stop recording", "end the recording", "finish the video", "that is all", "I am done recording" | The end. "Stop" and Esc twice also end a task that runs |
+| "throw it away", "discard the recording", "delete this recording", "stop and delete it" | The end, and it goes to the trash. Not "delete the video" |
+| "remember this place", "mark this", "set a marker", "bookmark this", "marker" | A place to find again |
+
+| And then | |
+|---|---|
+| `openctrl, COMMAND` | openctrl does it, and cuts the sentence out of the video |
+| `openctrl` alone | The next sentence within 6 seconds is for openctrl |
+| Everything else | Is for the video, and nobody does anything |
+
+Beside other sound, and in a call, less counts: [While it records](../guide/videos.md#while-it-records).
+
+### To cut a video
+
+Only while the window for cutting is in use. `TIME` is "0:12", "1 minute 20", "here", "the start", "the end", "the second marker",
+or "five seconds from here". Times are those of the recording and do not move after a cut.
+
+| Order | You say |
+|---|---|
+| Begin and end | "cut off the start", "cut off the first five seconds", "cut off everything after 1:20", "start at the second marker", "make it 30 seconds long" |
+| A part | "cut out from 0:12 to 0:18", "cut out the next five seconds", "cut out everything between the two markers", "only keep this part", "cut it out" |
+| Bring back | "bring it back", "bring back number 3", "bring the start back", "bring everything back", "bring my commands back" |
+| Back | "undo", "undo the last three things", "redo", "back to the original" |
+| Sound | "make my voice louder", "my voice to 80 percent", "the computer quieter", "mute the computer", "only my voice", "no sound at all" |
+| Camera | "the camera smaller", "the camera round", "put the camera in the top right corner", "without the camera", "with the camera" |
+| Pointer | "without the pointer", "show the pointer and the clicks" |
+| Hide | "hide the top right corner from 0:05 to 0:20", "hide the price for five seconds", "hide the mail address from here on" |
+| Show again | "show it again", "remove the second black box", "show everything again" |
+| Play | "play", "pause", "play from 0:12 to 0:18", "listen first", "at double speed", "normal speed" |
+| Go | "go to 0:30", "next marker", "back five seconds", "a little further", "one picture back" |
+| Choose | "choose the first five seconds", "select everything" |
+| A picture of it | "this moment as a picture", "save this frame" |
+| Use | "save it", "save it as a gif", "save a small gif", "save it at half size", "save it in 720p", "save it as lesson one", "copy it", "insert it", "close" |
+
+- "Delete this video" deletes it. "Delete it" alone can mean a part of it, so that goes to your AI, which cannot delete a video.
+- "Louder" and "mute" without "my voice" or "the computer" are the loudspeaker of your computer.
+- What it does not understand goes to your AI once, as your sentence with the times. Its answer can only cut, hide and change sound,
+  camera and pointer.
 
 ## Windows and displays
 
@@ -968,6 +1159,7 @@ the end.
 | `NAME [of \| only] screenshot TAKE` | take a screenshot of NAME | "Mail ka screenshot lo", "Mail mattum screenshot edu" |
 | `screenshot OPEN` | open the screenshot | "screenshot kholo" |
 | `FOLDER OPEN` or `FOLDER open DO` | open one of [your folders](#your-folders) | "downloads kholo", "downloads folder ah thora" |
+| From 0.4.0, Hindi and Tamil: [pictures](#pictures) and [videos](#videos) | The common orders for taking, marking, hiding, finding, recording, cutting and saving | "इस विंडो को मेरी आवाज़ के साथ रिकॉर्ड करो", "முதல் 1 நொடியை வெட்டு" |
 | Any command for sound, windows or scrolling in English, and `DO` | That command | "scroll down करो", "volume up pannu" |
 | `type DO [that] TEXT` | type TEXT | "type karo hello", "type kar do ki hello" |
 | `MUSIC [CLOSED DO \| STOP]`, only while the computer plays sound | Presses the media key | "गाना बंद करो", "music stop pannu" |
@@ -1283,6 +1475,13 @@ A translated sentence is never typed as a text. Half a sentence is never carried
 | Waiting for an app that opens | 10 seconds |
 | "Stop" for a coding agent | 2 minutes after its last call |
 | Files of screenshots with the same second in their name | 100 |
+| Wait before a picture or a recording | 10 minutes |
+| One recording, and one pause in it | 1 hour each |
+| Disk that always stays free beside a recording | 1 GB |
+| "Undo" in a video | 50 steps, kept with the video |
+| Ways with a name | 50, with 60 letters each |
+| "Insert it" once more after it found no place | 10 minutes |
+| How often it brings a window back that you left, while it pastes or scrolls a page | 3 times |
 | Words beside sound | 4 seconds |
 
 ## Where this is in the code
@@ -1297,6 +1496,11 @@ A translated sentence is never typed as a text. Half a sentence is never carried
 | `crates/openctrl-core/src/short.rs` | Short words |
 | `crates/openctrl-core/src/answer.rs` | Answers to a question |
 | `crates/openctrl-core/src/itself.rs` | Which AI, and the effort |
+| `crates/openctrl-core/src/taking/read.rs`, `taking/choose/said.rs` | "Take a picture", and the words on the darker screen |
+| `crates/openctrl-core/src/editor/said.rs`, `editor/said/` | The editor for pictures |
+| `crates/openctrl-core/src/album/said.rs`, `preset.rs` | The library, and ways with a name |
+| `crates/openctrl-core/src/film/said.rs`, `film/said/` | Recording (`start.rs`, `during.rs`) and cutting |
+| `crates/openctrl/src/voice/filming.rs` | For whom a sentence is while your voice is recorded |
 | `crates/openctrl-core/src/indian.rs`, `indian/` | All words of Indian languages |
 | `crates/openctrl-core/src/spoken.rs`, `spoken/` | Spoken addresses, sites you say often, unfinished sentences |
 | `crates/openctrl-ui/src/own.rs`, `bar.rs`, `bar/asked.rs` | openctrl's windows, the bar, cards, questions |

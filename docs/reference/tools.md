@@ -41,14 +41,14 @@ Controls:
 ```
 
 ```json
-{
-  "name": "do_steps",
+        {
+      "name": "do_steps",
   "arguments": {
     "steps": [
       {"do": "replace_text", "control": 5, "old": "Pack the bags", "text": "Pack the bags and call the hotel"},
       {"do": "key", "control": 5, "keys": "main+s"}
-    ]
-  }
+              ]
+}
 }
 ```
 
@@ -101,7 +101,7 @@ They hold for both: openctrl asks the person only if they switched on "Ask befor
 An answer has one block of text, and a flag that says whether something went wrong:
 
 ```json
-{
+        {
   "content": [{"type": "text", "text": "What happened:\n- \"Pressing New note\": done.\n\nThe screen now. …"}],
   "isError": false
 }
@@ -164,14 +164,14 @@ The description that the agent gets:
 **All of them work:**
 
 ```json
-{
-  "name": "do_steps",
+        {
+      "name": "do_steps",
   "arguments": {
     "steps": [
       {"do": "open_app", "app": "Notes"},
       {"do": "wait_for", "text": "New note", "seconds": 5}
-    ]
-  }
+              ]
+}
 }
 ```
 
@@ -383,6 +383,9 @@ way around them.
 | `openctrl looks at charts, draws on them and works with their scripts, but it never trades. Whatever buys, sells or changes an order, and whatever belongs to a broker, only the person can press.` | |
 | `On a chart, a capital letter alone can place an order. Use a button, a menu or another shortcut, or type into a field.` | |
 
+No tool takes, opens, marks, cuts or saves the pictures and videos of the person, and none begins a recording. In 0.4.0 these are
+for the person alone. The only picture that you can order is [`screenshot_app`](steps.md#screenshot_app), and you do not see it.
+
 If the app or the page in front is private, you hear only `This app or site is out of reach for openctrl.` What openctrl asks the
 person, and when, is in [MCP](../guide/mcp.md#does-openctrl-ask-you). All rules are in [The safety
 rules](../developers/safety-rules.md).
@@ -416,37 +419,37 @@ The answer to `tools/list` has the three tools in the order `see`, `do_steps`, `
 fields of its own around them. Without the long schema of `do_steps`, this is all of it:
 
 ```json
-{
+        {
   "tools": [
-    {
+        {
       "name": "see",
       "description": "Shows the app in front, its windows, and the controls of the front window with the numbers that `do_steps` needs.",
       "inputSchema": {
-        "type": "object",
+          "type": "object",
         "properties": {},
         "required": [],
-        "additionalProperties": false
-      },
+  "additionalProperties": false
+  },
       "annotations": {"readOnlyHint": true, "destructiveHint": false, "openWorldHint": true}
-    },
-    {
+  },
+        {
       "name": "do_steps",
       "description": "Works the apps, step by step, in the order of the list. The first step that fails stops the rest. The answer says what happened and has the new controls, so there is no need for `see` afterwards. A long list can end before its last step. Then send the rest in a new call. If a call was cut off, use `see` first. It says which steps ran. Type a long text part by part, each in a step behind the one before. A step that sends, pays, shares or deletes may run at once, so send only what the person asked you for. In `keys`, `main` is Command on a Mac and Control elsewhere, `alt` is Option on a Mac, and `other` is Control on a Mac and the Windows key on Windows, such as `main+shift+t`, `return` or `page down`.",
       "inputSchema": {"type": "object", "properties": {"steps": "…"}, "required": ["steps"], "additionalProperties": false},
       "annotations": {"readOnlyHint": false, "destructiveHint": true, "openWorldHint": true}
-    },
-    {
+  },
+        {
       "name": "ask_user",
       "description": "Asks the person something that only they know, in openctrl's window. Not for permission: an answer given here allows nothing, and a question that only needs yes or no, or asks where, how or in which style, may not be shown. Decide that yourself by what the person asked you for.",
       "inputSchema": {
-        "type": "object",
+          "type": "object",
         "properties": {"question": {"type": "string"}, "choices": {"type": "array", "items": {"type": "string"}}},
         "required": ["question"],
-        "additionalProperties": false
-      },
+  "additionalProperties": false
+  },
       "annotations": {"readOnlyHint": true, "destructiveHint": false, "openWorldHint": true}
-    }
-  ]
+}
+              ]
 }
 ```
 
@@ -458,11 +461,11 @@ the agent. An agent may use them for permission questions of its own.
 This is the `inputSchema` of `do_steps`:
 
 ```json
-{
-  "type": "object",
-  "properties": {
+        {
+          "type": "object",
+          "properties": {
     "steps": {
-      "type": "array",
+              "type": "array",
       "items": {"anyOf": [
         {
           "type": "object",
@@ -470,30 +473,30 @@ This is the `inputSchema` of `do_steps`:
           "properties": {
             "do": {"type": "string", "enum": ["open_app"]},
             "app": {"type": "string"}
-          },
+  },
           "required": ["do", "app"],
-          "additionalProperties": false
-        },
+  "additionalProperties": false
+  },
         {
           "type": "object",
           "description": "Closes an app.",
           "properties": {
             "do": {"type": "string", "enum": ["close_app"]},
             "app": {"type": "string"}
-          },
+  },
           "required": ["do", "app"],
-          "additionalProperties": false
-        },
+  "additionalProperties": false
+  },
         {
           "type": "object",
           "description": "Opens a web page in the browser.",
           "properties": {
             "do": {"type": "string", "enum": ["open_url"]},
             "address": {"type": "string"}
-          },
+  },
           "required": ["do", "address"],
-          "additionalProperties": false
-        },
+  "additionalProperties": false
+  },
         {
           "type": "object",
           "description": "Opens one of the person's own folders in the file manager.",
@@ -502,21 +505,21 @@ This is the `inputSchema` of `do_steps`:
             "folder": {
               "type": "string",
               "enum": ["home", "desktop", "documents", "downloads", "pictures", "music", "videos", "trash"]
-            }
-          },
+}
+  },
           "required": ["do", "folder"],
-          "additionalProperties": false
-        },
+  "additionalProperties": false
+  },
         {
           "type": "object",
           "description": "Brings a window to the front.",
           "properties": {
             "do": {"type": "string", "enum": ["focus_window"]},
             "window": {"type": "integer"}
-          },
+  },
           "required": ["do", "window"],
-          "additionalProperties": false
-        },
+  "additionalProperties": false
+  },
         {
           "type": "object",
           "description": "Presses a control. In a list, this one is selected then and nothing else. With also, it is added to what is selected.",
@@ -524,40 +527,40 @@ This is the `inputSchema` of `do_steps`:
             "do": {"type": "string", "enum": ["press"]},
             "control": {"type": "integer"},
             "also": {"type": "boolean"}
-          },
+  },
           "required": ["do", "control"],
-          "additionalProperties": false
-        },
+  "additionalProperties": false
+  },
         {
           "type": "object",
           "description": "Clicks a control twice.",
           "properties": {
             "do": {"type": "string", "enum": ["double_click"]},
             "control": {"type": "integer"}
-          },
+  },
           "required": ["do", "control"],
-          "additionalProperties": false
-        },
+  "additionalProperties": false
+  },
         {
           "type": "object",
           "description": "Opens the context menu of a control.",
           "properties": {
             "do": {"type": "string", "enum": ["right_click"]},
             "control": {"type": "integer"}
-          },
+  },
           "required": ["do", "control"],
-          "additionalProperties": false
-        },
+  "additionalProperties": false
+  },
         {
           "type": "object",
           "description": "Holds the pointer over a control.",
           "properties": {
             "do": {"type": "string", "enum": ["hover"]},
             "control": {"type": "integer"}
-          },
+  },
           "required": ["do", "control"],
-          "additionalProperties": false
-        },
+  "additionalProperties": false
+  },
         {
           "type": "object",
           "description": "Replaces everything in a field.",
@@ -565,10 +568,10 @@ This is the `inputSchema` of `do_steps`:
             "do": {"type": "string", "enum": ["set_value"]},
             "control": {"type": "integer"},
             "text": {"type": "string"}
-          },
+  },
           "required": ["do", "control", "text"],
-          "additionalProperties": false
-        },
+  "additionalProperties": false
+  },
         {
           "type": "object",
           "description": "Changes some words in a longer text. The rest stays as it is. In old, copy exactly what is there now, with enough of the words around it that the field has it only once. An empty text takes it out.",
@@ -577,10 +580,10 @@ This is the `inputSchema` of `do_steps`:
             "control": {"type": "integer"},
             "old": {"type": "string"},
             "text": {"type": "string"}
-          },
+  },
           "required": ["do", "control", "old", "text"],
-          "additionalProperties": false
-        },
+  "additionalProperties": false
+  },
         {
           "type": "object",
           "description": "Selects some words in a field, such as to make them bold or to copy them. Take enough words that the field has them only once.",
@@ -588,20 +591,20 @@ This is the `inputSchema` of `do_steps`:
             "do": {"type": "string", "enum": ["select_text"]},
             "control": {"type": "integer"},
             "text": {"type": "string"}
-          },
+  },
           "required": ["do", "control", "text"],
-          "additionalProperties": false
-        },
+  "additionalProperties": false
+  },
         {
           "type": "object",
           "description": "Chooses from the menu bar.",
           "properties": {
             "do": {"type": "string", "enum": ["menu"]},
             "path": {"type": "array", "items": {"type": "string"}}
-          },
+  },
           "required": ["do", "path"],
-          "additionalProperties": false
-        },
+  "additionalProperties": false
+  },
         {
           "type": "object",
           "description": "Drags one control onto another.",
@@ -609,10 +612,10 @@ This is the `inputSchema` of `do_steps`:
             "do": {"type": "string", "enum": ["drag"]},
             "from": {"type": "integer"},
             "to": {"type": "integer"}
-          },
+  },
           "required": ["do", "from", "to"],
-          "additionalProperties": false
-        },
+  "additionalProperties": false
+  },
         {
           "type": "object",
           "description": "Draws with the mouse in an area that is listed with its size: lines, and words, which it writes with lines as well.",
@@ -622,31 +625,31 @@ This is the `inputSchema` of `do_steps`:
             "lines": {
               "type": "string",
               "description": "The path of an SVG picture, such as M 10 10 H 90 V 60 Z. In points, from the top left corner of the area."
-            },
+  },
             "fill": {
               "type": "number",
               "description": "Fills every closed line with the color of the pen. The number says how thick that pen is, in points, and each area gets half of that larger on every side."
-            },
+  },
             "words": {
               "type": "array",
               "description": "Such as the name in a box. x and y are the middle of the text, and size is the height of a capital letter. Give the width of the box as well: the text stays inside, in several lines or with smaller letters.",
               "items": {
-                "type": "object",
-                "properties": {
-                  "text": {"type": "string"},
+          "type": "object",
+          "properties": {
+            "text": {"type": "string"},
                   "x": {"type": "number"},
                   "y": {"type": "number"},
                   "size": {"type": "number"},
                   "width": {"type": "number"}
-                },
+  },
                 "required": ["text", "x", "y"],
-                "additionalProperties": false
-              }
-            }
-          },
+  "additionalProperties": false
+}
+}
+  },
           "required": ["do", "control"],
-          "additionalProperties": false
-        },
+  "additionalProperties": false
+  },
         {
           "type": "object",
           "description": "Scrolls a control, or the window.",
@@ -655,10 +658,10 @@ This is the `inputSchema` of `do_steps`:
             "control": {"type": "integer"},
             "direction": {"type": "string", "enum": ["up", "down", "left", "right"]},
             "pages": {"type": "number", "description": "In visible pages, such as 0.5. At most 50."}
-          },
+  },
           "required": ["do", "direction", "pages"],
-          "additionalProperties": false
-        },
+  "additionalProperties": false
+  },
         {
           "type": "object",
           "description": "Adds text where the caret is in a field.",
@@ -666,10 +669,10 @@ This is the `inputSchema` of `do_steps`:
             "do": {"type": "string", "enum": ["type"]},
             "control": {"type": "integer"},
             "text": {"type": "string"}
-          },
+  },
           "required": ["do", "control", "text"],
-          "additionalProperties": false
-        },
+  "additionalProperties": false
+  },
         {
           "type": "object",
           "description": "Presses keys while a control has the focus.",
@@ -677,20 +680,20 @@ This is the `inputSchema` of `do_steps`:
             "do": {"type": "string", "enum": ["key"]},
             "control": {"type": "integer"},
             "keys": {"type": "string"}
-          },
+  },
           "required": ["do", "control", "keys"],
-          "additionalProperties": false
-        },
+  "additionalProperties": false
+  },
         {
           "type": "object",
           "description": "Gives you the whole text of a control. A long one comes in parts, and read_on gives you the next.",
           "properties": {
             "do": {"type": "string", "enum": ["read_text"]},
             "control": {"type": "integer"}
-          },
+  },
           "required": ["do", "control"],
-          "additionalProperties": false
-        },
+  "additionalProperties": false
+  },
         {
           "type": "object",
           "description": "Moves a window to a half of the display, over all of it, out of the way, or to another display. In full screen nothing else is there, and no other place works until it is out of that again.",
@@ -700,11 +703,11 @@ This is the `inputSchema` of `do_steps`:
             "position": {
               "type": "string",
               "enum": ["left", "right", "full", "minimized", "full screen", "no full screen", "next display"]
-            }
-          },
+}
+  },
           "required": ["do", "window", "position"],
-          "additionalProperties": false
-        },
+  "additionalProperties": false
+  },
         {
           "type": "object",
           "description": "Turns the sound, the brightness, what is playing, or dark mode, or saves a picture of the whole screen as a file for the person. Only volume and brightness need percent, from 0 to 100.",
@@ -717,22 +720,22 @@ This is the `inputSchema` of `do_steps`:
                 "next track", "previous track", "dark mode", "light mode", "save a screenshot of the whole screen",
                 "open the last screenshot"
               ]
-            },
+  },
             "percent": {"type": "number"}
-          },
+  },
           "required": ["do", "what"],
-          "additionalProperties": false
-        },
+  "additionalProperties": false
+  },
         {
           "type": "object",
           "description": "Saves a picture of the front window of one app as a file for the person, without anything else on the screen. You do not see it.",
           "properties": {
             "do": {"type": "string", "enum": ["screenshot_app"]},
             "app": {"type": "string"}
-          },
+  },
           "required": ["do", "app"],
-          "additionalProperties": false
-        },
+  "additionalProperties": false
+  },
         {
           "type": "object",
           "description": "Waits until a control or a text appears.",
@@ -740,22 +743,22 @@ This is the `inputSchema` of `do_steps`:
             "do": {"type": "string", "enum": ["wait_for"]},
             "text": {"type": "string"},
             "seconds": {"type": "number", "description": "At most 60."}
-          },
+  },
           "required": ["do", "text", "seconds"],
-          "additionalProperties": false
-        },
+  "additionalProperties": false
+  },
         {
           "type": "object",
           "description": "Goes on in the long text that read_text has begun: gives you its next part, or with about only the places with these words and the lines around them. Nothing on the screen moves.",
           "properties": {
             "do": {"type": "string", "enum": ["read_on"]},
             "about": {"type": "string"}
-          },
+  },
           "required": ["do"],
-          "additionalProperties": false
-        }
+  "additionalProperties": false
+}
       ]}
-    }
+}
   },
   "required": ["steps"],
   "additionalProperties": false

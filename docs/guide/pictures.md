@@ -215,5 +215,5 @@ one display or one button. There is room for 50.
 - **The editor is closed:** "open my last picture".
 - **openctrl or the computer broke down:** every step was kept at once. The picture is in the library as you left it.
 
-What openctrl says when something does not work: [Messages](../reference/messages.md#pictures). All sentences with their exact
-patterns: [Commands](../reference/commands.md#pictures).
+What openctrl says when something does not work: [Messages](../reference/messages.md#pictures-and-videos). All sentences with their
+exact patterns: [Commands](../reference/commands.md#pictures).

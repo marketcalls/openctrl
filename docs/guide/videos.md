@@ -256,5 +256,5 @@ Nothing here was tried on Windows yet. What is known from its manuals:
 - A screen that is larger than 4096 x 2304 is recorded a little smaller.
 - The camera has a switch in the settings of Windows, under Privacy. No question comes up, and openctrl names the switch.
 
-What openctrl says when something does not work: [Messages](../reference/messages.md#videos). All sentences with their exact
-patterns: [Commands](../reference/commands.md#videos).
+What openctrl says when something does not work: [Messages](../reference/messages.md#pictures-and-videos). All sentences with their
+exact patterns: [Commands](../reference/commands.md#videos).

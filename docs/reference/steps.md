@@ -590,7 +590,7 @@ Two boxes with an arrow, and a name in each:
   "words": [
     {"text": "Order", "x": 120, "y": 70, "width": 140},
     {"text": "Invoice", "x": 400, "y": 70, "width": 140}
-  ]
+]
 }
 ```
 
@@ -846,6 +846,9 @@ Saves a picture of the front window of one app as a file for the person, without
 - **Nothing in the picture is covered.** An app that is out of reach for you gets none.
 - It is not among the person's own pictures in openctrl, and not the one that they open with "open the screenshot".
 - Fails with `This app has no open window that I could take a picture of. Open it first.`
+- **This is all that there is about pictures.** The editor for pictures, the library, recordings and cutting videos, which come with
+  0.4.0, have no step: neither for a coding agent nor for the AI in openctrl. Tell the person what they can say instead, see
+  [Pictures](../guide/pictures.md) and [Videos](../guide/videos.md).
 
 ### wait_for
 
