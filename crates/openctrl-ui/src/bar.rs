@@ -367,8 +367,8 @@ impl Bar {
             To::Question if !matches!(self.scene, Some(Scene::Question { write: true, .. })) => {
                 return self.question_hears(moment, window, cx);
             }
-            // What was done before is over. With a key, opening the bar does this.
-            To::Bar if self.open.is_some() && is_first => self.put_away(cx),
+            // What was done before is over, also if it did not work and the reason still stands there.
+            To::Bar if is_first => self.put_away(cx),
             To::Bar if self.open.is_some() => self.scene = None,
             To::Bar | To::Question => {}
         }

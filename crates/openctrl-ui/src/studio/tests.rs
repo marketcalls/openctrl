@@ -77,7 +77,7 @@ impl Desk {
         }
     }
 
-    /// Without a key, as somebody speaks who keeps the microphone on. Then the next sentence counts although the last one did not work.
+    /// Without a key, as somebody speaks who keeps the microphone on.
     pub fn hears_by_itself(&self, words: &str, cx: &mut TestAppContext) {
         let so_far = Listening {
             words: words.into(),
@@ -251,6 +251,21 @@ fn a_button_takes_back_what_the_studio_did_last(cx: &mut TestAppContext) {
     offer(&desk, cx);
     desk.says("undo", cx);
     assert_eq!(*desk.engine.submitted.borrow(), ["undo"]);
+}
+
+/// The card with the reason keeps the keyboard, so holding a key opens nothing new.
+#[gpui::test]
+fn the_next_words_count_although_the_last_ones_did_not_work(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    desk.hears("open the calculator", cx);
+    desk.studio.update(cx, |studio, cx| {
+        studio.regrets("It did not work", "The disk is full.".into(), cx);
+    });
+    cx.run_until_parked();
+    assert_eq!(desk.line(cx), "The disk is full.");
+    desk.hears("open the editor", cx);
+    let submitted = desk.engine.submitted.borrow();
+    assert_eq!(*submitted, ["open the calculator", "open the editor"]);
 }
 
 /// Nothing may begin with the first words, because only the whole sentence tells for whom it is.
