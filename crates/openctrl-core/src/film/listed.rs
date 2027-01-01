@@ -92,7 +92,7 @@ mod tests {
     use super::*;
     use crate::editor::Area;
     use crate::film::folder::tests::Place;
-    use crate::film::{End, NotOpened, Part};
+    use crate::film::{End, NotOpened, Part, Steps};
 
     fn recorded(second: i32) -> Recorded {
         Recorded {
@@ -154,11 +154,11 @@ mod tests {
         let place = Place::new();
         let recording = Recording::create(&place.0, recorded(7)).unwrap();
         let changes = recording.changes().unwrap();
-        recording.keep_changes(&changes).unwrap();
+        recording.keep_changes(&changes, &Steps::default()).unwrap();
         assert_eq!(recording.small(), None);
         assert!(recording.keep_small(b"a picture", &changes).unwrap());
         assert_eq!(fs::read(recording.small().unwrap()).unwrap(), b"a picture");
-        recording.keep_changes(&changes).unwrap();
+        recording.keep_changes(&changes, &Steps::default()).unwrap();
         assert_eq!(recording.small(), None);
         assert!(recording.keep_small(b"another one", &changes).unwrap());
         let folder = recording.folder().to_owned();
@@ -175,11 +175,11 @@ mod tests {
         let before = recording.changes().unwrap();
         let mut changes = before.clone();
         changes.hide(Area::default(), Part::between(Millis(0), Millis(9)));
-        recording.keep_changes(&changes).unwrap();
+        recording.keep_changes(&changes, &Steps::default()).unwrap();
         assert!(!recording.keep_small(b"an old one", &before).unwrap());
         assert_eq!(recording.small(), None);
         changes.unknown.insert("silent".into(), 7.into());
-        recording.keep_changes(&changes).unwrap();
+        recording.keep_changes(&changes, &Steps::default()).unwrap();
         let changes = recording.changes().unwrap();
         assert!(!recording.keep_small(b"too much", &changes).unwrap());
         assert_eq!(recording.small(), None);

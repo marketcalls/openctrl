@@ -5,7 +5,8 @@ use crate::{Thing, ThingKind};
 use openctrl_core::editor::{Amount, Area, At, Corner, Side, Spot};
 use openctrl_core::film::{
     Back, By, CameraForm, CameraSize, Changes, CutKind, Event, Grow, Millis, Moment, Order, Part,
-    Pointed, Recorded, Said, Speed, Stretch, Track, Tracks, Trail, Use, understand,
+    Pointed, Recorded, Recording, Said, Speed, Steps, Stretch, Track, Tracks, Trail, Use,
+    understand,
 };
 use std::sync::Arc;
 
@@ -34,7 +35,7 @@ fn recorded() -> Recorded {
 fn cutter() -> Cutter {
     let recorded = recorded();
     let changes = Changes::first(&recorded);
-    Cutter::new(Arc::new(recorded), changes)
+    Cutter::new(Arc::new(recorded), changes, Steps::default())
 }
 
 fn from_to(from: u64, to: u64) -> Stretch {
@@ -149,7 +150,11 @@ fn bring_it_back_works_in_a_video_that_is_opened_again() {
     ] {
         first.carry_out(&order, SECOND(0));
     }
-    let mut again = Cutter::new(Arc::new(recorded()), first.changes().clone());
+    let mut again = Cutter::new(
+        Arc::new(recorded()),
+        first.changes().clone(),
+        Steps::default(),
+    );
     let last = Order::BringBack(Back::Last);
     for (length, words) in [(31, "0:10 to 0:12 is back"), (41, "0:20 to 0:30"), (46, "")] {
         let done = again.carry_out(&last, SECOND(0));
@@ -166,12 +171,42 @@ fn bring_it_back_works_in_a_video_that_is_opened_again() {
     );
 }
 
+/// "Back to the original" was heard wrongly, and then the window was closed. The work of an hour is one word away.
+#[test]
+fn undo_still_knows_everything_after_the_window_was_closed() {
+    let folder = std::env::temp_dir().join(format!("openctrl-test-{}-steps", std::process::id()));
+    let recording = Recording::create(&folder, recorded()).unwrap();
+    let open = || {
+        let changes = recording.changes().unwrap();
+        let steps = recording.steps(&changes);
+        Cutter::new(Arc::new(recorded()), changes, steps)
+    };
+    let mut cutter = open();
+    for order in [
+        Order::CutOut(from_to(10, 20)),
+        Order::Loudness(None, Amount::To(30.0)),
+        Order::Original,
+    ] {
+        cutter.carry_out(&order, SECOND(0));
+        recording
+            .keep_changes(cutter.changes(), &cutter.steps())
+            .unwrap();
+    }
+    let mut cutter = open();
+    let done = cutter.carry_out(&Order::Undo(1), SECOND(0));
+    assert!(is_changed(&done), "{done:?}");
+    assert_eq!(cutter.length(), SECOND(36));
+    assert_eq!(cutter.changes().voice.percent, 30);
+    std::fs::remove_dir_all(&folder).unwrap();
+}
+
 /// From left to right among all cuts, also those that are back, and the sentences to openctrl. So is the list for the window.
 #[test]
 fn a_cut_comes_back_by_its_number() {
     let mut cutter = cutter();
     let back = |number| Order::BringBack(Back::Number(number));
-    let done = Cutter::new(Arc::default(), Changes::default()).carry_out(&back(1), SECOND(0));
+    let done = Cutter::new(Arc::default(), Changes::default(), Steps::default())
+        .carry_out(&back(1), SECOND(0));
     assert_eq!(done, Done::Not("Nothing is cut out of this video.".into()));
     for (from, to) in [(30, 35), (10, 20), (15, 25)] {
         cutter.carry_out(&Order::CutOut(from_to(from, to)), SECOND(0));
@@ -230,7 +265,11 @@ fn an_id_is_never_given_again() {
         SECOND(0),
     );
     assert_eq!(cutter.changes().hidden[0].id, 4);
-    let again = Cutter::new(Arc::new(recorded()), cutter.changes().clone());
+    let again = Cutter::new(
+        Arc::new(recorded()),
+        cutter.changes().clone(),
+        Steps::default(),
+    );
     assert_eq!(again.changes().clone().new_id(), 5);
 }
 
@@ -373,7 +412,7 @@ fn after_going_to_a_place_here_is_that_place() {
 fn a_video_that_nobody_here_understands_is_not_passed_on() {
     let mut changes = Changes::first(&recorded());
     changes.unknown.insert("silent".into(), 7.into());
-    let mut cutter = Cutter::new(Arc::new(recorded()), changes);
+    let mut cutter = Cutter::new(Arc::new(recorded()), changes, Steps::default());
     let save = Order::Use(Use::Save(Default::default(), Default::default()));
     // "As it was recorded" does not make it understood either.
     for order in [Order::CutOut(from_to(1, 2)), Order::Original] {
@@ -402,7 +441,11 @@ fn the_marked_places_around_the_person_are_found() {
         marks: vec![SECOND(10), SECOND(20), SECOND(30)].into(),
         ..recorded()
     };
-    let mut cutter = Cutter::new(Arc::new(recorded.clone()), Changes::first(&recorded));
+    let mut cutter = Cutter::new(
+        Arc::new(recorded.clone()),
+        Changes::first(&recorded),
+        Steps::default(),
+    );
     let mut go_to = |moment, here| match cutter.carry_out(&Order::GoTo(moment), here) {
         Done::Watch(Watch::GoTo(place)) => Some(place),
         _ => None,
@@ -474,7 +517,7 @@ fn every_speed_that_can_be_played_can_be_said() {
 fn the_camera_goes_into_corners_only() {
     let mut with_camera = recorded();
     with_camera.tracks.camera = true;
-    let mut cutter = Cutter::new(Arc::new(with_camera), Changes::default());
+    let mut cutter = Cutter::new(Arc::new(with_camera), Changes::default(), Steps::default());
     cutter.carry_out(&Order::Camera(false), SECOND(0));
     assert!(!cutter.changes().camera.is_on);
     cutter.carry_out(&Order::CameraIn(Corner::BottomLeft), SECOND(0));

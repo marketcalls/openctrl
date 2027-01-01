@@ -7,8 +7,8 @@ use crate::Thing;
 use cuts::Gone;
 use openctrl_core::editor::{Amount, Area, At, Corner, Side};
 use openctrl_core::film::{
-    self, By, Changes, Cuts, Grow, Loudness, Millis, NextId, Order, Part, Recorded, Speed, Stretch,
-    Track, Use,
+    self, By, Changes, Cuts, Grow, Loudness, Millis, NextId, Order, Part, Recorded, Speed, Steps,
+    Stretch, Track, Use,
 };
 use std::fmt;
 use std::sync::Arc;
@@ -102,19 +102,27 @@ const STEP: f32 = 20.0;
 /// The steps of "faster" and "slower". All of them lie within [`Speed::PLAYED`], and the first and the last one are its borders.
 const SPEEDS: [f32; 9] = [0.25, 0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 3.0, 4.0];
 
+impl Moments {
+    /// Of a video that is opened again.
+    fn of(changes: Changes) -> Arc<Moments> {
+        Arc::new(Moments {
+            gone: cuts::gone(&changes),
+            changes,
+        })
+    }
+}
+
 impl Cutter {
-    /// `changes` are those that were kept with the recording, or its first ones.
-    pub fn new(recorded: Arc<Recorded>, changes: Changes) -> Cutter {
+    /// `changes` are those that were kept with the recording, or its first ones, and `steps` are what was kept with them.
+    pub fn new(recorded: Arc<Recorded>, changes: Changes, steps: Steps) -> Cutter {
+        let all = |steps: Vec<Changes>| steps.into_iter().map(Moments::of).collect();
         Cutter {
             first: Changes::first(&recorded),
             kept: changes.clone(),
             state: State {
-                now: Arc::new(Moments {
-                    gone: cuts::gone(&changes),
-                    changes,
-                }),
-                before: Vec::new(),
-                after: Vec::new(),
+                now: Moments::of(changes),
+                before: all(steps.before),
+                after: all(steps.after),
                 chosen: None,
                 speed: 1.0,
             },
@@ -195,6 +203,18 @@ impl Cutter {
 
     pub fn can_redo(&self) -> bool {
         !self.state.after.is_empty()
+    }
+
+    /// What has to be written down with the changes, so that "undo" works also after the window was closed.
+    pub fn steps(&self) -> Steps {
+        let all = |steps: &[Arc<Moments>]| {
+            let newest = &steps[steps.len().saturating_sub(Steps::MOST)..];
+            newest.iter().map(|it| it.changes.clone()).collect()
+        };
+        Steps {
+            before: all(&self.state.before),
+            after: all(&self.state.after),
+        }
     }
 
     /// Whether the changes have to be written down beside the recording.

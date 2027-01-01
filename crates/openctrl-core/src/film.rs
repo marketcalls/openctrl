@@ -8,7 +8,7 @@
 //! - [`Guard`] decides which pictures of the screen may be in the video at all.
 //! - [`Recording`] is a folder on the disk that can be opened after every crash.
 //! - [`Order`] is what they say to cut it, and [`Changes`] is what came of that. The recording itself is never changed. Each [`Cut`]
-//!   stays in a list as it was made, and only playing and saving make one thing of them.
+//!   stays in a list as it was made, and only playing and saving make one thing of them. [`Steps`] are what "undo" goes back to.
 //! - [`Unclear`] is a video that a newer openctrl changed in a way that this one does not know. Nothing finished is made of it.
 //!
 //! There are three times, and each has its own place:
@@ -33,6 +33,7 @@ mod order;
 mod said;
 mod sample;
 mod state;
+mod steps;
 mod timeline;
 mod trail;
 mod unknown;
@@ -60,6 +61,7 @@ pub use order::{Back, During, Format, Grow, Moment, Order, Size, Speed, Stretch,
 pub use said::{Said, Seen, answer, during, read, request, understand};
 pub use sample::{RATE, frames, time};
 pub use state::{End, Note, Over, Phase, State, Warning};
+pub use steps::Steps;
 pub use timeline::{Pause, Piece, Timeline};
 pub use trail::{Button, Event, Pointed, Shape, Trail, TrailFile};
 pub use unknown::{List, Unclear};

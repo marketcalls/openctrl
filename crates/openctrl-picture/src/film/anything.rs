@@ -3,7 +3,7 @@
 
 use super::{Cutter, Done};
 use openctrl_core::film::{
-    Back, Changes, CutKind, Millis, Moment, Order, Part, Recorded, Stretch, Tracks,
+    Back, Changes, CutKind, Millis, Moment, Order, Part, Recorded, Steps, Stretch, Tracks,
 };
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -263,7 +263,7 @@ fn no_cut_is_anywhere_else_than_in_a_slow_and_simple_model() {
             continue;
         }
         let changes = Changes::first(&recorded);
-        let mut cutter = Cutter::new(Arc::new(recorded), changes);
+        let mut cutter = Cutter::new(Arc::new(recorded), changes, Steps::default());
         let mut states = vec![first.clone()];
         let mut known = HashMap::new();
         let mut now: usize = 0;

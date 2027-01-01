@@ -319,7 +319,9 @@ fn what_may_hide_something_unknown_is_opened_and_not_saved() {
     };
     let mut changes = cut(&recording, &[]);
     changes.unknown.insert("silent".into(), 7.into());
-    recording.keep_changes(&changes).unwrap();
+    recording
+        .keep_changes(&changes, &Default::default())
+        .unwrap();
     let changes = recording.changes().unwrap();
     let before = files(&folder);
     for format in [Format::Mp4, Format::Gif] {

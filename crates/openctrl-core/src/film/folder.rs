@@ -7,6 +7,7 @@
 //! | `camera.mp4` | The pictures of the camera, without a sound |
 //! | `pointer.trail` | Where the pointer was, see [`super::Trail`] |
 //! | `changes.json` | [`Changes`]: how the person cut it |
+//! | `steps.json` | [`Steps`]: what "undo" goes back to |
 //! | `made/strip.bin` | Small pictures and the loudness for the timeline, as they were recorded |
 //! | `made/small.jpg` | One finished picture for the library, see `listed.rs` |
 //!
@@ -20,7 +21,7 @@
 //! Both text files have a number of their form, and what a newer openctrl added to them is kept, see `unknown.rs`.
 
 use super::unknown::{List, left_over, put_back};
-use super::{Changes, End, Kind, Millis, Part, Pause, Track, TrailFile, With};
+use super::{Changes, End, Kind, Millis, Part, Pause, Steps, Track, TrailFile, With};
 use crate::private_file::{make_folder, remove_file, remove_folder, replace};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -33,6 +34,7 @@ const SCREEN: &str = "screen.mp4";
 const CAMERA: &str = "camera.mp4";
 const POINTER: &str = "pointer.trail";
 const CHANGES: &str = "changes.json";
+const STEPS: &str = "steps.json";
 /// The folder of what can be made again.
 const MADE: &str = "made";
 const STRIP: &str = "strip.bin";
@@ -227,12 +229,21 @@ impl Recording {
         })
     }
 
+    /// What one can go back to from these changes. Nothing if nobody can read it any more, because then only "undo" is lost.
+    pub fn steps(&self, now: &Changes) -> Steps {
+        Steps::read(&self.folder.join(STEPS), now, &self.recorded)
+    }
+
     /// What was finished before goes, because it may show something that is hidden now.
-    pub fn keep_changes(&self, changes: &Changes) -> io::Result<()> {
+    pub fn keep_changes(&self, changes: &Changes, steps: &Steps) -> io::Result<()> {
         // Before as well, in case the computer stops between the two. If it does not work, the second time says so.
         let _ = self.forget_finished();
+        // First, or a crash in between would leave an "original" that nobody can take back. The changes count even if this fails.
+        let steps = steps.to_bytes();
+        let steps = steps.and_then(|it| replace(&self.folder.join(STEPS), &it));
         write(&self.folder.join(CHANGES), changes)?;
-        self.forget_finished()
+        self.forget_finished()?;
+        steps
     }
 
     fn forget_finished(&self) -> io::Result<()> {
@@ -356,7 +367,7 @@ pub(super) fn remove(file: &Path) -> io::Result<()> {
     }
 }
 
-/// One of the two text files.
+/// What one of the text files holds.
 pub(super) trait TextFile: Serialize + DeserializeOwned {
     /// Goes up when an older openctrl would read the file wrongly. What is only new does not count.
     const VERSION: u32;
@@ -382,7 +393,7 @@ impl TextFile for Recorded {
     }
 }
 
-enum Unread {
+pub(super) enum Unread {
     /// What is in it may have no name here yet, so nobody may take it for damaged and write over it.
     Newer,
     /// Or not there at all.
@@ -395,9 +406,13 @@ fn read<T: TextFile>(file: &Path) -> Result<T, Unread> {
     let is_usual = fs::metadata(file).is_ok_and(|it| it.len() <= LARGEST);
     let bytes = is_usual.then(|| fs::read(file).ok()).flatten();
     let all: Option<Value> = bytes.and_then(|it| serde_json::from_slice(&it).ok());
-    let Some(Value::Object(mut all)) = all else {
-        return Err(Unread::Damaged);
-    };
+    match all {
+        Some(Value::Object(all)) => from_text(all),
+        _ => Err(Unread::Damaged),
+    }
+}
+
+pub(super) fn from_text<T: TextFile>(mut all: Map<String, Value>) -> Result<T, Unread> {
     let version = all.remove(VERSION).map_or(Some(0), |it| it.as_u64());
     if version.is_none_or(|it| it > T::VERSION.into()) {
         return Err(Unread::Newer);
@@ -413,14 +428,18 @@ fn read<T: TextFile>(file: &Path) -> Result<T, Unread> {
 }
 
 fn write<T: TextFile>(file: &Path, what: &T) -> io::Result<()> {
+    let text = serde_json::to_vec_pretty(&into_text(what)?).map_err(io::Error::other)?;
+    replace(file, &text)
+}
+
+pub(super) fn into_text<T: TextFile>(what: &T) -> io::Result<Map<String, Value>> {
     let mut all = Map::new();
     all.insert(VERSION.into(), T::VERSION.into());
     if let Value::Object(known) = serde_json::to_value(what).map_err(io::Error::other)? {
         all.extend(known);
     }
     put_back(&mut all, what.unknown());
-    let text = serde_json::to_vec_pretty(&all).map_err(io::Error::other)?;
-    replace(file, &text)
+    Ok(all)
 }
 
 #[cfg(test)]
@@ -569,7 +588,7 @@ pub(super) mod tests {
         assert!(changes.understood(&recording.recorded).is_err());
         changes.cut_out(Part::between(Millis(20), Millis(30)));
         changes.camera.is_on = true;
-        recording.keep_changes(&changes).unwrap();
+        recording.keep_changes(&changes, &Steps::default()).unwrap();
         assert_eq!(recording.changes(), Ok(changes));
         let text = fs::read(place.0.join(CHANGES)).unwrap();
         let text: Value = serde_json::from_slice(&text).unwrap();
@@ -637,7 +656,7 @@ pub(super) mod tests {
         assert_eq!(now.cuts.out().count(), 2);
         assert_eq!(now.hidden_at(Millis(1_500)).count(), 1);
         recording.write().unwrap();
-        recording.keep_changes(&now).unwrap();
+        recording.keep_changes(&now, &Steps::default()).unwrap();
         for (name, before) in [(RECORDED, recorded), (CHANGES, changes)] {
             let text = fs::read(place.0.join(name)).unwrap();
             assert_eq!(serde_json::from_slice::<Value>(&text).unwrap(), before);
@@ -658,7 +677,7 @@ pub(super) mod tests {
             height: 4.0,
         };
         changes.hide(area, Part::between(Millis(3), Millis(8)));
-        recording.keep_changes(&changes).unwrap();
+        recording.keep_changes(&changes, &Steps::default()).unwrap();
         assert_eq!(recording.changes(), Ok(changes));
         let file = recording.folder().join(CHANGES);
         for (text, why) in [
@@ -702,7 +721,7 @@ pub(super) mod tests {
         let place = Place::new();
         let recording = Recording::create(&place.0, recorded()).unwrap();
         let changes = recording.changes().unwrap();
-        recording.keep_changes(&changes).unwrap();
+        recording.keep_changes(&changes, &Steps::default()).unwrap();
         let before = recording.bytes();
         let made = |name: &str| recording.folder().join("made").join(name);
         for name in ["strip.bin", "strip.77-0.new", "small.jpg", "words.json"] {
@@ -711,7 +730,7 @@ pub(super) mod tests {
         replace(&made("faces").join("1.jpg"), b"1234567").unwrap();
         assert_eq!(recording.strip(), made("strip.bin"));
         assert_eq!(recording.bytes(), before + 4 * 5 + 7);
-        recording.keep_changes(&changes).unwrap();
+        recording.keep_changes(&changes, &Steps::default()).unwrap();
         let left = fs::read_dir(recording.folder().join("made")).unwrap();
         let mut left: Vec<_> = left.map(|it| it.unwrap().file_name()).collect();
         left.sort();
@@ -791,7 +810,7 @@ pub(super) mod tests {
         recording.recorded.marks = vec![Millis(3)].into();
         recording.write().unwrap();
         let changes = Changes::first(&recording.recorded);
-        recording.keep_changes(&changes).unwrap();
+        recording.keep_changes(&changes, &Steps::default()).unwrap();
         let (one, other) = (
             recording.folder().join(RECORDED),
             recording.folder().join(CHANGES),
