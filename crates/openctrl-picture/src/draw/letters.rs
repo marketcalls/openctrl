@@ -22,6 +22,8 @@ use openctrl_core::editor::{Area, Point};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use tiny_skia::{Path, Pixmap, Transform};
 
+pub use lines::Shaped;
+
 /// The fonts of this computer. Loading them takes a moment, so it is made once and not on the UI thread. Clones share it.
 #[derive(Clone)]
 pub struct Letters(Arc<Mutex<Fonts>>);
@@ -39,7 +41,7 @@ pub struct Words {
     pub colored: Vec<ColoredSign>,
 }
 
-/// How words break into lines.
+/// How words break into lines, see [`Shaped`].
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Lines {
     pub count: usize,
@@ -80,11 +82,10 @@ impl Letters {
         (words.width * scale, words.height * scale)
     }
 
-    /// Into how many lines the words of this style break at this width. For whoever writes them into a file that another app shows, and
-    /// so has to know before whether they fit. All of it is in the unit of the size of the letters.
-    pub fn lines(&self, style: &Style, width: Option<f32>) -> Lines {
-        let wish = Wish::new(&style.words, style, width);
-        self.fonts().count(&wish)
+    /// The words of this style, to count their lines at many sizes and widths. For whoever writes them into a file that another app
+    /// shows, and so has to know before whether they fit.
+    pub fn shaped(&self, style: &Style) -> Shaped {
+        self.fonts().shaped(&style.words, style)
     }
 
     /// Where a mark is, in pixels of the picture: without its edge and its shadow, and before it is turned. It is turned around the

@@ -7,8 +7,8 @@ use crate::draw::part;
 use crate::mark::Style;
 use cosmic_text::fontdb::ID;
 use cosmic_text::{
-    Attrs, AttrsList, BufferLine, Ellipsize, Family, Hinting, LayoutGlyph, LineEnding, Shaping,
-    Wrap,
+    Attrs, AttrsList, BufferLine, Family, Hinting, LayoutGlyph, LayoutLine, LineEnding, ShapeLine,
+    Shaping, Wrap,
 };
 use openctrl_core::editor::Align;
 use std::ops::Range;
@@ -67,10 +67,70 @@ impl Wish {
             underlined: style.underlined,
             align: style.align,
             // Narrower than a letter is a line for each of them.
-            width: width
-                .filter(|width| !width.is_nan())
-                .map(|width| width.clamp(size / 2.0, 1e6)),
+            width: sound(width, size),
         }
+    }
+}
+
+fn sound(width: Option<f32>, size: f32) -> Option<f32> {
+    let width = width.filter(|width| !width.is_nan());
+    width.map(|width| width.clamp(size / 2.0, 1e6))
+}
+
+/// Words that were asked of the fonts already. That takes the most time by far, so whoever looks for the size at which they fit does
+/// it once and then counts the lines at every size and width.
+pub struct Shaped(Found);
+
+enum Found {
+    /// The letters of each line that the words had from the beginning.
+    Letters(Vec<(String, ShapeLine)>),
+    /// Without a font.
+    Words(String),
+}
+
+impl Shaped {
+    /// Into how many lines they break at this size and width.
+    pub fn lines(&self, size: f32, width: Option<f32>) -> Lines {
+        let size = part::size(size, 1.0, 4000.0);
+        let width = sound(width, size);
+        let lines = match &self.0 {
+            Found::Words(words) => return guessed_lines(words, size, width),
+            Found::Letters(lines) => lines,
+        };
+        let (mut count, mut widest) = (0, 0.0);
+        for (words, shape) in lines {
+            for line in broken(shape, size, width) {
+                let (left, right) = edges(words, &line);
+                count += 1;
+                widest = f32::max(widest, right - left);
+            }
+        }
+        Lines {
+            count,
+            longest: widest,
+        }
+    }
+}
+
+fn broken(shape: &ShapeLine, size: f32, width: Option<f32>) -> Vec<LayoutLine> {
+    let wrap = Wrap::WordOrGlyph;
+    shape.layout(size, width, wrap, None, None, Hinting::Disabled)
+}
+
+/// Where the letters of a line begin and end, without the blanks around them.
+fn edges(words: &str, line: &LayoutLine) -> (f32, f32) {
+    let is_seen = |letter: &&LayoutGlyph| {
+        let letters = words.get(letter.start..letter.end);
+        letters.is_some_and(|letters| !letters.trim().is_empty())
+    };
+    let seen = || line.glyphs.iter().filter(is_seen);
+    let left = seen().map(|letter| letter.x).fold(f32::INFINITY, f32::min);
+    let right = seen().map(|letter| letter.x + letter.w);
+    let right = right.fold(f32::NEG_INFINITY, f32::max);
+    if left <= right {
+        (left, right)
+    } else {
+        (0.0, 0.0)
     }
 }
 
@@ -98,7 +158,10 @@ impl Fonts {
         let strength = self.strength(&family, wish.bold);
         let (up, down) = self.height(&family, strength);
         let (up, down) = (up * wish.size, down * wish.size);
-        let lines = self.all_lines(wish, &family, strength, (up, down));
+        let paragraphs = wish.words.split('\n');
+        let lines =
+            paragraphs.flat_map(|words| self.lines(words, wish, &family, strength, (up, down)));
+        let lines: Vec<Line> = lines.collect();
 
         let longest = longest(lines.iter().map(|line| line.right - line.left));
         // A letter that is wider than the width still counts as a whole.
@@ -134,40 +197,21 @@ impl Fonts {
         words
     }
 
-    /// The same lines, without drawing them.
-    pub(super) fn count(&mut self, wish: &Wish) -> Lines {
+    pub(super) fn shaped(&mut self, words: &str, style: &Style) -> Shaped {
+        let wish = Wish::new(words, style, None);
         let Some(family) = self.family(wish.font.as_deref()) else {
-            return guessed_lines(wish);
+            return Shaped(Found::Words(wish.words));
         };
         let strength = self.strength(&family, wish.bold);
-        let lines = self.all_lines(wish, &family, strength, (0.0, 0.0));
-        Lines {
-            count: lines.len(),
-            longest: longest(lines.iter().map(|line| line.right - line.left)),
-        }
+        let lines = wish.words.split('\n').map(|words| {
+            let shape = self.shape(words, &wish, &family, strength);
+            (words.to_owned(), shape)
+        });
+        Shaped(Found::Letters(lines.collect()))
     }
 
-    fn all_lines(
-        &mut self,
-        wish: &Wish,
-        family: &str,
-        strength: Strength,
-        height: (f32, f32),
-    ) -> Vec<Line> {
-        let words = wish.words.split('\n');
-        words
-            .flat_map(|words| self.lines(words, wish, family, strength, height))
-            .collect()
-    }
-
-    fn lines(
-        &mut self,
-        words: &str,
-        wish: &Wish,
-        family: &str,
-        strength: Strength,
-        (up, down): (f32, f32),
-    ) -> Vec<Line> {
+    /// The letters of the fonts for these words, without any size yet.
+    fn shape(&mut self, words: &str, wish: &Wish, family: &str, strength: Strength) -> ShapeLine {
         let attributes = attributes(family, strength, wish);
         let mut list = AttrsList::new(&attributes);
         for (range, family, strength) in self.others(words, wish, family) {
@@ -179,36 +223,30 @@ impl Fonts {
                 list.add_span(range, &self::attributes(&family, strength, wish));
             }
         }
-        let mut paragraph = BufferLine::new(words, LineEnding::None, list, Shaping::Advanced);
-        let lines = paragraph.layout(
-            &mut self.system,
-            wish.size,
-            wish.width,
-            Wrap::WordOrGlyph,
-            Ellipsize::None,
-            None,
-            TAB,
-            Hinting::Disabled,
-        );
-        let blank = |letter: &LayoutGlyph| {
-            let letters = words.get(letter.start..letter.end);
-            letters.is_none_or(|letters| letters.trim().is_empty())
-        };
-        let line = |line: &cosmic_text::LayoutLine| {
-            let seen = || line.glyphs.iter().filter(|letter| !blank(letter));
-            let left = seen().map(|letter| letter.x).fold(f32::INFINITY, f32::min);
-            let right = seen().map(|letter| letter.x + letter.w);
-            let right = right.fold(f32::NEG_INFINITY, f32::max);
-            let found = left <= right;
+        ShapeLine::new(&mut self.system, words, &list, Shaping::Advanced, TAB)
+    }
+
+    fn lines(
+        &mut self,
+        words: &str,
+        wish: &Wish,
+        family: &str,
+        strength: Strength,
+        (up, down): (f32, f32),
+    ) -> Vec<Line> {
+        let shape = self.shape(words, wish, family, strength);
+        let line = |line: LayoutLine| {
+            let (left, right) = edges(words, &line);
             Line {
-                letters: line.glyphs.clone(),
-                left: if found { left } else { 0.0 },
-                right: if found { right } else { 0.0 },
+                left,
+                right,
                 more_above: (line.max_ascent - up).clamp(0.0, wish.size),
                 more_below: (line.max_descent - down).clamp(0.0, wish.size),
+                letters: line.glyphs,
             }
         };
-        lines.iter().map(line).collect()
+        let lines = broken(&shape, wish.size, wish.width);
+        lines.into_iter().map(line).collect()
     }
 
     /// Which letters come from another font, because this one does not have them, and how strong they have to be asked for. Without
@@ -351,12 +389,12 @@ fn guessed(wish: &Wish) -> Words {
 }
 
 /// The same for lines that are only counted. They break between words, and a word that is too long goes on in the next line.
-fn guessed_lines(wish: &Wish) -> Lines {
-    let letter = wish.size * GUESSED;
-    let fit = wish.width.map(|width| (width / letter).max(1.0) as usize);
+fn guessed_lines(words: &str, size: f32, width: Option<f32>) -> Lines {
+    let letter = size * GUESSED;
+    let fit = width.map(|width| (width / letter).max(1.0) as usize);
     let fit = fit.unwrap_or(usize::MAX);
     let (mut count, mut most) = (0, 0);
-    for line in wish.words.split('\n') {
+    for line in words.split('\n') {
         let mut here = 0;
         for word in line.split_whitespace().map(|word| word.chars().count()) {
             let with_it = if here == 0 { word } else { here + 1 + word };

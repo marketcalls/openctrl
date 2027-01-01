@@ -20,7 +20,7 @@ mod speed;
 mod testing;
 mod whole_settings;
 
-pub use draw::{Layout, Letters, Lines, Painter};
+pub use draw::{Layout, Letters, Lines, Painter, Shaped};
 pub use editor::{
     Done, Editor, FIRST_SET, Frame, Grip, Hit, Listed, Neighbor, OwnStyle, beside_step, main_color,
     read_styles, step_sign, tool_has, write_styles,

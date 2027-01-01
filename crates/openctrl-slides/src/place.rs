@@ -95,6 +95,7 @@ pub fn pages(presentation: &Presentation, measure: &Measure) -> (Vec<Page>, Vec<
     let last = presentation.slides.len();
     for (number, slide) in (1..).zip(&presentation.slides) {
         let begin = pages.len() + 1;
+        measure.forget();
         pages.extend(board.pages(slide, number == 1 || number == last));
         if pages.len() > begin {
             divided.push(Divided {

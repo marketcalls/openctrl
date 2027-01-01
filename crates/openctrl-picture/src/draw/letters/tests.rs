@@ -168,23 +168,43 @@ fn without_any_font_words_keep_a_place() {
 
 #[test]
 fn lines_can_be_counted_without_drawing_them() {
-    let style = plain("one two three four");
     for letters in [letters(), Letters::none()] {
         // Without a font a letter is taken to be a little narrower, and the lines still break at the same words.
-        let all = letters.lines(&style, None);
+        let words = letters.shaped(&plain("one two three four"));
+        let all = words.lines(20.0, None);
         assert_eq!(all.count, 1);
         let wide = all.longest / 18.0;
         assert!((10.0..=12.1).contains(&wide), "{wide}");
-        let found = letters.lines(&style, Some(9.5 * wide));
-        assert_eq!(found.count, 3);
-        assert!(close(found.longest, 7.0 * wide), "{found:?}");
+        for larger in [1.0, 3.0] {
+            let found = words.lines(20.0 * larger, Some(9.5 * wide * larger));
+            assert_eq!(found.count, 3);
+            assert!(close(found.longest, 7.0 * wide * larger), "{found:?}");
+        }
         // A word that is longer than the line goes on in the next one.
-        let one = Style {
-            words: "abcdefgh\n\nx".to_owned(),
-            ..plain("")
-        };
-        assert_eq!(letters.lines(&one, Some(3.5 * wide)).count, 5);
-        assert_eq!(letters.lines(&plain(""), Some(100.0)).count, 1);
+        let one = letters.shaped(&plain("abcdefgh\n\nx"));
+        assert_eq!(one.lines(20.0, Some(3.5 * wide)).count, 5);
+        assert_eq!(letters.shaped(&plain("")).lines(20.0, Some(100.0)).count, 1);
+    }
+}
+
+/// Whoever only counts lines must not come to another result than whoever draws them.
+#[test]
+fn as_many_lines_are_counted_as_are_drawn() {
+    let letters = letters();
+    for words in ["one two three four", "abcdefgh ab\n\nc", "a", ""] {
+        let shaped = letters.shaped(&plain(words));
+        for (size, width) in [(12.0, 50.0), (20.0, 50.0), (33.0, 200.0), (20.0, 1000.0)] {
+            let style = Style {
+                size,
+                ..plain(words)
+            };
+            let (_, height) = letters.size(&style, 1.0, Some(width));
+            let count = shaped.lines(size, Some(width)).count;
+            assert!(
+                close(height, count as f32 * size * 1.5),
+                "{words} at {size}"
+            );
+        }
     }
 }
 
