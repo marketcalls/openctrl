@@ -389,6 +389,30 @@ fn every_camera_fits_into_every_video() {
 }
 
 /// A camera that is changed while the video plays: the next picture has the new one.
+/// Or it would look blurred in the saved video, above all in one that is about as high as it is wide.
+#[test]
+fn the_camera_is_never_made_larger_than_it_was_read() {
+    for (width, height) in [
+        (1_920, 1_080),
+        (1_080, 1_920),
+        (1_000, 1_000),
+        (3_440, 1_440),
+    ] {
+        for (wide, high) in [(1_920, 1_080), (1_280, 960), (960, 1_280), (1_080, 1_920)] {
+            let most = Overlay::camera_at_most(width, height);
+            let part = (most.0 as f32 / wide as f32).min(most.1 as f32 / high as f32);
+            let read = (wide as f32 * part, high as f32 * part);
+            let place = height.min(width) as f32 * 0.45;
+            let form = (wide as f32 / high as f32).clamp(0.75, 16.0 / 9.0);
+            let is_enough = read.0 >= place * form - 1.0 && read.1 >= place - 1.0;
+            assert!(
+                is_enough,
+                "{read:?} for {wide} x {high} in {width} x {height}"
+            );
+        }
+    }
+}
+
 #[test]
 fn the_camera_changes_at_once() {
     let pixels = still(128, 72);

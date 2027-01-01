@@ -4,11 +4,15 @@
 
 use super::super::page::Page;
 use super::super::sample::{COMPUTER, RATE, SIZE, Sample, VOICE};
+use super::super::{Preview, picture_at};
 use super::*;
 use crate::video::tests::{Folder, number, strength, time_of};
 use crate::video::{self, Picture, Reader};
 use openctrl_core::editor::Area;
-use openctrl_core::film::{Hidden, Loudness, Millis, Part, Tracks, frames};
+use openctrl_core::film::{
+    Button, CameraForm, CameraSize, Event, Hidden, Loudness, Millis, Part, Pointed, Shape, Tracks,
+    TrailFile, frames,
+};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -459,6 +463,144 @@ fn a_gif_shows_the_same_with_fewer_pictures() {
     assert!(why.contains("only sound"), "{why}");
     let refused = wait(&Saving::start(job).unwrap());
     assert_eq!(refused.unwrap_err().to_string(), why);
+}
+
+/// With the camera, the pointer and a click, and something hidden. The screen and the camera change once in a second.
+fn with_everything(folder: &Folder) -> Option<(Recording, Changes)> {
+    let sample = Sample {
+        each: RATE,
+        tracks: Tracks {
+            camera: true,
+            pointer: true,
+            ..Sample::default().tracks
+        },
+        ..Sample::default()
+    };
+    let mut recording = sample.record(folder)?;
+    recording.recorded.scale = 2.0; // so the pointer is large enough to be noticed
+    let mut trail = TrailFile::create(&recording.pointer()).unwrap();
+    let arrow = Pointed::Moved(Shape::Arrow);
+    for (at, x, y, what) in [
+        (0, 60.0, 180.0, arrow),
+        (2_200, 60.0, 180.0, Pointed::Pressed(Button::Left)),
+        (2_600, 60.0, 180.0, Pointed::Released(Button::Left)),
+        (3_100, 200.0, 120.0, arrow),
+    ] {
+        let at = Millis(at);
+        trail.add(&Event { at, x, y, what }).unwrap();
+    }
+    trail.to_disk().unwrap();
+    let mut changes = cut(&recording, &[(3_500, 4_200)]);
+    changes.camera.size = CameraSize::Big;
+    changes.camera.form = CameraForm::Box;
+    // Over the pointer and over a part of the camera
+    changes.hidden.push(Hidden {
+        area: Area {
+            x: 178.0,
+            y: 98.0,
+            width: 76.0,
+            height: 92.0,
+        },
+        during: Part::between(Millis(3_200), Millis(4_700)),
+    });
+    Some((recording, changes))
+}
+
+/// How far two pictures are apart in the field of 20 by 15 where they differ the most, from 0 to 255. They can have different sizes,
+/// and a field is so large that the small faults of a saved video do not count.
+fn apart(one: &Picture, other: &Picture) -> u32 {
+    let fields = |picture: &Picture| -> Vec<u32> {
+        let (wide, high) = (picture.width / 20, picture.height / 15);
+        let mut sums = vec![0; 20 * 15 * 3];
+        for (index, pixel) in picture.pixels.as_chunks::<4>().0.iter().enumerate() {
+            let (x, y) = (index as u32 % picture.width, index as u32 / picture.width);
+            let field = (y / high * 20 + x / wide) as usize * 3;
+            for (sum, color) in sums[field..].iter_mut().zip(&pixel[..3]) {
+                *sum += u32::from(*color);
+            }
+        }
+        sums.iter().map(|it| it / (wide * high)).collect()
+    };
+    let (one, other) = (fields(one), fields(other));
+    let all = one.iter().zip(&other);
+    all.map(|(one, other)| one.abs_diff(*other)).max().unwrap()
+}
+
+/// What the window shows at this moment of the recording.
+fn in_window(preview: &mut Preview, at: Millis) -> Picture {
+    preview.go_to(at);
+    let since = Instant::now();
+    loop {
+        if let Some(picture) = preview.picture().filter(|_| !preview.is_rough()) {
+            return picture;
+        }
+        assert!(since.elapsed() < LIMIT, "{:?}", preview.trouble());
+        thread::sleep(Duration::from_millis(3));
+    }
+}
+
+/// What the person sees while they cut is what they give to others, whatever they make of it.
+#[test]
+fn the_window_and_every_file_show_the_same_picture() {
+    /// Every system writes videos a little differently.
+    const MOST: u32 = 30;
+    /// Of the recording. Before the click, in it, after it, something hidden, the same behind the cut, and nothing hidden any more.
+    const MOMENTS: [u64; 6] = [1_500, 2_300, 2_650, 3_400, 4_500, 5_500];
+    let folder = Folder::new();
+    let Some((recording, changes)) = with_everything(&folder) else {
+        return;
+    };
+    let whole = |changes: &Changes, at: Millis| picture_at(&recording, changes, at).unwrap();
+    // Each of them can be seen, or the rest of this test would prove nothing.
+    let without = |at: u64, leave_out: fn(&mut Changes)| {
+        let mut less = changes.clone();
+        leave_out(&mut less);
+        apart(&whole(&less, Millis(at)), &whole(&changes, Millis(at)))
+    };
+    let seen = [
+        without(2_300, |it| it.camera.is_on = false),
+        without(2_300, |it| it.pointer = false),
+        without(3_400, |it| it.hidden.clear()),
+    ];
+    println!("Without the camera, the pointer or what is hidden it is {seen:?} off");
+    assert!(seen.iter().all(|it| *it > 2 * MOST));
+
+    let cuts = changes.cuts(&recording.recorded);
+    for (width, height) in [SIZE, (160, 120)] {
+        let save = |format| {
+            let job = Job {
+                format,
+                size: Size::Within(width, height),
+                ..job(&recording, &changes, &folder)
+            };
+            saved(job).file
+        };
+        let gif = play(&save(Format::Gif)).into_iter().map(|it| it.1);
+        let files = [
+            ("MP4", pictures(&save(Format::Mp4))),
+            ("GIF", gif.collect()),
+        ];
+        let mut preview = Preview::open_silently(&recording, &changes).unwrap();
+        preview.fit_into(width, height);
+        for (file, all) in files {
+            let mut worst = 0;
+            for at in MOMENTS {
+                let seen = cuts.seen_at(Duration::from_millis(at));
+                let picture = all.iter().rfind(|it| it.time <= seen).unwrap();
+                // A ring fades all the time, so each picture is compared at its own moment.
+                let own = cuts.in_file(picture.time + Duration::from_micros(500));
+                let window = in_window(&mut preview, own.into());
+                let sizes = [picture, &window].map(|it| (it.width, it.height));
+                assert_eq!(sizes, [(width, height); 2]);
+                worst = worst.max(apart(picture, &window));
+                if (width, height) == SIZE {
+                    worst = worst.max(apart(&whole(&changes, own.into()), &window));
+                }
+            }
+            println!("{file} with {width} x {height}: at most {worst} of 255 off");
+            assert!(worst <= MOST, "{file}");
+        }
+    }
 }
 
 /// What an app shows, with the times at which each picture begins.

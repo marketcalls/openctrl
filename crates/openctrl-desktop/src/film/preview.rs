@@ -2,7 +2,7 @@
 //! picture.
 
 use super::Trouble;
-use super::finished::{camera_at_most, finish, has_camera, overlay};
+use super::finished::{finish, has_camera, overlay};
 use crate::video::{Picture, Show};
 use openctrl_core::film::{Changes, Millis, Part, Recorded, Recording, Track};
 use openctrl_picture::film::Overlay;
@@ -118,7 +118,7 @@ impl Preview {
         let (width, height) = self.window.unwrap_or((about.width, about.height));
         let is_on = has_camera(&self.recorded, &self.changes);
         self.show
-            .show_beside(is_on.then(|| camera_at_most(width, height)));
+            .show_beside(is_on.then(|| Overlay::camera_at_most(width, height)));
         if !is_on {
             self.camera = None;
         }
@@ -253,7 +253,9 @@ impl Preview {
         {
             return None;
         }
-        let picture = self.finished_picture(at)?;
+        let mut picture = self.screen.clone()?;
+        let camera = self.camera.as_ref();
+        finish(&mut self.overlay, &self.changes, at, &mut picture, camera);
         self.drawn = Some((at, self.overlay.next_change(&self.changes, at)));
         Some(picture)
     }
@@ -263,20 +265,16 @@ impl Preview {
         if self.drawn.is_some() {
             return None;
         }
-        let at = self.screen.as_ref()?.time.into();
-        self.drawn = Some((at, None));
-        self.finished_picture(at)
-    }
-
-    fn finished_picture(&mut self, at: Millis) -> Option<Picture> {
         let mut picture = self.screen.clone()?;
-        finish(
-            &mut self.overlay,
-            &self.changes,
-            at,
-            &mut picture,
-            self.camera.as_ref(),
-        );
+        let at = picture.time.into();
+        self.drawn = Some((at, None));
+        // That of the camera has a moment of its own, and is left out if something was hidden only then.
+        let changes = &self.changes;
+        let camera = self.camera.as_ref().filter(|camera| {
+            let mut then = changes.hidden_at(camera.time.into());
+            then.all(|area| changes.hidden_at(at).any(|it| it == area))
+        });
+        finish(&mut self.overlay, changes, at, &mut picture, camera);
         Some(picture)
     }
 
@@ -314,13 +312,14 @@ const NO_SPEED: &str = "The video can play from a quarter of its speed to four t
 
 #[cfg(test)]
 mod tests {
-    use super::super::sample::{SIZE, Sample};
+    use super::super::sample::{CAMERA, RATE, SIZE, Sample};
     use super::super::{Job, Saving, open};
     use super::*;
     use crate::keep::Where;
     use crate::video::Reader;
-    use crate::video::tests::{Folder, number, time_of};
-    use openctrl_core::film::{Format, Size, Tracks};
+    use crate::video::tests::{Folder, number, numbered, time_of};
+    use openctrl_core::editor::{Area, Corner};
+    use openctrl_core::film::{CameraSize, Format, Hidden, Size, Tracks};
     use std::time::Instant;
     use std::{fs, thread};
 
@@ -486,6 +485,57 @@ mod tests {
         preview.go_to(Millis(3_000));
         assert_eq!(shown(&mut preview), 90);
         assert!(preview.camera.is_none() && preview.until_next().is_none());
+    }
+
+    /// After a jump on a slow computer one of the two pictures is there before the other one.
+    #[test]
+    fn what_was_hidden_is_not_seen_in_a_picture_that_is_only_near() {
+        let folder = Folder::new();
+        let sample = Sample {
+            tracks: Tracks {
+                camera: true,
+                ..Tracks::default()
+            },
+            ..Sample::default()
+        };
+        let Some(recording) = sample.record(&folder) else {
+            return;
+        };
+        let mut changes = cut(&recording, &[]);
+        (changes.camera.size, changes.camera.corner) = (CameraSize::Big, Corner::BottomRight);
+        // All of the camera, for a second
+        changes.hidden.push(Hidden {
+            area: Area {
+                x: 160.0,
+                y: 120.0,
+                width: 160.0,
+                height: 120.0,
+            },
+            during: Part::between(Millis(1_000), Millis(2_000)),
+        });
+        let mut preview = Preview::open_silently(&recording, &changes).unwrap();
+        let mut near = |camera: u64, screen: u32| {
+            let size = CAMERA;
+            let red = [0, 0, 255, 255].repeat((size.0 * size.1) as usize);
+            preview.camera = Some(Picture {
+                time: Duration::from_millis(camera),
+                width: size.0,
+                height: size.1,
+                pixels: red,
+            });
+            (preview.screen, preview.drawn) = (Some(numbered(screen * RATE, SIZE)), None);
+            let picture = preview.near().unwrap();
+            let middle = (185 * SIZE.0 as usize + 257) * 4;
+            picture.pixels[middle..middle + 3].to_vec()
+        };
+        assert_eq!(near(3_400, 3), [0, 0, 255]);
+        assert_eq!(near(1_500, 1), [0, 0, 0]);
+        assert_eq!(near(500, 1), [0, 0, 0]);
+        assert_eq!(
+            near(1_500, 3),
+            [128; 3],
+            "it was hidden when the camera saw it"
+        );
     }
 
     /// The file ends somewhere in the middle, as after a pulled plug, and the camera left nothing that anybody can read.

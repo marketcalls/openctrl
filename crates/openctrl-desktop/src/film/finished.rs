@@ -57,7 +57,7 @@ impl Finished {
         let screen = Seen::open(&recording.screen(), &cuts, at_most, from)?;
         let (width, height) = screen.size();
         let camera = match has_camera(recorded, changes) {
-            true => Some(camera_at_most(width, height)),
+            true => Some(Overlay::camera_at_most(width, height)),
             false => None,
         };
         let camera = camera.map(|size| Seen::open(&recording.camera(), &cuts, Some(size), from));
@@ -203,12 +203,6 @@ pub(super) fn has_camera(recorded: &Recorded, changes: &Changes) -> bool {
     recorded.tracks.camera && changes.camera.is_on
 }
 
-/// It never takes more than this part of a picture, so nobody has to read it larger.
-pub(super) fn camera_at_most(width: u32, height: u32) -> (u32, u32) {
-    let side = (width.max(height) / 2).max(1);
-    (side, side)
-}
-
 pub(super) fn overlay(recording: &Recording) -> Overlay {
     let trail = Arc::new(Trail::read(&recording.pointer()));
     Overlay::new(&recording.recorded, trail)
@@ -279,7 +273,7 @@ mod tests {
             let camera = all.camera.as_ref().unwrap().picture().unwrap();
             assert_eq!(
                 (camera.width, camera.height),
-                (80, 60),
+                (96, 72),
                 "{CAMERA:?} is too large"
             );
             let right = camera_color(at.as_secs() as u32);

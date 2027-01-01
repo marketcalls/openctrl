@@ -133,6 +133,11 @@ impl Overlay {
         }
     }
 
+    /// No picture of the camera has to be larger than this for a finished picture of this size.
+    pub fn camera_at_most(width: u32, height: u32) -> (u32, u32) {
+        camera::at_most(width, height)
+    }
+
     /// Makes the finished picture of this moment out of the one that the recording shows then. `camera` is the picture of the camera
     /// at the same moment, if there is one. The picture can have any size.
     ///

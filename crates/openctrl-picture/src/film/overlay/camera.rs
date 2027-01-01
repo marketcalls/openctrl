@@ -26,6 +26,14 @@ fn height(size: CameraSize) -> f32 {
     }
 }
 
+/// No picture of the camera is drawn larger than this in a video of this size, so nobody has to read a larger one. It has to fit into
+/// this without losing its form.
+pub(super) fn at_most(width: u32, height: u32) -> (u32, u32) {
+    let side = width.min(height) as f32 * self::height(CameraSize::Big) * FORMS[1];
+    // One that is wide fills the height of its place, and one that is high the width.
+    (side.ceil() as u32, side.ceil() as u32)
+}
+
 /// Where it goes and what of it can be seen. That stays the same from picture to picture, so it is worked out once.
 pub(super) struct Frame {
     made_for: Key,
