@@ -112,6 +112,7 @@ fn the_start_and_the_end_are_cut_off() {
             "the video should start here",
             &[Order::TrimStart(Moment::Here)],
         ),
+        ("trim the end by five seconds", &[Order::TrimEnd(before(5))]),
         ("end at 1:20", &[Order::TrimEnd(at(80))]),
         ("the video ends here", &[Order::TrimEnd(Moment::Here)]),
         ("make it 30 seconds long", &[Order::TrimEnd(after(30))]),
@@ -427,6 +428,7 @@ fn what_happens_with_the_finished_video() {
         ),
         ("save it in 720p", &[save(mp4, Size::Within(1280, 720))]),
         ("save a small gif", &[save(gif, Size::Percent(50))]),
+        ("save it as a small gif", &[save(gif, Size::Percent(50))]),
         (
             "save it as lesson one",
             &named("lesson one", mp4, Size::Usual),
@@ -450,6 +452,7 @@ fn what_happens_with_the_finished_video() {
             &[Order::Picture(Moment::Here)],
         ),
         ("save this frame", &[Order::Picture(Moment::Here)]),
+        ("save this moment", &[Order::Picture(Moment::Here)]),
         ("frame", &[Order::Picture(Moment::Here)]),
         ("take a picture", &[Order::Picture(Moment::Here)]),
         ("save it as a picture", &[Order::Picture(Moment::Here)]),

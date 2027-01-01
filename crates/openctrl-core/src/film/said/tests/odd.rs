@@ -13,6 +13,8 @@ fn what_is_about_something_else_goes_on() {
         "send the video to Sam",
         "write a mail to Sam about the video",
         "mute",
+        // Nobody wants only its sound gone who says this.
+        "turn off the computer",
         "louder",
         "quieter",
         "unmute",

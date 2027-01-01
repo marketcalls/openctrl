@@ -20,7 +20,7 @@ const VIDEO_WORDS: &str = "video|recording|film|clip|cut|cuts|trim|second|second
     subtitles|music|face|mistakes|repetitions";
 /// Said about nothing in particular, they are about what one is working on.
 const VERBS: &str = "cut|cut out|trim|hide|blur|cover|black out|mute|unmute|shorten|split|crop|clean up|clean|tidy up|improve|\
-    tighten|speed up|slow down|zoom|remove|delete|keep|merge|fade|rotate|hide";
+    tighten|speed up|slow down|zoom|remove|delete|keep|merge|fade|rotate";
 
 /// Whether an AI that only knows the orders for a video can do something with it.
 pub(super) fn is_about_the_video(mut p: Phrase) -> bool {

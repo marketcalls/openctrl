@@ -80,6 +80,9 @@ fn picture(mut p: Phrase, now: Now) -> Option<Order> {
     }) {
         return Some(Order::Picture(place));
     }
+    if has_verb && p.eat("this moment|this second|the moment|what is here") {
+        return p.over(Order::Picture(Moment::Here));
+    }
     let article = p.one_of(&[("this|the current|that|the", true), ("a|one|an", false)]);
     if !p.eat(NOUN) {
         // "As a picture".
@@ -114,15 +117,7 @@ fn save(mut p: Phrase, now: Now) -> Option<Order> {
         p.eat("make|turn|give me|create|i want|convert|as|get")
             .then_some(())?;
     }
-    // "Save a small GIF".
-    let mut size = p.read(|p| {
-        p.skip("a|as a");
-        let size = p.one_of(&[
-            ("small|smaller|little", Size::Percent(50)),
-            ("big|large", Size::Percent(100)),
-        ])?;
-        (p.begins("gif|video|mp4|moving|animated|g i f")).then_some(size)
-    });
+    let mut size = p.read(size_of_a_format);
     let mut format = None;
     if let Some(found) = p
         .read(|p| p.one_of(FORMATS))
@@ -136,7 +131,7 @@ fn save(mut p: Phrase, now: Now) -> Option<Order> {
     }
     loop {
         if size.is_none()
-            && let Some(found) = p.read(self::size)
+            && let Some(found) = p.read(size_of_a_format).or_else(|| p.read(self::size))
         {
             size = Some(found);
         } else if format.is_none()
@@ -162,6 +157,17 @@ fn save(mut p: Phrase, now: Now) -> Option<Order> {
         .then_some(())?;
     p.skip("the name");
     name(p, now, format, size)
+}
+
+/// "A small GIF", up to the format.
+fn size_of_a_format(p: &mut Phrase) -> Option<Size> {
+    p.skip("a|as a");
+    let size = p.one_of(&[
+        ("small|smaller|little", Size::Percent(50)),
+        ("big|large", Size::Percent(100)),
+    ])?;
+    let has_format = p.begins("gif|video|mp4|moving|animated|g i f");
+    has_format.then_some(size)
 }
 
 /// The name can hold any word, but no second order.

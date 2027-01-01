@@ -237,6 +237,7 @@ fn a_recording_can_be_steered_while_it_runs() {
         ("do it", None),
         ("that is all you need to know", None),
         ("throw the dough away", None),
+        ("delete the video", None),
         ("mark the page", None),
         ("thanks", None),
         ("", None),

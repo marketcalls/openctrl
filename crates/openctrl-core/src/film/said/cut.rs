@@ -171,6 +171,13 @@ fn at_the_start_or_end(p: &mut Phrase, now: Now) -> Option<Order> {
             false => Order::TrimEnd(Moment::Here),
         });
     }
+    if p.eat("by") {
+        let length = length(p)?;
+        return p.over(match is_start {
+            true => Order::TrimStart(Moment::AfterStart(length)),
+            false => Order::TrimEnd(Moment::BeforeEnd(length)),
+        });
+    }
     match is_start {
         true => p.eat("up to|until|till|to|at|before|up until|from"),
         false => p.eat("from|after|at|to|starting at|starting from"),

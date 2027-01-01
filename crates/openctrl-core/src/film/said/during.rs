@@ -59,6 +59,7 @@ const PHRASES: &[(During, &[&str])] = &[
             "im done recording",
         ],
     ),
+    // Few, because nothing brings it back. "Delete the video" is what somebody says who shows how to do that.
     (
         During::ThrowAway,
         &[
@@ -68,16 +69,10 @@ const PHRASES: &[(During, &[&str])] = &[
             "throw the recording away",
             "throw away the recording",
             "throw this recording away",
-            "throw the video away",
-            "throw away the video",
-            "discard it",
             "discard the recording",
             "discard this recording",
-            "discard recording",
-            "discard the video",
             "delete the recording",
             "delete this recording",
-            "delete the video",
             "stop and throw it away",
             "stop and delete it",
         ],

@@ -78,8 +78,9 @@ fn muted(mut p: Phrase) -> Option<Vec<Order>> {
         let begin = *p;
         found = track(p);
         let named = begin.until(p.at);
-        // "Delete the video" is about all of it.
-        found.is_some() && (!named.contains("video|recording") || named.contains("sound|audio"))
+        // "Delete the video" and "turn off the computer" are about all of it.
+        let is_whole = named.contains("video|recording|computer");
+        found.is_some() && (!is_whole || named.contains("sound|sounds|audio"))
     })?;
     Some(vec![Order::Sound(found?, is_on)])
 }
