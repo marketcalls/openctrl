@@ -602,7 +602,7 @@ fn a_drawing_is_not_the_end_of_a_task() {
     assert!(desk.lines.try_recv().is_err(), "one end");
 }
 
-/// Then the time says nothing, because openctrl waits for the person.
+/// Then the time says nothing, because openctrl waits for the person, whether they said "wait" or work in another window.
 #[test]
 fn a_wait_for_the_person_is_told_once_for_each_time() {
     let (send, told) = channel();
@@ -610,11 +610,19 @@ fn a_wait_for_the_person_is_told_once_for_each_time() {
         tell: Arc::new(move |event: &Event| send.send(event.name()).unwrap()),
         now: Mutex::default(),
     };
-    let progress = openctrl_core::Progress::default;
-    observer.sees(&Scene::Working(progress()));
-    observer.sees(&Scene::Paused(progress()));
-    observer.sees(&Scene::Working(progress()));
-    observer.sees(&Scene::Paused(progress()));
+    let at = |text: &str| openctrl_core::Progress {
+        steps: vec![openctrl_core::Step {
+            text: text.into(),
+            state: openctrl_core::State::Now,
+        }],
+        ..openctrl_core::Progress::default()
+    };
+    observer.sees(&Scene::Working(at("Pressing Send")));
+    observer.sees(&Scene::Paused(at("Pressing Send")));
+    for waits in openctrl_core::task::FOR_THEIR_HANDS {
+        observer.sees(&Scene::Working(at("Pressing Send")));
+        observer.sees(&Scene::Working(at(waits)));
+    }
     drop(observer);
-    assert_eq!(told.iter().collect::<Vec<_>>(), ["paused", "paused"]);
+    assert_eq!(told.iter().collect::<Vec<_>>(), ["paused"; 3]);
 }

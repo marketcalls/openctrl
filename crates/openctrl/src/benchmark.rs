@@ -33,7 +33,7 @@ use openctrl_core::screen::{
     WindowId, Word,
 };
 use openctrl_core::settings::{AiChoice, Settings};
-use openctrl_core::task::{Budget, Outcome, Report};
+use openctrl_core::task::{Budget, FOR_THEIR_HANDS, Outcome, Report};
 use openctrl_core::{Action, Address, App, Choice, Fix, Part, Scene, Way, Weight, Wish, action};
 use openctrl_ui::{Engine, Show, Suggestion};
 #[cfg(feature = "benchmark")]
@@ -151,6 +151,7 @@ impl Observer {
         let mut now = self.now();
         now.asked = None;
         let event = match scene {
+            Scene::Working(progress) if FOR_THEIR_HANDS.contains(&progress.now()) => Event::Paused,
             Scene::Working(_) | Scene::Sketch(_) => return,
             Scene::Paused(_) => Event::Paused,
             Scene::Question { choices, .. } => {
