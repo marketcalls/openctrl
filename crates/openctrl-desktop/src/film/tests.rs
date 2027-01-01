@@ -62,7 +62,7 @@ fn wait_for(recorder: &Recorder, what: impl Fn(&State) -> bool) -> State {
 }
 
 /// Until so much is recorded. False if this computer has no part for videos, which is said.
-fn records_for(recorder: &Recorder, length: u64) -> bool {
+pub(super) fn records_for(recorder: &Recorder, length: u64) -> bool {
     let is_over = |state: &State| matches!(state.phase, Phase::Over(_));
     let state = wait_for(recorder, |it| it.length >= Millis(length) || is_over(it));
     let missing = crate::video::Trouble::Missing.to_string();
@@ -76,7 +76,7 @@ fn records_for(recorder: &Recorder, length: u64) -> bool {
     }
 }
 
-fn kept(over: Over) -> (Recording, End) {
+pub(super) fn kept(over: Over) -> (Recording, End) {
     let Over::Kept(folder, end) = over else {
         panic!("{over:?}");
     };
@@ -91,7 +91,7 @@ fn folders(folder: &Folder) -> Vec<PathBuf> {
         .collect()
 }
 
-fn pictures(file: &Path) -> Vec<Picture> {
+pub(super) fn pictures(file: &Path) -> Vec<Picture> {
     let reader = Reader::open(file).unwrap();
     let all = reader.pictures_from(Duration::ZERO, None).unwrap();
     all.map(Result::unwrap).collect()

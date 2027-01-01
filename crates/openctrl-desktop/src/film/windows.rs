@@ -1,7 +1,7 @@
 //! The sources of Windows.
 //!
 //! What only computes is tested on every system: `between`, `choice`, `draw`, `follow`, `hidden`, `mix`, `pace` and `veil`. Everything
-//! else talks to Windows.
+//! else talks to Windows, and `on_screen` says how that is tried.
 #![cfg_attr(not(target_os = "windows"), allow(dead_code))]
 
 mod between;
@@ -27,6 +27,8 @@ mod graphics;
 mod lookout;
 #[cfg(target_os = "windows")]
 mod news;
+#[cfg(all(test, target_os = "windows"))]
+mod on_screen;
 #[cfg(target_os = "windows")]
 mod own;
 #[cfg(target_os = "windows")]
