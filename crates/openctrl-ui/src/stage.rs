@@ -5,6 +5,8 @@
 //! waits here until [`Stage::until`] brings it over.
 #![allow(clippy::unwrap_used, clippy::panic, reason = "a test ends with them")]
 
+mod videos;
+
 use crate::app;
 use crate::bar::Bar;
 use crate::engine::{AboutVideo, AskedOfEditor, Engine, Show, Suggestion};
@@ -31,10 +33,13 @@ use std::time::{Duration, Instant};
 
 /// Loading the fonts alone can take many seconds on a busy computer.
 const LONGEST: Duration = Duration::from_secs(120);
+/// Between two looks whether something has come.
+const STEP: Duration = Duration::from_millis(2);
 
 pub struct Stage {
     cx: TestAppContext,
     overlay: Entity<Overlay>,
+    studio: Entity<Studio>,
     engine: Rc<Bridge>,
 }
 
@@ -50,18 +55,20 @@ impl Stage {
             on_their_way: RefCell::default(),
         });
         let (for_bar, for_studio) = (engine.clone(), engine.clone());
-        let overlay = cx.update(|cx| {
+        let (overlay, studio) = cx.update(|cx| {
             let home = preferences(Rc::new(FakeHome::default()), cx);
             let options = Options { events: false };
             let overlay = cx.new(|cx| Overlay::new(&options, for_bar, home.clone(), Ok(()), cx));
             let studio = cx.new(|_| Studio::new(pictures, films, for_studio, home));
-            app::connect(studio, &overlay, cx);
-            overlay
+            studio.update(cx, |studio, _| videos::has_one_display(studio));
+            app::connect(studio.clone(), &overlay, cx);
+            (overlay, studio)
         });
         cx.run_until_parked();
         Stage {
             cx,
             overlay,
+            studio,
             engine,
         }
     }
@@ -150,10 +157,14 @@ impl Stage {
     pub fn until(&mut self, what: &str, is_so: impl Fn(&mut Stage) -> bool) {
         let end = Instant::now() + LONGEST;
         while !is_so(self) {
-            let line = self.line();
-            assert!(Instant::now() < end, "never: {what}. The bar says: {line}");
+            if Instant::now() >= end {
+                let (line, rests) = (self.line(), self.is_at_rest());
+                panic!("never: {what}. The bar says: {line}. Nothing is under way: {rests}");
+            }
             if !self.goes_on() {
-                sleep(Duration::from_millis(2));
+                sleep(STEP);
+                // Recordings go on in the time of the computer, and the windows only in that of the test.
+                self.cx.executor().advance_clock(STEP);
             }
         }
     }
@@ -193,7 +204,7 @@ impl Stage {
             scene.ok().flatten()
         });
         match scene {
-            Some(Scene::Done { text, .. }) => text,
+            Some(Scene::Done { text, .. } | Scene::Offer { text, .. }) => text,
             Some(Scene::Answer { title, text, .. } | Scene::Problem { title, text, .. }) => {
                 format!("{title}: {text}")
             }

@@ -7,7 +7,7 @@ mod hands_free;
 pub mod names;
 mod own_sound;
 pub mod player;
-mod wake;
+pub mod wake;
 
 pub use aside::Besides;
 pub use hands_free::{Ended, listen_on};
@@ -461,7 +461,7 @@ pub mod tests {
         pub no_recognizer: bool,
         pub had_microphone: bool,
         pub was_called: bool,
-        pub recording: Option<Arc<Running>>,
+        pub recording: Option<Arc<dyn RunningFilm>>,
         pub begins_with_name: bool,
         pub begins_beside_player: bool,
         bank: Rc<RefCell<bool>>,

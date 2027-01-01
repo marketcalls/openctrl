@@ -8,6 +8,8 @@ use gpui::{
     MouseButton, MouseDownEvent, ParentElement, Pixels, Rgba, Role, StatefulInteractiveElement,
     Styled, Window, canvas, div, px, rgb, rgba,
 };
+#[cfg(any(test, feature = "test-support"))]
+use gpui::{Bounds, Point, point};
 use std::fmt;
 use std::rc::Rc;
 
@@ -217,6 +219,16 @@ impl Line {
         );
         (way / most).clamp(0.0, 1.0)
     }
+}
+
+/// Where a test presses a slider that lies there, for a part of its line from 0 to 1.
+#[cfg(any(test, feature = "test-support"))]
+pub fn on_slide(line: Bounds<Pixels>, part: f32) -> Point<Pixels> {
+    let inside = f32::from(line.size.width) - KNOB;
+    point(
+        line.left() + px(KNOB / 2.0 + inside * part),
+        line.center().y,
+    )
 }
 
 /// Lies over the line of a slider. Only what is drawn knows where it is, so the press begins here and the window does the rest.

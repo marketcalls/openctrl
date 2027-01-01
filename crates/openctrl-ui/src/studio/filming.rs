@@ -31,6 +31,9 @@ mod standing;
 #[cfg(test)]
 pub mod tests;
 
+#[cfg(feature = "test-support")]
+pub use sign::Sign;
+
 use super::{Became, Part, RunningFilm, SaveFilm, Studio, Unfinished};
 use futures::StreamExt;
 use gpui::Context;
@@ -54,6 +57,17 @@ pub(super) struct Filming {
     /// The number of the deletion of the last one that was thrown away.
     thrown_away: Option<u64>,
     system: standing::System,
+}
+
+#[cfg(feature = "test-support")]
+impl Filming {
+    pub fn stands_on(
+        &mut self,
+        displays: fn() -> Vec<crate::place::Display>,
+        pointer: fn() -> gpui::Point<gpui::Pixels>,
+    ) {
+        (self.system.displays, self.system.pointer) = (displays, pointer);
+    }
 }
 
 impl Studio {

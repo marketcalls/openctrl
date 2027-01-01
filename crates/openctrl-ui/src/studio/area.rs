@@ -116,6 +116,13 @@ pub(super) struct Choosing {
     times: usize,
 }
 
+#[cfg(feature = "test-support")]
+impl Choosing {
+    pub fn stands_on(&mut self, displays: fn() -> Vec<Display>, pointer: fn() -> Point<Pixels>) {
+        (self.system.displays, self.system.pointer) = (displays, pointer);
+    }
+}
+
 struct Open {
     /// The place in [`Choosing::times`], so that nobody works on for one that is over.
     time: usize,

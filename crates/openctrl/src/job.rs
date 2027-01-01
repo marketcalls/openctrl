@@ -1258,6 +1258,8 @@ pub mod tests {
         pub presets: Mutex<Presets>,
         pub library: Arc<Library>,
         pub films: Arc<Recorder>,
+        /// The real ones, if somebody wants to record with them.
+        pub real_films: Mutex<Option<Arc<dyn Films>>>,
         /// The real one, instead of that.
         pub store: Mutex<Option<Arc<dyn Pictures>>>,
         pub board: Arc<Board>,
@@ -1466,7 +1468,8 @@ pub mod tests {
         }
 
         fn films(&self) -> Arc<dyn Films> {
-            self.0.films.clone()
+            let real = self.0.real_films.lock().unwrap().clone();
+            real.unwrap_or_else(|| self.0.films.clone())
         }
 
         fn take(&self, take: &Take, _: &Told, _: &Rules, _: &mut Hands) -> Result<Taken, NotTaken> {

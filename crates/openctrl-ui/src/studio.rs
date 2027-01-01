@@ -50,6 +50,8 @@ pub mod tests;
 pub use cutting::{Beside, Plays, SAY_AGAIN};
 
 pub use area::AreaWindow;
+#[cfg(feature = "test-support")]
+pub use filming::Sign;
 pub use films::{Became, Films, Made, May, RunningFilm, SaveFilm, Saving, There, Unfinished};
 pub use library::LibraryWindow;
 pub use pictures::{
@@ -283,6 +285,17 @@ impl Studio {
     /// The engine has done something that can be taken back, such as saving a picture, and "undo that" is about the last thing.
     pub fn engine_did(&mut self) {
         self.engine_did = Some(SystemTime::now());
+    }
+
+    /// The screen of a test, whatever this computer has.
+    #[cfg(feature = "test-support")]
+    pub fn stands_on(
+        &mut self,
+        displays: fn() -> Vec<crate::place::Display>,
+        pointer: fn() -> gpui::Point<gpui::Pixels>,
+    ) {
+        self.area.stands_on(displays, pointer);
+        self.filming.stands_on(displays, pointer);
     }
 
     /// Whether something goes on that would be lost or cut short if openctrl ended now: a recording, or a file that is made of one.

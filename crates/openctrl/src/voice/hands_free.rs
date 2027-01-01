@@ -1004,7 +1004,8 @@ mod tests {
             let film = Arc::new(Running::new(Record::of(What::Screen)));
             let next = [begins].into_iter().chain(room(25)).chain(sentence(words));
             let mut world = world(next.chain(room(10)).chain([STOP]));
-            (world.final_words, world.recording) = (words, Some(film.clone()));
+            world.final_words = words;
+            world.recording = Some(film.clone());
             let (shown, did) = run(world);
             assert!(commands(&shown).is_empty(), "{shown:?}");
             let only_here = count(&did, "only here") > 0;

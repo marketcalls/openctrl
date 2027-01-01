@@ -36,6 +36,8 @@ mod give;
 mod host;
 mod keys;
 mod mouse;
+#[cfg(feature = "test-support")]
+mod on_stage;
 mod panel;
 mod place;
 mod pull;

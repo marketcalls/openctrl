@@ -1,9 +1,11 @@
 //! Whole ways of a picture, as a person goes them: with the real library, the real editor and the real engine. Only the system is
 //! made up, which is the screen, the clipboard, the trash, the printer and the AI.
 
+mod videos;
+
 use crate::engine::LocalEngine;
 use crate::engine::tests::FakeSystem;
-use crate::job::tests::{A_PICTURE, FakeTools};
+use crate::job::tests::{A_PICTURE, FakeTools, press};
 use crate::pictures::Store;
 use crate::pictures::tests::desk::{Room, is_near, names};
 use openctrl_core::action::{Action, Keys};

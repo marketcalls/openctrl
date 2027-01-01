@@ -19,6 +19,8 @@ pub use panel::{
     toggled,
 };
 pub use sign::Sign;
+#[cfg(any(test, feature = "test-support"))]
+pub use slide::on_slide;
 pub use slide::{Line, Slide, percent, plainly, signed};
 pub use strip::{LastPicture, Small, drop_all, small_pictures, strip};
 pub use title::{State, title_bar};

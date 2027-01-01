@@ -7,12 +7,11 @@ use openctrl_core::film::List;
 #[gpui::test]
 fn a_part_goes_by_mouse_alone(cx: &mut TestAppContext) {
     let desk = Desk::new(cx);
-    // With Shift a new part begins where the mouse goes down.
-    let (from, to) = (desk.at(12_000, cx), desk.at(18_000, cx));
-    desk.down(from, Modifiers::shift(), cx);
-    desk.pull(desk.at(15_000, cx), cx);
-    desk.pull(to, cx);
-    desk.up(to, cx);
+    // A new part begins where the person is.
+    for place in [desk.at(12_000, cx), desk.on_slide("To", 18.0 / 48.0, cx)] {
+        desk.down(place, Modifiers::none(), cx);
+        desk.up(place, cx);
+    }
     let chosen = desk.chosen(cx).unwrap();
     assert!(near(chosen, part(12_000, 18_000)), "{chosen:?}");
     assert!(desk.host.kept.borrow().is_empty(), "nothing has changed");
@@ -29,6 +28,19 @@ fn a_part_goes_by_mouse_alone(cx: &mut TestAppContext) {
     assert_eq!(desk.cuts(cx), [chosen]);
     desk.click("Save", cx);
     assert_eq!(desk.host.used.borrow().len(), 1);
+}
+
+/// Quicker for whoever has a hand on the keys.
+#[gpui::test]
+fn with_shift_a_new_part_begins_where_the_mouse_goes_down(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    let (from, to) = (desk.at(12_000, cx), desk.at(18_000, cx));
+    desk.down(from, Modifiers::shift(), cx);
+    desk.pull(desk.at(15_000, cx), cx);
+    desk.pull(to, cx);
+    desk.up(to, cx);
+    let chosen = desk.chosen(cx).unwrap();
+    assert!(near(chosen, part(12_000, 18_000)), "{chosen:?}");
 }
 
 /// Within one point of the timeline.

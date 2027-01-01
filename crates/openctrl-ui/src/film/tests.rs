@@ -11,6 +11,7 @@ mod speed;
 mod telling;
 
 use super::*;
+use crate::editors::on_slide;
 use crate::home::tests::preferences;
 pub use fake::{FakeHost, Played, Plays, to_cut};
 use fake::{cut_before, recorded};
@@ -204,7 +205,7 @@ impl Desk {
     fn on_slide(&self, name: &'static str, part: f32, cx: &mut TestAppContext) -> Place<Pixels> {
         let bounds = self.view(cx).debug_bounds(name);
         let bounds = bounds.unwrap_or_else(|| panic!("{name} is not there"));
-        point(bounds.left() + bounds.size.width * part, bounds.center().y)
+        on_slide(bounds, part)
     }
 }
 

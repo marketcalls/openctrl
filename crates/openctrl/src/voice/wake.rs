@@ -436,7 +436,7 @@ impl Microphone for Carried {
 }
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::super::tests::{Next, World, so_far};
     use super::*;
     use crate::films::tests::Running;
@@ -496,7 +496,7 @@ mod tests {
         wait_in(world)
     }
 
-    fn wait_in(mut world: World) -> (Waited, World) {
+    pub fn wait_in(mut world: World) -> (Waited, World) {
         world.has_keys();
         let left = world.next.clone();
         let mut is_over = || left.borrow().is_empty();
