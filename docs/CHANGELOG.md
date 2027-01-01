@@ -14,6 +14,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   for, so what the agent sends is done. Banks, password managers, terminals and everything else that openctrl never touches stay
   closed. The same step that counts is not done twice by accident, and the same payment not for a day. Whoever wants to be asked
   switches the questions on. [More](guide/mcp.md#does-openctrl-ask-you)
+- **The guide tells the two kinds of questions apart:** those of openctrl, and those with which your agent asks whether it may use a
+  tool. openctrl cannot switch off the second kind. [How to do that](guide/mcp.md#questions-that-come-from-your-agent)
 - **Let an agent go on by voice.** After you stopped an agent, openctrl asks whether it may go on, also without questions. You can now
   say "yes" or "let it go on" instead of clicking. While your computer plays sound, it takes the number on the card.
 - **A stopped agent stays stopped** if you want no questions, also if it is started again.

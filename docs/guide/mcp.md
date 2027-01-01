@@ -153,6 +153,7 @@ What stays in both cases:
 - everything under [What an agent can never do](#what-an-agent-can-never-do)
 - [Stop](#stopping-it), and the question whether the agent may go on after it
 - [Nothing that counts is done twice by accident](#nothing-that-counts-twice)
+- [Permission questions of the agent's own](#questions-that-come-from-your-agent), which do not come from openctrl
 - questions of the agent that only you can answer, such as "Which of these two files?". With the questions off, openctrl does not
   show one that only yes or no would answer, and the agent hears that it has to decide that itself
 
@@ -171,6 +172,56 @@ step by the app, the window and the button. If an agent pays in another way the 
 openctrl does not notice that it is the same. After a restart of openctrl, it knows nothing of earlier payments.
 
 With the questions on, the card says instead: "openctrl has done this step before in this task."
+
+### Questions that come from your agent
+
+Many agents ask "May I use this tool?" before they call another program. That is a question of the agent, and it has nothing to do
+with the switch in openctrl. openctrl does not see it, does not show it and cannot switch it off.
+
+| Where the question stands | Who asks | Where you change it |
+|---|---|---|
+| In the bar of openctrl | openctrl | Settings of openctrl, "Safety" |
+| In the terminal or the window of your agent | The agent | Settings of the agent, see below |
+
+If you allow openctrl in your agent for good and the questions of openctrl are off, nobody asks you before something is sent, paid
+or deleted. That works without your hands, and it leaves everything to the agent.
+
+**Claude Code.** A rule in its settings allows all tools of openctrl. Type `/permissions` in Claude Code and add the rule
+`mcp__openctrl__*` to the ones that allow something. Or write it into the file `~/.claude/settings.json`, on Windows
+`%USERPROFILE%\.claude\settings.json`. It then counts in all your projects:
+
+```json
+{
+  "permissions": {
+    "allow": ["mcp__openctrl__*"]
+  }
+}
+```
+
+- If the file has a part `permissions` already, add only the rule to its list `allow`.
+- To allow only looking, write `mcp__openctrl__see` instead. Claude Code then still asks before `do_steps`.
+- The name in the rule is the one under which you added openctrl. With the copied command it is `openctrl`.
+- A rule that forbids a tool or always asks about it, also one of your company, wins over this one.
+
+This is from the documentation of Claude Code, [permissions](https://code.claude.com/docs/en/permissions) and
+[settings](https://code.claude.com/docs/en/settings).
+
+**Codex.** In `~/.codex/config.toml`, each MCP server can have the entry `default_tools_approval_mode`. With `writes`, Codex asks only
+about tools that do more than read. `see` and `ask_user` only read. For `do_steps` there may be no way around the question: the
+documentation says that Codex always asks about a tool that says of itself that it can destroy something. `do_steps` says so,
+because it can delete, and openctrl does not hide that.
+
+```toml
+[mcp_servers.openctrl]
+default_tools_approval_mode = "writes"
+```
+
+Put only the second line into the part `[mcp_servers.openctrl]` that is there already. This is from the documentation of Codex,
+[MCP](https://learn.chatgpt.com/docs/extend/mcp) and [approvals](https://learn.chatgpt.com/docs/agent-approvals-security).
+
+**Any other app with MCP.** Look in its own documentation for "permissions" or "approvals" of tools.
+
+The pages were read on 2027-01-01. We have not tried these entries, and the agents can change them at any time.
 
 ## With the questions on
 
@@ -388,7 +439,8 @@ answer is always a sentence.
 | It says that the program cannot be started | openctrl was moved to another folder or removed. Copy the command again. If the name is taken, remove the old entry in the agent first |
 | It works with openctrl although it could do it itself | Tell it: "Use openctrl only for apps that have no command line." |
 | It asks and asks | Many small calls. Tell it: "Put all steps that you know into one call." |
-| openctrl asks again and again | The questions are on. Switch off "Ask before paying, deleting and sending", on the page "Safety" of the settings. What that means is [above](#does-openctrl-ask-you) |
+| A question comes again and again, in the terminal or window of the agent | It is the agent that asks. [What you can do](#questions-that-come-from-your-agent) |
+| A question comes again and again, in the bar of openctrl | The questions are on. Switch off "Ask before paying, deleting and sending", on the page "Safety" of the settings. What that means is [above](#does-openctrl-ask-you) |
 | The agent sent or deleted something without asking | The questions are off. openctrl does then what the agent sends. Switch them on, if you want to see each of these steps before |
 | "openctrl asked the person twice and got no yes. …", and you said nothing | Two questions stood there for 45 seconds. Ask the agent to try again, and press "Go on" |
 
