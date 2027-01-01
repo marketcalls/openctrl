@@ -747,8 +747,25 @@ pub fn browser_program() -> Option<String> {
     for_pages(ASSOCSTR_EXECUTABLE)
 }
 
+/// Says which processes are browsers.
+#[derive(Default)]
+pub struct Browsers(Option<Vec<String>>);
+
+impl Browsers {
+    pub fn has(&mut self, pid: u32) -> bool {
+        let all = self.0.get_or_insert_with(browsers);
+        program(pid).is_some_and(|it| all.contains(&program_id(&it)))
+    }
+
+    /// From now on the program that runs in this process is the only browser.
+    #[cfg(test)]
+    pub fn only(pid: u32) -> Browsers {
+        Browsers(program(pid).map(|it| vec![program_id(&it)]))
+    }
+}
+
 /// The files of all programs that said to Windows that they open web pages.
-pub fn browsers() -> Vec<String> {
+fn browsers() -> Vec<String> {
     let mut found: Vec<String> = Vec::new();
     for hive in [HKEY_LOCAL_MACHINE, HKEY_CURRENT_USER] {
         for list in [

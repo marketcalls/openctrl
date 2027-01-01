@@ -14,8 +14,8 @@ use windows::Win32::Foundation::{HWND, LPARAM};
 use windows::Win32::Graphics::Dwm::DwmFlush;
 use windows::Win32::Graphics::Gdi::{
     BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleDC, CreateDIBSection,
-    DIB_RGB_COLORS, DeleteDC, DeleteObject, GdiFlush, GetDC, HBITMAP, HDC, ReleaseDC, SRCCOPY,
-    SelectObject,
+    DIB_RGB_COLORS, DeleteDC, DeleteObject, GdiFlush, GetDC, HBITMAP, HDC, ROP_CODE, ReleaseDC,
+    SRCCOPY, SelectObject,
 };
 use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
 use windows::Win32::System::Threading::GetCurrentProcessId;
@@ -136,12 +136,17 @@ pub fn whole_screen() -> Option<Vec<u8>> {
 
 /// The same for a part of the screen, as pixels. Only on a thread that counts in them.
 pub(super) fn of_screen(area: Area) -> Option<Pixels> {
-    let own = Hidden::new();
+    let _own = Hidden::new();
     // SAFETY: takes nothing. It returns once the screen was drawn again, now without the windows.
     unsafe {
         let _ = DwmFlush();
         let _ = DwmFlush();
     }
+    copy(area, SRCCOPY | CAPTUREBLT)
+}
+
+/// What the screen shows there at this moment, with whatever windows of openctrl can be in a picture.
+pub(crate) fn copy(area: Area, how: ROP_CODE) -> Option<Pixels> {
     let paper = Paper::new(area.width(), area.height())?;
     // SAFETY: the paper is as large as the part of the screen, and the screen is given back once.
     let drawn = unsafe {
@@ -155,12 +160,11 @@ pub(super) fn of_screen(area: Area) -> Option<Pixels> {
             Some(screen),
             area.left,
             area.top,
-            SRCCOPY | CAPTUREBLT,
+            how,
         );
         ReleaseDC(None, screen);
         drawn
     };
-    drop(own);
     drawn.ok()?;
     paper.pixels()
 }
@@ -218,7 +222,7 @@ pub(super) fn wants_no_picture(window: HWND) -> bool {
 }
 
 /// Lets the window draw itself, and cuts the invisible borders off. Works also where something else covers it.
-pub(super) fn print(window: HWND) -> Option<(Pixels, Area)> {
+pub(crate) fn print(window: HWND) -> Option<(Pixels, Area)> {
     if wants_no_picture(window) {
         return None;
     }
