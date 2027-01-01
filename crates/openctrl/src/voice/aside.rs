@@ -1,9 +1,11 @@
 //! What else the microphone hears, and the few words that still count then. In a film people say many things, so each word here
 //! does no harm if nobody meant it. A yes does, and so it needs a number that no loudspeaker knows.
 
+use super::filming::about_the_recording;
 use super::{Body, LOOK_AGAIN};
 use openctrl_core::action::Dial;
 use openctrl_core::answer::{ByVoice, Said, answer_about_going_on};
+use openctrl_core::film::During;
 use openctrl_core::indian;
 use openctrl_core::local::Local;
 use openctrl_core::short::Short;
@@ -36,7 +38,8 @@ impl Besides {
 
     /// What of it counts.
     pub fn counts(self, wish: &Wish) -> Option<Aside> {
-        read(wish).filter(|aside| self == Besides::Plays || *aside == Aside::Stop)
+        let stops = |aside: &Aside| matches!(aside, Aside::Stop | Aside::Recording(During::Stop));
+        read(wish).filter(|aside| self == Besides::Plays || stops(aside))
     }
 }
 
@@ -83,6 +86,9 @@ impl Around {
 
 /// Nothing if anything else was said, or anything more.
 fn read(wish: &Wish) -> Option<Aside> {
+    if let Some(what) = about_the_recording(wish.in_english()) {
+        return Some(Aside::Recording(what));
+    }
     let sound = sound(wish);
     match wish.short() {
         Some(Short::Stop) => Some(Aside::Stop),
@@ -206,6 +212,19 @@ mod tests {
                 assert!(said(words) == aside, "{words}");
             }
         }
+    }
+
+    /// A recording without the voice of the person most likely has the sound that plays in it, and has to end with a word as well.
+    #[test]
+    fn a_recording_hears_what_names_it() {
+        let stop = Some(Aside::Recording(During::Stop));
+        assert!(said("Stop recording.") == stop && said("end the recording") == stop);
+        assert!(said("pause the recording") == Some(Aside::Recording(During::Pause)));
+        assert!(said("delete the recording").is_none());
+        assert!(said("stop the video") == Some(Aside::Sound("play or pause the music")));
+        let in_a_call = |words| Besides::Call.counts(&Wish::spoken(words, None));
+        assert!(in_a_call("stop recording") == stop);
+        assert!(in_a_call("pause the recording").is_none());
     }
 
     /// The phone rings, and the person wants silence.

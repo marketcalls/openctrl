@@ -144,7 +144,7 @@ fn run(
         .with_pictures(&system::large_folder())
         .with_speech(models.clone())
         .with_screenshots();
-    let (pictures, films) = (tools.pictures(), tools.films());
+    let (pictures, films) = (tools.pictures(), tools.recorder());
     let engine = engine::LocalEngine::new(computer.clone(), tools);
     let updater = update::Releases::new(&folder, before);
     let last_agent = services::LastAgent::default();
@@ -202,7 +202,7 @@ fn home_and_ears(
     last_agent: services::LastAgent,
     computer: system::ThisComputer,
     models: models::Models,
-    films: std::sync::Arc<dyn openctrl_ui::Films>,
+    films: std::sync::Arc<films::Films>,
 ) -> (home::FileHome<system::ThisComputer>, ears::RealEars) {
     let (ears, orders) = ears::RealEars::start(
         folder.clone(),
@@ -210,6 +210,8 @@ fn home_and_ears(
         computer.spoken.clone(),
         films.clone(),
     );
+    let hears = orders.clone();
+    films.when_one_begins(move || hears.look());
     let speech = speech_page::SpeechPage::new(models, orders);
     let home = home::FileHome::new(folder, computer, last_agent, speech, films);
     (home, ears)

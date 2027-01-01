@@ -58,7 +58,7 @@ use openctrl_ui::{May, RunningFilm, SaveFilm, Saving, There, ToCut, Unfinished};
 use running::Film;
 use std::collections::HashSet;
 use std::path::Path;
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, PoisonError};
 use std::time::Duration;
 
 const NOT_YOU: &str = "Only you can begin a recording. Say “record the screen”.";
@@ -73,6 +73,7 @@ pub struct Films {
     now: Mutex<Now>,
     /// Whoever begins a recording holds this. That takes a moment, and everybody else can ask for the one that runs meanwhile.
     begins: Mutex<()>,
+    hears: OnceLock<Box<dyn Fn() + Send + Sync>>,
 }
 
 /// What all parts need.
@@ -126,7 +127,14 @@ impl Films {
             }),
             now: Mutex::default(),
             begins: Mutex::default(),
+            hears: OnceLock::new(),
         }
+    }
+
+    /// Without a key and with the bar closed nobody would listen for "stop". `hears` is called with each recording that has begun, and
+    /// must not wait for anything.
+    pub fn when_one_begins(&self, hears: impl Fn() + Send + Sync + 'static) {
+        let _ = self.hears.set(Box::new(hears)); // only once, at the start
     }
 }
 
@@ -154,6 +162,9 @@ impl openctrl_ui::Films for Films {
         if sign.unbounded_send(film.clone()).is_err() {
             film.stop(); // in its countdown, so nothing is left of it
             return Err(NO_SIGN.into());
+        }
+        if let Some(hears) = self.hears.get() {
+            hears();
         }
         Ok(film)
     }

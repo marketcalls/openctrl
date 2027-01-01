@@ -1,5 +1,6 @@
 //! Listens while the person holds a key, and brings the words where they belong.
 
+mod alone;
 mod aside;
 pub mod filming;
 mod hands_free;
@@ -42,6 +43,9 @@ pub trait Body {
     fn recording(&self) -> Option<Arc<dyn RunningFilm>>;
     /// The words come to `tell`, on another thread.
     fn recognize(&mut self, tell: Box<dyn FnMut(Heard) + Send>) -> Option<Box<dyn Recognizer>>;
+    /// The same, but never by a service. For what somebody says in a call.
+    fn recognize_here(&mut self, tell: Box<dyn FnMut(Heard) + Send>)
+    -> Option<Box<dyn Recognizer>>;
     /// By host, as the person has set them.
     fn usual_sites(&self) -> Vec<String>;
     /// Whether this computer plays sound right now. The microphone would take a video for the person.
@@ -94,13 +98,19 @@ pub fn listen<B: Body>(
     changes: &Receiver<Change>,
     show: &mut dyn FnMut(Moment),
 ) {
-    let began = Instant::now();
-    let moment = attend(body, aim, changes, show).unwrap_or_else(|problem| problem);
-    // Whoever holds the key for the bar means openctrl. What goes into a field is what they show in their video.
+    let (began, mut is_up) = (Instant::now(), None);
+    let moment = attend(body, aim, changes, &mut |moment| {
+        if matches!(moment, Moment::Finishing { .. }) {
+            is_up = Some(Instant::now());
+        }
+        show(moment);
+    });
+    // Whoever holds the key for the bar means openctrl. What goes into a field is what they show in their video. Recognizing the words
+    // takes a moment, and meanwhile they speak on for the video.
     if let Some(film) = body.recording().filter(|_| aim == Aim::Bar) {
-        film.own_command(began, Instant::now());
+        film.own_command(began, is_up.unwrap_or_else(Instant::now));
     }
-    show(moment);
+    show(moment.unwrap_or_else(|problem| problem));
 }
 
 /// Hands on what openctrl is told: without its own name before it, and with the sites that the person says often as they are
@@ -224,7 +234,7 @@ fn attend<B: Body>(
             Err(_) => {}
         }
         match microphone.next(STEP) {
-            Some(Event::Sound { samples, level }) => {
+            Some(Event::Sound { samples, level, .. }) => {
                 recognizer.hear(&samples);
                 since_look += samples.len();
                 heard_so_far += samples.len();
@@ -253,12 +263,12 @@ fn attend<B: Body>(
             shown = Some(now.clone());
         }
     };
-    let rest = microphone.finish();
-    recognizer.hear(&rest);
-    recognizer.finish();
     show(Moment::Finishing {
         words: now.words.clone(),
     });
+    let rest = microphone.finish();
+    recognizer.hear(&rest);
+    recognizer.finish();
     // The recognizer has its own limits, so an answer always comes.
     let (mut english, mut translated_from) = (None, None);
     let words = loop {
@@ -456,6 +466,8 @@ pub mod tests {
         pub sites: Vec<String>,
         /// How many samples come at once.
         pub piece: usize,
+        /// When the microphone goes on. In the time of a test, each piece of sound takes as long as it would in a real one.
+        pub goes_on: Instant,
     }
 
     impl World {
@@ -486,12 +498,17 @@ pub mod tests {
                 translated_from: None,
                 sites: Vec::new(),
                 piece: 160,
+                goes_on: Instant::now(),
             }
         }
 
         /// Before something other than [`World::run`] listens.
         pub fn has_keys(&mut self) {
             self.keys = Some(channel().0);
+        }
+
+        pub fn does(&self, what: &str) {
+            self.did.borrow_mut().push(what.into());
         }
 
         pub fn did(&self) -> Vec<String> {
@@ -543,6 +560,18 @@ pub mod tests {
         loses: Rc<RefCell<Option<Lost>>>,
         piece: usize,
         heard: bool,
+        until: Instant,
+    }
+
+    impl Sound {
+        fn piece(&mut self, value: f32) -> Option<Event> {
+            self.until += Duration::from_secs(1) * self.piece as u32 / SAMPLES_A_SECOND as u32;
+            Some(Event::Sound {
+                samples: vec![value; self.piece],
+                level: value,
+                until: self.until,
+            })
+        }
     }
 
     /// Lets the display go dark again when nobody holds it any more.
@@ -610,6 +639,7 @@ pub mod tests {
                 loses: self.loses.clone(),
                 piece: self.piece,
                 heard: false,
+                until: self.goes_on,
                 begins_with_name: self.begins_with_name,
             }))
         }
@@ -640,6 +670,14 @@ pub mod tests {
                 english: self.final_english,
                 translated_from: self.translated_from,
             }))
+        }
+
+        fn recognize_here(
+            &mut self,
+            tell: Box<dyn FnMut(Heard) + Send>,
+        ) -> Option<Box<dyn Recognizer>> {
+            self.did.borrow_mut().push("only here".into());
+            self.recognize(tell)
         }
 
         fn usual_sites(&self) -> Vec<String> {
@@ -677,24 +715,13 @@ pub mod tests {
             match next.expect("it listens for ever") {
                 Next::Sound => {
                     self.heard = true;
-                    return Some(Event::Sound {
-                        samples: vec![0.5; self.piece],
-                        level: 0.5,
-                    });
+                    return self.piece(0.5);
                 }
                 Next::Room => {
                     self.heard = true;
-                    return Some(Event::Sound {
-                        samples: vec![0.0; self.piece],
-                        level: 0.0,
-                    });
+                    return self.piece(0.0);
                 }
-                Next::Nothing => {
-                    return Some(Event::Sound {
-                        samples: vec![0.0; self.piece],
-                        level: 0.0,
-                    });
-                }
+                Next::Nothing => return self.piece(0.0),
                 Next::Silence => return Some(Event::OnlySilence),
                 Next::Unplugged => return Some(Event::Ended(Trouble::Gone)),
                 Next::Key(change) => self.keys.send(change).unwrap(),

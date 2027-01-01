@@ -148,10 +148,12 @@ impl Studio {
 
     /// Whether it was one of the few words for the recording that runs.
     pub(super) fn filming_hears(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
+        is_for_recording(wish).is_some_and(|what| self.recording_hears(what, cx))
+    }
+
+    /// Whether one runs.
+    pub fn recording_hears(&mut self, what: During, cx: &mut Context<Self>) -> bool {
         let Some(film) = &self.filming.film else {
-            return false;
-        };
-        let Some(what) = is_for_recording(wish) else {
             return false;
         };
         match what {

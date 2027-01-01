@@ -6,7 +6,7 @@ use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
 use cpal::{Data, ErrorKind, FromSample, SampleFormat, SizedSample};
 use std::fmt;
 use std::sync::mpsc::Sender;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// All microphones that are connected. Opens none of them. It asks the system about each one, so not on the UI thread.
 pub fn list() -> Result<Vec<Microphone>, Trouble> {
@@ -80,8 +80,10 @@ impl Device for Real {
 
     fn open(&self, tell: Sender<Heard>) -> Result<(cpal::Stream, u32), Trouble> {
         let tell_trouble = tell.clone();
-        let sound = move |samples, _| {
-            let _ = tell.send(Heard::Sound(samples));
+        let sound = move |samples, _, ago| {
+            let now = Instant::now();
+            let since = now.checked_sub(ago).unwrap_or(now);
+            let _ = tell.send(Heard::Sound(samples, since));
         };
         let interrupted = move |heard| {
             let _ = tell_trouble.send(heard);
@@ -92,10 +94,10 @@ impl Device for Real {
 
 /// Opens this microphone, and also says how many samples a second it delivers. A thread of the system calls both, so they must not
 /// wait for anything. `sound` gets one channel, and when its first sample was heard, by the clock with which the system writes times:
-/// that of `CMClock` on a Mac, and of `QueryPerformanceCounter` on Windows.
+/// that of `CMClock` on a Mac, and of `QueryPerformanceCounter` on Windows. The last one is how long ago that was.
 pub(crate) fn listen(
     id: &str,
-    sound: impl Fn(Vec<f32>, Duration) + Send + 'static,
+    sound: impl Fn(Vec<f32>, Duration, Duration) + Send + 'static,
     interrupted: impl Fn(Heard) + Send + 'static,
 ) -> Result<(cpal::Stream, u32), Trouble> {
     let host = cpal::default_host();
@@ -115,9 +117,13 @@ pub(crate) fn listen(
         config.config(),
         format,
         move |data, info| {
-            let heard = info.timestamp().capture;
-            let heard = heard.checked_duration_since(cpal::StreamInstant::ZERO);
-            sound(read(data, channels), heard.unwrap_or_default());
+            let time = info.timestamp();
+            let heard = time
+                .capture
+                .checked_duration_since(cpal::StreamInstant::ZERO);
+            let ago = time.callback.checked_duration_since(time.capture);
+            let samples = read(data, channels);
+            sound(samples, heard.unwrap_or_default(), ago.unwrap_or_default());
         },
         move |error| {
             if let Some(heard) = interruption(&error) {
@@ -181,7 +187,6 @@ mod tests {
     use super::*;
     use crate::microphone::{Why, ask, choose};
     use std::sync::mpsc::channel;
-    use std::time::Instant;
 
     #[test]
     fn a_refusal_by_the_system_leads_to_the_settings_and_not_to_an_error() {
@@ -267,6 +272,7 @@ mod tests {
                 Some(Event::Sound {
                     samples: some,
                     level,
+                    ..
                 }) => {
                     if recording.hears() && first.is_none() {
                         first = Some(start.elapsed());

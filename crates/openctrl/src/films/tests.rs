@@ -16,6 +16,8 @@ pub struct Running {
     record: Record,
     /// Such as "stop" and "openctrl was meant".
     pub told: Mutex<Vec<String>>,
+    /// From when to when they said each sentence that was told.
+    pub times: Mutex<Vec<(Instant, Instant)>>,
     /// What the recorder says to the next word, see [`RunningFilm::said`].
     pub changes_something: bool,
     pub became: Mutex<Option<Became>>,
@@ -26,6 +28,7 @@ impl Running {
         Running {
             record,
             told: Mutex::default(),
+            times: Mutex::default(),
             changes_something: true,
             became: Mutex::default(),
         }
@@ -33,6 +36,11 @@ impl Running {
 
     fn tell(&self, what: impl Into<String>) {
         self.told.lock().unwrap().push(what.into());
+    }
+
+    fn was_said(&self, from: Instant, to: Instant) {
+        assert!(from <= to);
+        self.times.lock().unwrap().push((from, to));
     }
 
     /// All since the last time.
@@ -54,13 +62,13 @@ impl RunningFilm for Running {
     }
 
     fn said(&self, what: During, from: Instant, to: Instant) -> bool {
-        assert!(from <= to);
+        self.was_said(from, to);
         self.tell(format!("{what:?}"));
         self.changes_something
     }
 
     fn own_command(&self, from: Instant, to: Instant) {
-        assert!(from <= to);
+        self.was_said(from, to);
         self.tell("openctrl was meant");
     }
 
@@ -213,6 +221,21 @@ fn only_one_records_at_a_time() {
     film.stop();
     ended(&*film);
     studio.begin(&notes()).stop();
+}
+
+/// Otherwise nobody would listen for "stop" while the bar is closed.
+#[test]
+fn the_ears_learn_that_one_has_begun() {
+    let studio = Studio::new("ears");
+    let (tell, heard) = std::sync::mpsc::channel();
+    let hears = move || tell.send(()).unwrap();
+    studio.films.when_one_begins(hears);
+    refuses(&studio.films, Asker::Ai, &Rules::default());
+    assert!(heard.try_recv().is_err());
+    let film = studio.begin(&notes());
+    assert!(heard.try_recv().is_ok());
+    assert!(studio.films.running().is_some(), "they ask for it at once");
+    film.stop();
 }
 
 /// The window for cutting gets them from a thread in the background.

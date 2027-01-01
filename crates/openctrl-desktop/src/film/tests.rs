@@ -41,19 +41,10 @@ fn wanted(what: What, with: With) -> Record {
 }
 
 fn start_with(record: &Record, sources: &MadeUp, folder: &Folder, signal: &Signal) -> Recorder {
-    let sources = Arc::new(sources.clone());
     let (devices, rules) = (Devices::default(), Rules::default());
     let among = folder.file("recordings");
-    Recorder::with(
-        sources,
-        Asker::Person,
-        record,
-        &devices,
-        &rules,
-        &among,
-        signal,
-    )
-    .unwrap()
+    let recorder = sources.record(Asker::Person, record, &devices, &rules, &among, signal);
+    recorder.unwrap()
 }
 
 fn start(record: &Record, sources: &MadeUp, folder: &Folder) -> Recorder {

@@ -24,13 +24,20 @@ const TO_GO_ON: usize = 3;
 /// The model gets this much from before the voice, because the first letters are quiet.
 const BEFORE: usize = SAMPLES_A_SECOND * 4 / 10;
 
+/// `ago` counts the samples back from the last one that [`Sentences::hear`] has got, so whoever knows when that one was heard knows
+/// exactly when somebody spoke.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Part {
-    /// With the sound from just before.
-    Begins(Vec<f32>),
+    /// With the sound from just before. The voice began so long ago.
+    Begins {
+        sound: Vec<f32>,
+        ago: usize,
+    },
     GoesOn(Vec<f32>),
-    /// Nothing was said for the pause.
-    Ends,
+    /// Nothing was said for the pause. The voice was heard last so long ago.
+    Ends {
+        ago: usize,
+    },
 }
 
 /// Cuts the sound of a microphone into sentences.
@@ -46,6 +53,8 @@ pub struct Sentences {
     speaks: bool,
     /// Frames since the voice was heard last.
     quiet: usize,
+    /// Frames since the last one that was loud, without any patience for gaps.
+    since_loud: usize,
 }
 
 impl Sentences {
@@ -57,15 +66,21 @@ impl Sentences {
         self.rest = frames.split_off(frames.len() / FRAME * FRAME);
         let pause = (pause.as_secs_f32() * FRAMES_A_SECOND as f32) as usize;
         let (mut parts, mut goes_on) = (Vec::new(), Vec::new());
-        for frame in frames.as_chunks::<FRAME>().0 {
+        let all = frames.as_chunks::<FRAME>().0;
+        for (number, frame) in all.iter().enumerate() {
             let loud = self.loud_ones(frame);
+            // From the end of this frame to the last sample.
+            let later = (all.len() - 1 - number) * FRAME + self.rest.len();
             if !self.speaks {
                 self.before.extend(frame);
                 let too_many = self.before.len().saturating_sub(BEFORE + TO_BEGIN * FRAME);
                 self.before.drain(..too_many);
                 if loud >= TO_BEGIN {
                     (self.speaks, self.quiet) = (true, 0);
-                    parts.push(Part::Begins(self.before.drain(..).collect()));
+                    parts.push(Part::Begins {
+                        sound: self.before.drain(..).collect(),
+                        ago: later + (self.latest.ilog2() as usize + 1) * FRAME,
+                    });
                 }
                 continue;
             }
@@ -73,7 +88,9 @@ impl Sentences {
             self.quiet = if loud >= TO_GO_ON { 0 } else { self.quiet + 1 };
             if self.quiet >= pause {
                 parts.push(Part::GoesOn(std::mem::take(&mut goes_on)));
-                parts.push(Part::Ends);
+                parts.push(Part::Ends {
+                    ago: later + self.since_loud * FRAME,
+                });
                 self.speaks = false;
             }
         }
@@ -93,6 +110,7 @@ impl Sentences {
         self.room.push_back(loud);
         let room = self.room.iter().copied().fold(f32::INFINITY, f32::min);
         let is_loud = loud > (room + ABOVE_THE_ROOM).clamp(LOWEST, HIGHEST);
+        self.since_loud = if is_loud { 0 } else { self.since_loud + 1 };
         self.latest = (self.latest << 1 | u8::from(is_loud)) & ((1 << LATEST) - 1);
         self.latest.count_ones() as usize
     }
@@ -118,6 +136,7 @@ impl Sentences {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use std::cell::RefCell;
 
     const PAUSE: Duration = Duration::from_millis(800);
 
@@ -125,6 +144,8 @@ mod tests {
     struct Sound {
         samples: Vec<f32>,
         dice: u32,
+        /// From when to when somebody spoke, as the parts say it, in seconds.
+        exact: RefCell<Vec<(f32, f32)>>,
     }
 
     impl Sound {
@@ -132,6 +153,7 @@ mod tests {
             Sound {
                 samples: Vec::new(),
                 dice: 7,
+                exact: RefCell::default(),
             }
         }
 
@@ -163,14 +185,21 @@ mod tests {
             let (mut found, mut begin) = (Vec::new(), None);
             for (number, samples) in self.samples.chunks(441).enumerate() {
                 let now = ((number + 1) * 441) as f32 / SAMPLES_A_SECOND as f32;
+                let moment = |ago| now - ago as f32 / SAMPLES_A_SECOND as f32;
                 for part in sentences.hear(samples, pause) {
                     match part {
-                        Part::Begins(sound) => {
+                        Part::Begins { sound, ago } => {
                             assert!(sound.len() <= BEFORE + FRAME * LATEST);
                             begin = Some(now);
+                            self.exact.borrow_mut().push((moment(ago), 0.0));
                         }
                         Part::GoesOn(sound) => assert!(begin.is_some() && !sound.is_empty()),
-                        Part::Ends => found.push((begin.take().expect("a beginning"), now)),
+                        Part::Ends { ago } => {
+                            found.push((begin.take().expect("a beginning"), now));
+                            if let Some(last) = self.exact.borrow_mut().last_mut() {
+                                last.1 = moment(ago);
+                            }
+                        }
                     }
                 }
                 assert_eq!(sentences.speaks(), begin.is_some());
@@ -204,6 +233,41 @@ mod tests {
         assert!(
             about(second.0, 4.6) && about(second.1, 5.65 + 0.7),
             "{second:?}"
+        );
+    }
+
+    /// Whatever was said to openctrl is cut out of a recording by these times, so the words before and after it have to stay.
+    #[test]
+    fn it_says_exactly_from_when_to_when_somebody_spoke() {
+        let sound = Sound::new().noise(1.0, -60.0).words(6, -30.0, -60.0); // the last word ends at 3.0
+        let sound = sound
+            .noise(1.4, -60.0)
+            .words(3, -25.0, -60.0)
+            .noise(2.0, -60.0);
+        sound.cut(PAUSE);
+        let exact = sound.exact.take();
+        let close = |found: f32, expected: f32| (found - expected).abs() < 0.03;
+        let [first, second] = exact[..] else {
+            panic!("{exact:?}");
+        };
+        assert!(close(first.0, 1.0) && close(first.1, 3.0), "{first:?}");
+        assert!(close(second.0, 4.5) && close(second.1, 5.45), "{second:?}");
+        // The same if all of it comes at once, after somebody has waited for an answer.
+        let parts = Sentences::default().hear(&sound.samples, PAUSE);
+        let length = sound.samples.len();
+        let at = |ago: usize| (length - ago) as f32 / SAMPLES_A_SECOND as f32;
+        let times: Vec<_> = parts
+            .iter()
+            .filter_map(|part| match part {
+                Part::Begins { ago, .. } | Part::Ends { ago } => Some(at(*ago)),
+                Part::GoesOn(_) => None,
+            })
+            .collect();
+        let expected = [1.0, 3.0, 4.5, 5.45];
+        let fits = |(found, expected): (&f32, f32)| close(*found, expected);
+        assert!(
+            times.len() == 4 && times.iter().zip(expected).all(fits),
+            "{times:?}"
         );
     }
 
@@ -262,7 +326,7 @@ mod tests {
         let mut given = Vec::new();
         for samples in sound.samples.chunks(700) {
             for part in sentences.hear(samples, PAUSE) {
-                if let Part::Begins(sound) | Part::GoesOn(sound) = part {
+                if let Part::Begins { sound, .. } | Part::GoesOn(sound) = part {
                     given.extend(sound);
                 }
             }
@@ -277,7 +341,8 @@ mod tests {
     fn after_the_key_goes_up_the_next_words_are_a_new_sentence() {
         let sound = Sound::new().words(2, -25.0, -60.0);
         let mut sentences = Sentences::default();
-        let begins = |parts: Vec<Part>| parts.iter().any(|part| matches!(part, Part::Begins(_)));
+        let begins =
+            |parts: Vec<Part>| parts.iter().any(|part| matches!(part, Part::Begins { .. }));
         assert!(begins(sentences.hear(&sound.samples, PAUSE)));
         sentences.end();
         assert!(!sentences.speaks());

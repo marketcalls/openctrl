@@ -51,6 +51,11 @@ fn kept_in(folder: &Path, settings: &Path) -> (Arc<Store>, Arc<Films>) {
 }
 
 impl RealTools {
+    /// For the ears, which have to know when a recording begins.
+    pub fn recorder(&self) -> Arc<Films> {
+        self.films.clone()
+    }
+
     pub fn new(folder: PathBuf) -> RealTools {
         let (pictures, films) = kept_in(&folder, &folder);
         RealTools {
