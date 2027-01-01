@@ -267,9 +267,10 @@ Otherwise everything is as if nobody was there: the AI hears that something came
 window, for the first look of a task, after words of the person, for `wait_for`, and after a long wait. After three times within one
 step, the AI is told and decides.
 
-**If the person presses something in the window that openctrl works in,** `task/beside.rs` asks before every step that writes a text
-or would need a yes. If they clicked or typed there since the AI last saw it, nothing is done, and the AI has to look first. They may
-have pressed the same button themselves, or have opened another chat.
+**If the person presses something in the window that openctrl works in,** `task/beside.rs` asks before every step that writes or
+pastes something or would need a yes. If they clicked or typed there since the AI last saw it, nothing is done, and the AI has to
+look first. They may have pressed the same button themselves, or have opened another chat. Before a text, the AI also hears that the
+caret may stand somewhere else, because a text goes to the caret if its field has the keyboard already.
 
 If a step fails, the reply ends there, and the AI hears `Nothing after that step was carried out.` The steps after it were planned
 for a world in which it worked. If the very same step fails twice, the task ends as `Stuck`.

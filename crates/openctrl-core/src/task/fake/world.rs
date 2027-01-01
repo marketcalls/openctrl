@@ -7,7 +7,7 @@ use crate::drawing::Spot;
 use crate::hands::PersonDid;
 use crate::passage::replaced;
 use crate::safety::{
-    Approved, Canvas, Rules, Told, Unasked, Verdict, Written, fake, is_painted, place_of,
+    Approved, Canvas, Rules, Told, Unasked, Verdict, Written, fake, is_painted, pastes, place_of,
 };
 use crate::screen::*;
 use std::cell::RefCell;
@@ -661,7 +661,8 @@ impl World {
         let yes = self.allowed.clone();
         self.needs_a_yes(approved);
         let action = approved.action();
-        if action.typed().is_some() || matches!(action, Action::SetValue(..)) {
+        let writes = action.typed().is_some() || matches!(action, Action::SetValue(..));
+        if writes || pastes(action, approved.target()) {
             self.not_beside_the_person("A text");
         }
         self.now(Moment::Act);

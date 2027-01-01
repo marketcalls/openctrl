@@ -178,7 +178,7 @@ They stand in quotes behind `not done.`
 | `“X” lies on it, and a click would press that. Choose something else in it.` | Name the smaller control inside |
 | `The control does not offer this.` | Choose another step or another control |
 | `Something else came to the front.` | Look, then go back with `focus_window` or `open_app`. If the person went there by a click or a key, openctrl does that itself, up to 3 times within one step |
-| `The person clicked or typed in this window themselves since you last saw it. What you want to do may be done already, or something else may be open now. Look at what is there, and do only what is left.` | Look, and do only what is still missing |
+| `The person clicked or typed in this window themselves since you last saw it. What you want to do may be done already, or something else may be open now. Look at what is there, and do only what is left.` | Look, and do only what is still missing. Before a text that is typed, also: `The caret may stand somewhere else now. If you write on behind a text, put the caret at its end first.` |
 | `The person holds down a key or a button of the mouse, and an input would get mixed up with that. Nothing was done. Try it again, or end and tell them what is left.` | Send the step again |
 | `The app did not answer in time.` | Wait, then look |
 | `The app answers so slowly that openctrl cannot tell whether the control is still the same. Nothing was done. It may work in a moment.` | Wait a little, then send the step again |

@@ -354,7 +354,7 @@ impl Run<'_, '_> {
             let partner = &self.memory.partner;
             told.conversation.is_elsewhere = partner.is_elsewhere(&target, &words.join(" "));
             let (verdict, risky) = self.verdict(action, &target);
-            if let Some(why) = self.was_changed_by_them(action, risky.is_some()) {
+            if let Some(why) = self.was_changed_by_them(action, &target, risky.is_some()) {
                 return Ok(Fate::Look(why));
             }
             // The last moment to notice it before a question or an input.
@@ -418,7 +418,9 @@ impl Run<'_, '_> {
                 }
             };
             let is_message = risky.is_some_and(|it| it.is_message);
-            let before = (self.memory.risky.len(), self.memory.record.clone());
+            let memory = &self.memory;
+            let deletes = memory.told.agreed_to_delete.clone();
+            let before = (memory.risky.len(), memory.record.clone(), deletes);
             if is_message
                 && was_a_question
                 && let Some(why) = self.goes_to_somebody_unseen(&target)
@@ -514,6 +516,7 @@ impl Run<'_, '_> {
                             // Nothing was done, so nothing is remembered of it.
                             self.memory.risky.truncate(before.0);
                             self.memory.record = before.1;
+                            self.memory.told.agreed_to_delete = before.2;
                             continue;
                         }
                     }

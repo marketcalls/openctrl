@@ -1,39 +1,54 @@
 //! The person works in the same window as openctrl.
 //!
 //! What the AI planned, it planned for the window that it saw. If the person has clicked or typed there since, they may have pressed
-//! the same button themselves, or have opened another chat. So nothing is sent and no text is written before the AI has looked
+//! the same button themselves, or have opened another chat. So nothing is sent, written or pasted before the AI has looked
 //! again. Everything else goes on.
 
 use super::run::Run;
 use crate::action::Action;
+use crate::safety::pastes;
+use crate::screen::Target;
 
 impl Run<'_, '_> {
     /// What the AI hears instead, if it has to look first. `counts` is whether this step would need a yes, or the words of the
     /// person were that yes.
-    pub(super) fn was_changed_by_them(&mut self, action: &Action, counts: bool) -> Option<String> {
-        let writes = matches!(
+    pub(super) fn was_changed_by_them(
+        &mut self,
+        action: &Action,
+        target: &Target,
+        counts: bool,
+    ) -> Option<String> {
+        let types = matches!(
             action,
             Action::Type(..) | Action::SetValue(..) | Action::Replace { .. }
         );
+        let writes = types || pastes(action, target);
         let since = self.shown.began.filter(|_| counts || writes)?;
         let clicked = self.worker.desktop.person_clicked_here();
         let typed = self.worker.desktop.person_did().typed;
         let elsewhere = self.away.until;
         let typed = typed.filter(|at| elsewhere.is_none_or(|until| *at > until));
         let was_here = clicked.max(typed).is_some_and(|at| at >= since);
-        was_here.then(|| WAS_HERE.into())
+        let hint = match action {
+            Action::Type(..) => CARET,
+            _ => "",
+        };
+        was_here.then(|| format!("{WAS_HERE}{hint}"))
     }
 }
 
 /// For the AI.
 const WAS_HERE: &str = "not done. The person clicked or typed in this window themselves since you last saw it. What you want to do \
     may be done already, or something else may be open now. Look at what is there, and do only what is left.";
+/// A text goes to where the caret is if its field has the keyboard already.
+const CARET: &str = " The caret may stand somewhere else now. If you write on behind a text, put the caret at its end first.";
 
 #[cfg(test)]
 mod tests {
     use super::super::fake::*;
     use super::super::stage::{Stage, stage};
     use super::*;
+    use crate::action::Keys;
     use crate::ai::Step;
     use crate::screen::WindowId;
     use std::time::Instant;
@@ -98,6 +113,32 @@ mod tests {
             // At the moment of the input itself nobody can look any more.
             let filled = stage.inputs().iter().any(|it| it.ends_with("in Kim"));
             assert!(!filled || moment == Moment::Act, "{what}");
+            heard_of_it(&stage, &what);
+        }
+    }
+
+    /// A picture on the clipboard is as good as a text. Nobody can take it back from a chat that sends it at once.
+    #[test]
+    fn nothing_is_pasted_for_somebody_else_after_they_opened_another_chat() {
+        for (moment, before) in BEFORE {
+            let pastes = on("Message", |id| {
+                let keys = Keys {
+                    key: "v".into(),
+                    main: true,
+                    ..Keys::default()
+                };
+                Action::Key(id, keys)
+            });
+            let puts = says([press("Emoji"), pastes, done("It is there.")]);
+            let mut stage = stage(vec![chat()], [puts, looks()]);
+            stage.after(before, moment, |w| {
+                w.person_clicks(WindowId(1));
+                w.front_mut().window.title = "Kim".into();
+            });
+            stage.play("put the picture into the chat with Sam");
+            let what = format!("{moment:?} {before}");
+            let pasted = stage.inputs().iter().any(|it| it.starts_with("v "));
+            assert!(!pasted, "{what}");
             heard_of_it(&stage, &what);
         }
     }

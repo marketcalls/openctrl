@@ -198,7 +198,7 @@ mod tests {
     use crate::action::{Action, Keys};
     use crate::ai::Step;
     use crate::safety::{Rules, Told};
-    use crate::screen::{Role, Trouble};
+    use crate::screen::{Role, Trouble, WindowId};
     use std::cell::Cell;
     use std::sync::LazyLock;
     use std::time::Duration;
@@ -429,6 +429,84 @@ mod tests {
             }
             assert_eq!(stage.requests(), PARTS.len() / in_one + 1);
         }
+    }
+
+    /// What the person works in meanwhile, behind the document.
+    fn beside_a_letter() -> Stage {
+        let things = vec![field("Message", "Dear Kim")];
+        let stage = writes_for_them([]);
+        let letter = pane(3, "Letters", "To Kim", things);
+        stage.world.borrow_mut().panes.insert(0, letter);
+        stage
+    }
+
+    /// Types what is missing behind what is there, up to the end of a part, as an AI does that read the end first.
+    fn writes_on(stage: &mut Stage, in_one: usize) {
+        static WHOLE: LazyLock<String> = LazyLock::new(|| PARTS.concat());
+        let world = stage.world.clone();
+        stage.ai.otherwise = Some(Box::new(move |_| {
+            let there = {
+                let world = world.borrow();
+                let things = world.panes.iter().flat_map(|it| &it.things);
+                let mut pages = things.filter(|it| it.control.name == "Page");
+                pages.next().unwrap().control.value.clone().unwrap()
+            };
+            assert!(WHOLE.starts_with(&there), "twice, or not in order");
+            let (mut steps, mut at, mut end) = (Vec::new(), there.len(), 0);
+            for part in PARTS.iter() {
+                end += part.len();
+                if at < end && steps.len() < in_one {
+                    steps.push(types("Page", &WHOLE[at..end]));
+                    at = end;
+                }
+            }
+            match steps.is_empty() {
+                true => says([done("The story is in the document.")]),
+                false => Says { steps, ..says([]) },
+            }
+        }));
+    }
+
+    /// Wherever they click just then: no part lands in their window, and none stands in the document twice.
+    #[test]
+    fn a_click_elsewhere_between_two_parts_spoils_no_long_story() {
+        for moment in [
+            Moment::Think,
+            Moment::Find,
+            Moment::Judge,
+            Moment::Act,
+            Moment::Typing,
+            Moment::Settle,
+            Moment::Look,
+        ] {
+            for (in_one, before) in [(1, 1), (1, 4), (3, 0), (3, 1), (3, 2)] {
+                // What is in front at the first look is where the task begins.
+                let before = before + u32::from(moment == Moment::Look);
+                let what = format!("{moment:?} {in_one} {before}");
+                let mut stage = beside_a_letter();
+                writes_on(&mut stage, in_one);
+                let letter = stage.world.borrow().panes[0].clone();
+                stage.after(before, moment, |w| w.person_goes_to(letter));
+                let report = stage.play(ORDERED);
+                let ended = Outcome::Done("The story is in the document.".into());
+                assert_eq!(report.outcome, ended, "{what}");
+                assert!(stage.value("Page") == PARTS.concat(), "{what}");
+                assert_eq!(stage.value("Message"), "Dear Kim", "{what}");
+            }
+        }
+    }
+
+    /// The caret may stand in the middle of the story then, and the next part would go there.
+    #[test]
+    fn a_click_into_the_document_lets_the_ai_look_before_the_next_part() {
+        let parts = says([types("Page", &PARTS[0]), types("Page", &PARTS[1])]);
+        let mut stage = writes_for_them([parts, says([say("You are in it.")])]);
+        stage.after(1, Moment::Find, |w| w.person_clicks(WindowId(2)));
+        stage.play(ORDERED);
+        assert!(stage.value("Page") == PARTS[0]);
+        let told = stage.told_ai(1);
+        assert!(told.contains("clicked or typed in this window"), "{told}");
+        assert!(told.contains("put the caret at its end first"), "{told}");
     }
 
     /// Nothing was typed, so none of these is the end, in whatever words an AI says it. The person sees none of them.
