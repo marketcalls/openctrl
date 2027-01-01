@@ -27,6 +27,8 @@ mod finished;
 mod mac;
 #[cfg(test)]
 mod made_up;
+#[cfg(test)]
+mod many_cuts;
 mod open;
 #[cfg(test)]
 mod page;
