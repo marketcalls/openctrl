@@ -200,29 +200,49 @@ fn every_setting_comes_back_to_the_last_bit() {
     }
 }
 
-/// So an old file can always be read. If this test fails, see the top of `text.rs`.
+/// So an old file can always be read. If this test fails, see the top of `text.rs`. It uses nothing that the design can change, such as
+/// the usual style of a tool.
 #[test]
 fn a_text_of_this_version_stays_as_it_is() {
-    let kind = Kind::Arrow {
+    let arrow = Kind::Arrow {
         from: at(1.5, 2.0),
         to: at(30.0, 40.0),
         bend: None,
     };
-    let mut piece = styled(7, every_kind(100.0, 100.0)[12].kind.clone(), |_| {});
-    piece.group = Some(1);
+    let piece = Kind::Piece {
+        pixels: Arc::new(paper(4, 3, Color::BLUE)),
+        area: area(5.0, 6.0, 4.0, 3.0),
+    };
+    let mark = |id, kind, group| {
+        Arc::new(Mark {
+            id: MarkId(id),
+            kind,
+            style: odd_style(),
+            turned: 0.0,
+            group,
+            fixed: false,
+        })
+    };
     let sheet = Sheet {
-        marks: vec![Arc::new(styled(3, kind, |_| {})), Arc::new(piece)],
+        marks: vec![mark(3, arrow, None), mark(7, piece, Some(1))],
         whole: Whole {
-            watermark: whole().watermark,
+            watermark: Some(Watermark {
+                words: "Draft".into(),
+                picture: whole().watermark.and_then(|it| it.picture),
+                corner: Corner::BottomRight,
+                see_through: 0.25,
+                size: 18.0,
+            }),
             light: whole().light,
             ..Whole::default()
         },
         things: full().things[3..].into(),
         ..full()
     };
-    let text = comes_back(&sheet);
-    let of_version_one = include_str!("tests/one.json").trim_end();
-    assert_eq!(text, of_version_one);
+    assert_eq!(
+        comes_back(&sheet),
+        include_str!("tests/one.json").trim_end()
+    );
 }
 
 #[test]
