@@ -156,7 +156,7 @@ fn preset_or_picture(wish: &Wish, meaning: &Meaning, worker: &Worker) -> Option<
 impl Worker {
     pub(super) fn about_pictures(&self, wish: Wish, wanted: Wanted) -> Job {
         let last = self.last.clone();
-        Job::picture(wish, Command { wanted, last })
+        Job::picture(wish, Command::new(wanted, last))
     }
 
     pub(super) fn takes(&self, wish: Wish, take: Take) -> Job {
@@ -203,6 +203,15 @@ fn is_for_the_editor(take: &Take, more: &str) -> bool {
 }
 
 impl Command {
+    pub(super) fn new(wanted: Wanted, last: Last) -> Command {
+        Command { wanted, last }
+    }
+
+    /// Only the person begins a recording, by words that say so.
+    pub fn is_recording(&self) -> bool {
+        matches!(self.wanted, Wanted::Film(AboutVideo::Record(_)))
+    }
+
     /// Blocks until it is done. `begins` gives the keyboard back to the app in front.
     pub fn run(
         &self,
@@ -246,7 +255,7 @@ impl Command {
                 self.last.may_be_inserted_again(may);
                 ended
             }
-            Wanted::Film(about) => filming::carry_out(about, tools),
+            Wanted::Film(about) => filming::carry_out(about, tools, &self.last),
             Wanted::InsertAgain => Ok(goes_on(ForStudio::InsertAgain)),
             Wanted::Orders(asked, more) => {
                 let last = &self.last;
@@ -428,7 +437,7 @@ fn ends(outcome: Outcome) -> Ended {
     }
 }
 
-fn ended(scene: Scene) -> Ended {
+pub(super) fn ended(scene: Scene) -> Ended {
     Ended {
         scene,
         job: None,

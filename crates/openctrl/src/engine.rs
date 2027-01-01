@@ -176,6 +176,18 @@ enum Worked {
     No,
     /// Some of it was done, or all of it.
     Perhaps,
+    /// It was a recording, or would have been one. Only words that say so begin one.
+    Recording,
+}
+
+impl Worked {
+    fn of(ended: &Ended, needed_no_ai: bool) -> Worked {
+        match needed_no_ai && !taking::has_worked(ended) {
+            true if ended.in_part => Worked::Perhaps,
+            true => Worked::No,
+            false => Worked::Yes,
+        }
+    }
 }
 
 const PERHAPS_DONE: &str =
@@ -869,6 +881,7 @@ impl Worker {
             };
             let job = job.after(before);
             let end = job.end().clone();
+            let is_recording = job.is_recording();
             let run = || job.run(&*worker.tools, &mut face, &signal, &begins, &mut typed);
             let ended = catch_unwind(AssertUnwindSafe(run)).unwrap_or_else(|_| {
                 let text = "This is a fault in openctrl. What was done before that stays done.";
@@ -895,18 +908,16 @@ impl Worker {
                 task.ended_late(number, ended.end);
             } else {
                 let needed_no_ai = matches!(&task.now, Now::Working(buttons) if !buttons.hears);
-                let worked = taking::has_worked(&ended);
+                let worked = match is_recording {
+                    true => Worked::Recording,
+                    false => Worked::of(&ended, needed_no_ai),
+                };
                 let is_over = taking::is_over(&ended);
                 let shows_numbers = ended.numbered.is_some();
                 task.now = match (ended.job, ended.numbered) {
                     (Some(job), _) => Now::Unfinished(Box::new(job)),
                     (None, Some(numbered)) => Now::Numbered(numbered),
                     (None, None) => Now::Finished,
-                };
-                let worked = match needed_no_ai && !worked {
-                    true if ended.in_part => Worked::Perhaps,
-                    true => Worked::No,
-                    false => Worked::Yes,
                 };
                 task.ended(ended.end, worked);
                 if let Some(last) = task.before.last_mut().filter(|it| it.number == number) {
@@ -1039,7 +1050,9 @@ impl Task {
                 self.forget();
                 "Forgotten. We start afresh"
             }
-            (_, Now::Finished) if wish.says_again() && self.is_done_perhaps() => PERHAPS_DONE,
+            (_, Now::Finished) if wish.says_again() && self.is_not_repeated().is_some() => {
+                self.is_not_repeated().unwrap_or_default()
+            }
             (Some(Short::Wait), Now::Unfinished(job)) => {
                 self.now = Now::Unfinished(job);
                 self.number = before;
@@ -1223,10 +1236,13 @@ impl Task {
         is_newest.then(|| last.earlier.wish.in_english().to_owned())
     }
 
-    /// Whether "try again" would do something a second time.
-    fn is_done_perhaps(&self) -> bool {
-        let last = self.before.last();
-        last.is_some_and(|last| last.worked == Worked::Perhaps && last.is_recent())
+    /// Why "try again" does nothing now. Nothing if it does.
+    fn is_not_repeated(&self) -> Option<&'static str> {
+        match self.before.last().filter(|last| last.is_recent())?.worked {
+            Worked::Perhaps => Some(PERHAPS_DONE),
+            Worked::Recording => Some(filming::SAY_IT_WHOLE),
+            Worked::Yes | Worked::No => None,
+        }
     }
 
     fn ended(&mut self, end: End, worked: Worked) {
@@ -1292,9 +1308,13 @@ fn start<S: System>(
     number: u64,
     wish: &Wish,
     no: Option<Wish>,
-    Known { apps, browser }: &Known,
+    known: &Known,
 ) {
-    let browser = browser.clone().filter(|_| asks_for_the_browser(wish, apps));
+    let apps = &known.apps;
+    let browser = known
+        .browser
+        .clone()
+        .filter(|_| asks_for_the_browser(wish, apps));
     // A translation can name something that they never said.
     let meaning = browser.map_or_else(|| meant(wish, apps), Meaning::Open);
     if lock(task).early.has_opened(&meaning) {
@@ -1329,7 +1349,7 @@ fn start<S: System>(
         Meaning::Do(local) => return worker.work(task, number, Job::local(wish.clone(), local)),
         Meaning::Take(take) => return worker.work(task, number, worker.takes(wish.clone(), take)),
         Meaning::Record(film) => {
-            return worker.work(task, number, worker.records(wish.clone(), film));
+            return worker.work(task, number, worker.records(wish.clone(), film, known));
         }
         Meaning::Find(find) => return taking::finds(task, number, find),
         Meaning::Touch(touch) => {
@@ -4346,11 +4366,11 @@ pub mod tests {
         assert_eq!(desk.answer(), PERHAPS_DONE);
         assert_eq!(text(&tools), written);
         // The next morning nobody means that any more.
-        assert!(lock(&desk.engine.task).is_done_perhaps());
+        assert!(lock(&desk.engine.task).is_not_repeated().is_some());
         for before in &mut lock(&desk.engine.task).before {
             before.since -= Duration::from_secs(9 * 60 * 60);
         }
-        assert!(!lock(&desk.engine.task).is_done_perhaps());
+        assert!(lock(&desk.engine.task).is_not_repeated().is_none());
 
         // The fault may have come after the step.
         let tools = FakeTools::default();

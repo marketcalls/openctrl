@@ -16,6 +16,8 @@ pub struct Library {
     pub did: Mutex<Vec<String>>,
     /// Whatever begins with this word goes wrong, and this is why.
     pub fails: Mutex<Option<(&'static str, &'static str)>>,
+    /// What is on the screen. Nothing if nobody can say that.
+    pub shown: Mutex<Option<Shown>>,
 }
 
 impl Library {
@@ -67,7 +69,8 @@ impl Pictures for Library {
     }
 
     fn shown(&self) -> Result<Shown, String> {
-        unreachable!()
+        let shown = self.shown.lock().unwrap().clone();
+        shown.ok_or_else(|| "Nobody can look.".into())
     }
 
     fn now(&self) -> Time {

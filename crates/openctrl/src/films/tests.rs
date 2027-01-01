@@ -99,7 +99,7 @@ pub struct Recorder {
     pub asked: Mutex<Vec<Record>>,
     /// From now on nothing begins, and this is why.
     pub fails: Mutex<Option<String>>,
-    /// The one that a test has begun.
+    /// The one that began last, or that a test has put there.
     pub running: Mutex<Option<Arc<Running>>>,
 }
 
@@ -116,7 +116,9 @@ impl openctrl_ui::Films for Recorder {
             return Err(why.clone());
         }
         self.asked.lock().unwrap().push(record.clone());
-        Ok(Arc::new(Running::new(record.clone())))
+        let film = Arc::new(Running::new(record.clone()));
+        *self.running.lock().unwrap() = Some(film.clone());
+        Ok(film)
     }
 
     fn begun(&self) -> Option<UnboundedReceiver<Arc<dyn RunningFilm>>> {

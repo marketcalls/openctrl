@@ -17,11 +17,16 @@ pub(super) fn subject(what: &What, shown: &Shown, front: Option<u32>) -> Result<
     let windows = &shown.windows;
     let no_window =
         || refused("I see no window that could be recorded. Open one, and say it again");
+    let is_gone = || refused("This window is not there any more. Open it, and say it again");
     let no_display = || refused("The display is off. Turn it on, and say it again");
     let of_display = |it: &Display| of_place(Of::Screen, Kind::Screen, it.place, it);
     match what {
         What::Front => of_window(in_front(windows, front).ok_or_else(no_window)?, shown),
         What::App(name) => of_window(window_of(name, windows)?, shown),
+        What::Window(number) => {
+            let window = windows.iter().find(|it| it.number == *number);
+            of_window(window.ok_or_else(is_gone)?, shown)
+        }
         What::Screen => {
             let place = in_front(windows, front)
                 .map(|it| it.place)
@@ -199,6 +204,7 @@ mod tests {
         assert_eq!((front.width, front.height), (802, 600), "even numbers");
         let chat = of(&What::App("chat".into()));
         assert_eq!(chat.of, Of::Window(7));
+        assert_eq!(of(&What::Window(7)).title, chat.title);
         assert_eq!((chat.width, chat.height), (1_400, 1_002));
         assert_eq!(chat.place, at(100.0, 100.0, 700.0, 500.5));
         assert_eq!(chat.rate, 30);
@@ -238,6 +244,7 @@ mod tests {
     fn what_is_not_there_is_said_in_words() {
         for (what, word) in [
             (What::App("Mail".into()), "Mail"),
+            (What::Window(99), "not there any more"),
             (What::Display(3), "2 displays"),
             (What::Display(0), "2 displays"),
             (What::Area(at(9_000.0, 0.0, 10.0, 10.0)), "display"),

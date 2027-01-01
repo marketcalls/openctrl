@@ -314,7 +314,7 @@ impl Choice {
         self.pointer = way.pointer;
         self.wait = Duration::from_secs(way.wait_seconds.into()).min(super::LONGEST_WAIT);
         self.then = match way.then {
-            preset::Then::Edit => Then::Edit,
+            preset::Then::Edit | preset::Then::Keep => Then::Edit,
             preset::Then::Copy => Then::Copy,
             preset::Then::Save => Then::Save,
         };

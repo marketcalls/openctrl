@@ -71,10 +71,17 @@ pub fn asks_for_the_browser(wish: &Wish, apps: &[App]) -> bool {
             .filter(is_article)
             .map(String::as_str)
             .collect();
-        let is_browser = matches!(name[..], ["browser"] | ["web" | "internet", "browser"]);
-        named && is_browser && exactly(&name.join(" "), apps).is_none()
+        named && is_the_browser(&name.join(" "), apps)
     };
     is_it(wish.in_english())
+}
+
+/// Whether this name, without an article, is no app but the browser that the person has chosen.
+pub fn is_the_browser(name: &str, apps: &[App]) -> bool {
+    let words = plain_words(name);
+    let words: Vec<_> = words.iter().map(String::as_str).collect();
+    let is_it = matches!(words[..], ["browser"] | ["web" | "internet", "browser"]);
+    is_it && exactly(name, apps).is_none()
 }
 
 /// Only a command that matches completely counts. "Open my mail and reply to Sam" is for the AI.
