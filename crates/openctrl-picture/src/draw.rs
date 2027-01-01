@@ -5,6 +5,7 @@
 //! 3. what goes around it: watermark, caption, edges, border, page curl, slant, shadow and background.
 
 mod cut;
+mod damage;
 mod fit;
 mod ground;
 mod hidden;
@@ -17,6 +18,8 @@ mod part;
 #[cfg(test)]
 mod samples;
 mod soft;
+#[cfg(test)]
+mod speed;
 mod stack;
 #[cfg(test)]
 mod tests;

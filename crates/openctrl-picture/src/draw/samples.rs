@@ -173,3 +173,39 @@ pub fn pixel(picture: &Pixmap, x: u32, y: u32) -> Color {
         .demultiply();
     Color(pixel.red(), pixel.green(), pixel.blue())
 }
+
+/// As if a person had taken it with the mouse. A magnifier looks at another place then.
+pub fn moved(mark: &mut Mark, by: Point) {
+    let to = |point: &mut Point| *point = at(point.x + by.x, point.y + by.y);
+    let area = |area: &mut Area| {
+        area.x += by.x;
+        area.y += by.y;
+    };
+    match &mut mark.kind {
+        Kind::Arrow {
+            from,
+            to: end,
+            bend,
+        }
+        | Kind::Line {
+            from,
+            to: end,
+            bend,
+        } => {
+            to(from);
+            to(end);
+            bend.iter_mut().for_each(to);
+        }
+        Kind::Pen(points) => points.iter_mut().for_each(to),
+        Kind::Marker(strokes) => strokes.iter_mut().flatten().for_each(to),
+        Kind::Shape(place) | Kind::Symbol(place) | Kind::Piece { area: place, .. } => area(place),
+        Kind::Text { at, .. } | Kind::Step(at) => to(at),
+        Kind::Bubble { area: place, tip } => {
+            area(place);
+            to(tip);
+        }
+        Kind::Magnify { from, .. } => area(from),
+        Kind::Hide(areas) => areas.iter_mut().for_each(area),
+        Kind::Simplify { words, pictures } => words.iter_mut().chain(pictures).for_each(area),
+    }
+}

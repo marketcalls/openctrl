@@ -441,3 +441,86 @@ fn page_with_everything() {
     turned.iter_mut().for_each(|mark| mark.turned = 12.0);
     drawn(page(1300, 800, 2.0, &letters), 2.0, turned, "page-turned");
 }
+
+#[test]
+#[ignore = "only for looking at"]
+fn words() {
+    let words = |id, x: f32, y: f32, words: &str, change: &dyn Fn(&mut Style)| {
+        let text = Kind::Text {
+            at: at(x, y),
+            width: None,
+        };
+        styled(id, text, |style| {
+            style.words = words.to_owned();
+            change(style);
+        })
+    };
+    let mut marks = vec![
+        words(1, 40.0, 30.0, "Plain words", &|style| style.bold = false),
+        words(2, 40.0, 110.0, "With an edge", &|style| {
+            (style.edge, style.edge_width) = (Some(Color::WHITE), 3.0);
+            style.shadow = Some(Shadow::default());
+        }),
+        words(3, 40.0, 190.0, "On a plate", &|style| {
+            (style.color, style.inside) = (Color::WHITE, Some(Color::BLUE));
+            style.shadow = Some(Shadow::default());
+        }),
+        words(4, 40.0, 270.0, "Slanted\nand underlined", &|style| {
+            (style.italic, style.underlined) = (true, true);
+            style.color = Color::GREEN;
+        }),
+        words(
+            5,
+            40.0,
+            400.0,
+            "यहाँ से शुरू करें",
+            &|style| style.color = Color::INK,
+        ),
+    ];
+    let bubble = |id, x: f32, y: f32, words: &str, form| {
+        let bubble = Kind::Bubble {
+            area: area(x, y, 120.0, 60.0),
+            tip: at(x - 40.0, y + 150.0),
+        };
+        styled(id, bubble, |style| {
+            (style.bubble, style.words) = (form, words.to_owned());
+            style.shadow = Some(Shadow::default());
+        })
+    };
+    let long = "We can come on Friday, and we bring the children, two dogs and a cake";
+    marks.push(bubble(10, 620.0, 260.0, long, BubbleForm::Rounded));
+    marks.push(bubble(11, 1080.0, 260.0, long, BubbleForm::Cloud));
+    marks.push(bubble(12, 620.0, 520.0, "", BubbleForm::Oval));
+    marks.push(bubble(13, 900.0, 520.0, "नमस्ते", BubbleForm::Shout));
+    marks.push(bubble(14, 1200.0, 520.0, "OK", BubbleForm::Thought));
+    let sides = [
+        Direction::TopLeft,
+        Direction::Top,
+        Direction::TopRight,
+        Direction::Left,
+        Direction::Around,
+        Direction::Right,
+        Direction::BottomLeft,
+        Direction::Bottom,
+        Direction::BottomRight,
+    ];
+    for (place, direction) in sides.into_iter().enumerate() {
+        let (x, y) = (
+            (place % 3) as f32 * 70.0 + 60.0,
+            (place / 3) as f32 * 70.0 + 500.0,
+        );
+        marks.push(styled(
+            20 + place as u32,
+            Kind::Shape(area(x, y, 36.0, 36.0)),
+            |style| {
+                (style.inside, style.edge) = (Some(Color::WHITE), None);
+                style.shadow = Some(Shadow {
+                    direction,
+                    distance: 5.0,
+                    ..Shadow::default()
+                });
+            },
+        ));
+    }
+    drawn(paper(1400, 740, PAPER), 2.0, marks, "words");
+}

@@ -4,6 +4,7 @@
 //! the ground and the pixels of all marks there, and everything else stays. A mark that looks at what is below it, such as a
 //! magnifier, is drawn again only when something has changed at the place where it looks.
 
+use super::damage::Damage;
 use super::ground::Ground;
 use super::hidden::{Shown, cover};
 use super::layer::{self, Kept, Region};
@@ -70,43 +71,44 @@ impl Stack {
             .collect();
         let count = (old.len(), sheet.marks.len());
         let covers = found.covers(&old, &sheet.marks, paper);
-        let mut damage = changed;
+        let mut damage = Damage::new(paper.limit);
+        damage.add(&changed);
         for (at, drawn) in old.iter().enumerate() {
             if let Some(drawn) = drawn.as_ref().filter(|_| found.is_between(at, count.0)) {
-                damage = damage.with(&drawn.region);
+                damage.add_layers(&drawn.layers);
             }
         }
         let mut new: Vec<Drawn> = Vec::with_capacity(sheet.marks.len());
         for (at, mark) in sheet.marks.iter().enumerate() {
             let before = found.before(at, count, mark.id);
             let before = before.and_then(|at| old[at].take());
-            let before = match before {
-                Some(before) if same(&before.mark, mark) => {
-                    let looks = before.looks_at.unwrap_or_default();
-                    if !looks.touches(&damage) && !looks.touches(&covers) {
-                        if found.is_between(at, count.1) {
-                            damage = damage.with(&before.region);
-                        }
-                        new.push(before);
-                        continue;
-                    }
-                    before.region
-                }
-                before => before.map_or(Region::default(), |before| before.region),
-            };
-            let below = Under {
-                sheet,
-                ground,
-                drawn: &new,
-                later: &sheet.marks[at + 1..],
-                paper,
-            };
-            let drawn = Drawn::new(mark, paper, &below);
-            damage = damage.with(&before).with(&drawn.region);
+            let stays = before.as_ref().is_some_and(|before| {
+                let looks = before.looks_at.unwrap_or_default();
+                same(&before.mark, mark) && !looks.touches(&covers) && !damage.touches(&looks)
+            });
+            // What goes away, and what comes. A mark that stays as it is can still lie above others now that were above it before.
+            if !stays || found.is_between(at, count.1) {
+                let before = before.as_ref().map(|before| before.layers.as_slice());
+                damage.add_layers(before.unwrap_or_default());
+            }
+            let drawn = before.filter(|_| stays).unwrap_or_else(|| {
+                let below = Under {
+                    sheet,
+                    ground,
+                    drawn: &new,
+                    later: &sheet.marks[at + 1..],
+                    paper,
+                };
+                let drawn = Drawn::new(mark, paper, &below);
+                damage.add_layers(&drawn.layers);
+                drawn
+            });
             new.push(drawn);
         }
         self.drawn = new;
-        self.put_together(ground, damage.shared(&paper.limit), paper.limit);
+        for region in damage.regions() {
+            self.put_together(ground, region, paper.limit);
+        }
     }
 
     fn put_together(&mut self, ground: &Ground, damage: Region, all: Region) {

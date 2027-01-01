@@ -134,8 +134,9 @@ pub fn cloud(body: Area, tip: Option<Point>, scale: f32) -> Option<Path> {
     let around = (core.width + core.height) * std::f32::consts::PI / 2.0;
     let count = (around / (out * 4.6)).round().clamp(7.0, 24.0) as usize;
     let turn = tip.map_or(0.06, |tip| turn_to(body, tip));
-    // The first bulge lies around the direction of the tip.
-    let places = place_evenly(core, turn, count);
+    // The last piece lies around the direction of the tip, and is only as wide as the tip needs it.
+    let gap = tip.map(|_| (out * 2.0).clamp(8.0 * scale, 20.0 * scale));
+    let places = place_evenly(core, turn, count, gap);
     let mut trace = Trace::from(places[0]);
     for (at, pair) in places.windows(2).enumerate() {
         if let Some(tip) = tip.filter(|_| at == count - 1) {
@@ -155,19 +156,22 @@ pub fn cloud(body: Area, tip: Option<Point>, scale: f32) -> Option<Path> {
     trace.close().done()
 }
 
-/// Points on an oval with about the same way between them. The last piece, from the last but one to the last, lies around `turn`.
-fn place_evenly(oval: Area, turn: f32, count: usize) -> Vec<Point> {
+/// Points on an oval with about the same way between them. The last piece, from the last but one to the last, lies around `turn` and
+/// can have another length, but not a larger one.
+fn place_evenly(oval: Area, turn: f32, count: usize, last: Option<f32>) -> Vec<Point> {
     const STEPS: usize = 240;
     let fine: Vec<Point> = (0..=STEPS)
         .map(|step| on_oval(oval, turn + step as f32 / STEPS as f32))
         .collect();
     let all: f32 = fine.windows(2).map(|pair| distance(pair[0], pair[1])).sum();
     let step = all / count as f32;
+    let last = last.map_or(step, |last| last.min(step));
+    let step = (all - last) / (count - 1) as f32;
     let mut places = Vec::with_capacity(count + 1);
     let mut passed = 0.0;
     for pair in fine.windows(2) {
         let piece = distance(pair[0], pair[1]);
-        let next = step * (places.len() as f32 + 0.5);
+        let next = last / 2.0 + step * places.len() as f32;
         if passed + piece >= next && places.len() < count && piece > 0.0 {
             places.push(between(pair[0], pair[1], (next - passed) / piece));
         }

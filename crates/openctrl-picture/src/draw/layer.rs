@@ -276,28 +276,26 @@ impl Layer {
         let mut pixels = empty(region)?;
         // What lies outside of the limit still throws its soft edge into it.
         let wide = region.grown(reach).shared(&self.region.moved(x, y));
-        let cover = soft::shadow(
-            &self.pixels,
-            self.region.moved(x, y),
-            wide,
-            region,
-            fall.sigma,
-        );
         let Color(red, green, blue) = fall.color;
-        let part = |color: u8, alpha: f32| (f32::from(color) * alpha + 0.5) as u8;
-        for (pixel, cover) in pixels
-            .data_mut()
-            .as_chunks_mut::<4>()
-            .0
-            .iter_mut()
-            .zip(cover)
-        {
-            let alpha = cover * SHADOW;
-            pixel[0] = part(red, alpha);
-            pixel[1] = part(green, alpha);
-            pixel[2] = part(blue, alpha);
-            pixel[3] = (255.0 * alpha + 0.5) as u8;
-        }
+        // Every color that it can have, so that nobody has to count for each pixel.
+        let colors: [[u8; 4]; 256] = std::array::from_fn(|alpha| {
+            let part = |color: u8| ((usize::from(color) * alpha + 127) / 255) as u8;
+            [part(red), part(green), part(blue), alpha as u8]
+        });
+        let (body, at) = (&self.pixels, self.region.moved(x, y));
+        let columns = region.width() as usize;
+        let rows = pixels.data_mut().as_chunks_mut::<4>().0;
+        soft::shadow(body, at, wide, region, fall.sigma, |y, covers| {
+            let row = &mut rows[y * columns..(y + 1) * columns];
+            for (pixels, covers) in row.chunks_mut(16).zip(covers.chunks(16)) {
+                if covers.iter().all(|cover| *cover == 0.0) {
+                    continue;
+                }
+                for (pixel, cover) in pixels.iter_mut().zip(covers) {
+                    *pixel = colors[usize::from((cover * SHADOW * 255.0 + 0.5) as u8)];
+                }
+            }
+        });
         Some(Layer::new(region, pixels, Way::Over))
     }
 
@@ -378,6 +376,11 @@ impl Kept {
                 self.way.put(source, picture, whole, (left, run.y));
             }
         }
+    }
+
+    /// Where it shows something: the row, the first pixel and the one after the last.
+    pub fn runs(&self) -> impl Iterator<Item = (i32, i32, i32)> {
+        self.runs.iter().map(|run| (run.y, run.left, run.right))
     }
 
     /// All its pixels again.

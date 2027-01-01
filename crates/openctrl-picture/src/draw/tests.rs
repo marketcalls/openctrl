@@ -1,12 +1,12 @@
 //! The whole drawing: that nothing hidden comes back, that the kept picture is the right one, and that no number breaks it.
 
 use super::samples::{
-    Dice, area, at, colorful, every_kind, fill, mark, paper, pixel, sheet, styled,
+    Dice, area, at, colorful, every_kind, fill, mark, moved, paper, pixel, sheet, styled,
 };
 use super::{Letters, Painter, samples};
 use crate::mark::{Kind, Mark, MarkId, Shadow};
 use crate::sheet::{Sheet, Spotlight};
-use openctrl_core::editor::{Area, Color, Cover, Form, Point, Symbol};
+use openctrl_core::editor::{Color, Cover, Form, Point, Symbol};
 use std::sync::Arc;
 use tiny_skia::Pixmap;
 
@@ -23,41 +23,6 @@ fn first_difference(one: &Pixmap, other: &Pixmap) -> Option<(u32, u32)> {
         .zip(other.pixels())
         .position(|(one, other)| one != other)?;
     Some((at as u32 % one.width(), at as u32 / one.width()))
-}
-
-fn moved(mark: &mut Mark, by: Point) {
-    let to = |point: &mut Point| *point = at(point.x + by.x, point.y + by.y);
-    let area = |area: &mut Area| {
-        area.x += by.x;
-        area.y += by.y;
-    };
-    match &mut mark.kind {
-        Kind::Arrow {
-            from,
-            to: end,
-            bend,
-        }
-        | Kind::Line {
-            from,
-            to: end,
-            bend,
-        } => {
-            to(from);
-            to(end);
-            bend.iter_mut().for_each(to);
-        }
-        Kind::Pen(points) => points.iter_mut().for_each(to),
-        Kind::Marker(strokes) => strokes.iter_mut().flatten().for_each(to),
-        Kind::Shape(place) | Kind::Symbol(place) | Kind::Piece { area: place, .. } => area(place),
-        Kind::Text { at, .. } | Kind::Step(at) => to(at),
-        Kind::Bubble { area: place, tip } => {
-            area(place);
-            to(tip);
-        }
-        Kind::Magnify { from, .. } => area(from),
-        Kind::Hide(areas) => areas.iter_mut().for_each(area),
-        Kind::Simplify { words, pictures } => words.iter_mut().chain(pictures).for_each(area),
-    }
 }
 
 /// Something that a person could do.
@@ -80,6 +45,14 @@ fn change(sheet: &mut Sheet, dice: &mut Dice, next: &mut u32) {
         }
         6 if count > 0 => {
             Arc::make_mut(&mut sheet.marks[chosen]).turned = dice.below(360) as f32;
+        }
+        7 if dice.below(4) == 0 => {
+            sheet.whole.spotlight = (dice.below(2) == 0).then(|| Spotlight {
+                area: area(60.0, 40.0, 150.0, 90.0),
+                round: true,
+                dark: 0.6,
+                bigger: 1.0 + dice.below(2) as f32,
+            });
         }
         _ => {
             let kinds = every_kind(300.0, 200.0);
