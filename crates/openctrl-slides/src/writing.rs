@@ -1,7 +1,7 @@
 //! In what the texts of one presentation are written: scripts, languages and from which side. The app needs it for the right font, for
 //! its spelling check, and for reading aloud.
 
-use crate::script::{LATIN, Script, Slot};
+use crate::script::{LATIN, LINE_OF_APP, Script, Slot};
 use std::collections::HashMap;
 
 /// Of a whole presentation. A language shows only in many words, and the theme of the file has room for one font of each kind.
@@ -238,12 +238,12 @@ pub fn stands_higher(text: &str) -> bool {
     scripts.any(Script::stands_higher)
 }
 
-/// How high a line of this text is where nobody asks for more, as a share of its size. `usual` is the one of the font of the look.
-pub fn line_of_font(text: &str, usual: f32) -> f32 {
+/// How high a line of this text is where nobody asks for more, as a share of its size.
+pub fn line_of_font(text: &str) -> f32 {
     let scripts = text.chars().filter_map(Script::of);
     // The font of another script also writes the blanks and marks beside its letters, so the highest one counts.
     let own = scripts.filter(|it| it.font.is_some() || it.slot == Slot::EastAsian);
-    own.map(|it| it.line).fold(usual, f32::max)
+    own.map(|it| it.line).fold(LINE_OF_APP, f32::max)
 }
 
 fn latin(texts: &[&str]) -> &'static str {

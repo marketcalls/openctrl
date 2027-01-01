@@ -1,8 +1,10 @@
 //! Finished files, read again. What the real app says about them, no test can tell.
 
 mod check;
+mod looks;
 pub mod reader;
 mod samples;
+mod shown;
 
 use super::*;
 use check::{Deck, check};

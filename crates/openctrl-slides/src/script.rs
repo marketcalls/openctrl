@@ -26,9 +26,9 @@ pub struct Script {
     pub line: f32,
 }
 
-/// Of both fonts of the look.
-pub const LINE_OF_TITLE_FONT: f32 = 1.136;
-pub const LINE_OF_TEXT_FONT: f32 = 1.149;
+/// The app makes a line of most fonts 1.2 times as high as its letters, whatever the font itself says. Measured were 1.199 to 1.213.
+/// This one is a little more, so that no text is higher than its box.
+pub const LINE_OF_APP: f32 = 1.21;
 /// Of the fonts that Windows uses for its own windows, and of their brothers for other scripts.
 const USUAL: f32 = 1.33;
 
@@ -64,7 +64,7 @@ const fn indian(
 }
 
 /// Every letter that is in none of the others.
-pub static LATIN: Script = script("Latn", &[], Slot::Latin, None, "en-US", LINE_OF_TEXT_FONT);
+pub static LATIN: Script = script("Latn", &[], Slot::Latin, None, "en-US", LINE_OF_APP);
 
 /// Chinese, Japanese and Korean signs and the marks between them. Which language it is shows only the whole text.
 pub static EAST: Script = script(
@@ -96,7 +96,7 @@ pub static SCRIPTS: [Script; 31] = [
         Slot::Latin,
         None,
         "el-GR",
-        LINE_OF_TEXT_FONT,
+        LINE_OF_APP,
     ),
     script(
         "Cyrl",
@@ -104,7 +104,7 @@ pub static SCRIPTS: [Script; 31] = [
         Slot::Latin,
         None,
         "ru-RU",
-        LINE_OF_TEXT_FONT,
+        LINE_OF_APP,
     ),
     script(
         "Hebr",
@@ -112,7 +112,7 @@ pub static SCRIPTS: [Script; 31] = [
         Slot::Complex,
         ARIAL,
         "he-IL",
-        LINE_OF_TEXT_FONT,
+        LINE_OF_APP,
     ),
     script(
         "Arab",
@@ -126,7 +126,7 @@ pub static SCRIPTS: [Script; 31] = [
         Slot::Complex,
         ARIAL,
         "ar-SA",
-        LINE_OF_TEXT_FONT,
+        LINE_OF_APP,
     ),
     indian("Deva", &[(0x0900, 0x097F), (0xA8E0, 0xA8FF)], "hi-IN"),
     indian("Beng", &[(0x0980, 0x09FF)], "bn-IN"),
@@ -146,7 +146,7 @@ pub static SCRIPTS: [Script; 31] = [
         Slot::Complex,
         Some("Tahoma"),
         "th-TH",
-        1.207,
+        LINE_OF_APP,
     ),
     script(
         "Laoo",

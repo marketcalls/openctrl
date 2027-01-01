@@ -4,7 +4,7 @@
 use super::xml::{emu, ink, points, safe};
 use crate::place::{Table, Words};
 use crate::role::{Ink, Role};
-use crate::script::Slot;
+use crate::script::{LINE_OF_APP, Slot};
 use crate::writing::{Run, Writing, line_of_font};
 use openctrl_core::slides::look::{DASH, Letters, TEXT_FONT};
 
@@ -77,11 +77,10 @@ impl Pen<'_> {
     fn usual(&self, role: Role) -> Usual {
         let stands_higher = self.writing.stands_higher;
         let (letters, between) = role.letters(stands_higher, 0);
-        let of_look = role.face().line();
         let of_font = if stands_higher {
-            self.writing.line.max(of_look)
+            self.writing.line.max(LINE_OF_APP)
         } else {
-            of_look
+            LINE_OF_APP
         };
         Usual {
             letters,
@@ -119,8 +118,7 @@ impl Pen<'_> {
     }
 
     fn paragraph(&self, text: &str, tone: &Tone, usual: Option<&Usual>) -> String {
-        let of_font = line_of_font(text, tone.role.face().line());
-        let line = line(tone.role, &tone.letters, of_font);
+        let line = line(tone.role, &tone.letters, line_of_font(text));
         let from_the_right = self.writing.is_text_from_the_right(text);
         let mut about = String::new();
         if usual.is_none_or(|it| it.from_the_right != from_the_right) {

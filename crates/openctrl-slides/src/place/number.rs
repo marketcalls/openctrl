@@ -4,6 +4,7 @@ use super::{Board, Page, Words, is_at_most, set};
 use crate::divide::{Fit, Form, Setting, divide, in_form};
 use crate::layout::{self, FREE_IN_BOX, Layout, area};
 use crate::role::Role;
+use crate::script::LINE_OF_APP;
 use openctrl_core::editor::Area;
 use openctrl_core::slides::look;
 use openctrl_core::slides::{Number, Slide};
@@ -11,6 +12,9 @@ use std::slice::from_ref;
 
 /// How far the deepest letters go below the line on which they stand, as a share of the size. Of both fonts of the look.
 const BELOW_GROUND: f32 = 0.215;
+/// How high the font of the titles says that its own line is, as a share of the size. The look has the number in the middle of a line
+/// that is less high.
+const LINE_OF_ITS_FONT: f32 = 1.136;
 /// Between a number that needs all of the width and the text below it.
 const ABOVE_TEXT: f32 = 6.0;
 
@@ -98,7 +102,7 @@ impl Board<'_> {
         let (letters, face) = (words.letters, role.face());
         let spacing = letters.size * letters.spacing * value.chars().count() as f32;
         let own = self.measure.width(value, face, letters.size) + spacing;
-        let free = letters.line - letters.size * face.line();
+        let free = letters.line - letters.size * LINE_OF_ITS_FONT;
         let below = free / 2.0 + letters.size * BELOW_GROUND;
         Value {
             width: own,
@@ -111,10 +115,10 @@ impl Board<'_> {
 }
 
 impl Value {
-    /// The box is as high as the font, and the app puts the line at its end.
+    /// The box is as high as the app makes the line, which stands at its end.
     fn placed(mut self, ground: f32, width: f32) -> Words {
         let size = self.words.letters.size;
-        self.words.height = size * self.words.role.face().line();
+        self.words.height = size * LINE_OF_APP;
         self.words.area.width = width;
         ending_at(ground + size * BELOW_GROUND, look::EDGE, self.words)
     }

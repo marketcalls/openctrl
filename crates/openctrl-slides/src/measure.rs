@@ -1,7 +1,6 @@
 //! How much room a text needs. The app only makes a text smaller once somebody has clicked into it, so everything has to fit before.
 
 use crate::script::Script;
-use crate::script::{LINE_OF_TEXT_FONT, LINE_OF_TITLE_FONT};
 use crate::writing::stands_higher;
 use openctrl_core::editor::Tool;
 use openctrl_core::slides::look;
@@ -38,15 +37,6 @@ impl Face {
             look::TITLE_FONT
         } else {
             look::TEXT_FONT
-        }
-    }
-
-    /// How high a line of it is where nobody asks for more, as a share of the size.
-    pub fn line(self) -> f32 {
-        if self.is_of_titles {
-            LINE_OF_TITLE_FONT
-        } else {
-            LINE_OF_TEXT_FONT
         }
     }
 }
