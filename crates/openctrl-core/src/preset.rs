@@ -163,19 +163,25 @@ impl Presets {
         self.place(name).map(|at| &self.0[at])
     }
 
+    /// Word for word.
+    fn exactly(&self, name: &str) -> Option<usize> {
+        let name = bare(name);
+        self.0.iter().position(|it| bare(&it.name) == name)
+    }
+
     fn place(&self, name: &str) -> Option<usize> {
+        if let Some(at) = self.exactly(name) {
+            return Some(at);
+        }
         let name = joined(&bare(name));
         if name.is_empty() {
             return None;
         }
-        let names: Vec<_> = self.0.iter().map(|it| joined(&bare(&it.name))).collect();
-        if let Some(at) = names.iter().position(|it| *it == name) {
-            return Some(at);
-        }
+        let names = self.0.iter().map(|it| joined(&bare(&it.name)));
         // "Lesson 2" is never "lesson 3".
         let digits = |text: &str| -> String { text.chars().filter(|c| c.is_numeric()).collect() };
-        let near = names.iter().enumerate().filter_map(|(at, it)| {
-            let apart = sounds_like(&name, it).filter(|_| digits(it) == digits(&name))?;
+        let near = names.enumerate().filter_map(|(at, it)| {
+            let apart = sounds_like(&name, &it).filter(|_| digits(&it) == digits(&name))?;
             Some((apart, at))
         });
         let mut near: Vec<_> = near.collect();
@@ -190,9 +196,11 @@ impl Presets {
     /// One with exactly this name is replaced, and comes back from here for Undo.
     pub fn keep(&mut self, name: &str, way: Way) -> Result<Option<Preset>, String> {
         let name = checked(name)?;
-        let is_it = |it: &&mut Preset| bare(&it.name) == bare(&name);
-        if let Some(preset) = self.0.iter_mut().find(is_it) {
-            return Ok(Some(std::mem::replace(preset, Preset { name, way })));
+        if let Some(at) = self.exactly(&name) {
+            return Ok(Some(std::mem::replace(
+                &mut self.0[at],
+                Preset { name, way },
+            )));
         }
         if self.0.len() >= MOST {
             return Err(format!(
@@ -203,15 +211,15 @@ impl Presets {
         Ok(None)
     }
 
+    /// Only word for word: what was thrown away by mistake has to be made again.
     pub fn forget(&mut self, name: &str) -> Option<Preset> {
-        self.place(name).map(|at| self.0.remove(at))
+        self.exactly(name).map(|at| self.0.remove(at))
     }
 
     pub fn rename(&mut self, from: &str, to: &str) -> Result<(), String> {
         let to = checked(to)?;
-        let at = self.place(from).ok_or_else(|| self.unknown(from))?;
-        let is_taken = |(other, it): (usize, &Preset)| other != at && bare(&it.name) == bare(&to);
-        if self.0.iter().enumerate().any(is_taken) {
+        let at = self.exactly(from).ok_or_else(|| self.unknown(from))?;
+        if self.exactly(&to).is_some_and(|other| other != at) {
             return Err(format!(
                 "There is another one that is called “{to}”. Say another name."
             ));
@@ -331,7 +339,10 @@ pub fn read(text: &str, presets: &Presets) -> Option<Said> {
         ["take" | "make" | "record" | "start" | "use", _, ..] if local::read(text).is_none() => {
             known(start + 1).map(Said::Take)
         }
-        ["forget" | "delete" | "remove", _, ..] => known(start + 1).map(Said::Forget),
+        ["forget" | "delete" | "remove", _, ..] => {
+            let at = presets.exactly(behind(start + 1)?)?;
+            Some(Said::Forget(presets.0[at].clone()))
+        }
         ["rename" | "call", _, ..] => rename(text, &words[start..], presets),
         ["show" | "list", "my", "presets"]
         | ["which" | "what", "presets", "do", "i", "have"]
@@ -340,11 +351,10 @@ pub fn read(text: &str, presets: &Presets) -> Option<Said> {
         _ => {
             let name = indian::album::what_to_take(text);
             let name = name.as_deref().unwrap_or(text);
-            let preset = presets.find(name).filter(|it| {
-                let is_all = bare(&it.name) == bare(name);
-                is_all && local::read(text).is_none()
-            })?;
-            Some(Said::Take(preset.clone()))
+            let at = presets
+                .exactly(name)
+                .filter(|_| local::read(text).is_none())?;
+            Some(Said::Take(presets.0[at].clone()))
         }
     }
 }
@@ -373,9 +383,8 @@ fn rename(
             Some((old, text[words.get(next)?.0.start..end].trim()))
         });
     let mut found = splits.filter_map(|(old, new)| {
-        let preset = presets.find(old)?;
-        let is_all = bare(&preset.name) == bare(old);
-        is_all.then(|| Said::Rename(preset.clone(), new.into()))
+        let at = presets.exactly(old)?;
+        Some(Said::Rename(presets.0[at].clone(), new.into()))
     });
     found.next()
 }
@@ -499,6 +508,22 @@ mod tests {
                 .unknown("weekly")
                 .contains("keep this as")
         );
+    }
+
+    /// What sounds almost the same is good enough to take a picture, but not to throw something away.
+    #[test]
+    fn only_the_exact_name_is_forgotten() {
+        let mut presets = some();
+        presets.keep("lessons picture", Way::default()).unwrap();
+        for said in [
+            "delete my last picture",
+            "delete my lesson picture",
+            "forget my rapport picture",
+            "remove the lesson videos",
+        ] {
+            assert_eq!(read(said, &presets), None, "{said}");
+        }
+        assert!(read("forget my lessons picture", &presets).is_some());
     }
 
     /// "Take a screenshot" must never become something else because of a name.

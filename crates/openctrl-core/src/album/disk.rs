@@ -116,6 +116,10 @@ impl Disk {
         (entry.taken != Time::default()).then_some((entry, seen))
     }
 
+    pub fn has(&self, id: &Id) -> bool {
+        self.file(id).exists()
+    }
+
     pub fn write(&self, id: &Id, entry: &Entry) -> io::Result<Seen> {
         let text = serde_json::to_string(entry).map_err(io::Error::other)?;
         let file = self.file(id);
@@ -188,7 +192,7 @@ impl Disk {
                 let path = file.path();
                 let is_of = |ending: &str| path.extension().is_some_and(|it| it == ending);
                 let id = || Id::read(path.file_stem()?.to_str()?);
-                let has_entry = || id().is_none_or(|id| self.file(&id).exists());
+                let has_entry = || id().is_none_or(|id| self.has(&id));
                 let Ok(about) = file.metadata() else { continue };
                 let is_lost = is_of(UNFINISHED)
                     // The name was taken, and nothing came of it.

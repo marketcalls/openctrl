@@ -63,7 +63,7 @@ pub fn lend_picture(png: &[u8]) -> Result<Lent, Stays> {
 /// Another picture instead of the one that still lies there.
 pub fn lend_instead(before: Lent, png: &[u8]) -> Result<Lent, Stays> {
     let Some(picture) = picture(png) else {
-        before.give_back();
+        before.give_back_later();
         return Err(Stays::Failed);
     };
     put_on(&NSPasteboard::generalPasteboard(), before.old, picture)

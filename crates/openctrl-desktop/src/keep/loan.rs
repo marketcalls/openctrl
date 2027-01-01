@@ -24,7 +24,7 @@ impl Stays {
         const INSTEAD: &str = "say “copy it”, and then “paste” where the picture should go.";
         match self {
             Stays::Asks => format!(
-                "macOS does not let me keep what you copied before, so I left it there.\nAllow openctrl under “Paste from Other Apps” in the \
+                "macOS does not let me keep what you copied before, so I left it there.\nAllow openctrl to paste from other apps in the \
                  privacy settings, or {INSTEAD}"
             ),
             Stays::CannotComeBack => format!(

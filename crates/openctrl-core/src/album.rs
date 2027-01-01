@@ -238,7 +238,7 @@ impl Album {
         } else {
             entry.original = None;
         }
-        entry.shorten();
+        entry.make_fit();
         let seen = self.disk.write(&id, &entry).map_err(|why| {
             self.disk.forget(&id);
             reason(&why)
@@ -248,15 +248,25 @@ impl Album {
         Ok(())
     }
 
+    /// Another openctrl may have deleted it meanwhile, and then no change may bring it back.
+    fn still_there(&mut self, id: &Id) -> Result<usize, String> {
+        let at = self.shelf(id).ok_or(NOT_THERE)?;
+        if !self.disk.has(id) {
+            self.all.remove(at);
+            return Err(NOT_THERE.into());
+        }
+        Ok(at)
+    }
+
     /// Changes what is on the disk now, so nothing is lost that another openctrl wrote meanwhile.
     pub fn change(&mut self, id: &Id, change: impl FnOnce(&mut Entry)) -> Result<(), String> {
-        let at = self.shelf(id).ok_or(NOT_THERE)?;
+        let at = self.still_there(id)?;
         let mut entry = match self.disk.read(id) {
             Some((entry, _)) => entry,
             None => self.all[at].entry.clone(),
         };
         change(&mut entry);
-        entry.shorten();
+        entry.make_fit();
         let seen = self.disk.write(id, &entry).map_err(|it| reason(&it))?;
         self.all[at] = Shelf::new(id.clone(), entry, seen);
         self.sort();
@@ -286,7 +296,7 @@ impl Album {
 
     /// After every change in the editor that was saved, and when somebody opens it again.
     pub fn keep_original(&mut self, id: &Id, original: &Original, now: Time) -> Result<(), String> {
-        self.shelf(id).ok_or(NOT_THERE)?;
+        self.still_there(id)?;
         let bytes = self.disk.keep(id, original).map_err(|it| reason(&it))?;
         self.change(id, |entry| {
             entry.original = Some(Kept { bytes, used: now });
@@ -353,8 +363,8 @@ impl Entry {
         self.file = Some(file);
     }
 
-    /// A long page has more words than anybody looks for, and each entry is read at every start.
-    fn shorten(&mut self) {
+    /// So that it can be read again, and quickly: a long page has more words than anybody looks for.
+    fn make_fit(&mut self) {
         const MOST_LETTERS: usize = 20_000;
         const LONGEST_NAME: usize = 500;
         self.own_words.truncate(MOST_OWN_WORDS);
@@ -364,6 +374,13 @@ impl Entry {
             cut(name, LONGEST_NAME);
         }
         cut(&mut self.words, MOST_LETTERS);
+        if !self.seconds.is_finite() || self.seconds < 0.0 {
+            self.seconds = 0.0;
+        }
+        // A clock that shows nothing. An entry without a time counts as damaged.
+        if self.taken == Time::default() {
+            self.taken = [1970, 1, 1, 0, 0, 0];
+        }
     }
 }
 

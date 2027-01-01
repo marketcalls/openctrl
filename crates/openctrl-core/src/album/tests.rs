@@ -197,6 +197,39 @@ fn two_starts_see_what_the_other_one_did() {
 }
 
 #[test]
+fn what_the_other_start_deleted_does_not_come_back() {
+    let folder = Folder::new("deleted-there");
+    let mut one = some(&folder);
+    let mut other = folder.album();
+    let id = one.entries().next().unwrap().0.clone();
+    other.remove(&id).unwrap();
+    assert_eq!(one.add_words(&id, &["tax".into()]), Err(NOT_THERE.into()));
+    let late = one.keep_original(&id, &original(b"late"), NOW);
+    assert_eq!(late, Err(NOT_THERE.into()));
+    assert_eq!(one.get(&id), None);
+    let after = folder.album();
+    assert_eq!((after.entries().len(), after.unreadable()), (4, 0));
+    assert_eq!(after.original(&id), None);
+}
+
+#[test]
+fn numbers_that_are_none_do_not_cost_the_entry() {
+    let folder = Folder::new("numbers");
+    let mut album = folder.album();
+    for seconds in [f32::NAN, f32::INFINITY, -1.0] {
+        let video = Entry {
+            kind: Kind::Video,
+            seconds,
+            ..entry([0; 6], "", "")
+        };
+        album.add(video, None).unwrap();
+    }
+    let again = folder.album();
+    assert_eq!((again.entries().len(), again.unreadable()), (3, 0));
+    assert!(again.entries().all(|(_, it)| it.seconds == 0.0));
+}
+
+#[test]
 fn own_words_come_and_go() {
     let folder = Folder::new("own-words");
     let mut album = some(&folder);

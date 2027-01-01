@@ -63,7 +63,7 @@ pub fn lend_picture(png: &[u8]) -> Result<Lent, Stays> {
 /// Another picture instead of the one that still lies there.
 pub fn lend_instead(before: Lent, png: &[u8]) -> Result<Lent, Stays> {
     let (Some(picture), Some(open)) = (picture(png), Open::new()) else {
-        before.give_back();
+        before.give_back_later();
         return Err(Stays::Failed);
     };
     put(open, before.old, picture)
@@ -88,12 +88,16 @@ fn words(text: &str) -> Vec<Form> {
 
 /// The best one first, because many apps take the first one that they know.
 fn picture(png: &[u8]) -> Option<Vec<Form>> {
+    /// A longer page would need hundreds of megabytes in each form.
+    const MOST_PIXELS: u64 = 50_000_000;
     let bitmap = Bitmap::read(png)?;
-    Some(vec![
-        (number_of(PNG), png.to_vec()),
-        (u32::from(CF_DIBV5.0), bitmap.with_opacity()?),
-        (u32::from(CF_DIB.0), bitmap.flat()?),
-    ])
+    let (width, height) = bitmap.size();
+    let mut forms = vec![(number_of(PNG), png.to_vec())];
+    if u64::from(width) * u64::from(height) <= MOST_PIXELS {
+        forms.push((u32::from(CF_DIBV5.0), bitmap.with_opacity()?));
+    }
+    forms.push((u32::from(CF_DIB.0), bitmap.flat()?));
+    Some(forms)
 }
 
 fn lend_forms(forms: Vec<Form>, most: usize) -> Result<Lent, Stays> {
