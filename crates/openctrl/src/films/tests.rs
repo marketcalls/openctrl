@@ -1,6 +1,11 @@
 //! Who may begin a recording, and one that is only numbers for everybody who tests something around it.
 
+mod desk;
+mod making;
+mod recording;
+
 use super::*;
+use desk::{Studio, ended, notes};
 use openctrl_core::film::{During, Kind, Phase, State, What};
 use openctrl_core::safety::ForAgent;
 use openctrl_ui::{Became, Films as _};
@@ -48,7 +53,8 @@ impl RunningFilm for Running {
         }
     }
 
-    fn said(&self, what: During, _: Instant) -> bool {
+    fn said(&self, what: During, from: Instant, to: Instant) -> bool {
+        assert!(from <= to);
         self.tell(format!("{what:?}"));
         self.changes_something
     }
@@ -165,58 +171,46 @@ impl openctrl_ui::Films for Recorder {
     fn ends(&self) {}
 }
 
-/// Nothing is written into it before somebody records.
-fn films() -> Films {
-    let folder = std::env::temp_dir().join("openctrl-no-recordings");
-    Films::new(&folder, Arc::new(Store::new(&folder)))
-}
-
-fn screen() -> Record {
-    Record::of(What::Screen)
-}
-
 /// Why it does not.
 fn refuses(films: &Films, asker: Asker, rules: &Rules) -> String {
-    let begun = films.begin(asker, &screen(), rules);
+    let begun = films.begin(asker, &notes(), rules);
     begun.err().expect("it must not begin")
 }
 
 #[test]
 fn only_the_person_begins_a_recording() {
-    let films = films();
-    let _sign = films.begun().unwrap();
+    let studio = Studio::new("who");
     let agent = Rules {
         agent: Some(ForAgent::default()),
         ..Rules::default()
     };
     for asker in [Asker::SavedTask, Asker::Ai, Asker::CodingAgent] {
-        assert_eq!(refuses(&films, asker, &Rules::default()), NOT_YOU);
+        assert_eq!(refuses(&studio.films, asker, &Rules::default()), NOT_YOU);
     }
-    assert_eq!(refuses(&films, Asker::Person, &agent), NOT_YOU);
+    assert_eq!(refuses(&studio.films, Asker::Person, &agent), NOT_YOU);
+    assert!(!studio.desk.made_up.is_opened());
 }
 
 #[test]
 fn nothing_records_without_a_sign() {
-    let films = films();
-    let person = |films: &Films| refuses(films, Asker::Person, &Rules::default());
-    assert_eq!(person(&films), NO_SIGN);
-    let sign = films.begun().unwrap();
+    let Studio {
+        films, sign, desk, ..
+    } = Studio::new("sign");
     assert!(films.begun().is_none(), "there is only one");
-    assert_ne!(person(&films), NO_SIGN);
     drop(sign);
-    assert_eq!(person(&films), NO_SIGN);
+    assert_eq!(refuses(&films, Asker::Person, &Rules::default()), NO_SIGN);
+    assert!(!desk.made_up.is_opened());
 }
 
 #[test]
 fn only_one_records_at_a_time() {
-    let films = films();
-    let _sign = films.begun().unwrap();
-    let running = Arc::new(Running::new(screen()));
-    films.now().running = Some(running.clone());
-    let person = || refuses(&films, Asker::Person, &Rules::default());
+    let studio = Studio::new("only-one");
+    let film = studio.begin(&notes());
+    let person = || refuses(&studio.films, Asker::Person, &Rules::default());
     assert_eq!(person(), RECORDS_ALREADY);
-    *running.became.lock().unwrap() = Some(Became::Nothing(None));
-    assert_ne!(person(), RECORDS_ALREADY);
+    film.stop();
+    ended(&*film);
+    studio.begin(&notes()).stop();
 }
 
 /// The window for cutting gets them from a thread in the background.

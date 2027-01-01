@@ -5,6 +5,7 @@
 //!   out of memory with `idle`.
 //! - `saved` notes a screenshot that is a file already, `deleted` brings back what was deleted, and `forgets` lets an original go for
 //!   good. `own` has the styles and the pictures of the person, and `files` opens any picture.
+//! - `videos` is what the library knows of a video. Everything else about videos stands in `films/`.
 //! - `desk` is the computer around it.
 //!
 //! What this part may rely on:
@@ -35,8 +36,10 @@ mod saved;
 mod small;
 #[cfg(test)]
 pub mod tests;
+pub mod videos;
 
 use crate::ending;
+use crate::films::folders::Folders;
 use deleted::Deleted;
 use desk::{Desk, System};
 use idle::{Idle, LONG};
@@ -60,6 +63,8 @@ use std::time::Duration;
 pub struct Store {
     desk: Arc<dyn Desk>,
     library: Arc<Library>,
+    /// What the videos in it are made of.
+    recordings: Folders,
     names: Names,
     small: small::Shown,
     deleted: Deleted,
@@ -73,6 +78,8 @@ pub struct Store {
     written: Mutex<HashMap<Id, u64>>,
     /// The person knows that the marks of these are damaged.
     told: Mutex<HashSet<Id>>,
+    /// Whoever makes the small picture of a video holds this. It takes a while, and nobody needs it twice.
+    drawing: Mutex<()>,
 }
 
 const NO_PICTURE: &str =
@@ -96,6 +103,7 @@ const NO_VIDEO: &str =
     "The editor is only for pictures. Say “show it in its folder” to play this one.";
 const NOT_LOOKED: &str =
     "I have not looked for words in this picture yet.\nSay “open it”, and then “copy the words”.";
+const NO_WORDS_OF_VIDEO: &str = "I do not read the words in a video.\nOpen it, say “take this moment as a picture”, and then “copy the words”.";
 const NO_WORDS: &str = "There are no words in it that I could copy.";
 
 /// What a mutex holds here is whole after every single change, so a fault elsewhere does not matter.
@@ -113,6 +121,7 @@ impl Store {
         Store {
             desk,
             library: Arc::new(Library::new(folder.join("pictures"), FRESH)),
+            recordings: Folders::below(folder),
             names: Names::default(),
             small: small::Shown::default(),
             deleted: Deleted::default(),
@@ -121,6 +130,7 @@ impl Store {
             left: AtomicU64::default(),
             written: Mutex::default(),
             told: Mutex::default(),
+            drawing: Mutex::default(),
         }
     }
 
@@ -260,6 +270,14 @@ impl Store {
         kept.and(shown)
     }
 
+    /// Nobody waits for it.
+    fn tidies_aside(&self) {
+        let (library, recordings) = (self.library.clone(), self.recordings.clone());
+        let now = self.now();
+        self.desk
+            .aside(Box::new(move || library.tidy(&recordings, now)));
+    }
+
     /// For several at once. Each works by itself, and the first reason is told.
     fn each(
         &self,
@@ -299,17 +317,24 @@ fn named(words: &[String]) -> Result<String, String> {
     }
 }
 
-fn card((id, entry): (&Id, &Entry)) -> Card {
+/// How the library calls it: like its file, or like the window in it.
+pub fn name_of(entry: &Entry) -> String {
     let file = entry.file.as_ref().and_then(|it| it.file_stem());
     let file = file.map(|it| it.to_string_lossy().into_owned());
     let others = [&entry.title, &entry.app].into_iter().cloned();
     let mut names = file.into_iter().chain(others);
+    let name = names.find(|it| !it.trim().is_empty());
+    name.unwrap_or_else(|| match entry.kind {
+        Kind::Picture => "Picture".into(),
+        Kind::Video | Kind::Moving => videos::usual_name(entry),
+    })
+}
+
+fn card((id, entry): (&Id, &Entry)) -> Card {
     Card {
         id: id.clone(),
         kind: entry.kind,
-        name: names
-            .find(|it| !it.trim().is_empty())
-            .unwrap_or_else(|| "Picture".into()),
+        name: name_of(entry),
         app: entry.app.clone(),
         taken: entry.taken,
         own_words: entry.own_words.clone(),
@@ -366,8 +391,7 @@ impl Pictures for Store {
             Ok::<Id, String>(id)
         })?;
         self.library.uses(&id);
-        let (library, now) = (self.library.clone(), self.now());
-        self.desk.aside(Box::new(move || library.tidy(now)));
+        self.tidies_aside();
         Ok(id)
     }
 
@@ -551,6 +575,10 @@ impl Pictures for Store {
         if let Some(known) = self.small.get(id) {
             return known;
         }
+        let entry = self.entry(id).ok()?;
+        if entry.kind == Kind::Video {
+            return self.small_of_video(id, &entry);
+        }
         let _nobody_changes_it = locked(&self.written);
         if let Some(known) = self.small.get(id) {
             return known;
@@ -578,6 +606,7 @@ impl Pictures for Store {
     fn words(&self, id: &Id) -> Result<String, String> {
         let entry = self.entry(id)?;
         match entry.original.is_none() && entry.words.is_empty() {
+            true if entry.kind != Kind::Picture => Err(NO_WORDS_OF_VIDEO.into()),
             true => Err(NOT_LOOKED.into()),
             false => Ok(entry.words),
         }
@@ -585,6 +614,9 @@ impl Pictures for Store {
 
     fn finished(&self, id: &Id) -> Result<Finished, String> {
         let entry = self.entry(id)?;
+        if entry.kind != Kind::Picture {
+            return Err(NO_VIDEO.into());
+        }
         // Never the original or its file instead: nobody would see that something in it was hidden.
         let (picture, scale) = match self.marked(id)? {
             Some(Ok(sheet)) => return Ok(self.with_everything(id, sheet)),
@@ -613,7 +645,9 @@ impl Pictures for Store {
     }
 
     fn delete(&self, ids: &[Id]) -> Result<Deletion, String> {
-        let deletion = self.deleted.delete(ids, &self.library, &*self.desk);
+        let deletion = self
+            .deleted
+            .delete(ids, &self.library, &self.recordings, &*self.desk);
         ids.iter().for_each(|id| self.small.forget(id));
         deletion
     }
@@ -634,7 +668,7 @@ impl Pictures for Store {
 
     fn rests(&self) {
         self.library.is_left_alone();
-        self.library.tidy(self.now());
+        self.library.tidy(&self.recordings, self.now());
         self.library.let_go();
         self.small.let_go();
         self.names.let_go();
@@ -644,6 +678,6 @@ impl Pictures for Store {
     /// The clipboard of the person comes first, because there is next to no time.
     fn ends(&self) {
         self.desk.give_back_now();
-        self.deleted.let_go(&self.library);
+        self.deleted.let_go(&self.library, &*self.desk);
     }
 }

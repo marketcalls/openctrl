@@ -1,0 +1,145 @@
+//! From the first word until the recording is where it belongs, however it ends.
+
+use super::desk::{Studio, ended, notes, until, with_my_voice};
+use super::*;
+use openctrl_core::film::{End, Recording};
+use openctrl_ui::{Pictures, Unfinished};
+use std::fs;
+
+#[test]
+fn a_recording_is_in_the_library_as_soon_as_it_is_over() {
+    let mut studio = Studio::new("library");
+    let film = studio.begin(&with_my_voice());
+    let sign = studio.sign.try_recv().unwrap();
+    assert!(Arc::ptr_eq(&sign, &film), "the sign has it at once");
+    assert_eq!(film.record().what, What::App("Notes".into()));
+    until("half a second", || {
+        (film.state().length >= Millis(500)).then_some(())
+    });
+    assert!(film.became().is_none() && studio.cards().is_empty());
+    film.stop();
+    let Became::Kept { id, length, end } = ended(&*film) else {
+        panic!("{:?}", film.became());
+    };
+    assert_eq!(end, End::Stopped);
+    assert!(length >= Millis(400), "{length}");
+    let card = studio.entry_of(&id);
+    assert_eq!(card.kind, openctrl_core::album::Kind::Video);
+    assert!((card.seconds - length.0 as f32 / 1_000.0).abs() < 0.1);
+    assert!(!card.is_saved && !card.app.is_empty(), "{card:?}");
+    assert!(studio.store.small(&id).is_some());
+    // It is still the last one, and another one can begin.
+    assert!(studio.films.running().unwrap().became().is_some());
+    studio.begin(&notes()).stop();
+}
+
+#[test]
+fn what_is_thrown_away_comes_back_whole() {
+    let studio = Studio::new("thrown-away");
+    let film = studio.begin(&notes());
+    until("something is recorded", || {
+        (film.state().length >= Millis(400)).then_some(())
+    });
+    film.throw_away();
+    let Became::ThrownAway(deletion) = ended(&*film) else {
+        panic!("{:?}", film.became());
+    };
+    assert_eq!(deletion.told, "The video is deleted");
+    assert!(studio.cards().is_empty());
+    let back = studio.store.bring_back(deletion.number);
+    assert_eq!(back.told.unwrap(), "The video is back");
+    let id = &studio.cards()[0].id;
+    studio.films.open(id).unwrap().into_files().close();
+}
+
+/// In the trash of the system, as soon as nobody can say "undo" any more.
+#[test]
+fn what_is_thrown_away_ends_in_the_trash() {
+    let studio = Studio::new("trash");
+    let id = studio.video();
+    studio.store.delete(&[id]).unwrap();
+    let trash = studio.room.desk.place("Trash");
+    let in_trash = || fs::read_dir(&trash).unwrap().count();
+    assert_eq!(in_trash(), 0);
+    studio.store.ends();
+    assert_eq!(in_trash(), 1);
+    // And also if openctrl had no time for it.
+    let id = studio.video();
+    studio.store.delete(&[id]).unwrap();
+    let studio = studio.again();
+    assert_eq!(studio.films.unfinished(), []);
+    assert_eq!(in_trash(), 2);
+}
+
+#[test]
+fn whatever_ends_it_it_is_kept() {
+    let studio = Studio::new("ends");
+    let runs = || {
+        let film = studio.begin(&notes());
+        until("something is recorded", || {
+            (film.state().length >= Millis(300)).then_some(())
+        });
+        film
+    };
+    let film = runs();
+    studio.desk.keys.lock().unwrap().as_ref().unwrap().stop();
+    assert!(matches!(ended(&*film), Became::Kept { .. }), "Esc twice");
+    // openctrl ends, and waits until nothing is half done.
+    let film = runs();
+    studio.films.ends();
+    assert!(matches!(ended(&*film), Became::Kept { .. }));
+    assert_eq!(studio.cards().len(), 2);
+    studio.films.ends();
+}
+
+#[test]
+fn nothing_is_left_of_one_that_never_began() {
+    let studio = Studio::new("countdown");
+    let record = Record {
+        wait: std::time::Duration::from_secs(60),
+        ..notes()
+    };
+    let film = studio.begin(&record);
+    film.stop();
+    assert_eq!(ended(&*film), Became::Nothing(None));
+    assert!(studio.cards().is_empty());
+    assert!(Recording::all(studio.store.recordings().all()).is_empty());
+}
+
+/// An app that the person hides now is out of the picture at once.
+#[test]
+fn a_recording_hears_of_new_rules() {
+    let studio = Studio::new("rules");
+    let film = studio.begin(&notes());
+    let rules = Rules {
+        hidden: vec!["org.example.bank".into()],
+        ..Rules::default()
+    };
+    film.set_rules(&rules);
+    until("the recorder knows the new rules", || {
+        let now = studio.desk.made_up.rules()?;
+        (now.hidden == rules.hidden).then_some(())
+    });
+    film.stop();
+    ended(&*film);
+}
+
+#[test]
+fn a_recording_that_a_crash_left_behind_is_told_once() {
+    let studio = Studio::new("crash");
+    let id = studio.video();
+    let (_, mut recording) = studio.store.video(&id).unwrap();
+    recording.recorded.end = None;
+    recording.recorded.length = Millis(0);
+    recording.write().unwrap();
+    // The library never heard of it.
+    fs::remove_dir_all(studio.room.folder.join("pictures")).unwrap();
+    let studio = studio.again();
+    let unfinished = studio.films.unfinished();
+    let [Unfinished::Recording(id)] = &unfinished[..] else {
+        panic!("{unfinished:?}");
+    };
+    assert!(studio.entry_of(id).seconds > 0.3);
+    assert_eq!(studio.films.unfinished(), []);
+    assert_eq!(studio.again().films.unfinished(), []);
+}

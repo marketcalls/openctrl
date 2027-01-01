@@ -1,7 +1,8 @@
 //! The album of the person, for several at the same time. It is read when somebody needs it, and let go of when nobody looks at it.
 
 use super::idle::{Idle, LONG};
-use super::locked;
+use super::{locked, videos};
+use crate::films::folders::Folders;
 use openctrl_core::album::{Album, Id, Time};
 use std::collections::HashSet;
 use std::fs;
@@ -66,8 +67,8 @@ impl Library {
         self.album.let_go();
     }
 
-    /// Lets go of old originals once a day. Nothing happens to what somebody works on.
-    pub fn tidy(&self, now: Time) {
+    /// Lets go of old originals and recordings once a day. Nothing happens to what somebody works on.
+    pub fn tidy(&self, recordings: &Folders, now: Time) {
         let [year, month, day, ..] = now;
         let today = format!("{year}-{month:02}-{day:02}");
         let file = self.tidied();
@@ -78,6 +79,7 @@ impl Library {
         }
         let in_use = self.in_use();
         self.with(|album| album.tidy(now, &in_use));
+        videos::tidy(self, recordings, now);
         // If this does not work, it tidies up once more, which does no harm.
         let _ = openctrl_core::private_file::replace(&file, today.as_bytes());
     }

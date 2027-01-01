@@ -6,6 +6,7 @@ use openctrl_core::album::Time;
 use openctrl_core::private_file::rename;
 use openctrl_core::screen::{Picture, Place, Role, Signal, Trouble, Word};
 use openctrl_core::taking::{Seen, Taken};
+use openctrl_desktop::film;
 use openctrl_desktop::keep::{self, Saved, Trashed, Where};
 use openctrl_picture::{Pixmap, file};
 use openctrl_ui::Finished;
@@ -104,6 +105,15 @@ impl Desk for TestDesk {
             rename(file, &now).unwrap();
             Ok((!is_closed).then_some(now))
         })
+    }
+
+    fn recording_to_trash(&self, folder: &Path) -> Result<(), film::Trouble> {
+        let name = folder.file_name().unwrap().to_string_lossy().into_owned();
+        let put = |folder: &Path| {
+            rename(folder, &self.place("Trash").join(name)).unwrap();
+            Ok(None)
+        };
+        film::to_this_trash(folder, put).map(drop)
     }
 
     fn show_in_folder(&self, file: &Path) -> Result<(), Trouble> {
