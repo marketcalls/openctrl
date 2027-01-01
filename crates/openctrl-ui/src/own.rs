@@ -6,7 +6,7 @@ use crate::place::{Edge, Over};
 use crate::settings::SettingsWindow;
 use crate::setup::SetupWindow;
 use crate::studio::{AreaWindow, LibraryWindow};
-use gpui::{AnyWindowHandle, App};
+use gpui::{AnyWindowHandle, App, Render, WindowHandle};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Own {
@@ -153,6 +153,19 @@ pub fn in_front(cx: &mut App) -> Option<AnyWindowHandle> {
             None => active == Some(*it),
         }
     })
+}
+
+/// openctrl has no icon in the Dock and often no window, so the system does not do that by itself.
+pub fn bring_to_front<V: Render>(window: WindowHandle<V>, cx: &mut App) {
+    cx.activate(true);
+    let _ = window.update(cx, |_, window, _| window.activate_window());
+    cx.spawn(async move |cx| {
+        let panel = window.update(cx, |_, window, _| Panel::of(window));
+        if let Ok(Some(panel)) = panel {
+            panel.restore();
+        }
+    })
+    .detach();
 }
 
 #[cfg(test)]

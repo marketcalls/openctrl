@@ -1,0 +1,252 @@
+//! What happens with the finished picture, by voice and by the buttons.
+
+use super::*;
+
+#[gpui::test]
+fn save_print_and_insert_each_end_with_one_line(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.did();
+    let says = story.hears("save it", cx);
+    assert_eq!(says, "Saved as “Our cabin” in Screenshots");
+    let says = story.hears("save it as our summer", cx);
+    assert!(says.starts_with("Saved"), "{says}");
+    let did = story.did();
+    assert!(did.iter().any(|it| it.contains("our summer")), "{did:?}");
+    assert_eq!(story.hears("print it", cx), "Sent to the printer");
+    assert_eq!(story.did(), ["print 400 x 300"]);
+    story.click("Copy", cx);
+    assert_eq!(story.lines(cx), "Copied");
+    story.click("Send", cx);
+    assert_eq!(story.engine().inserted.borrow().len(), 1);
+    assert!(story.engine().sent.borrow().is_empty());
+}
+
+#[gpui::test]
+fn what_goes_wrong_is_told_once_and_says_what_to_do(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    *story.pictures().fails.lock().unwrap() = Some("The disk is full. Make some room.".into());
+    for (words, about) in [
+        ("copy it", "copy"),
+        ("save it", "save"),
+        ("print it", "print"),
+    ] {
+        story.hears(words, cx);
+        let Some(Scene::Problem { title, text, .. }) = story.desk.shown(cx) else {
+            panic!("{words}: {:?}", story.desk.shown(cx));
+        };
+        assert!(title.contains(about), "{title}");
+        assert_eq!(text, "The disk is full. Make some room.");
+    }
+}
+
+/// Only what is finished, and only after everything that comes before.
+#[gpui::test]
+fn it_goes_to_somebody_by_name(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.hears("send it to Mara", cx);
+    story.hears("hide the price and send it to Mara", cx);
+    let sent = story.engine().sent.take();
+    let words: Vec<&str> = sent.iter().map(|(words, _)| words.as_str()).collect();
+    assert_eq!(words, ["send it to Mara", "send it to Mara"]);
+    let price = |(_, finished): &(String, crate::studio::Finished)| {
+        finished.picture.pixel(240, 30).unwrap()
+    };
+    assert_ne!(price(&sent[0]), price(&sent[1]), "it is hidden by then");
+    assert!(story.engine().inserted.borrow().is_empty());
+}
+
+#[gpui::test]
+fn nothing_is_sent_before_the_rest_is_done(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.hears("hide Book and send it to Mara", cx);
+    assert!(story.engine().sent.borrow().is_empty(), "which one?");
+    story.hears("2", cx);
+    assert_eq!(story.engine().sent.take().len(), 1);
+    let says = story.hears("hide Order and send it to Mara", cx);
+    assert!(!says.is_empty());
+    assert!(story.engine().sent.borrow().is_empty());
+    // The same with the AI between them.
+    story.hears("make it look nicer and send it to Mara", cx);
+    assert!(story.engine().sent.borrow().is_empty());
+    let asked = story.engine().orders.borrow().last().unwrap().words.clone();
+    assert_eq!(asked, "make it look nicer");
+    let orders = Scene::Studio(ForStudio::Orders("put an arrow on Save".into()));
+    story.desk.engine_shows(orders, cx);
+    assert_eq!(story.engine().sent.take().len(), 1);
+}
+
+/// Words in the picture can try to trick the AI, and nobody has seen yet what it did.
+#[gpui::test]
+fn nothing_is_sent_if_the_ai_uncovers_something(cx: &mut TestAppContext) {
+    goes_nowhere_uncovered("send it to Mara", cx);
+}
+
+#[gpui::test]
+fn nor_does_it_go_into_the_app(cx: &mut TestAppContext) {
+    goes_nowhere_uncovered("send it", cx);
+}
+
+fn goes_nowhere_uncovered(sends: &str, cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.hears("hide the mail address", cx);
+    let gone = || {
+        let (sent, inserted) = (story.engine().sent.take(), &story.engine().inserted);
+        sent.len() + inserted.take().len()
+    };
+    let asks_and_gets = |orders: &str, cx: &mut TestAppContext| {
+        story.hears(&format!("make it look nicer and {sends}"), cx);
+        let orders = Scene::Studio(ForStudio::Orders(orders.into()));
+        story.desk.engine_shows(orders, cx);
+    };
+    for orders in ["delete number 1", "move number 1 to the top right corner"] {
+        asks_and_gets(orders, cx);
+        let says = story.lines(cx);
+        assert!(says.contains("Look at it first"), "{orders}: {says}");
+        assert_eq!(gone(), 0, "{orders}");
+        story.hears("undo", cx);
+    }
+    asks_and_gets("put an arrow on \"Save\"", cx);
+    assert_eq!(gone(), 1);
+    // The person sees it, and decides.
+    story.hears(&format!("delete number 1 and {sends}"), cx);
+    assert_eq!(gone(), 1);
+}
+
+#[gpui::test]
+fn without_a_name_it_goes_where_the_button_puts_it(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.hears("hide the price and send it", cx);
+    assert_eq!(story.marks(cx).len(), 1);
+    assert_eq!(story.engine().inserted.borrow().len(), 1);
+    assert!(story.engine().sent.borrow().is_empty());
+}
+
+#[gpui::test]
+fn words_are_copied_without_what_is_hidden(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.hears("hide the mail address", cx);
+    story.did();
+    story.hears("copy the text", cx);
+    let did = story.did();
+    let copied = did.iter().find(|it| it.starts_with("copy words")).unwrap();
+    assert!(
+        copied.contains("Price") && !copied.contains("mara"),
+        "{copied}"
+    );
+}
+
+#[gpui::test]
+fn another_picture_of_the_library_comes_into_this_one(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    let says = story.hears("add picture 7 and hide the price", cx);
+    assert!(says.contains("no such picture"), "{says}");
+    assert!(story.marks(cx).is_empty(), "and nothing after it");
+    story.takes("", cx);
+    story.hears("add picture 2 and hide the price", cx);
+    assert_eq!(story.marks(cx).len(), 2);
+    assert!(matches!(story.mark(1, cx).kind, Kind::Piece { .. }));
+}
+
+/// Whoever says "undo" right after it means the picture that is still on its way, and not what they did before.
+#[gpui::test]
+fn the_next_sentence_waits_for_the_other_picture(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.takes("put an arrow on Save", cx);
+    story.desk.studio.update(cx, |studio, cx| {
+        for words in ["add picture 2", "undo", "hide the price"] {
+            assert!(studio.editor_hears(&words.into(), cx));
+        }
+    });
+    cx.run_until_parked();
+    assert_eq!(story.marks(cx), ["Arrow Save", "Hide Black out"]);
+    // Also if none comes.
+    story.desk.studio.update(cx, |studio, cx| {
+        for words in ["add picture 7", "undo"] {
+            assert!(studio.editor_hears(&words.into(), cx));
+        }
+    });
+    cx.run_until_parked();
+    assert_eq!(story.marks(cx), ["Arrow Save"]);
+}
+
+#[gpui::test]
+fn a_file_of_the_person_comes_into_the_picture(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    let adds = |story: &Story, cx: &mut TestAppContext| {
+        story.click("The whole picture", cx);
+        // High enough for all rows, so nobody has to scroll.
+        let size = gpui::size(gpui::px(1440.0), gpui::px(2000.0));
+        Story::view(cx).simulate_resize(size);
+        story.click("Several pictures in one", cx);
+        story.click("One from a file", cx);
+    };
+    adds(&story, cx);
+    story.did();
+    // Nobody waits for that.
+    story.hears("put an arrow on Save", cx);
+    assert_eq!(story.marks(cx), ["Arrow Save"]);
+    cx.simulate_path_prompt_response(|options| {
+        assert!(options.files && !options.multiple);
+        Some(vec![PathBuf::from("our map.png")])
+    });
+    cx.run_until_parked();
+    assert!(story.did().contains(&"open a file".into()));
+    assert_eq!(story.marks(cx).len(), 2);
+}
+
+#[gpui::test]
+fn the_buttons_lead_to_the_rest_of_openctrl(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.click("Take", cx);
+    assert_eq!(story.engine().takes.borrow().len(), 1);
+    story.click("Library", cx);
+    assert!(!story.lines(cx).is_empty(), "the library says something");
+}
+
+#[gpui::test]
+fn the_last_pictures_stand_below_and_can_be_opened(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.hears("hide the price", cx);
+    let boat = Taken {
+        title: "Our boat".into(),
+        ..cabin()
+    };
+    story.desk.studio.update(cx, |studio, cx| {
+        studio.edits(Arc::new(boat), String::new(), cx);
+    });
+    cx.run_until_parked();
+    assert!(story.marks(cx).is_empty());
+    assert!(
+        Story::view(cx)
+            .debug_bounds("Our boat, Today, 10:42")
+            .is_some()
+    );
+    story.click("Our cabin, Today, 10:42", cx);
+    assert_eq!(story.marks(cx), ["Hide Black out"], "as it was left");
+    story.did();
+    story.click("Our cabin, Today, 10:42", cx);
+    assert!(story.did().is_empty(), "it is there already");
+}
+
+#[gpui::test]
+fn own_pictures_are_there_for_symbols(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.click("Symbol", cx);
+    story.click("Add your own", cx);
+    cx.simulate_path_prompt_response(|options| {
+        assert!(options.files && !options.multiple);
+        Some(vec![PathBuf::from("Our sign.png")])
+    });
+    cx.run_until_parked();
+    assert_eq!(*story.pictures().own.lock().unwrap(), ["Our sign"]);
+    let known = story.desk.studio.read_with(cx, |studio, _| {
+        let known = studio.editor.known.borrow();
+        known
+            .own
+            .pictures
+            .iter()
+            .map(|own| own.name.clone())
+            .collect::<Vec<_>>()
+    });
+    assert_eq!(known, ["Our sign"]);
+}

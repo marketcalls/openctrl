@@ -1,0 +1,302 @@
+//! What is said, what the picture looks like then, and what the person hears.
+
+use super::*;
+
+/// The story that the whole version is for.
+#[gpui::test]
+fn from_taking_a_picture_to_closing_it(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    assert_eq!(story.did()[0], "keep", "before anything else");
+    let front = cx.update(own::in_front).unwrap();
+    assert_eq!(front.window_id(), Story::window(cx).window_id());
+    assert_eq!(story.hears("put a red arrow on Save", cx), "");
+    let Kind::Arrow { to, .. } = story.mark(1, cx).kind else {
+        panic!("{:?}", story.marks(cx));
+    };
+    assert!(to.x > 290.0 && to.y > 250.0, "it points to the button");
+    assert_eq!(story.mark(1, cx).style.color, Color::RED);
+    assert_eq!(story.hears("write click here next to it", cx), "");
+    assert_eq!(story.marks(cx)[1], "Text click here");
+    assert_eq!(story.hears("hide the mail address", cx), "");
+    assert_eq!(story.marks(cx).len(), 3);
+    assert_eq!(story.hears("undo", cx), "");
+    assert_eq!(story.marks(cx).len(), 2);
+    story.hears("redo", cx);
+    assert_eq!(story.marks(cx).len(), 3);
+    assert_eq!(story.hears("copy it", cx), "Copied");
+    assert!(story.did().contains(&"copy 400 x 300".into()));
+    let says = story.hears("close it", cx);
+    assert_eq!(says, "Closed. It is in your pictures");
+    assert!(Story::windows(cx).is_empty());
+    let did = story.did();
+    assert!(did.iter().any(|it| it.ends_with("with 3 marks")), "{did:?}");
+    assert_eq!(did.last().unwrap(), "rests", "the memory is free again");
+    assert_eq!(
+        *story.engine().submitted.borrow(),
+        ["take a picture of this window"],
+        "nothing of it was for the rest of openctrl"
+    );
+}
+
+/// With the picture, and for it.
+#[gpui::test]
+fn what_was_said_with_taking_it_is_done_at_once(cx: &mut TestAppContext) {
+    let story = Story::begins_with("put a red arrow on Save and copy it", cx);
+    assert_eq!(story.marks(cx), ["Arrow Save"]);
+    assert_eq!(story.lines(cx), "Copied");
+    // Whatever it is, it is about the picture, so the AI hears what nobody else knows.
+    let story_of_a_party = "make it look like an invitation";
+    story.takes(story_of_a_party, cx);
+    let orders = story.engine().orders.borrow();
+    assert_eq!(orders.len(), 1);
+    assert_eq!(orders[0].words, story_of_a_party);
+}
+
+#[gpui::test]
+fn several_orders_in_one_sentence_are_one_step_back(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.hears("put an arrow on Save and hide the price", cx);
+    assert_eq!(story.marks(cx).len(), 2);
+    story.hears("undo", cx);
+    assert!(story.marks(cx).is_empty());
+}
+
+#[gpui::test]
+fn typed_words_are_for_the_picture_too(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.desk.says("hide the price", cx);
+    assert_eq!(story.marks(cx).len(), 1);
+    story.desk.says("undo", cx);
+    assert!(story.marks(cx).is_empty());
+    assert_eq!(story.engine().submitted.borrow().len(), 1);
+}
+
+#[gpui::test]
+fn what_is_not_about_the_picture_goes_its_ordinary_way(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    for words in ["open the calculator", "what is the weather like"] {
+        story.desk.hears(words, cx);
+        let submitted = story.engine().submitted.borrow();
+        assert_eq!(submitted.last().unwrap(), words);
+        drop(submitted);
+        let scene = Scene::Done {
+            progress: Progress::default(),
+            text: "Done".into(),
+            undo: None,
+        };
+        story.desk.engine_shows(scene, cx);
+    }
+    assert!(story.marks(cx).is_empty());
+}
+
+/// The person works in another app, and "undo" is for that one.
+#[gpui::test]
+fn behind_another_window_the_editor_hears_nothing(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.hears("hide the price", cx);
+    let other = cx.add_window(|_, _| gpui::Empty);
+    other
+        .update(cx, |_, window, _| window.activate_window())
+        .unwrap();
+    cx.run_until_parked();
+    story.hears("hide the mail address", cx);
+    assert_eq!(story.marks(cx).len(), 1);
+    let submitted = story.engine().submitted.borrow();
+    assert_eq!(submitted.last().unwrap(), "hide the mail address");
+}
+
+/// Or the calculator would be open before the sentence is over.
+#[gpui::test]
+fn nothing_begins_while_an_order_is_spoken(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.engine().so_far.take();
+    let half = |words: &str| {
+        Moment::Listening(Listening {
+            words: words.into(),
+            ..Listening::default()
+        })
+    };
+    let order = "open the calculator with a red arrow";
+    for moment in [
+        Moment::Starting,
+        half("open the"),
+        half("open the calculator"),
+        Moment::Over(order.into()),
+    ] {
+        story.desk.overlay.update(cx, |overlay, cx| {
+            overlay.hear(moment, cx);
+        });
+        cx.run_until_parked();
+    }
+    let so_far = story.engine().so_far.take();
+    assert!(
+        so_far.iter().all(|(words, _)| words.is_empty()),
+        "{so_far:?}"
+    );
+}
+
+#[gpui::test]
+fn a_number_says_which_one_is_meant(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    let says = story.hears("put an arrow on Book and hide the price", cx);
+    assert_eq!(says, "Which one? Say its number.");
+    assert!(story.marks(cx).is_empty());
+    assert_eq!(story.hears("the second one", cx), "");
+    assert_eq!(story.marks(cx).len(), 2, "and what was said after it");
+    let Kind::Arrow { to, .. } = story.mark(1, cx).kind else {
+        panic!("{:?}", story.marks(cx));
+    };
+    assert!(to.y > 150.0, "{to:?}");
+    story.hears("undo", cx);
+    assert!(story.marks(cx).is_empty(), "one sentence is one step");
+    // Typed and clicked it is the same.
+    story.hears("put an arrow on Book", cx);
+    story.desk.says("1", cx);
+    assert_eq!(story.marks(cx).len(), 1);
+    story.hears("hide Book", cx);
+    story.click("Number 2", cx);
+    assert_eq!(story.marks(cx).len(), 2);
+    assert_eq!(
+        story.hears("put an arrow on Book", cx),
+        "Which one? Say its number."
+    );
+    assert_eq!(story.hears("7", cx), "Choose a number from 1 to 2.");
+    assert_eq!(story.hears("never mind", cx), "");
+    assert!(!story.read(cx, PhotoWindow::asks));
+    assert_eq!(story.marks(cx).len(), 2);
+}
+
+#[gpui::test]
+fn whoever_names_something_that_is_not_there_can_show_the_place(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    let says = story.hears("put a red arrow on Order", cx);
+    assert!(says.contains("I see no Order in this picture"), "{says}");
+    assert!(says.contains("show the numbers"), "{says}");
+    assert_eq!(story.hears("on Save", cx), "");
+    assert_eq!(story.marks(cx), ["Arrow Save"]);
+    story.hears("undo", cx);
+    story.hears("put a red arrow on Order", cx);
+    let says = story.hears("show the numbers", cx);
+    assert!(says.contains("number"), "{says}");
+    assert!(story.read(cx, PhotoWindow::asks));
+    story.hears("three", cx);
+    let Kind::Arrow { to, .. } = story.mark(1, cx).kind else {
+        panic!("{:?}", story.marks(cx));
+    };
+    assert!(to.x < 110.0 && to.y > 90.0 && to.y < 130.0, "{to:?}");
+}
+
+#[gpui::test]
+fn the_ai_helps_with_the_rest(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.hears("hide the price", cx);
+    let words = "make the whole thing look more friendly";
+    story.hears(words, cx);
+    {
+        let orders = story.engine().orders.borrow();
+        let asked = orders.last().unwrap();
+        assert_eq!(asked.words, words);
+        assert_eq!(asked.marks, ["Hide Black out"]);
+        assert!(asked.things.contains(&"Save".to_string()));
+        assert!(
+            !asked.things.contains(&"Price".to_string()),
+            "hidden means gone"
+        );
+    }
+    story
+        .desk
+        .engine_shows(Scene::Working(Progress::default()), cx);
+    assert!(matches!(story.desk.shown(cx), Some(Scene::Working(_))));
+    let answer = |text: &str| Scene::Studio(ForStudio::Orders(text.into()));
+    story
+        .desk
+        .engine_shows(answer("put a green arrow on Save"), cx);
+    assert_eq!(story.marks(cx), ["Hide Black out", "Arrow Save"]);
+    // Nobody but the person decides what happens with the picture.
+    for text in ["save it", "print it", "close it", "send it"] {
+        story.hears(words, cx);
+        story.desk.engine_shows(answer(text), cx);
+        assert!(!story.lines(cx).is_empty(), "{text}");
+    }
+    assert!(story.engine().inserted.borrow().is_empty());
+    let did = story.did();
+    let leaves = |it: &String| it.starts_with("save") || it.starts_with("print");
+    assert!(!did.iter().any(leaves), "{did:?}");
+}
+
+/// The person has gone on in another app, and types there.
+#[gpui::test]
+fn the_answer_of_the_ai_pulls_no_window_to_the_front(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.hears("make the whole thing look more friendly", cx);
+    let other = cx.add_window(|_, _| gpui::Empty);
+    let activate = |_: &mut gpui::Empty, window: &mut Window, _: &mut Context<gpui::Empty>| {
+        window.activate_window();
+    };
+    other.update(cx, activate).unwrap();
+    cx.run_until_parked();
+    let answer = Scene::Studio(ForStudio::Orders("put an arrow on Save".into()));
+    story.desk.engine_shows(answer, cx);
+    assert_eq!(story.marks(cx).len(), 1);
+    let front = cx.update(|cx| cx.active_window()).unwrap();
+    assert_eq!(front.window_id(), other.window_id());
+}
+
+/// An AI would otherwise read there what it must not know.
+#[gpui::test]
+fn what_is_hidden_is_not_in_the_names_of_the_marks_either(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.hears("put an arrow on the price", cx);
+    assert_eq!(story.marks(cx), ["Arrow Price"]);
+    story.hears("hide the price", cx);
+    story.hears("make the whole thing look more friendly", cx);
+    let orders = story.engine().orders.borrow();
+    let asked = orders.last().unwrap();
+    let all = [asked.marks.clone(), asked.things.clone()].concat();
+    assert!(all.iter().all(|it| !it.contains("Price")), "{all:?}");
+}
+
+/// Its numbers would mean other marks by now.
+#[gpui::test]
+fn an_answer_for_another_picture_changes_nothing(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    let ask = "make the whole thing look more friendly";
+    let answer = Scene::Studio(ForStudio::Orders("put an arrow on Save".into()));
+    story.hears(ask, cx);
+    story.desk.studio.update(cx, |studio, cx| {
+        studio.edits(Arc::new(cabin()), String::new(), cx);
+    });
+    cx.run_until_parked();
+    story.desk.engine_shows(answer.clone(), cx);
+    assert!(story.marks(cx).is_empty());
+    assert_eq!(story.lines(cx), said::GONE);
+    // Or the person has gone on in the meantime.
+    story.hears(ask, cx);
+    story.hears_by_mouse("hide the price", cx);
+    story.desk.engine_shows(answer.clone(), cx);
+    assert_eq!(story.marks(cx).len(), 1);
+    assert_eq!(story.lines(cx), said::OTHER_MARKS);
+    story.closes_window(cx);
+    story.desk.says("do it", cx);
+    story.desk.engine_shows(answer, cx);
+    assert_eq!(story.lines(cx), said::GONE);
+}
+
+#[gpui::test]
+fn what_cannot_be_seen_is_said(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.hears("put a red arrow on Save", cx);
+    let says = story.hears("save this style as Work red", cx);
+    assert!(says.contains("Work red"), "{says}");
+    assert!(story.pictures().styles.lock().unwrap().contains("Work red"));
+    let says = story.hears("blur the price", cx);
+    assert!(says.contains("black bar") || !says.is_empty(), "{says}");
+}
+
+#[gpui::test]
+fn a_mistake_is_told_in_words(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    let says = story.hears("undo", cx);
+    assert!(!says.is_empty());
+    assert_eq!(story.read(cx, |photo| photo.seen().tool), Tool::Move);
+}

@@ -41,12 +41,17 @@ fn build(
     chosen: impl Fn(MenuChoice) + Clone + Send + Sync + 'static,
 ) -> Result<Shown, Box<dyn std::error::Error>> {
     let open = MenuItem::new("Open openctrl", true, None);
+    let picture = MenuItem::new("Take a picture", true, None);
+    let pictures = MenuItem::new("My pictures", true, None);
     let settings = MenuItem::new("Settings…", true, None);
     let updates = MenuItem::new("Check for updates…", true, None);
     let quit = MenuItem::new("Quit openctrl", true, None);
     let menu = Menu::new();
     menu.append_items(&[
         &open,
+        &PredefinedMenuItem::separator(),
+        &picture,
+        &pictures,
         &PredefinedMenuItem::separator(),
         &settings,
         &updates,
@@ -56,6 +61,8 @@ fn build(
     let from_menu = chosen.clone();
     let choices = [
         (open.id().clone(), MenuChoice::Open),
+        (picture.id().clone(), MenuChoice::Picture),
+        (pictures.id().clone(), MenuChoice::Pictures),
         (settings.id().clone(), MenuChoice::Settings),
         (updates.id().clone(), MenuChoice::Updates),
         (quit.id().clone(), MenuChoice::Quit),

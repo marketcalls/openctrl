@@ -3,6 +3,7 @@
 
 use crate::photo::art::{Art, Paper};
 use crate::photo::color::Ink;
+use crate::photo::host::OwnPicture;
 use crate::photo::icon::Sign;
 use crate::photo::ready::{self, Ready};
 use gpui::SharedString;
@@ -134,7 +135,7 @@ pub struct Now<'a> {
     pub ways: &'a Ways,
     pub paper: Paper,
     /// Names of the pictures of the person.
-    pub own_pictures: &'a [String],
+    pub own_pictures: &'a [OwnPicture],
     /// How many marks.
     pub chosen: usize,
 }

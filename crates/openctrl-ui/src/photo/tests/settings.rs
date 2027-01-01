@@ -319,7 +319,7 @@ fn a_look_can_be_kept_used_renamed_and_forgotten(cx: &mut TestAppContext) {
     desk.click("Forget this style", cx);
     assert_eq!(names(&desk), ["Red arrow"]);
     let done = desk.hear(vec![Order::Style(OwnStyle::Use("Gone".into()))], cx);
-    let Done::Not(why) = done else {
+    let [Done::Not(why)] = &done[..] else {
         panic!("{done:?}");
     };
     assert_eq!(why, "There is no style Gone. You have Red arrow.");

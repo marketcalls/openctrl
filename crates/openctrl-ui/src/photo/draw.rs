@@ -23,14 +23,15 @@ const WORTH_A_PART: f32 = 0.6;
 pub struct Drawing {
     /// Away while it draws.
     painter: Option<Painter>,
+    /// It knows more than that one, and takes its place as soon as that is back.
+    better: Option<Painter>,
     /// What comes next, if it is not what is drawn already.
     wanted: Option<Wanted>,
     shown: Option<Shown>,
     /// The whole picture as it is now, while only a part of it is drawn sharply.
     below: Option<Shown>,
+    /// Those of the newest painter.
     letters: Letters,
-    /// Pictures of the person that the painter does not know yet, by their names.
-    unknown: Vec<(String, Arc<Pixmap>)>,
 }
 
 struct Wanted {
@@ -78,7 +79,7 @@ impl Shown {
 }
 
 impl Drawing {
-    pub fn new(letters: Letters, cx: &mut Context<Self>) -> Drawing {
+    pub fn new(painter: Painter, cx: &mut Context<Self>) -> Drawing {
         cx.on_release(|this, cx| {
             for shown in [this.shown.take(), this.below.take()].into_iter().flatten() {
                 cx.drop_image(shown.picture, None);
@@ -86,18 +87,33 @@ impl Drawing {
         })
         .detach();
         Drawing {
-            painter: Some(Painter::new(letters.clone())),
+            letters: painter.letters().clone(),
+            painter: Some(painter),
+            better: None,
             wanted: None,
             shown: None,
             below: None,
-            letters,
-            unknown: Vec::new(),
         }
     }
 
-    /// For symbols with this name. What is shown already may have one, so the next wish is always drawn.
-    pub fn know(&mut self, name: &str, picture: &Arc<Pixmap>) {
-        self.unknown.push((name.into(), picture.clone()));
+    /// The fonts are there, or the pictures of the person. What is shown stays until the same is drawn again with them.
+    pub fn use_painter(&mut self, painter: Painter, cx: &mut Context<Self>) {
+        self.letters = painter.letters().clone();
+        self.better = Some(painter);
+        if self.painter.is_none() {
+            return; // whoever draws takes it afterwards
+        }
+        if let Some(below) = self.below.take() {
+            cx.drop_image(below.picture, None); // it was drawn without them
+        }
+        if self.wanted.is_none() {
+            self.wanted = self.shown.as_ref().map(|shown| Wanted {
+                sheet: shown.sheet.clone(),
+                part: shown.part,
+                zoom: shown.zoom,
+            });
+        }
+        self.draw(cx);
     }
 
     pub fn shown(&self) -> Option<&Shown> {
@@ -121,7 +137,7 @@ impl Drawing {
             (None, Some(shown)) => is_new(&shown.sheet, shown.part, shown.zoom),
             (None, None) => true,
         };
-        if new || !self.unknown.is_empty() {
+        if new {
             self.wanted = Some(Wanted {
                 sheet: sheet.clone(),
                 part,
@@ -164,12 +180,10 @@ impl Drawing {
         };
         let (sheet, part, zoom) = (wanted.sheet.clone(), wanted.part, wanted.zoom);
         // Whoever draws at the moment looks for the next one afterwards.
-        let Some(mut painter) = self.painter.take() else {
+        let Some(painter) = self.painter.take() else {
             return;
         };
-        for (name, picture) in self.unknown.drain(..) {
-            painter.keep_symbol(&name, picture);
-        }
+        let mut painter = self.better.take().unwrap_or(painter);
         let drawing = cx.background_spawn(async move {
             let drawn = match &part {
                 Some(part) => painter.draw_part(&sheet, part, zoom),
@@ -199,10 +213,11 @@ impl Drawing {
     }
 
     fn show(&mut self, shown: Option<Shown>, cx: &mut Context<Self>) {
-        let knows_all = self.unknown.is_empty();
+        // The same once more, if it was drawn without something.
+        let is_the_best = self.better.is_none();
         let is_the_newest = match (&self.wanted, &shown) {
             (Some(wanted), Some(shown)) => {
-                knows_all
+                is_the_best
                     && wanted.zoom == shown.zoom
                     && wanted.part == shown.part
                     && is_the_same(&wanted.sheet, &shown.sheet)
@@ -262,7 +277,7 @@ pub fn for_the_screen(picture: Pixmap) -> Option<RenderImage> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::photo::tests::sheet;
+    use crate::photo::tests::{letters, sheet};
     use gpui::{AppContext, Entity, TestAppContext};
 
     #[test]
@@ -299,8 +314,7 @@ mod tests {
     }
 
     fn drawing(cx: &mut TestAppContext) -> Entity<Drawing> {
-        let letters = Letters::new();
-        cx.new(|cx| Drawing::new(letters, cx))
+        cx.new(|cx| Drawing::new(Painter::new(letters()), cx))
     }
 
     #[gpui::test]
@@ -333,5 +347,32 @@ mod tests {
             drawing.read_with(cx, |drawing, _| drawing.shown().unwrap().picture.id)
         };
         assert_eq!(want(cx), want(cx));
+    }
+
+    /// Also if it comes while another one draws.
+    #[gpui::test]
+    fn a_better_painter_draws_the_same_once_more(cx: &mut TestAppContext) {
+        let drawing = drawing(cx);
+        let sheet = sheet(40, 30);
+        let shown = |cx: &mut TestAppContext| {
+            drawing.read_with(cx, |drawing, _| drawing.shown().unwrap().picture.id)
+        };
+        for waits in [false, true] {
+            drawing.update(cx, |drawing, cx| drawing.want(&sheet, &view(1.0), cx));
+            cx.run_until_parked();
+            let before = shown(cx);
+            drawing.update(cx, |drawing, cx| {
+                if waits {
+                    drawing.want(&sheet, &view(2.0), cx);
+                }
+                drawing.use_painter(Painter::new(letters()), cx);
+                assert_eq!(drawing.shown().unwrap().picture.id, before, "it stays");
+            });
+            cx.run_until_parked();
+            assert_ne!(shown(cx), before);
+            drawing.read_with(cx, |drawing, _| {
+                assert!(drawing.wanted.is_none() && drawing.better.is_none());
+            });
+        }
     }
 }

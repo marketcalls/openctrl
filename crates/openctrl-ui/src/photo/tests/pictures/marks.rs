@@ -166,7 +166,7 @@ fn editor_marks() {
                         editor.hear(vec![order.clone()], window, cx)
                     })
                     .unwrap();
-                let ok = matches!(done, openctrl_picture::Done::Changed(_));
+                let ok = matches!(done[..], [openctrl_picture::Done::Changed(_)]);
                 assert!(ok, "{order:?}: {done:?}");
             }
             cx.run_until_parked();

@@ -16,6 +16,10 @@ pub use windows::MenuBar;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum MenuChoice {
     Open,
+    /// Takes one.
+    Picture,
+    /// Shows all of them.
+    Pictures,
     Settings,
     Updates,
     Quit,

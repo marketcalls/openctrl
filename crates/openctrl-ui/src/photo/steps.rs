@@ -27,22 +27,31 @@ impl PhotoWindow {
         }
         let done = self.carry_out(&order, window, cx);
         self.ask_if_needed(&done, cx);
-        self.tell_why_not(&done);
+        self.tell_what_is_not_seen(&done);
     }
 
-    pub fn tell_why_not(&self, done: &Done) {
-        if let Done::Not(why) = done
-            && !why.is_empty()
-        {
-            self.host.tell(why);
+    /// Why nothing happened, or what one should know about it. The rest can be seen.
+    pub fn tell_what_is_not_seen(&self, done: &Done) {
+        let words = match done {
+            Done::Not(why) => Some(why.as_str()),
+            done => done.warning(),
+        };
+        if let Some(words) = words.filter(|words| !words.is_empty()) {
+            self.host.tell(words);
         }
     }
 
     /// Whoever goes on with something else does not want to answer any more. What comes now is a step of its own.
     pub fn ask_no_more(&mut self) {
-        self.asked = None;
+        (self.asked, self.missing, self.sentence) = (None, None, None);
         self.waiting.clear();
-        self.sentence = self.work.steps_done();
+    }
+
+    /// All of it is one step to take back, whatever it was.
+    pub fn sentence_is_over(&mut self) {
+        if let Some(before) = self.sentence.take() {
+            self.work.join_steps(before);
+        }
     }
 
     /// The next order of a series. `about` keeps two of them apart.
@@ -98,6 +107,7 @@ impl PhotoWindow {
         cx: &mut Context<Self>,
     ) {
         if self.series != Some(about) {
+            self.ask_no_more();
             match self.typing {
                 Some(_) => self.work.settle(),
                 None => self.work.begin_series(),
@@ -107,7 +117,7 @@ impl PhotoWindow {
         let before = self.work.sheet().clone();
         let done = tries(&mut *self.work);
         self.after(&before, window, cx);
-        self.tell_why_not(&done);
+        self.tell_what_is_not_seen(&done);
     }
 
     /// The knob is let go, or something else begins. As long as somebody types, all of it belongs to the text.

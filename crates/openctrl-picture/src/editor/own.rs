@@ -70,6 +70,11 @@ fn has_letters(tool: Tool) -> bool {
     matches!(tool, Tool::Text | Tool::Bubble)
 }
 
+/// Those that only change the picture have one, too.
+fn has_a_look(tool: Tool) -> bool {
+    tool.leaves_a_mark() || matches!(tool, Tool::Fill | Tool::Eraser)
+}
+
 pub struct OwnStyles {
     all: Vec<OwnStyle>,
     /// Where new ones go.
@@ -100,7 +105,7 @@ impl OwnStyles {
 
     pub fn keep(&mut self, name: &str, tool: Tool, style: &Style) -> Result<String, Stop> {
         let name = cleaned(name)?;
-        if !tool.leaves_a_mark() {
+        if !has_a_look(tool) {
             let words = "Choose a mark whose look you want to keep, or take a tool first.";
             return Err(Stop::Not(words.into()));
         }

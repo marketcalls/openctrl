@@ -31,6 +31,14 @@ impl Kept {
         }
     }
 
+    /// They were read, or they have changed. Nobody has to look for their styles in an empty set.
+    pub fn follow(&mut self, styles: &[KeptStyle]) {
+        let is_empty = styles.iter().all(|style| style.set != self.set);
+        if self.set == FIRST_SET && is_empty {
+            *self = Kept::new(styles);
+        }
+    }
+
     /// In the order in which they were made, with the one that is shown.
     pub fn sets(&self, styles: &[KeptStyle]) -> Vec<String> {
         let mut sets: Vec<String> = Vec::new();
@@ -222,6 +230,20 @@ mod tests {
         assert_eq!(free_name(&some, Tool::Text, Color(1, 2, 3)), "My text");
     }
 
+    /// The window is there before the styles are read.
+    #[test]
+    fn styles_that_come_later_are_shown() {
+        let styles = styles(&[("One", "Work colors")]);
+        let mut kept = Kept::new(&[]);
+        kept.follow(&[]);
+        assert_eq!(kept.names().1, FIRST_SET);
+        kept.follow(&styles);
+        assert_eq!(kept.names().1, "Work colors");
+        kept.set = "My styles 2".into(); // the person has begun it
+        kept.follow(&styles);
+        assert_eq!(kept.names().1, "My styles 2");
+    }
+
     #[test]
     fn each_set_shows_its_own_styles() {
         let styles = styles(&[("One", "Work colors"), ("Two", "Home"), ("Three", "Home")]);
@@ -235,6 +257,12 @@ mod tests {
         assert_eq!(shown(&kept), ["One"]);
         kept.set = "Home".into();
         assert_eq!(shown(&kept), ["Two", "Three"]);
+        kept.follow(&styles);
+        assert_eq!(
+            shown(&kept),
+            ["Two", "Three"],
+            "nobody has asked for another one"
+        );
         kept.set = "Empty".into();
         assert!(shown(&kept).is_empty());
         assert_eq!(kept.sets(&styles)[2], "Empty");

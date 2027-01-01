@@ -2,9 +2,9 @@
 
 mod marks;
 
-use super::{FakeHost, letters, preferences};
+use super::{FakeHost, fonts, letters, preferences};
 use crate::photo::color::Ink;
-use crate::photo::rows::{Part, Ways};
+use crate::photo::rows::Part;
 use crate::photo::{
     HEIGHT, KeptStyle, LEAST_HEIGHT, LEAST_WIDTH, LastPicture, PhotoWindow, WIDTH, ready_to_work,
 };
@@ -495,11 +495,10 @@ fn window_of(
         true => Appearance::Dark,
         false => Appearance::Light,
     };
-    let letters = letters();
-    let work = ready_to_work(sheet, &letters, &Ways::default());
+    let work = ready_to_work(sheet, letters());
     let preferences = cx.update(|cx| preferences(look, cx));
     let editor = move |window: &mut Window, cx: &mut App| {
-        cx.new(|cx| PhotoWindow::new(work, letters, host, preferences, window, cx))
+        cx.new(|cx| PhotoWindow::new(work, fonts(), host, preferences, window, cx))
     };
     let window = cx.open_window(size(px(width), px(height)), editor).unwrap();
     cx.run_until_parked();

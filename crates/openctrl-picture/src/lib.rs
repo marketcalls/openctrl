@@ -24,7 +24,7 @@ pub use editor::{
     step_sign, tool_has, write_styles,
 };
 pub use mark::{Kind, Mark, MarkId, Shadow, Style};
-pub use pixels::{crop, screen::for_a_window};
+pub use pixels::screen::for_a_window;
 pub use sheet::{
     About, Background, Border, Caption, Curl, Edges, Filter, Light, Replaced, SharedPicture, Sheet,
     Slant, Spotlight, Thing, ThingKind, Watermark, Whole, WholeShadow,

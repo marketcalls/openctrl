@@ -6,11 +6,12 @@
 //! the UI thread: [`Studio::ask`](super::Studio::ask) runs it in the background and also catches a fault in it. Two can be called
 //! at the same time. An error is a whole sentence for the person: what is wrong, and then what they can do.
 
+use crate::photo::{self, OwnPicture};
 use openctrl_core::album::{Id, Kind, Search, Time};
 use openctrl_core::editor::Format;
 use openctrl_core::screen::Signal;
 use openctrl_core::taking::{Shown, Taken};
-use openctrl_picture::{About, Editor, Letters, Painter, Pixmap, Sheet, ThingKind};
+use openctrl_picture::{About, Editor, Letters, Pixmap, Sheet};
 use std::fmt;
 use std::path::Path;
 use std::sync::Arc;
@@ -49,18 +50,16 @@ pub struct Left {
 impl Left {
     /// Draws it, so this is for the background.
     pub fn of(sheet: Sheet, letters: &Letters) -> Left {
+        Left::with(sheet, letters, &[])
+    }
+
+    /// The same for a picture that may have symbols of the person on it.
+    pub fn with(sheet: Sheet, letters: &Letters, own: &[OwnPicture]) -> Left {
         let editor = Editor::new(sheet, letters.clone());
-        let mut words = String::new();
-        for thing in editor.readable() {
-            let goes_on = matches!(thing.kind, ThingKind::Word { first: false });
-            if !words.is_empty() {
-                words.push(if goes_on { ' ' } else { '\n' });
-            }
-            words.push_str(&thing.name);
-        }
+        let words = photo::in_words(&editor.readable());
         let sheet = editor.sheet().clone();
         let finished = Finished {
-            picture: Arc::new(Painter::new(letters.clone()).draw(&sheet, 1.0)),
+            picture: Arc::new(photo::painter(letters.clone(), own).draw(&sheet, 1.0)),
             scale: sheet.scale,
             about: sheet.about.clone(),
         };

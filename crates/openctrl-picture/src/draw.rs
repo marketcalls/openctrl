@@ -111,6 +111,10 @@ impl Painter {
         whole::dress(picture, sheet, zoom, &self.letters)
     }
 
+    pub fn letters(&self) -> &Letters {
+        &self.letters
+    }
+
     /// The picture for a symbol of the person, which a mark calls by this name.
     pub fn keep_symbol(&mut self, name: &str, picture: Arc<Pixmap>) {
         self.own.insert(name.to_owned(), picture);

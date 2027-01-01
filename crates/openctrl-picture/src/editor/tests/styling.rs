@@ -168,6 +168,29 @@ fn styles_are_renamed_deleted_and_never_mixed_up() {
     assert_eq!(editor.own_styles()[0].name, "Three");
 }
 
+/// A style is for other marks, and what stood in this one may be meant for nobody else.
+#[test]
+fn a_kept_style_has_no_words_and_no_number() {
+    let mut editor = page(1.0);
+    let mut settings = words("Our cabin");
+    settings.push(Setting::SeeThrough(Amount::To(35.0)));
+    does(&mut editor, put_with(Tool::Bubble, At::Free, settings));
+    does(&mut editor, Order::KeepStyle("Bubble".into()));
+    for _ in 0..3 {
+        does(&mut editor, put(Tool::Steps, named("Save")));
+    }
+    assert_eq!(mark(&editor, 4).style.number, 3);
+    does(&mut editor, Order::KeepStyle("Steps".into()));
+    let [bubble, steps] = editor.own_styles() else {
+        panic!("two styles");
+    };
+    assert_eq!(bubble.style.words, "");
+    assert!((bubble.style.see_through - 0.35).abs() < 0.001);
+    assert_eq!(steps.style.number, 1);
+    let text = crate::write_styles(editor.own_styles());
+    assert!(!text.contains("cabin"), "{text}");
+}
+
 #[test]
 fn styles_come_back_from_their_text() {
     let mut editor = page(1.0);
@@ -224,4 +247,37 @@ fn a_style_of_the_person_goes_to_the_marks_that_are_chosen() {
     does(&mut editor, Order::Take(Tool::MyStyles));
     does(&mut editor, Order::Style(OwnStyle::Use("Wide".into())));
     assert_eq!((editor.tool(), editor.style().width), (Tool::Arrow, 9.0));
+}
+
+/// The change itself can be seen, and this cannot.
+#[test]
+fn what_one_should_know_about_a_change_stands_alone() {
+    let mut editor = page(1.0);
+    let black = editor.carry_out(&put(Tool::Hide, named("Save")));
+    assert_eq!(black.warning(), None);
+    let blur = || {
+        let cover = vec![Setting::Cover(openctrl_core::editor::Cover::Blur)];
+        put_with(Tool::Hide, named("Cancel"), cover)
+    };
+    let warning = "Blurred words can sometimes be read again. Black out is safe.";
+    assert_eq!(editor.carry_out(&blur()).warning(), Some(warning));
+    assert_eq!(editor.carry_out(&blur()).warning(), None, "only once");
+    assert_eq!(Done::Not("It is too small.".into()).warning(), None);
+}
+
+/// Until the fonts are loaded, the picture is on the screen already, and the first mark may be, too.
+#[test]
+fn the_letters_can_come_later() {
+    let things = page(1.0).sheet().clone();
+    let mut editor = Editor::new(things, Letters::none());
+    does(
+        &mut editor,
+        put_with(Tool::Text, At::Spot(Spot::Top), words("Here it is")),
+    );
+    let size = |editor: &Editor| editor.ruler().bounds(mark(editor, 1));
+    let guessed = size(&editor);
+    editor.use_letters(letters());
+    assert_ne!(size(&editor), guessed);
+    does(&mut editor, Order::Undo(1));
+    assert!(editor.sheet().marks.is_empty(), "nothing else is lost");
 }

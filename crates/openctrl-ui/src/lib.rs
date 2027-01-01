@@ -23,6 +23,7 @@ mod photo;
 #[cfg(all(test, target_os = "macos"))]
 mod pictures;
 mod place;
+mod quit;
 mod scene_view;
 mod settings;
 mod setup;

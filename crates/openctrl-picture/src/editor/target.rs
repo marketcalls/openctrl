@@ -173,6 +173,11 @@ impl Editor {
         }
     }
 
+    /// Whether something in the picture is called so, or several things. Otherwise an order that names it cannot be carried out.
+    pub fn knows(&self, name: &str) -> bool {
+        !matches!(self.by_name(name, Tool::Move), Err(Stop::Not(_)))
+    }
+
     /// One area for all of it, for what is done to the picture itself.
     pub(super) fn area_at(&self, at: &At, tool: Tool) -> Result<Area, Stop> {
         let picture = self.picture();
@@ -245,7 +250,7 @@ impl Editor {
             0 => {
                 let name = short(name);
                 Err(Stop::Not(format!(
-                    "I do not see anything called {name} here."
+                    "I see no {name} in this picture. Say where it should go, or show the numbers."
                 )))
             }
             1 => Ok(found.remove(0)),

@@ -13,13 +13,14 @@ mod stories;
 
 use crate::home::Preferences;
 use crate::home::tests::{FakeHome, FakeShortcuts};
-use crate::photo::PhotoWindow;
 use crate::photo::rows::Ways;
+use crate::photo::{Fonts, PhotoWindow};
 use fake::{Answers, Orders, Watched, one_color};
 pub use fake::{FakeHost, sheet};
+use futures::FutureExt;
 use gpui::{
-    AnyWindowHandle, AppContext, Modifiers, MouseButton, Pixels, Point as Place, TestAppContext,
-    VisualTestContext, WindowHandle, point, px, size,
+    AnyWindowHandle, AppContext, Modifiers, MouseButton, Pixels, Point as Place, Task,
+    TestAppContext, VisualTestContext, WindowHandle, point, px, size,
 };
 use openctrl_core::editor::{Order, Point, Tool};
 use openctrl_core::settings::{Appearance, Settings};
@@ -31,6 +32,11 @@ use std::sync::LazyLock;
 pub fn letters() -> Letters {
     static LETTERS: LazyLock<Letters> = LazyLock::new(Letters::new);
     LETTERS.clone()
+}
+
+/// They are there at once.
+pub fn fonts() -> Fonts {
+    Task::ready(Some(letters())).shared()
 }
 
 pub struct Desk {
@@ -59,12 +65,23 @@ impl Desk {
     }
 
     pub fn with(sheet: Sheet, host: FakeHost, cx: &mut TestAppContext) -> Desk {
-        let (work, orders, answers) = Watched::new(sheet, letters());
+        Desk::open(sheet, letters(), fonts(), host, cx)
+    }
+
+    /// `letters` are what the editor begins with, before the others come.
+    fn open(
+        sheet: Sheet,
+        letters: Letters,
+        fonts: Fonts,
+        host: FakeHost,
+        cx: &mut TestAppContext,
+    ) -> Desk {
+        let (work, orders, answers) = Watched::new(sheet, letters);
         let host = Rc::new(host);
         let app = host.clone();
         let preferences = cx.update(|cx| preferences(Appearance::Light, cx));
         let window = cx.open_window(size(px(1440.0), px(900.0)), |window, cx| {
-            PhotoWindow::new(Box::new(work), letters(), app, preferences, window, cx)
+            PhotoWindow::new(Box::new(work), fonts, app, preferences, window, cx)
         });
         let window_of_it = VisualTestContext::from_window(window.into(), cx);
         window_of_it.simulate_scale_factor_change(1.0);
@@ -188,7 +205,7 @@ impl Desk {
         self.read(cx, |editor| editor.work.sheet().clone())
     }
 
-    fn hear(&self, orders: Vec<Order>, cx: &mut TestAppContext) -> Done {
+    fn hear(&self, orders: Vec<Order>, cx: &mut TestAppContext) -> Vec<Done> {
         let done = self
             .window
             .update(cx, |editor, window, cx| editor.hear(orders, window, cx));

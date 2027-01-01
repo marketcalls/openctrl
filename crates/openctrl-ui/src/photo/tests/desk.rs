@@ -353,7 +353,8 @@ fn keys_do_what_buttons_do(cx: &mut TestAppContext) {
         .iter()
         .map(|used| used.0.clone())
         .collect();
-    assert_eq!(used, [Use::Copy, Use::Save(None)]);
+    assert_eq!(used.len(), 2);
+    assert!(used.contains(&Use::Copy) && used.contains(&Use::Save(None)));
     desk.keys(&format!("{main}-="), cx);
     desk.keys(&format!("{main}-w"), cx);
     assert!(

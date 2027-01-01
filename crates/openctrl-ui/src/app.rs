@@ -6,7 +6,8 @@ use crate::events::Events;
 use crate::home::{Changed, Home, OpenAgain, Preferences};
 use crate::menu_bar::{MenuBar, MenuChoice, MenuChoices};
 use crate::overlay::{Back, Listens, Options, Overlay, Update, WantsSettings};
-use crate::panel::Panel;
+use crate::own;
+use crate::quit;
 use crate::settings::{self, Page, SettingsWindow, View};
 use crate::setup::{self, SetupWindow, Wants};
 use crate::shortcut::Shortcut;
@@ -123,10 +124,7 @@ pub fn run(
 
 /// The bar keeps the studio, and with it its windows, as long as the app runs.
 fn connect(studio: Entity<Studio>, overlay: &Entity<Overlay>, cx: &mut App) {
-    // Whoever lets the app end, also the system: all of it comes by here.
-    let ends = studio.clone();
-    cx.on_app_quit(move |cx| ends.update(cx, |studio, cx| studio.ends(cx)))
-        .detach();
+    quit::keep_before(studio.clone(), cx);
     overlay.update(cx, |overlay, cx| overlay.works_with(studio, cx));
 }
 
@@ -282,7 +280,9 @@ impl Windows {
             MenuChoice::Open => self.overlay.update(cx, |overlay, cx| overlay.open(cx)),
             MenuChoice::Settings => self.settings(None, cx),
             MenuChoice::Updates => self.updates(cx),
-            MenuChoice::Quit => cx.quit(),
+            MenuChoice::Picture => self.overlay.update(cx, Overlay::takes_picture),
+            MenuChoice::Pictures => self.overlay.update(cx, Overlay::shows_pictures),
+            MenuChoice::Quit => quit::quit(cx),
         }
     }
 
@@ -309,8 +309,9 @@ impl Windows {
         self.let_go(cx);
         let start = self.updates.read(cx).updater().open_again(listens);
         self.opens_again = Some(cx.spawn(async move |this, cx| {
+            cx.update(quit::keep).await;
             if cx.background_spawn(async move { start() }).await {
-                return cx.update(|cx| cx.quit());
+                return cx.update(quit::quit);
             }
             let _ = this.update(cx, |this, cx| this.stay(listens, cx));
         }));
@@ -395,10 +396,8 @@ impl Windows {
 
     /// Brings the window to the front, and makes a new one only if there is none.
     fn settings(&mut self, view: Option<View>, cx: &mut Context<Self>) {
-        cx.activate(true);
         self.preferences.update(cx, Preferences::catch_up);
         let front = |shown: &mut SettingsWindow, window: &mut Window, cx: &mut Context<_>| {
-            window.activate_window();
             if let Some(view) = view {
                 shown.show(view, window, cx);
             }
@@ -406,16 +405,11 @@ impl Windows {
         if let Some(window) = self.settings
             && window.update(cx, front).is_ok()
         {
-            cx.spawn(async move |_, cx| {
-                let panel = window.update(cx, |_, window, _| Panel::of(window));
-                if let Ok(Some(panel)) = panel {
-                    panel.restore();
-                }
-            })
-            .detach();
+            own::bring_to_front(window, cx);
             self.overlay.update(cx, Overlay::settings_are_in_front);
             return;
         }
+        cx.activate(true);
         let options = gpui::WindowOptions {
             window_bounds: Some(WindowBounds::Windowed(centered(cx))),
             ..settings::window_options()
@@ -454,9 +448,13 @@ mod tests {
     use crate::bar::Bar;
     use crate::bar::tests::FakeEngine;
     use crate::home::tests::{FakeHome, FakeShortcuts};
+    use crate::studio::LibraryWindow;
+    use crate::studio::tests::{FakePictures, taken};
     use crate::updates::tests::{FakeUpdater, new_version};
     use crate::voice::{Moment, Open};
     use gpui::{AnyWindowHandle, Modifiers, TestAppContext, VisualTestContext};
+    use openctrl_core::ForStudio;
+    use openctrl_core::taking::What;
     use std::cell::{Cell, RefCell};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
@@ -519,6 +517,19 @@ mod tests {
                 icons,
                 listens,
             }
+        }
+
+        fn has_pictures(
+            &self,
+            library: Arc<FakePictures>,
+            cx: &mut TestAppContext,
+        ) -> Entity<Studio> {
+            let (engine, preferences) = (self.engine.clone(), self.preferences.clone());
+            cx.update(|cx| {
+                let studio = cx.new(|_| Studio::new(library, engine, preferences));
+                connect(studio.clone(), &self.overlay, cx);
+                studio
+            })
         }
 
         fn open_again(&self, cx: &mut TestAppContext) {
@@ -703,6 +714,83 @@ mod tests {
             desk.open_again(cx);
             cx.run_until_parked();
             assert_eq!((desk.why_not(cx), desk.did()), (None, vec!["open again"]));
+            for window in cx.windows() {
+                let _ = window.update(cx, |_, window, _| window.remove_window());
+            }
+            cx.run_until_parked();
+        }
+    }
+
+    #[gpui::test]
+    fn the_menu_takes_a_picture_and_shows_all_of_them(cx: &mut TestAppContext) {
+        let desk = Desk::new(FakeUpdater::default(), cx);
+        let library = Arc::new(FakePictures::default());
+        desk.has_pictures(library, cx);
+        let choose = |choice, cx: &mut TestAppContext| {
+            let choose = |windows: &mut Windows, cx: &mut Context<Windows>| {
+                windows.choose(choice, cx);
+            };
+            desk.windows.update(cx, choose);
+            cx.run_until_parked();
+        };
+        choose(MenuChoice::Picture, cx);
+        let taken = desk.engine.takes.take();
+        let what: Vec<_> = taken
+            .iter()
+            .map(|(take, more)| (&take.what, more))
+            .collect();
+        assert_eq!(what, [(&What::AreaByHand, &String::new())]);
+        choose(MenuChoice::Pictures, cx);
+        let bar = window::<Bar>(cx).downcast::<Bar>().unwrap();
+        let says = bar.read_with(cx, |bar, _| bar.scene().is_some()).unwrap();
+        assert!(says || is_there::<LibraryWindow>(cx));
+    }
+
+    /// Whoever wants openctrl to end, and nobody is asked. Another openctrl reads the same library, so that comes later.
+    #[gpui::test]
+    fn a_picture_is_kept_before_openctrl_ends(cx: &mut TestAppContext) {
+        type Ends = fn(&Desk, &mut TestAppContext);
+        let quits: Ends = |desk, cx| {
+            let quit = |windows: &mut Windows, cx: &mut Context<Windows>| {
+                windows.choose(MenuChoice::Quit, cx);
+            };
+            desk.windows.update(cx, quit);
+        };
+        let begins_again: Ends = |desk, cx| desk.open_again(cx);
+        let updates: Ends = |desk, cx| {
+            desk.updates.update(cx, |updates, cx| updates.look(cx));
+            cx.run_until_parked();
+            desk.updates.update(cx, |updates, cx| updates.install(cx));
+        };
+        for (ends, then_begins) in [(quits, false), (begins_again, true), (updates, true)] {
+            let library = Arc::new(FakePictures::default());
+            let updater = FakeUpdater {
+                finds: Ok(Some(new_version())),
+                library: Some(library.clone()),
+                ..FakeUpdater::default()
+            };
+            let desk = Desk::new(updater, cx);
+            let studio = desk.has_pictures(library.clone(), cx);
+            let more = "put an arrow on Save".into();
+            let taken = Arc::new(taken());
+            studio.update(cx, |studio, cx| {
+                studio.opens(ForStudio::Picture { taken, more }, cx);
+            });
+            cx.run_until_parked();
+            library.did();
+            ends(&desk, cx);
+            cx.run_until_parked();
+            let did = library.did();
+            let when = |what: &str| did.iter().position(|it| it == what);
+            let left = when("leave 20270101-104207-1 with 1 marks");
+            assert!(left.is_some() && when("ends").is_some(), "{did:?}");
+            let another = when("another openctrl");
+            assert_eq!(another.is_some(), then_begins, "{did:?}");
+            assert!(
+                another.is_none_or(|another| left < Some(another)),
+                "{did:?}"
+            );
+            assert!(!cx.has_pending_prompt());
             for window in cx.windows() {
                 let _ = window.update(cx, |_, window, _| window.remove_window());
             }

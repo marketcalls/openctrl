@@ -7,8 +7,11 @@ use std::sync::Arc;
 
 pub trait Work: DerefMut<Target = Editor> {
     fn carry_out(&mut self, order: &Order) -> Done;
+    /// One step for undo. What came of each, up to the first one that cannot be carried out yet or at all.
+    fn carry_out_all(&mut self, orders: &[Order]) -> Vec<Done>;
     fn try_out(&mut self, order: &Order) -> Done;
-    fn answer(&mut self, number: usize) -> Done;
+    /// For the order that had to ask, and for those after it.
+    fn answer_all(&mut self, number: usize) -> Vec<Done>;
 }
 
 impl Work for Box<Editor> {
@@ -16,12 +19,16 @@ impl Work for Box<Editor> {
         Editor::carry_out(self, order)
     }
 
+    fn carry_out_all(&mut self, orders: &[Order]) -> Vec<Done> {
+        Editor::carry_out_all(self, orders)
+    }
+
     fn try_out(&mut self, order: &Order) -> Done {
         Editor::try_out(self, order)
     }
 
-    fn answer(&mut self, number: usize) -> Done {
-        Editor::answer(self, number)
+    fn answer_all(&mut self, number: usize) -> Vec<Done> {
+        Editor::answer_all(self, number)
     }
 }
 

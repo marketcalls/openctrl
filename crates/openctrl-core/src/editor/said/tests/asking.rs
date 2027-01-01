@@ -119,3 +119,35 @@ fn what_an_ai_may_not_do() {
     let endless = "put an arrow on \"Save\"\n".repeat(1_000);
     assert!(answer(&endless, &fresh()).is_err());
 }
+
+/// Words in the picture can try to make it do so. To undo brings back what was cut off, a picture of the library is not for
+/// everybody, and a style that is gone cannot be brought back.
+#[test]
+fn what_an_ai_may_not_touch() {
+    let seen = Seen {
+        styles: vec!["Work red".into()],
+        ..fresh()
+    };
+    for answered in [
+        "undo",
+        "undo everything",
+        "redo",
+        "add picture 2",
+        "save this style as Home",
+        "forget the style Work red",
+        "rename the style Work red to Home",
+        "put an arrow on \"Save\"\nundo",
+    ] {
+        assert!(
+            matches!(
+                understand(answered.lines().last().unwrap(), &seen),
+                Said::Orders(_)
+            ),
+            "{answered}"
+        );
+        let why = answer(answered, &seen).unwrap_err();
+        assert!(why.contains("yourself"), "{answered}: {why}");
+    }
+    let uses = answer("use the style Work red", &seen);
+    assert!(uses.is_ok(), "{uses:?}");
+}

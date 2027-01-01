@@ -1,47 +1,84 @@
 //! The editor inside the app: it opens `PhotoWindow`, is its `Host`, and gives it the sentences of the person.
 //!
-//! So far a picture only goes into the library, and the person hears that nothing shows it yet.
-//!
-//! What this part may rely on:
-//!
-//! - `Sheet::of` makes a sheet of a `Taken`. That and `Studio::ask` are for the background, as everything of `Pictures`.
-//! - `photo::open` opens the window with `Studio::letters`. `PhotoWindow::hear` carries out orders and already gives what is for the
-//!   app to `Host::use_it`, so nobody does that a second time. `PhotoWindow::answer` takes a number while `asks` says that one is
-//!   awaited.
-//! - `PhotoWindow::seen`, `readable` and `marks_in_words` are all that `editor::understand` and [`AskedOfEditor`] need. What an AI
-//!   answers comes to [`Studio::editor_gets`], after the same picture was asked about, because a newer command ends the older one.
-//! - [`Left::of`](super::Left::of) makes what `Pictures::leave` keeps, also without the window.
-//! - Whatever the window tells in `Host` comes on the UI thread in the middle of its own update. So the host sends it on, and the
-//!   studio does it afterwards.
-//! - For the library there is [`Studio::finds`], and [`Studio::takes`] for another picture.
+//! - This file brings a picture to the desk. There is one editor at a time: another picture takes the place of the one before.
+//! - `editor/keep.rs` keeps every picture, so that nothing is ever lost and nobody is asked.
+//! - `editor/host.rs` does what the window asks the app for: copy, save, print, insert, the library.
+//! - `editor/known.rs` fetches what the window shows besides the picture: the last ones, and what the person keeps for it.
+//! - `editor/said.rs` is what the person says while the editor is in front.
 //!
 //! What the others rely on: after [`Studio::edits`] and [`Studio::editor_gets`] comes either [`InFront`](super::InFront), also if
 //! the window was there already, or a line. Otherwise the bar waits for ever.
-//!
-//! [`AskedOfEditor`]: crate::engine::AskedOfEditor
+
+mod host;
+mod keep;
+mod known;
+mod said;
+#[cfg(test)]
+mod tests;
 
 use super::Studio;
-use crate::photo::PhotoWindow;
-use gpui::{AnyWindowHandle, Context, Task, WindowHandle};
+use crate::panel;
+use crate::photo::{self, PhotoWindow};
+use crate::{own, place};
+use futures::future::Shared;
+use gpui::{AnyWindowHandle, App, AppContext, Context, DisplayId, Task, Window, WindowHandle};
+use keep::{Keeping, OnDesk, Place};
+use known::Known;
 use openctrl_core::Wish;
 use openctrl_core::album::Id;
+use openctrl_core::screen::Signal;
 use openctrl_core::taking::Taken;
+use openctrl_picture::Sheet;
+use said::Asked;
+use std::cell::RefCell;
+use std::collections::VecDeque;
 use std::path::PathBuf;
-use std::sync::Arc;
+use std::rc::Rc;
+use std::sync::{Arc, Mutex, Weak};
 
-const NOT_KEPT: &str = "I could not keep this picture";
-const NOT_SHOWN: &str = "It is in your pictures. I can’t open it for changes yet";
-const NOT_OPENED: &str = "I can’t open pictures for changes yet";
+const NOT_OPENED: &str = "I could not open this picture";
+const TOO_LARGE: &str = "It is too large to be changed. You find it in your pictures, and there you can copy and save it.";
+const NO_WINDOW: &str = "The window of the editor did not open. Say it once more.";
+
+type Opened = gpui::Result<WindowHandle<PhotoWindow>>;
 
 /// What the studio remembers of the editor.
 #[derive(Default)]
 pub(super) struct Editing {
     window: Option<WindowHandle<PhotoWindow>>,
+    /// The picture in it.
+    desk: Option<Rc<OnDesk>>,
+    /// The one that was asked for last, until it is on the desk.
+    next: Option<Next>,
+    /// Somebody fetches it already, and looks for another one afterwards.
+    opening: bool,
+    keeping: Keeping,
+    known: Rc<RefCell<Known>>,
+    ready: Option<Shared<Task<()>>>,
+    /// Said, and not carried out yet, because something is still missing for that.
+    heard: VecDeque<Wish>,
+    waits: bool,
+    asked: Option<Asked>,
+    /// The printer, as long as it works on something.
+    prints: Weak<Signal>,
+    /// The person said that it should close, so they hear that it did.
+    closes_by_word: bool,
+    /// For the button that opens it again.
+    closed: Option<Id>,
+}
+
+/// On its way to the desk.
+struct Next {
+    place: Arc<Mutex<Place>>,
+    sheet: Task<Result<Sheet, String>>,
+    display: Option<DisplayId>,
+    /// What was said about it already.
+    more: Option<Wish>,
 }
 
 impl Editing {
     pub fn is_open(&self) -> bool {
-        self.window.is_some()
+        self.window.is_some() || self.opening
     }
 
     pub fn has(&self, window: AnyWindowHandle) -> bool {
@@ -52,45 +89,230 @@ impl Editing {
 
 impl Studio {
     /// The editor opens with what was just taken, and then does what else was said.
-    pub(super) fn edits(&mut self, taken: Arc<Taken>, _more: String, cx: &mut Context<Self>) {
-        let kept = self.ask(move |pictures| pictures.keep(&taken), cx);
+    pub(super) fn edits(&mut self, taken: Arc<Taken>, more: String, cx: &mut Context<Self>) {
+        let place = Arc::new(Mutex::new(Place::Taken(taken.clone())));
+        self.keeps_new(place.clone(), cx);
+        let displays = panel::numbered_displays();
+        let display = place::display_of_picture(&displays, &taken.place).map(DisplayId::new);
+        let sheet = self.ask(
+            move |_| Sheet::of(&taken).ok_or_else(|| TOO_LARGE.into()),
+            cx,
+        );
+        let more = Some(more).filter(|more| !more.trim().is_empty());
+        let next = Next {
+            place,
+            sheet,
+            display,
+            more: more.map(Wish::from),
+        };
+        self.brings_to_desk(next, cx);
+    }
+
+    /// One from the library.
+    pub(super) fn opens_kept(&mut self, id: Id, cx: &mut Context<Self>) {
+        let is_there = self.editor.desk.as_ref().and_then(|desk| desk.id());
+        if is_there.as_ref() == Some(&id) && self.editor.next.is_none() {
+            return self.comes_to_front(cx);
+        }
+        let sheet = match self.takes_unkept(&id) {
+            Some((_, sheet)) => Task::ready(Ok(sheet)),
+            None => {
+                // It may be the one that was closed a moment ago, and is not kept yet.
+                let (pictures, id) = (self.pictures.clone(), id.clone());
+                let opened = self.in_turn(async move { pictures.open(&id) }, cx);
+                cx.background_spawn(async move {
+                    opened.await.unwrap_or_else(|_| Err(super::A_FAULT.into()))
+                })
+            }
+        };
+        let next = Next {
+            place: Arc::new(Mutex::new(Place::Kept(id))),
+            sheet,
+            display: with_pointer(),
+            more: None,
+        };
+        self.brings_to_desk(next, cx);
+    }
+
+    /// Any picture of the person. The library knows nothing of it.
+    #[cfg_attr(
+        not(test),
+        expect(dead_code, reason = "see the library, which shows none yet")
+    )]
+    pub(super) fn opens_file(&mut self, file: PathBuf, cx: &mut Context<Self>) {
+        let next = Next {
+            place: Arc::new(Mutex::new(Place::File)),
+            sheet: self.ask(move |pictures| pictures.open_file(&file), cx),
+            display: with_pointer(),
+            more: None,
+        };
+        self.brings_to_desk(next, cx);
+    }
+
+    /// The button below "Closed".
+    pub(super) fn editor_takes_back(&mut self, cx: &mut Context<Self>) {
+        if let Some(id) = self.editor.closed.take() {
+            self.opens_kept(id, cx);
+        }
+    }
+
+    /// The picture as it is now.
+    pub(super) fn editor_keeps(&mut self, cx: &mut Context<Self>) -> Task<()> {
+        self.keeps_all(cx)
+    }
+
+    /// If several come at once, the last one counts. All of them are in the library.
+    fn brings_to_desk(&mut self, next: Next, cx: &mut Context<Self>) {
+        self.editor.next = Some(next);
+        if std::mem::replace(&mut self.editor.opening, true) {
+            return;
+        }
+        let _begins_now = self.gets_ready(cx);
         cx.spawn(async move |this, cx| {
-            let kept = kept.await;
-            let _ = this.update(cx, |this, cx| match kept {
-                Ok(_) => this.says(NOT_SHOWN),
-                Err(why) => this.regrets(NOT_KEPT, why, cx),
-            });
+            while let Ok(Some(mut next)) = this.update(cx, Self::takes_next) {
+                let sheet = (&mut next.sheet).await;
+                let opens = this.update(cx, |this, cx| this.puts_on_desk(next, sheet, cx));
+                if let Ok(Some((desk, opens))) = opens {
+                    let opened = opens.await;
+                    let _ = this.update(cx, |this, cx| this.opened(desk, opened, cx));
+                }
+            }
         })
         .detach();
     }
 
-    /// One from the library.
-    #[expect(dead_code, reason = "for the library, which shows none yet")]
-    pub(super) fn opens_kept(&mut self, _id: Id, _: &mut Context<Self>) {
-        self.says(NOT_OPENED);
+    fn takes_next(&mut self, cx: &mut Context<Self>) -> Option<Next> {
+        let next = self.editor.next.take();
+        self.editor.opening = next.is_some();
+        if next.is_none() {
+            self.editor_left(cx); // if the last one could not be opened
+        }
+        next
     }
 
-    /// Any picture of the person. The library knows nothing of it.
-    #[expect(dead_code, reason = "for the library, which shows none yet")]
-    pub(super) fn opens_file(&mut self, _file: PathBuf, _: &mut Context<Self>) {
-        self.says(NOT_OPENED);
+    /// What comes back is the window, if there was none yet.
+    fn puts_on_desk(
+        &mut self,
+        next: Next,
+        sheet: Result<Sheet, String>,
+        cx: &mut Context<Self>,
+    ) -> Option<(Rc<OnDesk>, Task<Opened>)> {
+        if self.editor.next.is_some() {
+            return None; // the person wants another one by now
+        }
+        let sheet = match sheet {
+            Ok(sheet) => sheet,
+            Err(why) => {
+                self.regrets(NOT_OPENED, why, cx);
+                return None;
+            }
+        };
+        let desk = Rc::new(OnDesk::new(next.place, sheet.clone()));
+        let host = self.host_of(&desk, cx);
+        // Nothing of what was said before is about this one.
+        self.editor.heard = next.more.into_iter().collect();
+        self.editor.asked = None;
+        let (again, for_it) = (sheet.clone(), host.clone());
+        let is_shown = self.in_window(cx, |photo, window, cx| {
+            photo.show(again, for_it, window, cx);
+        });
+        if is_shown.is_some() {
+            self.editor.desk = Some(desk);
+            self.is_on_screen(cx);
+            return None;
+        }
+        let (fonts, preferences) = (self.letters(cx), self.preferences.clone());
+        let opens = photo::open(sheet, fonts, host, preferences, next.display, cx);
+        Some((desk, opens))
     }
 
-    /// Whether it was something for the picture in the editor, which is in front.
-    pub(super) fn editor_hears(&mut self, _wish: &Wish, _: &mut Context<Self>) -> bool {
-        false
+    fn opened(&mut self, desk: Rc<OnDesk>, window: Opened, cx: &mut Context<Self>) {
+        let photo = window.and_then(|window| Ok((window, window.entity(cx)?)));
+        match photo {
+            Ok((window, photo)) => {
+                cx.observe(&photo, |this, _, cx| this.may_have_changed(cx))
+                    .detach();
+                (self.editor.window, self.editor.desk) = (Some(window), Some(desk));
+                self.is_on_screen(cx);
+            }
+            Err(error) => {
+                eprintln!("openctrl could not open its editor: {error}");
+                self.regrets(NOT_OPENED, NO_WINDOW.into(), cx);
+            }
+        }
     }
 
-    /// What the AI answered to the last words.
-    pub(super) fn editor_gets(&mut self, _answer: String, _: &mut Context<Self>) {
-        self.says(NOT_OPENED);
+    fn is_on_screen(&mut self, cx: &mut Context<Self>) {
+        self.comes_to_front(cx);
+        self.library_has_changed(cx); // another one of them is open now
+        self.hears_what_waits(cx);
     }
 
-    /// The button below the last line of this part.
-    pub(super) fn editor_takes_back(&mut self, _: &mut Context<Self>) {}
-
-    /// Keeps the picture as it is now.
-    pub(super) fn editor_ends(&mut self, _: &mut Context<Self>) -> Task<()> {
-        Task::ready(())
+    fn comes_to_front(&self, cx: &mut Context<Self>) {
+        if let Some(window) = self.editor.window {
+            own::bring_to_front(window, cx);
+            cx.emit(super::InFront);
+        }
     }
+
+    /// The window is gone, or this one is no longer in it.
+    fn window_closed(&mut self, desk: &Rc<OnDesk>, sheet: Sheet, cx: &mut Context<Self>) {
+        let was_open = self.is_on_desk(desk);
+        let by_word = was_open && std::mem::take(&mut self.editor.closes_by_word);
+        if was_open {
+            (self.editor.window, self.editor.desk) = (None, None);
+            self.editor.heard.clear();
+            self.editor.asked = None;
+        }
+        self.picture_left(desk, sheet, by_word, cx);
+    }
+
+    fn says_closed(&mut self, desk: &OnDesk) {
+        self.editor.closed = desk.id();
+        if self.editor.closed.is_some() {
+            self.offers(
+                "Closed. It is in your pictures",
+                "Open again",
+                super::Part::Editor,
+            );
+        } else {
+            self.says("Closed");
+        }
+    }
+
+    /// With the last window, the fonts and the small pictures go.
+    fn editor_left(&mut self, cx: &mut Context<Self>) {
+        if !self.editor.is_open() {
+            self.editor.ready = None;
+            *self.editor.known.borrow_mut() = Known::default();
+            self.window_left(cx);
+        }
+    }
+
+    fn is_on_desk(&self, desk: &Rc<OnDesk>) -> bool {
+        let now = self.editor.desk.as_ref();
+        now.is_some_and(|now| Rc::ptr_eq(now, desk))
+    }
+
+    /// What is in the window, and how it is now.
+    fn on_desk(&self, cx: &App) -> Option<(Rc<OnDesk>, Sheet)> {
+        let desk = self.editor.desk.clone()?;
+        let photo = self.editor.window?.read(cx).ok()?;
+        Some((desk, photo.sheet_to_keep()))
+    }
+
+    /// Nothing if there is no window.
+    fn in_window<R>(
+        &self,
+        cx: &mut App,
+        does: impl FnOnce(&mut PhotoWindow, &mut Window, &mut Context<PhotoWindow>) -> R,
+    ) -> Option<R> {
+        self.editor.window?.update(cx, does).ok()
+    }
+}
+
+/// Where the bar opens, too.
+fn with_pointer() -> Option<DisplayId> {
+    let displays = panel::numbered_displays();
+    place::display_at(&displays, panel::pointer()).map(DisplayId::new)
 }

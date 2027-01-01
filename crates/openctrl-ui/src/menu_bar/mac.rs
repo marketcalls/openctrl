@@ -36,6 +36,16 @@ define_class!(
             self.send(MenuChoice::Open);
         }
 
+        #[unsafe(method(picture:))]
+        fn picture(&self, _: Option<&NSObject>) {
+            self.send(MenuChoice::Picture);
+        }
+
+        #[unsafe(method(pictures:))]
+        fn pictures(&self, _: Option<&NSObject>) {
+            self.send(MenuChoice::Pictures);
+        }
+
         #[unsafe(method(settings:))]
         fn settings(&self, _: Option<&NSObject>) {
             self.send(MenuChoice::Settings);
@@ -91,7 +101,7 @@ fn show(send: UnboundedSender<MenuChoice>, main: MainThreadMarker) -> Shown {
     let menu = NSMenu::new(main);
     let add = |title: &str, action, key: &str| {
         let (title, key) = (NSString::from_str(title), NSString::from_str(key));
-        // SAFETY: `target` has all four methods and lives as long as the menu.
+        // SAFETY: `target` has all of these methods and lives as long as the menu.
         let item = unsafe {
             let item = NSMenuItem::initWithTitle_action_keyEquivalent(
                 NSMenuItem::alloc(main),
@@ -107,6 +117,9 @@ fn show(send: UnboundedSender<MenuChoice>, main: MainThreadMarker) -> Shown {
         item
     };
     let open = add("Open openctrl", sel!(open:), " ");
+    menu.addItem(&NSMenuItem::separatorItem(main));
+    add("Take a picture", sel!(picture:), "");
+    add("My pictures", sel!(pictures:), "");
     menu.addItem(&NSMenuItem::separatorItem(main));
     add("Settings…", sel!(settings:), ",");
     add("Check for updates…", sel!(updates:), "");

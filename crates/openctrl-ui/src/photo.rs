@@ -37,25 +37,29 @@ mod view;
 mod words;
 mod work;
 
-pub use host::{Another, Answer, Brought, Host, KeptStyle, LastPicture};
+pub use hear::Author;
+pub use host::{Another, Answer, Brought, Host, KeptStyle, LastPicture, OwnPicture};
+pub use known::in_words;
+pub use title::day_and_time;
+pub use work::is_the_same;
 
 use crate::home::{Changed, Preferences};
 use crate::theme::Theme;
 use draw::Drawing;
 use fields::Fields;
+use futures::FutureExt;
+use futures::future::Shared;
 use gpui::{
-    App, AppContext, Bounds, Context, Entity, FocusHandle, InteractiveElement, IntoElement,
-    ParentElement, Render, Styled, Subscription, Task, TitlebarOptions, Window, WindowBounds,
-    WindowHandle, WindowOptions, div, point, px, size,
+    App, AppContext, Bounds, Context, DisplayId, Entity, FocusHandle, InteractiveElement,
+    IntoElement, ParentElement, Render, Styled, Subscription, Task, TitlebarOptions, Window,
+    WindowBounds, WindowHandle, WindowOptions, div, point, px, size,
 };
-use hear::Asked;
+use hear::{Asked, Later, Missing};
 use mouse::Mouse;
 use openctrl_core::editor::{Order, Tool};
-use openctrl_picture::{Editor, Layout, Letters, Painter, Pixmap, Sheet};
+use openctrl_picture::{Editor, Layout, Letters, Painter, Sheet};
 use rows::Ways;
-use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
-use std::sync::Arc;
 use strip::Small;
 use styles::Kept;
 use title::State;
@@ -77,10 +81,17 @@ const TOOLS: f32 = 148.0;
 const PANEL: f32 = 292.0;
 const STRIP: f32 = 124.0;
 
+/// The fonts, which take a moment to load. The picture can be seen before, and the words on it come as soon as they are there. Nothing
+/// if they could not be loaded.
+pub type Fonts = Shared<Task<Option<Letters>>>;
+
 pub struct PhotoWindow {
     work: Box<dyn Work>,
     host: Rc<dyn Host>,
+    fonts: Fonts,
+    /// Without any font until those are there.
     letters: Letters,
+    has_letters: bool,
     /// Only says how large the finished picture is. The others draw.
     painter: Painter,
     preferences: Entity<Preferences>,
@@ -93,50 +104,59 @@ pub struct PhotoWindow {
     mouse: Mouse,
     /// What is changed bit by bit at the moment, such as the label of a slider.
     series: Option<&'static str>,
-    /// How many steps there were before the sentence that is carried out.
-    sentence: usize,
+    /// How many steps there were before the sentence that is carried out, or that waits for something.
+    sentence: Option<usize>,
     asked: Option<Asked>,
     /// What was said after the order that had to ask.
-    waiting: VecDeque<Order>,
+    waiting: Later,
+    /// Another picture is on its way, which the app brings. What was said after it waits for that.
+    brings: Option<Task<()>>,
+    /// The person chooses a file with another picture. Nothing waits for that, because it takes them as long as they like.
+    chooses: Option<Task<()>>,
+    missing: Option<Missing>,
     typing: Option<Typing>,
     fields: Fields,
     state: State,
     last: Vec<Small>,
     kept: Kept,
-    /// Of the pictures of the person, and those that the app has read already.
-    own_names: Vec<String>,
-    own_pictures: HashMap<String, Arc<Pixmap>>,
-    /// As long as the app looks for another picture to put beside this one.
-    brings: Option<Task<()>>,
+    own_pictures: Vec<OwnPicture>,
     focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
 
-/// Opens the editor with this picture. `letters` are the fonts, which take a moment to load, so the app keeps them.
+/// Opens the editor with this picture, on this display or else on the first one.
 pub fn open(
     sheet: Sheet,
-    letters: Letters,
+    fonts: Fonts,
     host: Rc<dyn Host>,
     preferences: Entity<Preferences>,
+    display: Option<DisplayId>,
     cx: &mut App,
 ) -> Task<gpui::Result<WindowHandle<PhotoWindow>>> {
-    let work = ready_to_work(sheet, &letters, &Ways::default());
-    let options = window_options(cx);
+    let options = window_options(display, cx);
     cx.open_window(options, move |window, cx| {
-        cx.new(|cx| PhotoWindow::new(work, letters, host, preferences, window, cx))
+        let work = ready_to_work(sheet, Letters::none());
+        cx.new(|cx| PhotoWindow::new(work, fonts, host, preferences, window, cx))
     })
 }
 
-/// An editor that snaps and has a grid as the buttons of the window say.
-fn ready_to_work(sheet: Sheet, letters: &Letters, ways: &Ways) -> Box<dyn Work> {
-    let mut editor = Editor::new(sheet, letters.clone());
-    editor.carry_out(&Order::Snap(ways.snap));
-    editor.carry_out(&Order::Grid(ways.grid));
-    Box::new(Box::new(editor))
+fn ready_to_work(sheet: Sheet, letters: Letters) -> Box<dyn Work> {
+    Box::new(Box::new(Editor::new(sheet, letters)))
 }
 
-fn window_options(cx: &App) -> WindowOptions {
-    let room = cx.primary_display().map(|display| display.bounds().size);
+/// It knows the pictures of the person, so what it draws is the same on the screen and in the file.
+pub fn painter(letters: Letters, own: &[OwnPicture]) -> Painter {
+    let mut painter = Painter::new(letters);
+    for OwnPicture { name, picture } in own {
+        painter.keep_symbol(name, picture.clone());
+    }
+    painter
+}
+
+fn window_options(display: Option<DisplayId>, cx: &App) -> WindowOptions {
+    let shown = display.and_then(|id| cx.find_display(id));
+    let shown = shown.or_else(|| cx.primary_display());
+    let room = shown.map(|display| display.bounds().size);
     let side = |wanted: f32, least: f32, room: Option<gpui::Pixels>| {
         let most = room.map_or(wanted, |room| f32::from(room) - 80.0);
         px(wanted.min(most).max(least))
@@ -147,8 +167,9 @@ fn window_options(cx: &App) -> WindowOptions {
     );
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
-            None, size_of_it, cx,
+            display, size_of_it, cx,
         ))),
+        display_id: display,
         titlebar: Some(TitlebarOptions {
             title: Some("openctrl picture".into()),
             appears_transparent: true, // the bar of the editor is the title bar
@@ -162,14 +183,18 @@ fn window_options(cx: &App) -> WindowOptions {
 impl PhotoWindow {
     fn new(
         work: Box<dyn Work>,
-        letters: Letters,
+        fonts: Fonts,
         host: Rc<dyn Host>,
         preferences: Entity<Preferences>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> PhotoWindow {
         let theme = preferences.read(cx).theme(window);
-        let drawing = |cx: &mut Context<Self>| cx.new(|cx| Drawing::new(letters.clone(), cx));
+        let letters = Letters::none();
+        let drawing = |cx: &mut Context<Self>| {
+            let painter = Painter::new(letters.clone());
+            cx.new(|cx| Drawing::new(painter, cx))
+        };
         let (screen, preview) = (drawing(cx), drawing(cx));
         let focus = cx.focus_handle().tab_stop(true);
         window.focus(&focus, cx);
@@ -189,12 +214,12 @@ impl PhotoWindow {
             painter: Painter::new(letters.clone()),
             fields: Fields::new(&theme, window, cx),
             kept: Kept::new(&host.own_styles()),
-            own_names: Vec::new(),
-            own_pictures: HashMap::new(),
-            brings: None,
+            own_pictures: Vec::new(),
             work,
             host,
+            fonts: fonts.clone(),
             letters,
+            has_letters: false,
             preferences,
             theme,
             screen,
@@ -203,9 +228,12 @@ impl PhotoWindow {
             ways: Ways::default(),
             mouse: Mouse::Free,
             series: None,
-            sentence: 0,
+            sentence: None,
             asked: None,
-            waiting: VecDeque::new(),
+            waiting: Later::default(),
+            brings: None,
+            chooses: None,
+            missing: None,
             typing: None,
             state: State::default(),
             last: Vec::new(),
@@ -213,24 +241,71 @@ impl PhotoWindow {
             _subscriptions: subscriptions,
         };
         editor.look_again(cx);
+        match fonts.clone().now_or_never() {
+            Some(letters) => editor.use_letters(letters, cx),
+            None => cx
+                .spawn(async move |this, cx| {
+                    let letters = fonts.await;
+                    let _ = this.update(cx, |this, cx| this.use_letters(letters, cx));
+                })
+                .detach(),
+        }
         editor
     }
 
-    /// Another picture in the same window. The app gets the one before as if its window was closed.
-    pub fn show(&mut self, sheet: Sheet, window: &mut Window, cx: &mut Context<Self>) {
-        self.end_typing(window, cx);
-        self.host.closed(self.work.sheet().clone());
-        let work = ready_to_work(sheet, &self.letters, &self.ways);
-        self.show_work(work, cx);
+    /// The fonts are there. The app calls it, too, before it gives an order to a window that may still wait for them.
+    pub fn use_letters(&mut self, letters: Option<Letters>, cx: &mut Context<Self>) {
+        let Some(letters) = letters.filter(|_| !self.has_letters) else {
+            return;
+        };
+        self.has_letters = true;
+        self.letters = letters.clone();
+        self.work.use_letters(letters);
+        self.use_painters(cx);
+        cx.notify();
     }
 
-    fn show_work(&mut self, work: Box<dyn Work>, cx: &mut Context<Self>) {
+    /// For everything that draws: it has the fonts and the pictures of the person.
+    fn use_painters(&mut self, cx: &mut Context<Self>) {
+        let painter = || painter(self.letters.clone(), &self.own_pictures);
+        self.painter = painter();
+        for drawing in [&self.screen, &self.preview] {
+            let painter = painter();
+            drawing.update(cx, |drawing, cx| drawing.use_painter(painter, cx));
+        }
+    }
+
+    /// The same for the background, as soon as the fonts are there.
+    fn painter_to_come(&self) -> impl Future<Output = Painter> + use<> {
+        let (fonts, own) = (self.fonts.clone(), self.own_pictures.clone());
+        async move { painter(fonts.await.unwrap_or_else(Letters::none), &own) }
+    }
+
+    /// Another picture in the same window. The app gets the one before as if its window was closed.
+    pub fn show(
+        &mut self,
+        sheet: Sheet,
+        host: Rc<dyn Host>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.end_typing(window, cx);
+        self.host.closed(self.work.sheet().clone());
+        self.host = host;
         let tool = self.work.tool();
-        self.work = work;
+        self.work = ready_to_work(sheet, self.letters.clone());
         self.work.carry_out(&Order::Take(tool));
+        self.show_work(cx);
+    }
+
+    /// A picture that was not shown before.
+    fn show_work(&mut self, cx: &mut Context<Self>) {
+        // It snaps and has a grid as the buttons of the window say.
+        self.work.carry_out(&Order::Snap(self.ways.snap));
+        self.work.carry_out(&Order::Grid(self.ways.grid));
         self.view.show_all();
         self.mouse = Mouse::Free;
-        (self.series, self.brings) = (None, None);
+        (self.series, self.brings, self.chooses) = (None, None, None);
         self.ask_no_more();
         self.ways.all_at_once = None;
         self.state = State::default();
@@ -241,8 +316,21 @@ impl PhotoWindow {
     pub fn look_again(&mut self, cx: &mut Context<Self>) {
         strip::drop_all(&mut self.last, cx);
         self.last = strip::small_pictures(self.host.last_pictures());
-        self.work.know_own_styles(self.host.own_styles());
-        self.know_own_pictures(cx);
+        let styles = self.host.own_styles();
+        self.kept.follow(&styles);
+        self.work.know_own_styles(styles);
+        let own = self.host.own_pictures();
+        for OwnPicture { name, picture } in &own {
+            self.work.know_picture(name, picture.clone());
+        }
+        // Everything is drawn once more with new ones, and a large picture takes its time.
+        let are_known = own
+            .iter()
+            .all(|new| self.own_pictures.iter().any(|old| old.is(new)));
+        self.own_pictures = own;
+        if !are_known {
+            self.use_painters(cx);
+        }
         self.show_what_is_set(cx);
     }
 

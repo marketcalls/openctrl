@@ -52,7 +52,7 @@ impl PhotoWindow {
             sheet: self.work.sheet(),
             ways: &self.ways,
             paper: Paper::new(self.is_dark()),
-            own_pictures: &self.own_names,
+            own_pictures: &self.own_pictures,
             chosen: self.work.chosen().len(),
         };
         let (title, keeps, rows) = self.settings(&now);

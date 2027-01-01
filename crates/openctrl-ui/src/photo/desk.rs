@@ -232,7 +232,7 @@ impl PhotoWindow {
                     .occlude()
                     .on_click(cx.listener(move |this, _, window, cx| {
                         let done = this.answer(number, window, cx);
-                        this.tell_why_not(&done);
+                        this.host.went_on(done);
                     }))
                     .into_any_element()
             })

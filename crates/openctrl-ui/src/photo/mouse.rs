@@ -261,7 +261,7 @@ impl PhotoWindow {
         let done = self.work.release();
         if let Some(done) = &done {
             self.ask_if_needed(done, cx);
-            self.tell_why_not(done);
+            self.tell_what_is_not_seen(done);
         }
         let changed = !is_the_same(before, self.work.sheet());
         self.after(before, window, cx);

@@ -3,6 +3,7 @@
 use crate::photo::art::{
     self, Art, Layer, Paper, arrow, bubble, fill, letter, line, on_screen, outline, words_in,
 };
+use crate::photo::host::OwnPicture;
 use gpui::rgb;
 use openctrl_core::editor::{
     Across, Amount, BubbleForm, Color, Count, Cover, Dashes, EdgeForm, Form, Setting, Symbol, Tip,
@@ -557,10 +558,10 @@ pub fn symbols(all: &[(&str, Symbol, Color)], paper: &Paper) -> Vec<Ready> {
 }
 
 /// Those of the person, by their names.
-pub fn own_symbols(names: &[String], paper: &Paper) -> Vec<Ready> {
-    names
+pub fn own_symbols(pictures: &[OwnPicture], paper: &Paper) -> Vec<Ready> {
+    pictures
         .iter()
-        .map(|name| {
+        .map(|OwnPicture { name, .. }| {
             let symbol = Symbol::Own(name.clone());
             let art = art::symbol(&symbol, paper.gray, paper);
             ready(name, vec![Setting::Symbol(symbol)], art)

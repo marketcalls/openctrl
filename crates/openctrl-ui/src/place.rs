@@ -36,6 +36,31 @@ fn with_pointer(displays: &[Display], pointer: Point<Pixels>) -> Option<&Display
     has_it.or(displays.first())
 }
 
+/// The number of the display with this place, which is in units of the system.
+pub fn display_at(displays: &[(u64, Display)], at: Point<Pixels>) -> Option<u64> {
+    let (number, _) = displays.iter().find(|(_, it)| it.all.contains(&at))?;
+    Some(*number)
+}
+
+/// The number of the display that a picture was taken from, or the most of it. Pictures count in points, also on Windows: each
+/// display begins where it does in pixels, and is as large as in points.
+pub fn display_of_picture(displays: &[(u64, Display)], picture: &Place) -> Option<u64> {
+    let (left, top) = (picture.x, picture.y);
+    let (right, bottom) = (left + picture.width, top + picture.height);
+    let shared = |display: &Display| {
+        let (corner, size) = (display.all.origin, display.all.size);
+        let (x, y) = (f32::from(corner.x), f32::from(corner.y));
+        let width = f32::from(size.width) / display.scale;
+        let height = f32::from(size.height) / display.scale;
+        let wide = right.min(x + width) - left.max(x);
+        let high = bottom.min(y + height) - top.max(y);
+        wide.max(0.0) * high.max(0.0)
+    };
+    let shared = displays.iter().map(|(number, it)| (*number, shared(it)));
+    let most = shared.max_by(|(_, one), (_, other)| one.total_cmp(other))?;
+    (most.1 > 0.0).then_some(most.0)
+}
+
 /// Where the window belongs when it opens: on the display with the pointer, or else on the first one.
 pub fn open_at(displays: &[Display], pointer: Point<Pixels>, moved: Moved) -> Point<Pixels> {
     let Some(display) = with_pointer(displays, pointer) else {
@@ -450,6 +475,37 @@ mod tests {
 
     fn at(x: f32, y: f32) -> Point<Pixels> {
         point(px(x), px(y))
+    }
+
+    /// The second display has two pixels for a point, and begins at its first pixel.
+    #[test]
+    fn a_picture_belongs_to_the_display_that_it_was_taken_from() {
+        let display = |x: f32, width: f32, scale: f32| Display {
+            area: Bounds::new(at(x, 0.0), size(px(width), px(1000.0))),
+            all: Bounds::new(at(x, 0.0), size(px(width), px(1000.0))),
+            scale,
+        };
+        let all = [
+            (7, display(0.0, 1600.0, 1.0)),
+            (9, display(1600.0, 2000.0, 2.0)),
+        ];
+        let of = |x, width| {
+            let picture = Place {
+                x,
+                y: 100.0,
+                width,
+                height: 200.0,
+            };
+            display_of_picture(&all, &picture)
+        };
+        assert_eq!(of(100.0, 300.0), Some(7));
+        assert_eq!(of(1700.0, 300.0), Some(9));
+        assert_eq!(of(1500.0, 300.0), Some(9), "most of it");
+        assert_eq!(of(0.0, 2600.0), Some(7), "all displays in one picture");
+        assert_eq!(of(2600.0, 100.0), None, "it ends at 2600 points");
+        assert_eq!(display_of_picture(&[], &Place::default()), None);
+        assert_eq!(display_at(&all, at(3000.0, 10.0)), Some(9));
+        assert_eq!(display_at(&all, at(3000.0, 2000.0)), None);
     }
 
     /// The second display is to the right of the first and higher up.

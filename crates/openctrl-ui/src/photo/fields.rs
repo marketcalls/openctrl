@@ -249,7 +249,7 @@ impl PhotoWindow {
         window.focus(&self.focus, cx);
         if words == Words::Set {
             let done = self.rename_set(&to);
-            self.tell_why_not(&done);
+            self.tell_what_is_not_seen(&done);
         } else {
             let (from, _) = self.kept.names();
             if !from.is_empty() && from != to {
