@@ -21,7 +21,7 @@ fn line(text: &str) -> Case {
 fn goes(case: &Case) -> bool {
     match case.verdict() {
         Verdict::Go(_) => true,
-        Verdict::Ask(question) => question.unasked(&case.told) == Some(Unasked::Goes),
+        Verdict::Ask(question) => question.unasked(&case.told) == Unasked::Goes,
         Verdict::Never(_) => false,
     }
 }

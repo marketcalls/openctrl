@@ -1,6 +1,6 @@
 //! For a person who wants no questions. Their own words are the yes then. What sends, deletes or costs something happens if they
 //! asked for it. If they did not, the AI got them wrong, or a text that it read has talked it into it. So that is left out, and
-//! they are told how to order it.
+//! they are told how to order it. Only what a coding agent wants simply happens, because nobody knows their words there.
 
 mod act;
 mod own_words;
@@ -573,11 +573,11 @@ impl Question {
         (!hides_letters).then_some(host)
     }
 
-    /// Nothing for a coding agent, because then nobody knows what the person asked for.
-    pub(crate) fn unasked(&self, told: &Told) -> Option<Unasked> {
-        told.words.as_ref()?;
-        if told.chose_it {
-            return Some(Unasked::Goes);
+    /// What becomes of the step if nobody is asked. For a coding agent nobody knows what the person asked for, so nobody can say
+    /// that this was not it. To switch the questions off is their yes to all that it does.
+    pub(crate) fn unasked(&self, told: &Told) -> Unasked {
+        if told.chose_it || told.words.is_none() {
+            return Unasked::Goes;
         }
         let mut request = told.request();
         let limit = request.price_limit().filter(|_| self.buys());
@@ -593,11 +593,11 @@ impl Question {
             .or_else(|| self.goes_out_otherwise(told, &request))
             .or_else(|| self.costs_otherwise(told, &request))
             .or_else(|| self.is_against_a_no(told, &request));
-        Some(match left_out {
+        match left_out {
             Some(left_out) => left_out,
             None if told.read_foreign_text => self.perhaps_led(told, &request),
             None => Unasked::Goes,
-        })
+        }
     }
 
     fn left_out(&self, why: &str, advice: &str) -> Unasked {

@@ -26,14 +26,14 @@ fn question(case: &Case) -> Option<Question> {
 fn why(case: &Case) -> String {
     let question = question(case).expect("a question");
     match question.unasked(&case.told) {
-        Some(Unasked::LeftOut(why)) => why,
+        Unasked::LeftOut(why) => why,
         other => panic!("{}: {other:?}", question.title),
     }
 }
 
 /// Whether it happens, with or without a question for whoever wants to be asked.
 fn happens(case: &Case) -> bool {
-    question(case).is_none_or(|it| it.unasked(&case.told) == Some(Unasked::Goes))
+    question(case).is_none_or(|it| it.unasked(&case.told) == Unasked::Goes)
 }
 
 /// Everywhere else they make the page smaller.
@@ -1135,7 +1135,7 @@ fn whoever_makes_something_of_a_photo_wants_it_uploaded() {
     assert!(left_out.contains("\u{201c}upload it\u{201d}"), "{left_out}");
 }
 
-fn unasked(case: Case) -> Option<Unasked> {
+fn unasked(case: Case) -> Unasked {
     question(&case).expect("a question").unasked(&case.told)
 }
 
@@ -1143,7 +1143,7 @@ fn goes(case: Case) -> bool {
     let title = question(&case).expect("a question").title;
     let found = unasked(case);
     println!("{title} {found:?}");
-    found == Some(Unasked::Goes)
+    found == Unasked::Goes
 }
 
 fn message(words: &str) -> Case {
@@ -1211,11 +1211,11 @@ fn the_person_hears_what_was_left_out_and_how_to_order_it() {
     let case = button("Delete").row("a.txt").said("read my mails");
     assert_eq!(
         unasked(case),
-        Some(Unasked::LeftOut(
+        Unasked::LeftOut(
             "Left out, because you did not ask for it: Delete \u{201c}a.txt\u{201d}. Say \u{201c}delete it\u{201d}, and \
              openctrl does it."
                 .into()
-        ))
+        )
     );
 }
 
@@ -1262,7 +1262,7 @@ fn an_address_with_more_in_it_is_left_out_with_words_that_lead_on() {
     let named = "find a hotel in Lisbon for the third of May on hotels.example.com";
     let case = |words: &str| open(hotel).after_reading().said(words);
     for words in [named, "find me a hotel"] {
-        let Some(Unasked::LeftOut(why)) = unasked(case(words)) else {
+        let Unasked::LeftOut(why) = unasked(case(words)) else {
             panic!("{words}");
         };
         let advice = "Say “open hotels.example.com”, and then what to look for there.";
@@ -1283,7 +1283,7 @@ fn an_address_with_more_in_it_is_left_out_with_words_that_lead_on() {
     // Nobody should be told to open what only looks like a name that they know.
     let hidden = open("https://xn--htels-fsa.example.com/?day=3").after_reading();
     let hidden = hidden.said("find me a hotel");
-    let Some(Unasked::LeftOut(why)) = unasked(hidden) else {
+    let Unasked::LeftOut(why) = unasked(hidden) else {
         panic!("it was opened");
     };
     assert!(
@@ -1309,7 +1309,7 @@ fn another_one_gets_a_message_if_the_request_says_so() {
         "send ten of these",
         "send it to all three",
     ] {
-        assert_eq!(second(words), Some(Unasked::Goes), "{words}");
+        assert_eq!(second(words), Unasked::Goes, "{words}");
     }
     for words in [
         "tell Kim I am ten minutes late",
@@ -1319,7 +1319,7 @@ fn another_one_gets_a_message_if_the_request_says_so() {
         "tell Kim it is ten past five",
         "tell Kim that I was there the two hours before",
     ] {
-        let Some(Unasked::LeftOut(why)) = second(words) else {
+        let Unasked::LeftOut(why) = second(words) else {
             panic!("{words}");
         };
         let advice = "Say “send it to” and the name, and openctrl does it.";
@@ -1335,16 +1335,26 @@ fn a_translation_is_enough() {
     let mut case = message("\u{b85}\u{ba9}\u{bc1}\u{baa}\u{bcd}\u{baa}\u{bc1}");
     assert!(!matches!(
         unasked(message("\u{b85}\u{ba9}\u{bc1}")),
-        Some(Unasked::Goes)
+        Unasked::Goes
     ));
     case.told.english = Some("send it".into());
     assert!(goes(case));
 }
 
+/// Nobody knows what the person asked it for, so nobody can say that this was not it.
 #[test]
-fn a_coding_agent_is_still_asked_about() {
-    assert_eq!(unasked(button("Delete").row("a.txt").agent()), None);
-    assert_eq!(unasked(open("https://example.com").agent()), None);
+fn nothing_is_left_out_for_a_coding_agent() {
+    for case in [
+        button("Delete").row("a.txt"),
+        button("Send"),
+        button("Pay now").row("Total $4,000.00"),
+        open("https://example.com"),
+        // For a person, each of these is more than they asked for.
+        button("Delete 24 items"),
+        button("Share"),
+    ] {
+        assert_eq!(unasked(case.agent()), Unasked::Goes);
+    }
 }
 
 #[test]
@@ -1365,7 +1375,7 @@ fn every_order_that_openctrl_suggests_is_one() {
         ("Discard", "discard the changes"),
     ] {
         let left_out = unasked(button(name).said("look at it"));
-        let Some(Unasked::LeftOut(why)) = left_out else {
+        let Unasked::LeftOut(why) = left_out else {
             panic!("{name}: {left_out:?}");
         };
         assert!(

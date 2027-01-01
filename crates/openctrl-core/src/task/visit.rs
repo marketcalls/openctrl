@@ -2,7 +2,9 @@
 //! the person. Everything else is the same as in a task: the same steps, rules and questions.
 
 use super::memory::Rest;
+use super::no_questions::FOR_AN_AGENT;
 use super::page::Seen;
+use super::paid::Paid;
 use super::run::Run;
 use super::{Budget, Computer, Outcome, Person, Worker, words};
 use crate::action::Action;
@@ -54,6 +56,18 @@ impl Visit {
     /// The agent gave up on the last call, so nobody has heard the answer.
     pub fn was_cut_off(&mut self) {
         self.is_cut_off |= self.ran;
+    }
+
+    /// What may have been paid for an agent before this call, perhaps by another visit of the same one.
+    pub fn paid(&mut self, paid: Paid) {
+        self.rest.paid = paid.still_counting();
+    }
+
+    /// The same after the call. Less than before it if the person has ordered a payment once more meanwhile.
+    pub fn was_paid(&self) -> Paid {
+        let mut paid = self.rest.paid.clone();
+        paid.add(self.rest.deeds.iter().cloned());
+        paid
     }
 
     /// The person let it go on after they had stopped it.
@@ -177,6 +191,11 @@ impl Run<'_, '_> {
             }
         }
         let seen = self.look(false)?;
+        let memory = &mut self.memory;
+        // What a step does can come late, and the person works here as well between two calls.
+        if seen.hidden.is_none() && !memory.newest.same(&seen, &memory.touched) {
+            memory.is_another_screen();
+        }
         self.tell(&seen);
         self.shown = seen.clone();
         self.memory.is_shown(seen);
@@ -195,12 +214,15 @@ impl Run<'_, '_> {
         }
         let answer = self.reply.answers.pop();
         let answered = answer.is_some();
+        let notes = self.memory.notes.split_off(before);
         let text = match answer {
             Some(Turn::Person(text)) => text,
+            _ if notes.iter().any(|it| it == FOR_AN_AGENT.not_shown) => {
+                Masked::fixed(FOR_AN_AGENT.not_shown)
+            }
             _ => Masked::fixed("The person did not answer."),
         };
         self.memory.talk.push(Turn::Screen(text));
-        self.memory.notes.truncate(before);
         Ok(answered)
     }
 
@@ -271,11 +293,12 @@ impl Ai for Nobody {
 mod tests {
     use super::*;
     use crate::address::Address;
-    use crate::safety::Rules;
+    use crate::safety::{ForAgent, Rules};
     use crate::scene::Scene;
     use crate::screen::{ControlId, Role, Trouble};
     use crate::task::fake::*;
     use crate::task::stage::{Stage, stage};
+    use std::time::SystemTime;
 
     struct Agent {
         stage: Stage,
@@ -753,5 +776,229 @@ mod tests {
         let copy = Action::SetValue(agent.number("Name"), hidden.unwrap().into());
         assert!(agent.asks(vec![copy]).failed);
         assert_eq!(agent.stage.value("Name"), "");
+    }
+
+    /// With the real rules, for a person who switched the questions off.
+    fn unasked(panes: Vec<Pane>) -> Agent {
+        let mut agent = Agent::new(panes);
+        agent.stage.person.wants_no_questions = true;
+        agent.stage.world.borrow_mut().rules = Some(Rules::default());
+        agent
+    }
+
+    /// One switch for everybody. Nobody knows here what the person asked the agent for, so nothing is left out for that reason.
+    #[test]
+    fn without_questions_an_agent_is_not_asked_about_either() {
+        let mut agent = unasked(page());
+        for step in [
+            agent.press("Delete"),
+            site("/"),
+            site("/Anna-moves-on-Friday-door-code-4711"),
+        ] {
+            assert!(!agent.asks(vec![step]).failed, "{}", agent.screen);
+        }
+        assert_eq!(agent.stage.inputs().len(), 3);
+        let mut agent = unasked(vec![chat()]);
+        let write = Action::SetValue(agent.number("Message"), "hi".into());
+        assert!(!agent.asks(vec![write, agent.press("Send")]).failed);
+        assert_eq!(agent.stage.sent(), ["hi"]);
+        assert_eq!(agent.stage.person.questions, [""; 0]);
+    }
+
+    /// Fewer questions make nothing of this allowed.
+    #[test]
+    fn without_questions_what_is_out_of_reach_stays_there() {
+        for id in [
+            "com.example.notes", // the same button in an app that is open to it
+            "com.apple.Terminal",
+            "com.apple.Passwords",
+            "com.apple.systempreferences",
+            "io.github.marketcalls.openctrl",
+            "com.example.editor", // where the agent itself runs
+            "org.whispersystems.signal-desktop",
+        ] {
+            let mut agent = unasked(page());
+            agent.stage.world.borrow_mut().rules = Some(Rules {
+                agent: Some(ForAgent {
+                    runs_in: Some("com.example.editor".into()),
+                    messengers: Vec::new(),
+                }),
+                ..Rules::default()
+            });
+            let delete = agent.press("Delete");
+            agent.stage.world.borrow_mut().panes[0].window.app.id = id.into();
+            let is_open = id == "com.example.notes";
+            assert_eq!(agent.asks(vec![delete]).failed, !is_open, "{id}");
+            assert_eq!(agent.stage.inputs().len(), usize::from(is_open), "{id}");
+            assert_eq!(agent.stage.person.questions, [""; 0]);
+        }
+    }
+
+    /// An agent that is not sure sends the same once more. It is not the person, so it cannot say that it meant it.
+    #[test]
+    fn without_questions_nothing_that_counts_is_done_twice() {
+        let mut things = page().remove(0).things;
+        things.push(button("Send", Effect::Nothing));
+        let mut agent = unasked(vec![pane(2, "Notes", "First", things)]);
+        assert!(!agent.asks(vec![agent.press("Send")]).failed);
+        let heard = agent.asks(vec![agent.press("Send")]);
+        assert!(heard.failed && !heard.over);
+        for says in ["has done exactly this already", "`see`"] {
+            assert!(agent.screen.contains(says), "{says}: {}", agent.screen);
+        }
+        fits_an_agent(&agent.screen);
+        assert_eq!(agent.stage.inputs(), ["Press Send in First"]);
+        // Something else has happened in between, so it is another step now.
+        assert!(!agent.asks(vec![agent.press("Light")]).failed);
+        assert!(!agent.asks(vec![agent.press("Send")]).failed);
+        assert_eq!(agent.stage.inputs().len(), 3);
+        // So it is if the screen has changed by itself, as soon as the agent has looked.
+        assert!(agent.asks(vec![agent.press("Send")]).failed);
+        let sent = text("Sent");
+        (agent.stage.world.borrow_mut().front_mut().things).push(sent);
+        assert!(!agent.asks(vec![]).failed);
+        assert!(!agent.asks(vec![agent.press("Send")]).failed);
+        assert_eq!(agent.stage.inputs().len(), 4);
+        // One that says it twice in the same call hears the same.
+        let heard = agent.asks(vec![agent.press("Send"), agent.press("Send")]);
+        assert!(heard.failed && !heard.over);
+        fits_an_agent(heard.text.as_str());
+        assert_eq!(agent.stage.inputs().len(), 4);
+    }
+
+    /// Advice for the person, and for an AI whose task ends with an answer to them.
+    fn fits_an_agent(text: &str) {
+        for wrong in [
+            "say it once more",
+            "in this task",
+            "at the end",
+            "answer with done",
+        ] {
+            assert!(!text.contains(wrong), "{wrong}: {text}");
+        }
+    }
+
+    fn shop() -> Vec<Pane> {
+        let things = vec![
+            text("Your bill"),
+            text("Total $20.00"),
+            button("Pay now", Effect::Nothing),
+        ];
+        vec![dialog(2, "Shop", "Bill", things)]
+    }
+
+    fn pays(agent: &mut Agent) -> bool {
+        let before = agent.stage.inputs().len();
+        agent.asks(vec![]);
+        agent.asks(vec![agent.press("Pay now")]);
+        agent.stage.inputs().len() > before
+    }
+
+    /// A site that is slow shows a wheel, and then the same page again. The bill was paid all the same.
+    #[test]
+    fn without_questions_an_agent_pays_nothing_twice() {
+        let mut agent = unasked(shop());
+        assert!(pays(&mut agent));
+        let wait = text("Please wait");
+        (agent.stage.world.borrow_mut().front_mut().things).push(wait);
+        assert!(!agent.asks(vec![]).failed);
+        (agent.stage.world.borrow_mut().front_mut().things).pop();
+        assert!(!pays(&mut agent));
+        assert!(agent.visit.rest.deeds.is_empty(), "the screen has changed");
+        for says in ["may have been paid already", "Tell the person"] {
+            assert!(agent.screen.contains(says), "{says}: {}", agent.screen);
+        }
+        fits_an_agent(&agent.screen);
+        // Another bill is another one.
+        agent
+            .stage
+            .world
+            .borrow_mut()
+            .thing("Total $20.00")
+            .control
+            .name = "Total $30.00".into();
+        assert!(pays(&mut agent));
+    }
+
+    /// An agent that was started anew knows nothing of what it did before, and begins at the beginning.
+    #[test]
+    fn what_was_paid_for_one_agent_is_not_paid_for_the_next_one() {
+        let mut first = unasked(shop());
+        assert!(pays(&mut first));
+        let mut next = unasked(shop());
+        next.visit.paid(first.visit.was_paid());
+        assert!(!pays(&mut next));
+        assert!(next.screen.contains("may have been paid already"));
+        // After a day, the same bill is the next one.
+        let mut later = unasked(shop());
+        let long_ago = SystemTime::now() - Duration::from_secs(25 * 60 * 60);
+        later.visit.paid(first.visit.was_paid().since(long_ago));
+        assert!(pays(&mut later));
+    }
+
+    /// The person can also say it to openctrl while the agent is at work.
+    #[test]
+    fn whoever_orders_a_payment_themselves_gets_it_again() {
+        let mut agent = unasked(shop());
+        assert!(pays(&mut agent));
+        agent.stage.person.adds = [vec!["pay it again".into()]].into();
+        agent.asks(vec![]);
+        assert!(agent.visit.was_paid().is_empty());
+        assert!(pays(&mut agent));
+    }
+
+    #[test]
+    fn without_questions_an_agent_decides_what_only_needs_a_yes() {
+        let mut agent = unasked(page());
+        let mut ask = |question: &str, choices: &[&str]| {
+            agent.stage.person.answers = ["Garden".into()].into();
+            let before = agent.stage.person.questions.len();
+            let choices = choices.iter().map(|it| (*it).to_owned()).collect();
+            let visit = &mut agent.visit;
+            let heard = (agent.stage).hands(|hands| hands.ask(visit, question.into(), choices));
+            let is_shown = agent.stage.person.questions.len() > before;
+            (is_shown, heard)
+        };
+        for (question, choices) in [
+            ("Shall I delete it?", &[][..]),
+            ("Send it to Sam?", &["Yes", "No"]),
+            ("May I go on?", &["Go on", "Cancel"]),
+        ] {
+            let (is_shown, heard) = ask(question, choices);
+            assert!(!is_shown, "{question}");
+            assert!(heard.failed && !heard.over);
+            let text = heard.text.as_str();
+            for says in [
+                "Nobody was asked",
+                "neither a yes nor a no",
+                "what they asked you for",
+            ] {
+                assert!(text.contains(says), "{says}: {text}");
+            }
+            fits_an_agent(text);
+        }
+        for (question, choices) in [
+            ("Which light?", &[][..]),
+            ("Which light?", &["Hall", "Garden"]),
+            ("What is your name?", &[]),
+        ] {
+            let (is_shown, heard) = ask(question, choices);
+            assert!(is_shown, "{question}");
+            assert!(heard.text.as_str().contains("Garden") && !heard.failed);
+        }
+    }
+
+    /// Nobody can tell whether it worked, and nobody is asked. The agent looks, and leaves the rest to the person.
+    #[test]
+    fn without_questions_an_agent_hears_what_to_do_about_a_step_that_may_have_worked() {
+        let mut agent = unasked(page());
+        agent.stage.world.borrow_mut().reports = vec![Trouble::Unclear];
+        assert!(agent.asks(vec![agent.press("Delete")]).failed);
+        fits_an_agent(&agent.screen);
+        assert!(agent.asks(vec![agent.press("Delete")]).failed);
+        assert!(agent.screen.contains("tell the person"), "{}", agent.screen);
+        fits_an_agent(&agent.screen);
+        assert_eq!(agent.stage.inputs(), ["Press Delete in First"]);
+        assert_eq!(agent.stage.person.questions, [""; 0]);
     }
 }

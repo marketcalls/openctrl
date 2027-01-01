@@ -203,11 +203,8 @@ pub(crate) fn step(
         let approved = match verdict {
             Verdict::Go(approved) => approved,
             Verdict::Never(why) => return Err(Outcome::Said(why)),
-            Verdict::Ask(question)
-                if hands.person.wants_no_questions()
-                    && let Some(answer) = question.unasked(told) =>
-            {
-                match answer {
+            Verdict::Ask(question) if hands.person.wants_no_questions() => {
+                match question.unasked(told) {
                     Unasked::Goes => question.person_said_yes(),
                     Unasked::LeftOut(why) => return Err(Outcome::Said(why)),
                 }

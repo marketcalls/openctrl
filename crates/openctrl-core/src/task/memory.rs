@@ -5,6 +5,7 @@ use super::conversation::Partner;
 use super::earlier::{Earlier, remembered};
 use super::files::Files;
 use super::page::Seen;
+use super::paid::Paid;
 use super::read_on::LongText;
 use super::rounds::Rounds;
 use super::same::is_same_title;
@@ -51,7 +52,7 @@ pub struct Rest {
     /// comes back does not say that nothing was paid.
     pub(super) deeds: Vec<Deed>,
     /// Those of them that were done before the screen changed.
-    pub(super) paid: Vec<Deed>,
+    pub(super) paid: Paid,
     pub(super) refused_once: bool,
     /// Steps that failed and have not worked since.
     pub(super) failed: Vec<Key>,
@@ -280,7 +281,7 @@ impl Rest {
             for_good: Vec::new(),
             was: Vec::new(),
             deeds: Vec::new(),
-            paid: Vec::new(),
+            paid: Paid::default(),
             refused_once: false,
             failed: Vec::new(),
             unsure: Vec::new(),
@@ -414,8 +415,7 @@ impl Rest {
 
     /// The next time, the same step is another one. Only a payment stays what it was.
     pub(super) fn is_another_screen(&mut self) {
-        let done = std::mem::take(&mut self.deeds);
-        self.paid.extend(done.into_iter().filter(|it| it.pays));
+        self.paid.add(std::mem::take(&mut self.deeds));
     }
 
     /// Leaves out the old screens and the long texts, for a model that cannot read so much. What the person said, what the AI did

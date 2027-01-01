@@ -328,7 +328,7 @@ impl Run<'_, '_> {
             let whose = Whose::of(&target);
             let mut unsure = self.memory.unsure.iter();
             if unsure.any(|(it, before)| it == key && !before.is_for_another(&whose)) {
-                return Ok(Fate::Not(Trouble::Unclear, MAY_BE_DONE.into()));
+                return Ok(Fate::Not(Trouble::Unclear, self.hints().may_be_done.into()));
             }
             let doing = words::doing(action, &target);
             let is_shown = self.types_a_sum || doing == self.memory.progress.now();
@@ -1140,7 +1140,7 @@ impl Run<'_, '_> {
             self.memory.last = Last::Unseen;
             let what_now = if in_part || self.reply.risky {
                 self.memory.unsure.push(step);
-                NOT_AGAIN
+                self.hints().not_again
             } else {
                 AGAIN_IF_IT_FAILED
             };
@@ -1175,9 +1175,10 @@ impl Run<'_, '_> {
             }
             None => {
                 self.memory.unsure.push(step);
+                let not_again = self.hints().not_again;
                 self.tell_step(
                     known,
-                    &format!("{unclear} The person did not answer. {NOT_AGAIN}"),
+                    &format!("{unclear} The person did not answer. {not_again}"),
                 );
             }
         }
@@ -1263,9 +1264,6 @@ const ALL_OF_IT: &str = "Yes, all of it";
 const A_PART: &str = "No, only a part";
 const UNCLEAR_PART: &str = "it ended after the first part, because nobody can see whether it arrives. Look at what is there, and \
     if you cannot see it either, do not write the beginning again.";
-const NOT_AGAIN: &str = "It will not be done again in this task.";
-const MAY_BE_DONE: &str = "It may have been done already, and openctrl cannot tell the two apart, so it is left out. Do the \
-    rest, and name at the end what is missing.";
 const AGAIN_IF_IT_FAILED: &str =
     "Look at the screen, and do it again only if it shows that it did not work.";
 const OUT_OF_REACH: &str = "This app or site is out of reach for openctrl.";
