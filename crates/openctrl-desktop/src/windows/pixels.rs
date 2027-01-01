@@ -1,7 +1,7 @@
 //! Pictures as numbers: smaller, as a file, and whether a part of the screen still looks as it did.
 
 use openctrl_core::screen::Place;
-use png::{BitDepth, ColorType, Compression, Decoder, Encoder, Limits, Transformations};
+use png::{BitDepth, ColorType, Compression, Decoder, Encoder, Limits, Transformations, Unit};
 use std::io::Cursor;
 
 /// More than several large displays together. A file of a few bytes can claim any size.
@@ -187,6 +187,16 @@ impl Pixels {
 
     /// Nothing if anything about the file is not certain.
     pub fn from_png(png: &[u8]) -> Option<Pixels> {
+        let (mut pixels, _) = Pixels::with_opacity(png)?;
+        for pixel in pixels.bytes.as_chunks_mut::<4>().0 {
+            pixel[3] = 255;
+        }
+        Some(pixels)
+    }
+
+    /// The same, but the fourth byte of each pixel says how much one sees of it. And how many pixels there are for each meter, across
+    /// and down. Both are 0 if the file does not say so.
+    pub fn with_opacity(png: &[u8]) -> Option<(Pixels, (u32, u32))> {
         let mut decoder = Decoder::new_with_limits(Cursor::new(png), Limits { bytes: 1 << 30 });
         decoder.set_transformations(Transformations::normalize_to_color8());
         let mut reader = decoder.read_info().ok()?;
@@ -195,6 +205,9 @@ impl Pixels {
         if width.checked_mul(height)? > MOST {
             return None;
         }
+        let density = reader.info().pixel_dims;
+        let density = density.filter(|it| it.unit == Unit::Meter);
+        let density = density.map_or((0, 0), |it| (it.xppu, it.yppu));
         let mut read = vec![0; reader.output_buffer_size()?];
         let frame = reader.next_frame(&mut read).ok()?;
         if frame.bit_depth != BitDepth::Eight {
@@ -203,14 +216,16 @@ impl Pixels {
         let samples = frame.color_type.samples();
         let mut bytes = Vec::with_capacity(width * height * 4);
         for pixel in read.get(..frame.buffer_size())?.chunks_exact(samples) {
-            let [red, green, blue] = match *pixel {
-                [grey] | [grey, _] => [grey; 3],
-                [red, green, blue] | [red, green, blue, _] => [red, green, blue],
+            let [red, green, blue, opacity] = match *pixel {
+                [grey] => [grey, grey, grey, 255],
+                [grey, opacity] => [grey, grey, grey, opacity],
+                [red, green, blue] => [red, green, blue, 255],
+                [red, green, blue, opacity] => [red, green, blue, opacity],
                 _ => return None,
             };
-            bytes.extend([blue, green, red, 255]);
+            bytes.extend([blue, green, red, opacity]);
         }
-        Pixels::new(width, height, bytes)
+        Some((Pixels::new(width, height, bytes)?, density))
     }
 }
 

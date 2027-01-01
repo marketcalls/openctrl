@@ -24,10 +24,10 @@ pub trait Loan {
 /// At most this long for the app to show it. Large pictures take a moment.
 const SHOWS: Duration = Duration::from_secs(3);
 
-/// `lend` puts the picture on the clipboard. It gives back nothing if that would destroy what lies there. Blocks, so never on the
+/// `lend` puts the picture on the clipboard. If that would destroy what lies there, it says what the person can do instead. Blocks, so never on the
 /// UI thread. The windows of openctrl do not count as the front: what comes next below them does.
 pub fn insert(
-    lend: &mut dyn FnMut() -> Option<Box<dyn Loan>>,
+    lend: &mut dyn FnMut() -> Result<Box<dyn Loan>, String>,
     told: &Told,
     hands: &mut Hands,
 ) -> Outcome {
@@ -53,8 +53,9 @@ pub fn insert(
             ..Keys::default()
         },
     );
-    let Some(loan) = lend() else {
-        return Outcome::Said(KEEPS.into());
+    let loan = match lend() {
+        Ok(loan) => loan,
+        Err(why) => return Outcome::Said(why),
     };
     let pasted = press(&paste, &look, told, &*loan, hands);
     match pasted {
@@ -74,8 +75,6 @@ pub fn insert(
     }
 }
 
-const KEEPS: &str = "Something is on the clipboard that I could not bring back, so I left it there.\nSay “copy it”, and then “paste” \
-                     where the picture should go.";
 const COPIED_ELSE: &str =
     "Something else was copied in the meantime, so I did not paste.\nSay “insert it” again.";
 
@@ -173,6 +172,8 @@ mod tests {
     use crate::task::{Consent, Person};
     use std::cell::{Cell, RefCell};
     use std::rc::Rc;
+
+    const KEEPS: &str = "Say “copy it” instead.";
 
     /// What is on the clipboard, and what happened to it.
     #[derive(Default)]
@@ -346,10 +347,11 @@ mod tests {
         };
         let board = desk.board.clone();
         let mut lend = || {
-            (!board.is_locked.get()).then(|| {
-                board.has_picture.set(true);
-                Box::new(Lent(board.clone())) as Box<dyn Loan>
-            })
+            if board.is_locked.get() {
+                return Err(KEEPS.into());
+            }
+            board.has_picture.set(true);
+            Ok(Box::new(Lent(board.clone())) as Box<dyn Loan>)
         };
         let mut hands = Hands {
             desktop: desk,

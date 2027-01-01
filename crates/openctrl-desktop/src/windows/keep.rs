@@ -3,6 +3,7 @@
 use openctrl_core::folder::Folder;
 use std::path::PathBuf;
 
+pub use super::clipboard::{Lent, copy_picture, copy_words, lend_instead, lend_picture};
 pub use super::dials::now;
 pub use super::trash::put as to_trash;
 

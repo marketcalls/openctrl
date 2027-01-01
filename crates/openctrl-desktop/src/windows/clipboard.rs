@@ -1,7 +1,9 @@
-//! Puts a text on the clipboard for a moment, and gives back what the person had there. That is kept in memory as it is. Nobody looks at it,
-//! and it is never logged or sent.
+//! Puts a text or a picture on the clipboard, for good if the person wants to copy it, or for a moment to paste it. Then it gives back
+//! what the person had there. That is kept in memory as it is. Nobody looks at it, and it is never logged or sent.
 
+use super::bitmap::Bitmap;
 use super::watch::listen;
+use crate::keep::{Lease, Stays};
 use std::ptr::copy_nonoverlapping;
 use std::thread;
 use std::time::Duration;
@@ -16,6 +18,10 @@ use windows::core::{HSTRING, w};
 
 /// In bytes. More would take too long.
 const MOST: usize = 30_000_000;
+/// The same while a picture lies there. Nobody waits for the next letter then, and often it was a picture before, too.
+const MOST_WITH_A_PICTURE: usize = 200_000_000;
+/// The name under which apps look for a whole file with a picture.
+const PNG: &str = "PNG";
 /// An app that has not pasted by then has no time for keys, or never will.
 const LATER: Duration = Duration::from_secs(30);
 /// Another program can have the clipboard open, but only for a moment.
@@ -45,17 +51,59 @@ type Form = (u32, Vec<u8>);
 
 /// Nothing if what is there could not be given back. Then it stays.
 pub fn lend(text: &str) -> Option<Lent> {
-    // A classic field knows only this kind of line break.
-    let text = text.replace('\n', "\r\n");
-    let units = text.encode_utf16().chain([0]);
-    let mut forms = vec![(
-        u32::from(CF_UNICODETEXT.0),
-        units.flat_map(u16::to_le_bytes).collect(),
-    )];
-    forms.extend(PASSING.map(|name| (number_of(name), vec![0; 4])));
+    lend_forms(words(text), MOST).ok()
+}
 
-    let open = Open::new()?;
-    let old = open.all()?;
+/// The same with a picture.
+pub fn lend_picture(png: &[u8]) -> Result<Lent, Stays> {
+    let picture = picture(png).ok_or(Stays::Failed)?;
+    lend_forms(picture, MOST_WITH_A_PICTURE)
+}
+
+/// Another picture instead of the one that still lies there.
+pub fn lend_instead(before: Lent, png: &[u8]) -> Result<Lent, Stays> {
+    let (Some(picture), Some(open)) = (picture(png), Open::new()) else {
+        before.give_back();
+        return Err(Stays::Failed);
+    };
+    put(open, before.old, picture)
+}
+
+/// The person wants to have it there.
+pub fn copy_picture(png: &[u8]) -> bool {
+    picture(png).is_some_and(|forms| Open::new().is_some_and(|it| it.write(&forms)))
+}
+
+pub fn copy_words(text: &str) -> bool {
+    Open::new().is_some_and(|it| it.write(&words(text)))
+}
+
+fn words(text: &str) -> Vec<Form> {
+    // A classic field knows only this kind of line break.
+    let text = text.replace("\r\n", "\n").replace('\n', "\r\n");
+    let units = text.encode_utf16().chain([0]);
+    let units = units.flat_map(u16::to_le_bytes).collect();
+    vec![(u32::from(CF_UNICODETEXT.0), units)]
+}
+
+/// The best one first, because many apps take the first one that they know.
+fn picture(png: &[u8]) -> Option<Vec<Form>> {
+    let bitmap = Bitmap::read(png)?;
+    Some(vec![
+        (number_of(PNG), png.to_vec()),
+        (u32::from(CF_DIBV5.0), bitmap.with_opacity()?),
+        (u32::from(CF_DIB.0), bitmap.flat()?),
+    ])
+}
+
+fn lend_forms(forms: Vec<Form>, most: usize) -> Result<Lent, Stays> {
+    let open = Open::new().ok_or(Stays::Failed)?;
+    let old = open.all(most).ok_or(Stays::CannotComeBack)?;
+    put(open, old, forms)
+}
+
+fn put(open: Open, old: Vec<Form>, mut forms: Vec<Form>) -> Result<Lent, Stays> {
+    forms.extend(PASSING.map(|name| (number_of(name), vec![0; 4])));
     let is_there = open.write(&forms);
     drop(open);
     let lent = Lent {
@@ -63,10 +111,10 @@ pub fn lend(text: &str) -> Option<Lent> {
         number: number(),
     };
     if is_there {
-        return Some(lent);
+        return Ok(lent);
     }
     lent.give_back();
-    None
+    Err(Stays::Failed)
 }
 
 impl Lent {
@@ -85,6 +133,16 @@ impl Lent {
             thread::sleep(LATER);
             self.give_back();
         });
+    }
+}
+
+impl Lease for Lent {
+    fn is_there(&self) -> bool {
+        number() == self.number
+    }
+
+    fn give_back(self) {
+        Lent::give_back(self);
     }
 }
 
@@ -138,7 +196,7 @@ impl Open {
     }
 
     /// Nothing if one form of it cannot be kept.
-    fn all(&self) -> Option<Vec<Form>> {
+    fn all(&self, most: usize) -> Option<Vec<Form>> {
         // An app can make a form only when somebody asks for it, and one that hangs never does.
         // SAFETY: both only ask.
         let hangs = unsafe { GetClipboardOwner().is_ok_and(|it| IsHungAppWindow(it).as_bool()) };
@@ -171,7 +229,7 @@ impl Open {
             // SAFETY: the clipboard is open, and the memory is only read while it is.
             let data = unsafe { copy_of(HGLOBAL(GetClipboardData(last).ok()?.0)) }?;
             size += data.len();
-            if size > MOST {
+            if size > most {
                 return None;
             }
             forms.push((last, data));
@@ -254,7 +312,7 @@ pub mod tests {
             name => number_of(name),
         };
         let open = Open::new().unwrap();
-        let all = open.all().expect("something that cannot be kept");
+        let all = open.all(MOST).expect("something that cannot be kept");
         let form = all.into_iter().find(|it| it.0 == number);
         form.map(|it| it.1)
     }
@@ -293,6 +351,40 @@ pub mod tests {
         // An empty one is empty again.
         copy(&[]);
         lend("f(a)\nb").unwrap().give_back();
-        assert_eq!(Open::new().unwrap().all(), Some(vec![]));
+        assert_eq!(Open::new().unwrap().all(MOST), Some(vec![]));
+    }
+
+    /// Two red pixels and two that nobody sees.
+    const FOUR: &[u8] = include_bytes!("../mac/clipboard/four.png");
+
+    #[test]
+    fn a_picture_has_all_forms_that_apps_know() {
+        let forms = picture(FOUR).unwrap();
+        let numbers: Vec<_> = forms.iter().map(|it| it.0).collect();
+        assert_eq!(numbers, [number_of(PNG), 17, 8]);
+        assert_eq!(forms[0].1, FOUR);
+        assert!(picture(b"no picture").is_none());
+    }
+
+    #[test]
+    fn a_line_break_is_not_doubled() {
+        let text = &words("a\nb\r\nc")[0].1;
+        assert_eq!(*text, wide("a\r\nb\r\nc"));
+    }
+
+    #[test]
+    #[ignore = "changes the clipboard"]
+    fn a_picture_comes_and_goes() {
+        copy(&[("text", &wide("mine"))]);
+        let first = lend_picture(FOUR).unwrap();
+        assert_eq!(copied(PNG).as_deref(), Some(FOUR));
+        let second = lend_instead(first, FOUR).unwrap();
+        assert!(second.is_there());
+        Lent::give_back(second);
+        assert_eq!(copied("text"), Some(wide("mine")));
+        assert!(copy_picture(FOUR));
+        assert_eq!(copied(PNG).as_deref(), Some(FOUR));
+        assert!(copy_words("two\nlines"));
+        assert_eq!(copied("text"), Some(wide("two\r\nlines")));
     }
 }

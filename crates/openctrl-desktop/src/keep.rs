@@ -4,15 +4,24 @@
 //! All of this can take a moment, so it never runs on the UI thread. Nothing here presses a key.
 
 #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+mod loan;
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
 mod save;
 #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
 mod trash;
 
 use crate::screenshot;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use loan::Waiting;
 use openctrl_core::folder::Folder;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use openctrl_core::insert::Loan;
 use openctrl_core::screen::Trouble;
 use std::path::{Path, PathBuf};
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use std::sync::LazyLock;
 
+pub(crate) use loan::{Lease, Stays};
 pub(crate) use save::put_new;
 pub use trash::Trashed;
 
@@ -20,6 +29,67 @@ pub use trash::Trashed;
 use crate::mac::keep as system;
 #[cfg(target_os = "windows")]
 use crate::windows::keep as system;
+
+/// For good: the person wants to paste it somewhere themselves.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub fn copy_picture(png: &[u8]) -> Result<(), Trouble> {
+    copied(system::copy_picture(png))
+}
+
+/// As plain text, without the picture: most apps would paste only one of the two, and nobody can know which.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub fn copy_words(text: &str) -> Result<(), Trouble> {
+    copied(system::copy_words(text))
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn copied(is_there: bool) -> Result<(), Trouble> {
+    is_there.then_some(()).ok_or_else(|| {
+        Trouble::Failed(
+            "It did not get onto the clipboard.\nSay “copy it” to try again, or “save it”.".into(),
+        )
+    })
+}
+
+/// For [`openctrl_core::insert::insert`]. An error says what the person can do instead, and then the clipboard is as it was.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub fn lend_picture(png: &[u8]) -> Result<Box<dyn Loan>, String> {
+    let lent = match WAITING.take() {
+        Some(before) => system::lend_instead(before, png),
+        None => system::lend_picture(png),
+    };
+    let lent = lent.map_err(Stays::in_words)?;
+    Ok(Box::new(Lent(lent)))
+}
+
+/// Before openctrl ends: what the person had copied comes back at once.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub fn give_back_now() {
+    if let Some(lent) = WAITING.take() {
+        lent.give_back();
+    }
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+static WAITING: LazyLock<Waiting<system::Lent>> = LazyLock::new(Waiting::new);
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+struct Lent(system::Lent);
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+impl Loan for Lent {
+    fn is_there(&self) -> bool {
+        self.0.is_there()
+    }
+
+    fn give_back(self: Box<Self>) {
+        self.0.give_back();
+    }
+
+    fn give_back_later(self: Box<Self>) {
+        WAITING.give_back_later(self.0);
+    }
+}
 
 /// Where a file goes.
 #[derive(Clone, Debug, PartialEq, Eq)]
