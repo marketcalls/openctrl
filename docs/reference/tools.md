@@ -75,7 +75,7 @@ The names here are made up. The form is the one of the program.
 |---|---|
 | Program | `openctrl-agent`, on Windows `openctrl-agent.exe`. It lies beside the program openctrl |
 | How an agent talks to it | Over standard input and output, one JSON message on each line. The agent starts it by itself |
-| Name and version | `openctrl`, with the version of the app, such as `0.2.0` |
+| Name and version | `openctrl`, with the version of the app, such as `0.3.0` |
 | Capabilities | Only tools. No resources and no prompts |
 | Forms of MCP | With a greeting (`initialize`, tested with `2025-11-25`) and without one (`2026-07-28`) |
 | Network | None. The helper talks to the open app through a local line that only the same user of the computer can open |
@@ -125,7 +125,7 @@ The description that the agent gets:
 
 > Shows the app in front, its windows, and the controls of the front window with the numbers that `do_steps` needs.
 
-It takes nothing. **There is no picture in 0.2.0:** openctrl does not send one to a coding agent before it can cover what is private
+It takes nothing. **There is no picture in 0.3.0:** openctrl does not send one to a coding agent before it can cover what is private
 in it.
 
 ```json

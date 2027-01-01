@@ -132,7 +132,7 @@ Most requests have no picture. openctrl takes one only of the window in front, a
 | Is it stored? | No. It is only in memory. One picture can go along with every request of the task, if the AI wants to keep it |
 | Who never gets one? | Models that cannot see, models in your own network, and coding agents through MCP |
 
-Models on your own computer or in your network never get a picture in 0.2.0, also if they can see. The picture is written anew, so
+Models on your own computer or in your network never get a picture in 0.3.0, also if they can see. The picture is written anew, so
 nothing hidden is in the file, such as a place or a date.
 
 ## What is covered

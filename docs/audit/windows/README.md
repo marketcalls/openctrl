@@ -41,7 +41,7 @@ The list was made by reading the code on a Mac. So each row says how sure it is:
 
 ## Before the first repair
 
-1. Settings, Updates: the version has to be 0.2.0. Many repairs are in it, and 0.1.0 does not have them.
+1. Settings, Updates: the version has to be 0.3.0. Many repairs are in it, and older ones do not have them.
 2. Settings, Safety: switch off "Ask before paying, deleting and sending". Whoever comes from 0.1.0 still has it on, and then a
    message waits for a yes.
 3. Go through the list once with the installed version, and write beside each row whether it happens.

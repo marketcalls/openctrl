@@ -42,7 +42,8 @@ so start a try before each one.
 The computers of CircleCI cost credits, and those with macOS and Windows cost the most. A minute on a Mac takes 200, on Windows
 40, on Linux 20. An organization without a paid plan gets 30,000 a month for macOS and Windows, and more for Linux while the
 project is open source. So a push should be worth a check: several commits in one push cost as much as one. By the times of its
-jobs, the release of 0.2.0 took about 4,000.
+jobs, the release of 0.2.0 took about 4,000, and that of 0.3.0 about 4,400. One step ran twice there. With all checks and the try
+before it, 0.3.0 took about 13,700, and nearly half of that because tests failed that were new or a matter of moments.
 
 Three things start CircleCI by themselves: a push to `main`, a push to a branch of this repository with an open pull request, and
 a tag. They are set in the project there, under Project setup, and not in a file here.
@@ -143,7 +144,10 @@ Say so in the notes and on the page where people download it.
        git tag v0.1.0
        git push origin v0.1.0
 
-   If nothing starts on CircleCI within a minute: `circleci run trigger --tag v0.1.0`.
+   If nothing starts on CircleCI within a minute: `circleci run trigger --tag v0.1.0`. If it then names a project without any runs,
+   it has found an old, empty entry of the same name. `--project` with the address from the page of the project finds the right one.
+   If a test fails that is a matter of moments, find out why first. Then `circleci workflow rerun ID --from-failed` repeats only
+   that step.
 9. Say yes on CircleCI, at `the-owner-says-yes` in the workflow "release". Then Apple checks the Mac app, mostly within a few
    minutes. The first apps of a new account can take a day or longer, and the job costs 200 credits for every minute that it
    waits. So cancel the workflow after 15 minutes. When `xcrun notarytool history` shows that Apple has answered, start it again

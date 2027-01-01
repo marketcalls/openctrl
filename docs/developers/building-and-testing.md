@@ -277,8 +277,8 @@ The later steps have no file there. What they do is tested in the crates.
 
 ## The benchmark
 
-It measures from outside whether openctrl does what it was asked, and how long that takes. **0.1.0 and 0.2.0 were released
-without the full benchmark.** What was run, and what was not, is in [the results](../benchmarks/0.2.0.md).
+It measures from outside whether openctrl does what it was asked, and how long that takes. **0.1.0, 0.2.0 and 0.3.0 were
+released without the full benchmark.** What was run, and what was not, is in [the results](../benchmarks/0.3.0.md).
 
 ```sh
 cargo run -p openctrl-bench -- prove                              # are the checks any good? Needs no screen

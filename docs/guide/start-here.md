@@ -8,11 +8,11 @@ else it asks an AI that you choose.
 - **You want your coding agent to work your apps?** Read [MCP](mcp.md).
 - **You want to change openctrl itself?** Read [How it works](../developers/how-it-works.md).
 
-These pages are about version 0.2.0.
+These pages are about version 0.3.0.
 
 ## What it runs on
 
-| System | In 0.2.0 |
+| System | In 0.3.0 |
 |---|---|
 | Mac with Apple Silicon, macOS 14 or later | Yes |
 | Mac with an Intel processor | No, there is no package for it |
@@ -70,11 +70,11 @@ download. A speech service on the internet, Sarvam, is a choice in the settings 
 - **Hiding openctrl while you share your screen works on Windows only.**
 
 **Hardly tried yet.** Conversations, writing software, long waits, drawings and video editing are built and tested with made-up
-apps. Few or none of them were tried with a real AI on a real screen before 0.2.0. The same is true for OpenCode, and for most
+apps. Few or none of them were tried with a real AI on a real screen before 0.3.0. The same is true for OpenCode, and for most
 services that need a key. Watch openctrl when you use them.
 
-**Not measured yet.** 0.2.0 came out without the full benchmark, so nobody knows yet how often it does the right thing and how
-long that takes. What was measured, with all failures, is in [Benchmark of 0.2.0](../benchmarks/0.2.0.md). Anyone can run it, see
+**Not measured yet.** 0.3.0 came out without the full benchmark, so nobody knows yet how often it does the right thing and how
+long that takes. What was measured, with all failures, is in [Benchmark of 0.3.0](../benchmarks/0.3.0.md). Anyone can run it, see
 [the benchmark](../benchmarks/README.md).
 
 ## Where it stays out

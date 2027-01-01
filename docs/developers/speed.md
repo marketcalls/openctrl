@@ -5,8 +5,8 @@ reply carry many steps, runs each step as soon as it has arrived, and does witho
 to work while the person still speaks. It waits for signals, not for fixed times. Correct comes before fast: nothing on this page
 skips a rule, a check of the focus or the masking.
 
-This page describes the code of version 0.2.0. **How fast it really is has not been measured in full yet.** What exists stands in
-[the benchmark of 0.2.0](../benchmarks/0.2.0.md). The numbers below are limits and pauses from the code, no measurements.
+This page describes the code of version 0.3.0. **How fast it really is has not been measured in full yet.** What exists stands in
+[the benchmark of 0.3.0](../benchmarks/0.3.0.md). The numbers below are limits and pauses from the code, no measurements.
 
 ## Where the time goes
 

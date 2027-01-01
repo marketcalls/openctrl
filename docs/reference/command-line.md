@@ -31,7 +31,7 @@ Use: openctrl [--events]
 | none | Starts the app. If it runs already, the bar of the running one opens, and the second start ends. If the running one is older, a window says `An older openctrl is still running`. On a Mac, an app that was not dragged to Applications only says `openctrl is not installed yet` |
 | `--permissions` | Mac: prints what openctrl may do, asks for what is missing, and ends. Windows: prints `Windows needs no permission for this.` |
 | `--watch` | Only with `--permissions`: goes on, looks every half second and prints every change. Control + C ends it |
-| `--version`, `-V` | Prints the version, such as `openctrl 0.2.0`, and ends |
+| `--version`, `-V` | Prints the version, such as `openctrl 0.3.0`, and ends |
 | `--help`, `-h` | Prints the lines above, and ends |
 | `--events` | For tests: starts one more openctrl beside yours, which reports in lines of JSON what it does |
 
@@ -92,7 +92,7 @@ was typed. Such an openctrl does not look whether another one runs, always takes
 first start, and does not start itself again after a fault.
 
 ```text
-{"event":"started","ticks":123456789,"version":"0.2.0","asks":true}
+{"event":"started","ticks":123456789,"version":"0.3.0","asks":true}
 {"event":"ready","ticks":123498765}
 {"event":"submitted","ticks":124000000,"chars":15}
 {"event":"hidden","ticks":125000000}

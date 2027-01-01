@@ -108,16 +108,16 @@ bytes with the ed25519 signature, then the text that was signed:
 
 ```json
 {
-  "version": "0.2.0",
-  "notes": "# openctrl 0.2.0\n\nWhat is new …",
+  "version": "0.3.0",
+  "notes": "# openctrl 0.3.0\n\nWhat is new …",
   "files": {
     "macos-arm64": {
-      "name": "openctrl-update-0.2.0-macos-arm64.tar.gz",
+      "name": "openctrl-update-0.3.0-macos-arm64.tar.gz",
       "size": 123456789,
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     },
     "windows-x64": {
-      "name": "openctrl-update-0.2.0-windows-x64.tar.gz",
+      "name": "openctrl-update-0.3.0-windows-x64.tar.gz",
       "size": 123456789,
       "sha256": "0000000000000000000000000000000000000000000000000000000000000000"
     }
@@ -291,11 +291,11 @@ bash scripts/package-windows.sh 0.1.0     # on Windows, in Git Bash
 The version has to be the one in `Cargo.toml`. The files are in `dist/`. Without `SIGN_AS` a Mac blocks the app at first, and
 macOS forgets its permissions after every new build. For trying things out, `dev-app.sh` is better.
 
-## What 0.2.0 does not have
+## What 0.3.0 does not have
 
 - A certificate for Windows, or a script that would use one. So Windows warns, and may refuse the setup where Smart App Control is
   on.
 - Packages for Linux and for Macs with an Intel processor.
-- The full benchmark. [Its page](../benchmarks/0.2.0.md) says what was run. `check-release.sh` only looks whether that page is
-  there.
+- The full benchmark, and the tests on the screen of a Mac. [Its page](../benchmarks/0.3.0.md) says what was run.
+  `check-release.sh` only looks whether that page is there.
 - An update from one published version to the next: 0.2.0 is the second one, so nobody had seen that before it came out.

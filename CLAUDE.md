@@ -2,7 +2,7 @@
 
 A desktop app for macOS, Windows and Linux that carries out what a person asks by working the apps on their computer.
 
-**Status: 0.2.0, for macOS and Windows.** Linux is next. The owner approved `docs/design/core.md`, which holds
+**Status: 0.3.0, for macOS and Windows.** Linux is next. The owner approved `docs/design/core.md`, which holds
 the design, the limits and the order of work. Each step of that order gets its own plan in `docs/plans/`, and the owner sees it
 before the code. `docs/design/feature-coverage.md` lists every feature and its stage.
 

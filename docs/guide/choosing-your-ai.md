@@ -36,11 +36,11 @@ The settings say it below the service that you choose:
 
 | Text in the settings | For |
 |---|---|
-| "Tested with this version of openctrl." | None in 0.2.0. The agents have their own text instead, see below |
+| "Tested with this version of openctrl." | None in 0.3.0. The agents have their own text instead, see below |
 | "It should work, but nobody tested it with this version yet." | All services with a key, and all model servers on your computer |
 
-OpenCode was built and tested with recorded replies. It was not tried with a real AI on a real screen before 0.2.0. What was tried
-is on the page [Benchmark of 0.2.0](../benchmarks/0.2.0.md).
+OpenCode was built and tested with recorded replies. It was not tried with a real AI on a real screen before 0.3.0. What was tried
+is on the page [Benchmark of 0.3.0](../benchmarks/0.3.0.md).
 
 ## Your own agent
 

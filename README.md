@@ -23,7 +23,7 @@
   <a href="https://github.com/marketcalls/openctrl/tree/stats"><img src="https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fmarketcalls%2Fopenctrl%2Fstats%2Fbadges%2Fdownloads-month.json" alt="Downloads in the last 30 days"></a>
 </p>
 
-> **This is an early version.** 0.2.0 works, but nobody has measured yet how often it gets things right. Watch it at first, and
+> **This is an early version.** 0.3.0 works, but nobody has measured yet how often it gets things right. Watch it at first, and
 > start with things that you can undo. On Windows, some things that work on the Mac
 > [still need a repair](docs/audit/windows/README.md).
 
@@ -92,7 +92,7 @@ nothing about you. We only see how often each file was downloaded. [All the deta
 ## What comes next
 
 1. A full [benchmark](docs/benchmarks/README.md) that anyone can run, and repairs of what it shows.
-   [What was measured so far](docs/benchmarks/0.2.0.md) is little
+   [What was measured so far](docs/benchmarks/0.3.0.md) is little
 2. Linux
 3. Spoken replies, and more languages for the commands without AI
 4. Skills, files, the calendar and the browser

@@ -16,7 +16,7 @@ The places that it cannot show are marked, and some of them are safety rules.
 | An operating system | [An operating system](#an-operating-system) | Large |
 
 Read [how-it-works.md](how-it-works.md) first if you do not know the parts. All paths below begin in the folder of the repository,
-and the core is `crates/openctrl-core/src`. Everything here describes version 0.2.0.
+and the core is `crates/openctrl-core/src`. Everything here describes version 0.3.0.
 
 The examples are made up in the style of the code. None of them was compiled.
 
@@ -92,7 +92,7 @@ If one system cannot do it, return `Trouble::Failed` with a sentence for the per
 
 ## A step
 
-A step is one line of what the AI sends: `{"do":"hover","control":7,"n":1}`. There are 40 in version 0.2.0, all in `OFFERS` in
+A step is one line of what the AI sends: `{"do":"hover","control":7,"n":1}`. There are 40 in version 0.3.0, all in `OFFERS` in
 `steps.rs`. First ask whether an existing one can do it. Every step makes the list longer that each request carries.
 
 There are two kinds:
@@ -442,7 +442,7 @@ places know other languages: `ONLY_ABOUT_IT_ELSEWHERE` in `safety/opening.rs`, a
 
 ## An operating system
 
-Version 0.2.0 runs on macOS and Windows. On Linux the core and its tests run, and `main` only says
+Version 0.3.0 runs on macOS and Windows. On Linux the core and its tests run, and `main` only says
 `openctrl runs only on macOS and Windows so far.` These things are prepared for it: `System::Linux` with a text for the AI in
 `task/computer.rs`, the local connection in `openctrl-desktop/src/link/unix.rs`, and the plain half of `seen/`, which every system
 can use.
