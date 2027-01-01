@@ -72,6 +72,12 @@ impl Measure {
         self.longest_word(text, face, size) / share_to_use(text)
     }
 
+    /// How wide a box has to be for the whole text in one line, or in as many as it has new lines.
+    pub fn width_for_one_line(&self, text: &str, face: Face, size: f32) -> f32 {
+        // Without the little more, rounding could break the last word off.
+        self.width(text, face, size) / share_to_use(text) + 0.01
+    }
+
     /// Whether a text has room in one line of this width, if it is so wide itself.
     pub fn is_narrower(&self, text: &str, own: f32, width: f32) -> bool {
         own <= width * share_to_use(text)

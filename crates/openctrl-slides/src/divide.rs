@@ -1,8 +1,7 @@
-//! Decides how large a text becomes, and on how many slides it goes: the usual size, then up to two sizes smaller, and then a second
+//! Decides how large a text becomes, and on how many slides it goes: the usual size, then a few sizes smaller, and then a second
 //! slide.
 
 use openctrl_core::slides::Size;
-use openctrl_core::slides::look::STEPS_TO_FIT;
 use std::ops::{Range, RangeInclusive};
 
 /// So small that the longest text that the core allows still fits. Nobody gets to see it with words that a person would write.
@@ -22,18 +21,28 @@ pub enum Form {
     Usual,
     /// Takes all of the width.
     Wide,
-    /// As wide, and with less room between the points.
+    /// As wide, and with less room between the points or around the texts of a table.
     Tight,
     /// The text stands below the number and not beside it.
     Below,
 }
 
-/// The ways to set something at these sizes, the best one first. The last one needs the least room.
-pub type Ways = fn(&[i32]) -> Vec<Setting>;
+/// How something can become smaller.
+pub struct Ways {
+    /// At most so many steps, before it goes onto a second slide.
+    pub steps: i32,
+    /// The ways to set it at these sizes, the best one first. The last one needs the least room.
+    pub at: fn(&[i32]) -> Vec<Setting>,
+}
 
 /// For what has nothing but its size to change.
 pub fn by_size(steps: &[i32]) -> Vec<Setting> {
     in_form(steps, Form::Usual)
+}
+
+/// The last of these sizes once more, and with less room around its parts.
+pub fn tight(steps: &[i32]) -> Vec<Setting> {
+    in_form(steps.last().map_or(&[], std::slice::from_ref), Form::Tight)
 }
 
 pub fn in_form(steps: &[i32], form: Form) -> Vec<Setting> {
@@ -68,10 +77,10 @@ impl Fit {
 pub fn divide(
     many: usize,
     wish: Size,
-    ways: Ways,
+    ways: &Ways,
     fits: impl Fn(Range<usize>, Setting) -> Fit,
 ) -> Vec<(Range<usize>, Setting)> {
-    let usual = at_sizes(many, ways, -STEPS_TO_FIT..=0, &fits);
+    let usual = at_sizes(many, ways, -ways.steps..=0, &fits);
     let now = usual.iter().map(|(_, setting)| setting.step).min();
     match wish.steps() + now.unwrap_or(0) {
         _ if wish == Size::Normal => usual,
@@ -81,13 +90,13 @@ pub fn divide(
 
 fn at_sizes(
     many: usize,
-    ways: Ways,
+    ways: &Ways,
     steps: RangeInclusive<i32>,
     fits: &impl Fn(Range<usize>, Setting) -> Fit,
 ) -> Vec<(Range<usize>, Setting)> {
     let smallest = *steps.start();
     let steps: Vec<i32> = steps.rev().collect();
-    let settings = ways(&steps);
+    let settings = (ways.at)(&steps);
     for enough in [Fit::Well, Fit::TearsWords] {
         let found = settings.iter().find(|it| fits(0..many, **it) >= enough);
         if let Some(setting) = found {
@@ -108,7 +117,10 @@ fn at_sizes(
     }
     // One thing alone can be too long, and nothing of it may be lost. So it becomes as small as it has to.
     let smaller: Vec<i32> = (SMALLEST..smallest).rev().collect();
-    let smaller: Vec<Setting> = smaller.iter().filter_map(|it| ways(&[*it]).pop()).collect();
+    let smaller: Vec<Setting> = smaller
+        .iter()
+        .filter_map(|it| (ways.at)(&[*it]).pop())
+        .collect();
     let set = |part: Range<usize>| {
         let mut all = [tightest].into_iter().chain(smaller.iter().copied());
         let last = smaller.last().copied().unwrap_or(tightest);
@@ -154,13 +166,18 @@ fn evenly(many: usize, parts: usize) -> Vec<Range<usize>> {
 mod tests {
     use super::*;
 
+    const WAYS: Ways = Ways {
+        steps: 2,
+        at: by_size,
+    };
+
     /// Things of these heights in a room of 100. A step makes them a tenth smaller or larger.
     fn divided(heights: &[f32], wish: Size) -> Vec<(Range<usize>, i32)> {
         let fits = |part: Range<usize>, setting: Setting| {
             let height: f32 = heights[part].iter().sum();
             Fit::of(height * (1.0 + 0.1 * setting.step as f32) <= 100.0, true)
         };
-        let parts = divide(heights.len(), wish, by_size, fits);
+        let parts = divide(heights.len(), wish, &WAYS, fits);
         let parts = parts.into_iter();
         parts.map(|(part, setting)| (part, setting.step)).collect()
     }
@@ -205,7 +222,7 @@ mod tests {
     fn words_stay_in_one_piece_if_a_smaller_size_can_do_it() {
         let torn_until = |step: i32| {
             let fits = move |_, setting: Setting| Fit::of(true, setting.step <= step);
-            divide(1, Size::Normal, by_size, fits)[0].1.step
+            divide(1, Size::Normal, &WAYS, fits)[0].1.step
         };
         assert_eq!(torn_until(-1), -1);
         // No size up to two steps smaller helps, so at least it is large.

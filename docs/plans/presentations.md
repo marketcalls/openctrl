@@ -31,8 +31,9 @@ voice and for a coding agent, on Windows and on a Mac.
 mistake less.
 
 **Text that is too long** first becomes a little smaller, at most two sizes, and then goes onto a second slide with the same title.
-openctrl measures the letters itself, because the apps do not do it until somebody clicks into the text. Nothing stands outside a
-slide, and nothing is lost.
+A table can go down to about 12 points, because people compare its rows, and its columns are as wide as their texts need it. openctrl
+measures the letters itself, because the apps do not do it until somebody clicks into the text. Nothing stands outside a slide, and
+nothing is lost.
 
 **Numbers of slides** in a list of changes are always those from before the list. So "take out 1 and 2, and put a new one behind 5"
 means the same in any order, and nobody has to count along. All changes of a list are made, or none.

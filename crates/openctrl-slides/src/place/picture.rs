@@ -1,7 +1,7 @@
 //! A picture at the right, and a title with a text beside it. What has no room beside the picture goes onto a slide of its own.
 
 use super::{Board, Page, is_at_most, part};
-use crate::divide::{Fit, Form, Setting, by_size, divide, in_form};
+use crate::divide::{Fit, Ways, by_size, divide, tight};
 use crate::layout::{FREE_IN_BOX, Layout};
 use crate::role::Role;
 use openctrl_core::editor::Area;
@@ -9,10 +9,10 @@ use openctrl_core::slides::Slide;
 use openctrl_core::slides::look;
 use std::ops::Range;
 
-fn ways(steps: &[i32]) -> Vec<Setting> {
-    let tight = steps.last().map_or(&[][..], std::slice::from_ref);
-    [by_size(steps), in_form(tight, Form::Tight)].concat()
-}
+const WAYS: Ways = Ways {
+    steps: look::STEPS_TO_FIT,
+    at: |steps| [by_size(steps), tight(steps)].concat(),
+};
 
 impl Board<'_> {
     pub(super) fn picture(&self, slide: &Slide) -> Vec<Page> {
@@ -29,7 +29,7 @@ impl Board<'_> {
             let words = list(range, setting);
             Fit::of(is_at_most(words.height, top.room.height), words.keeps_words)
         };
-        let mut parts = divide(texts.len(), slide.text_size, ways, fits).into_iter();
+        let mut parts = divide(texts.len(), slide.text_size, &WAYS, fits).into_iter();
         let (mut shown, mut beside) = (top.texts, 0);
         if let Some((range, setting)) = parts.next().filter(|(range, _)| !range.is_empty()) {
             let place = Area {

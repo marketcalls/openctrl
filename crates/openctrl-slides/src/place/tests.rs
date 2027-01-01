@@ -290,6 +290,51 @@ fn a_usual_slide_looks_as_it_is_drawn() {
     assert!((above - below).abs() < 0.01, "{above} {below}");
 }
 
+fn rows(rows: &[&[&str]]) -> Vec<Vec<String>> {
+    let cells = |row: &&[&str]| row.iter().map(|cell| (*cell).into()).collect();
+    rows.iter().map(cells).collect()
+}
+
+/// As many rows as the steps offer, with short words in them.
+#[test]
+fn a_full_table_with_short_words_stays_on_one_slide() {
+    let many = |head: [&str; 2], row: [&str; 2]| {
+        let mut all = vec![head.map(str::to_owned).to_vec()];
+        all.extend((1..8).map(|nth| vec![format!("{} {nth}", row[0]), row[1].to_owned()]));
+        all
+    };
+    let towns = rows(&[
+        &["Town", "Wells", "Tested", "Clean", "Repaired", "Next visit"],
+        &["Upper village", "12", "9", "7", "2", "March"],
+        &["Lower village", "8", "8", "3", "4", "April"],
+        &["Old mill", "3", "1", "1", "0", "April"],
+        &["School hill", "5", "5", "4", "1", "May"],
+    ]);
+    let mut more_towns = towns.clone();
+    more_towns.extend(towns[1..4].to_vec());
+    let tables = [
+        many(["What it is for", "Price"], ["Test of a well", "40"]),
+        many(["எதற்காக", "விலை"], ["கிணறு சோதனை", "40"]),
+        many(["किसके लिए", "दाम"], ["कुएँ की जाँच", "40"]),
+        towns,
+        more_towns,
+    ];
+    for letters in [Letters::none(), Letters::new()] {
+        let measure = Measure::new(&letters);
+        for table in &tables {
+            let slide = Slide {
+                title: "Prices".into(),
+                table: table.clone(),
+                ..Slide::default()
+            };
+            let (pages, _) = pages(&of_slides(vec![Slide::default(), slide]), &measure);
+            assert_eq!(pages.len(), 2, "{table:?}");
+            let size = pages[1].table.as_ref().unwrap().letters.size;
+            assert!(size * look::POINTS >= 12.0, "{size}: {table:?}");
+        }
+    }
+}
+
 /// A number that is too long for its line says nothing about the text below it, which has all the room that it needs.
 #[test]
 fn a_long_number_does_not_make_its_text_too_small_to_read() {

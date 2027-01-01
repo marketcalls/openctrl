@@ -329,10 +329,14 @@ fn run_as_drawn(run: &Run, paragraph: &Paragraph, drawn: &Drawn, name: &str) {
     }
 }
 
-/// The samples without the long texts, which are smaller than drawn.
+/// The samples without the long texts, which are smaller than drawn, and with a small table.
 fn usual(texts: &Texts) -> Presentation {
     let mut presentation = texts.presentation(Look::Garden);
     presentation.slides.retain(|it| it.points.len() < 4);
+    let mut small = presentation.slides.clone().into_iter();
+    let mut small = small.find(|it| !it.table.is_empty()).unwrap();
+    small.table.truncate(2);
+    presentation.slides.insert(1, small);
     presentation
 }
 
@@ -381,6 +385,8 @@ fn every_text_looks_as_it_is_drawn() {
             Role::ColumnPoints,
             Role::Number,
             Role::About,
+            Role::TableHead,
+            Role::Cell,
         ] {
             assert!(seen.contains(&role), "{role:?} is on none of the slides");
         }

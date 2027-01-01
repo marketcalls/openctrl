@@ -37,6 +37,9 @@ const fn letters(size: f32, line: f32, spacing: f32) -> Letters {
 /// onto a second slide.
 pub const STEP: f32 = 1.15;
 pub const STEPS_TO_FIT: i32 = 2;
+/// A table can be so many steps smaller, which is about 12 points. Its rows are there to be compared, and a part of them on a second slide
+/// cannot be.
+pub const STEPS_TO_FIT_A_TABLE: i32 = 5;
 
 /// The first slide, and a last one with nothing but a title and a line below it. They are filled with the strong color.
 pub const FIRST_TITLE: Letters = letters(54.0, 60.0, -0.02);

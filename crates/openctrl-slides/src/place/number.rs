@@ -1,7 +1,7 @@
 //! One big number, and beside it what it is about. Both stand on the same ground.
 
 use super::{Board, Page, Words, is_at_most, set};
-use crate::divide::{Fit, Form, Setting, divide, in_form};
+use crate::divide::{Fit, Form, Setting, Ways, divide, in_form};
 use crate::layout::{self, FREE_IN_BOX, Layout, area};
 use crate::role::Role;
 use crate::script::LINE_OF_APP;
@@ -19,9 +19,10 @@ const LINE_OF_ITS_FONT: f32 = 1.136;
 const ABOVE_TEXT: f32 = 6.0;
 
 /// A number that is too long for a place beside its text gets all of the width.
-fn ways(steps: &[i32]) -> Vec<Setting> {
-    [in_form(steps, Form::Usual), in_form(steps, Form::Below)].concat()
-}
+const WAYS: Ways = Ways {
+    steps: look::STEPS_TO_FIT,
+    at: |steps| [in_form(steps, Form::Usual), in_form(steps, Form::Below)].concat(),
+};
 
 /// Number and text at one setting, with their boxes counted from the top of the two. One that is empty is not there.
 #[derive(Default)]
@@ -51,7 +52,7 @@ impl Board<'_> {
             let fits = pair.fits_the_width && is_at_most(pair.height, top.room.height);
             Fit::of(fits, pair.texts.iter().all(|it| it.keeps_words))
         };
-        let parts = divide(1, slide.text_size, ways, fits).into_iter();
+        let parts = divide(1, slide.text_size, &WAYS, fits).into_iter();
         let pair = parts
             .map(|(_, setting)| self.pair(number, setting, top.room.height))
             .next();
