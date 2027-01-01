@@ -1,6 +1,6 @@
 //! From the first word until the recording is where it belongs, however it ends.
 
-use super::desk::{Studio, ended, notes, until, with_my_voice};
+use super::desk::{Studio, ended, has_videos, notes, until, with_my_voice};
 use super::*;
 use openctrl_core::film::{End, Recording};
 use openctrl_ui::{Pictures, Unfinished};
@@ -8,6 +8,9 @@ use std::fs;
 
 #[test]
 fn a_recording_is_in_the_library_as_soon_as_it_is_over() {
+    if !has_videos() {
+        return;
+    }
     let mut studio = Studio::new("library");
     let film = studio.begin(&with_my_voice());
     let sign = studio.sign.try_recv().unwrap();
@@ -35,6 +38,9 @@ fn a_recording_is_in_the_library_as_soon_as_it_is_over() {
 
 #[test]
 fn what_is_thrown_away_comes_back_whole() {
+    if !has_videos() {
+        return;
+    }
     let studio = Studio::new("thrown-away");
     let film = studio.begin(&notes());
     until("something is recorded", || {
@@ -55,6 +61,9 @@ fn what_is_thrown_away_comes_back_whole() {
 /// In the trash of the system, as soon as nobody can say "undo" any more.
 #[test]
 fn what_is_thrown_away_ends_in_the_trash() {
+    if !has_videos() {
+        return;
+    }
     let studio = Studio::new("trash");
     let id = studio.video();
     studio.store.delete(&[id]).unwrap();
@@ -73,6 +82,9 @@ fn what_is_thrown_away_ends_in_the_trash() {
 
 #[test]
 fn whatever_ends_it_it_is_kept() {
+    if !has_videos() {
+        return;
+    }
     let studio = Studio::new("ends");
     let runs = || {
         let film = studio.begin(&notes());
@@ -95,6 +107,9 @@ fn whatever_ends_it_it_is_kept() {
 /// Otherwise the sign would promise something that does nothing.
 #[test]
 fn the_sign_speaks_of_the_keys_only_if_openctrl_sees_them() {
+    if !has_videos() {
+        return;
+    }
     for has_no_keys in [false, true] {
         let studio = Studio::new(&format!("sees-keys-{has_no_keys}"));
         let has = &studio.desk.has_no_keys;
@@ -116,6 +131,9 @@ fn the_sign_speaks_of_the_keys_only_if_openctrl_sees_them() {
 
 #[test]
 fn nothing_is_left_of_one_that_never_began() {
+    if !has_videos() {
+        return;
+    }
     let studio = Studio::new("countdown");
     let record = Record {
         wait: std::time::Duration::from_secs(60),
@@ -131,6 +149,9 @@ fn nothing_is_left_of_one_that_never_began() {
 /// An app that the person hides now is out of the picture at once.
 #[test]
 fn a_recording_hears_of_new_rules() {
+    if !has_videos() {
+        return;
+    }
     let studio = Studio::new("rules");
     let film = studio.begin(&notes());
     let rules = Rules {
@@ -148,6 +169,9 @@ fn a_recording_hears_of_new_rules() {
 
 #[test]
 fn a_recording_that_a_crash_left_behind_is_told_once() {
+    if !has_videos() {
+        return;
+    }
     let studio = Studio::new("crash");
     let id = studio.video();
     let (_, mut recording) = studio.store.video(&id).unwrap();

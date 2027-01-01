@@ -41,9 +41,10 @@ impl Savings {
         Ok(Saving { shared })
     }
 
-    /// Stops all of them, and waits until nothing is left of their half files.
-    pub fn end(&self, at_most: Duration) {
-        let all = self.running().clone();
+    /// Stops all of these recordings, and waits until nothing is left of their half files.
+    pub fn end(&self, among: &Path, at_most: Duration) {
+        let mut all = self.running().clone();
+        all.retain(|it| it.recording.starts_with(among));
         for saving in &all {
             // What the person did not want any more is not missing afterwards.
             if !saving.is_stopped.load(Ordering::Relaxed) {

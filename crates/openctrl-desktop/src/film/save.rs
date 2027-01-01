@@ -203,12 +203,12 @@ fn write(job: &Job, beside: Beside, shared: &Shared) -> Result<Saved, Trouble> {
     keep::put(beside, &job.name, ending, job.replaces).map_err(in_words)
 }
 
-/// Before openctrl ends: nothing is left of any half file when this comes back. Nobody has to hear of it now, because the next start
-/// says it, see [`unfinished`].
-pub fn end_all_savings() {
+/// Before openctrl ends, with the folder of all recordings: nothing is left of any half file when this comes back. Nobody has to hear of
+/// it now, because the next start says it, see [`unfinished`].
+pub fn end_all_savings(among: &Path) {
     /// A disk that needs longer is stuck. The next start takes the rest away.
     const AT_MOST: Duration = Duration::from_secs(5);
-    ALL.end(AT_MOST);
+    ALL.end(among, AT_MOST);
 }
 
 /// For the start of openctrl, with the folder of all recordings: what was being saved when it ended, also after a crash. Takes away what

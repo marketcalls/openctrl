@@ -1,12 +1,13 @@
 //! What the recordings need of the computer around them. A test has one of its own, so that it never records, plays or copies anything of
 //! whoever runs it.
 
+use super::asking;
 use crate::home;
-use openctrl_core::film::{Asker, Changes, Record, Recording};
+use openctrl_core::film::{Asker, Changes, Record, Recording, Source};
 use openctrl_core::folder::Folder;
 use openctrl_core::safety::Rules;
 use openctrl_core::screen::{self, Signal};
-use openctrl_desktop::film::{Devices, Preview, Recorder, Trouble};
+use openctrl_desktop::film::{self, Devices, Preview, Recorder, There, Trouble};
 use openctrl_desktop::keep::{self, Where};
 use openctrl_desktop::stop::StopWatch;
 use std::any::Any;
@@ -25,6 +26,12 @@ pub trait Desk: Send + Sync {
 
     /// Stops the signal when the person presses Esc twice, until this is dropped. Nothing if the system does not let openctrl see the keys.
     fn stop_keys(&self, signal: &Signal) -> Option<Box<dyn Any>>;
+
+    /// What could be recorded on this computer.
+    fn there(&self) -> There;
+
+    /// Lets the system ask for it, or opens its settings. Returns at once.
+    fn ask_for(&self, source: Source, answered: Box<dyn Fn() + Send>);
 
     fn player(&self, recording: &Recording, changes: &Changes) -> Result<Preview, Trouble>;
 
@@ -60,6 +67,14 @@ impl Desk for System {
     fn stop_keys(&self, signal: &Signal) -> Option<Box<dyn Any>> {
         let watch = StopWatch::for_task(signal.clone()).ok()?;
         Some(Box::new(watch))
+    }
+
+    fn there(&self) -> There {
+        film::what_is_there()
+    }
+
+    fn ask_for(&self, source: Source, answered: Box<dyn Fn() + Send>) {
+        asking::ask_for(source, answered);
     }
 
     fn player(&self, recording: &Recording, changes: &Changes) -> Result<Preview, Trouble> {

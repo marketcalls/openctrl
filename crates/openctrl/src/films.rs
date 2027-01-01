@@ -190,7 +190,7 @@ impl openctrl_ui::Films for Films {
             computer,
             camera,
             ..
-        } = film::what_is_there();
+        } = self.kit.desk.there();
         There {
             screen: may(screen),
             voice: may(voice),
@@ -200,7 +200,7 @@ impl openctrl_ui::Films for Films {
     }
 
     fn ask_for(&self, source: Source, answered: Box<dyn Fn() + Send>) {
-        asking::ask_for(source, answered);
+        self.kit.desk.ask_for(source, answered);
     }
 
     fn open(&self, id: &Id) -> Result<ToCut, String> {
@@ -246,7 +246,7 @@ impl openctrl_ui::Films for Films {
         if let Some(film) = &running {
             film.stop();
         }
-        film::end_all_savings();
+        film::end_all_savings(self.kit.store.recordings().all());
         if let Some(film) = running {
             film.wait(AT_MOST);
         }

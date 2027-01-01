@@ -137,6 +137,18 @@ impl MadeUp {
         on
     }
 
+    /// The person does not let openctrl have it. For the tests of other crates, as the next one.
+    #[cfg(feature = "test-support")]
+    pub fn refuse(&self, source: Source) {
+        *self.0.fails.lock().unwrap() = Some((source, Trouble::NotAllowed));
+    }
+
+    /// What is recorded goes away, such as a window that somebody closes.
+    #[cfg(feature = "test-support")]
+    pub fn close_what_is_recorded(&self) {
+        self.give(Piece::Gone);
+    }
+
     pub fn stays_awake(&self) -> bool {
         Arc::strong_count(&self.0.awake) > 1
     }

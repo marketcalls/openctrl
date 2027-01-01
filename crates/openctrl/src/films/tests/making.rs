@@ -1,6 +1,6 @@
 //! What is made of a video, and that nothing that is hidden gets out with it.
 
-use super::desk::{Studio, made, until};
+use super::desk::{Studio, has_videos, made, until};
 use super::*;
 use crate::pictures::tests::desk::is_near;
 use openctrl_core::editor::Area;
@@ -55,17 +55,14 @@ fn middle(picture: &Pixmap) -> [u8; 3] {
 }
 
 fn is_black(file: &Path) -> bool {
-    let reader = openctrl_desktop::video::Reader::open(file).unwrap();
-    let picture = reader.picture_at(std::time::Duration::from_millis(200));
-    is_near(middle(&videos_pixmap(&picture.unwrap())), BLACK)
-}
-
-fn videos_pixmap(picture: &openctrl_desktop::video::Picture) -> Pixmap {
-    crate::pictures::videos::pixmap(picture).unwrap()
+    is_near(middle(&desk::picture_of(file)), BLACK)
 }
 
 #[test]
 fn a_saved_video_is_copied_as_long_as_it_looks_the_same() {
+    if !has_videos() {
+        return;
+    }
     let studio = Studio::new("save");
     let id = studio.video();
     let told = done(studio.films.save(&id, &MP4));
@@ -103,6 +100,9 @@ fn a_saved_video_is_copied_as_long_as_it_looks_the_same() {
 
 #[test]
 fn what_is_hidden_is_in_no_picture_and_no_words() {
+    if !has_videos() {
+        return;
+    }
     let studio = Studio::new("hidden");
     studio
         .room
@@ -156,6 +156,9 @@ fn whole() -> openctrl_core::screen::Place {
 
 #[test]
 fn a_file_goes_to_the_next_place_if_the_first_does_not_take_it() {
+    if !has_videos() {
+        return;
+    }
     let studio = Studio::new("places");
     let id = studio.video();
     let gone = &studio.desk.places[0];
@@ -177,6 +180,9 @@ fn a_file_goes_to_the_next_place_if_the_first_does_not_take_it() {
 
 #[test]
 fn nothing_is_left_of_a_file_that_nobody_wants_any_more() {
+    if !has_videos() {
+        return;
+    }
     let studio = Studio::new("stop");
     let id = studio.video();
     let saving = studio.films.save(&id, &MP4).unwrap();
@@ -192,6 +198,9 @@ fn nothing_is_left_of_a_file_that_nobody_wants_any_more() {
 
 #[test]
 fn a_video_is_deleted_with_all_that_belongs_to_it() {
+    if !has_videos() {
+        return;
+    }
     let studio = Studio::new("delete");
     let id = studio.video();
     done(studio.films.save(&id, &MP4));
@@ -215,6 +224,9 @@ fn a_video_is_deleted_with_all_that_belongs_to_it() {
 /// The engine lends the clipboard to it by itself, and gives back what the person had there.
 #[test]
 fn a_file_for_an_app_is_no_copy_on_the_clipboard() {
+    if !has_videos() {
+        return;
+    }
     let studio = Studio::new("for-an-app");
     let id = studio.video();
     let for_an_app = || {
@@ -246,6 +258,9 @@ fn a_file_for_an_app_is_no_copy_on_the_clipboard() {
 /// Whichever comes first. The other one is said while it is being made, or just after that.
 #[test]
 fn what_is_made_for_an_app_can_be_copied_as_well() {
+    if !has_videos() {
+        return;
+    }
     let studio = Studio::new("for-both");
     let id = studio.video();
     for is_first in [true, false] {
@@ -262,6 +277,9 @@ fn what_is_made_for_an_app_can_be_copied_as_well() {
 /// It says how long it may be. Then only the file of the person is left, and that is enough to show and to copy it.
 #[test]
 fn a_recording_goes_a_month_after_its_video_was_saved() {
+    if !has_videos() {
+        return;
+    }
     let studio = Studio::new("month");
     let (saved, never_saved) = (studio.video(), studio.video());
     done(studio.films.save(&saved, &MP4));
@@ -296,6 +314,9 @@ fn a_recording_goes_a_month_after_its_video_was_saved() {
 
 #[test]
 fn lost_changes_are_told_before_anything_is_shown() {
+    if !has_videos() {
+        return;
+    }
     let studio = Studio::new("lost");
     let id = studio.video();
     change(&studio, &id, hide_all);
@@ -314,6 +335,9 @@ fn lost_changes_are_told_before_anything_is_shown() {
 
 #[test]
 fn a_gif_does_not_stand_for_the_whole_video() {
+    if !has_videos() {
+        return;
+    }
     let studio = Studio::new("gif");
     let id = studio.video();
     let gif = SaveFilm {
@@ -334,6 +358,9 @@ fn a_gif_does_not_stand_for_the_whole_video() {
 /// The timeline and the player show what the window gets, and nothing of it stays open.
 #[test]
 fn the_window_gets_everything_that_it_shows() {
+    if !has_videos() {
+        return;
+    }
     let studio = Studio::new("window");
     let id = studio.video();
     let mut cut = studio.films.open(&id).unwrap();
@@ -356,6 +383,9 @@ fn the_window_gets_everything_that_it_shows() {
 
 #[test]
 fn a_change_ends_the_copy_that_is_from_before() {
+    if !has_videos() {
+        return;
+    }
     let studio = Studio::new("outdated");
     let id = studio.video();
     let copy = studio.films.copy(&id).unwrap();

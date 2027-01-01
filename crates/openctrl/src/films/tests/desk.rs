@@ -6,8 +6,10 @@ use super::*;
 use crate::pictures::tests::desk::Room;
 use openctrl_core::film::{Recording, With};
 use openctrl_core::screen::{self, Signal};
-use openctrl_desktop::film::{Devices, MadeUp, Preview, Recorder, Trouble};
+use openctrl_desktop::film::{Devices, MadeUp, May, Preview, Recorder, There, Trouble};
 use openctrl_desktop::keep::Where;
+use openctrl_desktop::video::{self, Reader};
+use openctrl_picture::Pixmap;
 use std::any::Any;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -24,6 +26,33 @@ pub struct TestDesk {
     /// What was put onto the clipboard, the last one at the end.
     pub copied: Mutex<Vec<PathBuf>>,
     pub places: Vec<PathBuf>,
+    /// What the system was asked to allow.
+    pub asked: Mutex<Vec<Source>>,
+}
+
+impl TestDesk {
+    /// The first place is for videos.
+    pub fn of(room: &Room) -> Arc<TestDesk> {
+        let videos = room.desk.place("Videos");
+        fs::create_dir_all(&videos).unwrap();
+        TestDesk::with_places(vec![videos, room.desk.place("Screenshots")])
+    }
+
+    fn with_places(places: Vec<PathBuf>) -> Arc<TestDesk> {
+        Arc::new(TestDesk {
+            made_up: MadeUp::default(),
+            keys: Mutex::default(),
+            has_no_keys: AtomicBool::default(),
+            copied: Mutex::default(),
+            places,
+            asked: Mutex::default(),
+        })
+    }
+
+    /// As one start of openctrl has them.
+    pub fn films(self: &Arc<Self>, store: &Arc<Store>) -> Films {
+        Films::with(store.clone(), self.clone())
+    }
 }
 
 impl Desk for TestDesk {
@@ -49,6 +78,22 @@ impl Desk for TestDesk {
         }
         *self.keys.lock().unwrap() = Some(signal.clone());
         Some(Box::new(()))
+    }
+
+    fn there(&self) -> There {
+        There {
+            screen: May::Yes,
+            voice: May::Yes,
+            computer: May::Yes,
+            camera: May::Yes,
+            microphones: Vec::new(),
+            cameras: Vec::new(),
+        }
+    }
+
+    fn ask_for(&self, source: Source, answered: Box<dyn Fn() + Send>) {
+        self.asked.lock().unwrap().push(source);
+        answered();
     }
 
     /// Nobody hears it.
@@ -80,22 +125,17 @@ pub struct Studio {
 impl Studio {
     pub fn new(name: &str) -> Studio {
         let room = Room::new(&format!("films-{name}"));
-        let videos = room.desk.place("Videos");
-        fs::create_dir_all(&videos).unwrap();
-        let places = vec![videos, room.desk.place("Screenshots")];
-        Studio::in_places(room, places)
+        let desk = TestDesk::of(&room);
+        Studio::at(room, desk)
     }
 
     pub fn in_places(room: Room, places: Vec<PathBuf>) -> Studio {
-        let desk = Arc::new(TestDesk {
-            made_up: MadeUp::default(),
-            keys: Mutex::default(),
-            has_no_keys: AtomicBool::default(),
-            copied: Mutex::default(),
-            places,
-        });
+        Studio::at(room, TestDesk::with_places(places))
+    }
+
+    fn at(room: Room, desk: Arc<TestDesk>) -> Studio {
         let store = Arc::new(room.store());
-        let films = Films::with(store.clone(), desk.clone());
+        let films = desk.films(&store);
         let sign = films.begun().unwrap();
         Studio {
             room,
@@ -164,6 +204,20 @@ pub fn with_my_voice() -> Record {
     }
 }
 
+/// Some editions of Windows have no part for videos. Then this says so, and the test ends. Where the checks run it is an error, or all
+/// of them would be green without a single video.
+pub fn has_videos() -> bool {
+    let no_video = std::env::current_exe().unwrap();
+    let why = Reader::open(&no_video).err();
+    let is_there = why != Some(video::Trouble::Missing);
+    if !is_there {
+        let is_needed = std::env::var_os("OPENCTRL_TESTS_NEED_VIDEO").is_some();
+        assert!(!is_needed, "no video was tried");
+        println!("NOT TRIED: {}", video::Trouble::Missing);
+    }
+    is_there
+}
+
 /// Waits for it. A computer that does the checks can be slow, so the limit only says that it never happens.
 pub fn until<T>(what: &str, mut is_so: impl FnMut() -> Option<T>) -> T {
     const AT_MOST: Duration = Duration::from_secs(120);
@@ -183,4 +237,11 @@ pub fn ended(film: &dyn RunningFilm) -> Became {
 
 pub fn made(saving: &dyn Saving) -> openctrl_ui::Made {
     until("what came of the file", || saving.result())
+}
+
+/// What one sees a moment after the beginning of a finished video.
+pub fn picture_of(file: &Path) -> Pixmap {
+    let reader = Reader::open(file).unwrap();
+    let picture = reader.picture_at(Duration::from_millis(200));
+    crate::pictures::videos::pixmap(&picture.unwrap()).unwrap()
 }

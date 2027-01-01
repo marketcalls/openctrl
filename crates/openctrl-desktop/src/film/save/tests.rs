@@ -440,9 +440,11 @@ fn quitting_leaves_no_half_file_and_the_next_start_says_so() {
     let all: Arc<Savings> = Arc::default();
     let saving = all.start(job(&recording, &changes, &folder)).unwrap();
     until_it_writes(&saving);
-    all.end(LIMIT);
-    let result = saving.result().expect("it waits until the thread is done");
     let recordings = folder.file("recordings");
+    all.end(Path::new("the recordings of somebody else"), LIMIT);
+    assert_ne!(saving.result(), Some(Err(Trouble::Stopped)));
+    all.end(&recordings, LIMIT);
+    let result = saving.result().expect("it waits until the thread is done");
     let told = unfinished(&recordings);
     println!("{result:?} at {}, then {told:?}", saving.progress());
     match result {
@@ -494,7 +496,7 @@ fn a_video_that_is_being_saved_is_not_deleted() {
     let saving = all.start(job(&recording, &changes, &folder)).unwrap();
     until_it_writes(&saving);
     saving.stop();
-    all.end(LIMIT);
+    all.end(&folder.file("recordings"), LIMIT);
     let told = unfinished(&folder.file("recordings"));
     assert!(told.is_empty(), "the person did not want it");
 }

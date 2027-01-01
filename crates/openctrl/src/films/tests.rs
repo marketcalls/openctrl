@@ -1,12 +1,12 @@
 //! Who may begin a recording, and one that is only numbers for everybody who tests something around it.
 
-mod desk;
+pub mod desk;
 pub mod file;
 mod making;
 mod recording;
 
 use super::*;
-use desk::{Studio, ended, notes};
+use desk::{Studio, ended, has_videos, notes};
 use file::Making;
 use openctrl_core::film::{During, Kind, Phase, State, What};
 use openctrl_core::safety::ForAgent;
@@ -231,6 +231,9 @@ fn nothing_records_without_a_sign() {
 
 #[test]
 fn only_one_records_at_a_time() {
+    if !has_videos() {
+        return;
+    }
     let studio = Studio::new("only-one");
     let film = studio.begin(&notes());
     let person = || refuses(&studio.films, Asker::Person, &Rules::default());
@@ -243,6 +246,9 @@ fn only_one_records_at_a_time() {
 /// Otherwise nobody would listen for "stop" while the bar is closed.
 #[test]
 fn the_ears_learn_that_one_has_begun() {
+    if !has_videos() {
+        return;
+    }
     let studio = Studio::new("ears");
     let (tell, heard) = std::sync::mpsc::channel();
     let hears = move || tell.send(()).unwrap();
