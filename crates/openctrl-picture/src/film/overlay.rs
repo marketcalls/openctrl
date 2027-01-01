@@ -9,7 +9,7 @@ use crate::file::jpeg;
 use crate::pixels::resized;
 use camera::Frame;
 use openctrl_core::editor::{Area, Color};
-use openctrl_core::film::{Changes, Millis, Recorded, Trail};
+use openctrl_core::film::{Changes, Millis, Part, Recorded, Trail};
 use pointer::Pointer;
 use std::sync::Arc;
 use tiny_skia::{Pixmap, PixmapMut};
@@ -118,6 +118,8 @@ pub struct Overlay {
     scale: f32,
     pointer: Pointer,
     camera: Option<Frame>,
+    /// Where the camera gave no pictures. The one before is an old one.
+    without_camera: Vec<Part>,
 }
 
 impl Overlay {
@@ -130,6 +132,7 @@ impl Overlay {
             },
             pointer: Pointer::new(trail),
             camera: None,
+            without_camera: recorded.without_camera.to_vec(),
         }
     }
 
@@ -150,7 +153,8 @@ impl Overlay {
         screen: &mut Canvas,
         camera: Option<Still>,
     ) {
-        if let Some(still) = camera.filter(|_| changes.camera.is_on) {
+        let is_old = self.without_camera.iter().any(|it| it.has(at));
+        if let Some(still) = camera.filter(|_| changes.camera.is_on && !is_old) {
             self.camera = Frame::fitting(self.camera.take(), changes.camera, &still, screen);
             if let Some(frame) = &self.camera {
                 frame.draw(&still, screen);
@@ -186,11 +190,13 @@ impl Overlay {
         }
     }
 
-    /// When the finished picture changes the next time although the screen stays the same: because the pointer moves, a ring fades, or
-    /// something begins or ends to be hidden. Nothing if that never happens again. Who has pictures of the camera knows when the next
+    /// When the finished picture changes the next time although the screen stays the same: because the pointer moves, a ring fades,
+    /// something begins or ends to be hidden, or the camera is not there any more. Nothing if that never happens again. Who has pictures of the camera knows when the next
     /// one of them comes.
     pub fn next_change(&self, changes: &Changes, after: Millis) -> Option<Millis> {
         let borders = changes.borders_of_hidden();
+        let without = self.without_camera.iter().flat_map(|it| [it.from, it.to]);
+        let borders = borders.chain(without.filter(|_| changes.camera.is_on));
         let pointer = changes.pointer.then(|| self.pointer.next_change(after));
         let all = borders.filter(|it| *it > after).chain(pointer.flatten());
         all.min()

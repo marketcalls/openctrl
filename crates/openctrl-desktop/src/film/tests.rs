@@ -485,6 +485,41 @@ fn a_lost_microphone_is_told_and_a_closed_window_ends_it() {
     assert!(recording.recorded.length >= Millis(300));
 }
 
+/// Its last picture would stand in the corner until the end, as if the person had frozen.
+#[test]
+fn a_camera_that_is_lost_is_not_seen_any_more() {
+    let (folder, sources) = (Folder::new(), MadeUp::default());
+    let recorder = start(&wanted(What::Front, ALL), &sources, &folder);
+    if !records_for(&recorder, 1_000) {
+        return;
+    }
+    sources.pull_out_the_camera();
+    let here = recorder.state().length;
+    records_for(&recorder, here.0 + 1_000);
+    recorder.stop();
+    let (recording, _) = kept(recorder.wait());
+
+    let is_blue = |it: &[u8; 4]| it[0] > 150 && it[1] < 90 && it[2] < 90;
+    let sees_it = |it: &Picture| it.pixels.as_chunks::<4>().0.iter().any(is_blue);
+    let changes = Changes::first(&recording.recorded);
+    let pace = finished::Pace {
+        screen: Duration::ZERO,
+        over_it: Duration::ZERO,
+        again: MILLI(200),
+    };
+    let all = finished::Finished::open(&recording, &changes, None, pace).unwrap();
+    let all: Vec<Picture> = all.map(Result::unwrap).collect();
+    let when = |it: bool| all.iter().filter(move |all| sees_it(all) == it);
+    let last = when(true).next_back().expect("it was there before").time;
+    let without = when(false).next().expect("it is still there").time;
+    println!("lost at {here}, seen until {last:?}, and away from {without:?} on");
+    assert!(last < without && last < Duration::from(here));
+    for at in [Millis(500), Millis(here.0 + 500)] {
+        let picture = picture_at(&recording, &changes, at).unwrap();
+        assert_eq!(sees_it(&picture), at < here, "{at}");
+    }
+}
+
 /// It would be a gray video, and nobody would know why.
 #[test]
 fn a_hidden_window_is_refused_before_anything_is_recorded() {

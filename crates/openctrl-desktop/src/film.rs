@@ -23,6 +23,7 @@
 mod clock;
 mod disk;
 mod finished;
+mod gaps;
 #[cfg(target_os = "macos")]
 mod mac;
 #[cfg(test)]

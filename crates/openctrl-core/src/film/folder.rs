@@ -67,6 +67,8 @@ pub struct Recorded {
     pub own_commands: List<Part>,
     /// Places that the person marked while it recorded.
     pub marks: List<Millis>,
+    /// Where the camera gave no pictures, because it was pulled out or turned off. One sees nothing of it there.
+    pub without_camera: List<Part>,
     /// Nothing if it was never ended, because openctrl or the computer ended first.
     pub end: Option<End>,
     /// What a newer version wrote, each with its whole way, such as "tracks.smell".
@@ -126,6 +128,7 @@ impl Default for Recorded {
             pauses: List::default(),
             own_commands: List::default(),
             marks: List::default(),
+            without_camera: List::default(),
             end: None,
             unknown: Map::new(),
         }
@@ -602,6 +605,7 @@ pub(super) mod tests {
             "pauses": [{ "at": 4_000, "length": 900 }],
             "own_commands": [{ "from": 58_000, "to": 60_000 }],
             "marks": [12_000],
+            "without_camera": [{ "from": 30_000, "to": 31_000 }],
             "end": "stopped",
         });
         let changes = json!({

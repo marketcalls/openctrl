@@ -1,5 +1,6 @@
 //! Takes the pieces as they come and writes them into the folder. One thread does all of it, in the order in which they came.
 
+use super::gaps::Gaps;
 use super::open::InUse;
 use super::pieces::{Frame, Piece, Pieces};
 use super::pointing::Pointer;
@@ -69,6 +70,7 @@ struct Worker {
     opened: Vec<Opened>,
     looking: Option<JoinHandle<()>>,
     guard: Guard<Frame>,
+    gaps: Gaps,
     pointer: Pointer,
     has_picture: bool,
     /// How often nobody could say what was there, one after the other.
@@ -311,6 +313,7 @@ impl Worker {
             opened,
             looking,
             guard: Guard::new(WAITING),
+            gaps: Gaps::default(),
             has_picture: false,
             blind: 0,
             until: [Duration::ZERO; 3],
@@ -401,6 +404,7 @@ impl Worker {
                 let Some(at) = self.recorded(picture.time) else {
                     return;
                 };
+                self.gaps.picture(at.into());
                 picture.time = Millis::whole(at);
                 let done = self.files.camera.as_ref().map(|it| it.picture(picture));
                 if let Some(Err(why)) = done {
@@ -422,7 +426,12 @@ impl Worker {
                     self.shared.note(Source::Screen, why);
                 }
             }
-            Piece::Lost(source, why) => self.shared.lose(source, why),
+            Piece::Lost(source, why) => {
+                if source == Source::Camera {
+                    self.gaps.lost();
+                }
+                self.shared.lose(source, why);
+            }
         }
     }
 
@@ -581,11 +590,13 @@ impl Worker {
     }
 
     fn update(&mut self) {
+        let length = self.length().into();
         let now = self.shared.lock();
         let recorded = &mut self.files.recording.recorded;
         recorded.pauses = now.course.pauses().into();
         recorded.own_commands = now.course.own_commands().to_vec().into();
         recorded.marks = now.course.marks().to_vec().into();
+        recorded.without_camera = self.gaps.now(length, now.course.ended().is_some()).into();
     }
 
     /// Completes the files. Whatever fails now, what was written stays.

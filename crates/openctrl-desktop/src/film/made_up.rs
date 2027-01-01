@@ -42,6 +42,8 @@ struct World {
     hides_itself: Mutex<u32>,
     /// Nobody can say which windows are open.
     is_blind: AtomicBool,
+    /// Somebody pulled the camera out.
+    has_no_camera: Arc<AtomicBool>,
     /// Where the pointer stands in the beginning, if nobody moves it.
     rests: Mutex<Option<(f32, f32)>>,
     /// Something happens that nobody thought of.
@@ -88,6 +90,11 @@ impl MadeUp {
     /// As a browser that only says after some looks that its page may be seen, or never.
     pub fn hide_itself(&self, looks: u32) {
         *self.0.hides_itself.lock().unwrap() = looks;
+    }
+
+    pub fn pull_out_the_camera(&self) {
+        self.0.has_no_camera.store(true, Ordering::Relaxed);
+        self.give(Piece::Lost(Source::Camera, "It was unplugged".into()));
     }
 
     /// The pointer stands still there, in points beside the corner of what is recorded. So its source speaks only once, and then each
@@ -276,7 +283,11 @@ impl Sources for MadeUp {
     fn camera(&self, _: Option<&str>, pieces: &Pieces) -> Result<Eye, Trouble> {
         self.open(Source::Camera)?;
         let (width, height) = (128, 96);
+        let is_gone = self.0.has_no_camera.clone();
         let running = again(pieces, EACH, move |pieces, _, time| {
+            if is_gone.load(Ordering::Relaxed) {
+                return;
+            }
             pieces.give(Piece::Camera(Picture {
                 time,
                 width,
