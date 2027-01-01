@@ -16,6 +16,9 @@ impl Request {
         /// "Don't accept it" is a no to "Accept invitation", but "don't turn it off" is none to "Turn on camera".
         const SAYS_NOTHING_MORE: &str = "it that this them yet now any anything either please";
         let (first, rest) = phrase.split_first()?;
+        if self.says_only_what_to_spare(phrase) {
+            return None;
+        }
         let verbs = Verbs {
             all: first,
             on_buttons: first,

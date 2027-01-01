@@ -6,6 +6,7 @@ mod own_words;
 mod playing;
 mod prices;
 mod prompts;
+mod saving;
 mod times;
 mod trying;
 

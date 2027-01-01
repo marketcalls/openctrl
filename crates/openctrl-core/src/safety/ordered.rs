@@ -251,7 +251,8 @@ impl Request {
             let Some(verb) = phrases.iter().find(|verb| self.has(at, verb)) else {
                 continue;
             };
-            if !self.is_about_that(at, verb[0], verbs.about) {
+            let last = at + verb.len() - 1;
+            if !self.is_about_that(at, verb[0], verbs.about) || self.only_spares_a_file(last) {
                 continue;
             }
             let (found, begins) = self.found(at, verb.len(), verbs);
