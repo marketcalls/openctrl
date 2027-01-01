@@ -17,18 +17,6 @@ use std::sync::Arc;
 /// How far the lines of the grid are apart, in points.
 pub const GRID: f32 = 10.0;
 
-/// How the tool Area chooses with the mouse.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub enum AreaBy {
-    /// Pulls the form of the tool over it, such as a box or a circle.
-    #[default]
-    Form,
-    /// Every click is a corner. One on the first corner closes the line.
-    Corners,
-    /// Draws around it.
-    Hand,
-}
-
 pub(super) enum Hand {
     Free,
     Down(Box<Drag>),
@@ -197,11 +185,6 @@ impl Editor {
         match &mut drag.what {
             What::New(..) => self.draw_new(drag, straight),
             What::Part(points) => {
-                let is_by_hand = self.tool == Tool::Area && self.area_by == AreaBy::Hand;
-                if is_by_hand {
-                    add_point(points, inside);
-                    return;
-                }
                 let end = self.snapped(&mut drag.lines, inside, drag.reach);
                 let start = self.empty_room().nearest_in(drag.start);
                 let area = Area::between(start, squared(start, end, straight));
@@ -460,7 +443,6 @@ impl Editor {
 
     /// Lets go without changing anything, as if the button had never gone down.
     pub fn cancel(&mut self) {
-        self.corners_so_far.clear();
         if let Hand::Down(drag) = std::mem::replace(&mut self.hand, Hand::Free) {
             self.now = drag.before;
         }
@@ -523,21 +505,14 @@ impl Editor {
         has_moved: bool,
     ) -> Option<Result<String, Stop>> {
         if self.tool == Tool::Area {
-            match self.area_by {
-                AreaBy::Corners => return self.add_corner(start),
-                AreaBy::Hand if has_moved => return Some(self.corners(points)),
-                AreaBy::Form if has_moved => {
-                    let part = Part::along(points.to_vec());
-                    return Some(Ok(self.choose_part(part)));
-                }
-                // A click beside everything lets the part go, and one on a thing chooses that.
-                _ => {
-                    self.now.part = None;
-                    let area = self.thing_below(start)?.area;
-                    let form = self.style_of(Tool::Area).form;
-                    return Some(Ok(self.choose_part(Part::of(form, area))));
-                }
+            if has_moved {
+                return Some(Ok(self.choose_part(Part::along(points.to_vec()))));
             }
+            // A click beside everything lets the part go, and one on a thing chooses that.
+            self.now.part = None;
+            let area = self.thing_below(start)?.area;
+            let form = self.style_of(Tool::Area).form;
+            return Some(Ok(self.choose_part(Part::of(form, area))));
         }
         if !has_moved {
             return None;
@@ -558,29 +533,6 @@ impl Editor {
             self.put_down();
         }
         Some(result)
-    }
-
-    fn add_corner(&mut self, at: Point) -> Option<Result<String, Stop>> {
-        /// In points. So close to the first corner, the line is closed.
-        const CLOSE: f32 = 10.0;
-        let near = CLOSE * self.now.sheet.scale;
-        let closes = self.corners_so_far.len() > 2 && between(self.corners_so_far[0], at) <= near;
-        if closes {
-            let points = std::mem::take(&mut self.corners_so_far);
-            return Some(self.corners(&points));
-        }
-        self.corners_so_far.push(self.empty_room().nearest_in(at));
-        None
-    }
-
-    /// How the tool Area chooses with the mouse.
-    pub fn area_by(&self) -> AreaBy {
-        self.area_by
-    }
-
-    pub fn choose_area_by(&mut self, how: AreaBy) {
-        self.corners_so_far.clear();
-        self.area_by = how;
     }
 
     /// The grips of the chosen mark come first, then the marks from the front to the back. The empty middle of a box only counts
@@ -639,9 +591,6 @@ impl Editor {
             && points.len() > 1
         {
             return vec![points.clone()];
-        }
-        if self.corners_so_far.len() > 1 {
-            return vec![self.corners_so_far.clone()];
         }
         let part = self.now.part.as_ref();
         part.map_or_else(Vec::new, |part| part.outlines.clone())

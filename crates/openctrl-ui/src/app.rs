@@ -130,7 +130,10 @@ pub fn run(
 pub(crate) fn connect(studio: Entity<Studio>, overlay: &Entity<Overlay>, cx: &mut App) {
     quit::keep_before(studio.clone(), cx);
     overlay.update(cx, |overlay, cx| overlay.works_with(studio.clone(), cx));
-    studio.update(cx, Studio::starts);
+    studio.update(cx, |studio, cx| {
+        studio.starts(cx);
+        studio.saves_drafts(cx);
+    });
 }
 
 /// Shows what the person says where it will go.

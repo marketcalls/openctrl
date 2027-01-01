@@ -62,6 +62,9 @@ pub struct About {
     pub title: String,
     /// Year, month, day, hour, minute, second, as the clock of the person shows it.
     pub taken: [i32; 6],
+    /// Why nobody could read the words in it, for the person. What is private in it could be missed then.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub unread: Option<String>,
 }
 
 /// What changes the whole picture. Nothing for what is not on it.

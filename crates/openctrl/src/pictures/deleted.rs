@@ -1,13 +1,15 @@
 //! What was deleted, as long as openctrl runs: each step with everything that it takes to bring it back.
 
 use super::desk::Desk;
+use super::files;
 use super::library::Library;
 use super::locked;
 use crate::ending;
-use openctrl_core::album::{Id, NOT_THERE, Removed, TOO_LATE, Whereabouts};
-use openctrl_desktop::keep::Trashed;
+use openctrl_core::album::{Id, NOT_THERE, Removed, SavedFile, TOO_LATE, Whereabouts};
+use openctrl_desktop::keep::{NotTrashed, Trashed};
 use openctrl_ui::{Back, Deletion};
 use std::collections::VecDeque;
+use std::path::PathBuf;
 use std::sync::Mutex;
 
 /// More steps than that nobody takes back.
@@ -31,9 +33,23 @@ struct Steps {
 
 struct One {
     removed: Removed,
-    /// Nothing if there was no file.
+    /// Nothing if there was no file, or if it stays.
     file: Option<Trashed>,
+    stays: Option<Stays>,
 }
+
+/// A file that is not deleted although its picture is out of the library. Otherwise nobody would ever get that out.
+struct Stays {
+    file: PathBuf,
+    /// Or else the trash does not take it.
+    is_out_of_reach: bool,
+}
+
+/// As the system calls it.
+const TRASH: &str = match cfg!(windows) {
+    true => "the recycle bin",
+    false => "the trash",
+};
 
 impl Deleted {
     /// What cannot go stays as a whole, and the person hears why.
@@ -42,10 +58,11 @@ impl Deleted {
         ids: &[Id],
         library: &Library,
         desk: &dyn Desk,
+        look: &Look,
     ) -> Result<Deletion, String> {
         let (mut step, mut stays) = (Step::new(), None);
         for id in ids {
-            match delete(id, library, desk) {
+            match delete(id, library, desk, look) {
                 Ok(one) => step.push(one),
                 Err(why) => stays = stays.or(Some(why)),
             }
@@ -53,12 +70,22 @@ impl Deleted {
         if step.is_empty() {
             return Err(stays.unwrap_or_else(|| NOT_THERE.into()));
         }
-        let mut told = match step.len() {
-            1 => "The picture is deleted".into(),
-            count => format!("{count} pictures are deleted"),
+        let mut left = step.iter().filter_map(|it| it.stays.as_ref());
+        let (first, more) = (left.next(), left.count());
+        let mut told = match (step.len(), first) {
+            (1, None) => "The picture is deleted".into(),
+            (1, Some(_)) => "It is out of your pictures".into(),
+            (count, None) => format!("{count} pictures are deleted"),
+            (count, Some(_)) => format!("{count} are out of your pictures"),
         };
         if let Some(why) = stays {
             told += &format!(", but not all. {why}");
+        }
+        if let Some(first) = first {
+            told += &format!("\n{}", first.why());
+        }
+        if more > 0 {
+            told += &format!(" The same with {more} more.");
         }
         if step.iter().any(One::has_lost_its_file) {
             told += &format!("\n{NO_COPY}");
@@ -148,46 +175,66 @@ impl Deleted {
     }
 }
 
+/// The file of a picture, and where it is now.
+type Look<'a> = dyn Fn(&Id) -> Option<(SavedFile, Whereabouts)> + 'a;
+
+impl Stays {
+    fn why(&self) -> String {
+        let folder = files::folder_of(&self.file);
+        let name = self.file.file_name().unwrap_or_default();
+        let name = name.to_string_lossy();
+        match self.is_out_of_reach {
+            true => format!(
+                "Its file “{name}” is not deleted: {folder} is not there now, for example because its disk is not connected."
+            ),
+            false => {
+                format!("Its file “{name}” is still in {folder}, because {TRASH} does not take it.")
+            }
+        }
+    }
+}
+
 impl One {
     fn has_lost_its_file(&self) -> bool {
         self.file.as_ref().is_some_and(|it| !it.can_come_back())
     }
 }
 
-fn delete(id: &Id, library: &Library, desk: &dyn Desk) -> Result<One, String> {
-    let (removed, file) = library.with(|album| {
-        let file = match album.whereabouts(id) {
-            Whereabouts::There(file) | Whereabouts::Renamed(file) => Some(file),
-            Whereabouts::Gone | Whereabouts::Never => None,
-        };
-        album.remove(id).map(|removed| (removed, file))
-    })?;
-    let Some(file) = file else {
-        return Ok(One {
+fn delete(id: &Id, library: &Library, desk: &dyn Desk, look: &Look) -> Result<One, String> {
+    let found = look(id);
+    let removed = library.with(|album| album.remove(id))?;
+    let gone = |removed, file, stays| {
+        Ok(One {
             removed,
-            file: None,
-        });
+            file,
+            stays,
+        })
+    };
+    let stays = |file, is_out_of_reach| {
+        Some(Stays {
+            file,
+            is_out_of_reach,
+        })
+    };
+    let file = match found {
+        Some((_, Whereabouts::There(file) | Whereabouts::Renamed(file))) => file,
+        Some((saved, Whereabouts::OutOfReach)) => {
+            return gone(removed, None, stays(saved.file, true));
+        }
+        Some((_, Whereabouts::Gone)) | None => return gone(removed, None, None),
     };
     match desk.to_trash(&file, removed.folder()) {
-        Ok(trashed) => Ok(One {
-            removed,
-            file: Some(trashed),
-        }),
+        Ok(trashed) => gone(removed, Some(trashed), None),
+        Err(NotTrashed::NoTrash) => gone(removed, None, stays(file, false)),
         // Somebody else was quicker.
-        Err(_) if !file.exists() => Ok(One {
-            removed,
-            file: None,
-        }),
-        Err(why) => match library.with(|album| album.put_back(&removed)) {
+        Err(_) if !file.exists() => gone(removed, None, None),
+        Err(NotTrashed::Because(why)) => match library.with(|album| album.put_back(&removed)) {
             Ok(_) => {
                 library.with(|album| album.forget(removed));
-                Err(ending::in_words(why))
+                Err(why)
             }
             // Then it waits for "undo", and its file is where it was.
-            Err(_) => Ok(One {
-                removed,
-                file: None,
-            }),
+            Err(_) => gone(removed, None, None),
         },
     }
 }

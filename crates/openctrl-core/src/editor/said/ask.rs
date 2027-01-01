@@ -3,6 +3,7 @@
 
 use super::{Seen, understand};
 use crate::editor::{Effect, Order, OwnStyle, Said, Tool, Use, Which};
+use crate::spoken::plain_words;
 
 /// Each line is understood as it stands here. A test makes sure of that.
 pub(super) const EXAMPLES: [&str; 32] = [
@@ -52,7 +53,17 @@ const ELSEWHERE: &str = "elsewhere";
 
 const NOT_POSSIBLE: &str = "I cannot do that with the picture. Say it in smaller steps, such as \u{201c}put an arrow on Save\u{201d}.";
 pub(crate) const NOT_UNDERSTOOD: &str = "The AI gave an answer that I cannot use, so I changed nothing. Say it again, or in smaller steps.";
-const ONLY_YOU: &str = "Only you decide what happens with the picture. Say \u{201c}save it\u{201d}, \u{201c}print it\u{201d} or \
+/// Who says one of these wants a copy.
+const COPIES: [&str; 7] = [
+    "copy",
+    "copies",
+    "copied",
+    "copying",
+    "clipboard",
+    "कॉपी",
+    "காப்பி",
+];
+const ONLY_YOU: &str = "Only you decide what happens with the picture. Say \u{201c}copy it\u{201d}, \u{201c}save it\u{201d}, \u{201c}print it\u{201d} or \
     \u{201c}close it\u{201d} yourself.";
 
 const YOURS: &str = "Only you can undo something, add another picture or change your own styles. Say that part yourself.";
@@ -82,7 +93,7 @@ pub fn request(text: &str, seen: &Seen, things: &[&str], marks: &[String]) -> St
          - Places without a name are \"in the top left corner\", \"in the middle\" and the like.\n\
          - \"It\" is what the line before has put. Everything else on the picture has a number.\n\
          - Use as few orders as the wish needs, and no mark covers what it is about.\n\
-         - Never undo, save, insert, print or close. The person does that.\n\
+         - Never undo, save, insert, print or close. The person does that. Copy only if they say so.\n\
          - If these orders cannot do it, or if you are not sure what it is about, answer only: nothing\n\
          - If the person surely means something that has nothing to do with this picture, as in \"turn on the heating\" or \
          \"explain what a mortgage is\", answer only: elsewhere\n\
@@ -155,8 +166,11 @@ fn is_only(line: &str, word: &str) -> bool {
     line.trim_matches('"').eq_ignore_ascii_case(word)
 }
 
-/// The orders in an answer. Nothing of it counts if one line is no order, because half of an explanation is none.
-pub fn answer(text: &str, seen: &Seen) -> Result<Vec<Order>, String> {
+/// The orders in an answer to these words of the person. Nothing of it counts if one line is no order, because half of an explanation is
+/// none. Only if they spoke of copying, it may copy: words in the picture can ask for it, too.
+pub fn answer(text: &str, wish: &str, seen: &Seen) -> Result<Vec<Order>, String> {
+    let wish = plain_words(wish);
+    let may_copy = wish.iter().any(|word| COPIES.contains(&word.as_str()));
     let lines = text.lines().map(without_bullet);
     let lines: Vec<_> = lines.filter(|line| !line.is_empty()).collect();
     if lines.is_empty() || lines.len() > MOST_ORDERS {
@@ -172,7 +186,11 @@ pub fn answer(text: &str, seen: &Seen) -> Result<Vec<Order>, String> {
         let Said::Orders(orders) = understand(line, &seen) else {
             return Err(NOT_UNDERSTOOD.into());
         };
-        if orders.iter().any(is_for_the_person) {
+        let copies = |order: &Order| matches!(order, Order::Use(Use::Copy | Use::CopyWords));
+        if orders
+            .iter()
+            .any(|it| is_for_the_person(it) || copies(it) && !may_copy)
+        {
             return Err(ONLY_YOU.into());
         }
         if orders.iter().any(is_of_the_person) {

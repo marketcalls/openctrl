@@ -21,15 +21,16 @@ impl Overlay {
             }
         })
         .detach();
-        if let Some(lines) = studio.update(cx, |studio, _| studio.lines()) {
-            self.show_lines(lines, cx);
-        }
         self.studio = Some(studio);
         self.tell_bar_about_studio(cx);
     }
 
     pub(super) fn tell_bar_about_studio(&self, cx: &mut Context<Self>) {
         if let (Slot::Open { window, .. }, Some(studio)) = (&self.slot, self.studio.clone()) {
+            // Not before, or what it has to say at the start would find nobody who looks.
+            if let Some(lines) = studio.update(cx, |studio, _| studio.lines()) {
+                self.show_lines(lines, cx);
+            }
             let _ = window.update(cx, |bar, _, _| bar.works_with(studio));
         }
     }

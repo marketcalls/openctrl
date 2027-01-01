@@ -441,6 +441,49 @@ fn an_area_goes_over_two_displays_with_different_scales() {
     assert_eq!(choice.take().unwrap().what, What::Display(2));
 }
 
+/// The corner on the right counts in points that are larger, so it can have the smaller number. It is the same area all the same, also
+/// the next time.
+#[test]
+fn an_area_over_two_displays_comes_back_as_it_was() {
+    let screen = |place, unit| Screen {
+        place,
+        unit,
+        pixels: 1.0,
+    };
+    let beside = [
+        screen(at(0.0, 0.0, 1920.0, 1080.0), 1.0),
+        screen(at(1920.0, 0.0, 2880.0, 1800.0), 1.5),
+    ];
+    let above = [
+        screen(at(0.0, 0.0, 1920.0, 1080.0), 1.0),
+        screen(at(0.0, 1080.0, 2880.0, 1800.0), 1.5),
+    ];
+    for (screens, drawn) in [
+        (beside, at(1800.0, 600.0, 300.0, 200.0)),
+        (beside, at(1000.0, 10.0, 2000.0, 1000.0)),
+        (above, at(1500.0, 1000.0, 300.0, 200.0)),
+        (above, at(1700.0, 1070.0, 20.0, 30.0)),
+        (above, at(100.0, 1200.0, 300.0, 200.0)),
+    ] {
+        let mut choice = Choice::new(screens.to_vec(), 0, &[], &by_hand());
+        let end = (drawn.x + drawn.width, drawn.y + drawn.height);
+        choice.press((drawn.x, drawn.y), 1);
+        choice.drag(end, true);
+        choice.release(end);
+        let What::Area(place) = choice.take().unwrap().what else {
+            panic!("{drawn:?}");
+        };
+        let ground = Ground::new(screens.to_vec(), 0, &[]);
+        let back = ground.out_of_points(place);
+        let is_near = |a: f32, b: f32| (a - b).abs() < 0.01;
+        let is_same = is_near(back.x, drawn.x)
+            && is_near(back.y, drawn.y)
+            && is_near(back.width, drawn.width)
+            && is_near(back.height, drawn.height);
+        assert!(is_same, "{drawn:?} {place:?} {back:?}");
+    }
+}
+
 /// That is a fault of the system, and no reason to end.
 #[test]
 fn without_any_display_nothing_breaks() {

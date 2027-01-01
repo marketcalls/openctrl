@@ -166,6 +166,76 @@ fn a_number_says_which_one_is_meant(cx: &mut TestAppContext) {
     assert_eq!(story.marks(cx).len(), 2);
 }
 
+/// Nobody knows that as well as the editor, so no AI is asked.
+#[gpui::test]
+fn the_other_one_takes_the_place_of_the_wrong_one(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    let arrow = |cx: &mut TestAppContext| {
+        let Kind::Arrow { to, .. } = story.mark(1, cx).kind else {
+            panic!("{:?}", story.marks(cx));
+        };
+        to.y
+    };
+    story.hears("put an arrow on Book", cx);
+    story.hears("2", cx);
+    let second = arrow(cx);
+    assert_eq!(story.hears("no, the other one", cx), "");
+    let first = arrow(cx);
+    assert!(first < second - 50.0, "{first} {second}");
+    assert_eq!(story.marks(cx).len(), 1, "the wrong one is gone");
+    story.hears("the other one", cx);
+    assert_eq!(arrow(cx), second);
+    story.hears("undo", cx);
+    assert!(story.marks(cx).is_empty());
+    // By now it could be any.
+    for words in ["no, the other one", "I meant the other one"] {
+        let says = story.hears(words, cx);
+        assert!(says.contains("show the numbers"), "{says}");
+    }
+    story.hears("put an arrow on Book", cx);
+    assert_eq!(
+        story.hears("the other one", cx),
+        "Which one? Say its number."
+    );
+    assert!(story.engine().orders.borrow().is_empty());
+}
+
+/// Mara got it already, and the rest of the sentence was right.
+#[gpui::test]
+fn the_other_one_sends_nothing_twice(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    let words = "hide the price and put an arrow on Book and send it to Mara";
+    story.hears(words, cx);
+    story.hears("2", cx);
+    assert_eq!(story.engine().sent.take().len(), 1);
+    let before = story.sheet(cx).marks.clone();
+    assert_eq!(story.hears("no, the other one", cx), "");
+    let now = story.sheet(cx).marks.clone();
+    assert_eq!(now.len(), before.len());
+    assert_ne!(now, before);
+    assert!(story.engine().sent.borrow().is_empty());
+    story.hears("undo", cx);
+    assert!(story.marks(cx).is_empty(), "it is one step back");
+}
+
+#[gpui::test]
+fn half_a_sentence_waits_for_the_rest(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    let says = story.hears("put an", cx);
+    assert!(says.contains("Put what"), "{says}");
+    story.hears("arrow on Save", cx);
+    assert_eq!(story.marks(cx), ["Arrow Save"]);
+    let says = story.hears("make it...", cx);
+    assert!(says.contains("how"), "{says}");
+    story.hears("blue", cx);
+    assert!(story.engine().orders.borrow().is_empty());
+    // Something else is a sentence of its own.
+    story.hears("put an", cx);
+    story.hears("undo", cx);
+    story.hears("undo", cx);
+    assert!(story.marks(cx).is_empty());
+}
+
 #[gpui::test]
 fn whoever_names_something_that_is_not_there_can_show_the_place(cx: &mut TestAppContext) {
     let story = Story::begins(cx);
@@ -317,7 +387,14 @@ fn an_answer_for_another_picture_changes_nothing(cx: &mut TestAppContext) {
 fn a_task_goes_on_beside_what_the_window_can_do(cx: &mut TestAppContext) {
     let story = Story::begins(cx);
     let working = story.desk.works(cx);
-    for words in ["put a red arrow on Save", "zoom in", "hide Book", "2"] {
+    for words in [
+        "put a red arrow on Save",
+        "zoom in",
+        "hide Book",
+        "2",
+        "the other one",
+        "zoom out",
+    ] {
         story.desk.hears(words, cx);
         assert_eq!(story.desk.shown(cx), Some(working.clone()), "{words}");
         assert_eq!(story.engine().pressed.take(), [Action::Resume], "{words}");
@@ -329,6 +406,7 @@ fn a_task_goes_on_beside_what_the_window_can_do(cx: &mut TestAppContext) {
         "send it to Mara",
         "hide the price and insert it",
         "use the other calculator",
+        "no, the other one",
         "stop",
     ];
     for words in for_the_task {

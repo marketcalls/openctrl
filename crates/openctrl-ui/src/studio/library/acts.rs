@@ -98,7 +98,12 @@ fn changed(cards: &[Card], words: &[String], had: bool) -> Vec<(Vec<Id>, String)
 
 impl Studio {
     /// Does it at once, and says in a few words what came of it.
-    pub(super) fn library_does(&mut self, act: Act, cards: Vec<Card>, cx: &mut Context<Self>) {
+    pub(in crate::studio) fn library_does(
+        &mut self,
+        act: Act,
+        cards: Vec<Card>,
+        cx: &mut Context<Self>,
+    ) {
         let ids: Vec<Id> = cards.iter().map(|card| card.id.clone()).collect();
         let Some(first) = ids.first().cloned() else {
             return;
@@ -129,11 +134,11 @@ impl Studio {
             Act::Save(how) => self.library_tells(
                 act,
                 move |library| {
-                    each(&ids, |id| {
-                        library
-                            .pictures
-                            .save(Some(id), &library.finished(id)?, &how)
-                    })
+                    let save = |id: &Id| {
+                        let finished = library.finished(id)?;
+                        library.pictures.save(Some(id), &finished, &how)
+                    };
+                    each(&cards, || true, save)
                 },
                 cx,
             ),
@@ -141,9 +146,9 @@ impl Studio {
                 let way = self.leaving.begins();
                 let signal = way.signal();
                 let print = move |library: &AsLeft| {
-                    each(&ids, |id| {
-                        library.pictures.print(&library.finished(id)?, &signal)
-                    })
+                    let goes_on = || signal.check().is_ok();
+                    let print = |id: &Id| library.pictures.print(&library.finished(id)?, &signal);
+                    each(&cards, goes_on, print)
                 };
                 let told = self.ask_as_left(print, cx);
                 self.printer_tells(act.failed(), told, way, cx);
@@ -297,16 +302,24 @@ impl Studio {
     }
 }
 
-/// The last one says it for all of them.
-fn each(ids: &[Id], mut work: impl FnMut(&Id) -> Told) -> Told {
-    let mut told = String::new();
-    for id in ids {
-        told = work(id)?;
+/// One that does not work costs the others nothing. Only "stop" ends it early.
+fn each(cards: &[Card], goes_on: impl Fn() -> bool, work: impl Fn(&Id) -> Told) -> Told {
+    let (mut done, mut told, mut failed) = (0, String::new(), None);
+    for card in cards.iter().take_while(|_| goes_on()) {
+        match work(&card.id) {
+            Ok(it) => (done, told) = (done + 1, it),
+            Err(why) => failed = failed.or(Some((&card.name, why))),
+        }
     }
-    Ok(match ids.len() {
-        0 | 1 => told,
-        many => format!("Done with {}", super::words::pictures(many)),
-    })
+    let all = super::words::pictures(cards.len());
+    match failed {
+        Some((_, why)) if done == 0 => Err(why),
+        Some((name, why)) => Ok(format!("Done with {done} of {all}.\n“{name}”: {why}")),
+        None if done == 0 => Err("It was stopped before it began.".into()),
+        None if done < cards.len() => Ok(format!("Stopped. Done with {done} of {all}")),
+        None if done == 1 => Ok(told),
+        None => Ok(format!("Done with {all}")),
+    }
 }
 
 fn takes_back(pictures: &dyn Pictures, step: &Step) -> Back {

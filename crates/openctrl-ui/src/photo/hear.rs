@@ -66,6 +66,17 @@ pub struct Missing {
     sentence: usize,
 }
 
+/// A number that somebody gave, as long as nothing came after it. They may have meant the other one.
+#[derive(Clone)]
+pub struct Chosen {
+    /// The whole sentence.
+    orders: Vec<Order>,
+    number: usize,
+    count: usize,
+    /// How many steps there were before it and after it.
+    steps: (usize, usize),
+}
+
 impl PhotoWindow {
     /// One after the other, until one has to ask or cannot be done. What comes back is what came of each, and the app says what
     /// the person should hear of that: nothing here speaks. All of it is one step for undo. What was ordered by voice ends a word
@@ -112,6 +123,7 @@ impl PhotoWindow {
             self.work.watch_covers();
         }
         self.sentence = Some(self.work.steps_done());
+        (self.chosen, self.said) = (None, can_be_said_again(&later));
         self.waiting = later;
         let all = self.go_on(window, cx);
         self.unless_it_uncovers(all, window, cx)
@@ -161,10 +173,46 @@ impl PhotoWindow {
             };
         }
         self.asked = None;
+        let begin = self.sentence.unwrap_or_else(|| self.work.steps_done());
+        let orders = std::mem::take(&mut self.said); // with a second question, nobody knows which one was wrong
         let before = self.work.sheet().clone();
         let all = self.work.answer_all(number);
         self.after(&before, window, cx);
-        self.goes_on_after(all, window, cx)
+        let all = self.goes_on_after(all, window, cx);
+        let is_over = self.asked.is_none() && !orders.is_empty();
+        self.chosen = is_over.then(|| Chosen {
+            orders,
+            number,
+            count,
+            steps: (begin, self.work.steps_done()),
+        });
+        all
+    }
+
+    pub fn knows_the_other(&self) -> bool {
+        self.asks() || self.chosen.is_some()
+    }
+
+    /// "No, the other one": the last sentence once more, with the other number. If there are more than two, they all stand there again.
+    /// Nothing if no number was chosen, or if something came after it.
+    pub fn takes_the_other(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<Vec<Done>> {
+        let chosen = self.chosen.take()?;
+        let (begin, end) = chosen.steps;
+        if self.work.steps_done() != end {
+            return None;
+        }
+        if end > begin {
+            self.hear(vec![Order::Undo(1)], window, cx);
+        }
+        let all = self.hear(chosen.orders, window, cx);
+        Some(match self.asked.is_some() && chosen.count == 2 {
+            true => self.answer(3 - chosen.number, window, cx),
+            false => all,
+        })
     }
 
     /// What came of the order that had to wait, and then of everything after it.
@@ -296,15 +344,17 @@ impl PhotoWindow {
         .detach();
     }
 
-    /// Whether another picture has to come first, and something was said after it.
+    /// Whether something that was said waits for another picture or for a place.
     pub fn waits_with_more(&self) -> bool {
         let Later { orders, sends, .. } = &self.waiting;
-        self.brings.is_some() && (!orders.is_empty() || sends.is_some())
+        // A place that is missing can come at any time, and then it all happens.
+        self.missing.is_some() || self.brings.is_some() && (!orders.is_empty() || sends.is_some())
     }
 
     /// The other picture still comes, because it can be seen and taken back.
     pub fn forgets_what_waits(&mut self) {
         self.waiting.clear();
+        self.missing = None;
     }
 
     /// If the last one failed, the next one may have been about what did not happen.
@@ -361,6 +411,16 @@ impl PhotoWindow {
         });
         cx.notify();
     }
+}
+
+/// What somebody can mean once more with another number. Nothing goes to anybody twice, and what an AI wanted is not what they said.
+fn can_be_said_again(later: &Later) -> Vec<Order> {
+    let orders = || later.orders.iter();
+    if later.author == Author::Ai || orders().any(goes_back) {
+        return Vec::new();
+    }
+    let orders = orders().filter(|it| !matches!(it, Order::Use(_)));
+    orders.cloned().collect()
 }
 
 fn goes_back(order: &Order) -> bool {

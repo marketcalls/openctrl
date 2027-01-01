@@ -39,6 +39,7 @@ pub fn sheet(width: u32, height: u32) -> Sheet {
             app: "Browser".into(),
             title: "Heron cabin".into(),
             taken: [2027, 1, 1, 10, 42, 0],
+            unread: None,
         }),
     }
 }

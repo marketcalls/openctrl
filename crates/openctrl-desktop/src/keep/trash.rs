@@ -6,6 +6,21 @@ use std::fs::{self, Metadata};
 use std::path::{Path, PathBuf};
 use std::time::SystemTime;
 
+/// Why a file is still where it was.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NotTrashed {
+    /// The trash does not take it, now and later: the disk has none, or it is too large for it.
+    NoTrash,
+    /// Something is in the way. This says what, and what the person can do.
+    Because(String),
+}
+
+impl From<&str> for NotTrashed {
+    fn from(why: &str) -> NotTrashed {
+        NotTrashed::Because(why.into())
+    }
+}
+
 /// A file or a folder that is in the trash now. Keep this as long as the person can say "undo".
 #[derive(Debug)]
 pub struct Trashed {
@@ -59,14 +74,14 @@ impl Trashed {
     pub fn put(
         file: &Path,
         beside: &Path,
-        put: impl FnOnce(&Path) -> Result<Option<PathBuf>, String>,
-    ) -> Result<Trashed, Trouble> {
+        put: impl FnOnce(&Path) -> Result<Option<PathBuf>, NotTrashed>,
+    ) -> Result<Trashed, NotTrashed> {
         let about = fs::symlink_metadata(file).ok();
-        let about = about.filter(Metadata::is_file).ok_or_else(|| {
-            Trouble::Failed("The file is not there any more. Somebody moved or deleted it.".into())
-        })?;
+        let about = about
+            .filter(Metadata::is_file)
+            .ok_or("The file is not there any more. Somebody moved or deleted it.")?;
         let copy = Copy::of(file, about.len(), beside);
-        let now = put(file).map_err(Trouble::Failed)?;
+        let now = put(file)?;
         Ok(Trashed {
             from: file.into(),
             now: now.zip(traits(&about)),
@@ -77,13 +92,11 @@ impl Trashed {
     /// The same with a folder and everything in it. What is in one can be large, so there is no copy of it.
     pub(super) fn put_folder(
         folder: &Path,
-        put: impl FnOnce(&Path) -> Result<Option<PathBuf>, String>,
-    ) -> Result<Trashed, Trouble> {
+        put: impl FnOnce(&Path) -> Result<Option<PathBuf>, NotTrashed>,
+    ) -> Result<Trashed, NotTrashed> {
         let about = fs::symlink_metadata(folder).ok().filter(Metadata::is_dir);
-        let about = about.ok_or_else(|| {
-            Trouble::Failed("It is not there any more. Somebody moved or deleted it.".into())
-        })?;
-        let now = put(folder).map_err(Trouble::Failed)?;
+        let about = about.ok_or("It is not there any more. Somebody moved or deleted it.")?;
+        let now = put(folder)?;
         Ok(Trashed {
             from: folder.into(),
             now: now.zip(traits(&about)),
@@ -291,11 +304,10 @@ mod tests {
     fn what_could_not_be_deleted_is_still_there() {
         let folder = Folder::new("refused");
         let file = folder.file(b"picture");
-        let refused = Trashed::put(&file, &folder.beside(), |_| Err("No trash here.".into()));
-        assert_eq!(
-            refused.unwrap_err(),
-            Trouble::Failed("No trash here.".into())
-        );
+        for why in [NotTrashed::NoTrash, "Somebody has it open.".into()] {
+            let refused = Trashed::put(&file, &folder.beside(), |_| Err(why.clone()));
+            assert_eq!(refused.unwrap_err(), why);
+        }
         assert!(file.exists());
         for nothing in [folder.0.join("none.png"), folder.0.join("trash")] {
             let put = Trashed::put(&nothing, &folder.beside(), |_| {

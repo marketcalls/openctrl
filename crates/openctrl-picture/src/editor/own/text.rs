@@ -15,12 +15,16 @@ use super::{FIRST_SET, OwnStyle, has_a_look};
 use crate::editor::look;
 use crate::editor::words::plain;
 use crate::mark::{Shadow, Style};
+use crate::sheet::NotRead;
 use openctrl_core::editor::{
     Align, Behind, BubbleForm, Color, Count, Cover, Dashes, Direction, Form, Symbol, Tip, Tool,
 };
 use std::fmt::Write;
 
-const FIRST: &str = "openctrl styles 1";
+/// The first line of the file: this, and then the number.
+const BEGINS: &str = "openctrl styles ";
+/// One more as soon as an older openctrl would not understand the rest.
+const THIS: u32 = 1;
 /// No field may be called like that, or begin like that.
 const LAST: &str = "complete";
 /// More than that is no file of openctrl.
@@ -211,7 +215,7 @@ fields! {
 }
 
 pub fn write(styles: &[OwnStyle]) -> String {
-    let mut text = format!("{FIRST}\n");
+    let mut text = format!("{BEGINS}{THIS}\n");
     for own in styles {
         // Writing into a text cannot fail.
         let _ = writeln!(text, "style {}", own.name.write());
@@ -223,67 +227,60 @@ pub fn write(styles: &[OwnStyle]) -> String {
     text
 }
 
-/// All of them, or what is wrong. Nobody gets half a style.
-pub fn read(text: &str) -> Result<Vec<OwnStyle>, String> {
-    if text.len() > LONGEST {
-        return Err("This file is too large for a list of styles.".into());
+/// All of them, or why not. Nobody gets half a style.
+pub fn read(text: &str) -> Result<Vec<OwnStyle>, NotRead> {
+    let first = text.lines().next().unwrap_or_default().trim_end();
+    let number = first.strip_prefix(BEGINS).and_then(|it| it.parse().ok());
+    match number {
+        Some(THIS) => read_all(text).ok_or(NotRead::Broken),
+        Some(number) if number > THIS => Err(NotRead::Newer),
+        _ => Err(NotRead::Broken),
     }
-    let mut lines = text.lines().map(str::trim_end).enumerate();
-    if lines.next().is_none_or(|(_, first)| first != FIRST) {
-        return Err("This is no list of styles, or one of a newer openctrl.".into());
-    }
-    let mut lines = lines.filter(|(_, line)| !line.is_empty());
+}
+
+/// Nothing if one line does not fit.
+fn read_all(text: &str) -> Option<Vec<OwnStyle>> {
+    let text = Some(text).filter(|it| it.len() <= LONGEST)?;
+    let lines = text.lines().skip(1).map(str::trim_end);
+    let mut lines = lines.filter(|line| !line.is_empty());
     let mut styles: Vec<OwnStyle> = Vec::new();
-    while let Some((at, line)) = lines.next() {
-        let wrong = || format!("Line {} of the styles cannot be read.", at + 1);
+    while let Some(line) = lines.next() {
         let name = line.strip_prefix("style ").and_then(String::read);
-        let name = name
-            .filter(|name| !plain(name).is_empty())
-            .ok_or_else(wrong)?;
+        let name = name.filter(|name| !plain(name).is_empty())?;
         let own = read_one(name, &mut lines)?;
-        if styles
-            .iter()
-            .any(|other| plain(&other.name) == plain(&own.name))
-        {
-            return Err(format!("The style {} is there twice.", own.name));
+        let mut others = styles.iter();
+        if others.any(|other| plain(&other.name) == plain(&own.name)) {
+            return None;
         }
         styles.push(own);
     }
-    Ok(styles)
+    Some(styles)
 }
 
-fn read_one<'a>(
-    name: String,
-    lines: &mut impl Iterator<Item = (usize, &'a str)>,
-) -> Result<OwnStyle, String> {
-    let cut_off = || format!("The style {name} is not complete.");
-    let (mut at, mut line) = lines.next().ok_or_else(cut_off)?;
+fn read_one<'a>(name: String, lines: &mut impl Iterator<Item = &'a str>) -> Option<OwnStyle> {
+    let mut line = lines.next()?;
     let mut set = FIRST_SET.to_string();
     if let Some(name) = line.strip_prefix("set ") {
-        set = String::read(name)
-            .filter(|set| !plain(set).is_empty())
-            .ok_or_else(|| format!("Line {} of the styles names no set.", at + 1))?;
-        (at, line) = lines.next().ok_or_else(cut_off)?;
+        set = String::read(name).filter(|set| !plain(set).is_empty())?;
+        line = lines.next()?;
     }
     let tool: Option<Tool> = line.strip_prefix("tool ").and_then(Value::read);
-    let tool = tool.filter(|tool| has_a_look(*tool));
-    let tool = tool.ok_or_else(|| format!("Line {} of the styles names no tool.", at + 1))?;
+    let tool = tool.filter(|tool| has_a_look(*tool))?;
     let mut style = Style::of(tool);
     let mut seen = Vec::new();
     loop {
-        let (at, line) = lines.next().ok_or_else(cut_off)?;
+        let line = lines.next()?;
         if line == LAST {
             break;
         }
-        let wrong = || format!("Line {} of the styles cannot be read.", at + 1);
-        let (field, value) = line.split_once(' ').ok_or_else(wrong)?;
+        let (field, value) = line.split_once(' ')?;
         if seen.contains(&field) || !read_field(&mut style, field, value) {
-            return Err(wrong());
+            return None;
         }
         seen.push(field);
     }
     look::limited(&mut style, tool);
-    Ok(OwnStyle {
+    Some(OwnStyle {
         name,
         set,
         tool,

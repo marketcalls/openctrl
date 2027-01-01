@@ -97,7 +97,12 @@ pub(super) fn secrets_in(look: &Look, shot: &Shot) -> Vec<Place> {
 /// Finds the words in a picture that comes from a file, and puts them into it. An error if nobody can read pictures here, and then
 /// it is still a good picture. `reads` is what the system recognizes in a part of it.
 pub fn recognize(taken: &mut Taken, reads: Reads) -> Result<(), Trouble> {
-    let lines = words_in(taken, reads)?;
+    let lines = words_in(taken, reads).inspect_err(|trouble| {
+        taken.unread = Some(match trouble {
+            Trouble::Failed(why) => why.clone(),
+            _ => "The system did not answer in time.".into(),
+        });
+    })?;
     taken.seen.extend(from_words(lines));
     Ok(())
 }
@@ -227,6 +232,7 @@ mod tests {
             title: "Our cabin".into(),
             time: [2027, 1, 1, 10, 42, 7],
             incomplete: None,
+            unread: None,
             secrets: Vec::new(),
         }
     }
@@ -267,5 +273,6 @@ mod tests {
         let why = Trouble::Failed("No languages here.".into());
         let done = recognize(&mut taken, &mut |_| Err(why.clone()));
         assert_eq!((done, taken.seen.len()), (Err(why), 0));
+        assert_eq!(taken.unread.as_deref(), Some("No languages here."));
     }
 }

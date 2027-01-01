@@ -266,6 +266,11 @@ pub(super) fn in_words(why: &io::Error, folder: &str) -> String {
         StorageFull | QuotaExceeded | FileTooLarge => format!(
             "There is no room for it in {folder}. It is still here.\nDelete something that you do not need, or say another folder."
         ),
+        // Windows has no setting for this, but its protection against ransomware keeps programs out of some folders.
+        PermissionDenied if cfg!(windows) => format!(
+            "I may not write into {folder}. It is still here.\nSay “save it in my pictures”, or another folder. If “Controlled folder \
+             access” is on in Windows Security, allow openctrl there."
+        ),
         PermissionDenied => format!(
             "I may not write into {folder}. It is still here.\nSay “save it in my pictures”, or allow openctrl to use this folder in the \
              privacy settings of the system."

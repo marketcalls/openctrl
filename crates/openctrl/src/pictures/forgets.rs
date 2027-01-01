@@ -3,7 +3,7 @@
 //! If a saved file looks the same, that one is left, as after the 90 days. If not, or if there is none, the finished picture takes the
 //! place of the original. Until the last moment the picture looks the same whatever fails, and only then somebody hears that it is done.
 
-use super::{NO_PICTURE, NOT_READABLE, Store, files, locked, marks};
+use super::{FOR_THE_PERSON, NO_PICTURE, NOT_READABLE, Store, files, locked, marks};
 use openctrl_core::album::{Changed, Id, Whereabouts};
 use openctrl_picture::{About, Sheet, file};
 use openctrl_ui::{Finished, Pictures, Told};
@@ -47,10 +47,9 @@ impl Store {
 
     fn forgets_one(&self, id: &Id) -> Result<Forgotten, String> {
         let entry = self.entry(id)?;
-        let has_file = self.library.with(|album| {
-            let file = album.whereabouts(id);
-            matches!(file, Whereabouts::There(_) | Whereabouts::Renamed(_))
-        });
+        let found = self.look(id, FOR_THE_PERSON).map(|(_, found)| found);
+        // One that is out of reach may still show what was hidden later, so they have to know.
+        let has_file = found.is_some_and(|it| it != Whereabouts::Gone);
         let Some(original) = self.library.with(|album| album.original(id))? else {
             return Ok(Forgotten::default());
         };

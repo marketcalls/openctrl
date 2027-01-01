@@ -1,8 +1,9 @@
 //! What the person keeps for the next picture: their own styles, and their own pictures for symbols and watermarks.
 
 use super::files;
-use openctrl_core::private_file::replace;
-use openctrl_picture::{Pixmap, file};
+use openctrl_core::private_file::{rename, replace};
+use openctrl_picture::{NotRead, Pixmap, file, read_styles};
+use openctrl_ui::NEWER_STYLES;
 use std::fs;
 use std::io::{self, ErrorKind};
 use std::path::{Path, PathBuf};
@@ -32,9 +33,8 @@ impl Own {
 
     pub fn styles(&self) -> Result<String, String> {
         match fs::read(&self.styles) {
-            Ok(bytes) => String::from_utf8(bytes).map_err(|_| {
-                "The file with your own styles is damaged, so I left it as it is.\nKeep a style to begin with new ones.".into()
-            }),
+            // What is no text is damaged, and whoever reads the styles sees that, too.
+            Ok(bytes) => Ok(String::from_utf8_lossy(&bytes).into_owned()),
             Err(why) if why.kind() == ErrorKind::NotFound => Ok(String::new()),
             // Its folder is missing, or is none.
             Err(why) if why.kind() == ErrorKind::NotADirectory => Ok(String::new()),
@@ -42,11 +42,41 @@ impl Own {
         }
     }
 
-    pub fn keep_styles(&self, text: &str) -> Result<(), String> {
+    /// If those before were damaged, the answer says where they are now.
+    pub fn keep_styles(&self, text: &str) -> Result<Option<String>, String> {
         if text.len() > LONGEST {
             return Err("These are too many styles. Delete some of them first.".into());
         }
-        replace(&self.styles, text.as_bytes()).map_err(|why| not_kept(&why))
+        let before = self.styles()?;
+        let aside = match read_styles(&before) {
+            Err(NotRead::Newer) => return Err(NEWER_STYLES.into()),
+            Err(NotRead::Broken) if !before.trim().is_empty() => {
+                let aside = self.put_styles_aside().map_err(|why| not_kept(&why))?;
+                Some(format!(
+                    "The list of your own styles was damaged, so I began a new one. The old one is still in the folder of openctrl, as \
+                     “{aside}”."
+                ))
+            }
+            _ => None,
+        };
+        replace(&self.styles, text.as_bytes()).map_err(|why| not_kept(&why))?;
+        Ok(aside)
+    }
+
+    /// Under the first name that is free.
+    fn put_styles_aside(&self) -> io::Result<String> {
+        let names = (1..MOST).map(|number| match number {
+            1 => format!("{STYLES}-damaged"),
+            number => format!("{STYLES}-damaged-{number}"),
+        });
+        for name in names {
+            let aside = self.styles.with_file_name(&name);
+            if !aside.try_exists()? {
+                rename(&self.styles, &aside)?;
+                return Ok(name);
+            }
+        }
+        Err(ErrorKind::AlreadyExists.into())
     }
 
     /// By name.

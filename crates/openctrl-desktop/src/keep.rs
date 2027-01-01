@@ -15,6 +15,8 @@ mod trash;
 use crate::screenshot::{self, Whose};
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use loan::Slot;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use openctrl_core::action::Keys;
 use openctrl_core::folder::Folder;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use openctrl_core::insert::Loan;
@@ -27,7 +29,7 @@ pub(crate) use loan::{Lease, Stays};
 #[cfg(target_os = "windows")]
 pub(crate) use paper::{Laid, Paper, lay};
 pub(crate) use save::{Beside, put_new, take_half_away, to_disk};
-pub use trash::Trashed;
+pub use trash::{NotTrashed, Trashed};
 
 #[cfg(target_os = "macos")]
 use crate::mac::keep as system;
@@ -78,6 +80,15 @@ pub fn give_back_now() {
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(crate) fn makes_room_for_words() -> bool {
     SLOT.makes_room()
+}
+
+/// Before these keys go to an app. Whoever says "paste" means what they copied, and not the picture that still lies there for an app that
+/// has had its time to fetch it.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub(crate) fn before_keys(keys: &Keys) {
+    if loan::pastes(keys) {
+        SLOT.makes_room(); // a picture that is pasted right now stays
+    }
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -233,7 +244,7 @@ fn title_for(wish: &str) -> String {
 /// Into the trash of the system, never away for good. An error says why the file is still where it was. A copy of it stays in the
 /// folder `beside`, because a system can keep openctrl out of its trash. Only the person may look into that folder.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-pub fn to_trash(file: &Path, beside: &Path) -> Result<Trashed, Trouble> {
+pub fn to_trash(file: &Path, beside: &Path) -> Result<Trashed, NotTrashed> {
     Trashed::put(file, beside, system::to_trash)
 }
 
@@ -249,7 +260,7 @@ pub fn show_in_folder(file: &Path) -> Result<(), Trouble> {
 
 /// The same with a folder and everything in it, whatever that is.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-pub(crate) fn folder_to_trash(folder: &Path) -> Result<Trashed, Trouble> {
+pub(crate) fn folder_to_trash(folder: &Path) -> Result<Trashed, NotTrashed> {
     Trashed::put_folder(folder, system::to_trash)
 }
 

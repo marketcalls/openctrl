@@ -45,7 +45,9 @@ fn recognize(picture: &Picture) -> Result<Vec<Vec<Word>>, Trouble> {
     let pixels = Pixels::from_png(&picture.png).ok_or_else(broken)?;
     let engine = engine().ok_or_else(|| {
         Trouble::Failed(
-            "Windows has no text recognition for the languages of this computer.".into(),
+            "Windows has no text recognition for the languages of this computer. Add a language with it in the language settings of \
+             Windows."
+                .into(),
         )
     })?;
     let most = OcrEngine::MaxImageDimension().map_or(2600, |it| it as usize);

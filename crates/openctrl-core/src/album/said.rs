@@ -79,12 +79,29 @@ struct Word {
 }
 
 fn words(text: &str) -> Vec<Word> {
-    let words = words_with_places(text).into_iter();
-    let words = words.map(|(place, plain)| Word {
-        plain,
-        said: text[place].into(),
-    });
-    words.collect()
+    let mut all: Vec<Word> = Vec::new();
+    let mut end = 0;
+    for (place, plain) in words_with_places(text) {
+        let between = &text[end..place.start];
+        let is_listed = between.starts_with(',') && between.ends_with(char::is_whitespace);
+        let counts = all.last().is_some_and(|it| is_number(&it.plain));
+        // "1, 2 and 3" would be 12 and 3 without its sign. Whoever deletes those deletes the wrong ones.
+        if is_listed && counts && (is_number(&plain) || ["the", "number"].contains(&&*plain)) {
+            all.push(Word {
+                plain: "and".into(),
+                said: "and".into(),
+            });
+        }
+        let said = text[place.clone()].into();
+        all.push(Word { plain, said });
+        end = place.end;
+    }
+    all
+}
+
+/// "2", "two" or "second".
+fn is_number(word: &str) -> bool {
+    answer::one_number(word).is_some() || ordinal(&[word]).is_some()
 }
 
 fn plain(words: &[Word]) -> Vec<&str> {
@@ -930,6 +947,18 @@ mod tests {
             (
                 "delete the first and the third one",
                 Does::Delete(Which::Numbers(vec![1, 3])),
+            ),
+            (
+                "delete numbers 1, 2 and 3",
+                Does::Delete(Which::Numbers(vec![1, 2, 3])),
+            ),
+            (
+                "delete number one, two, and twelve",
+                Does::Delete(Which::Numbers(vec![1, 2, 12])),
+            ),
+            (
+                "delete the first, the second and the third one",
+                Does::Delete(Which::Numbers(vec![1, 2, 3])),
             ),
             ("delete all of them", Does::Delete(Which::Shown)),
             (

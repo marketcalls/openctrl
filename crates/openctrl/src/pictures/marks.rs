@@ -163,7 +163,10 @@ impl Names {
                 things: Arc::new([]),
                 marks: Vec::new(),
                 whole: Whole::default(),
-                about: Arc::new(about(entry)),
+                about: Arc::new(About {
+                    unread: Some("What was in the window got lost with the marks.".into()),
+                    ..about(entry)
+                }),
             })
         })
     }
@@ -188,6 +191,7 @@ pub fn about(entry: &Entry) -> About {
         app: entry.app.clone(),
         title: entry.title.clone(),
         taken: entry.taken,
+        unread: None,
     }
 }
 

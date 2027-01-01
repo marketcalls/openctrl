@@ -54,14 +54,15 @@ pub use home::{
     SpeechModel, SpeechNow, SpeechService, Understands,
 };
 pub use overlay::Options;
+pub use panel::takes_part_with;
 pub use photo::{
     Another, Answer, Brought, Host, KeptStyle, LastPicture, PhotoWindow, open as open_picture,
 };
 #[cfg(feature = "test-support")]
 pub use stage::Stage;
 pub use studio::{
-    Back, Became, Card, Counts, Deletion, Films, Finished, Left, Made, May, Pictures, RunningFilm,
-    SaveAs, SaveFilm, Saving, There, Told, Unfinished,
+    Back, Became, Card, Counts, Deletion, Films, Finished, Left, Made, May, NEWER_STYLES, Pictures,
+    RunningFilm, SaveAs, SaveFilm, Saving, There, Told, Unfinished,
 };
 pub use updates::{Job, NewVersion, Updater};
 pub use voice::{Aim, Aside, Ears, Listening, Moment, Open};

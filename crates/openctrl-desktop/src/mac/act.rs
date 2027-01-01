@@ -24,7 +24,7 @@ use super::{
 };
 use crate::apps;
 use crate::closing::{ASKS, ASKS_BEHIND, ENDS, still_open};
-use crate::keep::makes_room_for_words;
+use crate::keep::{before_keys, makes_room_for_words};
 use crate::screenshot::Whose;
 use crate::seen::focus::no_focus;
 use crate::seen::number::{is_between, number_in};
@@ -1324,6 +1324,7 @@ fn press_keys(found: &Found, keys: &Keys, watch: Option<&Watch>, signal: &Signal
     } else {
         found.take_focus_at_end(true, signal)?;
     }
+    before_keys(keys);
     // A list may select something when it gets the focus. Nobody has judged that.
     if found.selected_now(focus(&found.app)?.as_ref())? != found.target.selected {
         return Err(Trouble::Gone);

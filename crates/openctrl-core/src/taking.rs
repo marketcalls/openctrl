@@ -46,6 +46,8 @@ pub enum What {
     Screen,
     /// One of them, in the order of [`Shown::displays`]. The first one is 1.
     Display(usize),
+    /// From one corner to the other, and each counts in the points of the display that it is on. So between two displays with different
+    /// scales the width and the height are no sizes, and can even be less than nothing.
     Area(Place),
     /// The person draws it, so the UI asks for it first. Then it is an [`What::Area`].
     AreaByHand,
@@ -102,6 +104,8 @@ pub struct Taken {
     pub time: [i32; 6],
     /// Only for a long page that could not be taken to its end: why, in words for the person.
     pub incomplete: Option<String>,
+    /// Nobody could read the words in it, and why, in words for the person. Then there may be any words in it.
+    pub unread: Option<String>,
     /// The fields for something secret, so that no word is recognized in them. In the same points as the place.
     pub secrets: Vec<Place>,
 }

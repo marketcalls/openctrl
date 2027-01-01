@@ -91,7 +91,6 @@ impl Editor {
         };
         (self.hand, self.series, self.question) = (Hand::Free, None, None);
         self.answers.clear();
-        self.corners_so_far.clear();
         let before = watched.before;
         (self.now, self.history) = (before.now, before.history);
         (self.tool, self.keeps_tool) = (before.tool, before.keeps_tool);

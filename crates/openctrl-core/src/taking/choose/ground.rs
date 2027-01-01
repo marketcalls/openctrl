@@ -9,7 +9,7 @@ use crate::taking::shot::shared;
 /// Less of a window is no more than an edge that looks out from behind another one, in points.
 const SEEN: f32 = 24.0;
 /// So near to an edge a corner is still on the display inside.
-const INSIDE: f32 = 0.05;
+pub(in crate::taking) const INSIDE: f32 = 0.05;
 
 /// A display.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -50,12 +50,18 @@ impl Screen {
         }
     }
 
-    /// How far this point is from it.
-    fn distance(&self, (x, y): (f32, f32)) -> f32 {
-        let beyond = |at: f32, from: f32, size: f32| (from - at).max(at - from - size).max(0.0);
-        let place = self.place;
-        beyond(x, place.x, place.width).hypot(beyond(y, place.y, place.height))
+    fn out_of_points(&self, (x, y): (f32, f32)) -> (f32, f32) {
+        let Place {
+            x: left, y: top, ..
+        } = self.place;
+        (left + (x - left) * self.unit, top + (y - top) * self.unit)
     }
+}
+
+/// How far this point is from a place.
+pub(in crate::taking) fn distance(place: Place, (x, y): (f32, f32)) -> f32 {
+    let beyond = |at: f32, from: f32, size: f32| (from - at).max(at - from - size).max(0.0);
+    beyond(x, place.x, place.width).hypot(beyond(y, place.y, place.height))
 }
 
 /// A window that a person can see.
@@ -281,19 +287,34 @@ impl Ground {
         most.map_or(place, |it| it.in_units(place))
     }
 
-    /// Each corner counts on the display that it is on, as the camera reads it again. So the size is no size if the two have
-    /// different ones.
+    /// Each corner counts on the display that it is on, as the camera reads it again. See [`What::Area`](crate::taking::What::Area).
     pub fn in_points(&self, area: Place) -> Place {
+        self.by_corners(area, |it| it.place, Screen::in_points)
+    }
+
+    /// The other way round, for an area that comes back.
+    pub fn out_of_points(&self, area: Place) -> Place {
+        self.by_corners(area, Screen::place_in_points, Screen::out_of_points)
+    }
+
+    fn by_corners(
+        &self,
+        area: Place,
+        place: impl Fn(&Screen) -> Place,
+        counts: impl Fn(&Screen, (f32, f32)) -> (f32, f32),
+    ) -> Place {
         let nearest = |point: (f32, f32)| {
-            let far = |it: &&Screen| it.distance(point);
+            let far = |it: &&Screen| distance(place(it), point);
             self.screens
                 .iter()
                 .min_by(|a, b| far(a).total_cmp(&far(b)))
                 .unwrap_or(&self.screens[0])
         };
         let (right, bottom) = (area.x + area.width, area.y + area.height);
-        let first = nearest((area.x + INSIDE, area.y + INSIDE)).in_points((area.x, area.y));
-        let last = nearest((right - INSIDE, bottom - INSIDE)).in_points((right, bottom));
+        let first = nearest((area.x + INSIDE, area.y + INSIDE));
+        let first = counts(first, (area.x, area.y));
+        let last = nearest((right - INSIDE, bottom - INSIDE));
+        let last = counts(last, (right, bottom));
         Place {
             x: first.0,
             y: first.1,

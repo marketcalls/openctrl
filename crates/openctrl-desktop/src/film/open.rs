@@ -2,10 +2,9 @@
 
 use super::Trouble;
 use super::save::is_being_saved;
-use crate::keep::{self, Trashed};
+use crate::keep::{self, NotTrashed, Trashed};
 use crate::video::Reader;
 use openctrl_core::film::{End, NotOpened, Recording, Tracks};
-use openctrl_core::screen;
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
@@ -27,6 +26,9 @@ pub fn open(folder: &Path) -> Result<Recording, Trouble> {
     Ok(recording)
 }
 
+const NO_TRASH: &str =
+    "The disk of this video has no trash, or the video is too large for it. So I did not delete it";
+
 /// The whole folder of a recording into the trash of the system, whatever lies in it: also its small pictures, and one that nobody can
 /// open. Keep what this gives back as long as the person can say "undo". An error says why it is still there.
 ///
@@ -43,8 +45,8 @@ pub fn to_trash(folder: &Path) -> Result<Trashed, Trouble> {
         return Err(Trouble::StillSaves);
     }
     keep::folder_to_trash(folder).map_err(|why| match why {
-        screen::Trouble::Failed(why) => Trouble::Failed(why),
-        _ => Trouble::Failed("The video could not be deleted. It is still there".into()),
+        NotTrashed::Because(why) => Trouble::Failed(why),
+        NotTrashed::NoTrash => Trouble::Failed(NO_TRASH.into()),
     })
 }
 

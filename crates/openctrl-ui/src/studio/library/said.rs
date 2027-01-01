@@ -1,10 +1,12 @@
 //! What people say to the library while it is in front. What is about the pictures, `album::read` understands. Here is what is
 //! about the window, and what is short because the library can be seen: "delete" alone, "next page", "two".
 
+use crate::studio::SaveAs;
 use crate::studio::sending::Sending;
 use openctrl_core::action::Direction;
 use openctrl_core::album::{self, Does, Search, Which};
-use openctrl_core::editor;
+use openctrl_core::editor::{self, Order, Seen, Use};
+use openctrl_core::indian::library;
 use openctrl_core::local::{self, Local};
 use openctrl_core::spoken::plain_words;
 use openctrl_core::touch::takes_back;
@@ -15,9 +17,11 @@ pub enum Said {
     Does(Does),
     /// Only chooses them: "select the second one".
     Choose(Which),
+    /// "No, the other one". There are many here, and a wrong guess could delete one.
+    TheOther,
     LetGo,
     Turn(Turn),
-    Save(Which),
+    Save(Which, SaveAs),
     /// To somebody, or into the app that was used before if nobody is named.
     Send(Option<Wish>, Which),
     /// What the library did last: "undo", "bring it back".
@@ -40,7 +44,10 @@ pub enum Turn {
 /// Nothing if it is about something else. Their own words count first, and then what those mean in English.
 pub fn read(wish: &Wish) -> Option<Said> {
     texts(wish)
-        .find_map(|text| of_window(&text).or_else(|| of_pictures(&text)))
+        .find_map(|text| {
+            let reads = |text: &str| of_window(text).or_else(|| of_pictures(text));
+            reads(&text).or_else(|| reads(&library::in_english(&text)?))
+        })
         .or_else(|| sends(wish))
 }
 
@@ -55,6 +62,7 @@ fn sends(wish: &Wish) -> Option<Said> {
         };
         Some(Said::Send(Some(wish), which))
     });
+    let named = named.or_else(|| texts(wish).find_map(|text| sends_to_nobody(&text)));
     named.or_else(|| {
         let sending = Sending::read(wish)?;
         sending
@@ -62,6 +70,15 @@ fn sends(wish: &Wish) -> Option<Said> {
             .is_none()
             .then_some(Said::Send(sending.to, Which::It))
     })
+}
+
+/// "Send number 2", into the app from before. Only by number, because "send the invoice" may be for an app.
+fn sends_to_nobody(text: &str) -> Option<Said> {
+    let text = text.trim_end_matches(['.', '!', ' ']);
+    let (verb, rest) = text.split_once(char::is_whitespace)?;
+    let rest = rest.strip_suffix(" now").unwrap_or(rest);
+    let which = named(rest).filter(|_| verb.eq_ignore_ascii_case("send"))?;
+    matches!(which, Which::Numbers(_)).then_some(Said::Send(None, which))
 }
 
 /// "Send number 2 to Mara", as the pictures that it means and "send it to Mara". Nothing if it is only "it" or "the picture".
@@ -77,25 +94,10 @@ fn names_it(text: &str) -> Option<(Which, String)> {
         .rev()
         .filter(|at| is(rest[*at], "to"))
         .find_map(|at| {
-            let Does::Delete(which) =
-                album::read(&format!("delete {}", rest[..at].join(" ")))?.does
-            else {
-                return None;
-            };
-            let says_which = match &which {
-                Which::It => false,
-                Which::Numbers(_) | Which::Shown => true,
-                Which::Found(search) => {
-                    let without_kind = Search {
-                        kind: None,
-                        ..search.clone()
-                    };
-                    !without_kind.is_everything()
-                }
-            };
+            let which = named(&rest[..at].join(" "))?;
             let sentence = format!("send it {}", rest[at..].join(" "));
             let goes = editor::sends(&sentence).is_some_and(|it| it.to_somebody);
-            (says_which && goes).then_some((which, sentence))
+            (says_which(&which) && goes).then_some((which, sentence))
         })
 }
 
@@ -147,8 +149,9 @@ fn of_window(text: &str) -> Option<Said> {
         | ["select" | "choose", "all", "pictures"]
         | ["select" | "choose", "all", "of", "them" | "these"] => Said::Choose(Which::Shown),
         ["select" | "choose", "nothing" | "none"] | ["let", "go"] => Said::LetGo,
-        ["save"] => Said::Save(Which::It),
+        ["save"] => Said::Save(Which::It, SaveAs::default()),
         _ if takes_back(text) => Said::UndoThat,
+        _ if editor::wants_the_other(text) => Said::TheOther,
         _ => Said::Turn(turn(&without_the).or_else(|| scrolls(text))?),
     })
 }
@@ -190,21 +193,70 @@ fn of_pictures(text: &str) -> Option<Said> {
         let does = album::read(&format!("{verb} it"))?.does;
         return Some(Said::Does(does));
     }
-    let of = |verb: &str| match album::read(&format!("{verb} {}", rest.join(" ")))?.does {
-        Does::Delete(which) => Some(which),
-        _ => None,
-    };
+    // As it was said, because "1, 2" are two numbers and "1 2" is one.
+    let (_, rest) = text.trim().split_once(char::is_whitespace)?;
     match verb.as_str() {
-        "select" | "choose" | "pick" | "mark" => of("delete").map(Said::Choose),
-        "save" => of("delete").map(Said::Save),
+        "select" | "choose" | "pick" | "mark" => named(rest).map(Said::Choose),
+        "save" => saves(rest),
         _ => album::read(text).map(|find| Said::Does(find.does)),
     }
+}
+
+/// The pictures that these words mean.
+fn named(words: &str) -> Option<Which> {
+    match album::read(&format!("delete {words}"))?.does {
+        Does::Delete(which) => Some(which),
+        _ => None,
+    }
+}
+
+/// Not only "it" or "the picture".
+fn says_which(which: &Which) -> bool {
+    match which {
+        Which::It => false,
+        Which::Numbers(_) | Which::Shown => true,
+        Which::Found(search) => {
+            let without_kind = Search {
+                kind: None,
+                ..search.clone()
+            };
+            !without_kind.is_everything()
+        }
+    }
+}
+
+/// "Number 2 as invoice", "it as a PDF". The editor knows how somebody says the name and the kind of a file.
+fn saves(words: &str) -> Option<Said> {
+    let all: Vec<_> = words.split_whitespace().collect();
+    let ends = (0..all.len()).find_map(|at| {
+        let how = format!("save it {}", all[at..].join(" "));
+        let editor::Said::Orders(orders) = editor::understand(&how, &Seen::default()) else {
+            return None;
+        };
+        let how = match orders.as_slice() {
+            [Order::Use(Use::Save(format))] => SaveAs {
+                name: None,
+                format: Some((*format)?),
+            },
+            [Order::Use(Use::SaveAs(name, format))] => SaveAs {
+                name: Some(name.clone()),
+                format: *format,
+            },
+            _ => return None,
+        };
+        let which = match all[..at].join(" ") {
+            none if none.is_empty() => Which::It,
+            some => named(&some)?,
+        };
+        Some(Said::Save(which, how))
+    });
+    ends.or_else(|| named(words).map(|which| Said::Save(which, SaveAs::default())))
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use openctrl_core::editor::Use;
+    use openctrl_core::editor::Format;
 
     fn said(text: &str) -> Option<Said> {
         read(&Wish::spoken(text, None))
@@ -259,11 +311,58 @@ mod tests {
             ("choose number two", Said::Choose(two())),
             ("select everything", Said::Choose(Which::Shown)),
             ("select nothing", Said::LetGo),
-            ("save it", Said::Save(Which::It)),
-            ("save number 2", Said::Save(two())),
+            ("save it", Said::Save(Which::It, SaveAs::default())),
+            ("save number 2", Said::Save(two(), SaveAs::default())),
         ] {
             assert_eq!(said(text), Some(means), "{text}");
         }
+    }
+
+    /// The words behind it mean the same as in the editor.
+    #[test]
+    fn a_picture_gets_its_name_and_kind_from_here_too() {
+        let (all, three) = (Which::Shown, Which::Numbers(vec![1, 2, 3]));
+        let how = |name: Option<&str>, format| SaveAs {
+            name: name.map(str::to_owned),
+            format,
+        };
+        let pdf = Some(Format::Pdf);
+        for (text, which, as_it) in [
+            ("save it as a PDF", Which::It, how(None, pdf)),
+            ("Save as invoice.", Which::It, how(Some("invoice"), None)),
+            (
+                "please save it as Our cabin",
+                Which::It,
+                how(Some("Our cabin"), None),
+            ),
+            (
+                "save number 2 as invoice",
+                two(),
+                how(Some("invoice"), None),
+            ),
+            (
+                "save the second one as invoice march as a pdf",
+                two(),
+                how(Some("invoice march"), pdf),
+            ),
+            (
+                "save all of them as jpeg",
+                all,
+                how(None, Some(Format::Jpeg)),
+            ),
+            ("save numbers 1, 2 and 3", three, how(None, None)),
+        ] {
+            assert_eq!(said(text), Some(Said::Save(which, as_it)), "{text}");
+        }
+        let Some(Said::Save(Which::Found(search), how)) =
+            said("save the picture with the giraffe under the name holiday")
+        else {
+            panic!("it says which one and how");
+        };
+        assert_eq!(
+            (search.words, how.name),
+            (vec!["giraffe".into()], Some("holiday".into()))
+        );
     }
 
     #[test]
@@ -302,6 +401,9 @@ mod tests {
         assert_eq!(search.words, ["invoice"]);
         for text in ["send it", "send it now", "Send."] {
             assert_eq!(said(text), Some(Said::Send(None, Which::It)), "{text}");
+        }
+        for text in ["send number 2", "Send the second one now."] {
+            assert_eq!(said(text), Some(Said::Send(None, two())), "{text}");
         }
         // Their own words say who gets it, whatever they mean in English.
         let wish = Wish::spoken("isko Mara ko bhejo", Some("send it to Mara"));

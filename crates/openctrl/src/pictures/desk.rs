@@ -1,10 +1,10 @@
 //! What the library needs of the computer around it. A test has one of its own, so that it never touches the clipboard, the trash or the
 //! printer of whoever runs it.
 
-use openctrl_core::album::Time;
+use openctrl_core::album::{SavedFile, Time, Whereabouts};
 use openctrl_core::folder::Folder;
 use openctrl_core::screen::{Picture, Signal, Trouble, Word};
-use openctrl_desktop::keep::{self, Saved, Trashed, Where};
+use openctrl_desktop::keep::{self, NotTrashed, Saved, Trashed, Where};
 use openctrl_desktop::taking;
 use std::path::Path;
 use std::thread;
@@ -24,7 +24,12 @@ pub trait Desk: Send + Sync {
     fn print(&self, png: &[u8], title: &str, signal: &Signal) -> Result<String, Trouble>;
 
     /// See [`keep::to_trash`].
-    fn to_trash(&self, file: &Path, beside: &Path) -> Result<Trashed, Trouble>;
+    fn to_trash(&self, file: &Path, beside: &Path) -> Result<Trashed, NotTrashed>;
+
+    /// Where the file of a picture is now. This can take for ever, see `disks`.
+    fn look(&self, saved: &SavedFile) -> Whereabouts {
+        saved.look()
+    }
 
     fn show_in_folder(&self, file: &Path) -> Result<(), Trouble>;
 
@@ -68,7 +73,7 @@ impl Desk for System {
         keep::print(png, title, signal)
     }
 
-    fn to_trash(&self, file: &Path, beside: &Path) -> Result<Trashed, Trouble> {
+    fn to_trash(&self, file: &Path, beside: &Path) -> Result<Trashed, NotTrashed> {
         keep::to_trash(file, beside)
     }
 

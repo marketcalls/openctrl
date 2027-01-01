@@ -1,5 +1,5 @@
 use super::*;
-use openctrl_picture::file;
+use openctrl_picture::{NotRead, file, read_styles};
 
 fn sign(color: u8) -> Vec<u8> {
     let mut picture = Pixmap::new(6, 4).unwrap();
@@ -11,11 +11,39 @@ fn sign(color: u8) -> Vec<u8> {
 fn own_styles_are_there_after_a_start() {
     let room = Room::new("styles");
     let text = "openctrl styles 1\nstyle लाल\n";
-    room.store().keep_own_styles(text).unwrap();
+    assert_eq!(room.store().keep_own_styles(text), Ok(None));
     assert_eq!(room.store().own_styles().unwrap(), text);
-    // Damaged on the disk, or made by somebody else.
-    fs::write(room.folder.join("own-styles"), b"\xff\xfe").unwrap();
-    is_plain(&room.store().own_styles().unwrap_err());
+}
+
+/// Nobody can repair the file by voice. So it is out of the way, and nothing of it is thrown away.
+#[test]
+fn a_damaged_list_of_styles_does_not_stand_in_the_way() {
+    let room = Room::new("damaged-styles");
+    let new = "openctrl styles 1\n";
+    fs::create_dir_all(&room.folder).unwrap();
+    let damaged: [&[u8]; 3] = [b"\xff\xfe", b"openctrl styles 1\nstyle ", b"what is this"];
+    for (number, bytes) in (1..).zip(damaged) {
+        fs::write(room.folder.join("own-styles"), bytes).unwrap();
+        let store = room.store();
+        assert_eq!(
+            read_styles(&store.own_styles().unwrap()),
+            Err(NotRead::Broken)
+        );
+        let told = store.keep_own_styles(new).unwrap().unwrap();
+        let aside = match number {
+            1 => "own-styles-damaged".into(),
+            number => format!("own-styles-damaged-{number}"),
+        };
+        assert!(told.contains(&aside), "{told}");
+        assert_eq!(fs::read(room.folder.join(aside)).unwrap(), bytes);
+        assert_eq!(store.own_styles().unwrap(), new);
+        assert_eq!(store.keep_own_styles(new), Ok(None), "once is enough");
+    }
+    // What a newer one has written is not damaged, and nobody may replace it.
+    let newer = "openctrl styles 2\nsomething else\n";
+    fs::write(room.folder.join("own-styles"), newer).unwrap();
+    is_plain(&room.store().keep_own_styles(new).unwrap_err());
+    assert_eq!(room.store().own_styles().unwrap(), newer);
 }
 
 #[test]

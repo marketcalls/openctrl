@@ -6,9 +6,9 @@ use crate::parts::{pressable, reachable};
 use crate::theme::Theme;
 use gpui::{
     AnyElement, App, Bounds, DisplayId, Div, FontWeight, InteractiveElement, IntoElement,
-    MouseButton, MouseDownEvent, ParentElement, Role, Stateful, StatefulInteractiveElement, Styled,
-    TitlebarOptions, Window, WindowBounds, WindowControlArea, WindowOptions, div, point,
-    prelude::FluentBuilder, px, size, svg,
+    MouseButton, MouseDownEvent, ParentElement, Pixels, Role, Size, Stateful,
+    StatefulInteractiveElement, Styled, TitlebarOptions, Window, WindowBounds, WindowControlArea,
+    WindowOptions, div, point, prelude::FluentBuilder, px, size, svg,
 };
 
 const MAC: bool = cfg!(target_os = "macos");
@@ -30,15 +30,7 @@ const WINDOW_BUTTON: f32 = 38.0;
 pub fn options(title: &'static str, display: Option<DisplayId>, cx: &App) -> WindowOptions {
     let shown = display.and_then(|id| cx.find_display(id));
     let shown = shown.or_else(|| cx.primary_display());
-    let room = shown.map(|display| display.bounds().size);
-    let side = |wanted: f32, least: f32, room: Option<gpui::Pixels>| {
-        let most = room.map_or(wanted, |room| f32::from(room) - 80.0);
-        px(wanted.min(most).max(least))
-    };
-    let size_of_it = size(
-        side(WIDTH, LEAST_WIDTH, room.map(|room| room.width)),
-        side(HEIGHT, LEAST_HEIGHT, room.map(|room| room.height)),
-    );
+    let (size_of_it, least) = sizes(shown.map(|display| display.visible_bounds().size));
     WindowOptions {
         window_bounds: Some(WindowBounds::Windowed(Bounds::centered(
             display, size_of_it, cx,
@@ -49,9 +41,30 @@ pub fn options(title: &'static str, display: Option<DisplayId>, cx: &App) -> Win
             appears_transparent: true,
             traffic_light_position: Some(point(px(18.0), px(19.0))),
         }),
-        window_min_size: Some(size(px(LEAST_WIDTH), px(LEAST_HEIGHT))),
+        window_min_size: Some(least),
         ..Default::default()
     }
+}
+
+/// How large the window is at first, and how small it can become. On a small display, or with everything enlarged, both fit into the
+/// `room` that the task bar or the dock leaves: whatever hangs over the edge can only be reached by moving the window.
+fn sizes(room: Option<Size<Pixels>>) -> (Size<Pixels>, Size<Pixels>) {
+    /// One sees what lies behind it.
+    const AROUND: f32 = 80.0;
+    let Some(room) = room else {
+        return (
+            size(px(WIDTH), px(HEIGHT)),
+            size(px(LEAST_WIDTH), px(LEAST_HEIGHT)),
+        );
+    };
+    let side = |wanted: f32, least: f32, room: Pixels| {
+        let room = f32::from(room);
+        let least = least.min(room);
+        (px(wanted.min(room - AROUND).max(least)), px(least))
+    };
+    let (width, least_width) = side(WIDTH, LEAST_WIDTH, room.width);
+    let (height, least_height) = side(HEIGHT, LEAST_HEIGHT, room.height);
+    (size(width, height), size(least_width, least_height))
 }
 
 /// Whether those of a Mac are in it now.
@@ -147,4 +160,25 @@ pub fn moves_the_window(bar: Stateful<Div>) -> Stateful<Div> {
             _ => window.start_window_move(),
         },
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// 150 percent on a display of 1366 x 768, for example, leaves 911 x 470 above the task bar.
+    #[test]
+    fn it_fits_on_a_small_display() {
+        for (width, height) in [(960.0, 500.0), (911.0, 470.0), (800.0, 560.0)] {
+            let room = size(px(width), px(height));
+            let (first, least) = sizes(Some(room));
+            for it in [first, least] {
+                assert!(it.width <= room.width && it.height <= room.height, "{it:?}");
+            }
+            assert!(least.width <= first.width && least.height <= first.height);
+        }
+        let (first, least) = sizes(Some(size(px(2560.0), px(1400.0))));
+        assert_eq!(first, size(px(WIDTH), px(HEIGHT)));
+        assert_eq!(least, size(px(LEAST_WIDTH), px(LEAST_HEIGHT)));
+    }
 }

@@ -98,6 +98,7 @@ fn in_points(area: &Area, scale: f32) -> Place {
 fn read_words(taken: &mut Taken, desk: &dyn Desk) -> Option<()> {
     let pixels = taken.width as usize * taken.height as usize;
     let is_small = pixels <= READS_AT_MOST;
+    taken.unread = (!is_small).then(|| "It is too large for that.".into());
     is_small.then(|| recognize(taken, &mut |part| desk.words(part)).ok())?
 }
 
@@ -123,6 +124,7 @@ fn taken(picture: &Pixmap, scale: f32, about: &About) -> Taken {
         title: about.title.clone(),
         time: about.taken,
         incomplete: None,
+        unread: None,
         secrets: Vec::new(),
     }
 }
@@ -138,6 +140,7 @@ pub fn about(file: &Path, now: Time) -> About {
             .to_string_lossy()
             .into(),
         taken: written.and_then(by_the_clock).unwrap_or(now),
+        unread: None,
     }
 }
 
@@ -151,6 +154,15 @@ fn by_the_clock(time: SystemTime) -> Option<Time> {
     ];
     let ([year, month, day], [hour, minute, second]) = (day, hour);
     Some([year, month, day, hour, minute, second])
+}
+
+/// "the folder “Screenshots”". Never the whole path, because that has the name of the person in it.
+pub fn folder_of(file: &Path) -> String {
+    let name = file.parent().and_then(Path::file_name);
+    match name.map(|it| it.to_string_lossy()) {
+        Some(name) => format!("the folder “{name}”"),
+        None => "a folder on another disk".into(),
+    }
 }
 
 /// "Browser 2027-01-01 at 10.42.07". Never the title of the window, because that can say what is hidden in the picture. Only a file of

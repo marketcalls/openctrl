@@ -124,6 +124,20 @@ fn stop_also_counts_while_something_else_comes_first(cx: &mut TestAppContext) {
     assert_eq!(story.lines(cx), "Stopped");
 }
 
+/// Nothing is called like that, so it waits for somebody who says where that is. A place that they say later is not for this any more.
+#[gpui::test]
+fn what_waits_for_a_place_can_be_taken_back(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    for stops in ["never mind", "stop"] {
+        story.hears("hide Order and send it to Mara", cx);
+        assert_eq!(story.hears(stops, cx), "Stopped");
+        assert!(!story.desk.can_stop(cx));
+        story.desk.hears("in the top right corner", cx);
+        assert!(story.engine().sent.borrow().is_empty(), "{stops}");
+        assert!(story.marks(cx).is_empty(), "{stops}");
+    }
+}
+
 #[gpui::test]
 fn nothing_is_sent_before_the_rest_is_done(cx: &mut TestAppContext) {
     let story = Story::begins(cx);
@@ -164,7 +178,8 @@ fn uncovers_nothing(sends: &str, cx: &mut TestAppContext) {
         sent.len() + inserted.take().len()
     };
     let asks_and_gets = |orders: &str, cx: &mut TestAppContext| {
-        story.hears(&format!("make it look nicer and {sends}"), cx);
+        // They speak of a copy, so the AI may make one.
+        story.hears(&format!("make it look like a nicer copy and {sends}"), cx);
         let orders = Scene::Studio(ForStudio::Orders(orders.into()));
         story.desk.engine_shows(orders, cx);
     };

@@ -15,6 +15,7 @@ use openctrl_core::editor::{
 use openctrl_picture::{Done, MarkId, Pixmap, Sheet};
 use std::sync::Arc;
 
+const NOT_READ: &str = "I could not read the words in this picture.";
 const NO_WORDS: &str = "There are no words here that I can read. Choose another part, or nothing for the whole picture.";
 
 /// What one press of plus or minus does to the zoom.
@@ -146,7 +147,9 @@ impl PhotoWindow {
     fn copy_words(&self, cx: &mut Context<Self>) -> Done {
         let words = self.words();
         if words.is_empty() {
-            return Done::Not(NO_WORDS.into());
+            let unread = self.work.sheet().about.unread.as_ref();
+            let why = unread.map(|why| format!("{NOT_READ}\n{why}"));
+            return Done::Not(why.unwrap_or_else(|| NO_WORDS.into()));
         }
         let (answer, answered) = oneshot::channel();
         self.host.copy_words(words, answer);

@@ -175,7 +175,7 @@ mod tests {
             let ai = Says::steps([step]);
             let said = ask(&ai, "explain this to a beginner", &["Save", "Cancel"]).unwrap();
             assert_eq!(said, orders);
-            assert_eq!(answer(&said, &Seen::default()).unwrap().len(), 2);
+            assert_eq!(answer(&said, "", &Seen::default()).unwrap().len(), 2);
             let heard = ai.heard();
             for part in ["explain this to a beginner", "- \"Save\"", "- \"Cancel\""] {
                 assert!(heard.contains(part), "{heard}");
@@ -200,7 +200,7 @@ mod tests {
             "{heard}"
         );
         assert_eq!(said, format!("put a red box around \"{name}\""));
-        let orders = answer(&said, &Seen::default()).unwrap();
+        let orders = answer(&said, "", &Seen::default()).unwrap();
         assert!(matches!(&orders[..], [Order::Put { .. }]), "{orders:?}");
         // Also if the person says it themselves, and if it is on a mark.
         let marks = [format!("a text with \"{CARD}\"")];

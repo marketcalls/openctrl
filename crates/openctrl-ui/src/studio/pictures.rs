@@ -18,6 +18,10 @@ use std::sync::Arc;
 /// Goes well with a line for the person, such as "Saved as “Our cabin” in Screenshots".
 pub type Told = Result<String, String>;
 
+/// Nobody may replace them.
+pub const NEWER_STYLES: &str = "A newer openctrl wrote your own styles, and this one does not understand them.\nSay “update openctrl”, \
+                                and keep this one then.";
+
 /// A picture as it looks in the end, with all its marks and in the size of the file. What is hidden in it is in here in no form, so
 /// only this leaves openctrl. Shared, because it is large.
 #[derive(Clone)]
@@ -170,10 +174,23 @@ pub trait Pictures: Send + Sync {
     /// The fonts of this computer. Takes a second, and needs much memory, so the studio asks once and lets go of them later.
     fn letters(&self) -> Letters;
 
+    /// What the person has done so far with a file of their own, which [`Pictures::save`] only gets when they are done. It takes the
+    /// place of the one before with this number, and survives a crash.
+    fn keep_draft(&self, number: u64, picture: &Finished) -> Result<(), String>;
+
+    /// It was saved, or nothing of it is worth saving.
+    fn let_draft_go(&self, number: u64);
+
+    /// Saves those that an openctrl before this one has left behind, as [`Pictures::save`] would have. Nothing if there is none, which
+    /// is nearly always.
+    fn save_drafts(&self) -> Option<Told>;
+
     /// As the editor writes and reads them. Empty if there are none.
     fn own_styles(&self) -> Result<String, String>;
 
-    fn keep_own_styles(&self, text: &str) -> Result<(), String>;
+    /// In the place of those before. Damaged ones are put aside first, and what comes back says where. Those that a newer openctrl wrote
+    /// stay, and then it is an error.
+    fn keep_own_styles(&self, text: &str) -> Result<Option<String>, String>;
 
     /// The names of the pictures that the person keeps for symbols and watermarks.
     fn own_pictures(&self) -> Vec<String>;

@@ -52,7 +52,7 @@ use gpui::{
     App, AppContext, Context, DisplayId, Entity, FocusHandle, InteractiveElement, IntoElement,
     ParentElement, Render, Styled, Subscription, Task, Window, WindowHandle, div,
 };
-use hear::{Asked, Later, Missing};
+use hear::{Asked, Chosen, Later, Missing};
 use mouse::Mouse;
 use openctrl_core::editor::{Order, Tool};
 use openctrl_picture::{Editor, Layout, Letters, Painter, Sheet};
@@ -96,6 +96,9 @@ pub struct PhotoWindow {
     /// The person chooses a file with another picture. Nothing waits for that, because it takes them as long as they like.
     chooses: Option<Task<()>>,
     missing: Option<Missing>,
+    /// The last sentence, as long as nobody gave a number for it.
+    said: Vec<Order>,
+    chosen: Option<Chosen>,
     typing: Option<Typing>,
     fields: Fields,
     state: State,
@@ -193,6 +196,8 @@ impl PhotoWindow {
             brings: None,
             chooses: None,
             missing: None,
+            said: Vec::new(),
+            chosen: None,
             typing: None,
             state: State::default(),
             last: Vec::new(),

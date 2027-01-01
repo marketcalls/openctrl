@@ -281,6 +281,7 @@ impl Studio {
                     let _ = answer.send(Ok(()));
                     if desk.is_file() {
                         desk.is_like(sheet);
+                        this.lets_draft_go(&desk, cx);
                     } else {
                         this.leaves(&desk, sheet, cx).detach();
                     }

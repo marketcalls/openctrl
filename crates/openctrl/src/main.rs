@@ -178,6 +178,8 @@ fn run(
         pictures,
         films,
     };
+    #[cfg(target_os = "windows")]
+    openctrl_ui::takes_part_with(openctrl_desktop::windows::take_part);
     openctrl_ui::run(options, parts, started_again, ready);
 }
 

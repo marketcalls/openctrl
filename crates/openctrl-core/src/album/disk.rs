@@ -1,7 +1,7 @@
 //! The files of the entries. Each is one, and nothing else holds what is in it. What is large stands in `large.rs`.
 
 use super::{Entry, Id, Shelf, Time};
-use crate::private_file::{UNFINISHED, make_folder, replace};
+use crate::private_file::{UNFINISHED, make_folder, patiently, replace};
 use std::fs::{self, File};
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
@@ -170,7 +170,7 @@ pub(super) fn entries(folder: &Path) -> impl Iterator<Item = fs::DirEntry> + use
 }
 
 pub(super) fn gone(file: &Path) -> io::Result<()> {
-    match fs::remove_file(file) {
+    match patiently(|| fs::remove_file(file)) {
         Err(why) if why.kind() != io::ErrorKind::NotFound => Err(why),
         _ => Ok(()),
     }
@@ -185,19 +185,4 @@ pub(super) fn traits(file: &Path) -> Option<(u64, u64)> {
 fn millis(time: SystemTime) -> u64 {
     let since = time.duration_since(UNIX_EPOCH).unwrap_or_default();
     u64::try_from(since.as_millis()).unwrap_or_default()
-}
-
-/// The one file beside it that is as long and was written at the same moment. Another name changes neither.
-pub(super) fn same_file(file: &Path, bytes: u64, written: u64) -> Option<PathBuf> {
-    if (bytes, written) == (0, 0) {
-        return None;
-    }
-    let ending = file.extension()?.to_ascii_lowercase();
-    let same = entries(file.parent()?).map(|it| it.path()).filter(|path| {
-        let other = path.extension().map(|it| it.to_ascii_lowercase());
-        other.as_ref() == Some(&ending) && traits(path) == Some((bytes, written))
-    });
-    let same: Vec<_> = same.take(2).collect();
-    let [one] = <[PathBuf; 1]>::try_from(same).ok()?;
-    Some(one)
 }

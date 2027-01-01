@@ -21,7 +21,7 @@ use super::field::{
 use super::{
     BUSY, Done, SIGN, after_sending, is_same_text, nobody_holds, sent, uncover, wait_until, ways,
 };
-use crate::keep::makes_room_for_words;
+use crate::keep::{before_keys, makes_room_for_words};
 use crate::seen::focus::no_focus;
 use crate::seen::terminal;
 use crate::seen::typed::{NOT_SELECTED, ONLY_IN_FIELDS, holds, is_code};
@@ -696,6 +696,7 @@ impl Desk {
             "return" | "tab" | "escape" => drop(self.take_focus(found, true, signal)?),
             _ => self.take_focus_at_end(found, true, signal)?,
         }
+        before_keys(keys);
         // A list may select something when it gets the focus, and some do that only after everything else.
         if !has_taken(window, 1, SIGN) {
             return Err(Trouble::NoAnswer);
