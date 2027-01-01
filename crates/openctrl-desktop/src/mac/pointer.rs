@@ -15,7 +15,7 @@ use super::read::{Limits, read};
 use super::system::{self, Listed, windows};
 use super::watch::listen;
 use crate::hands::{until_no_button_is_held, until_the_mouse_rests};
-use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGMouseButton};
+use objc2_core_graphics::{CGEvent, CGEventSource, CGEventSourceStateID, CGMouseButton};
 use openctrl_core::drawing::{Drawing, Spot};
 use openctrl_core::screen::{Control, NEEDS_POINTER, Place, Signal, Trouble};
 use std::time::Instant;
@@ -125,11 +125,21 @@ fn dot((x, y): Spot) -> Place {
 /// Points at it and presses nothing, for what shows more by that. The pointer stays there, or a menu would close again. It is the one
 /// of the person, so a hand that moves it comes first.
 pub fn hover(found: &Found, signal: &Signal) -> Done {
-    until_the_mouse_rests(signal)?;
+    until_the_mouse_rests(place_of_the_pointer, signal)?;
     until_no_button_is_held(is_button_held, signal)?;
     let (x, y) = middle_of(found, found.element()?, found.control()?)?;
     let there = [vec![Event::Move { x, y }]];
     send_mouse(found, &there, x, y, signal).map(|()| None)
+}
+
+/// In whole points. Nothing if nobody can tell.
+fn place_of_the_pointer() -> Option<(i32, i32)> {
+    #[cfg(test)]
+    if super::fake::is_on() {
+        return None;
+    }
+    let at = CGEvent::location(CGEvent::new(None).as_deref());
+    Some((at.x as i32, at.y as i32))
 }
 
 /// Whether the person holds a button of the mouse. Nothing that goes to one app alone counts.

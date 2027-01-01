@@ -42,8 +42,19 @@ pub(crate) fn person_did() -> PersonDid {
     }
 }
 
+/// Whether anybody would know what the person does.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub(crate) fn is_watched() -> bool {
+    #[cfg(test)]
+    if tests::pretended().is_some() {
+        return true;
+    }
+    presses().is_watched
+}
+
 #[derive(Default)]
 struct Presses {
+    is_watched: bool,
     person: Option<Instant>,
     program: Option<Instant>,
     /// Only by the person.
@@ -51,6 +62,7 @@ struct Presses {
 }
 
 static PRESSES: Mutex<Presses> = Mutex::new(Presses {
+    is_watched: false,
     person: None,
     program: None,
     moved: None,
@@ -83,10 +95,15 @@ impl Presses {
 
 /// While this lives, somebody notes every press, and every movement of the mouse.
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
-pub(crate) struct Watching;
+pub(crate) struct Watching(());
 
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
 impl Watching {
+    pub(crate) fn begin() -> Watching {
+        presses().is_watched = true;
+        Watching(())
+    }
+
     pub(crate) fn note(&self, press: Press) {
         presses().note(press, Instant::now());
     }
@@ -171,7 +188,9 @@ pub(crate) mod tests {
 
     #[test]
     fn nobody_knows_who_pressed_once_the_watching_is_over() {
-        let watching = Watching;
+        assert!(!is_watched());
+        let watching = Watching::begin();
+        assert!(is_watched());
         watching.note(Press::Person);
         watching.hand_moves();
         assert_eq!(last_press(), Press::Person);
@@ -180,5 +199,6 @@ pub(crate) mod tests {
         drop(watching);
         assert_eq!(last_press(), Press::Unknown);
         assert_eq!(person_did(), PersonDid::default());
+        assert!(!is_watched());
     }
 }

@@ -560,7 +560,8 @@ movement could spoil, in `openctrl-desktop/src/hands.rs`:
 | Pointing at something | Moves the real pointer. It waits for the hand | The same |
 | Keys and text | Go to the process | Go to the window in front. They wait for no mouse |
 
-To wait for the hand means 0.3 seconds without a movement, and 2 seconds at most. If the person holds a button of the mouse, the
+To wait for the hand means 0.3 seconds without a movement, and 2 seconds at most. A command that needs no AI has no watcher, so there
+the place of the pointer itself is asked again and again. If the person holds a button of the mouse, the
 real pointer waits up to 4 seconds for it, and then the step is left out.
 
 ## Memory between tasks

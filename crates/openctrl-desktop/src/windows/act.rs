@@ -23,7 +23,9 @@ use super::menu::{self, How};
 use super::menus::{self, Entry};
 use super::names::without_keys;
 use super::points::{self, Scale, arranged, is_a_distance, is_arranged, scrolled};
-use super::post::{has_kept_up, has_taken, is_button_held, is_person_holding, post, take_part};
+use super::post::{
+    has_kept_up, has_taken, is_button_held, is_person_holding, pointer, post, take_part,
+};
 use super::read::{LONGEST_READ, Limits, MOST_READ, READ, Roots, read};
 use super::sheet::in_lines;
 use super::system::{self, app_of, front_window};
@@ -101,7 +103,7 @@ impl Desk {
             Action::RightClick(_) => self.click(found, Button::Right, 1, signal),
             Action::Hover(_) => {
                 // The pointer has to stay there.
-                until_the_mouse_rests(signal)?;
+                until_the_mouse_rests(pointer, signal)?;
                 let element = found.element()?;
                 let (x, y) = self.middle_of(found, element)?;
                 let is_there = || self.reaches(found, element, (x, y));
@@ -737,7 +739,7 @@ fn nobody_holds(signal: &Signal) -> Result<(), Trouble> {
 fn its_turn(signal: &Signal) -> Result<(), Trouble> {
     nobody_holds(signal)?;
     until_no_button_is_held(is_button_held, signal)?;
-    until_the_mouse_rests(signal)
+    until_the_mouse_rests(pointer, signal)
 }
 
 fn wait_until(limit: Duration, mut is_so: impl FnMut() -> bool) -> bool {

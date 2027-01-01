@@ -5,11 +5,12 @@
 
 #[cfg(target_os = "macos")]
 use crate::mac::watch::listen;
-use crate::press::person_did;
+use crate::press::{is_watched, person_did};
 #[cfg(target_os = "windows")]
 use crate::windows::watch::listen;
 use openctrl_core::hands::wait_until_still;
 use openctrl_core::screen::{Signal, Trouble};
+use std::cell::Cell;
 use std::time::{Duration, Instant};
 
 /// A hand that did not move the mouse for so long has come to rest.
@@ -24,8 +25,31 @@ const HOLDS: &str = "Someone holds a button of the mouse, and a click would let 
 
 /// Before openctrl moves the pointer along a line, or to where it has to stay. A movement of the person would bend the line, or take
 /// the pointer away again.
-pub(crate) fn until_the_mouse_rests(signal: &Signal) -> Result<(), Trouble> {
-    wait_until_still(|| person_did().moved, (REST, LONGEST), signal, listen)
+pub(crate) fn until_the_mouse_rests(
+    pointer: impl Fn() -> Option<(i32, i32)>,
+    signal: &Signal,
+) -> Result<(), Trouble> {
+    until_it_rests(is_watched(), pointer, signal)
+}
+
+fn until_it_rests(
+    is_watched: bool,
+    pointer: impl Fn() -> Option<(i32, i32)>,
+    signal: &Signal,
+) -> Result<(), Trouble> {
+    if is_watched {
+        return wait_until_still(|| person_did().moved, (REST, LONGEST), signal, listen);
+    }
+    // Nobody watches the hands for a command that needs no AI. Then only the pointer tells, and that takes a moment.
+    let seen = Cell::new((pointer(), Instant::now()));
+    let moved = || {
+        let now = pointer();
+        if now != seen.get().0 {
+            seen.set((now, Instant::now()));
+        }
+        now.map(|_| seen.get().1)
+    };
+    wait_until_still(moved, (REST, LONGEST), signal, listen)
 }
 
 /// Before openctrl presses, turns or moves anything with the pointer itself. What the person moves at this moment would drop where
@@ -55,7 +79,6 @@ mod tests {
     use super::*;
     use crate::press::tests::pretend;
     use openctrl_core::hands::PersonDid;
-    use std::cell::Cell;
 
     #[test]
     fn a_line_begins_only_after_the_hand_has_come_to_rest() {
@@ -64,8 +87,32 @@ mod tests {
             moved: Some(moved),
             ..PersonDid::default()
         });
-        assert_eq!(until_the_mouse_rests(&Signal::default()), Ok(()));
+        let never = || panic!("whoever is watched needs no other sign");
+        assert_eq!(until_the_mouse_rests(never, &Signal::default()), Ok(()));
         assert!(moved.elapsed() >= REST, "{:?}", moved.elapsed());
+    }
+
+    #[test]
+    fn where_nobody_watches_the_pointer_itself_tells() {
+        let (began, asked) = (Instant::now(), Cell::new(0));
+        let last = Cell::new(began);
+        let pointer = || {
+            asked.set(asked.get() + 1);
+            if asked.get() < 5 {
+                last.set(Instant::now());
+            }
+            Some((asked.get().min(5), 0))
+        };
+        assert_eq!(until_it_rests(false, pointer, &Signal::default()), Ok(()));
+        assert!(last.get().elapsed() >= REST, "{:?}", last.get().elapsed());
+        // Nobody can tell where it is, so nobody waits for it.
+        let asked = Cell::new(0);
+        let nowhere = || {
+            asked.set(asked.get() + 1);
+            None
+        };
+        assert_eq!(until_it_rests(false, nowhere, &Signal::default()), Ok(()));
+        assert_eq!(asked.get(), 2, "once to begin with, and once more");
     }
 
     /// Typing does not move the pointer.
@@ -76,7 +123,7 @@ mod tests {
             pressed: Some(now + DRAGS),
             ..PersonDid::default()
         });
-        assert_eq!(until_the_mouse_rests(&Signal::default()), Ok(()));
+        assert_eq!(until_the_mouse_rests(|| None, &Signal::default()), Ok(()));
         assert!(now.elapsed() < LONGEST);
     }
 

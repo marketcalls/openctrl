@@ -6,13 +6,13 @@ use super::system::{self, exists};
 use openctrl_core::screen::Trouble;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
-use windows::Win32::Foundation::{LPARAM, WPARAM};
+use windows::Win32::Foundation::{LPARAM, POINT, WPARAM};
 use windows::Win32::UI::Input::KeyboardAndMouse::*;
 use windows::Win32::UI::WindowsAndMessaging::{
     DLGC_HASSETSEL, DLGC_WANTCHARS, GUI_INMENUMODE, GUI_POPUPMENUMODE, GUI_SYSTEMMENUMODE,
-    GUITHREADINFO, GetGUIThreadInfo, GetSystemMetrics, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
-    SM_SWAPBUTTON, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SMTO_ABORTIFHUNG, SendMessageTimeoutW,
-    SendNotifyMessageW, WM_CHAR, WM_GETDLGCODE, WM_NULL,
+    GUITHREADINFO, GetCursorPos, GetGUIThreadInfo, GetSystemMetrics, SM_CXVIRTUALSCREEN,
+    SM_CYVIRTUALSCREEN, SM_SWAPBUTTON, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SMTO_ABORTIFHUNG,
+    SendMessageTimeoutW, SendNotifyMessageW, WM_CHAR, WM_GETDLGCODE, WM_NULL,
 };
 
 /// All events of one input at once, so that nothing gets in between.
@@ -240,6 +240,13 @@ pub fn hand_over(field: HWND, unit: u16, limit: Duration) -> Result<(), Trouble>
     has_kept_up(field, limit)
         .then_some(())
         .ok_or(Trouble::Unclear)
+}
+
+pub fn pointer() -> Option<(i32, i32)> {
+    let mut point = POINT::default();
+    // SAFETY: `point` is a valid place for the answer.
+    unsafe { GetCursorPos(&mut point) }.ok()?;
+    Some((point.x, point.y))
 }
 
 /// The key for a character on the keyboard that this thread of an app uses, and whether it needs Shift. Nothing if it needs
