@@ -1,8 +1,9 @@
 //! The tools of the editor.
 
 /// In the order of the buttons. The name of each is the word to say.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
 pub enum Tool {
+    #[default]
     Move,
     Area,
     SameColor,
