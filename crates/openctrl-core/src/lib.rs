@@ -38,6 +38,7 @@ pub mod sketch;
 pub mod spoken;
 pub mod steps;
 pub mod takeover;
+pub mod taking;
 pub mod task;
 pub mod touch;
 mod wish;
