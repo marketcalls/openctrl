@@ -7,6 +7,7 @@ mod fake;
 mod pictures;
 mod said;
 mod settings;
+mod stories;
 
 use crate::home::Preferences;
 use crate::home::tests::{FakeHome, FakeShortcuts};
