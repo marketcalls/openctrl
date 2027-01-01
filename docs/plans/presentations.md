@@ -63,7 +63,8 @@ One step brings at most 10 slides, and one presentation has at most 200.
 
 ## Order of work
 
-- [ ] **1. Types and steps.** What a slide is, the limits, the changes, and the three steps. No AI is told of them yet.
+- [x] **1. Types and steps.** What a slide is, the limits, the changes, the three steps, and `wants_slides`, which tells whether
+      the person ordered a presentation. No AI is told of the steps yet.
 - [ ] **2. The writer.** A new crate, `openctrl-slides`, that makes the file and measures the text.
 - [ ] **3. Running it** in a task and for coding agents, with every answer that the AI gets. `write_file` refuses such files then.
 - [ ] **4. The app.** Ask the system for it and open the file, on both systems. Without any app the folder opens.
