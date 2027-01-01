@@ -1,7 +1,7 @@
 //! Parts that are left out of a video. So there are two times: the one in the file, and the one that a person sees, which goes on
 //! without a gap where something was cut out.
 
-use super::track::{frames, time};
+use super::sample::{frames, time};
 use std::ops::Range;
 use std::time::Duration;
 
@@ -63,16 +63,18 @@ impl Cuts {
         }
     }
 
-    pub(super) fn frames(&self) -> u64 {
+    /// The same in samples of one channel.
+    pub fn frames(&self) -> u64 {
         self.kept.iter().map(|part| part.end - part.start).sum()
     }
 
-    pub(super) fn parts(&self) -> &[Range<u64>] {
+    /// What is left, in samples of the file.
+    pub fn parts(&self) -> &[Range<u64>] {
         &self.kept
     }
 
     /// Which part that is, and the place in the file. There is no such part after the end.
-    pub(super) fn find(&self, seen: u64) -> (usize, u64) {
+    pub fn find(&self, seen: u64) -> (usize, u64) {
         let mut left = seen;
         for (index, part) in self.kept.iter().enumerate() {
             let length = part.end - part.start;

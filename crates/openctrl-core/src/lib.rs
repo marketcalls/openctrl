@@ -13,6 +13,7 @@ pub mod dictation;
 pub mod drawing;
 pub mod early;
 pub mod editor;
+pub mod film;
 pub mod folder;
 pub mod hearing;
 pub mod hold;

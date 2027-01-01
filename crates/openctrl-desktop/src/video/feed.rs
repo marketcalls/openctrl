@@ -1,10 +1,9 @@
 //! Gets the sound and the pictures of a video ready, in the order in which they are heard and seen. Parts that are cut out are never
 //! read.
 
-use super::cuts::Cuts;
 use super::player::{BLOCK, Block};
-use super::track::{frames, time};
-use super::{Picture, Sound, Trouble};
+use super::{Cuts, Picture, Sound, Trouble};
+use openctrl_core::film::{frames, time};
 use std::collections::VecDeque;
 use std::time::Duration;
 

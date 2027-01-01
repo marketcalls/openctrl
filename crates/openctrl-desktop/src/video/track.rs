@@ -1,7 +1,7 @@
 //! One track of sound on its way into a file. In a file every sample follows the one before it, so a gap has to be filled, or all
 //! that comes later would be heard too early. Windows gives no sound at all while nothing plays.
 
-use super::RATE;
+use openctrl_core::film::{frames, time};
 use std::collections::VecDeque;
 use std::time::Duration;
 
@@ -13,22 +13,6 @@ const USUAL: u64 = frames(Duration::from_millis(5));
 const STRETCH: u64 = 200;
 /// Silence goes to the encoder in pieces of this length, or an hour of it would need a gigabyte.
 const SILENCE: u64 = frames(Duration::from_millis(100));
-
-/// How many samples of one channel lie before this moment.
-pub(super) const fn frames(time: Duration) -> u64 {
-    let nanoseconds = time.subsec_nanos() as u64 * RATE as u64;
-    // Cannot overflow before 12 million years, and a longer time is refused before.
-    (time.as_secs().saturating_mul(RATE as u64))
-        .saturating_add((nanoseconds + 500_000_000) / 1_000_000_000)
-}
-
-pub(super) const fn time(frames: u64) -> Duration {
-    let rate = RATE as u64;
-    Duration::new(
-        frames / rate,
-        ((frames % rate) * 1_000_000_000 / rate) as u32,
-    )
-}
 
 enum Piece {
     Sound(Vec<f32>),
@@ -170,6 +154,7 @@ fn stretched(samples: &[f32], channels: usize, wanted: usize) -> Vec<f32> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::video::RATE;
 
     const MILLI: fn(u64) -> Duration = Duration::from_millis;
 
@@ -183,15 +168,6 @@ mod tests {
         }
         assert_eq!(next, track.end);
         all
-    }
-
-    #[test]
-    fn a_time_becomes_samples_and_back() {
-        for count in [0, 1, 479, 48_000, 172_800_001, 48_000 * 3_600 * 24] {
-            assert_eq!(frames(time(count)), count);
-        }
-        assert_eq!(frames(MILLI(10)), 480);
-        assert!(frames(Duration::MAX) > 0);
     }
 
     #[test]

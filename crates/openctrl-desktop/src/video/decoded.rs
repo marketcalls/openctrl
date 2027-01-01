@@ -1,9 +1,9 @@
 //! Brings what a decoder of Windows gives into the form that is promised: pictures that begin with the one of a moment, and sound
 //! with 48,000 samples a second and one or two channels.
 
-use super::track::{frames, time};
 use super::{RATE, Sound, Trouble};
 use crate::microphone::Converter;
+use openctrl_core::film::{frames, time};
 use std::time::Duration;
 
 /// Times in a file are rounded, so a picture that begins so little later has begun.

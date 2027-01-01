@@ -9,7 +9,6 @@
 
 #[cfg(any(target_os = "windows", test))]
 mod colors;
-mod cuts;
 #[cfg(any(target_os = "windows", test))]
 mod decoded;
 mod feed;
@@ -41,16 +40,13 @@ use windows as system;
 use std::fmt;
 use std::time::Duration;
 
-pub use cuts::Cuts;
+pub use openctrl_core::film::{Cuts, RATE};
 pub use player::Player;
 pub use reader::{About, Pictures, Reader, Sounds};
 pub use shape::fitting;
 pub use show::Show;
 pub use trouble::Trouble;
 pub use writer::Writer;
-
-/// Samples a second of all sound here, in each channel.
-pub const RATE: u32 = 48_000;
 
 /// What is seen from a moment on.
 #[derive(Clone, PartialEq)]

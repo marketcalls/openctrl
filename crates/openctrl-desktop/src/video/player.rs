@@ -4,8 +4,8 @@
 //! The clock is the sound that really plays. The loudspeaker takes it at its own speed, which is never exactly the one of the
 //! computer, and the pictures follow. If sound comes too late, the picture waits for it.
 
-use super::cuts::Cuts;
-use super::track::{frames, time};
+use super::Cuts;
+use openctrl_core::film::{frames, time};
 use std::collections::VecDeque;
 use std::ops::Range;
 use std::time::Duration;

@@ -1,12 +1,11 @@
 //! Plays a video from a file: reads ahead on threads of its own, gives the sound to the loudspeaker, and has the picture for this
 //! moment.
 
-use super::cuts::Cuts;
 use super::feed::{Feed, Film, Reel, Screen};
 use super::player::{Player, Wanted};
 use super::speaker::Speaker;
-use super::track::frames;
-use super::{About, Picture, Pictures, Reader, Sounds, Trouble};
+use super::{About, Cuts, Picture, Pictures, Reader, Sounds, Trouble};
+use openctrl_core::film::frames;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError};
