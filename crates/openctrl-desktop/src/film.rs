@@ -27,6 +27,7 @@ mod disk;
 mod finished;
 mod fresh;
 mod gaps;
+mod hovering;
 #[cfg(target_os = "macos")]
 mod mac;
 #[cfg(test)]

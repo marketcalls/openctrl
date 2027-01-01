@@ -10,8 +10,8 @@ use crate::video::tests::{Folder, not_tried, strength};
 use crate::video::{Picture, RATE, Reader, fail_at_the_end};
 use openctrl_core::editor::Area;
 use openctrl_core::film::{
-    Asker, Changes, During, End, Format, Kind, Millis, NotOpened, Note, Over, Part, Phase, Pointed,
-    RESERVE, Record, Recorded, Recording, Shape, Size, Source, State, Trail, What, With,
+    Asker, Changes, During, End, Event, Format, Kind, Millis, NotOpened, Note, Over, Part, Phase,
+    Pointed, RESERVE, Record, Recorded, Recording, Shape, Size, Source, State, Trail, What, With,
 };
 use openctrl_core::safety::{ForAgent, Rules};
 use openctrl_core::screen::Signal;
@@ -283,6 +283,29 @@ fn a_pointer_that_stands_still_is_in_the_video_all_the_time() {
     assert_eq!(trail.at(pause), Some((100.0, 60.0, Shape::Hand)));
     let events = trail.events();
     assert!(events.iter().any(|it| it.x == 120.0), "{events:?}");
+}
+
+/// The pointer goes to and fro over it and presses there. Nobody may see where.
+#[test]
+fn nobody_sees_the_pointer_over_something_hidden() {
+    let (folder, sources) = (Folder::new(), MadeUp::default());
+    sources.show_hidden(Some((20.0, 50.0)));
+    let pointer = With {
+        my_voice: false,
+        computer: false,
+        ..With::default()
+    };
+    let recorder = start(&wanted(What::Screen, pointer), &sources, &folder);
+    if !records_for(&recorder, 1_500) {
+        return;
+    }
+    recorder.stop();
+    let (recording, _) = kept(recorder.wait());
+    let trail = Trail::read(&recording.pointer());
+    let seen = trail.events().iter().filter(|it| it.what != Pointed::Away);
+    let over_it = |it: &&Event| (40.0..120.0).contains(&it.x);
+    assert!(seen.clone().count() > 0, "it was beside it, too");
+    assert_eq!(seen.filter(over_it).count(), 0, "{:?}", trail.events());
 }
 
 /// A red window opens, moves and closes all the time, and nobody may see a single red pixel of it. Once the system leaves it out as

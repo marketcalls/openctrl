@@ -12,6 +12,8 @@ pub(super) struct Pointer {
     /// Where the newest picture of the screen was taken, and its size in pixels.
     place: Place,
     size: (f32, f32),
+    /// Where it must not be seen, in points of the screen. Nothing if nobody knows that.
+    hidden: Option<Vec<Place>>,
     /// Where in the recording that begins which is recorded now. Nothing if nothing is recorded now.
     since: Option<Millis>,
     /// The last thing in the file.
@@ -25,6 +27,7 @@ impl Pointer {
             newest: None,
             place,
             size: (width as f32, height as f32),
+            hidden: Some(Vec::new()),
             since: None,
             last: Millis(0),
             is_away: true,
@@ -61,6 +64,41 @@ impl Pointer {
         is_new.then(|| self.stands(at?)).flatten()
     }
 
+    /// From now on it counts as away over these places, or everywhere.
+    pub fn hides(&mut self, hidden: Option<Vec<Place>>) {
+        self.hidden = hidden;
+    }
+
+    /// If one sees it now and did not before, or the other way round, although it stands still.
+    pub fn seen_anew(&mut self, at: Option<Millis>) -> Option<Event> {
+        let is_seen = self.newest.is_some_and(|it| self.is_seen(it.0));
+        (is_seen == self.is_away)
+            .then(|| self.stands(at?))
+            .flatten()
+    }
+
+    fn is_seen(&self, (x, y): (f32, f32)) -> bool {
+        // A place that is no number is everywhere, as in the pictures.
+        let is_over = |it: &Place| {
+            let is_beside = x < it.x || y < it.y || x > it.x + it.width || y > it.y + it.height;
+            !is_beside
+        };
+        let (x_in, y_in) = self.in_picture((x, y));
+        let (width, height) = self.size;
+        let is_inside = (0.0..width).contains(&x_in) && (0.0..height).contains(&y_in);
+        let hidden = self.hidden.as_ref();
+        is_inside && hidden.is_some_and(|it| !it.iter().any(is_over))
+    }
+
+    /// From points of the screen to pixels of the picture.
+    fn in_picture(&self, (x, y): (f32, f32)) -> (f32, f32) {
+        let (place, (width, height)) = (self.place, self.size);
+        (
+            (x - place.x) * width / place.width,
+            (y - place.y) * height / place.height,
+        )
+    }
+
     fn stands(&mut self, at: Millis) -> Option<Event> {
         match self.newest {
             Some((place, shape)) => self.event(at, place, Pointed::Moved(shape)),
@@ -68,15 +106,12 @@ impl Pointer {
         }
     }
 
-    /// From points of the screen to pixels of the picture.
-    fn event(&mut self, at: Millis, (x, y): (f32, f32), what: Pointed) -> Option<Event> {
-        let (place, (width, height)) = (self.place, self.size);
-        let (x, y) = (
-            (x - place.x) * width / place.width,
-            (y - place.y) * height / place.height,
-        );
-        let is_inside = (0.0..width).contains(&x) && (0.0..height).contains(&y);
-        let what = if is_inside { what } else { Pointed::Away };
+    fn event(&mut self, at: Millis, place: (f32, f32), what: Pointed) -> Option<Event> {
+        let (what, (x, y)) = match self.is_seen(place) {
+            true => (what, self.in_picture(place)),
+            // Nor does its place stand in the file.
+            false => (Pointed::Away, (0.0, 0.0)),
+        };
         let was_away = std::mem::replace(&mut self.is_away, what == Pointed::Away);
         if was_away && self.is_away {
             return None;

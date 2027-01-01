@@ -3,6 +3,7 @@
 use super::beside::Beside;
 use super::fresh::Fresh;
 use super::gaps::Gaps;
+use super::hovering::Hovering;
 use super::open::InUse;
 use super::pieces::{COVER, Frame, Piece, Pieces};
 use super::pointing::Pointer;
@@ -73,7 +74,7 @@ struct Worker {
     guard: Guard<Frame>,
     gaps: Gaps,
     fresh: Fresh,
-    pointer: Pointer,
+    pointer: Hovering,
     has_picture: bool,
     /// How often nobody could say what was there, one after the other.
     blind: u32,
@@ -287,13 +288,12 @@ impl Worker {
         files.secure();
         shared.lock().folder = Some(folder);
         let Recorded { width, height, .. } = files.recording.recorded;
+        let place = subject.as_ref().map(|it| it.place).unwrap_or_default();
+        let pointer = Pointer::new(place, (width, height));
         Ok(Worker {
             shared: shared.clone(),
             pieces,
-            pointer: Pointer::new(
-                subject.as_ref().map(|it| it.place).unwrap_or_default(),
-                (width, height),
-            ),
+            pointer: Hovering::new(pointer, shared.clock.now()),
             subject,
             files,
             beside,
@@ -370,13 +370,9 @@ impl Worker {
         match piece {
             Piece::Screen(frame) => {
                 let at = frame.picture.time;
-                let recorded = self.recorded(at);
-                let event = self
-                    .pointer
-                    .moves_to(recorded.map(Millis::from), frame.place);
-                self.point(event);
+                self.pointer.moves_to(at, frame.place);
                 // Nobody needs those from before the beginning and from a pause.
-                if recorded.is_some() {
+                if self.recorded(at).is_some() {
                     self.fresh.came(self.shared.clock.now());
                     self.guard
                         .add(at, frame.drawn, frame.without.clone(), frame);
@@ -384,6 +380,12 @@ impl Worker {
             }
             Piece::Looked(Some(check)) => {
                 (self.until[0], self.blind) = (check.from, 0);
+                self.pointer_since();
+                let shared = self.shared.clone();
+                let recorded = |at| shared.lock().course.recorded(at).map(Millis::from);
+                for event in self.pointer.looked(&check, recorded) {
+                    self.point(event);
+                }
                 for allowed in self.guard.checked(check) {
                     self.picture(allowed);
                 }
@@ -408,12 +410,7 @@ impl Worker {
                     self.shared.lose(Source::Camera, why.to_string());
                 }
             }
-            Piece::Pointer { at, x, y, what } => {
-                self.pointer_since();
-                let at = self.recorded(at).map(Millis::from);
-                let event = self.pointer.says(at, (x, y), what);
-                self.point(event);
-            }
+            Piece::Pointer { at, x, y, what } => self.pointer.says(at, (x, y), what),
             Piece::Gone => {
                 self.shared.end(End::Gone);
             }
@@ -523,14 +520,13 @@ impl Worker {
     /// Where the pointer stands while it begins, and while it goes on after a pause.
     fn pointer_since(&mut self) {
         let since = self.shared.lock().course.since();
-        let event = self.pointer.records_since(since);
-        self.point(event);
+        if let Some(event) = self.pointer.records_since(since) {
+            self.point(event);
+        }
     }
 
-    fn point(&mut self, event: Option<Event>) {
-        let added = event
-            .zip(self.files.trail.as_mut())
-            .map(|(event, trail)| trail.add(&event));
+    fn point(&mut self, event: Event) {
+        let added = self.files.trail.as_mut().map(|trail| trail.add(&event));
         if let Some(Err(why)) = added {
             self.files.trail = None;
             self.shared
