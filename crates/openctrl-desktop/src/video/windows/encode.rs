@@ -73,7 +73,8 @@ impl File {
         let sounds = sounds?;
         // Last, so that nothing is left if there is no encoder.
         let out = fs::File::create_new(file).map_err(failed)?;
-        // Nothing comes before the sound: the first packet of this encoder has the first samples in it.
+        // Nothing comes before the sound, because the first packet of this encoder has the first samples in it. That is what others
+        // report. The test in which a sound and a picture come together notices it if it is not so.
         let mut out = Mp4::new(out, size, &format.sounds, 0);
         out.set(pictures.sets());
         Ok(File {

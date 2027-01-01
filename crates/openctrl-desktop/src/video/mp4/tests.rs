@@ -143,6 +143,17 @@ fn an_encoder_that_says_nothing_about_its_pictures_is_refused() {
     assert_eq!(out.finish(millis(900)), Ok(()));
 }
 
+/// Some encoders only know it for sure when the first picture is done.
+#[test]
+fn what_a_picture_says_about_itself_counts_more() {
+    let before = [0, 0, 1, 0x67, 77, 0, 31, 1, 0, 0, 1, 0x68, 9];
+    let mut out = Mp4::new(Cursor::new(Vec::new()), (64, 64), &[], 0);
+    out.set(Sets::of(&before));
+    out.add_picture(millis(0), &unit(true, 9)).unwrap();
+    assert_eq!(out.sets, Sets::of(&SETS));
+    out.finish(millis(900)).unwrap();
+}
+
 #[test]
 fn a_full_disk_is_noticed() {
     assert_eq!(failed(io::ErrorKind::StorageFull.into()), Trouble::NoSpace);

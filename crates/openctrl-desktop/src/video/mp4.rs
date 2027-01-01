@@ -104,9 +104,11 @@ impl<W: Write + Seek> Mp4<W> {
         }
     }
 
-    /// If the encoder says it before the first picture.
+    /// If the encoder says it before the first picture. What the picture says itself counts more.
     pub fn set(&mut self, sets: Option<Sets>) {
-        self.sets = self.sets.take().or(sets);
+        if !self.has_begun {
+            self.sets = sets.or(self.sets.take());
+        }
     }
 
     /// A picture as the encoder gives it, with start codes. All of them come in the order of their times.
