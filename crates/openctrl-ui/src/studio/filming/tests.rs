@@ -208,6 +208,61 @@ fn an_end_that_nobody_asked_for_says_why(cx: &mut TestAppContext) {
     assert_eq!(buttons.len(), 2);
 }
 
+/// "Record this window, and save it": something goes on with the video at once. That half of it is missing must not get lost in that.
+#[gpui::test]
+fn the_reason_is_told_also_if_something_goes_on_with_the_video(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    for (end, had_no_sign, reason) in [
+        (End::NoRoom, false, "disk"),
+        (End::Gone, false, "was closed"),
+        (End::Stopped, true, "could not show that it records"),
+    ] {
+        for (then, does) in [
+            (Then::Save, "save"),
+            (Then::Copy, "copy"),
+            (Then::Edit, "open 20270101-104200"),
+        ] {
+            let end = standing::End {
+                became: Became::Kept {
+                    id: id(),
+                    length: Millis(130_000),
+                    end,
+                },
+                had_no_sign,
+            };
+            let ended = |studio: &mut Studio, cx: &mut Context<Studio>| {
+                studio.filming_ended(end, then, cx);
+            };
+            desk.studio.update(cx, ended);
+            cx.run_until_parked();
+            let text = |cx: &mut TestAppContext| match desk.shown(cx) {
+                Some(Scene::Done { text, .. }) => text,
+                other => panic!("{then:?}: {other:?}"),
+            };
+            let has_all = |text: &str| text.contains("Video kept, 2:10. ") && text.contains(reason);
+            let now = text(cx);
+            assert!(has_all(&now), "{then:?}: {now:?}");
+            let did = std::mem::take(&mut *desk.films.did.lock().unwrap());
+            if then == Then::Edit {
+                // It is open already from the second time on.
+                assert!(did.iter().all(|it| it == does), "{did:?}");
+                continue;
+            }
+            assert_eq!(did, [does]);
+            let saving = desk.films.saving.lock().unwrap().take().unwrap();
+            // The line that says how far it is goes away, perhaps before anybody has looked.
+            *saving.0.lock().unwrap() = Some(Made::Done(Ok("It is there".into())));
+            cx.executor().advance_clock(Duration::from_secs(1));
+            cx.run_until_parked();
+            let now = text(cx);
+            assert!(
+                has_all(&now) && now.ends_with("It is there"),
+                "{then:?}: {now:?}"
+            );
+        }
+    }
+}
+
 /// The bar belongs to the task until that is over, and then nobody has to look for their video.
 #[gpui::test]
 fn beside_a_task_the_end_is_told_afterwards(cx: &mut TestAppContext) {

@@ -148,16 +148,21 @@ impl Studio {
         match end.became {
             Became::Kept { id, length, end } => {
                 self.pictures_have_changed(None, cx);
+                let kept = format!("Video kept, {length}");
+                // They ended it themselves, or they do not know why it is over. Nobody may send half of what they wanted to show without
+                // a word.
+                let why = why.or((end != End::Stopped).then(|| end.in_words()));
+                let reason = why.map(|why| format!("{kept}. {why}"));
                 match then {
-                    Then::Keep => {
-                        // They ended it themselves, or they do not know why it is over.
-                        let why = why.or((end != End::Stopped).then(|| end.in_words()));
-                        let why = why.map(|why| format!(". {why}")).unwrap_or_default();
-                        self.filming_offers(id, format!("Video kept, {length}{why}"), cx);
+                    Then::Keep => self.filming_offers(id, reason.unwrap_or(kept), cx),
+                    Then::Edit => {
+                        if let Some(reason) = reason {
+                            self.says_surely(reason, cx);
+                        }
+                        self.cuts(id, cx);
                     }
-                    Then::Edit => self.cuts(id, cx),
-                    Then::Save => self.saves_video(id, SaveFilm::default(), cx),
-                    Then::Copy => self.copies_video(id, cx),
+                    Then::Save => self.saves_recording(id, reason, cx),
+                    Then::Copy => self.copies_recording(id, reason, cx),
                 }
             }
             Became::ThrownAway(deletion) => self.filming_ended_in_the_trash(deletion, cx),

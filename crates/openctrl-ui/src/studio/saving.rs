@@ -38,6 +38,8 @@ struct Going {
     number: Cell<usize>,
     now: RefCell<Option<Arc<dyn Saving>>>,
     is_stopped: Cell<bool>,
+    /// What the person has to know besides, such as why the recording ended. It stands above everything that is told about the file.
+    first: Option<String>,
 }
 
 impl Savings {
@@ -47,14 +49,22 @@ impl Savings {
 }
 
 impl Going {
-    fn new(verb: &'static str, count: usize) -> Rc<Going> {
+    fn new(verb: &'static str, count: usize, first: Option<String>) -> Rc<Going> {
         Rc::new(Going {
             verb,
             count,
             number: Cell::new(1),
             now: RefCell::default(),
             is_stopped: Cell::default(),
+            first,
         })
+    }
+
+    fn with_first(&self, words: String) -> String {
+        match &self.first {
+            Some(first) => format!("{first}\n{words}"),
+            None => words,
+        }
     }
 
     fn stops(&self) {
@@ -76,7 +86,7 @@ impl Going {
             let percent = (progress * 100.0).clamp(0.0, 99.0) as u32;
             words += &format!(", {percent} percent");
         }
-        words
+        self.with_first(words)
     }
 }
 
@@ -84,7 +94,7 @@ type Begins = Arc<dyn Fn(&dyn Films, &Id) -> Result<Arc<dyn Saving>, String> + S
 
 impl Studio {
     pub(super) fn saves_video(&mut self, id: Id, how: SaveFilm, cx: &mut Context<Self>) {
-        self.saves_videos(vec![(id, String::new())], how, cx);
+        self.saves_videos(one(id), how, cx);
     }
 
     /// Each with its name, for what did not work.
@@ -99,24 +109,45 @@ impl Studio {
             _ => "I could not save the videos",
         };
         let begins = Arc::new(move |films: &dyn Films, id: &Id| films.save(id, &how));
-        self.makes(videos, "Saving", failed, begins, cx);
+        let going = Going::new("Saving", videos.len(), None);
+        self.makes(videos, going, failed, begins, cx);
     }
 
     pub(super) fn copies_video(&mut self, id: Id, cx: &mut Context<Self>) {
+        self.copies_recording(id, None, cx);
+    }
+
+    /// As soon as it is over, because the person wanted that. `first` is told besides.
+    pub(super) fn saves_recording(
+        &mut self,
+        id: Id,
+        first: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
+        let begins = Arc::new(|films: &dyn Films, id: &Id| films.save(id, &SaveFilm::default()));
+        let going = Going::new("Saving", 1, first);
+        self.makes(one(id), going, "I could not save the video", begins, cx);
+    }
+
+    pub(super) fn copies_recording(
+        &mut self,
+        id: Id,
+        first: Option<String>,
+        cx: &mut Context<Self>,
+    ) {
         let begins = Arc::new(|films: &dyn Films, id: &Id| films.copy(id));
-        let video = vec![(id, String::new())];
-        self.makes(video, "Copying", "I could not copy the video", begins, cx);
+        let going = Going::new("Copying", 1, first);
+        self.makes(one(id), going, "I could not copy the video", begins, cx);
     }
 
     fn makes(
         &mut self,
         videos: Vec<(Id, String)>,
-        verb: &'static str,
+        going: Rc<Going>,
         failed: &'static str,
         begins: Begins,
         cx: &mut Context<Self>,
     ) {
-        let going = Going::new(verb, videos.len());
         self.savings.all.push(going.clone());
         self.says_how_far(&going);
         cx.spawn(async move |this, cx| {
@@ -126,8 +157,8 @@ impl Studio {
                 this.savings.line = None;
                 match came {
                     None => this.says(STOPPED),
-                    Some(Ok(told)) => this.says_surely(told, cx),
-                    Some(Err(why)) => this.regrets(failed, why, cx),
+                    Some(Ok(told)) => this.says_surely(going.with_first(told), cx),
+                    Some(Err(why)) => this.regrets(failed, going.with_first(why), cx),
                 }
                 this.pictures_have_changed(None, cx);
             });
@@ -180,6 +211,11 @@ impl Studio {
             going.stops();
         }
     }
+}
+
+/// Nobody needs its name if there is no other.
+fn one(id: Id) -> Vec<(Id, String)> {
+    vec![(id, String::new())]
 }
 
 fn how_far(words: &str) -> Scene {
