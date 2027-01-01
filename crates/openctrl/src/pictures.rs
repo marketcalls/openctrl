@@ -34,7 +34,7 @@ mod own;
 mod saved;
 mod small;
 #[cfg(test)]
-mod tests;
+pub mod tests;
 
 use crate::ending;
 use deleted::Deleted;

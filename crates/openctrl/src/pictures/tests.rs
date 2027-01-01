@@ -1,5 +1,5 @@
 mod deleting;
-mod desk;
+pub mod desk;
 mod keeping;
 mod own;
 mod saving;

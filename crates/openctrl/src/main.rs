@@ -47,6 +47,9 @@ mod speech_page;
 mod speech_service;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod start;
+#[cfg(test)]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+mod stories;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod system;
 #[cfg(any(target_os = "macos", target_os = "windows"))]

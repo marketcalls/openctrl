@@ -1181,6 +1181,8 @@ pub mod tests {
         pub call: Mutex<Option<Vec<String>>>,
         /// The first turn and the first look of each request to the AI.
         pub told: Mutex<Vec<String>>,
+        /// Every word of all requests, and a note for every picture that went with them.
+        pub heard: Arc<Mutex<Vec<String>>>,
         /// All that the person had said, in the last request.
         pub said: Mutex<String>,
         /// The chat apps that the person lets a coding agent use.
@@ -1238,12 +1240,19 @@ pub mod tests {
         pub taken: Mutex<Vec<Take>>,
         /// Why the end of a long page is missing.
         pub incomplete: Mutex<Option<String>>,
+        /// What is on every picture, if it is not the small gray one.
+        pub shows: Mutex<Option<Taken>>,
         pub presets: Mutex<Presets>,
         pub library: Arc<Library>,
+        /// The real one, instead of that.
+        pub store: Mutex<Option<Arc<dyn Pictures>>>,
         pub board: Arc<Board>,
         /// The words in every picture.
         pub words: Mutex<Vec<Vec<Word>>>,
     }
+
+    /// Stands in [`Inside::heard`] for a picture.
+    pub const A_PICTURE: &str = "(a picture)";
 
     /// 2 by 1 pixels, with nothing in it.
     pub fn taken() -> Taken {
@@ -1437,14 +1446,16 @@ pub mod tests {
         }
 
         fn pictures(&self) -> Arc<dyn Pictures> {
-            self.0.library.clone()
+            let store = self.0.store.lock().unwrap().clone();
+            store.unwrap_or_else(|| self.0.library.clone())
         }
 
         fn take(&self, take: &Take, _: &Told, _: &Rules, _: &mut Hands) -> Result<Taken, NotTaken> {
             self.0.taken.lock().unwrap().push(take.clone());
+            let shows = self.0.shows.lock().unwrap().clone();
             let taken = Taken {
                 incomplete: self.0.incomplete.lock().unwrap().clone(),
-                ..taken()
+                ..shows.unwrap_or_else(taken)
             };
             let not_taken = self.0.not_taken.lock().unwrap().clone();
             not_taken.map_or(Ok(taken), Err)
@@ -1487,11 +1498,18 @@ pub mod tests {
             signal: &Signal,
             each: &mut dyn FnMut(Step) -> ControlFlow<()>,
         ) -> Result<Reply, AiTrouble> {
-            let first = request.turns.iter().take(2).map(|turn| match turn {
+            let all = request.turns.iter().map(|turn| match turn {
                 Turn::Person(text) | Turn::Ai(text) | Turn::Screen(text) => text.as_str(),
             });
-            let first: Vec<_> = first.collect();
-            self.0.told.lock().unwrap().push(first.join("\n\n"));
+            let all: Vec<_> = all.collect();
+            let first = all[..all.len().min(2)].join("\n\n");
+            self.0.told.lock().unwrap().push(first);
+            let mut heard = self.0.heard.lock().unwrap();
+            heard.extend(request.rules.iter().map(|it| it.as_str().to_owned()));
+            heard.extend(all.into_iter().map(str::to_owned));
+            let pictures = request.picture.iter().chain(&request.kept);
+            heard.extend(pictures.map(|_| A_PICTURE.to_owned()));
+            drop(heard);
             let said = request.turns.iter().filter_map(|turn| match turn {
                 Turn::Person(text) => Some(text.as_str()),
                 _ => None,

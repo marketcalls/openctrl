@@ -7,7 +7,7 @@ use openctrl_core::private_file::rename;
 use openctrl_core::screen::{Picture, Place, Role, Signal, Trouble, Word};
 use openctrl_core::taking::{Seen, Taken};
 use openctrl_desktop::keep::{self, Saved, Trashed, Where};
-use openctrl_picture::Pixmap;
+use openctrl_picture::{Pixmap, file};
 use openctrl_ui::Finished;
 use std::fs;
 use std::path::{Path, PathBuf};
@@ -22,6 +22,8 @@ pub struct TestDesk {
     pub now: Mutex<Time>,
     /// The words that the system finds in every picture, one below the other.
     pub words: Mutex<Vec<&'static str>>,
+    /// Those that it only finds where the ground under them has this color. So it does not read what something covers.
+    pub on_a_ground: Mutex<Vec<(&'static str, Place, [u8; 3])>>,
     /// Why the trash does not take a file with this in its name.
     pub stays: Mutex<Option<&'static str>>,
     /// The trash is closed to openctrl, as on a Mac.
@@ -109,6 +111,16 @@ impl Desk for TestDesk {
     }
 
     fn words(&self, picture: &Picture) -> Result<Vec<Vec<Word>>, Trouble> {
+        let on_a_ground = self.on_a_ground.lock().unwrap();
+        let seen = on_a_ground
+            .iter()
+            .filter(|(_, place, color)| has_color(picture, *place, *color));
+        let seen = seen.map(|(text, place, _)| {
+            vec![Word {
+                text: (*text).into(),
+                place: *place,
+            }]
+        });
         let words = self.words.lock().unwrap();
         let lines = words.iter().enumerate().map(|(line, text)| {
             let place = Place {
@@ -122,7 +134,7 @@ impl Desk for TestDesk {
                 place,
             }]
         });
-        Ok(lines.collect())
+        Ok(lines.chain(seen).collect())
     }
 
     fn cannot_read(&self) -> Option<&'static str> {
@@ -137,6 +149,26 @@ impl Desk for TestDesk {
     fn aside(&self, work: Box<dyn FnOnce() + Send>) {
         work();
     }
+}
+
+/// Whether the middle of this place has the color.
+fn has_color(picture: &Picture, place: Place, color: [u8; 3]) -> bool {
+    let pixels = file::read(&picture.png).unwrap();
+    let scale = pixels.width() as f32 / picture.place.width;
+    let x = (place.x + place.width / 2.0 - picture.place.x) * scale;
+    let y = (place.y + place.height / 2.0 - picture.place.y) * scale;
+    if x < 0.0 || y < 0.0 {
+        return false;
+    }
+    let pixel = pixels.pixel(x as u32, y as u32);
+    pixel.is_some_and(|it| is_near([it.red(), it.green(), it.blue()], color))
+}
+
+/// The same color, also if it is a little different in a JPEG.
+pub fn is_near(one: [u8; 3], other: [u8; 3]) -> bool {
+    one.iter()
+        .zip(other)
+        .all(|(one, other)| one.abs_diff(other) < 24)
 }
 
 /// A folder of openctrl and a desk, which are gone afterwards.
@@ -159,6 +191,7 @@ impl Room {
             last: Mutex::default(),
             now: Mutex::new([2027, 1, 1, 11, 0, 0]),
             words: Mutex::default(),
+            on_a_ground: Mutex::default(),
             stays: Mutex::default(),
             trash_is_closed: Mutex::default(),
         };
@@ -182,22 +215,32 @@ impl Room {
 
     /// Everything below the folder of openctrl, as a path from there and the bytes.
     pub fn kept(&self) -> Vec<(String, Vec<u8>)> {
-        let mut folders = vec![self.folder.clone()];
-        let mut kept = Vec::new();
-        while let Some(folder) = folders.pop() {
-            for file in fs::read_dir(&folder).into_iter().flatten().flatten() {
-                let path = file.path();
-                if path.is_dir() {
-                    folders.push(path);
-                    continue;
-                }
-                let name = path.strip_prefix(&self.folder).unwrap();
-                let name = name.to_string_lossy().replace('\\', "/");
-                kept.push((name, fs::read(&path).unwrap()));
-            }
-        }
-        kept
+        below(&self.folder)
     }
+
+    /// The same with the screenshots, the trash and the other files of the person.
+    pub fn everything(&self) -> Vec<(String, Vec<u8>)> {
+        below(&self.desk.folder)
+    }
+}
+
+fn below(all: &Path) -> Vec<(String, Vec<u8>)> {
+    let mut folders = vec![all.to_owned()];
+    let mut kept = Vec::new();
+    while let Some(folder) = folders.pop() {
+        for file in fs::read_dir(&folder).into_iter().flatten().flatten() {
+            let path = file.path();
+            if path.is_dir() {
+                folders.push(path);
+                continue;
+            }
+            let name = path.strip_prefix(all).unwrap();
+            let name = name.to_string_lossy().replace('\\', "/");
+            kept.push((name, fs::read(&path).unwrap()));
+        }
+    }
+    kept.sort();
+    kept
 }
 
 impl Drop for Room {

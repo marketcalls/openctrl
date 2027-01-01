@@ -179,6 +179,8 @@ pub struct Board {
     /// How often a picture was lent to it, and how often that was over.
     pub lent: AtomicUsize,
     pub given_back: AtomicUsize,
+    /// The last picture that was lent.
+    pub png: Mutex<Vec<u8>>,
     /// It lies there now. The person copies something else if a test takes it away.
     pub has_picture: AtomicBool,
     /// So often it was pasted.
@@ -195,6 +197,7 @@ impl Board {
         if let Some(why) = *self.stays.lock().unwrap() {
             return Err(why.into());
         }
+        *self.png.lock().unwrap() = png.into();
         self.lent.fetch_add(1, Ordering::SeqCst);
         self.has_picture.store(true, Ordering::SeqCst);
         Ok(Box::new(Lent(self.clone())))
