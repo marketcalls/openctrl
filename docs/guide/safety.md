@@ -1,6 +1,6 @@
 # Safety
 
-**The short answer:** press Esc twice and openctrl stops at once. Move the mouse and it pauses. It does what you say
+**The short answer:** press Esc twice or say "stop", and openctrl stops at once. Say "wait" and it pauses. It does what you say
 without asking again, and leaves out what you did not ask for. If you want a question before it pays, deletes or sends something,
 switch that on. It never works in password managers, wallets, banks and the security pages of your system, also if you ask it to.
 Your chats and your terminals are open to you. Coding agents get chats only if you allow them, and terminals never.
@@ -18,10 +18,11 @@ first, and begin with things that you can undo.
 | Press **Esc twice**, within 0.6 seconds | The task ends. Works in every app, also if openctrl is not in front. Cannot be changed |
 | Press **Stop** in the bar | The same |
 | Say **"stop"** | The same, while the bar listens. Also "cancel", "abort", "halt", "enough", "never mind", "leave it", "no no no" |
-| **Move the mouse** | The task pauses. The bar shows "Your turn" with "Resume" and "Stop" |
-| Say **"wait"** | It pauses, too |
+| Say **"wait"** | The task pauses. The bar shows "Your turn" with "Resume" and "Stop" |
 | **Say or type something else** | It pauses, reads that, and goes on with it |
 | Say **"go on"**, or press **Resume** | It goes on |
+| **Move the mouse** or turn the wheel | Nothing. It goes on working |
+| **Click into another window**, or type there | It does not go on there. Once your hands rest, it brings its own window back and works in that |
 
 - openctrl looks for the stop before every single key and click. The one that is already on its way cannot be called back.
 - After stopping, the bar says "Stopped", and also whether something went out: "1 message was sent", or "1 message may have been
@@ -31,8 +32,19 @@ first, and begin with things that you can undo.
   Assamese, Gujarati, Punjabi and Urdu.
 - Any other key between the two presses of Esc cancels the first one. Holding Esc does not count.
 
-**The mouse:** a small bump does not count. The pointer has to move more than 24 points in one go, after it was still for 0.4
-seconds. While openctrl only waits or listens for something, the mouse pauses nothing, so you can go on working.
+**The mouse is yours.** Moving it pauses nothing and ends nothing. Up to version 0.3.0 it paused the task, and that came too often
+by accident. Your hand shall not lead a click of openctrl to a wrong place either:
+
+- **Each click and each turn of the wheel carries its own place.** On a Mac they go to the app itself and leave your pointer where
+  it is. Windows has only one pointer, and it jumps to that place. So there openctrl first waits until the mouse has been still for
+  0.3 seconds, but never longer than 2 seconds for one step. Whether a mouse that moves on even then can shift a click by a little
+  has not been tried on Windows yet.
+- **Drags, drawn lines and pointing at something** wait for your hand in the same way on both systems, a whole drawing not longer
+  than one line. If you move the mouse in the middle of a line, the line can get a bend. If you click in the middle of a drag on
+  Windows, that ends it there. Then openctrl looks where the thing is now, and does not say that it is done.
+- **While you hold down a button of the mouse,** or on Windows Ctrl, Alt, Shift or the Windows key, openctrl waits with everything
+  that would get mixed up with it. The bar then says `Waiting until you let go of the key or the button`. After about 15 seconds the
+  AI decides how to go on.
 
 **If you leave during a pause,** the computer may lock itself after 5 minutes as usual. While a task works, the display stays on.
 When the computer is locked, openctrl does nothing.
@@ -50,7 +62,8 @@ not work either, so it does not start.
 | "Windows waits for you" | Windows | It asks for a permission or a password |
 
 Commands without AI work all the same, such as "open Notes". They are over in a moment. While a task runs, openctrl keeps looking
-whether the keys still arrive.
+whether the keys still arrive. If you go to a password field on a Mac, it waits and the bar says "Password field in {app}". It goes on
+by itself when you have left the field.
 
 ## What openctrl never does
 
@@ -269,6 +282,19 @@ Two more are for your protection:
   more."
 - "Left out, because it may have been paid already. Look at your payments, and say it once more if not."
 
+**What the AI still asks you** is something that you alone know and without which it cannot go on:
+
+- which one you mean, such as which of two people called Sam, or which app is to be removed
+- a fact that stands nowhere, such as an address, or since when the heating in your letter has been broken
+- a password or a code that was sent to you, and what only your hand can do, such as to approve something on your phone
+
+Everything else it has to decide itself: whether it may, where a text goes, what the file is called, how it goes on, in which style
+or how long a text is to be, and whether it is good. "Shall I paste it into the document?" is not shown, and the AI hears that it has
+to go on. Before the first words of a story or a poem that you ordered are in the app, it sends back any question about it, twice at
+most. Everywhere else, openctrl knows such questions by their words, in English and, with the common ones, in the languages of India.
+So in rare wordings it can take one for the other: then you see a needless question, or the AI decides something that you would have
+answered.
+
 **What does not change without questions:** everything under [What openctrl never does](#what-openctrl-never-does), Esc twice, the
 mouse, and the limit for a day. If a file with the same name is there already, the old one stays, unless you asked to replace it.
 
@@ -393,6 +419,20 @@ asked it for, but it cannot check that. It can also start programs, and what suc
 - **The lists have gaps.** A small bank, a new wallet or a program from last week may be missing.
 - **A key on its way cannot be called back.** openctrl checks right before each key and click which window is in front. If another
   window comes to the front in the moment after that, the key arrives there.
+- **You and openctrl share one screen.** If you click into another window while it works, it does not go on there. It waits until
+  your hands have rested for a second and hold nothing down, and then puts the window back in front that it works in. After 5
+  seconds half a second without a key or a click is enough. If there is none for another 5 seconds, it leaves your window where it
+  is, and the AI decides how to go on. It cannot take the window from you in the middle of a word either. If you answer a question
+  from another window, openctrl also brings its own back. If you begin to write again just when the window comes back, your
+  letters land there. So say "wait" before you write something yourself. A short command such as "press tab 10 times" and
+  dictation do not bring the window back. They stop there and say so.
+- **If you click or type in the window that openctrl works in,** it looks again before it writes, pastes or sends anything there. So
+  nothing goes out twice, and nothing to somebody else whose chat you have just opened. If you said "insert it" and something else is
+  open there by then, it does not paste the picture and tells you. Then say it again.
+- **It has to notice that you went to another window.** It knows that from a click into it, from the Dock or the task bar, and from
+  Cmd+Tab, Alt+Tab and the like. A finger or a pen on the screen has not been tried yet. If you go to a private window, such as your
+  password manager, openctrl leaves that in front. In such a case the AI hears that something else is there, and nothing is typed
+  into it.
 - **What is only painted has no names:** games, drawings, video timelines, some apps. openctrl sees a picture there, and asks more
   often.
 - **Texts can try to give orders.** What openctrl reads is marked as data for the AI, and the rules become stricter. A clever text

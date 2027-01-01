@@ -119,9 +119,12 @@ openctrl works in the window that was in front when you called it.
 1. **Press Esc twice.** What was done stays done.
 2. **Click the right window, then open the bar.** With two windows of one app, name the title: "in the window Budget, …".
 3. **Say the app:** "in the calendar, …".
-4. **If something comes to the front while it works,** such as a call or a reminder, openctrl notices it and says
-   `{app} came to the front, so I did not go on.` Close that window, then say "go on". Switch such messages off for longer tasks.
-5. **If it presses the wrong button,** say "show numbers" and then the number, or the exact words on the button: "click Save as".
+4. **If you click into another window while it works,** it does not go on there. The bar says `Waiting until you are done there`. Once
+   your hands rest, openctrl brings its own window back and goes on. If you need the screen for longer, say "wait".
+5. **If something comes to the front by itself,** such as a call or a reminder, openctrl notices it, and the AI looks for a way
+   around. If there is none, it says `{app} came to the front, so I did not go on.` Close that window, then say "go on". Switch such
+   messages off for longer tasks.
+6. **If it presses the wrong button,** say "show numbers" and then the number, or the exact words on the button: "click Save as".
 
 One limit cannot be taken away: a key press that is already on its way when another window jumps to the front cannot be called back.
 
@@ -263,6 +266,14 @@ If you want to keep the questions, but fewer of them:
 | 2. Name what is to be deleted or replaced | A step that you asked for by name needs fewer questions |
 
 openctrl understands buttons only in English for certain. In apps in other languages it asks more.
+
+**Does it still ask with the questions switched off?** Then it is one of these:
+
+| What you see | Why | What to do |
+|---|---|---|
+| "Paste it into the document?", "How would you like to proceed?" | Up to version 0.3.0, such questions of the AI came through, also with the questions off. Now the AI has to decide them itself. In another language than English and those of India, one can still come through | Look whether the switch above really is off. An install that began with 0.1.0 keeps it on. If it is off, please [report it](#send-a-useful-report) with the words of the question |
+| "Which Sam?", "What is the order number?", "Please approve it on your phone" | Only you know or can do that, and nothing can go on without it | Say the answer, or that it is done |
+| The story that you ordered stands in the bar and not in the document | The AI could not type it, or never did, although it was told to | Say "put it into the document". "Copy that" copies it |
 
 ## It does too little
 

@@ -61,7 +61,7 @@ pub fn is_worked_in(pid: u32) -> bool {
 }
 
 /// Its id as the system knows it, without reading any file.
-fn bundle(pid: u32) -> Option<String> {
+pub fn bundle(pid: u32) -> Option<String> {
     #[cfg(test)]
     if let Some(app) = super::fake::running(pid) {
         return Some(app.id);

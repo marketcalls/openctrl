@@ -62,9 +62,8 @@ pub type Service = Arc<dyn Ai + Send + Sync>;
 
 /// What a task needs. It is asked for again for every task, so that a changed setting counts at once.
 pub trait Tools: Send + Sync + 'static {
-    /// Stops the task on the stop keys and pauses it when the person takes the mouse, until it is dropped. Without this proof
-    /// that Stop works, no task starts.
-    fn watch(&self, signal: &Signal) -> Result<Box<dyn Any>, Problem>;
+    /// Stops the task on the stop keys, until it is dropped. Without this proof that Stop works, no task starts.
+    fn watch(&self, signal: &Signal) -> Result<Box<dyn Any + Send>, Problem>;
     /// Nothing if the person has not chosen one.
     fn ai(&self) -> Result<Option<Service>, Problem>;
     /// Opens the line to the AI without its key, and returns at once.
@@ -1206,6 +1205,8 @@ pub mod tests {
         /// The id of the app in front, if it is another one than the notes.
         pub front_id: Mutex<Option<String>>,
         pub cannot_stop: Mutex<bool>,
+        /// Somebody types a password right after the task has begun.
+        pub hides_keys: Mutex<bool>,
         pub no_agents: Mutex<bool>,
         pub no_questions: Mutex<bool>,
         /// There is something to pay in the window, and nothing to delete.
@@ -1367,9 +1368,12 @@ pub mod tests {
             can.then(|| Box::new(Clip(self.clone())) as Box<dyn Hears>)
         }
 
-        fn watch(&self, _: &Signal) -> Result<Box<dyn Any>, Problem> {
+        fn watch(&self, signal: &Signal) -> Result<Box<dyn Any + Send>, Problem> {
             if *self.0.cannot_stop.lock().unwrap() {
                 return Err(problem("The stop keys do not work", "", None));
+            }
+            if *self.0.hides_keys.lock().unwrap() {
+                signal.keys_are_hidden();
             }
             Ok(Box::new(self.0.watching.clone()))
         }

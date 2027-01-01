@@ -48,12 +48,16 @@ One line names the step that runs now. The name in it comes from the control on 
 | `Taking a screenshot`, `Taking a screenshot of {app}`, `Opening the screenshot` | Screenshots |
 | `Writing {file}`, `Changing {file}`, `Reading {file}`, `Saving {file}`, `Looking into {project}`, `Looking for your projects` | Files of a project |
 | `Waiting for {window}`, `Waiting for the page in front` | It needs a moment |
+| `Waiting until you are done there` | You went to another window. It brings its own back once your hands rest. If they do not for 10 seconds, the AI decides |
+| `Taking the picture of the whole page`, `Putting the picture into the app` | It waited for your hands, and now it goes on |
+| `Waiting until you let go of the key or the button` | You hold down something that its next key or click would get mixed up with |
 | `Waiting for “{words}”`, `Waiting until “{words}” is gone`, `Waiting for an answer`, `Waiting until it is finished` | A long wait. You can go on working |
 | `Listening to what plays`, `Listening to what plays, with {service}` | It hears the app in front, because you asked for it |
 
 | Also there | Meaning |
 |---|---|
-| `Your turn` | You took the mouse or a key. `Resume` goes on, `Stop` ends it |
+| `Your turn` | It waits, because you said "wait" or because you are speaking. `Resume` goes on, `Stop` ends it |
+| `Password field in {app}`, `A password field is open` | Mac. It waits, because your Mac keeps all keys to itself meanwhile, so pressing Esc twice could not stop it. It goes on by itself when you have left the field. `Resume` goes on at once, `Stop` ends it |
 | `Which number?` | Numbers are on the screen, and it waits for yours |
 | `Say “stop”, or what to change` | It listens while it works |
 | `What should I do next?` | It listens, and the last task is over |
@@ -86,7 +90,8 @@ Texts below `I got stuck` that openctrl writes for any app. All others come from
 | `I could not find the right item in the menus.` | Open the menu yourself and use the words that you see |
 | `Nothing changed on the screen any more.` | Three times in a row, a reply of the AI had no effect. Look what is in the way |
 | `The address of the page in front cannot be read.` | The browser is still busy, or shows a page without an address. Wait, or open the page anew |
-| `{other} came to the front, so I did not go on.` | Another window jumped in front. Close it, then say `go on` |
+| `{other} came to the front, so I did not go on.` | Another window jumped in front by itself. Close it, then say `go on` |
+| `A key or a button of the mouse was held down, so I did not go on.` | Nothing was done. Let go of it, then say `go on`. If you hold nothing, press each of Ctrl, Alt and Shift once |
 | `The computer is locked.` | Unlock it, then say `go on` |
 | `Something private was only on the screen, and I do not copy that. Say “click” and the name of the field, and then “type” and the value.` | Card numbers, passwords and keys on the screen are masked for the AI, so it cannot copy them |
 
@@ -110,7 +115,7 @@ While it runs and shortly after:
 
 | Text | When, and what to do |
 |---|---|
-| `Click Resume to go on` | It waits, because you took the mouse or keyboard |
+| `Click Resume to go on` | You said "wait" while your computer plays sound. A "go on" could come from a film, so it waits for the button |
 | `Your last task is not finished`, `What is done so far stays done. I can go on from there.` | You opened the bar after a task that broke off. `Keep going` goes on with it |
 | `Say “go on” when I should continue` | You said "wait" |
 | `Left as it is` | You said "stop" or "no" to a task that was waiting |
@@ -337,7 +342,7 @@ another way by itself.
 | `Windows takes no keys and clicks from apps right now, for example because the screen is locked.` | Windows | Unlock, or answer the question of the system |
 | `Windows does not let openctrl read the screen right now.` | Windows | The same |
 | `Windows takes these keys only from a real keyboard.` | Windows | Press them yourself |
-| `Someone holds a key on the keyboard.` | Windows | Let go of all keys |
+| `The person holds down a key or a button of the mouse.` | Windows, and on a Mac only for drags, drawings and pointing at something | Let go of it |
 | `No app is in front.` | Both | Click a window |
 | `This app is not running.`, `It has no window open.` | Both, Mac | Open it first |
 | `Nobody knows whether it worked.` | Both | Look yourself |
@@ -649,7 +654,9 @@ If something goes wrong after you spoke, nothing is typed or started. The words 
 | `I stopped listening too early.` | The same |
 | `The rest got lost, because recognizing them stopped.` | The end is missing |
 | `Something else came to the front.` | Another window took the place of yours |
-| `You stopped it.`, `You took the mouse.`, `The computer is locked.` | As it says |
+| `A key or a button of the mouse is held down.` | Windows. Let go of it, and speak again |
+| `You stopped it.`, `The computer is locked.` | As it says |
+| `The system hides your keys right now, so Esc could not stop it.` | Mac. A password is being typed somewhere |
 | `The caret is not where you began to speak any more.` | It types only where you began |
 | `The field where you began to speak is not there any more.` | The same |
 | `What is around the field changed while you spoke.` | It could be another chat by now |
@@ -789,10 +796,10 @@ The cards of [Before a task begins](#before-a-task-begins) come here, too, as `{
 
 `My answer to your question: {words}` or `The person did not answer.`
 
-If the person wants no questions, one that only yes or no would answer is not shown. The agent gets: `Nobody was asked. The person
-wants no questions that yes or no would answer, so openctrl does not show this one, and that is neither a yes nor a no. Decide it
-yourself by what they asked you for. What they asked for they also allowed. What they did not ask for, leave out, and tell them
-so.`
+If the person wants no questions, only one for something that they alone know is shown. For any other, the agent gets: `Nobody was
+asked. The person wants no questions that you can decide yourself, so openctrl does not show this one, and that is neither a yes nor
+a no. Decide it by what they asked you for. What they asked for they also allowed. What they did not ask for, leave out, and tell
+them so. Only something that they alone know can be asked: which one, who, when or where.`
 
 ### Results of single steps
 
@@ -804,7 +811,9 @@ stands in one line, `Step {n}: {step}: {result}` or with the step alone in front
 | `done.` | It worked, and the screen shows a change |
 | `done, but nothing changed on the screen.` | It ran. Look before you repeat it |
 | `done, but the screen could not be read afterwards.` | Use `see` |
-| `done. The list of controls does not show what is drawn.`, `done. The list of controls does not show what is selected.` | It cannot be checked by the list |
+| `done, but the person is in another window now, so openctrl could not see what came of it.` | It ran. Look before you say that it worked |
+| `done. The text is there, but the list of controls shows only the beginning of it. If there is a next part, type it now.` | After `type` into a text of more than 2,000 letters |
+| `done. The list of controls does not show what is drawn.`, `done. The list of controls does not show what is selected. A text that you type now takes its place.` | It cannot be checked by the list |
 | `done. The list of controls shows no change, but the picture does. Look at it before you do this again.` | Look at the picture |
 | `done. It is empty.` | The field was read |
 | `done. This is the text:` | The text follows |
@@ -831,14 +840,15 @@ stands in one line, `Step {n}: {step}: {result}` or with the step alone in front
 | `not done, and nothing was typed. The field already holds {text}. If that is a draft that is not wanted there, replace it with set_value.` | |
 | `not sent yet. To now holds {names}. Send it only if that is who is meant. Otherwise put the right one there first.` | The app completed the name to somebody else |
 | `not sent yet. To does not show the name that you wrote. Look who gets it, and send it only if that is who is meant.` | The name is not to be seen |
-| `the person took the mouse or locked the computer while it ran, so it may have run in part. Look at what is there now.` | |
+| `openctrl was told to wait, or the computer was locked, while it ran, so it may have run in part. Look at what is there now.` | |
 | `nobody can tell whether it worked.` | Followed by one of the next two |
 | `It will not be done again in this task.` | A step that sends, pays or deletes. A coding agent reads: `openctrl does not do it a second time. Look at what is there now, and if that does not show whether it worked, tell the person.` |
 | `nobody can tell whether it worked. The person did not answer. It will not be done again in this task.` | openctrl asked the person, and nobody answered |
 | `nobody can tell whether it worked. The person says: {answer}` | openctrl asked the person. The answers are `Yes, it worked`, `No, it did not`, `Yes, all of it` and `No, only a part` |
 | `Part of it may have run, so look at what is there now.` | Behind the reason why a longer step ended |
 | `Look at the screen, and do it again only if it shows that it did not work.` | A harmless step |
-| `it ended after the first part, because nobody can see whether it arrives. Look at what is there, and if you cannot see it either, do not write the beginning again.` | A long text into an app that shows nothing of it |
+| `it ended after the first part, because nobody can see whether it arrives. Look at what is there, and if you cannot see it either, do not write the beginning again.` | A long text into an app that shows nothing of it, or only a part of it |
+| `The list shows only the beginning of a long text. Read it to its end with read_text and read_on, and type only what is missing there.` | The same, for a text of more than 500 letters |
 | `It may have been done already, and openctrl cannot tell the two apart, so it is left out. Do the rest, and name at the end what is missing.` | For a coding agent it ends with `Go on with the rest, and tell the person what may be missing.` |
 | `Nothing after that step was carried out.` | The first step that fails ends the list |
 
@@ -868,7 +878,13 @@ Why a step was `not done`, besides the reasons in [Why a step did not work](#why
 |---|---|
 | `The control is not there any more, or it changed, or the newest list has no such number.` | Use the newest list |
 | `More than one control fits. Find another way to the right one.` | Name another control |
-| `Something else came to the front.` | Look, then go on |
+| `Something else came to the front.` | Look, then go on. It was no click of the person: after one, openctrl brings the window back itself |
+| `Something else came to the front while the person clicked or typed.` | Look what it is. It was not there before |
+| `The person works in another window at the moment, and the one that you work in did not stay in front, although openctrl brought it back 3 times. Nothing was done in theirs. Bring yours to the front and go on, or end and tell them what is left.` | As it says |
+| `The person is typing or clicking in another window without a stop, so openctrl did not take it away from them. Nothing was done in theirs. Bring yours to the front and go on: openctrl waits up to 5 seconds for a gap between their keys first. Or end and tell them what is left.` | As it says |
+| `The person is typing without a stop or holds something down, and that would land in what you want to put in front. Wait a moment, for example with wait_for, and try it again. Or end and tell them what is left.` | Before a step that puts a window, an app or an address in front |
+| `The person holds down a key or a button of the mouse, and an input would get mixed up with that. Nothing was done. Try it again, or end and tell them what is left.` | openctrl has waited for it already |
+| `The person clicked or typed in this window themselves since you last saw it. What you want to do may be done already, or something else may be open now. Look at what is there, and do only what is left.` | Before a text or a paste, and before what sends, pays or deletes. Before a text that is typed, also: `The caret may stand somewhere else now. If you write on behind a text, put the caret at its end first.` |
 | `The app did not answer in time.` | Look, then try again |
 | `The app answers so slowly that openctrl cannot tell whether the control is still the same. Nothing was done. It may work in a moment.` | Wait a little, then send the step again |
 | `This window is out of reach for openctrl. {why}` | Work in another one |
@@ -907,7 +923,7 @@ After the third time in a row the task ends with `The AI gave no answer that I c
 
 | Text | When |
 |---|---|
-| `Your reply was too long, so its end was cut off. Send fewer steps in one reply, and go on in the next one.` | The limit of a reply |
+| `Your reply was too long, so its end was cut off. Send fewer steps in one reply, and go on in the next one. If a single text was too long, divide it: type only its next part, a few hundred words, and send the one after it in the next reply.` | The limit of a reply |
 | `Your reply was empty. If everything that the person asked for is done, answer with done. If not, send the next steps.` | |
 | `You called do_steps without any steps, so nothing ran. Send the steps with it, or answer the person in words without calling it.` | |
 | `You called do_steps more than once in one reply, and nothing after the first call ran. The person has not seen your answer yet. Put all steps into one list, also say and done.` | |
@@ -944,10 +960,12 @@ After the third time in a row the task ends with `The AI gave no answer that I c
 | `So this is not finished yet. Look at the screen as it is now and do what is missing. If nothing is missing, say again that it is done.` | It has to look once more |
 | `After the last step the system asked something.` | Before the line above |
 | `After the last step a dialog opened that you have not seen.`, `After the last step the page asks something that you have not seen, so it may not be done yet.` | The same |
-| `After the last step the form is still there, with what you wrote into it. It may have been refused, so look for a message about that.` | The same |
+| `After the last step the form is still there, with what you wrote into it. It may have been refused, so look for a message about that.` | The same. Not after Return in a document, where it only breaks the line |
 | `What came of the last step shows only in the picture, so look at it.` | The same |
 | `You told the person something after a step, but not that the task is done. They did not see it. Do what is missing. If nothing is missing, answer with done, or with the answer alone if they wanted to know something.` | |
 | `A step of your last reply was passed over, because the reply before had begun with the same one. Look whether it is missing now, and do it if it is. If nothing is missing, say again that it is done.` | |
+| `The person did not see this answer. They ordered a text in an app, and it is not there yet. Type it there now, a long one in several steps, each part behind the one before, and ask nothing about it. If they only wanted to hear it, answer with "only to hear", and if you cannot type it there, say just that. Do not write the text again for that, because openctrl has kept it and shows it to them.` | The text that was ordered stands in the answer, and nothing like it was typed. After that the person gets the text in the bar, without the words "only to hear" |
+| `The person did not see this answer. They ordered a text in an app, and openctrl has typed nothing of it so far. Type it now, a long one in several steps, each part behind the one before, and decide yourself where and how. If it is there already, or if you cannot type it, say that in a few words.` | A short answer, before anything was typed. Not if it ends with something that only the person can say, and not if they want questions. The AI hears this row and the one before it twice at most, and the second time only if it asks or offers something again |
 | `You only said what comes next, and nothing was done. The person did not see it. Do it now with steps. If that was your answer, give it again.` | It announced instead of doing |
 
 ### The person speaks or answers
@@ -982,12 +1000,12 @@ What openctrl puts around the request:
 
 | Text | When |
 |---|---|
-| `The person wants no questions that yes or no would answer. What they asked for, they also allowed, and openctrl does it without asking them, also if it sends, buys, shares or deletes something.` | At the start. More about what to leave out follows |
-| `The person wants no questions that yes or no would answer, so this one was not shown. Decide it yourself, the way they most likely meant it, and go on. If they did not ask for something, leave it out and say so at the end.` | The AI asked for permission |
+| `The person wants no questions that you can decide yourself. What they asked for, they also allowed, and openctrl does it without asking them, also if it sends, buys, shares or deletes something.` | At the start. More about what to leave out follows |
+| `This was not shown, because the person wants no questions that you can decide yourself. Do it the way they most likely meant it, and go on. If they did not ask for something, leave it out and say so at the end. Only if you cannot go on without something that they alone know, ask for just that: which one, who, when or where, or with the things to choose from.` | The AI asked whether, where or how it is to do something, or offered to do it |
 | `It stays undone, so do not try it again. Do the rest, and say at the end what was left out.` | After [Left out](#left-out), if nothing in the next table fits |
 | `openctrl has just done exactly this, and nothing has changed since. Do not try it again. If nothing else is missing, answer with done.` | The same step a second time |
 | `openctrl has done exactly this before in this task, and it may have been paid already. Do not try it again, and say at the end that the person should look at their payments.` | The same step on a page that paid something |
-| `If nothing is left to do, give your answer again without the question.` | The answer ended with a question that yes or no would answer |
+| `If nothing is left to do, give your answer again without the question.` | The answer ended with such a question or offer |
 
 What it can do in place of a step that was left out:
 
@@ -1100,4 +1118,4 @@ What it can do in place of a step that was left out:
 | `After you have read texts of others, a page can only be opened if everything that it needs is in its own folder. Take the address out, and open it again.` | So that nothing read is sent out by a page |
 | `There is no app for it on this computer. Tell the person where the files are: in the folder openctrl-projects of their home folder.` | |
 | `openctrl stays out of the app that shows it. The files are written. Tell the person that they are in the folder openctrl-projects of their home folder.` | The person hid that app |
-| `The file could not be read or written: {why}.`, `The system did not open it.`, `The system says: {why}.`, `Only a folder or a page can be shown.`, `The person took the mouse.` | |
+| `The file could not be read or written: {why}.`, `The system did not open it.`, `The system says: {why}.`, `Only a folder or a page can be shown.`, `openctrl was told to wait.` | |

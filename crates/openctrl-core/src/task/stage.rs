@@ -13,6 +13,7 @@ use crate::scene::Scene;
 use crate::screen::{Place, Target};
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::time::Instant;
 
 pub struct Stage {
     pub world: Shared,
@@ -153,8 +154,11 @@ impl Stage {
             world.is_for_an_agent = true;
         }
         let signal = self.world.borrow().signal.clone();
-        let front = self.world.borrow().panes.last().map(|pane| pane.window.id);
-        self.world.borrow_mut().meant = front;
+        if self.world.borrow().meant.is_none() {
+            let front = self.world.borrow().panes.last().map(|pane| pane.window.id);
+            self.world.borrow_mut().meant = front;
+            self.world.borrow_mut().meant_at = Some(Instant::now());
+        }
         let verdict = |action: &Action, target: &Target, told: &Told| {
             self.world.borrow().judge(action, target, told)
         };
@@ -166,7 +170,11 @@ impl Stage {
             did: false,
             entered: false,
         });
-        assert_eq!(self.world.borrow().wrong, [""; 0]);
+        let mut world = self.world.borrow_mut();
+        assert_eq!(world.wrong, [""; 0]);
+        // For its next call, an agent knows only what it was shown in this one.
+        world.means_the_newest_look();
+        drop(world);
         given
     }
 

@@ -31,7 +31,7 @@ mod disks;
 mod drafts;
 mod files;
 mod forgets;
-mod idle;
+pub(crate) mod idle;
 mod library;
 mod marks;
 mod own;

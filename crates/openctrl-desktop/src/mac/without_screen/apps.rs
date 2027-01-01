@@ -303,6 +303,24 @@ fn the_window_in_front_is_told_without_reading_it() {
     assert_eq!(desk.mac.in_front().unwrap().window, 13);
 }
 
+/// Only then it was the person who went there. A window can also come to the front by itself while they click somewhere else.
+#[test]
+fn a_click_counts_for_the_window_in_front_only_if_it_reached_that() {
+    let (mut desk, _) = Desk::new("AXButton Send");
+    let all = Place {
+        width: 400.0,
+        height: 300.0,
+        ..Place::default()
+    };
+    // What came up lies where they clicked.
+    fake::lists(&[(fake::APP, all), (7, all)]);
+    let now = Instant::now();
+    for (window, clicked) in [(1, Some(now)), (2, None)] {
+        let _click = crate::person::tests::pretend_click(now, window);
+        assert_eq!(desk.mac.person_clicked_here(), clicked, "{window}");
+    }
+}
+
 /// Does this when the app is asked for its window for the first time after this moment.
 fn once_it_is(moment: Instant, then: impl FnOnce() + 'static) {
     fake::when_asked(

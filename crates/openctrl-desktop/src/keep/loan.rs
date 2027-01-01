@@ -1,12 +1,16 @@
-//! A picture or a file that lies on the clipboard only until an app has pasted it.
+//! What lies on the clipboard only until an app has pasted it: a picture, a file, or a text in one piece.
 
 use openctrl_core::action::Keys;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// An app that has not fetched it by then never will. A page in a browser can take some seconds.
 const LATER: Duration = Duration::from_secs(30);
+/// An app that is slow gets so long with a text, also if the person has gone to another window.
+const SOON: Duration = Duration::from_secs(2);
+/// How often to ask whether they have.
+const LOOK_AGAIN: Duration = Duration::from_millis(50);
 
 /// Why the clipboard stays as it is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -64,6 +68,13 @@ struct Held<L> {
     in_use: bool,
 }
 
+impl<L> Clone for Slot<L> {
+    /// The same one.
+    fn clone(&self) -> Slot<L> {
+        Slot(self.0.clone())
+    }
+}
+
 impl<L: Lease> Slot<L> {
     pub fn new() -> Slot<L> {
         Slot(Arc::new(Mutex::new(Held {
@@ -104,27 +115,51 @@ impl<L: Lease> Slot<L> {
         }
     }
 
-    /// Does not wait for it.
-    pub fn give_back_later(&self, number: u64) {
-        self.give_back_after(LATER, number);
+    /// Nobody is going to paste it any more, but the app may still fetch it. `false` if the next one lies there.
+    pub fn is_pasted(&self, number: u64) -> bool {
+        let mut held = self.held();
+        let is_last = held.number == number;
+        if is_last {
+            held.in_use = false;
+        }
+        is_last
     }
 
-    fn give_back_after(&self, time: Duration, number: u64) {
-        let mut held = self.held();
-        if held.number != number {
+    /// Does not wait for it.
+    pub fn give_back_later(&self, number: u64) {
+        self.give_back_within((LATER, LATER), number, |_| false);
+    }
+
+    /// The same, but sooner if the person goes to another window. `has_gone` tells whether they have since then.
+    pub fn give_back_when_they_go(
+        &self,
+        number: u64,
+        has_gone: impl Fn(Instant) -> bool + Send + 'static,
+    ) {
+        self.give_back_within((SOON, LATER), number, has_gone);
+    }
+
+    fn give_back_within(
+        &self,
+        (soonest, latest): (Duration, Duration),
+        number: u64,
+        has_gone: impl Fn(Instant) -> bool + Send + 'static,
+    ) {
+        if !self.is_pasted(number) {
             return;
         }
-        held.in_use = false;
-        drop(held);
-        let slot = Slot(self.0.clone());
+        let (slot, since) = (self.clone(), Instant::now());
         thread::spawn(move || {
-            thread::sleep(time);
+            thread::sleep(soonest);
+            while since.elapsed() < latest && slot.is_there(number) && !has_gone(since) {
+                thread::sleep(LOOK_AGAIN);
+            }
             slot.give_back(number);
         });
     }
 
-    /// Before a text goes there for a moment. It brings back what lay there before, and if that was a picture, nobody could bring back
-    /// any more what the person had copied. `false` if the picture is still needed. Otherwise the app has had its time.
+    /// Before a text goes there for a moment. It brings back what lay there before, and if that came from openctrl, nobody could bring
+    /// back any more what the person had copied. `false` if it is still needed. Otherwise the app has had its time.
     pub fn makes_room(&self) -> bool {
         let held = self.held();
         if held.in_use && held.lease.as_ref().is_some_and(L::is_there) {
@@ -160,6 +195,10 @@ mod tests {
         }
     }
 
+    fn give_back_after(slot: &Slot<Fake>, time: Duration, number: u64) {
+        slot.give_back_within((time, time), number, |_| false);
+    }
+
     #[test]
     fn it_comes_back_by_itself_and_only_once() {
         let (back, told) = channel();
@@ -170,7 +209,7 @@ mod tests {
             is_there,
             back,
         };
-        slot.give_back_after(Duration::from_millis(1), slot.keep(fake));
+        give_back_after(&slot, Duration::from_millis(1), slot.keep(fake));
         assert_eq!(told.recv(), Ok("first"));
         assert!(slot.take().is_none());
         // Nobody else has it any more.
@@ -189,12 +228,12 @@ mod tests {
             back: back.clone(),
         };
         // Long enough that a busy computer does not give it back before the next line.
-        slot.give_back_after(Duration::from_secs(60), slot.keep(fake("first")));
+        give_back_after(&slot, Duration::from_secs(60), slot.keep(fake("first")));
         assert_eq!(slot.take().unwrap().name, "first");
-        slot.give_back_after(Duration::from_millis(50), slot.keep(fake("second")));
+        give_back_after(&slot, Duration::from_millis(50), slot.keep(fake("second")));
         assert_eq!(told.recv(), Ok("second"));
         // The person has copied something else meanwhile.
-        slot.give_back_after(Duration::from_secs(60), slot.keep(fake("third")));
+        give_back_after(&slot, Duration::from_secs(60), slot.keep(fake("third")));
         is_there.store(false, Ordering::SeqCst);
         assert!(slot.take().is_none());
     }
@@ -249,7 +288,7 @@ mod tests {
         let first = slot.keep(fake("first"));
         assert!(!slot.makes_room(), "a task still needs it");
         assert!(slot.is_there(first) && told.try_recv().is_err());
-        slot.give_back_after(Duration::from_secs(3600), first);
+        give_back_after(&slot, Duration::from_secs(3600), first);
         // The app has had time to fetch it, so the clipboard is as it was from now on.
         assert!(slot.makes_room());
         assert_eq!(told.try_recv(), Ok("first"));
@@ -258,6 +297,36 @@ mod tests {
         is_there.store(false, Ordering::SeqCst);
         assert!(slot.makes_room());
         assert!(told.try_recv().is_err());
+    }
+
+    /// Then they may paste something themselves, and that has to be what they have copied. An app that is slow gets a moment in any case.
+    #[test]
+    fn it_comes_back_sooner_if_the_person_goes_to_another_window() {
+        let (back, told) = channel();
+        let is_there = Arc::new(AtomicBool::new(true));
+        let slot = Slot::new();
+        let fake = |name| Fake {
+            name,
+            is_there: is_there.clone(),
+            back: back.clone(),
+        };
+        let hour = Duration::from_secs(3600);
+        let at_once = (Duration::ZERO, hour);
+        slot.give_back_within(at_once, slot.keep(fake("first")), |_| true);
+        assert_eq!(told.recv(), Ok("first"));
+
+        let gone = Arc::new(AtomicBool::new(false));
+        let has_gone = gone.clone();
+        let since = move |_| has_gone.load(Ordering::SeqCst);
+        slot.give_back_within(at_once, slot.keep(fake("second")), since);
+        thread::sleep(LOOK_AGAIN * 3);
+        assert!(told.try_recv().is_err(), "they have not gone anywhere");
+        gone.store(true, Ordering::SeqCst);
+        assert_eq!(told.recv(), Ok("second"));
+
+        slot.give_back_within((hour, hour), slot.keep(fake("third")), |_| true);
+        thread::sleep(LOOK_AGAIN * 3);
+        assert!(told.try_recv().is_err(), "the app is not done yet");
     }
 
     /// Whoever lost it to the next one can neither paste nor take away what is not theirs.
@@ -276,7 +345,7 @@ mod tests {
         let second = slot.keep(fake("second"));
         assert!(!slot.is_there(first) && slot.is_there(second));
         slot.give_back(first);
-        slot.give_back_after(Duration::ZERO, first);
+        give_back_after(&slot, Duration::ZERO, first);
         assert!(slot.is_there(second) && !slot.makes_room());
         // openctrl ends in the middle of it.
         assert_eq!(slot.take().unwrap().name, "second");

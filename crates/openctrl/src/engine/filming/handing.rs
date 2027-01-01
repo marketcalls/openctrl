@@ -109,10 +109,7 @@ pub(in crate::engine) fn file_of(
 ) -> Result<File, NoFile> {
     let making = tools.films().for_an_app(id).map_err(NoFile::Because)?;
     let was_awaited = making.result().is_none();
-    signal.only_watches(true); // the mouse is theirs meanwhile
-    let made = wait(&making, face, signal);
-    signal.only_watches(false);
-    match made {
+    match wait(&making, face, signal) {
         Made::Stopped => Err(NoFile::Stopped),
         Made::Done(Err(why)) => Err(NoFile::Because(why)),
         Made::Done(Ok(_)) => {

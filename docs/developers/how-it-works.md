@@ -234,7 +234,7 @@ A task that can go on keeps everything it knows in `Report::rest`. "Go on" or th
 2. **Is a coding agent's call too late?** Then the step waits for the next call.
 3. **Did this step already run** in the reply that broke off before? Then it is passed over.
 4. **Private values** are filled in again (`Masker::fill_in`). Only values that the person wrote themselves.
-5. **Pause and lock.** `hold()` waits as long as the person has the mouse.
+5. **Pause and lock.** `hold()` waits as long as the person said "wait" or speaks.
 6. **`Desktop::find`** gives the `Target`: what this step would reach right now.
 7. **Is it unclear whether it already happened?** Then it is not done a second time.
 8. **The bar shows** what is about to happen, with the name of the real control, such as `Pressing Send`.
@@ -249,6 +249,47 @@ A task that can go on keeps everything it knows in `Report::rest`. "Go on" or th
 15. **After it:** `settle` for at most 4 seconds, a new look, and a comparison. The AI hears `done.`,
     `done, but nothing changed on the screen.` or what is different.
 
+**If the person goes to another window,** `find` or `act` ends with `Trouble::LostFocus`, and nothing was done. Then
+`task/back.rs` waits until their hands rest: 1 second without a movement, a click or a key, and nothing held down. After 5 seconds
+it takes the first half second without a key or a click. Then it puts the window back in front with a `FocusWindow` that the rules
+judge as well, and the step begins anew. If there is no such moment for another 5 seconds, it leaves the window to them, and the
+AI decides. The same happens if a look shows that they went away while the AI was thinking, or right after a step. `Trouble::Held`
+means that they hold down a key or a button that an input would get mixed up with. Then it only waits until they let go.
+
+It has to be them, because a question that comes up by itself has to be read. So two things have to be true:
+
+- The window that is in front now was there at the last look.
+- Since then they have clicked into it, or have gone to another window with Cmd+Tab, Alt+Tab and the like, the Dock or the task bar.
+
+Right after a step, a window of the same app can also be what this step has brought up. So it counts as theirs only if it was there
+before, is no dialog, and they went to it after the step had begun.
+
+Otherwise everything is as if nobody was there: the AI hears that something came to the front. That also holds for a private
+window, for the first look of a task, for `wait_for`, and after a long wait. After three times within one step, the AI is told and
+decides.
+
+Three more rules keep their window and the one of openctrl apart:
+
+- **What came of a step is never judged by their window.** If they do not pause there, the AI hears `done, but the person is in
+  another window now, so openctrl could not see what came of it.` The next step of the list waits for their hands again. No task ends
+  with "done" on such a look.
+- **Words of the person leave their window in front,** because "this one" can mean it. The AI is told that it is theirs. An answer to
+  a question is no such reason: openctrl brings its own window back, and tells the AI where they were when they answered.
+- **The AI takes no window from under their hands either.** Before a step that puts something in front (`focus_window`, `open_app`,
+  `open_url`, `open_folder`), openctrl waits up to 5 seconds for half a second without a key or a click. If there is none, the step
+  is not done, and the AI hears that it has to wait.
+
+**Work without an AI** has no run of the task loop. The picture of a long page and a picture that is put into an app do the same with
+`own_window.rs`, three times at most in the whole job. What begins anew goes through `local::once`, so the rules judge it again, and
+the picture still has to lie on the clipboard. Directly before the key, `insert.rs` also looks whether another chat or document is
+open in that window by now. A short command such as "press tab 10 times" and dictation bring no window back. They
+stop and say so.
+
+**If the person presses something in the window that openctrl works in,** `task/beside.rs` asks before every step that writes or
+pastes something or would need a yes. If they clicked or typed there since the AI last saw it, nothing is done, and the AI has to
+look first. They may have pressed the same button themselves, or have opened another chat. Before a text, the AI also hears that the
+caret may stand somewhere else, because a text goes to the caret if its field has the keyboard already.
+
 If a step fails, the reply ends there, and the AI hears `Nothing after that step was carried out.` The steps after it were planned
 for a world in which it worked. If the very same step fails twice, the task ends as `Stuck`.
 
@@ -256,7 +297,8 @@ for a world in which it worked. If the very same step fails twice, the task ends
 
 A step that sends, pays, deletes or submits is never repeated by openctrl itself. If it is not certain what came of it
 (`Trouble::Unclear`, or `Trouble::NoAnswer` for something risky), openctrl asks the person, or with questions switched off it
-tells the AI `nobody can tell whether it worked.` and `It will not be done again in this task.`
+tells the AI `nobody can tell whether it worked.` and `It will not be done again in this task.` Nobody is asked either if they
+clicked away in the middle of a text themselves, because then they know least of all how much of it is there.
 
 The same holds for the network. If a reply breaks off after a step has run, the request is not sent again. A new round begins,
 with a new look at the screen.
@@ -483,6 +525,9 @@ that it cannot approve itself. One call takes at most 52 seconds, a question in 
   every call hears that openctrl is still starting. Otherwise it would end because nobody looks, and that is the same as a stop.
 - **The microphone** goes on for that one question if the person wants no others, because nobody has opened the bar for it
   (`Overlay::listens_for_going_on`).
+- **What the person does between two calls** counts in the next one: the watch of a call (`Tools::watch`) stays for 2 minutes
+  (`Agents::between`, `AGENT_THINKS`), or until the next call has its own. Without that, the next text would go to where they have
+  just clicked.
 - **Switching agents off** ends a running call like a Stop, but it is none: `while_it_is_wanted` tells them apart.
 
 ## Finding a control again
@@ -517,6 +562,7 @@ the place with those of the picture. If they differ, nothing is clicked.
 | Pressing a button | `AXPress` where the app offers it, otherwise a click | `Invoke` where the app offers it, otherwise a click |
 | Keys and clicks go to | One process and window (`post_to_pid`) | Whatever is in front (`SendInput`) |
 | Typing a long text | In pieces of at most 20 letters | Letter by letter. At most 20 are on their way to a field, or 4 where nobody says that the focus moves |
+| Code of several lines, and more than 1,000 letters with line breaks (`seen/typed.rs`, `in_one_piece`) | Pasted with one key, then the end has to be in the field (`has_arrived`) | The same. In a document of more than about 20,000 letters, the end has to stand before the caret (`ends_with`) |
 | Before each input | Signal, focus, signal | Signal, focus, signal |
 
 A key press that is already on its way when another window jumps to the front cannot be called back. That is a limit of both
@@ -560,13 +606,37 @@ input it is asked again.
 
 | Who sets it | When |
 |---|---|
-| The `stop` thread | Esc twice within 600 ms stops. A movement of the mouse by more than 24 points pauses |
+| The `stop` thread | Esc twice within 600 ms stops. While the system of a Mac hides the keys, the task waits, and goes on by itself after that (`Signal::keys_are_hidden`, `keys_are_back`) |
 | The bar | The Stop button, "stop", "wait" |
 | The lock of the computer | `Session::is_open` gives `Trouble::Locked`, and the task waits |
 
-`stop()` is final. A new task gets a new signal. While openctrl only looks or waits (`only_watches`), a movement of the mouse does
-not pause it, because nobody takes it away from openctrl then. A movement that began before openctrl worked does not count either.
-Other keys than Esc do not pause a task.
+`stop()` is final. A new task gets a new signal. The mouse and all keys but Esc change nothing about a task.
+`resume()` ends every pause, and `keys_are_back()` only the one that openctrl has begun itself.
+
+The `stop` thread only notes what the hands of the person do (`person.rs` in `openctrl-desktop`): the last movement, the last key,
+the last switch to another window, and the last click with the window that it reached at that moment. Which key it was is not
+kept. Several may watch at the same time, and the notes go when the last one ends. Everything counts that openctrl did not make
+itself, so also a program that controls the computer from afar. That is why a question of openctrl asks `press::last_press`
+instead, which trusts no program. Two parts use these notes: what brings the window back, see [One
+step](#one-step-from-the-reply-to-the-input), and the inputs that a movement could spoil, in `openctrl-desktop/src/hands.rs`:
+
+| Input | On a Mac | On Windows |
+|---|---|---|
+| Click, double click, wheel | Goes to the process, with its place. The pointer stays where it is, and nobody waits | One `SendInput` holds the movement, the press and the release, and each of them carries the place. It waits for the hand if somebody watches it |
+| Drag, drawn line | Goes to the process, but a page also gets the movements of the real mouse over it. It waits for the hand | Each of its parts is a movement of its own. It waits for the hand before the first one. Before each other one, it asks whether the button is still down |
+| Pointing at something | Moves the real pointer. It waits for the hand | The same |
+| Keys and text | Go to the process | Go to the window in front. They wait for no mouse |
+
+To wait for the hand means 0.3 seconds without a movement of more than 5 pixels, and 2 seconds at most for the whole step
+(`Patience`). First the person has to let go of what they hold: a button of the mouse, and on Windows also Ctrl, Alt, Shift and the
+Windows key. That takes 4 seconds at most, and then the step ends with `Trouble::Held`. What the control looks like is asked after the
+wait, and if the hand is at it again after that, all of it begins anew. A command that needs no AI has no watcher, so there the place
+of the pointer itself is asked again and again, and clicks do not wait.
+
+Microsoft says that the events of one `SendInput` are not mixed with those of the person. But a program that watches the mouse, as
+openctrl does during a task, is asked about each of them, and the person's own can come in meanwhile. So no event relies on the one
+before it. How far a click can still be off is for a test on a real screen to say, see number 21 in
+[the faults on Windows](../audit/windows/faults.md).
 
 ## Memory between tasks
 
@@ -597,7 +667,7 @@ fn a_request_is_carried_out_with_one_reply() {
 }
 ```
 
-`stage.at(Moment::Typing, ...)` lets something happen in the middle: the window closes, the person takes the mouse, another app
+`stage.at(Moment::Typing, ...)` lets something happen in the middle: the window closes, the person says "wait", another app
 comes to the front. The moments are `Look`, `Find`, `Judge`, `Act`, `Typing`, `Settle`, `Think`, `Question`, `Answer`, `Pause` and
 `Wait`.
 

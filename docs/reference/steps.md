@@ -83,7 +83,7 @@ The complete schema, as the program sends it, is in [Tools](tools.md#the-complet
 
 ## What openctrl does around every step
 
-1. It looks whether the person pressed Stop, took the mouse or said something.
+1. It looks whether the person pressed Stop or said something.
 2. It finds the control again and asks the [safety rules](../developers/safety-rules.md). They say go, ask the person, or never.
    **If the person wants no questions, "ask" means go for a coding agent.** That is so at first. So where this page says that the
    person is asked, the step then runs at once, see [Does openctrl ask you?](../guide/mcp.md#does-openctrl-ask-you)
@@ -107,7 +107,8 @@ Each step gets one line: what it did in quotes, a colon, and the result. If the 
 | `done, but nothing changed on the screen.` | It ran, and the look is the same as before. Do not simply repeat it |
 | `done, but the screen could not be read afterwards.` | It ran. Nobody can see what came of it |
 | `done. The list of controls does not show what is drawn.` | After `draw` |
-| `done. The list of controls does not show what is selected.` | After `select_text` |
+| `done. The list of controls does not show what is selected. A text that you type now takes its place.` | After `select_text`. To go on behind the text instead, move the caret there with a key first |
+| `done. The text is there, but the list of controls shows only the beginning of it. If there is a next part, type it now.` | After `type` into a text of more than 2,000 letters |
 | `… The file is in the folder Desktop.` | Behind `done.` after a screenshot, with the name of the folder |
 | `… Something on the screen is still moving.` | Behind the result if the window was not quiet after 4 seconds |
 
@@ -134,7 +135,7 @@ The list ends after these lines, because the next steps were planned for somethi
 | `not done, because the person has just added something. Read it first.` | Their words stand below, as `The person said: …` |
 | `not done. The person said no. Do not try it again, also not in another way. After a second no the task ends.` | They answered a question with no |
 | `not done. Nobody answered the question of openctrl in time, and that is no yes. The person may be away. Do not try to reach it in another way. If a second question gets no yes, the task ends.` | No answer within 45 seconds |
-| `the person took the mouse or locked the computer while it ran, so it may have run in part. Look at what is there now.` | It was broken off in the middle |
+| `openctrl was told to wait, or the computer was locked, while it ran, so it may have run in part. Look at what is there now.` | It was broken off in the middle |
 | `not done. "openctrl has done exactly this already, and has seen nothing change since." Do not send this step again. …` | With the questions off. The step sends, pays, shares or deletes something, and it is the same once more, for you or for another agent. Only a clock may have gone on |
 | `not done. "openctrl has done exactly this before, and it may have been paid already." Do not try it again, also not in another way. …` | The same with a payment, for a day. Tell the person to look at their payments |
 
@@ -176,7 +177,9 @@ They stand in quotes behind `not done.`
 | `Something else covers it.` | Close or move what lies over it |
 | `“X” lies on it, and a click would press that. Choose something else in it.` | Name the smaller control inside |
 | `The control does not offer this.` | Choose another step or another control |
-| `Something else came to the front.` | Look, then go back with `focus_window` or `open_app` |
+| `Something else came to the front.` | Look, then go back with `focus_window` or `open_app`. If the person went there by a click or a key, openctrl does that itself, up to 3 times within one step |
+| `The person clicked or typed in this window themselves since you last saw it. What you want to do may be done already, or something else may be open now. Look at what is there, and do only what is left.` | Look, and do only what is still missing. Before a text that is typed, also: `The caret may stand somewhere else now. If you write on behind a text, put the caret at its end first.` |
+| `The person holds down a key or a button of the mouse, and an input would get mixed up with that. Nothing was done. Try it again, or end and tell them what is left.` | Send the step again |
 | `The app did not answer in time.` | Wait, then look |
 | `The app answers so slowly that openctrl cannot tell whether the control is still the same. Nothing was done. It may work in a moment.` | Wait a little, then send the step again |
 | `The computer is locked.` | Only the person can unlock it |
@@ -650,6 +653,11 @@ Adds text where the caret is in a field. What is there stays.
 ```
 
 - **It goes in pieces** of at most 20 letters. Each next piece waits until the field shows the one before.
+- **A long text with several lines goes in one piece,** if it has more than 1,000 letters and the control is a text area. openctrl
+  lends the clipboard for a moment, pastes the text, and gives back what the person had there. Then it looks whether the end of the
+  text has arrived. Line breaks at its very end are still keys. In a terminal, every text is typed.
+- **A very long text in several steps:** give a few hundred words in each, one step behind the other. As long as the field keeps the
+  keyboard, each goes where the caret is, so behind the one before. If something else had the keyboard, it goes to the end.
 - **Some apps on Windows do not say where the keyboard is,** such as chat apps that paint their page themselves. There the field has to
   show what is typed, and `\n` or `\t` can only be the last sign of a step.
 - **In a chat, Return sends.** Type the first line, press `shift+return`, type the next one. A text with line breaks is asked about:
@@ -856,7 +864,8 @@ Waits until a control or a text appears.
 ```
 
 - It looks in the front window, also if that is a dialog of the same app that came up meanwhile. On a Mac it also looks in the
-  window that was in front when the wait began. If another app comes to the front, the wait ends.
+  window that was in front when the wait began. If another app comes to the front, the wait ends. If the person went there, the
+  window comes back and the wait begins anew.
 - **Wait for something that only the new state has.** What is there already ends the wait at once.
 - Through MCP, one call has 52 seconds. A longer wait is cut, and the answer is `not done yet, because this call has taken too
   long. Go on with this step in a new call.` Send it again.

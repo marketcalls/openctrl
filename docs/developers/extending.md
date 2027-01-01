@@ -472,9 +472,14 @@ window into a list of `seen::tree::Node`, and use what is there.
 | `words(picture)` | for an AI that sees | No picture ever leaves the computer |
 | `copies()` | to know that something was copied | Nobody can tell |
 | `in_front()` | for dictation into a field | Nobody can tell what has the keyboard |
+| `person_did()` | to go on after the person went to another window, and to look again after they typed | Nobody can tell what their hands do, and the AI has to bring the window back |
+| `person_clicked_here()` | the same | The same. It is about the window that the click reached at that moment, and not about what lies there later |
 | `out_of_sight(look, controls)` | for "show numbers" | Numbers also stand on what is covered |
 | `texts_in(window)` | for `watch` on a window behind | `This window cannot be read.` |
 | `person_left()` | to let the display go dark | It stays on |
+
+Whoever wraps a desktop, as the benchmark does, passes on every one of these. What is left out compiles all the same, and then
+nothing says that it is missing.
 
 What the four main ones have to guarantee:
 
@@ -561,7 +566,9 @@ What they have to guarantee:
 
 | Module | Guarantee |
 |---|---|
-| `stop` | Esc twice stops, the mouse pauses. `prove` sends a marked, harmless event and sees it again |
+| `stop` | Esc twice stops, and nothing else does. It tells `person` what the hands do. `prove` sends a marked, harmless event and sees it again |
+| `hands` | Nothing is done with the real pointer while the person holds a button. It waits for a hand that moves the mouse, but never longer than 2 seconds for one step |
+| `person` | What the hands of the person did last, and which window they clicked into. Never which key it was |
 | `press` | Whether a person or a program pressed last. If both did within a second, it was the program |
 | `session` | Nothing happens behind a lock. The display stays on while a task runs |
 | `keys` | The key store of the system and nothing else. `is_there` never asks the person |

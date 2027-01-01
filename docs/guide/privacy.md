@@ -207,10 +207,10 @@ The settings say it shorter: "Keys, tokens, ID and card numbers are masked first
 
 - **When it listens:** "only while you hold the key or the bar shows that it listens". That is so until you switch on "Listen for
   its name".
-- **After you stopped a coding agent,** the bar comes by itself and asks whether it may go on. If you want no questions, it listens for
-  your answer, and only as long as the question is there. Without an answer it leaves after 45 seconds, and comes again at the next
-  call of the agent. No other question of an agent turns on the microphone. If you don't want that, switch off "Listen while the bar
-  is open".
+- **After you stopped a coding agent,** the bar comes by itself and asks whether it may go on. If you want no questions, it
+  listens for your answer, and only as long as the question is there. Without an answer it leaves after 45 seconds, and comes
+  again at the next call of the agent. No other question of an agent turns on the microphone. If you don't want that, switch off
+  "Listen while the bar is open".
 - **If it waits for its name,** the microphone stays on while the bar is closed. Only your own computer looks for the name, also
   with Sarvam. What is said without the name is forgotten when the sentence is over, and no log says that somebody spoke. The
   sentence with the name goes the usual way, and so does what is said while the bar then listens. That ends after 10 seconds
@@ -268,6 +268,10 @@ openctrl. Then
   bar shows it
 
 More about it: [MCP](mcp.md).
+
+While a task runs, and for up to 2 minutes after each call of an agent, openctrl notes when your hands last moved the mouse, clicked
+or pressed a key, and into which window you clicked, so that it does not get in your way. It never notes which key it was. All of it
+is only in memory, and no agent hears more than that you were in its window.
 
 ## Updates and downloads
 
@@ -337,9 +341,10 @@ How to remove the app itself: [Install and update](install-and-update.md).
 
 ## The clipboard
 
-openctrl types letter by letter, and leaves the clipboard alone. There are two exceptions. One is program code with several lines, for a
-field with several lines, because an editor would add brackets and spaces of its own to typed letters. openctrl puts that text on
-the clipboard, pastes it, and then gives back what was there.
+openctrl types letter by letter, and leaves the clipboard alone. There are two exceptions. One is program code with several lines,
+for a field with several lines, because an editor would add brackets and spaces of its own to typed letters, and with it every
+text of more than 1,000 letters with line breaks, because letter by letter takes long. openctrl puts that text on the clipboard,
+pastes it, and then gives back what was there.
 
 - It does not look at what was there. It holds it in memory and puts it back. If that is more than 30 MB, it types instead.
 - If an app marked it as secret, as password managers do, openctrl does not touch it and types instead. The same on a Mac that asks
@@ -347,10 +352,13 @@ the clipboard, pastes it, and then gives back what was there.
 - Its own text is marked as something for a moment, so that histories of the clipboard and other devices leave it out, if they
   respect that.
 - If you copy something else in that moment, yours stays.
+- Some apps never say whether the text has arrived. Then it stays there for up to 30 seconds, because the app may still fetch it. What
+  you had copied comes back sooner if you click or go to another window while the task runs, after 2 seconds at the earliest, or if
+  you say “paste”. If you press the keys for it yourself before that, you get the text of openctrl.
 
-The other one is a picture of the screen that you insert or send. openctrl puts it on the clipboard and pastes it. What you had copied
-before comes back after 30 seconds, because some apps fetch a picture only after a while. If you say “paste” before that, or openctrl ends,
-it comes back at once. If you press the keys for it yourself in this time, you still get the picture.
+The other one is a picture of the screen that you insert or send. openctrl puts it on the clipboard and pastes it. What you had
+copied before comes back after 30 seconds, because some apps fetch a picture only after a while. If you say “paste” before that,
+or openctrl ends, it comes back at once. If you press the keys for it yourself in this time, you still get the picture.
 
 ## While you share your screen
 
@@ -390,7 +398,7 @@ All ways side by side: [Choosing your AI](choosing-your-ai.md#what-each-way-cost
 - The rules for masking: `crates/openctrl-core/src/privacy/`, with several hundred examples of what must be hidden and what must
   stay in `privacy/tests/tables.rs`.
 - What the AI hears of the screen: `crates/openctrl-core/src/task/page.rs`. What is left out before: `without_private` in
-  `task/run.rs`.
+  `task/run/looking.rs`.
 - The format of the files: [The settings file](../reference/settings-file.md).
 - A value that was not covered and should be is a fault. Please report it, without the value:
   <https://github.com/marketcalls/openctrl/issues>.

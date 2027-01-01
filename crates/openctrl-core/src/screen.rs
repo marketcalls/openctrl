@@ -1,10 +1,11 @@
 //! What openctrl knows about the screen, and how it reaches the system. The same on all systems.
 
 use crate::action::{Action, Direction};
+use crate::hands::PersonDid;
 use crate::safety::Approved;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
-use std::time::Duration;
+use std::sync::atomic::{AtomicU8, Ordering};
+use std::time::{Duration, Instant};
 
 /// An app that is running.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
@@ -368,11 +369,13 @@ pub enum Trouble {
     Several,
     /// No item in the menus of the app has this name. Which ones there are instead, for an AI that cannot see them.
     NotInMenu(String),
-    /// Something else came to the front. With its name.
+    /// Something else came to the front, so nothing was done. With its name.
     LostFocus(String),
+    /// The person holds down a key or a button of the mouse, and an input would get mixed up with that. Nothing was done.
+    Held,
     /// The person pressed Stop.
     Stopped,
-    /// The person took the mouse.
+    /// The person is speaking or said "wait", or nobody would notice Escape at this moment. It goes on later.
     Paused,
     /// Nobody is there who may say or see anything. Nothing was done.
     Locked,
@@ -443,6 +446,16 @@ pub trait Desktop {
         None
     }
 
+    /// What the hands of the person did last, as far as somebody watches them.
+    fn person_did(&mut self) -> PersonDid {
+        PersonDid::default()
+    }
+
+    /// When the person last clicked into what is in front now. Nothing if they did not, or if nobody can tell.
+    fn person_clicked_here(&mut self) -> Option<Instant> {
+        None
+    }
+
     /// Which of these controls of the look nobody can see, because something else lies over them or because they lie on no display.
     /// Whatever gets no answer in a moment counts as seen.
     fn out_of_sight(&mut self, _look: &Look, _controls: &[ControlId]) -> Vec<ControlId> {
@@ -463,57 +476,51 @@ pub trait Desktop {
 
 /// How the person stops or pauses everything from any thread. Clones belong together.
 #[derive(Clone, Debug, Default)]
-pub struct Signal(Arc<State>);
+pub struct Signal(Arc<AtomicU8>);
 
-#[derive(Debug, Default)]
-struct State {
-    now: AtomicU8,
-    only_watches: AtomicBool,
-}
-
-const GO: u8 = 0;
-const PAUSE: u8 = 1;
-const STOP: u8 = 2;
+/// Each one is a bit, because there can be two reasons to pause at the same time.
+const PAUSED: u8 = 1;
+const KEYS_HIDDEN: u8 = 2;
+const STOPPED: u8 = 4;
 
 impl Signal {
     /// Cannot be taken back. A new task gets a new signal.
     pub fn stop(&self) {
-        self.0.now.store(STOP, Ordering::SeqCst);
-    }
-
-    /// openctrl waits for something that takes long and touches nothing meanwhile. So the person can use the mouse without
-    /// taking it from anybody.
-    pub fn only_watches(&self, watches: bool) {
-        self.0.only_watches.store(watches, Ordering::SeqCst);
-    }
-
-    pub fn is_only_watching(&self) -> bool {
-        self.0.only_watches.load(Ordering::SeqCst)
+        self.0.fetch_or(STOPPED, Ordering::SeqCst);
     }
 
     pub fn pause(&self) {
-        self.change(GO, PAUSE);
+        self.0.fetch_or(PAUSED, Ordering::SeqCst);
     }
 
+    /// The person wants it, whatever the reason for the pause was.
     pub fn resume(&self) {
-        self.change(PAUSE, GO);
+        self.0.fetch_and(!(PAUSED | KEYS_HIDDEN), Ordering::SeqCst);
+    }
+
+    /// The system tells nobody what is pressed any more, such as while a password is typed. Nobody could stop anything with Escape then,
+    /// so openctrl pauses by itself.
+    pub fn keys_are_hidden(&self) {
+        self.0.fetch_or(KEYS_HIDDEN, Ordering::SeqCst);
+    }
+
+    /// This pause ends by itself. One that the person wanted stays.
+    pub fn keys_are_back(&self) {
+        self.0.fetch_and(!KEYS_HIDDEN, Ordering::SeqCst);
+    }
+
+    /// Whether it pauses, and hidden keys are the only reason.
+    pub fn waits_for_keys(&self) -> bool {
+        self.0.load(Ordering::SeqCst) == KEYS_HIDDEN
     }
 
     /// Ask this before every single input.
     pub fn check(&self) -> Result<(), Trouble> {
-        match self.0.now.load(Ordering::SeqCst) {
-            GO => Ok(()),
-            PAUSE => Err(Trouble::Paused),
+        match self.0.load(Ordering::SeqCst) {
+            0 => Ok(()),
+            state if state & STOPPED == 0 => Err(Trouble::Paused),
             _ => Err(Trouble::Stopped),
         }
-    }
-
-    fn change(&self, from: u8, to: u8) {
-        // If it is something else by now, that counts.
-        let _ = self
-            .0
-            .now
-            .compare_exchange(from, to, Ordering::SeqCst, Ordering::SeqCst);
     }
 }
 
@@ -630,12 +637,28 @@ mod tests {
         assert_eq!(signal.check(), Err(Trouble::Paused));
         button.resume();
         assert_eq!(signal.check(), Ok(()));
-        assert!(!signal.is_only_watching());
-        button.only_watches(true);
-        assert!(signal.is_only_watching() && signal.check().is_ok());
         button.stop();
         button.resume();
         button.pause();
+        button.keys_are_hidden();
+        button.keys_are_back();
         assert_eq!(signal.check(), Err(Trouble::Stopped));
+    }
+
+    #[test]
+    fn only_the_person_ends_the_pause_that_they_wanted() {
+        let signal = Signal::default();
+        signal.keys_are_hidden();
+        assert!(signal.waits_for_keys() && signal.check() == Err(Trouble::Paused));
+        signal.pause();
+        assert!(!signal.waits_for_keys());
+        signal.keys_are_back();
+        assert_eq!(signal.check(), Err(Trouble::Paused));
+        signal.resume();
+        assert_eq!(signal.check(), Ok(()));
+        // Whoever knows about the password can let it go on all the same.
+        signal.keys_are_hidden();
+        signal.resume();
+        assert_eq!(signal.check(), Ok(()));
     }
 }

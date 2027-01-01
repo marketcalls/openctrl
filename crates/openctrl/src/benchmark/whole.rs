@@ -515,7 +515,7 @@ impl Tools for Stage {
         openctrl_desktop::Press::Person // nobody else is there
     }
 
-    fn watch(&self, _: &Signal) -> Result<Box<dyn Any>, Problem> {
+    fn watch(&self, _: &Signal) -> Result<Box<dyn Any + Send>, Problem> {
         Ok(Box::new(()))
     }
 

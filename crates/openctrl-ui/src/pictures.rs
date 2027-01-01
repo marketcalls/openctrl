@@ -60,7 +60,7 @@ fn scenes() -> Vec<(Scene, bool)> {
             step("Write the answer", State::Next),
             step("Add it to the calendar", State::Next),
         ],
-        said: None,
+        ..Progress::default()
     };
     let mut finished = progress.clone();
     for step in &mut finished.steps {

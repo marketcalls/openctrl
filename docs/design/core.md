@@ -320,9 +320,20 @@ These were the first names. The steps as they are called today: [Steps](../refer
   row must match too, because rows move up when one goes away. Gone, changed, or more than one match: the step fails. The position
   of a slider may change meanwhile, because it moves by itself while something plays.
 - *Text and keys:* every such step names its app, window and control. If these do not have the focus, the list stops. A step
-  never takes its target from whatever happens to be in front. Long text is checked again while it is being typed. One key can
+  never takes its target from whatever happens to be in front. Typed text is checked again while it goes in. One key can
   already be on its way when another window jumps to the front, and nobody can call it back: up to 20 letters on a Mac, one on
-  Windows 11 and up to three on Windows 10. openctrl notices it, stops and says so.
+  Windows 11 and up to three on Windows 10. openctrl notices it, stops and says so. Code and long texts that are pasted are one
+  key, so if it comes to that, the whole part gets there.
+- *If the person clicks into another window or types there,* nothing of openctrl goes to that window. It waits until their hands
+  have rested for a second and hold nothing down. After 5 seconds the first half second without a key or a click is enough. Then it
+  puts its own window in front again and does the step that was not done. What may have happened already is never done again. If they
+  do not pause for 10 seconds, or after three times within one step, the AI hears it and decides. The owner wanted this on
+  2027-01-01: one click of theirs had ended the work. A window that comes up by itself stays in front as before, and so does a
+  private one. The same holds for the picture of a long page and for a picture that is put into an app, which need no AI. What came
+  of a step is never judged by the person's window, and the AI takes no window from under their hands either.
+- *If the person clicks or types in the window that openctrl works in,* nothing is written, pasted, sent, paid or deleted
+  before the AI has looked again. They may have pressed the same button themselves, or have opened another chat. "Insert it" has no
+  AI, so it compares the window itself, and if something else is open there, it says so and pastes nothing.
 - *`click_at` and `press_text`:* the screenshot was taken after the last action that ran, and the area around the point still
   looks the same.
 - *Spoken commands* without AI count for the window that was in front when the person began to speak. If another app or a new
@@ -344,8 +355,8 @@ control has not appeared by then fails.
 
 **At the end,** the AI has to look at the screen once more if there is a sign that something was missed: the last step failed or
 changed nothing, a dialog came up, also one inside a page, the page was still loading after a button that finishes something, or
-the form is still there with what was written into it. Without such a sign, "done" counts at once, because a second look costs
-another AI call.
+the form is still there with what was written into it. Return in a document sends no form. Without such a sign, "done" counts at
+once, because a second look costs another AI call.
 
 **A field that changes the text.** Some fields cut a number or read a date in their own way. If a field with one line holds
 something else than what was written, the reply ends there, and the AI hears what the field holds now. Many fields change a text
@@ -372,11 +383,16 @@ It ends when the clip is over, when nothing plays, at "stop", or when the person
 It gets the words, and a gap says so. On this computer the clip has to be in the language that the person set for speech; the
 speech service notices the language by itself. Built, not tried with a real clip.
 
-**Code.** An editor adds brackets and spaces to code that comes letter by letter. So code of several lines goes into a field in
-one piece: openctrl puts it on the clipboard for a moment, pastes it and gives back what the person had there. That is kept in
-memory as it is and never looked at, and the text of openctrl carries the marks that keep it out of clipboard histories and off
-other devices. If what is there cannot be given back, such as a password of a password manager or cells that an app hands over
-only later, or if the system would ask the person, openctrl types the code instead.
+**Code and long texts.** An editor adds brackets and spaces to code that comes letter by letter. In a long text every line break
+would be a Return, and that can press the button of a question that comes up. So code of several lines, and a text of more than
+1,000 letters with line breaks, goes into a field in one piece: openctrl puts it on the clipboard for a moment, pastes it and
+gives back what the person had there. That is kept in memory as it is and never looked at, and the text of openctrl carries the
+marks that keep it out of clipboard histories and off other devices. If what is there cannot be given back, such as a password of
+a password manager or cells that an app hands over only later, or if the system would ask the person, openctrl types the text
+instead. Afterwards it looks whether the end of a long text is in the field, and in a document that is too long to read, whether
+it stands before the caret. If not, nobody knows how much of it is there, and it is not written a second time. The text stays on the
+clipboard for up to 30 seconds then, or until the person clicks or goes to another window. Texts and pictures share one place for
+what the person had copied, so a second part never takes the first one for theirs.
 
 **Sheets.** A sheet reads what was typed only when another cell is chosen, and can make a date of "10.5" or drop a zero in front. So
 openctrl looks at the cell afterwards. Fewer decimals, a percent sign or a currency are no difference. A cell shows only what came
@@ -465,11 +481,11 @@ Rules live in `core` and judge the real control found on screen, never the model
 - **Questions** cannot be answered by accident or by a program. Answer keys work only while the question has the focus, an answer
   in its first second does not count, input created by software is refused, and only one list of steps runs at a time. An answer
   to `ask_user` never counts as a yes to a safety question.
-- **Questions can be answered aloud.** "No" always counts. Opening a plain page takes a "yes", because saying its name would open it
-  as well. Everything else takes a yes only with a number that is new for every question and stands nowhere but there, so that no
-  video in the room can say it. After two wrong numbers, and for whatever a coding agent wants, only a hand can say yes. Other words
-  end the question, go to the task, and are never a yes to that step. One question about an agent is an exception, see "The same switch
-  counts for coding agents" below.
+- **Questions can be answered aloud.** "No" always counts. Opening a plain page takes a "yes", because saying its name would open
+  it as well. Everything else takes a yes only with a number that is new for every question and stands nowhere but there, so that
+  no video in the room can say it. After two wrong numbers, and for whatever a coding agent wants, only a hand can say yes. Other
+  words end the question, go to the task, and are never a yes to that step. One question about an agent is an exception, see "The
+  same switch counts for coding agents" below.
 - **Without questions,** which is how openctrl begins since 0.2.0. The owner decided that on 2026-12-31, and
   more protection may come later. A person can switch the questions on in Settings. Without them, their own words are the yes to
   everything that they ask for, also if openctrl heard them wrong. Nothing on the screen can order more than they did: what sends,
@@ -574,11 +590,13 @@ Rules live in `core` and judge the real control found on screen, never the model
 - **Stop also counts while a coding agent thinks.** "Stop" or "wait" within two minutes of its last call means that it has to be
   allowed again. With several agents it counts for all of them, because nobody can tell which one is meant. Esc twice counts only
   during a call. Switching agents off ends a running call, too.
-- **Stop:** Esc twice stops at once, checked before every single input. Moving the mouse pauses and offers to resume, but not
-  while openctrl only watches a window during a long wait. A Stop button is always visible while a task runs. openctrl's own input
-  is marked, so that it never stops itself. While the system blocks key monitoring (for example in a password field), the task
-  pauses. Before each task openctrl sends itself a marked test event: if stop does not see it, no task starts. The newest macOS
-  can leave stop without any events while every permission check still looks fine.
+- **Stop:** Esc twice stops at once, checked before every single input. "Wait" pauses and offers to resume. Moving the mouse does
+  neither. It paused the task until the owner changed that on 2027-01-01: on Windows a hand at the mouse stopped the work again
+  and again, and the person wanted it to go on. So each press carries its own place, and what needs the real pointer waits a
+  moment for the hand, but never for long. A Stop button is always visible while a task runs. openctrl's own input is marked, so
+  that it never stops itself. While the system blocks key monitoring (for example in a password field), the task pauses, the bar
+  says so, and it goes on by itself when that is over. Before each task openctrl sends itself a marked test event: if stop does
+  not see it, no task starts. The newest macOS can leave stop without any events while every permission check still looks fine.
 - **Spending:** pauses and asks at a daily limit, $5 by default, and when a single command gets expensive. For a model whose price
   is unknown neither can work, and the settings say so.
 
@@ -608,9 +626,10 @@ Rules live in `core` and judge the real control found on screen, never the model
   the clipboard asks, unless openctrl filled it.
 - Password managers, bank and payment apps and sites, and whatever the user hides are left out of lists and screenshots.
 - A screenshot that the person asks for is a file on this computer. It shows the whole screen, without password managers and what
-  the person hid, or the window of the one app that they named, and openctrl gives it to no AI. A coding agent could open the file, and nothing in it is masked. If the person wants
-  questions, it needs a yes for each one. If not, it gets one of a single app that is open to it, and none of the whole screen.
-  [Decided in part, 2027-01-01: no questions. That the whole screen is left out is a call]
+  the person hid, or the window of the one app that they named, and openctrl gives it to no AI. A coding agent could open the
+  file, and nothing in it is masked. If the person wants questions, it needs a yes for each one. If not, it gets one of a single
+  app that is open to it, and none of the whole screen. [Decided in part, 2027-01-01: no questions. That the whole screen is left
+  out is a call]
 - openctrl's own windows are left out of its screenshots. On Windows they are also hidden while a person shares the screen, unless
   they switch that off in Settings. Then they are missing in the person's own screenshots and recordings as well. macOS offers no
   dependable way, and Settings says so.
@@ -679,7 +698,7 @@ check sends no ID, no version and nothing about the user. [Call]
 
 | Problem | What happens |
 |---|---|
-| No internet, the provider is down, or it asks for a pause | Wait and try again by itself, longer each time and for a minute at most. A service that takes the request and stays silent gets one more try. The bar says so, and Stop works. After that, offer to go on. Local and learned commands keep working |
+| No internet, the provider is down, or it asks for a pause | Wait and try again by itself, longer each time and for a minute at most. Without internet for 10 minutes at most, because such a request costs nothing, and a long job has to go on when the line is back. A service that takes the request and stays silent gets one more try. The bar says so, and Stop works. After that, offer to go on. Local and learned commands keep working |
 | The task has become too long for the model | Leave out the old screens and the long texts, and go on |
 | A window that the system keeps from openctrl, such as one of an administrator | Tell the model, which can work in other windows |
 | Key missing or refused | Say so and open the key setting |
@@ -734,10 +753,10 @@ only open apps and websites, come right after step 1. The rules of step 4 still 
 
 Known now, so that the core does not have to be rebuilt later. Each is confirmed in its own stage.
 
-- **Linux, X11:** reading, acting, capture, Esc twice and mouse pause are all possible. The screenshots that people ask for come
-  with stage 3. On Wayland the system takes them for us and may ask the person each time.
-- **Linux, Wayland:** apps cannot watch keys or the mouse everywhere, and cannot see where other windows are. So Esc twice and
-  mouse pause need a replacement (Stop button, stop command), and hidden apps cannot be kept out of screenshots dependably. A
+- **Linux, X11:** reading, acting, capture, Esc twice and waiting for a hand at the mouse are all possible. The screenshots that
+  people ask for come with stage 3. On Wayland the system takes them for us and may ask the person each time.
+- **Linux, Wayland:** apps cannot watch keys or the mouse everywhere, and cannot see where other windows are. So Esc twice
+  needs a replacement (Stop button, stop command), and hidden apps cannot be kept out of screenshots dependably. A
   floating window without focus exists only on some desktops. openctrl says all this before the first use there.
 - **Windows:** apps running as administrator cannot be controlled from a normal app. openctrl says so instead of failing. Esc
   twice may not arrive while such an app is in front.

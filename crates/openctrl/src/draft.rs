@@ -4,6 +4,7 @@
 use crate::job::{Job, Service, Tools, computer};
 use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
 use openctrl_core::early::{Moved, are_the_same_words, is_as_good};
+use openctrl_core::hands::PersonDid;
 use openctrl_core::privacy::Mark;
 use openctrl_core::safety::{Approved, Question};
 use openctrl_core::screen::{
@@ -16,7 +17,7 @@ use std::ops::ControlFlow;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Arc, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// The early request was sent a moment before this one was ready. If it is even later, it is no gain.
 const MOST: Duration = Duration::from_millis(150);
@@ -302,6 +303,14 @@ impl Desktop for OnlyLooks {
 
     fn in_front(&mut self) -> Option<InFront> {
         self.0.in_front()
+    }
+
+    fn person_did(&mut self) -> PersonDid {
+        self.0.person_did()
+    }
+
+    fn person_clicked_here(&mut self) -> Option<Instant> {
+        self.0.person_clicked_here()
     }
 
     fn out_of_sight(&mut self, look: &Look, controls: &[ControlId]) -> Vec<ControlId> {

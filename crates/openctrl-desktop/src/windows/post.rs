@@ -15,7 +15,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     SendMessageTimeoutW, SendNotifyMessageW, WM_CHAR, WM_GETDLGCODE, WM_NULL,
 };
 
-/// All events of one input at once, so that nothing gets in between.
+/// All events of one input at once.
 pub fn post(input: &Input) -> Result<(), Trouble> {
     let displays = displays();
     let events: Vec<INPUT> = input.iter().map(|it| event(*it, displays)).collect();
@@ -63,6 +63,11 @@ fn event(event: Event, displays: Area) -> INPUT {
             KEYEVENTF_KEYUP
         }
     };
+    let there = |at, turned, flags| {
+        let (x, y) = on_square(at, displays);
+        let moves = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
+        mouse(x, y, turned, moves | flags)
+    };
     match event {
         Event::Key {
             code,
@@ -79,12 +84,8 @@ fn event(event: Event, displays: Area) -> INPUT {
             keyboard(code, scan, extended | up(down))
         }
         Event::Letter { unit, down } => keyboard(0, unit, KEYEVENTF_UNICODE | up(down)),
-        Event::Move { x, y } => {
-            let (x, y) = on_square((x, y), displays);
-            let flags = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
-            mouse(x, y, 0, flags)
-        }
-        Event::Mouse { button, down } => {
+        Event::Move { x, y } => there((x, y), 0, MOUSE_EVENT_FLAGS(0)),
+        Event::Mouse { button, down, at } => {
             // For a person who has swapped the buttons, Windows swaps these again.
             // SAFETY: only reads a state.
             let swapped = unsafe { GetSystemMetrics(SM_SWAPBUTTON) } != 0;
@@ -95,11 +96,11 @@ fn event(event: Event, displays: Area) -> INPUT {
                 (false, true) => MOUSEEVENTF_RIGHTDOWN,
                 (false, false) => MOUSEEVENTF_RIGHTUP,
             };
-            mouse(0, 0, 0, flags)
+            there(at, 0, flags)
         }
         // Away from the person is up for the wheel, so down is below zero. To the right is above zero.
-        Event::Wheel { down, right: 0 } => mouse(0, 0, -down, MOUSEEVENTF_WHEEL),
-        Event::Wheel { right, .. } => mouse(0, 0, right, MOUSEEVENTF_HWHEEL),
+        Event::Wheel { down, right: 0, at } => there(at, -down, MOUSEEVENTF_WHEEL),
+        Event::Wheel { right, at, .. } => there(at, right, MOUSEEVENTF_HWHEEL),
     }
 }
 
@@ -134,6 +135,17 @@ fn mouse(x: i32, y: i32, turned: i32, flags: MOUSE_EVENT_FLAGS) -> INPUT {
     }
 }
 
+/// Whether the person holds anything that would make something else of a press with the pointer.
+pub fn is_anything_held() -> bool {
+    is_person_holding() || is_button_held()
+}
+
+/// Whether any key or button is down, whichever it is.
+pub fn holds_anything() -> bool {
+    // SAFETY: only reads a state. The first numbers are the buttons of the mouse, and the last one is no key.
+    (1..0xff).any(|it| unsafe { GetAsyncKeyState(it) } < 0)
+}
+
 /// Moves nothing. Windows lets only the program with the last input bring a window to the front.
 pub fn take_part() {
     let nothing = mouse(0, 0, 0, MOUSEEVENTF_MOVE);
@@ -144,6 +156,14 @@ pub fn take_part() {
 /// Whether the person holds a key that would turn typing into shortcuts.
 pub fn is_person_holding() -> bool {
     let held = [VK_CONTROL, VK_MENU, VK_SHIFT, VK_LWIN, VK_RWIN];
+    // SAFETY: only reads a state.
+    held.iter()
+        .any(|it| unsafe { GetAsyncKeyState(i32::from(it.0)) } < 0)
+}
+
+/// Whether the person holds a button of the mouse. Every click of openctrl lets go of it within the same input.
+pub fn is_button_held() -> bool {
+    let held = [VK_LBUTTON, VK_RBUTTON, VK_MBUTTON];
     // SAFETY: only reads a state.
     held.iter()
         .any(|it| unsafe { GetAsyncKeyState(i32::from(it.0)) } < 0)
@@ -294,6 +314,7 @@ mod tests {
             Event::Wheel {
                 down: 120,
                 right: 0,
+                at: (1, 1),
             },
         ] {
             assert_eq!(
@@ -301,6 +322,24 @@ mod tests {
                 unsafe { event(one, displays()).Anonymous.mi }.dwExtraInfo,
                 marker()
             );
+        }
+    }
+
+    /// A button or a turn without a place would be wherever the hand of the person has just moved the pointer.
+    #[test]
+    fn a_button_and_the_wheel_go_to_their_place_in_one_event() {
+        let (x, y) = on_square((7, 9), displays());
+        let at = (7, 9);
+        let button = Button::Left;
+        let all = [true, false].map(|down| Event::Mouse { button, down, at });
+        let turns = [(120, 0), (0, 120)].map(|(down, right)| Event::Wheel { down, right, at });
+        for one in all.into_iter().chain(turns) {
+            // SAFETY: all of them are events of the mouse.
+            let sent = unsafe { event(one, displays()).Anonymous.mi };
+            assert_eq!((sent.dx, sent.dy), (x, y), "{one:?}");
+            let there = MOUSEEVENTF_MOVE | MOUSEEVENTF_ABSOLUTE | MOUSEEVENTF_VIRTUALDESK;
+            assert_eq!(sent.dwFlags & there, there, "{one:?}");
+            assert_ne!(sent.dwFlags, there, "{one:?}");
         }
     }
 }

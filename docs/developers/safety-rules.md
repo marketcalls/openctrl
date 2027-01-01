@@ -152,7 +152,8 @@ stands in the line already, and what Return would start.
 
 - `shell/words.rs` takes a line apart: quotes, `;` `&&` `|`, `$( )`, `sudo`, `xargs`, `bash -c`, `powershell -Command` and others.
 - `forbidden` refuses passwords, private keys, protection settings and openctrl's own settings.
-- `harms` names what a line does that cannot be taken back, and `Harm::called` the words that order it. "Commit" does not order `push`.
+- `harms` names what a line does that cannot be taken back, and `Harm::called` the words that order it. "Commit" does not order
+  `push`.
 - If a program in the terminal asks for a yes, the lines above its question are judged as well.
 - After a text from somebody else was read elsewhere, a command goes only if it just looks, is in the person's own words, or if they
   spoke of a terminal, an agent or running something.
@@ -324,7 +325,26 @@ A prompt to another AI is one more way to order a message. `Judge::their_ai` in 
 this place (`assistants` in `places.txt` and `places-windows.txt`) and whether the person named it or was there. `Act::is_a_prompt`
 then lets a plain "Send" through, unless the request holds it back.
 
-To make that possible, every question carries `Needs`:
+Questions of the AI itself are judged by `task/questions.rs`, and not by its words alone: `needs_the_person` lets one through only
+if it asks for something that the person alone knows (which, who, when, a number) or offers two or more things. The order counts:
+
+1. Codes, passwords, sign-ins and what only a hand can do are always the person's (`is_theirs`).
+2. Where a text goes, with which app, what its file is called, how it is to be, whether it is good and how to go on is up to the AI
+   (`questions/text.rs`), also with things to choose from. Only "Go on?" with two names is about the names.
+3. A choice such as "Paste it" is a way to go on and no thing. Once a text was ordered, so is everything that begins with a verb for
+   writing, showing or saving. Half a sentence behind "or" is no thing either.
+4. While nothing of an ordered story is typed, no question about it gets through, whatever its words are (`Run::is_for_them` in
+   `task/run/ending.rs`). Only the first point and which of two people they mean do (`is_about_them`). Twice at most: an AI that asks
+   a third time may have a reason that openctrl does not see.
+5. Everything that it does not recognise stays with the AI, which hears that it may ask for just the thing that it lacks.
+
+Whether a text was ordered says `Told::wanted` (`safety/writing.rs`): none, a story, or another text, whose facts only the person
+knows. "Write a poem and read it to me" is none, and "make it longer" is none if the text before stood only in an answer
+(`Rest::wanted`, `earlier::was_only_told`). `task/drafts.rs` holds an answer back while the ordered text is nowhere: `Drafts` counts
+what was typed, without searches and addresses, and a message that went out is the text. At most twice, and an AI that gives the same
+answer again is believed at once. If the person orders another text while the task runs, the count begins anew.
+
+To make that possible, every question of openctrl carries `Needs`:
 
 | Field | Meaning |
 |---|---|
@@ -360,17 +380,32 @@ For a coding agent they differ, because its visit can last for hours and it can 
 - **No task without proof.** Before a task, `StopWatch::prove(500 ms)` sends openctrl itself a harmless event that is marked, and
   waits until its own watcher has seen it. If that fails, the task does not start: `I could not notice when you press Esc`, or
   `A password is being typed …` while the system hides all keys.
+- **No work while Esc could not stop it.** As long as a Mac hides the keys, the task pauses (`watch_on` in `stop.rs`,
+  `Signal::keys_are_hidden`). That ends by itself when the field is left, but not if the person said "wait" meanwhile. "Go on" lets it
+  work all the same until the next such field. A coding agent does not wait longer than its call may take (`KEYS_HIDDEN`).
 - **Esc twice within 600 ms** stops. So do the Stop button and the word "stop".
-- **The mouse** pauses the task if the person moves it by more than 24 points.
+- **The mouse** pauses nothing. The owner changed that on 2027-01-01. So no input may rely on a pointer that stays where it is: a
+  press carries its own place, and what needs the real pointer waits a moment for the hand first (`hands.rs` in
+  `openctrl-desktop`). The person's own mouse and keys are never held back.
 - **Before every input** the order is: signal, focus, signal. The second look at the signal is there because the check of the
   focus takes a moment, and stop has to win.
 - **The focus** is checked because windows come to the front by themselves. If something else has it, the step ends with
-  `Trouble::LostFocus`, and nothing more is typed.
+  `Trouble::LostFocus`, and nothing more is typed. That always means that nothing was done, and so does `Trouble::Held`, if they hold
+  down a key or a button. If a part of it was, it is `Trouble::Unclear`. Only because of that may two places bring the window back and
+  begin the step anew, if it was the person who went away: `task/back.rs` for a task and an agent, and `own_window.rs` for the work
+  without an AI, which is the picture of a long page and "insert it".
+- **The person works in the same window.** If they clicked or typed there since the AI last saw it, no text is written or pasted and
+  nothing is sent, paid or deleted before the AI has looked again (`task/beside.rs`). Otherwise an order that they have just placed
+  themselves would be placed twice.
+- **"Insert it" has no AI that could look.** So directly before the key, `insert.rs` itself looks again if the person has used the
+  window or was away. If the title is another one by then, or if they used it and other things stand there, nothing is pasted, and
+  the clipboard is as it was. What they wrote into a field does not count, because that is most often the same document. A chat app
+  that has the same title for everybody is not noticed if they only used keys before the window came back.
 - **A lock of the computer** stops every look and every step (`Trouble::Locked`) until it is open again.
 
 What cannot be done: a key press that is already on its way when another window jumps to the front cannot be called back. On
 Windows at most 20 letters are on their way to a field, and at most 4 to one that does not say what is in it. On a Mac the events
-go to one process.
+go to one process. A text that is pasted is one key, so there it is the whole part (`in_one_piece` in `seen/typed.rs`).
 
 Some apps on Windows paint their page themselves, and nobody says there when the focus moves (`Sign::OnlyContent` in
 `windows/input/letters.rs`). In these, at most 4 letters are on their way, and the field has to show each of them. Return and Tab

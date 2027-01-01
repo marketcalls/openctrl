@@ -33,6 +33,8 @@ pub(super) const READ: usize = 20_000;
 pub(super) struct Seen {
     pub look: Look,
     pub hidden: Option<Hidden>,
+    /// When openctrl began to look. Whatever somebody did after that may be missing in it.
+    pub began: Option<Instant>,
     pub at: Option<Instant>,
 }
 
@@ -84,6 +86,11 @@ impl Seen {
             Hidden::OutOfReach(why) => Trouble::OutOfReach(why.clone()),
         })
     }
+}
+
+/// Whether the AI gets only the beginning of it as the value of a field.
+pub(super) fn is_cut(text: &str) -> bool {
+    text.chars().nth(VALUE).is_some()
 }
 
 /// The areas of a look that the app paints itself. What moves elsewhere can be an advertisement.

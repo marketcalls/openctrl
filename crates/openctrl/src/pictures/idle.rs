@@ -1,5 +1,6 @@
 //! Something large that is made when somebody needs it, and that goes again when nobody has asked for it for a while. A picture can be
-//! taken without any window, and then nobody would say that it is not needed any more.
+//! taken without any window, and then nobody would say that it is not needed any more. A coding agent does not say either that it will
+//! not call again.
 
 use super::locked;
 use std::sync::{Arc, Mutex, Weak};
@@ -53,6 +54,13 @@ impl<T: Send + 'static> Idle<T> {
         done
     }
 
+    /// Instead of the one before, which goes only when this one is there.
+    pub fn keep(&self, it: T) {
+        let before = locked(&self.held).it.take();
+        self.with(|| it, |_| ());
+        drop(before);
+    }
+
     #[cfg(test)]
     fn is_there(&self) -> bool {
         locked(&self.held).it.is_some()
@@ -64,13 +72,15 @@ impl<T: Send + 'static> Idle<T> {
 }
 
 fn watch<T>(held: &Weak<Mutex<Held<T>>>, long: Duration) {
+    let mut left = long;
     loop {
-        thread::sleep(long);
+        thread::sleep(left);
         let Some(held) = held.upgrade() else {
             return;
         };
         let mut held = locked(&held);
-        if held.used.elapsed() >= long {
+        left = long.saturating_sub(held.used.elapsed());
+        if left.is_zero() {
             held.it = None;
         }
         if held.it.is_none() {
@@ -124,6 +134,17 @@ mod tests {
         idle.let_go();
         assert!(!idle.is_there());
         assert_eq!(idle.with(|| 7, |it| *it), 7);
+    }
+
+    #[test]
+    fn a_new_one_takes_the_place_of_the_one_before() {
+        let (idle, things) = (Idle::new(Duration::from_secs(3600)), Arc::new(()));
+        for _ in 0..3 {
+            idle.keep(things.clone());
+            assert_eq!(Arc::strong_count(&things), 2);
+        }
+        idle.let_go();
+        assert_eq!(Arc::strong_count(&things), 1);
     }
 
     #[test]

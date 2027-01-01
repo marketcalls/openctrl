@@ -113,7 +113,7 @@ impl RealTools {
 }
 
 impl Tools for RealTools {
-    fn watch(&self, signal: &Signal) -> Result<Box<dyn Any>, Problem> {
+    fn watch(&self, signal: &Signal) -> Result<Box<dyn Any + Send>, Problem> {
         let watch = StopWatch::for_task(signal.clone()).map_err(|_| no_stop(None, None))?;
         match watch.prove(PROOF) {
             StopProof::Works => Ok(Box::new(watch)),
@@ -318,7 +318,7 @@ impl Tools for RealTools {
 const PROOF: Duration = Duration::from_millis(500);
 
 /// The app for which the system hides all keys, if it tells.
-fn who_hides_keys() -> Option<String> {
+pub fn who_hides_keys() -> Option<String> {
     #[cfg(target_os = "macos")]
     return openctrl_desktop::stop::who_hides_keys();
     #[cfg(not(target_os = "macos"))]

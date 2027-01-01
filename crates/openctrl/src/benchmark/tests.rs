@@ -1,4 +1,5 @@
 use super::*;
+use crate::draft::OnlyLooks;
 use crate::job::tests::{FakeTools, press};
 use openctrl_bench::said::{Outcome as Heard, Said, answer as answer_line};
 use openctrl_bench::tasks::TASKS;
@@ -182,6 +183,17 @@ impl Desktop for Slow {
         Err(Trouble::Gone)
     }
 
+    fn person_did(&mut self) -> PersonDid {
+        PersonDid {
+            holds: true,
+            ..PersonDid::default()
+        }
+    }
+
+    fn person_clicked_here(&mut self) -> Option<Instant> {
+        Some(Instant::now())
+    }
+
     fn settle(&mut self, _: Duration) -> Settled {
         Settled::Quiet
     }
@@ -220,6 +232,21 @@ fn a_look_at_the_front_window_stays_one() {
         tell: Arc::new(|_: &Event| ()),
     };
     assert_eq!(desktop.look_at_front(false), Ok(Look::default()));
+}
+
+/// Without that everything compiles, but no window is brought back, and nobody sees that the person has ordered it already.
+#[test]
+fn whoever_wraps_a_desktop_passes_on_what_the_hands_of_the_person_did() {
+    let acting = Acting {
+        desktop: Box::new(Slow),
+        tell: Arc::new(|_: &Event| ()),
+    };
+    let only_looks = OnlyLooks(Box::new(Slow));
+    let wrappers: [Box<dyn Desktop>; 2] = [Box::new(acting), Box::new(only_looks)];
+    for mut desktop in wrappers {
+        assert!(desktop.person_did().holds);
+        assert!(desktop.person_clicked_here().is_some());
+    }
 }
 
 #[test]
@@ -602,19 +629,27 @@ fn a_drawing_is_not_the_end_of_a_task() {
     assert!(desk.lines.try_recv().is_err(), "one end");
 }
 
-/// Then the time says nothing, because openctrl waits for the person.
+/// Then the time says nothing, because openctrl waits for the person, whether they said "wait" or work in another window.
 #[test]
-fn a_person_who_takes_the_mouse_is_told_once_for_each_time() {
+fn a_wait_for_the_person_is_told_once_for_each_time() {
     let (send, told) = channel();
     let observer = Observer {
         tell: Arc::new(move |event: &Event| send.send(event.name()).unwrap()),
         now: Mutex::default(),
     };
-    let progress = openctrl_core::Progress::default;
-    observer.sees(&Scene::Working(progress()));
-    observer.sees(&Scene::Paused(progress()));
-    observer.sees(&Scene::Working(progress()));
-    observer.sees(&Scene::Paused(progress()));
+    let at = |text: &str| openctrl_core::Progress {
+        steps: vec![openctrl_core::Step {
+            text: text.into(),
+            state: openctrl_core::State::Now,
+        }],
+        ..openctrl_core::Progress::default()
+    };
+    observer.sees(&Scene::Working(at("Pressing Send")));
+    observer.sees(&Scene::Paused(at("Pressing Send")));
+    for waits in openctrl_core::hands::FOR_THEIR_HANDS {
+        observer.sees(&Scene::Working(at("Pressing Send")));
+        observer.sees(&Scene::Working(at(waits)));
+    }
     drop(observer);
-    assert_eq!(told.iter().collect::<Vec<_>>(), ["paused", "paused"]);
+    assert_eq!(told.iter().collect::<Vec<_>>(), ["paused"; 3]);
 }

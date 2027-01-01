@@ -23,6 +23,7 @@ use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::executor::block_on;
 use openctrl_core::ai::Thought;
+use openctrl_core::hands::{FOR_THEIR_HANDS, PersonDid};
 use openctrl_core::hearing::Hears;
 use openctrl_core::insert::Loan;
 use openctrl_core::learned::Task;
@@ -153,6 +154,7 @@ impl Observer {
         let mut now = self.now();
         now.asked = None;
         let event = match scene {
+            Scene::Working(progress) if FOR_THEIR_HANDS.contains(&progress.now()) => Event::Paused,
             Scene::Working(_) | Scene::Sketch(_) => return,
             Scene::Paused(_) => Event::Paused,
             Scene::Question { choices, .. } => {
@@ -442,7 +444,7 @@ impl<T: Tools> Tools for Measured<T> {
         self.tools.last_press()
     }
 
-    fn watch(&self, signal: &Signal) -> Result<Box<dyn Any>, Problem> {
+    fn watch(&self, signal: &Signal) -> Result<Box<dyn Any + Send>, Problem> {
         self.tools.watch(signal)
     }
 
@@ -589,6 +591,14 @@ impl Desktop for Acting {
 
     fn in_front(&mut self) -> Option<InFront> {
         self.desktop.in_front()
+    }
+
+    fn person_did(&mut self) -> PersonDid {
+        self.desktop.person_did()
+    }
+
+    fn person_clicked_here(&mut self) -> Option<Instant> {
+        self.desktop.person_clicked_here()
     }
 
     fn look(&mut self, picture: bool) -> Result<Look, Trouble> {

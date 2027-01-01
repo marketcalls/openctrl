@@ -14,7 +14,7 @@ pub type Tell = Arc<dyn Fn(&Event) + Send + Sync>;
 pub enum Event {
     /// Directly before anything is done on the screen.
     Acted,
-    /// It waits, because the person took the mouse or speaks.
+    /// It waits, because the person speaks, said "wait", or works in another window.
     Paused,
     Question {
         number: u64,

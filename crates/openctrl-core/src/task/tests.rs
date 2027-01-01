@@ -474,7 +474,7 @@ fn a_long_text_does_not_run_on_into_another_window() {
     assert_eq!(stage.value("Snooze"), "");
     assert_eq!(stage.value("Body"), "a long");
     assert_eq!(stage.inputs(), ["Type Body in First"]);
-    contains(&stage.told_ai(1), "Part of it may have run");
+    contains(&stage.told_ai(1), "It will not be done again in this task.");
 }
 
 #[test]
@@ -2064,7 +2064,8 @@ fn some_words_of_a_long_text_are_changed_and_selected() {
     let told = stage.told_ai(3);
     contains(
         &told,
-        "\"Selecting words in Body\": done. The list of controls does not show what is selected.",
+        "\"Selecting words in Body\": done. The list of controls does not show what is selected. A text that you type now takes \
+         its place.",
     );
     contains_not(&told, "nothing changed");
 

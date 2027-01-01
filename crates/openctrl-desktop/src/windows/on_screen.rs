@@ -49,6 +49,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::w;
 
 mod aside;
+mod hands;
 mod opening;
 mod taking;
 mod typing;
@@ -575,6 +576,36 @@ fn code_is_pasted_and_the_clipboard_is_given_back() {
     assert_eq!(copied("text"), Some(own));
 }
 
+/// Each part behind the one before, and nothing of what was there is lost.
+#[test]
+#[ignore = "needs a screen"]
+fn a_long_story_is_pasted_part_by_part() {
+    let own = wide("what the person had copied");
+    copy(&[("text", &own)]);
+    let mut bench = Bench::new();
+    let look = bench.look();
+    let before = control(&look, Role::TextArea, "Message").value.clone();
+    let mut wanted = plain(before.as_deref());
+    for number in 1..=3 {
+        let line = "\u{201c}Come back,\u{201d} it said. वह लौट आया। The sea is not angry any more.";
+        let lines: Vec<_> = (0..20).map(|it| format!("{number}.{it} {line}")).collect();
+        let part = lines.join("\n\n");
+        let look = bench.look();
+        let message = id(&look, Role::TextArea, "Message");
+        let done = bench.run(&look, Action::Type(message, part.clone()));
+        assert_eq!(done, Ok(None), "{number}");
+        wanted += &part;
+    }
+    let look = bench.look();
+    let message = id(&look, Role::TextArea, "Message");
+    let there = bench.run(&look, Action::ReadText(message)).unwrap();
+    assert_eq!(plain(there.as_deref()), wanted);
+    let typed = bench.rest();
+    let is_letter = |it: &&String| it.starts_with("letter ");
+    assert_eq!(typed.iter().find(is_letter), None);
+    assert_eq!(copied("text"), Some(own));
+}
+
 /// The rules compare a new text with the old one, and have to know that this is not all of it.
 #[test]
 #[ignore = "needs a screen"]
@@ -828,8 +859,7 @@ fn a_key_that_somebody_holds_does_not_change_what_the_mouse_does() {
         let mut lines = bench.rest();
         // That is Control itself.
         lines.retain(|it| it != "key Lines");
-        let why = "Someone holds a key on the keyboard.";
-        if result != Err(Trouble::Failed(why.into())) || !lines.is_empty() {
+        if result != Err(Trouble::Held) || !lines.is_empty() {
             wrong.push(format!("{action:?}: {result:?} {lines:?}"));
         }
     }

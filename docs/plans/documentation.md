@@ -40,7 +40,7 @@ change it, from these pages alone and without guessing.
 | MCP | What it is, connecting Claude Code, Codex and any other app, every tool with its parameters and answers, all steps with examples, questions, limits |
 | Whole jobs | Writing software, building games, drawing, diagrams, photographs, long tasks, chat and mail, with real examples from start to end |
 | Saved tasks | What is remembered and when, why some tasks never are, looking at them and forgetting them |
-| Safety | What openctrl never does, what it asks, with and without questions, hidden apps and sites, stopping, taking the mouse |
+| Safety | What openctrl never does, what it asks, with and without questions, hidden apps and sites, stopping, a hand at the mouse |
 | Privacy | What leaves the computer in which case, what is masked, where keys are, what stands in the logs |
 | When something does not work | By what a person sees: no reaction, not heard, wrong window, AI does not answer, permission missing, with the way to send a useful report |
 | Settings, one by one | Every switch and menu, what it changes and what it is at first |

@@ -56,12 +56,12 @@ use windows::Win32::UI::Shell::{
     AssocQueryStringW, IVirtualDesktopManager, VirtualDesktopManager,
 };
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumChildWindows, EnumWindows, GA_ROOT, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor,
-    GetClassNameW, GetForegroundWindow, GetLastActivePopup, GetLayeredWindowAttributes, GetWindow,
-    GetWindowDisplayAffinity, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
-    InternalGetWindowText, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible,
-    LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
-    WS_EX_TOOLWINDOW, WindowFromPoint,
+    EnumChildWindows, EnumWindows, GA_ROOT, GA_ROOTOWNER, GW_OWNER, GWL_EXSTYLE, GWL_STYLE,
+    GetAncestor, GetClassNameW, GetForegroundWindow, GetLastActivePopup,
+    GetLayeredWindowAttributes, GetWindow, GetWindowDisplayAffinity, GetWindowLongPtrW,
+    GetWindowRect, GetWindowThreadProcessId, InternalGetWindowText, IsHungAppWindow, IsIconic,
+    IsWindow, IsWindowVisible, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, WS_EX_APPWINDOW,
+    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WindowFromPoint,
 };
 use windows::core::{BOOL, GUID, HSTRING, PCWSTR, PWSTR, w};
 
@@ -151,7 +151,7 @@ fn starter(pid: u32) -> Option<u32> {
 pub fn in_front(window: HWND) -> InFront {
     InFront {
         pid: app_of(window),
-        window: window.0.addr() as u64,
+        window: number(window),
     }
 }
 
@@ -198,6 +198,18 @@ pub fn root(window: HWND) -> HWND {
     // SAFETY: only reads a state, and any number is allowed.
     let root = unsafe { GetAncestor(window, GA_ROOT) };
     if root.is_invalid() { window } else { root }
+}
+
+/// The window of the app that this one belongs to, over as many others as there are in between, or itself.
+pub fn root_owner(window: HWND) -> Option<HWND> {
+    // SAFETY: only reads a state, and any number is allowed.
+    let owner = unsafe { GetAncestor(window, GA_ROOTOWNER) };
+    (!owner.is_invalid()).then_some(owner)
+}
+
+/// The number that stands for a window outside of this module.
+pub fn number(window: HWND) -> u64 {
+    window.0.addr() as u64
 }
 
 pub fn style(window: HWND) -> u32 {

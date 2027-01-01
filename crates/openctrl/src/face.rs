@@ -1,5 +1,6 @@
 //! The person in front of the screen, as a task sees them: it shows what happens in the bar, asks, and waits for the answer.
 
+use crate::tools::who_hides_keys;
 use openctrl_core::answer::ByVoice;
 use openctrl_core::safety::Question;
 use openctrl_core::screen::{Signal, Trouble};
@@ -38,6 +39,8 @@ pub struct Face {
     patience: Duration,
     /// After so long in a pause, nobody may be there any more.
     away: Duration,
+    /// The app in which a password is being typed, if the system tells.
+    who_hides_keys: fn() -> Option<String>,
     /// Tells who pressed last, if only a person may say yes.
     who: Option<Box<dyn Fn() -> Press + Send>>,
     /// Off for a person whose words are the yes to everything that they asked for.
@@ -117,6 +120,7 @@ pub fn face(show: Show, signal: &Signal, patience: Duration) -> (Face, Buttons) 
         progress: Progress::default(),
         patience,
         away: AWAY,
+        who_hides_keys,
         who: None,
         asks: true,
     };
@@ -379,7 +383,7 @@ impl Face {
         now.asking = None;
         let answer = now.answer.take();
         drop(now);
-        // The way to the button also moved the mouse. That was no wish to pause.
+        // Whoever speaks the answer pauses the task for so long. That was no wish to wait.
         signal.resume();
         answer.filter(|_| signal.check().is_ok())
     }
@@ -405,9 +409,17 @@ fn choice(label: impl Into<String>, weight: Weight) -> Choice {
 }
 
 impl Person for Face {
-    fn show(&mut self, scene: Scene) {
+    fn show(&mut self, mut scene: Scene) {
         if let Scene::Working(progress) | Scene::Paused(progress) = &scene {
             self.progress = progress.clone();
+        }
+        if let Scene::Paused(progress) = &mut scene
+            && self.signal.waits_for_keys()
+        {
+            progress.waits_for = Some(match (self.who_hides_keys)() {
+                Some(app) => format!("Password field in {app}"),
+                None => "A password field is open".into(),
+            });
         }
         if !self.shows(scene) {
             self.signal.stop();
@@ -480,14 +492,19 @@ impl Person for Face {
     }
 
     fn wait_for_resume(&mut self, signal: &Signal) {
-        self.wait_until_back(signal, &mut || {});
+        while signal.check() == Err(Trouble::Paused) {
+            self.wait_until_back(signal, None, &mut || {});
+        }
     }
 
-    fn wait_until_back(&mut self, signal: &Signal, left: &mut dyn FnMut()) {
+    fn wait_until_back(&mut self, signal: &Signal, end: Option<Instant>, left: &mut dyn FnMut()) {
         let since = Instant::now();
+        let why = signal.waits_for_keys();
+        let is_over = || end.is_some_and(|end| Instant::now() >= end);
         let mut is_told = false;
         let mut now = self.shared.now();
-        while signal.check() == Err(Trouble::Paused) {
+        while signal.check() == Err(Trouble::Paused) && signal.waits_for_keys() == why && !is_over()
+        {
             now = self.shared.wait(now);
             if !is_told && since.elapsed() >= self.away {
                 left();
@@ -650,7 +667,7 @@ mod tests {
                 text: "Pressing Delete".into(),
                 state: State::Now,
             }],
-            said: None,
+            ..Progress::default()
         })
     }
 
@@ -902,10 +919,10 @@ mod tests {
     }
 
     #[test]
-    fn the_way_to_the_button_is_no_reason_to_pause() {
+    fn what_was_said_to_the_question_is_no_reason_to_wait() {
         let mut desk = Desk::new(PATIENCE);
         desk.then(|buttons, _| {
-            buttons.signal.pause(); // the mouse moved
+            buttons.wait(); // they began to speak
             buttons.press(Action::Choose(0));
         });
         let signal = desk.signal.clone();
@@ -1014,7 +1031,7 @@ mod tests {
     }
 
     #[test]
-    fn it_waits_until_the_person_gives_the_mouse_back() {
+    fn it_waits_until_the_person_lets_it_go_on() {
         let mut desk = Desk::new(PATIENCE);
         for action in [Action::Resume, Action::Stop] {
             desk.signal.pause();
@@ -1031,6 +1048,52 @@ mod tests {
         }
     }
 
+    /// Nobody would know why nothing happens, or that they need not say anything.
+    #[test]
+    fn a_password_field_says_why_it_waits_and_nobody_has_to_go_on() {
+        let mut desk = Desk::new(PATIENCE);
+        desk.face.who_hides_keys = || Some("Browser".into());
+        let signal = desk.signal.clone();
+        let waits_for = |desk: &mut Desk| {
+            desk.face.show(Scene::Paused(Progress::default()));
+            match desk.scenes.try_recv() {
+                Ok(Scene::Paused(progress)) => progress.waits_for,
+                other => panic!("{other:?}"),
+            }
+        };
+        signal.keys_are_hidden();
+        let why = waits_for(&mut desk);
+        assert_eq!(why.as_deref(), Some("Password field in Browser"));
+        let field = signal.clone();
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(60));
+            field.keys_are_back();
+        });
+        desk.face.wait_for_resume(&signal);
+        assert_eq!(signal.check(), Ok(()));
+        // What the person wants themselves needs no reason.
+        signal.pause();
+        assert_eq!(waits_for(&mut desk), None);
+    }
+
+    /// A coding agent would give up, and the bar has to say it if the person wants the pause themselves from now on.
+    #[test]
+    fn the_wait_for_the_keys_ends_in_time_or_with_another_reason() {
+        let mut desk = Desk::new(PATIENCE);
+        let signal = desk.signal.clone();
+        signal.keys_are_hidden();
+        let end = Instant::now() + Duration::from_millis(60);
+        desk.face.wait_until_back(&signal, Some(end), &mut || {});
+        assert!(Instant::now() >= end && signal.waits_for_keys());
+        let person = signal.clone();
+        thread::spawn(move || {
+            thread::sleep(Duration::from_millis(60));
+            person.pause();
+        });
+        desk.face.wait_until_back(&signal, None, &mut || {});
+        assert_eq!(signal.check(), Err(Trouble::Paused));
+    }
+
     #[test]
     fn whoever_does_not_come_back_for_long_has_left() {
         for (away, times) in [(Duration::from_millis(60), 1), (PATIENCE, 0)] {
@@ -1043,7 +1106,7 @@ mod tests {
                 buttons.press(Action::Resume);
             });
             let (signal, mut left) = (desk.signal.clone(), 0);
-            desk.face.wait_until_back(&signal, &mut || left += 1);
+            desk.face.wait_until_back(&signal, None, &mut || left += 1);
             assert_eq!((left, signal.check()), (times, Ok(())));
         }
     }

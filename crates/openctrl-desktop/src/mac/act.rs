@@ -1,7 +1,6 @@
 //! Carries out what was approved. Whatever it sends goes to the control that was judged, or nowhere.
 
 use super::ax::{Element, Failed, Value, sure};
-use super::clipboard;
 use super::dates;
 use super::files::FILE_MANAGER;
 use super::find::{Aim, Found, is_inside, switched_off, unknown_keyboard};
@@ -15,7 +14,7 @@ use super::read::{LONGEST_READ, Limits, MOST_READ, READ, place, read};
 use super::selected::{in_list, selected_in};
 use super::system::{self, is_front, running};
 use super::tree::{self, takes_text};
-use super::typed::{NOT_SELECTED, ONLY_IN_FIELDS, holds, is_code};
+use super::typed::{NOT_SELECTED, ONLY_IN_FIELDS, has_arrived, holds, in_one_piece, is_code};
 use super::watch::{Watch, listen};
 use super::window::is_window;
 use super::{
@@ -24,7 +23,7 @@ use super::{
 };
 use crate::apps;
 use crate::closing::{ASKS, ASKS_BEHIND, ENDS, still_open};
-use crate::keep::{before_keys, makes_room_for_words};
+use crate::keep::{before_keys, lend_words};
 use crate::screenshot::Whose;
 use crate::seen::focus::no_focus;
 use crate::seen::number::{is_between, number_in};
@@ -42,7 +41,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 /// An app that is slow, such as an editor on a page, pastes a long text in this time.
-const PASTES: Duration = Duration::from_secs(2);
+pub(super) const PASTES: Duration = Duration::from_secs(2);
 /// How long to wait for a sign that something has worked.
 pub(super) const SIGN: Duration = Duration::from_millis(800);
 /// How long an app may be busy with what it was sent.
@@ -105,8 +104,9 @@ impl Mac {
             Action::WaitFor(words, limit) => self.wait_for(found, words, *limit, signal),
             Action::ClickAt { x, y, how } => self.click_at(found, (*x, *y), *how, signal),
             Action::DragAt { from, to } => {
-                self.looks_the_same(found, &[*from, *to])?;
-                drag_between(found, *from, *to, signal)
+                let ends = [*from, *to];
+                let is_the_same = || self.looks_the_same(found, &ends).map(|()| (*from, *to));
+                drag_between(found, is_the_same, signal)
             }
             Action::Press(_) => press(found, signal),
             Action::Also(_) => more::add(found, signal),
@@ -457,22 +457,26 @@ impl Found {
         signal: &Signal,
     ) -> Result<(), Trouble> {
         let has_lines = self.control()?.role == Role::TextArea;
-        if has_lines
-            && is_code(text)
-            && let Some(sent) = self.paste(text, signal)
+        // A terminal takes a text with line breaks over the clipboard in its own way.
+        let is_fit = has_lines && (is_code(text) || !terminal::is_in(&self.target));
+        if let Some((body, keys)) = in_one_piece(text).filter(|_| is_fit)
+            && let Some(sent) = self.paste(body, signal)
         {
-            return sent;
+            sent?;
+            let behind = self.send_text(&pieces(keys), false, 0, watch, signal);
+            return behind.map_err(|trouble| half_done(true, trouble));
         }
         self.send_text(&pieces(text), false, replaced, watch, signal)
     }
 
-    /// In one piece, because an editor adds brackets and spaces to what comes letter by letter. Nothing if it has to be typed
-    /// all the same.
+    /// In one piece, see [`in_one_piece`]. Nothing if it has to be typed all the same.
     fn paste(&self, text: &str, signal: &Signal) -> Option<Result<(), Trouble>> {
         let (code, needs_shift) = code("v", &layout::current()?)?;
         let element = self.element().ok()?;
         let before = content(element).ok()?;
-        let lent = makes_room_for_words().then(|| clipboard::lend(&plain(text)))??;
+        let selected = element.get("AXSelectedTextRange").ok();
+        let stays = without_selected(before.as_deref().unwrap_or_default(), selected);
+        let lent = lend_words(&plain(text))?;
         let keys = input::Held {
             main: true,
             shift: needs_shift,
@@ -486,8 +490,16 @@ impl Found {
             }
             return Some(Err(trouble));
         }
-        let is_there = || content(element).is_ok_and(|now| now != before);
-        if wait_until(PASTES, is_there) {
+        let is_there = || {
+            let now = content(element).ok().filter(|now| *now != before);
+            now.is_some_and(|now| has_arrived(text, &stays, &now.unwrap_or_default()))
+        };
+        let mut has_arrived = false;
+        wait_until(PASTES, || {
+            has_arrived = is_there();
+            has_arrived || signal.check() == Err(Trouble::Stopped)
+        });
+        if has_arrived {
             lent.give_back();
             return Some(Ok(()));
         }
@@ -652,7 +664,7 @@ fn close_app(found: &Found, signal: &Signal) -> Done {
     }
     let has_ended = || system::started(pid) != started;
     let asks = || question(&found.app).is_some_and(|it| before.as_ref() != Some(&it));
-    // The person may take the mouse meanwhile, to answer a question. Nothing more is sent, so only Stop counts.
+    // The person may speak meanwhile, to answer a question. Nothing more is sent, so only Stop counts.
     let is_stopped = || signal.check() == Err(Trouble::Stopped);
     wait_until(CLOSES, || has_ended() || asks() || is_stopped());
     if has_ended() {

@@ -156,6 +156,7 @@ A fixed pause is either too long or too short. openctrl waits until the app is q
 | After a step (`Desktop::settle`) | The app reports changes. It is quiet after 120 ms without one | 4 s, in 8 parts for Stop |
 | After typed letters (`seen/shown.rs`) | The field shows the letters | 4 s, if the app is busy |
 | A sign that an input has worked (`SIGN`) | Something changes | 800 ms |
+| After a text was pasted (`PASTES`) | Its end is in the field, or the person says "stop" | 2 s |
 | `wait_for` | The text appears. It looks after every change, and at least every 250 ms | 60 s |
 | `watch` | A look every second. If a look takes long, 4 times as long as that | What the AI chose, at most 30 minutes |
 | The page of a browser | It has told its address | 10 looks, 300 ms apart |
@@ -268,7 +269,7 @@ openctrl does the work later or slower, and does not fail.
 | `SETTLE`, `SETTLES` | 500 ms, 8 | `openctrl-core/src/task/run.rs` |
 | `PATIENCE` for one request with all its tries | 60 s | `openctrl-core/src/task/run.rs` |
 | Pauses between the tries | 1, 2, 4, 8, 16 s, or longer if the service asks | `Waits` in `openctrl-core/src/task/run.rs` |
-| `PAGE_COMES`, `MOST_LOOKS_FOR_A_PAGE` | 300 ms, 10 | `openctrl-core/src/task/run.rs` |
+| `PAGE_COMES`, `MOST_LOOKS_FOR_A_PAGE` | 300 ms, 10 | `openctrl-core/src/task/run/looking.rs` |
 | `LONGEST_WAIT` | 60 s | `openctrl-core/src/task/step.rs` |
 | `EVERY`, `PART_OF_THE_TIME` | 1 s, 4 | `openctrl-core/src/task/watch.rs` |
 | `LONG_TASK`, `LONG_REQUEST` | 3 requests, 30 words | `openctrl-core/src/task/thought.rs` |

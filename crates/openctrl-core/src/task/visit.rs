@@ -12,7 +12,7 @@ use crate::ai::{Ai, AiTrouble, Reply, Request, Step, Turn, Usage};
 use crate::privacy::Masked;
 use crate::safety::{Told, Verdict};
 use crate::scene::State;
-use crate::screen::{Desktop, Signal, Target};
+use crate::screen::{Desktop, Signal, Target, Trouble};
 use std::fmt;
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
@@ -252,7 +252,7 @@ impl Run<'_, '_> {
         }
         let heard = match result {
             // Whatever else was the reason, the person pressed Stop.
-            Err(_) if self.worker.signal.check().is_err() => fixed(STOPPED, true),
+            Err(_) if self.worker.signal.check() == Err(Trouble::Stopped) => fixed(STOPPED, true),
             Err(Outcome::Stopped) => fixed(STOPPED, true),
             Err(Outcome::Refused) => fixed(REFUSED, true),
             Err(outcome) => {
@@ -309,8 +309,9 @@ mod tests {
     use crate::address::Address;
     use crate::safety::{ForAgent, Rules};
     use crate::scene::Scene;
-    use crate::screen::{ControlId, Role, Trouble};
+    use crate::screen::{ControlId, Role, WindowId};
     use crate::task::fake::*;
+    use crate::task::run::KEYS_HIDDEN;
     use crate::task::stage::{Stage, stage};
     use std::time::SystemTime;
 
@@ -441,6 +442,68 @@ mod tests {
             assert!(heard.failed && !heard.over);
         }
         assert!(!agent.asks(vec![agent.press("Light")]).failed);
+    }
+
+    /// The agent does not even hear of it. Only if there is no time left to wait for them, the rest comes in its next call.
+    #[test]
+    fn a_click_into_another_window_does_not_end_a_call() {
+        let letter = || pane(5, "Letters", "To Kim", vec![field("Name", "Kim")]);
+        for (left, is_done) in [(60, true), (0, false)] {
+            let mut panes = page();
+            panes.insert(0, letter());
+            let mut agent = Agent::new(panes);
+            agent.visit.limit = limit(Duration::from_millis(left * 1_000 + 50), 0);
+            let goes = move |w: &mut World| w.person_goes_to(letter());
+            agent.stage.after(1, Moment::Find, goes);
+            let name = Action::SetValue(agent.number("Name"), "hall".into());
+            let heard = agent.asks(vec![agent.press("Light"), name]);
+            assert_eq!(!heard.failed, is_done, "{}", agent.screen);
+            let typed = agent.stage.inputs().into_iter();
+            let typed: Vec<_> = typed.filter(|it| it.starts_with("Fill")).collect();
+            assert_eq!(typed == ["Fill Name in First"], is_done, "{typed:?}");
+            assert_eq!(agent.screen.contains("not done yet"), !is_done);
+        }
+    }
+
+    /// An agent thinks for a while between two calls, and the person goes on with their own work. Somebody still notes that, or the next
+    /// text would go to where they have just clicked.
+    #[test]
+    fn what_the_person_did_between_two_calls_counts_in_the_next_one() {
+        let letter = || pane(5, "Letters", "To Kim", vec![field("Name", "Kim")]);
+        let mut panes = page();
+        panes.insert(0, letter());
+        let mut agent = Agent::new(panes);
+        let types = |agent: &Agent| vec![Action::Type(agent.number("Name"), "hall".into())];
+        agent.stage.world.borrow_mut().person_clicks(WindowId(2));
+        let heard = agent.asks(types(&agent));
+        assert!(heard.failed && !heard.over);
+        let told = "The person clicked or typed in this window themselves";
+        assert!(agent.screen.contains(told), "{}", agent.screen);
+        assert_eq!(agent.stage.inputs(), [""; 0]);
+
+        agent.stage.world.borrow_mut().person_goes_to(letter());
+        assert!(!agent.asks(types(&agent)).failed, "{}", agent.screen);
+        let sent = agent.stage.inputs();
+        assert_eq!(sent, ["Focus a window in To Kim", "Type Name in First"]);
+    }
+
+    /// Otherwise it would wait in vain, give up, and hear nothing of what it has done or of what was in the way.
+    #[test]
+    fn an_agent_hears_that_a_password_is_in_the_way() {
+        let mut agent = Agent::new(page());
+        agent.visit.limit = limit(Duration::from_millis(50), 0);
+        agent
+            .stage
+            .after(1, Moment::Find, |w| w.signal.keys_are_hidden());
+        let name = Action::SetValue(agent.number("Name"), "hall".into());
+        let heard = agent.asks(vec![agent.press("Light"), name]);
+        assert!(heard.failed && !heard.over, "nobody has stopped it");
+        assert_eq!(agent.screen, KEYS_HIDDEN);
+        assert_eq!(agent.stage.inputs(), ["Press Light in First"]);
+        // What ran before stands in its next answer.
+        agent.stage.world.borrow().signal.keys_are_back();
+        assert!(!agent.asks(vec![]).failed);
+        assert!(agent.screen.contains("\"Pressing Light\": done"));
     }
 
     fn limit(end: Duration, question: u64) -> Option<Limit> {

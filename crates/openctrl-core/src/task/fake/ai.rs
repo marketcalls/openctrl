@@ -11,6 +11,7 @@ use crate::sketch::Sketch;
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::ops::ControlFlow;
+use std::time::Instant;
 
 /// Finds the numbers of the controls in what the AI was just shown.
 pub type Cue = Box<dyn Fn(&Look) -> Step>;
@@ -200,6 +201,7 @@ impl Ai for FakeAi {
         }
         let look = self.world.borrow().newest.clone();
         self.world.borrow_mut().meant = look.window.as_ref().map(|w| w.id);
+        self.world.borrow_mut().meant_at = Some(Instant::now());
         let made_up = || self.otherwise.as_ref().map(|say| say(&look));
         let next = self.replies.borrow_mut().pop_front().or_else(made_up);
         let says = next.ok_or(AiTrouble::Other("Nothing was prepared.".into()))?;

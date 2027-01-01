@@ -541,11 +541,10 @@ fn it_waits_and_can_be_stopped_meanwhile() {
     assert!(stage.take_with(&take, &[]).is_ok());
     assert!(begin.elapsed() >= take.wait);
     assert!(stage.world().asked[0].pointer);
-    assert!(!stage.signal.is_only_watching());
     take.wait = Duration::from_mins(10);
     let signal = stage.signal.clone();
     let stops = thread::spawn(move || {
-        // The mouse moves, because the person opens a menu. That stops nothing.
+        // They speak while they open a menu. That stops nothing.
         signal.pause();
         thread::sleep(Duration::from_millis(50));
         signal.stop();

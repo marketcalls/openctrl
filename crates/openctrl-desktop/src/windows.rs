@@ -61,9 +61,11 @@ mod on_windows;
 #[cfg(target_os = "windows")]
 pub mod permissions;
 #[cfg(target_os = "windows")]
+pub(crate) mod person;
+#[cfg(target_os = "windows")]
 pub(crate) mod picture;
 #[cfg(target_os = "windows")]
-mod post;
+pub(crate) mod post;
 #[cfg(target_os = "windows")]
 mod print;
 #[cfg(target_os = "windows")]
@@ -106,15 +108,17 @@ pub use post::take_part;
 mod desktop {
     use super::clipboard;
     use super::worker::{Silence, Worker};
+    use crate::person;
     use crate::session::Session;
     use openctrl_core::action::Action;
+    use openctrl_core::hands::PersonDid;
     use openctrl_core::safety::{Approved, Rules};
     use openctrl_core::screen::{
         ControlId, Desktop, InFront, Look, Picture, Settled, Signal, Target, Trouble, WindowId,
         Word,
     };
     use std::path::Path;
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     /// For one look and for one search. Each part of them has a limit of its own, and this holds if one of those does not.
     const LIMIT: Duration = Duration::from_secs(12);
@@ -223,6 +227,19 @@ mod desktop {
                     desk.front_window().ok().map(super::system::in_front)
                 })
                 .ok()?
+        }
+
+        fn person_did(&mut self) -> PersonDid {
+            let did = person::did();
+            PersonDid {
+                holds: did.holds || super::post::holds_anything(),
+                ..did
+            }
+        }
+
+        fn person_clicked_here(&mut self) -> Option<Instant> {
+            let front = self.in_front()?.window;
+            person::last_click_into(|window| window == front)
         }
 
         fn out_of_sight(&mut self, look: &Look, controls: &[ControlId]) -> Vec<ControlId> {

@@ -91,7 +91,7 @@ are closed. All rules and the exact limits are in [Safety](safety.md).
 
 ## Before you begin: three things to know
 
-1. **It can make mistakes.** Start with things that you can undo. Pressing Esc twice stops it, and moving the mouse pauses it.
+1. **It can make mistakes.** Start with things that you can undo. Pressing Esc twice or saying "stop" stops it, and "wait" holds it.
 2. **It does what you say without asking again,** also if it heard you wrong. What you did not ask for is left out. If you want a
    question before it pays, deletes or sends something, switch that on in the settings, on the page "Safety". In version 0.1.0 it
    is on at first.

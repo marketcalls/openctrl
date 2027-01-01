@@ -113,6 +113,7 @@ for a window that is slower today.
 | A switch that is on already | Leaves it, if you wanted it on. If you said "press", it presses |
 | Another window, another button, an unexpected dialog | Does nothing there. The AI takes over |
 | Two controls that fit | Does not guess. The AI takes over |
+| You clicked into another window meanwhile | Does not go on there. Waits until your hands rest, and brings its own window back |
 
 When the AI takes over, it hears which steps have run, so that it does not do them again. If no AI is set up, the card says "This
 needs an AI".
@@ -122,7 +123,7 @@ needs an AI".
 - Every step goes through [the same rules](safety.md) as a step of the AI, with what is on the screen today.
 - A step that once needed your yes asks every time. "send "See you at 5" to Sam" can be saved, but if it had to ask before, it asks
   again.
-- Esc twice stops, and the mouse pauses.
+- Esc twice stops, and "wait" holds it. Moving the mouse does neither.
 - A password manager, a bank or a hidden app stays closed, also if you hid it after the task was saved.
 
 ## Looking at them and forgetting them

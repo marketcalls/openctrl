@@ -998,6 +998,29 @@ fn deleting_one_thing_takes_one_yes() {
     );
 }
 
+/// The press on "Delete" in the question of the app did not begin, because they held a key. Their yes still counts for it.
+#[test]
+fn a_yes_to_deleting_counts_until_the_step_was_done() {
+    let question = text("Delete \u{201c}Old offer\u{201d}? This cannot be undone.");
+    let things = vec![question, button("Delete", Effect::Close)];
+    let sure = Effect::Open(Box::new(dialog(5, "Notes", "", things)));
+    let row = button("Delete", sure).in_row("Old offer");
+    let drafts = pane(2, "Notes", "Drafts", vec![row]);
+    let replies = [
+        says([press("Delete")]),
+        says([press("Delete"), done("It is gone.")]),
+    ];
+    let mut stage = real(vec![drafts], replies);
+    stage.person.yes = [true].into();
+    stage.after(1, Moment::Act, |w| w.held = 1);
+    let report = stage.play("Delete the draft Old offer");
+    assert_eq!(report.outcome, done_with("It is gone."));
+    assert_eq!(
+        stage.person.questions,
+        ["Delete \u{201c}Old offer\u{201d}?"]
+    );
+}
+
 #[test]
 fn a_yes_to_deleting_does_not_wait_for_a_later_question() {
     let question = text("Delete \u{201c}Old offer\u{201d}?");

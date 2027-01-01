@@ -1,8 +1,11 @@
 //! Works on what the person asked for, until it is done.
 
+mod back;
+mod beside;
 mod computer;
 mod conversation;
 mod done;
+mod drafts;
 mod earlier;
 mod files;
 mod listen;
@@ -11,6 +14,7 @@ mod no_questions;
 mod page;
 mod picture;
 mod plain;
+mod questions;
 mod read_on;
 mod replay;
 mod rounds;
@@ -76,6 +80,7 @@ pub use earlier::{Earlier, End, Words};
 pub use memory::Rest;
 pub(crate) use picture::{read_after_question, written_for};
 pub(crate) use replay::Replay;
+pub(crate) use same::is_same_title;
 pub use step::NOT_FILLED;
 pub(crate) use step::can_commit;
 pub(crate) use visit::Nobody;
@@ -116,11 +121,12 @@ pub trait Person {
         signal: &Signal,
     ) -> Option<Wish>;
 
-    /// The person took the mouse. Blocks until they resume or stop.
+    /// The person is speaking or said "wait". Blocks until they resume or stop.
     fn wait_for_resume(&mut self, signal: &Signal);
 
-    /// The same, and calls `left` once if that takes so long that they may have left the computer.
-    fn wait_until_back(&mut self, signal: &Signal, _left: &mut dyn FnMut()) {
+    /// The same, and calls `left` once if that takes so long that they may have left the computer. Ends at `end` all the same, and also if
+    /// there is another reason to wait than before.
+    fn wait_until_back(&mut self, signal: &Signal, _end: Option<Instant>, _left: &mut dyn FnMut()) {
         self.wait_for_resume(signal);
     }
 

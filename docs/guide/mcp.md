@@ -166,7 +166,8 @@ What stays in both cases:
 - with the questions off, openctrl saves no picture of the whole screen for an agent, because it shows what is closed to it
 - [Permission questions of the agent's own](#questions-that-come-from-your-agent), which do not come from openctrl
 - questions of the agent that only you can answer, such as "Which of these two files?". With the questions off, openctrl does not
-  show one that only yes or no would answer, and the agent hears that it has to decide that itself
+  show one that the agent can decide itself, such as "Shall I paste it?" or "How would you like to proceed?", and the agent hears
+  that
 
 ### Nothing that counts twice
 
@@ -352,12 +353,16 @@ With each of these, the agent hears the reason. All texts are in [Tools](../refe
 |---|---|
 | Press Esc twice while it does something, or press Stop in the bar | openctrl stops at once. The agent hears "The person pressed Stop. openctrl does nothing more for you until they allow it again." At its next call you are asked ["Let “…” go on?"](#after-a-stop) |
 | Say or type "stop" up to 2 minutes after its last call | The same: "Stopped. claude-code does nothing more until you allow it". This is the way while the agent thinks. Esc is a key for your own apps then, and openctrl does not take notice of it |
-| Move the mouse | openctrl pauses, and the bar says "Your turn". "Resume" goes on. The time of the call goes on running, so the agent may have to send the rest again |
+| Say or type "wait" | openctrl pauses, and the bar says "Your turn". "Go on" or "Resume" goes on. The time of the call goes on running, so the agent may have to send the rest again |
+| Move the mouse | Nothing. openctrl goes on working |
+| Click into another window, or type there | openctrl does not go on there. Once your hands rest, it brings its own window back and does the step in that. If you go on writing for longer than 10 seconds, the agent hears that and decides. The same if you do it between two calls, up to 2 minutes after the last one. Later the agent hears "Something else came to the front." and has to bring the window back itself |
+| Click or type in the window that it works in, also up to 2 minutes after its last call | Nothing is written or sent there before the agent has looked at it again. It hears that you were there |
 | Switch off "MCP server for coding agents" | A call that runs ends as well, and every later one is refused. A step that has begun can still come to its end |
 | Stop the agent itself | openctrl notices it and stops as well |
 
 - **If openctrl could not notice Esc, it does not start.** On a Mac this is so while a password is being typed, on Windows while
-  the system asks for a permission.
+  the system asks for a permission. If you go to a password field in the middle of a call, openctrl waits until you have left it. If
+  that takes too long, the agent hears why and can try it again.
 - **A key press that is on its way** when another window jumps to the front cannot be called back. openctrl checks the window before
   each one, so it is one at most.
 - **"Undo that"** cannot take back what an agent did. openctrl tells you so: "claude-code did that. Ask it to take it back, or say

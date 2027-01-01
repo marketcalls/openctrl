@@ -1,5 +1,10 @@
 //! One step: find what it would reach, let the rules judge that, perhaps ask the person, do it, and see what came of it.
 
+mod ran;
+
+use self::ran::Begun;
+use super::back::Back;
+use super::drafts;
 use super::memory::{Filled, Key, Last, Whose, control, controls_of, found_again};
 use super::page::{self, Hidden};
 use super::read_on::LongText;
@@ -45,7 +50,7 @@ pub(super) enum Fate {
     LeftOut(Trouble, String, Cow<'static, str>),
     /// There was no yes. With what the AI hears.
     Refused(&'static str),
-    /// The person took the mouse or locked the computer while it ran.
+    /// The person said "wait" or locked the computer while it ran.
     Interrupted,
     /// The person said something while openctrl waited for them, so nobody knows whether they still want it.
     Corrected,
@@ -103,10 +108,7 @@ impl Run<'_, '_> {
         }
         self.memory.doubted = false;
         self.memory.announced = false;
-        if !only_looks(&action) {
-            // Whoever takes the mouse now takes it from openctrl.
-            self.worker.signal.only_watches(false);
-        }
+        self.stays_here();
         self.begin(doing);
         match self.fate(&action, &key)? {
             Fate::Ran(text) => {
@@ -150,7 +152,7 @@ impl Run<'_, '_> {
     }
 
     /// Whether what takes so long would end after the coding agent has given up. Something has to be done in every call.
-    fn is_late(&self, takes: Duration) -> bool {
+    pub(super) fn is_late(&self, takes: Duration) -> bool {
         let is_over = |limit: Limit| Instant::now() + takes >= limit.end;
         self.reply.ran && self.limit.is_some_and(is_over)
     }
@@ -284,6 +286,9 @@ impl Run<'_, '_> {
             Fate::Unclear(whose) => {
                 let in_part = action.typed().is_some() || matches!(action, Action::Draw(..));
                 self.ask_what_came_of_it(&doing, in_part, known, (key, whose))?;
+                if action.typed().is_some_and(page::is_cut) {
+                    self.note(drafts::READ_ITS_END.into());
+                }
             }
         }
         self.note(NOTHING_AFTER.into());
@@ -297,12 +302,16 @@ impl Run<'_, '_> {
     )]
     fn attempt(&mut self, action: &Action, key: &Key) -> Result<Fate, Outcome> {
         let mut agreed: Option<(Question, Target)> = None;
-        let mut deed = None;
-        let mut was_a_question = false;
         let mut asked_at = Instant::now();
         loop {
+            // A step that begins anew is judged anew.
+            let mut deed = None;
+            let mut was_a_question = false;
             if self.hold()? && self.is_corrected() {
                 return Ok(Fate::Corrected);
+            }
+            if let Some(fate) = self.waits_for_a_gap(action)? {
+                return Ok(fate);
             }
             if !self.is_still_expected()? {
                 return Ok(not(Trouble::Gone));
@@ -319,7 +328,10 @@ impl Run<'_, '_> {
                 Err(Trouble::NotInMenu(_)) if self.shown.hidden.is_some() => {
                     return Ok(not(Trouble::Gone));
                 }
-                Err(trouble) => return failed(trouble),
+                Err(trouble) => match self.not_begun(action, trouble)? {
+                    Some(fate) => return Ok(fate),
+                    None => continue,
+                },
             };
             let expected = self.expected.as_ref();
             if expected.is_some_and(|expected| !expected.is(action, &target)) {
@@ -348,6 +360,9 @@ impl Run<'_, '_> {
             let partner = &self.memory.partner;
             told.conversation.is_elsewhere = partner.is_elsewhere(&target, &words.join(" "));
             let (verdict, risky) = self.verdict(action, &target);
+            if let Some(why) = self.was_changed_by_them(action, &target, risky.is_some()) {
+                return Ok(Fate::Look(why));
+            }
             // The last moment to notice it before a question or an input.
             if self.worker.signal.check().is_err() {
                 continue;
@@ -392,6 +407,7 @@ impl Run<'_, '_> {
                         // The app comes back to the front, because the question had the focus.
                         self.settle()?;
                         self.waited = true;
+                        self.away.until = Some(Instant::now());
                         if !self.sees_the_same(action, &target)? {
                             return Ok(not(Trouble::Failed(CHANGED.into())));
                         }
@@ -408,6 +424,9 @@ impl Run<'_, '_> {
                 }
             };
             let is_message = risky.is_some_and(|it| it.is_message);
+            let memory = &self.memory;
+            let deletes = memory.told.agreed_to_delete.clone();
+            let before = (memory.risky.len(), memory.record.clone(), deletes);
             if is_message
                 && was_a_question
                 && let Some(why) = self.goes_to_somebody_unseen(&target)
@@ -436,57 +455,17 @@ impl Run<'_, '_> {
                 .begin(action, approved.target(), look, asked, foreign);
             let places = page::painted(action, approved.target(), &memory.newest.look);
             self.memory.touched.extend(places);
-            let painted = self.painted_by(action, approved.target(), asked);
             self.reply.ran = true;
             self.reply.risky = risky.is_some();
-            let selects = selects_much(action);
-            let selected_in = place_of(&approved.target().app, approved.target().window.as_ref());
-            let about = words::about(approved.target(), is_message);
-            let to = approved.target().clone();
+            let begun = Begun {
+                painted: self.painted_by(action, approved.target(), asked),
+                to: approved.target().clone(),
+                doing,
+                risky,
+                deed,
+            };
             let result = self.worker.desktop.act(approved, self.worker.signal);
-            if let (Some(painted), Ok(_)) = (painted, &result) {
-                let all = &mut self.memory.painted;
-                all.retain(|it| it.place != painted.place);
-                all.push(painted);
-            }
-            let may_have_run = matches!(
-                result,
-                Ok(_) | Err(Trouble::Paused | Trouble::Unclear | Trouble::NoAnswer)
-            );
-            if risky.is_some_and(|it| it.counts) && may_have_run {
-                self.memory.for_good.push(ForGood {
-                    step: doing.clone(),
-                    about,
-                    is_message,
-                    is_certain: result.is_ok(),
-                });
-            }
-            if risky.is_some() && may_have_run {
-                self.memory.ran.push(doing);
-            }
-            if may_have_run {
-                self.memory.partner.has_done(action, &to);
-            }
-            if is_message && may_have_run {
-                self.memory.partner.has_sent(&to);
-                self.memory.told.sent = true;
-                self.memory.told.conversation.messages += 1;
-            }
-            if let Action::Type(_, text)
-            | Action::SetValue(_, text)
-            | Action::Replace { new: text, .. } = action
-                && may_have_run
-            {
-                self.memory.told.has_typed(text);
-            }
-            if let Some((deed, at)) = deed.filter(|_| may_have_run) {
-                self.memory.deeds.add(deed, at);
-            }
-            match selects {
-                Some(true) if may_have_run => self.memory.told.selected_in = selected_in,
-                Some(false) if result.is_ok() => self.memory.told.selected_in = None,
-                _ => {}
-            }
+            self.remember_what_ran(action, begun, &result);
             return match result {
                 Ok(text) => Ok(Fate::Ran(text)),
                 Err(Trouble::Paused | Trouble::Locked) => Ok(Fate::Interrupted),
@@ -494,44 +473,33 @@ impl Run<'_, '_> {
                 // The app may still do it when it comes back.
                 Err(Trouble::NoAnswer) if risky.is_some() || !harmless => Ok(Fate::Unclear(whose)),
                 Err(Trouble::Slow) => failed(Trouble::Slow),
+                Err(trouble @ (Trouble::LostFocus(_) | Trouble::Held)) => {
+                    match self.not_begun(action, trouble)? {
+                        Some(fate) => Ok(in_part(fate)),
+                        None => {
+                            // Nothing was done, so nothing is remembered of it.
+                            self.memory.risky.truncate(before.0);
+                            self.memory.record = before.1;
+                            self.memory.told.agreed_to_delete = before.2;
+                            continue;
+                        }
+                    }
+                }
                 Err(trouble) => failed(trouble).map(in_part),
             };
         }
     }
 
-    /// What the person agreed to with this step, so that they are not asked about the same once more. `agreed` is nothing if
-    /// nobody was asked.
-    fn remember_the_yes(&mut self, action: &Action, agreed: Option<&(Question, Target)>) {
-        // Whoever is asked about the same site again and again stops reading.
-        if let Some((_, target)) = agreed
-            && let Some(site) = site(action, target)
-            && !self.memory.told.fills_in_secret
-        {
-            let told = &mut self.memory.told;
-            let types = matches!(
-                action,
-                Action::Type(..) | Action::SetValue(..) | Action::Replace { .. }
-            );
-            if types && !told.agreed_to_type.contains(&site) {
-                told.agreed_to_type.push(site.clone());
-            }
-            if !told.agreed_sites.contains(&site) {
-                told.agreed_sites.push(site);
-            }
-        }
-        let key = agreed.and_then(|(_, target)| key_there(action, target));
-        self.memory.told.agreed_keys.extend(key);
-        if let Action::OpenUrl(address) = action {
-            self.memory.told.opens(address, agreed.is_some());
-        }
-        // For the question of the app itself that may follow.
-        if !matches!(action, Action::WaitFor(..)) {
-            let deletes = agreed.and_then(|(question, target)| {
-                let place = place_of(&target.app, target.window.as_ref())?;
-                Some((place, question.deletes.clone()?))
-            });
-            self.memory.told.agreed_to_delete = deletes;
-        }
+    /// What comes of a step of which nothing was done. Nothing if it begins anew, because the person had gone to another window and
+    /// the one of openctrl is back in front.
+    fn not_begun(&mut self, action: &Action, trouble: Trouble) -> Result<Option<Fate>, Outcome> {
+        Ok(Some(match self.comes_back(action, &trouble)? {
+            Back::There => return Ok(None),
+            Back::No => failed(trouble)?,
+            Back::Look(why) => Fate::Look(format!("not done. {why}")),
+            Back::Corrected => Fate::Corrected,
+            Back::Late => Fate::Late,
+        }))
     }
 
     /// The field for a text holds something that the AI has not seen, or nobody knows whose chat it belongs to.
@@ -591,7 +559,7 @@ impl Run<'_, '_> {
     }
 
     /// What the next steps of this reply have to know about this one.
-    fn remember_for_the_reply(
+    pub(super) fn remember_for_the_reply(
         &mut self,
         action: &Action,
         last: Last,
@@ -728,10 +696,6 @@ impl Run<'_, '_> {
 
     /// Gives back whether a field now holds something else than what was written into it. The steps after that were planned for the
     /// right text.
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/plans/code-quality.md"
-    )]
     fn see_what_came_of_it(
         &mut self,
         action: &Action,
@@ -741,7 +705,6 @@ impl Run<'_, '_> {
         let is_adjusted = matches!(action, Action::Adjust(_) | Action::Photograph(..));
         let is_drawn = matches!(action, Action::Draw(..));
         let is_selected = matches!(action, Action::Select(..));
-        // Of a long text, the list shows only the beginning.
         let is_replaced = matches!(action, Action::Replace { .. });
         let (place, text, asks) = match action {
             _ if is_adjusted => (text, None, false),
@@ -756,29 +719,21 @@ impl Run<'_, '_> {
         if let Some(why) = nothing {
             self.tell_step(known, why);
         } else if let Some(text) = text {
-            let (text, sign) = without_sign(&text);
-            self.remember_reading(text);
-            let masked = page::masked(text, &mut self.memory.masker);
-            self.memory.long_text = LongText::new(&masked, sign.is_none());
-            let first = self.memory.long_text.as_mut().and_then(LongText::next);
-            let (text, rest) = first.unwrap_or_else(|| {
-                let rest = match sign {
-                    Some(GOES_ON) => NOT_ALL,
-                    Some(_) => ONLY_THE_START,
-                    None => "",
-                };
-                (masked, rest.into())
-            });
-            let text = page::lines(&text, usize::MAX);
-            let told = format!("done. This is the text:\n{text}\n{rest}");
-            self.tell_step(known, told.trim_end_matches('\n'));
+            self.tell_the_text(known, &text);
         }
         if matches!(action, Action::ReadText(_)) {
             self.end_step(State::Done(self.began.elapsed()));
             return Ok(false);
         }
         let settled = self.settle()?;
-        let seen = self.look_after(action)?;
+        let seen = self.look_beside(action)?;
+        if self.is_theirs(&seen) {
+            let is_certain = is_adjusted || is_drawn || is_selected || is_replaced;
+            let is_certain = is_certain || copies_or_saves(action, &self.shown.look);
+            return Ok(self.leave_unseen(action, known, settled, is_certain));
+        }
+        // The desktop looked at the end of it. A document that grows part by part would else count as one that stands still.
+        let is_longer = drafts::goes_out_of_sight(action, &self.shown.look, &seen.look);
         self.end_step(State::Done(self.began.elapsed()));
         // Then the next turn needs a picture, too, to see what came of the next step.
         let mut only_painted = is_drawn;
@@ -786,7 +741,9 @@ impl Run<'_, '_> {
             _ if copies_or_saves(action, &self.shown.look) => Last::Changed,
             Some(Hidden::Unreadable(_) | Hidden::OutOfReach(_) | Hidden::NoAddress) => Last::Unseen,
             // No window shows how loud it is, and no control what is drawn or selected. The system said that it worked.
-            _ if is_adjusted || is_drawn || is_selected || is_replaced => Last::Changed,
+            _ if is_adjusted || is_drawn || is_selected => Last::Changed,
+            // Of a long text, the list shows only the beginning.
+            _ if is_replaced || is_longer => Last::Changed,
             _ if !seen.same_after(&self.memory.newest, action, &[]) => Last::Changed,
             _ if !seen.same_after(&self.memory.newest, action, &self.memory.touched) => {
                 only_painted = true;
@@ -813,7 +770,7 @@ impl Run<'_, '_> {
         self.memory.see(seen);
         self.memory.look_closer |= only_painted;
         // Without this, a drawing in many replies would look like a task that stands still.
-        self.memory.learned |= is_drawn || is_replaced;
+        self.memory.learned |= is_drawn || is_replaced || is_longer;
         if last == Last::Changed {
             self.memory.is_another_screen();
         }
@@ -833,7 +790,8 @@ impl Run<'_, '_> {
             Last::Unseen => "done, but the screen could not be read afterwards.",
             // Otherwise the AI could think that nothing came of it, and draw it a second time.
             _ if is_drawn => "done. The list of controls does not show what is drawn.",
-            _ if is_selected => "done. The list of controls does not show what is selected.",
+            _ if is_selected => IS_SELECTED,
+            _ if is_longer => drafts::ONLY_THE_BEGINNING,
             _ => "done.",
         }
         .to_owned();
@@ -846,14 +804,39 @@ impl Run<'_, '_> {
         }
         let mut is_different = differs.is_some() || others.is_some();
         let mut result = differs.unwrap_or(result) + &others.unwrap_or_default();
-        let before = self.memory.copied_before.take();
-        if before.is_some_and(|before| !has_copied(before, &mut *self.worker.desktop)) {
+        if self.has_copied_nothing() {
             self.memory.record.spoil();
             is_different = true;
             result = NOTHING_COPIED.into();
         }
         self.tell_step(known, &result);
         Ok(is_different)
+    }
+
+    /// What was read, or its first part if it is long.
+    fn tell_the_text(&mut self, known: &str, text: &str) {
+        let (text, sign) = without_sign(text);
+        self.remember_reading(text);
+        let masked = page::masked(text, &mut self.memory.masker);
+        self.memory.long_text = LongText::new(&masked, sign.is_none());
+        let first = self.memory.long_text.as_mut().and_then(LongText::next);
+        let (text, rest) = first.unwrap_or_else(|| {
+            let rest = match sign {
+                Some(GOES_ON) => NOT_ALL,
+                Some(_) => ONLY_THE_START,
+                None => "",
+            };
+            (masked, rest.into())
+        });
+        let text = page::lines(&text, usize::MAX);
+        let told = format!("done. This is the text:\n{text}\n{rest}");
+        self.tell_step(known, told.trim_end_matches('\n'));
+    }
+
+    /// Whether this step was to copy something, and nothing new is on the clipboard.
+    pub(super) fn has_copied_nothing(&mut self) -> bool {
+        let before = self.memory.copied_before.take();
+        before.is_some_and(|before| !has_copied(before, &mut *self.worker.desktop))
     }
 
     /// Not for what only a picture shows, such as a game: there the lists stay the same while a lot happens.
@@ -961,7 +944,7 @@ impl Run<'_, '_> {
         Some(told)
     }
 
-    fn remember_filled(&mut self, action: &Action, now: &Look) {
+    pub(super) fn remember_filled(&mut self, action: &Action, now: &Look) {
         let look = &self.shown.look;
         let (id, word) = match action {
             Action::Type(id, text) | Action::SetValue(id, text) => (*id, Some(text)),
@@ -1143,7 +1126,9 @@ impl Run<'_, '_> {
         step: (Key, Whose),
     ) -> Result<(), Outcome> {
         self.settle()?;
-        if self.worker.person.wants_no_questions() {
+        // Whoever clicked away in the middle of a text knows least of all how much of it is there.
+        let went_away = in_part && self.has_gone_there();
+        if self.worker.person.wants_no_questions() || went_away {
             let unclear = if in_part { UNCLEAR_PART } else { UNCLEAR };
             self.memory.last = Last::Unseen;
             let what_now = if in_part || self.reply.risky {
@@ -1249,6 +1234,8 @@ const DID_NOT: &str = "No, it did not";
 
 const ONLY_THE_PICTURE: &str = "done. The list of controls shows no change, but the picture does. Look at it before you do this \
     again.";
+/// An AI that makes a heading bold and then goes on with the text would write over the heading.
+const IS_SELECTED: &str = "done. The list of controls does not show what is selected. A text that you type now takes its place.";
 const ASKS_FIRST: &str =
     "not closed yet, because it asks something first. The question is on the screen now.";
 pub(super) const ADDED: &str =
@@ -1256,7 +1243,7 @@ pub(super) const ADDED: &str =
 const LATE: &str =
     "not done yet, because this call has taken too long. Go on with this step in a new call.";
 /// Some apps for drawings and films have a clipboard of their own, so this is no step that did not work.
-const NOTHING_COPIED: &str = "done, but nothing new came onto the clipboard of the system. What was copied before is still on it, \
+pub(super) const NOTHING_COPIED: &str = "done, but nothing new came onto the clipboard of the system. What was copied before is still on it, \
     so do not paste that. Select it first and copy again.";
 pub(super) const NOTHING_AFTER: &str = "Nothing after that step was carried out.";
 const RAN_BEFORE: &str = "not done again, because it already ran before this reply.";
@@ -1265,7 +1252,7 @@ const REFUSED: &str = "not done. The person said no. Do not try it again, also n
 const NOT_ANSWERED: &str = "not done. Nobody answered the question of openctrl in time, and that is no yes. The person may be away. \
     Do not try to reach it in another way. If a second question gets no yes, the task ends.";
 const IN_PART: &str = "Part of it may have run, so look at what is there now.";
-const INTERRUPTED: &str = "the person took the mouse or locked the computer while it ran, so it may have run in part. Look at \
+const INTERRUPTED: &str = "openctrl was told to wait, or the computer was locked, while it ran, so it may have run in part. Look at \
     what is there now.";
 const UNCLEAR: &str = "nobody can tell whether it worked.";
 const ALL_OF_IT: &str = "Yes, all of it";
@@ -1381,6 +1368,7 @@ fn finishes(action: &Action, look: &Look, risky: bool) -> bool {
     };
     match action {
         Action::Press(id) => risky || control(look, *id).is_some_and(is_named_so),
+        Action::Key(..) if drafts::only_breaks_a_line(action, look) => false,
         Action::DoubleClick(_) | Action::Key(..) | Action::Menu(_) | Action::ClickAt { .. } => {
             risky
         }
@@ -1447,7 +1435,7 @@ fn loses_lines(action: &Action, look: &Look) -> bool {
 }
 
 /// The field with this name, and the one at this place if there are several.
-fn the_same<'l>(field: &Key, place: Place, now: &'l Look) -> Option<&'l Control> {
+pub(super) fn the_same<'l>(field: &Key, place: Place, now: &'l Look) -> Option<&'l Control> {
     let is_it = |it: &&Control| Key::of(&Action::ReadText(it.id), now) == *field;
     let same: Vec<_> = now.controls.iter().filter(is_it).collect();
     match same[..] {

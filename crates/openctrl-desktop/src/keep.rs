@@ -22,7 +22,7 @@ use openctrl_core::folder::Folder;
 use openctrl_core::insert::Loan;
 use openctrl_core::screen::{Signal, Trouble, visible};
 use std::path::{Path, PathBuf};
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+#[cfg(all(any(target_os = "macos", target_os = "windows"), not(test)))]
 use std::sync::LazyLock;
 
 pub(crate) use loan::{Lease, Stays};
@@ -81,56 +81,102 @@ pub fn lend_file(file: &Path) -> Result<Box<dyn Loan>, String> {
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 fn lend(what: What) -> Result<Box<dyn Loan>, String> {
-    let lent = match SLOT.take() {
+    let slot = slot();
+    let lent = match slot.take() {
         Some(before) => system::lend_instead(before, what),
         None => system::lend_for_paste(what),
     };
     let lent = lent.map_err(Stays::in_words)?;
-    Ok(Box::new(Lent(SLOT.keep(lent))))
+    Ok(Box::new(Lent(slot.keep(lent))))
+}
+
+/// The same with a text that is pasted in one piece. Nothing if it has to be typed, because a picture or a file is still needed there
+/// or what lies there could not come back.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub(crate) fn lend_words(text: &str) -> Option<LentWords> {
+    let slot = slot();
+    if !slot.makes_room() {
+        return None;
+    }
+    system::lend(text).map(|lent| LentWords(slot.keep(lent)))
 }
 
 /// Before openctrl ends: what the person had copied comes back at once.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub fn give_back_now() {
-    if let Some(lent) = SLOT.take() {
+    if let Some(lent) = slot().take() {
         lent.give_back();
     }
 }
 
-/// Before a text is pasted in one piece. `false` if a picture is still needed there, and then the text has to be typed.
-#[cfg(any(target_os = "macos", target_os = "windows"))]
-pub(crate) fn makes_room_for_words() -> bool {
-    SLOT.makes_room()
-}
-
-/// Before these keys go to an app. Whoever says "paste" means what they copied, and not the picture that still lies there for an app that
-/// has had its time to fetch it.
+/// Before these keys go to an app. Whoever says "paste" means what they copied, and not what still lies there for an app that has had its
+/// time to fetch it.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(crate) fn before_keys(keys: &Keys) {
     if loan::pastes(keys) {
-        SLOT.makes_room(); // a picture that is pasted right now stays
+        slot().makes_room(); // a picture that is pasted right now stays
     }
 }
 
+/// There is one clipboard, so there is one of these. In tests each thread has its own, because they all run at the same time.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-static SLOT: LazyLock<Slot<system::Lent>> = LazyLock::new(Slot::new);
+fn slot() -> Slot<system::Lent> {
+    #[cfg(not(test))]
+    {
+        static SLOT: LazyLock<Slot<system::Lent>> = LazyLock::new(Slot::new);
+        SLOT.clone()
+    }
+    #[cfg(test)]
+    {
+        thread_local! {
+            static SLOT: Slot<system::Lent> = Slot::new();
+        }
+        SLOT.with(Slot::clone)
+    }
+}
 
-/// Its number in [`SLOT`].
+/// The number of a text in [`slot`].
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub(crate) struct LentWords(u64);
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+impl LentWords {
+    /// At once. What somebody has copied since stays.
+    pub(crate) fn give_back(self) {
+        slot().give_back(self.0);
+    }
+
+    /// For an app that may still paste. Whatever is on the clipboard at that moment goes into its field. Does not wait for that.
+    pub(crate) fn give_back_later(self) {
+        // Without a screen, the test says when that is.
+        #[cfg(all(test, target_os = "macos"))]
+        if crate::mac::fake::is_on() {
+            slot().is_pasted(self.0);
+            return;
+        }
+        slot().give_back_when_they_go(self.0, |since| {
+            let did = crate::person::did();
+            did.clicked.max(did.switched).is_some_and(|at| at > since)
+        });
+    }
+}
+
+/// The number of a picture or a file in [`slot`].
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 struct Lent(u64);
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 impl Loan for Lent {
     fn is_there(&self) -> bool {
-        SLOT.is_there(self.0)
+        slot().is_there(self.0)
     }
 
     fn give_back(self: Box<Self>) {
-        SLOT.give_back(self.0);
+        slot().give_back(self.0);
     }
 
     fn give_back_later(self: Box<Self>) {
-        SLOT.give_back_later(self.0);
+        slot().give_back_later(self.0);
     }
 }
 

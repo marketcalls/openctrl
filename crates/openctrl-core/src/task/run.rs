@@ -1,13 +1,16 @@
 //! From turn to turn: look, ask the AI and let its steps run while they arrive.
 
 mod ending;
+mod looking;
 
+use super::back::Away;
 use super::earlier;
 use super::memory::{Key, Last, Rest};
 use super::no_questions;
 use super::page::{self, CONTROLS, Hidden, Seen};
 use super::picture;
 use super::plain::plain;
+use super::questions;
 use super::sketching::Stands;
 use super::visit::Limit;
 use super::words;
@@ -20,7 +23,7 @@ use crate::learned::Expected;
 use crate::local;
 use crate::privacy::{Masked, MaskedPicture};
 use crate::safety::{
-    Gave, Verdict, asks_for_the_system, orders_to_pay, orders_to_pay_again, place_of,
+    Gave, Told, Verdict, Wanted, asks_for_the_system, orders_to_pay, orders_to_pay_again, place_of,
 };
 use crate::scene::{self, Scene, State};
 use crate::screen::{
@@ -66,7 +69,7 @@ pub(super) struct Run<'w, 'a> {
     pub(super) began: Instant,
     /// What the next step has to reach, if a saved task does it.
     pub(super) expected: Option<Expected>,
-    /// The person had the mouse or was asked something since the last look of a saved task.
+    /// openctrl waited for the person or asked them something since the last look of a saved task.
     pub(super) waited: bool,
     /// The window whose page did not tell its address in time.
     gave_up_on: Option<WindowId>,
@@ -75,6 +78,7 @@ pub(super) struct Run<'w, 'a> {
     pub(super) stands: Stands,
     /// The keys come one after the other, and the bar shows all of them as one step.
     pub(super) types_a_sum: bool,
+    pub(super) away: Away,
 }
 
 /// What came so far of the reply that is just arriving.
@@ -120,16 +124,22 @@ pub(super) const BREAK: ControlFlow<()> = ControlFlow::Break(());
 
 /// So long openctrl waits in all for the answer to one request. Then only the person knows whether it is worth it.
 const PATIENCE: Duration = Duration::from_secs(60);
+/// The same without internet. Such a request costs nothing, and the line can be back at any moment.
+const PATIENCE_OFFLINE: Duration = Duration::from_mins(10);
 /// How often to ask again whether the computer is locked.
 const STILL_LOCKED: Duration = Duration::from_secs(1);
-/// A browser that was just asked for its controls has told the address of its page within some seconds.
-const PAGE_COMES: Duration = Duration::from_millis(300);
-const MOST_LOOKS_FOR_A_PAGE: u32 = 10;
 
 /// The pauses between the tries of one request.
 #[derive(Default)]
 pub(super) struct Waits {
-    tries: u32,
+    offline: Tries,
+    /// Somebody can be reached, but there is no answer.
+    online: Tries,
+}
+
+#[derive(Default)]
+struct Tries {
+    count: u32,
     so_far: Duration,
 }
 
@@ -137,14 +147,18 @@ impl Waits {
     /// Each one is longer than the one before, and never shorter than the service asks. Nothing if it would take too long.
     /// `took` is what the last try needed. The first one does not count, so that a service that says nothing gets another.
     pub(super) fn next(&mut self, trouble: &AiTrouble, took: Duration) -> Option<Duration> {
-        let longer = Duration::from_secs(1 << self.tries.min(4));
+        let (tries, longest) = match trouble {
+            AiTrouble::NoInternet => (&mut self.offline, PATIENCE_OFFLINE),
+            _ => (&mut self.online, PATIENCE),
+        };
+        let longer = Duration::from_secs(1 << tries.count.min(4));
         let pause = trouble.waits()?.max(longer);
-        if self.tries > 0 {
-            self.so_far += took;
+        if tries.count > 0 {
+            tries.so_far += took;
         }
-        self.tries += 1;
-        self.so_far += pause;
-        (self.so_far <= PATIENCE).then_some(pause)
+        tries.count += 1;
+        tries.so_far += pause;
+        (tries.so_far <= longest).then_some(pause)
     }
 }
 
@@ -156,7 +170,7 @@ fn goes_on(outcome: &Outcome) -> bool {
     )
 }
 
-fn is_about_windows(action: &Action) -> bool {
+pub(super) fn is_about_windows(action: &Action) -> bool {
     matches!(
         action,
         Action::OpenApp(_)
@@ -168,6 +182,16 @@ fn is_about_windows(action: &Action) -> bool {
             | Action::Menu(_)
             | Action::Adjust(Dial::OpenScreenshot)
     )
+}
+
+/// "Now also write a poem below it", but not "make it longer"
+fn orders_another_text(added: &Wish) -> bool {
+    let told = Told {
+        words: Some(added.words.clone()),
+        english: added.english.clone(),
+        ..Told::default()
+    };
+    told.wanted() != Wanted::Nothing && !told.is_about_an_earlier_text()
 }
 
 /// For the AI. The rules tell it what each of them is for.
@@ -226,6 +250,7 @@ impl<'w, 'a> Run<'w, 'a> {
             false => TURNS,
         };
         let (paid_before, used_before) = (memory.usage, worker.ai.used());
+        let has_words = matches!(memory.talk.last(), Some(Turn::Person(_)));
         Run {
             paid_before,
             used_before,
@@ -244,6 +269,7 @@ impl<'w, 'a> Run<'w, 'a> {
             limit: None,
             stands: Stands::default(),
             types_a_sum: false,
+            away: Away::after_words(has_words),
         }
     }
 
@@ -291,6 +317,7 @@ impl<'w, 'a> Run<'w, 'a> {
             self.memory.record.spoil();
         }
         self.count();
+        self.memory.bring_back_the_draft();
         let goes_on = goes_on(&outcome);
         let found_out = Some(self.memory.said.join("\n"))
             .filter(|text| !text.is_empty() && outcome != Outcome::Stopped);
@@ -323,7 +350,7 @@ impl<'w, 'a> Run<'w, 'a> {
 
     /// An error is the end of the task, also a good one.
     fn turn(&mut self) -> Result<(), Outcome> {
-        let mut seen = self.look_for_ai()?;
+        let mut seen = self.look_at_its_window()?;
         self.hear_added();
         self.check_progress(&seen)?;
         let opened = self.tell_what_is_open(&seen);
@@ -418,6 +445,7 @@ impl<'w, 'a> Run<'w, 'a> {
 
     /// Stops the task when it stands still.
     fn check_progress(&mut self, seen: &Seen) -> Result<(), Outcome> {
+        let is_theirs = self.is_theirs(seen);
         let memory = &mut self.memory;
         let before = memory.before.replace(seen.clone());
         let painted = std::mem::take(&mut memory.touched);
@@ -425,7 +453,7 @@ impl<'w, 'a> Run<'w, 'a> {
         let changed = before.as_ref().is_none_or(|before| !is_same(before));
         let late = match memory.last {
             Last::Unchanged | Last::Repainted => !is_same(&memory.newest),
-            Last::Unseen => changed && seen.hidden.is_none(),
+            Last::Unseen => changed && seen.hidden.is_none() && !is_theirs,
             _ => false,
         };
         if late {
@@ -474,6 +502,7 @@ impl<'w, 'a> Run<'w, 'a> {
             memory.known.append(&mut memory.shown);
             memory.unanswered.clear(); // they are there again
             memory.asks_again = false;
+            self.away.has_spoken = true;
         }
         let mut turns = Vec::new();
         for wish in &added {
@@ -495,6 +524,10 @@ impl<'w, 'a> Run<'w, 'a> {
                 words: words.clone(),
                 is_answer: false,
             });
+            if orders_another_text(wish) {
+                memory.drafts.begin_anew();
+                memory.wished = false;
+            }
             // To openctrl itself, "pay the electricity bill" is an order that it carries out. Beside an agent, which may have paid
             // another bill, it is only a word about it.
             let pays = match memory.told.words {
@@ -636,7 +669,7 @@ impl<'w, 'a> Run<'w, 'a> {
                 }
                 // From here on, the same request would do things twice.
                 _ if ran => return Ok(()),
-                // It ended because the person took the mouse.
+                // It ended because the person spoke.
                 AiTrouble::Stopped => {}
                 _ if tried => return Err(Outcome::AiFailed(trouble)),
                 _ => tried = true,
@@ -644,17 +677,25 @@ impl<'w, 'a> Run<'w, 'a> {
         }
     }
 
-    /// The bar says why nothing happens. Whoever presses Stop does not have to wait for the end of it.
+    /// Whoever presses Stop does not have to wait for the end of it.
     fn wait(&mut self, why: String, time: Duration) {
+        self.meanwhile(why, |run| {
+            run.worker.person.waits(time, run.worker.signal);
+        });
+    }
+
+    /// The bar says why nothing happens as long as this takes.
+    pub(super) fn meanwhile<T>(&mut self, why: String, what: impl FnOnce(&mut Self) -> T) -> T {
         let steps = &mut self.memory.progress.steps;
         steps.push(scene::Step {
             text: why,
             state: State::Now,
         });
         self.show();
-        self.worker.person.waits(time, self.worker.signal);
+        let done = what(self);
         self.memory.progress.steps.pop();
         self.show();
+        done
     }
 
     /// A moment at a time, because nothing tells when the person is back.
@@ -778,7 +819,8 @@ impl<'w, 'a> Run<'w, 'a> {
         self.worker.person.show(Scene::Working(progress));
     }
 
-    /// Waits while the person has the mouse or speaks, and gives back whether they did. The end if they pressed Stop.
+    /// Waits while the person speaks, after their "wait" and while the system hides the keys, and gives back whether it did. The end if
+    /// they pressed Stop.
     pub(super) fn hold(&mut self) -> Result<bool, Outcome> {
         let mut paused = false;
         loop {
@@ -792,9 +834,15 @@ impl<'w, 'a> Run<'w, 'a> {
                 Err(Trouble::Paused) => {
                     let progress = self.memory.progress.clone();
                     self.worker.person.show(Scene::Paused(progress));
-                    let desktop = &mut *self.worker.desktop;
+                    let (desktop, signal) = (&mut *self.worker.desktop, self.worker.signal);
+                    // A coding agent gives up at some time, and would never hear what was in the way.
+                    let end = self.limit.filter(|_| signal.waits_for_keys());
+                    let end = end.map(|limit| limit.end);
                     let left = &mut || desktop.person_left();
-                    self.worker.person.wait_until_back(self.worker.signal, left);
+                    self.worker.person.wait_until_back(signal, end, left);
+                    if signal.waits_for_keys() && end.is_some_and(|end| Instant::now() >= end) {
+                        return Err(Outcome::Stuck(Trouble::Failed(KEYS_HIDDEN.into())));
+                    }
                     paused = true;
                     self.waited = true;
                 }
@@ -802,203 +850,9 @@ impl<'w, 'a> Run<'w, 'a> {
             }
         }
     }
-
-    pub(super) fn settle(&mut self) -> Result<Settled, Outcome> {
-        self.hold()?;
-        for _ in 0..SETTLES {
-            let settled = self.worker.desktop.settle(SETTLE);
-            self.hold()?;
-            if settled == Settled::Quiet {
-                return Ok(settled);
-            }
-        }
-        Ok(Settled::StillMoving)
-    }
-
-    pub(super) fn look(&mut self, picture: bool) -> Result<Seen, Outcome> {
-        self.read(|desktop| desktop.look(picture))
-    }
-
-    /// After a step. Asking all apps for their windows takes time, and the AI gets a new list with its next request. So this is
-    /// the list from before, unless the step may have changed it.
-    pub(super) fn look_after(&mut self, action: &Action) -> Result<Seen, Outcome> {
-        // What an app paints is in no list.
-        let picture = self.picture.is_some();
-        // A saved task may go on in any of these windows, and no AI looks again.
-        if self.expected.is_some() || is_about_windows(action) {
-            return self.look(picture);
-        }
-        let mut seen = self.read(|desktop| desktop.look_at_front(picture))?;
-        if matches!(
-            seen.hidden,
-            Some(Hidden::Unreadable(_) | Hidden::OutOfReach(_))
-        ) {
-            return Ok(seen);
-        }
-        let before = &self.memory.newest;
-        let front = |seen: &Seen| seen.look.window.as_ref().map(|window| window.id);
-        seen.look.others.clone_from(&before.look.others);
-        // "Nothing changed" would be wrong if a window has opened behind this one, and the AI would do it once more.
-        let is_known = front(&seen).is_some() && front(&seen) == front(before);
-        if is_known && !seen.same_after(before, action, &self.memory.touched) {
-            return Ok(seen);
-        }
-        self.look(picture)
-    }
-
-    fn read(
-        &mut self,
-        look: impl Fn(&mut dyn Desktop) -> Result<Look, Trouble>,
-    ) -> Result<Seen, Outcome> {
-        let mut tried = false;
-        let mut looks = 0;
-        loop {
-            self.hold()?;
-            match look(&mut *self.worker.desktop) {
-                Ok(look) if self.waits_for_its_page(&look, &mut looks) => {}
-                // A person left it open. See `local::without_menu`.
-                Ok(look) if !look.menu.is_empty() && !tried => {
-                    tried = true;
-                    self.close_menu(&look)?;
-                }
-                Ok(look) => return Ok(self.without_private(look)),
-                Err(Trouble::Paused) => {}
-                Err(Trouble::Locked) => self.wait_while_locked(),
-                Err(Trouble::Stopped) => return Err(Outcome::Stopped),
-                Err(trouble @ Trouble::NotPermitted(_)) => return Err(Outcome::Stuck(trouble)),
-                Err(Trouble::OutOfReach(why)) => {
-                    return Ok(Seen {
-                        hidden: Some(Hidden::OutOfReach(why)),
-                        ..Seen::default()
-                    });
-                }
-                Err(trouble) if tried => {
-                    return Ok(Seen {
-                        hidden: Some(Hidden::Unreadable(trouble)),
-                        ..Seen::default()
-                    });
-                }
-                Err(_) => {
-                    tried = true;
-                    self.settle()?;
-                }
-            }
-        }
-    }
-
-    /// Waits a moment if the page in front has not told its address yet. Each window gets this time only once, or a page that
-    /// never tells it would hold up every step.
-    fn waits_for_its_page(&mut self, look: &Look, looks: &mut u32) -> bool {
-        let window = look.window.as_ref().filter(|it| has_no_address(it));
-        let late = window.map(|it| it.id);
-        if late.is_none() || late == self.gave_up_on {
-            return false;
-        }
-        if *looks == MOST_LOOKS_FOR_A_PAGE {
-            self.gave_up_on = late;
-            return false;
-        }
-        *looks += 1;
-        self.wait(words::PAGE_IS_LATE.into(), PAGE_COMES);
-        true
-    }
-
-    fn close_menu(&mut self, look: &Look) -> Result<(), Outcome> {
-        let mut hands = Hands {
-            desktop: &mut *self.worker.desktop,
-            person: &mut *self.worker.person,
-            judge: self.worker.judge,
-            signal: self.worker.signal,
-            did: false,
-            entered: false,
-        };
-        let close = Action::ShowMenu(vec![]);
-        match local::step(&close, look, &self.memory.told, &mut hands) {
-            Err(Outcome::Stopped) => Err(Outcome::Stopped),
-            // Then the next steps fail and say why.
-            _ => self.settle().map(|_| ()),
-        }
-    }
-
-    /// Nothing of a window that is out of reach for openctrl gets any further than here.
-    fn without_private(&self, mut look: Look) -> Seen {
-        let front = self.private(&look.front, look.window.as_ref());
-        let is_of_the_system = asks_for_the_system(&look.front.id);
-        let is_without_address = look.window.as_ref().is_some_and(has_no_address);
-        look.menu.clear();
-        look.others
-            .retain(|w| self.private(&w.app, Some(w)).is_none());
-        if front.is_some() {
-            // Whoever stands on a closed page of the system settings can still leave it.
-            let window = look.window.as_ref().filter(|w| w.address.is_none());
-            look.controls
-                .retain(|c| window.is_some() && self.leads_out(&look.front, window, c));
-            look = Look {
-                number: look.number,
-                window: window
-                    .filter(|_| !look.controls.is_empty())
-                    .map(|w| Window {
-                        title: String::new(),
-                        address: None,
-                        ..w.clone()
-                    }),
-                controls: look.controls,
-                others: look.others,
-                ..Look::default()
-            };
-        }
-        if look.controls.len() > CONTROLS {
-            // Scrolling an open menu changes nothing in the list, so there it would never see the rest.
-            match look.controls.iter().filter(|it| it.in_menu).count() > CONTROLS {
-                true => look.controls.retain(|it| it.in_menu),
-                false => look.controls.truncate(CONTROLS),
-            }
-            look.cut = true;
-        }
-        Seen {
-            look,
-            hidden: front.map(|why| match is_of_the_system {
-                true => Hidden::Asks(why),
-                false if is_without_address => Hidden::NoAddress,
-                false => Hidden::Private(why),
-            }),
-            at: Some(Instant::now()),
-        }
-    }
-
-    fn leads_out(&self, app: &Running, window: Option<&Window>, control: &Control) -> bool {
-        let target = Target {
-            app: app.clone(),
-            window: window.cloned(),
-            control: Some(control.clone()),
-            ..Target::default()
-        };
-        let verdict = (self.worker.judge)(&Action::Press(control.id), &target, &self.memory.told);
-        matches!(verdict, Verdict::Go(_))
-    }
-
-    /// If the rules would not even let openctrl go to this window, the AI must not see it either.
-    pub(super) fn private(&self, app: &Running, window: Option<&Window>) -> Option<String> {
-        if window.is_some_and(has_no_address) {
-            return Some(words::NO_ADDRESS.into());
-        }
-        let action = Action::FocusWindow(window.map(|w| w.id).unwrap_or_default());
-        let target = Target {
-            app: app.clone(),
-            window: window.cloned(),
-            ..Target::default()
-        };
-        match (self.worker.judge)(&action, &target, &self.memory.told) {
-            Verdict::Never(why) => Some(why),
-            Verdict::Go(_) | Verdict::Ask(_) => None,
-        }
-    }
 }
 
-/// A browser whose page can be any.
-fn has_no_address(window: &Window) -> bool {
-    matches!(window.address, Some(Err(_)))
-}
-
+pub(super) const KEYS_HIDDEN: &str = "The person is typing a password, or an app keeps the keyboard for itself. Until that is over, they \
+    could not stop openctrl with Esc, so nothing more was done in this call. Try it again in a moment, and tell them if it does not end.";
 const NOT_ASKED: &str =
     "Your question was not asked, because the person has just added something. Read it first.";

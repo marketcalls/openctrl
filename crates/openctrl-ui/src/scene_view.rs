@@ -415,9 +415,8 @@ impl RenderOnce for SceneView {
         let (finished, ground) = match &self.scene {
             Scene::Working(progress) => (progress.finished(), self.working(progress)),
             Scene::Paused(progress) => {
-                let says = self.your_turn.as_deref().unwrap_or("Your turn");
                 let bar = self
-                    .bar(Icon::Pause, says)
+                    .bar(Icon::Pause, why_paused(self.your_turn.as_ref(), progress))
                     .child(self.button("Resume", Kind::Main, Pressed::Action(Action::Resume)))
                     .child(self.button("Stop", Kind::Quiet, Pressed::Action(Action::Stop)));
                 (progress.finished(), surface(&self.theme).child(bar))
@@ -450,6 +449,12 @@ impl RenderOnce for SceneView {
         };
         with_finished_steps(finished, ground.children(foot), &self.theme)
     }
+}
+
+/// What the person does themselves at this moment comes first.
+fn why_paused<'a>(your_turn: Option<&'a String>, progress: &'a Progress) -> &'a str {
+    let why = your_turn.or(progress.waits_for.as_ref());
+    why.map_or("Your turn", String::as_str)
 }
 
 /// How far the lines of finished steps reach out over the top left corner. The room is always there, so that the bar never
@@ -500,4 +505,19 @@ fn dot(theme: &Theme) -> AnyElement {
         .justify_center()
         .child(dot)
         .into_any_element()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bar_says_why_it_waits() {
+        let mut progress = Progress::default();
+        assert_eq!(why_paused(None, &progress), "Your turn");
+        progress.waits_for = Some("Password field in Browser".into());
+        assert_eq!(why_paused(None, &progress), "Password field in Browser");
+        let speaks = "I hear you".to_string();
+        assert_eq!(why_paused(Some(&speaks), &progress), speaks);
+    }
 }

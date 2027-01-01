@@ -819,7 +819,7 @@ pub(crate) fn selects_much(action: &Action) -> Option<bool> {
 }
 
 /// Whether this is only the first part of a long text. Nobody can say then whether a new text keeps the rest.
-fn is_cut(text: &str) -> bool {
+pub(crate) fn is_cut(text: &str) -> bool {
     const SHORTEST: usize = 1_000;
     text.ends_with('\u{2026}') && text.chars().count() > SHORTEST
 }

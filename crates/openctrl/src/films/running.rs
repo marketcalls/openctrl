@@ -53,8 +53,6 @@ impl Film {
         thread.spawn(follow).map_err(|_| NO_THREAD)?;
 
         let signal = Signal::default();
-        // The mouse is in the video. Whoever takes it does not want the recording to wait.
-        signal.only_watches(true);
         let among = kit.store.recordings().all();
         let recorder = kit.desk.record(asker, record, rules, among, &signal);
         let film = Arc::new(Film {

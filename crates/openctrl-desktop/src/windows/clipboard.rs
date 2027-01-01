@@ -157,8 +157,8 @@ impl Lent {
         }
     }
 
-    /// For an app that may still paste. Whatever is on the clipboard at that moment goes into its field.
-    pub fn give_back_later(self) {
+    /// For an app that may still fetch the picture before.
+    fn give_back_later(self) {
         thread::spawn(move || {
             thread::sleep(LATER);
             self.give_back();

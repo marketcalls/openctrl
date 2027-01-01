@@ -7,7 +7,7 @@ use openctrl_core::screen::{Signal, Trouble};
 use std::path::{Path, PathBuf};
 
 pub use super::clipboard::{
-    Lent, copy_file, copy_picture, copy_words, lend_for_paste, lend_instead,
+    Lent, copy_file, copy_picture, copy_words, lend, lend_for_paste, lend_instead,
 };
 pub use super::dials::now;
 pub use super::trash::put as to_trash;

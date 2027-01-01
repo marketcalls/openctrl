@@ -147,6 +147,51 @@ fn another_window_comes_to_the_front() {
     assert_eq!(stage.world().scrolled.len(), 3, "no input to the other one");
 }
 
+/// On the way to the top, on the way down and on the way back. Their click goes into their window, and the wheel never does.
+#[test]
+fn a_click_into_another_window_does_not_cut_a_long_page_short() {
+    for (step, offset_before) in [(1, 0), (2, 0), (4, 0), (1, 900), (14, 900)] {
+        let stage = stage(1.0, 1400);
+        stage.world().long.as_mut().unwrap().offset = offset_before;
+        stage.world().then.insert(step, Happens::Away);
+        let taken = stage.take(What::LongPage).unwrap();
+        let what = format!("{step} {offset_before}");
+        assert_eq!(
+            (taken.incomplete.clone(), taken.height),
+            (None, 1400),
+            "{what}"
+        );
+        assert_eq!(wrong_rows(&taken, 0, 0), [0; 0], "{what}");
+        assert_eq!(stage.world().came_back, 1, "{what}");
+        assert!(offset(&stage).abs_diff(offset_before) <= 20, "{what}");
+    }
+}
+
+/// Then the picture ends where the page was the last time.
+#[test]
+fn whoever_goes_away_again_and_again_is_left_alone() {
+    let stage = stage(1.0, 2000);
+    for step in 2..40 {
+        stage.world().then.insert(step, Happens::Away);
+    }
+    let taken = stage.take(What::LongPage).unwrap();
+    assert!(taken.incomplete.clone().unwrap().contains("Another window"));
+    assert_eq!(wrong_rows(&taken, 0, 0), [0; 0]);
+    assert_eq!(stage.world().came_back, 3);
+}
+
+/// Nobody takes it away, and nothing of it gets into the picture.
+#[test]
+fn a_private_window_stays_in_front_of_a_long_page() {
+    let stage = stage(1.0, 2000);
+    stage.world().then.insert(3, Happens::Away);
+    let wanted = Take::of(What::LongPage);
+    let taken = stage.take_with(&wanted, &["com.example.mail"]).unwrap();
+    assert!(taken.incomplete.is_some());
+    let world = stage.world();
+    assert_eq!((world.came_back, world.scrolled.len()), (0, 3));
+}
+
 /// Each step sees other controls, and some of them twice.
 #[test]
 fn every_name_of_the_page_is_there_once_and_at_its_place() {

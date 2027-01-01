@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 /// How often it looks whether the person stops it.
 const MOMENT: Duration = Duration::from_millis(20);
 
-/// The person may use the mouse meanwhile, for example to open a menu that is to be in the picture.
+/// The person uses the mouse meanwhile, for example to open a menu that is to be in the picture. Only Stop ends it.
 pub(super) fn wait(
     time: Duration,
     person: &mut dyn Person,
@@ -17,14 +17,13 @@ pub(super) fn wait(
 ) -> Result<(), Trouble> {
     let until = Instant::now() + time;
     let mut shown = 0;
-    signal.only_watches(true);
-    let waited = loop {
+    loop {
         if signal.check() == Err(Trouble::Stopped) {
-            break Err(Trouble::Stopped);
+            return Err(Trouble::Stopped);
         }
         let left = until.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            break Ok(());
+            return Ok(());
         }
         let seconds = whole_seconds(left);
         if seconds != shown {
@@ -32,9 +31,7 @@ pub(super) fn wait(
             shown = seconds;
         }
         thread::sleep(left.min(MOMENT));
-    };
-    signal.only_watches(false);
-    waited
+    }
 }
 
 /// As somebody counts down: also the last moment belongs to "1 second", however short it is.
@@ -73,7 +70,6 @@ mod tests {
             let Scene::Working(progress) = scene else {
                 panic!("{scene:?}");
             };
-            assert!(self.signal.is_only_watching(), "the mouse is theirs");
             self.seen.push(progress.now().into());
             if self.stops {
                 self.signal.stop();
@@ -113,15 +109,20 @@ mod tests {
         for seen in &person.seen {
             assert!(all.any(|it| it == seen), "{:?}", person.seen);
         }
-        assert!(!signal.is_only_watching());
     }
 
     /// Seen on a busy computer: it woke up half a millisecond before the end, and the bar said "in 0 seconds".
     #[test]
-    fn it_never_says_zero() {
-        let seconds = [1, 1_000_000, 1_000_000_000, 1_000_000_001]
-            .map(|nanos| whole_seconds(Duration::from_nanos(nanos)));
-        assert_eq!(seconds, [1, 1, 1, 2]);
+    fn the_last_moment_still_counts_as_a_second() {
+        for (left, expected) in [
+            (Duration::from_nanos(1), 1),
+            (Duration::from_micros(500), 1),
+            (Duration::from_secs(1), 1),
+            (Duration::from_nanos(1_000_000_001), 2),
+            (Duration::from_secs(3), 3),
+        ] {
+            assert_eq!(whole_seconds(left), expected, "{left:?}");
+        }
     }
 
     #[test]
@@ -134,7 +135,6 @@ mod tests {
         let time = Duration::from_mins(10);
         assert_eq!(wait(time, &mut person, &signal), Err(Trouble::Stopped));
         assert_eq!(person.seen.len(), 1, "{:?}", person.seen);
-        assert!(!signal.is_only_watching());
     }
 
     #[test]

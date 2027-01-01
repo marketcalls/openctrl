@@ -5,9 +5,51 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 
 ## Not released yet
 
+- **Moving the mouse pauses nothing any more.** openctrl goes on working, also if you click or turn the wheel. Esc twice and "stop"
+  still stop at once, and "wait" holds it until you say "go on". Before, a movement of 24 points stopped the work and waited for
+  "Resume". On Windows that came again and again.
+- **Your hand at the mouse shall lead no click astray.** Every click carries its own place. Before openctrl drags, draws or points at
+  something, and on Windows before each click, it waits until the mouse has been still for a moment, 2 seconds at most for one step.
+  Not tried on Windows yet.
+- **A click into another window does not end the work.** openctrl does not go on there. It waits until your hands have rested for
+  a second, brings its own window back and goes on with the step that was not done. The same after Cmd+Tab, Alt+Tab, the Dock and
+  the task bar. If you write there without a pause, it does not take the window from you, and the AI decides after 10 seconds.
+  Before, the work stopped there or began anew. The picture of a long page and "insert it" do the same. It also comes back after
+  you answered a question from another window, and if you went to a second window of the same app. And it never takes your window
+  for a sign that something was sent. What you click while a coding agent thinks between two calls counts as well, for 2 minutes.
+  Tried with a made-up desktop only, not yet on a real screen.
+- **If you press something yourself in the window that openctrl works in,** it looks again before it writes or sends anything there.
+  So nothing goes out twice, or to somebody else whose chat you have just opened. "Insert it" looks as well, and does not paste the
+  picture if something else is open there.
+- **No question any more about what you have ordered already.** With the questions off, the AI could still ask "Paste it into the
+  document?", "How would you like to proceed?" or "Which style?". Now only a question for something that you alone know gets to you,
+  such as which of two people called Sam you mean, a code that was sent to your phone, or since when the heating in your letter has
+  been broken. For everything else the AI hears that it has to decide itself and go on. Before a story is begun, it may not even ask
+  for the season or the name of the hero: nobody has to know how a story goes on. This also holds in Hindi, Tamil and, with the
+  common words, in other languages of India. openctrl judges by the words, so in rare wordings it can take one for the other.
+- **A text that you order goes into the app.** If the AI writes your story into its answer, or ends before it has typed anything,
+  in whatever words, openctrl tells it that nothing is in the document yet, and it goes on. An AI that asks after every part
+  whether it may continue hears each time that it has to. The same if you say "now also write a poem below it" while it works. If
+  it types nothing even then, you get the text in the bar, and nothing is lost. Whoever only asks for a story or an explanation
+  still gets it in the bar, also with "write a poem and read it to me", and "make it longer" after that changes it there.
+- **A long document no longer stops the work.** The AI gets only the beginning of a text of more than 2,000 letters. So every further
+  part of a long story looked as if nothing had changed, and after three of them the task ended. Now a part that the app has taken
+  counts as done, and the AI hears that only the beginning is shown. An AI that pressed Return between two paragraphs was told that
+  a form may have been refused, and wrote one more part after each "done". In a document, Return now only breaks the line.
+- **Long texts go in by part, not by letter.** More than 1,000 letters with line breaks are pasted in one piece, and what you had
+  on the clipboard comes back, also after several parts in an app that never says whether they arrived. Before, openctrl typed them
+  letter by letter, which took long, and every line break was a press of Return. openctrl also looks whether the end of the text has
+  arrived. If only half of it is there, it says so and does not write it twice. "Stop" ends that look at once. Tried with made-up
+  apps, not yet with a word processor on Windows or a Mac.
+- **A gap in the internet does not end a long job.** openctrl tries again for 10 minutes instead of one and goes on by itself when the
+  connection is back. The bar says what it waits for.
+- **A password field no longer stops the work for good.** On a Mac, openctrl waits while you type a password, because nobody could
+  stop it with Esc then. It said only "Your turn", and did not go on until you told it to. Now the bar says "Password field in"
+  and the name of the app, and the work goes on by itself when you have left the field. A coding agent hears the reason if that
+  takes too long.
 - **A Codex that is too old says so.** openctrl now asks you to update it. Before, the card only said "failed to load configuration".
-- **"Open" finds an app without the year or the version in its name.** Before, a number in the middle of the name had to be said, too. If
-  two years of the same app are there, openctrl asks which one.
+- **"Open" finds an app without the year or the version in its name.** Before, a number in the middle of the name had to be said,
+  too. If two years of the same app are there, openctrl asks which one.
 - **No more questions about coding agents.** If "Ask before paying, deleting and sending" is off, as it is at first, openctrl does not
   ask about an agent that uses it over MCP either: not whether it may begin, not before it sends, pays or deletes, and not after an
   hour's pause. Before, agents were asked about in any case. **Know what it means:** openctrl cannot know what you asked your agent
@@ -67,8 +109,8 @@ Repairs for Windows. On a Mac, hardly anything changes.
   one inside WSL does not count.
 - **A large web page that has just opened is no longer taken for an empty one on Windows.** openctrl looks a second time if the page
   was too busy to answer.
-- **openctrl reads and writes the file in a code editor on Windows** if the editor is made of web pages. Some show their text only once
-  a setting is on, and the [guide](guide/troubleshooting.md) says how.
+- **openctrl reads and writes the file in a code editor on Windows** if the editor is made of web pages. Some show their text only
+  once a setting is on, and the [guide](guide/troubleshooting.md) says how.
 - **openctrl listens on Windows while the live captions run or the screen is filmed** with the tools of Windows. Before, it took both
   for a call.
 - **Shortcuts with signs such as `,` and `/` work on Windows with keyboards without Latin letters,** such as some for Hindi or Tamil.
