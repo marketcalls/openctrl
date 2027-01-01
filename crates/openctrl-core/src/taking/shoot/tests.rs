@@ -209,6 +209,31 @@ fn a_hidden_page_behind_the_others_is_left_out() {
     assert_eq!(windows_in(&taken), [0, 1]);
 }
 
+/// Another app was slow, and then the browser was not asked for its page. It may be the hidden one.
+#[test]
+fn a_browser_that_did_not_answer_in_time_is_left_out_too() {
+    let stage = Stage::new(1.0);
+    {
+        let mut world = stage.world();
+        world.windows[1].address = Some(Ok("https://private.example.com/".into()));
+        let silent = world.windows[1].app.pid;
+        world.silent = vec![silent];
+    }
+    let hidden = ["private.example.com"];
+    let screen = Take::of(What::Screen);
+    let taken = stage.take_with(&screen, &hidden).unwrap();
+    assert_eq!(windows_in(&taken), [0, 1]);
+    let mail = Take::of(What::App("mail".into()));
+    let found = why(stage.take_with(&mail, &hidden));
+    assert!(found.contains("address"), "{found}");
+    // Nobody hid anything, and then half of the screen must not be missing.
+    assert_eq!(
+        windows_in(&stage.take_with(&screen, &[]).unwrap()),
+        [0, 1, 2]
+    );
+    assert_eq!(windows_in(&stage.take_with(&mail, &[]).unwrap()), [2]);
+}
+
 /// A list of bookmarks that a browser opened tells no address. It goes with the page, also if another window of it may be seen.
 #[test]
 fn what_opened_beside_a_hidden_window_is_left_out_too() {
@@ -308,8 +333,11 @@ fn without_a_look_nobody_knows_what_is_hidden() {
     let stage = Stage::new(1.0);
     stage.world().look_fails = Some(Trouble::NoAnswer);
     let take = Take::of(What::Screen);
-    assert!(stage.take_with(&take, &["private.example.com"]).is_err());
-    assert!(stage.take_with(&take, &[]).is_ok());
+    let mail = Take::of(What::App("mail".into()));
+    for take in [&take, &mail] {
+        assert!(stage.take_with(take, &["private.example.com"]).is_err());
+        assert!(stage.take_with(take, &[]).is_ok());
+    }
     for trouble in [Trouble::Locked, Trouble::Stopped] {
         stage.world().look_fails = Some(trouble.clone());
         assert_eq!(stage.take(What::Screen), Err(trouble.into()));

@@ -62,6 +62,8 @@ pub struct World {
     pub words: Vec<Vec<Word>>,
     /// What a look runs into.
     pub look_fails: Option<Trouble>,
+    /// The processes of browsers that do not answer in time. A look has none of their windows.
+    pub silent: Vec<u32>,
     pub asked: Vec<Subject>,
     pub scrolled: Vec<(Direction, f32)>,
     /// After so many steps of the wheel, this happens.
@@ -260,9 +262,12 @@ impl World {
                 controls.push(control(id, *role, name, at));
             }
         }
+        let others = self.windows[1..].iter();
+        let others = others.filter(|it| !self.silent.contains(&it.app.pid));
         Look {
             front: window.app.clone(),
-            others: self.windows[1..].to_vec(),
+            others: others.cloned().collect(),
+            silent_browsers: self.silent.clone(),
             window: Some(window),
             controls,
             ..Look::default()
@@ -441,6 +446,7 @@ impl Stage {
             long: None,
             words: Vec::new(),
             look_fails: None,
+            silent: Vec::new(),
             asked: Vec::new(),
             scrolled: Vec::new(),
             then: HashMap::new(),

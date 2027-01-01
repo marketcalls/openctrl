@@ -6,7 +6,7 @@ use super::{
     Camera, NotTaken, Of, Seen, Shot, Shown, ShownWindow, Subject, Take, Taken, What, page, seen,
 };
 use crate::safety::{Rules, Told};
-use crate::screen::{Control, Desktop, InFront, Look, Place, Trouble, Window};
+use crate::screen::{Control, Desktop, InFront, Look, Place, Trouble, Unreadable, Window};
 use crate::spoken::plain_words;
 use crate::task::Hands;
 use crate::touch::called;
@@ -199,10 +199,12 @@ impl Taker<'_, '_> {
         };
         let (shot, look) = self.at_once(&subject, |desktop| desktop.look(false));
         let window = match &look {
-            Ok(look) => described(found, look),
+            Ok(look) => described(found, look, &shown),
             Err(trouble @ (Trouble::Stopped | Trouble::Locked)) => {
                 return Err(trouble.clone().into());
             }
+            // Which page is open is not known then, and it may be the hidden one.
+            Err(trouble) if !self.rules.hidden.is_empty() => return Err(trouble.clone().into()),
             Err(_) => without_address(found),
         };
         if let Some(why) = self.rules.hides_in_background(&window) {
@@ -439,7 +441,26 @@ fn hidden_pages(rules: &Rules, look: &Look, shown: &Shown) -> Vec<u64> {
             same => numbers.extend(same.iter().map(|it| it.number)),
         }
     }
+    let of_silent = shown
+        .windows
+        .iter()
+        .filter(|it| is_unknown(it, look, shown));
+    let is_hidden = |it: &&ShownWindow| {
+        let page = described(it, look, shown);
+        rules.hides_in_background(&page).is_some()
+    };
+    numbers.extend(of_silent.filter(is_hidden).map(|it| it.number));
     numbers
+}
+
+/// Whether it is a window of a browser that did not say in time what is in it.
+fn is_unknown(window: &ShownWindow, look: &Look, shown: &Shown) -> bool {
+    let pid = window.app.pid;
+    let told = look.window.iter().chain(&look.others);
+    let told = told.filter(|it| it.app.pid == pid && is_at(it.place, window.place));
+    let there = shown.windows.iter();
+    let there = there.filter(|it| it.app.pid == pid && is_at(it.place, window.place));
+    look.silent_browsers.contains(&pid) && told.count() < there.count()
 }
 
 /// The same window, as the system and as the app itself describe it.
@@ -449,7 +470,13 @@ fn is_at(a: Place, b: Place) -> bool {
 }
 
 /// With the address of its page, if it has one.
-fn described(window: &ShownWindow, look: &Look) -> Window {
+fn described(window: &ShownWindow, look: &Look, shown: &Shown) -> Window {
+    if is_unknown(window, look, shown) {
+        return Window {
+            address: Some(Err(Unreadable)),
+            ..without_address(window)
+        };
+    }
     let windows = look.window.iter().chain(&look.others);
     let mut of_app = windows.filter(|it| it.app.pid == window.app.pid);
     let same = of_app.find(|it| is_at(it.place, window.place));

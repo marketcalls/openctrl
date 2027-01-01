@@ -346,6 +346,8 @@ impl Desk {
                 ..front.window.clone()
             }),
             others,
+            // All windows are in the list, and one that came too late says itself that nobody knows its page.
+            silent_browsers: Vec::new(),
             controls: chosen.into_iter().map(|(_, control)| control).collect(),
             cut: cut || read.cut,
             selection: focus.and_then(selection),

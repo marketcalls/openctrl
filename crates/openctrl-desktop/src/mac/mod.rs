@@ -268,7 +268,8 @@ impl Mac {
         look.before_caret = focus.and_then(before_caret);
         if others {
             let front_window = front.window.as_ref().map(|it| &it.0);
-            look.others = self.windows.others(front_window, self.only);
+            let others = self.windows.others(front_window, self.only);
+            (look.others, look.silent_browsers) = (others.windows, others.silent_browsers);
             if let (Some(window), false) = (&look.window, look.others.is_empty()) {
                 arrange::say_where(window, &mut look.others, &arrange::whole_displays());
             }

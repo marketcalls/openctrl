@@ -256,6 +256,8 @@ pub struct Look {
     pub front: Running,
     pub window: Option<Window>,
     pub others: Vec<Window>,
+    /// The processes of the browsers that did not say in time which windows they have, or which pages are in them.
+    pub silent_browsers: Vec<u32>,
     /// The most useful ones first: menus and dialogs, then what can be used, then text.
     pub controls: Vec<Control>,
     /// There were more controls than fit.
