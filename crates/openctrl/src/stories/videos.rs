@@ -582,3 +582,26 @@ fn cut_here_while_it_plays() {
     story.records("record the screen with my voice", Millis(2_500));
     story.stage.hears("stop recording");
 }
+
+/// Some computers have nothing that reads pictures. Then the person says where it is.
+#[test]
+fn hiding_where_nobody_can_read() {
+    if !has_videos() {
+        return;
+    }
+    let mut story = Recording::new("no-words");
+    *story.room.desk.cannot_read.lock().unwrap() = true;
+    story.records("record this window", Millis(600));
+    story.stage.hears("stop");
+    story.is_kept();
+    story.opens();
+    story.stage.hears("hide the mail address");
+    story.stage.until("they hear why", |stage| {
+        stage.line().contains("Nobody can read here")
+    });
+    assert!(story.stage.changes().hidden.is_empty());
+    story.stage.hears("hide the top left corner");
+    story
+        .stage
+        .until("it is hidden", |stage| stage.changes().hidden.len() == 1);
+}

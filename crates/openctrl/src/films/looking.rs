@@ -65,9 +65,8 @@ pub fn read(kit: &Kit, id: &Id, changes: &Changes, at: Millis) -> Result<Vec<Thi
         taken: entry.taken,
         unread: None,
     };
-    Ok(kit
-        .store
-        .things_in(&picture, recording.recorded.scale, &about))
+    kit.store
+        .things_in(&picture, recording.recorded.scale, &about)
 }
 
 /// It is a picture of its own from now on, and the newest one.

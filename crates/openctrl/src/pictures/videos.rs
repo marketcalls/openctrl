@@ -17,6 +17,10 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::{fs, io};
 
+const NOT_READ: &str = "I could not read the words in the video at this moment.";
+const SAY_WHERE: &str =
+    "Say where it is, such as “hide the top left corner”, or press “Hide” and draw around it.";
+
 const NOT_KEPT: &str = "I could not keep what you changed in this video, because the disk did not take it.\nMake some room on it, and say it \
                         again.";
 const HELD: &str = "What you changed in this video is kept, but another app has a copy of it open that is from before that.\nClose it \
@@ -161,10 +165,21 @@ impl Store {
         })
     }
 
-    /// What can be read in a picture of a video. Nothing if this computer cannot read.
-    pub fn things_in(&self, picture: &Pixmap, scale: f32, about: &About) -> Vec<Thing> {
+    /// What can be read in a picture of a video. An error says why nobody can read it, or the person would believe that what they want
+    /// to hide is not there.
+    pub fn things_in(
+        &self,
+        picture: &Pixmap,
+        scale: f32,
+        about: &About,
+    ) -> Result<Vec<Thing>, String> {
+        let not_read = |why: &str| format!("{NOT_READ}\n{why}\n{SAY_WHERE}");
         let sheet = files::sheet(picture, scale, about, &*self.desk);
-        sheet.map(|it| it.things.to_vec()).unwrap_or_default()
+        let sheet = sheet.ok_or_else(|| not_read("It is no picture that I know."))?;
+        match &sheet.about.unread {
+            Some(why) => Err(not_read(why)),
+            None => Ok(sheet.things.to_vec()),
+        }
     }
 
     /// A new picture, as if it had just been taken.
