@@ -3,6 +3,7 @@
 use super::{
     Amount, Area, Behind, Color, EdgeForm, Effect, EffectSetting, Form, Point, Setting, Tool,
 };
+use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Order {
@@ -144,7 +145,8 @@ pub enum At {
     Private,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Side {
     Left,
     Right,

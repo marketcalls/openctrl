@@ -1,6 +1,6 @@
 //! What several tests of this crate need: small pictures, and a look at their pixels.
 
-use crate::sheet::{About, Sheet, Whole};
+use crate::sheet::{About, NotRead, Sheet, Whole};
 use openctrl_core::editor::{Area, Color};
 use std::sync::Arc;
 use tiny_skia::{Pixmap, PremultipliedColorU8};
@@ -84,4 +84,47 @@ pub(crate) fn sheet(ground: Pixmap, scale: f32, whole: Whole) -> Sheet {
         whole,
         about: Arc::new(about),
     }
+}
+
+/// Keeps the pictures beside a text, as the library does it in files.
+#[derive(Default)]
+pub(crate) struct Beside(Vec<Arc<Pixmap>>);
+
+impl Beside {
+    pub(crate) fn write(&mut self, sheet: &Sheet) -> String {
+        sheet.as_text(&mut |picture| {
+            self.0.push(picture.clone());
+            format!("p{}", self.0.len())
+        })
+    }
+
+    pub(crate) fn read(&self, text: &str) -> Result<Sheet, NotRead> {
+        Sheet::read(text, &mut |name| {
+            let number: usize = name.strip_prefix('p')?.parse().ok()?;
+            self.0.get(number.checked_sub(1)?).cloned()
+        })
+    }
+}
+
+/// Also every pixel of the pictures that belong to it.
+#[track_caller]
+fn same(one: &Sheet, other: &Sheet) {
+    assert_eq!(one.ground.data(), other.ground.data());
+    assert_eq!((one.scale, &one.things), (other.scale, &other.things));
+    assert_eq!((&one.about, &one.marks), (&other.about, &other.marks));
+    let apart = |sheet: &Sheet| {
+        let mut whole = sheet.whole.clone();
+        let watermark = whole.watermark.as_mut();
+        let picture = watermark.and_then(|it| it.picture.take());
+        (whole, picture.map(|it| it.0.data().to_vec()))
+    };
+    assert_eq!(apart(one), apart(other));
+}
+
+#[track_caller]
+pub(crate) fn comes_back(sheet: &Sheet) -> String {
+    let mut beside = Beside::default();
+    let text = beside.write(sheet);
+    same(&beside.read(&text).unwrap(), sheet);
+    text
 }

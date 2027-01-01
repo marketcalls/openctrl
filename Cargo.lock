@@ -4439,6 +4439,8 @@ dependencies = [
  "image",
  "openctrl-core",
  "png",
+ "serde",
+ "serde_json",
  "tiny-skia",
 ]
 

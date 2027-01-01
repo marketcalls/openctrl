@@ -1,6 +1,7 @@
 //! What changes the whole picture. Nothing of it is final: each can be changed or taken off at any time.
 
 use super::{Amount, At, Color, Side};
+use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Effect {
@@ -103,7 +104,8 @@ pub enum EffectSetting {
 }
 
 /// Of the edges of a picture, and of both sides of a strip that was cut out. Nothing for a straight one.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum EdgeForm {
     #[default]
     Torn,
@@ -124,7 +126,8 @@ impl EdgeForm {
     ];
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Sides {
     #[default]
     All,
@@ -132,7 +135,8 @@ pub enum Sides {
     Bottom,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Corner {
     TopLeft,
     TopRight,
@@ -142,7 +146,8 @@ pub enum Corner {
     Middle,
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum FilterKind {
     #[default]
     Gray,

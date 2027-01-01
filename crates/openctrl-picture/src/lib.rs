@@ -22,7 +22,7 @@ pub use draw::{Layout, Letters, Painter};
 pub use editor::{AreaBy, Done, Editor, Frame, Grip, Hit, Listed, OwnStyle, step_sign, tool_has};
 pub use mark::{Kind, Mark, MarkId, Shadow, Style};
 pub use sheet::{
-    About, Background, Border, Caption, Curl, Edges, Filter, Light, Replaced, SharedPicture, Sheet,
-    Slant, Spotlight, Thing, ThingKind, Watermark, Whole, WholeShadow,
+    About, Background, Border, Caption, Curl, Edges, Filter, Light, NotRead, Replaced,
+    SharedPicture, Sheet, Slant, Spotlight, Thing, ThingKind, Watermark, Whole, WholeShadow,
 };
 pub use tiny_skia::Pixmap;
