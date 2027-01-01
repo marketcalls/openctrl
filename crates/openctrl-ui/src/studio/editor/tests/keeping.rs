@@ -2,6 +2,8 @@
 
 use super::keep::{AT_THE_LATEST, PAUSE};
 use super::*;
+use openctrl_core::editor::Order;
+use openctrl_picture::{Editor, Letters, write_styles};
 use std::sync::atomic::Ordering;
 
 fn waits(time: Duration, cx: &mut TestAppContext) {
@@ -227,4 +229,33 @@ fn styles_that_cannot_be_read_are_not_replaced(cx: &mut TestAppContext) {
     let says = story.hears("save this style as Work red", cx);
     assert!(!says.is_empty());
     assert_eq!(*story.pictures().styles.lock().unwrap(), "what is this");
+}
+
+/// The same in the first second, while they are still being read.
+#[gpui::test]
+fn styles_that_are_not_read_yet_are_not_replaced(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    let mut other = Editor::new(Sheet::of(&cabin()).unwrap(), Letters::none());
+    other.carry_out(&Order::Take(Tool::Arrow));
+    other.carry_out(&Order::KeepStyle("Work red".into()));
+    let kept = write_styles(other.own_styles());
+    *desk.pictures.styles.lock().unwrap() = kept.clone();
+    let story = Story { desk };
+    story.takes("", cx);
+    story.desk.studio.update(cx, |studio, cx| {
+        *studio.editor.known.borrow_mut() = Known::default(); // as before they come
+        studio.in_window(cx, |photo, window, cx| {
+            photo.look_again(cx);
+            let orders = vec![Order::Take(Tool::Arrow), Order::KeepStyle("Mine".into())];
+            photo.hear(orders, window, cx)
+        })
+    });
+    cx.run_until_parked();
+    assert_eq!(*story.pictures().styles.lock().unwrap(), kept);
+    // And afterwards it goes beside the other one.
+    story.closes_window(cx);
+    story.takes("put an arrow on Save", cx);
+    story.hears("save this style as Mine", cx);
+    let text = story.pictures().styles.lock().unwrap().clone();
+    assert!(text.contains("Work red") && text.contains("Mine"), "{text}");
 }

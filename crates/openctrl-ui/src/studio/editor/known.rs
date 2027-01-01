@@ -15,6 +15,7 @@ use std::sync::Arc;
 
 /// So many fit into the row below the picture.
 const LAST: usize = 12;
+const NOT_READ_YET: &str = "Your styles are still being read. Keep this one again in a moment.";
 
 #[derive(Default)]
 pub struct Known {
@@ -25,15 +26,30 @@ pub struct Known {
 }
 
 /// What belongs to the person, and to no picture.
-#[derive(Clone, Default)]
+#[derive(Clone)]
 pub struct Own {
     pub pictures: Vec<OwnPicture>,
     pub styles: Vec<KeptStyle>,
-    /// They could not be read. Then none may be kept either, because that would replace the others.
+    /// They are not read yet, or could not be read. Then none may be kept either, because that would replace the others.
     pub no_styles: Option<String>,
 }
 
+/// Before anything is read.
+impl Default for Own {
+    fn default() -> Own {
+        Own::without(NOT_READ_YET.into())
+    }
+}
+
 impl Own {
+    fn without(why: String) -> Own {
+        Own {
+            pictures: Vec::new(),
+            styles: Vec::new(),
+            no_styles: Some(why),
+        }
+    }
+
     /// For the background.
     pub fn read(pictures: &dyn Pictures) -> Own {
         let styles = pictures.own_styles().and_then(|text| match text.trim() {
@@ -118,9 +134,7 @@ impl Studio {
         let ready = cx.spawn(async move |this, cx| {
             let (letters, own) = (fonts.await, own.await);
             let _ = this.update(cx, |this, cx| {
-                if let Ok(own) = own {
-                    this.editor.known.borrow_mut().own = own;
-                }
+                this.editor.known.borrow_mut().own = own.unwrap_or_else(Own::without);
                 this.in_window(cx, |photo, _, cx| {
                     photo.use_letters(letters, cx);
                     photo.look_again(cx);
