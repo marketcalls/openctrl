@@ -3,6 +3,7 @@
 use super::ForGood;
 use super::conversation::Partner;
 use super::done::Deeds;
+use super::drafts::Drafts;
 use super::earlier::{Earlier, remembered};
 use super::files::Files;
 use super::page::Seen;
@@ -39,6 +40,8 @@ pub struct Rest {
     pub(super) report: Vec<String>,
     /// Answers for the person that were not shown yet.
     pub(super) said: Vec<String>,
+    /// Ordered texts that stand only in an answer so far.
+    pub(super) drafts: Drafts,
     pub(super) progress: Progress,
     pub(super) usage: Usage,
     pub(super) turns: u32,
@@ -285,6 +288,7 @@ impl Rest {
             notes: Vec::new(),
             report: Vec::new(),
             said: Vec::new(),
+            drafts: Drafts::default(),
             usage: Usage::default(),
             turns: 0,
             risky: Vec::new(),
@@ -408,6 +412,21 @@ impl Rest {
                 self.said.push(text);
             }
         }
+    }
+
+    /// The same, before the end. A text that is to go into an app is no answer, unless it gets nowhere.
+    pub(super) fn set_aside(&mut self, said: Vec<String>) {
+        let wants_a_text = self.told.wants_a_text();
+        let said = said.into_iter();
+        let said = said.filter(|it| !wants_a_text || !self.drafts.keeps(it));
+        let said = said.collect();
+        self.remember(said);
+    }
+
+    /// The task has ended without it, and nobody should have to order it once more.
+    pub(super) fn bring_back_the_draft(&mut self) {
+        let text = self.drafts.take("");
+        self.remember(text.into_iter().collect());
     }
 
     /// What came of the last steps, without the screen and the long texts.

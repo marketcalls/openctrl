@@ -166,7 +166,8 @@ What stays in both cases:
 - with the questions off, openctrl saves no picture of the whole screen for an agent, because it shows what is closed to it
 - [Permission questions of the agent's own](#questions-that-come-from-your-agent), which do not come from openctrl
 - questions of the agent that only you can answer, such as "Which of these two files?". With the questions off, openctrl does not
-  show one that only yes or no would answer, and the agent hears that it has to decide that itself
+  show one that the agent can decide itself, such as "Shall I paste it?" or "How would you like to proceed?", and the agent hears
+  that
 
 ### Nothing that counts twice
 

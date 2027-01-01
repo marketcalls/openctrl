@@ -40,7 +40,8 @@ may run at once, so send only what the person asked you for.";
 
 const ASK_USER: &str = "\
 Asks the person something that only they know, in openctrl's window. Not for permission: an answer given here allows nothing, and \
-a question that only needs yes or no may not be shown. Decide that yourself by what the person asked you for.";
+a question that only needs yes or no, or asks where, how or in which style, may not be shown. Decide that yourself by what the \
+person asked you for.";
 
 const NOT_OPEN: &str = "\
 openctrl is not open, or coding agents may not use it. Ask the person to open openctrl and to turn on “MCP server for \

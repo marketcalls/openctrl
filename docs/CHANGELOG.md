@@ -5,6 +5,13 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 
 ## Not released yet
 
+- **No question any more about what you have ordered already.** With the questions off, the AI could still ask "Paste it into the
+  document?", "How would you like to proceed?" or "Which style?". Now only a question for something that you alone know gets to you,
+  such as which of two people called Sam you mean. For everything else the AI hears that it has to decide itself and go on. This
+  also holds in Hindi, Tamil and, with the common words, in other languages of India.
+- **A text that you order goes into the app.** If the AI writes your story into its answer, or ends with "If you like it, I can paste
+  it", openctrl tells it that nothing is in the document yet, and it goes on. If it does not do that even then, you get the text in
+  the bar, and nothing is lost. Whoever only asks for a story or an explanation still gets it in the bar.
 - **A Codex that is too old says so.** openctrl now asks you to update it. Before, the card only said "failed to load configuration".
 - **"Open" finds an app without the year or the version in its name.** Before, a number in the middle of the name had to be said, too. If
   two years of the same app are there, openctrl asks which one.

@@ -3,6 +3,7 @@
 mod computer;
 mod conversation;
 mod done;
+mod drafts;
 mod earlier;
 mod files;
 mod listen;
@@ -11,6 +12,7 @@ mod no_questions;
 mod page;
 mod picture;
 mod plain;
+mod questions;
 mod read_on;
 mod replay;
 mod rounds;

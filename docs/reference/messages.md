@@ -789,10 +789,10 @@ The cards of [Before a task begins](#before-a-task-begins) come here, too, as `{
 
 `My answer to your question: {words}` or `The person did not answer.`
 
-If the person wants no questions, one that only yes or no would answer is not shown. The agent gets: `Nobody was asked. The person
-wants no questions that yes or no would answer, so openctrl does not show this one, and that is neither a yes nor a no. Decide it
-yourself by what they asked you for. What they asked for they also allowed. What they did not ask for, leave out, and tell them
-so.`
+If the person wants no questions, only one for something that they alone know is shown. For any other, the agent gets: `Nobody was
+asked. The person wants no questions that you can decide yourself, so openctrl does not show this one, and that is neither a yes nor
+a no. Decide it by what they asked you for. What they asked for they also allowed. What they did not ask for, leave out, and tell
+them so. Only something that they alone know can be asked: which one, who, when or where.`
 
 ### Results of single steps
 
@@ -948,6 +948,7 @@ After the third time in a row the task ends with `The AI gave no answer that I c
 | `What came of the last step shows only in the picture, so look at it.` | The same |
 | `You told the person something after a step, but not that the task is done. They did not see it. Do what is missing. If nothing is missing, answer with done, or with the answer alone if they wanted to know something.` | |
 | `A step of your last reply was passed over, because the reply before had begun with the same one. Look whether it is missing now, and do it if it is. If nothing is missing, say again that it is done.` | |
+| `The person did not see this answer. They ordered a text in an app, and it is not there yet. Type it there now, a long one in several steps, each part behind the one before, and ask nothing about it. If they only wanted to hear it, or if you cannot type it there, give the same answer again.` | The text that was ordered stands in the answer, and nothing like it was typed. The AI hears it twice at most. After that the person gets the text in the bar |
 | `You only said what comes next, and nothing was done. The person did not see it. Do it now with steps. If that was your answer, give it again.` | It announced instead of doing |
 
 ### The person speaks or answers
@@ -982,12 +983,12 @@ What openctrl puts around the request:
 
 | Text | When |
 |---|---|
-| `The person wants no questions that yes or no would answer. What they asked for, they also allowed, and openctrl does it without asking them, also if it sends, buys, shares or deletes something.` | At the start. More about what to leave out follows |
-| `The person wants no questions that yes or no would answer, so this one was not shown. Decide it yourself, the way they most likely meant it, and go on. If they did not ask for something, leave it out and say so at the end.` | The AI asked for permission |
+| `The person wants no questions that you can decide yourself. What they asked for, they also allowed, and openctrl does it without asking them, also if it sends, buys, shares or deletes something.` | At the start. More about what to leave out follows |
+| `This was not shown, because the person wants no questions that you can decide yourself. Do it the way they most likely meant it, and go on. If they did not ask for something, leave it out and say so at the end. Only if you cannot go on without something that they alone know, ask for just that: which one, who, when or where, or with the things to choose from.` | The AI asked whether, where or how it is to do something, or offered to do it |
 | `It stays undone, so do not try it again. Do the rest, and say at the end what was left out.` | After [Left out](#left-out), if nothing in the next table fits |
 | `openctrl has just done exactly this, and nothing has changed since. Do not try it again. If nothing else is missing, answer with done.` | The same step a second time |
 | `openctrl has done exactly this before in this task, and it may have been paid already. Do not try it again, and say at the end that the person should look at their payments.` | The same step on a page that paid something |
-| `If nothing is left to do, give your answer again without the question.` | The answer ended with a question that yes or no would answer |
+| `If nothing is left to do, give your answer again without the question.` | The answer ended with such a question or offer |
 
 What it can do in place of a step that was left out:
 

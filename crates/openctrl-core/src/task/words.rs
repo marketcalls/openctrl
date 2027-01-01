@@ -210,13 +210,18 @@ pub(super) fn without_promise(said: &str) -> Option<String> {
 /// Whether one of the last sentences asks something. An AI likes to say how to answer, and openctrl may have added a sentence
 /// of its own. When in doubt, it is a question: a yes that nobody takes costs the person their task.
 pub(super) fn asks(said: &str) -> bool {
-    let closes = |letter: char| letter.is_whitespace() || CLOSES.contains(&letter);
-    let is_question = |it: &str| it.trim_end_matches(closes).ends_with(['?', '؟', '？']);
     sentences(said)
         .iter()
         .rev()
         .take(3)
         .any(|it| is_question(it))
+}
+
+pub(super) fn is_question(sentence: &str) -> bool {
+    let closes = |letter: char| letter.is_whitespace() || CLOSES.contains(&letter);
+    sentence
+        .trim_end_matches(closes)
+        .ends_with(['?', '؟', '？'])
 }
 
 /// Whether the last words of a task only say that the answer before them was given, such as "Told the time.". One short sentence,
@@ -235,7 +240,7 @@ pub(super) fn only_closes(last: &str, answer: &str) -> bool {
 const CLOSES: [char; 8] = ['"', '\'', '”', '’', '»', ')', ']', '*'];
 
 /// Each with what stands behind it. "31.5" and the name of a site stay in one piece.
-fn sentences(text: &str) -> Vec<&str> {
+pub(super) fn sentences(text: &str) -> Vec<&str> {
     let mut found = Vec::new();
     let (mut from, mut ended) = (0, false);
     for (at, letter) in text.char_indices() {

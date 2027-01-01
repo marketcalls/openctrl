@@ -44,6 +44,7 @@ mod unasked;
 mod visited;
 #[cfg(test)]
 mod ways_around;
+mod writing;
 
 use crate::action::{Action, Dial, Keys};
 use crate::address::Address;

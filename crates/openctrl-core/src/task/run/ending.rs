@@ -7,7 +7,8 @@ impl Run<'_, '_> {
     /// yes in its own words.
     pub(super) fn ask_person(&mut self, question: &str, choices: &[String]) -> Result<(), Outcome> {
         self.memory.record.spoil();
-        if self.worker.person.wants_no_questions() && no_questions::is_yes_or_no(question, choices)
+        if self.worker.person.wants_no_questions()
+            && !questions::needs_the_person(question, choices, self.memory.told.wants_a_text())
         {
             self.note(self.hints().not_shown.into());
             return Ok(());
@@ -101,9 +102,10 @@ impl Run<'_, '_> {
         // Whoever only wanted to know something gets the answer in a reply of its own, after a look.
         let is_comment = heard.ran && heard.ends_with_answer && heard.done.is_none();
         if is_comment {
-            heard.said.pop();
-        }
-        if is_comment {
+            let comment = heard.said.pop();
+            if let Some(comment) = comment.filter(|_| memory.told.wants_a_text()) {
+                memory.drafts.keeps(&comment);
+            }
             memory.remember(heard.said);
             self.note(ONLY_A_COMMENT.into());
             return Ok(());
@@ -114,7 +116,7 @@ impl Run<'_, '_> {
             return Ok(());
         }
         if heard.done.is_none() && !heard.ends_with_answer {
-            memory.remember(heard.said);
+            memory.set_aside(heard.said);
             if memory.notes.is_empty() && !had_answers {
                 self.note("Your reply had no steps.".into());
             }
@@ -132,19 +134,9 @@ impl Run<'_, '_> {
             self.note(ONLY_ANNOUNCED.into());
             return Ok(());
         }
-        let answer = heard.done.as_ref().or(heard.said.last());
-        let wishes = answer.is_some_and(|answer| no_questions::wishes_for_a_yes(answer));
-        if wishes && !self.memory.wished && self.worker.person.wants_no_questions() {
-            self.memory.wished = true;
-            if heard.done.is_none() {
-                heard.said.pop();
-            }
-            self.memory.remember(heard.said);
-            self.note(format!(
-                "{} {}",
-                self.hints().not_shown,
-                no_questions::ONLY_ASKED
-            ));
+        if let Some(why) = self.is_no_end(heard.done.as_deref(), &mut heard.said) {
+            self.memory.set_aside(heard.said);
+            self.note(why);
             return Ok(());
         }
         // It may have answered only what the person asked in between.
@@ -156,6 +148,33 @@ impl Run<'_, '_> {
         }
         self.about = heard.about;
         self.finish(heard.said, heard.done, heard.only_closes)
+    }
+
+    /// What the AI hears if its answer only holds or offers what the person wanted done.
+    fn is_no_end(&mut self, done: Option<&str>, said: &mut Vec<String>) -> Option<String> {
+        let answer = done.or(said.last().map(String::as_str))?.to_owned();
+        let wants_a_text = self.memory.told.wants_a_text();
+        let memory = &mut self.memory;
+        let why = if wants_a_text && memory.drafts.holds_back(&answer) {
+            ONLY_IN_THE_ANSWER.to_owned()
+        } else {
+            let told = &memory.told;
+            let request = told.english.as_ref().or(told.words.as_ref());
+            let is_missing = wants_a_text && memory.drafts.is_missing(&answer);
+            let offers = || {
+                let request = request.map_or("", String::as_str);
+                questions::offers(&answer, request, is_missing)
+            };
+            if memory.wished || !self.worker.person.wants_no_questions() || !offers() {
+                return None;
+            }
+            self.memory.wished = true;
+            format!("{} {}", self.hints().not_shown, no_questions::ONLY_ASKED)
+        };
+        if done.is_none() {
+            said.pop();
+        }
+        Some(why)
     }
 
     /// Nobody hears "done" while there is a reason for doubt that the AI has not looked at.
@@ -189,6 +208,10 @@ impl Run<'_, '_> {
             };
             self.note(format!("{why} {what_now}"));
             return Ok(());
+        }
+        let ends = done.as_ref().or(said.last());
+        if let Some(text) = memory.drafts.take(ends.map_or("", String::as_str)) {
+            said.insert(0, text);
         }
         memory.remember(said);
         // Whoever wanted something drawn has it.
@@ -259,6 +282,9 @@ impl Run<'_, '_> {
     }
 }
 
+const ONLY_IN_THE_ANSWER: &str = "The person did not see this answer. They ordered a text in an app, and it is not there yet. Type \
+    it there now, a long one in several steps, each part behind the one before, and ask nothing about it. If they only wanted to \
+    hear it, or if you cannot type it there, give the same answer again.";
 const NOT_ANSWERED: &str = "The person did not answer, so ask nothing more in this task. Do what is most likely meant, and say at \
     the end what you took for granted. If a wrong guess would reach somebody else or cost money, leave that step out and end with \
     your question.";

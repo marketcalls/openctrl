@@ -1,4 +1,5 @@
-//! Questions of the AI in Hindi and Tamil. "Shall I send it?" wants a yes, "what shall I write?" does not.
+//! Questions of the AI in Hindi, Tamil and the other languages of India. "Shall I send it?" wants a yes, "what shall I write?" does
+//! not.
 
 use super::{SHORT, STOP, is, orders};
 use crate::short::Short;
@@ -85,20 +86,113 @@ const WHAT: &[&str] = &[
     "evvalavu",
     "ethana",
 ];
+/// The same in the other languages. Words that are only the sign of a question as well, such as "কি", are not among them.
+const ELSEWHERE: &str = "\
+    कोण कोणता कोणती कोणते कोणत्या कोणाला कोणाचा कोणाची काय कधी कुठे कुठल्या किती \
+    কোন কোনটা কোনটি কে কাকে কার কাদের কী কখন কবে কোথায় কত কতগুলো কয়টা \
+    કોણ કયો કઈ કયું કયા કોને કોનું કોના ક્યારે ક્યાં કેટલા કેટલું કેટલી \
+    ਕੌਣ ਕਿਹੜਾ ਕਿਹੜੀ ਕਿਹੜੇ ਕਿਸ ਕਿਸਨੂੰ ਕਿਸਦਾ ਕਦੋਂ ਕਿੱਥੇ ਕਿੰਨਾ ਕਿੰਨੇ ਕਿੰਨੀ \
+    କିଏ କେଉଁ କାହାକୁ କାହାର କେବେ କେଉଁଠି କେଉଁଠାରେ କେତେ \
+    ఏ ఏది ఏమి ఏమిటి ఏంటి ఎవరు ఎవరికి ఎవరి ఎప్పుడు ఎక్కడ ఎంత ఎన్ని ఎలా \
+    ಯಾವ ಯಾವುದು ಏನು ಯಾರು ಯಾರಿಗೆ ಯಾರ ಯಾವಾಗ ಎಲ್ಲಿ ಎಷ್ಟು ಹೇಗೆ \
+    ഏത് ഏതു എന്ത് എന്താണ് ആര് ആരാണ് ആരെ ആർക്ക് എപ്പോൾ എപ്പോഴാണ് എവിടെ എത്ര എങ്ങനെ \
+    کون کونسا کونسی کس کسے کسکو کب کہاں کتنا کتنے کتنی کیسے";
 const OR: &[&str] = &["या", "ya", "அல்லது", "இல்ல", "alladhu", "illa"];
+const OR_ELSEWHERE: &str = "किंवा অথবা নাকি અથવા ਜਾਂ କିମ୍ବା లేదా ಅಥವಾ അല്ലെങ്കിൽ അഥവാ یا";
+/// Such as "shall I send it or not".
+const OR_NOT: &[&str] = &["नहीं", "nahi", "nahin", "வேண்டாமா", "vendama", "vendaama"];
 /// "What", or only the sign of a question: "क्या मैं …" is "shall I …".
-const KYA: &[&str] = &["क्या", "kya"];
-const ME: &[&str] = &["मैं", "हम", "main", "mai", "hum"];
+const KYA: &[&str] = &["क्या", "kya", "શું", "ਕੀ", "کیا"];
+/// "I", "you" and "this" behind it make it such a sign.
+const ME: &[&str] = &["मैं", "हम", "main", "mai", "hum", "હું", "ਮੈਂ", "میں", "ہم"];
+const YOU_OR_THIS: &str = "आप तुम तू यह ये इसे इसको इस वह वो उसे उसको aap tum yeh ye ise isko yah woh usko તમે આ ਤੁਸੀਂ ਇਹ ਇਸਨੂੰ آپ تم یہ اسے";
+/// "क्या कहानी ठीक है" is "is the story good".
+const GOOD: &str =
+    "ठीक सही अच्छा अच्छी अच्छे पसंद तैयार theek thik sahi accha acchi pasand taiyar ਠੀਕ ٹھیک صحیح";
+
+/// To put a text somewhere, and to show or change it first. An AI says the English word in all of these languages.
+const PUTS: &str = "पेस्ट चिपका चिपकाऊँ चिपकाऊं चिपकाओ পেস্ট પેસ્ટ ਪੇਸਟ ପେଷ୍ଟ பேஸ்ட் ஒட்ட ஒட்டு ஒட்டவா ஒட்டட்டுமா పేస్ట్ ಪೇಸ್ಟ್ പേസ്റ്റ് پیسٹ";
+const WAYS: &str = "दिखाओ दिखा दिखाऊँ दिखाइए बदलो बदल बदलाव बदलें लिखो लिख लिखें जोड़ो जोड़ dikhao dikha badlo badal likho likh \
+                    காட்டு காட்டுங்க மாற்று மாற்றவும் மாத்து எழுது சேர் kaattu maathu ezhuthu చూపించు మార్చు ತೋರಿಸು ಬದಲಿಸು \
+                    കാണിക്കൂ മാറ്റൂ দেখাও বদলাও બતાવો બદલો ਦਿਖਾਓ ਬਦਲੋ दाखवा बदला دکھاؤ بدلو";
+/// Where a text can go: into a new one, into this one
+const DOCUMENTS: &str = "दस्तावेज़ दस्तावेज डॉक्यूमेंट डॉक्युमेंट document ஆவணம் டாக்குமெண்ட் டாக்குமென்ட் డాక్యుమెంట్ ಡಾಕ್ಯುಮೆಂಟ್ ഡോക്യുമെന്റ് \
+                         ডকুমেন্ট নথি દસ્તાવેજ ਦਸਤਾਵੇਜ਼ دستاویز";
+/// "Can you tell me the number"
+const TO_ME: &str = "मुझे mujhe எனக்கு என்கிட்ட என்னிடம் enakku";
+const TELLS: &str = "बता बताओ बताइए बताएं बताएँ दे दें दीजिए bata batao bataiye de dijiye சொல்லு சொல்லுங்க சொல்லுங்கள் சொல்ல \
+                     சொல்லவும் sollu sollunga solla";
+const IF: &str = "अगर यदि agar yadi";
+/// "What next", "go on"
+const GOES_ON: &str =
+    "आगे aage अगला अगली அடுத்து அடுத்தது தொடரட்டுமா தொடரவா aduthu తర్వాత ಮುಂದೆ അടുത്തത് এরপর આગળ ਅੱਗੇ पुढे آگے";
+const STORY: &str = "कहानी कहानियाँ कविता निबंध kahani kavita গল্প કવિતા વાર્તા ਕਹਾਣੀ ਕਵਿਤਾ କାହାଣୀ கதை கதையை கதைக்கு கவிதை \
+                     kadhai kavithai కథ కవిత ಕಥೆ ಕವನ കഥ കവിത गोष्ट कथा کہانی نظم";
+/// How a text is to be: its style, its length, its title
+const LOOKS: &str = "शैली स्टाइल अंदाज़ लहजा लंबा लंबी लंबे शीर्षक शब्द शब्दों style lamba lambi lambe ஸ்டைல் நடை நீளம் நீளமா \
+                     நீளமாக தலைப்பு வார்த்தை வார்த்தைகள் neelam శైలి పొడవు శీర్షిక పదాలు ಶೈಲಿ ಉದ್ದ ಶೀರ್ಷಿಕೆ ശൈലി നീളം തലക്കെട്ട് \
+                     স্টাইল দৈর্ঘ্য শিরোনাম શૈલી લંબાઈ શીર્ષક ਸ਼ੈਲੀ ਲੰਬਾਈ ਸਿਰਲੇਖ लांबी शीर्षक انداز لمبی لمبا عنوان";
 /// "Shall I do it" at the end, in Latin letters
 const SHALL_I: &[&str] = &["doon", "dun", "du", "karun", "karoon", "bhejun", "bhejoon"];
 
+fn is_in(list: &str, word: &str) -> bool {
+    list.split_whitespace().any(|it| it == word)
+}
+
+fn has(words: &[&str], list: &str) -> bool {
+    words.iter().any(|word| is_in(list, word))
+}
+
 /// Whether they ask for something that only the person knows.
 pub fn asks_for_something(words: &[&str]) -> bool {
+    let is_sign = words
+        .get(1)
+        .is_some_and(|next| is(ME, next) || is_in(YOU_OR_THIS, next))
+        || has(words, GOOD);
     let is_what = |(at, word): (usize, &&str)| {
-        let is_sign = at == 0 && words.get(1).is_some_and(|next| is(ME, next));
-        is(WHAT, word) || is(KYA, word) && !is_sign
+        is(WHAT, word) || is_in(ELSEWHERE, word) || is(KYA, word) && !(at == 0 && is_sign)
     };
     words.iter().enumerate().any(is_what)
+}
+
+/// "To Sam or to Kim", but neither "or not" nor "or show it first".
+pub fn is_one_of_two(words: &[&str]) -> bool {
+    let is_or = |word: &&str| is(OR, word) || is_in(OR_ELSEWHERE, word);
+    let Some(at) = words.iter().rposition(is_or) else {
+        return false;
+    };
+    let other = &words[at + 1..];
+    let refuses = || other.iter().any(|word| is(OR_NOT, word));
+    at > 0 && !other.is_empty() && !refuses() && !says_yes_or_no(other) && !is_a_way(other)
+}
+
+/// "Can you tell me the order number", but not "tell me if I should send it"
+pub fn wants_to_hear(words: &[&str]) -> bool {
+    has(words, TO_ME) && has(words, TELLS) && !has(words, IF) && !words.iter().any(|it| shall_i(it))
+}
+
+/// Whether it is about putting a text somewhere.
+pub fn puts_a_text(words: &[&str]) -> bool {
+    has(words, PUTS)
+}
+
+/// Whether they ask what to do next.
+pub fn goes_on(words: &[&str]) -> bool {
+    has(words, GOES_ON)
+}
+
+pub fn is_about_a_story(words: &[&str]) -> bool {
+    has(words, STORY)
+}
+
+/// Whether they ask how a text is to be.
+pub fn is_about_its_looks(words: &[&str]) -> bool {
+    has(words, LOOKS)
+}
+
+/// Whether a choice is only a way to go on, such as "paste it" and "show it first".
+pub fn is_a_way(choice: &[&str]) -> bool {
+    [PUTS, WAYS, DOCUMENTS].iter().any(|list| has(choice, list)) || orders::is_order(choice)
 }
 
 /// Whether the words of this question only ask for a yes: "क्या मैं भेज दूँ", "அனுப்பட்டுமா".

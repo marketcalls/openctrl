@@ -466,6 +466,7 @@ impl Run<'_, '_> {
             }
             if may_have_run {
                 self.memory.partner.has_done(action, &to);
+                self.memory.drafts.has_done(action, &to);
             }
             if is_message && may_have_run {
                 self.memory.partner.has_sent(&to);
