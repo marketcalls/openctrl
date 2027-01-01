@@ -10,8 +10,8 @@ use crate::video::tests::{Folder, strength};
 use crate::video::{Picture, RATE, Reader, fail_at_the_end};
 use openctrl_core::editor::Area;
 use openctrl_core::film::{
-    Changes, During, End, Format, Kind, Millis, NotOpened, Over, Part, Phase, Pointed, RESERVE,
-    Record, Recorded, Recording, Shape, Size, Source, State, Trail, What, With,
+    Changes, During, End, Format, Kind, Millis, NotOpened, Note, Over, Part, Phase, Pointed,
+    RESERVE, Record, Recorded, Recording, Shape, Size, Source, State, Trail, What, With,
 };
 use openctrl_core::safety::{ForAgent, Rules};
 use openctrl_core::screen::Signal;
@@ -50,7 +50,7 @@ fn start(record: &Record, sources: &MadeUp, folder: &Folder) -> Recorder {
     start_with(record, sources, folder, &Signal::default())
 }
 
-fn wait_for(recorder: &Recorder, what: impl Fn(&State) -> bool) -> State {
+fn wait_for(recorder: &Recorder, mut what: impl FnMut(&State) -> bool) -> State {
     let since = Instant::now();
     loop {
         let state = recorder.state();
@@ -60,6 +60,16 @@ fn wait_for(recorder: &Recorder, what: impl Fn(&State) -> bool) -> State {
         assert!(since.elapsed() < LIMIT, "{state:?}");
         thread::sleep(MILLI(5));
     }
+}
+
+fn is_about_time(note: &Note) -> bool {
+    [fresh::NONE_CAME, fresh::NOT_SURE].contains(&&*note.words)
+}
+
+/// What the person was told. On a computer that is very slow they also hear that no new picture gets in, and that is right there.
+fn notes(state: &State) -> Vec<&Note> {
+    let notes = state.notes.iter();
+    notes.filter(|it| !is_about_time(it)).collect()
 }
 
 /// Until so much is recorded. False if this computer has no part for videos, which is said.
@@ -314,8 +324,8 @@ fn if_nobody_can_look_no_picture_gets_in() {
     if !records_for(&recorder, 1_500) {
         return;
     }
-    let state = wait_for(&recorder, |it| !it.notes.is_empty());
-    assert_eq!(state.notes[0].about, Source::Screen);
+    let state = wait_for(&recorder, |it| !notes(it).is_empty());
+    assert_eq!(notes(&state)[0].about, Source::Screen);
     recorder.stop();
     let (recording, _) = kept(recorder.wait());
     for picture in pictures(&recording.screen()) {
@@ -326,6 +336,28 @@ fn if_nobody_can_look_no_picture_gets_in() {
         );
     }
     assert!(recording.recorded.length >= Millis(1_500));
+}
+
+/// A hidden window moves all the time, so nobody is ever sure where it is in a picture. The sign must not say that all is well.
+#[test]
+fn whoever_records_hears_that_no_new_picture_gets_in() {
+    let (folder, sources) = (Folder::new(), MadeUp::default());
+    let recorder = start(&wanted(What::Screen, With::default()), &sources, &folder);
+    if !records_for(&recorder, 10) {
+        return;
+    }
+    let mut steps = 0;
+    let state = wait_for(&recorder, |state| {
+        steps += 1;
+        sources.show_hidden(Some(((steps % 100) as f32, 20.0)));
+        !state.notes.is_empty()
+    });
+    let note = &state.notes[0];
+    assert!(
+        note.about == Source::Screen && is_about_time(note),
+        "{note:?}"
+    );
+    assert!(notes(&state).is_empty());
 }
 
 #[test]
@@ -455,7 +487,7 @@ fn what_is_not_allowed_is_left_out_and_told() {
             pointer: source != Source::Pointer,
         };
         assert_eq!(state.with, left);
-        let [note] = &state.notes[..] else {
+        let [note] = notes(&state)[..] else {
             panic!("{:?}", state.notes);
         };
         assert_eq!(note.about, source);
@@ -478,16 +510,16 @@ fn a_lost_microphone_is_told_and_can_come_back_and_a_closed_window_ends_it() {
     for _ in 0..2 {
         sources.give(Piece::Lost(Source::Voice, "It was unplugged".into()));
     }
-    let state = wait_for(&recorder, |it| !it.notes.is_empty());
+    let state = wait_for(&recorder, |it| !notes(it).is_empty());
     assert_eq!(state.phase, Phase::Records);
-    assert_eq!(state.notes[0].words, "It was unplugged");
+    assert_eq!(notes(&state)[0].words, "It was unplugged");
     assert!(!state.with.my_voice && state.with.computer);
     sources.give(Piece::Back(Source::Voice, "It is there again".into()));
-    let state = wait_for(&recorder, |it| it.notes.len() > 1);
+    let state = wait_for(&recorder, |it| notes(it).len() > 1);
     assert!(state.with.my_voice, "the sign says it, too");
     sources.give(Piece::Gone);
     let state = wait_for(&recorder, |it| !it.is_running());
-    assert_eq!(state.notes.len(), 2);
+    assert_eq!(notes(&state).len(), 2);
     let (recording, end) = kept(recorder.wait());
     assert_eq!(end, End::Gone);
     assert!(recording.recorded.length >= Millis(300));
@@ -505,7 +537,7 @@ fn a_camera_that_is_lost_is_not_seen_until_it_is_back() {
     let here = recorder.state().length;
     records_for(&recorder, here.0 + 1_000);
     sources.plug_in_the_camera();
-    let back = wait_for(&recorder, |it| it.with.camera && it.notes.len() > 1);
+    let back = wait_for(&recorder, |it| it.with.camera && notes(it).len() > 1);
     records_for(&recorder, back.length.0 + 1_000);
     recorder.stop();
     let (recording, _) = kept(recorder.wait());
@@ -610,9 +642,10 @@ fn a_page_that_nobody_can_see_is_told_once() {
         if !records_for(&recorder, 1) {
             return;
         }
-        wait_for(&recorder, |it| !it.notes.is_empty());
+        wait_for(&recorder, |it| !notes(it).is_empty());
         records_for(&recorder, 500);
-        let notes = recorder.state().notes;
+        let state = recorder.state();
+        let notes = notes(&state);
         assert!(
             notes.len() == 1 && notes[0].words.contains(words),
             "{notes:?}"

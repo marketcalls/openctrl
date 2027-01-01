@@ -108,6 +108,9 @@ Nobody is heard or seen longer than they need to be. In a long countdown, microp
 begins. After ten minutes in a pause they go off, and the computer may lock itself as usual; both are back when it goes on. After an
 hour in one pause the recording ends and is kept, with a warning ten minutes before.
 
+A picture waits until openctrl has looked where hidden windows were. If a browser answers slowly, the video moves less smoothly, but
+it does not stand still. If no new picture gets in for four seconds, whatever the reason, the sign says so.
+
 ## Videos and their sound
 
 - **Trim** the start and the end, and **cut out** a part: "cut out from 0:12 to 0:18". The timeline shows the pictures, the sound

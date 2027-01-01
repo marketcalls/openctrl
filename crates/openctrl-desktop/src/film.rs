@@ -25,6 +25,7 @@ mod beside;
 mod clock;
 mod disk;
 mod finished;
+mod fresh;
 mod gaps;
 #[cfg(target_os = "macos")]
 mod mac;

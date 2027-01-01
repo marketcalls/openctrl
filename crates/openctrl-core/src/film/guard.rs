@@ -81,7 +81,7 @@ pub struct Guard<F> {
 }
 
 impl<F> Guard<F> {
-    /// At most so many pictures wait, because each can take 30 MB. If there are more, the oldest one goes.
+    /// At most so many pictures wait, because each can take 30 MB. If there are more, they are thinned out.
     pub fn new(most: usize) -> Guard<F> {
         Guard {
             checks: VecDeque::new(),
@@ -95,16 +95,25 @@ impl<F> Guard<F> {
     /// A picture of this moment. It can be an older one, if nothing has changed since it was `drawn`. `without` are the windows that
     /// the system did not draw in it.
     pub fn add(&mut self, at: Duration, drawn: Duration, without: Vec<u64>, frame: F) {
-        if self.waiting.len() >= self.most {
-            self.waiting.pop_front();
-            self.left_out += 1;
-        }
         self.waiting.push_back(Waiting {
             at,
             drawn,
             without,
             frame,
         });
+        if self.waiting.len() > self.most {
+            self.waiting.remove(self.least_missed());
+            self.left_out += 1;
+        }
+    }
+
+    /// The one whose neighbors are the closest together. If always the oldest one went, a slow look would never find one that was there
+    /// before it began, and the whole video would stand still.
+    fn least_missed(&self) -> usize {
+        let at = |place: usize| self.waiting[place].at;
+        let between = 1..self.waiting.len() - 1;
+        let gap = |place: &usize| at(place + 1).saturating_sub(at(place - 1));
+        between.min_by_key(gap).unwrap_or(0)
     }
 
     /// Gives back the pictures about which this look makes certain that they may be in the video. They come in the order of `add`.
@@ -282,8 +291,43 @@ mod tests {
         for (at, name) in [(20, "one"), (30, "two"), (40, "three")] {
             guard.add(MILLI(at), MILLI(at), vec![], name);
         }
-        assert_eq!(frames(&guard.checked(check(100, &[]))), ["two", "three"]);
+        assert_eq!(frames(&guard.checked(check(100, &[]))), ["one", "three"]);
         assert_eq!(guard.left_out(), 1);
+    }
+
+    /// A browser that answers slowly makes each look long, and the next one begins at once. The video moves less smoothly then, but it
+    /// never stands still.
+    #[test]
+    fn however_long_a_look_takes_some_pictures_get_in() {
+        for look in [30, 100, 150, 200, 250, 300, 350, 450] {
+            let (mut guard, mut times) = (Guard::new(8), Vec::new());
+            let mut count = 0;
+            for now in 1..10_000 {
+                if now % 33 == 0 {
+                    count += 1;
+                    guard.add(MILLI(now), MILLI(now), vec![], now);
+                }
+                if now % look == 0 {
+                    let allowed = guard.checked(Check {
+                        from: MILLI(now - look),
+                        to: MILLI(now),
+                        hidden: Vec::new(),
+                    });
+                    times.extend(allowed.iter().map(|it| it.frame));
+                }
+            }
+            let apart = times.windows(2).map(|it| it[1] - it[0]).max();
+            println!(
+                "looks of {look} ms: {} of {count}, at most {apart:?} apart",
+                times.len()
+            );
+            // The first one is from after the first look, and the last ones still wait.
+            let ends = times.first().zip(times.last());
+            let is_whole =
+                |(first, last): (&u64, &u64)| *first < look + 99 && *last + 2 * look + 99 > 10_000;
+            assert!(ends.is_some_and(is_whole), "{look}: {ends:?}");
+            assert!(apart <= Some(look / 2 + 99), "{look}: {times:?}");
+        }
     }
 
     /// The browser says another address already, and has not painted its page yet. What was drawn while the page had to be hidden shows

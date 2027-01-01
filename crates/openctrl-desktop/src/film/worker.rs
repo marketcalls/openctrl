@@ -1,6 +1,7 @@
 //! Takes the pieces as they come and writes them into the folder. One thread does all of it, in the order in which they came.
 
 use super::beside::Beside;
+use super::fresh::Fresh;
 use super::gaps::Gaps;
 use super::open::InUse;
 use super::pieces::{Frame, Piece, Pieces};
@@ -40,8 +41,10 @@ const SECURE: Duration = Duration::from_secs(5);
 const LATE: Duration = Duration::from_millis(500);
 /// If nothing may be seen for so long in the beginning, the video begins with a covered picture. The sounds are waiting for one.
 const NO_PICTURE: Duration = Duration::from_secs(1);
-/// So many pictures wait for the next look.
-const WAITING: usize = 8;
+/// So much memory the pictures take that wait for the next look, in bytes. With less room a slow look costs more of them.
+const WAITING: usize = 128 << 20;
+/// But so many can wait, however large they are, and more than that are of no use.
+const WAIT: std::ops::RangeInclusive<usize> = 8..=30;
 /// After so many looks without an answer the person is told why there is no picture.
 const BLIND: u32 = 10;
 const PICTURES_OF_CAMERA: u32 = 30;
@@ -72,6 +75,7 @@ struct Worker {
     looking: Option<JoinHandle<()>>,
     guard: Guard<Frame>,
     gaps: Gaps,
+    fresh: Fresh,
     pointer: Pointer,
     has_picture: bool,
     /// How often nobody could say what was there, one after the other.
@@ -79,6 +83,12 @@ struct Worker {
     /// Up to when everything arrived, by the clock: looks, my voice, and the computer.
     until: [Duration; 3],
     next_house: Duration,
+}
+
+/// So many pictures of this size wait for the next look.
+fn room_for(width: u32, height: u32) -> usize {
+    let one = width as usize * height as usize * 4;
+    (WAITING / one.max(1)).clamp(*WAIT.start(), *WAIT.end())
 }
 
 /// The folder while it is written. If the recording never began, it takes itself back.
@@ -279,20 +289,21 @@ impl Worker {
         };
         files.secure();
         shared.lock().folder = Some(folder);
-        let recorded = &files.recording.recorded;
+        let Recorded { width, height, .. } = files.recording.recorded;
         Ok(Worker {
             shared: shared.clone(),
             pieces,
             pointer: Pointer::new(
                 subject.as_ref().map(|it| it.place).unwrap_or_default(),
-                (recorded.width, recorded.height),
+                (width, height),
             ),
             subject,
             files,
             beside,
             looking,
-            guard: Guard::new(WAITING),
+            guard: Guard::new(room_for(width, height)),
             gaps: Gaps::default(),
+            fresh: Fresh::default(),
             has_picture: false,
             blind: 0,
             until: [Duration::ZERO; 3],
@@ -326,10 +337,21 @@ impl Worker {
             {
                 self.cover_everything();
             }
+            self.look_for_new_pictures(now);
             if now >= self.next_house {
                 self.next_house = now + KEEP_HOUSE;
                 self.keep_house(sources, length);
             }
+        }
+    }
+
+    /// Or the person talks about what one cannot see in the video, and nobody tells them.
+    fn look_for_new_pictures(&mut self, now: Duration) {
+        // If nobody can look at the windows, they know it already.
+        let is_wanted =
+            self.subject.is_some() && self.recorded(now).is_some() && self.blind < BLIND;
+        if let Some(words) = self.fresh.tells(now, is_wanted) {
+            self.shared.note(Source::Screen, words.into());
         }
     }
 
@@ -358,6 +380,7 @@ impl Worker {
                 self.point(event);
                 // Nobody needs those from before the beginning and from a pause.
                 if recorded.is_some() {
+                    self.fresh.came(self.shared.clock.now());
                     self.guard
                         .add(at, frame.drawn, frame.without.clone(), frame);
                 }
@@ -459,6 +482,7 @@ impl Worker {
             canvas.paint(area, COVER);
         }
         picture.time = Millis::whole(at);
+        self.fresh.got_in(self.shared.clock.now());
         self.write(picture);
     }
 
