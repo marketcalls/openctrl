@@ -4,7 +4,6 @@
 use super::Outcome;
 use super::memory::Last;
 use super::page;
-use super::read_on::LongText;
 use super::run::Run;
 use super::words;
 use crate::hearing::{End, Heard};
@@ -73,10 +72,8 @@ impl Run<'_, '_> {
     }
 
     fn what_was_said(&mut self, heard: &Heard) -> String {
-        let memory = &mut self.memory;
-        let masked = page::masked(&heard.text(), &mut memory.masker);
-        memory.long_text = LongText::new(&masked, true);
-        let first = memory.long_text.as_mut().and_then(LongText::next);
+        let masked = page::masked(&heard.text(), &mut self.memory.masker);
+        let first = self.first_part(&masked, true);
         let (text, rest) = first.unwrap_or((masked, String::new()));
         let text = page::lines(&text, usize::MAX);
         let end = match heard.end {
