@@ -2,7 +2,7 @@
 //!
 //! Some editions of Windows have no part for videos. There the tests say so and check only that openctrl says it, too.
 
-use super::made_up::{COMPUTER, ID, MadeUp, SIZE, VOICE};
+use super::made_up::{COMPUTER, ID, MadeUp, SECRET, SIZE, VOICE};
 use super::pieces::Piece;
 use super::*;
 use crate::keep;
@@ -673,6 +673,32 @@ fn a_hidden_window_is_refused_before_anything_is_recorded() {
         recorder.stop();
         let (recording, _) = kept(recorder.wait());
         something_got_in(&pictures(&recording.screen()));
+    }
+}
+
+/// The title of a page says a lot about it, and it stands in the library and in the name of the saved video.
+#[test]
+fn the_title_of_a_hidden_page_is_written_down_nowhere() {
+    for is_blind in [false, true] {
+        let (folder, sources) = (Folder::new(), MadeUp::default());
+        match is_blind {
+            true => sources.be_blind(true),
+            // While somebody got ready it showed a hidden page, and now it shows another one.
+            false => sources.hide_itself(3),
+        }
+        let recorder = start(&wanted(What::Front, With::default()), &sources, &folder);
+        if !records_for(&recorder, 100) {
+            return;
+        }
+        recorder.stop();
+        let (recording, _) = kept(recorder.wait());
+        let title = if is_blind { "" } else { "Plan" };
+        assert_eq!(recording.recorded.title, title);
+        for file in std::fs::read_dir(recording.folder()).unwrap() {
+            let bytes = std::fs::read(file.unwrap().path()).unwrap();
+            let mut parts = bytes.windows(SECRET.len());
+            assert!(!parts.any(|it| it == SECRET.as_bytes()));
+        }
     }
 }
 

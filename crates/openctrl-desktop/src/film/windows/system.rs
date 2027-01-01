@@ -2,11 +2,12 @@
 
 use super::between::Between;
 use super::ending::Watch;
-use super::subject::{aside, find};
+use super::subject::{aside, find, handle};
 use super::{camera, computer, lookout, pointer, screen};
 use crate::film::pieces::Pieces;
 use crate::film::source::{Eye, Lookout, Opened, RulesNow, Screen, Sources, Subject};
 use crate::film::{May, Trouble, voice};
+use crate::windows::system::title;
 use openctrl_core::film::What;
 use std::sync::{Arc, OnceLock};
 use std::time::Duration;
@@ -52,6 +53,10 @@ impl Sources for System {
     fn subject(&self, what: &What) -> Result<Subject, Trouble> {
         let (what, between) = (what.clone(), self.between.clone());
         aside(move || find(&what, &between))
+    }
+
+    fn title(&self, window: u64) -> Option<String> {
+        Some(title(handle(window)))
     }
 
     fn screen(&self, subject: &Subject, pieces: &Pieces) -> Result<Box<dyn Screen>, Trouble> {

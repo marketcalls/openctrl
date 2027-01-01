@@ -33,7 +33,7 @@ use super::pieces::Pieces;
 use super::source::{Eye, Lookout, Opened, RulesNow, Screen, Sources, Subject};
 use super::there::may_use;
 use super::{Camera, May, Trouble, voice};
-use crate::mac::system::front_pid;
+use crate::mac::system::{front_pid, windows_with};
 use crate::mac::taking::MacCamera;
 use crate::permissions::{Permission, granted};
 use openctrl_core::film::{Source, What};
@@ -83,6 +83,12 @@ impl Sources for System {
             _ => Trouble::Missing(Source::Screen),
         })?;
         subject::subject(what, &shown, front_pid())
+    }
+
+    fn title(&self, window: u64) -> Option<String> {
+        let number = u32::try_from(window).ok()?;
+        let mut windows = windows_with(&[number]).into_iter();
+        windows.next().map(|it| it.1)
     }
 
     fn screen(&self, subject: &Subject, pieces: &Pieces) -> Result<Box<dyn Screen>, Trouble> {

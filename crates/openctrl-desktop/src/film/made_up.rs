@@ -72,6 +72,8 @@ struct Hidden {
 pub const HIDDEN: u64 = 7;
 /// The window that is recorded, if it is one.
 const ITSELF: u64 = 3;
+/// Its title while nobody may see it, or nobody knows whether they may.
+pub const SECRET: &str = "Letter to the bank";
 /// By which the person hides its app.
 pub const ID: &str = "com.example.notes";
 
@@ -268,12 +270,18 @@ impl Sources for MadeUp {
                 id: ID.into(),
                 pid: 30,
             },
-            title: "Plan".into(),
+            title: self.title(ITSELF).unwrap(),
             place: PLACE,
             width: SIZE.0,
             height: SIZE.1,
             rate: 30,
         })
+    }
+
+    fn title(&self, _: u64) -> Option<String> {
+        let is_hidden = *self.0.hides_itself.lock().unwrap() > 0;
+        let is_hidden = is_hidden || self.0.is_blind.load(Ordering::Relaxed);
+        Some(if is_hidden { SECRET } else { "Plan" }.into())
     }
 
     /// Green, and the hidden window is red.

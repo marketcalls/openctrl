@@ -18,6 +18,9 @@ pub(super) trait Sources: Send + Sync {
     /// Finds what the person means, without recording anything. Never asked for [`What::AreaByHand`] and [`What::OnlySound`].
     fn subject(&self, what: &What) -> Result<Subject, Trouble>;
 
+    /// Which title this window has now.
+    fn title(&self, window: u64) -> Option<String>;
+
     fn screen(&self, subject: &Subject, pieces: &Pieces) -> Result<Box<dyn Screen>, Trouble>;
 
     fn lookout(&self, subject: &Subject) -> Result<Box<dyn Lookout>, Trouble>;
@@ -73,6 +76,7 @@ pub(super) struct Subject {
     pub kind: Kind,
     /// Of the window. Empty if it is none.
     pub app: Running,
+    /// Nobody knows yet whether the person hid the page with this title, so it is written down nowhere.
     pub title: String,
     /// Where it is now, in points of the screen.
     pub place: Place,

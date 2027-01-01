@@ -189,31 +189,44 @@ impl Drop for Files {
 }
 
 /// A window of its own of which there may be no picture. Without this, the video would be gray from its beginning to its end.
+///
+/// Gives back the title of the window, if nothing hidden has it: one look before it and one after it found nothing, as with the
+/// pictures. Otherwise it is empty.
 fn refuse_hidden(
     shared: &Shared,
+    sources: &dyn Sources,
     subject: &Subject,
     lookout: &mut dyn Lookout,
-) -> Result<(), Trouble> {
+) -> Result<String, Trouble> {
     let Of::Window(itself) = subject.of else {
-        return Ok(()); // what is hidden is kept out of it, and the rest can be seen
+        return Ok(String::new()); // what is hidden is kept out of it, and the rest can be seen
     };
     if let Some(why) = shared.lock().rules.hides(&subject.app, None) {
         return Err(Trouble::Refused(why));
     }
     let until = shared.clock.now() + PAGE;
+    let mut title = None;
     loop {
         let rules = shared.lock().rules.clone();
         let is_hidden = lookout
             .look(&rules)
             .map(|kept| kept.iter().any(|it| it.number == itself));
-        if is_hidden == Ok(false) || shared.ended().is_some() {
-            return Ok(());
+        if shared.ended().is_some() {
+            return Ok(String::new());
         }
+        if is_hidden == Ok(false) {
+            if let Some(title) = title {
+                return Ok(title);
+            }
+            title = Some(sources.title(itself).unwrap_or_default());
+            continue;
+        }
+        title = None;
         if shared.clock.now() >= until {
             // If nobody can see the windows at all, the person is told while it records, and it may get better.
             return match is_hidden {
                 Ok(_) => Err(Trouble::Refused(HIDDEN_PAGE.into())),
-                Err(_) => Ok(()),
+                Err(_) => Ok(String::new()),
             };
         }
         shared.sleep(LOOK_EVERY);
@@ -248,7 +261,7 @@ impl Worker {
         sources: &Arc<dyn Sources>,
         job: &Job,
     ) -> Result<Worker, Trouble> {
-        let subject = match job.what {
+        let mut subject = match job.what {
             What::OnlySound => None,
             _ => Some(sources.subject(&job.what)?),
         };
@@ -258,9 +271,11 @@ impl Worker {
             Some(subject) => Some(sources.lookout(subject)?),
             None => None,
         };
-        let mut refuse_hidden = || match subject.as_ref().zip(lookout.as_mut()) {
-            Some((subject, lookout)) => refuse_hidden(shared, subject, &mut **lookout),
-            None => Ok(()),
+        let mut refuse_hidden = || {
+            if let Some((subject, lookout)) = subject.as_mut().zip(lookout.as_mut()) {
+                subject.title = refuse_hidden(shared, &**sources, subject, &mut **lookout)?;
+            }
+            Ok::<_, Trouble>(())
         };
         refuse_hidden()?;
         let pieces = Pieces::new(shared.clock);
