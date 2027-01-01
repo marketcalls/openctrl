@@ -3,7 +3,7 @@
 use super::idle::{Idle, LONG};
 use super::{locked, videos};
 use crate::films::folders::Folders;
-use openctrl_core::album::{Album, Id, Time};
+use openctrl_core::album::{Album, Id, SavedFile, Time, Whereabouts};
 use std::collections::HashSet;
 use std::fs;
 use std::path::PathBuf;
@@ -67,8 +67,9 @@ impl Library {
         self.album.let_go();
     }
 
-    /// Lets go of old originals and recordings once a day. Nothing happens to what somebody works on.
-    pub fn tidy(&self, recordings: &Folders, now: Time) {
+    /// Lets go of old originals and recordings once a day. Nothing happens to what somebody works on. `looks` asks the disk where a saved
+    /// file is.
+    pub fn tidy(&self, recordings: &Folders, now: Time, looks: &dyn Fn(&SavedFile) -> Whereabouts) {
         let [year, month, day, ..] = now;
         let today = format!("{year}-{month:02}-{day:02}");
         let file = self.tidied();
@@ -79,7 +80,7 @@ impl Library {
         }
         let in_use = self.in_use();
         self.with(|album| album.tidy(now, &in_use));
-        videos::tidy(self, recordings, now);
+        videos::tidy(self, recordings, now, looks);
         // If this does not work, it tidies up once more, which does no harm.
         let _ = openctrl_core::private_file::replace(&file, today.as_bytes());
     }

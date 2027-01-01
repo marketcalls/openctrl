@@ -7,6 +7,8 @@
 //!
 //! Both hold only for one that was saved as it looks now, in its full size. Any other one is the only thing that shows the video, so it
 //! never goes by itself, however old and however large it is. Nor does one that is open.
+//!
+//! The album does not know whether that file is still on the disk. So whoever deletes a recording looks for the file right before.
 
 use super::day::Day;
 use super::{Album, Entry, Id, Time};
@@ -17,7 +19,8 @@ pub const SURE_DAYS: i32 = 7;
 pub const MOST_RECORDED: u64 = 20_000_000_000;
 
 impl Album {
-    /// Each with the name of its folder, which only the app can delete. Once that is done, [`Album::recording_is_gone`].
+    /// Each with the name of its folder, which only the app can delete, and only if [`SavedFile::look`](super::SavedFile::look) finds the
+    /// saved file. Once that is done, [`Album::recording_is_gone`].
     pub fn recordings_to_let_go(&self, now: Time, open: &[Id]) -> Vec<(Id, String)> {
         self.recordings_beyond(now, open, MOST_RECORDED)
     }

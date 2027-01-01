@@ -33,9 +33,13 @@ pub struct TestDesk {
     pub no_trash: Mutex<bool>,
     /// As long as somebody holds it, the disk does not answer.
     pub disk: Mutex<()>,
+    /// What happens right after somebody has looked for a file.
+    pub after_a_look: Mutex<Option<AfterALook>>,
     /// The trash is closed to openctrl, as on a Mac.
     pub trash_is_closed: Mutex<bool>,
 }
+
+type AfterALook = Box<dyn Fn(&SavedFile) + Send>;
 
 impl TestDesk {
     fn does(&self, what: impl Into<String>) {
@@ -96,6 +100,9 @@ impl Desk for TestDesk {
         let found = saved.look();
         // Whoever holds this is a disk that does not answer.
         drop(self.disk.lock().unwrap());
+        if let Some(happens) = &*self.after_a_look.lock().unwrap() {
+            happens(saved);
+        }
         found
     }
 
@@ -246,6 +253,7 @@ impl Room {
             stays: Mutex::default(),
             no_trash: Mutex::default(),
             disk: Mutex::default(),
+            after_a_look: Mutex::default(),
             trash_is_closed: Mutex::default(),
         };
         Room {

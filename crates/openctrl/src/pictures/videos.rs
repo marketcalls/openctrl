@@ -7,7 +7,7 @@ use super::disks::FOR_THE_PERSON;
 use super::library::Library;
 use super::{Store, files, locked, small};
 use crate::films::folders::Folders;
-use openctrl_core::album::{Album, Entry, Id, Kept, NOT_THERE, Time, Whereabouts};
+use openctrl_core::album::{Album, Entry, Id, Kept, NOT_THERE, SavedFile, Time, Whereabouts};
 use openctrl_core::film::{Changes, NextId, Recording, Steps};
 use openctrl_desktop::{film, video};
 use openctrl_picture::{About, Pixmap, Thing, file};
@@ -25,6 +25,8 @@ const NOT_KEPT: &str = "I could not keep what you changed in this video, because
                         again.";
 const HELD: &str = "What you changed in this video is kept, but another app has a copy of it open that is from before that.\nClose it \
                     there, and say “copy it” again.";
+const NO_FILE: &str =
+    "The saved file of this video is not there, or the video was changed.\nSay “save it” again.";
 const NOT_LET_GO: &str = "I could not delete the recording of this video. Another app may have it open.\nClose it there, and say it again.";
 /// What a video is called that shows more than one app, or none.
 const RECORDING: &str = "Recording";
@@ -216,19 +218,37 @@ impl Store {
     }
 }
 
-/// Once a day, with everything else that the library lets go.
-pub(super) fn tidy(library: &Library, recordings: &Folders, now: Time) {
-    let open = library.in_use();
-    let goes = library.with(|album| album.recordings_to_let_go(now, &open));
-    for (id, _) in goes {
-        let _ = let_go(&id, library, recordings); // or tomorrow
+/// Once a day, with everything else that the library lets go. `looks` asks the disk, as the library does for the person.
+pub(super) fn tidy(
+    library: &Library,
+    recordings: &Folders,
+    now: Time,
+    looks: &dyn Fn(&SavedFile) -> Whereabouts,
+) {
+    let mut stays = library.in_use();
+    // One that stays can mean that another one has to go, so it is asked again after each.
+    while let Some(id) = library.with(|album| {
+        let goes = album.recordings_to_let_go(now, &stays);
+        goes.into_iter().next().map(|(id, _)| id)
+    }) {
+        let _ = let_go(&id, library, recordings, looks); // or tomorrow
+        stays.push(id);
     }
 }
 
-/// Only the saved file is left. The person knows that one, so the library shows what it showed.
-pub(super) fn let_go(id: &Id, library: &Library, recordings: &Folders) -> Result<(), String> {
+/// Only the saved file is left. The person knows that one, so the library shows what it showed. If they deleted that file, or nobody can
+/// say where it is now, the recording is all that there is, and it stays.
+fn let_go(
+    id: &Id,
+    library: &Library,
+    recordings: &Folders,
+    looks: &dyn Fn(&SavedFile) -> Whereabouts,
+) -> Result<(), String> {
     let entry = library.with(|album| album.get(id).cloned());
     let entry = entry.ok_or(NOT_THERE)?;
+    if !has_its_file(id, library, looks) {
+        return Err(NO_FILE.into());
+    }
     let recording = recordings.open(&entry)?;
     let small = recording
         .changes()
@@ -238,8 +258,31 @@ pub(super) fn let_go(id: &Id, library: &Library, recordings: &Folders) -> Result
     if let Some((_, bytes)) = small {
         let _ = library.with(|album| album.keep_small(id, Some(&bytes)));
     }
+    // That took a while, and nobody can bring the recording back.
+    let was_used = library.with(|album| {
+        let as_before = |now: &Entry| now.held == entry.held && now.file_is_as_it_looks();
+        !album.get(id).is_some_and(as_before)
+    });
+    if was_used || library.in_use().contains(id) || !has_its_file(id, library, looks) {
+        return Err(NO_FILE.into());
+    }
     recording.take_back().map_err(|_| NOT_LET_GO)?;
     library.with(|album| album.recording_is_gone(id))
+}
+
+/// Whether the disk still has the file that stands for the video. Nobody holds the album while it looks.
+fn has_its_file(id: &Id, library: &Library, looks: &dyn Fn(&SavedFile) -> Whereabouts) -> bool {
+    let Some(saved) = library.with(|album| album.saved_file(id)) else {
+        return false;
+    };
+    match looks(&saved) {
+        Whereabouts::There(_) => true,
+        Whereabouts::Renamed(now) => {
+            library.with(|album| album.was_renamed(id, &saved, &now));
+            true
+        }
+        Whereabouts::Gone | Whereabouts::OutOfReach => false,
+    }
 }
 
 fn of_recording(album: &Album, name: &str) -> Option<Id> {

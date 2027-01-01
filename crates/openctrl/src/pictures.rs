@@ -75,7 +75,7 @@ pub struct Store {
     names: Names,
     small: small::Shown,
     deleted: Deleted,
-    disks: Disks,
+    disks: Arc<Disks>,
     own: Own,
     drafts: Drafts,
     /// Loading them takes a second, so they stay until all windows are closed.
@@ -137,7 +137,7 @@ impl Store {
             names: Names::default(),
             small: small::Shown::default(),
             deleted: Deleted::default(),
-            disks: Disks::default(),
+            disks: Arc::default(),
             own: Own::new(folder),
             drafts: Drafts::new(folder),
             letters: Idle::new(LONG),
@@ -304,10 +304,16 @@ impl Store {
 
     /// Nobody waits for it.
     fn tidies_aside(&self) {
+        self.desk.aside(Box::new(self.tidies()));
+    }
+
+    fn tidies(&self) -> impl FnOnce() + Send + 'static {
         let (library, recordings) = (self.library.clone(), self.recordings.clone());
-        let now = self.now();
-        self.desk
-            .aside(Box::new(move || library.tidy(&recordings, now)));
+        let (disks, desk, now) = (self.disks.clone(), self.desk.clone(), self.now());
+        move || {
+            let looks = |saved: &SavedFile| disks.look(saved, &desk, FOR_THE_PERSON);
+            library.tidy(&recordings, now, &looks);
+        }
     }
 
     /// For several at once. Each works by itself, and the first reason is told.
@@ -730,7 +736,7 @@ impl Pictures for Store {
 
     fn rests(&self) {
         self.library.is_left_alone();
-        self.library.tidy(&self.recordings, self.now());
+        self.tidies()();
         self.library.let_go();
         self.small.let_go();
         self.names.let_go();

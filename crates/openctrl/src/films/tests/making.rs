@@ -5,6 +5,7 @@ use super::*;
 use crate::pictures::tests::desk::is_near;
 use openctrl_core::editor::Area;
 use openctrl_core::film::{Format, Part};
+use openctrl_core::private_file::rename;
 use openctrl_picture::Pixmap;
 use openctrl_ui::{Made, Pictures, Saving};
 use std::fs;
@@ -310,6 +311,60 @@ fn a_recording_goes_a_month_after_its_video_was_saved() {
     assert!(is_near(middle(&studio.store.small(&saved).unwrap()), small));
     let studio = studio.again();
     assert!(is_near(middle(&studio.store.small(&saved).unwrap()), small));
+}
+
+/// Then the recording is the only one that shows the video, and nobody can bring it back.
+#[test]
+fn a_recording_stays_if_its_saved_file_is_not_there_any_more() {
+    if !has_videos() {
+        return;
+    }
+    let studio = Studio::new("deleted-file");
+    let on_day = |day| *studio.room.desk.now.lock().unwrap() = [2027, 3, day, 9, 0, 0];
+    let videos = studio.desk.places[0].clone();
+    let saves = || {
+        let id = studio.video();
+        done(studio.films.save(&id, &MP4));
+        let file = studio.store.file_as_it_looks(&id).unwrap();
+        (id, file)
+    };
+    let [
+        (deleted, mp4),
+        (renamed, old_name),
+        (in_time, goes_now),
+        (away, _),
+    ] = std::array::from_fn(|_| saves());
+    fs::remove_file(mp4).unwrap();
+    let new_name = videos.join("How to book.mp4");
+    rename(&old_name, &new_name).unwrap();
+    let is_there = |id: &Id| studio.store.video(id).is_ok();
+
+    // The disk with the videos is not connected.
+    let elsewhere = studio.room.desk.place("Elsewhere");
+    rename(&videos, &elsewhere).unwrap();
+    on_day(1);
+    studio.store.rests();
+    for id in [&deleted, &renamed, &in_time, &away] {
+        assert!(is_there(id));
+    }
+    rename(&elsewhere, &videos).unwrap();
+
+    // One of them goes while openctrl makes the small picture that is to stay.
+    let goes_now = Mutex::new(Some(goes_now));
+    *studio.room.desk.after_a_look.lock().unwrap() = Some(Box::new(move |saved| {
+        let mut file = goes_now.lock().unwrap();
+        if file.as_deref() == Some(&*saved.file) {
+            fs::remove_file(file.take().unwrap()).unwrap();
+        }
+    }));
+    on_day(2);
+    studio.store.rests();
+    assert!(is_there(&deleted) && is_there(&in_time));
+    studio.films.open(&deleted).unwrap().into_files().close();
+    assert!(!is_there(&renamed) && !is_there(&away));
+    done(studio.films.copy(&renamed));
+    let copied = studio.desk.copied.lock().unwrap();
+    assert_eq!(copied.last(), Some(&new_name));
 }
 
 #[test]
