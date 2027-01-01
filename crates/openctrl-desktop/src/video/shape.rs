@@ -5,7 +5,7 @@ use super::{Format, Picture, Trouble};
 /// So many pixels every encoder takes, in the hardware too. It is the limit of the format at level 5.1.
 const MOST_PIXELS: u64 = 4096 * 2304;
 const LONGEST_SIDE: u32 = 4096;
-/// Encoders refuse pictures that are smaller.
+/// Nobody needs a smaller video, and no encoder was tried with one.
 const SHORTEST_SIDE: u32 = 64;
 
 /// The size that a video of something so large can have: the same shape, not too large, and only even numbers. Whoever takes the

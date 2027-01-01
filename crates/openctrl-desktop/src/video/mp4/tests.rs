@@ -128,6 +128,21 @@ fn nothing_at_all_is_said() {
     assert!(written(&out).is_empty());
 }
 
+/// A file that nobody can read must not look like a finished one.
+#[test]
+fn an_encoder_that_says_nothing_about_its_pictures_is_refused() {
+    let mut out = Mp4::new(Cursor::new(Vec::new()), (64, 64), &[], 0);
+    let without_sets = unit(true, 9)[SETS.len()..].to_vec();
+    out.add_picture(millis(0), &without_sets).unwrap();
+    assert!(matches!(out.finish(millis(900)), Err(Trouble::Broken(_))));
+    assert!(written(&out).is_empty());
+    // It may also say it before.
+    let mut out = Mp4::new(Cursor::new(Vec::new()), (64, 64), &[], 0);
+    out.set(Sets::of(&SETS));
+    out.add_picture(millis(0), &without_sets).unwrap();
+    assert_eq!(out.finish(millis(900)), Ok(()));
+}
+
 #[test]
 fn a_full_disk_is_noticed() {
     assert_eq!(failed(io::ErrorKind::StorageFull.into()), Trouble::NoSpace);

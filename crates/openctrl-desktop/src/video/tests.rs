@@ -257,21 +257,30 @@ fn sound_and_picture_stay_together() {
     let folder = Folder::new();
     for (pace, name) in [(Pace::Live, "live.mp4"), (Pace::Patient, "saved.mp4")] {
         let file = folder.file(name);
-        let Some(writer) = writer(&file, &format(SIZE, &[2], pace)) else {
+        // Small, so that a slow computer leaves out none.
+        let (width, height) = (64, 64);
+        let Some(writer) = writer(&file, &format((width, height), &[2], pace)) else {
             return;
         };
         let flash = |index: u32| index % 60 >= 45;
         for index in 0..180 {
-            let mut picture = numbered(index, SIZE);
-            picture.pixels.fill(if flash(index) { 255 } else { 0 });
+            let color = if flash(index) { 255 } else { 0 };
+            let picture = Picture {
+                time: time_of(index),
+                width,
+                height,
+                pixels: vec![color; (width * height * 4) as usize],
+            };
             writer.picture(picture).unwrap();
             if flash(index) {
                 let (from, to) = (time_of(index), time_of(index + 1));
                 writer.sound(0, &tone(1_000.0, 2, from, to - from)).unwrap();
             }
-            thread::sleep(Duration::from_millis(5));
+            thread::sleep(Duration::from_millis(10));
         }
         writer.finish(Duration::ZERO).unwrap();
+        // If it was too slow nevertheless, a flash can only be seen later.
+        let late = writer.left_out() as f64 / 30.0;
         let reader = Reader::open(&file).unwrap();
         let pictures: Vec<_> = reader
             .pictures_from(Duration::ZERO, None)
@@ -291,11 +300,10 @@ fn sound_and_picture_stay_together() {
                 .skip(start as usize * 2)
                 .position(|it| it.abs() > 0.2);
             let heard = (start + loud.unwrap() as f64 / 2.0) / f64::from(RATE);
-            println!("{pace:?}: seen at {seen:.3}, heard at {heard:.3}");
-            assert!(
-                (seen - heard).abs() < 0.04,
-                "seen at {seen}, heard at {heard}"
-            );
+            println!("{pace:?}: seen at {seen:.3}, heard at {heard:.3}, {late:.3} s left out");
+            let wanted = time_of(from).as_secs_f64();
+            assert!((heard - wanted).abs() < 0.03, "heard at {heard}");
+            assert!(seen > wanted - 0.02 && seen < wanted + 0.02 + late);
         }
     }
 }
@@ -541,7 +549,10 @@ fn writes_until_it_is_killed() {
         writer.sound(1, &tone(440.0, 2, from, to - from)).unwrap();
         thread::sleep(Duration::from_millis(4));
     }
-    fs::write(Path::new(&file).with_extension("done"), "").unwrap();
+    // Renamed when it is complete, so that nobody reads half of a number.
+    let [half, done] = ["half", "done"].map(|it| Path::new(&file).with_extension(it));
+    fs::write(&half, writer.left_out().to_string()).unwrap();
+    fs::rename(half, done).unwrap();
     thread::sleep(Duration::from_secs(60));
 }
 
@@ -572,12 +583,16 @@ fn a_crash_leaves_what_was_recorded() {
     thread::sleep(Duration::from_secs(1));
     child.kill().unwrap();
     child.wait().unwrap();
-    assert!(done.exists(), "it did not get done");
+    let left_out = fs::read_to_string(&done).expect("it did not get done");
+    let left_out: usize = left_out.parse().unwrap();
     let reader = Reader::open(&file).unwrap();
-    println!("{:?} of 20 s are left", reader.about().length);
+    println!(
+        "{left_out} left out, {:?} of 20 s are left",
+        reader.about().length
+    );
     assert!(reader.about().length > Duration::from_secs(15));
     let pictures = reader.pictures_from(Duration::ZERO, None).unwrap();
     let pictures: Vec<_> = pictures.take_while(Result::is_ok).collect();
-    assert!(pictures.len() > 450, "{}", pictures.len());
+    assert!(pictures.len() + left_out > 450, "{}", pictures.len());
     assert!(sound(&reader, 0, Duration::ZERO).len() > 15 * RATE as usize);
 }

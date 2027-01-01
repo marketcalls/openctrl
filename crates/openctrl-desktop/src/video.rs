@@ -7,7 +7,11 @@
 //!
 //! Writing and reading can take a moment, so they never run on the UI thread. Only a [`Show`] is made for it.
 
+#[cfg(any(target_os = "windows", test))]
+mod colors;
 mod cuts;
+#[cfg(any(target_os = "windows", test))]
+mod decoded;
 mod feed;
 mod line;
 #[cfg(target_os = "macos")]
@@ -16,6 +20,8 @@ mod mac;
 mod mp4;
 mod player;
 mod reader;
+#[cfg(any(target_os = "windows", test))]
+mod samples;
 mod shape;
 mod show;
 mod speaker;
@@ -23,10 +29,14 @@ mod speaker;
 mod tests;
 mod track;
 mod trouble;
+#[cfg(target_os = "windows")]
+mod windows;
 mod writer;
 
 #[cfg(target_os = "macos")]
 use mac as system;
+#[cfg(target_os = "windows")]
+use windows as system;
 
 use std::fmt;
 use std::time::Duration;
@@ -49,7 +59,8 @@ pub struct Picture {
     pub time: Duration,
     pub width: u32,
     pub height: u32,
-    /// Blue, green, red and one byte that is not used, row by row from the top and without gaps.
+    /// Blue, green, red and one byte that is not used, row by row from the top and without gaps. That byte is 255 in everything
+    /// that is read, so that it can be shown as it is.
     pub pixels: Vec<u8>,
 }
 

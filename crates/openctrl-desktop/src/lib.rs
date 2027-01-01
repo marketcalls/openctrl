@@ -32,7 +32,7 @@ mod seen;
 pub mod session;
 #[cfg(target_os = "macos")]
 pub mod stop;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod video;
 /// In tests also on the other systems, because half of it only computes.
 #[cfg(any(target_os = "windows", test))]

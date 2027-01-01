@@ -1,8 +1,8 @@
 //! Writes the MP4 on Windows. The part of Windows that does it takes only one track of sound, and a recording has two: a voice and
 //! the computer. The encoders are still those of the system.
 //!
-//! While something is recorded, the file grows in pieces of a second, and each one says what is in it. So if openctrl or the computer
-//! ends in the middle, everything up to the last piece can be read. In the end a list of everything is added, and a few bytes at the
+//! While something is recorded, the file grows in pieces of a second, and each one says what is in it. So if openctrl ends in the
+//! middle, everything up to the last piece can be read. In the end a list of everything is added, and a few bytes at the
 //! beginning turn all pieces into plain data. What is left is an MP4 as every program knows it.
 
 mod atoms;
@@ -176,6 +176,9 @@ impl<W: Write + Seek> Mp4<W> {
             return Ok(());
         }
         if !self.has_begun {
+            if self.sets.is_none() {
+                return Err(Trouble::Broken(NO_SETS.into())); // nobody could read the file
+            }
             let mut begin = file_type();
             atom(&mut begin, b"free", |it| it.extend([0; ROOM - 8]));
             list(self, true, &mut begin);
@@ -209,6 +212,8 @@ impl<W: Write + Seek> Mp4<W> {
         Ok(())
     }
 }
+
+const NO_SETS: &str = "the encoder does not say how its pictures are to be read";
 
 /// A picture is seen until the next one, and a packet of sound always has the same length.
 fn lengths(packets: &[Packet], same: Option<u64>, end: u64) -> impl Iterator<Item = Written> {
