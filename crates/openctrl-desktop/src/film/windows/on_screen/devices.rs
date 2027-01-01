@@ -265,7 +265,8 @@ fn everything_together_becomes_a_recording_that_can_be_opened() {
     };
     let (devices, among) = (Devices::default(), folder.file("recordings"));
     let (rules, signal) = (Rules::default(), Signal::default());
-    let recorder = Recorder::start(&record, &devices, &rules, &among, &signal).unwrap();
+    let recorder =
+        Recorder::start(Asker::Person, &record, &devices, &rules, &among, &signal).unwrap();
     if !records_for(&recorder, 5_000) {
         return;
     }

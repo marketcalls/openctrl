@@ -15,7 +15,7 @@ use crate::mac::on_screen::program;
 use crate::mac::system::{self, Listed};
 use crate::video::Reader;
 use crate::video::tests::Folder;
-use openctrl_core::film::{End, Over, Phase, RATE, Record, What, With};
+use openctrl_core::film::{Asker, End, Over, Phase, RATE, Record, What, With};
 use openctrl_core::safety::Rules;
 use openctrl_core::screen::Signal;
 use std::process::{Child, Command, Stdio};
@@ -225,7 +225,8 @@ fn a_recording_of_the_screen_can_be_opened() {
     };
     let (devices, rules, signal) = (Devices::default(), Rules::default(), Signal::default());
     let among = folder.file("recordings");
-    let recorder = Recorder::start(&record, &devices, &rules, &among, &signal).unwrap();
+    let recorder =
+        Recorder::start(Asker::Person, &record, &devices, &rules, &among, &signal).unwrap();
     let since = Instant::now();
     while recorder.state().length.0 < 3_000 {
         let state = recorder.state();

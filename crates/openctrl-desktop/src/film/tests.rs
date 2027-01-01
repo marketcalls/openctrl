@@ -10,7 +10,7 @@ use crate::video::tests::{Folder, not_tried, strength};
 use crate::video::{Picture, RATE, Reader, fail_at_the_end};
 use openctrl_core::editor::Area;
 use openctrl_core::film::{
-    Changes, During, End, Format, Kind, Millis, NotOpened, Note, Over, Part, Phase, Pointed,
+    Asker, Changes, During, End, Format, Kind, Millis, NotOpened, Note, Over, Part, Phase, Pointed,
     RESERVE, Record, Recorded, Recording, Shape, Size, Source, State, Trail, What, With,
 };
 use openctrl_core::safety::{ForAgent, Rules};
@@ -43,7 +43,16 @@ fn start_with(record: &Record, sources: &MadeUp, folder: &Folder, signal: &Signa
     let sources = Arc::new(sources.clone());
     let (devices, rules) = (Devices::default(), Rules::default());
     let among = folder.file("recordings");
-    Recorder::with(sources, record, &devices, &rules, &among, signal).unwrap()
+    Recorder::with(
+        sources,
+        Asker::Person,
+        record,
+        &devices,
+        &rules,
+        &among,
+        signal,
+    )
+    .unwrap()
 }
 
 fn start(record: &Record, sources: &MadeUp, folder: &Folder) -> Recorder {
@@ -384,10 +393,19 @@ fn nobody_but_the_person_begins_one() {
         ..Rules::default()
     };
     let sources = Arc::new(MadeUp::default());
-    let begin = |record: &Record, rules: &Rules| {
+    let begin = |asker, record: &Record, rules: &Rules| {
         let (devices, among) = (Devices::default(), folder.file("recordings"));
         let signal = Signal::default();
-        Recorder::with(sources.clone(), record, &devices, rules, &among, &signal).err()
+        Recorder::with(
+            sources.clone(),
+            asker,
+            record,
+            &devices,
+            rules,
+            &among,
+            &signal,
+        )
+        .err()
     };
     let nothing = With {
         my_voice: false,
@@ -407,7 +425,12 @@ fn nobody_but_the_person_begins_one() {
             Trouble::Nothing,
         ),
     ] {
-        assert_eq!(begin(&record, rules), Some(trouble));
+        assert_eq!(begin(Asker::Person, &record, rules), Some(trouble));
+    }
+    // The rules of a saved task and of the AI of the person are those of the person.
+    for asker in [Asker::SavedTask, Asker::Ai, Asker::CodingAgent] {
+        let refused = begin(asker, &Record::of(What::Front), &Rules::default());
+        assert_eq!(refused, Some(Trouble::NotThePerson), "{asker:?}");
     }
     assert!(!folder.file("recordings").exists());
 }
@@ -585,6 +608,7 @@ fn a_hidden_window_is_refused_before_anything_is_recorded() {
         let record = wanted(what, ALL);
         Recorder::with(
             sources,
+            Asker::Person,
             &record,
             &Devices::default(),
             rules,

@@ -2,7 +2,7 @@
 //! cut it afterwards. No system is in here. The desktop crates only record what they are told, and `openctrl-picture` draws.
 //!
 //! - [`Record`] is what the person wants. Only their own word or click makes one: no step of an AI, of a saved task or of a coding
-//!   agent can ask for a recording, and none may be added.
+//!   agent can ask for a recording, and none may be added. Whoever begins one has to say who wants it, see [`Asker`].
 //! - [`During`] is what they say meanwhile, [`Course`] knows when it runs, pauses and ends, [`State`] is what the sign on the screen
 //!   shows, and [`Warned`] tells once that the end is near.
 //! - [`Guard`] decides which pictures of the screen may be in the video at all.
@@ -76,6 +76,19 @@ pub struct Record {
     /// So long it counts down before it begins.
     pub wait: Duration,
     pub then: Then,
+}
+
+/// Who wants a recording. It hears and sees everything, so only the person gets one. Whoever does not know for sure who it was says
+/// that it was somebody else.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Asker {
+    /// By their own word or their own click, just now.
+    Person,
+    SavedTask,
+    /// The AI that carries out what the person said.
+    Ai,
+    /// One that works openctrl from outside.
+    CodingAgent,
 }
 
 /// The countdown, if the person says nothing about it.

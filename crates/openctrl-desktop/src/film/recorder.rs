@@ -4,7 +4,7 @@ use super::clock::Clock;
 use super::source::Sources;
 use super::{Trouble, system, worker};
 use openctrl_core::film::{
-    Course, During, End, Note, Over, Phase, Record, Source, State, Track, What, With,
+    Asker, Course, During, End, Note, Over, Phase, Record, Source, State, Track, What, With,
 };
 use openctrl_core::safety::Rules;
 use openctrl_core::screen::{self, Signal};
@@ -39,10 +39,10 @@ pub(super) struct Job {
 impl Recorder {
     /// Opens everything while it counts down. What goes wrong then stands in the [`state`](Recorder::state), and nothing was recorded.
     ///
-    /// **Only for the word or the click of the person.** No step of an AI, of a saved task or of a coding agent may call this, and
-    /// with the rules of a coding agent it refuses. `among` is the folder with all recordings. A stopped signal ends the recording as
+    /// **Only for the word or the click of the person.** For everybody else and with the rules of a coding agent it refuses. `among` is the folder with all recordings. A stopped signal ends the recording as
     /// [`stop`](Recorder::stop) does, and a paused one does not, because then the person only uses their mouse.
     pub fn start(
+        asker: Asker,
         record: &Record,
         devices: &Devices,
         rules: &Rules,
@@ -51,6 +51,7 @@ impl Recorder {
     ) -> Result<Recorder, Trouble> {
         Recorder::with(
             Arc::new(system::System::new()),
+            asker,
             record,
             devices,
             rules,
@@ -61,13 +62,14 @@ impl Recorder {
 
     pub(super) fn with(
         sources: Arc<dyn Sources>,
+        asker: Asker,
         record: &Record,
         devices: &Devices,
         rules: &Rules,
         among: &Path,
         signal: &Signal,
     ) -> Result<Recorder, Trouble> {
-        if rules.agent.is_some() {
+        if asker != Asker::Person || rules.agent.is_some() {
             return Err(Trouble::NotThePerson);
         }
         let mut with = record.with;

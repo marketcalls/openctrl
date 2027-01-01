@@ -28,7 +28,7 @@ use crate::windows::points::Area;
 use crate::windows::taking::WindowsCamera;
 use crate::windows::{picture, system};
 use colored::{Colored, Does, Other, is_ours, ours};
-use openctrl_core::film::{Check, Guard, Kind, Record, What, With};
+use openctrl_core::film::{Asker, Check, Guard, Kind, Record, What, With};
 use openctrl_core::safety::Rules;
 use openctrl_core::screen::{Running, Signal};
 use openctrl_core::taking::{self, Camera, ShownWindow};
@@ -337,7 +337,14 @@ fn video(what: What, rules: &Rules, length: u64) -> Option<Vec<Picture>> {
         ..Record::of(what)
     };
     let (devices, among) = (Devices::default(), folder.file("recordings"));
-    let recorder = Recorder::start(&record, &devices, rules, &among, &Signal::default());
+    let recorder = Recorder::start(
+        Asker::Person,
+        &record,
+        &devices,
+        rules,
+        &among,
+        &Signal::default(),
+    );
     let recorder = recorder.unwrap();
     if !records_for(&recorder, length) {
         return None;
