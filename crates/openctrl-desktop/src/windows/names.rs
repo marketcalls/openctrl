@@ -171,6 +171,13 @@ pub fn is_part_of_system(class: &str) -> bool {
     )
 }
 
+/// What Windows shows in the place of a window whose app does not answer any more: a copy of how it looked last. It belongs to Windows,
+/// and nobody says whose window it stands for, see
+/// <https://learn.microsoft.com/en-us/windows/win32/api/winuser/nf-winuser-ishungappwindow>.
+pub fn is_stand_in(class: &str) -> bool {
+    class == "Ghost"
+}
+
 /// The name of a classic menu item and the keys beside it. `&` marks the letter to press while the menu is open.
 pub fn menu_text(text: &str) -> (String, &str) {
     let (name, keys) = text.split_once('\t').unwrap_or((text, ""));

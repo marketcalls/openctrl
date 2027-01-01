@@ -59,8 +59,9 @@ use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GA_ROOT, GW_OWNER, GWL_EXSTYLE, GWL_STYLE, GetAncestor,
     GetClassNameW, GetForegroundWindow, GetLastActivePopup, GetLayeredWindowAttributes, GetWindow,
     GetWindowDisplayAffinity, GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId,
-    InternalGetWindowText, IsIconic, IsWindow, IsWindowVisible, LAYERED_WINDOW_ATTRIBUTES_FLAGS,
-    LWA_ALPHA, WS_EX_APPWINDOW, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WindowFromPoint,
+    InternalGetWindowText, IsHungAppWindow, IsIconic, IsWindow, IsWindowVisible,
+    LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, WS_EX_APPWINDOW, WS_EX_NOACTIVATE,
+    WS_EX_TOOLWINDOW, WindowFromPoint,
 };
 use windows::core::{BOOL, GUID, HSTRING, PCWSTR, PWSTR, w};
 
@@ -242,6 +243,12 @@ pub fn traits(window: HWND) -> Traits {
         titled: !title(window).is_empty(),
         class: class(window),
     }
+}
+
+/// Whether its app has not listened to Windows for some seconds.
+pub fn is_hung(window: HWND) -> bool {
+    // SAFETY: only reads a state, and any number is allowed.
+    unsafe { IsHungAppWindow(window) }.as_bool()
 }
 
 /// Whether nobody can see this window, because all of it is transparent.

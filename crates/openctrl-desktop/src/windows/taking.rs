@@ -4,7 +4,7 @@
 //! leave out only the windows of openctrl. What one sees of any other window that must not be in the picture is painted over.
 
 use super::monitors::{Layer, area_of, around, parts, to_cover};
-use super::names::{is_app_window, is_part_of_system};
+use super::names::{is_app_window, is_part_of_system, is_stand_in};
 use super::picture::{self, Paper};
 use super::pixels::Pixels;
 use super::points::Area;
@@ -194,17 +194,14 @@ fn of_screen(place: Option<Place>, subject: &Subject) -> Result<Shot, Trouble> {
     Shot::of_several(size, rgba, parts(area, &monitors)).ok_or_else(failed)
 }
 
-/// Where one sees something of these windows.
+/// Where one sees something of these windows, or of one of which nobody can say whose it is.
 fn covered(without: &[u64]) -> Vec<Area> {
-    if without.is_empty() {
-        return Vec::new();
-    }
     // openctrl's own windows are not in the picture, so they cover nothing there.
     let windows = on_screen().filter(|(it, _)| !system::is_own(system::app_of(*it)));
     let layers: Vec<Layer> = windows
         .map(|(window, area)| Layer {
             area,
-            is_hidden: without.contains(&number(window)),
+            is_hidden: without.contains(&number(window)) || is_stand_in(&system::class(window)),
             is_solid: is_app_window(&system::traits(window)) && system::is_solid(window),
             factor: system::scale(window).factor,
         })

@@ -206,7 +206,8 @@ impl Film {
             if !system::exists(window) || is_closed {
                 return Some(End::Gone);
             }
-            if system::is_visible(window) {
+            // Windows shows a copy of it instead while its app does not answer, and that can end again.
+            if system::is_visible(window) || system::is_hung(window) {
                 self.in_sight = now;
             }
             return (now.saturating_sub(self.in_sight) > PUT_AWAY).then_some(End::Gone);

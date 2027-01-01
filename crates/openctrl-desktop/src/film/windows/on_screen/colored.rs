@@ -159,6 +159,8 @@ pub enum Does {
     Moves,
     /// After a while nobody sees it any more, as on another virtual desktop.
     GoesElsewhere,
+    /// After a while it does not answer Windows any more.
+    Hangs,
     /// Lies there in another color, and leaves itself out of every picture.
     StaysOut,
     /// Lies there and shows nothing, so one sees what is behind it. Nothing in its style says that.
@@ -166,10 +168,11 @@ pub enum Does {
 }
 
 impl Does {
-    const ALL: [Does; 5] = [
+    const ALL: [Does; 6] = [
         Does::Nothing,
         Does::Moves,
         Does::GoesElsewhere,
+        Does::Hangs,
         Does::StaysOut,
         Does::IsGlass,
     ];
@@ -291,7 +294,8 @@ fn stay(window: HWND, area: Area, does: Does) {
             Does::Nothing | Does::StaysOut | Does::IsGlass => {}
             Does::Moves => moves(window, area, turn),
             Does::GoesElsewhere if turn == A_WHILE => goes_elsewhere(window),
-            Does::GoesElsewhere => {}
+            Does::Hangs if turn == A_WHILE => thread::sleep(LONGEST_LIFE),
+            Does::GoesElsewhere | Does::Hangs => {}
         }
     }
 }

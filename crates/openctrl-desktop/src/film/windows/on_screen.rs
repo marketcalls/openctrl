@@ -22,6 +22,7 @@ use crate::film::tests::{kept, pictures, records_for};
 use crate::film::{Devices, Recorder};
 use crate::video::Picture;
 use crate::video::tests::Folder;
+use crate::windows::names::is_stand_in;
 use crate::windows::on_screen::{Bench, TITLE};
 use crate::windows::points::Area;
 use crate::windows::taking::WindowsCamera;
@@ -34,11 +35,11 @@ use openctrl_core::taking::{self, Camera, ShownWindow};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::thread;
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::HWND;
+use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
 use windows::Win32::Graphics::Gdi::SRCCOPY;
 use windows::Win32::UI::WindowsAndMessaging::{
-    GetWindowDisplayAffinity, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER, SetWindowPos,
-    WDA_NONE,
+    GetWindowDisplayAffinity, PostMessageW, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SWP_NOZORDER,
+    SetWindowPos, WDA_NONE, WM_NULL,
 };
 
 mod colored;
@@ -484,6 +485,47 @@ fn a_hidden_app_is_in_no_picture_behind_a_window_that_lets_it_through() {
         let left = shot.as_chunks::<4>().0.iter().filter(is_color).count();
         assert_eq!(left, 0, "{does:?}: one sees the hidden app in a picture");
     }
+}
+
+/// Windows puts a copy of the window there, which belongs to Windows. It does that only if somebody wants something of the window.
+#[test]
+#[ignore = "needs a screen"]
+fn a_hidden_app_that_hangs_is_in_no_picture() {
+    let area = around(first_display().middle(), (640, 400));
+    let other = Other::colored(around(area.middle(), (240, 160)), Does::Hangs);
+    let hidden = window_of(&other);
+    let (number, rules) = (
+        hidden.number,
+        Rules {
+            hidden: vec![hidden.app.id],
+            agent: None,
+        },
+    );
+    let (end, has_ended) = channel::<()>();
+    let (all, copies) = thread::scope(|scope| {
+        let asks = scope.spawn(move || {
+            let (window, mut copies) = (handle(number), 0);
+            while has_ended.recv_timeout(Duration::from_millis(50))
+                == Err(RecvTimeoutError::Timeout)
+            {
+                // SAFETY: a message without a meaning. It only waits at the window.
+                let _ = unsafe { PostMessageW(Some(window), WM_NULL, WPARAM(0), LPARAM(0)) };
+                let all = system::windows().into_iter();
+                copies += all.filter(|it| is_stand_in(&system::class(*it))).count();
+            }
+            let (is_visible, is_hung) = (system::is_visible(window), system::is_hung(window));
+            println!("in the end: visible {is_visible}, hangs {is_hung}");
+            copies
+        });
+        let all = painted(&on_first(area), &rules, A_WHILE * 7);
+        drop(end);
+        (all, asks.join().unwrap())
+    });
+    println!("a copy was there {copies} times");
+    if copies == 0 {
+        println!("NOT TRIED: Windows has made no copy of the window that hangs");
+    }
+    assert_eq!(show_it(&all), 0, "one sees the hidden app in a video");
 }
 
 /// The person goes to another virtual desktop. Windows shows the recorded window nowhere then, and nobody has written down whether it

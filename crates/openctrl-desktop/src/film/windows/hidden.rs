@@ -4,11 +4,13 @@
 use super::veil::Veiled;
 use crate::film::pages::Page;
 use crate::windows::monitors::{Layer, around, to_cover};
+use crate::windows::names::is_stand_in;
 use crate::windows::points::Area;
 use openctrl_core::film::{must_be_hidden, must_be_hidden_alone};
 use openctrl_core::safety::Rules;
-use openctrl_core::screen::{Look, Window};
+use openctrl_core::screen::{Look, Running, Window};
 use openctrl_core::taking::{Of, Shown, ShownWindow};
+use std::time::Duration;
 
 /// One window, as somebody saw it on the screen.
 #[derive(Clone, Debug)]
@@ -27,6 +29,14 @@ pub struct Seen {
     pub is_unknown: bool,
     /// It belongs to Windows and shows small pictures of other windows, such as while the person switches between them.
     pub shows_others: bool,
+}
+
+/// If nobody knows its app after this time, it counts as one that is not hidden, as in a picture.
+const UNKNOWN: Duration = Duration::from_secs(5);
+
+/// Whether nobody can say to which app a window belongs that is known for so long.
+pub fn is_unknown(class: &str, app: &Running, known_for: Duration) -> bool {
+    is_stand_in(class) || app.id.is_empty() && known_for < UNKNOWN
 }
 
 /// All windows at one moment.

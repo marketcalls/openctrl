@@ -560,3 +560,18 @@ fn no_picture_shows_a_hidden_dialog_while_the_recorded_window_moves() {
         );
     }
 }
+
+/// A password manager that does not answer any more. Windows puts a copy of its window there, which belongs to Windows itself.
+#[test]
+fn the_copy_of_a_window_that_hangs_stays_covered_as_long_as_it_is_there() {
+    let seconds = Duration::from_secs;
+    let (nobody, windows) = (Running::default(), seen(1, "dwm", DISPLAY).window.app);
+    for known_for in [0, 4, 6, 600].map(seconds) {
+        assert!(is_unknown("Ghost", &nobody, known_for));
+        assert!(is_unknown("Ghost", &windows, known_for));
+    }
+    // Every other window that nobody knows is only one of an app that is starting.
+    assert!(is_unknown("Window", &nobody, seconds(4)));
+    assert!(!is_unknown("Window", &nobody, seconds(6)));
+    assert!(!is_unknown("Window", &windows, seconds(0)));
+}

@@ -1,6 +1,6 @@
 //! What Windows says about one window on the screen, as far as it matters for what must not be in the video.
 
-use super::hidden::Seen;
+use super::hidden::{Seen, is_unknown};
 use crate::windows::names::{is_app_window, is_part_of_system};
 use crate::windows::points::Area;
 use crate::windows::system::{self, Programs};
@@ -15,8 +15,6 @@ use windows::Win32::UI::WindowsAndMessaging::{GetShellWindow, WS_POPUP};
 /// So long the app of a window is taken for the same. Afterwards it is asked for again, because an app from the store can appear
 /// later than the frame that Windows draws around it.
 const FRESH: Duration = Duration::from_secs(5);
-/// If nobody knows its app after this time, it counts as one that is not hidden, as in a picture.
-const UNKNOWN: Duration = Duration::from_secs(5);
 /// Nobody has so many open. Windows that are gone are forgotten then.
 const MOST: usize = 1_000;
 
@@ -51,7 +49,8 @@ impl Sight {
         if is_part_of_system(&class) {
             return None;
         }
-        let (app, is_unknown) = self.app(window);
+        let (app, known_for) = self.app(window);
+        let is_unknown = is_unknown(&class, &app, known_for);
         let traits = system::traits(window);
         let is_app_window = is_app_window(&traits);
         let scale = system::scale(window);
@@ -73,8 +72,8 @@ impl Sight {
         })
     }
 
-    /// Also says whether nobody knows it yet.
-    fn app(&mut self, window: HWND) -> (Running, bool) {
+    /// Also says for how long the window is known.
+    fn app(&mut self, window: HWND) -> (Running, Duration) {
         let now = Instant::now();
         if self.known.len() > MOST {
             self.known.clear();
@@ -97,8 +96,7 @@ impl Sight {
                 app
             }
         };
-        let is_unknown = app.id.is_empty() && now.duration_since(first) < UNKNOWN;
-        (app, is_unknown)
+        (app, now.duration_since(first))
     }
 }
 
