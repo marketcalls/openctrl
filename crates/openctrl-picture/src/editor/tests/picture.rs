@@ -180,6 +180,40 @@ fn a_quarter_to_the_right() {
     assert!(near(save.x, SAVE.y) && near(save.y, 800.0 - SAVE.right()));
 }
 
+/// "Hide the top" and "hide the top half": whatever stands there is covered from one side to the other.
+#[test]
+fn a_side_and_a_half_reach_from_edge_to_edge() {
+    let mut editor = Editor::new(sheet(300, 120, 1.0, Vec::new()), letters());
+    let all = [
+        (At::Spot(Spot::Top), area(0.0, 0.0, 300.0, 40.0)),
+        (At::Spot(Spot::Bottom), area(0.0, 80.0, 300.0, 40.0)),
+        (At::Spot(Spot::Left), area(0.0, 0.0, 100.0, 120.0)),
+        (At::Spot(Spot::Right), area(200.0, 0.0, 100.0, 120.0)),
+        (At::Spot(Spot::TopRight), area(200.0, 0.0, 100.0, 40.0)),
+        (At::Spot(Spot::Middle), area(100.0, 40.0, 100.0, 40.0)),
+        (At::Half(Side::Above), area(0.0, 0.0, 300.0, 60.0)),
+        (At::Half(Side::Below), area(0.0, 60.0, 300.0, 60.0)),
+        (At::Half(Side::Left), area(0.0, 0.0, 150.0, 120.0)),
+        (At::Half(Side::Right), area(150.0, 0.0, 150.0, 120.0)),
+    ];
+    for (at, wanted) in all {
+        does(&mut editor, put(Tool::Hide, at.clone()));
+        let covered = bounds(&editor, 1);
+        for corner in [
+            point(wanted.x, wanted.y),
+            point(wanted.right(), wanted.bottom()),
+        ] {
+            assert!(covered.grown(0.1).has(corner), "{at:?}: {covered:?}");
+        }
+        does(&mut editor, Order::Undo(1));
+        does(&mut editor, Order::Crop(Crop::To(at.clone())));
+        let picture = editor.picture();
+        let size = (picture.width, picture.height);
+        assert_eq!(size, (wanted.width, wanted.height), "{at:?}");
+        does(&mut editor, Order::Undo(1));
+    }
+}
+
 #[test]
 fn what_is_hidden_stays_covered_when_the_picture_is_turned() {
     for turn in [
@@ -243,10 +277,11 @@ fn half_as_big_is_everything_half_as_big() {
         ),
     );
     let (_, old) = ends(mark(&editor, 1));
+    let width = mark(&editor, 1).style.width;
     does(&mut editor, Order::PicturePercent(50.0));
     let (_, new) = ends(mark(&editor, 1));
     assert!(near(new.x, old.x / 2.0) && near(new.y, old.y / 2.0));
-    assert!(near(mark(&editor, 1).style.width, 2.0));
+    assert!(near(mark(&editor, 1).style.width, width / 2.0));
     assert!(near(editor.sheet().whole.edges.unwrap().size, 10.0));
     same_area(&thing_area(&editor, "Save").unwrap(), &SAVE);
 }
@@ -369,19 +404,16 @@ fn the_whole_picture_has_no_empty_edges_where_a_mark_is() {
 #[test]
 fn another_picture_stands_beside_this_one() {
     let mut editor = page(2.0);
-    let other = Pixmap::new(100, 50).unwrap();
-    assert!(matches!(editor.add_picture(other, 1.0), Done::Changed(_)));
+    let other = plain_one(Pixmap::new(100, 50).unwrap(), 1.0);
+    assert!(matches!(editor.add_picture(other), Done::Changed(_)));
     let place = bounds(&editor, 1);
     // As big as it was on its own display, and to the right of everything.
     same_area(&place, &area(1648.0, 0.0, 200.0, 100.0));
     assert_eq!(editor.chosen().len(), 1);
     does(&mut editor, Order::Undo(1));
     assert_eq!(count(&editor), 0);
-    let other = Pixmap::new(10, 10).unwrap();
-    assert!(matches!(
-        editor.add_picture(other, f32::NAN),
-        Done::Changed(_)
-    ));
+    let other = plain_one(Pixmap::new(10, 10).unwrap(), f32::NAN);
+    assert!(matches!(editor.add_picture(other), Done::Changed(_)));
 }
 
 #[test]
@@ -431,7 +463,7 @@ fn what_is_hidden_does_not_come_out_with_a_part_that_is_moved() {
         Order::Area(Form::Box, At::Area(area(40.0, 60.0, 200.0, 60.0))),
     );
     does(&mut editor, Order::Lift(Behind::FilledIn));
-    let Kind::Piece { pixels, area } = &mark(&editor, 2).kind else {
+    let Kind::Piece { pixels, area, .. } = &mark(&editor, 2).kind else {
         panic!("no piece");
     };
     let middle = PRICE.center();
@@ -526,6 +558,20 @@ fn words_that_are_hidden_are_not_given_to_anybody() {
         assert_eq!(names(&editor), ["Save", "Cancel"], "{tool:?}");
         does(&mut editor, Order::Undo(1));
         assert_eq!(names(&editor).len(), 3);
+    }
+}
+
+/// The list goes to an AI with the other names.
+#[test]
+fn no_mark_is_named_after_what_is_hidden() {
+    for tool in [Tool::Arrow, Tool::Shape, Tool::Magnify] {
+        let mut editor = page(1.0);
+        does(&mut editor, put(tool, named("Price 20")));
+        assert_eq!(editor.readable_list()[0].name, "Price 20", "{tool:?}");
+        does(&mut editor, put(Tool::Hide, named("Price 20")));
+        let names = editor.readable_list().into_iter().map(|it| it.name);
+        let names: Vec<_> = names.collect();
+        assert!(!names.iter().any(|it| it.contains("20")), "{names:?}");
     }
 }
 

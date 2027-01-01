@@ -1,6 +1,6 @@
-//! The files of the album. Each entry is one, and nothing else holds what is in it.
+//! The files of the entries. Each is one, and nothing else holds what is in it. What is large stands in `large.rs`.
 
-use super::{Entry, Id, Original, Shelf, Time};
+use super::{Entry, Id, Shelf, Time};
 use crate::private_file::{UNFINISHED, make_folder, replace};
 use std::fs::{self, File};
 use std::io::{self, Read};
@@ -9,21 +9,17 @@ use std::thread;
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 
 const ENTRY: &str = "json";
-/// In a folder of their own, so that listing the entries stays quick.
-const ORIGINALS: &str = "originals";
-const PICTURE: &str = "picture";
-const MARKS: &str = "marks";
 /// In bytes. No entry of openctrl is that large, and reading something else would only take time.
 const LARGEST: u64 = 1_000_000;
 /// Opening a file takes longer than reading it, most of all on Windows. So several do it at the same time.
 const MOST_THREADS: usize = 8;
 /// More pictures within one second are a mistake.
 const MOST_IN_A_SECOND: usize = 1_000;
-/// Somebody may still be writing one that is younger.
+/// Somebody may still be writing one that is younger, or want it back.
 const LEFT_BEHIND: Duration = Duration::from_secs(24 * 60 * 60);
 
 pub(super) struct Disk {
-    folder: PathBuf,
+    pub(super) folder: PathBuf,
 }
 
 /// Whether a file was changed since it was read.
@@ -43,8 +39,9 @@ impl Seen {
 }
 
 impl Id {
-    /// The person can put any file into the folder, and a name leads to other files later. So only what openctrl writes counts.
-    fn read(name: &str) -> Option<Id> {
+    /// As it was written with [`ToString`]. The person can put any file into the folder, and a name leads to other files later. So
+    /// only what openctrl writes counts.
+    pub fn read(name: &str) -> Option<Id> {
         let is_own = |c: char| c.is_ascii_alphanumeric() || c == '-';
         let is_one = !name.is_empty() && name.len() <= 64 && name.chars().all(is_own);
         is_one.then(|| Id(name.into()))
@@ -58,13 +55,8 @@ impl Disk {
         }
     }
 
-    fn file(&self, id: &Id) -> PathBuf {
+    pub(super) fn file(&self, id: &Id) -> PathBuf {
         self.folder.join(&id.0).with_extension(ENTRY)
-    }
-
-    fn of_original(&self, id: &Id, ending: &str) -> PathBuf {
-        let folder = self.folder.join(ORIGINALS);
-        folder.join(&id.0).with_extension(ending)
     }
 
     /// All entries that there are, without reading them.
@@ -151,68 +143,33 @@ impl Disk {
         make_folder(&self.folder).is_ok() && File::create_new(self.file(id)).is_ok()
     }
 
-    /// Gives back how many bytes it needs.
-    pub fn keep(&self, id: &Id, original: &Original) -> io::Result<u64> {
-        let marks = original.marks.as_bytes();
-        replace(&self.of_original(id, PICTURE), &original.picture)?;
-        replace(&self.of_original(id, MARKS), marks)?;
-        Ok((original.picture.len() + marks.len()) as u64)
-    }
-
-    pub fn original(&self, id: &Id) -> Option<Original> {
-        Some(Original {
-            picture: fs::read(self.of_original(id, PICTURE)).ok()?,
-            // Without its marks it is still the picture as it was taken.
-            marks: fs::read_to_string(self.of_original(id, MARKS)).unwrap_or_default(),
-        })
-    }
-
-    pub fn drop_original(&self, id: &Id) -> io::Result<()> {
-        gone(&self.of_original(id, PICTURE))?;
-        gone(&self.of_original(id, MARKS))
-    }
-
-    /// First the large part, so that nothing stays behind that no entry knows.
-    pub fn delete(&self, id: &Id) -> io::Result<()> {
-        self.drop_original(id)?;
-        gone(&self.file(id))
-    }
-
-    /// After something went wrong in the middle.
-    pub fn forget(&self, id: &Id) {
-        let _ = self.delete(id);
-    }
-
-    /// Deletes what was left behind when openctrl ended in the middle: files that were never finished, and originals of entries
-    /// that are not there. What somebody may still be writing stays.
+    /// Deletes what was left behind when openctrl ended in the middle: files that were never finished, and names of entries that
+    /// never came. What somebody may still be writing stays.
     pub fn sweep(&self, now: SystemTime) {
-        let originals = self.folder.join(ORIGINALS);
-        for (folder, holds_originals) in [(&self.folder, false), (&originals, true)] {
-            for file in entries(folder) {
-                let path = file.path();
-                let is_of = |ending: &str| path.extension().is_some_and(|it| it == ending);
-                let id = || Id::read(path.file_stem()?.to_str()?);
-                let has_entry = || id().is_none_or(|id| self.has(&id));
-                let Ok(about) = file.metadata() else { continue };
-                let is_lost = is_of(UNFINISHED)
-                    // The name was taken, and nothing came of it.
-                    || is_of(ENTRY) && about.len() == 0
-                    || holds_originals && (is_of(PICTURE) || is_of(MARKS)) && !has_entry();
-                let age = about.modified().ok();
-                let age = age.and_then(|it| now.duration_since(it).ok());
-                if is_lost && age.is_some_and(|age| age > LEFT_BEHIND) {
-                    let _ = fs::remove_file(&path);
-                }
+        for file in entries(&self.folder) {
+            let path = file.path();
+            let is_of = |ending: &str| path.extension().is_some_and(|it| it == ending);
+            let is_empty = || file.metadata().is_ok_and(|about| about.len() == 0);
+            let is_lost = is_of(UNFINISHED) || is_of(ENTRY) && is_empty();
+            if is_lost && is_left_behind(&file, now) {
+                let _ = fs::remove_file(&path);
             }
         }
+        self.sweep_large(now);
     }
 }
 
-fn entries(folder: &Path) -> impl Iterator<Item = fs::DirEntry> {
+pub(super) fn is_left_behind(file: &fs::DirEntry, now: SystemTime) -> bool {
+    let changed = file.metadata().and_then(|about| about.modified()).ok();
+    let age = changed.and_then(|it| now.duration_since(it).ok());
+    age.is_some_and(|age| age > LEFT_BEHIND)
+}
+
+pub(super) fn entries(folder: &Path) -> impl Iterator<Item = fs::DirEntry> + use<> {
     fs::read_dir(folder).into_iter().flatten().flatten()
 }
 
-fn gone(file: &Path) -> io::Result<()> {
+pub(super) fn gone(file: &Path) -> io::Result<()> {
     match fs::remove_file(file) {
         Err(why) if why.kind() != io::ErrorKind::NotFound => Err(why),
         _ => Ok(()),

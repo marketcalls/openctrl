@@ -194,7 +194,7 @@ impl Windows {
 
     /// All others on the screen, from the front to the back, and then the minimized ones. `only` is for tests, which must not
     /// read a person's windows.
-    pub fn others(&mut self, front: Option<&Element>, only: Option<u32>) -> Vec<Window> {
+    pub fn others(&mut self, front: Option<&Element>, only: Option<u32>) -> Others {
         let end = Instant::now() + OTHERS;
         let mut listed = windows();
         listed.retain(|it| it.layer == 0);
@@ -202,18 +202,32 @@ impl Windows {
         // An app whose windows are all minimized has none on the screen.
         pids.extend(apps());
         let mut asked = vec![process::id()];
-        let (mut found, mut away) = (Vec::new(), Vec::new());
+        let (mut found, mut away, mut silent) = (Vec::new(), Vec::new(), Vec::new());
         for pid in pids {
             let is_mine = only.is_none_or(|only| pid == only);
-            if !is_mine || asked.contains(&pid) || Instant::now() + ANSWER / 2 > end {
+            if !is_mine || asked.contains(&pid) {
                 continue;
             }
             asked.push(pid);
-            let mut shown = Element::app(pid).many("AXWindows");
-            shown.retain(is_window);
+            let is_listed = listed.iter().any(|it| it.pid == pid);
+            if Instant::now() + ANSWER / 2 > end {
+                silent.extend(is_listed.then_some(pid));
+                continue;
+            }
+            let all = Element::app(pid).many("AXWindows").into_iter();
+            let all: Vec<_> = all.map(|it| (role(&it), it)).collect();
+            // Whatever says no role could be a window as well.
+            let is_unclear = all.is_empty() || all.iter().any(|it| it.0.is_none());
+            if is_listed && is_unclear {
+                silent.push(pid);
+            }
+            let shown = all
+                .into_iter()
+                .filter(|it| is_role_of_window(it.0.as_deref()));
+            let shown = shown.map(|it| it.1);
             let is_away = |it: &Element| it.flag("AXMinimized") == Some(true);
-            let (minimized, mut shown): (Vec<_>, Vec<_>) = shown.into_iter().partition(is_away);
-            if !listed.iter().any(|it| it.pid == pid) {
+            let (minimized, mut shown): (Vec<_>, Vec<_>) = shown.partition(is_away);
+            if !is_listed {
                 shown.clear(); // hidden, or on another desktop
             }
             if minimized.is_empty() && shown.is_empty() {
@@ -221,8 +235,9 @@ impl Windows {
             }
             let app = running(pid);
             let described = shown.into_iter().filter_map(|window| {
-                let described = self.describe(&window, &app).ok()?;
-                Some((window, described))
+                let described = self.describe(&window, &app);
+                silent.extend(described.is_err().then_some(pid));
+                Some((window, described.ok()?))
             });
             let described: Vec<_> = described.collect();
             let places: Vec<_> = described.iter().map(|it| it.1.place).collect();
@@ -244,7 +259,13 @@ impl Windows {
             described.minimized = true;
             Some(described)
         });
-        found.chain(away).collect()
+        let windows = found.chain(away).collect();
+        silent.dedup();
+        silent.retain(|it| self.is_browser(*it));
+        Others {
+            windows,
+            silent_browsers: silent,
+        }
     }
 
     /// Whether the page in this window is still on its way.
@@ -285,9 +306,25 @@ impl Windows {
     }
 }
 
+/// The windows behind the one in front, as far as their apps told of them in time.
+#[derive(Default)]
+pub struct Others {
+    pub windows: Vec<Window>,
+    /// The browsers on the screen that did not tell of all their windows.
+    pub silent_browsers: Vec<u32>,
+}
+
 /// The file manager also names the desktop among its windows.
 pub fn is_window(element: &Element) -> bool {
-    element.text("AXRole").as_deref() == Some("AXWindow")
+    is_role_of_window(role(element).as_deref())
+}
+
+fn role(element: &Element) -> Option<String> {
+    element.text("AXRole")
+}
+
+fn is_role_of_window(role: Option<&str>) -> bool {
+    role == Some("AXWindow")
 }
 
 /// Of a window of a browser that is not in front.

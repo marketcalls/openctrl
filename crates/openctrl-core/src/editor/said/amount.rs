@@ -2,7 +2,7 @@
 
 use super::phrase::Phrase;
 use super::words::Mark;
-use crate::answer::{one_number, only_number};
+use crate::answer::{nth as nth_word, one_number, only_number};
 use crate::editor::Amount;
 
 /// What people call more and less of one thing.
@@ -240,18 +240,7 @@ fn compared(p: &mut Phrase, it: &Measure) -> Option<f32> {
 
 /// First, second and so on.
 pub(crate) fn nth(p: &mut Phrase) -> Option<usize> {
-    const NAMES: [&str; 12] = [
-        "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth",
-        "tenth", "eleventh", "twelfth",
-    ];
-    let plain = p.plain();
-    let named = NAMES.iter().position(|name| *name == plain);
-    let written = || {
-        let endings = ["st", "nd", "rd", "th"].iter();
-        let mut digits = endings.filter_map(|ending| plain.strip_suffix(ending));
-        digits.next()?.parse().ok().filter(|it| *it > 0)
-    };
-    let found = named.map(|place| place + 1).or_else(written)?;
+    let found = nth_word(p.plain())?;
     p.at += 1;
     Some(found)
 }

@@ -41,10 +41,11 @@ impl Moment {
 fn is_same(one: &Mark, other: &Mark) -> bool {
     let kind = match (&one.kind, &other.kind) {
         (
-            Kind::Piece { pixels, area },
+            Kind::Piece { pixels, area, .. },
             Kind::Piece {
                 pixels: others,
                 area: place,
+                ..
             },
         ) => Arc::ptr_eq(pixels, others) && area == place,
         (one, other) => one == other,
@@ -53,15 +54,20 @@ fn is_same(one: &Mark, other: &Mark) -> bool {
     kind && look(one) == look(other) && one.style == other.style
 }
 
+#[derive(Clone)]
 pub struct History {
     before: VecDeque<Moment>,
     /// The last one is the next to come again.
     after: Vec<Moment>,
+    /// What could come again before the last step, in case that step is given up.
+    cleared: Vec<Moment>,
     /// As the picture was when it was opened.
     pub original: Sheet,
     saved: Sheet,
     most: usize,
-    /// The oldest states had no room any more.
+    /// So many of the oldest states had no room any more.
+    gone: usize,
+    /// It has happened, so whoever cannot go back any further hears why.
     pub forgot: bool,
 }
 
@@ -74,9 +80,11 @@ impl History {
         History {
             before: VecDeque::new(),
             after: Vec::new(),
+            cleared: Vec::new(),
             saved: sheet.clone(),
             original: sheet,
             most,
+            gone: 0,
             forgot: false,
         }
     }
@@ -87,16 +95,41 @@ impl History {
             return false;
         }
         self.before.push_back(before);
-        self.after.clear();
+        self.cleared = std::mem::take(&mut self.after);
         let knew = self.forgot;
-        while self.cost(now) > self.most && self.before.pop_front().is_some() {
-            self.forgot = true;
+        if self.cost(now) > self.most {
+            self.cleared.clear();
         }
+        while self.cost(now) > self.most && self.before.pop_front().is_some() {
+            self.gone += 1;
+        }
+        self.forgot |= self.gone > 0;
         self.forgot && !knew
+    }
+
+    /// As if the last step was not done yet: the state before it, and what could come again then can come again.
+    pub fn reopen(&mut self) -> Option<Moment> {
+        let before = self.before.pop_back()?;
+        self.after = std::mem::take(&mut self.cleared);
+        Some(before)
+    }
+
+    /// How many steps were done, also those that had no room any more.
+    pub fn steps(&self) -> usize {
+        self.gone + self.before.len()
+    }
+
+    /// All after so many are one step.
+    pub fn join(&mut self, since: usize) {
+        // If the state before all of them had no room, nothing leads back to a place in the middle.
+        let left = (since + 1).saturating_sub(self.gone);
+        self.gone = self.gone.min(since + 1);
+        self.before.truncate(left);
     }
 
     /// How many steps it went back.
     pub fn back(&mut self, now: &mut Moment, steps: usize) -> usize {
+        self.cleared.clear();
         let mut done = 0;
         while done < steps
             && let Some(before) = self.before.pop_back()
@@ -108,6 +141,7 @@ impl History {
     }
 
     pub fn forward(&mut self, now: &mut Moment, steps: usize) -> usize {
+        self.cleared.clear();
         let mut done = 0;
         while done < steps
             && let Some(after) = self.after.pop()
@@ -116,6 +150,12 @@ impl History {
             done += 1;
         }
         done
+    }
+
+    /// Whether this is so in any state that can come back.
+    pub fn knows(&self, is_so: impl Fn(&Sheet) -> bool) -> bool {
+        let all = self.before.iter().chain(&self.after);
+        all.map(|moment| &moment.sheet).any(is_so)
     }
 
     pub fn can_go_back(&self) -> bool {
@@ -137,7 +177,8 @@ impl History {
     /// The bytes that would be free without the states before and after. What is on the screen or is the original does not count.
     fn cost(&self, now: &Moment) -> usize {
         let mut kept: HashMap<*const (), usize> = HashMap::new();
-        for moment in self.before.iter().chain(&self.after) {
+        let all = self.before.iter().chain(&self.after);
+        for moment in all.chain(&self.cleared) {
             kept.extend(pictures(&moment.sheet));
             kept.extend(moment.part.as_ref().and_then(Part::in_memory));
         }
@@ -202,6 +243,36 @@ mod tests {
         assert!(history.forgot);
         assert_eq!(history.back(&mut now, 100), 2);
         assert!(Arc::ptr_eq(&history.original.ground, &first.ground));
+    }
+
+    /// Each order of a long sentence can make a new picture, and then the states before it have no room.
+    #[test]
+    fn a_sentence_is_one_step_also_if_old_states_had_to_go() {
+        let first = sheet();
+        let mut history = History::with_room(first.clone(), 1_300);
+        let mut now = moment(first);
+        let change = |history: &mut History, now: &mut Moment| {
+            let before = std::mem::replace(now, moment(sheet()));
+            history.keep(before, now);
+        };
+        for _ in 0..3 {
+            change(&mut history, &mut now);
+        }
+        let (since, before) = (history.steps(), now.clone());
+        for _ in 0..3 {
+            change(&mut history, &mut now);
+        }
+        history.join(since);
+        assert_eq!(history.steps(), since + 1);
+        assert_eq!(history.back(&mut now, 1), 1);
+        assert!(now.looks_like(&before.sheet));
+        // The state before the next one has no room any more, so nothing leads into the middle of it.
+        let since = history.steps();
+        for _ in 0..9 {
+            change(&mut history, &mut now);
+        }
+        history.join(since);
+        assert_eq!((history.steps(), history.can_go_back()), (since + 1, false));
     }
 
     #[test]

@@ -145,8 +145,7 @@ impl Fake {
     /// From now on it plays a browser.
     pub fn is_browser(&self) {
         self.is_app("com.example.browser");
-        runs(APP, "/Applications/Browser.app/Contents/MacOS/Browser");
-        playing(APP, |it| it.browser = true);
+        runs_as_browser(APP);
     }
 
     pub fn focus(&self, element: &Element) {
@@ -238,6 +237,11 @@ fn playing(pid: u32, change: impl FnOnce(&mut Playing)) {
 /// The file that this app runs.
 pub fn runs(pid: u32, program: impl Into<PathBuf>) {
     playing(pid, |it| it.program = Some(program.into()));
+}
+
+pub fn runs_as_browser(pid: u32) {
+    runs(pid, "/Applications/Browser.app/Contents/MacOS/Browser");
+    playing(pid, |it| it.browser = true);
 }
 
 pub fn has_ended(pid: u32) {

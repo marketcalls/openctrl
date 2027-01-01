@@ -1,8 +1,10 @@
 //! Changes a sheet by orders and with the mouse, and takes changes back.
 
 mod arrange;
+mod covering;
 mod effects;
 pub(crate) mod find;
+mod goes_along;
 mod ground;
 mod history;
 mod list;
@@ -15,7 +17,9 @@ pub(crate) mod private;
 pub(crate) mod put;
 mod restyle;
 pub(crate) mod room;
+mod series;
 mod shape;
+mod stays_hidden;
 pub(crate) mod target;
 #[cfg(test)]
 mod tests;
@@ -24,22 +28,30 @@ mod words;
 
 use crate::draw::Letters;
 use crate::mark::{MarkId, Style};
-use crate::sheet::{SharedPicture, Sheet};
+use crate::sheet::{SharedPicture, Sheet, Thing};
+use covering::Watched;
 use history::{History, Moment};
 use mouse::Hand;
 use openctrl_core::editor::{
     Amount, Area, Order, OwnStyle as OwnStyleOrder, Point, Tool, Use, Which,
 };
 use own::OwnStyles;
-use shape::Ruler;
+use series::Series;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use tiny_skia::Pixmap;
 
-pub use list::{Listed, step as step_sign};
-pub use look::fits as tool_has;
+pub use list::{Listed, beside as beside_step, step as step_sign};
+pub use look::{fits as tool_has, main_color};
 pub use mouse::AreaBy;
-pub use own::OwnStyle;
+pub use own::{FIRST_SET, OwnStyle, read_styles, write_styles};
+pub(crate) use room::is_in;
+pub(crate) use shape::{Ruler, around_all, box_of, corners, moved, turned};
+
+/// What can be done to the picture although somebody should know something about it. They hear it behind what was done.
+const BLUR_IS_WEAK: &str = "Blurred words can sometimes be read again. Black out is safe.";
+const OLDEST_ARE_GONE: &str = "The oldest steps cannot be taken back any more, because they took too much memory. The original is \
+    still there.";
 
 pub struct Editor {
     now: Moment,
@@ -50,6 +62,8 @@ pub struct Editor {
     /// What each tool puts next, in the order of `Tool::ALL`.
     styles: [Style; Tool::ALL.len()],
     history: History,
+    /// A slider that is pulled, or words that are being written.
+    series: Option<Series>,
     question: Option<Sentence>,
     /// What the person said to questions about the sentence at hand.
     answers: Vec<(Asked, usize)>,
@@ -63,6 +77,8 @@ pub struct Editor {
     grid: bool,
     snap: bool,
     warned_of_blur: bool,
+    /// As long as somebody works on the picture who does not see it.
+    watched: Option<Box<Watched>>,
     last_id: u32,
     last_group: u32,
 }
@@ -84,6 +100,28 @@ pub enum Done {
     AddPicture(Option<usize>),
     /// The app shows the picture in another size. The same as in `Order::Zoom`.
     Zoom(Option<Amount>),
+}
+
+impl Done {
+    /// What the person should hear also where the change itself can be seen.
+    pub fn warning(&self) -> Option<&str> {
+        let Done::Changed(words) = self else {
+            return None;
+        };
+        let begins = [BLUR_IS_WEAK, OLDEST_ARE_GONE].map(|warning| words.find(warning));
+        let first = begins.into_iter().flatten().min()?;
+        words.get(first..)
+    }
+}
+
+/// A finished picture that comes beside the one on the desk. What was hidden in it is not in its pixels any more, nor in its words.
+pub struct Neighbor {
+    pub picture: Arc<Pixmap>,
+    /// How many pixels a point has in it.
+    pub scale: f32,
+    /// What can be seen in it and has a name, by its place there. Nothing if nobody could read it, which is not the same as no
+    /// words: openctrl never says that it has hidden something by name in a picture that it cannot read.
+    pub things: Option<Arc<[Thing]>>,
 }
 
 /// What lies below the mouse.
@@ -171,6 +209,7 @@ impl Editor {
             tool: Tool::Move,
             keeps_tool: false,
             styles: Tool::ALL.map(Style::of),
+            series: None,
             question: None,
             answers: Vec::new(),
             hand: Hand::Free,
@@ -181,9 +220,15 @@ impl Editor {
             grid: false,
             snap: true,
             warned_of_blur: false,
+            watched: None,
             last_id: last_id.unwrap_or(0),
             last_group: last_group.unwrap_or(0),
         }
+    }
+
+    /// The fonts are there now. Whoever began without them goes on with what they have done.
+    pub fn use_letters(&mut self, letters: Letters) {
+        self.letters = letters;
     }
 
     pub fn sheet(&self) -> &Sheet {
@@ -219,6 +264,7 @@ impl Editor {
     pub fn carry_out_all(&mut self, orders: &[Order]) -> Vec<Done> {
         self.release();
         self.give_up_question();
+        self.end_series();
         self.go_on(Sentence {
             orders: orders.iter().cloned().collect(),
             before: self.now.clone(),
@@ -309,11 +355,7 @@ impl Editor {
         }
         self.answers.clear();
         if self.keep(sentence.before) {
-            add_words(
-                &mut all,
-                "The oldest steps cannot be taken back any more, because they took too much memory. \
-                 The original is still there.",
-            );
+            add_words(&mut all, OLDEST_ARE_GONE);
         }
         all
     }
@@ -425,10 +467,11 @@ impl Editor {
 
     /// Twice the same one stays in the hand.
     fn take(&mut self, tool: Tool) -> String {
-        self.keeps_tool = tool == self.tool && tool != Tool::Move;
+        self.keeps_tool = tool == self.tool && !matches!(tool, Tool::Move | Tool::MyStyles);
         self.tool = tool;
         self.corners_so_far.clear();
-        if tool != Tool::Move {
+        // A style of the person is for the marks that are chosen.
+        if !matches!(tool, Tool::Move | Tool::MyStyles) {
             self.now.chosen.clear();
         }
         if self.keeps_tool {
@@ -470,12 +513,14 @@ impl Editor {
             return words;
         }
         self.warned_of_blur = true;
-        format!("{words}. Blurred words can sometimes be read again. Black out is safe.")
+        format!("{words}. {BLUR_IS_WEAK}")
     }
 
     pub fn can_undo(&self) -> bool {
-        let is_changed = |it: &Sentence| !self.now.looks_like(&it.before.sheet);
-        self.history.can_go_back() || self.question.as_ref().is_some_and(is_changed)
+        let is_changed = |before: &Moment| !self.now.looks_like(&before.sheet);
+        let asks = self.question.as_ref().map(|it| &it.before);
+        let tries = self.series.as_ref().map(Series::before);
+        self.history.can_go_back() || asks.into_iter().chain(tries).any(is_changed)
     }
 
     pub fn can_redo(&self) -> bool {
@@ -506,22 +551,34 @@ impl Editor {
         self.own.all()
     }
 
-    /// For a file. `read_own_styles` takes it again.
-    pub fn own_styles_as_text(&self) -> String {
-        self.own.as_text()
+    /// Instead of those that are there. `read_styles` and `write_styles` are for the file that they come from.
+    pub fn know_own_styles(&mut self, all: Vec<OwnStyle>) {
+        self.own.know(all);
     }
 
-    /// Instead of the styles that are there. If anything is wrong with the text, those stay, and the error says what it is.
-    pub fn read_own_styles(&mut self, text: &str) -> Result<(), String> {
-        self.own.read(text)
+    /// The one that somebody means, also with "my" and "style" around its name.
+    pub fn own_style(&self, name: &str) -> Option<&OwnStyle> {
+        self.own.named(name).ok()
     }
 
-    /// What the app brings after `Done::AddPicture`. `scale` is how many pixels a point has in it.
-    pub fn add_picture(&mut self, picture: Pixmap, scale: f32) -> Done {
+    /// `Order::KeepStyle` puts new ones into this set.
+    pub fn keep_styles_in(&mut self, set: &str) {
+        self.own.keep_in(set);
+    }
+
+    pub fn rename_set(&mut self, old: &str, new: &str) -> Done {
+        self.own
+            .rename_set(old, new)
+            .map_or_else(refused, Done::Changed)
+    }
+
+    /// What the app brings after `Done::AddPicture`.
+    pub fn add_picture(&mut self, other: Neighbor) -> Done {
         self.release();
         self.give_up_question();
+        self.end_series();
         let before = self.now.clone();
-        match self.put_beside(picture, scale) {
+        match self.put_beside(other) {
             Ok(words) => {
                 self.keep(before);
                 Done::Changed(words)
@@ -531,6 +588,12 @@ impl Editor {
                 refused(stop)
             }
         }
+    }
+
+    /// The picture as it was taken, if it was opened again with what somebody had done to it before. "Back to the original" means
+    /// this one then, and not how it was when the window opened.
+    pub fn know_original(&mut self, original: Sheet) {
+        self.history.original = original;
     }
 
     /// A picture of the person that a watermark can show by its name.

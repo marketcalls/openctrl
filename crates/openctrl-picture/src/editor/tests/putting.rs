@@ -198,7 +198,8 @@ fn a_box_at_the_edge_ends_where_the_picture_ends() {
         area(0.0, 0.0, 60.0, 20.0),
     )];
     let mut editor = Editor::new(sheet(200, 100, 1.0, things), letters());
-    does(&mut editor, put(Tool::Shape, named("Menu")));
+    let form = vec![Setting::Form(Form::Box)];
+    does(&mut editor, put_with(Tool::Shape, named("Menu"), form));
     same_area(&bounds(&editor, 1), &area(0.0, 0.0, 66.0, 26.0));
 }
 

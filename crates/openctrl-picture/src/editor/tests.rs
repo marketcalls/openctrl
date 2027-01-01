@@ -2,11 +2,14 @@
 
 mod anything;
 mod arranging;
+mod covering;
 mod effects;
 mod finding;
 mod mouse;
+mod parts;
 mod picture;
 mod putting;
+mod series;
 mod styling;
 mod undoing;
 
@@ -90,6 +93,15 @@ fn at_scale(it: Area, scale: f32) -> Area {
         it.width * scale,
         it.height * scale,
     )
+}
+
+/// Another picture without a word in it.
+fn plain_one(picture: Pixmap, scale: f32) -> Neighbor {
+    Neighbor {
+        picture: Arc::new(picture),
+        scale,
+        things: Some(Arc::new([])),
+    }
 }
 
 /// 800 by 600 pixels with nothing in it.

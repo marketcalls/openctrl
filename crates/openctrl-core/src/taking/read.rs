@@ -32,7 +32,7 @@ const AREAS: [&str; 7] = [
     "rectangle",
     "selection",
 ];
-const SCREENS: [&str; 4] = ["screen", "display", "monitor", "desktop"];
+pub(super) const SCREENS: [&str; 4] = ["screen", "display", "monitor", "desktop"];
 const WHOLE: [&str; 6] = ["whole", "entire", "full", "complete", "long", "all"];
 /// What goes on below the window.
 const PAGES: [&str; 11] = [
@@ -57,11 +57,11 @@ const CONTROLS: [&str; 24] = [
 ];
 
 /// What to take, if the whole text says it. Nothing for everything that [`local::read`] does at once today, so this can be asked
-/// first. One sentence is in both, and here it opens the editor: "take a picture of this window".
+/// first. A few sentences are in both, and here they open the editor: "take a picture" of this window, of the screen or of an app.
 pub fn read(text: &str) -> Option<Take> {
     let is_done_at_once = local::read(text).is_some() || local::read_pictured(text).is_some();
     let take = meant(text)?;
-    (!is_done_at_once || is_this_window(text)).then_some(take)
+    (!is_done_at_once || is_a_picture(text)).then_some(take)
 }
 
 /// The same if more follows, such as "Take a picture of this window. Put a red arrow on Save." Also gives what follows. It is only
@@ -92,29 +92,17 @@ pub fn read_with_more(text: &str) -> Option<(Take, &str)> {
         })
 }
 
-/// The one sentence that `local` saves at once and that opens the editor here, because it says "picture" and not "screenshot".
-fn is_this_window(text: &str) -> bool {
+/// What `local` saves at once and what opens the editor here, because it says "take a picture" and not "screenshot".
+fn is_a_picture(text: &str) -> bool {
     let words = plain_words(text);
-    let is_around = |word: &&String| {
-        matches!(
-            word.as_str(),
-            "please" | "can" | "could" | "would" | "you" | "now" | "just" | "the" | "only"
-        )
+    let verb = words
+        .iter()
+        .position(|it| ["take", "make", "grab"].contains(&it.as_str()));
+    let is_picture = |rest: &[String]| {
+        let mut rest = rest.iter().map(String::as_str);
+        rest.find(|it| !["just", "only", "me", "a", "the", "one"].contains(it)) == Some("picture")
     };
-    let words: Vec<_> = words.iter().filter(|it| !is_around(it)).collect();
-    let words: Vec<_> = words.iter().map(|it| it.as_str()).collect();
-    matches!(
-        words[..],
-        ["take" | "make" | "grab", "a", "picture", "of", "window"]
-            | [
-                "take" | "make" | "grab",
-                "a",
-                "picture",
-                "of",
-                "this" | "current" | "active" | "front",
-                "window"
-            ]
-    )
+    verb.is_some_and(|at| is_picture(&words[at + 1..]))
 }
 
 fn meant(text: &str) -> Option<Take> {
@@ -192,7 +180,7 @@ impl Asked {
     }
 }
 
-fn without_pointer<'a>(words: &'a [&'a str]) -> Option<&'a [&'a str]> {
+pub(super) fn without_pointer<'a>(words: &'a [&'a str]) -> Option<&'a [&'a str]> {
     let words = match words {
         [words @ .., "pointer" | "cursor"] => words,
         [words @ .., "mouse"] if words.last() == Some(&"with") => words,
@@ -304,7 +292,7 @@ pub(crate) fn without_wait<'a>(words: &'a [&'a str]) -> Option<(&'a [&'a str], D
     Some((rest, wait(count, seconds)?))
 }
 
-fn unit(word: &str) -> Option<u32> {
+pub(super) fn unit(word: &str) -> Option<u32> {
     match word {
         "second" | "seconds" | "sec" | "secs" => Some(1),
         "moment" => Some(SHORT_WAIT),
@@ -318,7 +306,7 @@ fn unit_of(word: &str) -> u32 {
 }
 
 /// How many seconds or minutes.
-fn amount(words: &[&str]) -> Option<u32> {
+pub(super) fn amount(words: &[&str]) -> Option<u32> {
     match words {
         ["a" | "one"] => Some(1),
         ["a", "few"] | ["few"] | ["some"] => Some(SHORT_WAIT),
@@ -326,7 +314,7 @@ fn amount(words: &[&str]) -> Option<u32> {
     }
 }
 
-fn wait(count: u32, seconds: u32) -> Option<Duration> {
+pub(super) fn wait(count: u32, seconds: u32) -> Option<Duration> {
     let wait = Duration::from_secs(u64::from(count) * u64::from(seconds));
     (wait <= LONGEST_WAIT).then_some(wait)
 }

@@ -33,7 +33,7 @@ mod selected;
 mod settings;
 pub(crate) mod system;
 pub(crate) mod taking;
-mod text;
+pub(crate) mod text;
 mod trash;
 mod wake;
 mod watch;
@@ -43,6 +43,7 @@ mod without_screen;
 
 use crate::apps;
 use crate::permissions::{Permission, granted};
+use crate::screenshot::Whose;
 use crate::seen::{
     aim, around, drawing, matching, menus, near, page, quiet, reading, terminal, tree, typed, words,
 };
@@ -53,7 +54,7 @@ use find::{Aim, Found};
 use matching::Note;
 use openctrl_core::App;
 use openctrl_core::action::Action;
-use openctrl_core::safety::Approved;
+use openctrl_core::safety::{Approved, Rules};
 use openctrl_core::screen::{
     Control, ControlId, Desktop, InFront, Look, MenuItem, Picture, Place, Role, Running, Settled,
     Signal, Target, Trouble, Unreadable, Window, WindowId, Word,
@@ -100,6 +101,8 @@ pub struct Mac {
     english: Vec<(u32, Option<u64>)>,
     typed: History<Element>,
     session: Session,
+    /// What they hide is in no picture of the whole screen.
+    rules: Rules,
     /// Tests see and touch no other app than this one.
     only: Option<u32>,
 }
@@ -141,8 +144,14 @@ impl Mac {
             english: Vec::new(),
             typed: History::default(),
             session: Session::default(),
+            rules: Rules::default(),
             only: None,
         }
+    }
+
+    /// Every step is judged before it comes here. Only what may be in a picture of the whole screen shows after it was taken.
+    pub fn with_rules(self, rules: Rules) -> Mac {
+        Mac { rules, ..self }
     }
 
     fn front_pid(&self) -> Result<u32, Trouble> {
@@ -268,7 +277,8 @@ impl Mac {
         look.before_caret = focus.and_then(before_caret);
         if others {
             let front_window = front.window.as_ref().map(|it| &it.0);
-            look.others = self.windows.others(front_window, self.only);
+            let others = self.windows.others(front_window, self.only);
+            (look.others, look.silent_browsers) = (others.windows, others.silent_browsers);
             if let (Some(window), false) = (&look.window, look.others.is_empty()) {
                 arrange::say_where(window, &mut look.others, &arrange::whole_displays());
             }
@@ -328,7 +338,8 @@ impl Desktop for Mac {
         self.watch(now.target.app.pid);
         let before = self.watch.as_ref().map(|it| it.listen(Duration::ZERO));
         self.deed.begin(Instant::now(), before.unwrap_or_default());
-        let done = give_way(&now, signal).and_then(|()| self.carry_out(&now, signal));
+        let whose = Whose::from(&approved);
+        let done = give_way(&now, signal).and_then(|()| self.carry_out(&now, whose, signal));
         let role = now.target.control.as_ref().map(|it| it.role);
         let field = now.element.as_ref().map(|it| (it, now.content.clone()));
         self.typed.add(&now.action, role, field, self.number);

@@ -10,45 +10,12 @@ use gpui::{
     SharedString, StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
 };
 use openctrl_core::editor::{Area, Form, Order, Point, Symbol, Which};
-use openctrl_picture::{Kind, Letters, Mark, MarkId, Sheet, Thing, ThingKind};
+use openctrl_picture::{Kind, Mark, MarkId, Sheet, Thing, ThingKind, beside_step};
 
 /// Something so near to the end of an arrow is what it points to, in points.
 const NEAR: f32 = 14.0;
 /// More of a text does not fit into a row.
 const LONGEST: usize = 40;
-
-/// Around all of it, in pixels of the sheet.
-pub fn area_of(mark: &Mark, scale: f32, letters: &Letters) -> Area {
-    let dot = |at: &Point| Area::between(*at, *at);
-    let around = |points: &mut dyn Iterator<Item = Area>| {
-        let first = points.next().unwrap_or_default();
-        points.fold(first, |all, one| all.with(&one))
-    };
-    let half_a_line = mark.style.width * scale / 2.0;
-    match &mark.kind {
-        Kind::Arrow { from, to, bend } | Kind::Line { from, to, bend } => {
-            let points = [Some(from), Some(to), bend.as_ref()];
-            around(&mut points.into_iter().flatten().map(dot)).grown(half_a_line)
-        }
-        Kind::Pen(points) => around(&mut points.iter().map(dot)).grown(half_a_line),
-        Kind::Marker(strokes) => around(&mut strokes.iter().flatten().map(dot)).grown(half_a_line),
-        Kind::Shape(area) | Kind::Symbol(area) | Kind::Piece { area, .. } => *area,
-        Kind::Text { at, width } => {
-            let size = letters.size(&mark.style, scale, *width);
-            Area {
-                x: at.x,
-                y: at.y,
-                width: size.0,
-                height: size.1,
-            }
-        }
-        Kind::Bubble { area, tip } => area.with(&dot(tip)),
-        Kind::Step(center) => dot(center).grown(mark.style.size * scale / 2.0),
-        Kind::Magnify { at, .. } => *at,
-        Kind::Hide(areas) => around(&mut areas.iter().copied()),
-        Kind::Simplify { words, pictures } => around(&mut words.iter().chain(pictures).copied()),
-    }
-}
 
 /// What the person sees in the list, and what an order about it is called.
 pub fn name_of(mark: &Mark, sheet: &Sheet) -> String {
@@ -74,7 +41,7 @@ pub fn name_of(mark: &Mark, sheet: &Sheet) -> String {
         Kind::Symbol(_) => symbol(&mark.style.symbol),
         Kind::Text { .. } => words("Text"),
         Kind::Bubble { .. } => words("Bubble"),
-        Kind::Step(center) => match at(*center) {
+        Kind::Step(center) => match numbered(sheet, *center, mark.style.size) {
             Some(name) => format!("Step {}, {}", mark.style.number, name.trim()),
             None => format!("Step {}", mark.style.number),
         },
@@ -147,6 +114,18 @@ pub fn thing_at(sheet: &Sheet, at: Point, reach: f32) -> Option<&Thing> {
     })
 }
 
+/// What a step counts. It stands at a corner of that, and this can be closer to the field before. Once somebody has pulled it away,
+/// what lies below it counts more than the nearest corner.
+fn numbered(sheet: &Sheet, at: Point, size: f32) -> Option<&str> {
+    const AS_IT_WAS_PUT: f32 = 1.5;
+    let (scale, size) = (sheet.scale, size * sheet.scale);
+    let found = beside_step(sheet, at, size, AS_IT_WAS_PUT * scale)
+        .or_else(|| thing_at(sheet, at, 0.0))
+        .or_else(|| beside_step(sheet, at, size, NEAR * scale))
+        .or_else(|| thing_at(sheet, at, NEAR * scale));
+    found.map(|it| it.name.as_str())
+}
+
 /// What a form goes around: the largest thing that lies in it with nearly all of it.
 fn thing_in<'a>(sheet: &'a Sheet, area: &Area) -> Option<&'a Thing> {
     let named = sheet.things.iter().filter(|it| !it.name.trim().is_empty());
@@ -166,11 +145,11 @@ fn largest_share<'a>(things: impl Iterator<Item = &'a Thing>, area: &Area) -> Op
 
 impl PhotoWindow {
     pub fn list(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        let sheet = self.work.sheet();
+        let sheet = self.work.sheet().with_everything();
         let chosen = self.work.chosen();
         let rows = sheet.marks.iter().enumerate().map(|(place, mark)| {
             let sign = Sign::Tool(mark.kind.tool());
-            let name = name_of(mark, sheet);
+            let name = name_of(mark, &sheet);
             self.list_row(
                 place + 1,
                 mark.id,
@@ -316,8 +295,9 @@ fn number_of_it(number: usize, theme: &crate::theme::Theme) -> Div {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::photo::tests::sheet;
-    use openctrl_picture::Style;
+    use crate::photo::tests::{letters, sheet};
+    use openctrl_core::editor::{At, Tool};
+    use openctrl_picture::{Done, Editor, Style};
 
     fn named(kind: Kind, change: impl FnOnce(&mut Style)) -> String {
         let mut style = Style::of(kind.tool());
@@ -356,6 +336,75 @@ mod tests {
         assert_eq!(named(around, circle), "Circle around Book");
         let step = Kind::Step(Point { x: 560.0, y: 417.0 });
         assert_eq!(named(step, |style| style.number = 3), "Step 3, Your mail");
+    }
+
+    #[test]
+    fn a_step_between_two_fields_counts_the_one_at_whose_corner_it_stands() {
+        let thing = |name: &str, area| Thing {
+            name: name.into(),
+            kind: ThingKind::Control,
+            area,
+        };
+        let sheet = Sheet {
+            things: std::sync::Arc::new([
+                thing("From", area(356.0, 314.0, 192.0, 55.0)),
+                thing("To", area(560.0, 314.0, 192.0, 55.0)),
+                thing("Your mail", area(356.0, 381.0, 264.0, 55.0)),
+            ]),
+            ..sheet(780, 520)
+        };
+        let at = |x, y| numbered(&sheet, Point { x, y }, 30.0);
+        assert_eq!(at(552.0, 312.0), Some("To"));
+        assert_eq!(at(343.0, 374.0), Some("Your mail"));
+        assert_eq!(at(540.0, 340.0), Some("From"), "on it");
+        assert_eq!(at(630.0, 420.0), Some("Your mail"), "behind it");
+        assert_eq!(at(20.0, 20.0), None);
+    }
+
+    /// A step stands at one of several corners, wherever there is room. Beside two near fields it is still called after the one
+    /// that it was put on.
+    #[test]
+    fn a_step_is_called_after_what_it_was_put_on() {
+        let thing = |name: &str, area| Thing {
+            name: name.into(),
+            kind: ThingKind::Control,
+            area,
+        };
+        let (width, height) = (190.0, 54.0);
+        let mut wrong = Vec::new();
+        for gap in [4.0, 8.0, 12.0, 16.0, 20.0, 30.0] {
+            for (x, y) in [(0.0, 0.0), (10.0, 4.0), (200.0, 200.0), (300.0, 440.0)] {
+                for is_below in [false, true] {
+                    let second = match is_below {
+                        true => area(x, y + height + gap, width, height),
+                        false => area(x + width + gap, y, width, height),
+                    };
+                    let things = [
+                        thing("From", area(x, y, width, height)),
+                        thing("To", second),
+                    ];
+                    let sheet = Sheet {
+                        things: std::sync::Arc::new(things),
+                        ..sheet(780, 620)
+                    };
+                    let mut editor = Editor::new(sheet, letters());
+                    for name in ["From", "To", "To", "From"] {
+                        let done = editor.carry_out(&Order::Put {
+                            tool: Tool::Steps,
+                            settings: Vec::new(),
+                            at: At::Named(name.into()),
+                        });
+                        assert!(matches!(done, Done::Changed(_)), "{done:?}");
+                        let mark = editor.sheet().marks.last().unwrap();
+                        let called = name_of(mark, editor.sheet());
+                        if !called.ends_with(name) {
+                            wrong.push((gap, x, y, is_below, name, called));
+                        }
+                    }
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{} are wrong: {wrong:#?}", wrong.len());
     }
 
     #[test]

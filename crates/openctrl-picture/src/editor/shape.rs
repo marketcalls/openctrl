@@ -74,9 +74,14 @@ impl Ruler<'_> {
                 words: all(words),
                 pictures: all(pictures),
             },
-            Kind::Piece { pixels, area: it } => Kind::Piece {
+            Kind::Piece {
+                pixels,
+                area: it,
+                things,
+            } => Kind::Piece {
                 pixels: pixels.clone(),
                 area: area(it),
+                things: things.clone(),
             },
         };
         Mark {

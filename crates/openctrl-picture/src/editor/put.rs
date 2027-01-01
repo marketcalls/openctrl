@@ -278,8 +278,8 @@ impl Editor {
 
     /// Every line of text in an area, as far as it lies there. Of recognized words always the whole word.
     fn text_in(&self, area: &Area) -> Vec<Area> {
-        let sheet = &self.now.sheet;
-        let words = lines(&sheet.things, &self.picture());
+        let things = self.now.sheet.everything();
+        let words = lines(&things, &self.picture());
         let words = words.iter().filter_map(|line| {
             let inside = line.iter().map(|word| word.area);
             around(inside.filter(|word| is_mostly_in(word, area)))
@@ -288,7 +288,7 @@ impl Editor {
         if !words.is_empty() {
             return words;
         }
-        let texts = sheet.things.iter().filter(|it| it.kind == ThingKind::Text);
+        let texts = things.iter().filter(|it| it.kind == ThingKind::Text);
         texts.filter_map(|it| it.area.shared_with(area)).collect()
     }
 
@@ -417,7 +417,8 @@ impl Editor {
     fn simplify(&self, style: &Style, area: Area) -> Result<Kind, Stop> {
         let mut words = Vec::new();
         let mut pictures = Vec::new();
-        for thing in self.now.sheet.things.iter() {
+        let things = self.now.sheet.everything();
+        for thing in things.iter() {
             let Some(shared) = thing.area.shared_with(&area) else {
                 continue;
             };
@@ -431,7 +432,7 @@ impl Editor {
             }
         }
         // A button whose words nobody read has a bar where they are.
-        let named = self.now.sheet.things.iter().filter(|thing| {
+        let named = things.iter().filter(|thing| {
             thing.kind == ThingKind::Control
                 && !thing.name.trim().is_empty()
                 && is_mostly_in(&thing.area, &area)

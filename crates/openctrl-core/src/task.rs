@@ -2,6 +2,7 @@
 
 mod computer;
 mod conversation;
+mod done;
 mod earlier;
 mod files;
 mod listen;
@@ -70,6 +71,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 pub use computer::{Computer, System};
+pub use done::Done;
 pub use earlier::{Earlier, End, Words};
 pub use memory::Rest;
 pub(crate) use picture::{read_after_question, written_for};
@@ -99,7 +101,7 @@ pub trait Person {
     /// nobody knows that this may be the second time.
     fn allows(&mut self, question: &Question, again: bool, signal: &Signal) -> Consent;
 
-    /// Whether they want their own words to be the yes to everything that they asked for.
+    /// Whether they want their own words to be the yes to everything that they asked for. A coding agent then needs no yes either.
     fn wants_no_questions(&self) -> bool {
         false
     }

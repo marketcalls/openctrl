@@ -1,17 +1,22 @@
 //! One thing that was put on a picture. It stays what it is, so an arrow can become blue or point elsewhere at any time.
+//!
+//! All of it is also written into a file by the names that it has here, see `sheet/text.rs`.
 
+use crate::sheet::Thing;
 use openctrl_core::editor::{
     Align, Area, Behind, BubbleForm, Color, Count, Cover, Dashes, Direction, Form, Point, Symbol,
     Tip, Tool,
 };
+use serde::{Deserialize, Serialize};
 use std::sync::Arc;
 use tiny_skia::Pixmap;
 
 /// Stays the same as long as the picture is open. What the person sees is the number in the list, which changes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, PartialOrd, Ord, Serialize, Deserialize)]
 pub struct MarkId(pub u32);
 
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Mark {
     pub id: MarkId,
     pub kind: Kind,
@@ -25,7 +30,8 @@ pub struct Mark {
 }
 
 /// What it is and where. All places are in pixels of the picture, and nothing is rounded before it is drawn.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case", deny_unknown_fields)]
 pub enum Kind {
     Arrow {
         from: Point,
@@ -69,9 +75,31 @@ pub enum Kind {
     },
     /// A part of a picture that can be moved.
     Piece {
+        /// `sheet/text.rs` writes them beside the text and brings them back.
+        #[serde(skip, default = "no_pixels")]
         pixels: Arc<Pixmap>,
         area: Area,
+        /// What can be seen on it and has a name. The places are in its own pixels, so they stay right wherever it goes. Nothing if
+        /// nobody could read it, which is not the same as no words.
+        #[serde(default)]
+        things: Option<Arc<[Thing]>>,
     },
+}
+
+/// One that nobody sees, until the real ones are there.
+fn no_pixels() -> Arc<Pixmap> {
+    Arc::new(Pixmap::new(1, 1).expect("one pixel is a picture"))
+}
+
+impl Mark {
+    /// The places that nobody may see any more because of this mark, before it is turned.
+    pub(crate) fn hides(&self) -> Vec<Area> {
+        match &self.kind {
+            Kind::Hide(areas) => areas.clone(),
+            Kind::Simplify { words, pictures } => [&words[..], pictures].concat(),
+            _ => Vec::new(),
+        }
+    }
 }
 
 impl Kind {
@@ -97,9 +125,11 @@ impl Kind {
 
 /// How a mark looks. All tools share it, and each uses what the design gives it. Sizes are in points, so a line of 4 is as thick in
 /// a picture of a fine display as in one of a coarse display.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Style {
-    /// Of a line, of letters, of a symbol and of the circle of a step. Of the bars, if they do not take it from the picture.
+    /// Of a line, of letters (also of those in a bubble), of a symbol and of the circle of a step. Of the bars, if they do not take
+    /// it from the picture.
     pub color: Color,
     pub inside: Option<Color>,
     pub edge: Option<Color>,
@@ -151,7 +181,8 @@ pub struct Style {
     pub pictures_too: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Shadow {
     pub direction: Direction,
     pub color: Color,
@@ -163,28 +194,114 @@ pub struct Shadow {
 impl Default for Shadow {
     fn default() -> Shadow {
         Shadow {
-            direction: Direction::Bottom,
+            direction: Direction::BottomRight,
             color: Color::INK,
             soft: 6.0,
-            distance: 2.0,
+            distance: 4.0,
         }
     }
 }
 
 impl Style {
-    /// What a tool puts before anybody has changed anything.
+    /// What a tool puts before anybody has changed anything. These are the values that the page "Every tool" of the design shows.
     pub fn of(tool: Tool) -> Style {
-        let usual = Style {
+        let usual = Style::usual();
+        let shadow = Some(Shadow::default());
+        match tool {
+            Tool::Area => Style {
+                behind: Behind::Empty,
+                ..usual
+            },
+            Tool::SameColor => Style {
+                alike: 20.0,
+                behind: Behind::Empty,
+                ..usual
+            },
+            Tool::Arrow => Style {
+                width: 7.0,
+                end: Tip::Head,
+                shadow,
+                ..usual
+            },
+            Tool::Line => Style {
+                color: Color::GREEN,
+                ..usual
+            },
+            Tool::Marker => Style {
+                color: Color::YELLOW,
+                width: 18.0,
+                see_through: 0.35,
+                ..usual
+            },
+            Tool::Shape => Style {
+                form: Form::Circle,
+                edge: Some(Color::RED),
+                edge_width: 6.0,
+                shadow,
+                ..usual
+            },
+            Tool::Symbol => Style {
+                color: Color::GREEN,
+                size: 48.0,
+                ..usual
+            },
+            Tool::Text => Style {
+                size: 24.0,
+                ..usual
+            },
+            Tool::Bubble => Style {
+                bubble: BubbleForm::Box,
+                color: Color::WHITE,
+                inside: Some(Color::RED),
+                align: Align::Center,
+                size: 17.0,
+                bold: true,
+                shadow,
+                ..usual
+            },
+            Tool::Steps => Style {
+                size: 30.0,
+                form: Form::Circle,
+                bold: true,
+                shadow,
+                ..usual
+            },
+            Tool::Magnify => Style {
+                edge: Some(Color::RED),
+                edge_width: 4.0,
+                form: Form::Circle,
+                shadow,
+                ..usual
+            },
+            Tool::Hide | Tool::Simplify => Style {
+                color: Color::INK,
+                ..usual
+            },
+            Tool::Fill => Style {
+                color: Color::BLUE,
+                ..usual
+            },
+            Tool::Eraser => Style {
+                width: 12.0,
+                ..usual
+            },
+            _ => usual,
+        }
+    }
+
+    /// Where nothing speaks for another value.
+    fn usual() -> Style {
+        Style {
             color: Color::RED,
             inside: None,
             edge: None,
             edge_width: 2.0,
-            width: 4.0,
+            width: 5.0,
             line: Dashes::Full,
             start: Tip::Plain,
             end: Tip::Plain,
-            start_size: 3.5,
-            end_size: 3.5,
+            start_size: 3.0,
+            end_size: 3.0,
             see_through: 0.0,
             curved: false,
             smooth: true,
@@ -202,75 +319,19 @@ impl Style {
             underlined: false,
             align: Align::Left,
             size: 18.0,
-            line_space: 1.25,
+            line_space: 1.2,
             count: Count::Numbers,
             number: 1,
             number_color: Color::WHITE,
             bigger: 2.0,
             cover: Cover::BlackOut,
             strength: 50.0,
-            alike: 15.0,
+            alike: 10.0,
             everywhere: false,
             behind: Behind::FilledIn,
             soft_edge: 20.0,
             colors_from_picture: true,
             pictures_too: true,
-        };
-        match tool {
-            Tool::Arrow => Style {
-                end: Tip::Head,
-                ..usual
-            },
-            Tool::Marker => Style {
-                color: Color::AMBER,
-                width: 18.0,
-                see_through: 0.6,
-                ..usual
-            },
-            Tool::Shape => Style {
-                edge: Some(Color::RED),
-                edge_width: 3.0,
-                ..usual
-            },
-            Tool::Symbol => Style {
-                color: Color::GREEN,
-                size: 32.0,
-                ..usual
-            },
-            Tool::Text => Style {
-                size: 24.0,
-                bold: true,
-                ..usual
-            },
-            Tool::Bubble => Style {
-                color: Color::INK,
-                inside: Some(Color::WHITE),
-                edge: Some(Color::INK),
-                align: Align::Center,
-                ..usual
-            },
-            Tool::Steps => Style {
-                size: 30.0,
-                form: Form::Circle,
-                bold: true,
-                ..usual
-            },
-            Tool::Magnify => Style {
-                edge: Some(Color::WHITE),
-                edge_width: 3.0,
-                form: Form::Circle,
-                shadow: Some(Shadow::default()),
-                ..usual
-            },
-            Tool::Hide => Style {
-                color: Color::INK,
-                ..usual
-            },
-            Tool::Eraser => Style {
-                width: 24.0,
-                ..usual
-            },
-            _ => usual,
         }
     }
 }

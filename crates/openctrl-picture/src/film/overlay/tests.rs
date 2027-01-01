@@ -585,7 +585,7 @@ fn look() {
     };
     let file = std::path::Path::new(&folder).join("overlay.jpg");
     let whole = picture_of(width, height, &picture);
-    std::fs::write(file, jpeg(&whole, 95).unwrap()).unwrap();
+    std::fs::write(file, jpeg(&whole, 95, 1.0).unwrap()).unwrap();
 }
 
 fn picture_of(width: u32, height: u32, pixels: &[u8]) -> Pixmap {

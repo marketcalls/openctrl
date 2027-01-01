@@ -84,8 +84,11 @@ A few things are allowed in these places, because they only look or lead out:
   order.
 - **The window of a Mac that restarts it after a minute:** if you say "click Cancel" yourself, openctrl does it. The same for "OK"
   under a mere message.
-- **Screenshots** that you ask for, but not of a password manager or an app that you hid. A picture of
-  the whole screen shows whatever is on it. No AI gets these pictures.
+- **Screenshots** that you ask for, but not of a password manager or anything that you hid. They are left out of a picture of the
+  whole screen, too: on a Mac you see what is behind them, and on Windows a grey area. If you hid something and openctrl cannot find
+  out what is on the screen, it takes no picture. Everything else that is on the screen is in it. openctrl gives these pictures to
+  no AI. For a coding agent it saves one of the whole screen only after your yes, because most agents can open the file. With the
+  questions off, it saves none.
 
 "Where commands are run" means: terminals, script editors, the Run window of Windows, consoles for developers in browsers, terminals
 inside code editors, and the address field of folder windows on Windows, because Windows starts programs from there. All of them are
@@ -230,7 +233,8 @@ answer never counts as a yes to a step that needs one.
 
 This is how openctrl works at first. The switch is in the settings, on the page "Safety": "Ask before paying, deleting and sending".
 Off means: "openctrl does what you
-say at once, also if it heard you wrong. What you did not ask for is left out. Coding agents still have to ask."
+say at once, also if it heard you wrong. What you did not ask for is left out. You are not asked about a coding agent that uses
+openctrl over MCP either."
 
 Then **your words are the yes.** If you say "delete the old draft", it is deleted without a question. What you did not ask for is
 left out, and the card tells you why and what to say:
@@ -266,11 +270,11 @@ Two more are for your protection:
 - "Left out, because it may have been paid already. Look at your payments, and say it once more if not."
 
 **What does not change without questions:** everything under [What openctrl never does](#what-openctrl-never-does), Esc twice, the
-mouse, the limit for a day, and the questions to coding agents. If a file with the same name is there already, the old one stays,
-unless you asked to replace it.
+mouse, and the limit for a day. If a file with the same name is there already, the old one stays, unless you asked to replace it.
 
 **What gets riskier:** if openctrl hears you wrong, it does the wrong thing at once. If the AI misunderstands you, nobody looks
-before it is sent. If that worries you, switch the questions on until you know how well it works for you.
+before it is sent. If that worries you, switch the questions on until you know how well it works for you. With a coding agent the
+risk is larger, see [below](#what-counts-for-coding-agents).
 
 ## Apps and sites that stay closed
 
@@ -317,8 +321,9 @@ chose, as in every other app. If you do not want that for one of them, [hide it]
 - **It sends there what you asked for.** What you did not ask for is left out, also if a text on the screen asks for it.
 - **With the questions switched on,** sending there always asks, also if it is exactly your text.
 - **A coding agent** that uses openctrl over MCP gets none of them until you allow it: "Safety", "Encrypted mail and messaging
-  apps", "Allow one". It hears: "Private messages are closed to coding agents until you allow this app in Settings." On a Mac the
-  list includes Messages, and on Windows the messages of a connected phone.
+  apps", "Allow one". Until then it hears: "Private messages are closed to coding agents until you allow this app in Settings."
+  With the questions off, it also sends there without asking you once you have allowed it. On a Mac the list includes Messages,
+  and on Windows the messages of a connected phone.
 - **In version 0.1.0** openctrl asks "Allow {app}?" the first time. With the questions off, it is enough to name the app.
 
 ### The settings of your system
@@ -348,19 +353,32 @@ knows, and stays away from security, privacy, passwords and accounts."
   Wi‑Fi and airplane mode are open. Closed are for example VPN, mobile hotspot, remote desktop, nearby sharing, phone link and the
   lock screen.
 
-## Coding agents have stricter rules
+## What counts for coding agents
 
-If a coding agent works your apps through [MCP](mcp.md), openctrl does not know what you asked it for. So
+If a coding agent works your apps through [MCP](mcp.md), openctrl does not know what you asked it for. That is why the switch "MCP
+server for coding agents" is off until you turn it on. This always counts for an agent:
 
-- it asks "Let “{name}” use openctrl?" before the first step, and again after an hour without a call
-- it asks before every site, every message, every screenshot and everything in the table above, also if you switched the questions
-  off
+- the app in which it runs is closed, "so that it cannot approve itself"
+- terminals are closed, and encrypted chats and mail until you allow one
+- after Stop, it may do nothing more until you let it go on: "Stopped. {name} does nothing more until you allow it". This one
+  question comes also if you want none. Then you can [answer it aloud](mcp.md#after-a-stop)
+- the same step that counts is not done twice while nothing has changed on the screen, and the same payment not for a day. A
+  message that the agent writes and sends once more [goes out twice](mcp.md#nothing-that-counts-twice)
+- openctrl cannot limit what the agent does with its own tools. One that can change files could also change the settings of openctrl,
+  see [Switch it on](mcp.md#switch-it-on)
+
+**With the questions off,** as at first, openctrl asks nothing about an agent, and nothing is left out because you did not ask for
+it: openctrl cannot know that. What the agent sends is done, also if it pays, deletes or sends a message. So the agent alone decides
+about that. It can misunderstand you, and a text on the screen can lead it astray. openctrl tells every agent to do only what you
+asked it for, but it cannot check that. It can also start programs, and what such a program does then, openctrl does not see.
+
+**With the questions on,** it is the strictest way:
+
+- openctrl asks "Let “{name}” use openctrl?" before the first step, and again after an hour without a call
+- it asks before every site, every message, every screenshot and everything in the table [above](#what-it-asks)
 - a yes takes a real click or key. A voice never counts, and a click that a program made does not either: "Only the mouse, the
   touchpad or the keyboard of this computer can say yes to what a coding agent wants."
 - a question waits 45 seconds
-- the app in which the agent runs is closed, "so that it cannot approve itself"
-- after Stop, it may do nothing more until you allow it again: "Stopped. {name} does nothing more until you allow it"
-- openctrl cannot limit what the agent does with its own tools
 
 ## What these protections cannot do
 

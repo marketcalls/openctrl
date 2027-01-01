@@ -9,13 +9,22 @@ use std::{panic, process, thread};
 /// One that breaks sooner would only start and break again and again.
 pub const RAN: Duration = Duration::from_secs(60);
 
-/// Call it on the thread of the windows, because openctrl can do without any other. `next` starts the new one.
-pub fn starts_anew(ran: Duration, next: impl Fn() + Send + Sync + 'static) {
+/// Call it on the thread of the windows, because openctrl can do without any other. `ends` is what has to happen in any case before it
+/// is gone, and `next` starts the new one.
+pub fn starts_anew(
+    ran: Duration,
+    ends: impl Fn() + Send + Sync + 'static,
+    next: impl Fn() + Send + Sync + 'static,
+) {
     let (windows, since) = (thread::current().id(), Instant::now());
     let says = panic::take_hook();
     panic::set_hook(Box::new(move |fault| {
         says(fault);
-        if thread::current().id() == windows && since.elapsed() >= ran {
+        if thread::current().id() != windows {
+            return;
+        }
+        ends();
+        if since.elapsed() >= ran {
             next();
             // Mostly the fault itself does that, but two of them must never run.
             process::abort();
@@ -57,18 +66,23 @@ mod tests {
             None => Duration::ZERO,
         };
         let (started, is_here) = (file.clone(), Arc::new(AtomicBool::new(false)));
-        let here = is_here.clone();
-        starts_anew(ran, move || {
-            let says = match here.load(Ordering::Relaxed) {
-                true => "started",
-                false => "started for nothing",
+        let (here, has_ended) = (is_here.clone(), Arc::new(AtomicBool::new(false)));
+        let (ended, before) = (has_ended.clone(), has_ended.clone());
+        let ends = move || ended.store(true, Ordering::Relaxed);
+        starts_anew(ran, ends, move || {
+            let says = match [&here, &before].map(|it| it.load(Ordering::Relaxed)) {
+                [true, true] => "started",
+                [true, false] => "started before the other one ended",
+                [false, _] => "started for nothing",
             };
             fs::write(&started, says).unwrap();
         });
         let elsewhere = thread::spawn(|| panic!("a fault elsewhere"));
         assert!(elsewhere.join().is_err());
+        assert!(!has_ended.load(Ordering::Relaxed), "it goes on");
         is_here.store(true, Ordering::Relaxed);
         assert!(panic::catch_unwind(|| panic!("a fault")).is_err());
+        assert!(has_ended.load(Ordering::Relaxed));
         fs::write(&file, "still runs").unwrap();
     }
 

@@ -1,7 +1,9 @@
 //! What stands behind the bar. The bar itself only shows and asks.
 
+use crate::studio::Finished;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
-use openctrl_core::{Action, Scene, Wish};
+use openctrl_core::taking::Take;
+use openctrl_core::{Action, Scene, Wish, editor};
 
 pub trait Engine {
     /// What the person may be about to ask for, best in English. Called with every letter, so it has to be quick.
@@ -12,6 +14,10 @@ pub trait Engine {
 
     /// The person pressed a button of the scene that is shown.
     fn press(&self, action: Action);
+
+    /// The person said aloud which answer of the question they take. Any program can press a button, so a question can count this
+    /// where a press would need a hand.
+    fn choose_aloud(&self, choice: usize);
 
     /// Whether a task runs or waits for the person, whoever asked for it.
     fn is_working(&self) -> bool;
@@ -65,6 +71,35 @@ pub trait Engine {
     fn visits(&self) -> Option<UnboundedReceiver<UnboundedReceiver<Scene>>> {
         None
     }
+
+    // The next four are for the windows with pictures. Each is a command like those of `submit`: it returns at once, ends the one
+    // before, waits for its turn, can be stopped, and says in `show` what came of it.
+
+    /// Takes a picture as a button says it, or of the area that the person has drawn. `more` is what they have said for the editor
+    /// already, and often empty. If it is for the editor, or if they have to choose something first, it ends with
+    /// [`Scene::Studio`].
+    fn take(&self, take: &Take, more: &str, show: Show);
+
+    /// Puts it where the caret is in the app that was used before, and sends nothing.
+    fn insert(&self, picture: &Finished, show: Show);
+
+    /// "Send it to Mara". An ordinary task of the AI, which finds the picture on the clipboard and never sees it.
+    fn send(&self, wish: &Wish, picture: &Finished, show: Show);
+
+    /// Asks the AI what the editor should do, if `editor::understand` does not know. Ends with [`Scene::Studio`] and its answer.
+    fn orders(&self, asked: &AskedOfEditor, show: Show);
+}
+
+/// All that an AI hears of the picture in the editor. The engine masks each part before it makes `editor::request` of them, so this
+/// is as it was said and as it stands in the picture, but without anything that a mark hides.
+#[derive(Clone, Debug, PartialEq)]
+pub struct AskedOfEditor {
+    pub words: String,
+    pub seen: editor::Seen,
+    /// The names of what can be seen, from `PhotoWindow::readable`.
+    pub things: Vec<String>,
+    /// From `PhotoWindow::marks_in_words`, in the order of their numbers.
+    pub marks: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -82,6 +82,8 @@ const SPOTS: &[(&str, Spot)] = &[
     ("middle|center|centre|very middle", Spot::Middle),
 ];
 
+const OF_THE_PICTURE: &str = "of the picture|of the image|of the screen|of the screenshot|of it|of everything|in the picture";
+
 /// With a word such as "on" before it.
 pub(super) fn at<'a>(p: &mut Phrase<'a>, wanted: Wanted, ends: Ends) -> Option<At> {
     p.read(|p| between(p, ends))
@@ -105,8 +107,8 @@ pub(super) fn at<'a>(p: &mut Phrase<'a>, wanted: Wanted, ends: Ends) -> Option<A
                 if !p.eat("in|on|at|into|onto|to|towards") {
                     return None;
                 }
-                let spot = spot(p)?;
-                ends(*p).then_some(At::Spot(spot))
+                let found = spot_or_half(p)?;
+                ends(*p).then_some(found)
             })
         })
         .or_else(|| {
@@ -127,9 +129,30 @@ pub(crate) fn spot(p: &mut Phrase) -> Option<Spot> {
             p.skip("at the|on the|in the|at|on");
         }
         let spot = p.one_of(SPOTS)?;
-        p.skip("corner|side|edge|part|half|hand side|hand corner|border");
-        p.skip("of the picture|of the image|of the screen|of the screenshot|of it|of everything|in the picture");
-        Some(spot)
+        p.skip("corner|side|edge|part|third|hand side|hand corner|border");
+        p.skip(OF_THE_PICTURE);
+        // Half of it is more, see `half`.
+        (!p.begins("half")).then_some(spot)
+    })
+}
+
+/// The same, or "the top half".
+pub(super) fn spot_or_half(p: &mut Phrase) -> Option<At> {
+    half(p).or_else(|| spot(p).map(At::Spot))
+}
+
+fn half(p: &mut Phrase) -> Option<At> {
+    p.read(|p| {
+        p.skip("the");
+        let side = p.one_of(&[
+            ("top|upper", Side::Above),
+            ("bottom|lower", Side::Below),
+            ("left|left hand", Side::Left),
+            ("right|right hand", Side::Right),
+        ])?;
+        p.eat("half").then_some(())?;
+        p.skip(OF_THE_PICTURE);
+        Some(At::Half(side))
     })
 }
 
@@ -178,12 +201,12 @@ fn fixed(p: &mut Phrase, wanted: Wanted) -> Option<At> {
     if let Some(at) = p.read(it) {
         return Some(at);
     }
-    if let Some(spot) = p.read(|p| {
+    if let Some(found) = p.read(|p| {
         // "Top" alone can be a word in the picture.
         let is_pointed_at = p.begins("the");
-        spot(p).filter(|_| is_pointed_at)
+        spot_or_half(p).filter(|_| is_pointed_at)
     }) {
-        return Some(At::Spot(spot));
+        return Some(found);
     }
     let is_number = p.begins("number|numbers|mark number|the mark number");
     if wanted.marks && is_number || wanted.marks && p.now.has_marks && !p.begins_with_quotes() {

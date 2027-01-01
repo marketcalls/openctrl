@@ -3,6 +3,7 @@
 mod asked;
 mod look;
 mod meant;
+mod studio;
 
 use crate::engine::{Engine, Show, Suggestion};
 use crate::events::Events;
@@ -11,6 +12,7 @@ use crate::own::Own;
 use crate::place::{Edge, Over, SMALLEST};
 use crate::scene_view::Pressed;
 use crate::shortcut::{self, ShortcutError};
+use crate::studio::Studio;
 use crate::text_input::{TextEvent, TextInput};
 use crate::theme::Theme;
 use crate::updates::News;
@@ -25,10 +27,11 @@ use gpui::{
     App, AppContext, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, KeyDownEvent,
     Pixels, ScrollHandle, Size, Task, Window,
 };
+pub(crate) use meant::is_still_meant;
 use meant::leaves;
 use openctrl_core::short::Short;
 use openctrl_core::sketch::OnScreen;
-use openctrl_core::{Action, Fix, Part, Progress, Scene, Way, Weight, Wish};
+use openctrl_core::{Action, Fix, ForStudio, Part, Progress, Scene, Way, Weight, Wish};
 use std::rc::Rc;
 use std::time::{Duration, Instant, SystemTime};
 use unicode_segmentation::UnicodeSegmentation;
@@ -55,6 +58,8 @@ pub enum BarEvent {
     Dismissed,
     /// A task has something new to show.
     SceneChanged,
+    /// It goes on in one of the windows for pictures.
+    Studio(ForStudio),
     /// The person wants to type.
     WantsKeyboard,
     WantsSettings(Option<Part>),
@@ -155,6 +160,9 @@ pub struct Bar {
     begins_to_type: Option<Task<()>>,
     /// What the engine heard last about whether the person uses the bar.
     is_used: bool,
+    studio: Option<Entity<Studio>>,
+    /// Since when what is shown comes from there.
+    for_studio: Option<SystemTime>,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -277,6 +285,8 @@ impl Bar {
             read: ScrollHandle::new(),
             begins_to_type: None,
             is_used: false,
+            studio: None,
+            for_studio: None,
         }
     }
 
@@ -357,7 +367,7 @@ impl Bar {
             To::Bar | To::Question => {}
         }
         if to == To::Bar {
-            self.tells_so_far(is_first, &moment);
+            self.tells_so_far(is_first, &moment, cx);
         }
         let is_all = matches!(moment, Moment::Over(_));
         let (mut english, mut translated_from) = (None, None);
@@ -434,6 +444,9 @@ impl Bar {
         let to = self.begins_to_speak.take();
         let to = to.unwrap_or_else(|| self.who_listens());
         let asks = matches!(self.scene, Some(Scene::Question { .. }));
+        if aside == Aside::Stop {
+            self.stops_studio(cx);
+        }
         match (aside, to) {
             // Whatever is there by now.
             (Aside::Stop, _) if asks || self.engine.is_working() => {
@@ -464,9 +477,12 @@ impl Bar {
     }
 
     /// What does no harm begins before the sentence is over.
-    fn tells_so_far(&self, is_first: bool, moment: &Moment) {
+    fn tells_so_far(&self, is_first: bool, moment: &Moment, cx: &mut Context<Self>) {
         if is_first {
             self.engine.hears("", false);
+        }
+        if self.studio_is_in_use(cx) {
+            return; // only the whole sentence tells for whom it is
         }
         let Moment::Listening(now) = moment else {
             return;
@@ -579,7 +595,7 @@ impl Bar {
                 }
                 !paused
             }
-            Moment::Over(wish) if self.is_about_openctrl(&wish, cx) => {
+            Moment::Over(wish) if self.is_beside_task(&wish, cx) => {
                 if !paused {
                     self.engine.press(Action::Resume);
                 }
@@ -686,6 +702,11 @@ impl Bar {
     #[cfg(test)]
     pub fn waits_since(&mut self, time: Duration) {
         self.pauses = Some(SystemTime::now() - time);
+    }
+
+    /// What is shown belongs to words of the person, and not to work for somebody else.
+    pub fn follows_the_person(&self) -> bool {
+        !self.submitted.is_empty()
     }
 
     /// The person speaks right now.
@@ -886,10 +907,11 @@ impl Bar {
     }
 
     fn text_changed(&mut self, cx: &mut Context<Self>) {
+        let is_for_studio = self.studio_is_in_use(cx); // Return would take the name of an app
         let text = self.input.read(cx).text();
         let is_typed = !text.is_empty() && text != self.wrote;
         let nothing = text.trim().is_empty() || self.starting || self.listening.is_some();
-        self.suggestions = if nothing {
+        self.suggestions = if nothing || is_for_studio {
             Vec::new()
         } else {
             let english = self.english.as_deref().filter(|_| !is_typed);
@@ -915,7 +937,10 @@ impl Bar {
 
     fn submit(&mut self, wish: Wish, window: &mut Window, cx: &mut Context<Self>) {
         self.leaves = false;
-        if self.says_what_is_shown(&wish, cx) || self.is_about_openctrl(&wish, cx) {
+        if self.says_what_is_shown(&wish, cx)
+            || self.is_for_studio(&wish, cx)
+            || self.is_about_openctrl(&wish, cx)
+        {
             self.input.update(cx, |input, cx| input.clear(cx));
             self.ask_for(self.invites(), cx);
             return cx.notify();
@@ -953,6 +978,17 @@ impl Bar {
     pub fn follow(
         &mut self,
         submitted: String,
+        scenes: UnboundedReceiver<Scene>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.for_studio = None;
+        self.follows(submitted, scenes, window, cx);
+    }
+
+    fn follows(
+        &mut self,
+        submitted: String,
         mut scenes: UnboundedReceiver<Scene>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -979,6 +1015,7 @@ impl Bar {
     fn show(&mut self, scene: Scene, window: &mut Window, cx: &mut Context<Self>) {
         let scene = match scene {
             Scene::Sketch(it) => return self.draws(it, cx),
+            Scene::Studio(what) => return self.gives_to_studio(what, cx),
             scene => scene,
         };
         let write = matches!(scene, Scene::Question { write: true, .. });
@@ -1008,6 +1045,7 @@ impl Bar {
         if matches!(scene, Scene::Answer { .. } | Scene::Done { .. }) {
             self.read = ScrollHandle::new(); // from the top
         }
+        self.tells_studio(&scene, cx);
         self.scene = Some(scene);
         self.noted = None;
         if std::mem::take(&mut self.starting) {
@@ -1063,6 +1101,7 @@ impl Bar {
                     }
                 }
             }
+            Pressed::Action(action) if self.studio_presses(action, cx) => {}
             Pressed::Action(action) => self.engine.press(action),
             Pressed::Copy => {
                 let words = match self.scene.as_ref().or(self.noted.as_ref()) {
@@ -1185,10 +1224,13 @@ impl Bar {
 #[cfg(test)]
 pub mod tests {
     use super::*;
+    use crate::engine::AskedOfEditor;
     use crate::home::tests::preferences;
+    use crate::studio::Finished;
     use gpui::{AnyWindowHandle, TestAppContext, WindowHandle, px};
     use openctrl_core::It;
     use openctrl_core::answer::ByVoice;
+    use openctrl_core::taking::Take;
     use openctrl_core::{Choice, State, Step};
     use std::cell::RefCell;
 
@@ -1197,6 +1239,8 @@ pub mod tests {
     pub struct FakeEngine {
         pub submitted: RefCell<Vec<String>>,
         pub pressed: RefCell<Vec<Action>>,
+        /// Of these, the answers that were spoken.
+        pub aloud: RefCell<Vec<usize>>,
         pub answered: RefCell<Vec<String>>,
         pub added: RefCell<Vec<String>>,
         /// What the last words mean.
@@ -1220,6 +1264,11 @@ pub mod tests {
         pub used: std::cell::Cell<bool>,
         /// What it heard before the end of a sentence, and whether they rested then.
         pub so_far: RefCell<Vec<(String, bool)>>,
+        /// What it was asked for by the windows with pictures. The last of them shows itself in `show`, like a command.
+        pub takes: RefCell<Vec<(Take, String)>>,
+        pub inserted: RefCell<Vec<Finished>>,
+        pub sent: RefCell<Vec<(String, Finished)>>,
+        pub orders: RefCell<Vec<AskedOfEditor>>,
     }
 
     impl Engine for FakeEngine {
@@ -1247,6 +1296,11 @@ pub mod tests {
 
         fn press(&self, action: Action) {
             self.pressed.borrow_mut().push(action);
+        }
+
+        fn choose_aloud(&self, choice: usize) {
+            self.aloud.borrow_mut().push(choice);
+            self.press(Action::Choose(choice));
         }
 
         fn is_working(&self) -> bool {
@@ -1311,6 +1365,33 @@ pub mod tests {
         fn visits(&self) -> Option<UnboundedReceiver<UnboundedReceiver<Scene>>> {
             self.visits.take()
         }
+
+        fn take(&self, take: &Take, more: &str, show: Show) {
+            self.takes.borrow_mut().push((take.clone(), more.into()));
+            *self.show.borrow_mut() = Some(show);
+        }
+
+        fn insert(&self, picture: &Finished, show: Show) {
+            self.inserted.borrow_mut().push(picture.clone());
+            *self.show.borrow_mut() = Some(show);
+        }
+
+        fn send(&self, wish: &Wish, picture: &Finished, show: Show) {
+            let sent = (wish.words.clone(), picture.clone());
+            self.sent.borrow_mut().push(sent);
+            *self.show.borrow_mut() = Some(show);
+        }
+
+        fn orders(&self, asked: &AskedOfEditor, show: Show) {
+            self.orders.borrow_mut().push(asked.clone());
+            *self.show.borrow_mut() = Some(show);
+        }
+    }
+
+    impl Bar {
+        pub fn suggests(&self) -> bool {
+            !self.suggestions.is_empty()
+        }
     }
 
     pub struct Desk {
@@ -1353,7 +1434,7 @@ pub mod tests {
             cx.simulate_input(self.any(), text);
         }
 
-        fn keys(&self, keys: &str, cx: &mut TestAppContext) {
+        pub fn keys(&self, keys: &str, cx: &mut TestAppContext) {
             cx.simulate_keystrokes(self.any(), keys);
         }
 

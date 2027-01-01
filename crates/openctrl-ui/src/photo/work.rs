@@ -1,87 +1,52 @@
-//! What the window needs of the editor. The window only gives orders and shows what came of them, so that it can be tested without
-//! a single pixel.
+//! The editor behind the window. Orders go through a trait, so that a test can read them and answer one itself.
 
-use openctrl_core::editor::{Color, Order, Point, Tool};
-use openctrl_picture::{Done, Editor, Frame, Hit, MarkId, Sheet, Style};
+use openctrl_core::editor::Order;
+use openctrl_picture::{Done, Editor, Sheet};
+use std::ops::DerefMut;
 use std::sync::Arc;
 
-pub trait Work {
-    fn sheet(&self) -> &Sheet;
-    fn tool(&self) -> Tool;
-    fn style(&self) -> &Style;
-    fn chosen(&self) -> &[MarkId];
-    fn carry_out(&mut self, order: &Order) -> Done;
-    fn answer(&mut self, number: usize) -> Done;
-    fn can_undo(&self) -> bool;
-    fn can_redo(&self) -> bool;
-    fn press(&mut self, at: Point, reach: f32, more: bool);
-    fn drag(&mut self, to: Point, straight: bool);
-    fn release(&mut self) -> Option<Done>;
-    fn hit(&self, at: Point, reach: f32) -> Hit;
-    fn frames(&self) -> Vec<Frame>;
-    fn chosen_part(&self) -> Vec<Vec<Point>>;
-    fn color_at(&self, at: Point) -> Option<Color>;
+/// A picture for the window.
+#[derive(Clone)]
+pub struct ToWorkOn {
+    pub sheet: Sheet,
+    /// How it was taken, if somebody has changed it since. "Back to the original" means this one.
+    pub original: Option<Sheet>,
 }
 
-impl Work for Editor {
-    fn sheet(&self) -> &Sheet {
-        Editor::sheet(self)
+/// One that was just taken, or that comes from a file.
+impl From<Sheet> for ToWorkOn {
+    fn from(sheet: Sheet) -> ToWorkOn {
+        ToWorkOn {
+            sheet,
+            original: None,
+        }
     }
+}
 
-    fn tool(&self) -> Tool {
-        Editor::tool(self)
-    }
+pub trait Work: DerefMut<Target = Editor> {
+    fn carry_out(&mut self, order: &Order) -> Done;
+    /// One step for undo. What came of each, up to the first one that cannot be carried out yet or at all.
+    fn carry_out_all(&mut self, orders: &[Order]) -> Vec<Done>;
+    fn try_out(&mut self, order: &Order) -> Done;
+    /// For the order that had to ask, and for those after it.
+    fn answer_all(&mut self, number: usize) -> Vec<Done>;
+}
 
-    fn style(&self) -> &Style {
-        Editor::style(self)
-    }
-
-    fn chosen(&self) -> &[MarkId] {
-        Editor::chosen(self)
-    }
-
+impl Work for Box<Editor> {
     fn carry_out(&mut self, order: &Order) -> Done {
         Editor::carry_out(self, order)
     }
 
-    fn answer(&mut self, number: usize) -> Done {
-        Editor::answer(self, number)
+    fn carry_out_all(&mut self, orders: &[Order]) -> Vec<Done> {
+        Editor::carry_out_all(self, orders)
     }
 
-    fn can_undo(&self) -> bool {
-        Editor::can_undo(self)
+    fn try_out(&mut self, order: &Order) -> Done {
+        Editor::try_out(self, order)
     }
 
-    fn can_redo(&self) -> bool {
-        Editor::can_redo(self)
-    }
-
-    fn press(&mut self, at: Point, reach: f32, more: bool) {
-        Editor::press(self, at, reach, more);
-    }
-
-    fn drag(&mut self, to: Point, straight: bool) {
-        Editor::drag(self, to, straight);
-    }
-
-    fn release(&mut self) -> Option<Done> {
-        Editor::release(self)
-    }
-
-    fn hit(&self, at: Point, reach: f32) -> Hit {
-        Editor::hit(self, at, reach)
-    }
-
-    fn frames(&self) -> Vec<Frame> {
-        Editor::frames(self)
-    }
-
-    fn chosen_part(&self) -> Vec<Vec<Point>> {
-        Editor::chosen_part(self)
-    }
-
-    fn color_at(&self, at: Point) -> Option<Color> {
-        Editor::color_at(self, at)
+    fn answer_all(&mut self, number: usize) -> Vec<Done> {
+        Editor::answer_all(self, number)
     }
 }
 

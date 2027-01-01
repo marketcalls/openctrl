@@ -1,6 +1,11 @@
 //! What is different for a person who wants no questions.
 
+use super::run::Run;
+use super::step::Fate;
 use crate::indian::asks;
+use crate::safety::{Question, Unasked};
+use crate::screen::{Target, Trouble};
+use std::borrow::Cow;
 
 /// For the AI, among the rules.
 pub(super) const WANTED: &str = "The person wants no questions that yes or no would answer. What they asked for, they also \
@@ -9,28 +14,120 @@ pub(super) const WANTED: &str = "The person wants no questions that yes or no wo
     look for a way around a rule, and say at the end what was left out.";
 pub(super) const SAY_WHAT_CAME_OF_IT: &str =
     "and if it does not show it, do not do it again, and say so at the end.";
-pub(super) const NOT_SHOWN: &str = "The person wants no questions that yes or no would answer, so this one was not shown. Decide it \
-    yourself, the way they most likely meant it, and go on. If they did not ask for something, leave it out and say so at the end.";
 /// After an answer that ended with one.
 pub(super) const ONLY_ASKED: &str =
     "If nothing is left to do, give your answer again without the question.";
 /// After the reason why a step was left out, which is meant for the person.
 pub(super) const STAYS_UNDONE: &str =
     "It stays undone, so do not try it again. Do the rest, and say at the end what was left out.";
-/// The same step a second time.
-pub(super) const DONE_ALREADY: &str =
-    "openctrl has just done exactly this, and nothing has changed since.";
-pub(super) const NOT_TWICE: &str =
-    "Do not try it again. If nothing else is missing, answer with done.";
-pub(super) const TWICE: &str = "Left out, because openctrl has just done exactly this, and nothing has changed since. If it is to \
-    be done twice, say it once more.";
+/// What whoever thinks hears about a step that is not done a second time, and about a question that was not shown.
+pub(super) struct Hints {
+    pub not_shown: &'static str,
+    /// Exactly the same step while nothing has changed: why it is left out, for the person, and the same for whoever thinks, with
+    /// what to do now.
+    twice: [&'static str; 3],
+    /// The same step that paid something, on a page that has changed in between and looks the same again.
+    paid: [&'static str; 3],
+    /// Nobody saw whether the step worked, and it counts.
+    pub not_again: &'static str,
+    /// It is the same step once more.
+    pub may_be_done: &'static str,
+}
 
-/// The same step that paid something, on a page that has changed in between and looks the same again.
-pub(super) const PAID_ALREADY: &str =
-    "openctrl has done exactly this before in this task, and it may have been paid already.";
-pub(super) const NOT_PAID_TWICE: &str =
-    "Do not try it again, and say at the end that the person should look at their payments.";
-pub(super) const MAY_BE_PAID: &str = "Left out, because it may have been paid already. Look at your payments, and say it once more if not.";
+/// For the AI of openctrl. Its task ends with an answer to the person, and they can order something once more.
+const IN_A_TASK: Hints = Hints {
+    not_shown: "The person wants no questions that yes or no would answer, so this one was not shown. Decide it yourself, the way \
+        they most likely meant it, and go on. If they did not ask for something, leave it out and say so at the end.",
+    twice: [
+        "Left out, because openctrl has just done exactly this, and nothing has changed since. If it is to be done twice, say it \
+            once more.",
+        "openctrl has just done exactly this, and nothing has changed since.",
+        "Do not try it again. If nothing else is missing, answer with done.",
+    ],
+    paid: [
+        "Left out, because it may have been paid already. Look at your payments, and say it once more if not.",
+        "openctrl has done exactly this before in this task, and it may have been paid already.",
+        "Do not try it again, and say at the end that the person should look at their payments.",
+    ],
+    not_again: "It will not be done again in this task.",
+    may_be_done: "It may have been done already, and openctrl cannot tell the two apart, so it is left out. Do the rest, and name \
+        at the end what is missing.",
+};
+
+/// For a coding agent. It is not the person, goes on for hours, and is the only one that can tell them something.
+pub(super) const FOR_AN_AGENT: Hints = Hints {
+    not_shown: "Nobody was asked. The person wants no questions that yes or no would answer, so openctrl does not show this one, and \
+        that is neither a yes nor a no. Decide it yourself by what they asked you for. What they asked for they also allowed. What \
+        they did not ask for, leave out, and tell them so.",
+    twice: [
+        "Left out, because openctrl has done exactly this already, and nothing has changed since.",
+        "openctrl has done exactly this already, and has seen nothing change since.",
+        "Do not send this step again. Look with `see` at what came of it, and go on with what is still missing. If it has to be done twice, \
+            tell the person. They can say so to openctrl themselves.",
+    ],
+    paid: [
+        "Left out, because it may have been paid already. Look at your payments.",
+        "openctrl has done exactly this before, and it may have been paid already.",
+        "Do not try it again, also not in another way. Tell the person to look at their payments. If it is to be paid twice, they \
+            can say so to openctrl themselves.",
+    ],
+    not_again: "openctrl does not do it a second time. Look at what is there now, and if that does not show whether it worked, tell \
+        the person.",
+    may_be_done: "It may have been done already, and openctrl cannot tell the two apart, so it is left out. Go on with the rest, and \
+        tell the person what may be missing.",
+};
+
+impl Run<'_, '_> {
+    /// Nothing if the person has to be asked.
+    pub(super) fn unasked(&self, question: &Question) -> Option<Unasked> {
+        let wants_none = self.worker.person.wants_no_questions();
+        wants_none.then(|| question.unasked(&self.memory.told))
+    }
+
+    /// Why a step that nobody is asked about is not done: it was not ordered, or it would be a second time. Nothing if it goes.
+    pub(super) fn stays_undone(
+        &mut self,
+        answer: Unasked,
+        question: &Question,
+        target: &Target,
+    ) -> Option<Fate> {
+        if let Unasked::LeftOut(why) = answer {
+            self.memory.left_out = Some(why.clone());
+            let known = self.for_the_ai(&why, target);
+            let instead = question.instead(&self.memory.told).map(Cow::from);
+            let what_now = instead.unwrap_or(STAYS_UNDONE.into());
+            return Some(Fate::LeftOut(Trouble::Failed(why), known, what_now));
+        }
+        if !question.counts() {
+            return None;
+        }
+        let deed = question.deed();
+        let hints = self.hints();
+        let was_paid = self.memory.paid.has(&deed);
+        let [for_the_person, known, what_now] = match was_paid {
+            true => hints.paid,
+            false if self.memory.deeds.has(&deed) => hints.twice,
+            false => return None,
+        };
+        if was_paid {
+            self.memory.left_out = Some(for_the_person.into());
+        }
+        let trouble = Trouble::Failed(for_the_person.into());
+        Some(Fate::LeftOut(trouble, known.into(), what_now.into()))
+    }
+
+    /// Nobody knows then what the person asked for.
+    fn is_for_an_agent(&self) -> bool {
+        self.memory.told.words.is_none()
+    }
+
+    pub(super) fn hints(&self) -> &'static Hints {
+        match self.is_for_an_agent() {
+            true => &FOR_AN_AGENT,
+            false => &IN_A_TASK,
+        }
+    }
+}
 
 const ASKS: &str = "what whats which who whos whom whose when where wheres why how";
 

@@ -1,6 +1,8 @@
 //! Thousands of orders and drags in any order, as no person would ever give them. The numbers are the same in every run.
 
 use super::*;
+use crate::draw::Painter;
+use crate::testing::{comes_back, picture, plain};
 use openctrl_core::editor::{
     Across, Amount, Behind, BubbleForm, Cover, Crop, Effect, EffectSetting, Form, Layer, LineUp,
     OwnStyle, Ratio, Shift, Symbol, Turn,
@@ -96,7 +98,12 @@ impl Dice {
             10 => At::Between(deep(self), deep(self)),
             11 => At::FromTo(deep(self), deep(self)),
             12 => At::Beyond(deep(self), self.side()),
-            13 => self.one(&[At::Everything, At::Private, At::Spot(Spot::Left)]),
+            13 => self.one(&[
+                At::Everything,
+                At::Private,
+                At::Spot(Spot::Left),
+                At::Half(Side::Above),
+            ]),
             _ => At::Each((0..self.next(4)).map(|_| self.at()).collect()),
         }
     }
@@ -321,6 +328,7 @@ fn nothing_breaks_and_everything_can_be_taken_back() {
             sound(&editor, dice.keeps_size);
         }
         editor.give_up_question();
+        comes_back(editor.sheet());
         let last = editor.now.clone();
         let changed = !last.looks_like(&first);
         if matches!(editor.carry_out(&Order::Undo(usize::MAX)), Done::Changed(_)) {
@@ -331,4 +339,80 @@ fn nothing_breaks_and_everything_can_be_taken_back() {
             assert!(!changed);
         }
     }
+}
+
+/// Something lies in the picture itself, something in another one beside it, and there is a text. All of them have a color that
+/// nothing else has, and all of them are covered. Whatever is done then, either the editor says that it shows more, or nobody can
+/// find that color in the finished picture.
+#[test]
+fn whatever_an_ai_orders_nobody_sees_what_was_hidden() {
+    const SECRET: Color = Color(255, 0, 255);
+    let secret = [area(30.0, 30.0, 40.0, 16.0), area(150.0, 90.0, 20.0, 30.0)];
+    let ground = picture(200, 150, |x, y| {
+        let at = point(x as f32 + 0.5, y as f32 + 0.5);
+        match secret.iter().any(|area| area.has(at)) {
+            true => SECRET,
+            false => Color(210, 214, 220),
+        }
+    });
+    let hide = |area: Area| put(Tool::Hide, At::Area(area));
+    let (mut more, mut done) = (0, 0);
+    for seed in 1..=150_u64 {
+        let mut dice = Dice {
+            now: seed.wrapping_mul(0x9E37_79B9_7F4A_7C15),
+            keeps_size: false,
+        };
+        let scale = dice.one(&SCALES);
+        let things = vec![
+            thing("Save", ThingKind::Control, area(20.0, 60.0, 60.0, 20.0)),
+            thing("Price 20", ThingKind::Text, secret[0]),
+        ];
+        let first = Sheet {
+            ground: Arc::new(ground.clone()),
+            ..sheet(200, 150, scale, things)
+        };
+        let mut editor = Editor::new(first, letters());
+        for area in secret {
+            does(&mut editor, hide(area));
+        }
+        let text = vec![
+            Setting::Words("IIIII".into()),
+            Setting::Color(SECRET),
+            Setting::Bold(true),
+        ];
+        let place = At::Area(area(90.0, 20.0, 80.0, 30.0));
+        does(&mut editor, put_with(Tool::Text, place, text));
+        let text = bounds(&editor, 3).grown(5.0);
+        does(&mut editor, hide(text));
+        editor.add_picture(plain_one(plain(40, 30, SECRET), scale));
+        let other = bounds(&editor, 5);
+        does(&mut editor, hide(other));
+        for _ in 0..25 {
+            editor.watch_covers();
+            let order = dice.order();
+            // The first can bring back the moment between adding a picture and covering it, which is for the person alone. The other
+            // gives the color of the hidden text to marks that hide nothing.
+            if matches!(order, Order::Redo(_) | Order::KeepStyle(_)) {
+                continue;
+            }
+            let before = editor.now.clone();
+            editor.carry_out(&order);
+            editor.give_up_question();
+            if editor.covers_less() {
+                more += 1;
+                editor.as_it_was_watched();
+                assert!(editor.now.looks_like(&before.sheet), "{order:?}");
+                continue;
+            }
+            done += usize::from(!editor.now.looks_like(&before.sheet));
+            let seen = Painter::new(letters()).draw(editor.sheet(), 1.0);
+            let mut pixels = seen.pixels().iter();
+            let is_seen = pixels.any(|it| it.red() > 200 && it.green() < 60 && it.blue() > 200);
+            assert!(!is_seen, "{seed}: {order:?}");
+        }
+    }
+    assert!(
+        more > 100 && done > 500,
+        "{more} showed more, {done} did not"
+    );
 }

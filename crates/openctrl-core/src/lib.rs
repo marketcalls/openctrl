@@ -51,5 +51,7 @@ mod wish;
 pub use address::{Address, Refused};
 pub use command::{App, Meaning, asks_for_the_browser, bare, meant, suggest, understand};
 pub use itself::{Itself, about_itself};
-pub use scene::{Action, Choice, Fix, It, Part, Progress, Scene, State, Step, Way, Weight};
+pub use scene::{
+    Action, Choice, Fix, ForStudio, It, Part, Progress, Scene, State, Step, Way, Weight,
+};
 pub use wish::Wish;

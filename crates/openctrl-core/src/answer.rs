@@ -118,6 +118,17 @@ pub fn answer(words: &str, choices: &[Choice], yes: ByVoice, number: u8) -> Said
     }
 }
 
+/// The same for the question whether somebody may go on, such as a coding agent after a stop. People repeat it then, or say it in
+/// words of their own. Other questions have a button "Go on" too, but there "continue" is what somebody says to a player.
+pub fn answer_about_going_on(words: &str, choices: &[Choice], yes: ByVoice, number: u8) -> Said {
+    let said = answer(words, choices, yes, number);
+    let in_its_words = match said {
+        Said::Other => going_on(&without_do(plain_words(words)), choices),
+        _ => None,
+    };
+    in_its_words.map_or(said, |words| answer(&words.join(" "), choices, yes, number))
+}
+
 /// "Type this" and "लिखो" choose "Write it", and "कर दो" chooses "Do it". Only if an answer is called exactly that.
 fn write_or_do(words: &[String], choices: &[Choice]) -> Option<usize> {
     const AROUND: [&str; 6] = ["it", "this", "that", "please", "just", "yes"];
@@ -155,6 +166,33 @@ fn in_english(words: &[String]) -> Option<Vec<String>> {
         .iter()
         .flat_map(|number| ["and".into(), number.to_string()]);
     Some([word.into()].into_iter().chain(numbers).collect())
+}
+
+/// "Go on 47" for "let it carry on 47" and for "जारी रखो 47", if the question is whether somebody may go on.
+fn going_on(words: &[String], choices: &[Choice]) -> Option<Vec<String>> {
+    const GO_ON: [&str; 2] = ["go", "on"];
+    const WHO: [&str; 8] = ["let", "it", "him", "her", "them", "the", "agent", "that"];
+    let mut labels = choices
+        .iter()
+        .filter(|choice| choice.weight == Weight::Main)
+        .map(|choice| plain_words(&choice.label));
+    if !labels.any(|label| label == GO_ON) {
+        return None;
+    }
+    let words: Vec<_> = words.iter().map(String::as_str).collect();
+    let (numbers, mut rest) = numbers(&words);
+    rest.retain(|word| !WHO.contains(word));
+    // "Yes, go on" says it twice.
+    if rest.len() > 1 && short(rest[0]) == Some(Short::Yes) {
+        rest.remove(0);
+    }
+    let turned = rest.iter().position(|word| TURNS.contains(word));
+    let what = turned.map_or(0, |at| at + 1);
+    if short(&rest[what..].join(" ")) == Some(Short::GoOn) {
+        rest.splice(what.., GO_ON);
+    }
+    let said = rest.into_iter().map(String::from);
+    Some(said.chain(numbers.iter().map(u32::to_string)).collect())
 }
 
 /// To a question with one button that does it and one that does not.
@@ -612,6 +650,21 @@ pub(crate) fn one_number(word: &str) -> Option<u32> {
     let has_digits = word.bytes().all(|it| it.is_ascii_digit());
     let written = has_digits.then(|| word.parse().ok()).flatten();
     written.or_else(|| (0..100).find(|number| in_one_word(*number) == Some(word)))
+}
+
+/// "First" and "1st", "second" and so on.
+pub(crate) fn nth(word: &str) -> Option<usize> {
+    const NAMES: [&str; 12] = [
+        "first", "second", "third", "fourth", "fifth", "sixth", "seventh", "eighth", "ninth",
+        "tenth", "eleventh", "twelfth",
+    ];
+    let written = || {
+        let endings = ["st", "nd", "rd", "th"].iter();
+        let mut digits = endings.filter_map(|ending| word.strip_suffix(ending));
+        digits.next()?.parse().ok().filter(|it| *it > 0)
+    };
+    let named = NAMES.iter().position(|name| *name == word);
+    named.map(|place| place + 1).or_else(written)
 }
 
 fn digit(word: &str) -> Option<u32> {
@@ -1347,5 +1400,110 @@ mod tests {
         ] {
             assert_eq!(said(words, &days), Said::Choice(place), "{words}");
         }
+    }
+
+    fn go_on() -> Vec<Choice> {
+        choices(&[("Go on", Weight::Main), ("Don’t go on", Weight::No)])
+    }
+
+    /// "Let “A coding agent” go on?" People repeat the question, or say it in their own words.
+    #[test]
+    fn whoever_lets_an_agent_go_on_can_say_it_in_many_ways() {
+        for words in [
+            "Yes.",
+            "Go on.",
+            "yes, go on",
+            "Yes, let it go on.",
+            "Let it go on",
+            "let the agent continue",
+            "Continue.",
+            "carry on",
+            "okay, keep going",
+            "go ahead",
+            "हाँ",
+            "जारी रखो",
+            "haan, jaari rakho",
+            "हाँ, जारी रखो",
+            "தொடரு",
+        ] {
+            assert_eq!(
+                answer_about_going_on(words, &go_on(), ByVoice::Plainly, 47),
+                YES,
+                "{words}"
+            );
+        }
+        for words in [
+            "No.",
+            "Don't go on.",
+            "no, don't let it go on",
+            "Don't let it.",
+            "don't continue",
+            "never let it go on",
+            "नहीं",
+        ] {
+            assert_eq!(
+                answer_about_going_on(words, &go_on(), ByVoice::Plainly, 47),
+                NO,
+                "{words}"
+            );
+        }
+    }
+
+    /// Whoever wants something else gets that, and the agent stays where it is.
+    #[test]
+    fn what_only_sounds_like_going_on_lets_no_agent_go_on() {
+        for words in [
+            "stop",
+            "let it",
+            "let the music go on",
+            "continue the song",
+            "go on with the shopping list",
+            "open the calendar",
+            "is it still going on",
+        ] {
+            let said = answer_about_going_on(words, &go_on(), ByVoice::Plainly, 47);
+            assert_eq!(said, Said::Other, "{words}");
+        }
+        // To any other question, it is no answer.
+        for words in ["let it carry on", "जारी रखो"] {
+            let said = answer_about_going_on(words, &send(), ByVoice::Plainly, 47);
+            assert_eq!(said, Said::Other, "{words}");
+        }
+    }
+
+    #[test]
+    fn beside_a_film_an_agent_goes_on_only_with_the_number() {
+        for (words, said) in [
+            ("yes 47", YES),
+            ("go on 47", YES),
+            ("let it go on, 47", YES),
+            ("continue 47", YES),
+            ("जारी रखो 47", YES),
+            ("yes 46", Said::NumberWrong),
+            ("let it continue 46", Said::NumberWrong),
+            ("yes", Said::NumberMissing),
+            ("continue", Said::NumberMissing),
+            ("no", NO),
+        ] {
+            let heard = answer_about_going_on(words, &go_on(), ByVoice::WithNumber, 47);
+            assert_eq!(heard, said, "{words}");
+        }
+    }
+
+    /// "Go on? It cannot be undone." The one who says "continue" there may mean the music.
+    #[test]
+    fn to_a_question_of_the_rules_other_words_for_going_on_are_no_yes() {
+        for words in [
+            "continue 47",
+            "let it go on, 47",
+            "carry on 47",
+            "जारी रखो 47",
+        ] {
+            let heard = answer(words, &go_on(), ByVoice::WithNumber, 47);
+            assert_eq!(heard, Said::Other, "{words}");
+        }
+        // That stands on the button.
+        let heard = answer("go on 47", &go_on(), ByVoice::WithNumber, 47);
+        assert_eq!(heard, YES);
     }
 }

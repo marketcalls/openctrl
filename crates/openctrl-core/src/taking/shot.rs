@@ -2,6 +2,7 @@
 
 use crate::editor::Area;
 use crate::screen::Place;
+use png::{BitDepth, ColorType, Compression, Encoder};
 use std::fmt;
 
 /// Straight from the screen. Four bytes for each pixel: red, green, blue, and how much it covers.
@@ -85,6 +86,20 @@ impl Shot {
             rgba,
             parts,
         })
+    }
+
+    /// As a file, with every pixel as it is. Nothing if the numbers do not fit together.
+    pub fn to_png(&self) -> Option<Vec<u8>> {
+        let mut file = Vec::new();
+        let mut encoder = Encoder::new(&mut file, self.width, self.height);
+        encoder.set_color(ColorType::Rgba);
+        encoder.set_depth(BitDepth::Eight);
+        // Somebody waits for it.
+        encoder.set_compression(Compression::Fast);
+        let mut writer = encoder.write_header().ok()?;
+        writer.write_image_data(&self.rgba).ok()?;
+        writer.finish().ok()?;
+        Some(file)
     }
 
     pub fn scale(&self) -> f32 {
@@ -202,6 +217,14 @@ mod tests {
     fn shot(width: u32, height: u32, place: Place, scale: f32) -> Shot {
         let pixels = (0..height).flat_map(|y| (0..width).map(move |x| [x as u8, y as u8, 0, 255]));
         Shot::of_one((width, height), pixels.flatten().collect(), place, scale).unwrap()
+    }
+
+    #[test]
+    fn a_file_has_every_pixel() {
+        let all = shot(30, 20, place(0.0, 0.0, 30.0, 20.0), 1.0);
+        let file = all.to_png().unwrap();
+        let read = crate::pixels::Pixels::read(&file).unwrap();
+        assert_eq!((read.width, read.height, read.bytes), (30, 20, all.rgba));
     }
 
     #[test]

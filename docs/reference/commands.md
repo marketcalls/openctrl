@@ -339,7 +339,7 @@ more" is one step.
 
 | Pattern | What it does | Answer |
 |---|---|---|
-| `[take \| make \| save \| grab \| capture] [a \| an \| one] screenshot \| screenshots \| screen shot \| screen capture [now]`, also with `of [this \| entire \| whole] screen`, `of this`, `of it` | macOS: a picture of every display, one file for each. Windows: one picture with all displays | "The screenshot is in FOLDER" |
+| `[take \| make \| save \| grab \| capture] [a \| an \| one] screenshot \| screenshots \| screen shot \| screen capture [now]`, also with `of [this \| entire \| whole] screen`, `of this`, `of it` | macOS: a picture of every display, one file for each. Windows: one picture with all displays. Password managers and what the person hid are not in it | "The screenshot is in FOLDER" |
 | `capture screen`, `take \| make \| ... [a] picture of [this \| entire \| whole] screen` | The same | |
 | `[VERB [a]] screenshot \| screen shot of \| from NAME [window \| app]` | Only the window of that app | "The screenshot is in FOLDER" |
 | `[VERB [a]] NAME [window \| app] screenshot`, `screenshot NAME`, `capture NAME window`, `VERB [a] picture of NAME window` | The same | |
@@ -781,7 +781,8 @@ immediately, quickly, the, task, working, that's, I said, sorry. "Okay, can you 
 
 - "Stop" while an app opens: "Stopped. NAME may still open".
 - "Stop" and "wait" within 2 minutes after a [coding agent](../guide/mcp.md) used openctrl, if nothing else runs: "Stopped. NAME
-  does nothing more until you allow it".
+  does nothing more until you allow it". If there are several, it stops all of them: "Stopped. Your coding agents do nothing more
+  until you allow them".
 - "Pause" with nothing running: "Nothing is running. Say “press space” to pause a video". "Pause it", "pause this" and "pause
   that" go to the AI.
 - After "no", the words that you speak within 60 seconds are joined with it: "No." and then "the other one".
@@ -797,7 +798,8 @@ immediately, quickly, the, task, working, that's, I said, sorry. "Okay, can you 
 |---|---|
 | openctrl, about something that sends, pays, deletes or the like | Only with the number on the card: "yes 47" |
 | openctrl, about something harmless, or while you dictate | "Yes" is enough. While the computer plays sound it needs the number |
-| A program on this computer that uses openctrl, such as a coding agent | Never. It takes a click or a key |
+| openctrl, whether a coding agent may go on after you [stopped it](../guide/mcp.md#after-a-stop) | If you want no questions, as at first: "yes" is enough. While the computer plays sound it needs the number |
+| A program on this computer that uses openctrl, such as a coding agent, if you switched the questions on | Never, also not whether it may go on. It takes a click or a key |
 | Anybody, after 2 wrong numbers | Never any more for this question |
 
 A "no" always works by voice.
@@ -805,6 +807,7 @@ A "no" always works by voice.
 | Meaning | Words |
 |---|---|
 | Yes | yes, yeah, yep, yup, sure, ok, okay, right, correct, confirm, confirmed, fine, absolutely, definitely, agreed, allow, accept, approve, go ahead, do it, do that, and the name on the button |
+| Yes, only to the question whether an agent may go on | Also: go on, let it go on, continue, carry on, keep going, "जारी रखो", "தொடரு" |
 | No | no, nope, not, don't, never, cancel, skip, neither, none, and the name on the other button |
 | The number | "yes 47", "yes forty seven", "yes four seven", "47th" |
 | One of several | Its name or a part of it, "the first", "the second" up to "the fifth", "the last one", "number two", "option 3" |
@@ -841,7 +844,7 @@ Hands-free, the microphone hears a film, too. So only these count, spoken alone 
 | Next, next song, next track | The next track |
 | Louder, quieter, turn up the volume and the like | One step |
 | Mute, unmute | The sound off or on |
-| "Yes" with a number of two digits | Answers the question |
+| "Yes" with a number of two digits. If the question is whether a coding agent may go on, also "go on 47" and "continue 47" | Answers the question |
 | "गाना बंद करो", "music stop pannu", "பாட்டு நிறுத்து" and the like | Presses the media key |
 
 While a task runs, the words about sound go to the task.

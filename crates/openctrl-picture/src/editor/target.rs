@@ -7,7 +7,13 @@ use super::shape::{box_of, corner, middle, moved, square};
 use super::words::{plain, short};
 use super::{Asked, Editor, Stop};
 use crate::mark::{Kind, Mark};
-use openctrl_core::editor::{Area, At, Point, Side, Tool, Which};
+use crate::sheet::Thing;
+use openctrl_core::editor::{Area, At, Point, Side, Spot, Tool, Which};
+use std::borrow::Cow;
+
+/// Whoever goes on after "hide the price" relies on it, above all before sending the picture.
+const UNREAD: &str = "I cannot read one of the pictures in here, so I could miss something. Say where it is, such as the top right, or \
+                      draw around it.";
 
 /// One place for one mark.
 #[derive(Clone, Debug)]
@@ -19,7 +25,7 @@ pub enum Target {
     Beside(Found, Side),
     /// From one to the other. `true` if that is the way of an arrow, and not only the place between them.
     Between(Box<Target>, Box<Target>, bool),
-    Spot(openctrl_core::editor::Spot),
+    Spot(Spot),
     Point(Point),
     /// Exactly this.
     Area(Area),
@@ -40,7 +46,7 @@ impl Target {
                 gap.unwrap_or_else(|| square(center, 0.0))
             }
             Target::Between(one, other, true) => one.area(picture)?.with(&other.area(picture)?),
-            Target::Spot(spot) => ninth(*spot, picture),
+            Target::Spot(spot) => third(*spot, picture),
             Target::Point(point) => square(*point, 0.0),
             Target::Area(area) => *area,
             Target::Stroke(points) => box_of(points),
@@ -61,6 +67,42 @@ impl Target {
             _ => return None,
         };
         Some(name)
+    }
+}
+
+/// A corner, the middle, or all of the picture along one side. If somebody hides "the top", nothing beside the middle of it may stay.
+fn third(spot: Spot, picture: &Area) -> Area {
+    let area = ninth(spot, picture);
+    match spot {
+        Spot::Top | Spot::Bottom => Area {
+            x: picture.x,
+            width: picture.width,
+            ..area
+        },
+        Spot::Left | Spot::Right => Area {
+            y: picture.y,
+            height: picture.height,
+            ..area
+        },
+        _ => area,
+    }
+}
+
+fn half(side: Side, picture: &Area) -> Area {
+    let (width, height) = (picture.width / 2.0, picture.height / 2.0);
+    match side {
+        Side::Left => Area { width, ..*picture },
+        Side::Right => Area {
+            x: picture.x + width,
+            width,
+            ..*picture
+        },
+        Side::Above => Area { height, ..*picture },
+        Side::Below => Area {
+            y: picture.y + height,
+            height,
+            ..*picture
+        },
     }
 }
 
@@ -124,6 +166,9 @@ fn is_finite(point: &Point) -> bool {
 impl Editor {
     /// Every place that is meant. At least one, or the reason why not.
     pub(super) fn targets(&self, at: &At, tool: Tool) -> Result<Vec<Target>, Stop> {
+        if tool == Tool::Hide && goes_by_name(at) && self.now.sheet.has_an_unread_part() {
+            return Err(Stop::Not(UNREAD.into()));
+        }
         let picture = self.picture();
         let one = |target: Target| Ok(vec![target]);
         match at {
@@ -134,6 +179,7 @@ impl Editor {
             At::Named(name) => self.by_name(name, tool),
             At::Each(all) => self.each(all, tool),
             At::Spot(spot) => one(Target::Spot(*spot)),
+            At::Half(side) => one(Target::Area(half(*side, &picture))),
             At::Point(point) if is_finite(point) => {
                 one(Target::Point(self.empty_room().nearest_in(*point)))
             }
@@ -162,7 +208,7 @@ impl Editor {
             }
             At::Everything => one(Target::Area(picture)),
             At::Private => {
-                let found = private::all(&self.now.sheet.things, &picture, None);
+                let found = private::all(&self.things_for(tool), &picture, None);
                 if found.is_empty() {
                     let words = "I see nothing here that looks private. Say what to hide, or draw \
                                  around it.";
@@ -171,6 +217,11 @@ impl Editor {
                 Ok(found.into_iter().map(Target::On).collect())
             }
         }
+    }
+
+    /// Whether something in the picture is called so, or several things. Otherwise an order that names it cannot be carried out.
+    pub fn knows(&self, name: &str) -> bool {
+        !matches!(self.by_name(name, Tool::Move), Err(Stop::Not(_)))
     }
 
     /// One area for all of it, for what is done to the picture itself.
@@ -210,11 +261,19 @@ impl Editor {
         Ok(Area::between(room.nearest_in(corner(&area)), end))
     }
 
+    /// Where openctrl looks for a name. The eraser and the color go onto the picture itself, below everything that lies on it.
+    fn things_for(&self, tool: Tool) -> Cow<'_, [Thing]> {
+        match tool {
+            Tool::Eraser | Tool::Fill => Cow::Borrowed(&self.now.sheet.things),
+            _ => self.now.sheet.everything(),
+        }
+    }
+
     fn by_name(&self, name: &str, tool: Tool) -> Result<Vec<Target>, Stop> {
-        let (sheet, picture) = (&self.now.sheet, self.picture());
+        let (things, picture) = (self.things_for(tool), self.picture());
         let kind = kind_called(name);
         let private = || match kind {
-            Some(_) => private::all(&sheet.things, &picture, kind),
+            Some(_) => private::all(&things, &picture, kind),
             None => Vec::new(),
         };
         // Who hides "the mail address" does not mean the words in front of it.
@@ -223,7 +282,7 @@ impl Editor {
         if !first.is_empty() {
             return Ok(first.into_iter().map(Target::On).collect());
         }
-        let mut found = named(name, &sheet.things, &picture);
+        let mut found = named(name, &things, &picture);
         if found.is_empty() {
             found = self.words_on_marks(name);
         }
@@ -245,7 +304,7 @@ impl Editor {
             0 => {
                 let name = short(name);
                 Err(Stop::Not(format!(
-                    "I do not see anything called {name} here."
+                    "I see no {name} in this picture. Say where it should go, or show the numbers."
                 )))
             }
             1 => Ok(found.remove(0)),
@@ -269,7 +328,7 @@ impl Editor {
         for (place, at) in all.iter().enumerate() {
             if let At::Named(name) = at {
                 let same = all.iter().filter(|other| *other == at).count();
-                let found = named(name, &self.now.sheet.things, &self.picture());
+                let found = named(name, &self.things_for(tool), &self.picture());
                 if same > 1 && found.len() == same {
                     let before = all[..place].iter().filter(|other| *other == at).count();
                     targets.extend(found.into_iter().nth(before).map(Target::On));
@@ -341,6 +400,15 @@ impl Editor {
                 Ok(Found::new("this place", area, vec![area]))
             }
         }
+    }
+}
+
+/// Whether openctrl itself has to find what is meant, and not the person.
+fn goes_by_name(at: &At) -> bool {
+    match at {
+        At::Named(_) | At::Private => true,
+        At::Each(all) => all.iter().any(goes_by_name),
+        _ => false,
     }
 }
 

@@ -45,6 +45,11 @@ const MARKS: &[(Tool, &str, &str)] = &[
     ),
     (Tool::Steps, "step", "steps"),
     (
+        Tool::Hide,
+        "black bar|cover|blackout|hide mark",
+        "black bars|covers|hide marks",
+    ),
+    (
         Tool::Magnify,
         "magnifier|magnifying glass|lens",
         "magnifiers",
@@ -172,7 +177,9 @@ fn nth_of_a_tool(p: &mut Phrase) -> Option<Which> {
         false => nth(p).map(Nth::Number),
     };
     // If there are several arrows, the editor asks which one, and nobody has to trust the color that was heard.
-    let has_color = color(p).is_some();
+    // A "black bar" is a name, and no color of one.
+    let is_named = one_tool(&mut { *p }).is_some();
+    let has_color = !is_named && color(p).is_some();
     let before = p.at;
     let tool = one_tool(p)?;
     if let Some(place) = place {

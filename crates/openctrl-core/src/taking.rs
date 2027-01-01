@@ -3,6 +3,7 @@
 //!
 //! What may be in a picture is decided here. The desktop crates only photograph what they are told.
 
+pub mod choose;
 mod join;
 mod page;
 pub(crate) mod read;
@@ -11,6 +12,7 @@ mod shoot;
 mod shot;
 #[cfg(test)]
 mod stage;
+mod wait;
 
 use crate::editor::Area;
 use crate::screen::{Place, Role, Running, Trouble};
@@ -18,9 +20,9 @@ use std::fmt;
 use std::time::Duration;
 
 pub use read::{LONGEST_WAIT, read, read_with_more};
-pub use seen::text_of;
+pub use seen::{Reads, recognize, text_of};
 pub(crate) use shoot::hidden;
-pub use shoot::{last_area, take, window_of, with_room};
+pub use shoot::{last_area, screenshots, take, window_of, with_room};
 pub use shot::{Part, Shot};
 
 /// What the person wants a picture of, and what happens to it.

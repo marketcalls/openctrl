@@ -74,6 +74,7 @@ impl Editor {
     /// chooses this one, too.
     pub fn press(&mut self, at: Point, reach: f32, more: bool) {
         self.release();
+        self.end_series();
         if !at.x.is_finite() || !at.y.is_finite() {
             return;
         }
@@ -511,7 +512,7 @@ impl Editor {
     }
 
     fn thing_below(&self, at: Point) -> Option<Found> {
-        at_place(at, &self.now.sheet.things, &self.picture())
+        at_place(at, &self.now.sheet.everything(), &self.picture())
     }
 
     /// Nothing if there is nothing to choose or to cut yet.
@@ -615,7 +616,7 @@ impl Editor {
         let chosen = self.now.chosen.iter().filter_map(|id| self.mark(*id));
         let is_alone = self.now.chosen.len() == 1;
         let frames = chosen.map(|mark| {
-            let area = ruler.area(mark);
+            let area = grips::frame(mark, &ruler.area(mark), ruler.scale);
             Frame {
                 mark: mark.id,
                 area,

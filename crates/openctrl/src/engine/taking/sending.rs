@@ -1,0 +1,66 @@
+//! "Send it to Mara": the AI works as for every other command, by the same rules, and the finished picture lies on the clipboard until it
+//! is done. Afterwards the clipboard is as it was.
+
+use super::inserting::png;
+use crate::ending::{Problem, problem};
+use crate::engine::{LocalEngine, System, lock};
+use crate::job::{Job, Tools};
+use openctrl_core::insert::{Loan, while_it_is_there};
+use openctrl_core::safety::Verdict;
+use openctrl_core::screen::Target;
+use openctrl_core::{Wish, action::Action};
+use openctrl_ui::{Finished, Show};
+use std::time::SystemTime;
+
+/// The AI hears it from openctrl, and not as something that the person said.
+pub const NOTE: &str = "openctrl has put a finished picture of the person on the clipboard. \u{201c}It\u{201d}, \u{201c}this\u{201d} and \
+                        \u{201c}the picture\u{201d} in their words mean this picture. Paste it with the usual key for that (main and \u{201c}v\u{201d}) where \
+                        it belongs, once, and copy nothing else before. You do not get to see it here. Nothing has been sent yet.";
+
+/// Nothing if the task has no picture.
+pub struct OnClipboard(Option<Box<dyn Loan>>);
+
+impl OnClipboard {
+    pub fn lend(picture: Option<&Finished>, tools: &dyn Tools) -> Result<OnClipboard, Problem> {
+        let Some(picture) = picture else {
+            return Ok(OnClipboard(None));
+        };
+        let lent = tools.lend(&png(picture)?);
+        let lent = lent.map_err(|why| problem("I could not take the picture along", &why, None))?;
+        Ok(OnClipboard(Some(lent)))
+    }
+
+    /// The rules decide as always. In addition, nothing is pasted that the person has copied in the meantime.
+    pub fn judge(
+        &self,
+        action: &Action,
+        target: &Target,
+        judge: impl FnOnce() -> Verdict,
+    ) -> Verdict {
+        match &self.0 {
+            Some(loan) => while_it_is_there(&**loan, action, target, judge),
+            None => judge(),
+        }
+    }
+}
+
+impl Drop for OnClipboard {
+    fn drop(&mut self) {
+        if let Some(lent) = self.0.take() {
+            // An app may fetch the picture only now.
+            lent.give_back_later();
+        }
+    }
+}
+
+impl<S: System> LocalEngine<S> {
+    pub(in crate::engine) fn sends(&self, wish: &Wish, picture: &Finished, show: Show) {
+        let (number, before) = {
+            let mut task = lock(&self.task);
+            let number = task.makes_room(wish, show);
+            (number, task.just_before(SystemTime::now()))
+        };
+        let job = Job::with_picture(wish, picture.clone(), before);
+        self.worker.work(&self.task, number, job);
+    }
+}

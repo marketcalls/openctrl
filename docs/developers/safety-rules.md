@@ -171,8 +171,8 @@ A click on a whole window, page or bar would hit whatever lies in its middle. So
 | Action | Rule |
 |---|---|
 | `OpenApp`, `OpenFolder`, `FocusWindow`, `Hover`, `ShowMenu`, `Arrange`, `Scroll`, `WaitFor` | Go |
-| `Adjust` | Go. A coding agent is asked about screenshots. After a foreign text, dark mode and the volume can ask |
-| `Photograph` | Go for a person. A coding agent is asked: `Save a picture of “…”?` |
+| `Adjust` | Go. Screenshots for a coding agent ask. After a foreign text, dark mode and the volume can ask |
+| `Photograph` | Go for a person. For a coding agent it asks: `Save a picture of “…”?` |
 | `CloseApp` | `press.rs`: Go. `Close without saving?` if the title or a text says that something is not saved |
 | `EndApp` | `press.rs`: always asks, `Force quit …?`. Never for Finder and the file manager of Windows |
 | `OpenUrl` | `Judge::open`, see below |
@@ -233,7 +233,7 @@ These are the kinds, with the question if there is no better name for it, the bu
    for a person. `safety/looking_up.rs` lists the sites and the parts of them. A private value never goes there.
    Of a browser's own pages, its downloads, history, bookmarks, a new tab and most settings can be typed as an address
    (`is_own_page` in `safety/typing/addresses.rs`). Its flags, extensions, passwords and everything that acts at once cannot.
-5. A coding agent is asked for every other site.
+5. For a coding agent every other site asks.
 6. After a foreign text was read, a site that the person did not name asks. So does one with more behind the host than they said,
    unless they spoke of the site and what stands there are their own words.
 7. A host with letters that can look like others (`xn--`) asks, unless the person named it.
@@ -247,7 +247,7 @@ site something that it did not show itself (`safety/visited.rs`).
 
 | Field | What it is for |
 |---|---|
-| `words` | The own words of the person. `None` for a coding agent. Then no request can allow anything |
+| `words` | The own words of the person. `None` for a coding agent. Then no request can allow anything, and whoever wants no questions has allowed it with the switch for agents |
 | `english` | A translation. It can add a doubt but no permission, because the person has not seen it |
 | `read_foreign_text`, `read_in` | A text from the web, a mail, a chat or a document was read, and where. That makes it stricter |
 | `agreed_sites`, `agreed_to_type`, `agreed_keys`, `allowed` | What the person said yes to during this task |
@@ -298,6 +298,11 @@ For a coding agent the yes has to come from a hand: `press::last_press` must say
 person was pressed within the last second. A click that a program sends does not count, and neither does a spoken yes, because any
 program can play a sound.
 
+One question for an agent can be answered aloud: `Let “{name}” go on?` after the person stopped it, and only if they want no
+questions. Otherwise somebody without a mouse could stop an agent, but never let it go on. The bar says through
+`Engine::choose_aloud` that it heard the answer itself. A press of a button still needs a hand. While the computer plays sound,
+the number is needed, and after two wrong ones only a hand counts.
+
 ### Without questions
 
 The questions are off at first (`asks` in the settings, see [../reference/settings-file.md](../reference/settings-file.md)), and a
@@ -307,6 +312,13 @@ changes: `Question::unasked(&Told)` decides from the words of the person.
 - `Unasked::Goes`: they asked for this. It happens.
 - `Unasked::LeftOut(why)`: they did not. It is left out, and they are told how to order it:
   `Left out, because you did not ask for it: Delete “Budget”. Say “…”, and openctrl does it.`
+
+**For a coding agent, every `Ask` goes.** Nobody knows there what the person said (`Told::words` is `None`), so nothing can be left
+out because they did not ask for it. The owner decided on 2027-01-01 that one switch counts for everybody. So for an agent the
+rules hold back only what they answer with `Never`. Whoever changes a rule from `Never` to `Ask` opens it for every agent.
+
+There is one exception, `Question::shows_what_is_closed`: a picture of the whole screen is left out. The file shows uncovered what
+the rules answer with `Never`, such as a password manager, and most agents can open it. A picture of one app is judged by that app.
 
 A prompt to another AI is one more way to order a message. `Judge::their_ai` in `safety/prompts.rs` finds out whether an AI answers in
 this place (`assistants` in `places.txt` and `places-windows.txt`) and whether the person named it or was there. `Act::is_a_prompt`
@@ -324,7 +336,24 @@ To make that possible, every question carries `Needs`:
 | `is_draft` | It only replaces a text that nobody has sent |
 
 More limits hold in this mode: the same payment is never made twice in a task, the same deed is not repeated while nothing has
-changed, and a conversation ends after 10 messages without the person. `Never` stays `Never`. A coding agent is always asked.
+changed, and a conversation ends after 10 messages without the person. `Never` stays `Never`.
+
+Whether two deeds are the same says `task/done.rs`. The title, the boxes that are ticked and all texts around have to be equal. Only a
+clock may have gone on, by as much as time has passed (`clock.rs`). A page that loads again and lets its clock begin anew is another
+page for it. So is one that writes each number of a clock as a text of its own, as far as it is no payment.
+
+For a coding agent they differ, because its visit can last for hours and it can be started anew (`task/done.rs`,
+`task/no_questions.rs`, `engine/agents.rs`):
+
+- What was done goes from one visit to the next (`Done`), so it counts for every agent, also after an hour and after a new start.
+  openctrl keeps that in memory, for a day at most, and forgets it when it is closed.
+- The same payment is not made again for that day, also one that a person allowed by hand. Only words such as "pay it again" lift
+  that, and not "pay the gas bill too".
+- The same deed is not repeated while nothing has changed on the screen.
+- If an agent did not hear an answer, `Visit::was_cut_off` keeps what stood in it for the next one.
+- The limit of 10 messages does not hold, because nobody knows with whom the agent is to talk.
+- A stop of the person is remembered by the name of the agent, until they let it go on or openctrl is closed.
+- The agent gets other words than the AI of openctrl (`Hints`), because it is not the person and cannot order the step itself.
 
 ## The stop signal and the focus
 

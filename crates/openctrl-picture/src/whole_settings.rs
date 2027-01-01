@@ -274,7 +274,7 @@ impl Filter {
     pub fn with(mut self, setting: &EffectSetting) -> Filter {
         match setting {
             EffectSetting::Filter(kind) => self.kind = *kind,
-            EffectSetting::Strength(amount) => {
+            EffectSetting::Strength(amount) | EffectSetting::Much(amount) => {
                 self.strength = PERCENT.part_after(self.strength, *amount);
             }
             _ => {}
@@ -340,7 +340,7 @@ impl Default for Watermark {
             picture: None,
             corner: Corner::BottomRight,
             see_through: 0.3,
-            size: 18.0,
+            size: 24.0,
         }
     }
 }

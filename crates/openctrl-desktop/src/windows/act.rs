@@ -29,6 +29,7 @@ use super::tree::{self, above, takes_text};
 use super::uia::{ANSWER, Element, Failed, number};
 use super::watch::listen;
 use super::{dials, folders, show};
+use crate::screenshot::Whose;
 use crate::seen::places::in_full_screen;
 use crate::seen::terminal;
 use openctrl_core::action::{Action, Direction, Position};
@@ -55,7 +56,7 @@ const LONGEST_TEXT: usize = 20_000;
 type Done = Result<Option<String>, Trouble>;
 
 impl Desk {
-    pub fn carry_out(&mut self, found: &Found, signal: &Signal) -> Done {
+    pub fn carry_out(&mut self, found: &Found, whose: Whose, signal: &Signal) -> Done {
         self.confirmed = None;
         if let Some(window) = found.window {
             uncover(window)?;
@@ -85,8 +86,10 @@ impl Desk {
                 }
                 _ => arrange(found.window()?, None, *position, signal),
             },
-            Action::Adjust(dial) => dials::turn(*dial, signal),
-            Action::Photograph(..) => dials::photograph(&found.windows, signal).map(Some),
+            Action::Adjust(dial) => {
+                dials::turn(*dial, whose, || self.screenshot(whose, signal), signal)
+            }
+            Action::Photograph(..) => dials::photograph(&found.windows, whose, signal).map(Some),
             Action::Menu(names) => self.choose(found, names, signal),
             Action::ShowMenu(_) => Err(Trouble::Gone),
             Action::WaitFor(words, limit) => self.wait_for(found, words, *limit, signal),

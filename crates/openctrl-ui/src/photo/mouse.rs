@@ -4,15 +4,14 @@
 use crate::photo::keys::main_key;
 use crate::photo::list::thing_at;
 use crate::photo::rows::{AreaWay, Press, Slide};
-use crate::photo::work::is_the_same;
+use crate::photo::view::corners_of;
+use crate::photo::work::{Work, is_the_same};
 use crate::photo::{PhotoWindow, TITLE, TOOLS};
 use gpui::{
     Context, MouseButton, MouseDownEvent, MouseMoveEvent, PinchEvent, Pixels, ScrollDelta,
     ScrollEvent, Window,
 };
-use openctrl_core::editor::{
-    Across, Amount, Area, At, Crop, Form, Order, Point, Ratio, Tool, Which,
-};
+use openctrl_core::editor::{Across, Area, At, Crop, Form, Order, Point, Ratio, Tool};
 use openctrl_picture::{Hit, Kind, MarkId, Sheet};
 
 /// So far beside a line or a grip a press still counts, in points.
@@ -79,10 +78,8 @@ impl PhotoWindow {
         window.focus(&self.focus, cx);
         window.prevent_default();
         self.end_typing(window, cx);
-        self.series = None;
-        // Whoever goes on with something else does not want to answer any more.
-        self.asked = None;
-        self.waiting.clear();
+        self.end_series();
+        self.ask_no_more();
         cx.notify();
         if event.button == MouseButton::Middle {
             self.mouse = Mouse::Desk {
@@ -149,7 +146,7 @@ impl PhotoWindow {
         marks.any(|it| it.id == mark && matches!(it.kind, Kind::Text { .. } | Kind::Bubble { .. }))
     }
 
-    fn whole_sheet(&self) -> Area {
+    pub fn whole_sheet(&self) -> Area {
         let ground = &self.work.sheet().ground;
         Area {
             x: 0.0,
@@ -162,20 +159,12 @@ impl PhotoWindow {
     /// The one that stays, if this is at a corner of the frame around several marks.
     fn corner_of_all(&self, at: Point, window: &Window) -> Option<Point> {
         let placed = self.placed(window);
-        let all = self.around_all()?.grown(placed.pixels(super::desk::AROUND));
+        let corners = corners_of(&self.around_all(&placed)?, 0.0);
         let reach = placed.pixels(REACH);
-        let near = |corner: &(f32, f32)| {
-            (corner.0 - at.x).abs() <= reach && (corner.1 - at.y).abs() <= reach
-        };
-        let corners = [
-            (all.x, all.y),
-            (all.right(), all.y),
-            (all.x, all.bottom()),
-            (all.right(), all.bottom()),
-        ];
+        let near =
+            |corner: &Point| (corner.x - at.x).abs() <= reach && (corner.y - at.y).abs() <= reach;
         let place = corners.iter().position(near)?;
-        let (x, y) = corners[3 - place];
-        Some(Point { x, y })
+        Some(corners[(place + 2) % 4])
     }
 
     pub fn mouse_moved(
@@ -211,11 +200,11 @@ impl PhotoWindow {
                 return self.slide_to(value, window, cx);
             }
             Mouse::Together { holds, from } => {
+                let holds = *holds;
                 let long = |to: Point| (to.x - holds.x).hypot(to.y - holds.y);
                 let factor = long(at) / long(*from).max(1.0);
-                let order =
-                    Order::Resize(Which::Chosen, Amount::To(100.0 * factor.clamp(0.05, 20.0)));
-                return self.steer("Together", order, window, cx);
+                let sized = |work: &mut dyn Work| work.try_to_size(holds, factor);
+                return self.try_out("Together", sized, window, cx);
             }
             Mouse::Part { to, .. } | Mouse::Corners { to, .. } => *to = at,
             Mouse::Hand(line) => line.push(at),
@@ -244,8 +233,21 @@ impl PhotoWindow {
             }
             _ => {}
         }
-        self.series = None;
+        self.end_series();
+        self.write_on(window, cx);
         cx.notify();
+    }
+
+    /// Everything is again as it was before the button went down. Nothing if it is not down.
+    pub fn let_go_of_it(&mut self, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        match std::mem::replace(&mut self.mouse, Mouse::Free) {
+            Mouse::Free => return false,
+            Mouse::Mark { .. } => self.work.cancel(),
+            Mouse::Slide { .. } | Mouse::Together { .. } => self.give_up_series(window, cx),
+            Mouse::Desk { .. } | Mouse::Part { .. } | Mouse::Hand(_) | Mouse::Corners { .. } => {}
+        }
+        cx.notify();
+        true
     }
 
     fn let_go(
@@ -259,7 +261,7 @@ impl PhotoWindow {
         let done = self.work.release();
         if let Some(done) = &done {
             self.ask_if_needed(done, cx);
-            self.tell_why_not(done);
+            self.tell_what_is_not_seen(done);
         }
         let changed = !is_the_same(before, self.work.sheet());
         self.after(before, window, cx);
@@ -380,8 +382,7 @@ impl PhotoWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.series = None;
-        self.end_typing(window, cx);
+        self.end_series();
         let value = slide.at(along(at, left, width));
         self.mouse = Mouse::Slide {
             value: slide.value,

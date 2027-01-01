@@ -5,6 +5,7 @@ use crate::purse::Purse;
 use crate::services::{self, LastAgent, Store};
 use crate::speech_page::{self, SpeechPage};
 use openctrl_core::ai::Thought;
+use openctrl_core::preset::Presets;
 use openctrl_core::settings::{AiChoice, Settings};
 use openctrl_desktop::permissions;
 use openctrl_drivers::{AgentKind, Provider};
@@ -150,6 +151,13 @@ pub fn think_with(folder: &Path, ai: AiChoice) -> io::Result<()> {
 pub fn think(folder: &Path, effort: Option<Thought>) -> io::Result<()> {
     let mut settings = look_closely(folder)?;
     settings.thinks = effort;
+    write(folder, &settings)
+}
+
+/// The ways of taking a picture that have a name. These are all of them from now on.
+pub fn keep_presets(folder: &Path, presets: Presets) -> io::Result<()> {
+    let mut settings = look_closely(folder)?;
+    settings.presets = presets;
     write(folder, &settings)
 }
 
@@ -434,6 +442,7 @@ mod tests {
     use super::*;
     use crate::job::Tools;
     use crate::tools::RealTools;
+    use openctrl_core::preset::Way;
     use openctrl_core::settings::Appearance;
 
     /// Its own folder for every test, gone at the end.
@@ -565,6 +574,21 @@ mod tests {
         }
         fs::write(folder.0.join(FILE), "{ broken").unwrap();
         assert!(think(&folder.0, None).is_err());
+    }
+
+    #[test]
+    fn the_presets_that_were_kept_by_voice_are_there_with_everything_else() {
+        let folder = Folder::new("presets");
+        let settings = Settings {
+            learn: false,
+            ..Settings::default()
+        };
+        write(&folder.0, &settings).unwrap();
+        let mut presets = Presets::default();
+        presets.keep("my report picture", Way::default()).unwrap();
+        keep_presets(&folder.0, presets.clone()).unwrap();
+        let now = look(&folder.0).unwrap();
+        assert_eq!((now.presets, now.learn), (presets, false));
     }
 
     #[test]

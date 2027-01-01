@@ -207,6 +207,10 @@ pub fn words_in(form: BubbleForm, color: Rgba) -> Layer {
         BubbleForm::Box => "M13 17H27",
         BubbleForm::ArrowBox => "M11 18H24",
         BubbleForm::Thought => "M14 19H25",
+        BubbleForm::Shout => "M14 18.5H26",
+        BubbleForm::Cloud => "M14 20.5H25",
+        BubbleForm::Underline => "M10 18H24",
+        BubbleForm::Banner => "M13 19H27",
         _ => "M13 16.5H27",
     };
     line(path, color, 3.0)

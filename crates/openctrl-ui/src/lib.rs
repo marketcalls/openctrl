@@ -6,6 +6,7 @@ mod app;
 mod bar;
 mod bubble;
 mod controls;
+mod day;
 mod edit;
 mod engine;
 mod events;
@@ -15,6 +16,7 @@ mod icon;
 mod menu_bar;
 mod note;
 mod numbers;
+mod on_its_way;
 mod overlay;
 mod own;
 mod panel;
@@ -23,18 +25,24 @@ mod photo;
 #[cfg(all(test, target_os = "macos"))]
 mod pictures;
 mod place;
+mod quit;
 mod scene_view;
 mod settings;
 mod setup;
 mod shortcut;
 mod sketch;
+#[cfg(feature = "test-support")]
+mod stage;
+mod studio;
 mod text_input;
 mod theme;
+mod thumb;
 mod updates;
 mod voice;
+mod window_bar;
 
-pub use app::run;
-pub use engine::{Engine, Show, Suggestion};
+pub use app::{Parts, run};
+pub use engine::{AskedOfEditor, Engine, Show, Suggestion};
 pub use events::Events;
 pub use hint::{Help, Hint, say};
 pub use home::{
@@ -43,6 +51,11 @@ pub use home::{
     SpeechModel, SpeechNow, SpeechService, Understands,
 };
 pub use overlay::Options;
-pub use photo::{Answer, Host, KeptStyle, LastPicture, PhotoWindow, open as open_picture};
+pub use photo::{
+    Another, Answer, Brought, Host, KeptStyle, LastPicture, PhotoWindow, open as open_picture,
+};
+#[cfg(feature = "test-support")]
+pub use stage::Stage;
+pub use studio::{Back, Card, Counts, Deletion, Finished, Left, Pictures, SaveAs, Told};
 pub use updates::{Job, NewVersion, Updater};
 pub use voice::{Aim, Aside, Ears, Listening, Moment, Open};

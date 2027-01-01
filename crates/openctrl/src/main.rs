@@ -34,6 +34,8 @@ mod models;
 #[cfg(target_os = "macos")]
 mod permissions;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
+mod pictures;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod purse;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod running;
@@ -45,6 +47,9 @@ mod speech_page;
 mod speech_service;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod start;
+#[cfg(test)]
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+mod stories;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod system;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -54,6 +59,8 @@ mod update;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod voice;
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use job::Tools;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use openctrl_desktop::link::{Listener, Place};
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -131,7 +138,11 @@ fn run(
     let folder = system::settings_folder();
     let computer = this_computer(&folder);
     let models = models();
-    let tools = tools::RealTools::new(folder.clone()).with_speech(models.clone());
+    let tools = tools::RealTools::new(folder.clone())
+        .with_pictures(&system::large_folder())
+        .with_speech(models.clone())
+        .with_screenshots();
+    let pictures = tools.pictures();
     let engine = engine::LocalEngine::new(computer.clone(), tools);
     let updater = update::Releases::new(&folder, before);
     let last_agent = services::LastAgent::default();
@@ -139,7 +150,7 @@ fn run(
     // Beside the openctrl that the person uses, a test must not start another one.
     if !options.events {
         let (listens, works) = (ears.is_wanted(), engine.works());
-        fault::starts_anew(fault::RAN, move || {
+        fault::starts_anew(fault::RAN, pictures::give_back_in_time, move || {
             fault::start_the_next(listens.load(std::sync::atomic::Ordering::Relaxed), works());
         });
     }
@@ -153,11 +164,18 @@ fn run(
             Ok,
         );
         match line {
-            Ok(line) => agents.serve(&line),
+            Ok(line) => std::sync::Arc::new(agents).serve(&line),
             Err(error) => eprintln!("openctrl cannot be reached by coding agents: {error}"),
         }
     });
-    openctrl_ui::run(options, engine, home, updater, ears, started_again, ready);
+    let parts = openctrl_ui::Parts {
+        engine,
+        home,
+        updater,
+        ears,
+        pictures,
+    };
+    openctrl_ui::run(options, parts, started_again, ready);
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]

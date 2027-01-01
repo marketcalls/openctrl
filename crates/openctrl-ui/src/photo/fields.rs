@@ -170,13 +170,9 @@ impl PhotoWindow {
                 .map(|place| place + 1),
         };
         let collection = Some(self.ways.collection);
-        let mut sets: Vec<SharedString> = self
-            .kept
-            .sets()
-            .into_iter()
-            .map(SharedString::from)
-            .collect();
-        let set = self.kept.shown_set();
+        let sets = self.kept.sets(self.work.own_styles());
+        let set = sets.iter().position(|set| *set == self.kept.names().1);
+        let mut sets: Vec<SharedString> = sets.into_iter().map(SharedString::from).collect();
         sets.push(NEW_SET.into());
         let fields = &self.fields;
         for (pick, chosen) in [(&fields.font, font), (&fields.collection, collection)] {
@@ -243,6 +239,7 @@ impl PhotoWindow {
             self.steer(effect.name(), order, window, cx);
         }
         if is_done {
+            self.end_series();
             self.show_what_is_set(cx);
             window.focus(&self.focus, cx);
         }
@@ -252,7 +249,7 @@ impl PhotoWindow {
         window.focus(&self.focus, cx);
         if words == Words::Set {
             let done = self.rename_set(&to);
-            self.tell_why_not(&done);
+            self.tell_what_is_not_seen(&done);
         } else {
             let (from, _) = self.kept.names();
             if !from.is_empty() && from != to {

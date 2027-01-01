@@ -3,6 +3,7 @@
 
 use super::phrase::{Phrase, Sentence};
 use super::reading::{Joint, joint, without_politeness};
+use super::{Seen, sends};
 use crate::indian::pictures;
 use crate::spoken::plain_words;
 
@@ -38,27 +39,54 @@ const OTHER_THINGS: &str = "password|wallpaper|file|files|folder|folders|documen
     messages|tab|tabs|browser|app|apps|program|desktop|calendar|meeting|appointment|song|music|playlist|alarm|timer|volume|\
     weather|news|shopping|contact|contacts|trash|archive|inbox|spam|downloads|printer|website|wifi|bluetooth|reminder|\
     invitation|flight|ticket|sheet|chat|screen|computer";
+/// The same, unless something of the editor is named with it. A button in a picture can have such a name, so these count only here.
+const AROUND_US: &str = "headphones|earphones|headset|speaker|speakers|microphone|keyboard|mouse|phone|battery|network|\
+    language";
 
 /// What lies on the screen beside the editor.
 const WINDOWS: &str =
     "window|windows|app|apps|browser|desktop|program|tab|tabs|taskbar|dock|folder|file|files";
 
+/// What somebody else sees or pays for, and what is gone afterwards.
+const HAS_CONSEQUENCES: &str = "send|mail|email|message|text|forward|reply|answer|call|share|post|publish|upload|pay|buy|order|\
+    book|submit|sign|close|quit|exit|end|shut|restart|log out";
+const DELETES: &str = "delete|remove|erase|clear|empty|discard|throw|trash|uninstall|overwrite";
+
 /// Whether an AI that only knows the picture can do something with it.
 pub(super) fn is_about_the_picture(sentence: &Sentence) -> bool {
+    any_part(sentence, speaks_of_it)
+}
+
+/// Whether a part of it sends, pays or closes something, wherever that is.
+pub fn has_consequences(text: &str) -> bool {
+    begins_somewhere(text, HAS_CONSEQUENCES) || sends(text).is_some()
+}
+
+/// Whether nothing is lost if an AI is wrong about what this sentence is for.
+pub fn is_harmless(text: &str) -> bool {
+    !has_consequences(text) && !begins_somewhere(text, DELETES)
+}
+
+fn begins_somewhere(text: &str, verbs: &str) -> bool {
+    let seen = Seen::default();
+    any_part(&Sentence::new(text, &seen), |mut part| {
+        part.skip("then|and|also|just");
+        part.begins(verbs)
+    })
+}
+
+/// Each part for itself, because "open the browser" stays what it is behind "and".
+fn any_part(sentence: &Sentence, is_it: impl Fn(Phrase) -> bool) -> bool {
     let all = sentence.all(sentence.now());
     let mut begin = 0;
-    // Each part for itself, because "open the browser" stays what it is behind "and".
-    for end in 1..=all.end {
+    (1..=all.end).any(|end| {
         let is_cut =
             end == all.end || ![Joint::Nothing, Joint::Verb].contains(&joint(all.from(end)));
-        if is_cut {
-            if speaks_of_it(without_politeness(all.from(begin).until(end))) {
-                return true;
-            }
-            begin = end;
+        is_cut && {
+            let part = all.from(std::mem::replace(&mut begin, end)).until(end);
+            is_it(without_politeness(part))
         }
-    }
-    false
+    })
 }
 
 fn speaks_of_it(mut p: Phrase) -> bool {
@@ -84,6 +112,9 @@ fn speaks_of_it(mut p: Phrase) -> bool {
         return true;
     }
     let has_picture = p.contains(PICTURE_WORDS);
+    if p.contains(AROUND_US) && !has_picture {
+        return false;
+    }
     !p.begins(ELSEWHERE)
         && (p.begins(LIKELY_VERBS)
             || p.begins(OTHER_VERBS) && has_picture
@@ -124,8 +155,15 @@ pub(super) fn begins_with_a_verb(p: Phrase) -> bool {
 pub(super) fn is_written_elsewhere(mut p: Phrase) -> bool {
     const PEOPLE: &str = "boss|manager|team|class|group|mother|mom|mum|father|dad|parents|wife|husband|brother|sister|friend|\
         friends|landlord|teacher|doctor|colleague|colleagues|customer|client|family|neighbor|neighbour";
+    /// "Write to the left of it" says where, and "write to do" what, and not to whom.
+    const NOBODY: &str =
+        "the|a|an|its|it|this|that|these|those|number|both|each|every|all|one|do|be|go|buy|see";
     const WORKS: &str = "draft|program|script|code|function|class|test|prompt|game|app|website|book|essay|blog|post|\
         reply|message|mail|email|letter|chat|song|poem|story";
+    let to_whom = p.eat("to");
+    if to_whom && !p.is_over() && !p.begins(NOBODY) {
+        return true;
+    }
     p.skip("me|us");
     // "A small game" says one word more.
     let has_one_more = p.begins("a|an");

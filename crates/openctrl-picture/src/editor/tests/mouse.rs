@@ -178,7 +178,8 @@ fn a_mark_is_moved_and_that_is_one_step() {
 fn a_click_chooses_and_changes_nothing() {
     let mut editor = page(1.0);
     for name in ["Save", "Cancel"] {
-        does(&mut editor, put(Tool::Shape, named(name)));
+        let form = vec![Setting::Form(Form::Box)];
+        does(&mut editor, put_with(Tool::Shape, named(name), form));
     }
     let edge = |editor: &Editor, number| {
         let area = bounds(editor, number);
@@ -343,7 +344,8 @@ fn a_text_gets_narrower_at_its_side() {
     );
     let size = mark(&editor, 1).style.size;
     let from = grip(&editor, Grip::Right);
-    pull(&mut editor, &[from, (100.0 + 60.0, from.1)], false);
+    // The grip is 6 beside the letters, so that it covers none of them.
+    pull(&mut editor, &[from, (100.0 + 60.0 + 6.0, from.1)], false);
     let Kind::Text { at, width } = mark(&editor, 1).kind else {
         panic!("no text");
     };
@@ -417,6 +419,36 @@ fn a_mark_is_turned_at_its_grip() {
     let from = grip(&editor, Grip::Rotate);
     pull(&mut editor, &[from, (600.0, 260.0)], true);
     assert!(near(mark(&editor, 1).turned, 90.0));
+}
+
+#[test]
+fn a_bubble_is_turned_beside_its_tip() {
+    let mut editor = exact(empty());
+    // It lies below what it points to, and close to the lower edge of the picture.
+    let button = At::Area(area(300.0, 480.0, 100.0, 30.0));
+    let below = At::Beside(Box::new(button), Side::Below);
+    does(&mut editor, put_with(Tool::Bubble, below, words("Free")));
+    let (aim, turn) = (grip(&editor, Grip::Aim), grip(&editor, Grip::Rotate));
+    let far = (aim.0 - turn.0).hypot(aim.1 - turn.1);
+    assert!(far > 20.0, "{aim:?} {turn:?}");
+    pull(&mut editor, &[turn, (turn.0, turn.1 + 60.0)], false).unwrap();
+    assert!(mark(&editor, 1).turned != 0.0);
+}
+
+#[test]
+fn a_straight_stroke_of_the_marker_gets_longer_and_stays_in_its_line() {
+    let mut editor = exact(empty());
+    let stroke = At::Stroke(vec![point(100.0, 200.0), point(260.0, 200.0)]);
+    does(&mut editor, put(Tool::Marker, stroke));
+    let broad = mark(&editor, 1).style.width;
+    let frame = editor.frames()[0].area;
+    same_area(&frame, &area(100.0, 200.0 - broad / 2.0, 160.0, broad));
+    let corner = grip(&editor, Grip::BottomRight);
+    pull(&mut editor, &[corner, (360.0, 230.0)], false).unwrap();
+    same_area(&bounds(&editor, 1), &area(100.0, 200.0, 260.0, 0.0));
+    let corner = grip(&editor, Grip::TopLeft);
+    pull(&mut editor, &[corner, (60.0, 150.0)], false).unwrap();
+    same_area(&bounds(&editor, 1), &area(60.0, 200.0, 300.0, 0.0));
 }
 
 #[test]

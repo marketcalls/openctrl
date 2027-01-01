@@ -106,7 +106,7 @@ fn packed(picture: &Picture) -> Option<Vec<u8>> {
     let mut pixels = Pixmap::new(picture.width, picture.height)?;
     swapped(&picture.pixels, pixels.data_mut());
     let mut piece = (picture.time.as_nanos() as u64).to_le_bytes().to_vec();
-    piece.extend(file::jpeg(&pixels, QUALITY)?);
+    piece.extend(file::jpeg(&pixels, QUALITY, 1.0)?);
     Some(piece)
 }
 

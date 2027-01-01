@@ -3,6 +3,7 @@
 
 pub(crate) mod album;
 pub mod asks;
+pub(crate) mod choosing;
 pub(crate) mod film;
 pub mod hearing;
 pub mod language;

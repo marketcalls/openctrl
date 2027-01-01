@@ -1,22 +1,20 @@
 //! Takes the picture that a person asked for, and decides what may be in it.
 
 use super::shot::{grown, shared, size};
+use super::wait::wait;
 use super::{
     Camera, NotTaken, Of, Seen, Shot, Shown, ShownWindow, Subject, Take, Taken, What, page, seen,
 };
 use crate::safety::{Rules, Told};
-use crate::screen::{Control, Desktop, InFront, Look, Place, Signal, Trouble, Window};
+use crate::screen::{Control, Desktop, InFront, Look, Place, Signal, Trouble, Unreadable, Window};
 use crate::spoken::plain_words;
 use crate::task::Hands;
 use crate::touch::called;
 use std::sync::Mutex;
 use std::thread;
-use std::time::{Duration, Instant};
 
 /// Around a control, in points, so that one sees where it is.
 const ROOM: f32 = 16.0;
-/// How often it looks whether the person stops it while it waits.
-const MOMENT: Duration = Duration::from_millis(20);
 /// Another window can come to the front just when the picture is taken.
 const TRIES: usize = 3;
 /// A smaller area was a click and no area.
@@ -53,7 +51,7 @@ pub fn take(
         })?),
         what => what.clone(),
     };
-    wait(take.wait, hands.signal)?;
+    wait(take.wait, hands.person, hands.signal)?;
     let mut taker = Taker {
         pointer: take.pointer,
         told,
@@ -81,22 +79,99 @@ fn failed(why: impl Into<String>) -> NotTaken {
     Trouble::Failed(why.into()).into()
 }
 
-/// The person may use the mouse meanwhile, for example to open a menu that is to be in the picture.
-fn wait(time: Duration, signal: &Signal) -> Result<(), Trouble> {
-    let until = Instant::now() + time;
-    signal.only_watches(true);
-    let waited = loop {
-        if signal.check() == Err(Trouble::Stopped) {
-            break Err(Trouble::Stopped);
+/// The whole screen for files that the person gets without having seen the pictures: one of each display if they go `apart`, and one
+/// of all otherwise. What the rules keep out of pictures is not in them. `look` is that of the desktop, at the same moment.
+pub fn screenshots(
+    apart: bool,
+    rules: &Rules,
+    signal: &Signal,
+    camera: &mut dyn Camera,
+    look: impl FnOnce() -> Result<Look, Trouble>,
+) -> Result<Vec<Shot>, Trouble> {
+    let of = match apart {
+        true => {
+            let displays = camera.shown()?.displays.into_iter();
+            displays.map(|it| Of::Area(it.place)).collect()
         }
-        let left = until.saturating_duration_since(Instant::now());
-        if left.is_zero() {
-            break Ok(());
-        }
-        thread::sleep(left.min(MOMENT));
+        false => vec![Of::Screen],
     };
-    signal.only_watches(false);
-    waited
+    let (shots, _) = of_screen(of, false, rules, camera, look)?;
+    match signal.check() {
+        Err(Trouble::Stopped) => Err(Trouble::Stopped),
+        _ => Ok(shots),
+    }
+}
+
+/// Whatever is at these places, apart from what the rules keep out of pictures, and what the desktop says at the same moment.
+fn of_screen(
+    of: Vec<Of>,
+    pointer: bool,
+    rules: &Rules,
+    camera: &mut dyn Camera,
+    look: impl FnOnce() -> Result<Look, Trouble>,
+) -> Result<(Vec<Shot>, Option<Look>), Trouble> {
+    let without = hidden(rules, &camera.shown()?, None);
+    let subjects = of.into_iter().map(|of| Subject {
+        of,
+        pointer,
+        without: without.clone(),
+    });
+    let subjects: Vec<_> = subjects.collect();
+    let shoot = |camera: &mut dyn Camera| -> Vec<Result<Shot, Trouble>> {
+        subjects.iter().map(|it| camera.shoot(it)).collect()
+    };
+    let (shots, look) = at_once(camera, shoot, look);
+    let look = match look {
+        Ok(look) => Some(look),
+        Err(trouble @ (Trouble::Stopped | Trouble::Locked)) => return Err(trouble),
+        // Which pages are open is not known then, and one of them may be hidden.
+        Err(trouble) if !rules.hidden.is_empty() => return Err(trouble),
+        Err(_) => None,
+    };
+    let shots = shots.ok_or_else(broken)?.into_iter().zip(subjects);
+    let shots =
+        shots.map(|(shot, subject)| without_hidden(shot, subject, rules, camera, look.as_ref()));
+    Ok((shots.collect::<Result<_, _>>()?, look))
+}
+
+/// Takes the picture again if something is in it that must not be: a hidden page, whose address is known only after the look,
+/// or a window that opened meanwhile. Both are rare, so the first picture waits for neither.
+fn without_hidden(
+    mut shot: Result<Shot, Trouble>,
+    mut subject: Subject,
+    rules: &Rules,
+    camera: &mut dyn Camera,
+    look: Option<&Look>,
+) -> Result<Shot, Trouble> {
+    for _ in 0..TRIES {
+        let mut more = hidden(rules, &camera.shown()?, look);
+        more.retain(|it| !subject.without.contains(it));
+        if more.is_empty() {
+            return shot;
+        }
+        subject.without.extend(more);
+        shot = camera.shoot(&subject);
+    }
+    Err(Trouble::Failed(
+        "Windows opened while I took the picture. Say it again.".into(),
+    ))
+}
+
+/// What the camera does, or nothing if that broke, and what the desktop says at the same moment.
+fn at_once<S: Send, T>(
+    camera: &mut dyn Camera,
+    shoot: impl FnOnce(&mut dyn Camera) -> S + Send,
+    read: impl FnOnce() -> T,
+) -> (Option<S>, T) {
+    thread::scope(|scope| {
+        let shot = scope.spawn(move || shoot(camera));
+        let read = read();
+        (shot.join().ok(), read)
+    })
+}
+
+fn broken() -> Trouble {
+    Trouble::Failed("The picture could not be taken. Try it again.".into())
 }
 
 /// Everything that it takes for one picture.
@@ -123,14 +198,10 @@ impl Taker<'_, '_> {
         subject: &Subject,
         read: impl FnOnce(&mut dyn Desktop) -> T,
     ) -> (Result<Shot, Trouble>, T) {
-        let camera = &mut *self.camera;
         let desktop = &mut *self.hands.desktop;
-        thread::scope(|scope| {
-            let shot = scope.spawn(move || camera.shoot(subject));
-            let read = read(desktop);
-            let broken = || Trouble::Failed("The picture could not be taken. Try it again.".into());
-            (shot.join().unwrap_or_else(|_| Err(broken())), read)
-        })
+        let shoot = |camera: &mut dyn Camera| camera.shoot(subject);
+        let (shot, read) = at_once(self.camera, shoot, || read(desktop));
+        (shot.unwrap_or_else(|| Err(broken())), read)
     }
 
     /// Nothing that the rules keep out of pictures.
@@ -219,10 +290,12 @@ impl Taker<'_, '_> {
         };
         let (shot, look) = self.at_once(&subject, |desktop| desktop.look(false));
         let window = match &look {
-            Ok(look) => described(found, look),
+            Ok(look) => described(found, look, &shown),
             Err(trouble @ (Trouble::Stopped | Trouble::Locked)) => {
                 return Err(trouble.clone().into());
             }
+            // Which page is open is not known then, and it may be the hidden one.
+            Err(trouble) if !self.rules.hidden.is_empty() => return Err(trouble.clone().into()),
             Err(_) => without_address(found),
         };
         if let Some(why) = self.rules.hides_in_background(&window) {
@@ -268,46 +341,13 @@ impl Taker<'_, '_> {
 
     /// Whatever is at this place, apart from what the rules keep out of pictures.
     fn screen(&mut self, of: Of) -> Result<Taken, NotTaken> {
-        let shown = self.camera.shown()?;
-        let subject = Subject {
-            of,
-            pointer: self.pointer,
-            without: hidden(self.rules, &shown, None),
-        };
-        let (shot, look) = self.at_once(&subject, |desktop| desktop.look(false));
-        let look = match look {
-            Ok(look) => Some(look),
-            Err(trouble @ (Trouble::Stopped | Trouble::Locked)) => return Err(trouble.into()),
-            // Which pages are open is not known then, and one of them may be hidden.
-            Err(trouble) if !self.rules.hidden.is_empty() => return Err(trouble.into()),
-            Err(_) => None,
-        };
-        let shot = self.without_hidden(shot, subject, look.as_ref())?;
+        let desktop = &mut *self.hands.desktop;
+        let look = || desktop.look(false);
+        let (shots, look) = of_screen(vec![of], self.pointer, self.rules, self.camera, look)?;
+        let shot = shots.into_iter().next().ok_or_else(broken)?;
         // What is in a hidden window has no name here either.
         let look = look.filter(|it| self.rules.hides(&it.front, it.window.as_ref()).is_none());
         self.finish(shot, look.as_ref(), true)
-    }
-
-    /// Takes the picture again if something is in it that must not be: a hidden page, whose address is known only after the look,
-    /// or a window that opened meanwhile. Both are rare, so the first picture waits for neither.
-    fn without_hidden(
-        &mut self,
-        mut shot: Result<Shot, Trouble>,
-        mut subject: Subject,
-        look: Option<&Look>,
-    ) -> Result<Shot, NotTaken> {
-        for _ in 0..TRIES {
-            let mut more = hidden(self.rules, &self.camera.shown()?, look);
-            more.retain(|it| !subject.without.contains(it));
-            if more.is_empty() {
-                return Ok(shot?);
-            }
-            subject.without.extend(more);
-            shot = self.camera.shoot(&subject);
-        }
-        Err(failed(
-            "Windows opened while I took the picture. Say it again.",
-        ))
     }
 
     /// `recognizes` the words in it if nothing else says what is there.
@@ -352,10 +392,8 @@ impl Taker<'_, '_> {
 
     /// Without words the picture is still a good one.
     pub fn recognize(&mut self, taken: &mut Taken) {
-        if self.hands.signal.check() != Err(Trouble::Stopped)
-            && let Ok(lines) = seen::words_in(taken, self.hands.desktop)
-        {
-            taken.seen.extend(seen::from_words(lines));
+        if self.hands.signal.check() != Err(Trouble::Stopped) {
+            let _ = seen::recognize(taken, &mut |it| self.hands.desktop.words(it));
         }
     }
 }
@@ -463,7 +501,26 @@ fn hidden_pages(rules: &Rules, look: &Look, shown: &Shown) -> Vec<u64> {
             same => numbers.extend(same.iter().map(|it| it.number)),
         }
     }
+    let of_silent = shown
+        .windows
+        .iter()
+        .filter(|it| is_unknown(it, look, shown));
+    let is_hidden = |it: &&ShownWindow| {
+        let page = described(it, look, shown);
+        rules.hides_in_background(&page).is_some()
+    };
+    numbers.extend(of_silent.filter(is_hidden).map(|it| it.number));
     numbers
+}
+
+/// Whether it is a window of a browser that did not say in time what is in it.
+fn is_unknown(window: &ShownWindow, look: &Look, shown: &Shown) -> bool {
+    let pid = window.app.pid;
+    let told = look.window.iter().chain(&look.others);
+    let told = told.filter(|it| it.app.pid == pid && is_at(it.place, window.place));
+    let there = shown.windows.iter();
+    let there = there.filter(|it| it.app.pid == pid && is_at(it.place, window.place));
+    look.silent_browsers.contains(&pid) && told.count() < there.count()
 }
 
 /// The same window, as the system and as the app itself describe it.
@@ -473,7 +530,13 @@ fn is_at(a: Place, b: Place) -> bool {
 }
 
 /// With the address of its page, if it has one.
-fn described(window: &ShownWindow, look: &Look) -> Window {
+fn described(window: &ShownWindow, look: &Look, shown: &Shown) -> Window {
+    if is_unknown(window, look, shown) {
+        return Window {
+            address: Some(Err(Unreadable)),
+            ..without_address(window)
+        };
+    }
     let windows = look.window.iter().chain(&look.others);
     let mut of_app = windows.filter(|it| it.app.pid == window.app.pid);
     let same = of_app.find(|it| is_at(it.place, window.place));

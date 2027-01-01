@@ -2,6 +2,8 @@
 
 mod agents;
 mod early;
+pub mod numbers;
+pub mod taking;
 
 use crate::ending::{answer, hint, problem, with_what_waits};
 use crate::face::{Buttons, PATIENCE, face};
@@ -10,23 +12,26 @@ use crate::services::{LastAgent, about_ai};
 use agents::Agents;
 use early::Early;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use numbers::Numbers;
 use openctrl_core::action::Dial;
 use openctrl_core::answer::ByVoice;
 use openctrl_core::local::{self, Local};
 use openctrl_core::screen::{InFront, Signal, Trouble};
 use openctrl_core::short::{Short, goes_on_playing};
+use openctrl_core::taking::Take;
 use openctrl_core::task::{Earlier, End};
-use openctrl_core::touch::{self, Numbered, Touch, Typed, says_no_thanks};
+use openctrl_core::touch::{self, Touch, Typed, says_no_thanks};
 use openctrl_core::{
     Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Step, Weight, Wish,
     asks_for_the_browser, meant, suggest, understand,
 };
-use openctrl_ui::{Engine, Show, Suggestion};
+use openctrl_ui::{AskedOfEditor, Engine, Finished, Show, Suggestion};
 use std::borrow::Cow;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant, SystemTime};
+use taking::{Last, Wanted};
 
 /// Why something did not open, in words for the person.
 pub type Outcome = Result<(), String>;
@@ -57,13 +62,12 @@ pub struct LocalEngine<S> {
     /// When the line to the AI was opened in advance. By the clock, because no other time goes on while the computer sleeps.
     warmed: Mutex<Option<SystemTime>>,
     /// Where the bar learns about work for others, and the end that it takes.
-    visits: (
-        Visits,
-        Mutex<Option<UnboundedReceiver<UnboundedReceiver<Scene>>>>,
-    ),
+    visits: (Visits, Unseen),
 }
 
 type Visits = UnboundedSender<UnboundedReceiver<Scene>>;
+/// Nothing as soon as the bar is there and has taken it.
+type Unseen = Arc<Mutex<Option<UnboundedReceiver<UnboundedReceiver<Scene>>>>>;
 
 /// The apps on this computer. Looking for them takes a moment, so it happens in the background.
 #[derive(Default)]
@@ -121,8 +125,8 @@ struct Task {
     said_to: Option<InFront>,
     /// What was typed for the person a moment ago. They may go on with it.
     typed: Option<Typed>,
-    /// The coding agent that called last.
-    agent: Option<LastCall>,
+    /// The last call of each coding agent that may go on, by the process that it comes from.
+    agents: HashMap<u32, LastCall>,
     /// The last one that changed something.
     agent_did: Option<LastCall>,
     /// When the person stopped the agents between two calls. Each one that worked before has to be allowed again.
@@ -247,7 +251,7 @@ enum Now {
     /// It ended early, and the person can let it go on.
     Unfinished(Box<Job>),
     /// These have their numbers on the screen.
-    Numbered(Numbered),
+    Numbered(Numbers),
 }
 
 struct Opening {
@@ -304,7 +308,7 @@ impl<S: System> LocalEngine<S> {
     pub fn new(system: S, tools: impl Tools) -> Self {
         let (visits, shown) = unbounded();
         let engine = LocalEngine {
-            visits: (visits, Mutex::new(Some(shown))),
+            visits: (visits, Arc::new(Mutex::new(Some(shown)))),
             system: Arc::new(system),
             apps: Arc::default(),
             task: Arc::default(),
@@ -312,6 +316,7 @@ impl<S: System> LocalEngine<S> {
                 tools: Arc::new(tools),
                 turn: Arc::default(),
                 patience: LONGEST_OPENING,
+                last: Last::default(),
             },
             warmed: Mutex::default(),
         };
@@ -336,7 +341,7 @@ impl<S: System> LocalEngine<S> {
         Agents::new(
             self.task.clone(),
             self.worker.clone(),
-            self.visits.0.clone(),
+            (self.visits.0.clone(), self.visits.1.clone()),
             last,
             Box::new(show),
         )
@@ -409,8 +414,8 @@ impl<S: System> LocalEngine<S> {
             };
             drop(now);
             let wish = wish.clone();
-            if let Some(touch) = numbered {
-                return worker.work(&task, number, Job::touch(wish, touch));
+            if let Some(job) = numbered {
+                return worker.work(&task, number, job);
             }
             let start = move |known: &Known| {
                 start(&system, &worker, &task, number, &wish, no, known);
@@ -621,8 +626,21 @@ impl<S: System> Engine for LocalEngine<S> {
                 buttons.press(action);
                 task.now = Now::Working(buttons);
             }
-            (now, _) => task.now = now,
+            (now, action) => {
+                task.now = now;
+                drop(task);
+                if action == Action::Undo {
+                    self.takes_back();
+                }
+            }
         }
+    }
+
+    fn choose_aloud(&self, choice: usize) {
+        if let Now::Working(buttons) = &lock(&self.task).now {
+            return buttons.choose_aloud(choice);
+        }
+        self.press(Action::Choose(choice));
     }
 
     fn is_working(&self) -> bool {
@@ -735,6 +753,22 @@ impl<S: System> Engine for LocalEngine<S> {
     fn visits(&self) -> Option<UnboundedReceiver<UnboundedReceiver<Scene>>> {
         lock(&self.visits.1).take()
     }
+
+    fn take(&self, take: &Take, more: &str, show: Show) {
+        self.takes(take, more, show);
+    }
+
+    fn insert(&self, picture: &Finished, show: Show) {
+        self.carries_out("insert the picture", Wanted::Insert(picture.clone()), show);
+    }
+
+    fn send(&self, wish: &Wish, picture: &Finished, show: Show) {
+        self.sends(wish, picture, show);
+    }
+
+    fn orders(&self, asked: &AskedOfEditor, show: Show) {
+        self.carries_out(&*asked.words, Wanted::Orders(asked.clone(), 0.0), show);
+    }
 }
 
 /// Lets the AI work, on a thread of its own.
@@ -745,6 +779,8 @@ struct Worker {
     turn: Arc<Mutex<()>>,
     /// How long the next command waits for an app that opens.
     patience: Duration,
+    /// What is known about the last picture.
+    last: Last,
 }
 
 impl Worker {
@@ -854,8 +890,8 @@ impl Worker {
                 task.ended_late(number, ended.end);
             } else {
                 let needed_no_ai = matches!(&task.now, Now::Working(buttons) if !buttons.hears);
-                let worked = matches!(ended.end, End::Done(_));
-                let is_over = worked && ended.job.is_none() && !ended.must_be_read;
+                let worked = taking::has_worked(&ended);
+                let is_over = taking::is_over(&ended);
                 let shows_numbers = ended.numbered.is_some();
                 task.now = match (ended.job, ended.numbered) {
                     (Some(job), _) => Now::Unfinished(Box::new(job)),
@@ -924,12 +960,11 @@ impl Task {
     }
 
     /// What they mean if the numbers are on the screen.
-    fn has_the_number(&self, wish: &Wish) -> Option<Touch> {
-        let Now::Numbered(numbered) = &self.now else {
-            return None;
-        };
-        let read = |words| touch::read_number(words, numbered);
-        read(wish.in_english()).or_else(|| read(&wish.words))
+    fn has_the_number(&self, wish: &Wish) -> Option<Job> {
+        match &self.now {
+            Now::Numbered(numbers) => numbers.chosen(wish),
+            _ => None,
+        }
     }
 
     /// The words of the last command, if they say now that it was wrong. It must not be done like that once more.
@@ -990,10 +1025,9 @@ impl Task {
         if let Now::Finished = last
             && matches!(wish.short(), Some(Short::Stop | Short::Wait))
             && !pauses_something(wish)
-            && let Some(name) = self.stops_the_agent()
+            && let Some(stopped) = self.stops_the_agents()
         {
-            let text = format!("Stopped. {name} does nothing more until you allow it");
-            return Begun::Says(text.into());
+            return Begun::Says(stopped.into());
         }
         let says = match (wish.short(), last) {
             (Some(Short::Afresh), _) => {
@@ -1046,17 +1080,24 @@ impl Task {
     }
 
     fn has_agent(&self) -> bool {
-        let agent = self.agent.as_ref();
-        agent.is_some_and(|agent| agent.is_within(AGENT_THINKS))
+        let mut agents = self.agents.values();
+        agents.any(|agent| agent.is_within(AGENT_THINKS))
     }
 
-    /// Its name, if one may be about to go on.
-    fn stops_the_agent(&mut self) -> Option<String> {
+    /// All of them, if one may be about to go on: nobody can tell which one the person means. Gives back what to say then.
+    fn stops_the_agents(&mut self) -> Option<String> {
         if !self.has_agent() {
             return None;
         }
         self.agents_stopped = Some(Instant::now());
-        Some(self.agent.take()?.name)
+        let agents = std::mem::take(&mut self.agents).into_values();
+        let mut names: Vec<_> = agents.map(|agent| agent.name).collect();
+        names.sort_unstable();
+        names.dedup();
+        Some(match &names[..] {
+            [name] => format!("Stopped. {name} does nothing more until you allow it"),
+            _ => "Stopped. Your coding agents do nothing more until you allow them".into(),
+        })
     }
 
     /// Its name, if the last thing that was done is something that a coding agent did.
@@ -1227,6 +1268,9 @@ fn pauses_something(wish: &Wish) -> bool {
 fn goes_on_or_shows(mut task: MutexGuard<Task>, scene: Scene) {
     match task.next.pop_front() {
         Some(Next { wish, begins }) => {
+            if let Scene::Studio(_) = scene {
+                task.show(scene); // a window waits for it, and not only the bar
+            }
             drop(task);
             begins(&wish);
         }
@@ -1250,6 +1294,9 @@ fn start<S: System>(
     let meaning = browser.map_or_else(|| meant(wish, apps), Meaning::Open);
     if lock(task).early.has_opened(&meaning) {
         return is_there(task, number, &meaning);
+    }
+    if let Some(job) = taking::comes_first(wish, &meaning, worker, task) {
+        return worker.work(task, number, job);
     }
     let scene = match meaning {
         Meaning::Open(app) => {
@@ -1275,6 +1322,8 @@ fn start<S: System>(
         )
         .into(),
         Meaning::Do(local) => return worker.work(task, number, Job::local(wish.clone(), local)),
+        Meaning::Take(take) => return worker.work(task, number, worker.takes(wish.clone(), take)),
+        Meaning::Find(find) => return taking::finds(task, number, find),
         Meaning::Touch(touch) => {
             let is_about_the_last = touch::takes_back(wish.in_english());
             let (agent, last, before) = match lock(task) {
@@ -1488,7 +1537,7 @@ pub mod tests {
     #[derive(Default)]
     pub struct FakeSystem {
         opened: Mutex<Vec<String>>,
-        then: Mutex<Option<Then>>,
+        pub then: Mutex<Option<Then>>,
         /// While the test holds it, the search for apps does not end.
         searching: Arc<Mutex<()>>,
         /// The threads on which somebody asked for the browser.

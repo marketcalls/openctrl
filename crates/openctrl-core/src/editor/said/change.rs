@@ -14,9 +14,10 @@ use crate::editor::{Amount, Nth, Order, Setting, ShadowSetting, Tool, Which};
 pub(super) use shift::degrees;
 
 pub(super) fn read(p: Phrase) -> Option<Vec<Order>> {
-    const READERS: [Reader; 10] = [
+    const READERS: [Reader; 11] = [
         arrange::read,
         delete,
+        uncover,
         choose,
         use_color,
         again,
@@ -50,6 +51,30 @@ fn delete(mut p: Phrase) -> Option<Vec<Order>> {
     let is_part = found == Which::Chosen && p.now.has_part && !p.now.is_chosen;
     (!is_part).then_some(())?;
     p.over(vec![Order::Delete(found)])
+}
+
+/// "Uncover it", "undo the hiding". If several marks hide something, the editor asks which one. "It" can be another mark that was
+/// put last, so nobody takes that for it.
+fn uncover(mut p: Phrase) -> Option<Vec<Order>> {
+    p.now.has_marks.then_some(())?;
+    let hides = match p.eat(
+        "undo the hiding|undo hiding|take back the hiding|take the hiding off|show what is hidden|show whats hidden|\
+         show what was hidden",
+    ) {
+        true => Which::Tool(Tool::Hide, Nth::Only),
+        false => {
+            p.eat("uncover|unhide|stop hiding").then_some(())?;
+            match p.eat("everything|all of it|it all|them all|all of them|all") {
+                true => Which::AllOf(Tool::Hide),
+                false => {
+                    p.eat("it|this|that").then_some(())?;
+                    Which::Tool(Tool::Hide, Nth::Only)
+                }
+            }
+        }
+    };
+    p.skip("again|now");
+    p.over(vec![Order::Delete(hides)])
 }
 
 fn choose(mut p: Phrase) -> Option<Vec<Order>> {

@@ -624,7 +624,8 @@ impl ThisComputer<'_> {
         let (notes, settings) = (&self.notes, &self.settings);
         let (desktop, rules) = self.hands.get_or_insert_with(|| {
             let settings = settings.clone().unwrap_or_default();
-            (tools::desktop(notes), tools::rules(settings))
+            let rules = tools::rules(settings);
+            (tools::desktop(notes, rules.clone()), rules)
         });
         work(&mut Dictation {
             desktop: desktop.as_mut(),

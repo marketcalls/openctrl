@@ -2,9 +2,11 @@
 
 use super::Editor;
 use super::look::main_color;
-use super::shape::to_area;
+use super::room::corners;
+use super::shape::{between, to_area};
 use super::words::short;
 use crate::mark::{Kind, Mark, MarkId};
+use crate::sheet::{Sheet, Thing};
 use openctrl_core::editor::{Color, Count, Cover, Form, Point, Symbol, Tool};
 
 /// "3 Text Click here"
@@ -24,8 +26,23 @@ pub struct Listed {
 }
 
 impl Editor {
-    /// Every mark, from the back to the front.
+    /// Every mark, from the back to the front. Only for the person: an arrow can point to something that another mark hides, and
+    /// it is called after that.
     pub fn list(&self) -> Vec<Listed> {
+        self.listed(&self.now.sheet.everything())
+    }
+
+    /// The same for everybody else, such as an AI. Like [`Editor::readable`], it knows nothing of what is hidden.
+    pub fn readable_list(&self) -> Vec<Listed> {
+        let mut all = self.listed(&self.readable());
+        let covered = self.now.sheet.above_all_covers();
+        let texts = all.iter_mut().take(covered);
+        let texts = texts.filter(|it| matches!(it.tool, Tool::Text | Tool::Bubble));
+        texts.for_each(|it| it.name.clear());
+        all
+    }
+
+    fn listed(&self, things: &[Thing]) -> Vec<Listed> {
         let marks = self.now.sheet.marks.iter().enumerate();
         let listed = marks.map(|(at, mark)| {
             let tool = mark.kind.tool();
@@ -35,7 +52,7 @@ impl Editor {
                 number: at + 1,
                 id: mark.id,
                 tool,
-                name: self.name_of(mark),
+                name: self.name_of(mark, things),
                 color: (!has_colors).then(|| main_color(&mark.style, tool)),
                 chosen: self.now.chosen.contains(&mark.id),
                 fixed: mark.fixed,
@@ -45,13 +62,14 @@ impl Editor {
         listed.collect()
     }
 
-    fn name_of(&self, mark: &Mark) -> String {
+    fn name_of(&self, mark: &Mark, things: &[Thing]) -> String {
+        let thing_at = |point| self.thing_at(point, things);
         let style = &mark.style;
         match &mark.kind {
             Kind::Text { .. } | Kind::Bubble { .. } => short(&style.words),
-            Kind::Arrow { to, .. } => self.thing_at(*to),
+            Kind::Arrow { to, .. } => thing_at(*to),
             Kind::Shape(area) => {
-                let on = self.thing_at(area.center());
+                let on = thing_at(area.center());
                 if on.is_empty() {
                     form(style.form).into()
                 } else {
@@ -63,7 +81,7 @@ impl Editor {
                 other => sign(other),
             },
             Kind::Step(_) => step(style.number, style.count),
-            Kind::Magnify { from, .. } => self.thing_at(from.center()),
+            Kind::Magnify { from, .. } => thing_at(from.center()),
             // Never what is below it.
             Kind::Hide(_) => match style.cover {
                 Cover::BlackOut => "Black out",
@@ -80,13 +98,12 @@ impl Editor {
     }
 
     /// The smallest thing with a name at this place, or right beside it.
-    fn thing_at(&self, point: Point) -> String {
+    fn thing_at(&self, point: Point, things: &[Thing]) -> String {
         let near = 2.0 * self.now.sheet.scale;
-        let things =
-            self.now.sheet.things.iter().filter(|thing| {
-                !thing.name.trim().is_empty() && to_area(&thing.area, point) <= near
-            });
-        let size = |thing: &&crate::sheet::Thing| thing.area.width * thing.area.height;
+        let things = things
+            .iter()
+            .filter(|thing| !thing.name.trim().is_empty() && to_area(&thing.area, point) <= near);
+        let size = |thing: &&Thing| thing.area.width * thing.area.height;
         let smallest = things.min_by(|one, other| size(one).total_cmp(&size(other)));
         smallest.map_or_else(String::new, |thing| short(&thing.name))
     }
@@ -117,6 +134,23 @@ fn form(form: Form) -> &'static str {
         Form::Diamond => "Diamond",
         Form::Drop => "Drop",
     }
+}
+
+/// What a step counts: the thing at one of whose corners its circle has its middle, or not further from it than `reach`. All in
+/// pixels of the picture.
+pub fn beside(sheet: &Sheet, center: Point, size: f32, reach: f32) -> Option<&Thing> {
+    let named = sheet.things.iter().filter(|it| !it.name.trim().is_empty());
+    let far = named.flat_map(|thing| {
+        let corners = corners(&thing.area, size).into_iter().enumerate();
+        corners.map(move |(order, corner)| (between(corner, center), order, thing))
+    });
+    let near = far.filter(|(far, ..)| *far <= reach);
+    // Two things can share a place. It belongs to the one for which it is the better one.
+    let best = near.min_by(|one, other| {
+        let (one, other) = ((one.0.round(), one.1), (other.0.round(), other.1));
+        one.0.total_cmp(&other.0).then(one.1.cmp(&other.1))
+    });
+    best.map(|(.., thing)| thing)
 }
 
 /// What stands in the circle of a step: 3, C or c. After Z comes AA.

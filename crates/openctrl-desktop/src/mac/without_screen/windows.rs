@@ -4,22 +4,22 @@ use super::*;
 use openctrl_core::action::{Direction, Position};
 use openctrl_core::screen::WindowId;
 
-const NOTES: u32 = fake::APP + 1_000_000;
+pub const NOTES: u32 = fake::APP + 1_000_000;
 const OTHER_DEVICE: u32 = fake::APP + 1_000_001;
-const OTHER: u32 = fake::APP + 2_000_000;
-const PLACE: Place = Place {
+pub const OTHER: u32 = fake::APP + 2_000_000;
+pub const PLACE: Place = Place {
     x: 100.0,
     y: 100.0,
     width: 600.0,
     height: 500.0,
 };
 
-fn at(x: f32, y: f32) -> Place {
+pub fn at(x: f32, y: f32) -> Place {
     Place { x, y, ..PLACE }
 }
 
 /// One of this app at this place. The first one of an app is the one in front of its others.
-fn window(pid: u32, title: &str, place: Place) -> Element {
+pub fn window(pid: u32, title: &str, place: Place) -> Element {
     let window = fake::window_behind(pid, title);
     move_to(&window, place);
     let app = Element::app(pid);
@@ -42,7 +42,7 @@ fn others(desk: &mut Desk) -> Vec<String> {
 }
 
 /// The app in front with the window A, and Notes behind it.
-fn screen() -> Desk {
+pub fn screen() -> Desk {
     let (mut desk, _) = Desk::new("");
     desk.mac.only = None;
     desk.app.is_app("com.example.things");
@@ -523,4 +523,50 @@ fn an_app_that_only_has_the_keyboard_is_left_as_it_is() {
     let cancel = Action::Press(id(&look, "Cancel"));
     assert_eq!(desk.run(&look, cancel), Ok(None));
     assert_eq!(desk.sent(), ["AXPress"]);
+}
+
+/// Notes takes its time, and the browser behind it is not asked any more. Or it is asked and says nothing. Somebody may have hidden
+/// the page in it, so whoever takes a picture has to know.
+#[test]
+fn a_browser_that_could_not_say_what_is_in_it_is_named() {
+    const BROWSER: u32 = OTHER;
+    type Breaks = fn(&Element, &Element);
+    let too_late: Breaks = |_, _| {
+        let notes = Element::app(NOTES);
+        fake::when_asked(&notes, "AXWindows", || {
+            thread::sleep(Duration::from_millis(300))
+        });
+    };
+    let says_nothing: Breaks = |app, _| fake::answer(app, "AXWindows", Err(ax::Failed::NoAnswer));
+    let without_a_place: Breaks =
+        |_, window| fake::answer(window, "AXPosition", Err(ax::Failed::NoAnswer));
+    let without_a_role: Breaks =
+        |_, window| fake::answer(window, "AXRole", Err(ax::Failed::NoAnswer));
+    for breaks in [
+        None,
+        Some(too_late),
+        Some(says_nothing),
+        Some(without_a_place),
+        Some(without_a_role),
+    ] {
+        let mut desk = screen();
+        window(NOTES, "N", at(200.0, 150.0));
+        let app = fake::other_app(BROWSER, "Browser");
+        fake::runs_as_browser(BROWSER);
+        let page = window(BROWSER, "Page", at(300.0, 200.0));
+        fake::lists(&[
+            (fake::APP, PLACE),
+            (NOTES, at(200.0, 150.0)),
+            (BROWSER, at(300.0, 200.0)),
+        ]);
+        if let Some(breaks) = breaks {
+            breaks(&app, &page);
+        }
+        let look = desk.look();
+        let is_told = look.others.iter().any(|it| it.title == "Page");
+        // A busy computer can be too late without all this.
+        assert!(!is_told || breaks.is_none());
+        let silent: &[u32] = if is_told { &[] } else { &[BROWSER] };
+        assert_eq!(look.silent_browsers, silent);
+    }
 }

@@ -16,7 +16,10 @@ fn two_saves() -> Editor {
 #[test]
 fn what_is_not_there_is_said_and_nothing_is_drawn() {
     let words = refuses(&mut page(1.0), put(Tool::Arrow, named("Invoice")));
-    assert_eq!(words, "I do not see anything called Invoice here.");
+    assert_eq!(
+        words,
+        "I see no Invoice in this picture. Say where it should go, or show the numbers."
+    );
     refuses(&mut page(1.0), put(Tool::Arrow, named("")));
     let one_is_missing = At::Each(vec![named("Save"), named("Invoice")]);
     refuses(&mut page(1.0), put(Tool::Arrow, one_is_missing));

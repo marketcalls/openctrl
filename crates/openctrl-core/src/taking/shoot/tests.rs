@@ -1,7 +1,9 @@
 use super::super::stage::{Stage, app, control, place};
-use super::super::{Then, last_area};
+use super::super::{Display, Then, last_area};
 use super::*;
 use crate::screen::{Role, Unreadable, WindowId, Word};
+use std::sync::{MutexGuard, PoisonError};
+use std::time::{Duration, Instant};
 
 const SCALES: [f32; 4] = [1.0, 1.25, 1.5, 2.0];
 
@@ -11,16 +13,26 @@ fn names(taken: &Taken) -> Vec<&str> {
 
 /// Which windows one sees in it. Each has its number as its color.
 fn windows_in(taken: &Taken) -> Vec<u8> {
-    let mut all: Vec<u8> = taken
-        .rgba
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|it| it[0])
-        .collect();
+    colors(&taken.rgba)
+}
+
+fn colors(rgba: &[u8]) -> Vec<u8> {
+    let mut all: Vec<u8> = rgba.as_chunks::<4>().0.iter().map(|it| it[0]).collect();
     all.sort_unstable();
     all.dedup();
     all
+}
+
+/// One picture of each display, or one of all of them, as they go into files without anybody having seen them.
+fn screenshots(stage: &Stage, apart: bool, hidden: &[&str]) -> Result<Vec<Vec<u8>>, Trouble> {
+    let rules = Rules {
+        hidden: hidden.iter().map(ToString::to_string).collect(),
+        agent: None,
+    };
+    let (mut desktop, mut camera) = (stage.clone(), stage.clone());
+    let look = || desktop.look(false);
+    let shots = super::screenshots(apart, &rules, &stage.signal, &mut camera, look)?;
+    Ok(shots.iter().map(|it| colors(&it.rgba)).collect())
 }
 
 fn why(found: Result<Taken, NotTaken>) -> String {
@@ -136,6 +148,17 @@ fn a_window_that_tells_nothing_is_read() {
     assert_eq!(other.take(What::Front).unwrap().seen.len(), 4);
 }
 
+/// Such as a row of a table that somebody drew around.
+#[test]
+fn a_very_low_picture_can_be_read_too() {
+    let mut stage = Stage::new(1.0);
+    stage.world().words = vec![vec![word("Our", 120.0, 105.0)]];
+    let mut taken = stage.take(What::Front).unwrap();
+    (taken.height, taken.place.height) = (12, 12.0);
+    taken.rgba.truncate(taken.width as usize * 4 * 12);
+    assert_eq!(super::super::text_of(&taken, &mut stage), Ok("Our".into()));
+}
+
 #[test]
 fn no_window_in_front() {
     let stage = Stage::new(1.0);
@@ -175,6 +198,43 @@ fn password_managers_and_own_windows_are_left_out_of_the_screen() {
     assert_eq!(taken.app, "", "it shows more than one app");
 }
 
+/// "Take a screenshot" saves it at once, so nobody sees before what is in it. The same holds as for a picture in the editor.
+#[test]
+fn a_screenshot_that_is_saved_at_once_shows_nothing_hidden_either() {
+    let stage = Stage::new(1.0);
+    {
+        let mut world = stage.world();
+        world.displays = [0.0, 400.0]
+            .map(|x| Display {
+                place: place(x, 0.0, 400.0, 600.0),
+                scale: 1.0,
+            })
+            .into();
+        world.windows[1].address = Some(Ok("https://private.example.com/".into()));
+    }
+    let take = |apart, hidden: &[&str]| screenshots(&stage, apart, hidden).unwrap();
+    assert_eq!(take(true, &[]), [vec![0, 1, 2], vec![0, 2]]);
+    assert_eq!(take(true, &["com.example.notes"]), [vec![0, 2], vec![0, 2]]);
+    // Its address is known only after a look.
+    let page = ["private.example.com"];
+    assert_eq!(take(true, &page), [vec![0, 1], vec![0]]);
+    assert_eq!(take(false, &page), [[0, 1]]);
+    // openctrl itself, as somebody who hid nothing sees it.
+    stage.world().windows[0].app.id = "io.github.marketcalls.openctrl".into();
+    assert_eq!(take(true, &[]), [vec![0, 2], vec![0, 2]]);
+}
+
+#[test]
+fn a_screenshot_is_not_saved_after_stop_or_if_nobody_knows_what_is_hidden() {
+    let stage = Stage::new(1.0);
+    stage.world().look_fails = Some(Trouble::NoAnswer);
+    assert_eq!(screenshots(&stage, true, &[]), Ok(vec![vec![0, 1, 2]]));
+    let hidden = screenshots(&stage, true, &["private.example.com"]);
+    assert_eq!(hidden, Err(Trouble::NoAnswer));
+    stage.signal.stop();
+    assert_eq!(screenshots(&stage, true, &[]), Err(Trouble::Stopped));
+}
+
 /// The address of a page is known only after the window was read. So the picture is taken again without it.
 #[test]
 fn a_hidden_page_behind_the_others_is_left_out() {
@@ -194,6 +254,31 @@ fn a_hidden_page_behind_the_others_is_left_out() {
     other.world().windows[1].address = Some(Err(Unreadable));
     let taken = other.take_with(&take, &["private.example.com"]).unwrap();
     assert_eq!(windows_in(&taken), [0, 1]);
+}
+
+/// Another app was slow, and then the browser was not asked for its page. It may be the hidden one.
+#[test]
+fn a_browser_that_did_not_answer_in_time_is_left_out_too() {
+    let stage = Stage::new(1.0);
+    {
+        let mut world = stage.world();
+        world.windows[1].address = Some(Ok("https://private.example.com/".into()));
+        let silent = world.windows[1].app.pid;
+        world.silent = vec![silent];
+    }
+    let hidden = ["private.example.com"];
+    let screen = Take::of(What::Screen);
+    let taken = stage.take_with(&screen, &hidden).unwrap();
+    assert_eq!(windows_in(&taken), [0, 1]);
+    let mail = Take::of(What::App("mail".into()));
+    let found = why(stage.take_with(&mail, &hidden));
+    assert!(found.contains("address"), "{found}");
+    // Nobody hid anything, and then half of the screen must not be missing.
+    assert_eq!(
+        windows_in(&stage.take_with(&screen, &[]).unwrap()),
+        [0, 1, 2]
+    );
+    assert_eq!(windows_in(&stage.take_with(&mail, &[]).unwrap()), [2]);
 }
 
 /// A list of bookmarks that a browser opened tells no address. It goes with the page, also if another window of it may be seen.
@@ -295,8 +380,11 @@ fn without_a_look_nobody_knows_what_is_hidden() {
     let stage = Stage::new(1.0);
     stage.world().look_fails = Some(Trouble::NoAnswer);
     let take = Take::of(What::Screen);
-    assert!(stage.take_with(&take, &["private.example.com"]).is_err());
-    assert!(stage.take_with(&take, &[]).is_ok());
+    let mail = Take::of(What::App("mail".into()));
+    for take in [&take, &mail] {
+        assert!(stage.take_with(take, &["private.example.com"]).is_err());
+        assert!(stage.take_with(take, &[]).is_ok());
+    }
     for trouble in [Trouble::Locked, Trouble::Stopped] {
         stage.world().look_fails = Some(trouble.clone());
         assert_eq!(stage.take(What::Screen), Err(trouble.into()));
@@ -360,6 +448,7 @@ fn one_control_with_a_little_room() {
 
 #[test]
 fn of_two_controls_the_person_chooses_one() {
+    let _one = without_a_last_area();
     let stage = Stage::new(1.0);
     stage.world().controls.extend([
         control(5, Role::Button, "Save", place(110.0, 250.0, 60.0, 20.0)),
@@ -393,9 +482,17 @@ fn one_display_by_its_number() {
     assert!(stage.take(What::Display(0)).is_err());
 }
 
-/// All in one test, because the last area is remembered for the whole app.
+/// The last area is remembered for the whole app, so only one test at a time takes one.
+fn without_a_last_area() -> MutexGuard<'static, ()> {
+    static ONE: Mutex<()> = Mutex::new(());
+    let one = ONE.lock().unwrap_or_else(PoisonError::into_inner);
+    *LAST_AREA.lock().unwrap_or_else(PoisonError::into_inner) = None;
+    one
+}
+
 #[test]
 fn an_area_and_the_same_again() {
+    let _one = without_a_last_area();
     let stage = Stage::new(2.0);
     assert!(why(stage.take(What::LastArea)).contains("take a picture of an area"));
     let area = place(290.0, 190.0, 40.0, 30.0);

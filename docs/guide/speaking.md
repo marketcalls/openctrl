@@ -73,6 +73,8 @@ What you can say: [Everything you can say](everything-you-can-say.md).
 
 - openctrl listens **only while the bar shows it,** or while you hold a key. If the bar is closed, the microphone is off, unless
   you switched on [its name](#its-name).
+- The bar opens and listens by itself in one case: you stopped a coding agent, want no questions, and it calls again. Then openctrl
+  asks [whether it may go on](mcp.md#after-a-stop). The microphone goes off again with that question.
 - It does not listen while the computer is locked. If the microphone is pulled out, it waits up to 5 minutes for it to come back.
 - To find your voice, openctrl takes the quietest moment of the last 3 seconds as the noise of the room. A voice is what is 10
   decibels louder.

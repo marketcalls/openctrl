@@ -2,7 +2,6 @@
 
 use crate::parts::{pressable, reachable};
 use crate::photo::PhotoWindow;
-use crate::photo::desk::AROUND;
 use crate::photo::icon::Sign;
 use crate::photo::view::Placed;
 use gpui::{
@@ -31,7 +30,7 @@ impl PhotoWindow {
         if chosen.len() < 2 || self.typing.is_some() {
             return None;
         }
-        let all = placed.area_on_desk(&self.around_all()?).grown(AROUND);
+        let all = placed.area_on_desk(&self.around_all(placed)?);
         let (width, height) = placed.desk();
         let most = (width - WIDTH - MARGIN).max(MARGIN);
         let left = (all.right() - FROM_THE_END - WIDTH).clamp(MARGIN, most);
@@ -40,11 +39,7 @@ impl PhotoWindow {
 
         let line_up = |line| Order::LineUp(Which::Chosen, line);
         let layer = |layer| Order::Layer(Which::Chosen, layer);
-        let marks = &self.work.sheet().marks;
-        let groups = marks.iter().filter(|mark| chosen.contains(&mark.id));
-        let mut groups = groups.map(|mark| mark.group);
-        let first = groups.next().flatten();
-        let together = first.is_some() && groups.all(|group| group == first);
+        let together = self.is_one_group();
         let group = match together {
             true => (Sign::Ungroup, "Take the group apart"),
             false => (Sign::Group, "Group"),
@@ -123,5 +118,16 @@ impl PhotoWindow {
                 .shadow(vec![shadow])
                 .children(buttons),
         )
+    }
+
+    /// Everything that is chosen belongs together already.
+    fn is_one_group(&self) -> bool {
+        let chosen = self.work.chosen();
+        let marks = self.work.sheet().marks.iter();
+        let mut groups = marks
+            .filter(|mark| chosen.contains(&mark.id))
+            .map(|mark| mark.group);
+        let first = groups.next().flatten();
+        first.is_some() && groups.all(|group| group == first)
     }
 }

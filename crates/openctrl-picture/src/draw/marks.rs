@@ -18,6 +18,7 @@ use crate::draw::part::{self, Part};
 use crate::draw::trace::around;
 use crate::mark::{Kind, Mark, Style};
 use bubbles::Talk;
+pub use covers::washed;
 use lines::Course;
 use magnify::Lens;
 use openctrl_core::editor::{Area, Color, Cover, Point, Symbol};
@@ -180,7 +181,9 @@ pub fn layers(mark: &Mark, paper: &Paper, below: &dyn Below) -> Vec<Layer> {
             };
             ink.way = ink_way(&ink, paper, below);
             let shadow = fall.and_then(|fall| ink.shadow(&fall, paper.limit));
-            let cover = 1.0 - part::share(style.see_through);
+            // Light letters on a dark page would be lost in much light.
+            let most = if ink.way == Way::Lighter { 0.45 } else { 1.0 };
+            let cover = (1.0 - part::share(style.see_through)).min(most);
             shadow
                 .into_iter()
                 .chain([ink])
@@ -257,7 +260,7 @@ fn parts(mark: &Mark, turned: Transform, paper: &Paper, below: &dyn Below) -> Ve
         Kind::Magnify { from, at } => {
             Lens::new(*from, *at, style).map(|lens| lens.parts(style, turned, paper, below))
         }
-        Kind::Piece { pixels, area } => part::sound_area(*area).map(|area| {
+        Kind::Piece { pixels, area, .. } => part::sound_area(*area).map(|area| {
             vec![Part::Picture {
                 pixels: pixels.clone(),
                 area,

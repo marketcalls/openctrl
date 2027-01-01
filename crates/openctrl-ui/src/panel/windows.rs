@@ -1,3 +1,5 @@
+mod cover;
+
 use super::Front;
 use crate::place::{Display, put_right};
 use gpui::{Bounds, Pixels, Point, Rgba, Window, point, px, rgb};
@@ -176,20 +178,24 @@ fn can_be_seen(window: HWND) -> bool {
     unsafe { IsWindowVisible(window).as_bool() && !IsIconic(window).as_bool() }
 }
 
-/// The first display first.
-pub fn displays() -> Vec<Display> {
+/// The first display first. The numbers are those of GPUI.
+pub fn numbered_displays() -> Vec<(u64, Display)> {
     unsafe extern "system" fn add(monitor: HMONITOR, _: HDC, _: *mut RECT, found: LPARAM) -> BOOL {
         // SAFETY: `found` is the list below, and the system calls this only until `EnumDisplayMonitors` returns.
-        let found = unsafe { &mut *(found.0 as *mut Vec<(bool, Display)>) };
-        found.extend(display(monitor));
+        let found = unsafe { &mut *(found.0 as *mut Vec<(bool, u64, Display)>) };
+        let number = monitor.0 as u64;
+        found.extend(display(monitor).map(|(first, display)| (first, number, display)));
         true.into()
     }
-    let mut found: Vec<(bool, Display)> = Vec::new();
+    let mut found: Vec<(bool, u64, Display)> = Vec::new();
     let list = LPARAM(&raw mut found as isize);
     // SAFETY: `found` lives longer than this call.
     let _ = unsafe { EnumDisplayMonitors(None, None, Some(add), list) };
-    found.sort_by_key(|(first, _)| !first);
-    found.into_iter().map(|(_, display)| display).collect()
+    found.sort_by_key(|(first, ..)| !first);
+    let numbered = found
+        .into_iter()
+        .map(|(_, number, display)| (number, display));
+    numbered.collect()
 }
 
 fn display(monitor: HMONITOR) -> Option<(bool, Display)> {

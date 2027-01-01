@@ -72,6 +72,11 @@ fn meant_for_an_answer(wish: &Wish) -> Option<Pressed> {
     }
 }
 
+/// Whether "undo that" can still be about something that was done then.
+pub fn is_still_meant(since: &SystemTime) -> bool {
+    since.elapsed().is_ok_and(|time| time < STILL_MEANT)
+}
+
 pub(super) fn leaves(wish: &Wish) -> bool {
     wish.short() == Some(Short::Leave)
 }
@@ -96,7 +101,9 @@ impl Bar {
             self.scene = Some(scene);
             return true;
         }
-        let mut buttons = buttons(&scene).into_iter();
+        let mut buttons = buttons(&scene)
+            .into_iter()
+            .chain(self.studio_button(&scene));
         let said = buttons.find(|(label, _)| says_button(wish, label));
         drop(buttons);
         let said = said.map(|(_, pressed)| pressed);
@@ -161,8 +168,7 @@ impl Bar {
 
     /// Whether they mean what they said about openctrl a moment ago. Said twice, it still means the same.
     fn takes_own_back(&self, cx: &mut Context<Self>) -> bool {
-        let is_new = |since: &SystemTime| since.elapsed().is_ok_and(|time| time < STILL_MEANT);
-        let Some((own, _)) = self.own.as_ref().filter(|(_, since)| is_new(since)) else {
+        let Some((own, _)) = self.own.as_ref().filter(|it| is_still_meant(&it.1)) else {
             return false;
         };
         match own {

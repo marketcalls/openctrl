@@ -7,7 +7,7 @@ use super::effect::is_an_effect;
 use super::looks::{self, About, FORMS, Look};
 use super::open::{Ends, name};
 use super::phrase::Phrase;
-use super::place::{Wanted, at, beyond, spot, thing};
+use super::place::{Wanted, at, beyond, spot_or_half, thing};
 use super::which::surely;
 use crate::editor::{Across, At, Behind, Crop, EdgeForm, Form, Order, Ratio, Setting, Spot, Tool};
 
@@ -241,9 +241,9 @@ fn cut_off(mut p: Phrase) -> Option<Order> {
         return Some(Order::Crop(Crop::Off(at)));
     }
     p.begins("the").then_some(())?;
-    let side = spot(&mut p).filter(|_| off(p))?;
+    let side = spot_or_half(&mut p).filter(|_| off(p))?;
     // The middle cannot be cut off.
-    (side != Spot::Middle).then_some(Order::Crop(Crop::Off(At::Spot(side))))
+    (side != At::Spot(Spot::Middle)).then_some(Order::Crop(Crop::Off(side)))
 }
 
 /// "Keep only the form".
@@ -402,8 +402,8 @@ fn choose(mut p: Phrase) -> Option<Vec<Order>> {
     if p.eat("the whole picture|the picture|all of the picture|the whole image|the image") {
         return p.over(vec![Order::Area(Form::Box, At::Everything)]);
     }
-    if let Some(found) = p.read(|p| spot(p).filter(|_| p.is_over())) {
-        return Some(vec![Order::Area(Form::Box, At::Spot(found))]);
+    if let Some(found) = p.read(|p| spot_or_half(p).filter(|_| p.is_over())) {
+        return Some(vec![Order::Area(Form::Box, found)]);
     }
     // "Choose the form". Without an article it may be a word from another window.
     let has_article = p.begins("the|this|that") || p.begins_with_quotes();

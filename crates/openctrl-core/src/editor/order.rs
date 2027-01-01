@@ -3,6 +3,7 @@
 use super::{
     Amount, Area, Behind, Color, EdgeForm, Effect, EffectSetting, Form, Point, Setting, Tool,
 };
+use serde::{Deserialize, Serialize};
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Order {
@@ -91,6 +92,66 @@ pub enum Order {
     Use(Use),
 }
 
+impl Order {
+    /// The things in the picture that it names, as they were said.
+    pub fn names(&self) -> Vec<String> {
+        let mut names = Vec::new();
+        // Going through them needs no change, but there is only one way to do it.
+        self.clone().each_place(&mut |at| {
+            if let At::Named(name) = at {
+                names.push(name.clone());
+            }
+        });
+        names
+    }
+
+    /// The same with this place wherever the name stands, because nothing in the picture is called so.
+    pub fn with_place(&self, name: &str, place: &At) -> Order {
+        let mut order = self.clone();
+        order.each_place(&mut |at| {
+            if matches!(at, At::Named(it) if it == name) {
+                *at = place.clone();
+            }
+        });
+        order
+    }
+
+    fn each_place(&mut self, visit: &mut dyn FnMut(&mut At)) {
+        match self {
+            Order::Put { at, .. }
+            | Order::Area(_, at)
+            | Order::SameColor(Err(at), _)
+            | Order::Crop(Crop::To(at) | Crop::Off(at))
+            | Order::CutOut { at, .. }
+            | Order::Fill(_, at, _)
+            | Order::Erase(at, _)
+            | Order::Move(_, Shift::To(at)) => at.each(visit),
+            Order::Effect(_, settings) => {
+                for setting in settings {
+                    if let EffectSetting::At(at) = setting {
+                        at.each(visit);
+                    }
+                }
+            }
+            _ => {}
+        }
+    }
+}
+
+impl At {
+    fn each(&mut self, visit: &mut dyn FnMut(&mut At)) {
+        match self {
+            At::Each(all) => all.iter_mut().for_each(|at| at.each(visit)),
+            At::Beside(at, _) | At::Beyond(at, _) => at.each(visit),
+            At::Between(one, other) | At::FromTo(one, other) => {
+                one.each(visit);
+                other.each(visit);
+            }
+            at => visit(at),
+        }
+    }
+}
+
 /// Which marks.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Which {
@@ -125,8 +186,10 @@ pub enum At {
     Named(String),
     /// Each of these gets one.
     Each(Vec<At>),
-    /// One of the nine parts of the picture.
+    /// A corner, the middle, or a third of the picture along this side.
     Spot(Spot),
+    /// Half of the picture on this side.
+    Half(Side),
     Point(Point),
     Area(Area),
     /// Drawn by hand.
@@ -144,7 +207,8 @@ pub enum At {
     Private,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum Side {
     Left,
     Right,
@@ -256,4 +320,43 @@ pub enum Format {
     Png,
     Jpeg,
     Pdf,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_place_can_be_given_for_a_name() {
+        let named = |name: &str| At::Named(name.into());
+        let corner = At::Spot(Spot::TopLeft);
+        let arrow = |from, to| Order::Put {
+            tool: Tool::Arrow,
+            settings: Vec::new(),
+            at: At::FromTo(Box::new(from), Box::new(to)),
+        };
+        let order = arrow(
+            named("Save"),
+            At::Beside(Box::new(named("Book")), Side::Left),
+        );
+        assert_eq!(order.names(), ["Save", "Book"]);
+        let beside = At::Beside(Box::new(corner.clone()), Side::Left);
+        assert_eq!(
+            order.with_place("Book", &corner),
+            arrow(named("Save"), beside)
+        );
+        assert_eq!(order.with_place("Price", &corner), order);
+        let spotlight = Order::Effect(Effect::Spotlight, vec![EffectSetting::At(named("Save"))]);
+        assert_eq!(spotlight.names(), ["Save"]);
+        let all = [
+            Order::Crop(Crop::Off(At::Beyond(Box::new(named("Save")), Side::Below))),
+            Order::Erase(At::Each(vec![named("Save"), corner.clone()]), Vec::new()),
+            Order::Move(Which::Chosen, Shift::To(named("Save"))),
+        ];
+        for order in all {
+            assert_eq!(order.names(), ["Save"], "{order:?}");
+            assert!(order.with_place("Save", &corner).names().is_empty());
+        }
+        assert!(Order::Undo(1).names().is_empty());
+    }
 }

@@ -1,5 +1,5 @@
 use super::*;
-use crate::command::{App, Meaning, understand};
+use crate::command::{App, Meaning, understand, without_pictures};
 
 fn apps() -> Vec<App> {
     ["Mail", "Notes", "Calendar", "Text Editor", "Photo Studio"]
@@ -243,6 +243,22 @@ fn a_picture_of_something_else_is_not_meant() {
     assert_eq!(read(&long), None);
 }
 
+/// "Take a picture" opens the editor, whatever it is a picture of. Only a screenshot is saved at once.
+#[test]
+fn a_picture_is_for_the_editor_and_a_screenshot_is_not() {
+    for (text, what) in [
+        ("take a picture of the screen", "screen"),
+        ("please take a picture of the whole screen now", "screen"),
+        ("make a picture of my screen", "screen"),
+        ("take a picture of this window", "front"),
+        ("grab a picture of the mail window", "app mail"),
+    ] {
+        assert_eq!(said(text), what, "{text}");
+        let screenshot = text.replace("picture", "screenshot");
+        assert_eq!(said(&screenshot), "nothing", "{screenshot}");
+    }
+}
+
 /// All of these are saved at once today, and go on doing that.
 #[test]
 fn what_is_saved_at_once_stays_so() {
@@ -254,12 +270,10 @@ fn what_is_saved_at_once_stays_so() {
         "take a screenshot of the mail window",
         "take a screenshot of the save button",
         "take a screen shot",
-        "take a picture of the screen",
-        "take a picture of the whole screen",
         "capture the screen",
         "capture this window",
         "capture the mail window",
-        "take a picture of the mail window",
+        "save a picture of the screen",
         "save a picture of this window",
         "screenshot लो",
         "screenshot எடு",
@@ -273,8 +287,8 @@ fn what_is_saved_at_once_stays_so() {
     }
 }
 
-/// Nothing that openctrl does today by itself is taken away from it, apart from the one sentence that says "picture of this
-/// window".
+/// Nothing that openctrl does today by itself is taken away from it, apart from "take a picture of this window" and the same with
+/// the screen or an app.
 #[test]
 fn what_is_read_here_was_for_an_ai_so_far() {
     for text in [
@@ -296,7 +310,7 @@ fn what_is_read_here_was_for_an_ai_so_far() {
         "capture this page from top to bottom",
     ] {
         assert!(read(text).is_some(), "{text}");
-        assert_eq!(understand(text, &apps()), Meaning::Unknown, "{text}");
+        assert_eq!(without_pictures(text, &apps()), Meaning::Unknown, "{text}");
     }
 }
 

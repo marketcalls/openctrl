@@ -12,7 +12,7 @@ use super::places::{is_same, is_terminal};
 use super::unasked::Act;
 use crate::action::Action;
 use crate::address::Address;
-use crate::screen::Role;
+use crate::screen::{Role, Target};
 use words::{commands, name_of};
 
 /// Something in a line that the person has to order, and what people say for it.
@@ -86,7 +86,7 @@ impl Judge<'_> {
             Action::Replace { old, new, .. } => {
                 vec![new.clone(), line_of(&now.replacen(old, new, 1))]
             }
-            _ if self.pastes() => vec![String::new()],
+            _ if pastes(self.action, self.target) => vec![String::new()],
             _ => Vec::new(),
         };
         // Another rule asks about that field, and nobody shows what goes into it.
@@ -139,21 +139,6 @@ impl Judge<'_> {
         let title = "Run this in the terminal?".into();
         let asked = ask(title, self.place(&typed[0]), "Run", true);
         found.and(|| needs(asked, |needs| needs.is_command = true))
-    }
-
-    fn pastes(&self) -> bool {
-        let is_paste = |name: Option<&str>| {
-            name.is_some_and(|name| name.trim().to_lowercase().starts_with("paste"))
-        };
-        match self.action {
-            Action::Key(_, keys) => {
-                let key = keys.key.trim().to_lowercase();
-                key == "v" && (keys.main || keys.other) || key == "insert" && keys.shift
-            }
-            Action::Menu(path) => is_paste(path.last().map(String::as_str)),
-            Action::Press(_) => is_paste(self.target.control.as_ref().map(|it| it.name.as_str())),
-            _ => false,
-        }
     }
 
     /// Everything about one line, whoever wrote it.
@@ -842,4 +827,20 @@ fn asked_by_a_program(text: &str) -> Option<Vec<&str>> {
             .map(|line| line.trim_matches(is_frame))
             .collect()
     })
+}
+
+/// Whether what lies on the clipboard goes somewhere with it.
+pub(crate) fn pastes(action: &Action, target: &Target) -> bool {
+    let is_paste = |name: Option<&str>| {
+        name.is_some_and(|name| name.trim().to_lowercase().starts_with("paste"))
+    };
+    match action {
+        Action::Key(_, keys) => {
+            let key = keys.key.trim().to_lowercase();
+            key == "v" && (keys.main || keys.other) || key == "insert" && keys.shift
+        }
+        Action::Menu(path) => is_paste(path.last().map(String::as_str)),
+        Action::Press(_) => is_paste(target.control.as_ref().map(|it| it.name.as_str())),
+        _ => false,
+    }
 }

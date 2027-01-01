@@ -75,7 +75,7 @@ impl<'a> Canvas<'a> {
         }
         let part = (SMALL as f32 / width.max(height) as f32).min(1.0);
         let side = |it: u32| ((it as f32 * part).round() as u32).max(1);
-        jpeg(&resized(&picture, side(width), side(height))?, 80)
+        jpeg(&resized(&picture, side(width), side(height))?, 80, 1.0)
     }
 }
 

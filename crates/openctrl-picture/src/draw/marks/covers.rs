@@ -30,6 +30,15 @@ fn square(strength: f32) -> f32 {
     6.0 + part::size(strength, 1.0, 100.0) * 0.18
 }
 
+/// How far a cover that lets something through washes that out, in points. For comparing one of them with another.
+pub fn washed(style: &Style) -> f32 {
+    match style.cover {
+        Cover::BlackOut => f32::INFINITY,
+        Cover::Blur => 3.0 * blur(style.strength),
+        Cover::Squares => square(style.strength),
+    }
+}
+
 /// `turned` takes places of the picture to those of the turned mark.
 pub fn hide(
     areas: &[Area],

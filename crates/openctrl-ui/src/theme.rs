@@ -50,6 +50,10 @@ impl Theme {
         }
         theme
     }
+
+    pub fn is_dark(&self) -> bool {
+        self.surface == dark_theme().surface
+    }
 }
 
 /// White text where the colour is nearly dark enough for it, and then the colour gets as dark as needed. Otherwise dark text.

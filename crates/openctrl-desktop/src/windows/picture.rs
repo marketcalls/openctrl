@@ -1,5 +1,5 @@
 //! Pictures of the window in front. Only this window and its own menus are in them, so nothing else on the screen can get out
-//! by accident, and neither can openctrl's own windows. A picture of everything is only for the person, as a file.
+//! by accident, and neither can openctrl's own windows. Pictures of everything are in `taking`.
 
 use super::monitors::around;
 use super::pixels::Pixels;
@@ -21,10 +21,8 @@ use windows::Win32::Storage::Xps::{PRINT_WINDOW_FLAGS, PrintWindow};
 use windows::Win32::System::Threading::GetCurrentProcessId;
 use windows::Win32::UI::HiDpi::GetDpiForWindow;
 use windows::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GetSystemMetrics, GetWindowDisplayAffinity, GetWindowThreadProcessId,
-    IsWindowVisible, PW_RENDERFULLCONTENT, SM_CXVIRTUALSCREEN, SM_CYVIRTUALSCREEN,
-    SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE,
-    WDA_NONE,
+    EnumWindows, GetWindowDisplayAffinity, GetWindowThreadProcessId, IsWindowVisible,
+    PW_RENDERFULLCONTENT, SetWindowDisplayAffinity, WDA_EXCLUDEFROMCAPTURE, WDA_NONE,
 };
 use windows::core::BOOL;
 
@@ -109,32 +107,8 @@ pub fn of_window(window: HWND) -> Option<Vec<u8>> {
     receive.recv_timeout(PATIENCE).ok().flatten()
 }
 
-/// All displays as one PNG in full size, without openctrl's own windows. Windows from before 2020 leaves
-/// a black area in their place.
-pub fn whole_screen() -> Option<Vec<u8>> {
-    let work = || {
-        count_in_pixels();
-        // SAFETY: only reads numbers.
-        let [left, top, width, height] = [
-            SM_XVIRTUALSCREEN,
-            SM_YVIRTUALSCREEN,
-            SM_CXVIRTUALSCREEN,
-            SM_CYVIRTUALSCREEN,
-        ]
-        .map(|which| unsafe { GetSystemMetrics(which) });
-        let all = Area {
-            left,
-            top,
-            right: left + width,
-            bottom: top + height,
-        };
-        of_screen(all)?.to_png()
-    };
-    // Counting in pixels must not change anything for the thread that asks.
-    thread::spawn(work).join().ok()?
-}
-
-/// The same for a part of the screen, as pixels. Only on a thread that counts in them.
+/// This part of the screen in full size, without openctrl's own windows. Windows from before 2020 leaves a black area in their
+/// place. Only on a thread that counts in pixels.
 pub(super) fn of_screen(area: Area) -> Option<Pixels> {
     let _own = Hidden::new();
     // SAFETY: takes nothing. It returns once the screen was drawn again, now without the windows.

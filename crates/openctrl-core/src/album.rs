@@ -5,13 +5,15 @@
 //!   entry and not all of them, and two starts of openctrl do not get in each other's way.
 //! - [`read`] understands what people say about their pictures, and [`Search`] finds them. Neither needs an AI.
 //! - The picture itself is where the person wants it. The album only knows its place. If it can go on being edited, the album
-//!   also keeps it as it was taken, with its marks, for a while. How long stands in `limit.rs`.
+//!   also keeps it as it was taken, with its marks, for a while. How long stands in `limit.rs`, and how in `large.rs`.
 
 mod day;
 mod disk;
+mod large;
 mod limit;
 mod said;
 mod search;
+mod told;
 
 pub use day::{Stretch, Time, When};
 pub use limit::{DAYS_KEPT, MOST_BYTES, MOST_ENTRIES, Tidied};
@@ -19,6 +21,7 @@ pub use said::{Does, Find, Which, read, typed};
 pub use search::Search;
 
 use disk::{Disk, Seen};
+use large::Way;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
 use std::collections::HashMap;
@@ -73,6 +76,10 @@ pub struct Entry {
     pub recording: Option<String>,
     /// As long as it can go on being edited.
     pub original: Option<Kept>,
+    /// Two pictures with the same text here look the same. Nothing as long as nobody has changed or saved it.
+    pub looks: Option<String>,
+    /// How it looked when its file was written.
+    pub file_looks: Option<String>,
     /// What a newer version wrote. It is still there after going back to this one and forward again.
     #[serde(flatten)]
     pub unknown: Map<String, Value>,
@@ -90,18 +97,38 @@ pub struct Kept {
 /// A picture as it was taken, and what was put on it.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Original {
-    /// The bytes of a file.
+    /// The bytes of a file. They never change.
     pub picture: Vec<u8>,
     /// As the editor writes them. The album does not look into them.
     pub marks: String,
+    /// Other pictures that the marks need, each by the name that it has in there.
+    pub parts: Vec<(String, Vec<u8>)>,
 }
 
-/// An entry that was taken out, with all that is needed to bring it back. It is nowhere else any more.
+/// What the editor made of it.
+#[derive(Clone, Copy, Debug)]
+pub struct Changed<'a> {
+    /// Only needed if the album has no original of it any more.
+    pub picture: Option<&'a [u8]>,
+    pub marks: &'a str,
+    /// Every picture that these marks need. Without the bytes if [`Album::has_part`]. A name belongs to one picture for ever, and is
+    /// made of small letters and digits.
+    pub parts: &'a [(String, Option<Vec<u8>>)],
+}
+
+/// An entry that was taken out. What is large of it waits in a folder aside until it comes back, or until [`Album::forget`].
 #[derive(Clone, Debug, PartialEq)]
 pub struct Removed {
     pub id: Id,
     pub entry: Entry,
-    original: Option<Original>,
+    aside: PathBuf,
+}
+
+impl Removed {
+    /// Whatever else is needed to bring it back can lie here, such as a copy of the saved file. Only this person can look into it.
+    pub fn folder(&self) -> &Path {
+        &self.aside
+    }
 }
 
 /// Where the file of an entry is now.
@@ -296,45 +323,122 @@ impl Album {
         })
     }
 
-    /// After every change in the editor that was saved, and when somebody opens it again.
-    pub fn keep_original(&mut self, id: &Id, original: &Original, now: Time) -> Result<(), String> {
+    /// This is how somebody left it in the editor. `change` says what else is different now, such as the words that can still be read.
+    /// It is written before the marks: if only one of the two works, no word may be left that a new mark hides.
+    pub fn keep_marks(
+        &mut self,
+        id: &Id,
+        new: &Changed,
+        now: Time,
+        change: impl FnOnce(&mut Entry),
+    ) -> Result<(), String> {
         self.still_there(id)?;
-        let bytes = self.disk.keep(id, original).map_err(|it| reason(&it))?;
+        let pictures = self.disk.keep_pictures(id, new);
+        pictures.map_err(|it| reason(&it))?;
+        let bytes = self.disk.size_with(id, new);
         self.change(id, |entry| {
+            change(entry);
             entry.original = Some(Kept { bytes, used: now });
+        })?;
+        self.disk.keep_marks(id, new).map_err(|it| reason(&it))
+    }
+
+    /// Whether it has a picture with this name beside its marks.
+    pub fn has_part(&self, id: &Id, name: &str) -> bool {
+        self.disk.has_part(id, name)
+    }
+
+    /// One of these pictures.
+    pub fn part(&self, id: &Id, name: &str) -> Option<Vec<u8>> {
+        self.disk.part(id, name)
+    }
+
+    pub fn has_original(&self, id: &Id) -> bool {
+        self.disk.has_original(id)
+    }
+
+    /// To go on editing. Nothing if it was dropped, or if somebody deleted it. An error if it is there and cannot be read now.
+    pub fn original(&self, id: &Id) -> Result<Option<Original>, String> {
+        self.disk.original(id).map_err(|_| NOT_READ.into())
+    }
+
+    /// Only what was saved is left then, with nothing behind what is hidden in it. Not if that is the only picture that there is. Whoever
+    /// calls this has looked whether the file shows the same.
+    pub fn forget_original(&mut self, id: &Id) -> Result<(), String> {
+        let at = self.still_there(id)?;
+        if self.all[at].entry.file.is_none() {
+            return Err(ONLY_ONE.into());
+        }
+        self.disk.drop_original(id).map_err(|it| reason(&it))?;
+        self.change(id, |entry| {
+            entry.original = None;
+            entry.looks.clone_from(&entry.file_looks);
         })
     }
 
-    /// To go on editing. Nothing if it was dropped, or if somebody deleted it.
-    pub fn original(&self, id: &Id) -> Option<Original> {
-        self.disk.original(id)
+    /// How it looks now takes the place of the original, as if it had been taken like that. Nothing of the old one is left.
+    pub fn replace_original(&mut self, id: &Id, new: &Original, now: Time) -> Result<(), String> {
+        self.still_there(id)?;
+        let bytes = self.disk.replace_original(id, new);
+        let bytes = bytes.map_err(|it| reason(&it))?;
+        self.change(id, |entry| entry.original = Some(Kept { bytes, used: now }))
+    }
+
+    /// How it looks now, in the size for a list. Nothing if there is none, and then somebody can make one again.
+    pub fn small(&self, id: &Id) -> Option<Vec<u8>> {
+        self.disk.small(id)
+    }
+
+    /// Instead of the old one. Without a new one, the old one goes: it may show what is hidden now.
+    pub fn keep_small(&mut self, id: &Id, picture: Option<&[u8]>) -> Result<(), String> {
+        self.still_there(id)?;
+        let kept = self.disk.keep_small(id, picture);
+        kept.map_err(|it| reason(&it))
     }
 
     /// Takes it out of the album, with its original. The saved file stays: that one goes to the trash of the system.
     pub fn remove(&mut self, id: &Id) -> Result<Removed, String> {
         let at = self.shelf(id).ok_or(NOT_THERE)?;
-        let original = self.disk.original(id);
-        self.disk.delete(id).map_err(|it| reason(&it))?;
+        let aside = self.disk.set_aside(id).map_err(|it| reason(&it))?;
         let shelf = self.all.remove(at);
         Ok(Removed {
             id: shelf.id,
             entry: shelf.entry,
-            original,
+            aside,
         })
     }
 
-    /// As if it had never been gone. It gets another id if somebody took its own one meanwhile.
+    /// As if it had never been gone. It gets another id if somebody took its own one meanwhile. If that does not work, it stays where it
+    /// is, and can be tried again.
     pub fn put_back(&mut self, removed: &Removed) -> Result<Id, String> {
+        if !removed.aside.is_dir() {
+            return Err(TOO_LATE.into());
+        }
+        let failed = |it| reason(&it);
         let id = match self.disk.take(&removed.id) {
             true => removed.id.clone(),
-            false => self
-                .disk
-                .new_id(removed.entry.taken)
-                .map_err(|it| reason(&it))?,
+            false => self.disk.new_id(removed.entry.taken).map_err(failed)?,
         };
-        let entry = removed.entry.clone();
-        self.write_all(id.clone(), entry, removed.original.as_ref())?;
+        let back = self.disk.move_large(&id, &removed.aside, Way::Back);
+        let written = back.and_then(|()| {
+            let written = self.disk.write(&id, &removed.entry);
+            written.inspect_err(|_| {
+                let _ = self.disk.move_large(&id, &removed.aside, Way::Out);
+            })
+        });
+        let seen = written.map_err(|why| {
+            let _ = disk::gone(&self.disk.file(&id));
+            failed(why)
+        })?;
+        let shelf = Shelf::new(id.clone(), removed.entry.clone(), seen);
+        self.all.push(shelf);
+        self.sort();
         Ok(id)
+    }
+
+    /// Nobody can bring it back after this, and nothing of it is left.
+    pub fn forget(&self, removed: Removed) {
+        let _ = std::fs::remove_dir_all(removed.aside); // or it is swept a day later
     }
 
     /// Looks for the file of this entry. If it is not there any more, this goes through its folder, and a Mac may ask the person
@@ -359,10 +463,19 @@ impl Album {
 }
 
 impl Entry {
-    /// Notes where it was saved, and what tells that file from others.
-    pub fn saved_as(&mut self, file: PathBuf) {
+    /// Notes where it was saved, and what tells that file from others. `looks` is what the file shows, as in [`Entry::looks`]. Nothing if
+    /// openctrl cannot open it again.
+    pub fn saved_as(&mut self, file: PathBuf, looks: Option<String>) {
         (self.bytes, self.written) = disk::traits(&file).unwrap_or_default();
         self.file = Some(file);
+        self.file_looks = looks;
+    }
+
+    /// Whether its file can stand for it. Not if something was changed after that: it may show what is hidden now.
+    pub fn file_is_as_it_looks(&self) -> bool {
+        let can_change = self.original.is_some() || self.recording.is_some();
+        let is_known = self.looks.is_some() || !can_change;
+        self.file.is_some() && is_known && self.looks == self.file_looks
     }
 
     /// So that it can be read again, and quickly: a long page has more words than anybody looks for.
@@ -408,7 +521,15 @@ fn counted<'a>(names: impl Iterator<Item = &'a str>) -> Vec<(String, usize)> {
     counts
 }
 
-const NOT_THERE: &str = "This picture is not in your pictures any more.";
+/// Whoever holds the id of a picture can be too late: another openctrl may have deleted it.
+pub const NOT_THERE: &str = "This picture is not in your pictures any more.";
+/// Neither this step of deleting nor what belonged to it is there any more.
+pub const TOO_LATE: &str = "It was deleted too long ago, so I cannot bring it back.\nSay “open the trash”. If you had saved it, its file can still \
+                        be there.";
+const NOT_READ: &str = "I cannot read this picture now. Another app may have it open, such as one that makes backups.\nSay it again in a \
+                        moment.";
+const ONLY_ONE: &str =
+    "You never saved this picture, so its original is the only one.\nSay “save it” first.";
 
 /// Without the path, because it has the name of the person in it.
 fn reason(error: &std::io::Error) -> String {

@@ -24,17 +24,20 @@ use futures::channel::mpsc::UnboundedReceiver;
 use futures::executor::block_on;
 use openctrl_core::ai::Thought;
 use openctrl_core::hearing::Hears;
+use openctrl_core::insert::Loan;
 use openctrl_core::learned::Task;
+use openctrl_core::preset::Presets;
 use openctrl_core::projects::Workshop;
-use openctrl_core::safety::{Approved, Rules};
+use openctrl_core::safety::{Approved, Rules, Told};
 use openctrl_core::screen::{
     ControlId, Desktop, InFront, Look, Picture, Running, Settled, Signal, Target, Trouble,
     WindowId, Word,
 };
 use openctrl_core::settings::{AiChoice, Settings};
-use openctrl_core::task::{Budget, Outcome, Report};
+use openctrl_core::taking::{NotTaken, Take, Taken};
+use openctrl_core::task::{Budget, Hands, Outcome, Report};
 use openctrl_core::{Action, Address, App, Choice, Fix, Part, Scene, Way, Weight, Wish, action};
-use openctrl_ui::{Engine, Show, Suggestion};
+use openctrl_ui::{AskedOfEditor, Engine, Finished, Pictures, Show, Suggestion};
 #[cfg(feature = "benchmark")]
 pub use run::run;
 use serde_json::Value;
@@ -161,6 +164,7 @@ impl Observer {
             }
             Scene::Answer { .. }
             | Scene::Numbers(_)
+            | Scene::Studio(_)
             | Scene::Done { .. }
             | Scene::Problem { .. } => {
                 let end = now.ended.take();
@@ -297,6 +301,11 @@ impl<E: Engine + Send + Sync + 'static> Engine for Watched<E> {
         self.engine.press(action);
     }
 
+    fn choose_aloud(&self, choice: usize) {
+        self.observer.person_pressed(Action::Choose(choice));
+        self.engine.choose_aloud(choice);
+    }
+
     fn wait(&self) -> bool {
         self.engine.wait()
     }
@@ -336,6 +345,24 @@ impl<E: Engine + Send + Sync + 'static> Engine for Watched<E> {
 
     fn visits(&self) -> Option<UnboundedReceiver<UnboundedReceiver<Scene>>> {
         self.engine.visits()
+    }
+
+    // The next four are no tasks of the benchmark.
+
+    fn take(&self, take: &Take, more: &str, show: Show) {
+        self.engine.take(take, more, show);
+    }
+
+    fn insert(&self, picture: &Finished, show: Show) {
+        self.engine.insert(picture, show);
+    }
+
+    fn send(&self, wish: &Wish, picture: &Finished, show: Show) {
+        self.engine.send(wish, picture, show);
+    }
+
+    fn orders(&self, asked: &AskedOfEditor, show: Show) {
+        self.engine.orders(asked, show);
     }
 }
 
@@ -484,6 +511,32 @@ impl<T: Tools> Tools for Measured<T> {
 
     fn spent(&self, dollars: f64) {
         self.tools.spent(dollars);
+    }
+
+    fn pictures(&self) -> Arc<dyn Pictures> {
+        self.tools.pictures()
+    }
+
+    fn take(
+        &self,
+        take: &Take,
+        told: &Told,
+        rules: &Rules,
+        hands: &mut Hands,
+    ) -> Result<Taken, NotTaken> {
+        self.tools.take(take, told, rules, hands)
+    }
+
+    fn presets(&self) -> Presets {
+        self.tools.presets()
+    }
+
+    fn keep_presets(&self, presets: Presets) -> Result<(), Problem> {
+        self.tools.keep_presets(presets)
+    }
+
+    fn lend(&self, png: &[u8]) -> Result<Box<dyn Loan>, String> {
+        self.tools.lend(png)
     }
 
     fn learned(&self, words: &str) -> Option<Task> {

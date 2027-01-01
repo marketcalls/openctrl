@@ -1,5 +1,8 @@
 //! What a person can ask the editor of pictures for. A click, a sentence and an AI all end up as the same orders, so nothing works
 //! only with the mouse or only by voice. What an order does to the picture is up to `openctrl-picture`.
+//!
+//! What can be seen of a mark is also written into files, by the names that it has here. So whoever gives one of these another name
+//! also raises the version in `openctrl-picture`, in `sheet/text.rs`, and a test there reminds them.
 
 mod effect;
 mod order;
@@ -12,7 +15,10 @@ pub use order::{
     Across, At, Crop, Format, Layer, LineUp, Nth, Order, OwnStyle, Ratio, Shift, Side, Spot, Turn,
     Use, Which,
 };
-pub use said::{Seen, answer, request, understand};
+pub use said::{
+    Asked, Seen, Sends, answer, answered_number, has_consequences, is_for_others, is_harmless,
+    place, request, sends, shows_numbers, understand,
+};
 pub use setting::{
     Align, Amount, Behind, BubbleForm, Count, Cover, Dashes, Direction, Form, Setting,
     ShadowSetting, Symbol, Tip,
@@ -22,7 +28,7 @@ pub use tool::Tool;
 use serde::{Deserialize, Serialize};
 
 /// A color as the file holds it: red, green, blue.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Color(pub u8, pub u8, pub u8);
 
 impl Color {
@@ -32,6 +38,8 @@ impl Color {
     pub const BLUE: Color = Color(0x25, 0x63, 0xd9);
     pub const INK: Color = Color(0x1f, 0x11, 0x26);
     pub const WHITE: Color = Color(0xff, 0xff, 0xff);
+    /// Of the marker.
+    pub const YELLOW: Color = Color(0xff, 0xe1, 0x4d);
     /// Those of the design, in the order of its buttons.
     pub const OFFERED: [Color; 6] = [
         Color::RED,
@@ -44,7 +52,8 @@ impl Color {
 }
 
 /// In pixels of the picture, from its top left corner. Never in points of the screen, which have a type of their own.
-#[derive(Clone, Copy, Debug, Default, PartialEq)]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Point {
     pub x: f32,
     pub y: f32,
@@ -52,6 +61,7 @@ pub struct Point {
 
 /// A part of the picture, in its pixels.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
 pub struct Area {
     pub x: f32,
     pub y: f32,

@@ -2,102 +2,25 @@
 
 use crate::photo::PhotoWindow;
 use crate::photo::color::Ink;
-use crate::photo::draw::part_of;
+use crate::photo::host::Another;
 use crate::photo::mouse::Mouse;
 use crate::photo::ready::STRIPS;
 use crate::photo::rows::{Part, Press, Words, begins_with};
 use crate::photo::work::is_the_same;
 use futures::channel::oneshot;
-use gpui::{AppContext, Context, Window};
+use gpui::{App, AppContext, Context, Task, Window};
 use openctrl_core::editor::{
-    Amount, Area, At, Crop, Effect, EffectSetting, Order, OwnStyle, Point, Ratio, Setting, Shift,
-    Tool, Use, Which,
+    Amount, Area, At, Crop, Effect, EffectSetting, Order, Point, Ratio, Setting, Tool, Use, Which,
 };
-use openctrl_picture::{Done, MarkId, Painter, Sheet};
+use openctrl_picture::{Done, MarkId, Pixmap, Sheet};
 use std::sync::Arc;
+
+const NO_WORDS: &str = "There are no words here that I can read. Choose another part, or nothing for the whole picture.";
 
 /// What one press of plus or minus does to the zoom.
 const ZOOM_STEP: f32 = 1.25;
 
-/// A slider that is pulled, words that are typed and a key that is held give many orders. For the person they are one change, so
-/// each takes back the one before, and one undo takes back all of them.
-#[derive(Debug)]
-pub struct Series {
-    about: &'static str,
-    /// The last order changed the picture, so there is something to take back.
-    changed: bool,
-    chosen: Vec<MarkId>,
-    moved: (f32, f32),
-}
-
 impl PhotoWindow {
-    /// One order of the mouse or the keyboard. Only what went wrong needs words, because the rest can be seen.
-    pub fn give(&mut self, order: Order, window: &mut Window, cx: &mut Context<Self>) {
-        self.series = None;
-        self.waiting.clear();
-        let done = self.carry_out(&order, window, cx);
-        self.ask_if_needed(&done, cx);
-        self.tell_why_not(&done);
-    }
-
-    pub fn tell_why_not(&self, done: &Done) {
-        if let Done::Not(why) = done
-            && !why.is_empty()
-        {
-            self.host.tell(why);
-        }
-    }
-
-    /// The next step of a series. `about` keeps two of them apart.
-    pub fn steer(
-        &mut self,
-        about: &'static str,
-        order: Order,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let same = self.series.take().filter(|series| series.about == about);
-        let mut series = same.unwrap_or_else(|| Series {
-            about,
-            changed: false,
-            chosen: self.work.chosen().to_vec(),
-            moved: (0.0, 0.0),
-        });
-        if series.changed {
-            self.work.carry_out(&Order::Undo(1));
-            self.choose_again(&series.chosen);
-        }
-        let order = match order {
-            // So far together.
-            Order::Move(which, Shift::By(x, y)) => {
-                series.moved = (series.moved.0 + x, series.moved.1 + y);
-                Order::Move(which, Shift::By(series.moved.0, series.moved.1))
-            }
-            order => order,
-        };
-        let before = self.work.sheet().clone();
-        let done = self.carry_out(&order, window, cx);
-        series.changed = !is_the_same(&before, self.work.sheet());
-        series.chosen = self.work.chosen().to_vec();
-        self.series = Some(series);
-        self.tell_why_not(&done);
-    }
-
-    /// Taking something back may have let go of the marks.
-    fn choose_again(&mut self, chosen: &[MarkId]) {
-        if self.work.chosen() == chosen {
-            return;
-        }
-        let marks = self.work.sheet().marks.iter().enumerate();
-        let numbers: Vec<usize> = marks
-            .filter(|(_, mark)| chosen.contains(&mark.id))
-            .map(|(place, _)| place + 1)
-            .collect();
-        if !numbers.is_empty() {
-            self.work.carry_out(&Order::Choose(Which::Numbers(numbers)));
-        }
-    }
-
     pub fn carry_out(
         &mut self,
         order: &Order,
@@ -123,20 +46,29 @@ impl PhotoWindow {
             }
             Order::Take(tool) => self.take(*tool),
             Order::KeepStyle(name) => self.keep_style(name),
-            Order::Style(OwnStyle::Use(name)) => self.use_style(name),
-            Order::Style(OwnStyle::Rename(from, to)) => self.rename_style(from, to),
-            Order::Style(OwnStyle::Forget(name)) => self.forget_style(name),
+            Order::Style(what) => self.work_with_styles(what),
             Order::Use(what) => self.use_it(what, window, cx),
             order => self.work.carry_out(order),
         };
-        let done = match done {
-            Done::ForTheApp(what) if *order != Order::Use(what.clone()) => {
-                self.use_it(&what, window, cx)
-            }
-            done => done,
-        };
+        if let Done::AddPicture(number) = &done {
+            self.bring(number.map_or(Another::Last, Another::Number), window, cx);
+        }
         self.after(&before, window, cx);
         done
+    }
+
+    /// Orders for the picture itself. They are one step for undo.
+    pub fn carry_out_together(
+        &mut self,
+        orders: &[Order],
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<Done> {
+        self.asked = None;
+        let before = self.work.sheet().clone();
+        let all = self.work.carry_out_all(orders);
+        self.after(&before, window, cx);
+        all
     }
 
     /// Something may have changed since `before`, by an order or with the mouse.
@@ -150,9 +82,6 @@ impl PhotoWindow {
 
     fn take(&mut self, tool: Tool) -> Done {
         self.ways.taken(tool);
-        if tool == Tool::MyStyles {
-            return Done::Changed(tool.name().into()); // whatever is used from there has a tool of its own
-        }
         self.work.carry_out(&Order::Take(tool))
     }
 
@@ -172,30 +101,36 @@ impl PhotoWindow {
 
     /// Draws it in the size of the file, away from the UI thread, and hands it to the app.
     fn use_it(&mut self, what: &Use, window: &mut Window, cx: &mut Context<Self>) -> Done {
-        if *what == Use::Close {
-            window.remove_window();
-            return Done::ForTheApp(Use::Close);
+        match what {
+            Use::Close => window.remove_window(),
+            Use::CopyWords => return self.copy_words(cx),
+            _ => self.hand_over(what.clone(), cx),
         }
-        let (sheet, letters) = (self.work.sheet().clone(), self.letters.clone());
-        let (scale, as_it_was) = (sheet.scale, sheet.clone());
-        let part = (*what == Use::CopyWords)
-            .then(|| self.chosen_area())
-            .flatten();
-        let drawing = cx.background_spawn(async move {
-            let picture = Painter::new(letters).draw(&sheet, 1.0);
-            let part = part.and_then(|part| part_of(&picture, &part));
-            part.unwrap_or(picture)
-        });
-        let (host, wanted) = (self.host.clone(), what.clone());
+        Done::ForTheApp(what.clone())
+    }
+
+    /// The picture with all its marks, in the size of the file. It waits for the fonts.
+    pub fn finished(&self, cx: &App) -> Task<(Sheet, Arc<Pixmap>)> {
+        let (sheet, painter) = (self.sheet_to_keep(), self.painter_to_come());
+        cx.background_spawn(async move {
+            let picture = painter.await.draw(&sheet, 1.0);
+            (sheet, Arc::new(picture))
+        })
+    }
+
+    /// Also if the window closes right after that.
+    fn hand_over(&self, what: Use, cx: &mut Context<Self>) {
+        let (finished, host) = (self.finished(cx), self.host.clone());
+        let way = host.begins_to_leave();
         cx.spawn(async move |this, cx| {
-            let picture = Arc::new(drawing.await);
+            let (sheet, picture) = finished.await;
             let (answer, answered) = oneshot::channel();
-            host.use_it(wanted.clone(), picture, scale, answer);
+            host.use_it(what.clone(), sheet.clone(), picture, way, answer);
             match answered.await {
-                Ok(Ok(())) if matches!(wanted, Use::Save(_) | Use::SaveAs(..)) => {
+                Ok(Ok(())) if matches!(what, Use::Save(_) | Use::SaveAs(..)) => {
                     let _ = this.update(cx, |this, cx| {
                         // The person may have gone on in the meantime, and that is not saved.
-                        if is_the_same(&as_it_was, this.work.sheet()) {
+                        if is_the_same(&sheet, this.work.sheet()) {
                             this.was_saved(cx);
                         }
                     });
@@ -206,31 +141,39 @@ impl PhotoWindow {
             }
         })
         .detach();
-        Done::ForTheApp(what.clone())
     }
 
-    /// Around the chosen part, in pixels of the finished picture.
-    fn chosen_area(&self) -> Option<Area> {
+    fn copy_words(&self, cx: &mut Context<Self>) -> Done {
+        let words = self.words();
+        if words.is_empty() {
+            return Done::Not(NO_WORDS.into());
+        }
+        let (answer, answered) = oneshot::channel();
+        self.host.copy_words(words, answer);
+        let host = self.host.clone();
+        cx.spawn(async move |_, _| {
+            if let Ok(Err(why)) = answered.await {
+                host.tell(&why);
+            }
+        })
+        .detach();
+        Done::ForTheApp(Use::CopyWords)
+    }
+
+    /// Around the chosen part, in pixels of the sheet.
+    pub fn chosen_area(&self) -> Option<Area> {
         let points = self.work.chosen_part();
         let first = *points.first()?.first()?;
-        let area = points
-            .iter()
-            .flatten()
-            .fold(Area::between(first, first), |area, point| {
-                area.with(&Area::between(*point, *point))
-            });
-        let sheet = self.layout().sheet;
-        Some(Area {
-            x: area.x + sheet.x,
-            y: area.y + sheet.y,
-            ..area
-        })
+        let all = points.iter().flatten();
+        Some(all.fold(Area::between(first, first), |area, point| {
+            area.with(&Area::between(*point, *point))
+        }))
     }
 
     /// What a press in the settings does.
     pub fn press(&mut self, press: Press, window: &mut Window, cx: &mut Context<Self>) {
         match press {
-            Press::Order(order) => return self.give(order, window, cx),
+            Press::Order(order) => return self.give(self.as_shown(order), window, cx),
             Press::AnyColor(ink) => {
                 let other = self.ways.any_color != Some(ink);
                 self.ways.any_color = other.then_some(ink);
@@ -258,6 +201,7 @@ impl PhotoWindow {
             Press::Gap(gap) => self.ways.gap = gap,
             Press::AllAtOnce(on) => self.simplify_all(on, window, cx),
             Press::AddOwnPicture => self.host.add_own_picture(),
+            Press::AddFile => self.bring(Another::File, window, cx),
             Press::Open(part) => self.unfold(part),
             Press::OwnWords(on) => self.own_words(on, window, cx),
             Press::WatermarkPicture(on) => {
@@ -267,6 +211,7 @@ impl PhotoWindow {
                 }
             }
         }
+        self.write_on(window, cx);
         self.show_what_is_set(cx);
     }
 
@@ -306,7 +251,8 @@ impl PhotoWindow {
         }
     }
 
-    fn marks(&self) -> Vec<MarkId> {
+    /// Each by what stays the same while its number changes.
+    pub fn marks(&self) -> Vec<MarkId> {
         let marks = self.work.sheet().marks.iter();
         marks.map(|mark| mark.id).collect()
     }
@@ -347,7 +293,8 @@ impl PhotoWindow {
         let caption = self.work.sheet().whole.caption.as_ref();
         if caption.map_or("", |caption| caption.words.as_str()) != words {
             let words = vec![EffectSetting::Words(words)];
-            self.give(Order::Effect(Effect::Caption, words), window, cx);
+            let order = self.as_shown(Order::Effect(Effect::Caption, words));
+            self.give(order, window, cx);
         }
     }
 
@@ -365,7 +312,7 @@ impl PhotoWindow {
         self.ways.takes_color = None;
         let color = self.work.color_at(at);
         if let Some(order) = ink.order(color) {
-            self.give(order, window, cx);
+            self.give(self.as_shown(order), window, cx);
         }
         cx.notify();
     }

@@ -137,7 +137,7 @@ fn is_name(word: &str) -> bool {
 }
 
 /// Without signs and capital letters. What an apostrophe joins stays one word.
-pub(crate) fn plain_words(text: &str) -> Vec<String> {
+pub fn plain_words(text: &str) -> Vec<String> {
     let text = text.replace(APOSTROPHES, "").to_lowercase();
     text.split(is_between_words)
         .filter(|word| !word.is_empty())

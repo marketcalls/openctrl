@@ -565,7 +565,7 @@ mod tests {
             let begin = Instant::now();
             let ai = Keeps::default();
             let mut worker = openctrl_core::task::Worker {
-                desktop: &mut OnlyLooks(crate::tools::desktop(&folder)),
+                desktop: &mut OnlyLooks(crate::tools::desktop(&folder, rules.clone())),
                 ai: &ai,
                 person: &mut StillSpeaks { asks: false },
                 judge: &|action, target, told| rules.judge(action, target, told),

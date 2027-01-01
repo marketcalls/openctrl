@@ -33,6 +33,32 @@ fn each_goes_on_and_off_again() {
 }
 
 #[test]
+fn an_effect_begins_as_the_design_shows_it() {
+    let mut editor = page(1.0);
+    for effect in [Effect::PageCurl, Effect::Background, Effect::Border] {
+        does(&mut editor, on(effect, &[]));
+    }
+    let whole = editor.sheet().whole.clone();
+    // A quarter of the picture, and not a quarter of a point or 60 times its size.
+    assert_eq!(whole.curl.unwrap().size, 0.25);
+    let larger = EffectSetting::Size(Amount::To(40.0));
+    does(&mut editor, on(Effect::PageCurl, &[larger]));
+    assert_eq!(editor.sheet().whole.curl.unwrap().size, 0.4);
+    let background = whole.background.unwrap();
+    assert_eq!((background.room, background.corners), (26.0, 10.0));
+    assert_eq!(whole.border.unwrap().width, 6.0);
+}
+
+#[test]
+fn a_caption_says_only_what_was_wanted() {
+    let mut editor = page(1.0);
+    let words = EffectSetting::Words("At the lake".into());
+    does(&mut editor, on(Effect::Caption, &[words]));
+    let caption = editor.sheet().whole.caption.clone().unwrap();
+    assert!(!caption.date && !caption.app && caption.words == "At the lake");
+}
+
+#[test]
 fn a_setting_changes_what_is_on_and_keeps_the_rest() {
     let mut editor = page(1.0);
     let wide = EffectSetting::Width(Amount::To(12.0));
@@ -113,7 +139,7 @@ fn a_spotlight_is_on_what_was_named_or_chosen() {
     same_area(&light(&editor), &SAVE);
     does(
         &mut editor,
-        on(Effect::Spotlight, &[EffectSetting::Round(true)]),
+        on(Effect::Spotlight, &[EffectSetting::Round(false)]),
     );
     same_area(&light(&editor), &SAVE);
     let mut editor = page(1.0);

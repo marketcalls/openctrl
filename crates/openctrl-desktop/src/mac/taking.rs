@@ -6,8 +6,9 @@
 use super::page::overlap;
 use super::picture::frame;
 use super::system::{self, Listed};
-use super::{arrange, dials};
+use super::{Mac, arrange, dials};
 use crate::permissions::{Permission, granted};
+use crate::screenshot::{self, Whose};
 use crate::taking::layout::{Spot, around, at_the_window, layout, make_straight, spot};
 use block2::RcBlock;
 use objc2::AnyThread;
@@ -20,7 +21,7 @@ use objc2_foundation::{NSArray, NSError};
 use objc2_screen_capture_kit::{
     SCContentFilter, SCScreenshotManager, SCShareableContent, SCStreamConfiguration, SCWindow,
 };
-use openctrl_core::screen::{Place, Running, Trouble};
+use openctrl_core::screen::{Desktop, Place, Running, Signal, Trouble};
 use openctrl_core::taking::{Camera, Display, Of, Shot, Shown, ShownWindow, Subject};
 use std::collections::HashMap;
 use std::process;
@@ -97,6 +98,22 @@ pub(crate) fn shown(
         });
     }
     shown
+}
+
+impl Mac {
+    /// Saves one of each display, as the system itself does it. Gives back the name of the folder.
+    pub(super) fn screenshot(&mut self, whose: Whose, signal: &Signal) -> Result<String, Trouble> {
+        dials::save(&self.pictures_of_screen(&mut MacCamera, signal)?, whose)
+    }
+
+    pub(super) fn pictures_of_screen(
+        &mut self,
+        camera: &mut dyn Camera,
+        signal: &Signal,
+    ) -> Result<Vec<Vec<u8>>, Trouble> {
+        let rules = self.rules.clone();
+        screenshot::of_screen(true, &rules, signal, camera, || self.look(false))
+    }
 }
 
 fn may_look() -> Result<(), Trouble> {

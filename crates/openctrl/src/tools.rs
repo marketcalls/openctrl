@@ -6,25 +6,30 @@ use crate::home;
 use crate::job::{Service, Tools};
 use crate::learned::Learned;
 use crate::models::Models;
+use crate::pictures::Store;
 use crate::purse::Purse;
 use crate::services;
 use openctrl_core::ai::{AiTrouble, Thought};
 use openctrl_core::hearing::Hears;
+use openctrl_core::insert::Loan;
 use openctrl_core::learned::Task;
+use openctrl_core::preset::Presets;
 use openctrl_core::projects::Workshop;
-use openctrl_core::safety::Rules;
+use openctrl_core::safety::{Rules, Told};
 use openctrl_core::screen::{Desktop, Running, Signal};
 use openctrl_core::settings::{AiChoice, Settings, SpeechBy};
-use openctrl_core::task::{Budget, Report};
+use openctrl_core::taking::{NotTaken, Take, Taken};
+use openctrl_core::task::{Budget, Hands, Report};
 use openctrl_core::{Part, Way};
 use openctrl_desktop::projects::Here;
 use openctrl_desktop::stop::{StopProof, StopWatch};
-use openctrl_desktop::{Press, apps, keys, last_press, microphone};
+use openctrl_desktop::{Press, apps, keep, keys, last_press, microphone, on_screenshot, taking};
 use openctrl_drivers::{AgentKind, Connection, OwnAgent, Provider};
-use openctrl_ui::{NotConnected, ServiceAt};
+use openctrl_ui::{NotConnected, Pictures, ServiceAt};
 use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::thread;
 use std::time::Duration;
 
 pub struct RealTools {
@@ -33,6 +38,7 @@ pub struct RealTools {
     learned: Learned,
     /// What understands speech on this computer. Without it, openctrl listens to no app.
     models: Option<Models>,
+    pictures: Arc<Store>,
 }
 
 impl RealTools {
@@ -40,9 +46,32 @@ impl RealTools {
         RealTools {
             purse: Purse::new(&folder),
             learned: Learned::new(&folder),
+            pictures: Arc::new(Store::new(&folder)),
             folder,
             models: None,
         }
+    }
+
+    /// The pictures of the person lie in this folder. Nothing may have asked for them before.
+    pub fn with_pictures(self, folder: &Path) -> RealTools {
+        RealTools {
+            pictures: Arc::new(Store::new(folder)),
+            ..self
+        }
+    }
+
+    /// From now on, every screenshot is in the library, too. It is saved already, so nobody waits for that.
+    pub fn with_screenshots(self) -> RealTools {
+        let pictures = self.pictures.clone();
+        on_screenshot(move |file, time| {
+            let (pictures, file, time) = (pictures.clone(), file.to_owned(), *time);
+            let keeps = move || {
+                // The person has their file, and heard that it is saved. That holds without the library, too.
+                let _ = pictures.keep_saved(&file, time);
+            };
+            let _ = thread::Builder::new().spawn(keeps);
+        });
+        self
     }
 
     pub fn with_speech(self, models: Models) -> RealTools {
@@ -105,7 +134,7 @@ impl Tools for RealTools {
     }
 
     fn desktop(&self) -> Result<Box<dyn Desktop>, Problem> {
-        Ok(desktop(&self.folder.join("asked-apps")))
+        Ok(desktop(&self.folder.join("asked-apps"), self.rules()?))
     }
 
     fn rules(&self) -> Result<Rules, Problem> {
@@ -223,6 +252,36 @@ impl Tools for RealTools {
         }
     }
 
+    fn pictures(&self) -> Arc<dyn Pictures> {
+        self.pictures.clone()
+    }
+
+    fn take(
+        &self,
+        take: &Take,
+        told: &Told,
+        rules: &Rules,
+        hands: &mut Hands,
+    ) -> Result<Taken, NotTaken> {
+        taking::take(take, told, rules, hands)
+    }
+
+    fn presets(&self) -> Presets {
+        self.settings()
+            .map_or_else(Presets::default, |settings| settings.presets)
+    }
+
+    fn keep_presets(&self, presets: Presets) -> Result<(), Problem> {
+        home::keep_presets(&self.folder, presets).map_err(|error| {
+            let why = format!("Your settings could not be saved: {error}.");
+            problem("I can’t change your presets", &why, None)
+        })
+    }
+
+    fn lend(&self, png: &[u8]) -> Result<Box<dyn Loan>, String> {
+        keep::lend_picture(png)
+    }
+
     fn forget(&self, words: &str) {
         // If the disk is full, it stays, and they can still delete it in the settings.
         let _ = self.learned.forget(Some(words));
@@ -282,13 +341,14 @@ fn unreadable() -> Problem {
     )
 }
 
-/// `notes` lists the apps that were asked to show their controls, so that this can be taken back after a crash.
-pub fn desktop(notes: &Path) -> Box<dyn Desktop> {
+/// `notes` lists the apps that were asked to show their controls, so that this can be taken back after a crash. What `rules` hide is in
+/// no picture of the whole screen.
+pub fn desktop(notes: &Path, rules: Rules) -> Box<dyn Desktop> {
     #[cfg(target_os = "macos")]
     use openctrl_desktop::mac::Mac as ThisDesktop;
     #[cfg(target_os = "windows")]
     use openctrl_desktop::windows::Windows as ThisDesktop;
-    Box::new(ThisDesktop::new(notes))
+    Box::new(ThisDesktop::new(notes).with_rules(rules))
 }
 
 pub fn rules(settings: Settings) -> Rules {
