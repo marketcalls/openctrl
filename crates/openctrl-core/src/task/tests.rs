@@ -9,7 +9,7 @@ use crate::learned::Memory;
 use crate::safety::{Canvas, Painted, Rules};
 use crate::scene::{Scene, State};
 use crate::screen::{ControlId, Look, MenuItem, Role, Running, Unreadable};
-use crate::slides::{Kept, Order, Portion, Presentation, Written};
+use crate::slides::{Kept, NotWritten, Order, Portion, Presentation, Written};
 use std::cell::RefCell;
 use std::path::Path;
 use std::rc::Rc;
@@ -2772,7 +2772,7 @@ impl Presenter for Writes {
         _: Option<&Kept>,
         _: bool,
         _: &Signal,
-    ) -> Result<Written, Trouble> {
+    ) -> Result<Written, NotWritten> {
         unreachable!("nobody ordered one")
     }
 

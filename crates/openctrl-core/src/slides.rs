@@ -136,14 +136,15 @@ impl Presentation {
 pub trait Presenter {
     /// Writes a file that a presentation app opens and changes, and keeps the content, also for a later day. A file that is there
     /// already stays as it is. Only the one of `before` is written over, and only if it is at this moment still exactly what
-    /// openctrl wrote. Otherwise the new one comes beside it under another name. `goes_on` if more slides were announced.
+    /// openctrl wrote, and no app keeps it locked. Otherwise the new one comes beside it under another name. `goes_on` if more slides
+    /// were announced. After an error there is no new file, and the one before is as it was.
     fn write(
         &self,
         presentation: &Presentation,
         before: Option<&Kept>,
         goes_on: bool,
         signal: &Signal,
-    ) -> Result<Written, Trouble>;
+    ) -> Result<Written, NotWritten>;
 
     /// The app with this name if it can show a presentation, and otherwise the one that the system would take. Nothing if there is
     /// none. Only asks, and opens nothing.
@@ -181,6 +182,18 @@ pub struct Written {
     pub divided: Vec<Divided>,
     /// There was a file already that stayed as it is, so this one has another name than the presentation.
     pub is_beside: bool,
+}
+
+/// Why a presentation was not written.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum NotWritten {
+    /// Slides that are too long become several, and then there would be so many. That is more than [`MOST_SLIDES`].
+    TooMany(usize),
+    /// Something on a slide cannot be written. A whole sentence for the AI, with the number of the slide and what it can do instead.
+    Refused(String),
+    /// The person stopped it or said "wait", or the system did not let it happen, such as on a full disk. Then `Trouble::Failed` has what
+    /// the system says.
+    Trouble(Trouble),
 }
 
 /// A slide that was too long for one.
