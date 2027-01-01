@@ -82,7 +82,7 @@ pub(super) fn without_asking(mut text: &str) -> &str {
 }
 
 /// The person only says what kind of text they want.
-fn is_to_be_written(text: &str) -> bool {
+pub(crate) fn is_to_be_written(text: &str) -> bool {
     const ONE: [&str; 8] = [
         "a",
         "an",

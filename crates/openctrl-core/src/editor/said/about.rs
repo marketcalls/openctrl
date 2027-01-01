@@ -1,0 +1,146 @@
+//! What a sentence is about that is no order. What has to be thought about goes to an AI, and what has nothing to do with the
+//! picture to the rest of openctrl.
+
+use super::phrase::{Phrase, Sentence};
+use super::reading::{Joint, joint, without_politeness};
+use crate::indian::pictures;
+use crate::spoken::plain_words;
+
+/// Only somebody who works on a picture says these, whatever they are about.
+const SURE_VERBS: &str = "draw|hide|highlight|erase|crop|blur|paint|underline|magnify|simplify|mirror|annotate|decorate|circle|\
+    pixelate|black out|slant|curl|retouch|recolor|recolour|outline|cover|cross out|strike through|strike out|tilt|straighten|\
+    caption|stamp|sharpen|brighten|darken|lighten|write|type|undo|redo|zoom";
+/// The same, as long as nothing of another window is named: "mark the mail as read".
+const LIKELY_VERBS: &str = "put|mark|fill|flip|rotate|explain|label|emphasize|emphasise|point|point out|point to|point at|cut|\
+    remove|delete|number|connect|change|replace|increase|decrease|reduce|lower|raise|move|stretch|shrink|enlarge|duplicate|\
+    resize|scale|trim|align|line up|group|frame";
+/// These are for a picture only together with something in it.
+const OTHER_VERBS: &str = "make|set|add|use|take|give|show|copy|choose|select|save|turn|keep|get|bring|place|let|clean|tidy|\
+    improve|arrange|create|print|insert|describe|fix|lock|pick|try|swap|find a better|i want|i need|could|there should";
+/// What the editor has, and how people speak about it.
+const PICTURE_WORDS: &str = "picture|image|screenshot|photo|arrow|arrows|box|boxes|circle|circles|line|lines|bubble|bubbles|\
+    marker|symbol|shape|shapes|text|steps|step|magnifier|lens|eraser|pen|shadow|border|frame|edge|edges|caption|filter|\
+    spotlight|watermark|background|canvas|color|colour|colors|colours|red|blue|green|yellow|amber|white|black|gray|grey|orange|\
+    pink|purple|it|this|them|these|one|ones|look|looks|big|small|bigger|smaller|thick|thin|thicker|thinner|darker|brighter|\
+    lighter|everything|mark|marks|corner|corners|label|style|friendlier|nicer|clearer|prettier|letters|font|dark|bright|\
+    contrast|brightness|opacity|sharpness|saturation|original|logo|head|heads|ends|tip|inside|outside|bold|italic";
+/// Somebody else is asked for this, or something else is.
+const ELSEWHERE: &str = "open|play|pause|call|phone|ring|send|mail|email|message|text sam|search|look up|find|start|launch|\
+    go to|visit|scroll|click|press|tap|double click|right click|tell|ask|remind|switch to|read|reply|answer|book|buy|order|pay|\
+    take a picture|take a screenshot|take a photo|take another picture|take a new picture|take a new screenshot|record|stop|\
+    cancel|wait|listen|show me|what|whats|who|whos|whom|when|where|why|how|is|are|am|do|does|did|was|were|will|should|may|\
+    which|whose|thanks|thank you|good|hello|hi|yes|no|never mind|mute|unmute|louder|quieter|share|upload|download|install|quit|\
+    exit|schedule|calculate|im|i am|i have|log|sign|check my|check the|check for|help|help me|next song|previous song|\
+    set an alarm|set a timer|set the volume|turn the volume|turn up|turn down|have you|has|can i|could i|new tab|next tab|\
+    go back|next page|lock the|shut down|restart|make a call|make a note|write to|dictate|translate";
+/// Things that lie in other windows.
+const OTHER_THINGS: &str = "password|wallpaper|file|files|folder|folders|document|documents|mail|mails|email|emails|message|\
+    messages|tab|tabs|browser|app|apps|program|desktop|calendar|meeting|appointment|song|music|playlist|alarm|timer|volume|\
+    weather|news|shopping|contact|contacts|trash|archive|inbox|spam|downloads|printer|website|wifi|bluetooth|reminder|\
+    invitation|flight|ticket|sheet|chat|screen|computer";
+
+/// What lies on the screen beside the editor.
+const WINDOWS: &str =
+    "window|windows|app|apps|browser|desktop|program|tab|tabs|taskbar|dock|folder|file|files";
+
+/// Whether an AI that only knows the picture can do something with it.
+pub(super) fn is_about_the_picture(sentence: &Sentence) -> bool {
+    let all = sentence.all(sentence.now());
+    let mut begin = 0;
+    // Each part for itself, because "open the browser" stays what it is behind "and".
+    for end in 1..=all.end {
+        let is_cut =
+            end == all.end || ![Joint::Nothing, Joint::Verb].contains(&joint(all.from(end)));
+        if is_cut {
+            if speaks_of_it(without_politeness(all.from(begin).until(end))) {
+                return true;
+            }
+            begin = end;
+        }
+    }
+    false
+}
+
+fn speaks_of_it(mut p: Phrase) -> bool {
+    /// "A bit too thin" says no verb at all.
+    const SHORT: usize = 4;
+    p.skip("dont|do not|never|but|maybe|well|so");
+    let names_it = p.contains("picture|image");
+    let moves_windows = p.begins("hide|move|make|close|resize|bring|stretch|enlarge|shrink");
+    if moves_windows && p.contains(WINDOWS) && !names_it || tells_somebody(p.from(p.at + 1)) {
+        return false;
+    }
+    if p.begins("write|type") && is_written_elsewhere(p.from(p.at + 1)) {
+        return false;
+    }
+    if p.begins(SURE_VERBS) {
+        return true;
+    }
+    if p.contains(OTHER_THINGS) && !names_it {
+        return false;
+    }
+    let plain: Vec<_> = p.rest().iter().map(|word| word.plain.as_str()).collect();
+    if pictures::speaks_of_one(&plain) {
+        return true;
+    }
+    let has_picture = p.contains(PICTURE_WORDS);
+    !p.begins(ELSEWHERE)
+        && (p.begins(LIKELY_VERBS)
+            || p.begins(OTHER_VERBS) && has_picture
+            // "The arrow is too long" and "a friendlier color".
+            || has_picture && p.begins("the|this|it|a|an|more|less|all|every|too|that|and|now|with|in")
+            || has_picture && p.rest().len() <= SHORT
+            // Where something is to go, or the same once more.
+            || p.now.is_chosen && p.begins("closer|further|farther|next to|beside|above|below|same|the same|do the same|rounder"))
+}
+
+/// Whether the name speaks of something that is surely not in the picture.
+pub(super) fn is_outside(name: &str) -> bool {
+    let words = plain_words(name);
+    words
+        .iter()
+        .any(|word| OTHER_THINGS.split('|').any(|known| known == word))
+}
+
+/// "The browser" and "this window" are no names of something in the picture.
+pub(super) fn is_a_window(name: &str) -> bool {
+    let name = name.to_lowercase();
+    WINDOWS.split('|').any(|known| known == name)
+}
+
+/// "Send it to Sam" in the middle of a list is no name. One word alone can be one: "Save, Cancel and Send".
+pub(super) fn begins_with_a_verb(p: Phrase) -> bool {
+    let next = p.from(p.at + 1);
+    let has_more = !next.is_over() && joint(next) == Joint::Nothing;
+    has_more
+        && !p.begins_large()
+        && (p.begins(SURE_VERBS)
+            || p.begins(LIKELY_VERBS)
+            || p.begins(OTHER_VERBS)
+            || p.begins(ELSEWHERE))
+}
+
+/// "My boss I am sick", "a program that sorts my photos". Behind "write", these are no words for the picture.
+pub(super) fn is_written_elsewhere(mut p: Phrase) -> bool {
+    const PEOPLE: &str = "boss|manager|team|class|group|mother|mom|mum|father|dad|parents|wife|husband|brother|sister|friend|\
+        friends|landlord|teacher|doctor|colleague|colleagues|customer|client|family|neighbor|neighbour";
+    const WORKS: &str = "draft|program|script|code|function|class|test|prompt|game|app|website|book|essay|blog|post|\
+        reply|message|mail|email|letter|chat|song|poem|story";
+    p.skip("me|us");
+    // "A small game" says one word more.
+    let has_one_more = p.begins("a|an");
+    p.eat("my|our|the|a|an|some")
+        && (p.begins(PEOPLE) || p.begins(WORKS) || has_one_more && p.from(p.at + 1).begins(WORKS))
+}
+
+/// "Write Sam a message", "write a mail to Sam", "write Sam that I am late".
+pub(super) fn tells_somebody(p: Phrase) -> bool {
+    let rest = p.rest();
+    let mut pairs = rest.windows(2);
+    pairs.any(|two| {
+        let [one, what] = two else { return false };
+        ["a", "an", "another", "the"].contains(&one.plain.as_str())
+            && ["message", "mail", "email", "letter", "reply", "chat"]
+                .contains(&what.plain.as_str())
+    }) || p.begins_large() && rest.get(1).is_some_and(|word| word.plain == "that")
+}
