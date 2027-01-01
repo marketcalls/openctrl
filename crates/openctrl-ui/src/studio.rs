@@ -16,6 +16,7 @@
 //! - `library.rs` shows all pictures.
 //! - `pictures.rs` is what the app does for them: files, clipboard, printer. It blocks, so ask it only through [`Studio::ask`].
 //! - `sending.rs` understands who should get a picture, for the editor and for the library.
+//! - `stopping.rs` holds back what is on its way out of openctrl.
 //! - `as_left.rs` is for a picture that is used without the editor, and lets both windows know what has changed.
 //!
 //! Each of the three is a part of [`Studio`] with an `impl` of its own and a struct for what it remembers. They call each other only
@@ -30,6 +31,7 @@ mod editor;
 mod library;
 mod pictures;
 mod sending;
+mod stopping;
 #[cfg(test)]
 pub mod tests;
 
@@ -39,6 +41,7 @@ pub use pictures::{Card, Counts, Finished, Left, Pictures, SaveAs, Told};
 
 use crate::engine::{Engine, Show};
 use crate::home::Preferences;
+use crate::on_its_way::Leaving;
 use crate::{own, panel, place};
 use as_left::AsLeft;
 use futures::FutureExt;
@@ -73,6 +76,8 @@ pub struct Studio {
     lines: UnboundedSender<UnboundedReceiver<Scene>>,
     /// The other end, until the bar takes it.
     shown: Option<Lines>,
+    /// What goes to somebody, into another app, or to the printer.
+    leaving: Leaving,
     /// Which part has offered to take back what it did last.
     offered: Option<Part>,
     /// openctrl is on its way out.
@@ -110,6 +115,7 @@ impl Studio {
             library: library::Looking::default(),
             lines,
             shown: Some(shown),
+            leaving: Leaving::default(),
             offered: None,
             has_ended: false,
         }
@@ -133,6 +139,9 @@ impl Studio {
     /// Whether it was for the window in use, and then it is done or under way. Otherwise the words go on as always: "open the
     /// calculator" means the same everywhere.
     pub fn hear(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
+        if self.is_stopped(wish, cx) {
+            return true;
+        }
         match self.in_use(cx) {
             Some(Part::Editor) => self.editor_hears(wish, cx),
             Some(Part::Area) => self.area_hears(wish, cx),

@@ -288,11 +288,23 @@ impl PhotoWindow {
 
     fn send(&self, wish: Wish, cx: &mut Context<Self>) {
         let (finished, host) = (self.finished(cx), self.host.clone());
+        let way = host.begins_to_leave();
         cx.spawn(async move |_, _| {
             let (sheet, picture) = finished.await;
-            host.send(wish, sheet, picture);
+            host.send(wish, sheet, picture, way);
         })
         .detach();
+    }
+
+    /// Whether another picture has to come first, and something was said after it.
+    pub fn waits_with_more(&self) -> bool {
+        let Later { orders, sends, .. } = &self.waiting;
+        self.brings.is_some() && (!orders.is_empty() || sends.is_some())
+    }
+
+    /// The other picture still comes, because it can be seen and taken back.
+    pub fn forgets_what_waits(&mut self) {
+        self.waiting.clear();
     }
 
     /// If the last one failed, the next one may have been about what did not happen.

@@ -44,6 +44,15 @@ impl Bar {
         is_for_it
     }
 
+    /// What is on its way to somebody does not go out, whatever else "stop" is for.
+    pub(super) fn stops_studio(&self, cx: &mut Context<Self>) {
+        if let Some(studio) = self.studio.clone() {
+            studio.update(cx, |studio, cx| {
+                studio.is_stopped(&Wish::spoken("stop", None), cx)
+            });
+        }
+    }
+
     /// Whether "undo that" can be about what the studio said last. Not if something about openctrl itself came later, such as "move the
     /// bar down". The button below it stays what it is.
     fn undoes_for_studio(&self) -> bool {

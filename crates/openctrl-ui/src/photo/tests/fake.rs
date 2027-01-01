@@ -1,5 +1,6 @@
 //! The editor with somebody who writes down what it is ordered to do, and an app that remembers what it was asked for.
 
+use crate::on_its_way::{Leaving, OnItsWay};
 use crate::photo::host::{Another, Answer, Brought, Host, KeptStyle, LastPicture, OwnPicture};
 use crate::photo::work::Work;
 use openctrl_core::Wish;
@@ -192,7 +193,11 @@ impl Default for FakeHost {
 }
 
 impl Host for FakeHost {
-    fn use_it(&self, what: Use, _: Sheet, picture: Arc<Pixmap>, answer: Answer) {
+    fn begins_to_leave(&self) -> OnItsWay {
+        Leaving::default().begins()
+    }
+
+    fn use_it(&self, what: Use, _: Sheet, picture: Arc<Pixmap>, _: OnItsWay, answer: Answer) {
         let used = (what, picture.width(), picture.height());
         self.used.borrow_mut().push(used);
         if self.waits.get() {
@@ -201,7 +206,7 @@ impl Host for FakeHost {
         let _ = answer.send(self.answers.borrow().clone());
     }
 
-    fn send(&self, wish: Wish, _: Sheet, picture: Arc<Pixmap>) {
+    fn send(&self, wish: Wish, _: Sheet, picture: Arc<Pixmap>, _: OnItsWay) {
         self.sent.borrow_mut().push((wish.words, picture.width()));
     }
 

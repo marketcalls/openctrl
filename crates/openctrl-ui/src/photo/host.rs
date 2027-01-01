@@ -1,5 +1,6 @@
 //! What the window leaves to the app: everything that is not about the marks on the picture.
 
+use crate::on_its_way::OnItsWay;
 use futures::channel::oneshot;
 use openctrl_core::Wish;
 use openctrl_core::editor::Use;
@@ -29,11 +30,14 @@ pub enum Another {
 /// The app around the window. Nothing here may block, because it is called on the UI thread. Each picture that is shown brings its own
 /// one, so an answer that takes its time still belongs to the right picture.
 pub trait Host {
+    /// Called before the picture is drawn for one of the next two, which get it back. Meanwhile the person can stop it.
+    fn begins_to_leave(&self) -> OnItsWay;
+
     /// Copies, saves, prints or hands on the finished picture. `sheet` is what it was drawn from.
-    fn use_it(&self, what: Use, sheet: Sheet, picture: Arc<Pixmap>, answer: Answer);
+    fn use_it(&self, what: Use, sheet: Sheet, picture: Arc<Pixmap>, way: OnItsWay, answer: Answer);
 
     /// "Send it to Mara". The person gave it these words, and everything before them is done.
-    fn send(&self, wish: Wish, sheet: Sheet, picture: Arc<Pixmap>);
+    fn send(&self, wish: Wish, sheet: Sheet, picture: Arc<Pixmap>, way: OnItsWay);
 
     /// Those that can be read in the chosen part, or in all of the picture. Never what a mark hides.
     fn copy_words(&self, words: String, answer: Answer);

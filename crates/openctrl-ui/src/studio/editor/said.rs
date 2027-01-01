@@ -30,7 +30,6 @@ pub(super) const OTHER_MARKS: &str = "The picture has changed in the meantime. S
 /// What a sentence is for the picture.
 #[derive(Debug, PartialEq)]
 enum Meant {
-    StopPrinting,
     /// Everything with a name gets one.
     ShowNumbers,
     Number(usize),
@@ -49,7 +48,6 @@ enum Meant {
 struct Now {
     seen: Seen,
     misses_a_place: bool,
-    prints: bool,
 }
 
 /// Nothing if it is not about the picture.
@@ -57,9 +55,6 @@ fn meant(wish: &Wish, now: &Now) -> Option<Meant> {
     let seen = &now.seen;
     let texts = || std::iter::once(&wish.words).chain(&wish.english);
     let short = wish.short();
-    if now.prints && short == Some(Short::Stop) {
-        return Some(Meant::StopPrinting);
-    }
     if seen.numbers > 0 {
         if let Some(number) = texts().find_map(|text| answered_number(text, seen)) {
             return Some(Meant::Number(number));
@@ -121,11 +116,9 @@ impl Studio {
     }
 
     fn meant(&mut self, wish: &Wish, cx: &mut Context<Self>) -> Option<Meant> {
-        let prints = self.editor.prints.strong_count() > 0;
         let now = self.in_window(cx, |photo, _, _| Now {
             seen: photo.seen(),
             misses_a_place: photo.misses_a_place(),
-            prints,
         })?;
         meant(wish, &now)
     }
@@ -162,14 +155,27 @@ impl Studio {
         photo.is_some_and(PhotoWindow::waits_for_a_picture)
     }
 
+    /// Whether something that was said has not happened yet: the picture is not there, or another one has to come into it first.
+    pub(in crate::studio) fn editor_goes_on(&self, cx: &App) -> bool {
+        let more_comes = self.editor.next.iter().any(|next| next.more.is_some());
+        let photo = self.editor.window.and_then(|it| it.read(cx).ok());
+        more_comes
+            || !self.editor.heard.is_empty()
+            || photo.is_some_and(PhotoWindow::waits_with_more)
+    }
+
+    /// None of that happens any more. The picture itself comes, because it can be seen.
+    pub(in crate::studio) fn editor_forgets_the_rest(&mut self, cx: &mut Context<Self>) {
+        self.editor.heard.clear();
+        if let Some(next) = &mut self.editor.next {
+            next.more = None;
+        }
+        self.in_window(cx, |photo, _, _| photo.forgets_what_waits());
+    }
+
     fn does(&mut self, meant: Meant, cx: &mut Context<Self>) {
         self.editor.asked = None; // they go on with something else
         match meant {
-            Meant::StopPrinting => {
-                if let Some(signal) = self.editor.prints.upgrade() {
-                    signal.stop();
-                }
-            }
             Meant::ShowNumbers => {
                 let done = self.in_window(cx, |photo, _, cx| photo.show_numbers(cx));
                 match done {
@@ -331,19 +337,7 @@ mod tests {
         Now {
             seen: Seen::default(),
             misses_a_place: false,
-            prints: false,
         }
-    }
-
-    #[test]
-    fn stop_is_for_the_printer_only_while_it_works() {
-        let stop = Wish::from("stop");
-        assert_eq!(meant(&stop, &now()), None);
-        let prints = Now {
-            prints: true,
-            ..now()
-        };
-        assert_eq!(meant(&stop, &prints), Some(Meant::StopPrinting));
     }
 
     #[test]

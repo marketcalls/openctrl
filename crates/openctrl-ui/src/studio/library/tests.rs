@@ -115,9 +115,21 @@ impl Library {
         assert!(!self.goes_on(text), "“{text}” went to the engine");
     }
 
+    /// As [`Desk::hears_at_once`].
+    fn hears_at_once(&mut self, all: &[&str]) -> Vec<bool> {
+        self.comes_to_front();
+        self.desk.hears_at_once(all, &mut self.cx)
+    }
+
     /// The same, and whether it was for somebody else.
     fn goes_on(&mut self, text: &str) -> bool {
         let before = self.desk.engine.submitted.borrow().len();
+        self.comes_to_front();
+        self.desk.hear(Moment::Over(text.into()), &mut self.cx);
+        self.desk.engine.submitted.borrow().len() > before
+    }
+
+    fn comes_to_front(&mut self) {
         self.desk.hear(Moment::Starting, &mut self.cx);
         // The bar only floats above it, but in a test every new window is the active one.
         let front = |_: &mut LibraryWindow, window: &mut Window, _: &mut Context<_>| {
@@ -125,8 +137,6 @@ impl Library {
         };
         self.window.update(&mut self.cx, front).unwrap();
         self.cx.run_until_parked();
-        self.desk.hear(Moment::Over(text.into()), &mut self.cx);
-        self.desk.engine.submitted.borrow().len() > before
     }
 
     fn line(&mut self) -> String {
@@ -812,19 +822,27 @@ fn an_empty_library_says_how_to_begin(cx: &mut TestAppContext) {
 #[gpui::test]
 fn stop_reaches_the_printer(cx: &mut TestAppContext) {
     let mut library = Library::new(cx);
-    let signal = Signal::default();
-    let prints = signal.clone();
-    library.desk.studio.update(&mut library.cx, |studio, _| {
-        (studio.library.prints.signal, studio.library.prints.count) = (prints, 1);
-    });
-    library.hears("stop");
-    assert!(signal.check().is_err());
-    library.desk.studio.update(&mut library.cx, |studio, _| {
-        studio.library.prints.count = 0;
-    });
+    let all = ["print the second one", "stop"];
+    assert_eq!(library.hears_at_once(&all), [true, false]);
+    assert!(!library.did().iter().any(|it| it.starts_with("print")));
+    assert_eq!(library.line(), "Stopped");
     library.hears("print the second one");
     assert_eq!(library.line(), "Sent to the printer");
     assert!(library.goes_on("stop"), "nothing is printed any more");
+}
+
+/// It is drawn first, and no task runs yet.
+#[gpui::test]
+fn stop_holds_back_what_goes_to_somebody(cx: &mut TestAppContext) {
+    let mut library = Library::new(cx);
+    library.desk.engine.submitted.take();
+    for sends in ["send the second one to Mara", "insert the second one"] {
+        assert_eq!(library.hears_at_once(&[sends, "stop"]), [true, false]);
+        assert!(library.desk.engine.sent.borrow().is_empty());
+        assert!(library.desk.engine.inserted.borrow().is_empty());
+        assert!(library.desk.engine.submitted.borrow().is_empty());
+        assert_eq!(library.line(), "Stopped");
+    }
 }
 
 fn many(count: usize) -> Vec<Card> {

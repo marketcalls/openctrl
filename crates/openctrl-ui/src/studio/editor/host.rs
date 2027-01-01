@@ -4,6 +4,7 @@
 use super::Studio;
 use super::keep::OnDesk;
 use super::known::Known;
+use crate::on_its_way::{Leaving, OnItsWay};
 use crate::photo::{Another, Answer, Brought, Host, KeptStyle, LastPicture, OwnPicture};
 use crate::studio::{AsLeft, Finished, Pictures, SaveAs, Told};
 use futures::StreamExt;
@@ -11,7 +12,6 @@ use futures::channel::mpsc::{UnboundedSender, unbounded};
 use gpui::{AppContext, Context, Task};
 use openctrl_core::album::{Does, Find, Kind, Search};
 use openctrl_core::editor::Use;
-use openctrl_core::screen::Signal;
 use openctrl_core::taking::{Take, What};
 use openctrl_core::{ForStudio, Wish};
 use openctrl_picture::{Done, Pixmap, Sheet, write_styles};
@@ -21,14 +21,13 @@ use std::sync::Arc;
 
 const NO_SUCH_PICTURE: &str =
     "There is no such picture in your pictures. Say “my pictures” to see all of them.";
-const STOPPED: &str = "Stopped";
 const ONLY_PICTURES: &str =
     "That is a video, and only a picture can be put into another one. Say the number of a picture.";
 
 /// Everything that takes a moment or concerns the rest of openctrl.
 enum Asks {
-    Use(Use, Sheet, Arc<Pixmap>, Answer),
-    Send(Wish, Sheet, Arc<Pixmap>),
+    Use(Use, Sheet, Arc<Pixmap>, OnItsWay, Answer),
+    Send(Wish, Sheet, Arc<Pixmap>, OnItsWay),
     CopyWords(String),
     Open(u64),
     Library,
@@ -46,6 +45,7 @@ struct Link {
     asks: UnboundedSender<Asks>,
     desk: Rc<OnDesk>,
     known: Rc<RefCell<Known>>,
+    leaving: Leaving,
     pictures: Arc<dyn Pictures>,
 }
 
@@ -56,12 +56,16 @@ impl Link {
 }
 
 impl Host for Link {
-    fn use_it(&self, what: Use, sheet: Sheet, picture: Arc<Pixmap>, answer: Answer) {
-        self.ask(Asks::Use(what, sheet, picture, answer));
+    fn begins_to_leave(&self) -> OnItsWay {
+        self.leaving.begins()
     }
 
-    fn send(&self, wish: Wish, sheet: Sheet, picture: Arc<Pixmap>) {
-        self.ask(Asks::Send(wish, sheet, picture));
+    fn use_it(&self, what: Use, sheet: Sheet, picture: Arc<Pixmap>, way: OnItsWay, answer: Answer) {
+        self.ask(Asks::Use(what, sheet, picture, way, answer));
+    }
+
+    fn send(&self, wish: Wish, sheet: Sheet, picture: Arc<Pixmap>, way: OnItsWay) {
+        self.ask(Asks::Send(wish, sheet, picture, way));
     }
 
     fn copy_words(&self, words: String, _: Answer) {
@@ -153,17 +157,23 @@ impl Studio {
             asks,
             desk: desk.clone(),
             known: self.editor.known.clone(),
+            leaving: self.leaving.clone(),
             pictures: self.pictures.clone(),
         })
     }
 
     fn does_for_window(&mut self, desk: &Rc<OnDesk>, what: Asks, cx: &mut Context<Self>) {
         match what {
-            Asks::Use(what, sheet, picture, answer) => {
+            // The person heard "Stopped" already.
+            Asks::Use(.., way, _) | Asks::Send(.., way) if way.is_stopped() => {}
+            Asks::Use(Use::Print, sheet, picture, way, _) => {
+                self.prints(finished(&sheet, picture), way, cx);
+            }
+            Asks::Use(what, sheet, picture, _, answer) => {
                 let finished = finished(&sheet, picture);
                 self.uses(desk, what, sheet, finished, answer, cx);
             }
-            Asks::Send(wish, sheet, picture) => {
+            Asks::Send(wish, sheet, picture, _) => {
                 let finished = finished(&sheet, picture);
                 let show = self.show();
                 self.engine.send(&wish, &finished, show);
@@ -228,12 +238,12 @@ impl Studio {
                 };
                 self.saves(desk, sheet, finished, how, answer, cx);
             }
-            Use::Print => self.prints(finished, cx),
             Use::Insert => {
                 let show = self.show();
                 self.engine.insert(&finished, show);
             }
-            Use::CopyWords | Use::Close => {} // they need no picture, and the window does not send them here
+            // The printer has its own way, and the others need no picture, so the window does not send them here.
+            Use::Print | Use::CopyWords | Use::Close => {}
         }
     }
 
@@ -275,19 +285,10 @@ impl Studio {
     }
 
     /// As long as that takes, "stop" is for the printer.
-    fn prints(&mut self, finished: Finished, cx: &mut Context<Self>) {
-        let signal = Arc::new(Signal::default());
-        self.editor.prints = Arc::downgrade(&signal);
-        let is_stopped = Signal::clone(&signal);
+    fn prints(&self, finished: Finished, way: OnItsWay, cx: &mut Context<Self>) {
+        let signal = way.signal();
         let told = self.ask(move |pictures| pictures.print(&finished, &signal), cx);
-        let told = cx.background_spawn(async move {
-            let told = told.await;
-            match is_stopped.check() {
-                Err(_) if told.is_err() => Ok(STOPPED.into()),
-                _ => told,
-            }
-        });
-        self.tells("I could not print the picture", told, cx);
+        self.printer_tells("I could not print the picture", told, way, cx);
     }
 
     /// Says what came of it. `title` is for the case that it did not work.

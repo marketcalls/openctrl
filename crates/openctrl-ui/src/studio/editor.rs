@@ -27,7 +27,6 @@ use keep::{Keeping, OnDesk, Place};
 use known::Known;
 use openctrl_core::Wish;
 use openctrl_core::album::Id;
-use openctrl_core::screen::Signal;
 use openctrl_core::taking::Taken;
 use openctrl_picture::Sheet;
 use said::Asked;
@@ -35,7 +34,7 @@ use std::cell::RefCell;
 use std::collections::VecDeque;
 use std::path::PathBuf;
 use std::rc::Rc;
-use std::sync::{Arc, Weak};
+use std::sync::Arc;
 
 const NOT_OPENED: &str = "I could not open this picture";
 const TOO_LARGE: &str = "It is too large to be changed. You find it in your pictures, and there you can copy and save it.";
@@ -64,8 +63,6 @@ pub(super) struct Editing {
     asked: Option<Asked>,
     /// Why the picture is not all of what they wanted, until they have heard it.
     missing: Option<String>,
-    /// The printer, as long as it works on something.
-    prints: Weak<Signal>,
     /// The person said that it should close, so they hear that it did.
     closes_by_word: bool,
     /// For the button that opens it again.

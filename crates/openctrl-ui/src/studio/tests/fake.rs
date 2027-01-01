@@ -287,7 +287,10 @@ impl Pictures for FakePictures {
         Ok("Saved as “Our cabin” in Screenshots".into())
     }
 
-    fn print(&self, picture: &Finished, _: &Signal) -> Told {
+    fn print(&self, picture: &Finished, signal: &Signal) -> Told {
+        signal
+            .check()
+            .map_err(|_| "It was stopped before it reached the printer.")?;
         self.does(format!("print {}", size(picture)))?;
         Ok("Sent to the printer".into())
     }

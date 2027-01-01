@@ -121,10 +121,11 @@ impl PhotoWindow {
     /// Also if the window closes right after that.
     fn hand_over(&self, what: Use, cx: &mut Context<Self>) {
         let (finished, host) = (self.finished(cx), self.host.clone());
+        let way = host.begins_to_leave();
         cx.spawn(async move |this, cx| {
             let (sheet, picture) = finished.await;
             let (answer, answered) = oneshot::channel();
-            host.use_it(what.clone(), sheet.clone(), picture, answer);
+            host.use_it(what.clone(), sheet.clone(), picture, way, answer);
             match answered.await {
                 Ok(Ok(())) if matches!(what, Use::Save(_) | Use::SaveAs(..)) => {
                     let _ = this.update(cx, |this, cx| {

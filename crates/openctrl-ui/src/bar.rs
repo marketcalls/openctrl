@@ -443,6 +443,9 @@ impl Bar {
         let to = self.begins_to_speak.take();
         let to = to.unwrap_or_else(|| self.who_listens());
         let asks = matches!(self.scene, Some(Scene::Question { .. }));
+        if aside == Aside::Stop {
+            self.stops_studio(cx);
+        }
         match (aside, to) {
             // Whatever is there by now.
             (Aside::Stop, _) if asks || self.engine.is_working() => {

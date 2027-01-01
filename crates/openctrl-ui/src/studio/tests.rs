@@ -72,6 +72,29 @@ impl Desk {
         cx.run_until_parked();
     }
 
+    /// One right after the other, before anything in the background has gone on. Returns after which of them there was something to
+    /// stop.
+    pub fn hears_at_once(&self, all: &[&str], cx: &mut TestAppContext) -> Vec<bool> {
+        self.hear(Moment::Starting, cx); // the window of the bar needs a moment
+        let hear = |moment, cx: &mut TestAppContext| {
+            self.overlay
+                .update(cx, |overlay, cx| overlay.hear(moment, cx));
+        };
+        let hears = |words: &&str| {
+            hear(Moment::Over((*words).into()), cx);
+            let can_stop = self.can_stop(cx);
+            hear(Moment::Starting, cx);
+            can_stop
+        };
+        let can_stop = all.iter().map(hears).collect();
+        cx.run_until_parked();
+        can_stop
+    }
+
+    pub fn can_stop(&self, cx: &TestAppContext) -> bool {
+        self.overlay.read_with(cx, Overlay::can_stop)
+    }
+
     /// What comes of it.
     pub fn engine_shows(&self, scene: Scene, cx: &mut TestAppContext) {
         assert!(self.engine.show.borrow().as_ref().unwrap().scene(scene));

@@ -16,6 +16,7 @@ mod icon;
 mod menu_bar;
 mod note;
 mod numbers;
+mod on_its_way;
 mod overlay;
 mod own;
 mod panel;

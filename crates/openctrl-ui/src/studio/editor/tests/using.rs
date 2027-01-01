@@ -56,6 +56,51 @@ fn it_goes_to_somebody_by_name(cx: &mut TestAppContext) {
     assert!(story.engine().inserted.borrow().is_empty());
 }
 
+/// A large picture takes a moment until it is drawn, and until then no task runs. Nobody may hear "nothing is running" and then see it
+/// go out.
+#[gpui::test]
+fn stop_holds_back_what_is_on_its_way(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    for sends in ["send it to Mara", "insert it"] {
+        for stops in ["stop", "never mind", "no, don't", "wait"] {
+            let can_stop = story.desk.hears_at_once(&[sends, stops], cx);
+            assert_eq!(can_stop, [true, false], "{sends}, {stops}");
+            assert!(story.engine().sent.borrow().is_empty(), "{sends}, {stops}");
+            assert!(story.engine().inserted.borrow().is_empty(), "{stops}");
+            assert!(story.engine().submitted.take().iter().all(|it| it != stops));
+            assert_eq!(story.lines(cx), "Stopped");
+        }
+    }
+    // While a film plays, only this word counts.
+    story.desk.hear(Moment::Starting, cx);
+    for moment in [
+        Moment::Over("send it to Mara".into()),
+        Moment::Aside(Aside::Stop),
+    ] {
+        let overlay = &story.desk.overlay;
+        overlay.update(cx, |overlay, cx| overlay.hear(moment, cx));
+    }
+    cx.run_until_parked();
+    assert!(story.engine().sent.borrow().is_empty());
+    // It was only about that one.
+    story.hears("send it to Mara", cx);
+    assert_eq!(story.engine().sent.take().len(), 1);
+    assert!(!story.desk.can_stop(cx));
+    story.desk.hears("stop", cx);
+    assert_eq!(story.engine().submitted.take(), ["stop"]);
+}
+
+/// Another picture has to come into this one first. That one stays, because it can be seen.
+#[gpui::test]
+fn stop_also_counts_while_something_else_comes_first(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.takes("", cx);
+    let all = ["add picture 2 and send it to Mara", "stop"];
+    assert_eq!(story.desk.hears_at_once(&all, cx), [true, false]);
+    assert!(story.engine().sent.borrow().is_empty());
+    assert_eq!(story.lines(cx), "Stopped");
+}
+
 #[gpui::test]
 fn nothing_is_sent_before_the_rest_is_done(cx: &mut TestAppContext) {
     let story = Story::begins(cx);

@@ -30,8 +30,6 @@ use acts::{Act, Step};
 use gpui::{AnyWindowHandle, AppContext, Context, Entity, Subscription, Window, WindowHandle};
 use openctrl_core::Wish;
 use openctrl_core::album::{Does, Find, Search, Which};
-use openctrl_core::screen::Signal;
-use openctrl_core::short::Short;
 use openctrl_core::taking::{Take, What};
 use said::Said;
 use window::Wants;
@@ -53,16 +51,7 @@ pub(super) struct Looking {
     asked: Option<Act>,
     /// What "undo" takes back, the last one at the end.
     steps: Vec<Step>,
-    prints: Printing,
     _listens: Vec<Subscription>,
-}
-
-/// What goes to the printer now.
-#[derive(Default)]
-struct Printing {
-    /// For all of them.
-    signal: Signal,
-    count: usize,
 }
 
 /// What a sentence wants to see.
@@ -124,9 +113,6 @@ impl Studio {
         {
             self.acts(act, which, cx);
             return true;
-        }
-        if wish.short() == Some(Short::Stop) {
-            return self.library.stops();
         }
         let Some(said) = said::read(wish) else {
             return false;
@@ -257,7 +243,7 @@ impl Studio {
     }
 
     /// What somebody does with a picture can come without any window, and may have needed the fonts.
-    fn library_rests(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn library_rests(&mut self, cx: &mut Context<Self>) {
         if self.library.window.is_none() {
             self.window_left(cx);
         }

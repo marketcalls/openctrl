@@ -4,7 +4,7 @@ use super::*;
 use crate::bar::tests::FakeEngine;
 use crate::studio::Scene;
 use crate::studio::tests::{Desk, FakePictures, taken};
-use crate::voice::{Listening, Moment};
+use crate::voice::{Aside, Listening, Moment};
 use gpui::{AnyWindowHandle, Modifiers, TestAppContext, VisualTestContext};
 use openctrl_core::editor::{Color, Said, Tool, understand};
 use openctrl_core::screen::Role;

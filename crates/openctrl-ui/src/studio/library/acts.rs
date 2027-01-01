@@ -1,6 +1,5 @@
 //! What can be done with pictures without opening them, and how it is taken back.
 
-use super::Looking;
 use crate::studio::{AsLeft, Card, Finished, Part, Pictures, SaveAs, Studio, Told};
 use gpui::Context;
 use openctrl_core::Wish;
@@ -144,17 +143,15 @@ impl Studio {
                 cx,
             ),
             Act::Print => {
-                self.library.prints.count += 1;
-                let signal = self.library.prints.signal.clone();
-                self.library_tells(
-                    act,
-                    move |library| {
-                        each(&ids, |id| {
-                            library.pictures.print(&library.finished(id)?, &signal)
-                        })
-                    },
-                    cx,
-                );
+                let way = self.leaving.begins();
+                let signal = way.signal();
+                let print = move |library: &AsLeft| {
+                    each(&ids, |id| {
+                        library.pictures.print(&library.finished(id)?, &signal)
+                    })
+                };
+                let told = self.ask_as_left(print, cx);
+                self.printer_tells(act.failed(), told, way, cx);
             }
             Act::Add(words) => {
                 let step = Step::Added(changed(&cards, &words, false));
@@ -185,10 +182,6 @@ impl Studio {
         cx.spawn(async move |this, cx| {
             let told = told.await;
             let _ = this.update(cx, |this, cx| {
-                if act == Act::Print {
-                    let count = &mut this.library.prints.count;
-                    *count = count.saturating_sub(1); // it is out of our hands
-                }
                 match told {
                     Ok(told) if told.is_empty() => this.says(HERE),
                     Ok(told) => this.says(told),
@@ -260,11 +253,13 @@ impl Studio {
 
     /// To the engine, which goes on with it in another app.
     fn hands_over(&mut self, act: Act, id: Id, cx: &mut Context<Self>) {
+        let way = self.leaving.begins();
         let finished = self.ask_as_left(move |library| library.finished(&id), cx);
         cx.spawn(async move |this, cx| {
             let finished: Result<Finished, String> = finished.await;
             let _ = this.update(cx, |this, cx| {
                 match finished {
+                    _ if way.is_stopped() => {} // the person heard that already
                     // The engine says what came of it.
                     Ok(finished) => {
                         let show = this.show();
@@ -310,16 +305,4 @@ fn takes_back(pictures: &dyn Pictures, step: &Step) -> Told {
         }
     }
     told
-}
-
-impl Looking {
-    /// Stops what goes to the printer. Returns whether there was anything.
-    pub fn stops(&mut self) -> bool {
-        if self.prints.count == 0 {
-            return false;
-        }
-        // The next one needs a signal of its own.
-        std::mem::take(&mut self.prints.signal).stop();
-        true
-    }
 }
