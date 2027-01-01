@@ -282,6 +282,49 @@ fn beside_a_task_the_end_is_told_afterwards(cx: &mut TestAppContext) {
     assert_eq!(did[1..], [format!("open {}", id())]);
 }
 
+/// The buttons are about the newest one. Nobody looks for a file that they believe is there.
+#[gpui::test]
+fn after_a_crash_all_that_was_not_finished_is_told(cx: &mut TestAppContext) {
+    let recording = || Unfinished::Recording(id());
+    let file = |name: &str| Unfinished::File {
+        of: id(),
+        name: name.into(),
+    };
+    let desk = Desk::new(cx);
+    for (unfinished, text) in [
+        (
+            vec![recording()],
+            "Your last recording was kept, although openctrl ended",
+        ),
+        (
+            vec![file("How to book"), recording()],
+            "Your last recording was kept, although openctrl ended. “How to book” was not finished",
+        ),
+        (
+            vec![file("How to book"), file("Notes"), recording(), recording()],
+            "Your last 2 recordings were kept, although openctrl ended. 2 files were not finished",
+        ),
+        (
+            vec![file("How to book")],
+            "“How to book” was not finished before openctrl ended",
+        ),
+        (
+            vec![file("How to book"), file("Notes")],
+            "2 files were not finished before openctrl ended. “Notes” is the newest",
+        ),
+    ] {
+        *desk.films.unfinished.lock().unwrap() = unfinished;
+        desk.studio
+            .update(cx, |studio, cx| studio.tells_what_is_unfinished(cx));
+        cx.run_until_parked();
+        let offer = Scene::Offer {
+            text: text.into(),
+            buttons: vec!["Copy".into(), "Open it".into()],
+        };
+        assert_eq!(desk.shown(cx), Some(offer));
+    }
+}
+
 #[gpui::test]
 fn the_button_copies_it(cx: &mut TestAppContext) {
     let desk = Desk::new(cx);

@@ -45,7 +45,6 @@ use std::sync::Arc;
 
 const COPY: &str = "Copy";
 const OPEN: &str = "Open it";
-const ENDED_EARLY: &str = "Your last recording was kept, although openctrl ended";
 const NO_SIGN: &str = "openctrl could not show that it records, and it never records without that.";
 
 /// What the studio remembers of recordings.
@@ -95,22 +94,17 @@ impl Studio {
         let unfinished = self.ask_films(|films| Ok(films.unfinished()), cx);
         cx.spawn(async move |this, cx| {
             let unfinished = unfinished.await.unwrap_or_default();
+            let text = unfinished_in_words(&unfinished);
             // The last one is the newest.
             let Some(last) = unfinished.into_iter().last() else {
                 return;
             };
             let _ = this.update(cx, |this, cx| {
-                match last {
-                    Unfinished::Recording(id) => {
-                        this.filming.kept = Some(id);
-                        this.offers_one_of(ENDED_EARLY, &[COPY, OPEN], Part::Filming);
-                    }
-                    Unfinished::File { of, name } => {
-                        this.filming.kept = Some(of);
-                        let text = format!("“{name}” was not finished before openctrl ended");
-                        this.offers_one_of(text, &[COPY, OPEN], Part::Filming);
-                    }
-                }
+                this.filming.kept = Some(match last {
+                    Unfinished::Recording(id) => id,
+                    Unfinished::File { of, .. } => of,
+                });
+                this.offers_one_of(text, &[COPY, OPEN], Part::Filming);
                 this.pictures_have_changed(None, cx);
             });
         })
@@ -298,6 +292,35 @@ impl Studio {
             });
         })
         .detach();
+    }
+}
+
+/// One line for all of them: the recordings, which cannot be made again, and the files, which can.
+fn unfinished_in_words(all: &[Unfinished]) -> String {
+    let files = all.iter().filter_map(|it| match it {
+        Unfinished::File { name, .. } => Some(name),
+        Unfinished::Recording(_) => None,
+    });
+    let files: Vec<_> = files.collect();
+    let missing = match files[..] {
+        [] => String::new(),
+        [name] => format!("“{name}” was not finished"),
+        _ => format!("{} files were not finished", files.len()),
+    };
+    let kept = match all.len() - files.len() {
+        0 => {
+            let text = format!("{missing} before openctrl ended");
+            return match files[..] {
+                [.., newest] if files.len() > 1 => format!("{text}. “{newest}” is the newest"),
+                _ => text,
+            };
+        }
+        1 => "Your last recording was kept, although openctrl ended".to_owned(),
+        count => format!("Your last {count} recordings were kept, although openctrl ended"),
+    };
+    match missing.is_empty() {
+        true => kept,
+        false => format!("{kept}. {missing}"),
     }
 }
 
