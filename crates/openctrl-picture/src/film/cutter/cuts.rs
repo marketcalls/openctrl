@@ -16,6 +16,8 @@ pub(super) enum Gone {
     Off(Millis, Option<Millis>),
 }
 
+/// Whoever cut something out may want that nobody sees it.
+const ONLY_YOU: &str = "Only you can bring back what was cut out. Say that yourself.";
 const NOTHING_LEFT: &str = "Then nothing would be left of the video.";
 const NOTHING_NEW: &str = "That changes nothing. Go to the place first, or say it, such as \u{201c}the first five seconds\u{201d} or \
      \u{201c}from 0:12 to 0:18\u{201d}.";
@@ -54,9 +56,13 @@ impl Cutter {
             Order::BringBack(back) => self.bring_back(*back, here, &mut next)?,
             _ => self.cut_off(order, here, &mut next)?,
         };
-        let length = next.changes.cuts(self.recorded()).length();
+        let left = next.changes.cuts(self.recorded());
+        let length = left.length();
         if length.is_zero() {
             return Err(NOTHING_LEFT.into());
+        }
+        if *by != By::Person && !left.is_within(&self.now().changes.cuts(self.recorded())) {
+            return Err(ONLY_YOU.into());
         }
         if next.changes == self.now().changes {
             return Err(NOTHING_NEW.into());

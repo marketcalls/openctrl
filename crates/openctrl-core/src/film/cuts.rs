@@ -77,6 +77,15 @@ impl Cuts {
         self.kept.iter().map(Span::length).sum()
     }
 
+    /// Whether nothing is seen that is cut out there.
+    pub fn is_within(&self, other: &Cuts) -> bool {
+        let is_in = |it: &Span| {
+            let mut others = other.kept.iter();
+            others.any(|other| other.from <= it.from && it.to <= other.to)
+        };
+        self.kept.iter().all(is_in)
+    }
+
     /// What is left, in the order of the finished video.
     pub fn parts(&self) -> &[Span] {
         &self.kept
@@ -109,6 +118,21 @@ mod tests {
     fn kept(cuts: &Cuts) -> Vec<(u64, u64)> {
         let seconds = |part: &Span| (time(part.from).as_secs(), time(part.to).as_secs());
         cuts.parts().iter().map(seconds).collect()
+    }
+
+    #[test]
+    fn more_cuts_never_show_more() {
+        let before = cuts(&[(5, 9)]);
+        for (parts, is_within) in [
+            (&[(5, 9)][..], true),
+            (&[(5, 9), (1, 2), (15, 20)], true),
+            (&[(0, 20)], true),
+            (&[(6, 9)], false),
+            (&[(0, 4), (10, 20)], false),
+            (&[], false),
+        ] {
+            assert_eq!(cuts(parts).is_within(&before), is_within, "{parts:?}");
+        }
     }
 
     #[test]

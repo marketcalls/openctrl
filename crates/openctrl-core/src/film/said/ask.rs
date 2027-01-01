@@ -8,15 +8,13 @@ use crate::editor::said::ask::{MOST_ORDERS, NOT_UNDERSTOOD, clean, clean_wish, w
 use crate::film::{Cut, Order, Said};
 
 /// Each line is understood as it stands here. A test makes sure of that.
-pub(super) const EXAMPLES: [&str; 25] = [
+pub(super) const EXAMPLES: [&str; 23] = [
     "cut out from 0:12 to 0:18",
     "cut out the last ten seconds",
     "cut off everything before 0:05",
     "cut off everything after 1:20",
     "keep only from 0:30 to 0:45",
     "start at marker 2",
-    "bring back from 0:12 to 0:18",
-    "bring back number 3",
     "my voice to 150 percent",
     "my voice a little louder",
     "the computer to 40 percent",
@@ -55,7 +53,7 @@ pub fn request(text: &str, seen: &Seen) -> String {
          - Times are those of the recording as the timeline shows them, such as 1:20. What was cut out does not move them.\n\
          - You do not see or hear the video. If the wish needs that, answer only: nothing\n\
          - Use as few orders as the wish needs.\n\
-         - Never save, copy, insert, close, undo or show something that is hidden. The person does that.\n\
+         - Never save, copy, insert, close, undo, bring back what was cut out or show what is hidden. The person does that.\n\
          - If these orders cannot do it, or if it is not about the video, answer only: nothing\n",
     );
     all.push_str(&format!(
@@ -119,6 +117,11 @@ pub fn answer(text: &str, seen: &Seen) -> Result<Vec<Order>, String> {
 fn is_for_the_person(order: &Order) -> bool {
     matches!(
         order,
-        Order::Use(_) | Order::ShowAgain(_) | Order::Undo(_) | Order::Redo(_) | Order::Original
+        Order::Use(_)
+            | Order::BringBack(_)
+            | Order::ShowAgain(_)
+            | Order::Undo(_)
+            | Order::Redo(_)
+            | Order::Original
     )
 }

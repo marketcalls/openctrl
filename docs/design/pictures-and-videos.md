@@ -116,7 +116,7 @@ it does not stand still. If no new picture gets in for four seconds, whatever th
 - **Trim** the start and the end, and **cut out** a part: "cut out from 0:12 to 0:18". The timeline shows the pictures, the sound
   and how long the video is after the cut.
 - **Everything can be taken back,** also "back to the original", and also after the window was closed or openctrl was updated. The
-  last 50 steps lie beside the recording.
+  last 50 steps lie beside the recording. An AI can cut, too, but only the person brings back what was cut out.
 - **Two sounds, each with its own loudness:** my voice, and the computer. Each can be off, and "no sound at all" silences both.
 - **In the picture:** pointer and clicks, and the camera, small or big. This can still be changed afterwards, so the camera and the
   pointer are kept beside the video and are drawn in only when it is saved.

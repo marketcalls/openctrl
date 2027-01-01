@@ -247,6 +247,42 @@ fn a_cut_comes_back_by_its_number() {
     assert_eq!(numbers(&cutter), all);
 }
 
+/// What they cut out may be the reason why nobody else gets to see it. An AI can also do it with an order that only cuts something off.
+#[test]
+fn an_ai_brings_nothing_back_that_the_person_cut_out() {
+    let mut cutter = cutter();
+    let at = |second| Moment::At(SECOND(second));
+    for order in [
+        Order::CutOut(from_to(10, 20)),
+        Order::TrimStart(at(5)),
+        Order::TrimEnd(at(40)),
+    ] {
+        assert!(is_changed(&cutter.carry_out(&order, SECOND(0))));
+    }
+    let before = cutter.changes().clone();
+    for order in [
+        Order::BringBack(Back::Number(1)),
+        Order::BringBack(Back::Everything),
+        Order::TrimStart(at(2)),
+        Order::TrimEnd(at(41)),
+        Order::KeepOnly(from_to(4, 30)),
+    ] {
+        let both = [Order::Pointer(false), order.clone()];
+        let why = cutter.carry_out_all(&both, SECOND(0), By::Ai).unwrap_err();
+        assert!(why.why.contains("Only you"), "{order:?}: {why}");
+        assert_eq!(cutter.changes(), &before, "{order:?}");
+    }
+    for order in [
+        Order::KeepOnly(from_to(8, 30)),
+        Order::CutOut(from_to(22, 23)),
+    ] {
+        let done = cutter.carry_out_all(&[order], SECOND(0), By::Ai).unwrap();
+        assert!(is_changed(&done[0]), "{done:?}");
+    }
+    let done = cutter.carry_out(&Order::TrimStart(at(2)), SECOND(0));
+    assert!(is_changed(&done), "the person may: {done:?}");
+}
+
 /// What somebody was told about one cut is never true for another one.
 #[test]
 fn an_id_is_never_given_again() {

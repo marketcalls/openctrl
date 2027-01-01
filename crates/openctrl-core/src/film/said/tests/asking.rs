@@ -3,10 +3,11 @@ use super::*;
 use crate::film::{Changes, CutState, Part};
 
 #[test]
-fn every_example_for_the_ai_is_understood() {
+fn every_example_for_the_ai_is_understood_and_allowed() {
     for line in EXAMPLES {
         let said = understand(line, &seen());
         assert!(matches!(said, Said::Orders(_)), "{line}");
+        assert!(answer(line, &seen()).is_ok(), "{line}");
         let request = request("make it nicer", &seen());
         assert!(request.contains(line), "{line}");
     }
@@ -39,6 +40,9 @@ fn the_answer_of_an_ai_counts_only_as_a_whole() {
         "show it again",
         "undo",
         "start over",
+        "bring back number 3",
+        "mute the computer\nbring back from 0:12 to 0:18",
+        "bring back everything",
         "close",
     ] {
         assert!(answer(text, &seen()).is_err(), "{text}");
