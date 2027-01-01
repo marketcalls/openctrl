@@ -135,7 +135,7 @@ fn the_parts_of_a_drawing() {
         let again = painter.draw(&sheet, zoom);
         let (second, pixels) = (start.elapsed(), again.width() * again.height());
         let start = Instant::now();
-        let _ = crate::photo::draw::for_the_screen(picture);
+        let _ = crate::editors::for_the_screen(picture);
         let for_it = start.elapsed();
         println!("{pixels} pixels: first {drawn:?}, then {second:?}, for the screen {for_it:?}");
     }

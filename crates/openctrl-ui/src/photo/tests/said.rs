@@ -44,7 +44,14 @@ fn one_sentence_is_one_step_to_take_back(cx: &mut TestAppContext) {
     let orders = vec![arrow_to("Book"), arrow_to("Your mail")];
     desk.hear(orders, cx);
     assert_eq!(desk.sheet(cx).marks.len(), 2);
-    desk.keys(if super::super::MAC { "cmd-z" } else { "ctrl-z" }, cx);
+    desk.keys(
+        if crate::editors::MAC {
+            "cmd-z"
+        } else {
+            "ctrl-z"
+        },
+        cx,
+    );
     assert!(desk.sheet(cx).marks.is_empty());
     assert!(!desk.read(cx, |editor| editor.work.can_undo()));
 }

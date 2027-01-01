@@ -16,7 +16,6 @@ mod draw;
 mod fields;
 mod hear;
 mod host;
-mod icon;
 mod keys;
 mod known;
 mod lining;
@@ -37,13 +36,11 @@ mod view;
 mod words;
 mod work;
 
-pub(crate) use draw::for_the_screen;
 pub use hear::Author;
 pub use host::{Another, Answer, Brought, Host, KeptStyle, LastPicture, OwnPicture};
-pub(crate) use icon::Sign;
-pub(crate) use keys::main_key;
 pub use work::{ToWorkOn, is_the_same};
 
+use crate::editors::{PANEL, STRIP, Small, State, TITLE, TOOLS, drop_all, small_pictures};
 use crate::home::{Changed, Preferences};
 use crate::theme::Theme;
 use crate::window_bar;
@@ -61,20 +58,10 @@ use openctrl_core::editor::{Order, Tool};
 use openctrl_picture::{Editor, Layout, Letters, Painter, Sheet};
 use rows::Ways;
 use std::rc::Rc;
-use strip::Small;
 use styles::Kept;
-use title::State;
 use view::{Placed, Room, View};
 use words::Typing;
 use work::Work;
-
-const MAC: bool = cfg!(target_os = "macos");
-
-/// The parts around the desk, in points.
-const TITLE: f32 = window_bar::BAR;
-const TOOLS: f32 = 148.0;
-const PANEL: f32 = 292.0;
-const STRIP: f32 = 124.0;
 
 /// The fonts, which take a moment to load. The picture can be seen before, and the words on it come as soon as they are there. Nothing
 /// if they could not be loaded.
@@ -178,7 +165,7 @@ impl PhotoWindow {
             }),
             cx.observe_window_appearance(window, |this, window, cx| this.follow(window, cx)),
             cx.on_release(|this, cx| {
-                strip::drop_all(&mut this.last, cx);
+                drop_all(&mut this.last, cx);
                 this.host.closed(this.sheet_to_keep());
             }),
         ];
@@ -286,8 +273,8 @@ impl PhotoWindow {
 
     /// The library has changed, or the own pictures, or the styles.
     pub fn look_again(&mut self, cx: &mut Context<Self>) {
-        strip::drop_all(&mut self.last, cx);
-        self.last = strip::small_pictures(self.host.last_pictures());
+        drop_all(&mut self.last, cx);
+        self.last = small_pictures(self.host.last_pictures());
         let styles = self.host.own_styles();
         self.kept.follow(&styles);
         self.work.know_own_styles(styles);

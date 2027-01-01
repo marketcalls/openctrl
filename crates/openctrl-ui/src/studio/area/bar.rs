@@ -5,8 +5,8 @@
 
 use super::chooser::Chooser;
 use crate::controls::{Pick, Picked, switch};
+use crate::editors::Sign;
 use crate::parts::{Button, Kind as Look, SEMIBOLD, pressable, reachable};
-use crate::photo::Sign;
 use crate::theme::Theme;
 use gpui::{
     Bounds, BoxShadow, Context, Div, Entity, FontWeight, InteractiveElement, IntoElement,

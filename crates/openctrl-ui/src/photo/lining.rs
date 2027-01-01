@@ -1,8 +1,8 @@
 //! The small bar below several chosen marks: lining them up, what lies in front, and keeping them together.
 
+use crate::editors::Sign;
 use crate::parts::{pressable, reachable};
 use crate::photo::PhotoWindow;
-use crate::photo::icon::Sign;
 use crate::photo::view::Placed;
 use gpui::{
     BoxShadow, Context, InteractiveElement, IntoElement, ParentElement, StatefulInteractiveElement,

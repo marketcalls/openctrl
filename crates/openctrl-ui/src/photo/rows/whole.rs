@@ -1,8 +1,8 @@
 //! What is about the whole picture: the twelve effects, its size, its sides and how marks lie to each other.
 
 use super::{Now, Part, Press, Row, Slide, Words, one_of, percent, plainly, signed, switch};
+use crate::editors::Sign;
 use crate::photo::color::{Ink, only_inside};
-use crate::photo::icon::Sign;
 use openctrl_core::editor::{
     Amount, Color, Corner, EdgeForm, Effect, EffectSetting, FilterKind, Layer, LineUp, Order, Side,
     Sides, Turn, Which,

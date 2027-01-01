@@ -1,8 +1,8 @@
 //! What the windows with pictures have at the top. It is their title bar, too, so the three buttons of a Mac stand in it, and on
 //! Windows openctrl draws those itself.
 
+use crate::editors::Sign;
 use crate::parts::{pressable, reachable};
-use crate::photo::Sign;
 use crate::theme::Theme;
 use gpui::{
     AnyElement, App, Bounds, DisplayId, Div, FontWeight, InteractiveElement, IntoElement,

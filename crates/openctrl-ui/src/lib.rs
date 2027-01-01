@@ -8,6 +8,7 @@ mod bubble;
 mod controls;
 mod day;
 mod edit;
+mod editors;
 mod engine;
 mod events;
 mod hint;

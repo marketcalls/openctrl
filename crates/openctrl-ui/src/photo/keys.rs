@@ -1,17 +1,13 @@
 //! The keyboard. Every key does what a button or a sentence does, too.
 
-use crate::photo::{MAC, PhotoWindow};
-use gpui::{Context, KeyDownEvent, Modifiers, Window};
+use crate::editors::main_key;
+use crate::photo::PhotoWindow;
+use gpui::{Context, KeyDownEvent, Window};
 use openctrl_core::editor::{Amount, Order, Shift, Tool, Use, Which};
 
 /// How far an arrow key moves a mark, and with Shift. In points.
 const STEP: f32 = 1.0;
 const LONG_STEP: f32 = 10.0;
-
-/// The key for commands of this system.
-pub fn main_key(keys: &Modifiers) -> bool {
-    if MAC { keys.platform } else { keys.control }
-}
 
 impl PhotoWindow {
     /// What no field, slider or menu wanted for itself.

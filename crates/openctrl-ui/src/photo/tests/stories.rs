@@ -39,7 +39,14 @@ fn grip(desk: &Desk, which: Grip, cx: &mut TestAppContext) -> Option<Spot> {
 }
 
 fn take_back(desk: &Desk, cx: &mut TestAppContext) {
-    desk.keys(if super::super::MAC { "cmd-z" } else { "ctrl-z" }, cx);
+    desk.keys(
+        if crate::editors::MAC {
+            "cmd-z"
+        } else {
+            "ctrl-z"
+        },
+        cx,
+    );
 }
 
 /// The sheet after every step, from the empty one on.

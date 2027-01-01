@@ -1,4 +1,4 @@
-//! The signs of the editor, drawn for openctrl on a grid of 16 like the icons of the bar, with a thinner line.
+//! The signs of both editors, drawn for openctrl on a grid of 16 like the icons of the bar, with a thinner line.
 
 use gpui::{Pixels, Rgba, Styled, Svg, svg};
 use openctrl_core::editor::Tool;

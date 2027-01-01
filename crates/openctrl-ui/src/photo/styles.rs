@@ -1,11 +1,11 @@
 //! The styles that the person keeps, in sets such as "Work colors". The editor has them and does what is ordered. The window shows
 //! them, and gives them to the app to keep.
 
+use crate::editors::Sign;
 use crate::photo::PhotoWindow;
 use crate::photo::art::Paper;
 use crate::photo::color::SWATCHES;
 use crate::photo::host::KeptStyle;
-use crate::photo::icon::Sign;
 use crate::photo::ready::art_of;
 use crate::photo::rows::{Choice, Press, Row, Words};
 use gpui::Context;

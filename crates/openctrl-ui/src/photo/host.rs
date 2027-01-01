@@ -1,5 +1,6 @@
 //! What the window leaves to the app: everything that is not about the marks on the picture.
 
+pub use crate::editors::LastPicture;
 use crate::on_its_way::OnItsWay;
 use futures::channel::oneshot;
 use openctrl_core::Wish;
@@ -79,22 +80,6 @@ pub trait Host {
 
     /// The window is gone. This is how the picture was left, with all its marks.
     fn closed(&self, sheet: Sheet);
-}
-
-/// One in the row below the desk.
-#[derive(Clone)]
-pub struct LastPicture {
-    /// The app knows it by this.
-    pub number: u64,
-    pub name: String,
-    /// Such as "Today, 10:42".
-    pub when: String,
-    /// Of a video, such as "0:48".
-    pub length: Option<String>,
-    /// About as large as it is shown, which is 104 x 58 points.
-    pub small: Arc<Pixmap>,
-    /// The one that stands on the desk.
-    pub open: bool,
 }
 
 /// One that the person keeps to put it on others.

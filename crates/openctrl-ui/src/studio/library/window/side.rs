@@ -1,8 +1,8 @@
 //! The choices at the side: every kind, every app, and every own word, each with the number of its pictures.
 
 use super::LibraryWindow;
+use crate::editors::Sign;
 use crate::parts::{SEMIBOLD, pressable, reachable};
-use crate::photo::Sign;
 use crate::studio::library::wanted::Side;
 use gpui::{
     Context, Div, InteractiveElement, IntoElement, ParentElement, Role, StatefulInteractiveElement,

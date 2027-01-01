@@ -1,7 +1,7 @@
 //! The keyboard. Every key does what the mouse and a sentence do, too.
 
 use super::{LibraryWindow, Wants};
-use crate::photo::main_key;
+use crate::editors::main_key;
 use crate::studio::SaveAs;
 use crate::studio::library::acts::Act;
 use crate::studio::library::rows::Arrow;

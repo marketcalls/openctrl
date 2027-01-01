@@ -1,12 +1,12 @@
 //! What the mouse does on the desk. Drawing, moving and pulling belong to the editor. The window follows the mouse only for what is no
 //! mark: moving the whole picture, a part to cut, corners and a line drawn by hand, sliders, and several marks pulled together.
 
-use crate::photo::keys::main_key;
+use crate::editors::{Line, TITLE, TOOLS, main_key};
+use crate::photo::PhotoWindow;
 use crate::photo::list::thing_at;
 use crate::photo::rows::{AreaWay, Press, Slide};
 use crate::photo::view::corners_of;
 use crate::photo::work::{Work, is_the_same};
-use crate::photo::{PhotoWindow, TITLE, TOOLS};
 use gpui::{
     Context, MouseButton, MouseDownEvent, MouseMoveEvent, PinchEvent, Pixels, ScrollDelta,
     ScrollEvent, Window,
@@ -39,9 +39,7 @@ pub enum Mouse {
     },
     Slide {
         slide: Slide,
-        /// Where its line begins in the window, and how long it is. In points.
-        left: f32,
-        width: f32,
+        line: Line,
         value: f32,
     },
     /// Several marks at a corner of the frame around them.
@@ -193,10 +191,8 @@ impl PhotoWindow {
                 let by = (f32::from(by.x), f32::from(by.y));
                 self.view.move_by(by, &placed, &room);
             }
-            Mouse::Slide {
-                slide, left, width, ..
-            } => {
-                let value = slide.at(along(event.position.x, *left, *width));
+            Mouse::Slide { slide, line, .. } => {
+                let value = slide.at(line.along(event.position.x));
                 return self.slide_to(value, window, cx);
             }
             Mouse::Together { holds, from } => {
@@ -377,18 +373,17 @@ impl PhotoWindow {
     pub fn slide_down(
         &mut self,
         slide: Slide,
-        (left, width): (f32, f32),
+        line: Line,
         at: Pixels,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.end_series();
-        let value = slide.at(along(at, left, width));
+        let value = slide.at(line.along(at));
         self.mouse = Mouse::Slide {
             value: slide.value,
             slide,
-            left,
-            width,
+            line,
         };
         self.slide_to(value, window, cx);
     }
@@ -456,12 +451,6 @@ impl PhotoWindow {
     }
 }
 
-/// From 0 to 1. The middle of the knob stays on the line, so its ends are half a knob away from both sides.
-fn along(at: Pixels, left: f32, width: f32) -> f32 {
-    use crate::photo::panel::KNOB;
-    ((f32::from(at) - left - KNOB / 2.0) / (width - KNOB).max(1.0)).clamp(0.0, 1.0)
-}
-
 /// The other corner, so that both sides have this ratio. The longer way of the mouse counts.
 fn in_this_form(from: Point, to: Point, Ratio(wide, high): Ratio) -> Point {
     let ratio = wide.max(1) as f32 / high.max(1) as f32;
@@ -476,7 +465,6 @@ fn in_this_form(from: Point, to: Point, Ratio(wide, high): Ratio) -> Point {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::px;
 
     #[test]
     fn a_form_is_kept_in_every_direction() {
@@ -490,14 +478,5 @@ mod tests {
         }
         let nowhere = in_this_form(from, from, Ratio(0, 0));
         assert!(nowhere.x.is_finite() && nowhere.y.is_finite());
-    }
-
-    #[test]
-    fn a_slider_reaches_both_ends() {
-        assert_eq!(along(px(0.0), 100.0, 113.0), 0.0);
-        assert_eq!(along(px(108.0), 100.0, 113.0), 0.0);
-        assert_eq!(along(px(205.0), 100.0, 113.0), 1.0);
-        assert_eq!(along(px(900.0), 100.0, 113.0), 1.0);
-        assert_eq!(along(px(5.0), 0.0, 0.0), 0.0);
     }
 }

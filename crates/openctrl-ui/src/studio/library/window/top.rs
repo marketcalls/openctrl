@@ -1,8 +1,8 @@
 //! The bar at the top: the field for searching, and where new pictures come from. It is the title bar of the window, too.
 
 use super::{LibraryWindow, Wants};
+use crate::editors::Sign;
 use crate::parts::{Button, Kind, SEMIBOLD};
-use crate::photo::Sign;
 use crate::studio::library::words;
 use crate::window_bar::{
     BAR, BESIDE_THE_BUTTONS, has_buttons_before, moves_the_window, quiet, window_buttons,

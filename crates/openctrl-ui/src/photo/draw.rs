@@ -1,11 +1,11 @@
 //! Draws pictures away from the UI thread, so that the mouse never waits for one.
 
+use crate::editors::for_the_screen;
 use crate::photo::view::Placed;
 use crate::photo::work::is_the_same;
 use gpui::{AppContext, Context, RenderImage};
-use image::{Frame, RgbaImage};
 use openctrl_core::editor::Area;
-use openctrl_picture::{Letters, Painter, Pixmap, Sheet, for_a_window};
+use openctrl_picture::{Letters, Painter, Pixmap, Sheet};
 use std::sync::Arc;
 
 /// The graphics cards of both systems take no longer side.
@@ -266,12 +266,6 @@ fn has_corners(picture: &Pixmap) -> bool {
     let corners = [(0, 0), (right, 0), (0, bottom), (right, bottom)];
     let pixels = corners.map(|(x, y)| picture.pixel(x, y));
     pixels.iter().flatten().all(|pixel| pixel.alpha() == 255)
-}
-
-pub fn for_the_screen(picture: Pixmap) -> Option<RenderImage> {
-    let (width, height) = (picture.width(), picture.height());
-    let buffer = RgbaImage::from_raw(width, height, for_a_window(picture))?;
-    Some(RenderImage::new(vec![Frame::new(buffer)]))
 }
 
 #[cfg(test)]

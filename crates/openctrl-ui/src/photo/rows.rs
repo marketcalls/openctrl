@@ -1,18 +1,17 @@
 //! What stands in the settings on the right, as plain data: which row, what it shows, and what a press on it does. Drawing it is up
 //! to `panel.rs`. So a test can read every row of every tool without opening a window.
 
+use crate::editors::Sign;
+pub use crate::editors::{percent, plainly, signed};
 use crate::photo::art::{Art, Paper};
 use crate::photo::color::Ink;
 use crate::photo::host::OwnPicture;
-use crate::photo::icon::Sign;
 use crate::photo::ready::{self, Ready};
 use gpui::SharedString;
 use openctrl_core::editor::{
     Across, Amount, Color, EdgeForm, Effect, Form, Order, Ratio, Setting, Tool, Which,
 };
 use openctrl_picture::{MarkId, Sheet, Style};
-use std::fmt;
-use std::rc::Rc;
 
 /// What a press does. Everything that changes the picture is an order. The rest only changes what the window shows.
 #[derive(Clone, Debug, PartialEq)]
@@ -217,111 +216,7 @@ pub struct Switch {
 }
 
 /// A value between two ends.
-#[derive(Clone)]
-pub struct Slide {
-    pub label: &'static str,
-    pub value: f32,
-    pub from: f32,
-    pub to: f32,
-    /// The knob stops only at these.
-    pub step: f32,
-    /// The value in words.
-    pub shown: fn(f32) -> String,
-    pub gives: Rc<dyn Fn(f32) -> Press>,
-    /// Only when the knob is let go, for what cannot be tried in between.
-    pub at_the_end: bool,
-}
-
-impl PartialEq for Slide {
-    fn eq(&self, other: &Slide) -> bool {
-        self.label == other.label && self.value == other.value && self.to == other.to
-    }
-}
-
-impl fmt::Debug for Slide {
-    fn fmt(&self, out: &mut fmt::Formatter<'_>) -> fmt::Result {
-        write!(out, "Slide({} {})", self.label, (self.shown)(self.value))
-    }
-}
-
-impl Slide {
-    /// `ends` are the values at both ends of the line.
-    pub fn new(
-        label: &'static str,
-        value: f32,
-        ends: (f32, f32),
-        gives: impl Fn(f32) -> Press + 'static,
-    ) -> Slide {
-        Slide {
-            label,
-            value,
-            from: ends.0,
-            to: ends.1,
-            step: 1.0,
-            shown: plainly,
-            gives: Rc::new(gives),
-            at_the_end: false,
-        }
-    }
-
-    pub fn step(mut self, step: f32) -> Slide {
-        self.step = step;
-        self
-    }
-
-    pub fn shown(mut self, shown: fn(f32) -> String) -> Slide {
-        self.shown = shown;
-        self
-    }
-
-    pub fn at_the_end(mut self) -> Slide {
-        self.at_the_end = true;
-        self
-    }
-
-    /// From 0 to 1. A value that was said may lie behind the end.
-    pub fn place(&self) -> f32 {
-        let range = self.to - self.from;
-        if range > 0.0 && self.value.is_finite() {
-            ((self.value - self.from) / range).clamp(0.0, 1.0)
-        } else {
-            0.0
-        }
-    }
-
-    /// The value at this part of the line.
-    pub fn at(&self, place: f32) -> f32 {
-        self.near(self.from + place.clamp(0.0, 1.0) * (self.to - self.from))
-    }
-
-    /// So many steps further.
-    pub fn moved(&self, steps: f32) -> f32 {
-        self.near(self.value + steps * self.step)
-    }
-
-    fn near(&self, value: f32) -> f32 {
-        let step = self.step.max(0.001);
-        ((value / step).round() * step).clamp(self.from.min(self.to), self.to)
-    }
-}
-
-pub fn plainly(value: f32) -> String {
-    let short = (value * 10.0).round() / 10.0;
-    // Nobody wants to read "-0".
-    format!("{}", if short == 0.0 { 0.0 } else { short })
-}
-
-pub fn percent(value: f32) -> String {
-    format!("{}%", plainly(value.round()))
-}
-
-/// For what goes both ways.
-pub fn signed(value: f32) -> String {
-    match value.round() {
-        value if value > 0.0 => format!("+{value}"),
-        value => plainly(value),
-    }
-}
+pub type Slide = crate::editors::Slide<Press>;
 
 pub fn set(setting: Setting) -> Press {
     Press::Order(Order::Set {

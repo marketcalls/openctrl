@@ -330,7 +330,7 @@ fn typing_on_a_chosen_text_goes_on_with_its_words(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn keys_do_what_buttons_do(cx: &mut TestAppContext) {
-    let main = if super::super::MAC { "cmd" } else { "ctrl" };
+    let main = if crate::editors::MAC { "cmd" } else { "ctrl" };
     let desk = with_shapes(cx);
     desk.keys(&format!("{main}-a"), cx);
     desk.keys("delete", cx);

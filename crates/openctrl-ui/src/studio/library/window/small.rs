@@ -2,7 +2,7 @@
 //! away. So ten thousand need no more memory than a few screens of them.
 
 use super::LibraryWindow;
-use crate::photo::for_the_screen;
+use crate::editors::for_the_screen;
 use crate::studio::{Card, in_background};
 use gpui::{App, Context, RenderImage};
 use openctrl_core::album::Id;

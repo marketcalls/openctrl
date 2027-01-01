@@ -1,9 +1,9 @@
 //! What is on the picture, each with its number and with a name that a person would give it.
 
+use crate::editors::Sign;
+use crate::editors::main_key;
 use crate::parts::{SEMIBOLD, pressable, reachable};
 use crate::photo::PhotoWindow;
-use crate::photo::icon::Sign;
-use crate::photo::keys::main_key;
 use crate::photo::ready::{EVERYDAY, MORE};
 use gpui::{
     AnyElement, Context, Div, FontWeight, InteractiveElement, IntoElement, ParentElement,

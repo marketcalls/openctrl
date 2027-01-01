@@ -1,9 +1,9 @@
 //! The picture in the middle, and on it what is no part of it: the grid, the chosen part, frames with their grips, numbers, and the
 //! small buttons at the bottom.
 
+use crate::editors::Sign;
 use crate::parts::{SEMIBOLD, pressable, reachable};
 use crate::photo::PhotoWindow;
-use crate::photo::icon::Sign;
 use crate::photo::mouse::Mouse;
 use crate::photo::view::{Placed, corners_of};
 use crate::theme::Theme;

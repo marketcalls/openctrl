@@ -2,8 +2,8 @@
 
 use super::small::Has;
 use super::{LibraryWindow, Wants};
+use crate::editors::main_key;
 use crate::parts::SEMIBOLD;
-use crate::photo::main_key;
 use crate::studio::Card;
 use crate::studio::library::acts::Act;
 use crate::studio::library::rows::{self, Part, Row, Rows};
