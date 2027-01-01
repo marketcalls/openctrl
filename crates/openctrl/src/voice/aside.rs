@@ -2,7 +2,7 @@
 //! does no harm if nobody meant it. A yes does, and so it needs a number that no loudspeaker knows.
 
 use super::filming::about_the_recording;
-use super::{Body, LOOK_AGAIN, player};
+use super::{Body, LOOK_AGAIN};
 use openctrl_core::action::Dial;
 use openctrl_core::answer::{ByVoice, Said, answer_about_going_on};
 use openctrl_core::film::During;
@@ -12,7 +12,6 @@ use openctrl_core::short::Short;
 use openctrl_core::{Choice, Meaning, Weight, Wish, meant};
 use openctrl_speech::SAMPLES_A_SECOND;
 use openctrl_ui::{Aside, Open};
-use std::time::{Duration, Instant};
 
 /// The words of the list are short, also with the pause behind them. A song and most of a film are longer, and nobody has to
 /// recognize those.
@@ -27,7 +26,7 @@ const SILENCE: usize = 5 * SAMPLES_A_SECOND;
 pub enum Besides {
     /// The computer plays sound.
     Plays,
-    /// The window for cutting does.
+    /// Only the window for cutting does, see `player`.
     Own,
     /// Another program records, so the person may be talking to somebody else.
     Call,
@@ -40,10 +39,9 @@ impl Besides {
     }
 
     /// What of it counts.
-    pub fn counts(self, wish: &Wish, began: Instant) -> Option<Aside> {
+    pub fn counts(self, wish: &Wish) -> Option<Aside> {
         match self {
-            Besides::Own => player::counts(wish, began),
-            Besides::Plays => read(wish),
+            Besides::Own | Besides::Plays => read(wish),
             Besides::Call => read(wish)
                 .filter(|aside| matches!(aside, Aside::Stop | Aside::Recording(During::Stop))),
         }
@@ -58,7 +56,6 @@ pub struct Around {
     pub besides: Option<Besides>,
     /// Samples since a look has found that something plays.
     silent: usize,
-    by_service: bool,
 }
 
 impl Around {
@@ -67,21 +64,13 @@ impl Around {
         self.silent += samples.len();
     }
 
-    /// How long nobody may speak until a sentence is over.
-    pub fn pause(&self, usual: Duration) -> Duration {
-        match self.besides {
-            Some(Besides::Own) => player::pause(usual, self.by_service),
-            _ => usual,
-        }
-    }
-
     /// Whether nothing has played for longer than a film is quiet.
     pub fn was_silent(&self) -> bool {
         self.silent >= SILENCE
     }
 
-    pub fn is_due(&self, speaks: bool, open: &Open) -> bool {
-        let is_soon = speaks || open.plays || open.taken;
+    pub fn is_due(&self, speaks: bool) -> bool {
+        let is_soon = speaks || self.besides.is_some();
         self.since >= if is_soon { LOOK_AGAIN } else { LOOK_AT_REST }
     }
 
@@ -89,18 +78,16 @@ impl Around {
         self.since = 0;
         self.besides = if body.in_a_call() {
             Some(Besides::Call)
-        } else if body.own_plays() {
-            self.by_service = body.by_service();
-            Some(Besides::Own)
+        } else if body.plays() {
+            Some(Besides::Plays)
         } else {
-            body.plays().then_some(Besides::Plays)
+            body.own_plays().then_some(Besides::Own)
         };
-        open.own = self.besides == Some(Besides::Own);
-        open.plays = open.own || self.besides == Some(Besides::Plays);
-        if open.plays {
+        open.plays = self.besides == Some(Besides::Plays);
+        open.taken = self.besides == Some(Besides::Call);
+        if self.besides.is_some() && !open.taken {
             self.silent = 0;
         }
-        open.taken = self.besides == Some(Besides::Call);
     }
 }
 
@@ -242,7 +229,7 @@ mod tests {
         assert!(said("pause the recording") == Some(Aside::Recording(During::Pause)));
         assert!(said("delete the recording").is_none());
         assert!(said("stop the video") == Some(Aside::Sound("play or pause the music")));
-        let in_a_call = |words| Besides::Call.counts(&Wish::spoken(words, None), Instant::now());
+        let in_a_call = |words| Besides::Call.counts(&Wish::spoken(words, None));
         assert!(in_a_call("stop recording") == stop);
         assert!(in_a_call("pause the recording").is_none());
     }

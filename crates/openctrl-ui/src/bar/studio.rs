@@ -2,10 +2,10 @@
 //! engine has for them.
 
 use super::meant::is_still_meant;
-use super::{Bar, BarEvent};
+use super::{Bar, BarEvent, To};
 use crate::scene_view::Pressed;
-use crate::studio::Studio;
-use crate::voice::Aside;
+use crate::studio::{Beside, SAY_AGAIN, Studio};
+use crate::voice::{Aside, Open};
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{Context, Entity, Window};
 use openctrl_core::film::During;
@@ -133,20 +133,50 @@ impl Bar {
         self.tells_studio_who_speaks(None, cx);
     }
 
-    /// What is left to do for a word that was said beside sound. The own player of openctrl becomes silent, and of its voice nothing else
-    /// counts than a "stop".
-    pub(super) fn beside_own_player(&self, aside: Aside, cx: &mut Context<Self>) -> Option<Aside> {
+    /// Nobody speaks at this moment. With `now`, the microphone is still on, and this may only be the pause between two words.
+    pub(super) fn tells_studio_of_rest(&self, now: Option<&Open>, cx: &mut Context<Self>) {
+        let goes_on = now.is_some_and(|open| !open.taken);
+        if let Some(studio) = self.studio.clone() {
+            studio.update(cx, |studio, cx| match goes_on {
+                true => studio.speaks_no_more(cx),
+                false => studio.hears_no_more(cx),
+            });
+        }
+    }
+
+    /// What is left to do for something that was said beside sound. The own player of openctrl becomes silent, and the window with the video
+    /// knows what it was.
+    pub(super) fn beside_own_player(
+        &self,
+        aside: Aside,
+        to: To,
+        cx: &mut Context<Self>,
+    ) -> Option<Aside> {
         let Some(studio) = self.studio.clone() else {
             return Some(aside);
         };
-        let (since, stops) = match aside {
-            Aside::Silent { since, stops } => (since, stops),
-            // Beside a call the ears know only a "stop".
-            Aside::Stop if studio.read(cx).plays() => (Instant::now(), true),
-            other => return Some(other),
-        };
-        let counts = studio.update(cx, |it, cx| it.is_made_silent(since, cx));
-        (counts && stops).then_some(Aside::Stop)
+        studio.update(cx, |studio, cx| match aside {
+            Aside::Speaks(since) => {
+                studio.speaks_beside(since, cx);
+                None
+            }
+            Aside::Spoke(spoke) => match studio.spoke_beside(&spoke, cx) {
+                Beside::Done => None,
+                Beside::Stop => Some(Aside::Stop),
+                Beside::Unclear => {
+                    // A question stays where it is, and then the answer to it counts.
+                    if to != To::Question {
+                        studio.says(SAY_AGAIN);
+                    }
+                    None
+                }
+            },
+            // These count beside anything that plays, so they get here in this way if something else can be heard, too.
+            Aside::Stop | Aside::Wait | Aside::Pause if studio.plays() => {
+                studio.is_made_silent(Instant::now(), cx).then_some(aside)
+            }
+            other => Some(other),
+        })
     }
 
     /// The sentence is over. Twice later, because the words are submitted a moment later, and "here" has to mean the same until then.

@@ -41,8 +41,8 @@ pub trait Place {
     fn is_private(&mut self) -> bool;
     /// Whether another program records.
     fn in_a_call(&mut self) -> bool;
-    /// Whether this computer plays sound right now.
-    fn plays(&mut self) -> bool;
+    /// What can be heard of this computer right now.
+    fn plays(&mut self) -> Option<Besides>;
     /// The recording that runs, if the voice of the person is in it.
     fn recording(&self) -> Option<Arc<dyn RunningFilm>>;
     /// They said "stop", and the recording has heard it. Something else may run as well.
@@ -51,8 +51,8 @@ pub trait Place {
 
 /// What has ended the waiting.
 pub enum Waited {
-    /// Somebody began to say the name then. The microphone is still on, but not if it may have been a video that said it: then nothing of the
-    /// sentence is kept, because the bar would do it as soon as the video is over.
+    /// Somebody began to say the name then. The microphone is still on, but not if something else plays that may have said it: then nothing of
+    /// the sentence is kept, because the bar would do it as soon as the video is over.
     Called(Option<Carried>, Instant),
     /// Something else has to be done.
     Over,
@@ -132,7 +132,7 @@ pub fn wait_for_name<P: Place>(place: &mut P, is_over: &mut dyn FnMut() -> bool)
     let (mut since_look, mut until) = (0, Instant::now());
     let mut hears = Hears {
         now: None,
-        has_played: false,
+        has_played: None,
         since_played: 0,
         lost_in_a_row: 0,
         alone: place.recording().map(Alone::new),
@@ -167,10 +167,15 @@ pub fn wait_for_name<P: Place>(place: &mut P, is_over: &mut dyn FnMut() -> bool)
             match hears.part(part, until, place, is_over) {
                 Heeds::Nothing => {}
                 Heeds::Ended(waited) => return waited,
-                Heeds::Name { sound, began } => {
+                Heeds::Name {
+                    sound,
+                    began,
+                    beside_player,
+                } => {
                     let sound = sound.map(|sound| Carried {
                         sound: Some((sound, until)),
                         microphone,
+                        beside_player,
                     });
                     return Waited::Called(sound, began);
                 }
@@ -192,14 +197,16 @@ enum Heeds {
         /// Of the sentence so far. Nothing if it may have been a video that said it.
         sound: Option<Vec<f32>>,
         began: Instant,
+        /// openctrl's own player played.
+        beside_player: bool,
     },
     Ended(Waited),
 }
 
 struct Hears {
     now: Option<Sentence>,
-    /// Since this sentence began.
-    has_played: bool,
+    /// Since this sentence began. Anything else counts more than the own player, see `player`.
+    has_played: Option<Besides>,
     since_played: usize,
     lost_in_a_row: u32,
     /// For a recording with the voice of the person.
@@ -229,12 +236,12 @@ impl Hears {
                 self.now = Some(sentence);
             }
             Some(Part::GoesOn(sound)) => {
+                self.since_played += sound.len();
+                if self.now.is_some() && self.since_played >= PLAYS_AGAIN {
+                    self.looks(place);
+                    self.since_played = 0;
+                }
                 if let Some(sentence) = &mut self.now {
-                    self.since_played += sound.len();
-                    if self.since_played >= PLAYS_AGAIN {
-                        self.has_played |= place.plays();
-                        self.since_played = 0;
-                    }
                     sentence.hear(sound);
                 }
             }
@@ -261,6 +268,14 @@ impl Hears {
         self.found(found, ends, place)
     }
 
+    /// What has played since the sentence began.
+    fn looks(&mut self, place: &mut impl Place) -> Option<Besides> {
+        if self.has_played != Some(Besides::Plays) {
+            self.has_played = place.plays().or(self.has_played);
+        }
+        self.has_played
+    }
+
     /// `is_whole` if there is nothing more of the sentence.
     fn found(&mut self, found: Found, is_whole: bool, place: &mut impl Place) -> Heeds {
         match found {
@@ -269,25 +284,25 @@ impl Hears {
             // To somebody else, or by them.
             Found::Name if self.alone.is_some() && place.in_a_call() => {}
             Found::Name => {
-                let may_be_a_video = self.has_played || place.plays();
+                let played = self.looks(place);
                 let Some(sentence) = self.now.take() else {
                     return Heeds::Nothing;
                 };
                 return Heeds::Name {
-                    sound: (!may_be_a_video).then_some(sentence.sound),
+                    sound: (played != Some(Besides::Plays)).then_some(sentence.sound),
                     began: sentence.spoken.began,
+                    beside_player: played.is_some(),
                 };
             }
             Found::NoName(words) => {
                 self.lost_in_a_row = 0;
+                let besides = match place.in_a_call() {
+                    true => Some(Besides::Call),
+                    false => self.looks(place),
+                };
                 if let (Some(alone), Some(sentence)) = (&mut self.alone, &self.now)
                     && is_whole
                 {
-                    let besides = match () {
-                        () if place.in_a_call() => Some(Besides::Call),
-                        () if self.has_played || place.plays() => Some(Besides::Plays),
-                        () => None,
-                    };
                     alone.was_said(words, sentence.spoken, besides);
                 }
             }
@@ -386,6 +401,7 @@ pub struct Carried {
     /// And when the last of it was heard.
     sound: Option<(Vec<f32>, Instant)>,
     microphone: Box<dyn Microphone>,
+    beside_player: bool,
 }
 
 impl Microphone for Carried {
@@ -406,6 +422,10 @@ impl Microphone for Carried {
 
     fn begins_with_name(&self) -> bool {
         true
+    }
+
+    fn begins_beside_player(&self) -> bool {
+        self.beside_player
     }
 
     fn finish(self: Box<Self>) -> Vec<f32> {
@@ -451,8 +471,11 @@ mod tests {
             self.does("all stops");
         }
 
-        fn plays(&mut self) -> bool {
-            super::super::Body::plays(self)
+        fn plays(&mut self) -> Option<Besides> {
+            match super::super::Body::plays(self) {
+                true => Some(Besides::Plays),
+                false => super::super::Body::own_plays(self).then_some(Besides::Own),
+            }
         }
     }
 
@@ -758,8 +781,8 @@ mod tests {
             fn in_a_call(&mut self) -> bool {
                 false
             }
-            fn plays(&mut self) -> bool {
-                false
+            fn plays(&mut self) -> Option<Besides> {
+                None
             }
             fn recording(&self) -> Option<Arc<dyn RunningFilm>> {
                 None
@@ -794,6 +817,21 @@ mod tests {
         let name = voice(5).chain([so_far("hey openctrl")]);
         let (waited, _) = wait(next.chain(name).chain(room(9)), "see you at five");
         assert!(matches!(waited, Waited::Called(..)));
+    }
+
+    /// The ears leave out most of what that says, and whoever gets the sentence knows that it may still be the video.
+    #[test]
+    fn beside_the_own_player_the_sentence_comes_along() {
+        let name = || voice(8).chain([so_far("hey openctrl")]);
+        for (plays, is_told) in [(true, true), (false, false)] {
+            let next = [Next::OwnPlays(plays)].into_iter().chain(room(5));
+            let next = next.chain(name()).chain([Next::OwnPlays(false)]);
+            let (waited, _) = wait(next.chain(room(9)), "");
+            let Waited::Called(Some(microphone), _) = waited else {
+                panic!("nobody was called");
+            };
+            assert_eq!(microphone.begins_beside_player(), is_told);
+        }
     }
 
     /// A page could play "Hey openctrl, delete everything", and be silent again before the bar listens.
@@ -965,8 +1003,8 @@ mod tests {
 
         fn stops(&mut self) {}
 
-        fn plays(&mut self) -> bool {
-            false
+        fn plays(&mut self) -> Option<Besides> {
+            None
         }
     }
 
@@ -1090,8 +1128,8 @@ mod tests {
             false
         }
 
-        fn plays(&mut self) -> bool {
-            false
+        fn plays(&mut self) -> Option<Besides> {
+            None
         }
 
         fn recording(&self) -> Option<Arc<dyn RunningFilm>> {
@@ -1166,10 +1204,6 @@ mod tests {
         }
 
         fn own_plays(&self) -> bool {
-            false
-        }
-
-        fn by_service(&self) -> bool {
             false
         }
 

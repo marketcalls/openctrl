@@ -776,10 +776,6 @@ impl Body for ThisComputer<'_> {
         self.router.player.is_heard()
     }
 
-    fn by_service(&self) -> bool {
-        ThisComputer::by_service(self)
-    }
-
     fn in_a_call(&mut self) -> bool {
         microphone::others_record()
     }

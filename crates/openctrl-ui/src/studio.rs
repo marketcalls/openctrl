@@ -47,7 +47,7 @@ mod stopping;
 #[cfg(test)]
 pub mod tests;
 
-pub use cutting::Plays;
+pub use cutting::{Beside, Plays, SAY_AGAIN};
 
 pub use area::AreaWindow;
 pub use films::{Became, Films, Made, May, RunningFilm, SaveFilm, Saving, There, Unfinished};
@@ -214,14 +214,22 @@ impl Studio {
     /// The person began to speak then. What plays here becomes silent, so that they are heard, and "here" is where they were at that
     /// moment. It may be called more than once for the same words.
     ///
-    /// Whoever calls it has to know that it was the person, such as by a key. For a word that the microphone heard while it played there is
-    /// [`Studio::is_made_silent`].
+    /// Whoever calls it has to know that it was the person, such as by a key. For what the microphone heard while it played there is
+    /// [`Studio::speaks_beside`].
     pub fn speaks_since(&mut self, began: Instant, cx: &mut Context<Self>) {
         self.cutting_listens(began, cx);
     }
 
-    /// What they said has found its way, or it was nothing but a noise.
+    /// What they said has found its way, or it was nothing but a noise. Whoever speaks beside the video only takes a breath.
     pub fn speaks_no_more(&mut self, cx: &mut Context<Self>) {
+        if !self.waits_for_the_rest() {
+            self.cutting_listens_no_more(cx);
+        }
+    }
+
+    /// The microphone is off, or belongs to a call. So nobody tells any more what they wanted to say.
+    pub fn hears_no_more(&mut self, cx: &mut Context<Self>) {
+        self.forgets_who_speaks();
         self.cutting_listens_no_more(cx);
     }
 

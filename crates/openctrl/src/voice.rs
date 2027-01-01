@@ -9,6 +9,7 @@ mod own_sound;
 pub mod player;
 mod wake;
 
+pub use aside::Besides;
 pub use hands_free::{Ended, listen_on};
 use openctrl_core::dictation::{Ending, Refused};
 use openctrl_core::hold::{Cancel, Change, End, LONGEST};
@@ -55,8 +56,6 @@ pub trait Body {
     fn plays(&mut self) -> bool;
     /// The same about the player in the window for cutting, see `player`.
     fn own_plays(&self) -> bool;
-    /// Whether the sound goes to a service to be recognized, and does not stay on this computer.
-    fn by_service(&self) -> bool;
     /// Whether another program uses a microphone right now, such as for a call. Then the person talks to somebody else.
     fn in_a_call(&mut self) -> bool;
     /// Whether openctrl does something right now that a word could stop.
@@ -73,6 +72,10 @@ pub trait Microphone {
     fn hears(&self) -> bool;
     /// Whether the first sentence is one in which somebody has heard the name of openctrl.
     fn begins_with_name(&self) -> bool {
+        false
+    }
+    /// Whether that sentence began while openctrl's own player played, see `player`.
+    fn begins_beside_player(&self) -> bool {
         false
     }
     /// Turns it off and gives the rest.
@@ -460,6 +463,7 @@ pub mod tests {
         pub was_called: bool,
         pub recording: Option<Arc<Running>>,
         pub begins_with_name: bool,
+        pub begins_beside_player: bool,
         bank: Rc<RefCell<bool>>,
         plays: Rc<RefCell<bool>>,
         own_plays: Rc<RefCell<bool>>,
@@ -495,6 +499,7 @@ pub mod tests {
                 was_called: false,
                 recording: None,
                 begins_with_name: false,
+                begins_beside_player: false,
                 bank: Rc::default(),
                 plays: Rc::default(),
                 own_plays: Rc::default(),
@@ -559,6 +564,7 @@ pub mod tests {
     }
 
     struct Sound {
+        begins_beside_player: bool,
         begins_with_name: bool,
         did: Did,
         next: Rc<RefCell<VecDeque<Next>>>,
@@ -654,6 +660,7 @@ pub mod tests {
                 heard: false,
                 until: self.goes_on,
                 begins_with_name: self.begins_with_name,
+                begins_beside_player: self.begins_beside_player,
             }))
         }
 
@@ -703,10 +710,6 @@ pub mod tests {
 
         fn own_plays(&self) -> bool {
             *self.own_plays.borrow()
-        }
-
-        fn by_service(&self) -> bool {
-            false
         }
 
         fn in_a_call(&mut self) -> bool {
@@ -768,6 +771,10 @@ pub mod tests {
 
         fn begins_with_name(&self) -> bool {
             self.begins_with_name
+        }
+
+        fn begins_beside_player(&self) -> bool {
+            self.begins_beside_player
         }
 
         fn finish(self: Box<Self>) -> Vec<f32> {

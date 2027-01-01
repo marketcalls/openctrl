@@ -156,6 +156,16 @@ impl Studio {
         }
     }
 
+    /// Whether it is something that counts although the video may have said it. All of this can be taken back, or said once more, and
+    /// nobody else gets anything.
+    pub(super) fn cutting_may_do(&self, wish: &Wish, cx: &App) -> bool {
+        let seen = self.video_seen(cx);
+        match seen.and_then(|seen| meant(wish, &seen)) {
+            Some(Meant::Orders(orders)) => !orders.contains(&Order::Use(Use::Insert)),
+            Some(Meant::Send(_) | Meant::InLibrary(_) | Meant::Ask(_)) | None => false,
+        }
+    }
+
     /// Something that was said has not happened yet.
     pub(in crate::studio) fn cutting_goes_on(&self) -> bool {
         self.cutting.hearing.is_busy()

@@ -93,16 +93,23 @@ pub enum Aside {
     Sound(&'static str),
     /// For the recording that runs, in words that name it.
     Recording(During),
-    /// While openctrl's own player plays: "stop", "here", or its name. It becomes silent, and nothing else happens: whoever said it says
-    /// the rest afterwards.
-    Silent {
-        /// When the word began.
-        since: Instant,
-        /// It was a "stop", and that is for a task as well.
-        stops: bool,
-    },
+    /// Somebody began to speak then, and openctrl's own player plays. It becomes silent at once, or nobody would understand the rest.
+    Speaks(Instant),
+    /// What they said. This comes once after each of those, as long as the microphone is on.
+    Spoke(Spoke),
     /// A yes with a number. Only the bar knows whether it is the right one.
     Yes(Wish),
+}
+
+/// A sentence that began while openctrl's own player played. Most likely it is from the person, but a video says many things, too.
+#[derive(Clone, PartialEq)]
+pub struct Spoke {
+    /// When it began, which is "here" in it.
+    pub since: Instant,
+    /// Without the name of openctrl. Nothing if it was only a noise, or for somebody else.
+    pub wish: Wish,
+    /// It began with the name.
+    pub by_name: bool,
 }
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
@@ -111,8 +118,6 @@ pub struct Open {
     pub level: f32,
     /// The computer itself plays something, so of what is heard only an [`Aside`] counts.
     pub plays: bool,
-    /// It is openctrl's own player, so even less counts.
-    pub own: bool,
     /// Another app uses the microphone, so the person may be talking to somebody else. Only a stop counts.
     pub taken: bool,
     pub muted: bool,
@@ -147,7 +152,8 @@ impl fmt::Debug for Aside {
             Aside::Pause => "pause",
             Aside::Sound(words) => words,
             Aside::Recording(_) => "recording",
-            Aside::Silent { .. } => "silent",
+            Aside::Speaks(_) => "speaks",
+            Aside::Spoke(_) => "spoke",
             Aside::Yes(_) => "yes",
         })
     }
@@ -185,8 +191,6 @@ pub const PLAYS_AT_WORK: &str = "Your computer plays sound, so I only hear words
                                  quiet moment. Or hold the keys while you speak.";
 pub const PLAYS_BUT_STOP: &str = "Your computer plays sound, so I only hear “stop”, and best in a quiet moment. Or hold the keys \
                                   while you speak.";
-pub const YOUR_VIDEO_PLAYS: &str = "Your video plays, so I only hear “stop”, “here” and “openctrl”, and best in a quiet moment. Or hold \
-                                     the keys while you speak.";
 pub const TAKEN: &str =
     "Another app uses the microphone, so I don’t listen. Hold the keys while you speak.";
 pub const TAKEN_BUT_STOP: &str =

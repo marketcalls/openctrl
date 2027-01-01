@@ -110,6 +110,8 @@ struct Began {
     since: Instant,
     /// In the finished video.
     at: Millis,
+    /// Where it was when it stopped, which is a little later. In the recording.
+    stopped: Millis,
     played: bool,
 }
 
@@ -258,6 +260,7 @@ impl FilmWindow {
                 self.began = Some(Began {
                     since: began,
                     at,
+                    stopped: files.player.time(),
                     played,
                 });
             }
@@ -273,23 +276,30 @@ impl FilmWindow {
         }
     }
 
-    /// What they said is carried out, or it was for somebody else, or nothing but a noise. It plays on only when they say so.
+    /// What they said is carried out, or it was for somebody else. It plays on only when they say so.
     pub fn speaks_no_more(&mut self, cx: &mut Context<Self>) {
         if self.began.take().is_some() {
             cx.notify();
         }
     }
 
-    pub fn plays(&self) -> bool {
-        self.files.as_ref().is_some_and(|it| it.player.plays())
+    /// It was nothing but a noise. So it plays on if it did, and from where it stopped: the noise may have come from the video, and then it
+    /// would never get any further.
+    pub fn goes_on(&mut self, cx: &mut Context<Self>) {
+        let began = self.began.take().filter(|it| it.played);
+        if let (Some(began), Some(files)) = (began, &mut self.files)
+            && !files.player.plays()
+        {
+            files.player.go_to(began.stopped);
+            files.player.play();
+            self.look(cx);
+            self.looks(cx);
+        }
+        cx.notify();
     }
 
-    /// Which moment of the recording one heard then. Nothing if it does not play.
-    pub fn was_at(&self, then: Instant) -> Option<Millis> {
-        let files = self.files.as_ref().filter(|it| it.player.plays())?;
-        let (now, _) = files.player.finished();
-        let heard = before(now, then.elapsed(), self.speed);
-        Some(self.cutter.in_recording(heard))
+    pub fn plays(&self) -> bool {
+        self.files.as_ref().is_some_and(|it| it.player.plays())
     }
 
     /// Whether it plays, or did until they began to speak. "Stop" is for that then, and for nothing else.
@@ -304,7 +314,8 @@ impl FilmWindow {
         self.files.take()
     }
 
-    fn here(&self) -> Millis {
+    /// In the recording.
+    pub fn here(&self) -> Millis {
         match (&self.began, &self.files) {
             (Some(began), _) if began.played => self.cutter.in_recording(began.at),
             (_, Some(files)) => files.player.time(),

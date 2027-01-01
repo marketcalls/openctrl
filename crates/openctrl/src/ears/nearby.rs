@@ -3,7 +3,7 @@
 use super::chosen;
 use crate::models::{Models, language};
 use crate::voice::player::OwnPlayer;
-use crate::voice::{Microphone, Place, Recognizer, without_own_sound};
+use crate::voice::{Besides, Microphone, Place, Recognizer, without_own_sound};
 use futures::channel::mpsc::UnboundedSender;
 use openctrl_core::settings::{Speech as Speaking, SpeechBy};
 use openctrl_desktop::microphone::{self, Trouble};
@@ -109,8 +109,11 @@ impl Place for Nearby<'_> {
         let _ = self.show.unbounded_send((Aim::Bar, stops)); // the app is about to end
     }
 
-    fn plays(&mut self) -> bool {
-        microphone::computer_plays() || self.player.is_heard()
+    fn plays(&mut self) -> Option<Besides> {
+        match microphone::computer_plays() {
+            true => Some(Besides::Plays),
+            false => self.player.is_heard().then_some(Besides::Own),
+        }
     }
 }
 

@@ -2,7 +2,7 @@
 //!
 //! - This file brings a video into the window and takes it out again. There is one window at a time: another video takes the place of the
 //!   one before.
-//! - `cutting/aloud.rs` tells the ears when the video plays, and makes it silent for a word.
+//! - `cutting/aloud.rs` tells the ears when the video plays, and makes it silent for whoever speaks.
 //! - `cutting/keep.rs` writes down what was done with a video, and lets nobody use it before.
 //! - `cutting/host.rs` does what the window asks the app for.
 //! - `cutting/said.rs` is what the person says while the window is in front.
@@ -28,7 +28,7 @@ mod said;
 #[cfg(test)]
 mod tests;
 
-pub use aloud::Plays;
+pub use aloud::{Beside, Plays, SAY_AGAIN};
 
 use super::{InFront, Part, Studio};
 use crate::film::{self, Files, FilmWindow, ToCut};
