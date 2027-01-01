@@ -25,6 +25,7 @@ use super::{
 use crate::apps;
 use crate::closing::{ASKS, ASKS_BEHIND, ENDS, still_open};
 use crate::keep::makes_room_for_words;
+use crate::screenshot::Whose;
 use crate::seen::focus::no_focus;
 use crate::seen::number::{is_between, number_in};
 use crate::seen::places::{in_full_screen, no_other_display, stays};
@@ -58,7 +59,7 @@ const REACH: f32 = 24.0;
 pub(super) type Done = Result<Option<String>, Trouble>;
 
 impl Mac {
-    pub(super) fn carry_out(&mut self, found: &Found, signal: &Signal) -> Done {
+    pub(super) fn carry_out(&mut self, found: &Found, whose: Whose, signal: &Signal) -> Done {
         match &found.action {
             Action::OpenApp(_) => self.open_app(found, signal),
             Action::OpenUrl(address) => {
@@ -85,13 +86,15 @@ impl Mac {
                 };
                 arrange(found, beside, *position, signal)
             }
-            Action::Adjust(dial) => dials::turn(*dial, || self.screenshot(signal), signal),
+            Action::Adjust(dial) => {
+                dials::turn(*dial, whose, || self.screenshot(whose, signal), signal)
+            }
             Action::Photograph(..) => {
                 let place = found.window.as_ref().map(place_of);
                 if place == Some(Place::default()) {
                     return Err(Trouble::Gone);
                 }
-                dials::photograph(found.target.app.pid, place, signal).map(Some)
+                dials::photograph(found.target.app.pid, place, whose, signal).map(Some)
             }
             Action::Menu(_) => {
                 found.has_same_focus()?;

@@ -8,7 +8,7 @@ use super::picture::frame;
 use super::system::{self, Listed};
 use super::{Mac, arrange, dials};
 use crate::permissions::{Permission, granted};
-use crate::screenshot;
+use crate::screenshot::{self, Whose};
 use crate::taking::layout::{Spot, around, at_the_window, layout, make_straight, spot};
 use block2::RcBlock;
 use objc2::AnyThread;
@@ -84,8 +84,8 @@ impl Camera for MacCamera {
 
 impl Mac {
     /// Saves one of each display, as the system itself does it. Gives back the name of the folder.
-    pub(super) fn screenshot(&mut self, signal: &Signal) -> Result<String, Trouble> {
-        dials::save(&self.pictures_of_screen(&mut MacCamera, signal)?)
+    pub(super) fn screenshot(&mut self, whose: Whose, signal: &Signal) -> Result<String, Trouble> {
+        dials::save(&self.pictures_of_screen(&mut MacCamera, signal)?, whose)
     }
 
     pub(super) fn pictures_of_screen(

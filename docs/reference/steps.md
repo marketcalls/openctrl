@@ -785,7 +785,7 @@ Turns the sound, the brightness, what is playing, or dark mode, or saves a pictu
 | `play or pause`, `next track`, `previous track` | What plays now |
 | `dark mode`, `light mode` | Of the whole system |
 | `save a screenshot of the whole screen` | As a file for the person. You do not see it. Only if the person wants questions, and says yes |
-| `open the last screenshot` | The last one that openctrl took since it was started |
+| `open the last screenshot` | The last one that openctrl took for you since it was started. If there is none, the last one of the person |
 
 ```json
 {"do": "adjust", "what": "volume", "percent": 40}
@@ -836,6 +836,7 @@ Saves a picture of the front window of one app as a file for the person, without
 - **If the person wants questions, it always asks:** `Save a picture of “Notes”?`, with `The program that asks for it could look at
   the file.` If they want none, it is saved at once.
 - **Nothing in the picture is covered.** An app that is out of reach for you gets none.
+- It is not among the person's own pictures in openctrl, and not the one that they open with "open the screenshot".
 - Fails with `This app has no open window that I could take a picture of. Open it first.`
 
 ### wait_for

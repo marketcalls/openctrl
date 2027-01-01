@@ -1503,7 +1503,9 @@ fn wait_while(desk: &mut Desk, words: &str, limit: Duration, then: impl FnOnce(&
     let found = desk.mac.search(&wait, aim).unwrap();
     then(desk);
     let start = Instant::now();
-    let done = desk.mac.carry_out(&found, &Signal::default());
+    let done = desk
+        .mac
+        .carry_out(&found, Whose::Person, &Signal::default());
     assert!(start.elapsed() < limit + Duration::from_secs(1));
     match done {
         Ok(None) => true,

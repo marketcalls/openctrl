@@ -5,7 +5,7 @@ use super::picture;
 use super::system::{self, Listed, SMALLEST};
 use crate::apps;
 use crate::permissions::{Permission, granted};
-use crate::screenshot;
+use crate::screenshot::{self, Whose};
 use libc::{RTLD_LAZY, c_void, dlopen, dlsym};
 use objc2::AnyThread;
 use objc2_app_kit::{NSEvent, NSEventModifierFlags, NSEventType};
@@ -64,6 +64,7 @@ fn how(dial: Dial) -> How {
 /// Gives back the name of the folder, if it saved something. `screenshot` saves one and says where.
 pub fn turn(
     dial: Dial,
+    whose: Whose,
     screenshot: impl FnOnce() -> Result<String, Trouble>,
     signal: &Signal,
 ) -> Result<Option<String>, Trouble> {
@@ -89,7 +90,7 @@ pub fn turn(
         }
         How::Dark(dark) => switch_to(dark)?,
         How::Screenshot => return screenshot().map(Some),
-        How::OpenScreenshot => apps::show(&crate::screenshot::last()?, signal)?,
+        How::OpenScreenshot => apps::show(&crate::screenshot::last(whose)?, signal)?,
     }
     Ok(None)
 }
@@ -114,6 +115,7 @@ fn not_seen(dial: Dial, speaker_follows: bool, has_own_display: bool) -> Option<
 pub(super) fn photograph(
     pid: u32,
     place: Option<Place>,
+    whose: Whose,
     signal: &Signal,
 ) -> Result<String, Trouble> {
     if !granted(Permission::RecordScreen) {
@@ -128,7 +130,7 @@ pub(super) fn photograph(
     let window = window.ok_or_else(|| Trouble::Failed(screenshot::NO_WINDOW.into()))?;
     let picture = picture::of_window(window)
         .ok_or_else(|| Trouble::Failed("macOS did not give me a picture of this window.".into()))?;
-    save(&[picture])
+    save(&[picture], whose)
 }
 
 /// The list begins with the one in front. Bars and other things that are no window of their own can also be in another layer.
@@ -169,8 +171,8 @@ pub(super) fn is_large(window: &Listed) -> bool {
 }
 
 /// Into the folder where the system itself puts them.
-pub(super) fn save(pictures: &[Vec<u8>]) -> Result<String, Trouble> {
-    screenshot::save(&folder(), &now(), pictures)
+pub(super) fn save(pictures: &[Vec<u8>], whose: Whose) -> Result<String, Trouble> {
+    screenshot::save(&folder(), &now(), pictures, whose)
 }
 
 /// Where this Mac puts the screenshots that somebody takes with its own keys.
@@ -439,7 +441,12 @@ mod tests {
     #[test]
     fn a_number_for_the_brightness_is_refused_and_says_what_works() {
         let nothing = || panic!("nobody asked for a picture");
-        let done = turn(Dial::Brightness(40), nothing, &Signal::default());
+        let done = turn(
+            Dial::Brightness(40),
+            Whose::Person,
+            nothing,
+            &Signal::default(),
+        );
         let Err(Trouble::Failed(why)) = done else {
             panic!("{done:?}")
         };
@@ -539,7 +546,7 @@ mod tests {
                 png.len()
             );
             if let Some(folder) = std::env::var_os("SCREENSHOT_TO") {
-                screenshot::save(folder.as_ref(), &now(), &[png]).unwrap();
+                screenshot::save(folder.as_ref(), &now(), &[png], Whose::Person).unwrap();
             }
         }
     }

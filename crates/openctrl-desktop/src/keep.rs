@@ -12,7 +12,7 @@ mod save;
 #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
 mod trash;
 
-use crate::screenshot;
+use crate::screenshot::{self, Whose};
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use loan::Slot;
 use openctrl_core::folder::Folder;
@@ -164,7 +164,7 @@ fn save_in(
     }
     .map_err(failed)?;
     if ["png", "jpg", "jpeg"].contains(&ending) {
-        screenshot::remember(file.clone());
+        screenshot::remember(file.clone(), Whose::Person);
     }
     let called = file.file_stem().unwrap_or_default().to_string_lossy();
     let mut told = format!("Saved as “{called}” in {place}");

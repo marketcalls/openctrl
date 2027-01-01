@@ -11,7 +11,7 @@ use super::pixels::Pixels;
 use super::points::Area;
 use super::system::{self, Programs, count_in_pixels};
 use super::{dials, window};
-use crate::screenshot;
+use crate::screenshot::{self, Whose};
 use crate::taking::layout::at_the_window;
 use openctrl_core::screen::{Place, Signal, Trouble};
 use openctrl_core::taking::{Camera, Display, Of, Shot, Shown, ShownWindow, Subject};
@@ -62,11 +62,11 @@ impl Camera for WindowsCamera {
 
 impl Desk {
     /// Saves one of all displays, as Windows itself does it. Gives back the name of the folder.
-    pub(super) fn screenshot(&mut self, signal: &Signal) -> Result<String, Trouble> {
+    pub(super) fn screenshot(&mut self, whose: Whose, signal: &Signal) -> Result<String, Trouble> {
         let rules = self.rules.clone();
         let look = || self.look(false, true);
         let pictures = screenshot::of_screen(false, &rules, signal, &mut WindowsCamera, look)?;
-        dials::save(&pictures)
+        dials::save(&pictures, whose)
     }
 }
 

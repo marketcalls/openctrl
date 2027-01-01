@@ -43,6 +43,7 @@ mod without_screen;
 
 use crate::apps;
 use crate::permissions::{Permission, granted};
+use crate::screenshot::Whose;
 use crate::seen::{
     aim, around, drawing, matching, menus, near, page, quiet, reading, terminal, tree, typed, words,
 };
@@ -337,7 +338,8 @@ impl Desktop for Mac {
         self.watch(now.target.app.pid);
         let before = self.watch.as_ref().map(|it| it.listen(Duration::ZERO));
         self.deed.begin(Instant::now(), before.unwrap_or_default());
-        let done = give_way(&now, signal).and_then(|()| self.carry_out(&now, signal));
+        let whose = Whose::from(&approved);
+        let done = give_way(&now, signal).and_then(|()| self.carry_out(&now, whose, signal));
         let role = now.target.control.as_ref().map(|it| it.role);
         let field = now.element.as_ref().map(|it| (it, now.content.clone()));
         self.typed.add(&now.action, role, field, self.number);

@@ -20,6 +20,7 @@ use super::typed::History;
 use super::uia::{ABOVE_US, ANSWER, Element, Failed, Uia, number};
 use super::watch::{Watch, listen};
 use super::window::{Windows, popups};
+use crate::screenshot::Whose;
 use crate::seen::reading;
 use crate::seen::terminal;
 use openctrl_core::App;
@@ -486,7 +487,7 @@ impl Desk {
         }
         let before = self.watch.as_ref().map(|it| it.listen(Duration::ZERO));
         self.deed.begin(Instant::now(), before.unwrap_or_default());
-        let done = self.carry_out(&now, signal);
+        let done = self.carry_out(&now, Whose::from(approved), signal);
         // Whatever came of it, the mouse and the keyboard have to work for the person.
         let _ = now.window.map(uncover);
         let role = now.target.control.as_ref().map(|it| it.role);

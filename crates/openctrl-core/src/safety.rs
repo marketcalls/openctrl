@@ -91,6 +91,7 @@ pub(crate) fn is_for_messages(app: &Running, window: Option<&Window>) -> bool {
 pub struct Approved {
     action: Action,
     target: Target,
+    by_agent: bool,
 }
 
 impl Approved {
@@ -101,6 +102,11 @@ impl Approved {
     /// Exactly what was judged. If it is something else by now, the approval does not count.
     pub fn target(&self) -> &Target {
         &self.target
+    }
+
+    /// A coding agent or another program wanted it, and nobody knows whether the person did.
+    pub fn is_by_agent(&self) -> bool {
+        self.by_agent
     }
 }
 
@@ -323,6 +329,7 @@ impl Rules {
         let approved = || Approved {
             action: action.clone(),
             target: target.clone(),
+            by_agent: self.agent.is_some() || told.words.is_none(),
         };
         match judge.decide() {
             Decision::Go => Verdict::Go(approved()),
@@ -369,6 +376,7 @@ pub(crate) mod fake {
         Approved {
             action: action.clone(),
             target: target.clone(),
+            by_agent: false,
         }
     }
 }
@@ -376,6 +384,32 @@ pub(crate) mod fake {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// What an agent lets openctrl save is not the person's, also after their yes.
+    #[test]
+    fn an_approval_says_who_wanted_it() {
+        let action = Action::Adjust(Dial::Screenshot);
+        let by_person = Told {
+            words: Some("take a screenshot".into()),
+            ..Told::default()
+        };
+        let for_agent = Rules {
+            agent: Some(ForAgent::default()),
+            ..Rules::default()
+        };
+        for (rules, told, is_by_agent) in [
+            (Rules::default(), by_person.clone(), false),
+            (Rules::default(), Told::default(), true),
+            (for_agent, by_person, true),
+        ] {
+            let approved = match rules.judge(&action, &Target::default(), &told) {
+                Verdict::Go(approved) => approved,
+                Verdict::Ask(question) => question.person_said_yes(),
+                Verdict::Never(why) => unreachable!("{why}"),
+            };
+            assert_eq!(approved.is_by_agent(), is_by_agent);
+        }
+    }
 
     #[test]
     fn a_yes_approves_exactly_what_was_asked() {

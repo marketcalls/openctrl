@@ -419,7 +419,7 @@ a time:
 | The window in front | As text: the names of the controls, and what is in them. [The exact form](../reference/steps.md#a-look-at-the-screen) |
 | The titles of your other windows | Without the private ones |
 | Long texts | When it asks for them, in parts |
-| Pictures of the screen | Not in the answers of openctrl. But with the questions off, an agent can let openctrl save a picture of one app as a file, and then open that file with its own tools. Nothing in it is covered. openctrl saves none of the whole screen for it, and none of an app that is closed to the agent |
+| Pictures of the screen | Not in the answers of openctrl. But with the questions off, an agent can let openctrl save a picture of one app as a file, and then open that file with its own tools. Nothing in it is covered. openctrl saves none of the whole screen for it, and none of an app that is closed to the agent. The file lies where your system puts screenshots. It does not count as yours: it is not among your pictures in openctrl, and "open the screenshot" still opens your own last one |
 | Passwords, keys, card numbers | Covered. The agent reads a word such as `HIDDEN_CARD_1_KQXTBM`. If you gave it the number in an answer to its question, openctrl fills in the real one on your computer |
 
 What it gets goes on to the AI service of your agent, by its rules and not by those of openctrl. More in [Privacy](privacy.md).

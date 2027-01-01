@@ -8,7 +8,7 @@ use super::post::post;
 use super::show;
 use super::system::{self, Programs, display};
 use super::uia::ABOVE_US;
-use crate::screenshot;
+use crate::screenshot::{self, Whose};
 use openctrl_core::action::Dial;
 use openctrl_core::screen::{Signal, Trouble};
 use std::ffi::c_void;
@@ -46,6 +46,7 @@ const PLAY: u16 = 0xb3;
 /// Gives back the name of the folder, if it saved something. `screenshot` saves one and says where.
 pub fn turn(
     dial: Dial,
+    whose: Whose,
     screenshot: impl FnOnce() -> Result<String, Trouble>,
     signal: &Signal,
 ) -> Result<Option<String>, Trouble> {
@@ -53,7 +54,7 @@ pub fn turn(
     match dial {
         Dial::Screenshot => return screenshot().map(Some),
         Dial::OpenScreenshot => {
-            let last = crate::screenshot::last()?;
+            let last = crate::screenshot::last(whose)?;
             return show::picture(&mut Programs::default(), &last, signal).map(|()| None);
         }
         Dial::Louder => sound(|now, sound| {
@@ -89,7 +90,11 @@ pub fn turn(
 }
 
 /// A picture of the first of these windows that can be seen, also where another one covers it.
-pub(super) fn photograph(windows: &[HWND], signal: &Signal) -> Result<String, Trouble> {
+pub(super) fn photograph(
+    windows: &[HWND],
+    whose: Whose,
+    signal: &Signal,
+) -> Result<String, Trouble> {
     signal.check()?;
     let mut windows = windows.iter();
     let window = windows
@@ -98,14 +103,14 @@ pub(super) fn photograph(windows: &[HWND], signal: &Signal) -> Result<String, Tr
     let picture = picture::of_window(*window).ok_or_else(|| {
         Trouble::Failed("Windows did not give me a picture of this window.".into())
     })?;
-    save(&[picture])
+    save(&[picture], whose)
 }
 
 /// Into the folder where Windows itself puts them.
-pub(super) fn save(pictures: &[Vec<u8>]) -> Result<String, Trouble> {
+pub(super) fn save(pictures: &[Vec<u8>], whose: Whose) -> Result<String, Trouble> {
     let failed = |_| Trouble::Failed("Windows has no folder for screenshots.".into());
     let folder = folder().map_err(failed)?;
-    screenshot::save(&folder, &now(), pictures)
+    screenshot::save(&folder, &now(), pictures, whose)
 }
 
 /// By the clock of this computer.
@@ -322,15 +327,11 @@ mod tests {
         let screenshot = || {
             let nothing_hidden = Rules::default();
             let look = || Err(Trouble::NoAnswer);
-            save(&screenshot::of_screen(
-                false,
-                &nothing_hidden,
-                &signal,
-                &mut WindowsCamera,
-                look,
-            )?)
+            let camera = &mut WindowsCamera;
+            let pictures = screenshot::of_screen(false, &nothing_hidden, &signal, camera, look)?;
+            save(&pictures, Whose::Person)
         };
-        turn(dial, screenshot, &signal)
+        turn(dial, Whose::Person, screenshot, &signal)
     }
 
     #[test]
@@ -374,7 +375,7 @@ mod tests {
     fn the_last_screenshot_opens_in_front() {
         let before = system::app_windows_anywhere();
         turned(Dial::Screenshot).unwrap();
-        let file = screenshot::last().unwrap();
+        let file = screenshot::last(Whose::Person).unwrap();
         let start = Instant::now();
         let opened = turned(Dial::OpenScreenshot);
         println!("opened after {:?}", start.elapsed());
