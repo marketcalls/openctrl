@@ -25,13 +25,18 @@ pub(super) fn wait(
         if left.is_zero() {
             return Ok(());
         }
-        let seconds = left.as_millis().div_ceil(1000);
+        let seconds = seconds(left);
         if seconds != shown {
             person.show(counts(seconds));
             shown = seconds;
         }
         thread::sleep(left.min(MOMENT));
     }
+}
+
+/// As a person counts: the last one lasts until it is over.
+fn seconds(left: Duration) -> u128 {
+    left.as_nanos().div_ceil(Duration::from_secs(1).as_nanos())
 }
 
 fn counts(seconds: u128) -> Scene {
@@ -103,6 +108,20 @@ mod tests {
         let mut all = all.iter();
         for seen in &person.seen {
             assert!(all.any(|it| it == seen), "{:?}", person.seen);
+        }
+    }
+
+    /// Less than a thousandth of a second was nothing once, and the bar said "in 0 seconds".
+    #[test]
+    fn the_last_moment_still_counts_as_a_second() {
+        for (left, expected) in [
+            (Duration::from_nanos(1), 1),
+            (Duration::from_micros(500), 1),
+            (Duration::from_secs(1), 1),
+            (Duration::from_millis(1001), 2),
+            (Duration::from_secs(3), 3),
+        ] {
+            assert_eq!(seconds(left), expected, "{left:?}");
         }
     }
 
