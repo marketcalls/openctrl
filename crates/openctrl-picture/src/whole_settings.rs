@@ -14,8 +14,8 @@ mod tests;
 impl Whole {
     /// Puts an effect on, or changes it if it is on already. Settings of other effects are passed over.
     ///
-    /// `place` is for a spotlight and for replacing a color only in a part. A spotlight without a place does not go on, because
-    /// nobody could say where its light should fall.
+    /// `place` is for a spotlight and for replacing a color only in a part. Without one they keep the place that they have. A new
+    /// spotlight shines on the middle then, so that one sees what it does.
     pub fn set(&mut self, effect: Effect, settings: &[EffectSetting], place: Option<Area>) {
         let place = place.filter(has_room);
         match effect {
@@ -34,13 +34,9 @@ impl Whole {
                 }
             }
             Effect::Spotlight => {
-                if let Some(area) = place.or(self.spotlight.map(|light| light.area)) {
-                    let light = self.spotlight.unwrap_or_else(|| Spotlight::on(area));
-                    self.spotlight = Some(changed(
-                        Spotlight { area, ..light },
-                        settings,
-                        Spotlight::with,
-                    ));
+                change(&mut self.spotlight, settings, Spotlight::with);
+                if let (Some(spotlight), Some(place)) = (&mut self.spotlight, place) {
+                    spotlight.area = place;
                 }
             }
             Effect::Watermark => change(&mut self.watermark, settings, Watermark::with),
@@ -72,11 +68,7 @@ fn change<T: Default>(
     with: fn(T, &EffectSetting) -> T,
 ) {
     let now = effect.take().unwrap_or_default();
-    *effect = Some(changed(now, settings, with));
-}
-
-fn changed<T>(now: T, settings: &[EffectSetting], with: fn(T, &EffectSetting) -> T) -> T {
-    settings.iter().fold(now, with)
+    *effect = Some(settings.iter().fold(now, with));
 }
 
 fn has_room(place: &Area) -> bool {
@@ -316,16 +308,18 @@ impl Replaced {
     }
 }
 
-impl Spotlight {
-    fn on(area: Area) -> Spotlight {
+impl Default for Spotlight {
+    fn default() -> Spotlight {
         Spotlight {
-            area,
+            area: Area::default(),
             round: true,
             dark: 0.62,
             bigger: 1.0,
         }
     }
+}
 
+impl Spotlight {
     /// `Bigger` says how many times as big: 1.5 is one and a half times.
     pub fn with(mut self, setting: &EffectSetting) -> Spotlight {
         const BIGGER: Range = Range::new(1.0, 4.0, 0.25);

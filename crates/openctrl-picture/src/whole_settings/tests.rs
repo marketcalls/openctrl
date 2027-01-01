@@ -335,25 +335,33 @@ fn a_setting_that_belongs_to_another_effect_is_passed_over() {
 }
 
 #[test]
-fn a_spotlight_needs_a_place_and_keeps_it() {
+fn a_spotlight_keeps_its_place_until_there_is_another_one() {
     let mut whole = Whole::default();
-    whole.set(Effect::Spotlight, &[], None);
-    assert!(whole.spotlight.is_none());
+    whole.set(Effect::Spotlight, &[], Some(PLACE));
+    whole.set(Effect::Spotlight, &[EffectSetting::Round(false)], None);
     for odd in [
         area(5.0, 5.0, 0.0, 10.0),
         area(f32::NAN, 5.0, 10.0, 10.0),
         area(5.0, 5.0, f32::INFINITY, 10.0),
     ] {
         whole.set(Effect::Spotlight, &[], Some(odd));
-        assert!(whole.spotlight.is_none(), "{odd:?}");
+        assert_eq!(whole.spotlight.unwrap().area, PLACE, "{odd:?}");
     }
-    whole.set(Effect::Spotlight, &[], Some(PLACE));
-    whole.set(Effect::Spotlight, &[EffectSetting::Round(false)], None);
-    assert_eq!(whole.spotlight.unwrap().area, PLACE);
     let other = area(0.0, 0.0, 10.0, 10.0);
     whole.set(Effect::Spotlight, &[], Some(other));
     let now = whole.spotlight.unwrap();
     assert_eq!((now.area, now.round), (other, false));
+}
+
+#[test]
+fn a_spotlight_without_a_place_shines_on_the_middle() {
+    let ground = plain(200, 100, Color::WHITE);
+    let mut sheet = crate::testing::sheet(ground, 1.0, Whole::default());
+    sheet.whole.set(Effect::Spotlight, &[], None);
+    let drawn = crate::Painter::new(crate::Letters::new()).draw(&sheet, 1.0);
+    let bright = |x, y| crate::testing::at(&drawn, x, y)[0];
+    assert_eq!(bright(100, 50), 255);
+    assert!(bright(2, 2) < 150);
 }
 
 #[test]
