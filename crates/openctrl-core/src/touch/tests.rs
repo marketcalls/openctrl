@@ -13,6 +13,7 @@ mod strokes;
 
 use super::keys::Wanted;
 use super::*;
+use crate::action::Keys;
 use crate::safety::{Approved, Boxes, Question, Rules, Verdict, fake};
 use crate::scene::Scene;
 use crate::screen::{

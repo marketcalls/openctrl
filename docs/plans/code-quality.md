@@ -22,7 +22,7 @@ Counted on 2027-01-02:
 |---|---|---|
 | 228 | `harm_of` | `crates/openctrl-core/src/safety/shell.rs` |
 | 223 | `attend` | `crates/openctrl/src/voice/hands_free.rs` |
-| 196 | `carry_out` | `crates/openctrl-core/src/touch.rs` |
+| 184 | `carry_out` | `crates/openctrl-core/src/touch.rs` |
 | 189 | `attempt` | `crates/openctrl-core/src/task/step.rs` |
 | 187 | `speech` | `crates/openctrl-ui/src/settings/speech.rs` |
 | 172 | `open` | `crates/openctrl-test-app/src/controls.rs` |
