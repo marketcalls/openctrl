@@ -426,6 +426,18 @@ mod tests {
         }
     }
 
+    /// They cut a video in openctrl while the last one is sent.
+    #[test]
+    fn what_they_type_in_a_window_of_openctrl_does_not_end_a_step() {
+        let mut stage = stage(vec![chat()], [sends()]);
+        stage.world.borrow_mut().below_ours = 2;
+        let report = stage.play("send hi to Sam");
+        assert_eq!(report.outcome, Outcome::Done("Sent.".into()));
+        assert_eq!((stage.sent(), stage.requests()), (vec!["hi".into()], 1));
+        let all = ["Fill Message in Sam", "Press Send in Sam"];
+        assert_eq!(inputs(&stage), all);
+    }
+
     /// Otherwise whoever reads mail while openctrl thinks would bring every task to an end.
     #[test]
     fn a_click_while_the_ai_thinks_changes_nothing_that_it_sees() {

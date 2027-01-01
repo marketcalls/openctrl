@@ -394,6 +394,10 @@ For a coding agent they differ, because its visit can last for hours and it can 
   down a key or a button. If a part of it was, it is `Trouble::Unclear`. Only because of that may two places bring the window back and
   begin the step anew, if it was the person who went away: `task/back.rs` for a task and an agent, and `own_window.rs` for the work
   without an AI, which is the picture of a long page and "insert it".
+- **A window of openctrl itself is in front,** such as the one for cutting a video. Every look goes past it, so the app below counts as
+  the one in front, and `give_way` in `act.rs` brings it there before the first input. If the person types, clicks or holds something
+  in openctrl's window at that moment, it waits for a gap of half a second (`until_they_pause` in `hands.rs`). Without one it is
+  `Trouble::LostFocus`, and the two places above wait for their hands.
 - **The person works in the same window.** If they clicked or typed there since the AI last saw it, no text is written or pasted and
   nothing is sent, paid or deleted before the AI has looked again (`task/beside.rs`). Otherwise an order that they have just placed
   themselves would be placed twice.

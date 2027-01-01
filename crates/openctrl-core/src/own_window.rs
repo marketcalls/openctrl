@@ -4,7 +4,7 @@
 //! window in front again and goes on. Only what was surely not done is done then. A task of the AI has the same in `task::back`.
 
 use crate::action::Action;
-use crate::hands::{LETS_GO, WAITS, rest};
+use crate::hands::{LETS_GO, WAITS, is_at_it, rest};
 use crate::local::{step, stuck};
 use crate::safety::{Told, Verdict};
 use crate::scene::{Progress, Scene};
@@ -95,6 +95,9 @@ impl OwnWindow {
         still: Still,
     ) -> Result<bool, Outcome> {
         still()?;
+        if !self.is_left(hands) && self.is_below_ours(hands)? {
+            return self.waits(WAITS, hands);
+        }
         if !self.is_left(hands) || is_private(told, hands)? || !self.waits(WAITS, hands)? {
             return Ok(false);
         }
@@ -119,6 +122,17 @@ impl OwnWindow {
         let clicked = hands.desktop.person_clicked_here();
         let switched = hands.desktop.person_did().switched;
         clicked.max(switched).is_some_and(|at| at >= self.since)
+    }
+
+    /// Whether they type or click at this moment in a window of openctrl itself, such as the one for cutting a video. Then the right one
+    /// is the first below that, and nobody took it away.
+    fn is_below_ours(&self, hands: &mut Hands) -> Result<bool, Outcome> {
+        if !is_at_it(hands.desktop) {
+            return Ok(false);
+        }
+        let look = hands.desktop.look_at_front(false).map_err(stuck)?;
+        let id = |look: &Look| look.window.as_ref().map(|it| it.id);
+        Ok(id(&look) == id(&self.look))
     }
 
     /// Until their hands rest. Not if that was too often already, or if they never do.

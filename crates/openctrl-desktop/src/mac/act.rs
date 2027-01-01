@@ -23,6 +23,7 @@ use super::{
 };
 use crate::apps;
 use crate::closing::{ASKS, ASKS_BEHIND, ENDS, still_open};
+use crate::hands::until_they_pause;
 use crate::keep::{before_keys, lend_words};
 use crate::screenshot::Whose;
 use crate::seen::focus::no_focus;
@@ -270,6 +271,7 @@ pub(super) fn give_way(found: &Found, signal: &Signal) -> Result<(), Trouble> {
     if !is_sent || matches!(found.action, Action::ReadText(_)) || !system::is_kept_behind(pid) {
         return Ok(());
     }
+    until_they_pause(signal)?;
     signal.check()?;
     let _ = found.app.set("AXFrontmost", &Value::Flag(true));
     if wait_until(SIGN * 2, || is_front(pid) || signal.check().is_err()) {

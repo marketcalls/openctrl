@@ -567,7 +567,7 @@ What they have to guarantee:
 | Module | Guarantee |
 |---|---|
 | `stop` | Esc twice stops, and nothing else does. It tells `person` what the hands do. `prove` sends a marked, harmless event and sees it again |
-| `hands` | Nothing is done with the real pointer while the person holds a button. It waits for a hand that moves the mouse, but never longer than 2 seconds for one step |
+| `hands` | Nothing is done with the real pointer while the person holds a button. It waits for a hand that moves the mouse, but never longer than 2 seconds for one step. No app is put in front of a window of openctrl in the middle of a word |
 | `person` | What the hands of the person did last, and which window they clicked into. Never which key it was |
 | `press` | Whether a person or a program pressed last. If both did within a second, it was the program |
 | `session` | Nothing happens behind a lock. The display stays on while a task runs |

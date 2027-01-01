@@ -1045,6 +1045,20 @@ mod tests {
         assert_eq!((desk.pasted, desk.came_back), (1, 0));
     }
 
+    /// In the one for cutting, for example. Then the app is the first one below it, and nobody has gone to another one.
+    #[test]
+    fn what_they_type_in_a_window_of_openctrl_does_not_keep_a_picture_out() {
+        let mut desk = Desk::mail();
+        desk.happens = vec![|desk| {
+            desk.did.typed = Some(Instant::now());
+            desk.troubles = vec![Trouble::LostFocus("openctrl".into())];
+        }];
+        let end = by_the_rules(&mut desk);
+        assert_eq!(end, Outcome::Done("Pasted into Mail".into()));
+        assert_eq!((desk.pasted, desk.came_back), (1, 0));
+        assert_eq!(desk.shown.borrow()[0], WAITS);
+    }
+
     /// A call, for example. And whoever goes away again and again wants to be somewhere else.
     #[test]
     fn nobody_fights_over_the_window_for_a_picture() {

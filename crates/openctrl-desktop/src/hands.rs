@@ -4,12 +4,12 @@
 //! pointer, which jumps away under the hand, a movement that takes a while, and a button that the person holds down themselves.
 
 #[cfg(target_os = "macos")]
-use crate::mac::person::{is_button_held as is_held, pointer};
+use crate::mac::person::{holds_anything, is_button_held as is_held, pointer};
 #[cfg(target_os = "macos")]
 use crate::mac::watch::listen;
 use crate::person::{did, has_moved, is_watched};
 #[cfg(target_os = "windows")]
-use crate::windows::post::{is_anything_held as is_held, pointer};
+use crate::windows::post::{holds_anything, is_anything_held as is_held, pointer};
 #[cfg(target_os = "windows")]
 use crate::windows::watch::listen;
 use openctrl_core::hands::wait_until_still;
@@ -23,6 +23,8 @@ const REST: Duration = Duration::from_millis(300);
 const LONGEST: Duration = Duration::from_secs(2);
 /// Whoever moves a file or marks a text needs a moment for it.
 const DRAGS: Duration = Duration::from_secs(4);
+/// After so long without a key or a click, nobody is in the middle of a word.
+const GAP: Duration = Duration::from_millis(500);
 /// So often a step looks again because the hand went on meanwhile.
 const LOOKS: usize = 3;
 
@@ -116,6 +118,25 @@ fn until_released(
     let held_now = || is_held().then(Instant::now);
     wait_until_still(held_now, (Duration::from_millis(1), limit), signal, listen)?;
     (!is_held()).then_some(()).ok_or(Trouble::Held)
+}
+
+/// Before an app comes in front of a window of openctrl itself, such as the one for cutting a video. What the person types, clicks or
+/// pulls there at this moment would go on in the app. If they make no pause, it does not come in front, and nothing was done.
+pub(crate) fn until_they_pause(signal: &Signal) -> Result<(), Trouble> {
+    until_a_gap(&holds_anything, LONGEST, signal)
+}
+
+fn until_a_gap(
+    is_held: &dyn Fn() -> bool,
+    limit: Duration,
+    signal: &Signal,
+) -> Result<(), Trouble> {
+    let pressed = || is_held().then(Instant::now).max(did().pressed());
+    wait_until_still(pressed, (GAP, limit), signal, listen)?;
+    match pressed().is_some_and(|last| last.elapsed() < GAP) {
+        true => Err(Trouble::LostFocus("openctrl".into())),
+        false => Ok(()),
+    }
 }
 
 #[cfg(test)]
@@ -250,6 +271,35 @@ mod tests {
             patience.beside(&|| None, &|| true, &signal, || Ok(())),
             Err(Trouble::Stopped)
         );
+    }
+
+    /// They write a title in the window for cutting while a task works in a chat. The rest of it would be in the chat.
+    #[test]
+    fn no_app_comes_in_front_of_a_window_of_openctrl_while_somebody_types_there() {
+        let signal = Signal::default();
+        let typed = |ago: Duration| {
+            pretend(PersonDid {
+                typed: Instant::now().checked_sub(ago),
+                ..PersonDid::default()
+            })
+        };
+        let start = Instant::now();
+        let hand = typed(Duration::ZERO);
+        assert_eq!(until_a_gap(&|| false, LONGEST, &signal), Ok(()));
+        assert!(start.elapsed() >= GAP, "{:?}", start.elapsed());
+        drop(hand);
+        let hand = typed(GAP);
+        asked();
+        assert_eq!(until_a_gap(&|| false, LONGEST, &signal), Ok(()));
+        assert!(asked() <= 2, "nobody is waited for");
+        drop(hand);
+        // They pull a part of the video along, or write without a pause. Then whoever works decides what to do.
+        let lost = Err(Trouble::LostFocus("openctrl".into()));
+        let limit = Duration::from_millis(60);
+        assert_eq!(until_a_gap(&|| true, limit, &signal), lost);
+        signal.stop();
+        let stopped = Err(Trouble::Stopped);
+        assert_eq!(until_a_gap(&|| true, LONGEST, &signal), stopped);
     }
 
     /// The look takes a moment, and they can begin to mark a text just then.

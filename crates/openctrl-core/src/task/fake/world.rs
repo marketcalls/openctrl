@@ -170,6 +170,8 @@ pub struct World {
     pub slow: usize,
     /// The same, because the person holds something down.
     pub held: usize,
+    /// The same, because they type in a window of openctrl itself. Every look goes past that one.
+    pub below_ours: usize,
     pub unreadable: Option<Trouble>,
     pub locked: bool,
     pub asks_before_closing: bool,
@@ -260,6 +262,7 @@ impl World {
             reports: Vec::new(),
             slow: 0,
             held: 0,
+            below_ours: 0,
             unreadable: None,
             locked: false,
             asks_before_closing: false,
@@ -752,6 +755,11 @@ impl World {
         if self.held > 0 {
             self.held -= 1;
             return Err(Trouble::Held);
+        }
+        if self.below_ours > 0 {
+            self.below_ours -= 1;
+            self.did.typed = Some(Instant::now());
+            return Err(Trouble::LostFocus("openctrl".into()));
         }
         if self.around(Some(control)) != target.around {
             return Err(Trouble::Gone);

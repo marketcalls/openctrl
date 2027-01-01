@@ -31,7 +31,7 @@ use super::tree::{self, above, takes_text};
 use super::uia::{ANSWER, Element, Failed, number};
 use super::watch::listen;
 use super::{dials, folders, show};
-use crate::hands::Patience;
+use crate::hands::{Patience, until_they_pause};
 use crate::screenshot::Whose;
 use crate::seen::places::in_full_screen;
 use crate::seen::terminal;
@@ -127,11 +127,15 @@ impl Desk {
         }
     }
 
-    /// A window of openctrl itself can be in front, such as after the person has said yes there.
+    /// A window of openctrl itself can be in front, such as after the person has said yes there. Whatever only reads looks past it.
     fn give_way(&self, found: &Found, signal: &Signal) -> Result<(), Trouble> {
-        let is_ours = front_window().is_some_and(|it| system::is_own(app_of(it)));
+        let only_reads = matches!(found.action, Action::ReadText(_) | Action::WaitFor(..));
+        let is_ours = || front_window().is_some_and(|it| system::is_own(app_of(it)));
         match found.window {
-            Some(window) if is_ours => bring(window, signal),
+            Some(window) if !only_reads && is_ours() => {
+                until_they_pause(signal)?;
+                bring(window, signal)
+            }
             _ => Ok(()),
         }
     }
