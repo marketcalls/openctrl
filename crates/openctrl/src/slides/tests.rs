@@ -167,6 +167,23 @@ fn without_any_folder_the_person_hears_what_they_can_do() {
     assert!(command.did().is_none() && command.kept().is_empty());
 }
 
+/// Of what the system says, the AI gets 200 letters.
+#[test]
+fn every_reason_fits_into_what_the_ai_gets() {
+    use std::io::ErrorKind::*;
+    for kind in [
+        StorageFull,
+        PermissionDenied,
+        NotFound,
+        AlreadyExists,
+        TimedOut,
+    ] {
+        let why = super::in_words(&kind.into());
+        assert!(why.chars().count() <= 200, "{why}");
+        assert!(why.to_lowercase().contains("say"), "{why}");
+    }
+}
+
 /// So that the numbers of the slides are those that everybody sees.
 #[test]
 fn what_became_several_slides_is_told_and_kept_like_that() {

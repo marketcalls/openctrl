@@ -1,8 +1,15 @@
 //! "Undo that" after a presentation, and "do it again" after that.
 
 use super::*;
-use crate::slides::fake::Computer;
-use openctrl_core::slides::{Presentation, Presenter, Slide};
+use crate::slides::fake::{Computer, studio};
+use openctrl_core::slides::{Change, Order, Portion, Presentation, Presenter, Slide};
+
+fn slide(title: &str) -> Slide {
+    Slide {
+        title: title.into(),
+        ..Slide::default()
+    }
+}
 
 /// The person has just asked for a presentation with this name, and here it is.
 fn makes(desk: &mut Desk, computer: &Computer, name: &str) -> slides::Deed {
@@ -11,10 +18,7 @@ fn makes(desk: &mut Desk, computer: &Computer, name: &str) -> slides::Deed {
     let presentation = Presentation {
         name: name.into(),
         look: Default::default(),
-        slides: vec![Slide {
-            title: "It runs downhill".into(),
-            ..Slide::default()
-        }],
+        slides: vec![slide("It runs downhill")],
     };
     let written = command.write(&presentation, None, false, &Signal::default());
     assert!(written.is_ok());
@@ -152,4 +156,67 @@ fn the_ai_hears_of_presentations_only_if_openctrl_can_make_them() {
         desk.says("make a presentation about water");
         assert_eq!(*desk.tools.0.presents.lock().unwrap(), [can, can]);
     }
+}
+
+/// From the words to the file, with everything between them that is not the screen or the AI.
+#[test]
+fn what_the_ai_makes_and_changes_can_be_taken_back_step_by_step() {
+    let (mut desk, computer) = (Desk::new(), Computer::default());
+    *desk.tools.0.slides.lock().unwrap() = Some(computer.slides());
+    let file = || std::fs::read(computer.documents().join("Notes.pptx")).unwrap();
+    let asks = |desk: &mut Desk, words: &str, order: Order, done: &str| {
+        let steps = vec![Step::Slides(order), Step::Done(done.into())];
+        desk.tools.0.replies.lock().unwrap().push_back(Ok(steps));
+        // The app is in front as soon as it has the file. Before that it shows something else.
+        *desk.tools.0.front_id.lock().unwrap() = None;
+        let shows = desk.tools.0.clone();
+        let opened = computer.opened().len();
+        let computer = computer.clone();
+        std::thread::spawn(move || {
+            while computer.opened().len() == opened {
+                sleep(Duration::from_millis(2));
+            }
+            *shows.front_id.lock().unwrap() = Some(studio().id);
+        });
+        self::done(desk.says(words))
+    };
+    let makes = Order::Make(Portion {
+        name: "Notes".into(),
+        slides: vec![slide("Rivers"), slide("Lakes")],
+        ..Portion::default()
+    });
+    let made = asks(
+        &mut desk,
+        "make a presentation about water",
+        makes,
+        "It is open.",
+    );
+    assert_eq!(made, ("It is open".into(), true));
+    assert_eq!(computer.opened(), ["Notes in Slide Studio"]);
+    let first = file();
+
+    let adds = Order::Change {
+        name: None,
+        changes: vec![Change::AddAfter {
+            slide: 2,
+            new: Box::new(slide("Seas")),
+        }],
+    };
+    let added = asks(
+        &mut desk,
+        "add a slide about the sea",
+        adds,
+        "It has three now.",
+    );
+    assert_eq!(added, ("It has three now".into(), true));
+    assert!(file() != first);
+
+    *desk.tools.0.front_id.lock().unwrap() = None;
+    assert_eq!(
+        done(desk.says("undo that")).0,
+        "“Notes” is as it was before"
+    );
+    assert!(file() == first);
+    assert_eq!(done(desk.says("do it again")).0, "“Notes” is back");
+    assert!(file() != first);
 }

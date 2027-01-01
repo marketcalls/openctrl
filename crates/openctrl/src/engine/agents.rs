@@ -648,6 +648,7 @@ mod tests {
     use crate::engine::tests::FakeSystem;
     use crate::job::tests::FakeTools;
     use crate::running;
+    use crate::slides::fake::{Computer, studio};
     use futures::StreamExt;
     use futures::channel::mpsc::UnboundedReceiver;
     use futures::executor::block_on;
@@ -1386,6 +1387,28 @@ mod tests {
         desk.last.is_switched_off();
         desk.presses_once();
         assert_eq!(desk.pressed(), 1);
+    }
+
+    /// An agent sends a long one in several calls, and the person sees one presentation.
+    #[test]
+    fn undo_that_takes_back_a_presentation_from_several_calls() {
+        let (mut desk, computer) = (Desk::allowed(), Computer::default());
+        *desk.tools.0.slides.lock().unwrap() = Some(computer.slides());
+        // The app is in front already, and its window is called like the file.
+        *desk.tools.0.front_id.lock().unwrap() = Some(studio().id);
+        for (title, more) in [("Rivers", true), ("Lakes", false)] {
+            let slides = json!([{ "title": title }]);
+            let makes =
+                json!({ "do": "make_slides", "name": "Notes", "slides": slides, "more": more });
+            let reply = desk.call(steps([makes])).join().unwrap();
+            assert!(!reply.failed, "{}", reply.text);
+            assert!(matches!(desk.next(), Scene::Done { undo: Some(_), .. }));
+        }
+        assert_eq!(computer.opened(), ["Notes in Slide Studio"]);
+        *desk.tools.0.front_id.lock().unwrap() = None;
+        assert!(desk.says("undo that").starts_with("“Notes” is in the"));
+        assert!(computer.files("documents").is_empty());
+        assert_eq!(desk.says("do it again"), "“Notes” is back");
     }
 
     /// "That" is what the bar has just shown.
