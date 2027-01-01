@@ -981,10 +981,14 @@ impl Desktop for FakeDesktop {
     fn act(&mut self, approved: Approved, _signal: &Signal) -> Result<Option<String>, Trouble> {
         let mut world = self.0.borrow_mut();
         let before = (world.risky, world.allowed.clone(), world.deletes.clone());
+        let arrived = world.inputs.len();
         let done = world.act(&approved);
         if matches!(done, Err(Trouble::LostFocus(_))) {
             // Nothing was done, so the yes to it still counts.
             (world.risky, world.allowed, world.deletes) = before;
+            if world.inputs.len() != arrived {
+                world.wrong("Something was done, and it says that nothing was");
+            }
         }
         done
     }
