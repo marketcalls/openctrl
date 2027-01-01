@@ -64,7 +64,9 @@ pub struct History {
     pub original: Sheet,
     saved: Sheet,
     most: usize,
-    /// The oldest states had no room any more.
+    /// So many of the oldest states had no room any more.
+    gone: usize,
+    /// It has happened, so whoever cannot go back any further hears why.
     pub forgot: bool,
 }
 
@@ -81,6 +83,7 @@ impl History {
             saved: sheet.clone(),
             original: sheet,
             most,
+            gone: 0,
             forgot: false,
         }
     }
@@ -97,8 +100,9 @@ impl History {
             self.cleared.clear();
         }
         while self.cost(now) > self.most && self.before.pop_front().is_some() {
-            self.forgot = true;
+            self.gone += 1;
         }
+        self.forgot |= self.gone > 0;
         self.forgot && !knew
     }
 
@@ -109,14 +113,17 @@ impl History {
         Some(before)
     }
 
-    /// How many steps can be taken back.
+    /// How many steps were done, also those that had no room any more.
     pub fn steps(&self) -> usize {
-        self.before.len()
+        self.gone + self.before.len()
     }
 
     /// All after so many are one step.
     pub fn join(&mut self, since: usize) {
-        self.before.truncate(since.saturating_add(1));
+        // If the state before all of them had no room, nothing leads back to a place in the middle.
+        let left = (since + 1).checked_sub(self.gone).unwrap_or_default();
+        self.gone = self.gone.min(since + 1);
+        self.before.truncate(left);
     }
 
     /// How many steps it went back.
@@ -235,6 +242,36 @@ mod tests {
         assert!(history.forgot);
         assert_eq!(history.back(&mut now, 100), 2);
         assert!(Arc::ptr_eq(&history.original.ground, &first.ground));
+    }
+
+    /// Each order of a long sentence can make a new picture, and then the states before it have no room.
+    #[test]
+    fn a_sentence_is_one_step_also_if_old_states_had_to_go() {
+        let first = sheet();
+        let mut history = History::with_room(first.clone(), 1_300);
+        let mut now = moment(first);
+        let mut change = |history: &mut History, now: &mut Moment| {
+            let before = std::mem::replace(now, moment(sheet()));
+            history.keep(before, now);
+        };
+        for _ in 0..3 {
+            change(&mut history, &mut now);
+        }
+        let (since, before) = (history.steps(), now.clone());
+        for _ in 0..3 {
+            change(&mut history, &mut now);
+        }
+        history.join(since);
+        assert_eq!(history.steps(), since + 1);
+        assert_eq!(history.back(&mut now, 1), 1);
+        assert!(now.looks_like(&before.sheet));
+        // The state before the next one has no room any more, so nothing leads into the middle of it.
+        let since = history.steps();
+        for _ in 0..9 {
+            change(&mut history, &mut now);
+        }
+        history.join(since);
+        assert_eq!((history.steps(), history.can_go_back()), (since + 1, false));
     }
 
     #[test]
