@@ -33,6 +33,10 @@ pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
     patiently(|| fs::rename(from, to))
 }
 
+pub(crate) fn remove_file(file: &Path) -> io::Result<()> {
+    patiently(|| fs::remove_file(file))
+}
+
 /// With everything in it.
 pub(crate) fn remove_folder(folder: &Path) -> io::Result<()> {
     patiently(|| fs::remove_dir_all(folder))

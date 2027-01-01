@@ -6,9 +6,12 @@
 //! | `screen.mp4` | The pictures of the screen, and up to two sounds: first my voice, then the computer |
 //! | `camera.mp4` | The pictures of the camera, without a sound |
 //! | `pointer.trail` | Where the pointer was, see [`super::Trail`] |
-//! | `strip.bin` | Small pictures and the loudness for the timeline. It can be made again at any time |
 //! | `changes.json` | [`Changes`]: how the person cut it |
-//! | `small.jpg` | One finished picture for the library, see `listed.rs` |
+//! | `made/strip.bin` | Small pictures and the loudness for the timeline, as they were recorded |
+//! | `made/small.jpg` | One finished picture for the library, see `listed.rs` |
+//!
+//! Everything in `made/` can be made again at any time. What is finished in there, such as the small picture, goes with every change,
+//! because it could show or say what is hidden since then. So nobody outside may keep anything that is finished in another place.
 //!
 //! All times in all of them are times of the recording, so they fit together without counting. `recording.json` is there before the
 //! first picture, and is replaced as a whole each time. The others only grow. So a crash at any moment leaves something that can be
@@ -16,10 +19,9 @@
 //!
 //! Both text files have a number of their form, and what a newer openctrl added to them is kept, see `unknown.rs`.
 
-use super::listed::SMALL;
 use super::unknown::{List, left_over, put_back};
 use super::{Changes, End, Kind, Millis, Part, Pause, Track, TrailFile, With};
-use crate::private_file::{make_folder, remove_folder, replace};
+use crate::private_file::{make_folder, remove_file, remove_folder, replace};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::{Map, Value};
@@ -30,8 +32,13 @@ const RECORDED: &str = "recording.json";
 const SCREEN: &str = "screen.mp4";
 const CAMERA: &str = "camera.mp4";
 const POINTER: &str = "pointer.trail";
-const STRIP: &str = "strip.bin";
 const CHANGES: &str = "changes.json";
+/// The folder of what can be made again.
+const MADE: &str = "made";
+const STRIP: &str = "strip.bin";
+/// How the names of those begin in there that show the recording itself. Whoever shows one of them covers what is hidden. All others
+/// are finished, also those that only a newer openctrl makes.
+const AS_RECORDED: [&str; 1] = ["strip."];
 /// In bytes. No text file here is that large.
 const LARGEST: u64 = 8 << 20;
 /// Two recordings never begin in the same second. If a folder is there anyway, the next one gets a number.
@@ -217,10 +224,38 @@ impl Recording {
         })
     }
 
-    /// The small picture goes, because it may show something that is hidden now.
+    /// What was finished before goes, because it may show something that is hidden now.
     pub fn keep_changes(&self, changes: &Changes) -> io::Result<()> {
+        // Before as well, in case the computer stops between the two. If it does not work, the second time says so.
+        let _ = self.forget_finished();
         write(&self.folder.join(CHANGES), changes)?;
-        remove(&self.folder.join(SMALL))
+        self.forget_finished()
+    }
+
+    fn forget_finished(&self) -> io::Result<()> {
+        let all = match fs::read_dir(self.folder.join(MADE)) {
+            Err(why) if why.kind() == io::ErrorKind::NotFound => return Ok(()),
+            all => all?,
+        };
+        for entry in all {
+            let entry = entry?;
+            let name = entry.file_name();
+            let name = name.to_string_lossy();
+            if AS_RECORDED.iter().any(|it| name.starts_with(it)) {
+                continue;
+            }
+            match entry.file_type()?.is_dir() {
+                true => remove_folder(&entry.path())?,
+                false => remove(&entry.path())?,
+            }
+        }
+        Ok(())
+    }
+
+    /// Where something lies that can be made again. The folder is there as soon as somebody puts something into it with
+    /// [`replace`].
+    pub(super) fn made(&self, name: &str) -> PathBuf {
+        self.folder.join(MADE).join(name)
     }
 
     pub fn folder(&self) -> &Path {
@@ -246,18 +281,16 @@ impl Recording {
 
     /// What its timeline shows. Only the part that makes it knows what is in it.
     pub fn strip(&self) -> PathBuf {
-        self.folder.join(STRIP)
+        self.made(STRIP)
     }
 
     pub fn new_trail(&self) -> io::Result<TrailFile> {
         TrailFile::create(&self.pointer())
     }
 
-    /// How many bytes it takes.
+    /// How many bytes it takes, with everything in its folders.
     pub fn bytes(&self) -> u64 {
-        let files = fs::read_dir(&self.folder).into_iter().flatten().flatten();
-        let sizes = files.filter_map(|it| Some(it.metadata().ok()?.len()));
-        sizes.sum()
+        bytes_in(&self.folder)
     }
 
     /// Whether this is the folder of a recording, as far as its name tells. Everything in such a folder belongs to openctrl, so only
@@ -283,16 +316,33 @@ impl Recording {
             return Err(io::ErrorKind::InvalidFilename.into());
         }
         // First everything that shows something. If a file cannot be deleted, what is hidden in it is still written beside it.
-        for name in [SCREEN, CAMERA, POINTER, STRIP, SMALL] {
+        for name in [SCREEN, CAMERA, POINTER] {
             remove(&self.folder.join(name))?;
+        }
+        let made = self.folder.join(MADE);
+        if made.exists() {
+            remove_folder(&made)?;
         }
         remove_folder(&self.folder)
     }
 }
 
+fn bytes_in(folder: &Path) -> u64 {
+    let entries = fs::read_dir(folder).into_iter().flatten().flatten();
+    let sizes = entries.filter_map(|it| {
+        // Of a link, this is the link itself. What it points to belongs to somebody else.
+        let about = it.metadata().ok()?;
+        Some(match about.is_dir() {
+            true => bytes_in(&it.path()),
+            false => about.len(),
+        })
+    });
+    sizes.sum()
+}
+
 /// If it is there.
 fn remove(file: &Path) -> io::Result<()> {
-    match fs::remove_file(file) {
+    match remove_file(file) {
         Err(why) if why.kind() != io::ErrorKind::NotFound => Err(why),
         _ => Ok(()),
     }
@@ -565,11 +615,11 @@ pub(super) mod tests {
         let other = Recording::create(&place.0, recorded()).unwrap();
         let recording = Recording::create(&place.0, recorded()).unwrap();
         let folder = recording.folder().to_owned();
-        for file in [recording.screen(), recording.strip()] {
-            fs::write(file, "pictures").unwrap();
-        }
-        recording.keep_small(b"a picture").unwrap();
-        for name in ["strip.77-0.new", ".of the system"] {
+        fs::write(recording.screen(), "pictures").unwrap();
+        replace(&recording.strip(), b"pictures").unwrap();
+        let changes = recording.changes().unwrap();
+        assert!(recording.keep_small(b"a picture", &changes).unwrap());
+        for name in ["made/strip.77-0.new", ".of the system"] {
             fs::write(folder.join(name), "pictures").unwrap();
         }
         fs::create_dir(folder.join("more")).unwrap();
@@ -578,6 +628,31 @@ pub(super) mod tests {
         assert!(!folder.exists());
         assert!(recording.take_back().is_ok(), "it is gone already");
         assert!(other.folder().exists());
+    }
+
+    /// Also what only a newer openctrl makes. But nobody waits again for the timeline, which covers what is hidden by itself.
+    #[test]
+    fn a_change_takes_away_everything_that_was_finished() {
+        let place = Place::new();
+        let recording = Recording::create(&place.0, recorded()).unwrap();
+        let changes = recording.changes().unwrap();
+        recording.keep_changes(&changes).unwrap();
+        let before = recording.bytes();
+        let made = |name: &str| recording.folder().join("made").join(name);
+        for name in ["strip.bin", "strip.77-0.new", "small.jpg", "words.json"] {
+            replace(&made(name), b"12345").unwrap();
+        }
+        replace(&made("faces").join("1.jpg"), b"1234567").unwrap();
+        assert_eq!(recording.strip(), made("strip.bin"));
+        assert_eq!(recording.bytes(), before + 4 * 5 + 7);
+        recording.keep_changes(&changes).unwrap();
+        let left = fs::read_dir(recording.folder().join("made")).unwrap();
+        let mut left: Vec<_> = left.map(|it| it.unwrap().file_name()).collect();
+        left.sort();
+        assert_eq!(left, ["strip.77-0.new", "strip.bin"]);
+        assert_eq!(recording.bytes(), before + 2 * 5);
+        recording.clone().take_back().unwrap();
+        assert_eq!(recording.bytes(), 0);
     }
 
     /// Whoever opens a folder by its name may have opened any, and everything in it would be lost.

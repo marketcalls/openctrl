@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::{fs, io};
 
 /// A JPEG. Nothing is in it that is not in the finished video.
-pub(super) const SMALL: &str = "small.jpg";
+const SMALL: &str = "small.jpg";
 /// Right at the beginning one often sees only how somebody gets ready.
 const A_MOMENT_LATER: u64 = 1_000;
 
@@ -31,14 +31,31 @@ impl Recording {
 
     /// The small picture, if there is one.
     pub fn small(&self) -> Option<PathBuf> {
-        let file = self.folder().join(SMALL);
+        let file = self.made(SMALL);
         file.is_file().then_some(file)
     }
 
-    /// `jpeg` shows the finished picture of [`Changes::moment_to_show`]. [`Recording::keep_changes`] takes it away again, because it
-    /// could show something that is hidden since then.
-    pub fn keep_small(&self, jpeg: &[u8]) -> io::Result<()> {
-        replace(&self.folder().join(SMALL), jpeg)
+    /// `jpeg` shows the finished picture of [`Changes::moment_to_show`] with these changes. [`Recording::keep_changes`] takes it away
+    /// again. It takes a while to draw one, so the person may have hidden something meanwhile, or a newer openctrl did in a way that
+    /// nobody here knows. Then it is not kept, and this gives back `false`.
+    pub fn keep_small(&self, jpeg: &[u8], of: &Changes) -> io::Result<bool> {
+        let file = self.made(SMALL);
+        let fits = || {
+            let now = self.changes();
+            // Nothing of a recording comes back that was thrown away meanwhile.
+            self.folder().is_dir()
+                && now.is_ok_and(|now| now == *of && now.understood(&self.recorded).is_ok())
+        };
+        if !fits() {
+            return Ok(false);
+        }
+        replace(&file, jpeg)?;
+        // Or both at the same moment: whoever keeps changes writes them first and then takes the picture away.
+        if fits() {
+            return Ok(true);
+        }
+        fs::remove_file(&file)?;
+        Ok(false)
     }
 
     /// For the library. There is no file in it, because nobody has saved one yet: what lies in the folder still shows everything that
@@ -72,6 +89,7 @@ impl Changes {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::editor::Area;
     use crate::film::folder::tests::Place;
     use crate::film::{End, NotOpened, Part};
 
@@ -137,14 +155,38 @@ mod tests {
         let changes = recording.changes().unwrap();
         recording.keep_changes(&changes).unwrap();
         assert_eq!(recording.small(), None);
-        recording.keep_small(b"a picture").unwrap();
+        assert!(recording.keep_small(b"a picture", &changes).unwrap());
         assert_eq!(fs::read(recording.small().unwrap()).unwrap(), b"a picture");
         recording.keep_changes(&changes).unwrap();
         assert_eq!(recording.small(), None);
-        recording.keep_small(b"another one").unwrap();
+        assert!(recording.keep_small(b"another one", &changes).unwrap());
         let folder = recording.folder().to_owned();
         recording.take_back().unwrap();
         assert_eq!(Recording::open(&folder), Err(NotOpened::NotThere));
+        assert!(!folder.exists());
+    }
+
+    /// Somebody hides something while the picture is still drawn.
+    #[test]
+    fn a_small_picture_that_comes_too_late_is_not_kept() {
+        let place = Place::new();
+        let recording = Recording::create(&place.0, recorded(7)).unwrap();
+        let before = recording.changes().unwrap();
+        let mut changes = before.clone();
+        changes.hide(Area::default(), Part::between(Millis(0), Millis(9)));
+        recording.keep_changes(&changes).unwrap();
+        assert!(!recording.keep_small(b"an old one", &before).unwrap());
+        assert_eq!(recording.small(), None);
+        changes.unknown.insert("silent".into(), 7.into());
+        recording.keep_changes(&changes).unwrap();
+        let changes = recording.changes().unwrap();
+        assert!(!recording.keep_small(b"too much", &changes).unwrap());
+        assert_eq!(recording.small(), None);
+
+        let gone = Recording::create(&place.0, recorded(8)).unwrap();
+        let (folder, changes) = (gone.folder().to_owned(), gone.changes().unwrap());
+        gone.clone().take_back().unwrap();
+        assert!(!gone.keep_small(b"of nothing", &changes).unwrap());
         assert!(!folder.exists());
     }
 

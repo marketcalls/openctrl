@@ -1,4 +1,4 @@
-//! The file beside a recording in which the strip of its timeline is kept. It can be deleted at any time, and is made again then.
+//! The file in the folder of a recording in which the strip of its timeline is kept. It can be deleted at any time, and is made again then.
 //!
 //! All numbers have eight bytes, the lowest first. After [`BEGINS`] comes the length of `screen.mp4` in bytes, then the pictures, each
 //! with its time in billionths of a second and a JPEG, then the loudness of each track, and at the end a sum over everything. Each

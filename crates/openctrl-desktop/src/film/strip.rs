@@ -418,10 +418,9 @@ mod tests {
         };
         Strip::start(&recording).unwrap().close();
         // All files are free again, and half of a strip is not kept.
+        assert!(!recording.strip().parent().unwrap().exists());
         for file in fs::read_dir(recording.folder()).unwrap() {
-            let file = file.unwrap();
-            assert!(!file.file_name().to_string_lossy().starts_with("strip"));
-            fs::remove_file(file.path()).unwrap();
+            fs::remove_file(file.unwrap().path()).unwrap();
         }
     }
     #[test]
