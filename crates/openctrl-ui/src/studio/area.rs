@@ -58,11 +58,14 @@ const NO_SCREEN: &str = "openctrl could not find your screen. Say it once more."
 const NO_WINDOW: &str = "openctrl could not open its window. Say “take a picture of this window”.";
 const OTHER_SCREENS: &str = "The screens have changed. Say “take a picture of an area” once more.";
 const TOO_LONG: &str = "No area was chosen, so there is no picture.";
+
+type Opening = Task<gpui::Result<WindowHandle<AreaWindow>>>;
+
 /// What the system says. Tests have a screen of their own.
 struct System {
     displays: fn() -> Vec<Display>,
     pointer: fn() -> Point<Pixels>,
-    opens: fn(Entity<Chooser>, usize, &mut App) -> Task<gpui::Result<WindowHandle<AreaWindow>>>,
+    opens: fn(Entity<Chooser>, usize, &mut App) -> Opening,
 }
 
 impl Default for System {

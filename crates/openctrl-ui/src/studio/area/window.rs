@@ -2,7 +2,7 @@
 
 use super::bar::{self, TakeBar};
 use super::chooser::Chooser;
-use super::gives_keyboard;
+use super::{Opening, gives_keyboard};
 use crate::note::hidden_window;
 use crate::parts::SEMIBOLD;
 use crate::place::Display;
@@ -10,8 +10,8 @@ use crate::theme::Theme;
 use gpui::{
     AnyElement, App, AppContext, Bounds, Context, CursorStyle, Div, Entity, FocusHandle,
     InteractiveElement, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
-    MouseUpEvent, ParentElement, Pixels, Point, Render, Size, Styled, Subscription, Task, Window,
-    WindowHandle, canvas, div, point, px, rgb, rgba, size,
+    MouseUpEvent, ParentElement, Pixels, Point, Render, Size, Styled, Subscription, Window, canvas,
+    div, point, px, rgb, rgba, size,
 };
 use openctrl_core::taking::choose::{Change, Grip, Much, Order, Under};
 
@@ -49,17 +49,13 @@ pub struct AreaWindow {
 
 impl AreaWindow {
     /// Nobody sees it yet.
-    pub fn open(
-        chooser: Entity<Chooser>,
-        screen: usize,
-        cx: &mut App,
-    ) -> Task<gpui::Result<WindowHandle<AreaWindow>>> {
+    pub fn open(chooser: Entity<Chooser>, screen: usize, cx: &mut App) -> Opening {
         cx.open_window(hidden_window(), move |window, cx| {
             cx.new(|cx| AreaWindow::new(chooser, screen, window, cx))
         })
     }
 
-    fn new(
+    pub(super) fn new(
         chooser: Entity<Chooser>,
         screen: usize,
         window: &mut Window,
@@ -161,7 +157,7 @@ impl AreaWindow {
         let much = Much::Units(if stroke.modifiers.shift { TEN } else { 1.0 });
         let moved = |right, down| Order::Change(Change::moved(right, down, much));
         let order = match stroke.key.as_str() {
-            "enter" => Order::Take,
+            "enter" if !event.is_held => Order::Take,
             "z" if stroke.modifiers.secondary(cx) => Order::Back,
             "left" => moved(-1.0, 0.0),
             "right" => moved(1.0, 0.0),

@@ -5,7 +5,8 @@ mod stays;
 use super::*;
 use crate::studio::tests::Desk;
 use gpui::{
-    Bounds, Modifiers, MouseButton, MouseDownEvent, TestAppContext, VisualTestContext, px, size,
+    Bounds, KeyDownEvent, Keystroke, Modifiers, MouseButton, MouseDownEvent, TestAppContext,
+    VisualTestContext, px, size,
 };
 use openctrl_core::screen::{Place, Running};
 use openctrl_core::taking::choose::{self, Kind};
@@ -49,7 +50,7 @@ pub fn has_one_display(studio: &mut Studio) {
     };
 }
 
-fn shown(number: u64, app: &str, [x, y, width, height]: [f32; 4]) -> ShownWindow {
+pub fn shown(number: u64, app: &str, [x, y, width, height]: [f32; 4]) -> ShownWindow {
     ShownWindow {
         number,
         app: Running {
@@ -228,32 +229,27 @@ fn everything_can_be_said(cx: &mut TestAppContext) {
         ("the browser window", [500.0, 200.0, 800.0, 640.0]),
         ("top right corner", [720.0, 0.0, 720.0, 450.0]),
         ("the whole screen", [0.0, 0.0, 1440.0, 900.0]),
-        ("பெரிய திரை", [0.0, 0.0, 1440.0, 900.0]),
+        ("முழு ஸ்கிரீன்", [0.0, 0.0, 1440.0, 900.0]),
         ("बायाँ आधा", [0.0, 0.0, 720.0, 900.0]),
     ] {
         desk.hears(words, cx);
-        if words != "பெரிய திரை" {
-            assert_eq!(area(&desk, cx), Some(expected), "{words}");
-        }
+        assert_eq!(area(&desk, cx), Some(expected), "{words}");
     }
     desk.hears("window one", cx);
-    for (words, is_right) in [
-        (
-            "bigger",
-            (|now, before| now[2] > before[2] && now[3] > before[3])
-                as fn([f32; 4], [f32; 4]) -> bool,
-        ),
-        ("a little lower", |now, before| {
-            now[1] > before[1] && now[3] == before[3]
+    // Whether what was said came of it, from the area before and the one now.
+    type Right = fn([f32; 4], [f32; 4]) -> bool;
+    let changes: [(&str, Right); 4] = [
+        ("bigger", |was, is| is[2] > was[2] && is[3] > was[3]),
+        ("a little lower", |was, is| {
+            is[1] > was[1] && is[3] == was[3]
         }),
-        ("wider", |now, before| {
-            now[2] > before[2] && now[3] == before[3]
-        }),
-        ("undo that", |now, before| now[2] < before[2]),
-    ] {
+        ("wider", |was, is| is[2] > was[2] && is[3] == was[3]),
+        ("undo that", |was, is| is[2] < was[2]),
+    ];
+    for (words, is_right) in changes {
         let before = area(&desk, cx).unwrap();
         desk.hears(words, cx);
-        assert!(is_right(area(&desk, cx).unwrap(), before), "{words}");
+        assert!(is_right(before, area(&desk, cx).unwrap()), "{words}");
     }
     desk.hears("with the pointer", cx);
     assert!(chosen(&desk, cx, |it| it.pointer()));
@@ -273,7 +269,8 @@ fn everything_can_be_said(cx: &mut TestAppContext) {
 #[gpui::test]
 fn every_way_to_leave_takes_no_picture_and_says_nothing(cx: &mut TestAppContext) {
     let desk = desk(cx);
-    let ways: [(&str, fn(&Desk, &mut TestAppContext)); 7] = [
+    type Way = fn(&Desk, &mut TestAppContext);
+    let ways: [(&str, Way); 7] = [
         ("cancel", |desk, cx| desk.hears("cancel", cx)),
         ("stop", |desk, cx| desk.hears("stop", cx)),
         ("the word on the button", |desk, cx| {
@@ -361,6 +358,13 @@ fn the_arrow_keys_move_and_return_takes(cx: &mut TestAppContext) {
     assert!(took(&desk).is_empty(), "nothing is chosen yet");
     assert!(desk.line(window).contains("window one"), "what to do");
     desk.hears("window one", window);
+    // It sent the sentence in the bar, and is still down.
+    window.simulate_event(KeyDownEvent {
+        keystroke: Keystroke::parse("enter").unwrap(),
+        is_held: true,
+        prefer_character_input: false,
+    });
+    assert!(took(&desk).is_empty());
     window.simulate_keystrokes("right shift-down left left shift-right up");
     assert_eq!(area(&desk, window), Some([109.0, 69.0, 600.0, 500.0]));
     let back = if cfg!(target_os = "macos") {
@@ -484,6 +488,8 @@ fn the_buttons_do_what_their_words_say(cx: &mut TestAppContext) {
         ("What happens then", "Then copy it"),
     ] {
         click(window, menu);
+        let place = window.debug_bounds(option).unwrap();
+        assert!(place.bottom() < px(900.0), "the menu is on the screen");
         click(window, option);
     }
     assert_eq!(area(&desk, window), before, "a menu is no screen, either");
