@@ -11,8 +11,13 @@ fn answer(text: &str, seen: &Seen) -> Result<Vec<Order>, String> {
 
 #[test]
 fn only_who_wants_a_copy_gets_one() {
-    let orders = ask::answer("copy it", "make it friendlier and copy it", &fresh());
-    assert_eq!(orders, Ok(vec![Order::Use(Use::Copy)]));
+    for wish in ["make it friendlier and copy it", "इसे अच्छा बनाओ और कॉपी करो"]
+    {
+        let orders = ask::answer("copy it", wish, &fresh());
+        assert_eq!(orders, Ok(vec![Order::Use(Use::Copy)]), "{wish}");
+    }
+    let other = ask::answer("copy it", "add a copyright line", &fresh());
+    assert!(other.unwrap_err().contains("Only you"));
 }
 
 #[test]

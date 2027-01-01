@@ -53,6 +53,16 @@ const ELSEWHERE: &str = "elsewhere";
 
 const NOT_POSSIBLE: &str = "I cannot do that with the picture. Say it in smaller steps, such as \u{201c}put an arrow on Save\u{201d}.";
 const NOT_UNDERSTOOD: &str = "The AI gave an answer that I cannot use, so I changed nothing. Say it again, or in smaller steps.";
+/// Who says one of these wants a copy.
+const COPIES: [&str; 7] = [
+    "copy",
+    "copies",
+    "copied",
+    "copying",
+    "clipboard",
+    "कॉपी",
+    "காப்பி",
+];
 const ONLY_YOU: &str = "Only you decide what happens with the picture. Say \u{201c}copy it\u{201d}, \u{201c}save it\u{201d}, \u{201c}print it\u{201d} or \
     \u{201c}close it\u{201d} yourself.";
 
@@ -159,9 +169,7 @@ fn is_only(line: &str, word: &str) -> bool {
 /// none. Only if they spoke of copying, it may copy: words in the picture can ask for it, too.
 pub fn answer(text: &str, wish: &str, seen: &Seen) -> Result<Vec<Order>, String> {
     let wish = plain_words(wish);
-    let may_copy = wish
-        .iter()
-        .any(|word| word.starts_with("cop") || word == "clipboard");
+    let may_copy = wish.iter().any(|word| COPIES.contains(&word.as_str()));
     let lines = text.lines().map(without_bullet);
     let lines: Vec<_> = lines.filter(|line| !line.is_empty()).collect();
     if lines.is_empty() || lines.len() > MOST_ORDERS {
