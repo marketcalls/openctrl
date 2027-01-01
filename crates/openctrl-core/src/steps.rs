@@ -415,6 +415,8 @@ pub fn what_is_wrong(number: u64, json: &str) -> String {
     )
 }
 
+const NOT_ALLOWED: &str = "One of its values is empty, not allowed, or not of the right kind.";
+
 /// `number` if it has to have one.
 fn why(number: Option<u64>, json: &str) -> String {
     let Ok(parts) = serde_json::from_str::<Parts>(json) else {
@@ -434,7 +436,8 @@ fn why(number: Option<u64>, json: &str) -> String {
         return format!("\"{name}\" needs \"{part}\".");
     }
     let is_known = |part: &str| known.iter().any(|it| it.trim_end_matches('?') == part);
-    let mut others = parts.keys().filter(|part| *part != "do" && *part != "n");
+    let may_be_there = |part: &&String| *part == "do" || *part == "n" && number.is_some();
+    let mut others = parts.keys().filter(|part| !may_be_there(part));
     if let Some(part) = others.find(|part| !is_known(part)) {
         return format!("\"{name}\" has no \"{}\".", crate::screen::visible(part));
     }
@@ -444,12 +447,13 @@ fn why(number: Option<u64>, json: &str) -> String {
         "draw" => LINES_AGAIN,
         "show" => sketch::AGAIN,
         "make_slides" | "change_slides" | "read_slides" => {
-            return slides::why_not(name, Parts(parts.clone())).unwrap_or_default();
+            return slides::why_not(name, Parts(parts.clone()))
+                .unwrap_or_else(|| NOT_ALLOWED.into());
         }
         "say" | "ask" | "done" => {
             "Its text has to be only what the person is to read, without marks of a program."
         }
-        _ => "One of its values is empty, not allowed, or not of the right kind.",
+        _ => NOT_ALLOWED,
     };
     hint.into()
 }

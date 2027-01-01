@@ -227,6 +227,26 @@ fn an_ai_hears_what_is_wrong_with_a_presentation() {
     assert!(again.contains("Its \"n\" has to be 4."), "{again}");
 }
 
+/// Only the list of an AI that is asked by voice has numbers. Whoever hears no reason sends the very same step again.
+#[test]
+fn a_number_where_none_belongs_is_told() {
+    for (step, name) in [
+        (make(json!([{"title": "a"}])), "make_slides"),
+        (
+            change(json!([{"slide": 1, "what": "remove"}])),
+            "change_slides",
+        ),
+        (json!({"do": "read_slides"}), "read_slides"),
+    ] {
+        let mut numbered = step.clone();
+        numbered["n"] = json!(1);
+        assert!(read_step(&step).is_some() && read_step(&numbered).is_none());
+        assert!(read(1, &numbered.to_string()).is_some());
+        let why = why_not(&numbered).unwrap();
+        assert_eq!(why, format!("\"{name}\" has no \"n\"."));
+    }
+}
+
 #[test]
 fn an_ai_hears_what_is_wrong_with_a_slide() {
     refused(&[
