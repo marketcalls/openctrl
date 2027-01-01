@@ -4,12 +4,12 @@
 //! others, so that only its button in the task bar blinks. Whoever goes on then works in the wrong window.
 
 use super::act::bring;
-use super::apps;
-use super::names::{is_app_window, is_made_of_a_website, program_id};
+use super::names::{is_app_window, is_made_of_a_website, program_id, says_file};
 use super::post::take_part;
 use super::same::runs_others;
 use super::system::{self, Programs, app_of, front_window};
 use super::watch::listen;
+use super::{apps, opens};
 use openctrl_core::Address;
 use openctrl_core::screen::{Signal, Trouble};
 use std::path::Path;
@@ -21,6 +21,8 @@ use windows::Win32::Foundation::HWND;
 const START: Duration = Duration::from_secs(20);
 /// Some apps start without a window.
 const FIRST_WINDOW: Duration = Duration::from_secs(8);
+/// Most windows say the name of their file. From then on, any window of the app will do.
+const SAYS_ITS_FILE: Duration = Duration::from_secs(10);
 /// How long something may take to come to the front by itself. Another window of the same app may be the right one.
 const BY_ITSELF: Duration = Duration::from_millis(800);
 
@@ -34,6 +36,8 @@ struct Wanted<'a> {
     any: bool,
     /// Nobody knows which app it will be, so every window that was not there before is the right one.
     anyone: bool,
+    /// The file that it opens, without its ending. The app can have other files open, and its first window often only says that it starts.
+    file: Option<&'a str>,
 }
 
 impl Wanted<'_> {
@@ -69,6 +73,7 @@ pub fn app(programs: &mut Programs, path: &Path, id: &str, signal: &Signal) -> R
         entry: Some(&entry),
         any: !runs_others(id) && apps::is_whole(path),
         anyone: false,
+        file: None,
     };
     let mut open = before.windows.iter();
     let open = open.find(|it| {
@@ -97,6 +102,7 @@ pub fn page(
         entry: None,
         any: true,
         anyone: false,
+        file: None,
     };
     handed_over(programs, &wanted, signal, |told| {
         apps::load(address, move |outcome| drop(told.send(outcome)));
@@ -116,9 +122,35 @@ pub fn in_app(
         entry: None,
         any: true,
         anyone: false,
+        file: None,
     };
     handed_over(programs, &wanted, signal, |told| {
         apps::hand_over(program, what, move |outcome| drop(told.send(outcome)));
+    })
+}
+
+/// Gives a file to an app and waits until the app shows it. Without its program, Windows gives it to the app with this id.
+pub fn file_in_app(
+    programs: &mut Programs,
+    program: Option<String>,
+    file: &Path,
+    id: &str,
+    signal: &Signal,
+) -> Result<(), Trouble> {
+    let name = file.file_stem().unwrap_or_default().to_string_lossy();
+    let wanted = Wanted {
+        id,
+        entry: None,
+        any: true,
+        anyone: false,
+        file: Some(&name),
+    };
+    handed_over(programs, &wanted, signal, |told| {
+        let then = move |outcome| drop(told.send(outcome));
+        match program {
+            Some(_) => apps::hand_over(program, file, then),
+            None => opens::hand_over(id, file, then),
+        }
     })
 }
 
@@ -129,6 +161,7 @@ pub fn picture(programs: &mut Programs, file: &Path, signal: &Signal) -> Result<
         entry: None,
         any: true,
         anyone: true,
+        file: None,
     };
     handed_over(programs, &wanted, signal, |told| {
         apps::show_picture(file, move |outcome| drop(told.send(outcome)));
@@ -173,6 +206,15 @@ impl Before {
         }
     }
 
+    /// The window that shows this file. Another app can have the same words in its title, such as a page about it.
+    fn with_file(&self, file: &str, programs: &mut Programs, wanted: &Wanted) -> Option<HWND> {
+        let mut windows = system::app_windows_anywhere().into_iter();
+        windows.find(|it| {
+            let can_be = !self.windows.contains(it) || wanted.is(programs, *it);
+            can_be && says_file(&system::title(*it), file) && !system::is_own(app_of(*it))
+        })
+    }
+
     /// Waits until the window is in front, and brings it there if it stays behind.
     fn comes_up(
         self,
@@ -181,8 +223,23 @@ impl Before {
         signal: &Signal,
     ) -> Result<(), Trouble> {
         let start = Instant::now();
-        while start.elapsed() < FIRST_WINDOW {
+        // An app that opens a file for the first time shows its own window long before the file.
+        let most = if wanted.file.is_some() {
+            START
+        } else {
+            FIRST_WINDOW
+        };
+        while start.elapsed() < most {
             signal.check()?;
+            if start.elapsed() < SAYS_ITS_FILE
+                && let Some(file) = wanted.file
+            {
+                if let Some(window) = self.with_file(file, programs, wanted) {
+                    return bring(window, signal);
+                }
+                listen(Duration::from_millis(50));
+                continue;
+            }
             let is_theirs = |it: &HWND| !system::is_own(app_of(*it));
             let front = front_window().filter(|it| is_app_window(&system::traits(*it)));
             let is_late = start.elapsed() > BY_ITSELF;

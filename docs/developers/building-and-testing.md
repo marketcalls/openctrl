@@ -196,6 +196,7 @@ Run one group of tests: `cargo test -p openctrl-core task::tests`. All of the co
 | `openctrl-ui/src/` | Windows and bar, without showing anything |
 | `openctrl-speech/tests/` | The process for speech, also with one that breaks |
 | `openctrl-slides/src/tests.rs` | Finished presentations, read again. `tests/check.rs` holds what the apps are strict about, and `tests/looks.rs` that every text has its place, size, font and color |
+| `openctrl-desktop/src/slides/tests.rs` | Which app gets a presentation, and that no file is written over that somebody has changed or has open. Asks the system and opens nothing |
 | `openctrl-slides/src/place/tests.rs` | That nothing on a slide stands outside or over something else |
 | `openctrl-update/src/` | Loading, checking, installing and going back, in folders for the test |
 | `openctrl/tests/who_may_answer.rs` | That a normal build cannot let a program say yes |

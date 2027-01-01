@@ -511,6 +511,24 @@ the app. In Arabic it puts the dash at the wrong end, and it does not turn the c
 its line runs out of the box, unless the text stands at the top. It also ignores a map of colors that exchanges dark and light,
 which is why the theme for the look "night" calls a light color dark.
 
+### The app that shows them
+
+`openctrl-desktop/src/slides.rs` asks the system and opens the file. It decides nothing about the slides.
+
+| Function | What |
+|---|---|
+| `app(wished)` | The app with this name if the system knows it for such files, and otherwise the one that the person uses. `NOT_FOR_SLIDES` has the ids of those that do not count, because nobody can change a slide in them |
+| `open(file, app, signal)` | Gives the file to exactly this app. Without an app it shows the file in its folder. Judge the app by the safety rules before |
+| `folders()` | Where a new file goes: Documents first, and then two more, for a computer that keeps openctrl out of it |
+| `write_new`, `write_over` | Never half of a file. A file is written over only if nobody has worked on it and no app shows it |
+
+A Mac is asked by the kind of file, in `mac/system.rs`. Windows is asked in `windows/opens.rs`, which also gives the file to the app in
+the way that the app has told Windows. Only that reaches an app from the store. Windows says that a file is open as soon as the program
+runs. So `windows/show.rs` waits until a window has the name of the file in its title.
+
+Windows locks a file that is open, and a Mac does not. On both, the apps put a small file beside it as long as they show it, and
+`write_over` looks for that one.
+
 ## An operating system
 
 Version 0.3.0 runs on macOS and Windows. On Linux the core and its tests run, and `main` only says

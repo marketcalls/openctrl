@@ -75,7 +75,9 @@ One step brings at most 10 slides, and one presentation has at most 200.
 - [ ] **3. Running it** in a task and for coding agents, with every answer that the AI gets. `write_file` refuses such files then.
       Slides that were divided count as well, so this part also decides what happens when that brings more than 200. `taken` on such
       a slide is only for the writer, and the AI does not get to see it.
-- [ ] **4. The app.** Ask the system for it and open the file, on both systems. Without any app the folder opens.
+- [x] **4. The app.** openctrl asks the system which apps open such files. What only previews them, asks for an app or sends them to the
+      internet first does not count. The file goes to exactly the chosen app. Without any app the folder opens, with the file selected.
+      A file that an app shows at this moment stays as it is, and the new one comes beside it. Not tried on Windows yet.
 - [ ] **5. Wiring.** The kept content, undo and redo.
 - [ ] **6. No questions.** How many slides, which style and "does this look good?" stay with the AI. An outline in the answer is not
       the work.

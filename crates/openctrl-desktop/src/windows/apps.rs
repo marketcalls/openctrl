@@ -328,6 +328,23 @@ pub fn show_in(app: &Running, what: &Path, signal: &Signal) -> Result<(), Troubl
     })
 }
 
+/// Every app that opens files with this ending. The one that the person uses for them is the first.
+pub fn for_files(ending: &str) -> Vec<Running> {
+    with_com(|| opens::for_files(ending))
+}
+
+/// The same with a file, in exactly this app. Windows gives it to the app in the way that the app has asked for, and to one that has not
+/// asked for anything by the name of the file.
+pub fn show_file_in(app: &Running, file: &Path, signal: &Signal) -> Result<(), Trouble> {
+    with_com(|| {
+        let program = match opens::takes(&app.id, file) {
+            true => None,
+            false => Some(program_of(app).ok_or(Trouble::Gone)?),
+        };
+        show::file_in_app(&mut Programs::default(), program, file, &app.id, signal)
+    })
+}
+
 /// Only starts it. `then` runs on another thread, once the system is done.
 pub fn hand_over(
     program: Option<String>,
