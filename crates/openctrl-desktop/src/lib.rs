@@ -32,6 +32,9 @@ mod seen;
 pub mod session;
 #[cfg(target_os = "macos")]
 pub mod stop;
+/// Also on the other systems in tests, because a part of it only computes.
+#[cfg(any(target_os = "macos", test))]
+pub mod taking;
 /// In tests also on the other systems, because half of it only computes.
 #[cfg(any(target_os = "windows", test))]
 pub mod windows;

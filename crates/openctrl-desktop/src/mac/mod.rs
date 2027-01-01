@@ -30,6 +30,7 @@ mod read;
 mod selected;
 mod settings;
 pub(crate) mod system;
+pub(crate) mod taking;
 mod text;
 mod wake;
 mod watch;

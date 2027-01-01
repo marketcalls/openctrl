@@ -170,7 +170,7 @@ fn first_window(listed: &[Listed], pid: u32, layers: &[i64]) -> Option<u32> {
     listed.iter().find(is_one).map(|it| it.number)
 }
 
-fn is_large(window: &Listed) -> bool {
+pub(super) fn is_large(window: &Listed) -> bool {
     window.place.width >= SMALLEST && window.place.height >= SMALLEST
 }
 
@@ -192,7 +192,7 @@ fn save(pictures: &[Vec<u8>]) -> Result<String, Trouble> {
 }
 
 /// By the clock of this Mac.
-fn now() -> [i32; 6] {
+pub(super) fn now() -> [i32; 6] {
     // SAFETY: both are valid places, and all zeros are a valid time.
     let now = unsafe {
         let (seconds, mut now) = (libc::time(ptr::null_mut()), std::mem::zeroed::<libc::tm>());
