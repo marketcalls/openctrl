@@ -158,9 +158,10 @@ pub(crate) mod tests {
         CLICKED.get()
     }
 
-    /// Only on this thread, and nothing takes it back.
-    pub(crate) fn pretend_click(click: Click) {
+    /// The same for a click. See [`pretend`].
+    pub(crate) fn pretend_click(click: Click) -> impl Drop {
         CLICKED.set(Some(click));
+        Pretends
     }
 
     pub(super) fn pretended() -> Option<PersonDid> {
@@ -169,14 +170,17 @@ pub(crate) mod tests {
 
     /// Until this is dropped, and only on this thread, the person did that.
     pub(crate) fn pretend(did: PersonDid) -> impl Drop {
-        struct Pretends;
-        impl Drop for Pretends {
-            fn drop(&mut self) {
-                PRETENDED.set(None);
-            }
-        }
         PRETENDED.set(Some(did));
         Pretends
+    }
+
+    struct Pretends;
+
+    impl Drop for Pretends {
+        fn drop(&mut self) {
+            PRETENDED.set(None);
+            CLICKED.set(None);
+        }
     }
 
     const LATER: Duration = Duration::from_millis(1100);

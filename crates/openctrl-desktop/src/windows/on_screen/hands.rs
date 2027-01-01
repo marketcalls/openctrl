@@ -162,7 +162,7 @@ fn a_click_of_the_person_belongs_to_the_window_that_it_reached() {
     let outside = (area.left - 40, inside.1);
     let now = Instant::now();
     for (pixel, clicked) in [(inside, Some(now)), (outside, None)] {
-        crate::press::tests::pretend_click((now, pixel));
+        let _click = crate::press::tests::pretend_click((now, pixel));
         assert_eq!(bench.windows.person_clicked_here(), clicked, "{pixel:?}");
     }
 }

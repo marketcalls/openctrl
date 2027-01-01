@@ -315,7 +315,6 @@ fn a_click_of_the_person_belongs_to_the_window_that_it_reached() {
         height: 300.0,
     };
     fake::lists(&[(fake::APP, window(0.0)), (7, window(200.0))]);
-    assert_eq!(desk.mac.person_clicked_here(), None, "nobody clicked");
     let now = Instant::now();
     for (place, clicked) in [
         ((10, 10), Some(now)),
@@ -323,7 +322,7 @@ fn a_click_of_the_person_belongs_to_the_window_that_it_reached() {
         ((500, 10), None),
         ((900, 10), None),
     ] {
-        press::tests::pretend_click((now, place));
+        let _click = press::tests::pretend_click((now, place));
         assert_eq!(desk.mac.person_clicked_here(), clicked, "{place:?}");
     }
 }

@@ -21,7 +21,8 @@ first, and begin with things that you can undo.
 | Say **"wait"** | The task pauses. The bar shows "Your turn" with "Resume" and "Stop" |
 | **Say or type something else** | It pauses, reads that, and goes on with it |
 | Say **"go on"**, or press **Resume** | It goes on |
-| **Move the mouse**, click or turn the wheel | Nothing. It goes on working |
+| **Move the mouse** or turn the wheel | Nothing. It goes on working |
+| **Click into another window**, or type there | It does not go on there. Once your hands rest, it brings its own window back and works in that |
 
 - openctrl looks for the stop before every single key and click. The one that is already on its way cannot be called back.
 - After stopping, the bar says "Stopped", and also whether something went out: "1 message was sent", or "1 message may have been
