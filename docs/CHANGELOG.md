@@ -39,8 +39,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **Long texts go in by part, not by letter.** More than 1,000 letters with line breaks are pasted in one piece, and what you had
   on the clipboard comes back, also after several parts in an app that never says whether they arrived. Before, openctrl typed them
   letter by letter, which took long, and every line break was a press of Return. openctrl also looks whether the end of the text has
-  arrived. If only half of it is there, it says so and does not write it twice. Tried with made-up apps, not yet with a word
-  processor on Windows or a Mac.
+  arrived. If only half of it is there, it says so and does not write it twice. "Stop" ends that look at once. Tried with made-up
+  apps, not yet with a word processor on Windows or a Mac.
 - **A gap in the internet does not end a long job.** openctrl tries again for 10 minutes instead of one and goes on by itself when the
   connection is back. The bar says what it waits for.
 - **A password field no longer stops the work for good.** On a Mac, openctrl waits while you type a password, because nobody could

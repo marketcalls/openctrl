@@ -52,8 +52,8 @@ fn noted() -> MutexGuard<'static, Noted> {
     NOTED.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// What they did last. Known only while a task runs and between two calls of a coding agent, so otherwise nobody is waited for. Whether they hold something down has to
-/// be asked from the system.
+/// What they did last. Known only while a task runs and between two calls of a coding agent, so otherwise nobody is waited for. Whether
+/// they hold something down has to be asked from the system.
 pub(crate) fn did() -> PersonDid {
     #[cfg(test)]
     if let Some(did) = tests::ask() {

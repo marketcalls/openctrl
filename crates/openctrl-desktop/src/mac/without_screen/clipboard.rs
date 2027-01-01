@@ -128,6 +128,25 @@ fn two_parts_that_nobody_saw_arrive_cost_the_person_nothing() {
     assert_eq!(fake::copied(), COPIED);
 }
 
+/// Some editors never say that it has arrived, and nobody waits for that after "stop".
+#[test]
+fn stop_ends_the_look_whether_a_text_has_arrived() {
+    let (mut desk, all) = a_document("");
+    let look = desk.look();
+    let write = Action::Type(id(&look, "Page"), part(1));
+    let target = desk.mac.find(&write, &look).unwrap();
+    let signal = Signal::default();
+    let (page, person) = (all[0].clone(), signal.clone());
+    fake::when_pasted(move || {
+        shows_something_else(&page);
+        person.stop();
+    });
+    let began = Instant::now();
+    let done = desk.mac.act(approve(&write, &target), &signal);
+    assert_eq!(done, Err(Trouble::Unclear));
+    assert!(began.elapsed() < super::act::PASTES);
+}
+
 /// Whoever says "paste" means what they have copied themselves.
 #[test]
 fn a_text_that_still_lies_there_is_not_what_the_person_pastes() {

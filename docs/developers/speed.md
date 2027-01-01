@@ -156,7 +156,7 @@ A fixed pause is either too long or too short. openctrl waits until the app is q
 | After a step (`Desktop::settle`) | The app reports changes. It is quiet after 120 ms without one | 4 s, in 8 parts for Stop |
 | After typed letters (`seen/shown.rs`) | The field shows the letters | 4 s, if the app is busy |
 | A sign that an input has worked (`SIGN`) | Something changes | 800 ms |
-| After a text was pasted (`PASTES`) | Its end is in the field | 2 s |
+| After a text was pasted (`PASTES`) | Its end is in the field, or the person says "stop" | 2 s |
 | `wait_for` | The text appears. It looks after every change, and at least every 250 ms | 60 s |
 | `watch` | A look every second. If a look takes long, 4 times as long as that | What the AI chose, at most 30 minutes |
 | The page of a browser | It has told its address | 10 looks, 300 ms apart |

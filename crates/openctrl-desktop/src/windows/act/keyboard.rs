@@ -400,7 +400,12 @@ impl Desk {
             }
             return Some(Err(trouble));
         }
-        if wait_until(PASTES, is_there) {
+        let mut has_arrived = false;
+        wait_until(PASTES, || {
+            has_arrived = is_there();
+            has_arrived || signal.check() == Err(Trouble::Stopped)
+        });
+        if has_arrived {
             lent.give_back();
             return Some(Ok(()));
         }

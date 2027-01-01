@@ -116,6 +116,14 @@ Both stopped the owner's own work, so they matter as much as part 2.
       the page comes back, and the picture goes to its end.
 - [ ] "Insert it", and click into another window at once. The picture stands once in the app that was in front before, and nothing of
       it in the other window.
+- [ ] Say "insert it" in a chat with yourself and open another chat in the same window at once. No picture stands in either of them,
+      and openctrl says that something else is open there.
+- [ ] The document and a chat are two windows of the same browser. While the long story goes in, click into the chat. The document
+      comes back, and nothing of the story stands in the chat.
+- [ ] Let it ask something that only you know, such as which of two people called Sam you mean. Click into another window and answer
+      from there. The app that it worked in comes back, and the answer goes there.
+- [ ] Switch the internet off for 3 minutes while it works. The bar says what it waits for, and it goes on by itself afterwards.
+- [ ] Say "stop" directly after a part of the long story was pasted into a page that openctrl cannot read. It stops at once.
 - [ ] Move the mouse over the dark screen after "take a picture of an area" and "window one": what you chose stays chosen.
 - [ ] Record a window and move, click and turn the wheel all the time. The recording neither pauses nor ends.
 

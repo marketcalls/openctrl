@@ -41,7 +41,7 @@ use std::sync::mpsc::{Receiver, channel};
 use std::time::{Duration, Instant};
 
 /// An app that is slow, such as an editor on a page, pastes a long text in this time.
-const PASTES: Duration = Duration::from_secs(2);
+pub(super) const PASTES: Duration = Duration::from_secs(2);
 /// How long to wait for a sign that something has worked.
 pub(super) const SIGN: Duration = Duration::from_millis(800);
 /// How long an app may be busy with what it was sent.
@@ -494,7 +494,12 @@ impl Found {
             let now = content(element).ok().filter(|now| *now != before);
             now.is_some_and(|now| has_arrived(text, &stays, &now.unwrap_or_default()))
         };
-        if wait_until(PASTES, is_there) {
+        let mut has_arrived = false;
+        wait_until(PASTES, || {
+            has_arrived = is_there();
+            has_arrived || signal.check() == Err(Trouble::Stopped)
+        });
+        if has_arrived {
             lent.give_back();
             return Some(Ok(()));
         }
