@@ -47,6 +47,14 @@ impl Pace {
         }
     }
 
+    /// The same recording goes on with another number of pictures a second.
+    pub fn after(before: &Pace, rate: u32) -> Pace {
+        Pace {
+            last: before.last,
+            ..Pace::new(rate)
+        }
+    }
+
     /// `is_new` if something has changed since the last picture that was given on.
     pub fn next(&mut self, now: Duration, is_new: bool) -> Next {
         if is_new && now + EARLY >= self.due {

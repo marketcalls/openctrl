@@ -4,7 +4,8 @@
 //! Most pictures have just the size of what they show. Then rows are copied, and nothing else happens to them.
 
 use crate::video::fitting;
-use crate::windows::points::Area;
+use crate::windows::points::{Area, Scale};
+use openctrl_core::screen::Place;
 use std::{num::NonZero, thread};
 
 /// Rows of pixels as the system gives them: blue, green, red and a byte that is not used. There can be a gap after each row.
@@ -69,6 +70,18 @@ pub struct Tile {
     pub from: Area,
     /// In pixels from the corner of what the picture shows.
     pub at: (i32, i32),
+}
+
+/// Where a picture is that shows so many pixels from this corner on.
+pub fn place_of(corner: (i32, i32), shows: (f64, f64), scale: Scale) -> Place {
+    let (x, y) = scale.point(corner);
+    let points = |pixels: f64| (pixels / f64::from(scale.factor)) as f32;
+    Place {
+        x,
+        y,
+        width: points(shows.0),
+        height: points(shows.1),
+    }
 }
 
 /// Which displays this part of the screen is on. An area over two displays has a part of each.

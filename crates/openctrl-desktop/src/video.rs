@@ -40,6 +40,9 @@ use windows as system;
 use std::fmt;
 use std::time::Duration;
 
+#[cfg(target_os = "windows")]
+pub(crate) use windows::camera;
+
 pub use openctrl_core::film::{Cuts, RATE};
 pub use player::Player;
 pub use reader::{About, Pictures, Reader, Sounds};

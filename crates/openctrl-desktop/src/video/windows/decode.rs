@@ -307,9 +307,9 @@ struct Frames {
     shape: Option<Rc<Shape>>,
 }
 
-struct Frame {
-    content: IMFSample,
-    shape: Rc<Shape>,
+pub(super) struct Frame {
+    pub content: IMFSample,
+    pub shape: Rc<Shape>,
 }
 
 impl Frames {
@@ -352,7 +352,7 @@ impl Iterator for Frames {
 }
 
 impl Frame {
-    fn picture(&self, time: Duration, size: (u32, u32)) -> Result<Picture, Trouble> {
+    pub fn picture(&self, time: Duration, size: (u32, u32)) -> Result<Picture, Trouble> {
         let shape = &self.shape;
         let pixels = read(&self.content, |bytes| {
             let has_gaps = bytes.len() >= shape.line * (shape.rows + shape.rows.div_ceil(2));
@@ -376,17 +376,17 @@ impl Frame {
 }
 
 /// How the bytes of a decoded picture are to be read.
-struct Shape {
+pub(super) struct Shape {
     width: usize,
     /// Bytes from one row to the next, if the decoder leaves gaps.
     line: usize,
     rows: usize,
-    seen: (usize, usize, usize, usize),
+    pub seen: (usize, usize, usize, usize),
     colors: Colors,
 }
 
 impl Shape {
-    fn of(kind: &IMFMediaType) -> Option<Shape> {
+    pub fn of(kind: &IMFMediaType) -> Option<Shape> {
         // SAFETY: only reads, and the system writes no more bytes than there is room for.
         let (number, area) = unsafe {
             let mut area = [0; 16];
@@ -421,7 +421,7 @@ impl Shape {
 }
 
 /// The system keeps the two numbers of a size or of a part in one.
-fn two(kind: &IMFMediaType, key: &GUID) -> Option<(u32, u32)> {
+pub(super) fn two(kind: &IMFMediaType, key: &GUID) -> Option<(u32, u32)> {
     // SAFETY: only reads.
     let both = unsafe { kind.GetUINT64(key) }.ok()?;
     Some(((both >> 32) as u32, both as u32))

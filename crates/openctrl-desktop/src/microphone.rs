@@ -29,6 +29,9 @@ pub(crate) use recording::level;
 #[cfg(target_os = "windows")]
 pub(crate) use windows::{it_was_paused, prepare};
 
+#[cfg(target_os = "windows")]
+pub(crate) use windows::players;
+
 /// Opens the page of the system's settings with the switch for the microphone.
 pub const SETTINGS: &str = system::SETTINGS;
 

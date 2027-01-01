@@ -50,7 +50,7 @@ impl Recorder {
         signal: &Signal,
     ) -> Result<Recorder, Trouble> {
         Recorder::with(
-            Arc::new(system::System),
+            Arc::new(system::System::new()),
             record,
             devices,
             rules,

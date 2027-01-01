@@ -22,6 +22,13 @@ pub(super) fn stamp() -> Duration {
 
 pub(super) struct System;
 
+impl System {
+    /// For one recording.
+    pub fn new() -> System {
+        System
+    }
+}
+
 const NOT_YET: &str = "openctrl cannot record videos on a Mac yet";
 
 fn not_yet<T>() -> Result<T, Trouble> {

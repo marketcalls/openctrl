@@ -21,7 +21,7 @@ use windows::Win32::System::LibraryLoader::{
 use windows::core::{GUID, HRESULT, HSTRING, Interface, PCSTR, PCWSTR, s, w};
 
 /// Where the system writes the object that it made.
-type Place = *mut *mut c_void;
+pub(super) type Place = *mut *mut c_void;
 
 /// As the documentation of the system describes them.
 struct Functions {
@@ -64,14 +64,14 @@ impl Functions {
 
 /// # Safety
 /// Loading runs code of the library.
-unsafe fn library(name: PCWSTR) -> Option<HMODULE> {
+pub(super) unsafe fn library(name: PCWSTR) -> Option<HMODULE> {
     // SAFETY: as promised.
     unsafe { LoadLibraryExW(name, None, LOAD_LIBRARY_SEARCH_SYSTEM32) }.ok()
 }
 
 /// # Safety
 /// `F` is a pointer to a function, and of exactly the type that this one has.
-unsafe fn function<F: Copy>(library: HMODULE, name: PCSTR) -> Option<F> {
+pub(super) unsafe fn function<F: Copy>(library: HMODULE, name: PCSTR) -> Option<F> {
     const { assert!(size_of::<F>() == size_of::<usize>()) };
     // SAFETY: the library stays, and all pointers to functions have the same size.
     unsafe {
@@ -147,6 +147,21 @@ impl Media {
         }
     }
 
+    /// With room for some things that belong together.
+    pub fn attributes(&self) -> Result<IMFAttributes, Trouble> {
+        // SAFETY: the system writes an object of this type to the place.
+        unsafe { made(|place| (self.0.attributes)(place, 2)) }
+    }
+
+    /// For everybody who reads pictures: the system also gives their usual form if a decoder has only another one.
+    pub fn wishes(&self) -> Result<IMFAttributes, Trouble> {
+        let wishes = self.attributes()?;
+        // SAFETY: a name and a number of the system.
+        unsafe { wishes.SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1) }
+            .map_err(trouble)?;
+        Ok(wishes)
+    }
+
     /// Ready to read this file. The system would take a part of some names for something else, so it gets the open file.
     pub fn reader(&self, file: &Path) -> Result<IMFSourceReader, Trouble> {
         let name = HSTRING::from(file);
@@ -168,11 +183,7 @@ impl Media {
             {
                 let _ = about.SetString(&MF_BYTESTREAM_CONTENT_TYPE, w!("video/mp4")); // or it looks into the file
             }
-            let wishes: IMFAttributes = made(|place| (self.0.attributes)(place, 1))?;
-            // So it also gives the usual form of pictures if a decoder has only another one.
-            wishes
-                .SetUINT32(&MF_SOURCE_READER_ENABLE_ADVANCED_VIDEO_PROCESSING, 1)
-                .map_err(trouble)?;
+            let wishes = self.wishes()?;
             made(|place| (self.0.reader)(bytes.as_raw(), wishes.as_raw(), place))
         }
     }
@@ -187,7 +198,7 @@ impl Drop for Media {
 
 /// # Safety
 /// If the call succeeds, it has written an object of this type to the place.
-unsafe fn made<T: Interface>(make: impl FnOnce(Place) -> HRESULT) -> Result<T, Trouble> {
+pub(super) unsafe fn made<T: Interface>(make: impl FnOnce(Place) -> HRESULT) -> Result<T, Trouble> {
     let mut place = ptr::null_mut();
     make(&mut place).ok().map_err(trouble)?;
     match place.is_null() {
