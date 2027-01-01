@@ -370,6 +370,30 @@ fn an_ai_hears_what_is_wrong_with_a_change() {
     ]);
 }
 
+/// The person sees how far it is only if new slides come in portions, whichever step brings them.
+#[test]
+fn one_step_adds_no_more_slides_than_one_makes() {
+    let add = json!({"slide": 1, "what": "add_after", "with": {"title": "a"}});
+    let remove = |it: usize| json!({"slide": it, "what": "remove"});
+    let adds = |many: usize| vec![add.clone(); many];
+    let mut with_others = adds(MOST_AT_ONCE);
+    with_others.extend((1..=150).map(remove));
+    order(&change(json!(with_others)));
+    with_others.push(add.clone());
+    let all: Vec<_> = (1..=MOST_SLIDES + 1).map(remove).collect();
+    refused(&[
+        (
+            change(json!(adds(11))),
+            "One step adds at most 10 slides, and here it is 11. Send the others in another step.",
+        ),
+        (change(json!(with_others)), "here it is 11"),
+        (
+            change(json!(all)),
+            "One step makes at most 200 changes, and here it is 201.",
+        ),
+    ]);
+}
+
 /// Whoever only learns them from a refusal has lost a round.
 #[test]
 fn every_limit_stands_in_the_description() {
@@ -386,6 +410,7 @@ fn every_limit_stands_in_the_description() {
         "At most 8 rows of 6 cells",
         "at most 3000 letters",
         "At most one of points, columns, number and table",
+        "At most 10 of add_after in one step",
     ] {
         assert!(told.contains(limit), "{limit}");
     }

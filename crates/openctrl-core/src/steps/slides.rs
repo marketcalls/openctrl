@@ -8,7 +8,7 @@ use super::Parts;
 use crate::screen::visible;
 use crate::slides::{
     Change, Column, Field, LONGEST_LINE, LONGEST_NAME, LONGEST_NOTES, Look, MOST_AT_ONCE,
-    MOST_CELLS, MOST_POINTS, MOST_ROWS, Number, Order, Picture, Portion, Size, Slide,
+    MOST_CELLS, MOST_CHANGES, MOST_POINTS, MOST_ROWS, Number, Order, Picture, Portion, Size, Slide,
 };
 use serde_json::{Map, Value, json};
 
@@ -42,7 +42,10 @@ pub(super) fn kind(step: &str, part: &str) -> Option<Value> {
 fn changes() -> Value {
     json!({
         "type": "array",
-        "description": "Every number of a slide is the one from before this step, whatever stands before it in the list.",
+        "description": format!(
+            "Every number of a slide is the one from before this step, whatever stands before it in the list. At most {MOST_AT_ONCE} of \
+             add_after in one step."
+        ),
         "items": {
             "type": "object",
             "properties": {
@@ -122,16 +125,7 @@ pub(super) fn read(name: &str, parts: &mut Parts) -> Result<Order, String> {
         "make_slides" => Order::Make(portion(&mut parts.0)?),
         "change_slides" => Order::Change {
             name: called(&mut parts.0)?,
-            changes: {
-                let all = list(parts.0.remove("changes"), "changes")?;
-                if all.is_empty() {
-                    return Err("\"changes\" is empty. It needs at least one change.".into());
-                }
-                let change = |(number, it)| {
-                    change(it).map_err(|why| format!("Change {number} of this step: {why}"))
-                };
-                (1..).zip(all).map(change).collect::<Result<_, _>>()?
-            },
+            changes: all_changes(parts.0.remove("changes"))?,
         },
         "read_slides" => Order::Read {
             name: called(&mut parts.0)?,
@@ -168,6 +162,29 @@ fn portion(parts: &mut Object) -> Result<Portion, String> {
             Some(_) => return Err("\"more\" has to be true or false.".into()),
         },
     })
+}
+
+fn all_changes(value: Option<Value>) -> Result<Vec<Change>, String> {
+    let all = list(value, "changes")?;
+    if all.is_empty() {
+        return Err("\"changes\" is empty. It needs at least one change.".into());
+    }
+    if all.len() > MOST_CHANGES {
+        return Err(format!(
+            "One step makes at most {MOST_CHANGES} changes, and here it is {}. Send the others in another step.",
+            all.len()
+        ));
+    }
+    let change =
+        |(number, it)| change(it).map_err(|why| format!("Change {number} of this step: {why}"));
+    let all: Vec<Change> = (1..).zip(all).map(change).collect::<Result<_, _>>()?;
+    let adds = |it: &&Change| matches!(it, Change::AddAfter { .. });
+    match all.iter().filter(adds).count() {
+        many if many > MOST_AT_ONCE => Err(format!(
+            "One step adds at most {MOST_AT_ONCE} slides, and here it is {many}. Send the others in another step."
+        )),
+        _ => Ok(all),
+    }
 }
 
 fn whole_slide(value: Value) -> Result<Slide, String> {

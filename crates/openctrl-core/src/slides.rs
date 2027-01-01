@@ -24,6 +24,8 @@ pub use slide::{
 pub const MOST_SLIDES: usize = 200;
 /// In one step of the AI. A long presentation comes in portions, so that the person sees how far it is.
 pub const MOST_AT_ONCE: usize = 10;
+/// In one step, such as a new title for every slide. At most [`MOST_AT_ONCE`] of them bring a new slide.
+pub const MOST_CHANGES: usize = MOST_SLIDES;
 /// Letters.
 pub const LONGEST_NAME: usize = 100;
 
