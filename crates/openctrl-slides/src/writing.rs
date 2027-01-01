@@ -136,6 +136,13 @@ const COMMON: [(&str, &[&str]); 12] = [
     ),
 ];
 
+/// Words that Hindi, Tamil and their neighbours have everywhere, as many people type them in Latin letters. Some look like one of the
+/// words above. No spelling check knows them in these letters.
+const INDIAN: &[&str] = &[
+    "ka", "ke", "ki", "ko", "se", "mein", "aur", "hai", "hain", "na", "do", "to", "har", "par",
+    "kya", "en", "oru", "namma",
+];
+
 impl Writing {
     pub fn of(texts: &[&str]) -> Writing {
         let mut counts: HashMap<&'static str, (usize, &'static Script)> = HashMap::new();
@@ -246,30 +253,34 @@ pub fn line_of_font(text: &str) -> f32 {
     own.map(|it| it.line).fold(LINE_OF_APP, f32::max)
 }
 
+/// The language of the words in Latin letters. In doubt it is the first one, because a wrong one marks nearly every word as misspelled.
 fn latin(texts: &[&str]) -> &'static str {
-    let mut counts = [0usize; COMMON.len()];
+    /// So many words of a text have at least one among them that its language has everywhere.
+    const MOST_WITHOUT: usize = 12;
+    let is_latin = |word: &&str| {
+        let mut scripts = word.chars().filter_map(Script::of);
+        scripts.next().is_some_and(|it| it.tag == LATIN.tag)
+    };
     let words = texts
         .iter()
         .flat_map(|it| it.split(|letter: char| !letter.is_alphabetic()));
-    for word in words.filter(|it| !it.is_empty()).map(str::to_lowercase) {
-        for (count, (_, common)) in counts.iter_mut().zip(COMMON) {
-            *count += usize::from(common.contains(&&*word));
-        }
-    }
-    let (most, language) = counts
+    let words: Vec<String> = words.filter(is_latin).map(str::to_lowercase).collect();
+    let is_in = |common: &[&str], word: &String| common.contains(&word.as_str());
+    let count = |common: &[&str]| words.iter().filter(|it| is_in(common, it)).count();
+    let (usual, usual_words) = COMMON[0];
+    // The first one of several with as many.
+    let most = COMMON.iter().rev().max_by_key(|(_, common)| count(common));
+    let (language, common) = most.copied().unwrap_or(COMMON[0]);
+    let many = count(common);
+    // The same word twice can be one of another language that looks like it.
+    let different = common
         .iter()
-        .zip(COMMON)
-        // The first one of several with as many.
-        .rev()
-        .max_by_key(|(count, _)| **count)
-        .map_or((0, COMMON[0].0), |(count, (language, _))| {
-            (*count, language)
-        });
-    if most >= counts[0] + 2 {
-        language
-    } else {
-        COMMON[0].0
-    }
+        .filter(|it| words.iter().any(|word| word == *it));
+    let is_clear = many >= count(usual_words) + 2
+        && many > count(INDIAN)
+        && different.count() >= 2
+        && many * MOST_WITHOUT >= words.len();
+    if is_clear { language } else { usual }
 }
 
 fn east(texts: &[&str]) -> &'static East {
@@ -382,6 +393,88 @@ mod tests {
             let found = languages(text);
             assert_eq!(found[0].1, language, "{text}");
         }
+    }
+
+    /// A wrong language marks nearly every word as misspelled, and a voice that reads aloud speaks it in the wrong way.
+    #[test]
+    fn the_languages_of_india_in_latin_letters_are_taken_for_no_other_one() {
+        for titles in [
+            &[
+                "Jal pradushan ke karan",
+                "Kisan ke khet ka paani",
+                "Nadi ke kinare",
+                "Gaon ke log",
+            ][..],
+            &[
+                "Paani do, to ped na sookhe",
+                "Hum do log na rahe",
+                "To kya karen",
+                "Ek do teen",
+            ],
+            &["Uzhavar santhai en veedu", "Namma ooru en oor", "En kinaru"],
+            &[
+                "Mere gaon ki nadi",
+                "Saaf paani sab ke liye",
+                "Har ghar mein nal",
+            ],
+        ] {
+            assert_eq!(Writing::of(titles).language(), "en-US", "{titles:?}");
+        }
+        // Others share some of these words, and stay what they are.
+        for (titles, language) in [
+            (
+                &[
+                    "Air bersih untuk desa",
+                    "Dari sungai ke sumur",
+                    "Sampah dan limbah",
+                    "Apa yang kami lakukan ke depan",
+                ][..],
+                "id-ID",
+            ),
+            (
+                &[
+                    "Agua limpia en el pueblo",
+                    "El río en verano",
+                    "Qué hacemos en casa",
+                ],
+                "es-ES",
+            ),
+            (
+                &[
+                    "Mein Dorf und sein Wasser",
+                    "Woher der Schmutz kommt",
+                    "Was wir für die Brunnen tun",
+                ],
+                "de-DE",
+            ),
+            (
+                &[
+                    "De l’eau propre pour le village",
+                    "Ce que fait la commune",
+                    "Par où commencer",
+                ],
+                "fr-FR",
+            ),
+            (
+                &[
+                    "Czysta woda dla wsi",
+                    "Co jest w rzece",
+                    "Co robimy na wiosnę i w lecie",
+                ],
+                "pl-PL",
+            ),
+        ] {
+            assert_eq!(Writing::of(titles).language(), language, "{titles:?}");
+        }
+        // One word of another language in many is a name or chance.
+        let english = [
+            "Wells tested twice",
+            "Casa del Sol",
+            "Clean rivers",
+            "Water saved daily",
+            "Village school results",
+        ];
+        assert_eq!(Writing::of(&english).language(), "en-US");
     }
 
     #[test]
