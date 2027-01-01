@@ -29,4 +29,6 @@ This page says for each one which tests hold it, so that no release loses it aga
 | Simple orders at once | Plain and named orders run without an AI | open |
 | Simple orders at once | Everything complex goes to the AI, and so does whatever is in doubt | open |
 | Simple orders at once | Everything works with the AI alone, and a decision model only adds speed | open |
+| Simple orders at once | The person chooses one of four modes, also by voice. "AI only" is the standard, and only a measured mode is called "Recommended" | open |
+| Simple orders at once | Decision models stand in the order Gemini, OpenAI, Jev, and Gemini is chosen at first | open |
 | Simple orders at once | While nobody orders anything, nothing goes to an AI or a decision model, and nothing costs | open |

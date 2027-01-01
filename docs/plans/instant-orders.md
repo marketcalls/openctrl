@@ -9,8 +9,8 @@ Date: 2027-01-02. Status: the test is being prepared. Nothing in openctrl has ch
 - **Cost:** at most 4 dollars for the test, once. While nobody orders anything, nothing costs.
 
 A decision model writes no text. It gets a question and a list, and says which entry fits and how sure it is. So it can pick a
-button, but not plan or write. The key is from OpenAI, Google Gemini or OpenRouter. Whoever already uses one of them with a key
-needs no second one. A decision costs about a hundredth of a cent, and that service gets the order and the names of the buttons,
+button, but not plan or write. The key is from Google Gemini (Decision 2), OpenAI or OpenRouter (Jev), in
+this order, and Gemini is chosen at first. Whoever already uses one of them with a key needs no second one. A decision costs about a hundredth of a cent, and that service gets the order and the names of the buttons,
 with private things covered.
 
 ## What is simple, and what is complex
@@ -61,7 +61,8 @@ All ways get the same orders on the same pretend computer, with the same AI. An 
 - **Orders:** 64 made-up ones in English, Hindi, Tamil and mixed, also with surprises such as a dialog in between. 16 are for
   practice, 48 count, 12 of each kind.
 - **AI:** a small one (Claude Haiku) plays all ways three times, a medium one (Claude Sonnet) today's and the best ones once.
-- **Decision models:** all ways use the same one. Then the best way runs with those from OpenAI and Google, all over OpenRouter.
+- **Decision models:** all ways use the one from Google. Then the best way runs with those from OpenAI and Jev. All three are
+  reached over OpenRouter, so a key directly from Google is not tried here.
 - **If 4 dollars are not enough,** the long orders of the medium AI are left out first, and this page says so.
 
 ## The person chooses
