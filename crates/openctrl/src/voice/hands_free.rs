@@ -157,7 +157,7 @@ fn attend<B: Body>(
         since_call += samples.len();
         awake.passes(samples.len());
         around.hear(&samples);
-        let parts = sentences.hear(&samples, now.pause());
+        let parts = sentences.hear(&samples, around.pause(now.pause()));
         // The pause is longer than the time between two looks, so there is always one after the last word.
         let begins = parts.iter().any(|part| matches!(part, Part::Begins(_)));
         if begins || around.is_due(sentences.speaks(), &open) {
@@ -184,7 +184,7 @@ fn attend<B: Body>(
                     now = Now::Beside(sound, besides);
                 }
                 (Part::Begins(sound), Now::Nothing) => {
-                    match Sentence::begin(body, std::mem::take(&mut has_name)) {
+                    match Sentence::begin(body, std::mem::take(&mut has_name), None) {
                         Ok(mut sentence) => {
                             sentence.hears_first(&sound);
                             sentence.began_in_silence = around.was_silent();
@@ -199,7 +199,7 @@ fn attend<B: Body>(
                 }
                 (Part::GoesOn(sound), Now::Beside(heard, _)) => heard.extend(sound),
                 (Part::Ends, Now::Beside(sound, besides)) => {
-                    if *besides == Besides::Plays || body.works() {
+                    if *besides != Besides::Call || body.works() {
                         let caught = Sentence::beside(sound, *besides, body, changes, show)?;
                         match came_of(caught, &mut lost_beside, &mut open) {
                             Ok(true) => awake.hears_a_word(body),
@@ -482,7 +482,11 @@ type Tells = fn(Vec<String>, Sender<Heard>) -> Box<dyn FnMut(Heard) + Send>;
 
 impl Sentence {
     /// `has_name` if another model has heard the name of openctrl in it.
-    fn begin(body: &mut impl Body, has_name: bool) -> Result<Sentence, Lost> {
+    fn begin(
+        body: &mut impl Body,
+        has_name: bool,
+        besides: Option<Besides>,
+    ) -> Result<Sentence, Lost> {
         let (tell, heard) = channel();
         let recorded = body.recording().map(|film| Recorded {
             film,
@@ -492,6 +496,7 @@ impl Sentence {
         let tells: Tells = match &recorded {
             _ if has_name => tells_what_follows_the_name,
             Some(_) => tells_with_the_name,
+            None if besides == Some(Besides::Own) => tells_with_the_name, // it is one of the words that count then
             None => tells_the_bar,
         };
         let recognizer = body.recognize(tells(body.usual_sites(), tell));
@@ -538,11 +543,11 @@ impl Sentence {
         changes: &Receiver<Change>,
         show: &mut dyn FnMut(Moment),
     ) -> Option<Caught> {
-        let mut sentence = match Sentence::begin(body, false) {
+        let mut sentence = match Sentence::begin(body, false, Some(besides)) {
             Ok(sentence) => sentence,
             Err(why) => return Some(Caught::Lost(why)),
         };
-        sentence.recognizer.hear(sound);
+        sentence.hears_first(sound); // all of it, and it is over only now
         sentence.end_beside(besides, changes, show)
     }
 
@@ -555,7 +560,7 @@ impl Sentence {
         if let Caught::Lost(why) = self.end(changes)? {
             return Some(Caught::Lost(why));
         }
-        Some(match besides.counts(&self.wish()) {
+        Some(match besides.counts(&self.wish(), self.now.began) {
             Some(aside) => {
                 show(Moment::Aside(aside));
                 Caught::Words

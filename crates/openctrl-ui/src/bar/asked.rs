@@ -131,7 +131,7 @@ impl Bar {
                 self.asked.hint = Some(Hint::Words(title));
                 None
             }
-            Moment::Called
+            Moment::Called(_)
             | Moment::Open(_)
             | Moment::Aside(_)
             | Moment::Quiet

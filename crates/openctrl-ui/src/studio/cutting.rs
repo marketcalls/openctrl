@@ -2,6 +2,7 @@
 //!
 //! - This file brings a video into the window and takes it out again. There is one window at a time: another video takes the place of the
 //!   one before.
+//! - `cutting/aloud.rs` tells the ears when the video plays, and makes it silent for a word.
 //! - `cutting/keep.rs` writes down what was done with a video, and lets nobody use it before.
 //! - `cutting/host.rs` does what the window asks the app for.
 //! - `cutting/said.rs` is what the person says while the window is in front.
@@ -20,15 +21,19 @@
 //! - Whoever moves the folder of a recording waits for [`Studio::cutting_lets_go_of`] before.
 //! - A video of the library always opens here, and never in the editor for pictures.
 
+mod aloud;
 mod host;
 mod keep;
 mod said;
 #[cfg(test)]
 mod tests;
 
+pub use aloud::Plays;
+
 use super::{InFront, Part, Studio};
 use crate::film::{self, Files, FilmWindow, ToCut};
 use crate::own;
+use aloud::Aloud;
 use futures::FutureExt;
 use futures::channel::oneshot;
 use futures::future::{Shared, join_all};
@@ -60,6 +65,7 @@ pub(super) struct Cutting {
     /// One after the other, or an older state could take the place of a newer one.
     keeping: Option<Shared<Task<()>>>,
     hearing: Hearing,
+    aloud: Aloud,
     /// The person said that it should close, so they hear that it did.
     closes_by_word: bool,
     /// For the button that opens it again.
@@ -199,6 +205,7 @@ impl Studio {
             }
             Ok(window) => {
                 self.cutting.window = Some(window);
+                self.tells_when_it_plays(window, cx);
                 self.cutting_is_on_screen(id, cx);
             }
             Err(error) => {
@@ -218,6 +225,7 @@ impl Studio {
         self.cutting.shown = self.cutting.times;
         self.cutting.hearing.forgets();
         self.last_look_again(None, cx); // another one of them is open now
+        self.another_video_may_play(cx);
         (self.cutting.closes_by_word, self.cutting.closed) = (false, None);
         self.cutting_comes_to_front(cx);
     }
@@ -259,6 +267,7 @@ impl Studio {
     fn forgets_film_window(&mut self, cx: &mut Context<Self>) {
         (self.cutting.window, self.cutting.id) = (None, None);
         self.cutting.hearing.forgets();
+        self.another_video_may_play(cx);
         self.window_left(cx);
     }
 

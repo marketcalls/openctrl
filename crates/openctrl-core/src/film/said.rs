@@ -14,6 +14,7 @@ mod hide;
 mod keep;
 mod look;
 mod reading;
+mod silent;
 mod sound;
 mod start;
 #[cfg(test)]
@@ -23,6 +24,7 @@ mod when;
 
 pub use ask::{answer, request};
 pub use during::during;
+pub use silent::makes_silent;
 pub use start::read;
 
 use super::{Cut, Millis, Order};

@@ -47,6 +47,8 @@ mod stopping;
 #[cfg(test)]
 pub mod tests;
 
+pub use cutting::Plays;
+
 pub use area::AreaWindow;
 pub use films::{Became, Films, Made, May, RunningFilm, SaveFilm, Saving, There, Unfinished};
 pub use library::LibraryWindow;
@@ -210,8 +212,8 @@ impl Studio {
     /// The person began to speak then. What plays here becomes silent, so that they are heard, and "here" is where they were at that
     /// moment. It may be called more than once for the same words.
     ///
-    /// Whoever calls it has to know that it was the person. The microphone hears this player as well, and a voice in the video would
-    /// make it silent again and again, see `films.rs` of the app.
+    /// Whoever calls it has to know that it was the person, such as by a key. For a word that the microphone heard while it played there is
+    /// [`Studio::is_made_silent`].
     pub fn speaks_since(&mut self, began: Instant, cx: &mut Context<Self>) {
         self.cutting_listens(began, cx);
     }

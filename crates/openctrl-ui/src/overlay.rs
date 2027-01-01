@@ -324,7 +324,8 @@ impl Overlay {
 
     /// The person speaks to the bar. Returns whether they can see that.
     pub fn hear(&mut self, moment: Moment, cx: &mut Context<Self>) -> bool {
-        if matches!(moment, Moment::Called) {
+        if let Moment::Called(since) = moment {
+            self.hushes_player(since, cx);
             return self.is_called(cx);
         }
         if matches!(moment, Moment::Starting) {
@@ -1005,6 +1006,7 @@ mod tests {
     use openctrl_core::{
         Action, Choice, It, Progress, State as StepState, Step as TaskStep, Weight, Wish,
     };
+    use std::time::Instant;
 
     struct Desk {
         overlay: Entity<Overlay>,
@@ -1967,7 +1969,10 @@ mod tests {
     fn its_name_opens_the_bar_and_it_listens(cx: &mut TestAppContext) {
         let desk = Desk::with(by_click(), Ok(()), cx);
         let wanted = wishes(&desk, cx);
-        assert!(hear(&desk, Moment::Called, cx), "it goes on");
+        assert!(
+            hear(&desk, Moment::Called(Instant::now()), cx),
+            "it goes on"
+        );
         assert_eq!(*wanted.borrow(), [Listens::Called]);
         assert!(hear(&desk, open(), cx));
         assert!(hear(&desk, says("open the browser"), cx));
@@ -1977,7 +1982,7 @@ mod tests {
     #[gpui::test]
     fn its_name_never_takes_the_keyboard(cx: &mut TestAppContext) {
         let desk = Desk::with(by_click(), Ok(()), cx);
-        hear(&desk, Moment::Called, cx);
+        hear(&desk, Moment::Called(Instant::now()), cx);
         assert_eq!(desk.state(cx), State::Watching);
     }
 
@@ -1985,14 +1990,14 @@ mod tests {
     fn its_name_leaves_the_keyboard_with_whoever_types_in_the_bar(cx: &mut TestAppContext) {
         let desk = Desk::with(by_click(), Ok(()), cx);
         desk.press(1, cx);
-        hear(&desk, Moment::Called, cx);
+        hear(&desk, Moment::Called(Instant::now()), cx);
         assert_eq!(desk.state(cx), State::Typing);
     }
 
     #[gpui::test]
     fn a_bar_that_was_called_by_mistake_leaves_again(cx: &mut TestAppContext) {
         let desk = Desk::with(by_click(), Ok(()), cx);
-        hear(&desk, Moment::Called, cx);
+        hear(&desk, Moment::Called(Instant::now()), cx);
         hear(&desk, open(), cx);
         cx.executor().advance_clock(Duration::from_secs(60));
         cx.run_until_parked();
@@ -2009,7 +2014,7 @@ mod tests {
     #[gpui::test]
     fn after_a_call_it_only_goes_on_for_a_task(cx: &mut TestAppContext) {
         let desk = Desk::with(by_click(), Ok(()), cx);
-        hear(&desk, Moment::Called, cx);
+        hear(&desk, Moment::Called(Instant::now()), cx);
         hear(&desk, open(), cx);
         hear(&desk, says("open"), cx);
         let words = "open the attic".to_string();
@@ -2040,10 +2045,10 @@ mod tests {
                 .update(cx, |overlay, cx| overlay.lets_go(lets_go, cx));
         };
         lets_go(true, cx);
-        assert!(!hear(&desk, Moment::Called, cx));
+        assert!(!hear(&desk, Moment::Called(Instant::now()), cx));
         assert_eq!(*wanted.borrow(), [Listens::Not]);
         lets_go(false, cx);
-        assert!(hear(&desk, Moment::Called, cx));
+        assert!(hear(&desk, Moment::Called(Instant::now()), cx));
     }
 
     /// It stays where it is, with its Stop button, and hears "stop".
@@ -2056,7 +2061,7 @@ mod tests {
         desk.show(working(), cx);
         let before = desk.state(cx);
         wanted.borrow_mut().clear();
-        assert!(hear(&desk, Moment::Called, cx));
+        assert!(hear(&desk, Moment::Called(Instant::now()), cx));
         assert_eq!(desk.state(cx), before);
         assert_eq!(*wanted.borrow(), [Listens::Called]);
         assert!(hear(&desk, open(), cx));

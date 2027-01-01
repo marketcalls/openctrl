@@ -26,6 +26,10 @@ pub trait Ears {
 
     /// Whether openctrl does something right now that a word could stop.
     fn works(&self, works: bool);
+
+    /// Whether openctrl's own player plays from now on. The microphone hears it as well, and no system tells about the sound of openctrl
+    /// itself.
+    fn plays(&self, plays: bool);
 }
 
 /// Where the words go.
@@ -39,8 +43,9 @@ pub enum Aim {
 
 #[derive(Clone, PartialEq)]
 pub enum Moment {
-    /// Somebody said the name of openctrl while the bar was closed. What they said with it comes once the bar listens.
-    Called,
+    /// Somebody said the name of openctrl while the bar was closed, and this is when they began. What they said with it comes once the bar
+    /// listens.
+    Called(Instant),
     /// Not listening yet.
     Starting,
     Listening(Listening),
@@ -85,6 +90,14 @@ pub enum Aside {
     Pause,
     /// About the sound of the computer, in words that mean nothing else.
     Sound(&'static str),
+    /// While openctrl's own player plays: "stop", "here", or its name. It becomes silent, and nothing else happens: whoever said it says
+    /// the rest afterwards.
+    Silent {
+        /// When the word began.
+        since: Instant,
+        /// It was a "stop", and that is for a task as well.
+        stops: bool,
+    },
     /// A yes with a number. Only the bar knows whether it is the right one.
     Yes(Wish),
 }
@@ -95,6 +108,8 @@ pub struct Open {
     pub level: f32,
     /// The computer itself plays something, so of what is heard only an [`Aside`] counts.
     pub plays: bool,
+    /// It is openctrl's own player, so even less counts.
+    pub own: bool,
     /// Another app uses the microphone, so the person may be talking to somebody else. Only a stop counts.
     pub taken: bool,
     pub muted: bool,
@@ -128,6 +143,7 @@ impl fmt::Debug for Aside {
             Aside::Wait => "wait",
             Aside::Pause => "pause",
             Aside::Sound(words) => words,
+            Aside::Silent { .. } => "silent",
             Aside::Yes(_) => "yes",
         })
     }
@@ -137,7 +153,7 @@ impl fmt::Debug for Aside {
 impl fmt::Debug for Moment {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
-            Moment::Called => f.write_str("Called"),
+            Moment::Called(_) => f.write_str("Called"),
             Moment::Starting => f.write_str("Starting"),
             Moment::Listening(now) => write!(f, "Listening({} bytes)", now.words.len()),
             Moment::Finishing { words } => write!(f, "Finishing({} bytes)", words.len()),
@@ -165,6 +181,8 @@ pub const PLAYS_AT_WORK: &str = "Your computer plays sound, so I only hear words
                                  quiet moment. Or hold the keys while you speak.";
 pub const PLAYS_BUT_STOP: &str = "Your computer plays sound, so I only hear “stop”, and best in a quiet moment. Or hold the keys \
                                   while you speak.";
+pub const YOUR_VIDEO_PLAYS: &str = "Your video plays, so I only hear “stop”, “here” and “openctrl”, and best in a quiet moment. Or hold \
+                                     the keys while you speak.";
 pub const TAKEN: &str =
     "Another app uses the microphone, so I don’t listen. Hold the keys while you speak.";
 pub const TAKEN_BUT_STOP: &str =

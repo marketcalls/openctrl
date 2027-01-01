@@ -5,6 +5,7 @@ use super::meant::is_still_meant;
 use super::{Bar, BarEvent};
 use crate::scene_view::Pressed;
 use crate::studio::Studio;
+use crate::voice::Aside;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{Context, Entity, Window};
 use openctrl_core::short::Short;
@@ -105,6 +106,28 @@ impl Bar {
         });
     }
 
+    /// Whoever clicks on the microphone is about to speak, and a video that plays would only disturb them.
+    pub(super) fn hushes_studio(&self, cx: &mut Context<Self>) {
+        self.tells_studio_who_speaks(Some(Instant::now()), cx);
+        self.tells_studio_who_speaks(None, cx);
+    }
+
+    /// What is left to do for a word that was said beside sound. The own player of openctrl becomes silent, and of its voice nothing else
+    /// counts than a "stop".
+    pub(super) fn beside_own_player(&self, aside: Aside, cx: &mut Context<Self>) -> Option<Aside> {
+        let Some(studio) = self.studio.clone() else {
+            return Some(aside);
+        };
+        let (since, stops) = match aside {
+            Aside::Silent { since, stops } => (since, stops),
+            // Beside a call the ears know only a "stop".
+            Aside::Stop if studio.read(cx).plays() => (Instant::now(), true),
+            other => return Some(other),
+        };
+        let counts = studio.update(cx, |it, cx| it.is_made_silent(since, cx));
+        (counts && stops).then_some(Aside::Stop)
+    }
+
     /// The sentence is over. Twice later, because the words are submitted a moment later, and "here" has to mean the same until then.
     pub(super) fn tells_studio_of_silence(&self, window: &Window, cx: &mut Context<Self>) {
         cx.defer_in(window, |_, window, cx| {
@@ -152,9 +175,25 @@ mod tests {
     use crate::studio::tests::Desk;
     use gpui::TestAppContext;
     use openctrl_core::Progress;
+    use openctrl_core::album::Id;
     use openctrl_core::taking::{Take, What};
     use std::cell::Cell;
     use std::rc::Rc;
+
+    /// Whoever clicks there wants to say something, and nothing that plays may stand in for them.
+    #[gpui::test]
+    fn the_click_on_the_microphone_makes_a_video_silent(cx: &mut TestAppContext) {
+        let desk = Desk::new(cx);
+        desk.studio.update(cx, |studio, cx| {
+            studio.opens(ForStudio::Cut(Id::read("20270101-104200").unwrap()), cx);
+        });
+        cx.run_until_parked();
+        desk.hears("play it", cx);
+        let plays = || desk.films.played.lock().plays;
+        assert!(plays());
+        in_bar(&desk, cx, Bar::turn_listening);
+        assert!(!plays());
+    }
 
     /// Each of them shows this button, whatever it is that it takes back.
     fn done() -> Scene {

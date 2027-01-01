@@ -271,7 +271,7 @@ impl Bubble {
                 self.card(warning(), title, Some(text.clone().into()), buttons)
             }
             // Only the bar listens without a key.
-            Moment::Called
+            Moment::Called(_)
             | Moment::Over(_)
             | Moment::Open(_)
             | Moment::Aside(_)

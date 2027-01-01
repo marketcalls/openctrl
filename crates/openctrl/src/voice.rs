@@ -4,6 +4,7 @@ mod aside;
 pub mod filming;
 mod hands_free;
 pub mod names;
+pub mod player;
 mod wake;
 
 pub use hands_free::{Ended, listen_on};
@@ -46,6 +47,10 @@ pub trait Body {
     fn usual_sites(&self) -> Vec<String>;
     /// Whether this computer plays sound right now. The microphone would take a video for the person.
     fn plays(&mut self) -> bool;
+    /// The same about the player in the window for cutting, see `player`.
+    fn own_plays(&self) -> bool;
+    /// Whether the sound goes to a service to be recognized, and does not stay on this computer.
+    fn by_service(&self) -> bool;
     /// Whether another program uses a microphone right now, such as for a call. Then the person talks to somebody else.
     fn in_a_call(&mut self) -> bool;
     /// Whether openctrl does something right now that a word could stop.
@@ -417,6 +422,8 @@ pub mod tests {
         Bank,
         /// The computer begins or stops to play something.
         Plays(bool),
+        /// The same in the window for cutting.
+        OwnPlays(bool),
         /// Another program begins or stops to record.
         Call(bool),
         /// The person locks the computer.
@@ -443,6 +450,7 @@ pub mod tests {
         pub begins_with_name: bool,
         bank: Rc<RefCell<bool>>,
         plays: Rc<RefCell<bool>>,
+        own_plays: Rc<RefCell<bool>>,
         call: Rc<RefCell<bool>>,
         pub works: bool,
         pub locked: Rc<RefCell<bool>>,
@@ -475,6 +483,7 @@ pub mod tests {
                 begins_with_name: false,
                 bank: Rc::default(),
                 plays: Rc::default(),
+                own_plays: Rc::default(),
                 call: Rc::default(),
                 works: false,
                 locked: Rc::default(),
@@ -538,6 +547,7 @@ pub mod tests {
         tell: Tell,
         bank: Rc<RefCell<bool>>,
         plays: Rc<RefCell<bool>>,
+        own_plays: Rc<RefCell<bool>>,
         call: Rc<RefCell<bool>>,
         locked: Rc<RefCell<bool>>,
         loses: Rc<RefCell<Option<Lost>>>,
@@ -605,6 +615,7 @@ pub mod tests {
                 tell: self.tell.clone(),
                 bank: self.bank.clone(),
                 plays: self.plays.clone(),
+                own_plays: self.own_plays.clone(),
                 call: self.call.clone(),
                 locked: self.locked.clone(),
                 loses: self.loses.clone(),
@@ -648,6 +659,14 @@ pub mod tests {
 
         fn plays(&mut self) -> bool {
             *self.plays.borrow()
+        }
+
+        fn own_plays(&self) -> bool {
+            *self.own_plays.borrow()
+        }
+
+        fn by_service(&self) -> bool {
+            false
         }
 
         fn in_a_call(&mut self) -> bool {
@@ -706,6 +725,7 @@ pub mod tests {
                 }
                 Next::Bank => *self.bank.borrow_mut() = true,
                 Next::Plays(plays) => *self.plays.borrow_mut() = plays,
+                Next::OwnPlays(plays) => *self.own_plays.borrow_mut() = plays,
                 Next::Call(call) => *self.call.borrow_mut() = call,
                 Next::Locked => *self.locked.borrow_mut() = true,
                 Next::Loses(why) => *self.loses.borrow_mut() = why,

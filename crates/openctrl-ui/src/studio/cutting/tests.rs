@@ -1,5 +1,6 @@
 //! A video of the library in the window for cutting, from the first word to the files that are closed again.
 
+mod aloud;
 mod keeping;
 mod saying;
 

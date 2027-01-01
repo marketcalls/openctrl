@@ -11,7 +11,7 @@ use crate::quit;
 use crate::settings::{self, Page, SettingsWindow, View};
 use crate::setup::{self, SetupWindow, Wants};
 use crate::shortcut::Shortcut;
-use crate::studio::{Films, Pictures, Studio};
+use crate::studio::{Films, Pictures, Plays, Studio};
 use crate::updates::{Leaving, Updater, Updates};
 use crate::voice::{Aim, Ears};
 use futures::StreamExt;
@@ -98,7 +98,9 @@ pub fn run(
             Updates::new(Rc::new(updater), for_updates, busy, listens, cx)
         });
         let first_start = !preferences.read(cx).settings().first_start_done && !options.events;
-        listen(Rc::new(ears), &preferences, &overlay, cx);
+        let ears: Rc<dyn Ears> = Rc::new(ears);
+        tells_what_plays(&studio, ears.clone(), cx);
+        listen(ears, &preferences, &overlay, cx);
         let menu = Box::new(|keys| Some(MenuBar::new(keys)));
         let windows = cx.new(|cx| Windows::new(preferences, updates, &overlay, menu, cx));
         windows.update(cx, |windows, cx| {
@@ -135,6 +137,12 @@ pub(crate) fn connect(studio: Entity<Studio>, overlay: &Entity<Overlay>, cx: &mu
         studio.starts(cx);
         studio.saves_drafts(cx);
     });
+}
+
+/// Or they would take a voice in a video for the person.
+fn tells_what_plays(studio: &Entity<Studio>, ears: Rc<dyn Ears>, cx: &mut App) {
+    cx.subscribe(studio, move |_, Plays(now), _| ears.plays(*now))
+        .detach();
 }
 
 /// Shows what the person says where it will go.
@@ -492,7 +500,7 @@ mod tests {
     use openctrl_core::taking::What;
     use std::cell::{Cell, RefCell};
     use std::sync::{Arc, Mutex};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     struct Desk {
         windows: Entity<Windows>,
@@ -653,6 +661,11 @@ mod tests {
             }
             fn stop(&self) {}
             fn works(&self, _: bool) {}
+            fn plays(&self, plays: bool) {
+                self.0
+                    .borrow_mut()
+                    .push(if plays { "a video plays" } else { "silence" });
+            }
         }
         let desk = Desk::new(FakeUpdater::default(), cx);
         let ears = Rc::<Told>::default();
@@ -666,7 +679,12 @@ mod tests {
             desk.overlay.update(cx, |_, cx| cx.emit(wish));
         }
         let told = ["with the bar", "after a click", "after its name", "not"];
-        assert_eq!(*ears.0.borrow(), told);
+        assert_eq!(ears.0.take(), told);
+        let studio = desk.has_pictures(Arc::default(), cx);
+        cx.update(|cx| tells_what_plays(&studio, ears.clone(), cx));
+        studio.update(cx, |_, cx| cx.emit(Plays(true)));
+        studio.update(cx, |_, cx| cx.emit(Plays(false)));
+        assert_eq!(ears.0.take(), ["a video plays", "silence"]);
     }
 
     #[gpui::test]
@@ -695,9 +713,9 @@ mod tests {
             (desk.icons.get(), desk.why_not(cx)),
             (2, Some(DID_NOT_START))
         );
-        let called = desk
-            .overlay
-            .update(cx, |overlay, cx| overlay.hear(Moment::Called, cx));
+        let called = desk.overlay.update(cx, |overlay, cx| {
+            overlay.hear(Moment::Called(Instant::now()), cx)
+        });
         assert!(called, "and it has its name again");
         desk.open_again(cx);
         cx.run_until_parked();

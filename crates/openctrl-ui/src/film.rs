@@ -242,10 +242,25 @@ impl FilmWindow {
         }
     }
 
+    pub fn plays(&self) -> bool {
+        self.files.as_ref().is_some_and(|it| it.player.plays())
+    }
+
+    /// Which moment of the recording one heard then. Nothing if it does not play.
+    pub fn was_at(&self, then: Instant) -> Option<Millis> {
+        let files = self.files.as_ref().filter(|it| it.player.plays())?;
+        let (now, _) = files.player.finished();
+        Some(self.cutter.in_recording(self.before(now, then.elapsed())))
+    }
+
+    /// In the finished video, and at the speed at which it plays.
+    fn before(&self, at: Millis, by: Duration) -> Millis {
+        Millis(at.0.saturating_sub(Millis::from(by.mul_f32(self.speed)).0))
+    }
+
     /// Whether it plays, or did until they began to speak. "Stop" is for that then, and for nothing else.
     pub fn was_playing(&self) -> bool {
-        let plays = self.files.as_ref().is_some_and(|it| it.player.plays());
-        plays || self.began.as_ref().is_some_and(|began| began.played)
+        self.plays() || self.began.as_ref().is_some_and(|began| began.played)
     }
 
     /// Closes the files, because their folder goes away or changes its place. The window shows nothing any more, so it has to go, too.
