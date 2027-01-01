@@ -26,7 +26,7 @@ use std::sync::LazyLock;
 pub(crate) use loan::{Lease, Stays};
 #[cfg(target_os = "windows")]
 pub(crate) use paper::{Laid, Paper, lay};
-pub(crate) use save::{Beside, put_new};
+pub(crate) use save::{Beside, put_new, to_disk};
 pub use trash::Trashed;
 
 #[cfg(target_os = "macos")]

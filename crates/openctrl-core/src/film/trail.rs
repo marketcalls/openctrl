@@ -5,6 +5,7 @@
 //! can be read up to the last whole entry.
 
 use super::Millis;
+use crate::private_file::to_disk;
 use std::fs::File;
 use std::io::{self, BufWriter, Write};
 use std::path::Path;
@@ -147,7 +148,7 @@ impl TrailFile {
     /// The same, also if somebody pulls the plug. Takes a moment.
     pub fn to_disk(&mut self) -> io::Result<()> {
         self.0.flush()?;
-        self.0.get_ref().sync_data()
+        to_disk(self.0.get_ref())
     }
 }
 

@@ -1,6 +1,6 @@
 //! Writes a file so that there is never half of one, and never in the place of another one unless the person said so.
 
-use openctrl_core::private_file;
+use openctrl_core::private_file::{self, secured};
 use openctrl_core::screen::visible;
 use std::fs::{self, File};
 use std::io::{self, ErrorKind, Write};
@@ -85,7 +85,7 @@ impl Beside {
         let beside = Beside::new(folder);
         let mut file = File::create_new(&beside.path)?;
         file.write_all(bytes)?;
-        file.sync_all()?;
+        to_disk(&file)?;
         Ok(beside)
     }
 
@@ -119,6 +119,28 @@ impl Beside {
         let is_kept = file.exists();
         self.put_new(name, ending).map(|file| (file, is_kept))
     }
+}
+
+/// Waits until everything in this file would survive a pulled plug, as far as its disk can promise that.
+pub(crate) fn to_disk(file: &File) -> io::Result<()> {
+    secured(file.sync_all(), || hand_over(file))
+}
+
+/// Gives it to the disk, which may still keep it in its own memory. A Mac knows that as something else than the full promise.
+#[cfg(unix)]
+fn hand_over(file: &File) -> io::Result<()> {
+    use std::os::fd::AsRawFd;
+    // SAFETY: the file is open until after the call.
+    match unsafe { libc::fsync(file.as_raw_fd()) } {
+        0 => Ok(()),
+        _ => Err(io::Error::last_os_error()),
+    }
+}
+
+/// Windows has only the one.
+#[cfg(not(unix))]
+fn hand_over(_: &File) -> io::Result<()> {
+    Ok(())
 }
 
 /// Deletes what a crash left in this folder. Half of a long video can be large, and nobody would ever find it.
@@ -295,6 +317,33 @@ mod tests {
             assert_eq!(fs::read(file).unwrap(), bytes);
         }
         assert_eq!(folder.names().len(), 3, "nothing stays beside them");
+    }
+
+    /// As a disk asks for it that does not know the full promise.
+    #[test]
+    fn a_file_can_be_handed_over_while_somebody_writes_it() {
+        let folder = Folder::new("handed");
+        let mut file = File::create_new(folder.0.join("video")).unwrap();
+        file.write_all(b"one").unwrap();
+        hand_over(&file).unwrap();
+        to_disk(&file).unwrap();
+    }
+
+    /// Say where a folder of another computer is, one that this one may write to: `OPENCTRL_SHARED=/Volumes/...`.
+    #[test]
+    #[ignore = "needs a folder on another computer"]
+    fn a_folder_on_another_computer_takes_a_file() {
+        let Some(shared) = std::env::var_os("OPENCTRL_SHARED") else {
+            println!("NOT TRIED: OPENCTRL_SHARED names no folder");
+            return;
+        };
+        let bytes = vec![7; 20 << 20];
+        let file = put_new(Path::new(&shared), "openctrl test", "bin", &bytes).unwrap();
+        let full = File::options().write(true).open(&file).unwrap().sync_all();
+        let found = fs::read(&file).unwrap();
+        fs::remove_file(&file).unwrap();
+        println!("the full promise: {full:?}");
+        assert!(found == bytes, "something is missing");
     }
 
     #[test]

@@ -1,5 +1,6 @@
 //! The disk of a recording: how much room it has, and that what was recorded is really on it.
 
+use crate::keep::to_disk;
 use std::fs::File;
 use std::io;
 use std::path::Path;
@@ -33,7 +34,7 @@ pub(super) fn room(folder: &Path) -> Option<u64> {
 /// take longer than a picture is seen, so never on the thread that writes.
 pub(super) fn secure(file: &Path) -> io::Result<()> {
     // Windows only does this for somebody who may write. Opening it changes nothing.
-    File::options().write(true).open(file)?.sync_all()
+    to_disk(&File::options().write(true).open(file)?)
 }
 
 #[cfg(test)]

@@ -21,11 +21,37 @@ pub fn replace(file: &Path, bytes: &[u8]) -> io::Result<()> {
     let put = || {
         let mut new = only_for_the_person(&beside)?;
         new.write_all(bytes)?;
-        new.sync_all()?;
+        to_disk(&new)?;
         drop(new);
         rename(&beside, file)
     };
     put().inspect_err(|_| drop(fs::remove_file(&beside)))
+}
+
+/// Waits until everything in this file would survive a pulled plug, as far as its disk can promise that.
+pub fn to_disk(file: &File) -> io::Result<()> {
+    secured(file.sync_all(), || Ok(()))
+}
+
+/// Whether the file is as safe as it can be there. `full` is what the system said to the strongest wish of this kind, and `usual`
+/// asks for less. A folder on another computer often knows neither. Nothing is lost by that, because the file is complete.
+pub fn secured(full: io::Result<()>, usual: impl FnOnce() -> io::Result<()>) -> io::Result<()> {
+    match full {
+        Err(why) if is_unknown(&why) => match usual() {
+            Err(why) if !is_unknown(&why) => Err(why),
+            _ => Ok(()),
+        },
+        full => full,
+    }
+}
+
+/// The disk does not know what it was asked for. That is no fault of the file.
+fn is_unknown(error: &io::Error) -> bool {
+    const KINDS: [io::ErrorKind; 2] = [io::ErrorKind::Unsupported, io::ErrorKind::InvalidInput];
+    // By the numbers of the system: "not for this kind of file", and on Windows "invalid function" and "not supported".
+    let numbers: &[i32] = if cfg!(windows) { &[1, 50] } else { &[25] };
+    let number = error.raw_os_error();
+    KINDS.contains(&error.kind()) || number.is_some_and(|it| numbers.contains(&it))
 }
 
 /// Puts it in the place of the other one.
@@ -103,6 +129,48 @@ fn only_for_the_person(file: &Path) -> io::Result<File> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// As the system says it.
+    fn cannot() -> Vec<io::Error> {
+        let numbers: &[i32] = match () {
+            () if cfg!(target_os = "macos") => &[22, 25, 45, 102],
+            () if cfg!(windows) => &[1, 50, 87, 120],
+            () => &[22, 25, 95],
+        };
+        numbers
+            .iter()
+            .map(|it| io::Error::from_raw_os_error(*it))
+            .collect()
+    }
+
+    /// A folder on another computer often cannot do it. The file is complete nevertheless, and minutes of work went into it.
+    #[test]
+    fn a_disk_that_cannot_promise_anything_costs_nothing() {
+        for why in cannot() {
+            println!("{why}");
+            let mut is_asked = false;
+            let usual = || {
+                is_asked = true;
+                Ok(())
+            };
+            assert!(secured(Err(why), usual).is_ok() && is_asked);
+        }
+        for (one, other) in cannot().into_iter().zip(cannot()) {
+            assert!(secured(Err(one), || Err(other)).is_ok());
+        }
+    }
+
+    #[test]
+    fn a_disk_that_fails_is_told() {
+        let full = || io::Error::from(io::ErrorKind::StorageFull);
+        let asks_less =
+            || panic!("the system forgets what went wrong, and would say that all is well");
+        assert!(secured(Err(full()), asks_less).is_err());
+        for why in cannot() {
+            assert!(secured(Err(why), || Err(full())).is_err());
+        }
+        assert!(secured(Ok(()), || panic!("there is no reason")).is_ok());
+    }
 
     fn folder(name: &str) -> std::path::PathBuf {
         let name = format!("openctrl-test-{}-private-{name}", std::process::id());
