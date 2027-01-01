@@ -1,9 +1,11 @@
 //! Takes the picture that a person asked for, and decides what may be in it.
 
+use super::choose::ground::INSIDE;
 use super::shot::{grown, shared, size};
 use super::wait::wait;
 use super::{
-    Camera, NotTaken, Of, Seen, Shot, Shown, ShownWindow, Subject, Take, Taken, What, page, seen,
+    Camera, Display, NotTaken, Of, Seen, Shot, Shown, ShownWindow, Subject, Take, Taken, What,
+    page, seen,
 };
 use crate::safety::{Rules, Told};
 use crate::screen::{Control, Desktop, InFront, Look, Place, Signal, Trouble, Unreadable, Window};
@@ -326,10 +328,11 @@ impl Taker<'_, '_> {
     }
 
     fn area(&mut self, place: Place) -> Result<Taken, NotTaken> {
-        let is_area = place.width >= SMALLEST && place.height >= SMALLEST;
         let displays = self.camera.shown()?.displays;
+        let is_large = place.width >= SMALLEST && place.height >= SMALLEST;
         let is_there = displays.iter().any(|it| shared(it.place, place).is_some());
-        if !is_area || !is_there {
+        // Between two displays the camera knows the size, because it counts in pixels.
+        if !(is_large && is_there || is_over_two(place, &displays)) {
             return Err(failed(
                 "This area is on no display. Say \u{201c}take a picture of an area\u{201d} and draw it again.",
             ));
@@ -544,3 +547,12 @@ fn described(window: &ShownWindow, look: &Look, shown: &Shown) -> Window {
 
 #[cfg(test)]
 mod tests;
+
+/// Whether its corners lie on two displays.
+fn is_over_two(area: Place, displays: &[Display]) -> bool {
+    let on = |x: f32, y: f32| displays.iter().position(|it| it.place.has(x, y));
+    let first = on(area.x + INSIDE, area.y + INSIDE);
+    let (right, bottom) = (area.x + area.width, area.y + area.height);
+    let last = on(right - INSIDE, bottom - INSIDE);
+    first.is_some() && last.is_some() && first != last
+}

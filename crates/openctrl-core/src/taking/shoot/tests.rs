@@ -514,6 +514,21 @@ fn an_area_and_the_same_again() {
     }
     assert_eq!(last_area(), Some(area), "what failed is not remembered");
     assert_eq!(stage.take(What::AreaByHand), Err(NotTaken::ByHand));
+    // From a display with one pixel for a point to one with one and a half beside it. Its second corner has the smaller number there.
+    stage.world().displays = vec![
+        Display {
+            place: place(0.0, 0.0, 1920.0, 1080.0),
+            scale: 1.0,
+        },
+        Display {
+            place: place(1920.0, 0.0, 1920.0, 1200.0),
+            scale: 1.5,
+        },
+    ];
+    let over_both = place(1800.0, 600.0, 240.0, -66.7);
+    let _ = stage.take(What::Area(over_both));
+    let asked = stage.world().asked.last().unwrap().of;
+    assert_eq!(asked, Of::Area(over_both), "the camera knows the pixels");
 }
 
 #[test]

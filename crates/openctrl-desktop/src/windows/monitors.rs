@@ -30,7 +30,8 @@ impl Monitor {
 
 /// The pixels of a place that is given in points, without what lies beyond all displays. Nothing if that is all of it.
 ///
-/// Each corner counts as the display that it is on or next to, because two displays can have another scale.
+/// Each corner counts as the display that it is on or next to, because two displays can have another scale. So the one on the right can
+/// have the smaller number, and only the pixels say whether there is an area.
 pub fn area_of(place: Place, monitors: &[Monitor]) -> Option<Area> {
     /// So near to an edge a corner is still on the display inside, in points.
     const INSIDE: f32 = 0.05;
@@ -43,7 +44,7 @@ pub fn area_of(place: Place, monitors: &[Monitor]) -> Option<Area> {
         height,
     } = place;
     let makes_sense = [x, y, width, height].iter().all(|it| it.is_finite());
-    if !makes_sense || width <= 0.0 || height <= 0.0 {
+    if !makes_sense {
         return None;
     }
     let scale = |x: f32, y: f32| {
@@ -51,10 +52,14 @@ pub fn area_of(place: Place, monitors: &[Monitor]) -> Option<Area> {
         let nearest = monitors.iter().min_by(|a, b| far(a).total_cmp(&far(b)));
         nearest.map(|it| it.scale)
     };
+    let is_upside_down = width <= 0.0 || height <= 0.0;
     let pixels = |point: f32, corner: i32, factor: f32| (point - corner as f32) * factor;
     let (right, bottom) = (x + width, y + height);
     let first = scale(x + INSIDE, y + INSIDE)?;
     let last = scale(right - INSIDE, bottom - INSIDE)?;
+    if is_upside_down && first.corner == last.corner {
+        return None;
+    }
     let begin = |point: f32, corner: i32| {
         corner.saturating_add((pixels(point, corner, first.factor) + HAIR).floor() as i32)
     };
@@ -67,6 +72,9 @@ pub fn area_of(place: Place, monitors: &[Monitor]) -> Option<Area> {
         right: end(right, last.corner.0),
         bottom: end(bottom, last.corner.1),
     };
+    if wanted.is_empty() {
+        return None;
+    }
     let seen = monitors.iter().filter_map(|it| it.area.overlap(wanted));
     seen.reduce(around)
 }
@@ -247,6 +255,19 @@ mod tests {
         let left = displays[2].place();
         assert_eq!(left, place(-1000.0, 0.0, 500.0, 500.0));
         assert_eq!(area_of(left, &displays), Some(displays[2].area));
+    }
+
+    /// From the first one, with the scale of a hundred percent, to one with a hundred and fifty beside it or below it. Points are larger
+    /// there, so the second corner can have the smaller number.
+    #[test]
+    fn an_area_to_a_display_with_larger_points_has_its_pixels() {
+        let first = monitor(area(0, 0, 1920, 1080), 1.0);
+        let beside = monitor(area(1920, 0, 4800, 1800), 1.5);
+        let found = area_of(place(1800.0, 600.0, 240.0, -66.667), &[first, beside]);
+        assert_eq!(found, Some(area(1800, 600, 2100, 800)));
+        let below = monitor(area(0, 1080, 2880, 2880), 1.5);
+        let found = area_of(place(1500.0, 1000.0, -300.0, 160.0), &[first, below]);
+        assert_eq!(found, Some(area(1500, 1000, 1800, 1200)));
     }
 
     #[test]

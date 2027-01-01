@@ -6,7 +6,7 @@
 //! way out, into a [`Take`].
 
 mod change;
-mod ground;
+pub(super) mod ground;
 mod mouse;
 mod said;
 
@@ -270,7 +270,7 @@ impl Choice {
                 Chosen::Area(ground.part(whole, *part))
             }
             Order::Last => {
-                let last = super::last_area().and_then(|it| ground.seen(ground.in_units(it)));
+                let last = super::last_area().and_then(|it| ground.seen(ground.out_of_points(it)));
                 Chosen::Area(last.ok_or(NO_LAST_AREA)?)
             }
             _ => self.chosen,
