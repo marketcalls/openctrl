@@ -23,6 +23,7 @@ pub enum Order {
     /// Nothing is chosen any more.
     LetGo,
     Move(Which, Shift),
+    /// `Amount::To` says how many times as big, so 2 is twice. Several keep their places to each other.
     Resize(Which, Amount),
     /// To the right, in degrees.
     Rotate(Which, f32),
