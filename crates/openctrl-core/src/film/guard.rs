@@ -49,6 +49,9 @@ pub struct Kept {
     pub number: u64,
     /// Where one sees something of it, in points of the screen. What lies under other windows needs no cover.
     pub seen: Vec<Place>,
+    /// Nobody can tell whether it has to go, such as of a browser that does not say its page. Once somebody can, the same picture of it
+    /// may be seen again.
+    pub is_doubtful: bool,
 }
 
 /// A picture that may be in the video.
@@ -70,7 +73,7 @@ struct Waiting<F> {
 /// Holds every picture back until it is certain.
 pub struct Guard<F> {
     checks: VecDeque<Check>,
-    /// When somebody looked the last time who still saw something of these windows, for every one that ever had to be hidden.
+    /// When somebody looked the last time who still saw something of these windows, for every one that surely had to be hidden.
     last_seen: BTreeMap<u64, Duration>,
     waiting: VecDeque<Waiting<F>>,
     most: usize,
@@ -106,7 +109,8 @@ impl<F> Guard<F> {
 
     /// Gives back the pictures about which this look makes certain that they may be in the video. They come in the order of `add`.
     pub fn checked(&mut self, check: Check) -> Vec<Allowed<F>> {
-        let seen = check.hidden.iter().filter(|it| !it.seen.is_empty());
+        let seen = check.hidden.iter();
+        let seen = seen.filter(|it| !it.seen.is_empty() && !it.is_doubtful);
         self.last_seen
             .extend(seen.map(|it| (it.number, check.from)));
         self.checks.push_back(check);
@@ -201,6 +205,7 @@ mod tests {
         let kept = |(number, x): &(u64, f32)| Kept {
             number: *number,
             seen: vec![place(*x)],
+            is_doubtful: false,
         };
         Check {
             from: MILLI(from),
@@ -303,7 +308,20 @@ mod tests {
         assert_eq!(frames(&allowed), ["the next page", "without it"]);
     }
 
-    /// Nobody can look any more, for example because the system does not answer. Then there is no picture either.
+    /// A browser was too slow for a moment, and its page stands still. Or the video would stay black until something moves on it.
+    #[test]
+    fn what_was_only_doubtful_is_seen_again_although_nothing_has_changed() {
+        let (mut guard, mut doubtful) = (Guard::new(9), check(100, &[(7, 5.0)]));
+        doubtful.hidden[0].is_doubtful = true;
+        guard.checked(check(0, &[]));
+        guard.checked(doubtful);
+        guard.checked(check(200, &[]));
+        guard.add(MILLI(250), MILLI(50), vec![], "the same");
+        let allowed = guard.checked(check(300, &[]));
+        assert_eq!(frames(&allowed), ["the same"]);
+        assert!(allowed[0].cover.is_empty());
+    }
+
     #[test]
     fn a_hidden_app_is_not_heard_and_a_browser_is() {
         let rules = Rules {
@@ -323,6 +341,7 @@ mod tests {
         ));
     }
 
+    /// Nobody can look any more, for example because the system does not answer. Then there is no picture either.
     #[test]
     fn without_a_look_nothing_gets_in() {
         let mut guard = Guard::new(3);

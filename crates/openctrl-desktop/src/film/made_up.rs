@@ -413,6 +413,7 @@ impl Lookout for MadeUpLookout {
             return Ok(vec![Kept {
                 number: ITSELF,
                 seen: vec![PLACE],
+                is_doubtful: false,
             }]);
         }
         let mut hidden = self.0.hidden();
@@ -425,6 +426,7 @@ impl Lookout for MadeUpLookout {
             false => vec![Kept {
                 number: HIDDEN,
                 seen,
+                is_doubtful: false,
             }],
         })
     }

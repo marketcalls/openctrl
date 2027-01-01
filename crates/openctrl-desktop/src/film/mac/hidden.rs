@@ -65,11 +65,14 @@ pub(super) fn must_go(rules: &Rules, of: Of, place: Place, all: All) -> Vec<Kept
     if let Of::Window(number) = of {
         // Its own page is the only one in the look.
         let of_page = look.others.iter();
-        let mut of_page = of_page.filter(|it| must_be_hidden_alone(rules, it));
-        let goes = numbers.contains(&number) || of_page.next().is_some();
+        let of_page = of_page.filter(|it| must_be_hidden_alone(rules, it));
+        let of_page: Vec<&Window> = of_page.collect();
+        let goes = numbers.contains(&number) || !of_page.is_empty();
+        let is_unknown = |it: &&Window| matches!(it.address, Some(Err(_)));
         let kept = || Kept {
             number,
             seen: vec![EVERYTHING],
+            is_doubtful: !of_page.is_empty() && of_page.iter().all(is_unknown),
         };
         return goes.then(kept).into_iter().collect();
     }
@@ -84,12 +87,14 @@ pub(super) fn must_go(rules: &Rules, of: Of, place: Place, all: All) -> Vec<Kept
         .map(|(number, place)| Kept {
             number,
             seen: seen(place),
+            is_doubtful: false,
         });
     let not_seen = of_hidden_apps(rules, all.others)
         .into_iter()
         .map(|number| Kept {
             number,
             seen: Vec::new(),
+            is_doubtful: false,
         });
     all_seen.chain(not_seen).collect()
 }
@@ -333,6 +338,48 @@ mod tests {
         };
         assert!(of(Ok("https://example.org/")).is_empty());
         assert_eq!(of(Err(Unreadable)), [8]);
+    }
+
+    /// What is in the video at these moments of a browser that is recorded alone: nothing, the picture or a cover. The same picture comes
+    /// again and again, because nothing moves on the page.
+    #[test]
+    fn a_page_that_stands_still_is_seen_again_after_its_browser_was_slow() {
+        let (began, milli) = (Instant::now(), Duration::from_millis);
+        let browser = Browser {
+            window: window(8, app("Browser", 40), PLACE),
+            is_in_front: true,
+        };
+        let (mut known, mut guard) = (Known::new(PLACE), Guard::new(9));
+        let (mut open, mut covered) = (Vec::new(), Vec::new());
+        for now in (0..9_000).step_by(100) {
+            let answer =
+                (!(1_000..3_000).contains(&now)).then(|| Ok("https://example.org/".into()));
+            guard.add(milli(now), milli(0), Vec::new(), now);
+            let Some(pages) = known.hear(began + milli(now), &browser, false, answer) else {
+                guard.unknown();
+                continue;
+            };
+            let all = All {
+                shown: vec![browser.window.clone()],
+                pages: pages.into_iter().map(|it| (8, it)).collect(),
+                ..All::default()
+            };
+            let hidden = must_go(&rules(&[]), Of::Window(8), PLACE, all);
+            let (from, to) = (milli(now + 10), milli(now + 15));
+            for it in guard.checked(Check { from, to, hidden }) {
+                match it.cover.is_empty() {
+                    true => open.push(it.frame),
+                    false => covered.push(it.frame),
+                }
+            }
+        }
+        println!("covered: {covered:?}");
+        assert!(covered.iter().all(|it| (1_900..4_100).contains(it)));
+        assert!(
+            !open.iter().any(|it| (1_000..4_000).contains(it)),
+            "{open:?}"
+        );
+        assert!(open.contains(&900) && open.contains(&8_900), "{open:?}");
     }
 
     /// The browser says the new address at once, and paints the new page a little later. Nobody sees the one before in the video, also if

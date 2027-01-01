@@ -329,6 +329,7 @@ fn kept(it: Veiled) -> Kept {
     Kept {
         number: it.number,
         seen: it.seen.into_iter().map(place).collect(),
+        is_doubtful: false,
     }
 }
 

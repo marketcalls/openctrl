@@ -121,6 +121,7 @@ impl Lookout for Looks {
         let kept = covered.into_iter().chain(own).map(|it| Kept {
             number: it.number,
             seen: it.seen.into_iter().map(|it| scale.place(it)).collect(),
+            is_doubtful: false,
         });
         Ok(kept.collect())
     }

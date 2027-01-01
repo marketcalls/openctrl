@@ -50,8 +50,8 @@ pub(super) struct Known {
     /// Where it was at the last look.
     place: Place,
     last: Option<String>,
-    /// Those before it, and up to when one may still see them.
-    before: Vec<(Instant, String)>,
+    /// Those before it, and up to when one may still see them. It can also be one that nobody knew.
+    before: Vec<(Instant, Result<String, Unreadable>)>,
     /// Since when nobody can tell its page although it matters.
     silent: Option<Instant>,
     /// That lasts so long already that the page counts as unknown.
@@ -182,7 +182,7 @@ impl Known {
     ) -> Option<Vec<Result<String, Unreadable>>> {
         let mut found = self.now(now, browser, has_hidden, answer)?;
         self.before.retain(|it| it.0 > now);
-        found.extend(self.before.iter().map(|it| Ok(it.1.clone())));
+        found.extend(self.before.iter().map(|it| it.1.clone()));
         Some(found)
     }
 
@@ -197,10 +197,12 @@ impl Known {
         let place = browser.window.place;
         let has_moved = std::mem::replace(&mut self.place, place) != place;
         if let Some(Ok(address)) = answer {
+            let unknown = self.is_missing.then_some(Err(Unreadable));
             (self.silent, self.is_missing) = (None, false);
             let last = self.last.replace(address.clone());
-            let last = last.filter(|it| *it != address);
-            self.before.extend(last.map(|it| (now + PAINTS, it)));
+            let last = last.filter(|it| *it != address).map(Ok);
+            let before = last.into_iter().chain(unknown);
+            self.before.extend(before.map(|it| (now + PAINTS, it)));
             return Some(vec![Ok(address)]);
         }
         let last = self.last.clone().map(Ok);
@@ -304,8 +306,12 @@ mod tests {
             let later = Some(vec![Err(Unreadable), news()]);
             assert_eq!(made.hears(1_300, silent), later);
             assert!(made.known.is_missing, "and the person is told");
-            assert_eq!(made.hears(1_400, Some(Ok(NEWS))), Some(vec![news()]));
+            // The page that nobody knew can still be seen, as any other before.
+            let both = Some(vec![news(), Err(Unreadable)]);
+            assert_eq!(made.hears(1_400, Some(Ok(NEWS))), both);
             assert!(!made.known.is_missing);
+            assert_eq!(made.hears(2_300, Some(Ok(NEWS))), both);
+            assert_eq!(made.hears(2_500, Some(Ok(NEWS))), Some(vec![news()]));
         }
     }
 
