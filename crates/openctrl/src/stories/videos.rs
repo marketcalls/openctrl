@@ -118,7 +118,7 @@ impl Recording {
         let mut world = World::new(sound.chain(after));
         world.piece = 1600;
         world.final_words = words;
-        world.recording = crate::voice::filming::with_my_voice(&*self.films);
+        world.recording = crate::voice::filming::last_with_my_voice(&*self.films);
         // The recorder has heard it, too.
         let length = Duration::from_millis(100 * PARTS.iter().sum::<usize>() as u64);
         std::thread::sleep(length);
@@ -444,6 +444,23 @@ fn a_window_that_closes() {
     assert!(line.contains("what it recorded was closed"), "{line}");
     assert!(!story.stage.has_sign());
     story.opens();
+}
+
+/// They look at what they explain, and go on with it. That is no command, and the offer waits for them.
+#[test]
+fn a_window_that_closes_while_somebody_explains_it() {
+    if !has_videos() {
+        return;
+    }
+    let mut story = Recording::new("closes-while-explained");
+    story.records("record this window with my voice", Millis(600));
+    story.desk.made_up.close_what_is_recorded();
+    let is_kept = |stage: &mut Stage| stage.line().starts_with("Video kept, 0:0");
+    story.stage.until("it is kept", is_kept);
+    story.says("now we delete all of them");
+    assert!(is_kept(&mut story.stage), "{}", story.stage.line());
+    story.says("open it");
+    story.stage.until("it opens", Stage::has_cutter);
 }
 
 /// With the keys, while an app is in front that openctrl does not hear.

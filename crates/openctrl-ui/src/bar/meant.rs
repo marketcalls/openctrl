@@ -123,6 +123,10 @@ impl Bar {
         // Typed, they are often a key for the app in front, such as "copy". Only what was just offered is meant then, too.
         let can_be_meant = |scene: &Scene| wish.spoken || matches!(scene, Scene::Offer { .. });
         let was_shown = self.was_shown.take();
+        let is_offered = matches!(was_shown, Some((Scene::Offer { .. }, _)));
+        if is_offered && self.studio_offer_hears(wish, cx) {
+            return true;
+        }
         let Some((scene, _)) = was_shown.filter(|(scene, _)| can_be_meant(scene)) else {
             let is_free = wish.spoken && self.scene.is_none();
             return is_free && (self.is_about_the_note(wish, cx) || self.answers_news(wish, cx));

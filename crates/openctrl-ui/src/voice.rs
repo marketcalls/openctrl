@@ -99,6 +99,25 @@ pub enum Aside {
     Spoke(Spoke),
     /// A yes with a number. Only the bar knows whether it is the right one.
     Yes(Wish),
+    /// What they said did nothing, and nobody could see why.
+    NotDone(NotDone),
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NotDone {
+    /// They go on explaining something for a recording that ended by itself.
+    RecordingIsOver,
+}
+
+impl NotDone {
+    /// The bar writes there what [`THE_KEYS`] are called.
+    pub fn in_words(self) -> &'static str {
+        match self {
+            NotDone::RecordingIsOver => {
+                "The recording is over, so this is not in your video. If it was for me, say it again with “openctrl” before it."
+            }
+        }
+    }
 }
 
 /// A sentence that began while openctrl's own player played. Most likely it is from the person, but a video says many things, too.
@@ -155,6 +174,7 @@ impl fmt::Debug for Aside {
             Aside::Speaks(_) => "speaks",
             Aside::Spoke(_) => "spoke",
             Aside::Yes(_) => "yes",
+            Aside::NotDone(_) => "not done",
         })
     }
 }

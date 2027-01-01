@@ -1,5 +1,6 @@
 //! The words for a recording, and what comes at its end.
 
+mod over;
 mod sign;
 
 use super::standing::LOOK_AGAIN;
@@ -12,7 +13,7 @@ use crate::voice::{Aside, Moment};
 use gpui::{Bounds, Point, TestAppContext, px, size};
 use openctrl_core::Scene;
 use openctrl_core::film::{End, Millis, Record};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// Whatever this computer has.
 pub fn has_one_display(studio: &mut Studio) {

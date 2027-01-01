@@ -12,7 +12,7 @@ use openctrl_core::name::{Called, calls};
 use openctrl_core::sentence::{Part, Sentences};
 use openctrl_desktop::microphone::{Event, Trouble};
 use openctrl_speech::SAMPLES_A_SECOND;
-use openctrl_ui::RunningFilm;
+use openctrl_ui::{Aside, RunningFilm};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel};
 use std::time::{Duration, Instant};
@@ -182,7 +182,7 @@ pub fn wait_for_name<P: Place>(place: &mut P, is_over: &mut dyn FnMut() -> bool)
             }
         }
         if let Some(alone) = hears.alone.as_mut().filter(|_| !sentences.speaks())
-            && alone.is_quiet(until) == Left::Stop
+            && alone.is_quiet(until) == Left::Tell(Aside::Stop)
         {
             place.stops();
         }

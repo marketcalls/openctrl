@@ -28,6 +28,8 @@ pub struct Film {
     sees_keys: AtomicBool,
     became: Mutex<Option<Became>>,
     is_known: Condvar,
+    /// See [`RunningFilm::unnoticed`].
+    unnoticed: Mutex<Option<Instant>>,
 }
 
 impl Film {
@@ -60,6 +62,7 @@ impl Film {
             sees_keys: AtomicBool::default(),
             became: Mutex::default(),
             is_known: Condvar::new(),
+            unnoticed: Mutex::default(),
         });
         let _ = begun.send((film.clone(), signal)); // it waits for this
         Ok(film)
@@ -80,7 +83,23 @@ impl Film {
     }
 
     fn becomes(&self, became: Became) {
-        locked(&self.became).get_or_insert(became);
+        let mut known = locked(&self.became);
+        if known.is_none() {
+            let ends_by_them = matches!(
+                became,
+                Became::Kept {
+                    end: End::Stopped,
+                    ..
+                } | Became::ThrownAway(_)
+                    | Became::Nothing(None)
+            );
+            let mut unnoticed = locked(&self.unnoticed);
+            if !ends_by_them || unnoticed.is_some() {
+                *unnoticed = Some(Instant::now());
+            }
+            *known = Some(became);
+        }
+        drop(known);
         self.is_known.notify_all();
     }
 
@@ -181,5 +200,14 @@ impl RunningFilm for Film {
 
     fn became(&self) -> Option<Became> {
         locked(&self.became).clone()
+    }
+
+    fn unnoticed(&self) -> Option<Instant> {
+        self.became()?;
+        *locked(&self.unnoticed)
+    }
+
+    fn set_unnoticed(&self, since: Option<Instant>) {
+        *locked(&self.unnoticed) = since;
     }
 }

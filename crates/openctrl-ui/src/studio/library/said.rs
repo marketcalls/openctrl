@@ -6,7 +6,6 @@ use crate::studio::{SaveAs, SaveFilm};
 use openctrl_core::action::Direction;
 use openctrl_core::album::{self, Does, Search, Which};
 use openctrl_core::editor::{self, Order, Seen, Use};
-use openctrl_core::film;
 use openctrl_core::indian::library;
 use openctrl_core::local::{self, Local};
 use openctrl_core::spoken::plain_words;
@@ -266,24 +265,14 @@ fn saves(words: &str) -> Option<Said> {
 
 /// Nothing if a picture could be saved like that as well.
 fn saves_film(words: &str) -> Option<SaveFilm> {
-    let film::Said::Orders(orders) = film::understand(words, &film::Seen::default()) else {
-        return None;
-    };
-    let (name, format, size) = match orders.as_slice() {
-        [film::Order::Use(film::Use::Save(format, size))] => (None, *format, *size),
-        [film::Order::Use(film::Use::SaveAs(name, format, size))] => {
-            (Some(name.clone()), *format, *size)
-        }
-        _ => return None,
-    };
-    let is_usual = (format, size) == Default::default();
-    (!is_usual).then_some(SaveFilm { name, format, size })
+    SaveFilm::read(words).filter(|how| (how.format, how.size) != Default::default())
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use openctrl_core::editor::Format;
+    use openctrl_core::film;
 
     fn said(text: &str) -> Option<Said> {
         read(&Wish::spoken(text, None))

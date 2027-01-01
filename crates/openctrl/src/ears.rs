@@ -9,7 +9,7 @@ use crate::services::Store;
 use crate::speech_service;
 use crate::tools;
 use crate::voice;
-use crate::voice::filming::with_my_voice;
+use crate::voice::filming::{last_with_my_voice, with_my_voice};
 use crate::voice::names::Names;
 use crate::voice::player::OwnPlayer;
 use crate::voice::{
@@ -734,7 +734,7 @@ impl Body for ThisComputer<'_> {
     }
 
     fn recording(&self) -> Option<Arc<dyn RunningFilm>> {
-        with_my_voice(self.films)
+        last_with_my_voice(self.films)
     }
 
     fn had_microphone(&self) -> bool {

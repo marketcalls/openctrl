@@ -105,6 +105,7 @@ impl Films for FakeFilms {
             }),
             told: Mutex::default(),
             became: Mutex::default(),
+            unnoticed: Mutex::default(),
             has_no_keys: AtomicBool::default(),
         });
         let sign = self.sign.lock().unwrap();
@@ -193,6 +194,8 @@ pub struct FakeFilm {
     pub state: Mutex<State>,
     pub told: Mutex<Vec<During>>,
     pub became: Mutex<Option<Became>>,
+    /// As it was set last.
+    pub unnoticed: Mutex<Option<Instant>>,
     /// The system does not let openctrl see the keys.
     pub has_no_keys: AtomicBool,
 }
@@ -247,6 +250,14 @@ impl RunningFilm for FakeFilm {
 
     fn became(&self) -> Option<Became> {
         self.became.lock().unwrap().clone()
+    }
+
+    fn unnoticed(&self) -> Option<Instant> {
+        *self.unnoticed.lock().unwrap()
+    }
+
+    fn set_unnoticed(&self, since: Option<Instant>) {
+        *self.unnoticed.lock().unwrap() = since;
     }
 }
 

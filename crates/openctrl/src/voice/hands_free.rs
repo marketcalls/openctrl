@@ -1,20 +1,20 @@
 //! Listens without a key being held, sentence by sentence, for as long as the person wants. Only for the bar.
 
 use super::aside::{Around, Besides, LONGEST};
-use super::filming::{Left, Recorded, Spoken};
+use super::filming::{self, Left, Recorded, Said, Spoken};
 use super::{
     Body, Change, Heard, Listening, Lost, MOST, Moment, Recognizer, STEP, kept, lost, no_sound,
-    rescued, rests, tells_the_bar, tells_what_follows_the_name, tells_with_the_name,
+    rescued, rests, tells_with_the_name,
 };
 use openctrl_core::Wish;
 use openctrl_core::early::pause_after;
-use openctrl_core::name::{Called, calls, without_name};
+use openctrl_core::name::{Called, after_name, calls, without_name};
 use openctrl_core::sentence::{Part, Sentences};
 use openctrl_desktop::microphone::{Event, Trouble};
 use openctrl_speech::SAMPLES_A_SECOND;
 use openctrl_ui::{Aside, Open, Spoke};
 use std::any::Any;
-use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
 /// As long as nobody has said a word that was understood.
@@ -189,7 +189,7 @@ fn attend<B: Body>(
             match (part, &mut now) {
                 (Part::Begins { sound, ago }, Now::Nothing)
                     if let Some(besides) = around.besides
-                        && (besides != Besides::Own || body.recording().is_some()) =>
+                        && (besides != Besides::Own || records(body)) =>
                 {
                     (has_name, beside_player) = (false, false);
                     now = Now::Beside(sound, besides, Spoken::since(until, ago));
@@ -217,7 +217,7 @@ fn attend<B: Body>(
                 (Part::GoesOn(sound), Now::Beside(heard, ..)) => heard.extend(sound),
                 (Part::Ends { ago }, Now::Beside(sound, besides, spoken)) => {
                     spoken.ends(until, ago);
-                    if *besides != Besides::Call || body.works() || body.recording().is_some() {
+                    if *besides != Besides::Call || body.works() || records(body) {
                         let beside = (*besides, *spoken);
                         let caught = Sentence::beside(sound, beside, body, changes, show)?;
                         match came_of(caught, &mut lost_beside, &mut open) {
@@ -302,6 +302,9 @@ fn attend<B: Body>(
         }
         if let Now::Sentence(sentence) = &mut now {
             if is_too_long && (sentence.recorded.is_some() || sentence.beside_player) {
+                if let Some(recorded) = &sentence.recorded {
+                    recorded.goes_on(until);
+                }
                 sentence.is_nothing_for_player(show);
                 now = Now::Ignored; // they explain something in their video, or talk to somebody, and go on with that
             } else if is_too_long && !sentence.has_words() {
@@ -331,6 +334,11 @@ fn attend<B: Body>(
             show(Moment::Quiet);
         }
     }
+}
+
+/// Whether a recording hears the person right now.
+fn records(body: &impl Body) -> bool {
+    body.recording().is_some_and(|film| filming::runs(&film))
 }
 
 /// Whether the next sentence has a chance. While something runs, the person must be able to stop it with a word.
@@ -500,6 +508,8 @@ struct Sentence {
     beside_player: bool,
     /// Another model has heard the name in it, so the words are only those behind that.
     has_name: bool,
+    /// All that was recognized, also with the name.
+    said: String,
     spoken: Spoken,
     /// The voice is in a recording, so nobody sees these words before it is clear for whom they are.
     recorded: Option<Recorded>,
@@ -512,9 +522,6 @@ enum Caught {
 }
 
 type Tell = Box<dyn FnMut(Heard) + Send>;
-
-/// Where the words come from, to where they go.
-type Tells = fn(Vec<String>, Sender<Heard>) -> Tell;
 
 /// What is known of a sentence before its first word.
 #[derive(Clone, Copy, Default)]
@@ -539,17 +546,8 @@ impl Sentence {
         recognize: impl FnOnce(&mut B, Tell) -> Option<Box<dyn Recognizer>>,
     ) -> Result<Sentence, Lost> {
         let (tell, heard) = channel();
-        let recorded = body.recording().map(|film| Recorded {
-            film,
-            is_called: has_name,
-        });
-        let tells: Tells = match &recorded {
-            _ if has_name => tells_what_follows_the_name,
-            Some(_) => tells_with_the_name,
-            None if beside_player => tells_with_the_name,
-            None => tells_the_bar,
-        };
-        let recognizer = recognize(body, tells(body.usual_sites(), tell));
+        let recorded = Recorded::of(body.recording(), spoken.began);
+        let recognizer = recognize(body, tells_with_the_name(body.usual_sites(), tell));
         Ok(Sentence {
             recognizer: recognizer.ok_or(Lost::CannotLoad)?,
             heard,
@@ -568,6 +566,7 @@ impl Sentence {
             besides: None,
             beside_player,
             has_name,
+            said: String::new(),
             spoken,
             recorded,
         })
@@ -634,12 +633,16 @@ impl Sentence {
         if let Caught::Lost(why) = self.end(changes)? {
             return Some(Caught::Lost(why));
         }
-        if let Some(recorded) = self.recorded.take() {
-            match recorded.ends(&self.now.words, self.spoken, Some(besides)) {
+        // One that is over hears nothing any more, and then these words count as always.
+        if let Some(recorded) = self.recorded.take_if(|it| it.runs()) {
+            match recorded.ends(self.for_recording(), self.spoken, Some(besides)) {
                 Left::Nothing => return Some(Caught::Nothing),
-                Left::Stop => {}
+                Left::Tell(aside) => {
+                    show(Moment::Aside(aside));
+                    return Some(Caught::Words);
+                }
                 Left::Do(words) => {
-                    self.is_about(words);
+                    self.now.words = words;
                     self.beside_player = besides == Besides::Own;
                 }
             }
@@ -667,16 +670,48 @@ impl Sentence {
                 Heard::English(text) => self.english = Some(text),
                 Heard::Translated(language) => self.translated_from = Some(language),
                 Heard::SoFar(words) | Heard::Final(words) => {
-                    if self.now.words != words {
-                        self.new_since = self.length;
-                    }
-                    self.now.words = words;
+                    self.is_told(words);
                     caught = Caught::Words;
                 }
                 Heard::Lost(why) => return Caught::Lost(why),
             }
         }
         caught
+    }
+
+    /// All of it so far. The bar gets it without the name of openctrl.
+    fn is_told(&mut self, said: String) {
+        let words = match self.has_name {
+            // If the name is not found any more, nothing of it counts, or a piece of the name would become part of the order.
+            true => after_name(&said).unwrap_or_default(),
+            false => without_name(&said),
+        };
+        if self.now.words != words {
+            self.new_since = self.length;
+            self.now.words = words.into();
+        }
+        self.said = said;
+    }
+
+    /// Whether they said the name of openctrl before it.
+    fn is_called(&self) -> bool {
+        match self.has_name {
+            true => after_name(&self.said).is_some(),
+            false => calls(&self.said) == Some(Called::Surely),
+        }
+    }
+
+    fn for_recording(&self) -> Said<'_> {
+        let is_called = self.is_called();
+        Said {
+            words: if is_called {
+                &self.now.words
+            } else {
+                &self.said
+            },
+            english: self.english.as_deref(),
+            is_called,
+        }
     }
 
     fn show(&mut self, show: &mut dyn FnMut(Moment)) {
@@ -698,7 +733,7 @@ impl Sentence {
             }
             match self.heard.recv_timeout(STEP) {
                 Ok(Heard::Final(words)) => {
-                    self.now.words = words;
+                    self.is_told(words);
                     let is_empty = !self.has_words() && self.shown.is_none();
                     return Some(if is_empty {
                         Caught::Nothing
@@ -706,7 +741,7 @@ impl Sentence {
                         Caught::Words
                     });
                 }
-                Ok(Heard::SoFar(words)) => self.now.words = words,
+                Ok(Heard::SoFar(words)) => self.is_told(words),
                 Ok(Heard::English(text)) => self.english = Some(text),
                 Ok(Heard::Translated(language)) => self.translated_from = Some(language),
                 Ok(Heard::Ready | Heard::Pause { .. }) | Err(RecvTimeoutError::Timeout) => {}
@@ -718,22 +753,17 @@ impl Sentence {
 
     fn is_over(&mut self, show: &mut dyn FnMut(Moment)) {
         if let Some(recorded) = self.recorded.take() {
-            match recorded.ends(&self.now.words, self.spoken, None) {
+            match recorded.ends(self.for_recording(), self.spoken, None) {
                 Left::Nothing => return self.is_nothing_for_player(show),
-                // A task that runs as well ends, too.
-                Left::Stop => {
-                    show(Moment::Aside(Aside::Stop));
+                Left::Tell(aside) => {
+                    show(Moment::Aside(aside));
                     return self.is_nothing_for_player(show);
                 }
-                Left::Do(words) => self.is_about(words),
+                Left::Do(words) => self.now.words = words,
             }
         }
         if self.beside_player {
-            let by_name = self.has_name || calls(&self.now.words) == Some(Called::Surely);
-            if !self.has_name {
-                self.is_about(without_name(&self.now.words).into());
-            }
-            return self.is_for_player(self.wish(), by_name, show);
+            return self.is_for_player(self.wish(), self.is_called(), show);
         }
         let wish = self.wish();
         self.now.words.clone_from(&wish.words);
@@ -742,12 +772,6 @@ impl Sentence {
         if self.shown.is_some() {
             show(Moment::Over(wish));
         }
-    }
-
-    /// Without the name, as it is told to the bar.
-    fn is_about(&mut self, words: String) {
-        self.now.words = words;
-        self.english = self.english.take().map(|it| without_name(&it).into());
     }
 
     /// The person does not have to say them again. Whether there were any for the bar.
@@ -761,7 +785,11 @@ impl Sentence {
     }
 
     fn wish(&self) -> Wish {
-        let wish = Wish::spoken(&self.now.words, self.english.as_deref());
+        let english = self.english.as_deref().and_then(|it| match self.has_name {
+            true => after_name(it), // the words alone are understood as well
+            false => Some(without_name(it)),
+        });
+        let wish = Wish::spoken(&self.now.words, english);
         wish.translated_from(self.translated_from.clone())
     }
 
@@ -801,7 +829,7 @@ mod tests {
     use openctrl_core::film::{Record, What};
     use openctrl_core::hold::Cancel;
     use openctrl_speech::{Heard, Lost};
-    use openctrl_ui::Open;
+    use openctrl_ui::{NotDone, Open};
     use std::sync::Arc;
     use std::sync::mpsc::channel;
 
@@ -951,6 +979,51 @@ mod tests {
         let (shown, _) = run(world);
         assert!(commands(&shown).is_empty(), "{shown:?}");
         assert_eq!(film.told(), ["Stop"]);
+    }
+
+    /// What is shown after a recording has ended by itself, if nobody speaks for so many tenths of a second and then says this. The
+    /// recording was heard until the end of the sentence before.
+    fn after_it_ended(words: &'static str, quiet: usize) -> Vec<Moment> {
+        let film = Arc::new(Running::new(Record::of(What::Screen)));
+        let (ends, at) = (film.clone(), Instant::now());
+        let ends = move || {
+            ends.told();
+            ends.ends_by_itself(at + Duration::from_secs(2));
+        };
+        let first = room(5).chain(sentence(words));
+        let next = first.chain([Next::Does(Box::new(ends))]);
+        let next = next.chain(room(quiet)).chain(sentence(words));
+        let mut world = world(next.chain([STOP]));
+        world.goes_on = at;
+        world.final_words = words;
+        world.recording = Some(film.clone());
+        let (shown, _) = run(world);
+        assert!(film.told().is_empty(), "nothing records any more");
+        shown
+    }
+
+    /// Nobody has told them yet, and so they go on explaining. Nothing of that may be deleted for them.
+    #[test]
+    fn after_a_recording_that_ended_by_itself_the_next_sentence_is_no_command() {
+        let is_over = Aside::NotDone(NotDone::RecordingIsOver);
+        for words in ["now we delete all of them", "open the calculator"] {
+            let shown = after_it_ended(words, 10);
+            let words = |it: &&Moment| matches!(it, Moment::Listening(_) | Moment::Over(_));
+            assert_eq!(shown.iter().find(words), None);
+            assert!(asides(&shown) == [&is_over], "{shown:?}");
+        }
+    }
+
+    #[test]
+    fn whoever_knows_that_it_is_over_is_understood_as_always() {
+        for (words, quiet, wanted) in [
+            ("open it", 10, "open it"),
+            ("openctrl, open the mail", 10, "open the mail"),
+            ("open the mail", 250, "open the mail"),
+        ] {
+            let shown = after_it_ended(words, quiet);
+            assert_eq!(commands(&shown).last(), Some(&wanted), "{shown:?}");
+        }
     }
 
     /// The bar has to know when they began, and not when the first word was recognized.

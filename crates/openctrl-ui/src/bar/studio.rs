@@ -58,6 +58,12 @@ impl Bar {
         is_for_it
     }
 
+    /// Whether they want something with what is offered that no button says.
+    pub(super) fn studio_offer_hears(&self, wish: &Wish, cx: &mut Context<Self>) -> bool {
+        let studio = self.studio.clone();
+        studio.is_some_and(|it| it.update(cx, |it, cx| it.offer_hears(wish, cx)))
+    }
+
     /// Whether the task that runs has nothing to do with these words, and goes on: a window did that, or it is about openctrl.
     pub(super) fn is_beside_task(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
         if wish.short() == Some(Short::Stop) {

@@ -18,7 +18,7 @@ use gpui::{
     point,
 };
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// How often to look.
 pub(super) const LOOK_AGAIN: Duration = Duration::from_millis(100);
@@ -95,6 +95,7 @@ pub(super) async fn stands(
         };
         if can_record && !is_there && !had_no_sign {
             had_no_sign = true;
+            film.set_unnoticed(Some(Instant::now())); // they may be explaining something
             film.stop();
         }
         cx.background_executor().timer(LOOK_AGAIN).await;

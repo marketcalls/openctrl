@@ -23,7 +23,8 @@ use crate::film::ToCut;
 use futures::channel::mpsc::UnboundedReceiver;
 use openctrl_core::album::Id;
 use openctrl_core::film::{
-    Asker, Changes, During, End, Format, Millis, Record, Size, Source, State, Steps,
+    Asker, Changes, During, End, Format, Millis, Order, Record, Said, Seen, Size, Source, State,
+    Steps, Use, understand,
 };
 use openctrl_core::safety::Rules;
 use openctrl_picture::Thing;
@@ -128,6 +129,15 @@ pub trait RunningFilm: Send + Sync {
 
     /// What came of it, as soon as it is over and where it belongs. The files are completed before, which takes a moment.
     fn became(&self) -> Option<Became>;
+
+    /// It is over, but the person did not end it: what it recorded was closed, the time was up, or the disk was full. So they may still
+    /// explain something to it, and what they say is no command. This is when it ended, or when they were last heard to go on. Nothing
+    /// while it runs, if they ended it, and as soon as they know.
+    fn unnoticed(&self) -> Option<Instant>;
+
+    /// They went on until then. Nothing: now they know that it is over. Before the end, it says that the end will not be theirs, whatever
+    /// ends it.
+    fn set_unnoticed(&self, since: Option<Instant>);
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -169,6 +179,21 @@ pub struct SaveFilm {
     pub name: Option<String>,
     pub format: Format,
     pub size: Size,
+}
+
+impl SaveFilm {
+    /// "Save it", "save this as a small GIF called Our cabin". Nothing if they want something else.
+    pub(crate) fn read(words: &str) -> Option<SaveFilm> {
+        let Said::Orders(orders) = understand(words, &Seen::default()) else {
+            return None;
+        };
+        let (name, format, size) = match orders.as_slice() {
+            [Order::Use(Use::Save(format, size))] => (None, *format, *size),
+            [Order::Use(Use::SaveAs(name, format, size))] => (Some(name.clone()), *format, *size),
+            _ => return None,
+        };
+        Some(SaveFilm { name, format, size })
+    }
 }
 
 /// Each with its own answer, because the person can also record without the others.

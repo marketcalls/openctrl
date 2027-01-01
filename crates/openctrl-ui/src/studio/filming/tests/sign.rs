@@ -124,6 +124,10 @@ fn without_a_sign_nothing_is_recorded(cx: &mut TestAppContext) {
     let gone = sign(cx).update(cx, |_, window, _| window.remove_window());
     gone.unwrap();
     ends(&film, "it is gone", cx);
+    assert!(
+        film.unnoticed().is_some(),
+        "they may still explain something"
+    );
     is_over(&film, kept(), cx);
     let Some(Scene::Offer { text, .. }) = desk.shown(cx) else {
         panic!("{:?}", desk.shown(cx));

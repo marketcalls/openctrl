@@ -104,6 +104,34 @@ fn whatever_ends_it_it_is_kept() {
     studio.films.ends();
 }
 
+/// Whoever explains something goes on then, and that is no command. Whoever ended it themselves speaks to openctrl.
+#[test]
+fn it_knows_whether_the_person_ended_it() {
+    if !has_videos() {
+        return;
+    }
+    let studio = Studio::new("unnoticed");
+    let ends = |end: &dyn Fn(&dyn RunningFilm)| {
+        let film = studio.begin(&with_my_voice());
+        until("something is recorded", || {
+            (film.state().length >= Millis(300)).then_some(())
+        });
+        assert_eq!(film.unnoticed(), None, "it still runs");
+        end(&*film);
+        ended(&*film);
+        film.unnoticed().is_some()
+    };
+    assert!(!ends(&|film| film.stop()));
+    assert!(!ends(&|film| film.throw_away()));
+    // Its sign has gone, or a loudspeaker may have said "stop".
+    let not_by_them = |film: &dyn RunningFilm| {
+        film.set_unnoticed(Some(Instant::now()));
+        film.stop();
+    };
+    assert!(ends(&not_by_them));
+    assert!(ends(&|_| studio.desk.made_up.close_what_is_recorded()));
+}
+
 /// Otherwise the sign would promise something that does nothing.
 #[test]
 fn the_sign_speaks_of_the_keys_only_if_openctrl_sees_them() {

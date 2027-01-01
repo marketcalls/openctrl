@@ -6,7 +6,7 @@
 //! was said.
 
 use super::aside::Besides;
-use super::filming::{Left, Recorded, Spoken};
+use super::filming::{Left, Recorded, Said, Spoken};
 use openctrl_ui::RunningFilm;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
@@ -32,10 +32,7 @@ struct Words {
 impl Alone {
     pub fn new(film: Arc<dyn RunningFilm>) -> Alone {
         Alone {
-            recorded: Recorded {
-                film,
-                is_called: false,
-            },
+            recorded: Recorded { film },
             before: None,
             waits: None,
         }
@@ -43,7 +40,7 @@ impl Alone {
 
     /// Whether the recording has ended.
     pub fn is_over(&self) -> bool {
-        self.recorded.film.became().is_some()
+        !self.recorded.runs()
     }
 
     /// Somebody spoke until then, whatever they said.
@@ -75,7 +72,13 @@ impl Alone {
     pub fn is_quiet(&mut self, now: Instant) -> Left {
         let is_alone = |it: &mut Words| now.saturating_duration_since(it.spoken.ended) >= ALONE;
         match self.waits.take_if(is_alone) {
-            Some(it) => self.recorded.ends(&it.words, it.spoken, it.besides),
+            Some(it) => {
+                let said = Said {
+                    words: &it.words,
+                    ..Said::default()
+                };
+                self.recorded.ends(said, it.spoken, it.besides)
+            }
             None => Left::Nothing,
         }
     }

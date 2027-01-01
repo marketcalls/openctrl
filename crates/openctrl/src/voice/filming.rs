@@ -3,8 +3,8 @@
 //!
 //! What this part may rely on:
 //!
-//! - [`Body::recording`](super::Body::recording) is asked as soon as a sentence begins, and not again until its end. Without a voice in
-//!   the recording it gives nothing, and then everything is as always.
+//! - [`Body::recording`](super::Body::recording) is asked as soon as a sentence begins. Without a voice in the recording it gives nothing,
+//!   and then everything is as always. One that ended by itself is still heard for a while, see [`after`].
 //! - The recorder knows the time of each sound by the same clock, so it cuts out exactly what [`RunningFilm::said`] and
 //!   [`RunningFilm::own_command`] tell it. Both times are counted from the samples of the microphone, see [`Spoken`]. That the words are
 //!   recognized later, or that somebody has waited for an answer meanwhile, changes nothing.
@@ -16,13 +16,14 @@
 //! - Nothing that was for the video gets to the bar or onto the screen, not even for a moment.
 //! - Whatever is not surely for openctrl is for the video.
 
+use super::after::{self, may_not_know};
 use super::aside::Besides;
 use openctrl_core::film::{During, during};
 use openctrl_core::name::{Called, calls, without_name};
 use openctrl_core::short::{Short, short};
 use openctrl_core::spoken::plain_words;
 use openctrl_speech::SAMPLES_A_SECOND;
-use openctrl_ui::{Films, RunningFilm};
+use openctrl_ui::{Aside, Films, RunningFilm};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -62,37 +63,80 @@ fn earlier(until: Instant, samples: usize) -> Instant {
     until.checked_sub(ago).unwrap_or(until)
 }
 
-/// A sentence that the recording hears as well.
-pub struct Recorded {
-    pub film: Arc<dyn RunningFilm>,
-    /// Another model has heard the name of openctrl in it, so these are only the words behind that.
+/// The words of one sentence.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Said<'a> {
+    /// As they were said, also with the name of openctrl.
+    pub words: &'a str,
+    /// What they mean, if something has translated them.
+    pub english: Option<&'a str>,
+    /// It was for openctrl, and nobody has to find its name in these words: another model has heard it, or they said it just before.
     pub is_called: bool,
 }
 
-/// The recording that hears the person right now. Nothing once it is over, or if they did not want their voice in it.
+impl Said<'_> {
+    fn is_for_openctrl(self) -> bool {
+        self.is_called || calls(self.words) == Some(Called::Surely)
+    }
+}
+
+/// A sentence that the recording hears as well.
+pub struct Recorded {
+    pub film: Arc<dyn RunningFilm>,
+}
+
+/// The recording with the voice of the person in it that runs, or the last one until the next begins.
+pub fn last_with_my_voice(films: &dyn Films) -> Option<Arc<dyn RunningFilm>> {
+    films.running().filter(|film| film.record().with.my_voice)
+}
+
+/// The one that hears the person right now. Nothing once it is over, or if they did not want their voice in it.
 pub fn with_my_voice(films: &dyn Films) -> Option<Arc<dyn RunningFilm>> {
-    let film = films.running()?;
-    (film.record().with.my_voice && film.became().is_none()).then_some(film)
+    last_with_my_voice(films).filter(runs)
+}
+
+pub fn runs(film: &Arc<dyn RunningFilm>) -> bool {
+    film.became().is_none()
 }
 
 /// What is left to do after the recorder knows about a sentence.
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub enum Left {
     Nothing,
-    /// They said only "stop", and that ends whatever else openctrl does as well.
-    Stop,
+    /// This is for the bar. They said only "stop", and that ends whatever else openctrl does as well.
+    Tell(Aside),
     /// What they want from openctrl.
     Do(String),
 }
 
 impl Recorded {
-    /// The whole sentence, and the name before it if that is there. `besides` is what else the microphone hears: then less counts.
-    pub fn ends(&self, words: &str, spoken: Spoken, besides: Option<Besides>) -> Left {
+    /// For a sentence that began then. `film` is the last one that heard the person, and it may be over by now.
+    pub fn of(film: Option<Arc<dyn RunningFilm>>, began: Instant) -> Option<Recorded> {
+        let film = film.filter(|film| runs(film) || may_not_know(&**film, began))?;
+        Some(Recorded { film })
+    }
+
+    pub fn runs(&self) -> bool {
+        runs(&self.film)
+    }
+
+    /// The whole sentence. `besides` is what else the microphone hears: then less counts.
+    pub fn ends(&self, said: Said, spoken: Spoken, besides: Option<Besides>) -> Left {
+        if !self.runs() {
+            return after::ends(&*self.film, said, spoken);
+        }
         let Spoken { began, ended } = spoken;
-        match whose(words, self.is_called, besides) {
+        match whose(said, besides) {
             For::Recording { what, is_all } => {
+                if what == During::Stop && besides.is_some() && !said.is_for_openctrl() {
+                    // A loudspeaker may have said it, and then nobody knows that it is over.
+                    self.film.set_unnoticed(Some(ended));
+                }
                 self.film.said(what, began, ended);
-                if is_all { Left::Stop } else { Left::Nothing }
+                match is_all {
+                    true => Left::Tell(Aside::Stop),
+                    false => Left::Nothing,
+                }
             }
             For::Openctrl(words) => {
                 self.film.own_command(began, ended);
@@ -101,10 +145,17 @@ impl Recorded {
             For::Video => Left::Nothing,
         }
     }
+
+    /// They explain something for longer than anybody needs for a command.
+    pub fn goes_on(&self, until: Instant) {
+        if !self.runs() {
+            self.film.set_unnoticed(Some(until));
+        }
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
-enum For {
+pub(super) enum For {
     Recording {
         what: During,
         /// They did not say what has to stop.
@@ -115,15 +166,12 @@ enum For {
     Video,
 }
 
-fn whose(words: &str, is_called: bool, besides: Option<Besides>) -> For {
-    if words.trim().is_empty() {
-        return For::Video; // also if the name that another model has heard is not there
-    }
-    let is_called = is_called || calls(words) == Some(Called::Surely);
-    let rest = if is_called {
-        without_name(words)
-    } else {
-        words
+pub(super) fn whose(said: Said, besides: Option<Besides>) -> For {
+    let words = said.words;
+    let is_called = said.is_for_openctrl();
+    let rest = match is_called {
+        true => without_name(words),
+        false => words,
     };
     match during(rest) {
         Some(what) if besides.is_none_or(|it| counts_beside(what, rest, is_called, it)) => {
@@ -169,6 +217,15 @@ mod tests {
     use openctrl_core::film::{Record, What, With};
     use openctrl_ui::Became;
 
+    fn for_whom(words: &str, is_called: bool, besides: Option<Besides>) -> For {
+        let said = Said {
+            words,
+            english: None,
+            is_called,
+        };
+        whose(said, besides)
+    }
+
     #[test]
     fn without_my_voice_everything_is_as_always() {
         let films = Recorder::default();
@@ -200,7 +257,7 @@ mod tests {
             "then you open control panel",
             "",
         ] {
-            assert_eq!(whose(words, false, None), For::Video, "{words}");
+            assert_eq!(for_whom(words, false, None), For::Video, "{words}");
         }
     }
 
@@ -216,7 +273,7 @@ mod tests {
             ("throw it away", ThrowAway),
             ("openctrl, stop", Stop),
         ] {
-            let For::Recording { what: heard, .. } = whose(words, false, None) else {
+            let For::Recording { what: heard, .. } = for_whom(words, false, None) else {
                 panic!("{words}");
             };
             assert_eq!(heard, what, "{words}");
@@ -230,15 +287,18 @@ mod tests {
             "Hey openctrl, open the calculator",
         ] {
             assert_eq!(
-                whose(words, false, None),
+                for_whom(words, false, None),
                 For::Openctrl("open the calculator".into()),
                 "{words}"
             );
         }
-        assert_eq!(whose("openctrl", false, None), For::Openctrl(String::new()));
-        assert_eq!(whose("", true, None), For::Video);
         assert_eq!(
-            whose("open the mail", true, None),
+            for_whom("openctrl", false, None),
+            For::Openctrl(String::new())
+        );
+        assert_eq!(for_whom("", true, None), For::Openctrl(String::new()));
+        assert_eq!(
+            for_whom("open the mail", true, None),
             For::Openctrl("open the mail".into())
         );
     }
@@ -247,7 +307,7 @@ mod tests {
     #[test]
     fn stop_alone_is_for_everything() {
         let is_all =
-            |words| matches!(whose(words, false, None), For::Recording { is_all, .. } if is_all);
+            |words| matches!(for_whom(words, false, None), For::Recording { is_all, .. } if is_all);
         assert!(is_all("Stop.") && is_all("openctrl, stop"));
         assert!(!is_all("stop recording") && !is_all("that's all") && !is_all("pause"));
     }
@@ -255,7 +315,7 @@ mod tests {
     #[test]
     fn beside_a_film_or_a_call_only_what_does_no_harm_counts() {
         let counts =
-            |words, besides| matches!(whose(words, false, Some(besides)), For::Recording { .. });
+            |words, besides| matches!(for_whom(words, false, Some(besides)), For::Recording { .. });
         for words in [
             "stop",
             "wait",
@@ -294,19 +354,22 @@ mod tests {
     #[test]
     fn the_recorder_hears_what_was_not_for_the_video() {
         let film = Arc::new(Running::new(Record::of(What::Screen)));
-        let sentence = Recorded {
-            film: film.clone(),
-            is_called: false,
-        };
+        let sentence = Recorded { film: film.clone() };
         let until = Instant::now();
         let mut spoken = Spoken::since(until, 2 * SAMPLES_A_SECOND);
         spoken.ends(until, SAMPLES_A_SECOND);
-        let ends = |words| sentence.ends(words, spoken, None);
+        let ends = |words| {
+            let said = Said {
+                words,
+                ..Said::default()
+            };
+            sentence.ends(said, spoken, None)
+        };
         assert_eq!(ends("and now we open the mail"), Left::Nothing);
         assert!(film.told().is_empty());
         assert_eq!(ends("pause"), Left::Nothing);
         assert_eq!(film.told(), ["Pause"]);
-        assert_eq!(ends("stop"), Left::Stop);
+        assert_eq!(ends("stop"), Left::Tell(Aside::Stop));
         assert_eq!(film.told(), ["Stop"]);
         let wanted = Left::Do("open the mail".into());
         assert_eq!(ends("openctrl, open the mail"), wanted);
@@ -318,6 +381,31 @@ mod tests {
             until - second + LAST_LETTERS,
         );
         assert_eq!(*film.times.lock().unwrap(), [time; 3]);
+    }
+
+    /// Beside sound somebody else may have said it, and then the person goes on explaining. Their own "stop" they know.
+    #[test]
+    fn a_stop_from_a_loudspeaker_goes_unnoticed() {
+        let now = Instant::now();
+        let spoken = Spoken {
+            began: now,
+            ended: now,
+        };
+        let is_unnoticed = |words, besides| {
+            let film = Arc::new(Running::new(Record::of(What::Screen)));
+            let said = Said {
+                words,
+                ..Said::default()
+            };
+            Recorded { film: film.clone() }.ends(said, spoken, besides);
+            assert_eq!(film.told(), ["Stop"]);
+            *film.became.lock().unwrap() = Some(Became::Nothing(None));
+            film.unnoticed().is_some()
+        };
+        assert!(is_unnoticed("stop", Some(Besides::Plays)));
+        assert!(is_unnoticed("stop recording", Some(Besides::Call)));
+        assert!(!is_unnoticed("openctrl, stop", Some(Besides::Plays)));
+        assert!(!is_unnoticed("stop", None));
     }
 
     #[test]

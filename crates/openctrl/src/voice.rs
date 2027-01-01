@@ -1,5 +1,6 @@
 //! Listens while the person holds a key, and brings the words where they belong.
 
+mod after;
 mod alone;
 mod aside;
 pub mod filming;
@@ -13,7 +14,7 @@ pub use aside::Besides;
 pub use hands_free::{Ended, listen_on};
 use openctrl_core::dictation::{Ending, Refused};
 use openctrl_core::hold::{Cancel, Change, End, LONGEST};
-use openctrl_core::name::{after_name, without_name};
+use openctrl_core::name::without_name;
 use openctrl_core::sentence::Sentences;
 use openctrl_core::spoken::with_usual_sites;
 use openctrl_core::{Part, Wish};
@@ -43,7 +44,8 @@ pub trait Body {
     fn had_microphone(&self) -> bool;
     /// Whether somebody called openctrl by its name, and not with a hand. That may have been a mistake.
     fn was_called(&self) -> bool;
-    /// The recording that runs, if the voice of the person is in it. Then what they say is for that, see `filming`. Returns at once.
+    /// The recording that runs, or the last one until the next begins, if the voice of the person is in it. Then what they say is for that,
+    /// see `filming`. Returns at once.
     fn recording(&self) -> Option<Arc<dyn RunningFilm>>;
     /// The words come to `tell`, on another thread.
     fn recognize(&mut self, tell: Box<dyn FnMut(Heard) + Send>) -> Option<Box<dyn Recognizer>>;
@@ -119,6 +121,9 @@ pub fn listen<B: Body>(
     // takes a moment, and meanwhile they speak on for the video.
     if let Some(film) = body.recording().filter(|_| aim == Aim::Bar) {
         film.own_command(began, is_up.unwrap_or_else(Instant::now));
+        if !filming::runs(&film) {
+            film.set_unnoticed(None); // they speak to openctrl, and no longer to their video
+        }
     }
     show(moment.unwrap_or_else(|problem| problem));
 }
@@ -129,7 +134,7 @@ fn tells_the_bar(sites: Vec<String>, tell: Sender<Heard>) -> Box<dyn FnMut(Heard
     tells(without_name, sites, tell)
 }
 
-/// The same with its name, because only that makes it a command while a recording hears them as well.
+/// The same with its name. Whoever listens without a key has to know whether it was said.
 fn tells_with_the_name(sites: Vec<String>, tell: Sender<Heard>) -> Box<dyn FnMut(Heard) + Send> {
     tells(|words| words, sites, tell)
 }
@@ -148,28 +153,6 @@ fn tells(
             other => other,
         };
         let _ = tell.send(heard); // nobody waits for them any more
-    })
-}
-
-/// The same for a sentence in which another model has heard the name, so that it was meant for openctrl only from there on. If the
-/// name is not found any more, nothing of it counts, or a piece of the name would become part of the order.
-fn tells_what_follows_the_name(
-    sites: Vec<String>,
-    tell: Sender<Heard>,
-) -> Box<dyn FnMut(Heard) + Send> {
-    let mut tell = tells_the_bar(sites, tell);
-    let known = |words: String| after_name(&words).unwrap_or_default().to_string();
-    Box::new(move |heard| {
-        tell(match heard {
-            Heard::SoFar(words) => Heard::SoFar(known(words)),
-            Heard::Final(words) => Heard::Final(known(words)),
-            // The words alone are understood as well.
-            Heard::English(words) => match after_name(&words) {
-                Some(words) => Heard::English(words.to_string()),
-                None => return,
-            },
-            other => other,
-        });
     })
 }
 
@@ -445,6 +428,8 @@ pub mod tests {
         Locked,
         /// From now on every recording gets lost for this reason, or none.
         Loses(Option<Lost>),
+        /// Something happens that has nothing to do with the sound, such as the end of a recording.
+        Does(Box<dyn FnOnce()>),
     }
 
     /// What was done, in order. Shared by all pretend parts.
@@ -673,8 +658,7 @@ pub mod tests {
         }
 
         fn recording(&self) -> Option<Arc<dyn RunningFilm>> {
-            let film = self.recording.clone()?;
-            Some(film)
+            self.recording.clone()
         }
 
         fn recognize(&mut self, tell: Box<dyn FnMut(Heard) + Send>) -> Option<Box<dyn Recognizer>> {
@@ -761,6 +745,7 @@ pub mod tests {
                 Next::Call(call) => *self.call.borrow_mut() = call,
                 Next::Locked => *self.locked.borrow_mut() = true,
                 Next::Loses(why) => *self.loses.borrow_mut() = why,
+                Next::Does(something) => something(),
             }
             None
         }
@@ -911,6 +896,19 @@ pub mod tests {
             let (shown, _) = world.run(aim);
             println!("{shown:?}");
             assert_eq!(film.told(), told);
+        }
+    }
+
+    /// Whoever holds the key does not explain anything any more.
+    #[test]
+    fn whoever_holds_the_key_knows_that_the_recording_is_over() {
+        for (aim, knows) in [(Aim::Bar, true), (Aim::Field, false)] {
+            let film = Arc::new(Running::new(Record::of(What::Screen)));
+            film.ends_by_itself(Instant::now());
+            let mut world = World::new([Next::Sound, RELEASED]);
+            world.recording = Some(film.clone());
+            world.run(aim);
+            assert_eq!(film.unnoticed().is_none(), knows, "{aim:?}");
         }
     }
 

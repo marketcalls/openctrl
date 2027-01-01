@@ -34,7 +34,7 @@ pub mod tests;
 #[cfg(feature = "test-support")]
 pub use sign::Sign;
 
-use super::{Became, Part, RunningFilm, SaveFilm, Studio, Unfinished};
+use super::{Became, Deletion, Part, RunningFilm, SaveFilm, Studio, Unfinished};
 use futures::StreamExt;
 use gpui::Context;
 use openctrl_core::Wish;
@@ -160,13 +160,7 @@ impl Studio {
                     Then::Copy => self.copies_video(id, cx),
                 }
             }
-            Became::ThrownAway(deletion) => {
-                // The same: nobody can undo what they were not told.
-                self.when_no_task_runs(cx, move |this, _| {
-                    this.filming.thrown_away = Some(deletion.number);
-                    this.offers(deletion.told, "Undo", Part::Filming);
-                });
-            }
+            Became::ThrownAway(deletion) => self.filming_ended_in_the_trash(deletion, cx),
             Became::Nothing(told) => {
                 if let Some(why) = told.or(why.map(str::to_owned)) {
                     self.regrets("Nothing was recorded", why, cx);
@@ -184,6 +178,15 @@ impl Studio {
         });
     }
 
+    /// The same: nobody can undo what they were not told.
+    fn filming_ended_in_the_trash(&mut self, deletion: Deletion, cx: &mut Context<Self>) {
+        self.pictures_have_changed(None, cx);
+        self.when_no_task_runs(cx, move |this, _| {
+            this.filming.thrown_away = Some(deletion.number);
+            this.offers(deletion.told, "Undo", Part::Filming);
+        });
+    }
+
     /// Whether it was one of the few words for the recording that runs.
     pub(super) fn filming_hears(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
         is_for_recording(wish).is_some_and(|what| self.recording_hears(what, cx))
@@ -192,7 +195,7 @@ impl Studio {
     /// Whether one runs.
     pub fn recording_hears(&mut self, what: During, cx: &mut Context<Self>) -> bool {
         let Some(film) = &self.filming.film else {
-            return false;
+            return what == During::ThrowAway && self.throws_kept_away(cx);
         };
         match what {
             During::Pause => film.pause(),
@@ -203,6 +206,54 @@ impl Studio {
         }
         cx.notify();
         true
+    }
+
+    /// What can be done with the video that the bar offers at this moment, although no button says so: "save it", "throw it away".
+    pub fn offer_hears(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
+        let mut texts = std::iter::once(&wish.words).chain(&wish.english);
+        if texts
+            .clone()
+            .any(|text| during(text) == Some(During::ThrowAway))
+        {
+            return self.throws_kept_away(cx);
+        }
+        let how = texts.find_map(|text| SaveFilm::read(text));
+        let Some((id, how)) = how.and_then(|how| Some((self.takes_offered(cx)?, how))) else {
+            return false;
+        };
+        self.saves_video(id, how, cx);
+        true
+    }
+
+    /// Nothing if it is not offered any more, or if they work in a window of openctrl, because then they mean what is open there.
+    fn takes_offered(&mut self, cx: &mut Context<Self>) -> Option<Id> {
+        let is_offered = self.chooses == Some(Part::Filming) && self.in_use(cx).is_none();
+        let kept = self.filming.kept.take_if(|_| is_offered)?;
+        self.knows_that_it_is_over();
+        Some(kept)
+    }
+
+    fn throws_kept_away(&mut self, cx: &mut Context<Self>) -> bool {
+        let Some(id) = self.takes_offered(cx) else {
+            return false;
+        };
+        let deletion = self.ask(move |pictures| pictures.delete(&[id]), cx);
+        cx.spawn(async move |this, cx| {
+            let deletion = deletion.await;
+            let _ = this.update(cx, |this, cx| match deletion {
+                Ok(deletion) => this.filming_ended_in_the_trash(deletion, cx),
+                Err(why) => this.regrets("I could not delete it", why, cx),
+            });
+        })
+        .detach();
+        true
+    }
+
+    /// They pressed something about the video that was kept, so what they say now is not for it any more.
+    fn knows_that_it_is_over(&self) {
+        if let Some(film) = self.films.running() {
+            film.set_unnoticed(None);
+        }
     }
 
     /// "Stop" while a task runs as well. Nobody says in a hurry which of the two they mean, and what was recorded is kept, so both end.
@@ -217,6 +268,7 @@ impl Studio {
 
     /// The button with this place in the last offer.
     pub(super) fn filming_presses(&mut self, button: usize, cx: &mut Context<Self>) {
+        self.knows_that_it_is_over();
         match (button, self.filming.kept.take()) {
             (0, Some(id)) => self.copies_video(id, cx),
             (1, Some(id)) => self.cuts(id, cx),

@@ -17,8 +17,8 @@ use crate::text_input::{TextEvent, TextInput};
 use crate::theme::Theme;
 use crate::updates::News;
 use crate::voice::{
-    Aside, HEARS_NOTHING, LOST, Listening, Moment, NOTHING_HEARD, Open, PLAYS, PLAYS_AT_WORK,
-    PLAYS_BUT_STOP, SPEAK_NOW, TAKEN, TAKEN_BUT_STOP, THE_KEYS,
+    Aside, HEARS_NOTHING, LOST, Listening, Moment, NOTHING_HEARD, NotDone, Open, PLAYS,
+    PLAYS_AT_WORK, PLAYS_BUT_STOP, SPEAK_NOW, TAKEN, TAKEN_BUT_STOP, THE_KEYS,
 };
 use asked::Asked;
 use futures::StreamExt;
@@ -132,6 +132,8 @@ pub struct Bar {
     about_words: Option<String>,
     /// Those words say why it does not listen, and the settings can change that.
     needs_settings: bool,
+    /// What they said last did nothing, and this is why.
+    not_done: Option<NotDone>,
     /// The person clicked on the microphone, and it is not on yet.
     asked_to_listen: bool,
     /// Whom the person speaks to. It is certain from the moment when they begin.
@@ -271,6 +273,7 @@ impl Bar {
             spoken: false,
             about_words: None,
             needs_settings: false,
+            not_done: None,
             asked_to_listen: false,
             speaks_to: None,
             begins_to_speak: None,
@@ -336,6 +339,7 @@ impl Bar {
         }
         self.about_words = None;
         self.needs_settings = false;
+        self.not_done = None;
         let began = self.begins_to_speak.take();
         let to = match self.speaks_to.or(began) {
             Some(to) if !matches!(moment, Moment::Starting) => to,
@@ -463,6 +467,10 @@ impl Bar {
             return cx.notify();
         };
         let asks = matches!(self.scene, Some(Scene::Question { .. }));
+        self.not_done = match aside {
+            Aside::NotDone(why) => Some(why),
+            _ => None,
+        };
         self.recording_hears_beside(&aside, to == To::Bar, cx);
         match (aside, to) {
             // Whatever is there by now.
@@ -560,8 +568,9 @@ impl Bar {
     }
 
     /// The same for the person, who may not know which keys these are.
-    fn trouble_in_words(&self) -> Option<String> {
-        Some(self.trouble()?.replace(THE_KEYS, self.keys))
+    pub(crate) fn trouble_in_words(&self) -> Option<String> {
+        let why = self.not_done.map(NotDone::in_words);
+        Some(why.or_else(|| self.trouble())?.replace(THE_KEYS, self.keys))
     }
 
     /// Why it does not hear everything now.
@@ -908,6 +917,7 @@ impl Bar {
         self.pauses = None;
         self.about_words = None;
         self.needs_settings = false;
+        self.not_done = None;
         self.asked_to_listen = false;
         self.speaks_to = None;
         self.begins_to_speak = None;

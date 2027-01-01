@@ -8,7 +8,7 @@ mod recording;
 use super::*;
 use desk::{Studio, ended, has_videos, notes};
 use file::Making;
-use openctrl_core::film::{During, Kind, Phase, State, What};
+use openctrl_core::film::{During, End, Kind, Phase, State, What};
 use openctrl_core::safety::ForAgent;
 use openctrl_ui::{Became, Films as _};
 use std::time::Instant;
@@ -23,6 +23,7 @@ pub struct Running {
     /// What the recorder says to the next word, see [`RunningFilm::said`].
     pub changes_something: bool,
     pub became: Mutex<Option<Became>>,
+    unnoticed: Mutex<Option<Instant>>,
 }
 
 impl Running {
@@ -33,7 +34,16 @@ impl Running {
             times: Mutex::default(),
             changes_something: true,
             became: Mutex::default(),
+            unnoticed: Mutex::default(),
         }
+    }
+
+    /// What it recorded was closed then, and nobody told the person.
+    pub fn ends_by_itself(&self, at: Instant) {
+        let length = Millis(48_000);
+        let (id, end) = (Id::read("20270101-104200").unwrap(), End::Gone);
+        *self.became.lock().unwrap() = Some(Became::Kept { id, length, end });
+        self.set_unnoticed(Some(at));
     }
 
     fn tell(&self, what: impl Into<String>) {
@@ -104,6 +114,15 @@ impl RunningFilm for Running {
 
     fn became(&self) -> Option<Became> {
         self.became.lock().unwrap().clone()
+    }
+
+    fn unnoticed(&self) -> Option<Instant> {
+        self.became()?;
+        *self.unnoticed.lock().unwrap()
+    }
+
+    fn set_unnoticed(&self, since: Option<Instant>) {
+        *self.unnoticed.lock().unwrap() = since;
     }
 }
 
