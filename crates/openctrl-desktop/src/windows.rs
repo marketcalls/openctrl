@@ -2,13 +2,14 @@
 //!
 //! What decides something (which controls to show, whether it is still the same one, when an app is done, where a pixel is)
 //! only computes, so its tests run on every system: everything in `seen`, which the Mac uses too, and here `kind`, `habits`,
-//! `keys`, `input`, `points`, `pixels`, `names`, `same`, `sheet`, `notice`, `pages`. The rest talks to the system.
+//! `keys`, `input`, `points`, `monitors`, `pixels`, `names`, `same`, `sheet`, `notice`, `pages`. The rest talks to the system.
 #![cfg_attr(not(target_os = "windows"), allow(dead_code))]
 
 mod habits;
 mod input;
 mod keys;
 mod kind;
+mod monitors;
 mod names;
 mod notice;
 mod pages;
@@ -70,6 +71,8 @@ mod show;
 pub mod stop;
 #[cfg(target_os = "windows")]
 pub(crate) mod system;
+#[cfg(target_os = "windows")]
+pub(crate) mod taking;
 #[cfg(target_os = "windows")]
 pub mod terminal;
 #[cfg(all(test, target_os = "windows"))]

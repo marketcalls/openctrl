@@ -1,6 +1,7 @@
 //! Processes, their windows and their names.
 
 use super::apps::parents;
+use super::monitors::Monitor;
 use super::names::{self, Traits, is_app_window, is_app_window_anywhere, program_id, program_name};
 use super::points::{Area, Scale};
 use super::same::Shown;
@@ -19,8 +20,9 @@ use windows::Win32::Graphics::Dwm::{
     DwmGetWindowAttribute,
 };
 use windows::Win32::Graphics::Gdi::{
-    GetMonitorInfoW, HMONITOR, MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO,
-    MonitorFromPoint, MonitorFromWindow,
+    EnumDisplayMonitors, GDI_REGION_TYPE, GetMonitorInfoW, GetWindowRgnBox, HDC, HMONITOR,
+    MONITOR_DEFAULTTONEAREST, MONITOR_DEFAULTTONULL, MONITORINFO, MonitorFromPoint,
+    MonitorFromWindow,
 };
 use windows::Win32::Security::{
     GetSidSubAuthority, GetSidSubAuthorityCount, GetTokenInformation, TOKEN_MANDATORY_LABEL,
@@ -57,7 +59,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
     GetClassNameW, GetForegroundWindow, GetLastActivePopup, GetLayeredWindowAttributes, GetWindow,
     GetWindowLongPtrW, GetWindowRect, GetWindowThreadProcessId, InternalGetWindowText, IsIconic,
     IsWindow, IsWindowVisible, LAYERED_WINDOW_ATTRIBUTES_FLAGS, LWA_ALPHA, WS_EX_APPWINDOW,
-    WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WindowFromPoint,
+    WS_EX_LAYERED, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WindowFromPoint,
 };
 use windows::core::{BOOL, GUID, HSTRING, PCWSTR, PWSTR, w};
 
@@ -242,7 +244,7 @@ pub fn traits(window: HWND) -> Traits {
 }
 
 /// Whether nobody can see this window, because all of it is transparent.
-fn is_invisible(window: HWND) -> bool {
+pub fn is_invisible(window: HWND) -> bool {
     let (mut alpha, mut told) = (u8::MAX, LAYERED_WINDOW_ATTRIBUTES_FLAGS::default());
     // SAFETY: both are valid places for the answers.
     let has_any =
@@ -326,7 +328,10 @@ pub fn areas(display: HMONITOR) -> Option<(Area, Area)> {
 
 /// How the display that this window is on counts. See `points`.
 pub fn scale(window: HWND) -> Scale {
-    let display = display(window);
+    scale_of(display(window))
+}
+
+fn scale_of(display: HMONITOR) -> Scale {
     let (mut across, mut down) = (0, 0);
     // SAFETY: both are valid places for the answer.
     let asked = unsafe { GetDpiForMonitor(display, MDT_EFFECTIVE_DPI, &mut across, &mut down) };
@@ -337,6 +342,51 @@ pub fn scale(window: HWND) -> Scale {
     };
     let corner = areas(display).map_or((0, 0), |(all, _)| (all.left, all.top));
     Scale { corner, factor }
+}
+
+/// All displays, the main one first.
+pub fn monitors() -> Vec<Monitor> {
+    let mut found: Vec<HMONITOR> = Vec::new();
+    let place = LPARAM(&raw mut found as isize);
+    // SAFETY: `add_display` gets the place of the list, which lives until the call returns.
+    let _ = unsafe { EnumDisplayMonitors(None, None, Some(add_display), place) };
+    let monitors = found.into_iter().filter_map(|it| {
+        let (area, _) = areas(it)?;
+        let scale = scale_of(it);
+        Some(Monitor { area, scale })
+    });
+    let mut monitors: Vec<Monitor> = monitors.collect();
+    // Windows counts from the top left corner of the main one.
+    monitors.sort_by_key(|it| (it.area.left, it.area.top) != (0, 0));
+    monitors
+}
+
+unsafe extern "system" fn add_display(
+    display: HMONITOR,
+    _: HDC,
+    _: *mut RECT,
+    found: LPARAM,
+) -> BOOL {
+    // SAFETY: `monitors` passes the place of a list that only it uses.
+    unsafe { &mut *(found.0 as *mut Vec<HMONITOR>) }.push(display);
+    true.into()
+}
+
+/// Whether nothing behind this window can be seen through it, as far as Windows knows.
+pub fn is_solid(window: HWND) -> bool {
+    let mut shape = RECT::default();
+    // SAFETY: only reads a state, and `shape` is a valid place for the answer.
+    let has_shape = unsafe { GetWindowRgnBox(window, &mut shape) } != GDI_REGION_TYPE(0);
+    // SAFETY: only reads a state, and any number is allowed.
+    let kind = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) as u32 };
+    if has_shape || kind & WS_EX_LAYERED.0 == 0 {
+        return !has_shape;
+    }
+    let (mut alpha, mut told) = (0, LAYERED_WINDOW_ATTRIBUTES_FLAGS::default());
+    // SAFETY: both are valid places for the answers. A window that says for each pixel how thin it is gives an error.
+    let known =
+        unsafe { GetLayeredWindowAttributes(window, None, Some(&mut alpha), Some(&mut told)) };
+    known.is_ok() && told == LWA_ALPHA && alpha == u8::MAX
 }
 
 /// A handle that is closed again.

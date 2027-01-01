@@ -1,8 +1,10 @@
 //! Pictures as numbers: smaller, as a file, and whether a part of the screen still looks as it did.
 
+use super::points::Area;
 use openctrl_core::screen::Place;
 use png::{BitDepth, ColorType, Compression, Decoder, Encoder, Limits, Transformations};
 use std::io::Cursor;
+use std::ops::Range;
 
 /// More than several large displays together. A file of a few bytes can claim any size.
 const MOST: usize = 200_000_000;
@@ -74,6 +76,35 @@ impl Pixels {
             let to = (to * self.width + x) * 4;
             self.bytes[to..to + count * 4].copy_from_slice(&other.bytes[from..from + count * 4]);
         }
+    }
+
+    /// The bytes of each line of this part, which can lie outside.
+    fn lines(&self, part: Area) -> impl Iterator<Item = Range<usize>> + use<> {
+        let side = |it: i32, most: usize| usize::try_from(it).unwrap_or(0).min(most);
+        let width = self.width;
+        let (left, right) = (side(part.left, width), side(part.right, width));
+        let rows = side(part.top, self.height)..side(part.bottom, self.height);
+        rows.map(move |row| (row * width + left) * 4..(row * width + right.max(left)) * 4)
+    }
+
+    /// One color on this part, which can lie outside.
+    pub fn paint(&mut self, part: Area, color: [u8; 4]) {
+        for line in self.lines(part) {
+            self.bytes[line].as_chunks_mut::<4>().0.fill(color);
+        }
+    }
+
+    /// Red, green, blue, and how much it covers: all in these parts, and nothing where there is no display and no window.
+    pub fn to_rgba(&self, parts: &[Area]) -> Vec<u8> {
+        let mut rgba = vec![0; self.bytes.len()];
+        for line in parts.iter().flat_map(|it| self.lines(*it)) {
+            let from = self.bytes[line.clone()].as_chunks::<4>().0;
+            let to = rgba[line].as_chunks_mut::<4>().0;
+            for ([blue, green, red, _], to) in from.iter().zip(to) {
+                *to = [*red, *green, *blue, 255];
+            }
+        }
+        rgba
     }
 
     /// Smaller, so that its longest side has at most this many pixels. Each new one is the middle of those it stands for.
@@ -247,6 +278,35 @@ mod tests {
         };
         let place = large.place([10.0, 4.0, 8.0, 8.0], shows);
         assert_eq!((place.x, place.y, place.width), (105.0, 52.0, 4.0));
+    }
+
+    #[test]
+    fn a_part_gets_one_color_also_if_it_lies_half_outside() {
+        let area = |left, top, right, bottom| Area {
+            left,
+            top,
+            right,
+            bottom,
+        };
+        let mut picture = grey(4, 3);
+        picture.paint(area(-5, 1, 2, 2), [1, 2, 3, 0]);
+        picture.paint(area(3, 2, 99, i32::MAX), [4, 5, 6, 0]);
+        // None of these has a pixel in it.
+        for none in [
+            area(4, 0, 9, 3),
+            area(2, 2, 1, 3),
+            area(i32::MIN, -9, 0, 0),
+            area(0, 3, 4, 9),
+        ] {
+            picture.paint(none, [9; 4]);
+            assert_eq!(picture.to_rgba(&[none]), vec![0; 4 * 3 * 4]);
+        }
+        let rgba = picture.to_rgba(&[area(0, 1, 1, 2), area(3, 0, 4, 3)]);
+        let colors: Vec<_> = rgba.as_chunks::<4>().0.to_vec();
+        let (none, grey) = ([0; 4], [128, 128, 128, 255]);
+        assert_eq!(colors[..4], [none, none, none, grey]);
+        assert_eq!(colors[4..8], [[3, 2, 1, 255], none, none, grey]);
+        assert_eq!(colors[8..], [none, none, none, [6, 5, 4, 255]]);
     }
 
     #[test]

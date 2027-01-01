@@ -106,9 +106,14 @@ pub(super) fn photograph(windows: &[HWND], signal: &Signal) -> Result<String, Tr
 fn save(png: Vec<u8>) -> Result<String, Trouble> {
     let failed = |_| Trouble::Failed("Windows has no folder for screenshots.".into());
     let folder = folder().map_err(failed)?;
+    screenshot::save(&folder, &now(), &[png])
+}
+
+/// By the clock of this computer.
+pub(super) fn now() -> [i32; 6] {
     // SAFETY: takes nothing and returns numbers.
     let now = unsafe { GetLocalTime() };
-    let now = [
+    [
         now.wYear,
         now.wMonth,
         now.wDay,
@@ -116,8 +121,7 @@ fn save(png: Vec<u8>) -> Result<String, Trouble> {
         now.wMinute,
         now.wSecond,
     ]
-    .map(i32::from);
-    screenshot::save(&folder, &now, &[png])
+    .map(i32::from)
 }
 
 pub(super) fn folder() -> windows::core::Result<PathBuf> {

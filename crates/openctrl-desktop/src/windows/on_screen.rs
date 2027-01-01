@@ -47,6 +47,7 @@ use windows::core::w;
 
 mod aside;
 mod opening;
+mod taking;
 mod typing;
 
 const PATIENCE: Duration = Duration::from_secs(10);

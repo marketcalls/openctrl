@@ -76,6 +76,7 @@ fn a_window_beyond_the_edge_of_the_display_is_there_as_a_whole() {
 /// All that can be seen on this screen is only counted here, and never kept or shown.
 mod on_this_screen {
     use super::*;
+    use crate::taking::trial::differs;
 
     fn all() -> Subject {
         Subject {
@@ -90,16 +91,6 @@ mod on_this_screen {
         let shot = MacCamera.shoot(subject).unwrap();
         println!("{shot:?} after {:?}", begin.elapsed());
         shot
-    }
-
-    /// How many pixels are clearly another color, of a hundred.
-    fn differs(a: &Shot, b: &Shot) -> usize {
-        assert_eq!((a.width, a.height), (b.width, b.height));
-        let pixels = a.rgba.as_chunks::<4>().0.iter().zip(b.rgba.as_chunks().0);
-        let other = pixels.filter(|(a, b): &(&[u8; 4], &[u8; 4])| {
-            a.iter().zip(*b).any(|(a, b)| a.abs_diff(*b) > 8)
-        });
-        other.count() * 400 / a.rgba.len()
     }
 
     /// Of a hundred pixels.
