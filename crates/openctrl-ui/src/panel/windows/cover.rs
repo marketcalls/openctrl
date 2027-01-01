@@ -33,6 +33,14 @@ impl Panel {
             UNDER.store(front.0 as isize, Ordering::Relaxed);
         }
         self.take_keyboard();
+        if !self.has_keyboard() {
+            crate::panel::takes_part();
+            self.take_keyboard();
+        }
+    }
+
+    fn has_keyboard(&self) -> bool {
+        front().0 == self.0
     }
 
     /// For the bar, whether it can be seen or not.
@@ -47,7 +55,7 @@ impl Panel {
         let (this, under) = (self.0.0 as isize, UNDER.load(Ordering::Relaxed));
         // The bar gives the keyboard to the app then, and not to a window that is gone.
         let _ = BEFORE.compare_exchange(this, under, Ordering::Relaxed, Ordering::Relaxed);
-        if front().0 == self.0 {
+        if self.has_keyboard() {
             BEFORE.store(under, Ordering::Relaxed);
             self.hide();
         } else {

@@ -57,6 +57,7 @@ const TOO_SLOW: &str = "The system does not say what is on the screen. Say it on
 const NO_SCREEN: &str = "openctrl could not find your screen. Say it once more.";
 const NO_WINDOW: &str = "openctrl could not open its window. Say “take a picture of this window”.";
 const OTHER_SCREENS: &str = "The screens have changed. Say “take a picture of an area” once more.";
+const NO_KEYS: &str = "The system keeps the keys for another app. Say what you want to take, or draw it with the mouse.";
 const TOO_LONG: &str = "No area was chosen, so there is no picture.";
 
 type Opening = Task<gpui::Result<WindowHandle<AreaWindow>>>;
@@ -351,6 +352,9 @@ impl Studio {
                 true => 0,
                 false if tries < TRIES => {
                     takes_keyboard(this, &windows, cx);
+                    if tries + 1 == TRIES && !has_keyboard(&windows, cx) {
+                        let _ = this.update(cx, |this, _| this.says(NO_KEYS));
+                    }
                     tries + 1
                 }
                 false => tries,

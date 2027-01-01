@@ -51,6 +51,7 @@ pub use home::{
     SpeechModel, SpeechNow, SpeechService, Understands,
 };
 pub use overlay::Options;
+pub use panel::takes_part_with;
 pub use photo::{
     Another, Answer, Brought, Host, KeptStyle, LastPicture, PhotoWindow, open as open_picture,
 };

@@ -98,6 +98,8 @@ mod worker;
 
 #[cfg(target_os = "windows")]
 pub use desktop::Windows;
+#[cfg(target_os = "windows")]
+pub use post::take_part;
 
 #[cfg(target_os = "windows")]
 mod desktop {

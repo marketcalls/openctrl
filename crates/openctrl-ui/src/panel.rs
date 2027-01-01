@@ -12,6 +12,7 @@ pub use windows::{Panel, chosen_accent, front, numbered_displays, pointer, scrol
 
 use crate::place::Display;
 use gpui::{Bounds, Pixels};
+use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
 /// The first display first.
@@ -41,4 +42,22 @@ pub fn hide_from_others(hide: bool) {
 #[cfg_attr(not(target_os = "windows"), expect(dead_code, reason = "see above"))]
 fn hides_from_others() -> bool {
     HIDES.load(Ordering::Relaxed)
+}
+
+static TAKES_PART: OnceLock<fn()> = OnceLock::new();
+
+/// Windows gives the keyboard only to the app that got the last key or click, and whoever speaks presses none. This makes openctrl that
+/// app, with an input that does nothing and that its own watchers know. Say it once, at the start.
+pub fn takes_part_with(does: fn()) {
+    let _ = TAKES_PART.set(does); // the first one stays
+}
+
+#[cfg_attr(
+    not(target_os = "windows"),
+    expect(dead_code, reason = "a Mac does not need it")
+)]
+fn takes_part() {
+    if let Some(does) = TAKES_PART.get() {
+        does();
+    }
 }

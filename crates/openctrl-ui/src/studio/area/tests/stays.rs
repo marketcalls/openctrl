@@ -173,3 +173,20 @@ fn asked_twice_there_is_one_window(cx: &mut TestAppContext) {
     });
     is_gone(&desk, "at once", cx);
 }
+
+/// Esc and the arrows would do something in another app, and nobody would know why nothing happens here.
+#[gpui::test]
+fn whoever_gets_no_keys_hears_what_works(cx: &mut TestAppContext) {
+    let desk = desk(cx);
+    wants_area(&desk, Take::of(What::AreaByHand), cx);
+    for area in areas(cx) {
+        VisualTestContext::from_window(area.into(), cx).deactivate_window();
+    }
+    for _ in 0..TRIES {
+        cx.executor().advance_clock(LOOK_AGAIN);
+        cx.run_until_parked();
+    }
+    let says = format!("{:?}", desk.shown(cx));
+    assert!(says.contains("with the mouse"), "{says}");
+    assert!(is_open(&desk, cx), "it goes on all the same");
+}
