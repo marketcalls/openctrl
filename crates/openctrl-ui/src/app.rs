@@ -10,6 +10,7 @@ use crate::panel::Panel;
 use crate::settings::{self, Page, SettingsWindow, View};
 use crate::setup::{self, SetupWindow, Wants};
 use crate::shortcut::Shortcut;
+use crate::studio::{Pictures, Studio};
 use crate::updates::{Leaving, Updater, Updates};
 use crate::voice::{Aim, Ears};
 use futures::StreamExt;
@@ -22,18 +23,38 @@ use gpui::{
 use openctrl_core::Part;
 use openctrl_core::settings::Keys;
 use std::rc::Rc;
+use std::sync::Arc;
+
+/// What the app does for the UI.
+pub struct Parts<E, H, U, L> {
+    pub engine: E,
+    pub home: H,
+    pub updater: U,
+    pub ears: L,
+    /// The engine has the same one.
+    pub pictures: Arc<dyn Pictures>,
+}
 
 /// Runs the app until it quits. `started_again` says that the person started it once more, because they did not see that it runs.
 /// `ready` is called when a person could use it.
 pub fn run(
     options: Options,
-    engine: impl Engine + 'static,
-    home: impl Home + 'static,
-    updater: impl Updater + 'static,
-    ears: impl Ears + 'static,
+    parts: Parts<
+        impl Engine + 'static,
+        impl Home + 'static,
+        impl Updater + 'static,
+        impl Ears + 'static,
+    >,
     started_again: UnboundedReceiver<()>,
     ready: impl FnOnce() + 'static,
 ) {
+    let Parts {
+        engine,
+        home,
+        updater,
+        ears,
+        pictures,
+    } = parts;
     let app = gpui_platform::application().with_quit_mode(QuitMode::Explicit);
     // A Mac does not start an app twice, but tells the one that runs.
     let (reopen, reopened) = unbounded();
@@ -55,7 +76,11 @@ pub fn run(
             Err(_) => events.send("no_shortcut"),
         }
         let for_overlay = preferences.clone();
-        let overlay = cx.new(|cx| Overlay::new(&options, Rc::new(engine), for_overlay, works, cx));
+        let engine: Rc<dyn Engine> = Rc::new(engine);
+        let for_bar = engine.clone();
+        let overlay = cx.new(|cx| Overlay::new(&options, for_bar, for_overlay, works, cx));
+        let studio = cx.new(|_| Studio::new(pictures, engine, preferences.clone()));
+        connect(studio, &overlay, cx);
         if let Some(back) = Back::after(&updater) {
             let listens = updater.comes_back();
             overlay.update(cx, |overlay, _| overlay.come_back(back, listens));
@@ -94,6 +119,15 @@ pub fn run(
         .detach();
         ready();
     });
+}
+
+/// The bar keeps the studio, and with it its windows, as long as the app runs.
+fn connect(studio: Entity<Studio>, overlay: &Entity<Overlay>, cx: &mut App) {
+    // Whoever lets the app end, also the system: all of it comes by here.
+    let ends = studio.clone();
+    cx.on_app_quit(move |cx| ends.update(cx, |studio, cx| studio.ends(cx)))
+        .detach();
+    overlay.update(cx, |overlay, cx| overlay.works_with(studio, cx));
 }
 
 /// Shows what the person says where it will go.

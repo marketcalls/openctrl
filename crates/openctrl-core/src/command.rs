@@ -2,9 +2,11 @@
 //! languages.
 
 use crate::address::{Address, Refused};
+use crate::album::{self, Find};
 use crate::indian;
 use crate::local::{self, Local};
 use crate::spoken::plain_words;
+use crate::taking::{self, Take};
 use crate::touch::{self, Touch};
 use crate::wish::Wish;
 use std::path::PathBuf;
@@ -27,6 +29,11 @@ pub enum Meaning {
     /// The words fit more than one app. The person chooses.
     Several(Vec<App>),
     Refused(Refused),
+    /// A picture of the screen, for the editor, the clipboard or a file. "Take a screenshot" stays a [`Local`]
+    /// command and is saved at once.
+    Take(Take),
+    /// Something with the pictures that openctrl has taken, such as "show my last pictures".
+    Find(Find),
     Unknown,
 }
 
@@ -68,7 +75,24 @@ pub fn asks_for_the_browser(wish: &Wish, apps: &[App]) -> bool {
 }
 
 /// Only a command that matches completely counts. "Open my mail and reply to Sam" is for the AI.
+///
+/// What is taken from the screen comes first, because [`taking::read`] leaves alone what has a meaning below. The
+/// pictures that there are come last, because their sentences have few words of their own.
 pub fn understand(text: &str, apps: &[App]) -> Meaning {
+    if let Some(take) = taking::read(text) {
+        return Meaning::Take(take);
+    }
+    match without_pictures(text, apps) {
+        Meaning::Unknown => {
+            let find = album::read(text).filter(|find| !find.only_here);
+            find.map_or(Meaning::Unknown, Meaning::Find)
+        }
+        meaning => meaning,
+    }
+}
+
+/// What everything meant before pictures of the screen came.
+pub(crate) fn without_pictures(text: &str, apps: &[App]) -> Meaning {
     // "Scroll down करो".
     if let Some(local) = indian::without_do(text).and_then(|text| local::read(&text)) {
         return Meaning::Do(local);
@@ -503,6 +527,9 @@ fn plain(words: &[&str]) -> String {
 }
 
 #[cfg(test)]
+mod beside_pictures;
+
+#[cfg(test)]
 mod tests {
     use super::*;
     use crate::action::Dial;
@@ -594,6 +621,8 @@ mod tests {
                 format!("which: {}", names.join(", "))
             }
             Meaning::Refused(reason) => format!("{reason:?}"),
+            Meaning::Take(take) => format!("take {take:?}"),
+            Meaning::Find(find) => format!("find {find:?}"),
             Meaning::Unknown => "unknown".into(),
         }
     }

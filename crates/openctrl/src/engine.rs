@@ -2,6 +2,7 @@
 
 mod agents;
 mod early;
+pub mod taking;
 
 use crate::ending::{answer, hint, problem, with_what_waits};
 use crate::face::{Buttons, PATIENCE, face};
@@ -15,18 +16,20 @@ use openctrl_core::answer::ByVoice;
 use openctrl_core::local::{self, Local};
 use openctrl_core::screen::{InFront, Signal, Trouble};
 use openctrl_core::short::{Short, goes_on_playing};
+use openctrl_core::taking::Take;
 use openctrl_core::task::{Earlier, End};
 use openctrl_core::touch::{self, Numbered, Touch, Typed, says_no_thanks};
 use openctrl_core::{
     Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Step, Weight, Wish,
     asks_for_the_browser, meant, suggest, understand,
 };
-use openctrl_ui::{Engine, Show, Suggestion};
+use openctrl_ui::{AskedOfEditor, Engine, Finished, Show, Suggestion};
 use std::borrow::Cow;
 use std::collections::VecDeque;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant, SystemTime};
+use taking::Wanted;
 
 /// Why something did not open, in words for the person.
 pub type Outcome = Result<(), String>;
@@ -735,6 +738,23 @@ impl<S: System> Engine for LocalEngine<S> {
     fn visits(&self) -> Option<UnboundedReceiver<UnboundedReceiver<Scene>>> {
         lock(&self.visits.1).take()
     }
+
+    fn take(&self, take: &Take, more: &str, show: Show) {
+        let (take, more) = (take.clone(), more.into());
+        self.carries_out("take a picture", Wanted::Take { take, more }, show);
+    }
+
+    fn insert(&self, picture: &Finished, show: Show) {
+        self.carries_out("insert the picture", Wanted::Insert(picture.clone()), show);
+    }
+
+    fn send(&self, wish: &Wish, picture: &Finished, show: Show) {
+        self.carries_out(wish.clone(), Wanted::Send(picture.clone()), show);
+    }
+
+    fn orders(&self, asked: &AskedOfEditor, show: Show) {
+        self.carries_out(&*asked.words, Wanted::Orders(asked.clone()), show);
+    }
 }
 
 /// Lets the AI work, on a thread of its own.
@@ -855,7 +875,7 @@ impl Worker {
             } else {
                 let needed_no_ai = matches!(&task.now, Now::Working(buttons) if !buttons.hears);
                 let worked = matches!(ended.end, End::Done(_));
-                let is_over = worked && ended.job.is_none() && !ended.must_be_read;
+                let is_over = taking::is_over(&ended);
                 let shows_numbers = ended.numbered.is_some();
                 task.now = match (ended.job, ended.numbered) {
                     (Some(job), _) => Now::Unfinished(Box::new(job)),
@@ -1227,6 +1247,9 @@ fn pauses_something(wish: &Wish) -> bool {
 fn goes_on_or_shows(mut task: MutexGuard<Task>, scene: Scene) {
     match task.next.pop_front() {
         Some(Next { wish, begins }) => {
+            if let Scene::Studio(_) = scene {
+                task.show(scene); // a window waits for it, and not only the bar
+            }
             drop(task);
             begins(&wish);
         }
@@ -1250,6 +1273,9 @@ fn start<S: System>(
     let meaning = browser.map_or_else(|| meant(wish, apps), Meaning::Open);
     if lock(task).early.has_opened(&meaning) {
         return is_there(task, number, &meaning);
+    }
+    if let Some(job) = taking::comes_first(wish, &meaning, worker) {
+        return worker.work(task, number, job);
     }
     let scene = match meaning {
         Meaning::Open(app) => {
@@ -1275,6 +1301,14 @@ fn start<S: System>(
         )
         .into(),
         Meaning::Do(local) => return worker.work(task, number, Job::local(wish.clone(), local)),
+        Meaning::Take(take) => {
+            let wanted = Wanted::Take {
+                take,
+                more: String::new(),
+            };
+            return worker.work(task, number, Job::picture(wish.clone(), wanted));
+        }
+        Meaning::Find(find) => return taking::finds(task, number, find),
         Meaning::Touch(touch) => {
             let is_about_the_last = touch::takes_back(wish.in_english());
             let (agent, last, before) = match lock(task) {
@@ -1488,7 +1522,7 @@ pub mod tests {
     #[derive(Default)]
     pub struct FakeSystem {
         opened: Mutex<Vec<String>>,
-        then: Mutex<Option<Then>>,
+        pub then: Mutex<Option<Then>>,
         /// While the test holds it, the search for apps does not end.
         searching: Arc<Mutex<()>>,
         /// The threads on which somebody asked for the browser.

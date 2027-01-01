@@ -28,13 +28,14 @@ mod settings;
 mod setup;
 mod shortcut;
 mod sketch;
+mod studio;
 mod text_input;
 mod theme;
 mod updates;
 mod voice;
 
-pub use app::run;
-pub use engine::{Engine, Show, Suggestion};
+pub use app::{Parts, run};
+pub use engine::{AskedOfEditor, Engine, Show, Suggestion};
 pub use events::Events;
 pub use hint::{Help, Hint, say};
 pub use home::{
@@ -44,5 +45,6 @@ pub use home::{
 };
 pub use overlay::Options;
 pub use photo::{Answer, Host, KeptStyle, LastPicture, PhotoWindow, open as open_picture};
+pub use studio::{Card, Counts, Finished, Left, Pictures, SaveAs, Told};
 pub use updates::{Job, NewVersion, Updater};
 pub use voice::{Aim, Aside, Ears, Listening, Moment, Open};

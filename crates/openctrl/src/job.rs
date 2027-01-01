@@ -3,6 +3,7 @@
 use crate::clip::NotYet;
 use crate::draft::{Ahead, Draft, OnlyLooks, StillSpeaks};
 use crate::ending::{self, Problem, problem};
+use crate::engine::taking::Wanted;
 use crate::face::{Face, Meant};
 use crate::services::AboutAi;
 use openctrl_core::action::{Action, Dial};
@@ -10,10 +11,12 @@ use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Thought, Usage};
 use openctrl_core::hearing::Hears;
 use openctrl_core::learned::{Played, Player, Task};
 use openctrl_core::local::{Local, says_it_is_brighter, speaks_of_a_photo};
+use openctrl_core::preset::Presets;
 use openctrl_core::privacy::Mark;
 use openctrl_core::projects::Workshop;
 use openctrl_core::safety::{Rules, Told};
 use openctrl_core::screen::{Desktop, InFront, Look, Running, Signal, Trouble};
+use openctrl_core::taking::{NotTaken, Take, Taken};
 use openctrl_core::task::{
     Budget, Computer, Earlier, End, Hands, Outcome, Report, Rest, System, Worker,
 };
@@ -22,6 +25,7 @@ use openctrl_core::touch::{
 };
 use openctrl_core::{It, Part, Progress, Scene, Way, Wish};
 use openctrl_desktop::Press;
+use openctrl_ui::Pictures;
 use std::any::Any;
 use std::cell::Cell;
 use std::ops::ControlFlow;
@@ -102,6 +106,18 @@ pub trait Tools: Send + Sync + 'static {
     fn learn(&self, report: &Report);
     /// What came of these words was not what the person wanted.
     fn forget(&self, words: &str);
+    /// Where the pictures are. The same one that the windows for them have.
+    fn pictures(&self) -> Arc<dyn Pictures>;
+    /// Takes the picture that the person asked for. Blocks until it is there.
+    fn take(
+        &self,
+        take: &Take,
+        told: &Told,
+        rules: &Rules,
+        hands: &mut Hands,
+    ) -> Result<Taken, NotTaken>;
+    /// The ways to take a picture that the person gave a name.
+    fn presets(&self) -> Presets;
     /// Everything that there is to save is saved. Only the benchmark wants to know. `from_memory` means that a saved task did it.
     fn ended(&self, _how: &Outcome, _from_memory: bool) {}
 }
@@ -176,6 +192,8 @@ enum AtOnce {
     Touch(Touch),
     /// Not about the screen, but about openctrl.
     Ai(AboutAi),
+    /// A picture of the screen, or what becomes of it.
+    Picture(Wanted),
 }
 
 impl Job {
@@ -208,6 +226,10 @@ impl Job {
 
     pub fn about_ai(wish: Wish, about: AboutAi) -> Job {
         Job::at_once_or(wish, AtOnce::Ai(about))
+    }
+
+    pub fn picture(wish: Wish, wanted: Wanted) -> Job {
+        Job::at_once_or(wish, AtOnce::Picture(wanted))
     }
 
     /// They want to have back what came of the command before.
@@ -367,6 +389,9 @@ impl Job {
         begins: &dyn Fn(bool),
         typed: &mut Option<Typed>,
     ) -> Result<Ended, Problem> {
+        if let Some((AtOnce::Picture(wanted), told)) = &self.local {
+            return wanted.run(told, tools, face, signal, begins);
+        }
         if let Some(ended) = self.what_waits(tools, face, signal, begins, typed)? {
             return Ok(ended);
         }
@@ -561,7 +586,7 @@ impl Job {
                 None => Touched::Over(local.carry_out(told, &mut hands)),
             },
             AtOnce::Touch(touch) => touch.carry_out(told, system(), &mut hands, typed),
-            AtOnce::Ai(_) => return Ok(None), // done above
+            AtOnce::Ai(_) | AtOnce::Picture(_) => return Ok(None), // done above
         };
         let outcome = match touched {
             Touched::Over(outcome) => outcome,
@@ -1178,6 +1203,32 @@ pub mod tests {
         /// What is said in the clip. Without it, nobody can listen. And how often somebody did.
         pub clip: Mutex<Option<String>>,
         pub listened: Mutex<usize>,
+        /// What comes of every picture that is taken. Without it, there is a small gray one.
+        pub not_taken: Mutex<Option<NotTaken>>,
+        pub taken: Mutex<Vec<Take>>,
+        pub presets: Mutex<Presets>,
+    }
+
+    /// 2 by 1 pixels, with nothing in it.
+    pub fn taken() -> Taken {
+        Taken {
+            width: 2,
+            height: 1,
+            rgba: [200, 200, 200, 255].repeat(2),
+            scale: 1.0,
+            place: Place {
+                x: 0.0,
+                y: 0.0,
+                width: 2.0,
+                height: 1.0,
+            },
+            seen: Vec::new(),
+            app: "Notes".into(),
+            title: "Our cabin".into(),
+            time: [2027, 1, 1, 10, 42, 7],
+            incomplete: None,
+            secrets: Vec::new(),
+        }
     }
 
     /// Hears everything at once.
@@ -1347,6 +1398,24 @@ pub mod tests {
 
         fn spent(&self, dollars: f64) {
             self.0.spent.lock().unwrap().push(dollars);
+        }
+
+        fn pictures(&self) -> Arc<dyn Pictures> {
+            unreachable!("no test of a task needs the library so far")
+        }
+
+        fn take(&self, take: &Take, _: &Told, _: &Rules, _: &mut Hands) -> Result<Taken, NotTaken> {
+            self.0.taken.lock().unwrap().push(take.clone());
+            self.0
+                .not_taken
+                .lock()
+                .unwrap()
+                .clone()
+                .map_or_else(|| Ok(taken()), Err)
+        }
+
+        fn presets(&self) -> Presets {
+            self.0.presets.lock().unwrap().clone()
         }
 
         fn learned(&self, words: &str) -> Option<Task> {

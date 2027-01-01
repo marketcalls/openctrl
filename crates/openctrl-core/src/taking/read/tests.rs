@@ -1,5 +1,5 @@
 use super::*;
-use crate::command::{App, Meaning, understand};
+use crate::command::{App, Meaning, understand, without_pictures};
 
 fn apps() -> Vec<App> {
     ["Mail", "Notes", "Calendar", "Text Editor", "Photo Studio"]
@@ -296,7 +296,7 @@ fn what_is_read_here_was_for_an_ai_so_far() {
         "capture this page from top to bottom",
     ] {
         assert!(read(text).is_some(), "{text}");
-        assert_eq!(understand(text, &apps()), Meaning::Unknown, "{text}");
+        assert_eq!(without_pictures(text, &apps()), Meaning::Unknown, "{text}");
     }
 }
 

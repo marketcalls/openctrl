@@ -43,8 +43,9 @@ impl Seen {
 }
 
 impl Id {
-    /// The person can put any file into the folder, and a name leads to other files later. So only what openctrl writes counts.
-    fn read(name: &str) -> Option<Id> {
+    /// As it was written with [`ToString`]. The person can put any file into the folder, and a name leads to other files later. So
+    /// only what openctrl writes counts.
+    pub fn read(name: &str) -> Option<Id> {
         let is_own = |c: char| c.is_ascii_alphanumeric() || c == '-';
         let is_one = !name.is_empty() && name.len() <= 64 && name.chars().all(is_own);
         is_one.then(|| Id(name.into()))

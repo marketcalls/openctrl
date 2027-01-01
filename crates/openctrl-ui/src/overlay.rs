@@ -1,5 +1,7 @@
 //! Shows and hides the one window, and decides who has the keyboard.
 
+mod studio;
+
 use crate::bar::{Bar, BarEvent};
 use crate::engine::Engine;
 use crate::events::Events;
@@ -11,6 +13,7 @@ use crate::panel::{self, Panel};
 use crate::place::{self, Display, Edge, Moved, Over, SMALLEST, SentOver};
 use crate::shortcut::ShortcutError;
 use crate::sketch::{self, Sketches};
+use crate::studio::Studio;
 use crate::updates::{News, Updater};
 use crate::voice::Moment;
 use futures::StreamExt;
@@ -90,6 +93,7 @@ pub struct Overlay {
     notes: Entity<Notes>,
     numbers: Entity<Numbers>,
     sketches: Entity<Sketches>,
+    studio: Option<Entity<Studio>>,
     /// Counts down until a finished task goes away.
     leaving: Option<Task<()>>,
     /// Stands in the bar when it opens next.
@@ -195,6 +199,7 @@ impl Overlay {
             notes: cx.new(|_| Notes::new(for_notes.clone())),
             numbers: cx.new(|_| Numbers::new(for_notes.clone())),
             sketches: cx.new(|_| Sketches::new(for_notes)),
+            studio: None,
             events: Events::new(options.events),
             engine,
             preferences,
@@ -539,6 +544,7 @@ impl Overlay {
                     OnScreen::Nothing => sketches.leave(cx),
                 });
             }
+            BarEvent::Studio(what) => self.opens_in_studio(what.clone(), cx),
             BarEvent::MoveBack => self.place_after(|this, _, cx| this.send_back(cx), cx),
             BarEvent::Listen(true) => {
                 self.numbers
@@ -823,6 +829,7 @@ impl Overlay {
                     window,
                     now: State::Hidden,
                 };
+                self.tell_bar_about_studio(cx);
                 let news = self.news.clone();
                 let _ = window.update(cx, |bar, _, cx| bar.set_news(news, cx));
                 if let Ok(bar) = window.entity(cx) {

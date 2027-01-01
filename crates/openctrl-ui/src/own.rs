@@ -1,9 +1,11 @@
 //! What a person says about the windows of openctrl itself. Whatever else they say is for the app behind those.
 
 use crate::panel::Panel;
+use crate::photo::PhotoWindow;
 use crate::place::{Edge, Over};
 use crate::settings::SettingsWindow;
 use crate::setup::SetupWindow;
+use crate::studio::{AreaWindow, LibraryWindow};
 use gpui::{AnyWindowHandle, App};
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -136,7 +138,11 @@ fn edges(to: &[&str]) -> Option<Vec<Edge>> {
 /// The one that the person works in, if there is one. The bar and its numbers only float above the others.
 pub fn in_front(cx: &mut App) -> Option<AnyWindowHandle> {
     let is_one = |it: &AnyWindowHandle| {
-        it.downcast::<SettingsWindow>().is_some() || it.downcast::<SetupWindow>().is_some()
+        it.downcast::<SettingsWindow>().is_some()
+            || it.downcast::<SetupWindow>().is_some()
+            || it.downcast::<PhotoWindow>().is_some()
+            || it.downcast::<AreaWindow>().is_some()
+            || it.downcast::<LibraryWindow>().is_some()
     };
     let active = cx.active_window();
     let mut all = cx.windows().into_iter().filter(is_one);

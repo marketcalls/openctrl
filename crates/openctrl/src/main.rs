@@ -34,6 +34,8 @@ mod models;
 #[cfg(target_os = "macos")]
 mod permissions;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
+mod pictures;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod purse;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod running;
@@ -54,6 +56,8 @@ mod update;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod voice;
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+use job::Tools;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use openctrl_desktop::link::{Listener, Place};
 #[cfg(any(target_os = "macos", target_os = "windows"))]
@@ -132,6 +136,7 @@ fn run(
     let computer = this_computer(&folder);
     let models = models();
     let tools = tools::RealTools::new(folder.clone()).with_speech(models.clone());
+    let pictures = tools.pictures();
     let engine = engine::LocalEngine::new(computer.clone(), tools);
     let updater = update::Releases::new(&folder, before);
     let last_agent = services::LastAgent::default();
@@ -157,7 +162,14 @@ fn run(
             Err(error) => eprintln!("openctrl cannot be reached by coding agents: {error}"),
         }
     });
-    openctrl_ui::run(options, engine, home, updater, ears, started_again, ready);
+    let parts = openctrl_ui::Parts {
+        engine,
+        home,
+        updater,
+        ears,
+        pictures,
+    };
+    openctrl_ui::run(options, parts, started_again, ready);
 }
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]

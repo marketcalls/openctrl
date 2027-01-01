@@ -96,7 +96,9 @@ impl Bar {
             self.scene = Some(scene);
             return true;
         }
-        let mut buttons = buttons(&scene).into_iter();
+        let mut buttons = buttons(&scene)
+            .into_iter()
+            .chain(self.studio_button(&scene));
         let said = buttons.find(|(label, _)| says_button(wish, label));
         drop(buttons);
         let said = said.map(|(_, pressed)| pressed);

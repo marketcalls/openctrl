@@ -24,14 +24,16 @@ use openctrl_core::action::Action;
 use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Thought, Usage};
 use openctrl_core::hearing::Hears;
 use openctrl_core::learned::Task as Saved;
+use openctrl_core::preset::Presets;
 use openctrl_core::projects::Workshop;
-use openctrl_core::safety::{Approved, Rules};
+use openctrl_core::safety::{Approved, Rules, Told};
 use openctrl_core::screen::{
     Control, ControlId, Desktop, Field, Look, Role, Running, Settled, Signal, Target, Trouble,
     Window, WindowId,
 };
-use openctrl_core::task::{Budget, Report};
-use openctrl_ui::{Engine, Events, Show};
+use openctrl_core::taking::{NotTaken, Take, Taken};
+use openctrl_core::task::{Budget, Hands, Report};
+use openctrl_ui::{Engine, Events, Pictures, Show};
 use std::any::Any;
 use std::collections::VecDeque;
 use std::env;
@@ -576,6 +578,18 @@ impl Tools for Stage {
     }
 
     fn spent(&self, _: f64) {}
+
+    fn pictures(&self) -> Arc<dyn Pictures> {
+        panic!("no task of the benchmark is about the library")
+    }
+
+    fn take(&self, _: &Take, _: &Told, _: &Rules, _: &mut Hands) -> Result<Taken, NotTaken> {
+        panic!("no task of the benchmark takes a picture")
+    }
+
+    fn presets(&self) -> Presets {
+        Presets::default()
+    }
 
     fn learned(&self, _: &str) -> Option<Saved> {
         panic!("these are the tasks of the person")
