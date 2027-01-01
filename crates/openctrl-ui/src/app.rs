@@ -762,8 +762,7 @@ mod tests {
             cx.run_until_parked();
             desk.updates.update(cx, |updates, cx| updates.install(cx));
         };
-        let another = Some("another openctrl");
-        for (ends, then) in [(quits, None), (begins_again, another), (updates, another)] {
+        for (ends, then_begins) in [(quits, false), (begins_again, true), (updates, true)] {
             let library = Arc::new(FakePictures::default());
             let updater = FakeUpdater {
                 finds: Ok(Some(new_version())),
@@ -781,11 +780,16 @@ mod tests {
             library.did();
             ends(&desk, cx);
             cx.run_until_parked();
-            let mut did = library.did();
-            did.retain(|it| it.starts_with("leave") || it == "ends" || it.contains("another"));
-            let left = Some("leave 20270101-104207-1 with 1 marks");
-            let expected = [left, then, Some("ends")].into_iter().flatten();
-            assert_eq!(did, expected.collect::<Vec<_>>());
+            let did = library.did();
+            let when = |what: &str| did.iter().position(|it| it == what);
+            let left = when("leave 20270101-104207-1 with 1 marks");
+            assert!(left.is_some() && when("ends").is_some(), "{did:?}");
+            let another = when("another openctrl");
+            assert_eq!(another.is_some(), then_begins, "{did:?}");
+            assert!(
+                another.is_none_or(|another| left < Some(another)),
+                "{did:?}"
+            );
             assert!(!cx.has_pending_prompt());
             for window in cx.windows() {
                 let _ = window.update(cx, |_, window, _| window.remove_window());

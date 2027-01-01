@@ -6,8 +6,8 @@ use super::*;
 #[gpui::test]
 fn from_taking_a_picture_to_closing_it(cx: &mut TestAppContext) {
     let story = Story::begins(cx);
-    assert_eq!(story.pictures().did()[0], "keep", "before anything else");
-    let front = cx.update(|cx| own::in_front(cx)).unwrap();
+    assert_eq!(story.did()[0], "keep", "before anything else");
+    let front = cx.update(own::in_front).unwrap();
     assert_eq!(front.window_id(), Story::window(cx).window_id());
     assert_eq!(story.hears("put a red arrow on Save", cx), "");
     let Kind::Arrow { to, .. } = story.mark(1, cx).kind else {

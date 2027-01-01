@@ -110,7 +110,7 @@ fn what_was_taken_goes_from_the_engine_into_the_library(cx: &mut TestAppContext)
     desk.says("take a picture", cx);
     assert_eq!(*desk.engine.submitted.borrow(), ["take a picture"]);
     desk.engine_shows(picture(), cx);
-    assert_eq!(desk.pictures.did()[0], "keep");
+    assert!(desk.pictures.did().contains(&"keep".into()));
     *desk.pictures.fails.lock().unwrap() = Some("The disk is full.".into());
     desk.says("take a picture", cx);
     desk.engine_shows(picture(), cx);

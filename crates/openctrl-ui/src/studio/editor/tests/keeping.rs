@@ -47,6 +47,16 @@ fn closing_by_mouse_keeps_it_and_says_nothing(cx: &mut TestAppContext) {
     assert!(!cx.has_pending_prompt(), "nobody asks");
 }
 
+/// It lets go of one thing after the other, but never of the picture.
+#[gpui::test]
+fn escape_closes_nothing(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.hears("hide the price", cx);
+    let window = Story::window(cx).into();
+    cx.simulate_keystrokes(window, "escape escape escape escape");
+    assert_eq!(story.marks(cx), ["Hide Black out"]);
+}
+
 #[gpui::test]
 fn what_was_closed_can_be_opened_again(cx: &mut TestAppContext) {
     let story = Story::begins(cx);
