@@ -1,6 +1,6 @@
 # Pictures and videos: take, edit, find again
 
-Date: 2027-01-01. Status: planned for 0.4.0, nothing of it is built. The owner asked for the complete set, with videos and their
+Date: 2027-01-01. Status: being built for 0.4.0. The owner asked for the complete set, with videos and their
 sound in the same version, and builds it on a Mac. Every tool, its settings and the screens stand in
 [the design](../design/pictures-and-videos.md).
 
@@ -54,7 +54,7 @@ like a person would. Also connecting a phone.
   "stop", with Esc twice, and at a limit for time and for free disk space. What was recorded until then is kept.
 - **Password managers and hidden apps are left out** of pictures and videos, as today.
 - **An AI gets pictures only as today:** masked, and only for the request at hand. It gets no video.
-- **Deleting asks,** and what is deleted goes to the trash of the system.
+- **Deleting can be undone.** It happens at once, and what is deleted goes to the trash of the system.
 - Changing a picture in the editor asks nothing, because it can be undone.
 
 ## How it is built
@@ -63,6 +63,9 @@ like a person would. Also connecting a phone.
   same code draws for the screen and for the file, or a saved arrow would sit somewhere else than the one that was seen.
 - **The core** understands the commands and keeps the rules. **The desktop crates** take pictures and videos with the means of each
   system. **The UI** shows the editor in GPUI.
+- **One way for everything.** A click, a sentence and an AI all end up as the same orders, which stand in
+  `crates/openctrl-core/src/editor/`. The crate `openctrl-picture` carries them out. So nothing works only with the mouse or only by
+  voice, and a test needs neither a window nor a microphone.
 - **Videos use what the system brings** for writing and reading MP4. So no video code has to be shipped.
 - **What is there already:** pictures of a window and of the screen in `mac/picture.rs` and `windows/picture.rs`, the words in a
   picture in `text.rs`, files in `screenshot.rs`, the microphone in `microphone`, the sound of one app in `playing`, all in
@@ -140,16 +143,24 @@ The lessons of 0.3.0 stand in [Windows from a Mac](../developers/building-and-te
 What openctrl records today is made for understanding speech: one channel with 16,000 samples a second. A video needs 48,000, and
 two channels for the computer. So it gets a way of its own beside the old one, and speech keeps working while a video is recorded.
 
-## To decide by the owner
+## Decided
 
-- [x] Videos and their sound belong to 0.4.0 and do not wait for a later version.
-- [ ] The look: [the eight screens](../design/pictures-and-videos.md). The owner has seen them and goes on to build.
-- [ ] Recording sound alone, without a picture. Proposal: yes, because the timeline and the recording are the same.
-- [ ] Where pictures go: only into the own collection of openctrl, or also as a file into the folder for screenshots, as today.
-      Proposal: both, because nobody should have to search for a picture.
-- [ ] How long a recording may be at most. Proposal: one hour, and openctrl says so ten minutes before.
-- [ ] Spoken commands during a recording are heard in it. Proposal: openctrl cuts out its own commands at the end, and one word
-      brings them back.
+The owner said "start" on 2027-01-01. What nobody had decided by then follows the proposals, and each can still be changed:
+
+| Question | Answer |
+|---|---|
+| Videos and their sound | Part of 0.4.0, not of a later version (the owner) |
+| The look | [The eight screens](../design/pictures-and-videos.md) (the owner) |
+| Cutting a part out of a video, and deleting a picture | At once and without a question, with Undo beside it. What is deleted goes to the trash of the system |
+| "Take a screenshot" | Saves at once, as before. "Take a picture" opens the editor |
+| "Send" in the editor | Puts the picture into the app that was used before, and sends nothing. Only "send it to Mara" sends |
+| Where pictures go | Into the library and as a file into the folder for screenshots, because nobody should have to search |
+| What the library holds | What openctrl took. Other files can be opened by name |
+| Marks on a video | Only "hide" in 0.4.0, arrows and words later |
+| Recording sound without a picture | Yes, because the timeline and the recording are the same |
+| The longest recording | One hour. openctrl says so ten minutes before |
+| Spoken commands in a recording | openctrl cuts out its own at the end, and one word brings them back |
+| Simple orders without an AI | English completely, the most common ones also in Hindi and Tamil. Everything else goes to the AI |
 
 ## Done when
 
