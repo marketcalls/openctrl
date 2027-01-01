@@ -474,7 +474,7 @@ fn a_long_text_does_not_run_on_into_another_window() {
     assert_eq!(stage.value("Snooze"), "");
     assert_eq!(stage.value("Body"), "a long");
     assert_eq!(stage.inputs(), ["Type Body in First"]);
-    contains(&stage.told_ai(1), "Part of it may have run");
+    contains(&stage.told_ai(1), "It will not be done again in this task.");
 }
 
 #[test]

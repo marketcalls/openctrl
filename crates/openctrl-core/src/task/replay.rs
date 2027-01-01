@@ -37,7 +37,7 @@ impl<'w, 'a> Replay<'w, 'a> {
     }
 
     pub(crate) fn look(&mut self) -> Result<(), Outcome> {
-        let seen = self.run.look(false)?;
+        let seen = self.run.look_again()?;
         self.run.waited = false;
         self.run.memory.see(seen);
         Ok(())

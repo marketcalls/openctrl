@@ -1521,6 +1521,67 @@ fn a_window_that_takes_its_time_is_waited_for() {
     assert_eq!(stage.inputs().len(), 2, "pressed only once");
 }
 
+/// Without the AI, and without a key in the window that they went to.
+#[test]
+fn a_click_into_another_window_does_not_end_a_saved_task() {
+    let letter = || pane(4, "Letters", "To Kim", vec![field("Name", "Kim")]);
+    let task = light_task();
+    for moment in [Moment::Look, Moment::Find, Moment::Act, Moment::Settle] {
+        // At the very first look, nobody knows yet where openctrl works.
+        for before in u32::from(moment == Moment::Look)..2 {
+            let mut panes = page();
+            panes.insert(0, letter());
+            let mut stage = stage(panes, []);
+            stage.after(before, moment, move |w| w.person_goes_to(letter()));
+            let what = format!("{moment:?} {before}");
+            ended(stage.again(&task));
+            let did = ["Press Light in First", "Fill Name in First"];
+            let inputs = stage.inputs().into_iter();
+            let inputs: Vec<_> = inputs.filter(|it| !it.starts_with("Focus")).collect();
+            assert_eq!(inputs, did, "{what}");
+            assert_eq!(stage.inputs().len(), did.len() + 1, "{what}");
+        }
+    }
+}
+
+/// The page goes on only in front, as some do. Without its window back there, the saved task would wait in vain.
+#[test]
+fn a_click_into_another_window_does_not_end_the_wait_of_a_saved_task() {
+    let words = "Open Details and set the title to plan";
+    let replies = || {
+        [
+            says([press("Details")]),
+            says([fill("Title", "plan"), done("Named.")]),
+        ]
+    };
+    let task = saved(&after(2, words, page, replies), words);
+    let letter = || pane(4, "Letters", "To Kim", vec![field("Title", "Kim")]);
+    let mut slow = page();
+    slow.insert(0, letter());
+    let details = std::mem::replace(&mut slow[1].things[2].effect, Effect::Nothing);
+    let Effect::Open(details) = details else {
+        unreachable!()
+    };
+    let mut stage = stage(slow, []);
+    let (mut rests, mut details) = (0, Some(details));
+    stage.world.borrow_mut().chaos = Some(Box::new(move |moment, world| {
+        if moment != Moment::Settle || world.front().window.title != "First" {
+            return;
+        }
+        rests += 1;
+        match rests {
+            3 => world.person_goes_to(letter()),
+            6 => world.show(*details.take().unwrap()),
+            _ => {}
+        }
+    }));
+    ended(stage.again(&task));
+    let inputs = stage.inputs();
+    let all = ["Press Details in First", "Fill Title in Details"];
+    assert_eq!([&inputs[0], &inputs[inputs.len() - 1]], all);
+    assert_eq!(inputs.len(), 3, "and the window once: {inputs:?}");
+}
+
 #[test]
 fn a_text_that_the_person_selected_stays_as_it_is() {
     let (stage, played) = {

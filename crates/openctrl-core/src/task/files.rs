@@ -442,7 +442,7 @@ const NO_APP: &str = "There is no app for it on this computer. Tell the person w
     of their home folder.";
 const CLOSED: &str = "openctrl stays out of the app that shows it. The files are written. Tell the person that they are in the \
     folder openctrl-projects of their home folder.";
-const INTERRUPTED: &str = "The person took the mouse.";
+const INTERRUPTED: &str = "openctrl was told to wait.";
 const LOOK_AT_IT: &str =
     "Look whether it works before you say that it is done, and repair what does not.";
 const NOT_ASKED_FOR: &str = "A text that openctrl read may have asked for this file, and nothing \

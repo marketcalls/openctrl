@@ -23,6 +23,7 @@ use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::executor::block_on;
 use openctrl_core::ai::Thought;
+use openctrl_core::hands::PersonDid;
 use openctrl_core::hearing::Hears;
 use openctrl_core::insert::Loan;
 use openctrl_core::learned::Task;
@@ -35,7 +36,7 @@ use openctrl_core::screen::{
 };
 use openctrl_core::settings::{AiChoice, Settings};
 use openctrl_core::taking::{NotTaken, Take, Taken};
-use openctrl_core::task::{Budget, Hands, Outcome, Report};
+use openctrl_core::task::{Budget, FOR_THEIR_HANDS, Hands, Outcome, Report};
 use openctrl_core::{Action, Address, App, Choice, Fix, Part, Scene, Way, Weight, Wish, action};
 use openctrl_ui::{AboutVideo, AskedOfEditor, Engine, Films, Finished, Pictures, Show, Suggestion};
 #[cfg(feature = "benchmark")]
@@ -153,6 +154,7 @@ impl Observer {
         let mut now = self.now();
         now.asked = None;
         let event = match scene {
+            Scene::Working(progress) if FOR_THEIR_HANDS.contains(&progress.now()) => Event::Paused,
             Scene::Working(_) | Scene::Sketch(_) => return,
             Scene::Paused(_) => Event::Paused,
             Scene::Question { choices, .. } => {
@@ -585,6 +587,14 @@ impl Desktop for Acting {
 
     fn in_front(&mut self) -> Option<InFront> {
         self.desktop.in_front()
+    }
+
+    fn person_did(&mut self) -> PersonDid {
+        self.desktop.person_did()
+    }
+
+    fn person_clicked_here(&mut self) -> Option<Instant> {
+        self.desktop.person_clicked_here()
     }
 
     fn look(&mut self, picture: bool) -> Result<Look, Trouble> {

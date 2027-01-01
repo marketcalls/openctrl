@@ -1127,7 +1127,7 @@ mod tests {
     }
 
     #[test]
-    fn waits_while_the_person_has_the_mouse_and_never_repeats_what_may_have_worked() {
+    fn waits_while_the_person_speaks_and_never_repeats_what_may_have_worked() {
         let (mut desk, mut person) = (Desk::default(), Someone::default());
         desk.troubles = vec![Trouble::Paused];
         let outcome = carry_out("mute", &mut desk, &mut person, &go);

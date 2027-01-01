@@ -69,7 +69,7 @@ Settings, General, "Permissions". If everything was allowed before, this step do
 | "Put two windows side by side" | `side by side` |
 
 "Try it" closes this window and writes the words into the bar. **Nothing happens until you press Return.** Below stand the two
-things to remember: "Open the bar" with its keys, and "Stop at any moment" with `esc esc` and "Moving the mouse pauses."
+things to remember: "Open the bar" with its keys, and "Stop at any moment" with `esc esc` and "Or say “stop”. “Wait” pauses."
 
 "Done" ends the first start. "Open settings" ends it and shows the settings.
 
@@ -164,10 +164,11 @@ recognizes are covered first. See [Privacy](privacy.md).
 | What you do | What happens |
 |---|---|
 | Press **Esc twice** within 0.6 seconds, in any app | It stops. What is done stays done |
-| Move the mouse more than 24 points | It pauses, and the bar says "Your turn". "Resume" goes on, "Stop" ends it |
 | Click "Stop" in the bar | It stops |
 | Say or type `stop`, `cancel`, `abort`, `halt` or `enough` | It stops |
-| Say or type `wait`, `pause` or `hold on` | It pauses. `go on` or `continue` goes on |
+| Say or type `wait`, `pause` or `hold on` | It pauses, and the bar says "Your turn". `go on`, `continue` or "Resume" goes on |
+| Move the mouse | Nothing. It goes on working |
+| Click into another window, or type there | It does not go on there. Once your hands rest, it brings its own window back and works in that |
 
 - openctrl looks for the stop sign before every single click and key.
 - **What was sent cannot be called back.** That is true for a message, and also for a key press that is already on its way when

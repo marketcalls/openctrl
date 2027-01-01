@@ -13,7 +13,7 @@ use std::time::Duration;
 #[derive(Clone, Debug, PartialEq)]
 pub enum Scene {
     Working(Progress),
-    /// The person took the mouse, so openctrl waits.
+    /// The person is speaking or said "wait", so openctrl waits.
     Paused(Progress),
     Question {
         progress: Progress,

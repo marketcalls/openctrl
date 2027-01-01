@@ -324,6 +324,14 @@ These were the first names. The steps as they are called today: [Steps](../refer
   already be on its way when another window jumps to the front, and nobody can call it back: up to 20 letters on a Mac, one on
   Windows 11 and up to three on Windows 10. openctrl notices it, stops and says so. Code and long texts that are pasted are one
   key, so if it comes to that, the whole part gets there.
+- *If the person clicks into another window or types there,* nothing of openctrl goes to that window. It waits until their hands
+  have rested for a second and hold nothing down. After 5 seconds the first half second without a key or a click is enough. Then it
+  puts its own window in front again and does the step that was not done. What may have happened already is never done again. If they
+  do not pause for 10 seconds, or after three times within one step, the AI hears it and decides. The owner wanted this on
+  2027-01-01: one click of theirs had ended the work. A window that comes up by itself stays in front as before, and so does a
+  private one.
+- *If the person clicks or types in the window that openctrl works in,* no text is written and nothing is sent, paid or deleted
+  before the AI has looked again. They may have pressed the same button themselves, or have opened another chat.
 - *`click_at` and `press_text`:* the screenshot was taken after the last action that ran, and the area around the point still
   looks the same.
 - *Spoken commands* without AI count for the window that was in front when the person began to speak. If another app or a new
@@ -578,10 +586,12 @@ Rules live in `core` and judge the real control found on screen, never the model
 - **Stop also counts while a coding agent thinks.** "Stop" or "wait" within two minutes of its last call means that it has to be
   allowed again. With several agents it counts for all of them, because nobody can tell which one is meant. Esc twice counts only
   during a call. Switching agents off ends a running call, too.
-- **Stop:** Esc twice stops at once, checked before every single input. Moving the mouse pauses and offers to resume, but not
-  while openctrl only watches a window during a long wait. A Stop button is always visible while a task runs. openctrl's own input
-  is marked, so that it never stops itself. While the system blocks key monitoring (for example in a password field), the task
-  pauses. Before each task openctrl sends itself a marked test event: if stop does not see it, no task starts. The newest macOS
+- **Stop:** Esc twice stops at once, checked before every single input. "Wait" pauses and offers to resume. Moving the mouse does
+  neither. It paused the task until the owner changed that on 2027-01-01: on Windows a hand at the mouse stopped the work again and
+  again, and the person wanted it to go on. So each press carries its own place, and what needs the real pointer waits a moment for
+  the hand, but never for long. A Stop button is always visible while a task runs. openctrl's own input is marked, so that it never
+  stops itself. While the system blocks key monitoring (for example in a password field), the task pauses. Before each task
+  openctrl sends itself a marked test event: if stop does not see it, no task starts. The newest macOS
   can leave stop without any events while every permission check still looks fine.
 - **Spending:** pauses and asks at a daily limit, $5 by default, and when a single command gets expensive. For a model whose price
   is unknown neither can work, and the settings say so.
@@ -738,10 +748,10 @@ only open apps and websites, come right after step 1. The rules of step 4 still 
 
 Known now, so that the core does not have to be rebuilt later. Each is confirmed in its own stage.
 
-- **Linux, X11:** reading, acting, capture, Esc twice and mouse pause are all possible. The screenshots that people ask for come
+- **Linux, X11:** reading, acting, capture, Esc twice and waiting for a hand at the mouse are all possible. The screenshots that people ask for come
   with stage 3. On Wayland the system takes them for us and may ask the person each time.
-- **Linux, Wayland:** apps cannot watch keys or the mouse everywhere, and cannot see where other windows are. So Esc twice and
-  mouse pause need a replacement (Stop button, stop command), and hidden apps cannot be kept out of screenshots dependably. A
+- **Linux, Wayland:** apps cannot watch keys or the mouse everywhere, and cannot see where other windows are. So Esc twice
+  needs a replacement (Stop button, stop command), and hidden apps cannot be kept out of screenshots dependably. A
   floating window without focus exists only on some desktops. openctrl says all this before the first use there.
 - **Windows:** apps running as administrator cannot be controlled from a normal app. openctrl says so instead of failing. Esc
   twice may not arrive while such an app is in front.

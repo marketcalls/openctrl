@@ -49,6 +49,7 @@ use windows::Win32::UI::WindowsAndMessaging::{
 use windows::core::w;
 
 mod aside;
+mod hands;
 mod opening;
 mod taking;
 mod typing;
@@ -858,8 +859,7 @@ fn a_key_that_somebody_holds_does_not_change_what_the_mouse_does() {
         let mut lines = bench.rest();
         // That is Control itself.
         lines.retain(|it| it != "key Lines");
-        let why = "Someone holds a key on the keyboard.";
-        if result != Err(Trouble::Failed(why.into())) || !lines.is_empty() {
+        if result != Err(Trouble::Held) || !lines.is_empty() {
             wrong.push(format!("{action:?}: {result:?} {lines:?}"));
         }
     }

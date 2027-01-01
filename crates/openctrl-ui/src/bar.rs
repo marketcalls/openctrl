@@ -138,7 +138,7 @@ pub struct Bar {
     speaks_to: Option<To>,
     /// The same without a key, before the first word is known. It may also be only a noise.
     begins_to_speak: Option<To>,
-    /// What stands above Resume, if it is not only that the person took the mouse.
+    /// What stands above Resume, if it is more than that openctrl waits for them.
     your_turn: Option<String>,
     /// They said only this to the task, and what they want instead comes next.
     no: Option<Wish>,
@@ -171,7 +171,7 @@ enum To {
     Bar,
     Question,
     Task {
-        /// The person had the mouse before.
+        /// It waited before that.
         paused: bool,
     },
     /// What they spoke to is gone, and something else is there that they did not mean.

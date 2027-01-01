@@ -87,13 +87,15 @@ fn press_there(window: HWND, input: Input, signal: &Signal) -> Result<(), Troubl
         if !has_kept_up(window, SIGN) {
             return Err(Trouble::NoAnswer);
         }
-        nobody_holds(signal)?;
-        match front_window() {
+        let is_in_front = || match front_window() {
             Some(front) if front == window => Ok(()),
             front => Err(Trouble::LostFocus(
                 front.map(system::title).unwrap_or_default(),
             )),
-        }
+        };
+        is_in_front()?;
+        nobody_holds(signal)?;
+        is_in_front()
     };
     input::send(&[input], signal, check, |input| {
         post(input)?;

@@ -105,8 +105,9 @@ impl Mac {
             Action::WaitFor(words, limit) => self.wait_for(found, words, *limit, signal),
             Action::ClickAt { x, y, how } => self.click_at(found, (*x, *y), *how, signal),
             Action::DragAt { from, to } => {
-                self.looks_the_same(found, &[*from, *to])?;
-                drag_between(found, *from, *to, signal)
+                let ends = [*from, *to];
+                let is_the_same = || self.looks_the_same(found, &ends).map(|()| (*from, *to));
+                drag_between(found, is_the_same, signal)
             }
             Action::Press(_) => press(found, signal),
             Action::Also(_) => more::add(found, signal),
@@ -659,7 +660,7 @@ fn close_app(found: &Found, signal: &Signal) -> Done {
     }
     let has_ended = || system::started(pid) != started;
     let asks = || question(&found.app).is_some_and(|it| before.as_ref() != Some(&it));
-    // The person may take the mouse meanwhile, to answer a question. Nothing more is sent, so only Stop counts.
+    // The person may speak meanwhile, to answer a question. Nothing more is sent, so only Stop counts.
     let is_stopped = || signal.check() == Err(Trouble::Stopped);
     wait_until(CLOSES, || has_ended() || asks() || is_stopped());
     if has_ended() {

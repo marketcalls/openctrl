@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 /// How often it looks whether the person stops it.
 const MOMENT: Duration = Duration::from_millis(20);
 
-/// The person may use the mouse meanwhile, for example to open a menu that is to be in the picture.
+/// The person uses the mouse meanwhile, for example to open a menu that is to be in the picture. Only Stop ends it.
 pub(super) fn wait(
     time: Duration,
     person: &mut dyn Person,
@@ -17,14 +17,13 @@ pub(super) fn wait(
 ) -> Result<(), Trouble> {
     let until = Instant::now() + time;
     let mut shown = 0;
-    signal.only_watches(true);
-    let waited = loop {
+    loop {
         if signal.check() == Err(Trouble::Stopped) {
-            break Err(Trouble::Stopped);
+            return Err(Trouble::Stopped);
         }
         let left = until.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            break Ok(());
+            return Ok(());
         }
         let seconds = left.as_millis().div_ceil(1000);
         if seconds != shown {
@@ -32,9 +31,7 @@ pub(super) fn wait(
             shown = seconds;
         }
         thread::sleep(left.min(MOMENT));
-    };
-    signal.only_watches(false);
-    waited
+    }
 }
 
 fn counts(seconds: u128) -> Scene {
@@ -68,7 +65,6 @@ mod tests {
             let Scene::Working(progress) = scene else {
                 panic!("{scene:?}");
             };
-            assert!(self.signal.is_only_watching(), "the mouse is theirs");
             self.seen.push(progress.now().into());
             if self.stops {
                 self.signal.stop();
@@ -108,7 +104,6 @@ mod tests {
         for seen in &person.seen {
             assert!(all.any(|it| it == seen), "{:?}", person.seen);
         }
-        assert!(!signal.is_only_watching());
     }
 
     #[test]
@@ -121,7 +116,6 @@ mod tests {
         let time = Duration::from_mins(10);
         assert_eq!(wait(time, &mut person, &signal), Err(Trouble::Stopped));
         assert_eq!(person.seen.len(), 1, "{:?}", person.seen);
-        assert!(!signal.is_only_watching());
     }
 
     #[test]

@@ -1,5 +1,7 @@
 //! Works on what the person asked for, until it is done.
 
+mod back;
+mod beside;
 mod computer;
 mod conversation;
 mod done;
@@ -72,6 +74,7 @@ use std::fmt;
 use std::thread;
 use std::time::{Duration, Instant};
 
+pub use back::FOR_THEIR_HANDS;
 pub use computer::{Computer, System};
 pub use done::Done;
 pub use earlier::{Earlier, End, Words};
@@ -118,7 +121,7 @@ pub trait Person {
         signal: &Signal,
     ) -> Option<Wish>;
 
-    /// The person took the mouse. Blocks until they resume or stop.
+    /// The person is speaking or said "wait". Blocks until they resume or stop.
     fn wait_for_resume(&mut self, signal: &Signal);
 
     /// The same, and calls `left` once if that takes so long that they may have left the computer.

@@ -335,7 +335,7 @@ impl Watch<'_> {
             Said::Submitted { chars } if chars < self.letters => {
                 return Err(Fault::Disturbed("not every letter arrived".into()));
             }
-            Said::Paused => return Err(Fault::Disturbed("someone took the mouse".into())),
+            Said::Paused => return Err(Fault::Disturbed("it waited for a person".into())),
             Said::Acted => {
                 let since = at.saturating_duration_since(self.start);
                 run.first_action.get_or_insert(since);
@@ -755,13 +755,13 @@ mod tests {
 
     /// openctrl waits then, as it should. The time says nothing about it, and neither does what the person did.
     #[test]
-    fn a_run_in_which_a_person_took_the_mouse_does_not_count() {
+    fn a_run_in_which_openctrl_waited_for_a_person_does_not_count() {
         for end in [vec![], vec![finished("done")], vec![finished("stopped")]] {
             let mut said = vec![say(r#"{"event":"paused","ticks":1}"#)];
             said.extend(end);
             let run = run("rename-file", said);
             assert_eq!(run.verdict, Verdict::NotMeasured);
-            assert_eq!(run.why.unwrap(), "someone took the mouse");
+            assert_eq!(run.why.unwrap(), "it waited for a person");
         }
     }
 

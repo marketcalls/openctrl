@@ -2,6 +2,7 @@
 
 mod ending;
 
+use super::back::Away;
 use super::earlier;
 use super::memory::{Key, Last, Rest};
 use super::no_questions;
@@ -67,7 +68,7 @@ pub(super) struct Run<'w, 'a> {
     pub(super) began: Instant,
     /// What the next step has to reach, if a saved task does it.
     pub(super) expected: Option<Expected>,
-    /// The person had the mouse or was asked something since the last look of a saved task.
+    /// openctrl waited for the person or asked them something since the last look of a saved task.
     pub(super) waited: bool,
     /// The window whose page did not tell its address in time.
     gave_up_on: Option<WindowId>,
@@ -76,6 +77,7 @@ pub(super) struct Run<'w, 'a> {
     pub(super) stands: Stands,
     /// The keys come one after the other, and the bar shows all of them as one step.
     pub(super) types_a_sum: bool,
+    pub(super) away: Away,
 }
 
 /// What came so far of the reply that is just arriving.
@@ -157,7 +159,7 @@ fn goes_on(outcome: &Outcome) -> bool {
     )
 }
 
-fn is_about_windows(action: &Action) -> bool {
+pub(super) fn is_about_windows(action: &Action) -> bool {
     matches!(
         action,
         Action::OpenApp(_)
@@ -245,6 +247,7 @@ impl<'w, 'a> Run<'w, 'a> {
             limit: None,
             stands: Stands::default(),
             types_a_sum: false,
+            away: Away::default(),
         }
     }
 
@@ -325,7 +328,7 @@ impl<'w, 'a> Run<'w, 'a> {
 
     /// An error is the end of the task, also a good one.
     fn turn(&mut self) -> Result<(), Outcome> {
-        let mut seen = self.look_for_ai()?;
+        let mut seen = self.look_at_its_window()?;
         self.hear_added();
         self.check_progress(&seen)?;
         let opened = self.tell_what_is_open(&seen);
@@ -638,7 +641,7 @@ impl<'w, 'a> Run<'w, 'a> {
                 }
                 // From here on, the same request would do things twice.
                 _ if ran => return Ok(()),
-                // It ended because the person took the mouse.
+                // It ended because the person spoke.
                 AiTrouble::Stopped => {}
                 _ if tried => return Err(Outcome::AiFailed(trouble)),
                 _ => tried = true,
@@ -646,17 +649,25 @@ impl<'w, 'a> Run<'w, 'a> {
         }
     }
 
-    /// The bar says why nothing happens. Whoever presses Stop does not have to wait for the end of it.
+    /// Whoever presses Stop does not have to wait for the end of it.
     fn wait(&mut self, why: String, time: Duration) {
+        self.meanwhile(why, |run| {
+            run.worker.person.waits(time, run.worker.signal);
+        });
+    }
+
+    /// The bar says why nothing happens as long as this takes.
+    pub(super) fn meanwhile<T>(&mut self, why: String, what: impl FnOnce(&mut Self) -> T) -> T {
         let steps = &mut self.memory.progress.steps;
         steps.push(scene::Step {
             text: why,
             state: State::Now,
         });
         self.show();
-        self.worker.person.waits(time, self.worker.signal);
+        let done = what(self);
         self.memory.progress.steps.pop();
         self.show();
+        done
     }
 
     /// A moment at a time, because nothing tells when the person is back.
@@ -780,7 +791,7 @@ impl<'w, 'a> Run<'w, 'a> {
         self.worker.person.show(Scene::Working(progress));
     }
 
-    /// Waits while the person has the mouse or speaks, and gives back whether they did. The end if they pressed Stop.
+    /// Waits while the person speaks or after their "wait", and gives back whether it did. The end if they pressed Stop.
     pub(super) fn hold(&mut self) -> Result<bool, Outcome> {
         let mut paused = false;
         loop {
@@ -848,7 +859,7 @@ impl<'w, 'a> Run<'w, 'a> {
         self.look(picture)
     }
 
-    fn read(
+    pub(super) fn read(
         &mut self,
         look: impl Fn(&mut dyn Desktop) -> Result<Look, Trouble>,
     ) -> Result<Seen, Outcome> {
@@ -856,6 +867,7 @@ impl<'w, 'a> Run<'w, 'a> {
         let mut looks = 0;
         loop {
             self.hold()?;
+            let began = Some(Instant::now());
             match look(&mut *self.worker.desktop) {
                 Ok(look) if self.waits_for_its_page(&look, &mut looks) => {}
                 // A person left it open. See `local::without_menu`.
@@ -863,7 +875,12 @@ impl<'w, 'a> Run<'w, 'a> {
                     tried = true;
                     self.close_menu(&look)?;
                 }
-                Ok(look) => return Ok(self.without_private(look)),
+                Ok(look) => {
+                    return Ok(Seen {
+                        began,
+                        ..self.without_private(look)
+                    });
+                }
                 Err(Trouble::Paused) => {}
                 Err(Trouble::Locked) => self.wait_while_locked(),
                 Err(Trouble::Stopped) => return Err(Outcome::Stopped),
@@ -965,6 +982,7 @@ impl<'w, 'a> Run<'w, 'a> {
                 false => Hidden::Private(why),
             }),
             at: Some(Instant::now()),
+            ..Seen::default()
         }
     }
 

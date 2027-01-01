@@ -397,7 +397,7 @@ impl SetupWindow {
         ));
         list.push(row(
             "Stop at any moment",
-            "Moving the mouse pauses.",
+            "Or say “stop”. “Wait” pauses.",
             theme,
             key_cap("esc esc".into(), false, theme),
         ));

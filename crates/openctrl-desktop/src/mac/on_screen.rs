@@ -762,12 +762,13 @@ fn something_is_moved_without_the_pointer_and_pointed_at_with_it() {
     let after = pointer();
     assert_eq!((before.x, before.y), (after.x, after.y));
     let look = desk.look();
-    // Moving the mouse pauses a task, but only if the person does it.
+    // Its own movement is not the hand of the person, or it would wait for itself before the next one.
     let signal = Signal::default();
     let _watch = crate::stop::StopWatch::for_task(signal.clone()).unwrap();
     assert_eq!(desk.run(&look, Action::Hover(canvas)), Ok(None));
     desk.expect("hovered", "Canvas");
     thread::sleep(Duration::from_millis(300));
+    assert_eq!(crate::person::did().moved, None);
     assert_eq!(signal.check(), Ok(()));
 }
 

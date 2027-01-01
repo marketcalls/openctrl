@@ -24,6 +24,7 @@ mod menu;
 mod more;
 #[cfg(test)]
 pub(crate) mod on_screen;
+pub(crate) mod person;
 mod picture;
 mod pixels;
 mod pointer;
@@ -36,7 +37,7 @@ pub(crate) mod taking;
 pub(crate) mod text;
 mod trash;
 mod wake;
-mod watch;
+pub(crate) mod watch;
 pub(crate) mod window;
 #[cfg(test)]
 mod without_screen;
@@ -54,6 +55,7 @@ use find::{Aim, Found};
 use matching::Note;
 use openctrl_core::App;
 use openctrl_core::action::Action;
+use openctrl_core::hands::PersonDid;
 use openctrl_core::safety::{Approved, Rules};
 use openctrl_core::screen::{
     Control, ControlId, Desktop, InFront, Look, MenuItem, Picture, Place, Role, Running, Settled,
@@ -377,6 +379,19 @@ impl Desktop for Mac {
             pid,
             window: window.unwrap_or_default().into(),
         })
+    }
+
+    fn person_did(&mut self) -> PersonDid {
+        let did = crate::person::did();
+        PersonDid {
+            holds: did.holds || person::holds_anything(),
+            ..did
+        }
+    }
+
+    fn person_clicked_here(&mut self) -> Option<Instant> {
+        let front = self.in_front()?.window;
+        crate::person::last_click_into(|window| window == front)
     }
 
     fn out_of_sight(&mut self, look: &Look, controls: &[ControlId]) -> Vec<ControlId> {

@@ -379,7 +379,7 @@ impl Face {
         now.asking = None;
         let answer = now.answer.take();
         drop(now);
-        // The way to the button also moved the mouse. That was no wish to pause.
+        // Whoever speaks the answer pauses the task for so long. That was no wish to wait.
         signal.resume();
         answer.filter(|_| signal.check().is_ok())
     }
@@ -902,10 +902,10 @@ mod tests {
     }
 
     #[test]
-    fn the_way_to_the_button_is_no_reason_to_pause() {
+    fn what_was_said_to_the_question_is_no_reason_to_wait() {
         let mut desk = Desk::new(PATIENCE);
         desk.then(|buttons, _| {
-            buttons.signal.pause(); // the mouse moved
+            buttons.wait(); // they began to speak
             buttons.press(Action::Choose(0));
         });
         let signal = desk.signal.clone();
@@ -1014,7 +1014,7 @@ mod tests {
     }
 
     #[test]
-    fn it_waits_until_the_person_gives_the_mouse_back() {
+    fn it_waits_until_the_person_lets_it_go_on() {
         let mut desk = Desk::new(PATIENCE);
         for action in [Action::Resume, Action::Stop] {
             desk.signal.pause();

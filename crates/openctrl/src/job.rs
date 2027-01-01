@@ -61,8 +61,7 @@ pub type Service = Arc<dyn Ai + Send + Sync>;
 
 /// What a task needs. It is asked for again for every task, so that a changed setting counts at once.
 pub trait Tools: Send + Sync + 'static {
-    /// Stops the task on the stop keys and pauses it when the person takes the mouse, until it is dropped. Without this proof
-    /// that Stop works, no task starts.
+    /// Stops the task on the stop keys, until it is dropped. Without this proof that Stop works, no task starts.
     fn watch(&self, signal: &Signal) -> Result<Box<dyn Any>, Problem>;
     /// Nothing if the person has not chosen one.
     fn ai(&self) -> Result<Option<Service>, Problem>;

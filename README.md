@@ -55,7 +55,8 @@ The first three need no AI. To begin, press **Option + Space** on a Mac or **Alt
 ## How to stop it
 
 - **Stop:** press **Esc twice**, or say **"stop"**
-- **Pause:** move the mouse, or say **"wait"**
+- **Pause:** say **"wait"**, and **"go on"** when it may continue. Moving the mouse changes nothing. If you
+  click into another window, openctrl does not go on there. It brings its own back once your hands rest
 - **Take it back:** say **"undo that"**. A message that was sent stays sent
 
 openctrl does what you say without asking again, and leaves out what you did not ask for. Would you like a question before it pays,

@@ -361,6 +361,7 @@ pub(super) fn why(trouble: &Trouble) -> String {
         Trouble::NotInMenu(names) => names.clone(),
         // Without its name, because it may be private.
         Trouble::LostFocus(_) => "Something else came to the front.".into(),
+        Trouble::Held => "The person holds down a key or a button of the mouse.".into(),
         Trouble::NoAnswer => "The app did not answer in time.".into(),
         Trouble::Slow => SLOW.into(),
         Trouble::Locked => LOCKED.into(),

@@ -39,8 +39,9 @@ pub(super) struct Job {
 impl Recorder {
     /// Opens everything while it counts down. What goes wrong then stands in the [`state`](Recorder::state), and nothing was recorded.
     ///
-    /// **Only for the word or the click of the person.** For everybody else and with the rules of a coding agent it refuses. `among` is the folder with all recordings. A stopped signal ends the recording as
-    /// [`stop`](Recorder::stop) does, and a paused one does not, because then the person only uses their mouse.
+    /// **Only for the word or the click of the person.** For everybody else and with the rules of a coding agent it refuses. `among`
+    /// is the folder with all recordings. A stopped signal ends the recording as [`stop`](Recorder::stop) does, and a paused one does
+    /// not, because whoever speaks in their video pauses the signal as well.
     pub fn start(
         asker: Asker,
         record: &Record,
@@ -79,7 +80,6 @@ impl Recorder {
             What::OnlySound => (with.camera, with.pointer) = (false, false),
             _ => {}
         }
-        signal.only_watches(true);
         let job = Job {
             what: record.what.clone(),
             with,

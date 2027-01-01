@@ -242,7 +242,7 @@ fn nothing_is_typed_while_the_person_holds_a_key() {
         move_as_a_person(VK_SHIFT, true);
         let result = bench.run(&look, Action::Type(field, "Hello".into()));
         move_as_a_person(VK_SHIFT, false);
-        assert!(matches!(result, Err(Trouble::Failed(_))), "{result:?}");
+        assert_eq!(result, Err(Trouble::Held));
         assert_eq!(letters(&bench.rest()), []);
         let result = bench.run(&look, Action::Type(field, "Hello".into()));
         assert_eq!((result, letters(&bench.rest()).len()), (Ok(None), 5));

@@ -57,6 +57,21 @@ fn a_drawing_arrives_line_by_line() {
     );
 }
 
+/// Over the same page, the movements of both would come in turn.
+#[test]
+fn a_drawing_begins_only_when_the_hand_of_the_person_rests() {
+    let (mut desk, _) = sheet();
+    let look = desk.look();
+    let moved = std::time::Instant::now();
+    let _hand = crate::person::tests::pretend(openctrl_core::hands::PersonDid {
+        moved: Some(moved),
+        ..Default::default()
+    });
+    assert_eq!(desk.run(&look, draw(&look, "M 10 20 h 8")), Ok(None));
+    assert!(moved.elapsed() >= Duration::from_millis(300));
+    assert_eq!(desk.sent(), ["down 10 120", "drag 18 120", "up 18 120"]);
+}
+
 /// The rules have to know that the point is on a sheet, and what is written beside it.
 #[test]
 fn a_click_at_a_point_of_the_sheet_reaches_the_sheet() {
