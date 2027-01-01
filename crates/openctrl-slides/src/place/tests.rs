@@ -335,6 +335,53 @@ fn a_full_table_with_short_words_stays_on_one_slide() {
     }
 }
 
+/// Long words are usual in some languages, and a column is narrow.
+#[test]
+fn a_long_word_stays_in_one_piece_in_a_column_and_beside_a_picture() {
+    let column = |title: &str| Column {
+        title: title.into(),
+        points: vec!["Wasserversorgungsbetriebe".into(), "Gut".into()],
+    };
+    let titles = [
+        "Abwasserbehandlungsanlage",
+        "Dorf und Stadt",
+        "Wissenschaftskommunikation",
+    ];
+    let columns = Slide {
+        columns: titles.map(column).to_vec(),
+        ..Slide::default()
+    };
+    let beside_picture = Slide {
+        title: "Wissenschaftskommunikation im Dorf".into(),
+        points: vec!["Abwasserbehandlungsanlagen".into()],
+        picture: Some(Picture::Kept("one".into())),
+        ..Slide::default()
+    };
+    for letters in [Letters::none(), Letters::new()] {
+        let measure = Measure::new(&letters);
+        let slides = vec![Slide::default(), columns.clone(), beside_picture.clone()];
+        let (pages, divided) = pages(&of_slides(slides), &measure);
+        assert!(divided.is_empty());
+        for words in pages.iter().flat_map(|it| &it.texts) {
+            let name = format!("{:?} at {}", words.paragraphs, words.letters.size);
+            assert!(words.keeps_words, "{name}");
+            let limit = if words.role == Role::Name { 0.0 } else { 15.0 };
+            assert!(words.letters.size * look::POINTS >= limit, "{name}");
+        }
+        // All heads end above their line.
+        let heads = pages[1]
+            .texts
+            .iter()
+            .filter(|it| it.role == Role::ColumnHead);
+        let ends: Vec<f32> = heads.map(|it| it.text_area().bottom()).collect();
+        let line = pages[1].lines[0].y;
+        assert!(
+            ends.iter()
+                .all(|end| (line - end - look::AROUND_HEAD_LINE).abs() < 0.01)
+        );
+    }
+}
+
 /// A number that is too long for its line says nothing about the text below it, which has all the room that it needs.
 #[test]
 fn a_long_number_does_not_make_its_text_too_small_to_read() {

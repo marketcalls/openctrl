@@ -62,9 +62,10 @@ impl Board<'_> {
             let (x, width) = layout::column(nth, many);
             if found.head > 0.0 {
                 let end = below - AROUND_LINE;
-                let y = end - head.height;
                 if !head.paragraphs.is_empty() {
-                    texts.push(Words { nth, ..head }.at(layout, x, y, end));
+                    // Its last line stands above the line. A font with lower lines than ours leaves room there, and not above.
+                    let y = end - head.height;
+                    texts.push(Words { nth, ..head }.at(layout, x, y, end + FREE_IN_BOX));
                 }
                 lines.push(area(
                     x,

@@ -37,6 +37,9 @@ const fn letters(size: f32, line: f32, spacing: f32) -> Letters {
 /// onto a second slide.
 pub const STEP: f32 = 1.15;
 pub const STEPS_TO_FIT: i32 = 2;
+/// So small can a text become that only has a word too long for its line. At half the size a word in one piece still reads better than
+/// one that goes on in the next line.
+pub const STEPS_TO_KEEP_WORDS: i32 = 4;
 /// A table can be so many steps smaller, which is about 12 points. Its rows are there to be compared, and a part of them on a second slide
 /// cannot be.
 pub const STEPS_TO_FIT_A_TABLE: i32 = 5;

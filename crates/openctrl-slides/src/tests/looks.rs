@@ -246,7 +246,7 @@ fn drawn(role: Role, is_tamil: bool) -> Drawn {
         ),
         Role::Under => (body, of_text, 0.0, quiet, false, "t"),
         Role::Points | Role::Text => (body, of_text, 0.0, text, false, "ctr"),
-        Role::ColumnHead => (body, of_text, 0.0, strong, true, "b"),
+        Role::ColumnHead => (body, of_text, 0.0, strong, true, "t"),
         Role::ColumnPoints => (body, of_text, 0.0, text, false, "t"),
         Role::Number => (
             "Georgia",

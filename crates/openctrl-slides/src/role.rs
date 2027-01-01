@@ -92,12 +92,9 @@ impl Role {
     pub fn anchor(self) -> Anchor {
         match self {
             Role::Points | Role::Text => Anchor::Middle,
-            Role::FirstUnder
-            | Role::ColumnHead
-            | Role::Number
-            | Role::About
-            | Role::Name
-            | Role::SlideNumber => Anchor::Bottom,
+            Role::FirstUnder | Role::Number | Role::About | Role::Name | Role::SlideNumber => {
+                Anchor::Bottom
+            }
             _ => Anchor::Top,
         }
     }

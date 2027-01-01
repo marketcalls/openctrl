@@ -14,7 +14,7 @@ use crate::measure::Measure;
 use crate::role::{Anchor, Role};
 use crate::writing::stands_higher;
 use openctrl_core::editor::Area;
-use openctrl_core::slides::look::{self, Letters, STEPS_TO_FIT};
+use openctrl_core::slides::look::{self, Letters};
 use openctrl_core::slides::{Divided, Presentation, Size, Slide};
 
 pub use table::{Table, roles};
@@ -328,13 +328,13 @@ fn set(measure: &Measure, role: Role, paragraphs: &[String], step: i32, width: f
     }
 }
 
-/// A text that cannot go on anywhere else. It becomes as small as it has to, so that it is not higher than this. For a long word it
-/// only becomes a little smaller.
+/// A text that cannot go on anywhere else. It becomes as small as it has to, so that it is not higher than this. For a word that is too
+/// long it does not become smaller than one can read well.
 fn shrunk(measure: &Measure, role: Role, text: &str, width: f32, most: f32) -> Words {
     let paragraphs = [text.to_owned()];
     let at = |step| set(measure, role, &paragraphs, step, width);
     let fits = |words: &Words| is_at_most(words.height, most);
-    let mut close = (-STEPS_TO_FIT..=0).rev().map(at);
+    let mut close = (-look::STEPS_TO_KEEP_WORDS..=0).rev().map(at);
     let whole = close.find(|words| words.keeps_words && fits(words));
     whole
         .or_else(|| (SMALLEST..=0).rev().map(at).find(fits))

@@ -2,6 +2,7 @@
 //! slide.
 
 use openctrl_core::slides::Size;
+use openctrl_core::slides::look::STEPS_TO_KEEP_WORDS;
 use std::ops::{Range, RangeInclusive};
 
 /// So small that the longest text that the core allows still fits. Nobody gets to see it with words that a person would write.
@@ -80,40 +81,47 @@ pub fn divide(
     ways: &Ways,
     fits: impl Fn(Range<usize>, Setting) -> Fit,
 ) -> Vec<(Range<usize>, Setting)> {
-    let usual = at_sizes(many, ways, -ways.steps..=0, &fits);
+    let usual = at_sizes(many, ways, -ways.steps..=0, -STEPS_TO_KEEP_WORDS, &fits);
     let now = usual.iter().map(|(_, setting)| setting.step).min();
     match wish.steps() + now.unwrap_or(0) {
         _ if wish == Size::Normal => usual,
-        step => at_sizes(many, ways, step..=step, &fits),
+        step => at_sizes(many, ways, step..=step, step, &fits),
     }
 }
 
+/// Only a word that is torn otherwise brings it below `steps`, and never below `for_words`.
 fn at_sizes(
     many: usize,
     ways: &Ways,
     steps: RangeInclusive<i32>,
+    for_words: i32,
     fits: &impl Fn(Range<usize>, Setting) -> Fit,
 ) -> Vec<(Range<usize>, Setting)> {
     let smallest = *steps.start();
-    let steps: Vec<i32> = steps.rev().collect();
-    let settings = (ways.at)(&steps);
-    for enough in [Fit::Well, Fit::TearsWords] {
-        let found = settings.iter().find(|it| fits(0..many, **it) >= enough);
-        if let Some(setting) = found {
-            return vec![(0..many, *setting)];
-        }
+    let settings = |steps: &mut dyn Iterator<Item = i32>| (ways.at)(&steps.collect::<Vec<i32>>());
+    let usual = settings(&mut steps.rev());
+    let smaller = settings(&mut (for_words..smallest).rev());
+    let best = |parts: &[Range<usize>]| -> Option<Setting> {
+        let find = |settings: &[Setting], enough: Fit| {
+            let all = |it: &&Setting| parts.iter().all(|part| fits(part.clone(), **it) >= enough);
+            settings.iter().find(all).copied()
+        };
+        find(&usual, Fit::Well).or_else(|| {
+            let torn = find(&usual, Fit::TearsWords)?;
+            find(&smaller, Fit::Well).or(Some(torn))
+        })
+    };
+    let whole = 0..many;
+    if let Some(setting) = best(std::slice::from_ref(&whole)) {
+        return vec![(whole, setting)];
     }
-    let Some(tightest) = settings.last().copied() else {
+    let Some(tightest) = usual.last().copied() else {
         return Vec::new();
     };
     let parts = as_few(many, |part| fits(part, tightest) > Fit::No);
-    for enough in [Fit::Well, Fit::TearsWords] {
-        for setting in &settings {
-            let even = evenly(many, parts.len());
-            if even.iter().all(|it| fits(it.clone(), *setting) >= enough) {
-                return even.into_iter().map(|part| (part, *setting)).collect();
-            }
-        }
+    let even = evenly(many, parts.len());
+    if let Some(setting) = best(&even) {
+        return even.into_iter().map(|part| (part, setting)).collect();
     }
     // One thing alone can be too long, and nothing of it may be lost. So it becomes as small as it has to.
     let smaller: Vec<i32> = (SMALLEST..smallest).rev().collect();
@@ -225,7 +233,27 @@ mod tests {
             divide(1, Size::Normal, &WAYS, fits)[0].1.step
         };
         assert_eq!(torn_until(-1), -1);
-        // No size up to two steps smaller helps, so at least it is large.
-        assert_eq!(torn_until(-3), 0);
+        // For a word it can be smaller than for a long text.
+        assert_eq!(torn_until(-4), -4);
+        // No size that one can read well helps, so at least it is large.
+        assert_eq!(torn_until(-5), 0);
+    }
+
+    #[test]
+    fn a_long_word_makes_no_long_text_smaller_than_usual() {
+        // Two halves that only fit alone, and words that are whole at three steps smaller. At that size both would have room together.
+        let fits = |part: Range<usize>, setting: Setting| {
+            let height = 70.0 * part.len() as f32 * (1.0 + 0.1 * setting.step as f32);
+            Fit::of(height <= 100.0, setting.step <= -3)
+        };
+        let parts = divide(2, Size::Normal, &WAYS, fits);
+        let parts: Vec<_> = parts
+            .iter()
+            .map(|(part, it)| (part.len(), it.step))
+            .collect();
+        assert_eq!(parts, [(1, -3), (1, -3)]);
+        // Whoever wants it larger gets it larger, also with such a word.
+        let torn = |_, setting: Setting| Fit::of(true, setting.step <= -3);
+        assert_eq!(divide(1, Size::Larger, &WAYS, torn)[0].1.step, -2);
     }
 }
