@@ -2,6 +2,7 @@
 
 mod taken;
 mod text;
+mod words;
 
 use crate::mark::Mark;
 use openctrl_core::editor::{Area, Color, Corner, EdgeForm, FilterKind, Side, Sides};
