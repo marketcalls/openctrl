@@ -10,6 +10,7 @@ mod ask;
 mod change;
 mod color;
 mod effect;
+mod further;
 mod heard;
 mod indian;
 mod looks;
@@ -28,6 +29,7 @@ mod wider;
 mod words;
 
 pub use ask::{answer, request};
+pub use further::{Sends, place, sends, shows_numbers};
 
 use super::{Order, Said, Tool};
 use phrase::Sentence;

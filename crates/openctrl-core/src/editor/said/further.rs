@@ -1,0 +1,220 @@
+//! What somebody can say to the editor besides its orders: who gets the finished picture, that numbers are wanted, and a place alone.
+
+use super::phrase::{Phrase, Sentence};
+use super::reading::without_politeness;
+use super::words::{Mark, Word};
+use super::{Seen, understand};
+use crate::editor::{At, Order, Said};
+use crate::indian::{orders, pictures};
+use crate::touch::{self, Touch};
+
+/// "Hide the mail address and send it to Mara".
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Sends<'a> {
+    /// What is for the picture, and comes first. Often empty.
+    pub before: &'a str,
+    /// The part that sends, and all that follows.
+    pub words: &'a str,
+    /// Without a name, the picture only goes into the app that was used before, as with the button.
+    pub to_somebody: bool,
+}
+
+/// What points to the whole picture. The first ones can also mean something else, so they stand right behind the verb.
+const IT: &str = "it|this|that|this one|that one";
+const THE_PICTURE: &str = "the picture|this picture|that picture|my picture|the finished picture|the image|this image|that image|\
+    the photo|this photo|that photo|the screenshot|this screenshot|that screenshot|my screenshot";
+
+/// Whether somebody is to get the picture that stands in the editor. Ask [`understand`] first: "send it to the back" is an order.
+pub fn sends(text: &str) -> Option<Sends<'_>> {
+    let seen = Seen::default();
+    let sentence = Sentence::new(text, &seen);
+    let words = &sentence.words;
+    let begins = |at: &usize| {
+        let Some(before) = at.checked_sub(1).map(|before| &words[before]) else {
+            return true;
+        };
+        before.mark != Mark::Nothing || is_and(before)
+    };
+    (0..words.len()).filter(begins).find_map(|at| {
+        let clause = without_politeness(sentence.all(sentence.now()).from(at));
+        let to_somebody = goes(clause, at == 0).or_else(|| goes_in_indian(text, &words[at..]))?;
+        let ends = |word: &&Word| !is_and(word);
+        let before = words[..at].iter().rev().find(ends);
+        let begin = match before {
+            Some(_) => words[clause.at].place.start,
+            None => 0,
+        };
+        Some(Sends {
+            before: before.map_or("", |last| text[..last.place.end].trim()),
+            words: text[begin..].trim(),
+            to_somebody,
+        })
+    })
+}
+
+fn is_and(word: &Word) -> bool {
+    !word.is_quoted() && pictures::is_and(&word.plain)
+}
+
+/// Whether somebody is named, if it is about the picture at all.
+fn goes(mut p: Phrase, is_first: bool) -> Option<bool> {
+    let sends = p.eat("send");
+    if !sends && !p.eat("forward|share|mail|email|e mail|post|text|message") {
+        return None;
+    }
+    if p.is_empty() {
+        // "Save, Cancel and Send" are three buttons.
+        return (sends && is_first).then_some(false);
+    }
+    if p.eat(THE_PICTURE) || p.eat(IT) {
+        return goes_where(p, sends);
+    }
+    let is_over = |p: Phrase| p.is_empty();
+    // "Send Mara this", with a name of some words.
+    let is_last = |length: usize| {
+        let mut p = p.from(p.at + length);
+        p.eat(IT) && is_over(p)
+    };
+    let has_it = (p.at..p.end).any(|at| p.from(at).begins(THE_PICTURE));
+    let names = sends && (p.begins("to") || has_it || (1..4).any(is_last));
+    (names && !is_a_place(p)).then_some(true)
+}
+
+fn goes_where(mut p: Phrase, sends: bool) -> Option<bool> {
+    if is_a_place(p) {
+        return None;
+    }
+    p.skip("now|please|off|away");
+    if p.is_empty() {
+        return sends.then_some(false);
+    }
+    p.begins("to|with|by|over|via|through|as|on|in|directly|straight|back|across")
+        .then_some(true)
+}
+
+/// "To the back" is an order for a mark, and a printer is nobody.
+fn is_a_place(p: Phrase) -> bool {
+    p.begins(
+        "to the back|to the front|to back|to front|to the background|to the foreground|to the top|to the bottom|to the left|\
+         to the right|to the middle|to the corner|to the printer|to the trash|to the bin|to the clipboard|to the library",
+    )
+}
+
+/// There the verb stands at the end: "isko Mara ko bhejo".
+fn goes_in_indian(text: &str, words: &[Word]) -> Option<bool> {
+    const OTHERS: &[&str] = &[
+        "mail",
+        "email",
+        "message",
+        "msg",
+        "file",
+        "link",
+        "मेल",
+        "ईमेल",
+        "मैसेज",
+        "मेसेज",
+        "फाइल",
+        "फ़ाइल",
+        "மெயில்",
+        "மெயிலை",
+        "மெசேஜ்",
+        "செய்தி",
+        "ஃபைல்",
+        "பைல்",
+    ];
+    const PICTURE: &[&str] = &[
+        "photo",
+        "picture",
+        "pic",
+        "image",
+        "screenshot",
+        "tasveer",
+        "फोटो",
+        "फ़ोटो",
+        "तस्वीर",
+        "पिक्चर",
+        "படம்",
+        "படத்தை",
+        "padam",
+        "padatha",
+        "போட்டோ",
+        "ஃபோட்டோ",
+    ];
+    let last = words.last()?;
+    let sends = |from: &Word| {
+        let said = &text[from.place.start..last.place.end];
+        // English stays as it is, and was read before.
+        let is_english = said.to_lowercase().contains("send it");
+        let said = orders::in_english(said);
+        !is_english && said.contains("send it") && !said.contains("dont send")
+    };
+    if !sends(words.first()?) {
+        return None;
+    }
+    let is_it = |word: &Word| pictures::is_it(&word.plain);
+    let is_of = |all: &[&str], word: &Word| all.contains(&word.plain.as_str());
+    if words.iter().any(|word| is_of(OTHERS, word)) && !words.iter().any(is_it) {
+        return None;
+    }
+    // All before the words that send.
+    let verb = words.iter().rposition(sends)?;
+    let is_named = |word: &Word| !is_it(word) && !is_of(PICTURE, word);
+    Some(words[..verb].iter().any(is_named))
+}
+
+/// Everything that can be seen in the picture gets a number, because its name is not clear or nobody can say it.
+pub fn shows_numbers(text: &str) -> bool {
+    const NUMBERS: &[&str] = &[
+        "number",
+        "numbers",
+        "नंबर",
+        "नम्बर",
+        "नंबर्स",
+        "எண்",
+        "எண்கள்",
+        "எண்களை",
+        "நம்பர்",
+        "நம்பர்ஸ்",
+    ];
+    const SHOW: &[&str] = &[
+        "dikhao",
+        "dikhaiye",
+        "dikhana",
+        "दिखाओ",
+        "दिखाइए",
+        "दिखाना",
+        "காட்டு",
+        "காட்டுங்க",
+        "காமி",
+        "kaattu",
+        "kattu",
+        "kaattunga",
+        "kaami",
+    ];
+    if touch::read(text) == Some(Touch::ShowNumbers) {
+        return true;
+    }
+    let words = super::words::words(text);
+    let words: Vec<&str> = words.iter().map(|word| word.plain.as_str()).collect();
+    matches!(words[..], [what, show] if NUMBERS.contains(&what) && SHOW.contains(&show))
+}
+
+/// "On Book" or "in the top left corner" and nothing else, as the answer to where something should go.
+pub fn place(text: &str, seen: &Seen) -> Option<At> {
+    let sentence = Sentence::new(text, seen);
+    let begins = sentence.all(sentence.now()).begins(
+        "on|at|in|to|over|next to|beside|near|above|below|under|between|around|left of|right of|to the left of|\
+         to the right of|here|there",
+    );
+    if !begins {
+        return None;
+    }
+    // Whatever can stand behind this is a place.
+    match understand(&format!("put an arrow {text}"), seen) {
+        Said::Orders(orders) => match <[Order; 1]>::try_from(orders) {
+            Ok([Order::Put { settings, at, .. }]) if settings.is_empty() => Some(at),
+            _ => None,
+        },
+        _ => None,
+    }
+}
