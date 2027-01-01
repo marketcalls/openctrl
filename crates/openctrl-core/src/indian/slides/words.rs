@@ -327,6 +327,158 @@ pub(super) const ADDS: &[&str] = &[
     "podunga",
 ];
 pub(super) const ADDS_WITH_DO: &[&str] = &["add", "insert", "ऐड", "एड", "ஆட்"];
+/// How somebody wants a whole presentation, with "do" behind it
+pub(super) const HOW_IT_IS: &[&str] = &[
+    "छोटी",
+    "छोटा",
+    "बड़ी",
+    "बडी",
+    "बड़ा",
+    "बडा",
+    "लंबी",
+    "लम्बी",
+    "लंबा",
+    "ठीक",
+    "सही",
+    "बेहतर",
+    "सुंदर",
+    "सरल",
+    "आसान",
+    "अपडेट",
+    "एडिट",
+    "चेंज",
+    "chhoti",
+    "choti",
+    "chota",
+    "badi",
+    "bada",
+    "lambi",
+    "lamba",
+    "theek",
+    "thik",
+    "sahi",
+    "behtar",
+    "sundar",
+    "saral",
+    "aasan",
+    "short",
+    "shorter",
+    "simple",
+    "better",
+    "longer",
+    "edit",
+    "change",
+    "update",
+    "சின்னதா",
+    "சுருக்கமா",
+    "பெருசா",
+    "நீளமா",
+    "எடிட்",
+    "சேஞ்ச்",
+    "அப்டேட்",
+    "chinnadha",
+    "surukkama",
+    "perusa",
+];
+/// "A little shorter"
+pub(super) const MORE: &[&str] = &[
+    "थोड़ी",
+    "थोडी",
+    "थोड़ा",
+    "थोडा",
+    "और",
+    "ज़्यादा",
+    "ज्यादा",
+    "बहुत",
+    "thodi",
+    "thoda",
+    "zyada",
+    "aur",
+    "bahut",
+    "கொஞ்சம்",
+    "இன்னும்",
+    "konjam",
+    "innum",
+];
+/// More slides than one
+pub(super) const MANY: &[&str] = &["slides", "स्लाइड्स", "ஸ்லைட்ஸ்", "ஸ்லைடுகள்"];
+/// "Any"
+pub(super) const ANY: &[&str] = &["कोई", "koi", "कुछ", "எந்த", "எதுவும்", "entha"];
+pub(super) const AND: &[&str] = &["और", "aur", "மற்றும்", "matrum"];
+/// What was told before
+pub(super) const IT: &[&str] = &[
+    "इसे",
+    "उसे",
+    "यह",
+    "वह",
+    "वो",
+    "ise",
+    "use",
+    "yeh",
+    "woh",
+    "அதை",
+    "இதை",
+    "adhai",
+    "idhai",
+];
+/// "He said that …"
+pub(super) const THAT: &[&str] = &["कि", "ki"];
+pub(super) const ME: &[&str] = &[
+    "मुझे",
+    "मुझको",
+    "हमें",
+    "mujhe",
+    "mujhko",
+    "hamein",
+    "எனக்கு",
+    "என்கிட்ட",
+    "enakku",
+    "enkitta",
+];
+pub(super) const SHOWS: &[&str] = &["दिखाओ", "dikhao", "காட்டு", "காட்டுங்க", "kaattu", "kaatu"];
+/// "Having made it"
+pub(super) const HAVING: &[&str] = &["के", "कर", "ke", "kar"];
+/// "I have to make one"
+pub(super) const TO_MAKE: &[&str] = &[
+    "बनानी",
+    "बनाना",
+    "बनाने",
+    "banani",
+    "banana",
+    "banane",
+    "banaani",
+];
+pub(super) const IS: &[&str] = &["है", "हैं", "hai", "hain"];
+/// With "I have to" it is only told: "कल प्रेजेंटेशन बनानी है"
+pub(super) const LATER: &[&str] = &[
+    "कल",
+    "परसों",
+    "अगले",
+    "अगली",
+    "हफ्ते",
+    "बाद",
+    "सोमवार",
+    "मंगलवार",
+    "बुधवार",
+    "गुरुवार",
+    "शुक्रवार",
+    "शनिवार",
+    "रविवार",
+    "kal",
+    "parson",
+    "agle",
+    "agli",
+    "hafte",
+    "baad",
+    "somvar",
+    "mangalvar",
+    "budhvar",
+    "guruvar",
+    "shukravar",
+    "shanivar",
+    "ravivar",
+];
+
 /// What makes something else of it: "इसे प्रेजेंटेशन में बदल दो"
 pub(super) const TURNS: &[&str] = &[
     "बदल",
@@ -428,6 +580,10 @@ pub(super) const SOMETHING_ELSE: &[&str] = &[
     "send",
     "print",
     "save",
+    "copy",
+    "read",
+    "zoom",
+    "mute",
     "बंद",
     "शुरू",
     "चालू",
@@ -439,6 +595,12 @@ pub(super) const SOMETHING_ELSE: &[&str] = &[
     "सेंड",
     "प्रिंट",
     "सेव",
+    "कॉपी",
+    "कापी",
+    "रीड",
+    "ज़ूम",
+    "जूम",
+    "म्यूट",
     "band",
     "bandh",
     "shuru",
@@ -450,6 +612,11 @@ pub(super) const SOMETHING_ELSE: &[&str] = &[
     "சென்ட்",
     "பிரிண்ட்",
     "சேவ்",
+    "காப்பி",
+    "காபி",
+    "ரீட்",
+    "ஜூம்",
+    "மியூட்",
     "ப்ளே",
 ];
 pub(super) const HOW: &[&str] = &[

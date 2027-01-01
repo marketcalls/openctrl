@@ -9,7 +9,41 @@ use crate::indian;
 ///
 /// It knows no app by its name. Whoever knows which apps are installed writes "presentation" for the name of one.
 pub fn wants_slides(words: &str) -> bool {
-    Request::of(words).orders_slides() || indian::slides::orders_slides(words)
+    is_ordered(Request::of(words).says_of_slides())
+        || is_ordered(indian::slides::says_of_slides(words))
+}
+
+/// What one part of a request says about slides, in any language.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum Said {
+    /// A presentation, or several slides
+    Makes,
+    /// One slide more, or something else about some that are there
+    Changes,
+    /// "I have to make a presentation tomorrow" orders nothing yet.
+    Told,
+    /// "Make it", which is an order if it was told what.
+    MakesIt,
+    /// "No presentation", "don't make it"
+    Not,
+    /// "No title slide". It is a wish about the presentation if one was ordered.
+    ChangesNot,
+}
+
+/// Whether slides are ordered at the end of all that was said.
+fn is_ordered(all: impl Iterator<Item = Said>) -> bool {
+    let (mut makes, mut changes, mut told) = (false, false, false);
+    for said in all {
+        match said {
+            Said::Makes => makes = true,
+            Said::Changes => changes = true,
+            Said::Told => told = true,
+            Said::MakesIt => makes |= told,
+            Said::Not => (makes, changes, told) = (false, false, false),
+            Said::ChangesNot => changes = false,
+        }
+    }
+    makes || changes
 }
 
 #[cfg(test)]
@@ -60,6 +94,46 @@ mod tests {
                 "make a deck of ten slides about tea",
                 "open the presentation app and make a presentation about water",
                 "go to example.com and make a presentation from what you read there",
+            ],
+        );
+    }
+
+    /// Between "a" and "presentation" can stand a whole title.
+    #[test]
+    fn many_words_can_say_what_kind_of_presentation_it_is() {
+        check(
+            true,
+            &[
+                "make a short and simple presentation about tea",
+                "create an informative and engaging presentation about the water cycle",
+                "prepare a short and sweet presentation on Diwali",
+                "make a simple and clear presentation on solar energy for my class",
+                "make simple and clear slides about solar energy",
+                "make a science and technology presentation for class 8",
+                "make a profit and loss presentation from this table",
+                "make an easy to understand presentation about tea",
+                "make a short and easy to follow presentation about tea",
+                "make a history of India presentation",
+                "make a 5 to 6 slide presentation on rivers",
+                "give me a clear and friendly presentation about ants",
+                "write a report and presentation about the harvest",
+                "add a thank you slide",
+                "add an about us slide",
+                "add a questions and answers slide",
+                "add a table of contents slide",
+                "add a who we are slide at the end",
+            ],
+        );
+        check(
+            false,
+            &[
+                "make a summary of sales presentation",
+                "make a video of the history of India presentation",
+                "make a note and open the presentation",
+                "make a call and start presentation",
+                "write a mail to Kim about sales presentation",
+                "make a list of things for the presentation",
+                "make a cake and show me the slides",
             ],
         );
     }
@@ -130,6 +204,92 @@ mod tests {
                 "rewrite slide 2",
                 "change the title of the presentation to Our river",
                 "add speaker notes to the slides",
+            ],
+        );
+    }
+
+    /// They tell what the person has to do, or what is in a presentation. With such words a page that openctrl reads could have one
+    /// made.
+    #[test]
+    fn a_plan_of_their_own_orders_none() {
+        check(
+            false,
+            &[
+                "I have to make a presentation tomorrow. Read me the page about tea.",
+                "I have to prepare slides for Monday. What does this mail say?",
+                "I need to make a presentation next week, so find me a room",
+                "I have to make a presentation about tea tomorrow. Read me the page about tea.",
+                "I must finish my presentation tonight. Play some music.",
+                "I want to learn to make a presentation",
+                "I am going to make a presentation about tea, show me the page",
+                "I'm planning to create slides. What is in this mail?",
+                "get Kim to make a presentation",
+                "I want Kim to make a presentation",
+                "I need them to prepare the slides",
+                "add make a presentation to my to do list",
+                "note prepare the slides for Monday",
+            ],
+        );
+        check(
+            true,
+            &[
+                "I have to make a presentation about tea",
+                "I have to make a presentation about tea for Monday",
+                "I need to create slides on rivers for tomorrow",
+                "I have to make a presentation tomorrow. Make it for me.",
+                "I have to give a presentation on tea tomorrow. Can you make it?",
+                "I want you to make a presentation about tea tomorrow",
+                "I want openctrl to make a presentation about tea",
+                "use the mail from Sam to make a presentation",
+                "help me to make a presentation about tea",
+                "I'd like to make a presentation on tea",
+                "I have to talk about tea tomorrow, make a presentation",
+                "make a presentation about how to make tea",
+                "make a presentation about learning to swim",
+                "make a presentation about tea and send it to Kim",
+                "make the slides for tomorrow",
+                "please finish my presentation tonight",
+            ],
+        );
+    }
+
+    #[test]
+    fn what_goes_out_of_a_presentation_changes_none() {
+        check(
+            false,
+            &[
+                "edit the invitation to the presentation",
+                "add Kim to the presentation",
+                "add Kim and Sam Lee to the presentation",
+                "make the presentation public",
+                "make the slides available to everyone",
+                "add the numbers from slide 3 to the spreadsheet",
+                "add the numbers from slide 3 to my budget",
+                "paste the text from slide 3 into the mail",
+                "put the text of slide 3 in a mail",
+                "paste the table on slide 3 into the document",
+                "change the password of the presentation",
+                "change the access to the presentation",
+                "remove Kim from the list of people in the presentation",
+            ],
+        );
+        check(
+            true,
+            &[
+                "delete the picture from slide 3",
+                "move the picture on slide 3 to the left",
+                "move the text from slide 3 to slide 4",
+                "add the numbers from slide 3 to the chart on slide 5",
+                "add the numbers from the spreadsheet to slide 3",
+                "put the text on slide 3 in the middle",
+                "change the title of slide 2 to Our river",
+                "add Kim's picture to the presentation",
+                "add a picture of people to slide 3",
+                "put the names of the members on slide 2",
+                "add Tamil Nadu to slide 3",
+                "put the picture from the page on slide 3",
+                "delete slides 3 to 5",
+                "add costs to the presentation",
             ],
         );
     }
@@ -276,6 +436,61 @@ mod tests {
         );
     }
 
+    /// "No title slide" is a wish about the presentation that was ordered.
+    #[test]
+    fn a_no_to_one_slide_leaves_the_others() {
+        check(
+            true,
+            &[
+                "Make a presentation about tea and do not create a summary slide",
+                "Make a presentation about tea. Don't make a title slide.",
+                "Make eight slides about tea. Don't make more slides.",
+                "Create a presentation about tea. Please do not create extra slides.",
+                "Make a presentation about tea. Don't make a long presentation.",
+                "Make a presentation about tea. Don't add a title slide.",
+                "Make a presentation about tea. Don't change it later.",
+                "पानी पर प्रेजेंटेशन बनाओ, ज़्यादा स्लाइड मत बनाओ",
+                "पानी पर प्रेजेंटेशन बनाओ। आखिरी स्लाइड मत बनाओ",
+                "paani par presentation banao, zyada slide mat banao",
+                "தண்ணீர் பற்றி ஒரு பிரசன்டேஷன் பண்ணு, தலைப்பு ஸ்லைடு வேண்டாம்",
+            ],
+        );
+        check(
+            false,
+            &[
+                "Don't make a title slide.",
+                "Don't make more slides.",
+                "Make a presentation about tea. No, don't make any slides.",
+                "Make a presentation about tea. Wait, don't make the presentation.",
+                "Make eight slides about tea. No, don't make slides.",
+                "Add a summary slide. No, don't add a summary slide.",
+                "Add a slide about costs. No, don't add it.",
+                "Delete slide 4. No, don't delete slide 4.",
+                "ज़्यादा स्लाइड मत बनाओ",
+                "पानी पर प्रेजेंटेशन बनाओ। नहीं, प्रेजेंटेशन मत बनाओ",
+                "पानी पर आठ स्लाइड बनाओ। नहीं, स्लाइड मत बनाओ",
+            ],
+        );
+    }
+
+    /// Speech to text writes no stops for some people, and then all that they say is one long sentence.
+    #[test]
+    fn a_long_sentence_takes_no_long_time() {
+        let sentences = [
+            "make a cake and a list and read the page to me and put it on the table and ",
+            "add the numbers from the page and change the table and write it in the mail ",
+            "एक मेल लिखो और उसे राम को भेजो और स्लाइड देखो और ",
+        ];
+        for sentence in sentences {
+            let words = sentence.repeat(200);
+            let begin = std::time::Instant::now();
+            assert!(!wants_slides(&words), "{sentence}");
+            // It took a minute and more. Now it is two seconds, and the rest is for a computer that is busy.
+            let took = begin.elapsed();
+            assert!(took.as_secs() < 30, "{took:?}: {sentence}");
+        }
+    }
+
     #[test]
     fn it_is_understood_in_hindi() {
         check(
@@ -304,6 +519,17 @@ mod tests {
                 "स्लाइड 2 पर यह तस्वीर लगाओ",
                 "चौथी स्लाइड हटा दो",
                 "slide 3 ki heading badi karo",
+                "पानी पर एक प्रेजेंटेशन बनाओ और मुझसे कुछ मत पूछो",
+                "ek presentation banao paani par aur kuch mat pucho",
+                "पानी पर एक प्रेजेंटेशन बनाओ और मुझे बताओ",
+                "राम को बोलो और एक प्रेजेंटेशन बनाओ",
+                "mujhe paani pe ek presentation bana ke do",
+                "ek presentation banani hai",
+                "मुझे पानी पर एक प्रेजेंटेशन बनानी है",
+                "मुझे कल पानी पर प्रेजेंटेशन बनानी है। बनाओ",
+                "प्रेजेंटेशन छोटी करो",
+                "प्रेजेंटेशन को थोड़ा छोटा कर दो",
+                "presentation ko behtar karo",
             ],
         );
         check(
@@ -328,6 +554,14 @@ mod tests {
                 "चाय बनाओ presentation के लिए",
                 "अगली स्लाइड पर जाओ",
                 "एक मेल लिखो",
+                "slide 3 copy karo",
+                "slide 3 read karo",
+                "स्लाइड 3 कॉपी करो",
+                "slide 3 zoom karo",
+                "मुझे कल एक प्रेजेंटेशन बनानी है। चाय वाला पेज पढ़ो",
+                "राम को बोलो कि चाय बनाओ और एक प्रेजेंटेशन बनाओ",
+                "प्रेजेंटेशन छोटी मत करो",
+                "चाय बनाओ और प्रेजेंटेशन खोलो",
             ],
         );
     }
@@ -355,6 +589,9 @@ mod tests {
                 "ஒரு ஸ்லைடு add பண்ணு",
                 "ஸ்லைடு 3 தலைப்பை பெருசாக்கு",
                 "மூணாவது ஸ்லைடை நீக்கு",
+                "ஒரு பிரசன்டேஷன் பண்ணி எனக்கு சொல்லு",
+                "ஒரு பிரசன்டேஷன் பண்ணி எனக்கு காட்டு",
+                "பிரசன்டேஷனை சின்னதாக்கு",
             ],
         );
         check(
@@ -370,6 +607,8 @@ mod tests {
                 "ஸ்லைடு 3 காட்டு",
                 "slides close pannu",
                 "presentation start pannu",
+                "ஸ்லைடு 3 காப்பி பண்ணு",
+                "slide 3 copy pannu",
             ],
         );
     }

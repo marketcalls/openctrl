@@ -1,11 +1,15 @@
 //! "Make a presentation about water pollution", "add a slide about costs". Whoever says that wants slides. "Open the presentation"
 //! and "what is a presentation" only speak of some.
 
+mod named;
+mod plans;
+
 use super::talk::only;
 use super::{ADVERBS, BEFORE_AN_ORDER, Found, Gap, Request, Verbs, Within, is_in, known};
+use crate::safety::slides::Said;
+use named::{Kind, Slides};
+use plans::Meant;
 
-const SLIDES: &str = "slide slides";
-const WHOLE: &str = "presentation presentations ppt ppts pptx slideshow slideshows deck decks";
 /// What they are made with. Parted by commas, as in [`Verbs`].
 const MAKES: &str = "make, create, build, write, prepare, generate, design, produce, draft, compose, develop, put together, do, \
                      start, begin, come up with";
@@ -24,103 +28,33 @@ const TURNS: &str = "turn, convert, transform, change, put, summarize, summarise
 /// They are there already: "the presentation", "the last slide".
 const OLD: &str = "the my your his her their our its this that these those every each all both first second third fourth fifth \
                    last next previous current same";
-const ONE_OF_THEM: &str =
-    "this that first second third fourth fifth sixth seventh eighth ninth tenth last previous";
-const NUMBERS: &str = "one two three four five six seven eight nine ten eleven twelve fifteen twenty thirty forty fifty sixty";
 const ONE: &str = "a an one another some";
-/// The words for the slides are over, or it was about something else: "a folder for presentations".
-const ENDS: &str = "of in from with about for on at into by per via as to and or but so then not than if that which who it them him \
-                    i we you he she they me us no is are was were be has have sure ready called named titled instead appointment \
-                    reminder note mail email message folder";
-/// "The presentation app" is no presentation, and "make the presentation full screen" makes none.
-const SOMETHING_ELSE: &str = "app apps application program software tool tools window windows folder folders team page tab mode view \
-                              view room hall screen skill skills tip tips template templates outline script plan meeting call chat \
-                              event recording recorder reminder date time full fullscreen visible start play go open close is are \
-                              was were has sent";
 
-/// The words for some slides, such as "a short sales presentation" or "the last two slides".
-struct Slides {
-    /// The place of the last word, or of the number behind it.
-    end: usize,
-    /// "A presentation", "ten slides", and not "the presentation"
-    is_new: bool,
-    /// A certain one of those that are there: "slide 3", "the last slide"
-    is_one: bool,
-    /// Not a whole presentation
-    is_single: bool,
+/// What the person wants of something that is said.
+#[derive(Clone, Copy, PartialEq)]
+enum Wish {
+    Wanted,
+    Forbidden,
+    /// It is only told, see [`Meant::Told`].
+    Told,
 }
 
+/// So many words of a sentence belong to one verb. Speech to text writes no stops for some people, and then all that they say is one
+/// sentence.
+const FAR: usize = 40;
+
 impl Request {
-    /// Whether it says to make slides or to change some. What was said last counts.
-    pub(in crate::safety) fn orders_slides(&self) -> bool {
-        let says = |at| {
-            let wishes =
-                || (self.wishes_for_slides(at) || self.names_only_slides(at)).then_some(true);
+    /// What it says about making and changing slides, one after the other.
+    pub(in crate::safety) fn says_of_slides(&self) -> impl Iterator<Item = Said> {
+        (0..self.words.len()).filter_map(|at| {
+            let wishes = || {
+                (self.wishes_for_slides(at) || self.names_only_slides(at)).then_some(Said::Makes)
+            };
             self.makes_slides(at)
                 .or_else(|| self.changes_slides(at))
                 .or_else(wishes)
-        };
-        (0..self.words.len()).filter_map(says).next_back() == Some(true)
-    }
-
-    /// The slides that these words begin with.
-    fn slides_at(&self, begin: usize) -> Option<Slides> {
-        /// "A short, simple presentation"
-        const DESCRIBES: &str = "short long simple modern clean clear nice good great beautiful colorful brief small big quick \
-                                 professional serious funny friendly new detailed";
-        const MOST: usize = 8;
-        let is_thing = |at: usize| is_in(SLIDES, self.text(at)) || is_in(WHOLE, self.text(at));
-        let first = self.text(begin);
-        let is_led = is_in(OLD, first) || is_in(ONE, first) || is_in("any more few several", first);
-        let from = begin + usize::from(is_led && self.words[begin].gap == Gap::None);
-        let goes_on = |&at: &usize| {
-            let word = self.text(at);
-            let is_parted = match self.words[at].gap {
-                Gap::None => false,
-                Gap::Comma => !is_in(DESCRIBES, word),
-                _ => true,
-            };
-            !is_parted && !is_in(ENDS, word) && !is_in("a an the my your", word)
-        };
-        let end =
-            (from..self.words.len().min(from + MOST)).find(|at| is_thing(*at) || !goes_on(at))?;
-        if !is_thing(end) {
-            return None;
-        }
-        let is_single = is_in(SLIDES, self.text(end));
-        // "Slide deck", "slide show", "presentation file"
-        let more =
-            (end..).take_while(|&at| is_thing(at + 1) || is_in("show shows file", self.after(at)));
-        let more = more
-            .take_while(|&at| self.words[at].gap == Gap::None)
-            .count();
-        let (end, is_single) = (end + more, is_single && more == 0);
-        let next = self.after(end);
-        let is_of_cards = is_in("deck decks", self.text(end))
-            && next == "of"
-            && !self.is_count(end + 2)
-            && !is_thing(end + 2);
-        if is_in(SOMETHING_ELSE, next) || is_of_cards {
-            return None;
-        }
-        let number = match next {
-            "" => 0,
-            "number" => 2,
-            _ => usize::from(self.is_count(end + 1)),
-        };
-        let has_number = is_single && number > 0;
-        let is_one = has_number || (begin..end).any(|at| is_in(ONE_OF_THEM, self.text(at)));
-        Some(Slides {
-            end: (end + number).min(self.words.len() - 1),
-            is_new: !is_one && !is_in(OLD, first) && !self.words[begin].owns,
-            is_one: is_one && is_single,
-            is_single,
+                .or_else(|| self.has_to_give_one(at).then_some(Said::Told))
         })
-    }
-
-    fn is_count(&self, at: usize) -> bool {
-        let word = self.text(at);
-        is_in(NUMBERS, word) || word.starts_with(|c: char| c.is_ascii_digit())
     }
 
     /// How many words the verb at this place has, if it is one of these.
@@ -132,30 +66,43 @@ impl Request {
             .map(|verb| verb.len())
     }
 
-    /// Whether it says to do this, now or later. Slides can be looked at afterwards, so "show it to me first" holds nothing back.
-    fn is_wanted(&self, at: usize, length: usize) -> Option<bool> {
+    /// Whether it says to do this, now or later, and nothing if it only speaks of it. Slides can be looked at afterwards, so "show it
+    /// to me first" holds nothing back.
+    fn is_wanted(&self, at: usize, length: usize) -> Option<Wish> {
         let verbs = Verbs {
             can_wait: false,
             ..only(self.text(at))
         };
-        match self.found(at, length, &verbs).0? {
-            Found::Ordered => Some(!self.is_behind_a_no(at)),
-            Found::Forbidden(_) => Some(false),
+        let wish = match self.found(at, length, &verbs).0? {
+            Found::Ordered if !self.is_behind_a_no(at) => Wish::Wanted,
+            Found::Ordered | Found::Forbidden(_) => return Some(Wish::Forbidden),
+        };
+        match self.is_meant(at) {
+            Meant::Now => Some(wish),
+            Meant::Told => Some(Wish::Told),
+            Meant::Nothing => None,
         }
     }
 
-    /// "Make a presentation", "write a summary and a presentation". A no only if it is about all of it, and not in "don't make the
-    /// slides too full".
-    fn makes_slides(&self, at: usize) -> Option<bool> {
+    /// Nothing follows that says more about it, as in "don't make the slides too full".
+    fn is_over(&self, end: usize) -> bool {
+        let rest = self.after(end);
+        rest.is_empty()
+            || is_in("now please yet at any after", rest)
+            || rest == "for" && is_in("me us", self.after(end + 1))
+    }
+
+    /// "Make a presentation", "write a summary and a presentation".
+    fn makes_slides(&self, at: usize) -> Option<Said> {
         let length = self.verb_of(at, MAKES)?;
-        let wants = self.is_wanted(at, length)?;
+        let wish = self.is_wanted(at, length)?;
         let next = self.object_of(at + length - 1)?;
-        let is_over = |end: usize| {
-            let rest = self.after(end);
-            rest.is_empty() || is_in("now please yet at any after", rest)
-        };
-        if !wants && is_in("it one any", self.text(next)) && is_over(next) {
-            return Some(false);
+        if is_in("it one any", self.text(next)) && self.is_over(next) {
+            return match wish {
+                Wish::Wanted => Some(Said::MakesIt),
+                Wish::Forbidden => Some(Said::Not),
+                Wish::Told => None,
+            };
         }
         let counts = |slides: &Slides| match self.text(at) {
             // "Do presentations need notes" is a question.
@@ -164,10 +111,30 @@ impl Request {
             "start" | "begin" => (next..slides.end).any(|at| self.text(at) == "new"),
             _ => true,
         };
-        let Some(slides) = self.slides_at(next).filter(counts) else {
-            return (wants && self.makes_them_as_well(at, next)).then_some(true);
-        };
-        (wants || is_over(slides.end)).then_some(wants)
+        let slides = self.slides_at(next).filter(counts);
+        match (wish, slides) {
+            (Wish::Wanted, None) => self.makes_them_as_well(at, next).then_some(Said::Makes),
+            (Wish::Told, None) => None,
+            (Wish::Forbidden, slides) => self.takes_back(&slides?),
+            // Without the others, one slide is a change of them.
+            (Wish::Wanted, Some(slides)) if slides.is_only_one => Some(Said::Changes),
+            (Wish::Wanted, Some(_)) => Some(Said::Makes),
+            (Wish::Told, Some(_)) => Some(Said::Told),
+        }
+    }
+
+    /// What a no to these slides is about. "Don't make a title slide" says nothing against the others, and "don't make a long
+    /// presentation" nothing against a short one.
+    fn takes_back(&self, slides: &Slides) -> Option<Said> {
+        if !self.is_over(slides.end) {
+            return None;
+        }
+        match slides.kind {
+            Kind::Bare if !slides.is_one => Some(Said::Not),
+            Kind::Described => None,
+            Kind::Bare | Kind::Certain if slides.is_single => Some(Said::ChangesNot),
+            Kind::Bare | Kind::Certain => Some(Said::Not),
+        }
     }
 
     /// Where the thing begins that is made: behind "me", and behind "it" in "make it a presentation".
@@ -188,7 +155,7 @@ impl Request {
 
     /// "A summary and a presentation about it", in the same sentence and to the same ears
     fn makes_them_as_well(&self, verb: usize, from: usize) -> bool {
-        let end = self.end(verb, Gap::Stop);
+        let end = self.end(verb, Gap::Stop).min(from + FAR);
         let mut later =
             (from..end).filter(|&at| self.text(at) == "and" || self.words[at].gap == Gap::Comma);
         later.any(|at| {
@@ -201,18 +168,24 @@ impl Request {
         })
     }
 
-    fn changes_slides(&self, at: usize) -> Option<bool> {
+    fn changes_slides(&self, at: usize) -> Option<Said> {
         let length = [CHANGES, ADDS, SORTS, TURNS, WORKS, MAKES].iter();
         let length = length.filter_map(|verbs| self.verb_of(at, verbs)).next()?;
-        let wants = self.is_wanted(at, length) == Some(true);
+        let wish = self.is_wanted(at, length)?;
         let next = at + length;
-        let changes = || {
-            self.changes_them(at, next)
-                || self.turns_into_slides(at, next)
-                || self.works_on_slides(at, next)
-                || self.is_on_a_slide(at)
-        };
-        (wants && changes()).then_some(true)
+        if wish == Wish::Forbidden {
+            let is_it = is_in("it them", self.after(next - 1)) && self.is_over(next);
+            let slides = || self.slides_at(next).filter(|it| self.is_over(it.end));
+            return (is_it || slides().is_some()).then_some(Said::ChangesNot);
+        }
+        let changes = self.changes_them(at, next)
+            || self.turns_into_slides(at, next)
+            || self.works_on_slides(at, next)
+            || self.is_on_a_slide(at);
+        changes.then_some(match wish {
+            Wish::Told => Said::Told,
+            _ => Said::Changes,
+        })
     }
 
     /// "Improve my presentation", "delete slide 4", "add two more slides"
@@ -231,18 +204,30 @@ impl Request {
             || is_one_of(SORTS) && slides.is_single && !goes_on
     }
 
+    /// The words behind the verb that are said in one breath with it, and to the same ears. Not in "write down what he says in the
+    /// presentation".
+    fn breath(&self, verb: usize, next: usize) -> impl Iterator<Item = usize> {
+        let goes_on = move |at: &usize| {
+            self.words[at - 1].gap == Gap::None && self.words[*at].within == self.words[verb].within
+        };
+        let is_one = self.is_together(verb, next.min(self.words.len()));
+        let end = if is_one {
+            self.words.len().min(next + FAR)
+        } else {
+            0
+        };
+        (next + 1..end).take_while(goes_on)
+    }
+
     /// "Turn this report and the table into slides"
     fn turns_into_slides(&self, verb: usize, next: usize) -> bool {
-        const FAR: usize = 14;
         let is_far = |to: &str| match to {
             "into" | "as" => true,
             "to" | "in" => !is_in("write make change", self.text(verb)),
             _ => false,
         };
-        let mut rest = (next + 1..self.words.len().min(next + FAR))
-            .take_while(|&it| self.is_together(verb, it));
         self.verb_of(verb, TURNS).is_some()
-            && rest.any(|it| {
+            && self.breath(verb, next).any(|it| {
                 is_far(self.text(it)) && self.slides_at(it + 1).is_some_and(|it| it.is_new)
             })
     }
@@ -252,23 +237,75 @@ impl Request {
     fn works_on_slides(&self, verb: usize, next: usize) -> bool {
         const NO_PART: &str = "file files folder mail email message app window cursor mouse summary copy recording calendar time \
                                date";
+        /// They belong to the presentation and stand on no slide. What is said of them is no matter: "a picture of people".
+        const AROUND_IT: &str = "invitation invitations invite invites password access permission permissions people participant \
+                                 participants member members viewer viewers editor editors guest guests";
+        const LEADS_ON: &str = "on onto in into to from of";
         let is_new = is_in(ONE, self.text(next));
         let makes = self.verb_of(verb, MAKES).is_some() && self.verb_of(verb, ADDS).is_none();
-        // "Write down what he says in the presentation"
-        let is_said_of_it = |it: &usize| self.words[*it].within == self.words[verb].within;
-        let mut rest = (next + 1..self.words.len())
-            .take_while(|&it| self.is_together(verb, it))
-            .take_while(is_said_of_it);
-        rest.any(|to| {
-            let is_part = || !(next..to).any(|it| is_in(NO_PART, self.text(it)));
-            let fits = |slides: Slides| match self.text(to) {
-                "of" | "from" => !is_new,
-                _ => !makes || slides.is_one || !is_new,
-            };
-            is_in("on onto in into to from of", self.text(to))
-                && is_part()
-                && self.slides_at(to + 1).is_some_and(fits)
-        })
+        let fits = |to: usize, slides: &Slides| match self.text(to) {
+            "of" | "from" => !is_new,
+            _ => !makes || slides.is_one || !is_new,
+        };
+        let is_it = |to: usize, slides: &Slides| {
+            fits(to, slides)
+                && !self.goes_elsewhere(verb, to, slides)
+                && !self.is_about_somebody(next, to, slides)
+        };
+        if is_in(NO_PART, self.text(next)) || is_in(AROUND_IT, self.text(next)) {
+            return false;
+        }
+        let mut is_the_thing = true;
+        for to in self.breath(verb, next) {
+            let word = self.text(to);
+            let leads_on = is_in(LEADS_ON, word);
+            is_the_thing &= !leads_on;
+            if is_in(NO_PART, word) || is_the_thing && is_in(AROUND_IT, word) {
+                return false;
+            }
+            if leads_on && self.slides_at(to + 1).is_some_and(|it| is_it(to, &it)) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// "Paste the text from slide 3 into the mail" only takes something out of the slides. `from` is the place of the "from".
+    fn goes_elsewhere(&self, verb: usize, from: usize, slides: &Slides) -> bool {
+        const PLACES: &str = "spreadsheet sheet table mail email message document doc note notes file folder chat calendar app list \
+                              page site website form letter report clipboard";
+        const SIDES: &str = "left right top bottom middle center centre end beginning start front back other next last first same";
+        // "Change the title of slide 2 to the name of the file"
+        if self.verb_of(verb, CHANGES).is_some() {
+            return false;
+        }
+        let Some(to) = self
+            .breath(slides.end, slides.end)
+            .find(|&at| is_in("to into onto in on", self.text(at)))
+        else {
+            return false;
+        };
+        let mut what = to + 1;
+        while is_in(OLD, self.text(what)) || is_in(ONE, self.text(what)) {
+            what += 1;
+        }
+        let is_led = what > to + 1;
+        let place = self.text(what);
+        let is_place = match self.text(from) {
+            "from" if is_in("to into onto", self.text(to)) => is_led && !is_in(SIDES, place),
+            _ => false,
+        };
+        self.slides_at(to + 1).is_none() && (is_place || is_in(PLACES, place))
+    }
+
+    /// "Add Kim to the presentation" lets somebody see it, and "add Tamil Nadu to slide 3" writes something. The names stand between
+    /// `next` and the first "to", and the slides behind the word at `to`.
+    fn is_about_somebody(&self, next: usize, to: usize, slides: &Slides) -> bool {
+        let is_name = |at: usize| self.words[at].is_name && !self.words[at].owns;
+        let first = (next..=to).find(|&at| is_in("to from", self.text(at)));
+        !slides.is_one
+            && first
+                .is_some_and(|first| (next..first).all(|at| is_name(at) || self.text(at) == "and"))
     }
 
     /// "On slide 3, make the title shorter", "in the presentation change the first title"
@@ -304,7 +341,7 @@ impl Request {
             "like" | "love" if has => (would, at + 3),
             "like" | "love" => (would, at + 1),
             "give" | "get" if is_in("me us", self.after(at)) => {
-                (self.is_wanted(at, 1) == Some(true), at + 2)
+                (self.is_wanted(at, 1) == Some(Wish::Wanted), at + 2)
             }
             "have" | "get" => (asks, at + 1),
             _ => return false,
@@ -317,12 +354,17 @@ impl Request {
             && self.slides_at(next).is_some_and(|slides| slides.is_new)
     }
 
+    /// "I have to give a presentation tomorrow". It orders nothing, but "make it" may follow.
+    fn has_to_give_one(&self, at: usize) -> bool {
+        is_in("give have hold present", self.text(at))
+            && self.slides_at(at + 1).is_some_and(|slides| slides.is_new)
+    }
+
     /// "Presentation about water pollution", "ten slides on rivers", and nothing that says more about it
     fn names_only_slides(&self, at: usize) -> bool {
         const SAYS_MORE: &str = "is are was were has have had starts begins ends needs takes";
         let start = self.start(at, Gap::Stop);
         let begins = (start..at).all(|it| is_in(BEFORE_AN_ORDER, self.text(it)));
-        let end = self.end(at, Gap::Stop);
         if !begins
             || self.words[at].within != Within::Request
             || is_in(BEFORE_AN_ORDER, self.text(at))
@@ -341,6 +383,6 @@ impl Request {
             "with" => self.slides_at(behind).is_some(),
             _ => false,
         };
-        is_about && !(at..end).any(|it| is_in(SAYS_MORE, self.text(it)))
+        is_about && !(at..self.end(at, Gap::Stop)).any(|it| is_in(SAYS_MORE, self.text(it)))
     }
 }

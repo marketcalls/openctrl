@@ -1398,12 +1398,12 @@ fn words(text: &str) -> Vec<Word> {
                 rest.chars().count() > 1 && rest.ends_with(['\u{201d}', '"', '\u{2019}', '\u{bb}'])
                     || part.ends_with(['\u{201d}', '"', '\u{bb}'])
             };
-            let is_pressed = {
+            let is_pressed = || {
                 let mut said = words[begin..].iter().rev();
                 let mut said = said.by_ref().take_while(|word| word.gap == Gap::None);
                 said.any(|word| is_in(PRESSES, &word.text))
             };
-            is_quote |= opens && !is_pressed;
+            is_quote |= opens && !is_pressed();
             let within = match is_quote || is_text {
                 true => Within::Quote,
                 false => Within::Request,
