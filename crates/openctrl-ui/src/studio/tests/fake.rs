@@ -63,6 +63,8 @@ pub struct FakePictures {
     pub did: Mutex<Vec<String>>,
     /// Whatever can go wrong goes wrong, and this is why.
     pub fails: Mutex<Option<String>>,
+    /// The file of this one is gone, and nothing else of it is left.
+    pub lost: Mutex<Option<Id>>,
     /// It can be read, but nothing more can be kept.
     pub is_full: AtomicBool,
     /// There is a mistake in openctrl.
@@ -106,6 +108,7 @@ impl Default for FakePictures {
             deleted: Mutex::default(),
             did: Mutex::default(),
             fails: Mutex::default(),
+            lost: Mutex::default(),
             is_full: AtomicBool::default(),
             has_a_fault: AtomicBool::default(),
             shown: Mutex::new(shown),
@@ -411,6 +414,9 @@ impl Pictures for FakePictures {
 
     fn finished(&self, id: &Id) -> Result<Finished, String> {
         self.does(format!("finished {id}"))?;
+        if self.lost.lock().unwrap().as_ref() == Some(id) {
+            return Err("The file of this picture is not where it was saved.".into());
+        }
         let own = |name: &str| self.own_picture(name);
         Ok(Left::drawn(self.open(id)?, &letters(), own).finished)
     }

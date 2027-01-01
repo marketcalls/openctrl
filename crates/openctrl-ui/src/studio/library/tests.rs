@@ -498,6 +498,31 @@ fn what_was_deleted_too_long_ago_does_not_stand_in_the_way(cx: &mut TestAppConte
     assert_eq!(library.line(), "Taken back");
 }
 
+/// Or nobody would know which ones they have to do again.
+#[gpui::test]
+fn one_that_does_not_work_does_not_cost_the_others(cx: &mut TestAppContext) {
+    let mut library = Library::new(cx);
+    let names = library.numbered();
+    let cards = library.desk.pictures.cards.lock().unwrap().clone();
+    let lost = cards.into_iter().find(|it| it.name == names[1]).unwrap();
+    *library.desk.pictures.lost.lock().unwrap() = Some(lost.id);
+    for (words, what) in [
+        ("save numbers 1, 2 and 3", "save"),
+        ("print numbers 1, 2 and 3", "print"),
+    ] {
+        library.did();
+        library.hears(words);
+        let did = library.did();
+        let did = did.iter().filter(|it| it.starts_with(what));
+        assert_eq!(did.count(), 2, "{words}: {}", library.line());
+        let why = format!(
+            "“{}”: The file of this picture is not where it was saved.",
+            lost.name
+        );
+        assert_eq!(library.line(), format!("Done with 2 of 3 pictures.\n{why}"));
+    }
+}
+
 /// The editor was closed last, so its button stands in the bar. Whoever looks at the library says "undo" to that.
 #[gpui::test]
 fn undo_is_heard_also_after_the_editor_was_closed(cx: &mut TestAppContext) {
