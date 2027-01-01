@@ -185,6 +185,9 @@ impl Run<'_, '_> {
 
     /// Whether there was an answer.
     fn ask_for_agent(&mut self, question: String, choices: Vec<String>) -> Result<bool, Outcome> {
+        // In a task, whoever did not answer once is asked no more. An agent asks again much later.
+        self.memory.unanswered.clear();
+        self.memory.asks_again = false;
         let before = self.memory.notes.len();
         let _ = self.hear(Step::Ask(question, choices));
         if let Some(outcome) = self.reply.end.take() {
@@ -688,6 +691,25 @@ mod tests {
         signal.stop();
         let (text, failed, over) = ask(Some("Garden"));
         assert!(text.contains("Stop") && failed && over, "{text}");
+    }
+
+    /// A visit can last for hours. Whoever was at lunch for the first question is there for the next one.
+    #[test]
+    fn a_question_without_an_answer_does_not_keep_back_the_next_one() {
+        let mut agent = Agent::new(page());
+        for (answer, says) in [
+            (None, "did not answer"),
+            (None, "did not answer"),
+            (Some("Garden"), "Garden"),
+        ] {
+            agent.stage.person.answers = answer.map(Into::into).into_iter().collect();
+            let visit = &mut agent.visit;
+            let heard =
+                (agent.stage).hands(|hands| hands.ask(visit, "Which light?".into(), vec![]));
+            assert!(heard.text.as_str().contains(says), "{heard:?}");
+            assert!(!heard.over);
+        }
+        assert_eq!(agent.stage.person.questions, ["Which light?"; 3]);
     }
 
     #[test]
