@@ -144,7 +144,6 @@ pub trait Host {
     fn read(&self, at: Millis, changes: Changes, answer: Read);
 
     /// For the settings of "Save".
-    #[expect(dead_code, reason = "the settings are not drawn yet")]
     fn how_large(&self, format: Format, size: Size, answer: HowLarge);
 
     /// For the row below, the newest first. [`FilmWindow::look_again`](super::FilmWindow::look_again) asks once more.
