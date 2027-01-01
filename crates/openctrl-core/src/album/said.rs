@@ -375,7 +375,12 @@ fn numbers(words: &[&str]) -> Option<Vec<usize>> {
             ([.., _], _) if says_number => {
                 let bare = part.strip_prefix(&["number"]).unwrap_or(part);
                 let bare = bare.strip_prefix(&["numbers"]).unwrap_or(bare);
-                answer::only_number(bare)?
+                // In a large library they are longer than those on a screen.
+                let in_one_word = match bare {
+                    [word] => answer::one_number(word),
+                    _ => None,
+                };
+                in_one_word.or_else(|| answer::only_number(bare))?
             }
             _ => return None,
         };
@@ -919,6 +924,7 @@ mod tests {
                 "remove the tag tax",
                 Does::TakeOff(vec!["tax".into()], Which::It),
             ),
+            ("open number 1204", Does::Open(Which::Numbers(vec![1_204]))),
             (
                 "delete numbers two and three",
                 Does::Delete(Which::Numbers(vec![2, 3])),
