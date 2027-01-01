@@ -181,7 +181,7 @@ impl AiTrouble {
             | AiTrouble::UselessReply(_)
             | AiTrouble::Endless
             | AiTrouble::Other(_) => true,
-            // It also comes when the person only took the mouse. The signal knows whether that was the end.
+            // It also comes when the person only said "wait". The signal knows whether that was the end.
             AiTrouble::Stopped => false,
             AiTrouble::NoInternet
             | AiTrouble::Unreachable(_)

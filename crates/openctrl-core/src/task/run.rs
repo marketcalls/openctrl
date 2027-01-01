@@ -64,7 +64,7 @@ pub(super) struct Run<'w, 'a> {
     pub(super) began: Instant,
     /// What the next step has to reach, if a saved task does it.
     pub(super) expected: Option<Expected>,
-    /// The person had the mouse or was asked something since the last look of a saved task.
+    /// openctrl waited for the person or asked them something since the last look of a saved task.
     pub(super) waited: bool,
     /// The window whose page did not tell its address in time.
     gave_up_on: Option<WindowId>,
@@ -628,7 +628,7 @@ impl<'w, 'a> Run<'w, 'a> {
                 }
                 // From here on, the same request would do things twice.
                 _ if ran => return Ok(()),
-                // It ended because the person took the mouse.
+                // It ended because the person spoke.
                 AiTrouble::Stopped => {}
                 _ if tried => return Err(Outcome::AiFailed(trouble)),
                 _ => tried = true,
@@ -770,7 +770,7 @@ impl<'w, 'a> Run<'w, 'a> {
         self.worker.person.show(Scene::Working(progress));
     }
 
-    /// Waits while the person has the mouse or speaks, and gives back whether they did. The end if they pressed Stop.
+    /// Waits while the person speaks or after their "wait", and gives back whether it did. The end if they pressed Stop.
     pub(super) fn hold(&mut self) -> Result<bool, Outcome> {
         let mut paused = false;
         loop {

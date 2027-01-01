@@ -14,6 +14,8 @@ use super::page::overlap;
 use super::read::{Limits, read};
 use super::system::{self, Listed, windows};
 use super::watch::listen;
+use crate::hands::{until_no_button_is_held, until_the_mouse_rests};
+use objc2_core_graphics::{CGEventSource, CGEventSourceStateID, CGMouseButton};
 use openctrl_core::drawing::{Drawing, Spot};
 use openctrl_core::screen::{Control, NEEDS_POINTER, Place, Signal, Trouble};
 use std::time::Instant;
@@ -120,11 +122,30 @@ fn dot((x, y): Spot) -> Place {
     }
 }
 
-/// Points at it and presses nothing, for what shows more by that. The pointer stays there, or a menu would close again.
+/// Points at it and presses nothing, for what shows more by that. The pointer stays there, or a menu would close again. It is the one
+/// of the person, so a hand that moves it comes first.
 pub fn hover(found: &Found, signal: &Signal) -> Done {
+    until_the_mouse_rests(signal)?;
+    until_no_button_is_held(is_button_held, signal)?;
     let (x, y) = middle_of(found, found.element()?, found.control()?)?;
     let there = [vec![Event::Move { x, y }]];
     send_mouse(found, &there, x, y, signal).map(|()| None)
+}
+
+/// Whether the person holds a button of the mouse. Nothing that goes to one app alone counts.
+fn is_button_held() -> bool {
+    #[cfg(test)]
+    if super::fake::is_on() {
+        return false;
+    }
+    let devices = CGEventSourceStateID::HIDSystemState;
+    let all = [
+        CGMouseButton::Left,
+        CGMouseButton::Right,
+        CGMouseButton::Center,
+    ];
+    all.into_iter()
+        .any(|it| CGEventSource::button_state(devices, it))
 }
 
 /// Takes something, moves it onto something else and lets go. Whatever ends that before, it goes back to where it was.

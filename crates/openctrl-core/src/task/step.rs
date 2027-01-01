@@ -46,7 +46,7 @@ enum Fate {
     LeftOut(Trouble, String, Cow<'static, str>),
     /// There was no yes. With what the AI hears.
     Refused(&'static str),
-    /// The person took the mouse or locked the computer while it ran.
+    /// The person said "wait" or locked the computer while it ran.
     Interrupted,
     /// The person said something while openctrl waited for them, so nobody knows whether they still want it.
     Corrected,
@@ -104,10 +104,6 @@ impl Run<'_, '_> {
         }
         self.memory.doubted = false;
         self.memory.announced = false;
-        if !only_looks(&action) {
-            // Whoever takes the mouse now takes it from openctrl.
-            self.worker.signal.only_watches(false);
-        }
         self.begin(doing);
         match self.fate(&action, &key)? {
             Fate::Ran(text) => {
@@ -1285,7 +1281,7 @@ const REFUSED: &str = "not done. The person said no. Do not try it again, also n
 const NOT_ANSWERED: &str = "not done. Nobody answered the question of openctrl in time, and that is no yes. The person may be away. \
     Do not try to reach it in another way. If a second question gets no yes, the task ends.";
 const IN_PART: &str = "Part of it may have run, so look at what is there now.";
-const INTERRUPTED: &str = "the person took the mouse or locked the computer while it ran, so it may have run in part. Look at \
+const INTERRUPTED: &str = "openctrl was told to wait, or the computer was locked, while it ran, so it may have run in part. Look at \
     what is there now.";
 const UNCLEAR: &str = "nobody can tell whether it worked.";
 const ALL_OF_IT: &str = "Yes, all of it";

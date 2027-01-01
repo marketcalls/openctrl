@@ -143,7 +143,7 @@ It reports these events besides those above:
 | Event | Fields | When |
 |---|---|---|
 | `acted` | | Directly before anything is done on the screen |
-| `paused` | | It waits, because somebody took the mouse or speaks |
+| `paused` | | It waits, because it was told to, or because somebody speaks |
 | `question` | `number`, `safety` | A question is open. `safety` is false if only a person can know the answer |
 | `answered` | `number`, `yes` | How it understood the answer |
 | `ai_call` | `model`, `sent_tokens`, `known_tokens`, `received_tokens`, `dollars` | One call of the AI is over. `dollars` is `null` if nobody knows the price |

@@ -159,7 +159,7 @@ Planned for 0.4.0 on macOS and Windows, nothing of it is built. Linux follows wi
 | Works without any yes or no, from the first start; what nobody asked for is left out; whoever wants the questions switches them on (built) | 1 |
 | Writes the prompt for another AI that the person named, and sends it (built, not tried on a real site) | 1 |
 | Say or type what to change in a message before it goes out | 1 |
-| Stop with Esc twice; mouse movement pauses; Resume | 1 |
+| Stop with Esc twice; "wait" pauses; Resume; a hand at the mouse pauses nothing and leads no click astray (built, not tried on Windows yet) | 1 |
 | Password managers, authenticators, crypto wallets, blocked apps and password fields kept out; encrypted mail and messaging apps open to the user, and to a coding agent only after the user allows them | 1 |
 | Bank, investment, payment, crypto and password manager sites kept out; user's own hidden sites | 1 |
 | Works with charts: looks, draws lines, sets indicators, writes scripts there; never buys, sells or touches an order, also if asked (built, not tried on a real site) | 1 |

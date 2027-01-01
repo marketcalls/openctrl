@@ -53,7 +53,7 @@ One line names the step that runs now. The name in it comes from the control on 
 
 | Also there | Meaning |
 |---|---|
-| `Your turn` | You took the mouse or a key. `Resume` goes on, `Stop` ends it |
+| `Your turn` | It waits, because you said "wait", because you are speaking, or because the system hides your keys right now. `Resume` goes on, `Stop` ends it |
 | `Which number?` | Numbers are on the screen, and it waits for yours |
 | `Say “stop”, or what to change` | It listens while it works |
 | `What should I do next?` | It listens, and the last task is over |
@@ -110,7 +110,7 @@ While it runs and shortly after:
 
 | Text | When, and what to do |
 |---|---|
-| `Click Resume to go on` | It waits, because you took the mouse or keyboard |
+| `Click Resume to go on` | You said "wait" while your computer plays sound. A "go on" could come from a film, so it waits for the button |
 | `Your last task is not finished`, `What is done so far stays done. I can go on from there.` | You opened the bar after a task that broke off. `Keep going` goes on with it |
 | `Say “go on” when I should continue` | You said "wait" |
 | `Left as it is` | You said "stop" or "no" to a task that was waiting |
@@ -644,7 +644,8 @@ If something goes wrong after you spoke, nothing is typed or started. The words 
 | `I stopped listening too early.` | The same |
 | `The rest got lost, because recognizing them stopped.` | The end is missing |
 | `Something else came to the front.` | Another window took the place of yours |
-| `You stopped it.`, `You took the mouse.`, `The computer is locked.` | As it says |
+| `You stopped it.`, `The computer is locked.` | As it says |
+| `The system hides your keys right now, so Esc could not stop it.` | Mac. A password is being typed somewhere |
 | `The caret is not where you began to speak any more.` | It types only where you began |
 | `The field where you began to speak is not there any more.` | The same |
 | `What is around the field changed while you spoke.` | It could be another chat by now |
@@ -818,7 +819,7 @@ Coding agents and your AI get the same. Each step stands in one line, `Step {n}:
 | `not done, and nothing was typed. The field already holds {text}. If that is a draft that is not wanted there, replace it with set_value.` | |
 | `not sent yet. To now holds {names}. Send it only if that is who is meant. Otherwise put the right one there first.` | The app completed the name to somebody else |
 | `not sent yet. To does not show the name that you wrote. Look who gets it, and send it only if that is who is meant.` | The name is not to be seen |
-| `the person took the mouse or locked the computer while it ran, so it may have run in part. Look at what is there now.` | |
+| `openctrl was told to wait, or the computer was locked, while it ran, so it may have run in part. Look at what is there now.` | |
 | `nobody can tell whether it worked.` | Followed by one of the next two |
 | `It will not be done again in this task.` | A step that sends, pays or deletes |
 | `nobody can tell whether it worked. The person did not answer. It will not be done again in this task.` | openctrl asked the person, and nobody answered |
@@ -1068,4 +1069,4 @@ What it can do in place of a step that was left out:
 | `After you have read texts of others, a page can only be opened if everything that it needs is in its own folder. Take the address out, and open it again.` | So that nothing read is sent out by a page |
 | `There is no app for it on this computer. Tell the person where the files are: in the folder openctrl-projects of their home folder.` | |
 | `openctrl stays out of the app that shows it. The files are written. Tell the person that they are in the folder openctrl-projects of their home folder.` | The person hid that app |
-| `The file could not be read or written: {why}.`, `The system did not open it.`, `The system says: {why}.`, `Only a folder or a page can be shown.`, `The person took the mouse.` | |
+| `The file could not be read or written: {why}.`, `The system did not open it.`, `The system says: {why}.`, `Only a folder or a page can be shown.`, `openctrl was told to wait.` | |

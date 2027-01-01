@@ -32,7 +32,7 @@ mod settings;
 pub(crate) mod system;
 mod text;
 mod wake;
-mod watch;
+pub(crate) mod watch;
 mod window;
 #[cfg(test)]
 mod without_screen;

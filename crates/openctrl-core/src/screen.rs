@@ -3,7 +3,7 @@
 use crate::action::{Action, Direction};
 use crate::safety::Approved;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU8, Ordering};
+use std::sync::atomic::{AtomicU8, Ordering};
 use std::time::Duration;
 
 /// An app that is running.
@@ -370,7 +370,7 @@ pub enum Trouble {
     LostFocus(String),
     /// The person pressed Stop.
     Stopped,
-    /// The person took the mouse.
+    /// The person is speaking or said "wait", or nobody would notice Escape at this moment. It goes on later.
     Paused,
     /// Nobody is there who may say or see anything. Nothing was done.
     Locked,
@@ -461,13 +461,7 @@ pub trait Desktop {
 
 /// How the person stops or pauses everything from any thread. Clones belong together.
 #[derive(Clone, Debug, Default)]
-pub struct Signal(Arc<State>);
-
-#[derive(Debug, Default)]
-struct State {
-    now: AtomicU8,
-    only_watches: AtomicBool,
-}
+pub struct Signal(Arc<AtomicU8>);
 
 const GO: u8 = 0;
 const PAUSE: u8 = 1;
@@ -476,17 +470,7 @@ const STOP: u8 = 2;
 impl Signal {
     /// Cannot be taken back. A new task gets a new signal.
     pub fn stop(&self) {
-        self.0.now.store(STOP, Ordering::SeqCst);
-    }
-
-    /// openctrl waits for something that takes long and touches nothing meanwhile. So the person can use the mouse without
-    /// taking it from anybody.
-    pub fn only_watches(&self, watches: bool) {
-        self.0.only_watches.store(watches, Ordering::SeqCst);
-    }
-
-    pub fn is_only_watching(&self) -> bool {
-        self.0.only_watches.load(Ordering::SeqCst)
+        self.0.store(STOP, Ordering::SeqCst);
     }
 
     pub fn pause(&self) {
@@ -499,7 +483,7 @@ impl Signal {
 
     /// Ask this before every single input.
     pub fn check(&self) -> Result<(), Trouble> {
-        match self.0.now.load(Ordering::SeqCst) {
+        match self.0.load(Ordering::SeqCst) {
             GO => Ok(()),
             PAUSE => Err(Trouble::Paused),
             _ => Err(Trouble::Stopped),
@@ -510,7 +494,6 @@ impl Signal {
         // If it is something else by now, that counts.
         let _ = self
             .0
-            .now
             .compare_exchange(from, to, Ordering::SeqCst, Ordering::SeqCst);
     }
 }
@@ -628,9 +611,6 @@ mod tests {
         assert_eq!(signal.check(), Err(Trouble::Paused));
         button.resume();
         assert_eq!(signal.check(), Ok(()));
-        assert!(!signal.is_only_watching());
-        button.only_watches(true);
-        assert!(signal.is_only_watching() && signal.check().is_ok());
         button.stop();
         button.resume();
         button.pause();

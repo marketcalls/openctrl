@@ -561,7 +561,8 @@ What they have to guarantee:
 
 | Module | Guarantee |
 |---|---|
-| `stop` | Esc twice stops, the mouse pauses. `prove` sends a marked, harmless event and sees it again |
+| `stop` | Esc twice stops, and nothing else does. It notes when a hand was at the mouse. `prove` sends a marked, harmless event and sees it again |
+| `hands` | No line is drawn with the real pointer while a hand moves it, and nobody waits for that hand longer than 2 seconds |
 | `press` | Whether a person or a program pressed last. If both did within a second, it was the program |
 | `session` | Nothing happens behind a lock. The display stays on while a task runs |
 | `keys` | The key store of the system and nothing else. `is_there` never asks the person |

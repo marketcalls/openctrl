@@ -1,6 +1,6 @@
 # Safety
 
-**The short answer:** press Esc twice and openctrl stops at once. Move the mouse and it pauses. It does what you say
+**The short answer:** press Esc twice or say "stop", and openctrl stops at once. Say "wait" and it pauses. It does what you say
 without asking again, and leaves out what you did not ask for. If you want a question before it pays, deletes or sends something,
 switch that on. It never works in password managers, wallets, banks and the security pages of your system, also if you ask it to.
 Your chats and your terminals are open to you. Coding agents get chats only if you allow them, and terminals never.
@@ -18,10 +18,10 @@ first, and begin with things that you can undo.
 | Press **Esc twice**, within 0.6 seconds | The task ends. Works in every app, also if openctrl is not in front. Cannot be changed |
 | Press **Stop** in the bar | The same |
 | Say **"stop"** | The same, while the bar listens. Also "cancel", "abort", "halt", "enough", "never mind", "leave it", "no no no" |
-| **Move the mouse** | The task pauses. The bar shows "Your turn" with "Resume" and "Stop" |
-| Say **"wait"** | It pauses, too |
+| Say **"wait"** | The task pauses. The bar shows "Your turn" with "Resume" and "Stop" |
 | **Say or type something else** | It pauses, reads that, and goes on with it |
 | Say **"go on"**, or press **Resume** | It goes on |
+| **Move the mouse**, click or turn the wheel | Nothing. It goes on working |
 
 - openctrl looks for the stop before every single key and click. The one that is already on its way cannot be called back.
 - After stopping, the bar says "Stopped", and also whether something went out: "1 message was sent", or "1 message may have been
@@ -31,8 +31,16 @@ first, and begin with things that you can undo.
   Assamese, Gujarati, Punjabi and Urdu.
 - Any other key between the two presses of Esc cancels the first one. Holding Esc does not count.
 
-**The mouse:** a small bump does not count. The pointer has to move more than 24 points in one go, after it was still for 0.4
-seconds. While openctrl only waits or listens for something, the mouse pauses nothing, so you can go on working.
+**The mouse is yours.** Moving it pauses nothing and ends nothing. Up to version 0.3.0 it paused the task, and that came too often
+by accident. Your hand cannot lead a click of openctrl to a wrong place either:
+
+- A click, a double click and a turn of the wheel carry their own place. On a Mac they go to the app itself and leave your pointer
+  where it is. On Windows they go out in one piece with the movement to that place, so nothing of yours comes in between.
+- A drag and a drawn line on Windows, and pointing at something on both systems, need the pointer for longer. openctrl first waits
+  until the mouse has been still for 0.3 seconds, but never longer than 2 seconds. If you move it in the middle of a line, the line
+  can get a bend. It still ends where it should.
+- While you hold a button of the mouse yourself, openctrl waits for up to 4 seconds with what would let go of it. After that it
+  leaves the step out and says so.
 
 **If you leave during a pause,** the computer may lock itself after 5 minutes as usual. While a task works, the display stays on.
 When the computer is locked, openctrl does nothing.

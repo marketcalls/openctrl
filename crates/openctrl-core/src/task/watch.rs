@@ -202,8 +202,6 @@ impl Run<'_, '_> {
             (None, None) => "Waiting until it is finished".into(),
         };
         self.begin(doing);
-        // Until the next step that touches something, so that whoever works on hears the answer without pausing it.
-        self.worker.signal.only_watches(true);
         let (worked, told) = self.look_until(until, window, time)?;
         let state = match worked {
             true => {
@@ -349,10 +347,7 @@ mod tests {
     #[test]
     fn it_goes_on_while_the_person_works_somewhere_else() {
         let mut stage = downloads([says([there("finished")]), says([done("It is there.")])]);
-        stage.after(5, Moment::Wait, |w| {
-            w.show(letter());
-            assert!(w.signal.is_only_watching());
-        });
+        stage.after(5, Moment::Wait, |w| w.show(letter()));
         stage.after(20, Moment::Wait, |w| {
             w.thing("Film.mov").control.name = "Download  Finished".into();
         });
@@ -363,18 +358,15 @@ mod tests {
             "it has happened in the window that you watched, [window 2].",
         );
         assert!(stage.inputs().is_empty());
-        // The answer is not to be paused by whoever works on.
-        assert!(stage.world.borrow().signal.is_only_watching());
     }
 
     #[test]
-    fn whoever_takes_the_mouse_gets_it_again_when_openctrl_goes_on() {
+    fn what_comes_after_the_wait_is_done_as_usual() {
         let next = says([press("Show"), done("Shown.")]);
         let mut stage = downloads([says([there("finished")]), next]);
         stage.after(2, Moment::Wait, |w| {
             w.thing("Film.mov").control.name = "Finished".into();
         });
-        stage.at(Moment::Act, |w| assert!(!w.signal.is_only_watching()));
         stage.play("show me the film when it is there");
         assert_eq!(stage.inputs(), ["Press Show in Downloads"]);
     }

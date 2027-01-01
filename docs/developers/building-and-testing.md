@@ -150,7 +150,7 @@ The core is tested without a screen, without a network and without an AI. In the
 |---|---|---|
 | Desktop | `FakeDesktop`, `World`, `Pane`, `Thing` | Windows with controls. Each control has an `Effect`, such as `Send`, `Open` or `Switch` |
 | AI | `FakeAi`, `says([...])` | Gives prepared replies. They can break off, repeat themselves, make no sense or claim what is not true |
-| Person | `FakePerson` | Answers questions from a list, and says no when the list is empty. Can say something in between, take the mouse, or leave |
+| Person | `FakePerson` | Answers questions from a list, and says no when the list is empty. Can say something in between, tell it to wait, or leave |
 | All together | `Stage` | `stage(windows, replies)`, then `play("the words of the person")` |
 
 A complete test, as it stands in [tests.rs](../../crates/openctrl-core/src/task/tests.rs):

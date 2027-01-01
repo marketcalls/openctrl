@@ -26,6 +26,7 @@ page](README.md). Paths begin at `crates/`, only `third-party/` lies beside it. 
 | [17](#17-large-web-apps-may-be-too-slow) | Large web apps may be called too slow | Both proved |  | [x] On a page of our own, not yet by voice |
 | [18](#18-a-coding-agent-inside-wsl-is-not-found) | A coding agent inside WSL is not found | Proved |  | [ ] Said in the settings, and new folders are found, to try in the app |
 | [19](#19-smaller-ones) | Smaller ones | To try |  | [ ] |
+| [20](#20-a-hand-at-the-mouse-stops-the-work) | A hand at the mouse stops the work | Proved | Yes | [ ] Repaired, to try in the app |
 
 Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may be the cause of 3.
 
@@ -318,6 +319,23 @@ Begin with 1, 2 and 3. Number 2 and 6 may be gone once 1 is repaired, and 7 may 
   (`openctrl-core/src/safety/places-windows.txt:190`), so a prompt for it may be taken for a message to a person.
 - A program that registered itself for web links counts as a browser, and a browser without a readable address is refused
   (`openctrl-desktop/src/windows/system.rs:646`).
+
+### 20. A hand at the mouse stops the work
+
+- **What happens:** the person moves the mouse while openctrl works. The bar says "Your turn", and nothing goes on until somebody
+  presses "Resume".
+- **Why:** it was built that way on both systems. A movement of more than 24 points counted as taking over. On 2027-01-01 the owner
+  decided that openctrl has to go on.
+- **Repair:** nothing that the person does with the mouse changes the task (`openctrl-desktop/src/windows/stop.rs`). Each click and
+  each turn of the wheel goes to Windows in one piece with its own place (`windows/input.rs`), so a movement in between cannot lead
+  it astray. Before a drag, a drawn line and pointing at something, openctrl waits until the mouse was still for 0.3 seconds, 2
+  seconds at most (`openctrl-desktop/src/hands.rs`).
+- **Try it:** say "write a letter to the landlord about the heating" with an empty document in front, and move the mouse in circles
+  all the time. The text has to arrive complete, and the bar must not say "Your turn". Then the same with "draw a house" in a
+  drawing app: openctrl waits for your hand for a moment before a line. Move the mouse also in the middle of a line, and look how
+  far it bends. At last press Esc twice while the mouse moves: it has to stop at once.
+- **How sure:** written and checked on a Mac. The tests with a real pointer are in `windows/on_screen/hands.rs`. Not tried on
+  Windows yet.
 
 ## Never tried on Windows
 

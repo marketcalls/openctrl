@@ -83,7 +83,7 @@ The complete schema, as the program sends it, is in [Tools](tools.md#the-complet
 
 ## What openctrl does around every step
 
-1. It looks whether the person pressed Stop, took the mouse or said something.
+1. It looks whether the person pressed Stop or said something.
 2. It finds the control again and asks the [safety rules](../developers/safety-rules.md). They say go, ask the person, or never.
 3. It checks once more what is in front, then presses or types.
 4. It waits until the window is quiet: up to 8 times half a second, so at most 4 seconds.
@@ -132,7 +132,7 @@ The list ends after these lines, because the next steps were planned for somethi
 | `not done, because the person has just added something. Read it first.` | Their words stand below, as `The person said: …` |
 | `not done. The person said no. Do not try it again, also not in another way. After a second no the task ends.` | They answered a question with no |
 | `not done. Nobody answered the question of openctrl in time, and that is no yes. The person may be away. Do not try to reach it in another way. If a second question gets no yes, the task ends.` | No answer within 45 seconds |
-| `the person took the mouse or locked the computer while it ran, so it may have run in part. Look at what is there now.` | It was broken off in the middle |
+| `openctrl was told to wait, or the computer was locked, while it ran, so it may have run in part. Look at what is there now.` | It was broken off in the middle |
 
 After a second no, openctrl does nothing more for this agent until the person allows it again, see
 [MCP](../guide/mcp.md#what-goes-wrong-and-how-to-see-it).

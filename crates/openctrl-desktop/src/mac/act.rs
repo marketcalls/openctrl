@@ -648,7 +648,7 @@ fn close_app(found: &Found, signal: &Signal) -> Done {
     }
     let has_ended = || system::started(pid) != started;
     let asks = || question(&found.app).is_some_and(|it| before.as_ref() != Some(&it));
-    // The person may take the mouse meanwhile, to answer a question. Nothing more is sent, so only Stop counts.
+    // The person may speak meanwhile, to answer a question. Nothing more is sent, so only Stop counts.
     let is_stopped = || signal.check() == Err(Trouble::Stopped);
     wait_until(CLOSES, || has_ended() || asks() || is_stopped());
     if has_ended() {

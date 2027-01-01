@@ -15,7 +15,6 @@ use super::act::bring;
 use super::clipboard::tests::{copied, copy, wide};
 use super::picture;
 use super::pixels::Pixels;
-use super::post::pointer;
 use super::stop::tests::move_as_a_person;
 use super::test_window::{EVENT, TITLE, page, program};
 use super::{Windows, apps, dials, permissions, system, text};
@@ -34,18 +33,20 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::{Receiver, channel};
 use std::thread;
 use std::time::{Duration, Instant};
-use windows::Win32::Foundation::{HWND, LPARAM, WPARAM};
+use windows::Win32::Foundation::{HWND, LPARAM, POINT, WPARAM};
 use windows::Win32::Graphics::Gdi::UpdateWindow;
 use windows::Win32::System::SystemServices::SS_BLACKRECT;
 use windows::Win32::UI::Input::KeyboardAndMouse::{VIRTUAL_KEY, VK_CONTROL};
 use windows::Win32::UI::WindowsAndMessaging::{
-    CreateWindowExW, DestroyWindow, GetSystemMetrics, GetWindowDisplayAffinity, PostMessageW,
-    SM_CMONITORS, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_MINIMIZE, ShowWindow, WINDOW_STYLE,
-    WM_CLOSE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
+    CreateWindowExW, DestroyWindow, GetCursorPos, GetSystemMetrics, GetWindowDisplayAffinity,
+    PostMessageW, SM_CMONITORS, SM_XVIRTUALSCREEN, SM_YVIRTUALSCREEN, SW_MINIMIZE, ShowWindow,
+    WINDOW_STYLE, WM_CLOSE, WS_EX_NOACTIVATE, WS_EX_TOOLWINDOW, WS_EX_TOPMOST, WS_POPUP,
+    WS_VISIBLE,
 };
 use windows::core::w;
 
 mod aside;
+mod hands;
 mod opening;
 mod typing;
 
@@ -186,6 +187,13 @@ fn keys(key: &str, main: bool) -> Keys {
         main,
         ..Keys::default()
     }
+}
+
+fn pointer() -> Option<(i32, i32)> {
+    let mut point = POINT::default();
+    // SAFETY: `point` is a valid place for the answer.
+    unsafe { GetCursorPos(&mut point) }.ok()?;
+    Some((point.x, point.y))
 }
 
 fn plain(text: Option<&str>) -> String {

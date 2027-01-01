@@ -224,7 +224,8 @@ yet."
 | "The field where you began to speak is not there any more." | The page or the window changed |
 | "What is around the field changed while you spoke." | It may be another chat in the same field |
 | "Something else came to the front." | Another window |
-| "You stopped it." / "You took the mouse." | Esc twice, or you moved the mouse |
+| "You stopped it." | Esc twice, or "Stop" |
+| "The system hides your keys right now, so Esc could not stop it." | On a Mac, while a password is being typed somewhere |
 | "Some of the words may be there already." | Look before you paste them |
 | "openctrl cannot tell whether the words arrived." | The same |
 | "Two minutes are the most for one time." | Copy them, and go on with the next part |

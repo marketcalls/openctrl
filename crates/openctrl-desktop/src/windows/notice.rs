@@ -14,8 +14,8 @@ const REPEATS: Duration = Duration::from_millis(1200);
 pub enum Event {
     Down(u32),
     Up(u32),
-    /// By how many points.
-    Moved(f32),
+    /// The mouse, or its wheel turned.
+    Moved,
     /// Of the mouse, down or up.
     Button,
     Other,
@@ -28,7 +28,8 @@ pub enum Seen {
     Key {
         escape: bool,
     },
-    Mouse(f32),
+    /// The hand of the person is at the mouse.
+    Mouse,
     Nothing,
 }
 
@@ -42,7 +43,7 @@ impl Held {
         match *event {
             Event::Up(key) if ours && key == u32::from(TEST_KEY) => Seen::Test,
             _ if ours => Seen::Nothing,
-            Event::Moved(way) => Seen::Mouse(way),
+            Event::Moved => Seen::Mouse,
             Event::Button | Event::Other => Seen::Nothing,
             Event::Up(key) => {
                 self.0.retain(|it| it.0 != key);
@@ -73,7 +74,7 @@ pub fn press(event: &Event, seen: &Seen, made: bool) -> Option<Press> {
         Event::Button => Some(Press::Person),
         // A key that the person has held since before says nothing about now.
         Event::Down(_) => matches!(seen, Seen::Key { .. }).then_some(Press::Person),
-        Event::Up(_) | Event::Moved(_) | Event::Other => None,
+        Event::Up(_) | Event::Moved | Event::Other => None,
     }
 }
 
@@ -120,10 +121,7 @@ mod tests {
         let letter = held.read(&Event::Down(0x41), false, at(0));
         assert_eq!(letter, Seen::Key { escape: false });
         assert_eq!(held.read(&ESCAPE, false, at(1)), PRESSED);
-        assert_eq!(
-            held.read(&Event::Moved(7.5), false, at(2)),
-            Seen::Mouse(7.5)
-        );
+        assert_eq!(held.read(&Event::Moved, false, at(2)), Seen::Mouse);
     }
 
     #[test]
@@ -138,18 +136,18 @@ mod tests {
         assert_eq!(pressed(&ESCAPE, false), Some(Press::Person));
         assert_eq!(pressed(&ESCAPE, false), None, "held since before");
         assert_eq!(pressed(&ESCAPE, true), Some(Press::Program));
-        for event in [LET_GO, Event::Moved(7.5), Event::Other] {
+        for event in [LET_GO, Event::Moved, Event::Other] {
             assert_eq!(pressed(&event, false), None);
             assert_eq!(pressed(&event, true), None);
         }
     }
 
-    /// Otherwise openctrl would stop itself as soon as it presses Escape twice, and pause itself when it moves the pointer.
+    /// Otherwise openctrl would stop itself as soon as it presses Escape twice, and wait for itself when it moves the pointer.
     #[test]
     fn what_openctrl_does_itself_is_not_the_person() {
         let mut held = Held::default();
         assert_eq!(held.read(&ESCAPE, true, at(0)), Seen::Nothing);
-        assert_eq!(held.read(&Event::Moved(7.5), true, at(0)), Seen::Nothing);
+        assert_eq!(held.read(&Event::Moved, true, at(0)), Seen::Nothing);
         assert_eq!(
             held.read(&ESCAPE, false, at(1)),
             PRESSED,

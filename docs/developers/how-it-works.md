@@ -234,7 +234,7 @@ A task that can go on keeps everything it knows in `Report::rest`. "Go on" or th
 2. **Is a coding agent's call too late?** Then the step waits for the next call.
 3. **Did this step already run** in the reply that broke off before? Then it is passed over.
 4. **Private values** are filled in again (`Masker::fill_in`). Only values that the person wrote themselves.
-5. **Pause and lock.** `hold()` waits as long as the person has the mouse.
+5. **Pause and lock.** `hold()` waits as long as the person said "wait" or speaks.
 6. **`Desktop::find`** gives the `Target`: what this step would reach right now.
 7. **Is it unclear whether it already happened?** Then it is not done a second time.
 8. **The bar shows** what is about to happen, with the name of the real control, such as `Pressing Send`.
@@ -544,13 +544,24 @@ input it is asked again.
 
 | Who sets it | When |
 |---|---|
-| The `stop` thread | Esc twice within 600 ms stops. A movement of the mouse by more than 24 points pauses |
+| The `stop` thread | Esc twice within 600 ms stops. While the system of a Mac hides the keys, the task waits |
 | The bar | The Stop button, "stop", "wait" |
 | The lock of the computer | `Session::is_open` gives `Trouble::Locked`, and the task waits |
 
-`stop()` is final. A new task gets a new signal. While openctrl only looks or waits (`only_watches`), a movement of the mouse does
-not pause it, because nobody takes it away from openctrl then. A movement that began before openctrl worked does not count either.
-Other keys than Esc do not pause a task.
+`stop()` is final. A new task gets a new signal. The mouse and all keys but Esc change nothing about a task.
+
+The `stop` thread only notes when a hand moved the mouse last (`press::person_did`). Nobody asks for that but the inputs that a
+movement could spoil, in `openctrl-desktop/src/hands.rs`:
+
+| Input | On a Mac | On Windows |
+|---|---|---|
+| Click, double click, wheel | Goes to the process, with its place. The pointer stays where it is | One `SendInput` holds the movement, the press and the release. Windows lets nothing of the person in between |
+| Drag, drawn line | The same | Each of its parts begins with its own movement. Before the first, it waits for the hand |
+| Pointing at something | Moves the real pointer. It waits for the hand | The same |
+| Keys and text | Go to the process | Go to the window in front. They wait for no mouse |
+
+To wait for the hand means 0.3 seconds without a movement, and 2 seconds at most. If the person holds a button of the mouse, the
+real pointer waits up to 4 seconds for it, and then the step is left out.
 
 ## Memory between tasks
 
@@ -581,7 +592,7 @@ fn a_request_is_carried_out_with_one_reply() {
 }
 ```
 
-`stage.at(Moment::Typing, ...)` lets something happen in the middle: the window closes, the person takes the mouse, another app
+`stage.at(Moment::Typing, ...)` lets something happen in the middle: the window closes, the person says "wait", another app
 comes to the front. The moments are `Look`, `Find`, `Judge`, `Act`, `Typing`, `Settle`, `Think`, `Question`, `Answer`, `Pause` and
 `Wait`.
 

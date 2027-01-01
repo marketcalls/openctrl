@@ -15,13 +15,15 @@ use super::aside::{self, Aside};
 use super::desk::Desk;
 use super::drawing::{PAUSE, covers, fits, strokes, way};
 use super::find::{Aim, Found, covered, switched_off, visible};
-use super::input::{self, Button, Event, Input, drag, half_done, places, stroke, undo_drag, up};
+use super::input::{
+    self, Button, Event, Input, drag, half_done, places, stroke, undo_drag, up, wheel,
+};
 use super::kind::{self, Part};
 use super::menu::{self, How};
 use super::menus::{self, Entry};
 use super::names::without_keys;
 use super::points::{self, Scale, arranged, is_a_distance, is_arranged, scrolled};
-use super::post::{has_kept_up, has_taken, is_person_holding, post, take_part};
+use super::post::{has_kept_up, has_taken, is_button_held, is_person_holding, post, take_part};
 use super::read::{LONGEST_READ, Limits, MOST_READ, READ, Roots, read};
 use super::sheet::in_lines;
 use super::system::{self, app_of, front_window};
@@ -29,6 +31,7 @@ use super::tree::{self, above, takes_text};
 use super::uia::{ANSWER, Element, Failed, number};
 use super::watch::listen;
 use super::{dials, folders, show};
+use crate::hands::{until_no_button_is_held, until_the_mouse_rests};
 use crate::seen::places::in_full_screen;
 use crate::seen::terminal;
 use openctrl_core::action::{Action, Direction, Position};
@@ -97,6 +100,8 @@ impl Desk {
             Action::DoubleClick(_) => self.click(found, Button::Left, 2, signal),
             Action::RightClick(_) => self.click(found, Button::Right, 1, signal),
             Action::Hover(_) => {
+                // The pointer has to stay there.
+                until_the_mouse_rests(signal)?;
                 let element = found.element()?;
                 let (x, y) = self.middle_of(found, element)?;
                 let is_there = || self.reaches(found, element, (x, y));
@@ -314,8 +319,8 @@ impl Desk {
         if !has_kept_up(window, SIGN) {
             return Err(Trouble::NoAnswer);
         }
-        nobody_holds(signal)?;
-        // Only now, because both of that can take a while.
+        its_turn(signal)?;
+        // Only now, because all of that can take a while.
         let from = self.spot_on(found, found.element()?)?;
         let to = self.middle_of(found, found.drop.as_ref().ok_or(Trouble::Gone)?)?;
         // Apps that see all of the way at once notice no movement. Nothing tells when they have.
@@ -331,7 +336,7 @@ impl Desk {
         if !has_kept_up(window, SIGN) {
             return Err(Trouble::NoAnswer);
         }
-        nobody_holds(signal)?;
+        its_turn(signal)?;
         let (first, last) = (scale.pixel(from.0, from.1), scale.pixel(to.0, to.1));
         self.end_last_click(first, signal)?;
         // Only now, because all of that can take a while.
@@ -413,7 +418,7 @@ impl Desk {
         if !has_kept_up(window, SIGN) {
             return Err(Trouble::NoAnswer);
         }
-        nobody_holds(signal)?;
+        its_turn(signal)?;
         self.end_last_click(first, signal)?;
         // Only now, because all of that can take a while.
         let sheet = found.element()?;
@@ -426,15 +431,15 @@ impl Desk {
                 return Err(covered());
             }
         }
-        let mut is_down = false;
+        let mut held = None;
         let sent = input::send(
             &inputs,
             signal,
             || nobody_holds(signal).and_then(|()| found.is_in_front()),
             |input| {
-                is_down = true;
+                held = places(std::slice::from_ref(input)).pop();
                 post(input)?;
-                is_down = !input.contains(&up());
+                held = held.filter(|_| !input.contains(&up()));
                 let next = Instant::now() + PAUSE;
                 while let Some(left) = next.checked_duration_since(Instant::now()) {
                     listen(left);
@@ -442,9 +447,9 @@ impl Desk {
                 Ok(())
             },
         );
-        if is_down {
-            // Whatever ended it. Otherwise the app would go on drawing.
-            let _ = post(&vec![up()]);
+        if let Some((x, y)) = held {
+            // Whatever ended it. Otherwise the app would go on drawing, and to wherever the hand of the person is.
+            let _ = post(&vec![Event::Move { x, y }, up()]);
         }
         sent?;
         self.clicked = Some((Instant::now(), first));
@@ -509,7 +514,6 @@ impl Desk {
         let turns = points::turns(direction, pages, view);
         let turns =
             turns.ok_or_else(|| Trouble::Failed("This is no distance to scroll.".into()))?;
-        let (x, y) = middle;
         // The wheel turns whatever is under the pointer.
         let is_there = || {
             let is_it =
@@ -517,15 +521,12 @@ impl Desk {
             is_it.then_some(()).ok_or_else(covered)
         };
         is_there()?;
-        let turns = turns
-            .into_iter()
-            .map(|(down, right)| vec![Event::Move { x, y }, Event::Wheel { down, right }]);
         let under = || {
             let it = self.uia.at(middle).ok()?;
             Some((it.id().to_vec(), it.area()))
         };
         let before = under();
-        found.send(&turns.collect::<Vec<_>>(), is_there, signal)?;
+        found.send(&wheel(middle, turns), is_there, signal)?;
         // Many pages begin to move a moment later, and a busy computer needs longer. At the end of a page nothing moves.
         wait_until(SIGN, || under() != before);
         Ok(None)
@@ -671,6 +672,7 @@ impl Found {
                 return Err(Trouble::NoAnswer);
             }
             nobody_holds(signal)?;
+            until_no_button_is_held(is_button_held, signal)?;
             aside.set(Some(Aside::new(window, &places)));
             is_there()?;
             self.is_in_front()
@@ -729,6 +731,13 @@ fn nobody_holds(signal: &Signal) -> Result<(), Trouble> {
         return Err(Trouble::Failed(why.into()));
     }
     Ok(())
+}
+
+/// Before a line with the pointer itself. A movement of the person in between would bend it, and Windows has only one pointer.
+fn its_turn(signal: &Signal) -> Result<(), Trouble> {
+    nobody_holds(signal)?;
+    until_no_button_is_held(is_button_held, signal)?;
+    until_the_mouse_rests(signal)
 }
 
 fn wait_until(limit: Duration, mut is_so: impl FnMut() -> bool) -> bool {

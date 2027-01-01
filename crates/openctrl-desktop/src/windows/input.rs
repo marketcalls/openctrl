@@ -110,6 +110,13 @@ pub fn clicks(button: Button, (x, y): (i32, i32), times: usize) -> Input {
     input
 }
 
+/// The wheel turns whatever is under the pointer, so each turn goes there itself. `turns` are down and right.
+pub fn wheel((x, y): (i32, i32), turns: Vec<(i32, i32)>) -> Vec<Input> {
+    let there = Event::Move { x, y };
+    let turn = |(down, right)| vec![there, Event::Wheel { down, right }];
+    turns.into_iter().map(turn).collect()
+}
+
 /// Takes something, moves it over there and lets go. In steps, because apps notice only a movement that takes a moment.
 pub fn drag(from: (i32, i32), to: (i32, i32)) -> Vec<Input> {
     let part = |part: i32| Event::Move {
@@ -469,6 +476,34 @@ mod tests {
         assert_eq!(input[0], Event::Move { x: 5, y: 6 });
         assert_eq!(input.len(), 5);
         assert!(all_up(&input));
+    }
+
+    /// Windows lets nothing of the person between the events of one input. So whatever they do with the mouse, each of these goes to
+    /// its own place, and only what lies between the ends of a line can be bent.
+    #[test]
+    fn a_press_carries_its_own_place_and_goes_out_together_with_it() {
+        let (here, there) = ((10, 10), (410, 210));
+        let complete = [
+            vec![clicks(Button::Left, here, 1), clicks(Button::Left, here, 2)],
+            vec![clicks(Button::Right, here, 1)],
+            wheel(here, vec![(240, 0), (0, -120)]),
+        ]
+        .concat();
+        assert_eq!(complete.len(), 5);
+        for input in &complete {
+            assert!(all_up(input), "nobody can come in between: {input:?}");
+        }
+        let lines = [drag(here, there), stroke(&[here, (200, 90), there])].concat();
+        let given_up = undo_drag(here).pop();
+        for input in complete.iter().chain(&lines).chain(&given_up) {
+            assert!(matches!(input[0], Event::Move { .. }), "{input:?}");
+        }
+        let turned = wheel(here, vec![(240, 0)]);
+        let turn = Event::Wheel {
+            down: 240,
+            right: 0,
+        };
+        assert_eq!(turned, [vec![Event::Move { x: 10, y: 10 }, turn]]);
     }
 
     #[test]

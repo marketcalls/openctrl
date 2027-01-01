@@ -114,7 +114,7 @@ pub trait Person {
         signal: &Signal,
     ) -> Option<Wish>;
 
-    /// The person took the mouse. Blocks until they resume or stop.
+    /// The person is speaking or said "wait". Blocks until they resume or stop.
     fn wait_for_resume(&mut self, signal: &Signal);
 
     /// The same, and calls `left` once if that takes so long that they may have left the computer.

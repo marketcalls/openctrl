@@ -549,8 +549,10 @@ Rules live in `core` and judge the real control found on screen, never the model
 - **Always allow** can be chosen only for lookups that change nothing.
 - **Stop also counts while a coding agent thinks.** "Stop" or "wait" within two minutes of its last call means that it has to be
   allowed again. Esc twice counts only during a call.
-- **Stop:** Esc twice stops at once, checked before every single input. Moving the mouse pauses and offers to resume, but not
-  while openctrl only watches a window during a long wait. A Stop button is always visible while a task runs. openctrl's own input
+- **Stop:** Esc twice stops at once, checked before every single input. "Wait" pauses and offers to resume. Moving the mouse does
+  neither. It paused the task until the owner changed that on 2027-01-01: on Windows a hand at the mouse stopped the work again and
+  again, and the person wanted it to go on. So no click may depend on a hand that rests: it carries its own place, and a line with
+  the real pointer waits a moment for the hand. A Stop button is always visible while a task runs. openctrl's own input
   is marked, so that it never stops itself. While the system blocks key monitoring (for example in a password field), the task
   pauses. Before each task openctrl sends itself a marked test event: if stop does not see it, no task starts. The newest macOS
   can leave stop without any events while every permission check still looks fine.
@@ -708,10 +710,10 @@ only open apps and websites, come right after step 1. The rules of step 4 still 
 
 Known now, so that the core does not have to be rebuilt later. Each is confirmed in its own stage.
 
-- **Linux, X11:** reading, acting, capture, Esc twice and mouse pause are all possible. The screenshots that people ask for come
+- **Linux, X11:** reading, acting, capture, Esc twice and waiting for a hand at the mouse are all possible. The screenshots that people ask for come
   with stage 3. On Wayland the system takes them for us and may ask the person each time.
-- **Linux, Wayland:** apps cannot watch keys or the mouse everywhere, and cannot see where other windows are. So Esc twice and
-  mouse pause need a replacement (Stop button, stop command), and hidden apps cannot be kept out of screenshots dependably. A
+- **Linux, Wayland:** apps cannot watch keys or the mouse everywhere, and cannot see where other windows are. So Esc twice
+  needs a replacement (Stop button, stop command), and hidden apps cannot be kept out of screenshots dependably. A
   floating window without focus exists only on some desktops. openctrl says all this before the first use there.
 - **Windows:** apps running as administrator cannot be controlled from a normal app. openctrl says so instead of failing. Esc
   twice may not arrive while such an app is in front.

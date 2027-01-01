@@ -332,7 +332,9 @@ changed, and a conversation ends after 10 messages without the person. `Never` s
   waits until its own watcher has seen it. If that fails, the task does not start: `I could not notice when you press Esc`, or
   `A password is being typed …` while the system hides all keys.
 - **Esc twice within 600 ms** stops. So do the Stop button and the word "stop".
-- **The mouse** pauses the task if the person moves it by more than 24 points.
+- **The mouse** pauses nothing. The owner changed that on 2027-01-01. So no input may rely on a pointer that stays where it is: a
+  press carries its own place, and what needs the real pointer for longer waits for the hand first (`hands.rs` in
+  `openctrl-desktop`). The person's own mouse and keys are never held back.
 - **Before every input** the order is: signal, focus, signal. The second look at the signal is there because the check of the
   focus takes a moment, and stop has to win.
 - **The focus** is checked because windows come to the front by themselves. If something else has it, the step ends with

@@ -5,6 +5,12 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 
 ## Not released yet
 
+- **Moving the mouse pauses nothing any more.** openctrl goes on working, also if you click or turn the wheel. Esc twice and "stop"
+  still stop at once, and "wait" holds it until you say "go on". Before, a movement of 24 points stopped the work and waited for
+  "Resume". On Windows that came again and again.
+- **Your hand at the mouse leads no click astray.** A click goes out in one piece with its place. Before openctrl drags or draws a line
+  on Windows, or points at something, it waits until the mouse has been still for a moment, 2 seconds at most. Not tried on Windows
+  yet.
 - Next: the full [benchmark](benchmarks/README.md), and repairs of what it shows.
 
 ## 0.3.0 (2027-01-01)

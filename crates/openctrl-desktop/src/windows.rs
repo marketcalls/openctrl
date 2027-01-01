@@ -79,7 +79,7 @@ pub mod text;
 #[cfg(target_os = "windows")]
 mod uia;
 #[cfg(target_os = "windows")]
-mod watch;
+pub(crate) mod watch;
 #[cfg(target_os = "windows")]
 mod window;
 #[cfg(target_os = "windows")]

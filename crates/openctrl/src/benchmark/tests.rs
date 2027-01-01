@@ -604,7 +604,7 @@ fn a_drawing_is_not_the_end_of_a_task() {
 
 /// Then the time says nothing, because openctrl waits for the person.
 #[test]
-fn a_person_who_takes_the_mouse_is_told_once_for_each_time() {
+fn a_wait_for_the_person_is_told_once_for_each_time() {
     let (send, told) = channel();
     let observer = Observer {
         tell: Arc::new(move |event: &Event| send.send(event.name()).unwrap()),
