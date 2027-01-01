@@ -106,6 +106,7 @@ struct Ear {
     held: Held,
     /// Up to here the recording has everything.
     given: Duration,
+    /// So often in a row no stream has given anything.
     failures: u32,
 }
 
@@ -149,10 +150,7 @@ impl Ear {
         while !self.bell.is_over() {
             let opened = self.stream();
             let _ = began.send(()); // whoever waited may have gone on
-            let went = opened.and_then(|(way, stream)| {
-                self.failures = 0;
-                self.listen(&way, &stream)
-            });
+            let went = opened.and_then(|(way, stream)| self.listen(&way, &stream));
             if went.as_ref().is_err_and(|why| !is_missing(why)) {
                 self.failures += 1;
                 if self.failures == TRIES {
@@ -259,6 +257,7 @@ impl Ear {
             }
             if Instant::now() >= next_check {
                 next_check = Instant::now() + CHECKS;
+                self.failures = 0; // only now, because some streams open and break at once
                 let (at, look) = (self.pieces.clock().now(), self.look());
                 match self.is_fine(&look, way) {
                     true => self.give(at),
