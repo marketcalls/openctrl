@@ -164,7 +164,6 @@ impl Pen<'_> {
                 text: "",
                 language: self.writing.language(),
                 font: None,
-                stands_higher: false,
             };
             return tag_for("a:endParaRPr", &nothing);
         };
@@ -195,11 +194,7 @@ impl Tone {
         if self.is_bold {
             about += r#" b="1""#;
         }
-        let spacing = if run.stands_higher {
-            0
-        } else {
-            spacing(&self.letters)
-        };
+        let spacing = spacing(&self.letters);
         if spacing != usual.map_or(0, |it| self::spacing(&it.letters)) {
             about += &format!(r#" spc="{spacing}""#);
         }

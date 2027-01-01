@@ -29,8 +29,6 @@ pub struct Run<'t> {
     pub language: &'static str,
     /// Only if it is another one than in the theme.
     pub font: Option<(Slot, &'static str)>,
-    /// It must have no spacing.
-    pub stands_higher: bool,
 }
 
 struct East {
@@ -215,7 +213,6 @@ impl Writing {
                 .font
                 .filter(|font| of_theme != Some(font))
                 .map(|font| (script.slot, font)),
-            stands_higher: script.stands_higher(),
         }
     }
 
