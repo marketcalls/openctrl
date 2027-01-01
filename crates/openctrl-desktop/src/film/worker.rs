@@ -356,6 +356,7 @@ impl Worker {
             Piece::Gone => {
                 self.shared.end(End::Gone);
             }
+            Piece::Note(about, words) => self.shared.note(about, words),
             Piece::Lost(Source::Screen, why) => {
                 if self.shared.end(End::Broken) {
                     self.shared.note(Source::Screen, why);

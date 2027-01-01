@@ -19,8 +19,8 @@ use windows::Win32::Media::Audio::{
     AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS, ActivateAudioInterfaceAsync,
     IActivateAudioInterfaceAsyncOperation, IActivateAudioInterfaceCompletionHandler,
     IActivateAudioInterfaceCompletionHandler_Impl, IAudioCaptureClient, IAudioClient,
-    PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE, VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK,
-    WAVE_FORMAT_PCM, WAVEFORMATEX,
+    PROCESS_LOOPBACK_MODE, PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
+    VIRTUAL_AUDIO_DEVICE_PROCESS_LOOPBACK, WAVE_FORMAT_PCM, WAVEFORMATEX,
 };
 use windows::Win32::System::Com::BLOB;
 use windows::Win32::System::Com::StructuredStorage::{
@@ -101,7 +101,7 @@ struct Capture {
 
 impl Capture {
     fn start(process: u32) -> Result<Capture> {
-        let client = activate(process)?;
+        let client = activate(process, PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE)?;
         let block = CHANNELS * BYTES;
         let format = WAVEFORMATEX {
             wFormatTag: WAVE_FORMAT_PCM as u16,
@@ -179,7 +179,8 @@ impl Drop for Capture {
     }
 }
 
-struct Event(HANDLE);
+/// Of the system, to wait for.
+pub(crate) struct Event(pub HANDLE);
 
 impl Drop for Event {
     fn drop(&mut self) {
@@ -188,14 +189,15 @@ impl Drop for Event {
     }
 }
 
-fn activate(process: u32) -> Result<IAudioClient> {
+/// Gives the sound of this process and of all that it started, or everything except that.
+pub(crate) fn activate(process: u32, mode: PROCESS_LOOPBACK_MODE) -> Result<IAudioClient> {
     // On the heap, because the system may still read it when the time is over.
     let mut wish = Box::new(AUDIOCLIENT_ACTIVATION_PARAMS {
         ActivationType: AUDIOCLIENT_ACTIVATION_TYPE_PROCESS_LOOPBACK,
         Anonymous: AUDIOCLIENT_ACTIVATION_PARAMS_0 {
             ProcessLoopbackParams: AUDIOCLIENT_PROCESS_LOOPBACK_PARAMS {
                 TargetProcessId: process,
-                ProcessLoopbackMode: PROCESS_LOOPBACK_MODE_INCLUDE_TARGET_PROCESS_TREE,
+                ProcessLoopbackMode: mode,
             },
         },
     });

@@ -30,8 +30,6 @@ mod made_up;
 mod open;
 #[cfg(test)]
 mod page;
-// Only the sources of a system need all of it, and those of Windows are not there yet.
-#[cfg_attr(all(target_os = "windows", not(test)), allow(dead_code))]
 mod pieces;
 mod preview;
 mod recorder;
@@ -39,13 +37,17 @@ mod recorder;
 mod sample;
 mod save;
 mod source;
+// Each system needs it for its sounds.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+mod steady;
 mod strip;
 #[cfg(test)]
 mod tests;
 mod there;
 mod trouble;
 mod voice;
-#[cfg(target_os = "windows")]
+// What only computes there is tested on every system.
+#[cfg(any(test, target_os = "windows"))]
 mod windows;
 mod worker;
 

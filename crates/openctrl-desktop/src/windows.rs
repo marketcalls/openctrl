@@ -11,12 +11,12 @@ mod habits;
 mod input;
 mod keys;
 mod kind;
-mod monitors;
-mod names;
+pub(crate) mod monitors;
+pub(crate) mod names;
 mod notice;
 mod pages;
-mod pixels;
-mod points;
+pub(crate) mod pixels;
+pub(crate) mod points;
 mod same;
 mod sheet;
 
@@ -54,13 +54,13 @@ mod menu;
 #[cfg(all(test, target_os = "windows"))]
 mod on_pages;
 #[cfg(all(test, target_os = "windows"))]
-mod on_screen;
+pub(crate) mod on_screen;
 #[cfg(all(test, target_os = "windows"))]
 mod on_windows;
 #[cfg(target_os = "windows")]
 pub mod permissions;
 #[cfg(target_os = "windows")]
-mod picture;
+pub(crate) mod picture;
 #[cfg(target_os = "windows")]
 mod post;
 #[cfg(target_os = "windows")]
@@ -88,11 +88,11 @@ pub mod text;
 #[cfg(target_os = "windows")]
 mod trash;
 #[cfg(target_os = "windows")]
-mod uia;
+pub(crate) mod uia;
 #[cfg(target_os = "windows")]
-mod watch;
+pub(crate) mod watch;
 #[cfg(target_os = "windows")]
-mod window;
+pub(crate) mod window;
 #[cfg(target_os = "windows")]
 mod worker;
 

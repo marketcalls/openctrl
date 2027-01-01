@@ -2,6 +2,7 @@
 //!
 //! Times are counted in ten millionths of a second there.
 
+pub(crate) mod camera;
 mod decode;
 mod encode;
 mod media;

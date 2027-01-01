@@ -58,6 +58,8 @@ pub(crate) use shape::bits_a_second;
 pub use shape::fitting;
 pub use show::Show;
 pub use trouble::Trouble;
+#[cfg(target_os = "windows")]
+pub(crate) use windows::camera;
 pub use writer::Writer;
 
 /// What is seen from a moment on.

@@ -59,6 +59,13 @@ fn read(clock: libc::clockid_t) -> Duration {
 
 pub(super) struct System;
 
+impl System {
+    /// For one recording.
+    pub fn new() -> System {
+        System
+    }
+}
+
 /// Without the permission the system would ask the person, and that is not for the middle of a recording.
 /// The sound of the computer hangs on the same one.
 fn may_see(wanted: Source) -> Result<(), Trouble> {

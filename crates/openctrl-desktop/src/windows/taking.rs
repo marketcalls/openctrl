@@ -83,7 +83,7 @@ fn aside<T: Send + 'static>(
 }
 
 /// As [`system::in_front`] counts them.
-fn number(window: HWND) -> u64 {
+pub(crate) fn number(window: HWND) -> u64 {
     window.0.addr() as u64
 }
 
@@ -94,7 +94,7 @@ fn handle(number: u64) -> Result<HWND, Trouble> {
 }
 
 /// Those that one can see, from the front to the back, also the small ones that the task bar leaves out.
-fn on_screen() -> impl Iterator<Item = (HWND, Area)> {
+pub(crate) fn on_screen() -> impl Iterator<Item = (HWND, Area)> {
     let is_there = |it: &HWND| {
         system::is_visible(*it)
             && !system::is_cloaked(*it)

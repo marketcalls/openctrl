@@ -17,7 +17,8 @@ use super::picture;
 use super::pixels::Pixels;
 use super::post::pointer;
 use super::stop::tests::move_as_a_person;
-use super::test_window::{EVENT, TITLE, page, program};
+pub(crate) use super::test_window::TITLE;
+use super::test_window::{EVENT, page, program};
 use super::{Windows, apps, dials, permissions, system, text};
 use crate::seen::places::no_other_display;
 use openctrl_core::action::{Action, Click, Direction, Keys, Position};
@@ -56,21 +57,21 @@ const LONG: Duration = Duration::from_secs(2);
 const A_WHILE: Duration = Duration::from_millis(500);
 
 /// The window and openctrl's view of it.
-struct Bench {
+pub(crate) struct Bench {
     app: Child,
     events: Receiver<String>,
     /// Whether a letter has arrived in the window.
     typed: Arc<AtomicBool>,
-    handle: HWND,
+    pub(crate) handle: HWND,
     windows: Windows,
 }
 
 impl Bench {
-    fn new() -> Bench {
+    pub(crate) fn new() -> Bench {
         Bench::with("")
     }
 
-    fn with(special: &str) -> Bench {
+    pub(crate) fn with(special: &str) -> Bench {
         system::count_in_pixels();
         let mut app = program(special).spawn().unwrap();
         let out = app.stdout.take().unwrap();
@@ -125,6 +126,15 @@ impl Bench {
     fn press(&mut self, role: Role, name: &str) -> Result<Option<String>, Trouble> {
         let look = self.look();
         self.run(&look, Action::Press(id(&look, role, name)))
+    }
+
+    /// With the real pointer, in the middle of the button.
+    pub(crate) fn click_at_send(&mut self) -> Result<Option<String>, Trouble> {
+        let look = self.look();
+        let send = control(&look, Role::Button, "Send").place;
+        let (x, y) = (send.x + send.width / 2.0, send.y + send.height / 2.0);
+        let how = Click::Once;
+        self.run(&look, Action::ClickAt { x, y, how })
     }
 
     /// Waits for this event and gives back all others that came before it.
