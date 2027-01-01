@@ -37,6 +37,7 @@ use said::Said;
 use window::Wants;
 
 const WHICH: &str = "Which one? Say its number";
+const SAY_ITS_NUMBER: &str = "Say its number, such as “number 2”.";
 const ONE_AT_A_TIME: &str = "I can do that with one at a time. Say its number";
 const NOTHING_HERE: &str = "There is no picture here";
 const NOTHING_TO_UNDO: &str = "There is nothing to take back";
@@ -110,10 +111,11 @@ impl Studio {
     /// Whether it was about the pictures in the library, which is in front.
     pub(super) fn library_hears(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
         // It is only an answer if it comes right after the question.
-        if let Some(act) = self.library.asked.take()
+        let asked = self.library.asked.take();
+        if let Some(act) = &asked
             && let Some(which) = said::which(wish)
         {
-            self.acts(act, which, cx);
+            self.acts(act.clone(), which, cx);
             return true;
         }
         let Some(said) = said::read(wish) else {
@@ -125,6 +127,10 @@ impl Studio {
                 self.finds(Find { does, only_here }, cx);
             }
             Said::Choose(which) => self.chooses(which, cx),
+            Said::TheOther => {
+                self.library.asked = asked;
+                self.says(SAY_ITS_NUMBER);
+            }
             Said::LetGo => self.in_library(cx, LibraryWindow::lets_go),
             Said::Turn(turn) => {
                 self.in_library(cx, |library, window, cx| library.turns(turn, window, cx));
@@ -153,6 +159,7 @@ impl Studio {
     pub(super) fn library_needs_engine(&self, wish: &Wish) -> bool {
         let goes_out = match said::read(wish) {
             Some(Said::Send(..)) => true,
+            Some(Said::TheOther) => self.library.asked.is_none(), // of what the task just did
             Some(Said::Does(Does::Use(used, _))) => used == Use::Insert,
             _ => false,
         };

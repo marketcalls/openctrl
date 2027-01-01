@@ -17,6 +17,8 @@ pub enum Said {
     Does(Does),
     /// Only chooses them: "select the second one".
     Choose(Which),
+    /// "No, the other one". There are many here, and a wrong guess could delete one.
+    TheOther,
     LetGo,
     Turn(Turn),
     Save(Which, SaveAs),
@@ -149,6 +151,7 @@ fn of_window(text: &str) -> Option<Said> {
         ["select" | "choose", "nothing" | "none"] | ["let", "go"] => Said::LetGo,
         ["save"] => Said::Save(Which::It, SaveAs::default()),
         _ if takes_back(text) => Said::UndoThat,
+        _ if editor::wants_the_other(text) => Said::TheOther,
         _ => Said::Turn(turn(&without_the).or_else(|| scrolls(text))?),
     })
 }

@@ -243,7 +243,12 @@ impl Studio {
     ) -> bool {
         match self.meant(wish, cx) {
             Some(Meant::Orders(orders)) => orders.contains(&Order::Use(Use::Insert)),
-            Some(Meant::Send(_) | Meant::Ask(_)) => true,
+            Some(Meant::Send(_) | Meant::Ask(_) | Meant::Half(_)) => true,
+            // Without a number before it, they mean what the task just did.
+            Some(Meant::TheOther) => {
+                let knows = self.in_window(cx, |photo, _, _| photo.knows_the_other());
+                !knows.unwrap_or_default()
+            }
             _ => false,
         }
     }

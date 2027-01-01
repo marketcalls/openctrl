@@ -387,7 +387,14 @@ fn an_answer_for_another_picture_changes_nothing(cx: &mut TestAppContext) {
 fn a_task_goes_on_beside_what_the_window_can_do(cx: &mut TestAppContext) {
     let story = Story::begins(cx);
     let working = story.desk.works(cx);
-    for words in ["put a red arrow on Save", "zoom in", "hide Book", "2"] {
+    for words in [
+        "put a red arrow on Save",
+        "zoom in",
+        "hide Book",
+        "2",
+        "the other one",
+        "zoom out",
+    ] {
         story.desk.hears(words, cx);
         assert_eq!(story.desk.shown(cx), Some(working.clone()), "{words}");
         assert_eq!(story.engine().pressed.take(), [Action::Resume], "{words}");
@@ -399,6 +406,7 @@ fn a_task_goes_on_beside_what_the_window_can_do(cx: &mut TestAppContext) {
         "send it to Mara",
         "hide the price and insert it",
         "use the other calculator",
+        "no, the other one",
         "stop",
     ];
     for words in for_the_task {

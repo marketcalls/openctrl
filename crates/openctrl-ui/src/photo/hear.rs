@@ -189,6 +189,10 @@ impl PhotoWindow {
         all
     }
 
+    pub fn knows_the_other(&self) -> bool {
+        self.asks() || self.chosen.is_some()
+    }
+
     /// "No, the other one": the last sentence once more, with the other number. If there are more than two, they all stand there again.
     /// Nothing if no number was chosen, or if something came after it.
     pub fn takes_the_other(

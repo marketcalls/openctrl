@@ -1072,3 +1072,18 @@ fn the_window_closes_in_tamil(cx: &mut TestAppContext) {
     library.hears("மூடு");
     assert!(window_of(&library.cx).is_none());
 }
+
+/// An AI would have to guess, and so would the library.
+#[gpui::test]
+fn the_other_one_needs_its_number(cx: &mut TestAppContext) {
+    let mut library = Library::new(cx);
+    library.hears("delete the picture with the invoice");
+    for words in ["the other one", "No, the other one."] {
+        library.hears(words);
+        assert!(library.line().contains("number"), "{}", library.line());
+    }
+    assert!(library.did().is_empty());
+    let before = library.numbered().len();
+    library.hears("number two");
+    assert_eq!(library.numbered().len(), before - 1);
+}
