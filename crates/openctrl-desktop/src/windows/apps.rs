@@ -1,8 +1,8 @@
 //! The apps on this computer, and opening them and web pages.
 
 use super::names::{FOLDERS, id_of_entry, is_from_store, opens_a_part, program_id, started_by};
-use super::show;
 use super::system::{self, Programs};
+use super::{opens, show};
 use openctrl_core::projects::EDITORS_ON_WINDOWS;
 use openctrl_core::screen::{Running, Signal, Trouble, visible};
 use openctrl_core::{Address, App};
@@ -68,7 +68,7 @@ const ARGUMENTS: PROPERTYKEY = PROPERTYKEY {
 
 /// The one among these that the person has chosen for web pages.
 pub fn browser(apps: &[App]) -> Option<App> {
-    let chosen = with_com(system::chosen_browser);
+    let chosen = with_com(opens::chosen_browser);
     let is_it = |app: &&App| id(&app.path).as_deref() == Some(&chosen.id);
     // Its id takes a moment for every app, and nearly always the name is the same.
     let mut same = apps.iter().filter(|app| app.name == chosen.name);
@@ -220,7 +220,7 @@ pub fn open(app: &Path, then: impl FnOnce(Outcome) + Send + 'static) {
 pub fn visit(address: &Address, then: impl FnOnce(Outcome) + Send + 'static) {
     let address = address.clone();
     for_the_person(then, move |programs| {
-        let browser = system::chosen_browser().id;
+        let browser = opens::chosen_browser().id;
         show::page(programs, &address, &browser, &Signal::default())
     });
 }
@@ -283,7 +283,7 @@ pub fn for_folders() -> App {
 
 /// The browser that the person chose.
 pub fn for_pages() -> Option<Running> {
-    Some(with_com(system::chosen_browser)).filter(|it| !it.id.is_empty())
+    Some(with_com(opens::chosen_browser)).filter(|it| !it.id.is_empty())
 }
 
 /// What the Start menu can open, with the file of its program. Takes a moment for every app.
@@ -308,7 +308,7 @@ fn program_of(app: &Running) -> Option<String> {
     let is_it = |file: &String| program_id(file) == app.id;
     files
         .find(is_it)
-        .or_else(|| system::browser_program().filter(is_it))
+        .or_else(|| opens::browser_program().filter(is_it))
         .or_else(|| {
             let mut installed = installed_programs().into_iter().map(|(_, file)| file);
             installed.find(is_it)

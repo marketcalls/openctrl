@@ -13,7 +13,7 @@ use super::watch::listen;
 use openctrl_core::Address;
 use openctrl_core::screen::{Signal, Trouble};
 use std::path::Path;
-use std::sync::mpsc::{Receiver, channel};
+use std::sync::mpsc::{Receiver, Sender, channel};
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
 
@@ -92,19 +92,15 @@ pub fn page(
     browser: &str,
     signal: &Signal,
 ) -> Result<(), Trouble> {
-    let before = Before::new();
-    signal.check()?;
-    take_part();
-    let (send, answer) = channel();
-    apps::load(address, move |outcome| drop(send.send(outcome)));
-    opened(&answer, signal)?;
     let wanted = Wanted {
         id: browser,
         entry: None,
         any: true,
         anyone: false,
     };
-    before.comes_up(programs, &wanted, signal)
+    handed_over(programs, &wanted, signal, |told| {
+        apps::load(address, move |outcome| drop(told.send(outcome)));
+    })
 }
 
 /// Hands a folder or a page to an app. Without its program, Windows chooses it. `id` is the one of `names`.
@@ -115,36 +111,44 @@ pub fn in_app(
     id: &str,
     signal: &Signal,
 ) -> Result<(), Trouble> {
-    let before = Before::new();
-    signal.check()?;
-    take_part();
-    let (send, answer) = channel();
-    apps::hand_over(program, what, move |outcome| drop(send.send(outcome)));
-    opened(&answer, signal)?;
     let wanted = Wanted {
         id,
         entry: None,
         any: true,
         anyone: false,
     };
-    before.comes_up(programs, &wanted, signal)
+    handed_over(programs, &wanted, signal, |told| {
+        apps::hand_over(program, what, move |outcome| drop(told.send(outcome)));
+    })
 }
 
 /// Shows it in the app that the person uses for pictures.
 pub fn picture(programs: &mut Programs, file: &Path, signal: &Signal) -> Result<(), Trouble> {
-    let before = Before::new();
-    signal.check()?;
-    take_part();
-    let (send, answer) = channel();
-    apps::show_picture(file, move |outcome| drop(send.send(outcome)));
-    opened(&answer, signal)?;
     let wanted = Wanted {
         id: "",
         entry: None,
         any: true,
         anyone: true,
     };
-    before.comes_up(programs, &wanted, signal)
+    handed_over(programs, &wanted, signal, |told| {
+        apps::show_picture(file, move |outcome| drop(told.send(outcome)));
+    })
+}
+
+/// Lets an app show something, and waits until the person sees it. `hand_over` does not wait, and tells what came of it.
+fn handed_over(
+    programs: &mut Programs,
+    wanted: &Wanted,
+    signal: &Signal,
+    hand_over: impl FnOnce(Sender<apps::Outcome>),
+) -> Result<(), Trouble> {
+    let before = Before::new();
+    signal.check()?;
+    take_part();
+    let (tell, answer) = channel();
+    hand_over(tell);
+    opened(&answer, signal)?;
+    before.comes_up(programs, wanted, signal)
 }
 
 /// What was open before something else opens.

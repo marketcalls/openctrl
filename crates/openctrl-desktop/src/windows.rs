@@ -59,6 +59,8 @@ pub(crate) mod on_screen;
 #[cfg(all(test, target_os = "windows"))]
 mod on_windows;
 #[cfg(target_os = "windows")]
+mod opens;
+#[cfg(target_os = "windows")]
 pub mod permissions;
 #[cfg(target_os = "windows")]
 pub(crate) mod person;

@@ -112,18 +112,29 @@ impl Beside {
     /// In the place of the file that has this name. Says so if that one is open in another app or protected: then it stays, and the
     /// new one gets another name.
     pub(super) fn put_over(self, name: &str, ending: &str) -> io::Result<(PathBuf, bool)> {
-        let file = self.folder.join(format!("{name}.{ending}"));
-        if file.is_file() {
-            match private_file::rename(&self.path, &file) {
-                Ok(()) => return Ok((file, false)),
-                Err(why)
-                    if why.kind() == ErrorKind::PermissionDenied || private_file::is_held(&why) => {
-                }
-                Err(why) => return Err(why),
-            }
+        let called = format!("{name}.{ending}");
+        if self.takes_the_place_of(&called)? {
+            return Ok((self.folder.join(called), false));
         }
-        let is_kept = file.exists();
+        let is_kept = self.folder.join(called).exists();
         self.put_new(name, ending).map(|file| (file, is_kept))
+    }
+
+    /// Of the file that is called like this. Not if there is none, if another app holds it, or if it is protected.
+    fn takes_the_place_of(&self, called: &str) -> io::Result<bool> {
+        let file = self.folder.join(called);
+        if !file.is_file() {
+            return Ok(false);
+        }
+        match private_file::rename(&self.path, &file) {
+            Ok(()) => Ok(true),
+            Err(why)
+                if why.kind() == ErrorKind::PermissionDenied || private_file::is_held(&why) =>
+            {
+                Ok(false)
+            }
+            Err(why) => Err(why),
+        }
     }
 }
 
