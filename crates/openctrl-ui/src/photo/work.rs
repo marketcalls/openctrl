@@ -2,7 +2,7 @@
 //! a single pixel.
 
 use openctrl_core::editor::{Color, Order, Point, Tool};
-use openctrl_picture::{Done, Editor, Frame, Hit, MarkId, Sheet, Style};
+use openctrl_picture::{Done, Editor, Frame, Hit, Listed, MarkId, Sheet, Style, Thing};
 use std::sync::Arc;
 
 pub trait Work {
@@ -21,6 +21,8 @@ pub trait Work {
     fn frames(&self) -> Vec<Frame>;
     fn chosen_part(&self) -> Vec<Vec<Point>>;
     fn color_at(&self, at: Point) -> Option<Color>;
+    fn readable(&self) -> Vec<Thing>;
+    fn readable_list(&self) -> Vec<Listed>;
 }
 
 impl Work for Editor {
@@ -82,6 +84,14 @@ impl Work for Editor {
 
     fn color_at(&self, at: Point) -> Option<Color> {
         Editor::color_at(self, at)
+    }
+
+    fn readable(&self) -> Vec<Thing> {
+        Editor::readable(self)
+    }
+
+    fn readable_list(&self) -> Vec<Listed> {
+        Editor::readable_list(self)
     }
 }
 

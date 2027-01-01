@@ -7,8 +7,8 @@ use openctrl_core::editor::{
     Which,
 };
 use openctrl_picture::{
-    About, Caption, Done, Frame, Grip, Hit, Kind, Mark, MarkId, Pixmap, Sheet, Style, Thing,
-    ThingKind, Whole, WholeShadow,
+    About, Caption, Done, Frame, Grip, Hit, Kind, Listed, Mark, MarkId, Pixmap, Sheet, Style,
+    Thing, ThingKind, Whole, WholeShadow,
 };
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
@@ -413,6 +413,25 @@ impl Work for FakeWork {
         let is_in = at.x >= 0.0 && at.y >= 0.0;
         let pixel = is_in.then(|| self.sheet.ground.pixel(at.x as u32, at.y as u32))??;
         Some(Color(pixel.red(), pixel.green(), pixel.blue()))
+    }
+
+    fn readable(&self) -> Vec<Thing> {
+        self.sheet.things.to_vec()
+    }
+
+    fn readable_list(&self) -> Vec<Listed> {
+        let marks = self.sheet.marks.iter().enumerate();
+        let listed = marks.map(|(at, mark)| Listed {
+            number: at + 1,
+            id: mark.id,
+            tool: mark.kind.tool(),
+            name: mark.style.words.clone(),
+            color: None,
+            chosen: self.chosen.contains(&mark.id),
+            fixed: mark.fixed,
+            group: mark.group,
+        });
+        listed.collect()
     }
 }
 
