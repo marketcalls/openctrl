@@ -65,72 +65,125 @@ pub fn insert(
     told: &Told,
     hands: &mut Hands,
 ) -> Outcome {
-    let since = Instant::now();
-    let look = hands.desktop.look_at_front(false).map_err(local::stuck);
-    let look = match look.and_then(|look| local::without_menu(look, told, hands)) {
-        Ok(look) => look,
-        Err(end) => return end,
-    };
-    let app = app(&look);
-    let Some(control) = goal(&look) else {
-        return Outcome::Said(format!(
-            "I see no place for the {} in {app}.\nOpen the app and the text that it should go into, and say “insert it” again.",
-            thing.name()
-        ));
-    };
-    if let Some(why) = takes_none(thing, &look, control, &app) {
-        return Outcome::Said(why);
+    match Place::find(thing, told, hands) {
+        Ok(place) => place.paste(lend, told, hands),
+        Err(end) => end,
     }
-    let paste = Action::Key(
-        control.id,
-        Keys {
+}
+
+/// Where the person wants it, as it was when they said so.
+pub struct Place {
+    thing: Thing,
+    look: Look,
+    app: String,
+    /// When that look began.
+    since: Instant,
+    paste: Action,
+}
+
+impl Place {
+    /// In the app that was used before. Nothing is lent or pasted yet. If nothing can go there, it says what the person can do.
+    pub fn find(thing: Thing, told: &Told, hands: &mut Hands) -> Result<Place, Outcome> {
+        let since = Instant::now();
+        let look = hands.desktop.look_at_front(false).map_err(local::stuck)?;
+        let look = local::without_menu(look, told, hands)?;
+        let app = app(&look);
+        let Some(control) = goal(&look) else {
+            return Err(Outcome::Said(format!(
+                "I see no place for the {} in {app}.\nOpen the app and the text that it should go into, and say “insert it” again.",
+                thing.name()
+            )));
+        };
+        if let Some(why) = takes_none(thing, &look, control, &app) {
+            return Err(Outcome::Said(why));
+        }
+        let keys = Keys {
             key: "v".into(),
             main: true,
             ..Keys::default()
-        },
-    );
-    let loan = match lend() {
-        Ok(loan) => loan,
-        Err(why) => return Outcome::Said(why),
-    };
-    let place = Goal {
-        look: &look,
-        app: &app,
-        since,
-    };
-    let mut own = OwnWindow::new(&look, since, thing.doing());
-    let pasted = press(&paste, &place, &mut own, told, &*loan, hands);
-    match pasted {
-        Ok(()) => {
-            loan.give_back_later();
-            tell(&look, &app, &own, hands)
-        }
-        // The key may have arrived, and then the app may still fetch it.
-        Err(end @ Outcome::Stuck(Trouble::Unclear)) => {
-            loan.give_back_later();
-            end
-        }
-        Err(end) => {
-            loan.give_back();
-            end
+        };
+        Ok(Place {
+            thing,
+            paste: Action::Key(control.id, keys),
+            app,
+            since,
+            look,
+        })
+    }
+
+    /// `lend` as for [`insert`].
+    pub fn paste(
+        &self,
+        lend: &mut dyn FnMut() -> Result<Box<dyn Loan>, String>,
+        told: &Told,
+        hands: &mut Hands,
+    ) -> Outcome {
+        let loan = match lend() {
+            Ok(loan) => loan,
+            Err(why) => return Outcome::Said(why),
+        };
+        let mut own = OwnWindow::new(&self.look, self.since, self.thing.doing());
+        match self.press(&mut own, told, &*loan, hands) {
+            Ok(()) => {
+                loan.give_back_later();
+                tell(&self.look, &self.app, &own, hands)
+            }
+            // The key may have arrived, and then the app may still fetch it.
+            Err(end @ Outcome::Stuck(Trouble::Unclear)) => {
+                loan.give_back_later();
+                end
+            }
+            Err(end) => {
+                loan.give_back();
+                end
+            }
         }
     }
-}
 
-const COPIED_ELSE: &str =
-    "Something else was copied in the meantime, so I did not paste.\nSay “insert it” again.";
-const OLD_ONE: &str =
-    "You changed the video meanwhile, so I did not paste the old one.\nSay “insert it” again.";
+    /// The rules decide as always. In addition, it still has to lie there: the person may have copied something while they were asked, or
+    /// in another window, and that must not end up in a message. Nor must what they have hidden since.
+    fn press(
+        &self,
+        own: &mut OwnWindow,
+        told: &Told,
+        loan: &dyn Loan,
+        hands: &mut Hands,
+    ) -> Result<(), Outcome> {
+        let judge = hands.judge;
+        let judge = |action: &Action, target: &Target, told: &Told| {
+            if pastes(action, target)
+                && let Some(why) = why_not(loan)
+            {
+                return Verdict::Never(why.into());
+            }
+            judge(action, target, told)
+        };
+        let mut same = Hands {
+            desktop: &mut *hands.desktop,
+            person: &mut *hands.person,
+            judge: &judge,
+            signal: hands.signal,
+            did: hands.did,
+            entered: hands.entered,
+        };
+        let may_paste = || why_not(loan).map_or(Ok(()), |why| Err(Outcome::Said(why.into())));
+        let pasted = loop {
+            let last = own.since();
+            let still = |desktop: &mut dyn Desktop| self.is_still_open(last, desktop);
+            match local::once(&self.paste, &self.look, told, &mut same, still) {
+                Ok(ControlFlow::Break(_)) => break Ok(()),
+                Ok(ControlFlow::Continue(())) => {}
+                Err(end) => match own.begins_anew_if(&end, told, &mut same, &may_paste) {
+                    Ok(true) => {}
+                    Ok(false) => break Err(end),
+                    Err(end) => break Err(end),
+                },
+            }
+        };
+        (hands.did, hands.entered) = (same.did, same.entered);
+        pasted
+    }
 
-/// Where the person wanted it, as it was when they said so.
-struct Goal<'a> {
-    look: &'a Look,
-    app: &'a str,
-    /// When that look began.
-    since: Instant,
-}
-
-impl Goal<'_> {
     /// Whether the picture still goes to whom it was meant for. A chat has the same field for everybody, and nobody takes a picture
     /// back. `last` is when the window was looked at first, or last came back to the front.
     fn is_still_open(&self, last: Instant, desktop: &mut dyn Desktop) -> Result<(), Outcome> {
@@ -144,17 +197,22 @@ impl Goal<'_> {
         }
         let now = desktop.look_at_front(false).map_err(local::stuck)?;
         // If it is another window, the desktop does not press the key.
-        let is_here = number(&now) == number(self.look);
-        let titles = title(self.look).zip(title(&now));
+        let is_here = number(&now) == number(&self.look);
+        let titles = title(&self.look).zip(title(&now));
         let is_same = titles
             .is_none_or(|(then, now)| is_same_title(then, now, self.since.elapsed()))
-            && (!was_used || what_stands_there(&now) == what_stands_there(self.look));
+            && (!was_used || what_stands_there(&now) == what_stands_there(&self.look));
         match is_here && !is_same {
-            true => Err(Outcome::Said(elsewhere(self.app))),
+            true => Err(Outcome::Said(elsewhere(&self.app))),
             false => Ok(()),
         }
     }
 }
+
+const COPIED_ELSE: &str =
+    "Something else was copied in the meantime, so I did not paste.\nSay “insert it” again.";
+const OLD_ONE: &str =
+    "You changed the video meanwhile, so I did not paste the old one.\nSay “insert it” again.";
 
 fn elsewhere(app: &str) -> String {
     format!("Something else is open in {app} now, so I did not paste.\nSay “insert it” again.")
@@ -168,51 +226,6 @@ fn what_stands_there(look: &Look) -> Vec<(Role, &str, Option<&str>)> {
         (it.role, it.name.as_str(), value)
     });
     all.collect()
-}
-
-/// The rules decide as always. In addition, it still has to lie there: the person may have copied something while they were asked, or in
-/// another window, and that must not end up in a message. Nor must what they have hidden since.
-fn press(
-    paste: &Action,
-    place: &Goal,
-    own: &mut OwnWindow,
-    told: &Told,
-    loan: &dyn Loan,
-    hands: &mut Hands,
-) -> Result<(), Outcome> {
-    let judge = hands.judge;
-    let judge = |action: &Action, target: &Target, told: &Told| {
-        if pastes(action, target)
-            && let Some(why) = why_not(loan)
-        {
-            return Verdict::Never(why.into());
-        }
-        judge(action, target, told)
-    };
-    let mut same = Hands {
-        desktop: &mut *hands.desktop,
-        person: &mut *hands.person,
-        judge: &judge,
-        signal: hands.signal,
-        did: hands.did,
-        entered: hands.entered,
-    };
-    let may_paste = || why_not(loan).map_or(Ok(()), |why| Err(Outcome::Said(why.into())));
-    let pasted = loop {
-        let last = own.since();
-        let still = |desktop: &mut dyn Desktop| place.is_still_open(last, desktop);
-        match local::once(paste, place.look, told, &mut same, still) {
-            Ok(ControlFlow::Break(_)) => break Ok(()),
-            Ok(ControlFlow::Continue(())) => {}
-            Err(end) => match own.begins_anew_if(&end, told, &mut same, &may_paste) {
-                Ok(true) => {}
-                Ok(false) => break Err(end),
-                Err(end) => break Err(end),
-            },
-        }
-    };
-    (hands.did, hands.entered) = (same.did, same.entered);
-    pasted
 }
 
 /// Why this must not be pasted any more.
