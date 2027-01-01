@@ -103,4 +103,7 @@ pub(super) trait Lookout: Send {
     /// It should be done within some hundredths of a second, because all pictures wait for it. What takes longer, such as the addresses
     /// of pages, is asked on the side, and until it is known the window counts as hidden if the person has hidden any.
     fn look(&mut self, rules: &Rules) -> Result<Vec<Kept>, Trouble>;
+
+    /// Whether nobody can tell for a while already which page the browser shows that is recorded alone, or that is in front.
+    fn misses_a_page(&self) -> bool;
 }

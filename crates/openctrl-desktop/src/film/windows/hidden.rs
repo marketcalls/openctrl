@@ -5,7 +5,7 @@ use super::veil::Veiled;
 use crate::film::pages::Page;
 use crate::windows::monitors::{Layer, to_cover};
 use crate::windows::points::Area;
-use openctrl_core::film::must_be_hidden;
+use openctrl_core::film::{must_be_hidden, must_be_hidden_alone};
 use openctrl_core::safety::Rules;
 use openctrl_core::screen::{Look, Window};
 use openctrl_core::taking::{Of, Shown, ShownWindow};
@@ -79,7 +79,7 @@ pub fn hidden(rules: &Rules, recorded: &Recorded, all: &All) -> (Vec<Veiled>, bo
     let gone: Vec<&Seen> = all.passed.iter().filter(|it| !is_here(it)).collect();
     let numbers = numbers(rules, all, &gone);
     if let Of::Window(number) = recorded.of {
-        if numbers.contains(&number) {
+        if numbers.contains(&number) || goes_alone(rules, all, number) {
             let seen = vec![EVERYTHING];
             return (vec![Veiled { number, seen }], false);
         }
@@ -118,6 +118,18 @@ pub fn hidden(rules: &Rules, recorded: &Recorded, all: &All) -> (Vec<Veiled>, bo
         Some(Veiled { number, seen })
     });
     (found.collect(), is_unsure)
+}
+
+/// Whether the recorded window shows a page that must not be seen when there is nothing else in the picture.
+fn goes_alone(rules: &Rules, all: &All, number: u64) -> bool {
+    let windows = all.seen.iter().map(|it| it.window.clone()).collect();
+    let shown = Shown {
+        windows,
+        ..Shown::default()
+    };
+    let pages = all.pages.iter().filter(|it| it.0 == number);
+    let look = look(&shown, pages);
+    look.others.iter().any(|it| must_be_hidden_alone(rules, it))
 }
 
 /// What one sees of this window between those over it.
@@ -165,7 +177,7 @@ fn numbers(rules: &Rules, all: &All, gone: &[&Seen]) -> Vec<u64> {
 }
 
 /// As the core wants it: the windows with a page, and where they are.
-fn look(shown: &Shown, pages: &[Page]) -> Look {
+fn look<'a>(shown: &Shown, pages: impl IntoIterator<Item = &'a Page>) -> Look {
     let window = |(number, address): &Page| {
         let window = shown.windows.iter().find(|it| it.number == *number)?;
         Some(Window {
@@ -177,7 +189,7 @@ fn look(shown: &Shown, pages: &[Page]) -> Look {
         })
     };
     Look {
-        others: pages.iter().filter_map(window).collect(),
+        others: pages.into_iter().filter_map(window).collect(),
         ..Look::default()
     }
 }

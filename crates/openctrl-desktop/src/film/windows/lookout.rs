@@ -13,7 +13,7 @@ use super::subject::handle;
 use super::system::stamp;
 use super::veil::{Veil, Veiled};
 use crate::film::Trouble;
-use crate::film::pages::{Page, Pages};
+use crate::film::pages::{Browser, Page, Pages};
 use crate::film::source::{Lookout, Subject};
 use crate::microphone::prepare;
 use crate::session;
@@ -40,6 +40,7 @@ pub fn open(subject: &Subject, between: &Arc<Between>) -> Result<Box<dyn Lookout
         between: between.clone(),
         news: News::open(&own)?,
         pages: Pages::open(addresses)?,
+        counts: None,
         own,
         sight: Sight::default(),
         browsers: Browsers::default(),
@@ -69,6 +70,8 @@ struct Looks {
     between: Arc<Between>,
     news: News,
     pages: Pages,
+    /// The window whose page the person sees: the one that is recorded alone, or the one in front.
+    counts: Option<u64>,
     own: Arc<Own>,
     sight: Sight,
     browsers: Browsers,
@@ -112,6 +115,10 @@ impl Lookout for Looks {
             seen: it.seen.into_iter().map(|it| scale.place(it)).collect(),
         });
         Ok(kept.collect())
+    }
+
+    fn misses_a_page(&self) -> bool {
+        self.counts.is_some_and(|it| self.pages.misses(it))
     }
 }
 
@@ -174,13 +181,22 @@ impl Looks {
     /// Of every browser that could be in the pictures.
     fn pages(&mut self, all: &All, rules: &Rules) -> Result<Vec<Page>, Unreadable> {
         let recorded = self.recorded();
+        let front = system::front_window().map(number);
+        self.counts = match recorded.of {
+            Of::Window(number) => Some(number),
+            Of::Area(_) | Of::Screen => front,
+        };
         let is_it = |it: &Seen| recorded.of == Of::Window(it.window.number);
         let counts = |it: &&Seen| !it.window.is_beside && (is_it(it) || recorded.holds(it.area));
         let seen = all.seen.iter().filter(counts);
         let seen = seen.map(|it| &it.window);
-        let seen = seen.filter(|it| self.browsers.has(it.app.pid)).cloned();
-        let seen: Vec<ShownWindow> = seen.collect();
-        let mut pages = self.pages.of(seen, rules)?;
+        let seen = seen.filter(|it| self.browsers.has(it.app.pid));
+        let browser = |it: &ShownWindow| Browser {
+            window: it.clone(),
+            is_in_front: front == Some(it.number),
+        };
+        let browsers: Vec<Browser> = seen.map(browser).collect();
+        let mut pages = self.pages.of(&browsers, rules)?;
         // Nobody can read those of a window that one does not see.
         let elsewhere = all.elsewhere.iter();
         let elsewhere = elsewhere.filter(|it| self.browsers.has(it.app.pid));

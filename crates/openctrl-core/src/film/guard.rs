@@ -9,7 +9,7 @@
 //! out only openctrl's own windows, so there the places of the others are painted over.
 
 use crate::safety::Rules;
-use crate::screen::{Look, Place, Running};
+use crate::screen::{Look, Place, Running, Window};
 use crate::taking::{self, Shown};
 use std::collections::VecDeque;
 use std::time::Duration;
@@ -18,6 +18,12 @@ use std::time::Duration;
 /// Without it a hidden page is not noticed, so whoever has hidden one needs it, or has to count every browser as hidden.
 pub fn must_be_hidden(rules: &Rules, shown: &Shown, look: Option<&Look>) -> Vec<u64> {
     taking::hidden(rules, shown, look)
+}
+
+/// Whether a window that is recorded alone must not be seen now. It counts like the one in front, because there is nothing else in the
+/// picture: if nobody can tell its page, it goes, also if the person has hidden nothing. It could be the page of a password manager.
+pub fn must_be_hidden_alone(rules: &Rules, window: &Window) -> bool {
+    rules.hides(&window.app, Some(window)).is_some()
 }
 
 /// Whether nobody may hear this app in a video, by the same rules. Nobody can tell the pages of a browser apart by their sound, so a

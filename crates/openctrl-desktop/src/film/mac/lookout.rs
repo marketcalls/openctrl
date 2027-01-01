@@ -3,7 +3,7 @@
 
 use super::hidden::{All, must_go};
 use crate::film::Trouble;
-use crate::film::pages::{Page, Pages};
+use crate::film::pages::{Browser, Page, Pages};
 use crate::film::source::{Lookout, Subject};
 use crate::mac::system::{self, Listed};
 use crate::mac::taking::shown;
@@ -32,6 +32,7 @@ pub(super) fn open(subject: &Subject) -> Result<Box<dyn Lookout>, Trouble> {
         place: subject.place,
         apps: Apps::default(),
         pages: Pages::open(addresses)?,
+        counts: None,
         passing: Passing::open()?,
         everywhere: Vec::new(),
         next: None,
@@ -49,6 +50,8 @@ struct Looks {
     place: Place,
     apps: Apps,
     pages: Pages,
+    /// The window whose page the person sees: the one that is recorded alone, or the one in front.
+    counts: Option<u64>,
     passing: Passing,
     /// From the last time that somebody asked for all of them, and when it is time again.
     everywhere: Vec<Listed>,
@@ -67,6 +70,10 @@ impl Lookout for Looks {
             Ok(must_go(rules, self.of, self.place, all))
         })
     }
+
+    fn misses_a_page(&self) -> bool {
+        self.counts.is_some_and(|it| self.pages.misses(it))
+    }
 }
 
 fn nobody_knows() -> Trouble {
@@ -80,6 +87,8 @@ impl Looks {
         let (own, others): (Vec<_>, Vec<_>) =
             listed.into_iter().partition(|it| it.0.pid == process::id());
         let others = shown(others, |pid| self.apps.of(pid));
+        let front = others.windows.iter().find(|it| !it.is_beside);
+        let front = front.map(|it| it.number);
         for (all, more) in [
             (&mut passed.windows, others.windows),
             (&mut passed.around, others.around),
@@ -91,11 +100,13 @@ impl Looks {
         let all = All {
             own: own.collect(),
             others: self.others(&now),
-            pages: self.pages(&passed.windows, rules)?,
+            pages: Vec::new(),
             shown: passed.windows,
             around: passed.around,
         };
-        Ok(all.with_recorded(self.of, |app| self.apps.is_browser(app)))
+        let mut all = all.with_recorded(self.of);
+        all.pages = self.pages(&all.shown, front, rules)?;
+        Ok(all)
     }
 
     fn others(&mut self, now: &HashSet<u64>) -> Vec<(u64, Running)> {
@@ -112,15 +123,28 @@ impl Looks {
     }
 
     /// Of a window that is recorded alone only its own page counts.
-    fn pages(&mut self, shown: &[ShownWindow], rules: &Rules) -> Result<Vec<Page>, Trouble> {
+    fn pages(
+        &mut self,
+        shown: &[ShownWindow],
+        front: Option<u64>,
+        rules: &Rules,
+    ) -> Result<Vec<Page>, Trouble> {
+        self.counts = match self.of {
+            Of::Window(number) => Some(number),
+            Of::Area(_) | Of::Screen => front,
+        };
         let counts = |it: &&ShownWindow| match self.of {
             Of::Window(number) => it.number == number,
             Of::Area(_) | Of::Screen => true,
         };
         let windows = shown.iter().filter(counts).filter(|it| !it.is_beside);
         let windows = windows.filter(|it| self.apps.is_browser(it.app.pid));
-        let windows: Vec<ShownWindow> = windows.cloned().collect();
-        self.pages.of(windows, rules).map_err(|_| nobody_knows())
+        let browser = |it: &ShownWindow| Browser {
+            window: it.clone(),
+            is_in_front: front == Some(it.number),
+        };
+        let browsers: Vec<Browser> = windows.map(browser).collect();
+        self.pages.of(&browsers, rules).map_err(|_| nobody_knows())
     }
 }
 

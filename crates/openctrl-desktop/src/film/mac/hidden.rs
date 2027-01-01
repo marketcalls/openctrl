@@ -3,9 +3,9 @@
 
 use crate::film::pages::Page;
 use crate::seen::page::overlap;
-use openctrl_core::film::{Kept, must_be_hidden};
+use openctrl_core::film::{Kept, must_be_hidden, must_be_hidden_alone};
 use openctrl_core::safety::Rules;
-use openctrl_core::screen::{Look, Place, Running, Unreadable, Window};
+use openctrl_core::screen::{Look, Place, Running, Window};
 use openctrl_core::taking::{Of, Shown, ShownWindow};
 use std::collections::BTreeMap;
 
@@ -26,16 +26,13 @@ pub(super) struct All {
 
 impl All {
     /// A window that is recorded alone can go on giving pictures where nobody sees it, such as on another desktop. So it counts like
-    /// one that is seen. If it is a browser, nobody knows its page there.
-    pub fn with_recorded(mut self, of: Of, is_browser: impl FnOnce(u32) -> bool) -> All {
+    /// one that is seen.
+    pub fn with_recorded(mut self, of: Of) -> All {
         let is_it = |number: u64| of == Of::Window(number);
         let is_shown = self.shown.iter().any(|it| is_it(it.number));
         let other = self.others.iter().position(|it| is_it(it.0));
         if let Some(at) = other.filter(|_| !is_shown) {
             let (number, app) = self.others.swap_remove(at);
-            if is_browser(app.pid) {
-                self.pages.push((number, Err(Unreadable)));
-            }
             self.shown.push(ShownWindow {
                 number,
                 app,
@@ -63,17 +60,18 @@ pub(super) fn must_go(rules: &Rules, of: Of, place: Place, all: All) -> Vec<Kept
         around: all.around,
         ..Shown::default()
     };
-    let numbers = must_be_hidden(rules, &shown, Some(&look(&shown.windows, all.pages)));
+    let look = look(&shown.windows, all.pages);
+    let numbers = must_be_hidden(rules, &shown, Some(&look));
     if let Of::Window(number) = of {
-        let kept = |number| Kept {
+        // Its own page is the only one in the look.
+        let of_page = look.others.iter();
+        let mut of_page = of_page.filter(|it| must_be_hidden_alone(rules, it));
+        let goes = numbers.contains(&number) || of_page.next().is_some();
+        let kept = || Kept {
             number,
             seen: vec![EVERYTHING],
         };
-        return numbers
-            .contains(&number)
-            .then(|| kept(number))
-            .into_iter()
-            .collect();
+        return goes.then(kept).into_iter().collect();
     }
     let seen = |it: Place| overlap(it, place).into_iter().collect();
     let hidden = shown.windows.iter().chain(&shown.around);
@@ -143,6 +141,7 @@ mod tests {
     use super::*;
     use crate::mac::system::Listed;
     use crate::mac::taking::shown;
+    use openctrl_core::screen::Unreadable;
 
     const PLACE: Place = Place {
         x: 100.0,
@@ -319,21 +318,40 @@ mod tests {
         assert!(seen.y < -1.0e6 && seen.y + seen.height > 1.0e6, "{seen:?}");
     }
 
+    /// It could be the page of a password manager, and there is nothing else in the picture.
+    #[test]
+    fn a_browser_that_is_recorded_alone_goes_if_nobody_knows_its_page() {
+        let of = |page: Result<&str, Unreadable>| {
+            let all = All {
+                pages: vec![(8, page.map(Into::into))],
+                ..all()
+            };
+            numbers(&must_go(&rules(&[]), Of::Window(8), PLACE, all))
+        };
+        assert!(of(Ok("https://example.org/")).is_empty());
+        assert_eq!(of(Err(Unreadable)), [8]);
+    }
+
     /// It was hidden before, and goes to another desktop. Its last picture must not come back.
     #[test]
     fn a_window_that_is_recorded_alone_stays_hidden_on_another_desktop() {
-        let of = |number, rules: &Rules, is_browser| {
+        let of = |number, rules: &Rules, page: Option<Result<&str, Unreadable>>| {
             let of = Of::Window(number);
-            let all = all().with_recorded(of, |_| is_browser);
+            let pages = page.map(|it| (number, it.map(Into::into)));
+            let all = All {
+                pages: pages.into_iter().collect(),
+                ..all().with_recorded(of)
+            };
             numbers(&must_go(rules, of, PLACE, all))
         };
         let diary = rules(&["com.example.diary"]);
-        assert_eq!(of(70, &diary, false), [70]);
-        assert!(of(80, &diary, false).is_empty() && of(8, &diary, false).is_empty());
+        assert_eq!(of(70, &diary, None), [70]);
+        assert!(of(80, &diary, None).is_empty() && of(8, &diary, None).is_empty());
         let page = rules(&["private.example.com"]);
-        assert_eq!(of(90, &page, true), [90], "nobody knows its page");
-        assert!(of(90, &page, false).is_empty() && of(90, &rules(&[]), true).is_empty());
-        let screen = all().with_recorded(Of::Screen, |_| true);
+        let last = Some(Ok("https://private.example.com/a"));
+        assert_eq!(of(90, &page, last), [90]);
+        assert!(of(90, &page, None).is_empty() && of(90, &rules(&[]), last).is_empty());
+        let screen = all().with_recorded(Of::Screen);
         assert_eq!((screen.shown.len(), screen.others.len()), (2, 3));
     }
 }

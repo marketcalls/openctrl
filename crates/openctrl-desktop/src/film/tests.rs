@@ -597,6 +597,30 @@ fn a_hidden_window_is_refused_before_anything_is_recorded() {
     }
 }
 
+/// Or they find a page with their passwords in the video, or nothing but gray, and do not know why.
+#[test]
+fn a_page_that_nobody_can_see_is_told_once() {
+    let (folder, sources) = (Folder::new(), MadeUp::default());
+    sources.miss_a_page();
+    for (what, words) in [
+        (What::Screen, "can be seen in the video"),
+        (What::Front, "is not in the video"),
+    ] {
+        let recorder = start(&wanted(what, With::default()), &sources, &folder);
+        if !records_for(&recorder, 1) {
+            return;
+        }
+        wait_for(&recorder, |it| !it.notes.is_empty());
+        records_for(&recorder, 500);
+        let notes = recorder.state().notes;
+        assert!(
+            notes.len() == 1 && notes[0].words.contains(words),
+            "{notes:?}"
+        );
+        recorder.throw_away();
+    }
+}
+
 /// The sound of the computer goes by them as well, also if nothing of the screen is recorded.
 #[test]
 fn an_app_that_is_hidden_in_the_middle_counts_from_then_on() {

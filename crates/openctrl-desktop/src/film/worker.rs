@@ -228,8 +228,8 @@ fn wait_until_soon(shared: &Shared) -> Result<bool, Trouble> {
     }
 }
 
-const HIDDEN_PAGE: &str = "This window shows a page that you hid from openctrl, or a page whose address openctrl cannot see. Open \
-                           another page and say it again";
+const HIDDEN_PAGE: &str = "This window shows a page that you hid from openctrl, or a page whose address openctrl cannot see. Bring it \
+                           to the front or open another page, and say it again";
 
 impl Worker {
     /// Opens everything, which takes some seconds at worst. If one thing fails that the person wanted, there is no recording: nobody
@@ -660,6 +660,11 @@ const NO_END: &str =
 const NOT_SEEN: &str = "openctrl cannot see which windows are open. Until it can, the video shows no new pictures, because something \
                         hidden could be on them";
 
+/// Somebody may have opened a password manager there.
+const PAGE_KEPT_OUT: &str = "openctrl cannot see which page your browser shows. Until it can, this window is not in the video";
+const PAGE_SEEN: &str = "openctrl cannot see which page your browser shows. If it is one with your passwords, it can be seen in the \
+                         video";
+
 /// Looks at the windows until the end, and once after it, because the last pictures wait for that.
 fn look(
     shared: &Arc<Shared>,
@@ -670,7 +675,7 @@ fn look(
     let (shared, pieces) = (shared.clone(), pieces.clone());
     let clock = shared.clock;
     let work = move || {
-        let mut without: Vec<u64> = Vec::new();
+        let (mut without, mut is_told): (Vec<u64>, _) = (Vec::new(), false);
         loop {
             let is_last = shared.ended().is_some();
             let rules = shared.lock().rules.clone();
@@ -687,6 +692,15 @@ fn look(
             }
             let check = hidden.map(|hidden| Check { from, to, hidden });
             pieces.give(Piece::Looked(check.ok()));
+            if !is_told && lookout.misses_a_page() {
+                is_told = true;
+                let is_alone = shared.lock().state.kind == Kind::Window;
+                let words = match is_alone || !rules.hidden.is_empty() {
+                    true => PAGE_KEPT_OUT,
+                    false => PAGE_SEEN,
+                };
+                pieces.give(Piece::Note(Source::Screen, words.into()));
+            }
             if is_last {
                 return;
             }

@@ -42,6 +42,8 @@ struct World {
     hides_itself: Mutex<u32>,
     /// Nobody can say which windows are open.
     is_blind: AtomicBool,
+    /// The browser does not say which page it shows.
+    misses_a_page: AtomicBool,
     /// Somebody pulled the camera out.
     has_no_camera: Arc<AtomicBool>,
     /// How many of each are on.
@@ -157,6 +159,10 @@ impl MadeUp {
 
     pub fn be_blind(&self, is_blind: bool) {
         self.0.is_blind.store(is_blind, Ordering::Relaxed);
+    }
+
+    pub fn miss_a_page(&self) {
+        self.0.misses_a_page.store(true, Ordering::Relaxed);
     }
 
     pub fn break_down(&self) {
@@ -418,6 +424,10 @@ impl Lookout for MadeUpLookout {
                 seen,
             }],
         })
+    }
+
+    fn misses_a_page(&self) -> bool {
+        self.0.0.misses_a_page.load(Ordering::Relaxed)
     }
 }
 

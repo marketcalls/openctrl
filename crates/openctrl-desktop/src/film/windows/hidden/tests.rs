@@ -273,6 +273,21 @@ fn small_pictures_of_hidden_windows_are_covered() {
     assert_eq!(hidden(&rules(&[]), &display(), &of_browser).0, []);
 }
 
+/// It could be the page of a password manager, and there is nothing else in the picture.
+#[test]
+fn a_browser_that_is_recorded_alone_goes_if_nobody_knows_its_page() {
+    let of = |page: Result<&str, Unreadable>| {
+        let all = All {
+            seen: vec![seen(2, "Browser", at(-1_900, 20, 800, 600))],
+            pages: vec![(2, page.map(Into::into))],
+            ..All::default()
+        };
+        hidden(&rules(&[]), &window(2), &all).0
+    };
+    assert_eq!(of(Ok("https://news.example.com/")), []);
+    assert_eq!(of(Err(Unreadable))[0].seen, [EVERYTHING]);
+}
+
 /// A hidden window opens, is dragged around and closes, and the pictures show it a little later than Windows says it, as in real life.
 /// Whatever gets into the video, the window is covered in it.
 #[test]

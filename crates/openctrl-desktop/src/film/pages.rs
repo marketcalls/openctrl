@@ -3,7 +3,7 @@
 
 use super::Trouble;
 use openctrl_core::safety::Rules;
-use openctrl_core::screen::Unreadable;
+use openctrl_core::screen::{Place, Unreadable};
 use openctrl_core::taking::ShownWindow;
 use std::collections::HashMap;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -13,23 +13,43 @@ use std::time::{Duration, Instant};
 /// What a browser shows, by the number of its window: the address of the page, or why nobody knows it.
 pub(super) type Page = (u64, Result<String, Unreadable>);
 
-/// So long a look waits for the addresses, if the person has hidden something, and if not.
+/// So long a look waits for the addresses, if the person has hidden something or works in this browser, and for all others.
 const PATIENCE: Duration = Duration::from_millis(350);
 const PATIENCE_FOR_OTHERS: Duration = Duration::from_millis(150);
+/// So long there are no pictures if nobody can tell a page that somebody could have opened just now. After it the window counts as one
+/// whose page is unknown, and the others can be seen again.
+const PATIENT: Duration = Duration::from_millis(900);
+
+/// A window of a browser.
+pub(super) struct Browser {
+    pub window: ShownWindow,
+    /// The person works in it, so it can show another page at any moment.
+    pub is_in_front: bool,
+}
 
 /// Ends its thread when it is dropped.
 pub(super) struct Pages {
     ask: Sender<Ask>,
     answers: Receiver<(u64, Vec<Page>)>,
     round: u64,
-    /// The last address of each window, and when it was there.
-    known: HashMap<u64, (Instant, String)>,
+    known: HashMap<u64, Known>,
 }
 
 struct Ask {
     round: u64,
-    windows: Vec<ShownWindow>,
-    until: Instant,
+    /// The one in front comes first, and a slow one behind it does not cost its answer.
+    parts: [(Vec<ShownWindow>, Instant); 2],
+}
+
+/// What was heard of one window.
+struct Known {
+    /// Where it was at the last look.
+    place: Place,
+    last: Option<String>,
+    /// Since when nobody can tell its page although it matters.
+    silent: Option<Instant>,
+    /// That lasts so long already that the page counts as unknown.
+    is_missing: bool,
 }
 
 impl Pages {
@@ -49,7 +69,8 @@ impl Pages {
                 while let Ok(newer) = asked.try_recv() {
                     ask = newer; // nobody waits for the older one any more
                 }
-                let found = read(&ask.windows, ask.until);
+                let found = ask.parts.iter().flat_map(|it| read(&it.0, it.1));
+                let found = found.collect();
                 if answer.send((ask.round, found)).is_err() {
                     return;
                 }
@@ -67,51 +88,61 @@ impl Pages {
         })
     }
 
-    /// Of these windows, which all belong to browsers. Only an address that was asked for after this look began counts, because an
-    /// older one can be that of the page before. An error means that nobody knows at this moment.
-    pub fn of(
-        &mut self,
-        windows: Vec<ShownWindow>,
-        rules: &Rules,
-    ) -> Result<Vec<Page>, Unreadable> {
-        if windows.is_empty() {
-            self.known.clear();
+    /// Of these windows, for the rules. Only an address that was asked for after this look began counts as the page that is there now,
+    /// because an older one can be that of the page before. An error means that nobody knows at this moment, and then there must be no
+    /// picture.
+    pub fn of(&mut self, browsers: &[Browser], rules: &Rules) -> Result<Vec<Page>, Unreadable> {
+        self.known
+            .retain(|number, _| browsers.iter().any(|it| it.window.number == *number));
+        if browsers.is_empty() {
             return Ok(Vec::new());
         }
-        self.round += 1;
-        let numbers: Vec<u64> = windows.iter().map(|it| it.number).collect();
-        let patience = match rules.hidden.is_empty() {
-            true => PATIENCE_FOR_OTHERS,
-            false => PATIENCE,
-        };
-        let until = Instant::now() + patience;
-        let ask = Ask {
-            round: self.round,
-            windows,
-            until,
-        };
-        let _ = self.ask.send(ask); // without the thread there is no answer, and that is dealt with below
-        let mut answer = self.answer(until);
-        let now = Instant::now();
-        self.known.retain(|number, _| numbers.contains(number));
-        let mut pages = Vec::new();
-        for number in numbers {
-            let known = self.known.get(&number);
-            let known = known.map(|(at, address)| (&**address, now.duration_since(*at)));
-            let new = answer.remove(&number);
-            let is_new = matches!(new, Some(Ok(_)));
-            let address = page(rules, new, known)?;
-            if let Ok(address) = &address
-                && is_new
-            {
-                self.known.insert(number, (now, address.clone()));
-            }
-            pages.push((number, address));
+        let has_hidden = !rules.hidden.is_empty();
+        let mut answer = self.ask(browsers, has_hidden);
+        let (now, mut pages) = (Instant::now(), Ok(Vec::new()));
+        for browser in browsers {
+            let ShownWindow { number, place, .. } = browser.window;
+            let known = self.known.entry(number);
+            let known = known.or_insert_with(|| Known::new(place));
+            let found = known.hear(now, browser, has_hidden, answer.remove(&number));
+            // All of them hear of this look, also if one cannot tell.
+            pages = match (pages, found) {
+                (Ok(mut pages), Some(found)) => {
+                    pages.extend(found.into_iter().map(|it| (number, it)));
+                    Ok(pages)
+                }
+                _ => Err(Unreadable),
+            };
         }
-        Ok(pages)
+        pages
     }
 
-    fn answer(&self, until: Instant) -> HashMap<u64, Result<String, Unreadable>> {
+    /// Whether nobody can tell for a while already which page this window shows.
+    pub fn misses(&self, number: u64) -> bool {
+        self.known.get(&number).is_some_and(|it| it.is_missing)
+    }
+
+    fn ask(
+        &mut self,
+        browsers: &[Browser],
+        has_hidden: bool,
+    ) -> HashMap<u64, Result<String, Unreadable>> {
+        self.round += 1;
+        let of = |is_in_front: bool| {
+            let windows = browsers.iter().filter(|it| it.is_in_front == is_in_front);
+            let windows: Vec<ShownWindow> = windows.map(|it| it.window.clone()).collect();
+            let patience = match windows.is_empty() {
+                true => Duration::ZERO,
+                false if is_in_front || has_hidden => PATIENCE,
+                false => PATIENCE_FOR_OTHERS,
+            };
+            (windows, Instant::now() + patience)
+        };
+        let parts = [of(true), of(false)];
+        let until = parts[0].1.max(parts[1].1);
+        let round = self.round;
+        // Without the thread there is no answer, and whoever wants one deals with that.
+        let _ = self.ask.send(Ask { round, parts });
         loop {
             let left = until.saturating_duration_since(Instant::now());
             match self.answers.recv_timeout(left) {
@@ -123,53 +154,167 @@ impl Pages {
     }
 }
 
-/// How long an address still counts as the newest one if its browser does not answer. In this time there are no pictures, because
-/// nobody knows the page. After it the window counts as hidden, and the others can be seen again.
-const PATIENT: Duration = Duration::from_millis(900);
-
-/// What the rules get to hear about a page. `known` is the last address of this window and how old it is. An error means that there
-/// must be no picture now.
-fn page(
-    rules: &Rules,
-    answer: Option<Result<String, Unreadable>>,
-    known: Option<(&str, Duration)>,
-) -> Result<Result<String, Unreadable>, Unreadable> {
-    if let Some(Ok(address)) = answer {
-        return Ok(Ok(address));
+impl Known {
+    fn new(place: Place) -> Known {
+        Known {
+            place,
+            last: None,
+            silent: None,
+            is_missing: false,
+        }
     }
-    match known.filter(|it| it.1 <= PATIENT) {
-        Some(_) if !rules.hidden.is_empty() => Err(Unreadable),
-        Some((address, _)) => Ok(Ok(address.into())),
-        None => Ok(Err(Unreadable)),
+
+    /// What the rules get to hear about this window. All of it counts, so if one of several pages must not be seen, the window goes.
+    /// Nothing means that there must be no picture now.
+    fn hear(
+        &mut self,
+        now: Instant,
+        browser: &Browser,
+        has_hidden: bool,
+        answer: Option<Result<String, Unreadable>>,
+    ) -> Option<Vec<Result<String, Unreadable>>> {
+        let has_moved = std::mem::replace(&mut self.place, browser.window.place) != self.place;
+        if let Some(Ok(address)) = answer {
+            self.last = Some(address.clone());
+            (self.silent, self.is_missing) = (None, false);
+            return Some(vec![Ok(address)]);
+        }
+        let last = self.last.clone().map(Ok);
+        // Nobody opens another page in a window behind the others, or while they drag it somewhere. Many browsers do not tell the
+        // address then. Whoever has hidden something wants to be sure nevertheless.
+        if !has_hidden
+            && (!browser.is_in_front || has_moved)
+            && let Some(last) = last
+        {
+            (self.silent, self.is_missing) = (None, false);
+            return Some(vec![last]);
+        }
+        let since = *self.silent.get_or_insert(now);
+        let waits = now.saturating_duration_since(since) <= PATIENT;
+        self.is_missing = !waits;
+        // One that never told its page is hidden at once if the person has hidden something. Otherwise it may only need a moment.
+        let is_worth_it = last.is_some() || browser.is_in_front && !has_hidden;
+        (!waits || !is_worth_it).then(|| [Err(Unreadable)].into_iter().chain(last).collect())
     }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    use openctrl_core::screen::Running;
 
-    fn rules(hidden: &[&str]) -> Rules {
-        Rules {
-            hidden: hidden.iter().map(ToString::to_string).collect(),
-            agent: None,
+    const PLACE: Place = Place {
+        x: 10.0,
+        y: 10.0,
+        width: 800.0,
+        height: 600.0,
+    };
+
+    /// One window in front or behind, by the clock in thousandths.
+    struct Made {
+        began: Instant,
+        known: Known,
+        browser: Browser,
+        has_hidden: bool,
+    }
+
+    type Heard = Option<Vec<Result<String, Unreadable>>>;
+
+    impl Made {
+        fn new(is_in_front: bool, has_hidden: bool) -> Made {
+            let began = Instant::now();
+            Made {
+                began,
+                known: Known::new(PLACE),
+                browser: Browser {
+                    window: ShownWindow {
+                        number: 6,
+                        app: Running::default(),
+                        title: "Page".into(),
+                        place: PLACE,
+                        is_beside: false,
+                    },
+                    is_in_front,
+                },
+                has_hidden,
+            }
+        }
+
+        fn hears(&mut self, at: u64, answer: Option<Result<&str, Unreadable>>) -> Heard {
+            let now = self.began + Duration::from_millis(at);
+            let answer = answer.map(|it| it.map(Into::into));
+            self.known.hear(now, &self.browser, self.has_hidden, answer)
         }
     }
 
+    const NEWS: &str = "https://example.org/";
+    const SILENT: [Option<Result<&str, Unreadable>>; 2] = [None, Some(Err(Unreadable))];
+
+    fn news() -> Result<String, Unreadable> {
+        Ok(NEWS.into())
+    }
+
     #[test]
-    fn without_the_address_there_is_no_picture_for_a_moment_and_then_no_window() {
-        let old = |millis| Some(("https://example.org/", Duration::from_millis(millis)));
-        let site = || Ok("https://example.com/".to_string());
-        let (hidden, nothing) = (rules(&["private.example.com"]), rules(&[]));
-        assert_eq!(page(&hidden, Some(site()), None), Ok(site()));
-        for answer in [None, Some(Err(Unreadable))] {
-            let page = |rules, known| page(rules, answer.clone(), known);
-            assert_eq!(page(&hidden, old(300)), Err(Unreadable));
-            assert_eq!(page(&hidden, old(3_000)), Ok(Err(Unreadable)));
-            assert_eq!(page(&hidden, None), Ok(Err(Unreadable)));
-            // Who has hidden nothing only needs the sites of password managers, and there the last address is the best guess.
-            let last = Ok("https://example.org/".to_string());
-            assert_eq!(page(&nothing, old(300)), Ok(last));
-            assert_eq!(page(&nothing, old(3_000)), Ok(Err(Unreadable)));
+    fn whoever_has_hidden_something_sees_no_window_whose_page_nobody_knows() {
+        for (silent, is_in_front) in [(SILENT[0], true), (SILENT[1], false)] {
+            let mut made = Made::new(is_in_front, true);
+            assert_eq!(made.hears(0, silent), Some(vec![Err(Unreadable)]));
+            assert_eq!(made.hears(100, Some(Ok(NEWS))), Some(vec![news()]));
+            assert_eq!(made.hears(400, silent), None, "it can be another page");
+            assert!(!made.known.is_missing);
+            let later = Some(vec![Err(Unreadable), news()]);
+            assert_eq!(made.hears(1_400, silent), later);
+            assert!(made.known.is_missing);
         }
+    }
+
+    /// A slow browser that opens the page of a password manager. The address from before says nothing about it.
+    #[test]
+    fn in_front_an_old_address_counts_for_nobody() {
+        for silent in SILENT {
+            let mut made = Made::new(true, false);
+            assert_eq!(made.hears(0, silent), None, "it may come in a moment");
+            assert_eq!(made.hears(100, Some(Ok(NEWS))), Some(vec![news()]));
+            assert_eq!(made.hears(300, silent), None);
+            assert_eq!(made.hears(1_200, silent), None);
+            let later = Some(vec![Err(Unreadable), news()]);
+            assert_eq!(made.hears(1_300, silent), later);
+            assert!(made.known.is_missing, "and the person is told");
+            assert_eq!(made.hears(1_400, Some(Ok(NEWS))), Some(vec![news()]));
+            assert!(!made.known.is_missing);
+        }
+    }
+
+    /// Or the video would stand still whenever somebody changes to another app or drags a window.
+    #[test]
+    fn behind_and_on_its_way_a_window_still_shows_the_same_page() {
+        for silent in SILENT {
+            let mut made = Made::new(false, false);
+            assert_eq!(made.hears(0, silent), Some(vec![Err(Unreadable)]));
+            made.hears(100, Some(Ok(NEWS)));
+            assert_eq!(made.hears(9_000, silent), Some(vec![news()]));
+            made.browser.is_in_front = true;
+            assert_eq!(made.hears(9_100, silent), None, "now it matters");
+            let mut made = Made::new(true, false);
+            made.hears(100, Some(Ok(NEWS)));
+            made.browser.window.place.x += 30.0;
+            assert_eq!(made.hears(200, silent), Some(vec![news()]));
+            assert_eq!(made.hears(300, silent), None, "it stands still again");
+        }
+    }
+
+    /// The thread is gone, such as where the system gives no access to other apps.
+    #[test]
+    fn without_a_reader_nobody_knows_a_page() {
+        type Reader = fn(&[ShownWindow], Instant) -> Vec<Page>;
+        let mut pages = Pages::open(|| None::<Reader>).unwrap();
+        let browser = [Made::new(true, true).browser];
+        let rules = Rules {
+            hidden: vec!["private.example.com".into()],
+            agent: None,
+        };
+        assert_eq!(pages.of(&browser, &rules), Ok(vec![(6, Err(Unreadable))]));
+        assert_eq!(pages.of(&[], &rules), Ok(Vec::new()));
+        assert!(pages.known.is_empty());
     }
 }

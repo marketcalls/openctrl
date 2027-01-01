@@ -48,7 +48,9 @@ pub use course::Course;
 pub use cut::{By, Cut, CutKind, CutState};
 pub use cuts::{Cuts, Span};
 pub use folder::{NotOpened, Recorded, Recording, Tracks};
-pub use guard::{Allowed, Check, Guard, Kept, must_be_hidden, must_be_silent};
+pub use guard::{
+    Allowed, Check, Guard, Kept, must_be_hidden, must_be_hidden_alone, must_be_silent,
+};
 pub use hidden::{Hidden, Placed};
 pub use limit::{
     LEFT_ALONE, LONGEST, LONGEST_PAUSE, RESERVE, WARN_BEFORE, Warned, has_to_end, minutes_left,
