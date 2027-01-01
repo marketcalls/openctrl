@@ -37,13 +37,18 @@ impl Own {
         self.0.lock().unwrap_or_else(PoisonError::into_inner)
     }
 
-    /// Also those that are not open yet, because then the first picture is without them already.
     pub fn leave_out_all(&self) -> Vec<(HWND, Left)> {
         let own = system::windows().into_iter().filter(|it| is_own(*it));
         own.map(|it| (it, self.leave_out(it))).collect()
     }
 
+    /// A hidden window is in no picture, and it is asked again as soon as it appears. By then the bar has said whether others may see it
+    /// on a shared screen. If it were taken out before, nobody could tell the two apart, and the end of the recording would show it to
+    /// everybody.
     pub fn leave_out(&self, window: HWND) -> Left {
+        if !system::is_visible(window) {
+            return Left::Out;
+        }
         let (number, now) = (number(window), stamp());
         let mut affinity = 0;
         // SAFETY: `affinity` is a valid place for the answer. A window that is gone only gives an error.
@@ -76,6 +81,57 @@ impl Drop for Own {
         for window in taken.keys().map(|it| handle(*it)).filter(|it| is_own(*it)) {
             // SAFETY: a window that is gone by now only gives an error.
             let _ = unsafe { SetWindowDisplayAffinity(window, WDA_NONE) };
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        CreateWindowExW, DestroyWindow, SW_SHOWNOACTIVATE, ShowWindow, WINDOW_EX_STYLE, WS_POPUP,
+    };
+    use windows::core::w;
+
+    fn a_hidden_window() -> HWND {
+        let (kind, title) = (w!("STATIC"), w!("openctrl test"));
+        let (none, style) = (WINDOW_EX_STYLE(0), WS_POPUP);
+        // SAFETY: the window belongs to this thread, and whoever asked for it takes it away.
+        let window = unsafe {
+            CreateWindowExW(
+                none, kind, title, style, 0, 0, 200, 100, None, None, None, None,
+            )
+        };
+        window.unwrap()
+    }
+
+    fn is_hidden_from_others(window: HWND) -> bool {
+        let mut affinity = u32::MAX;
+        // SAFETY: a valid place for the answer.
+        unsafe { GetWindowDisplayAffinity(window, &mut affinity) }.unwrap();
+        affinity == WDA_EXCLUDEFROMCAPTURE.0
+    }
+
+    /// The setting says so, and the bar opens while something is recorded.
+    #[test]
+    fn what_others_may_not_see_stays_hidden_from_them_after_a_recording() {
+        for hides in [true, false] {
+            let (own, window) = (Own::default(), a_hidden_window());
+            assert!(own.leave_out(window) == Left::Out && !is_hidden_from_others(window));
+            // SAFETY: the window belongs to this thread.
+            unsafe {
+                if hides {
+                    SetWindowDisplayAffinity(window, WDA_EXCLUDEFROMCAPTURE).unwrap();
+                }
+                let _ = ShowWindow(window, SW_SHOWNOACTIVATE); // it says whether it was shown before
+            }
+            let left = own.leave_out(window);
+            assert_eq!(left, if hides { Left::Out } else { Left::OutLately });
+            assert!(is_hidden_from_others(window), "it is not in the video");
+            drop(own);
+            assert_eq!(is_hidden_from_others(window), hides);
+            // SAFETY: as above.
+            unsafe { DestroyWindow(window) }.unwrap();
         }
     }
 }
