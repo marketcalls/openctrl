@@ -1,0 +1,371 @@
+//! Writes a file so that there is never half of one, and never in the place of another one unless the person said so.
+
+use openctrl_core::private_file;
+use openctrl_core::screen::visible;
+use std::fs::{self, File};
+use std::io::{self, ErrorKind, Write};
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU32, Ordering};
+
+/// More with the same name are a mistake.
+const MOST: usize = 1_000;
+
+/// "Report.png", "Report (2).png" and so on, in the first place that is free. Gives back where it is.
+pub(crate) fn put_new(
+    folder: &Path,
+    name: &str,
+    ending: &str,
+    bytes: &[u8],
+) -> io::Result<PathBuf> {
+    let beside = Beside::write(folder, bytes)?;
+    let place = Place::reserve(folder, name, ending)?;
+    place.take(&beside.0)
+}
+
+/// In the place of the file that has this name. Says so if that one is open in another app or protected: then it stays, and the new
+/// one gets another name.
+pub(super) fn put_over(
+    folder: &Path,
+    name: &str,
+    ending: &str,
+    bytes: &[u8],
+) -> io::Result<(PathBuf, bool)> {
+    let beside = Beside::write(folder, bytes)?;
+    let file = folder.join(format!("{name}.{ending}"));
+    if file.is_file() {
+        match private_file::rename(&beside.0, &file) {
+            Ok(()) => return Ok((file, false)),
+            Err(why)
+                if why.kind() == ErrorKind::PermissionDenied || private_file::is_held(&why) => {}
+            Err(why) => return Err(why),
+        }
+    }
+    let is_kept = file.exists();
+    let place = Place::reserve(folder, name, ending)?;
+    place.take(&beside.0).map(|file| (file, is_kept))
+}
+
+/// Moves a file to where it was. If something else is there now, it gets another name.
+pub(super) fn put_back(file: &Path, to: &Path) -> io::Result<PathBuf> {
+    fs::metadata(file)?;
+    let (folder, name, ending) = parts(to).ok_or(ErrorKind::InvalidFilename)?;
+    Place::reserve(folder, name, ending)?.take(file)
+}
+
+/// The same with what was in the file.
+pub(super) fn write_back(bytes: &[u8], to: &Path) -> io::Result<PathBuf> {
+    let (folder, name, ending) = parts(to).ok_or(ErrorKind::InvalidFilename)?;
+    put_new(folder, name, ending, bytes)
+}
+
+fn parts(file: &Path) -> Option<(&Path, &str, &str)> {
+    let ending = file.extension().map_or(Some(""), |it| it.to_str())?;
+    Some((file.parent()?, file.file_stem()?.to_str()?, ending))
+}
+
+/// A finished file with a name that nobody looks for. It is gone afterwards, whatever happens.
+struct Beside(PathBuf);
+
+impl Beside {
+    fn write(folder: &Path, bytes: &[u8]) -> io::Result<Beside> {
+        static COUNT: AtomicU32 = AtomicU32::new(0);
+        let number = COUNT.fetch_add(1, Ordering::Relaxed);
+        let name = format!(".openctrl-{}-{number}.part", std::process::id());
+        let path = folder.join(name);
+        let mut file = File::create_new(&path)?;
+        let beside = Beside(path);
+        file.write_all(bytes)?;
+        file.sync_all()?;
+        Ok(beside)
+    }
+}
+
+impl Drop for Beside {
+    fn drop(&mut self) {
+        // It is there only if it did not get into its place.
+        let _ = fs::remove_file(&self.0);
+    }
+}
+
+/// An empty file that holds the name, so that nobody else takes it in between.
+struct Place(PathBuf);
+
+impl Place {
+    fn reserve(folder: &Path, name: &str, ending: &str) -> io::Result<Place> {
+        let dot = if ending.is_empty() { "" } else { "." };
+        let names = (1..=MOST).map(|number| match number {
+            1 => format!("{name}{dot}{ending}"),
+            number => format!("{name} ({number}){dot}{ending}"),
+        });
+        for name in names {
+            let path = folder.join(name);
+            match File::create_new(&path) {
+                Err(why) if why.kind() == ErrorKind::AlreadyExists => {}
+                file => return file.map(|_| Place(path)),
+            }
+        }
+        Err(ErrorKind::AlreadyExists.into())
+    }
+
+    fn take(self, file: &Path) -> io::Result<PathBuf> {
+        match private_file::rename(file, &self.0) {
+            Ok(()) => Ok(self.0),
+            Err(why) => {
+                let _ = fs::remove_file(&self.0);
+                Err(why)
+            }
+        }
+    }
+}
+
+/// A name that every system takes, and that leads into no other folder. Whoever made the name may have taken it from the screen.
+pub(super) fn name_for(wish: &str, ending: &str) -> String {
+    const MOST_LETTERS: usize = 100;
+    /// Some disks count bytes, and no more than 255.
+    const MOST_BYTES: usize = 200;
+    let wish = visible(wish);
+    let has_ending = |it: &str| {
+        let at = it.len().checked_sub(ending.len() + 1);
+        at.filter(|at| it.is_char_boundary(*at) && it[*at..].starts_with('.'))
+            .filter(|at| it[at + 1..].eq_ignore_ascii_case(ending))
+    };
+    let wish = has_ending(&wish).map_or(wish.as_str(), |at| &wish[..at]);
+    let fits = |c: char| match c {
+        '<' | '>' | ':' | '"' | '/' | '\\' | '|' | '?' | '*' => '-',
+        c if c.is_control() => ' ',
+        c => c,
+    };
+    let clean: String = wish.chars().map(fits).collect();
+    let clean = clean.split_whitespace().collect::<Vec<_>>().join(" ");
+    let mut name = String::new();
+    for c in clean
+        .trim_start_matches(['.', ' '])
+        .chars()
+        .take(MOST_LETTERS)
+    {
+        if name.len() + c.len_utf8() > MOST_BYTES {
+            break;
+        }
+        name.push(c);
+    }
+    let name = name.trim_end_matches(['.', ' ']);
+    match name {
+        "" => "Picture".into(),
+        name if is_device(name) => format!("{name} picture"),
+        name => name.into(),
+    }
+}
+
+/// On Windows these lead to a device, whatever comes behind a dot.
+fn is_device(name: &str) -> bool {
+    let name = name.split('.').next().unwrap_or(name).trim().to_lowercase();
+    let numbered = |of: &str| {
+        let number = name.strip_prefix(of);
+        number.is_some_and(|it| it.chars().count() == 1 && it != "0")
+    };
+    ["con", "prn", "aux", "nul"].contains(&name.as_str()) || numbered("com") || numbered("lpt")
+}
+
+/// Why it is not there, and what the person can say now.
+pub(super) fn in_words(why: &io::Error, folder: &str) -> String {
+    use ErrorKind::*;
+    match why.kind() {
+        StorageFull | QuotaExceeded | FileTooLarge => format!(
+            "There is no room for it in {folder}. It is still here.\nDelete something that you do not need, or say another folder."
+        ),
+        PermissionDenied => format!(
+            "I may not write into {folder}. It is still here.\nSay “save it in my pictures”, or allow openctrl to use this folder in the \
+             privacy settings of the system."
+        ),
+        ReadOnlyFilesystem => format!(
+            "Nothing can be saved in {folder}, because it can only be read. It is still here.\nSay “save it in my pictures”."
+        ),
+        NotFound | NotADirectory => format!(
+            "The folder {folder} is not there any more. It is still here.\nSay “save it in my pictures”."
+        ),
+        InvalidFilename => "This name does not work for a file. Say another one.".into(),
+        AlreadyExists => {
+            format!("There are too many with this name in {folder}. Say another name.")
+        }
+        _ => format!(
+            "{folder} did not take it. It is still here.\nSay “save it in my pictures”, or “save it” to try again."
+        ),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::thread;
+
+    struct Folder(PathBuf);
+
+    impl Folder {
+        fn new(name: &str) -> Folder {
+            let name = format!("openctrl-test-{}-keep-{name}", std::process::id());
+            let folder = std::env::temp_dir().join(name);
+            let _ = fs::remove_dir_all(&folder);
+            fs::create_dir_all(&folder).unwrap();
+            Folder(folder)
+        }
+
+        /// The names of all files, also the hidden ones.
+        fn names(&self) -> Vec<String> {
+            let files = fs::read_dir(&self.0).unwrap().flatten();
+            let mut names: Vec<_> = files
+                .map(|it| it.file_name().into_string().unwrap())
+                .collect();
+            names.sort();
+            names
+        }
+    }
+
+    impl Drop for Folder {
+        fn drop(&mut self) {
+            let _ = fs::remove_dir_all(&self.0);
+        }
+    }
+
+    #[test]
+    fn a_new_one_never_takes_the_place_of_another() {
+        let folder = Folder::new("new");
+        for (bytes, name) in [
+            (&b"one"[..], "Report.png"),
+            (b"two", "Report (2).png"),
+            (b"", "Report (3).png"),
+        ] {
+            let file = put_new(&folder.0, "Report", "png", bytes).unwrap();
+            assert_eq!(file, folder.0.join(name));
+            assert_eq!(fs::read(file).unwrap(), bytes);
+        }
+        assert_eq!(folder.names().len(), 3, "nothing stays beside them");
+    }
+
+    #[test]
+    fn many_at_the_same_time_all_get_a_place() {
+        let folder = Folder::new("many");
+        thread::scope(|scope| {
+            for number in 0..8_u8 {
+                let folder = &folder.0;
+                scope.spawn(move || put_new(folder, "Same", "png", &[number; 500]).unwrap());
+            }
+        });
+        let mut all: Vec<_> = folder
+            .names()
+            .iter()
+            .map(|name| fs::read(folder.0.join(name)).unwrap())
+            .collect();
+        all.sort();
+        let expected: Vec<_> = (0..8_u8).map(|number| vec![number; 500]).collect();
+        assert_eq!(all, expected);
+    }
+
+    #[test]
+    fn it_replaces_only_what_it_is_told_to() {
+        let folder = Folder::new("over");
+        put_new(&folder.0, "Report", "png", b"old").unwrap();
+        let (file, is_kept) = put_over(&folder.0, "Report", "png", b"new").unwrap();
+        assert_eq!(
+            (fs::read(&file).unwrap(), is_kept),
+            (b"new".to_vec(), false)
+        );
+        assert_eq!(folder.names(), ["Report.png"]);
+        // Nothing is there, so there is nothing to replace.
+        let (file, is_kept) = put_over(&folder.0, "Other", "png", b"new").unwrap();
+        assert_eq!((file, is_kept), (folder.0.join("Other.png"), false));
+        // A folder with this name is never replaced.
+        fs::create_dir(folder.0.join("Trip.png")).unwrap();
+        let (file, is_kept) = put_over(&folder.0, "Trip", "png", b"new").unwrap();
+        assert_eq!((file, is_kept), (folder.0.join("Trip (2).png"), true));
+    }
+
+    #[test]
+    fn what_came_back_finds_its_place() {
+        let folder = Folder::new("back");
+        let (away, place) = (folder.0.join("away"), folder.0.join("Report.png"));
+        fs::write(&away, b"one").unwrap();
+        assert_eq!(put_back(&away, &place).unwrap(), place);
+        assert!(!away.exists());
+        fs::write(&away, b"two").unwrap();
+        let second = put_back(&away, &place).unwrap();
+        assert_eq!(second, folder.0.join("Report (2).png"));
+        assert_eq!(fs::read(&place).unwrap(), b"one");
+        assert!(put_back(&away, &place).is_err());
+        let bare = folder.0.join("bare");
+        assert_eq!(write_back(b"three", &bare).unwrap(), bare);
+        assert_eq!(folder.names().len(), 3);
+    }
+
+    #[test]
+    fn a_folder_that_is_gone_is_told_in_words() {
+        let folder = Folder::new("gone").0.join("inside");
+        let why = put_new(&folder, "Report", "png", b"one").unwrap_err();
+        assert!(in_words(&why, "Trips").contains("not there any more"));
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_folder_that_takes_nothing_is_told_in_words() {
+        use std::os::unix::fs::PermissionsExt;
+        let folder = Folder::new("closed");
+        let rights = |mode| fs::set_permissions(&folder.0, fs::Permissions::from_mode(mode));
+        rights(0o500).unwrap();
+        let done = put_new(&folder.0, "Report", "png", b"one");
+        rights(0o700).unwrap();
+        // Whoever may do everything can write there, too.
+        if let Err(why) = done {
+            assert!(in_words(&why, "Trips").contains("may not write into Trips"));
+            assert!(folder.names().is_empty());
+        }
+    }
+
+    #[test]
+    fn every_trouble_says_what_to_do() {
+        use ErrorKind::*;
+        for kind in [
+            StorageFull,
+            PermissionDenied,
+            ReadOnlyFilesystem,
+            NotFound,
+            InvalidFilename,
+            AlreadyExists,
+            TimedOut,
+        ] {
+            let text = in_words(&kind.into(), "Trips");
+            assert!(text.contains("ay ") || text.contains("Delete"), "{text}");
+            assert!(!text.contains("error"), "{text}");
+        }
+    }
+
+    #[test]
+    fn a_name_from_anywhere_becomes_one_for_a_file() {
+        let long = "ü".repeat(500);
+        for (wish, name) in [
+            ("Report", "Report"),
+            ("Report.png", "Report"),
+            ("Report.PNG", "Report"),
+            ("Version 1.2", "Version 1.2"),
+            ("../../etc/passwd", "-..-etc-passwd"),
+            ("C:\\Windows\\x", "C--Windows-x"),
+            ("Invoice 12/2026: due?", "Invoice 12-2026- due-"),
+            ("  two\nlines\t ", "two lines"),
+            (".hidden", "hidden"),
+            ("dots...", "dots"),
+            ("", "Picture"),
+            (" . ", "Picture"),
+            (".png", "Picture"),
+            ("CON", "CON picture"),
+            ("nul.txt", "nul.txt picture"),
+            ("com1", "com1 picture"),
+            ("Company", "Company"),
+            ("பில்", "பில்"),
+        ] {
+            assert_eq!(name_for(wish, "png"), name, "{wish:?}");
+        }
+        let name = name_for(&long, "png");
+        assert_eq!(name.chars().count(), 100);
+        let folder = Folder::new("names");
+        put_new(&folder.0, &name_for(&"👩‍👩‍👧 ".repeat(90), "png"), "png", b"x").unwrap();
+        put_new(&folder.0, &name, "png", b"x").unwrap();
+    }
+}

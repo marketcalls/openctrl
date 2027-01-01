@@ -1,0 +1,135 @@
+//! What happens with a finished picture: it is copied, saved, printed, pasted or deleted. It comes as the bytes of a PNG file, so this
+//! knows nothing about the editor.
+//!
+//! All of this can take a moment, so it never runs on the UI thread. Nothing here presses a key.
+
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+mod save;
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+mod trash;
+
+use crate::screenshot;
+use openctrl_core::folder::Folder;
+use openctrl_core::screen::Trouble;
+use std::path::{Path, PathBuf};
+
+pub(crate) use save::put_new;
+pub use trash::Trashed;
+
+#[cfg(target_os = "macos")]
+use crate::mac::keep as system;
+#[cfg(target_os = "windows")]
+use crate::windows::keep as system;
+
+/// Where a file goes.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Where {
+    /// Where the system puts its own.
+    Screenshots,
+    Folder(Folder),
+    /// It has to be there already.
+    Path(PathBuf),
+}
+
+/// A file that is there now.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Saved {
+    pub file: PathBuf,
+    /// For the person: what it is called and where it is. Also if it is called otherwise than they wanted.
+    pub told: String,
+}
+
+/// By the clock of the person: year, month, day, hour, minute, second.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub fn now() -> [i32; 6] {
+    system::now()
+}
+
+/// `ending` is that of the file, such as "png". `replaces` only if the person said so. Otherwise the new one gets a number.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub fn save(
+    bytes: &[u8],
+    name: &str,
+    ending: &str,
+    place: &Where,
+    replaces: bool,
+) -> Result<Saved, Trouble> {
+    let folder = match place {
+        Where::Screenshots => system::screenshots(),
+        Where::Folder(Folder::Trash) => None,
+        Where::Folder(folder) => system::folder(*folder),
+        Where::Path(path) => Some(path.clone()).filter(|it| it.is_absolute()),
+    };
+    let folder = folder.ok_or_else(|| {
+        Trouble::Failed("I do not know this folder.\nSay “save it in my pictures”.".into())
+    })?;
+    save_in(bytes, name, ending, &folder, replaces)
+}
+
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+fn save_in(
+    bytes: &[u8],
+    name: &str,
+    ending: &str,
+    folder: &Path,
+    replaces: bool,
+) -> Result<Saved, Trouble> {
+    let wished = save::name_for(name, ending);
+    let place = name_of(folder);
+    let failed = |why| Trouble::Failed(save::in_words(&why, &place));
+    let (file, is_kept) = match replaces {
+        true => save::put_over(folder, &wished, ending, bytes),
+        false => save::put_new(folder, &wished, ending, bytes).map(|file| (file, false)),
+    }
+    .map_err(failed)?;
+    if ["png", "jpg", "jpeg"].contains(&ending) {
+        screenshot::remember(file.clone());
+    }
+    let called = file.file_stem().unwrap_or_default().to_string_lossy();
+    let mut told = format!("Saved as “{called}” in {place}");
+    if is_kept {
+        told +=
+            &format!("\n“{wished}” is open in another app or protected, so it stayed as it was.");
+    } else if called != wished {
+        told += &format!("\n“{wished}” was there already.");
+    }
+    Ok(Saved { file, told })
+}
+
+/// Into the trash of the system, never away for good. An error says why the file is still where it was.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub fn to_trash(file: &Path) -> Result<Trashed, Trouble> {
+    Trashed::put(file, system::to_trash)
+}
+
+/// For the person. The whole path has their name in it, and nobody says it aloud.
+pub(crate) fn name_of(folder: &Path) -> String {
+    let name = folder.file_name().unwrap_or(folder.as_os_str());
+    name.to_string_lossy().into_owned()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::fs;
+
+    #[test]
+    fn the_person_hears_what_it_is_called() {
+        let name = format!("openctrl-test-{}-keep-told", std::process::id());
+        let folder = std::env::temp_dir().join(&name);
+        fs::create_dir_all(&folder).unwrap();
+        let save = |wish: &str, replaces| save_in(b"x", wish, "pdf", &folder, replaces).unwrap();
+        assert_eq!(save("a/b", false).told, format!("Saved as “a-b” in {name}"));
+        let second = save("a/b", false);
+        assert_eq!(second.file, folder.join("a-b (2).pdf"));
+        assert!(second.told.ends_with("“a-b” was there already."));
+        assert_eq!(save("a-b.pdf", true).file, folder.join("a-b.pdf"));
+        fs::remove_dir_all(&folder).unwrap();
+        let gone = save_in(b"x", "a", "pdf", &folder, false);
+        let Err(Trouble::Failed(why)) = gone else {
+            panic!("{gone:?}");
+        };
+        assert!(why.contains("not there any more"), "{why}");
+        assert!(!why.contains(std::path::MAIN_SEPARATOR), "{why}");
+    }
+}

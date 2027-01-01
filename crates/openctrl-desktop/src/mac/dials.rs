@@ -175,6 +175,11 @@ fn is_large(window: &Listed) -> bool {
 }
 
 fn save(pictures: &[Vec<u8>]) -> Result<String, Trouble> {
+    screenshot::save(&folder(), &now(), pictures)
+}
+
+/// Where this Mac puts the screenshots that somebody takes with its own keys.
+pub fn folder() -> PathBuf {
     let settings = NSUserDefaults::initWithSuiteName(
         NSUserDefaults::alloc(),
         Some(ns_string!("com.apple.screencapture")),
@@ -185,14 +190,13 @@ fn save(pictures: &[Vec<u8>]) -> Result<String, Trouble> {
         Some(rest) => home.join(rest),
         None => PathBuf::from(it.to_string()),
     });
-    let folder = chosen
+    chosen
         .filter(|it| it.is_dir())
-        .unwrap_or_else(|| home.join("Desktop"));
-    screenshot::save(&folder, &now(), pictures)
+        .unwrap_or_else(|| home.join("Desktop"))
 }
 
 /// By the clock of this Mac.
-fn now() -> [i32; 6] {
+pub fn now() -> [i32; 6] {
     // SAFETY: both are valid places, and all zeros are a valid time.
     let now = unsafe {
         let (seconds, mut now) = (libc::time(ptr::null_mut()), std::mem::zeroed::<libc::tm>());

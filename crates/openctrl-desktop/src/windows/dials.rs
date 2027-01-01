@@ -1,5 +1,6 @@
 //! The sound, the brightness, what plays, and the colors of Windows.
 
+use super::folders;
 use super::input::{self, Input, key};
 use super::media;
 use super::picture;
@@ -10,8 +11,7 @@ use super::uia::ABOVE_US;
 use crate::screenshot;
 use openctrl_core::action::Dial;
 use openctrl_core::screen::{Signal, Trouble};
-use std::ffi::{OsString, c_void};
-use std::os::windows::ffi::OsStringExt;
+use std::ffi::c_void;
 use std::path::PathBuf;
 use windows::Win32::Devices::Display::{
     DISPLAY_BRIGHTNESS, DISPLAYPOLICY_AC, DISPLAYPOLICY_DC, DestroyPhysicalMonitors,
@@ -26,11 +26,11 @@ use windows::Win32::Storage::FileSystem::{
     CreateFileW, FILE_FLAGS_AND_ATTRIBUTES, FILE_GENERIC_READ, FILE_GENERIC_WRITE, FILE_SHARE_READ,
     FILE_SHARE_WRITE, OPEN_EXISTING,
 };
-use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance, CoTaskMemFree};
+use windows::Win32::System::Com::{CLSCTX_ALL, CoCreateInstance};
 use windows::Win32::System::IO::DeviceIoControl;
 use windows::Win32::System::Registry::{HKEY_CURRENT_USER, REG_DWORD, RegSetKeyValueW};
 use windows::Win32::System::SystemInformation::GetLocalTime;
-use windows::Win32::UI::Shell::{FOLDERID_Screenshots, KF_FLAG_CREATE, SHGetKnownFolderPath};
+use windows::Win32::UI::Shell::FOLDERID_Screenshots;
 use windows::Win32::UI::WindowsAndMessaging::{
     HWND_BROADCAST, SMTO_ABORTIFHUNG, SendMessageTimeoutW, WM_SETTINGCHANGE,
 };
@@ -106,9 +106,14 @@ pub(super) fn photograph(windows: &[HWND], signal: &Signal) -> Result<String, Tr
 fn save(png: Vec<u8>) -> Result<String, Trouble> {
     let failed = |_| Trouble::Failed("Windows has no folder for screenshots.".into());
     let folder = folder().map_err(failed)?;
+    screenshot::save(&folder, &now(), &[png])
+}
+
+/// By the clock of this computer.
+pub fn now() -> [i32; 6] {
     // SAFETY: takes nothing and returns numbers.
     let now = unsafe { GetLocalTime() };
-    let now = [
+    [
         now.wYear,
         now.wMonth,
         now.wDay,
@@ -116,18 +121,12 @@ fn save(png: Vec<u8>) -> Result<String, Trouble> {
         now.wMinute,
         now.wSecond,
     ]
-    .map(i32::from);
-    screenshot::save(&folder, &now, &[png])
+    .map(i32::from)
 }
 
-pub(super) fn folder() -> windows::core::Result<PathBuf> {
-    // SAFETY: Windows makes the text, and it is given back once.
-    unsafe {
-        let folder = SHGetKnownFolderPath(&FOLDERID_Screenshots, KF_FLAG_CREATE, None)?;
-        let text = OsString::from_wide(folder.as_wide());
-        CoTaskMemFree(Some(folder.0.cast()));
-        Ok(PathBuf::from(text))
-    }
+/// Where Windows puts the screenshots that somebody takes with its own keys.
+pub fn folder() -> windows::core::Result<PathBuf> {
+    folders::path(&FOLDERID_Screenshots)
 }
 
 struct Sound(IAudioEndpointVolume);

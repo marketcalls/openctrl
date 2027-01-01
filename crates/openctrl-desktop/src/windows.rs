@@ -41,6 +41,8 @@ mod find;
 #[cfg(target_os = "windows")]
 mod folders;
 #[cfg(target_os = "windows")]
+pub(crate) mod keep;
+#[cfg(target_os = "windows")]
 mod known;
 #[cfg(target_os = "windows")]
 mod media;
@@ -76,6 +78,8 @@ pub mod terminal;
 mod test_window;
 #[cfg(target_os = "windows")]
 pub mod text;
+#[cfg(target_os = "windows")]
+mod trash;
 #[cfg(target_os = "windows")]
 mod uia;
 #[cfg(target_os = "windows")]

@@ -1,17 +1,13 @@
 //! Where the pictures go that the person asked for.
 
+use crate::keep::{name_of, put_new};
 use openctrl_core::screen::Trouble;
-use std::fs::File;
-use std::io::{ErrorKind, Write};
 use std::path::{Path, PathBuf};
 use std::sync::{Mutex, PoisonError};
 
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub const NO_WINDOW: &str =
     "This app has no open window that I could take a picture of. Open it first.";
-
-/// More with the same second in their name are a mistake.
-const MOST: usize = 100;
 
 /// The last one that openctrl saved since it was started. To look through the folder for it, a Mac would ask the person whether
 /// openctrl may do that.
@@ -22,37 +18,29 @@ pub fn last() -> Result<PathBuf, Trouble> {
     last.ok_or_else(|| Trouble::Failed("I have not taken a screenshot since I was started.".into()))
 }
 
+/// This one is the last one now.
+pub fn remember(picture: PathBuf) {
+    *LAST.lock().unwrap_or_else(PoisonError::into_inner) = Some(picture);
+}
+
 /// One file for each, with the time in its name: year, month, day, hour, minute, second. Never replaces a file. Gives back the
 /// name of the folder.
 pub fn save(folder: &Path, time: &[i32; 6], pictures: &[Vec<u8>]) -> Result<String, Trouble> {
     let [year, month, day, hour, minute, second] = time;
     let name =
         format!("Screenshot {year}-{month:02}-{day:02} at {hour:02}.{minute:02}.{second:02}");
-    let place = folder.file_name().unwrap_or(folder.as_os_str());
-    let place = place.to_string_lossy().into_owned();
-    let failed = || {
+    let place = name_of(folder);
+    let put = |picture: &Vec<u8>| put_new(folder, &name, "png", picture);
+    let saved: Result<Vec<_>, _> = pictures.iter().map(put).collect();
+    let saved = saved.map_err(|_| {
         Trouble::Failed(format!(
             "I could not save the picture in the folder {place}."
         ))
-    };
-    let mut names = (1..=MOST).map(|number| match number {
-        1 => format!("{name}.png"),
-        number => format!("{name} ({number}).png"),
-    });
-    let mut saved = Vec::new();
-    for picture in pictures {
-        let (mut file, path) = loop {
-            let path = folder.join(names.next().ok_or_else(failed)?);
-            match File::create_new(&path) {
-                Err(why) if why.kind() == ErrorKind::AlreadyExists => {}
-                file => break (file.map_err(|_| failed())?, path),
-            }
-        };
-        file.write_all(picture).map_err(|_| failed())?;
-        saved.push(path);
-    }
+    })?;
     // Of several displays, the first one is the main one.
-    *LAST.lock().unwrap_or_else(PoisonError::into_inner) = saved.into_iter().next();
+    if let Some(first) = saved.into_iter().next() {
+        remember(first);
+    }
     Ok(place)
 }
 
