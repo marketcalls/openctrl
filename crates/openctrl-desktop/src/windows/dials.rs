@@ -43,13 +43,17 @@ const NEXT: u16 = 0xb0;
 const PREVIOUS: u16 = 0xb1;
 const PLAY: u16 = 0xb3;
 
-/// Gives back the name of the folder, if it saved something.
-pub fn turn(dial: Dial, signal: &Signal) -> Result<Option<String>, Trouble> {
+/// Gives back the name of the folder, if it saved something. `screenshot` saves one and says where.
+pub fn turn(
+    dial: Dial,
+    screenshot: impl FnOnce() -> Result<String, Trouble>,
+    signal: &Signal,
+) -> Result<Option<String>, Trouble> {
     signal.check()?;
     match dial {
-        Dial::Screenshot => return take_picture().map(Some),
+        Dial::Screenshot => return screenshot().map(Some),
         Dial::OpenScreenshot => {
-            let last = screenshot::last()?;
+            let last = crate::screenshot::last()?;
             return show::picture(&mut Programs::default(), &last, signal).map(|()| None);
         }
         Dial::Louder => sound(|now, sound| {
@@ -84,29 +88,24 @@ pub fn turn(dial: Dial, signal: &Signal) -> Result<Option<String>, Trouble> {
     Ok(None)
 }
 
-/// Of all displays, into the folder where Windows itself puts them.
-fn take_picture() -> Result<String, Trouble> {
-    save(picture::whole_screen().ok_or_else(|| {
-        Trouble::Failed("Windows did not give me a picture of the screen.".into())
-    })?)
-}
-
-/// The same for the first of these windows that can be seen, also where another one covers it.
+/// A picture of the first of these windows that can be seen, also where another one covers it.
 pub(super) fn photograph(windows: &[HWND], signal: &Signal) -> Result<String, Trouble> {
     signal.check()?;
     let mut windows = windows.iter();
     let window = windows
         .find(|it| !system::is_minimized(**it))
         .ok_or_else(|| Trouble::Failed(screenshot::NO_WINDOW.into()))?;
-    save(picture::of_window(*window).ok_or_else(|| {
+    let picture = picture::of_window(*window).ok_or_else(|| {
         Trouble::Failed("Windows did not give me a picture of this window.".into())
-    })?)
+    })?;
+    save(&[picture])
 }
 
-fn save(png: Vec<u8>) -> Result<String, Trouble> {
+/// Into the folder where Windows itself puts them.
+pub(super) fn save(pictures: &[Vec<u8>]) -> Result<String, Trouble> {
     let failed = |_| Trouble::Failed("Windows has no folder for screenshots.".into());
     let folder = folder().map_err(failed)?;
-    screenshot::save(&folder, &now(), &[png])
+    screenshot::save(&folder, &now(), pictures)
 }
 
 /// By the clock of this computer.
@@ -309,17 +308,35 @@ fn colors(light: bool) -> Result<(), Trouble> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::taking::WindowsCamera;
     use super::*;
+    use openctrl_core::safety::Rules;
     use std::collections::HashSet;
     use std::time::Instant;
     use windows::Win32::System::Com::{COINIT_MULTITHREADED, CoInitializeEx};
     use windows::Win32::System::Registry::{RRF_RT_REG_DWORD, RegGetValueW};
     use windows::Win32::UI::WindowsAndMessaging::{PostMessageW, WM_CLOSE};
 
+    fn turned(dial: Dial) -> Result<Option<String>, Trouble> {
+        let signal = Signal::default();
+        let screenshot = || {
+            let nothing_hidden = Rules::default();
+            let look = || Err(Trouble::NoAnswer);
+            save(&screenshot::of_screen(
+                false,
+                &nothing_hidden,
+                &signal,
+                &mut WindowsCamera,
+                look,
+            )?)
+        };
+        turn(dial, screenshot, &signal)
+    }
+
     #[test]
     #[ignore = "changes the colors of the computer for a moment"]
     fn the_colors_change_and_go_back() {
-        let turn = |dial| turn(dial, &Signal::default());
+        let turn = turned;
         let before = is_light();
         assert_eq!(turn(Dial::DarkMode), Ok(None));
         let dark = is_light();
@@ -343,7 +360,7 @@ mod tests {
             all.map(|file| file.unwrap().path()).collect()
         };
         let before = files();
-        let name = turn(Dial::Screenshot, &Signal::default()).unwrap();
+        let name = turned(Dial::Screenshot).unwrap();
         let new: Vec<_> = files().difference(&before).cloned().collect();
         let [file] = &new[..] else { panic!("{new:?}") };
         let picture = std::fs::read(file).unwrap();
@@ -356,10 +373,10 @@ mod tests {
     #[ignore = "shows a picture of the screen for a moment"]
     fn the_last_screenshot_opens_in_front() {
         let before = system::app_windows_anywhere();
-        turn(Dial::Screenshot, &Signal::default()).unwrap();
+        turned(Dial::Screenshot).unwrap();
         let file = screenshot::last().unwrap();
         let start = Instant::now();
-        let opened = turn(Dial::OpenScreenshot, &Signal::default());
+        let opened = turned(Dial::OpenScreenshot);
         println!("opened after {:?}", start.elapsed());
         let front = system::front_window();
         let mut new = system::app_windows_anywhere();
@@ -379,7 +396,7 @@ mod tests {
     fn the_sound_changes_and_goes_back() {
         // SAFETY: stays ready until this thread ends with its test.
         let _ = unsafe { CoInitializeEx(None, COINIT_MULTITHREADED) };
-        let turn = |dial| turn(dial, &Signal::default());
+        let turn = turned;
         let Some((loud, off)) = loudness() else {
             println!("this computer has no sound");
             assert!(matches!(turn(Dial::Louder), Err(Trouble::Failed(_))));

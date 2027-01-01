@@ -814,7 +814,8 @@ Turns the sound, the brightness, what is playing, or dark mode, or saves a pictu
 | `This display does not let apps change its brightness.` | Windows |
 | `Windows did not take the change of its colors.` | Windows |
 | `I have not taken a screenshot since I was started.` | |
-| `macOS did not give me a picture of the screen.` / `Windows did not give me a picture of the screen.` | On a Mac, look at the permission Screen Recording |
+| `macOS did not give me a picture of this. Say it again.` / `Windows did not give me a picture of this. Say it again.` | |
+| `Windows opened while I took the picture. Say it again.` | Each time, something opened that must not be in it |
 
 ### screenshot_app
 

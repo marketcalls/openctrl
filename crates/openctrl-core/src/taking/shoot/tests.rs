@@ -1,5 +1,5 @@
 use super::super::stage::{Stage, app, control, place};
-use super::super::{Then, last_area};
+use super::super::{Display, Then, last_area};
 use super::*;
 use crate::screen::{Role, Unreadable, WindowId, Word};
 use std::sync::{MutexGuard, PoisonError};
@@ -13,16 +13,26 @@ fn names(taken: &Taken) -> Vec<&str> {
 
 /// Which windows one sees in it. Each has its number as its color.
 fn windows_in(taken: &Taken) -> Vec<u8> {
-    let mut all: Vec<u8> = taken
-        .rgba
-        .as_chunks::<4>()
-        .0
-        .iter()
-        .map(|it| it[0])
-        .collect();
+    colors(&taken.rgba)
+}
+
+fn colors(rgba: &[u8]) -> Vec<u8> {
+    let mut all: Vec<u8> = rgba.as_chunks::<4>().0.iter().map(|it| it[0]).collect();
     all.sort_unstable();
     all.dedup();
     all
+}
+
+/// One picture of each display, or one of all of them, as they go into files without anybody having seen them.
+fn screenshots(stage: &Stage, apart: bool, hidden: &[&str]) -> Result<Vec<Vec<u8>>, Trouble> {
+    let rules = Rules {
+        hidden: hidden.iter().map(ToString::to_string).collect(),
+        agent: None,
+    };
+    let (mut desktop, mut camera) = (stage.clone(), stage.clone());
+    let look = || desktop.look(false);
+    let shots = super::screenshots(apart, &rules, &stage.signal, &mut camera, look)?;
+    Ok(shots.iter().map(|it| colors(&it.rgba)).collect())
 }
 
 fn why(found: Result<Taken, NotTaken>) -> String {
@@ -186,6 +196,43 @@ fn password_managers_and_own_windows_are_left_out_of_the_screen() {
     assert_eq!(taken.place, place(0.0, 0.0, 800.0, 600.0));
     assert_eq!(names(&taken).len(), 4);
     assert_eq!(taken.app, "", "it shows more than one app");
+}
+
+/// "Take a screenshot" saves it at once, so nobody sees before what is in it. The same holds as for a picture in the editor.
+#[test]
+fn a_screenshot_that_is_saved_at_once_shows_nothing_hidden_either() {
+    let stage = Stage::new(1.0);
+    {
+        let mut world = stage.world();
+        world.displays = [0.0, 400.0]
+            .map(|x| Display {
+                place: place(x, 0.0, 400.0, 600.0),
+                scale: 1.0,
+            })
+            .into();
+        world.windows[1].address = Some(Ok("https://private.example.com/".into()));
+    }
+    let take = |apart, hidden: &[&str]| screenshots(&stage, apart, hidden).unwrap();
+    assert_eq!(take(true, &[]), [vec![0, 1, 2], vec![0, 2]]);
+    assert_eq!(take(true, &["com.example.notes"]), [vec![0, 2], vec![0, 2]]);
+    // Its address is known only after a look.
+    let page = ["private.example.com"];
+    assert_eq!(take(true, &page), [vec![0, 1], vec![0]]);
+    assert_eq!(take(false, &page), [[0, 1]]);
+    // openctrl itself, as somebody who hid nothing sees it.
+    stage.world().windows[0].app.id = "io.github.marketcalls.openctrl".into();
+    assert_eq!(take(true, &[]), [vec![0, 2], vec![0, 2]]);
+}
+
+#[test]
+fn a_screenshot_is_not_saved_after_stop_or_if_nobody_knows_what_is_hidden() {
+    let stage = Stage::new(1.0);
+    stage.world().look_fails = Some(Trouble::NoAnswer);
+    assert_eq!(screenshots(&stage, true, &[]), Ok(vec![vec![0, 1, 2]]));
+    let hidden = screenshots(&stage, true, &["private.example.com"]);
+    assert_eq!(hidden, Err(Trouble::NoAnswer));
+    stage.signal.stop();
+    assert_eq!(screenshots(&stage, true, &[]), Err(Trouble::Stopped));
 }
 
 /// The address of a page is known only after the window was read. So the picture is taken again without it.

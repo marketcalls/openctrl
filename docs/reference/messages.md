@@ -403,7 +403,8 @@ another way by itself.
 | `This computer plays no sound that could be changed.` | Windows | Connect a speaker |
 | `This display does not let apps change its brightness.` | Windows | Use its buttons |
 | `Windows did not take the change of its colors.`, `This macOS does not let openctrl change how it looks.` | Windows, Mac | Do it in the settings of the system |
-| `macOS did not give me a picture of the screen.`, `Windows did not give me a picture of the screen.` | Mac, Windows | Mac: look at the permission `See the screen` |
+| `macOS did not give me a picture of this. Say it again.`, `Windows did not give me a picture of this. Say it again.` | Mac, Windows | If it stays like that on a Mac, look at the permission `See the screen` |
+| `Windows opened while I took the picture. Say it again.` | Both | Each time, a window opened that must not be in it, such as one of a password manager |
 | `macOS did not give me a picture of this window.`, `Windows did not give me a picture of this window.` | Mac, Windows | The same |
 | `This app has no open window that I could take a picture of. Open it first.` | Both | Open it |
 | `I have not taken a screenshot since I was started.` | Both | openctrl opens only its own last one |

@@ -3,6 +3,7 @@
 //! A window draws itself, so nothing that lies over it is in its picture. The screen is copied as it is, and there Windows can
 //! leave out only the windows of openctrl. What one sees of any other window that must not be in the picture is painted over.
 
+use super::desk::Desk;
 use super::monitors::{Layer, area_of, around, parts, to_cover};
 use super::names::{is_app_window, is_part_of_system};
 use super::picture::{self, Paper};
@@ -10,8 +11,9 @@ use super::pixels::Pixels;
 use super::points::Area;
 use super::system::{self, Programs, count_in_pixels};
 use super::{dials, window};
+use crate::screenshot;
 use crate::taking::layout::at_the_window;
-use openctrl_core::screen::{Place, Trouble};
+use openctrl_core::screen::{Place, Signal, Trouble};
 use openctrl_core::taking::{Camera, Display, Of, Shot, Shown, ShownWindow, Subject};
 use std::sync::mpsc::channel;
 use std::thread;
@@ -55,6 +57,16 @@ impl Camera for WindowsCamera {
 
     fn now(&self) -> [i32; 6] {
         dials::now()
+    }
+}
+
+impl Desk {
+    /// Saves one of all displays, as Windows itself does it. Gives back the name of the folder.
+    pub(super) fn screenshot(&mut self, signal: &Signal) -> Result<String, Trouble> {
+        let rules = self.rules.clone();
+        let look = || self.look(false, true);
+        let pictures = screenshot::of_screen(false, &rules, signal, &mut WindowsCamera, look)?;
+        dials::save(&pictures)
     }
 }
 

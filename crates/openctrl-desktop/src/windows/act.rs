@@ -85,7 +85,7 @@ impl Desk {
                 }
                 _ => arrange(found.window()?, None, *position, signal),
             },
-            Action::Adjust(dial) => dials::turn(*dial, signal),
+            Action::Adjust(dial) => dials::turn(*dial, || self.screenshot(signal), signal),
             Action::Photograph(..) => dials::photograph(&found.windows, signal).map(Some),
             Action::Menu(names) => self.choose(found, names, signal),
             Action::ShowMenu(_) => Err(Trouble::Gone),

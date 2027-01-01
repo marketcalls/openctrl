@@ -134,7 +134,7 @@ impl Tools for RealTools {
     }
 
     fn desktop(&self) -> Result<Box<dyn Desktop>, Problem> {
-        Ok(desktop(&self.folder.join("asked-apps")))
+        Ok(desktop(&self.folder.join("asked-apps"), self.rules()?))
     }
 
     fn rules(&self) -> Result<Rules, Problem> {
@@ -341,13 +341,14 @@ fn unreadable() -> Problem {
     )
 }
 
-/// `notes` lists the apps that were asked to show their controls, so that this can be taken back after a crash.
-pub fn desktop(notes: &Path) -> Box<dyn Desktop> {
+/// `notes` lists the apps that were asked to show their controls, so that this can be taken back after a crash. What `rules` hide is in
+/// no picture of the whole screen.
+pub fn desktop(notes: &Path, rules: Rules) -> Box<dyn Desktop> {
     #[cfg(target_os = "macos")]
     use openctrl_desktop::mac::Mac as ThisDesktop;
     #[cfg(target_os = "windows")]
     use openctrl_desktop::windows::Windows as ThisDesktop;
-    Box::new(ThisDesktop::new(notes))
+    Box::new(ThisDesktop::new(notes).with_rules(rules))
 }
 
 pub fn rules(settings: Settings) -> Rules {

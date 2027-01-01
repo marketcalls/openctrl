@@ -607,8 +607,8 @@ Rules live in `core` and judge the real control found on screen, never the model
 - Clipboard items that their app marked as secret are never read, also not to give them back after pasting code. In way A, reading
   the clipboard asks, unless openctrl filled it.
 - Password managers, bank and payment apps and sites, and whatever the user hides are left out of lists and screenshots.
-- A screenshot that the person asks for is a file on this computer. It shows the whole screen or the window of the one app that
-  they named, and openctrl gives it to no AI. A coding agent could open the file, and nothing in it is masked. If the person wants
+- A screenshot that the person asks for is a file on this computer. It shows the whole screen, without password managers and what
+  the person hid, or the window of the one app that they named, and openctrl gives it to no AI. A coding agent could open the file, and nothing in it is masked. If the person wants
   questions, it needs a yes for each one. If not, it gets one of a single app that is open to it, and none of the whole screen.
   [Decided in part, 2027-01-01: no questions. That the whole screen is left out is a call]
 - openctrl's own windows are left out of its screenshots. On Windows they are also hidden while a person shares the screen, unless

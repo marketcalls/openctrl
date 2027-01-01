@@ -339,7 +339,7 @@ more" is one step.
 
 | Pattern | What it does | Answer |
 |---|---|---|
-| `[take \| make \| save \| grab \| capture] [a \| an \| one] screenshot \| screenshots \| screen shot \| screen capture [now]`, also with `of [this \| entire \| whole] screen`, `of this`, `of it` | macOS: a picture of every display, one file for each. Windows: one picture with all displays | "The screenshot is in FOLDER" |
+| `[take \| make \| save \| grab \| capture] [a \| an \| one] screenshot \| screenshots \| screen shot \| screen capture [now]`, also with `of [this \| entire \| whole] screen`, `of this`, `of it` | macOS: a picture of every display, one file for each. Windows: one picture with all displays. Password managers and what the person hid are not in it | "The screenshot is in FOLDER" |
 | `capture screen`, `take \| make \| ... [a] picture of [this \| entire \| whole] screen` | The same | |
 | `[VERB [a]] screenshot \| screen shot of \| from NAME [window \| app]` | Only the window of that app | "The screenshot is in FOLDER" |
 | `[VERB [a]] NAME [window \| app] screenshot`, `screenshot NAME`, `capture NAME window`, `VERB [a] picture of NAME window` | The same | |

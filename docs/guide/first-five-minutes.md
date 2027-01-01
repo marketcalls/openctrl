@@ -125,7 +125,7 @@ On a Mac, this needs the permission "Control other apps".
 
 ### 5. `take a screenshot`
 
-Saves a picture of the whole screen, without openctrl in it. With several displays, a Mac saves one picture for each, and Windows
+Saves a picture of the whole screen, without openctrl, password managers and what you hid. With several displays, a Mac saves one picture for each, and Windows
 one picture with all of them. The bar says where it is, such as "The screenshot is in Desktop". On a Mac that is the folder where
 macOS saves its own, at first the Desktop. On Windows it is the folder Screenshots. `open the screenshot` shows it.
 

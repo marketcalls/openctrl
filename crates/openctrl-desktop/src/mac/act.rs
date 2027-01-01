@@ -85,7 +85,7 @@ impl Mac {
                 };
                 arrange(found, beside, *position, signal)
             }
-            Action::Adjust(dial) => dials::turn(*dial, signal),
+            Action::Adjust(dial) => dials::turn(*dial, || self.screenshot(signal), signal),
             Action::Photograph(..) => {
                 let place = found.window.as_ref().map(place_of);
                 if place == Some(Place::default()) {

@@ -24,7 +24,7 @@ use crate::seen::reading;
 use crate::seen::terminal;
 use openctrl_core::App;
 use openctrl_core::action::Action;
-use openctrl_core::safety::{Approved, is_terminal};
+use openctrl_core::safety::{Approved, Rules, is_terminal};
 use openctrl_core::screen::{
     Control, ControlId, Look, Place, Running, Settled, Signal, Target, Trouble, Window, WindowId,
 };
@@ -81,6 +81,8 @@ pub struct Desk {
     pub confirmed: Option<(Element, NextKey)>,
     /// Tests see and touch no other app than this one.
     pub only: Option<u32>,
+    /// What they hide is in no picture of the whole screen.
+    pub rules: Rules,
 }
 
 /// What belongs to a look but is of no use to anybody else.
@@ -142,6 +144,7 @@ impl Desk {
             typed: History::default(),
             confirmed: None,
             only,
+            rules: Rules::default(),
         })
     }
 

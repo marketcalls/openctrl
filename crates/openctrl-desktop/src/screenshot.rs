@@ -1,7 +1,9 @@
 //! Where the pictures go that the person asked for.
 
 use crate::keep::{name_of, put_new};
-use openctrl_core::screen::Trouble;
+use openctrl_core::safety::Rules;
+use openctrl_core::screen::{Look, Signal, Trouble};
+use openctrl_core::taking::{Camera, Shot, screenshots};
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -31,6 +33,21 @@ static TELLS: Mutex<Option<Arc<Tells>>> = Mutex::new(None);
 /// must not take long.
 pub fn on_screenshot(tells: impl Fn(&Path, &[i32; 6]) + Send + Sync + 'static) {
     *TELLS.lock().unwrap_or_else(PoisonError::into_inner) = Some(Arc::new(tells));
+}
+
+/// The whole screen as PNGs: one of each display if they go `apart`, or one of all. Nobody has seen them before they are saved, so
+/// what the rules keep out of pictures is not in them. `look` is that of the desktop.
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+pub fn of_screen(
+    apart: bool,
+    rules: &Rules,
+    signal: &Signal,
+    camera: &mut dyn Camera,
+    look: impl FnOnce() -> Result<Look, Trouble>,
+) -> Result<Vec<Vec<u8>>, Trouble> {
+    let shots = screenshots(apart, rules, signal, camera, look)?;
+    let files: Option<Vec<_>> = shots.iter().map(Shot::to_png).collect();
+    files.ok_or_else(|| Trouble::Failed("I could not make a file of the picture.".into()))
 }
 
 /// One file for each, with the time in its name: year, month, day, hour, minute, second. Never replaces a file. Gives back the

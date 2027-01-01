@@ -105,7 +105,7 @@ mod desktop {
     use super::worker::{Silence, Worker};
     use crate::session::Session;
     use openctrl_core::action::Action;
-    use openctrl_core::safety::Approved;
+    use openctrl_core::safety::{Approved, Rules};
     use openctrl_core::screen::{
         ControlId, Desktop, InFront, Look, Picture, Settled, Signal, Target, Trouble, WindowId,
         Word,
@@ -120,6 +120,7 @@ mod desktop {
     pub struct Windows {
         worker: Worker,
         session: Session,
+        rules: Rules,
     }
 
     impl Windows {
@@ -129,7 +130,13 @@ mod desktop {
             Windows {
                 worker: Worker::start(None),
                 session: Session::default(),
+                rules: Rules::default(),
             }
+        }
+
+        /// Every step is judged before it comes here. Only what may be in a picture of the whole screen shows after it was taken.
+        pub fn with_rules(self, rules: Rules) -> Windows {
+            Windows { rules, ..self }
         }
 
         /// Sees and touches no other app than this one.
@@ -138,6 +145,7 @@ mod desktop {
             Windows {
                 worker: Worker::start(Some(process)),
                 session: Session::default(),
+                rules: Rules::default(),
             }
         }
 
@@ -180,10 +188,12 @@ mod desktop {
 
         fn act(&mut self, approved: Approved, signal: &Signal) -> Result<Option<String>, Trouble> {
             self.session.is_open()?;
-            let theirs = signal.clone();
-            let done = self
-                .worker
-                .ask(None, Some(signal), move |desk| desk.act(&approved, &theirs));
+            let (theirs, rules) = (signal.clone(), self.rules.clone());
+            let done = self.worker.ask(None, Some(signal), move |desk| {
+                // Each time, because it is a new desk after one that broke.
+                desk.rules = rules;
+                desk.act(&approved, &theirs)
+            });
             match done {
                 Ok(done) => done,
                 // It can have ended after something was sent.

@@ -61,8 +61,12 @@ fn how(dial: Dial) -> How {
     }
 }
 
-/// Gives back the name of the folder, if it saved something.
-pub fn turn(dial: Dial, signal: &Signal) -> Result<Option<String>, Trouble> {
+/// Gives back the name of the folder, if it saved something. `screenshot` saves one and says where.
+pub fn turn(
+    dial: Dial,
+    screenshot: impl FnOnce() -> Result<String, Trouble>,
+    signal: &Signal,
+) -> Result<Option<String>, Trouble> {
     signal.check()?;
     match how(dial) {
         How::Key(key, times) => {
@@ -84,8 +88,8 @@ pub fn turn(dial: Dial, signal: &Signal) -> Result<Option<String>, Trouble> {
             return Err(Trouble::Failed(why.into()));
         }
         How::Dark(dark) => switch_to(dark)?,
-        How::Screenshot => return take_picture().map(Some),
-        How::OpenScreenshot => apps::show(&screenshot::last()?, signal)?,
+        How::Screenshot => return screenshot().map(Some),
+        How::OpenScreenshot => apps::show(&crate::screenshot::last()?, signal)?,
     }
     Ok(None)
 }
@@ -106,17 +110,7 @@ fn not_seen(dial: Dial, speaker_follows: bool, has_own_display: bool) -> Option<
     }
 }
 
-/// Of every display, into the folder where the system itself puts them.
-fn take_picture() -> Result<String, Trouble> {
-    if !granted(Permission::RecordScreen) {
-        return Err(Trouble::NotPermitted("Screen Recording".into()));
-    }
-    let pictures = picture::whole_screen()
-        .ok_or_else(|| Trouble::Failed("macOS did not give me a picture of the screen.".into()))?;
-    save(&pictures)
-}
-
-/// The same for one window of this app alone, also where another one covers it. Without a place, for its front window.
+/// A picture of one window of this app alone, also where another one covers it. Without a place, of its front window.
 pub(super) fn photograph(
     pid: u32,
     place: Option<Place>,
@@ -174,7 +168,8 @@ pub(super) fn is_large(window: &Listed) -> bool {
     window.place.width >= SMALLEST && window.place.height >= SMALLEST
 }
 
-fn save(pictures: &[Vec<u8>]) -> Result<String, Trouble> {
+/// Into the folder where the system itself puts them.
+pub(super) fn save(pictures: &[Vec<u8>]) -> Result<String, Trouble> {
     screenshot::save(&folder(), &now(), pictures)
 }
 
@@ -400,7 +395,9 @@ fn function(name: &std::ffi::CStr) -> Option<NonNull<c_void>> {
 
 #[cfg(test)]
 mod tests {
+    use super::super::taking::MacCamera;
     use super::*;
+    use openctrl_core::safety::Rules;
 
     /// A key does nothing for the speaker in a television, or for most displays of other makers, and nobody hears of it.
     #[test]
@@ -441,7 +438,8 @@ mod tests {
 
     #[test]
     fn a_number_for_the_brightness_is_refused_and_says_what_works() {
-        let done = turn(Dial::Brightness(40), &Signal::default());
+        let nothing = || panic!("nobody asked for a picture");
+        let done = turn(Dial::Brightness(40), nothing, &Signal::default());
         let Err(Trouble::Failed(why)) = done else {
             panic!("{done:?}")
         };
@@ -528,7 +526,11 @@ mod tests {
     #[test]
     #[ignore = "takes a picture of the screen"]
     fn the_screenshot_shows_every_display_in_full() {
-        let pictures = picture::whole_screen().expect("a picture");
+        let nothing_hidden = Rules::default();
+        let (signal, mut camera) = (Signal::default(), MacCamera);
+        let look = || Err(Trouble::NoAnswer);
+        let pictures = screenshot::of_screen(true, &nothing_hidden, &signal, &mut camera, look);
+        let pictures = pictures.expect("a picture");
         assert!(!pictures.is_empty());
         for png in pictures {
             assert!(

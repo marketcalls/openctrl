@@ -53,7 +53,7 @@ use find::{Aim, Found};
 use matching::Note;
 use openctrl_core::App;
 use openctrl_core::action::Action;
-use openctrl_core::safety::Approved;
+use openctrl_core::safety::{Approved, Rules};
 use openctrl_core::screen::{
     Control, ControlId, Desktop, InFront, Look, MenuItem, Picture, Place, Role, Running, Settled,
     Signal, Target, Trouble, Unreadable, Window, WindowId, Word,
@@ -100,6 +100,8 @@ pub struct Mac {
     english: Vec<(u32, Option<u64>)>,
     typed: History<Element>,
     session: Session,
+    /// What they hide is in no picture of the whole screen.
+    rules: Rules,
     /// Tests see and touch no other app than this one.
     only: Option<u32>,
 }
@@ -141,8 +143,14 @@ impl Mac {
             english: Vec::new(),
             typed: History::default(),
             session: Session::default(),
+            rules: Rules::default(),
             only: None,
         }
+    }
+
+    /// Every step is judged before it comes here. Only what may be in a picture of the whole screen shows after it was taken.
+    pub fn with_rules(self, rules: Rules) -> Mac {
+        Mac { rules, ..self }
     }
 
     fn front_pid(&self) -> Result<u32, Trouble> {

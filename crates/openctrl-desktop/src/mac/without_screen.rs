@@ -20,6 +20,7 @@ mod menus;
 mod more;
 mod pointer;
 mod rows;
+mod screenshots;
 mod waiting;
 mod windows;
 

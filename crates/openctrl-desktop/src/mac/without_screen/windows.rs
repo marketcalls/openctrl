@@ -4,22 +4,22 @@ use super::*;
 use openctrl_core::action::{Direction, Position};
 use openctrl_core::screen::WindowId;
 
-const NOTES: u32 = fake::APP + 1_000_000;
+pub const NOTES: u32 = fake::APP + 1_000_000;
 const OTHER_DEVICE: u32 = fake::APP + 1_000_001;
-const OTHER: u32 = fake::APP + 2_000_000;
-const PLACE: Place = Place {
+pub const OTHER: u32 = fake::APP + 2_000_000;
+pub const PLACE: Place = Place {
     x: 100.0,
     y: 100.0,
     width: 600.0,
     height: 500.0,
 };
 
-fn at(x: f32, y: f32) -> Place {
+pub fn at(x: f32, y: f32) -> Place {
     Place { x, y, ..PLACE }
 }
 
 /// One of this app at this place. The first one of an app is the one in front of its others.
-fn window(pid: u32, title: &str, place: Place) -> Element {
+pub fn window(pid: u32, title: &str, place: Place) -> Element {
     let window = fake::window_behind(pid, title);
     move_to(&window, place);
     let app = Element::app(pid);
@@ -42,7 +42,7 @@ fn others(desk: &mut Desk) -> Vec<String> {
 }
 
 /// The app in front with the window A, and Notes behind it.
-fn screen() -> Desk {
+pub fn screen() -> Desk {
     let (mut desk, _) = Desk::new("");
     desk.mac.only = None;
     desk.app.is_app("com.example.things");

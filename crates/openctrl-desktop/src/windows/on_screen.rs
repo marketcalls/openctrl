@@ -17,8 +17,10 @@ use super::picture;
 use super::pixels::Pixels;
 use super::post::pointer;
 use super::stop::tests::move_as_a_person;
+use super::taking::WindowsCamera;
 use super::test_window::{EVENT, TITLE, page, program};
 use super::{Windows, apps, dials, permissions, system, text};
+use crate::screenshot;
 use crate::seen::places::no_other_display;
 use openctrl_core::action::{Action, Click, Direction, Keys, Position};
 use openctrl_core::drawing::Drawing;
@@ -447,7 +449,14 @@ fn a_picture_of_the_screen_shows_the_apps_and_not_our_own_windows() {
         let _ = UpdateWindow(own);
         own
     };
-    let taken = picture::whole_screen();
+    let look = || Err(Trouble::NoAnswer);
+    let taken = screenshot::of_screen(
+        false,
+        &Rules::default(),
+        &Signal::default(),
+        &mut WindowsCamera,
+        look,
+    );
     // SAFETY: only reads a state and closes the window from above.
     let still_hidden = unsafe {
         let mut hidden = 1;
@@ -455,7 +464,7 @@ fn a_picture_of_the_screen_shows_the_apps_and_not_our_own_windows() {
         DestroyWindow(own).unwrap();
         hidden
     };
-    let taken = Pixels::from_png(&taken.expect("no picture")).unwrap();
+    let taken = Pixels::from_png(&taken.expect("no picture")[0]).unwrap();
     // SAFETY: only reads numbers.
     let start = unsafe {
         (

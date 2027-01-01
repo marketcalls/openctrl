@@ -84,9 +84,11 @@ A few things are allowed in these places, because they only look or lead out:
   order.
 - **The window of a Mac that restarts it after a minute:** if you say "click Cancel" yourself, openctrl does it. The same for "OK"
   under a mere message.
-- **Screenshots** that you ask for, but not of a password manager or an app that you hid. A picture of
-  the whole screen shows whatever is on it. openctrl gives these pictures to no AI. For a coding agent it saves one of the whole
-  screen only after your yes, because most agents can open the file. With the questions off, it saves none.
+- **Screenshots** that you ask for, but not of a password manager or anything that you hid. They are left out of a picture of the
+  whole screen, too: on a Mac you see what is behind them, and on Windows a grey area. If you hid something and openctrl cannot find
+  out what is on the screen, it takes no picture. Everything else that is on the screen is in it. openctrl gives these pictures to
+  no AI. For a coding agent it saves one of the whole screen only after your yes, because most agents can open the file. With the
+  questions off, it saves none.
 
 "Where commands are run" means: terminals, script editors, the Run window of Windows, consoles for developers in browsers, terminals
 inside code editors, and the address field of folder windows on Windows, because Windows starts programs from there. All of them are
