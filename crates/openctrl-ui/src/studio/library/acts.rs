@@ -1,6 +1,6 @@
 //! What can be done with pictures without opening them, and how it is taken back.
 
-use crate::studio::{AsLeft, Card, Finished, Part, Pictures, SaveAs, Studio, Told};
+use crate::studio::{AsLeft, Back, Card, Finished, Part, Pictures, SaveAs, Studio, Told};
 use gpui::Context;
 use openctrl_core::Wish;
 use openctrl_core::album::Id;
@@ -71,21 +71,15 @@ impl Act {
 /// Something that can be taken back.
 #[derive(Clone, Debug, PartialEq)]
 pub enum Step {
-    Deleted(Vec<Id>),
+    /// With the number of the deletion: others delete, too.
+    Deleted(Vec<Id>, u64),
     /// Only those that did not have them before.
     Added(Vec<(Vec<Id>, String)>),
     TakenOff(Vec<(Vec<Id>, String)>),
 }
 
-impl Step {
-    /// They had that word already, or never had it.
-    fn is_nothing(&self) -> bool {
-        match self {
-            Step::Deleted(_) => false,
-            Step::Added(words) | Step::TakenOff(words) => words.is_empty(),
-        }
-    }
-}
+/// What was done, and how it is taken back. Nothing if they had that word already, or never had it.
+type Done = Result<(String, Option<Step>), String>;
 
 /// Whose own words really change, one word after the other.
 fn changed(cards: &[Card], words: &[String], had: bool) -> Vec<(Vec<Id>, String)> {
@@ -154,19 +148,26 @@ impl Studio {
                 self.printer_tells(act.failed(), told, way, cx);
             }
             Act::Add(words) => {
-                let step = Step::Added(changed(&cards, &words, false));
-                let work = move |library: &AsLeft| library.pictures.add_words(&ids, &words);
-                self.changes(act, step, work, cx);
+                let new = changed(&cards, &words, false);
+                let step = (!new.is_empty()).then_some(Step::Added(new));
+                let work =
+                    move |library: &AsLeft| Ok((library.pictures.add_words(&ids, &words)?, step));
+                self.changes(act, work, cx);
             }
             Act::TakeOff(words) => {
-                let step = Step::TakenOff(changed(&cards, &words, true));
-                let work = move |library: &AsLeft| library.pictures.take_words_off(&ids, &words);
-                self.changes(act, step, work, cx);
+                let old = changed(&cards, &words, true);
+                let step = (!old.is_empty()).then_some(Step::TakenOff(old));
+                let work = move |library: &AsLeft| {
+                    Ok((library.pictures.take_words_off(&ids, &words)?, step))
+                };
+                self.changes(act, work, cx);
             }
             Act::Delete => {
-                let gone = ids.clone();
-                let work = move |library: &AsLeft| library.pictures.delete(&gone);
-                self.changes(act, Step::Deleted(ids), work, cx);
+                let work = move |library: &AsLeft| {
+                    let deletion = library.pictures.delete(&ids)?;
+                    Ok((deletion.told, Some(Step::Deleted(ids, deletion.number))))
+                };
+                self.changes(act, work, cx);
             }
         }
     }
@@ -198,18 +199,17 @@ impl Studio {
     fn changes(
         &mut self,
         act: Act,
-        step: Step,
-        work: impl FnOnce(&AsLeft) -> Told + Send + 'static,
+        work: impl FnOnce(&AsLeft) -> Done + Send + 'static,
         cx: &mut Context<Self>,
     ) {
-        let told = self.ask_as_left(work, cx);
+        let done = self.ask_as_left(work, cx);
         cx.spawn(async move |this, cx| {
-            let told = told.await;
+            let done = done.await;
             let _ = this.update(cx, |this, cx| {
-                match told {
-                    Ok(told) if step.is_nothing() => this.says(told),
-                    Ok(told) => {
-                        if let Step::Deleted(ids) = &step {
+                match done {
+                    Ok((told, None)) => this.says(told),
+                    Ok((told, Some(step))) => {
+                        if let Step::Deleted(ids, _) = &step {
                             this.editor_lets_go_of(ids, cx);
                         }
                         this.library.steps.push(step);
@@ -230,16 +230,21 @@ impl Studio {
             return false;
         };
         let again = step.clone();
-        let told = self.ask(move |pictures| takes_back(pictures, &step), cx);
+        let back = self.ask(move |pictures| Ok(takes_back(pictures, &step)), cx);
         cx.spawn(async move |this, cx| {
-            let told = told.await;
+            // After a fault nobody knows how far it got.
+            let back = back.await.unwrap_or_else(|why| Back {
+                told: Err(why),
+                is_left: true,
+            });
             let _ = this.update(cx, |this, cx| {
-                match told {
+                if back.is_left {
+                    this.library.steps.push(again);
+                }
+                match back.told {
+                    Ok(told) if back.is_left => this.offers(told, UNDO, Part::Library),
                     Ok(told) => this.says(told),
-                    Err(why) => {
-                        this.library.steps.push(again);
-                        this.regrets("I could not take it back", why, cx);
-                    }
+                    Err(why) => this.regrets("I could not take it back", why, cx),
                 }
                 this.pictures_have_changed(None, cx);
                 // What could not be kept of a deleted one finds its place again.
@@ -296,20 +301,19 @@ fn each(ids: &[Id], mut work: impl FnMut(&Id) -> Told) -> Told {
     })
 }
 
-fn takes_back(pictures: &dyn Pictures, step: &Step) -> Told {
-    let mut told = Ok(String::from("Taken back"));
+fn takes_back(pictures: &dyn Pictures, step: &Step) -> Back {
+    let each = |words: &[(Vec<Id>, String)], change: &dyn Fn(&[Id], &[String]) -> Told| {
+        let mut all = words.iter();
+        let told =
+            all.try_for_each(|(ids, word)| change(ids, std::slice::from_ref(word)).map(drop));
+        Back {
+            is_left: told.is_err(),
+            told: told.map(|()| "Taken back".into()),
+        }
+    };
     match step {
-        Step::Deleted(_) => told = pictures.bring_back(),
-        Step::Added(words) => {
-            for (ids, word) in words {
-                pictures.take_words_off(ids, std::slice::from_ref(word))?;
-            }
-        }
-        Step::TakenOff(words) => {
-            for (ids, word) in words {
-                pictures.add_words(ids, std::slice::from_ref(word))?;
-            }
-        }
+        Step::Deleted(_, number) => pictures.bring_back(*number),
+        Step::Added(words) => each(words, &|ids, words| pictures.take_words_off(ids, words)),
+        Step::TakenOff(words) => each(words, &|ids, words| pictures.add_words(ids, words)),
     }
-    told
 }

@@ -346,7 +346,7 @@ fn take_back(deed: Option<&Deed>, tools: &dyn Tools, last: &Last) -> Result<Ende
         None => return Ok(ends(Outcome::Said("That is taken back already.".into()))),
         Some(Deed::Saved(id)) => {
             let id = std::slice::from_ref(id);
-            tools.pictures().delete(id).map_err(cannot)?
+            tools.pictures().delete(id).map_err(cannot)?.told
         }
         Some(Deed::Presets(before)) => {
             tools.keep_presets(before.clone())?;

@@ -37,12 +37,12 @@ pub mod tests;
 
 pub use area::AreaWindow;
 pub use library::LibraryWindow;
-pub use pictures::{Card, Counts, Finished, Left, Pictures, SaveAs, Told};
+pub use pictures::{Back, Card, Counts, Deletion, Finished, Left, Pictures, SaveAs, Told};
 
 use crate::engine::{Engine, Show};
 use crate::home::Preferences;
 use crate::on_its_way::Leaving;
-use crate::{own, panel, place};
+use crate::{bar, own, panel, place};
 use as_left::AsLeft;
 use futures::FutureExt;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
@@ -56,7 +56,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::PathBuf;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 /// How often to look whether the task is over that the bar belongs to.
 const LOOK_AGAIN: Duration = Duration::from_millis(500);
@@ -82,8 +82,10 @@ pub struct Studio {
     leaving: Leaving,
     /// The picture that went to another app last, if the library has it.
     inserted: Option<Id>,
-    /// Which part has offered to take back what it did last.
-    offered: Option<Part>,
+    /// Which part has offered to take back what it did last, and when.
+    offered: Option<(Part, SystemTime)>,
+    /// Since when the last thing that can be taken back is one of the engine, which the studio did not ask for.
+    engine_did: Option<SystemTime>,
     /// openctrl is on its way out.
     has_ended: bool,
 }
@@ -122,6 +124,7 @@ impl Studio {
             leaving: Leaving::default(),
             inserted: None,
             offered: None,
+            engine_did: None,
             has_ended: false,
         }
     }
@@ -177,7 +180,7 @@ impl Studio {
     /// The person pressed a button below something that the studio said. Returns whether it was for the studio, and not for a task
     /// of the engine.
     pub fn press(&mut self, action: Action, cx: &mut Context<Self>) -> bool {
-        let Some(part) = self.offered.take_if(|_| action == Action::Undo) else {
+        let Some((part, _)) = self.offered.take_if(|_| action == Action::Undo) else {
             return false;
         };
         match part {
@@ -186,6 +189,11 @@ impl Studio {
             Part::Library => self.library_takes_back(cx),
         }
         true
+    }
+
+    /// The engine has done something that can be taken back, such as saving a picture, and "undo that" is about the last thing.
+    pub fn engine_did(&mut self) {
+        self.engine_did = Some(SystemTime::now());
     }
 
     /// Everything that is open, as it is now. What comes back is over when it is done, or cannot be done.
@@ -205,6 +213,11 @@ impl Studio {
             }
             kept.await;
         })
+    }
+
+    /// Whether "undo that" is about the engine, whichever window is in front.
+    fn engine_was_last(&self) -> bool {
+        self.engine_did.as_ref().is_some_and(bar::is_still_meant)
     }
 
     fn in_use(&self, cx: &mut App) -> Option<Part> {
@@ -282,7 +295,7 @@ impl Studio {
     /// Where something goes that the bar shows, also several scenes one after the other: give it to the engine. What was offered before
     /// is no more to be seen, and "undo" is about what comes now.
     pub(crate) fn show(&mut self) -> Show {
-        self.offered = None;
+        (self.offered, self.engine_did) = (None, None);
         let (show, scenes) = Show::new();
         let _ = self.lines.unbounded_send(scenes); // without a bar, nobody looks any more
         show
@@ -296,7 +309,7 @@ impl Studio {
     /// The same with a button that takes it back. Then `press` comes to this part.
     pub(crate) fn offers(&mut self, text: impl Into<String>, undo: &str, part: Part) {
         self.line(text.into(), Some(undo.into()));
-        self.offered = Some(part);
+        self.offered = Some((part, SystemTime::now()));
     }
 
     fn line(&mut self, text: String, undo: Option<String>) {

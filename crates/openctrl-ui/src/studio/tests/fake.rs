@@ -1,6 +1,6 @@
 //! A library in memory, for everybody who tests something around the studio. It writes down what it was asked for.
 
-use crate::studio::{Card, Counts, Finished, Left, Pictures, SaveAs, Told};
+use crate::studio::{Back, Card, Counts, Deletion, Finished, Left, Pictures, SaveAs, Told};
 use openctrl_core::album::{Id, Kind, Search, Time};
 use openctrl_core::screen::{Place, Role, Signal};
 use openctrl_core::taking::{Display, Seen, Shown, Taken};
@@ -57,7 +57,7 @@ pub struct FakePictures {
     pub sheets: Mutex<Vec<(Id, Sheet)>>,
     /// How those were taken that came with [`Pictures::keep`].
     pub originals: Mutex<Vec<(Id, Sheet)>>,
-    /// Each step that can be brought back.
+    /// What can be brought back. The number is the place in here.
     deleted: Mutex<Vec<Vec<Card>>>,
     /// Such as "keep" and "copy 200 x 100", in the order in which it was asked.
     pub did: Mutex<Vec<String>>,
@@ -125,6 +125,12 @@ impl FakePictures {
     /// What it was asked for since this was called last.
     pub fn did(&self) -> Vec<String> {
         std::mem::take(&mut *self.did.lock().unwrap())
+    }
+
+    /// As the real one does after many of them.
+    pub fn forgets_deletions(&self) {
+        let mut deleted = self.deleted.lock().unwrap();
+        deleted.iter_mut().for_each(Vec::clear);
     }
 
     fn does(&self, what: impl Into<String>) -> Result<(), String> {
@@ -409,22 +415,38 @@ impl Pictures for FakePictures {
         Ok("Done".into())
     }
 
-    fn delete(&self, ids: &[Id]) -> Told {
+    fn delete(&self, ids: &[Id]) -> Result<Deletion, String> {
         self.does(format!("delete {}", ids.len()))?;
         let mut cards = self.cards.lock().unwrap();
         let (gone, left) = cards.drain(..).partition(|card| ids.contains(&card.id));
         *cards = left;
-        self.deleted.lock().unwrap().push(gone);
-        Ok("Deleted".into())
+        let mut deleted = self.deleted.lock().unwrap();
+        deleted.push(gone);
+        Ok(Deletion {
+            number: deleted.len() as u64 - 1,
+            told: "Deleted".into(),
+        })
     }
 
-    fn bring_back(&self) -> Told {
-        self.does("bring back")?;
-        let last = self.deleted.lock().unwrap().pop();
+    fn bring_back(&self, number: u64) -> Back {
+        if let Err(why) = self.does("bring back") {
+            return Back {
+                told: Err(why),
+                is_left: true,
+            };
+        }
+        let back = std::mem::take(&mut self.deleted.lock().unwrap()[number as usize]);
+        let told = match back.is_empty() {
+            true => Err("It was deleted too long ago.".into()),
+            false => Ok("It is back".into()),
+        };
         let mut cards = self.cards.lock().unwrap();
-        cards.extend(last.ok_or("There is nothing to bring back.")?);
+        cards.extend(back);
         cards.sort_by(|one, other| (other.taken, &other.id).cmp(&(one.taken, &one.id)));
-        Ok("It is back".into())
+        Back {
+            told,
+            is_left: false,
+        }
     }
 
     fn show_in_folder(&self, id: &Id) -> Told {

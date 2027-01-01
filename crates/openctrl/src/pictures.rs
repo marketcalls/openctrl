@@ -48,7 +48,7 @@ use openctrl_core::screen::Signal;
 use openctrl_core::taking::{Shown, Taken};
 use openctrl_desktop::{keep, taking};
 use openctrl_picture::{Letters, Neighbor, NotRead, Pixmap, Sheet, Whole, file};
-use openctrl_ui::{Card, Counts, Finished, Left, Pictures, SaveAs, Told};
+use openctrl_ui::{Back, Card, Counts, Deletion, Finished, Left, Pictures, SaveAs, Told};
 use own::Own;
 use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
@@ -612,17 +612,17 @@ impl Pictures for Store {
         Ok(told(format!("Took {names} off"), why))
     }
 
-    fn delete(&self, ids: &[Id]) -> Told {
-        let told = self.deleted.delete(ids, &self.library, &*self.desk);
+    fn delete(&self, ids: &[Id]) -> Result<Deletion, String> {
+        let deletion = self.deleted.delete(ids, &self.library, &*self.desk);
         ids.iter().for_each(|id| self.small.forget(id));
-        told
+        deletion
     }
 
-    fn bring_back(&self) -> Told {
-        let told = self.deleted.bring_back(&self.library);
+    fn bring_back(&self, number: u64) -> Back {
+        let back = self.deleted.bring_back(number, &self.library);
         // Somebody may have looked for them meanwhile, and there was nothing.
         self.small.let_go();
-        told
+        back
     }
 
     fn show_in_folder(&self, id: &Id) -> Told {

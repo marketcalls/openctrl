@@ -520,7 +520,8 @@ fn counted<'a>(names: impl Iterator<Item = &'a str>) -> Vec<(String, usize)> {
 
 /// Whoever holds the id of a picture can be too late: another openctrl may have deleted it.
 pub const NOT_THERE: &str = "This picture is not in your pictures any more.";
-const TOO_LATE: &str = "It was deleted too long ago, so I cannot bring it back.\nSay “open the trash”. If you had saved it, its file can still \
+/// Neither this step of deleting nor what belonged to it is there any more.
+pub const TOO_LATE: &str = "It was deleted too long ago, so I cannot bring it back.\nSay “open the trash”. If you had saved it, its file can still \
                         be there.";
 const NOT_READ: &str = "I cannot read this picture now. Another app may have it open, such as one that makes backups.\nSay it again in a \
                         moment.";

@@ -20,7 +20,10 @@ pub enum Said {
     Save(Which),
     /// To somebody, or into the app that was used before if nobody is named.
     Send(Option<Wish>, Which),
+    /// What the library did last: "undo", "bring it back".
     Undo,
+    /// What openctrl did last, wherever that was.
+    UndoThat,
     OpenFile,
     Close,
 }
@@ -145,7 +148,7 @@ fn of_window(text: &str) -> Option<Said> {
         | ["select" | "choose", "all", "of", "them" | "these"] => Said::Choose(Which::Shown),
         ["select" | "choose", "nothing" | "none"] | ["let", "go"] => Said::LetGo,
         ["save"] => Said::Save(Which::It),
-        _ if takes_back(text) => Said::Undo,
+        _ if takes_back(text) => Said::UndoThat,
         _ => Said::Turn(turn(&without_the).or_else(|| scrolls(text))?),
     })
 }
@@ -230,7 +233,7 @@ mod tests {
             ("close the library please", Said::Close),
             ("close my pictures", Said::Close),
             ("undo", Said::Undo),
-            ("undo that", Said::Undo),
+            ("undo that", Said::UndoThat),
             ("bring it back", Said::Undo),
             ("open a file", Said::OpenFile),
         ] {

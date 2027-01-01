@@ -73,7 +73,7 @@ fn meant_for_an_answer(wish: &Wish) -> Option<Pressed> {
 }
 
 /// Whether "undo that" can still be about something that was done then.
-pub(super) fn is_still_meant(since: &SystemTime) -> bool {
+pub fn is_still_meant(since: &SystemTime) -> bool {
     since.elapsed().is_ok_and(|time| time < STILL_MEANT)
 }
 

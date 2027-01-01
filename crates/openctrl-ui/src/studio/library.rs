@@ -25,13 +25,13 @@ mod words;
 pub use window::LibraryWindow;
 
 use super::{Card, InFront, Part, SaveAs, Studio};
-use crate::{own, window_bar};
+use crate::{bar, own, window_bar};
 use acts::{Act, Step};
 use gpui::{AnyWindowHandle, App, AppContext, Context, Entity, Subscription, Window, WindowHandle};
-use openctrl_core::Wish;
 use openctrl_core::album::{Does, Find, Search, Which};
 use openctrl_core::editor::Use;
 use openctrl_core::taking::{Take, What};
+use openctrl_core::{Action, Wish};
 use said::Said;
 use window::Wants;
 
@@ -130,17 +130,22 @@ impl Studio {
             }
             Said::Save(which) => self.acts(Act::Save(SaveAs::default()), which, cx),
             Said::Send(to, which) => self.acts(to.map_or(Act::Insert, Act::Send), which, cx),
-            // That button belongs to another part, and the bar presses it.
-            Said::Undo if self.offered.is_some_and(|part| part != Part::Library) => return false,
-            Said::Undo => {
-                if !self.undoes(cx) {
-                    self.says(NOTHING_TO_UNDO);
-                }
-            }
+            Said::UndoThat if self.engine_was_last() => return false,
+            Said::Undo | Said::UndoThat => self.undoes_last(cx),
             Said::OpenFile => self.asks_for_a_file(cx),
             Said::Close => self.library_closes(cx),
         }
         true
+    }
+
+    /// Another part may have done something after the library, such as closing the editor.
+    fn undoes_last(&mut self, cx: &mut Context<Self>) {
+        let other = self.offered.filter(|(part, _)| *part != Part::Library);
+        if other.is_some_and(|(_, since)| bar::is_still_meant(&since)) {
+            self.press(Action::Undo, cx);
+        } else if !self.undoes(cx) {
+            self.says(NOTHING_TO_UNDO);
+        }
     }
 
     /// Only the engine brings a picture into another app.

@@ -103,6 +103,22 @@ pub struct Card {
     pub has_marks: bool,
 }
 
+/// Something that was deleted in one go.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Deletion {
+    /// For [`Pictures::bring_back`]. Others delete as well, so the last one is not always that of whoever asks.
+    pub number: u64,
+    pub told: String,
+}
+
+/// What came of bringing it back.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Back {
+    pub told: Told,
+    /// Some of it is still missing and can come back later. Otherwise this deletion is over, also if it was too long ago.
+    pub is_left: bool,
+}
+
 /// How many there are, for the list at the side.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Counts {
@@ -203,11 +219,11 @@ pub trait Pictures: Send + Sync {
 
     fn take_words_off(&self, ids: &[Id], words: &[String]) -> Told;
 
-    /// Out of the library, and the file goes into the trash of the system. All of them are one step for `bring_back`.
-    fn delete(&self, ids: &[Id]) -> Told;
+    /// Out of the library, and the file goes into the trash of the system.
+    fn delete(&self, ids: &[Id]) -> Result<Deletion, String>;
 
-    /// What was deleted last, with its file. Called once more, the step before that.
-    fn bring_back(&self) -> Told;
+    /// What went with this number, with its files, and nothing else.
+    fn bring_back(&self, number: u64) -> Back;
 
     /// Shows its file where the system shows files.
     fn show_in_folder(&self, id: &Id) -> Told;

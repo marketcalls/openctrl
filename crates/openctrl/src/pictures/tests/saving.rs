@@ -256,9 +256,9 @@ fn a_screenshot_is_in_the_library_as_the_file_that_it_is() {
     sheet.marks = vec![cover(1)];
     leave(&store, &id, sheet);
     assert!(!is_pink(&store.finished(&id).unwrap().picture));
-    store.delete(std::slice::from_ref(&id)).unwrap();
+    let deletion = store.delete(std::slice::from_ref(&id)).unwrap();
     assert!(!file.exists());
-    store.bring_back().unwrap();
+    store.bring_back(deletion.number).told.unwrap();
     assert!(file.exists());
 
     // It went away in the meantime, or is no picture.

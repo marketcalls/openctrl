@@ -27,6 +27,7 @@ use gpui::{
     App, AppContext, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, KeyDownEvent,
     Pixels, ScrollHandle, Size, Task, Window,
 };
+pub(crate) use meant::is_still_meant;
 use meant::leaves;
 use openctrl_core::short::Short;
 use openctrl_core::sketch::OnScreen;
@@ -977,12 +978,22 @@ impl Bar {
     pub fn follow(
         &mut self,
         submitted: String,
+        scenes: UnboundedReceiver<Scene>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.for_studio = None;
+        self.follows(submitted, scenes, window, cx);
+    }
+
+    fn follows(
+        &mut self,
+        submitted: String,
         mut scenes: UnboundedReceiver<Scene>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.submitted = submitted;
-        self.for_studio = None;
         self.steps_open = false;
         if self.has_drawn {
             self.draws(OnScreen::Nothing, cx); // it was about the last one
@@ -1034,6 +1045,7 @@ impl Bar {
         if matches!(scene, Scene::Answer { .. } | Scene::Done { .. }) {
             self.read = ScrollHandle::new(); // from the top
         }
+        self.tells_studio(&scene, cx);
         self.scene = Some(scene);
         self.noted = None;
         if std::mem::take(&mut self.starting) {

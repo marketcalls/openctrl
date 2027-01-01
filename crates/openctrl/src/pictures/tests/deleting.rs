@@ -1,3 +1,4 @@
+use super::super::deleted::MOST;
 use super::*;
 use openctrl_core::private_file::rename;
 
@@ -34,17 +35,18 @@ fn several_go_at_once_and_come_back_at_once() {
             store.search(&Search::default()).unwrap(),
             room.desk.screenshots(),
         );
-        let told = store.delete(&ids[..2]).unwrap();
-        assert!(told.starts_with("2 pictures"), "{told}");
+        let two = store.delete(&ids[..2]).unwrap();
+        assert!(two.told.starts_with("2 pictures"), "{}", two.told);
         assert_eq!(shown(&store), ids[2..]);
         assert_eq!(room.desk.screenshots().len(), 1);
         assert_eq!(names(&room.desk.place("Trash")).len(), 2);
         assert!(store.small(&ids[0]).is_none());
-        assert!(store.delete(&ids[2..]).unwrap().starts_with("The picture"));
-        // The last step first.
-        store.bring_back().unwrap();
-        assert_eq!(shown(&store), ids[2..]);
-        store.bring_back().unwrap();
+        let one = store.delete(&ids[2..]).unwrap();
+        assert!(one.told.starts_with("The picture"), "{}", one.told);
+        // In any order, and only what belongs to it.
+        comes_back(&store, two.number);
+        assert_eq!(shown(&store), ids[..2]);
+        comes_back(&store, one.number);
         let after = (
             store.search(&Search::default()).unwrap(),
             room.desk.screenshots(),
@@ -57,9 +59,41 @@ fn several_go_at_once_and_come_back_at_once() {
                     .all(|id| store.small(id).is_some() && !store.is_gone(id))
             );
         }
-        is_plain(&store.bring_back().unwrap_err());
+        is_too_late(&store, one.number);
         assert!(names(&room.folder.join("pictures").join("deleted")).is_empty());
     }
+}
+
+/// Everything of it, and there is nothing left to do.
+#[track_caller]
+fn comes_back(store: &Store, number: u64) -> String {
+    let back = store.bring_back(number);
+    assert!(!back.is_left, "{back:?}");
+    back.told.unwrap()
+}
+
+#[track_caller]
+fn is_too_late(store: &Store, number: u64) {
+    let back = store.bring_back(number);
+    assert!(!back.is_left, "nobody has to try it again");
+    is_plain(&back.told.unwrap_err());
+}
+
+/// Whoever still has the number of an old one may ask for it, and gets no other in its place.
+#[test]
+fn what_was_deleted_long_ago_is_told_and_takes_nothing_with_it() {
+    let room = Room::new("long-ago");
+    let store = room.store();
+    let keep = || store.keep(&taken()).unwrap();
+    let numbers: Vec<_> = (0..=MOST)
+        .map(|_| store.delete(&[keep()]).unwrap().number)
+        .collect();
+    is_too_late(&store, numbers[0]);
+    assert!(shown(&store).is_empty());
+    for number in &numbers[1..] {
+        comes_back(&store, *number);
+    }
+    assert_eq!(shown(&store).len(), MOST);
 }
 
 /// "Picture 2" is open in another app on Windows.
@@ -69,7 +103,7 @@ fn what_the_trash_does_not_take_stays_as_a_whole() {
     let store = room.store();
     let ids = three(&store);
     *room.desk.stays.lock().unwrap() = Some("2");
-    let told = store.delete(&ids).unwrap();
+    let Deletion { number, told } = store.delete(&ids).unwrap();
     assert!(told.starts_with("2 pictures"), "{told}");
     assert!(
         told.contains("open") && told.contains("say it again"),
@@ -78,7 +112,7 @@ fn what_the_trash_does_not_take_stays_as_a_whole() {
     assert_eq!(shown(&store), [ids[1].clone()]);
     assert!(store.open(&ids[1]).is_ok() && store.small(&ids[1]).is_some());
     is_plain(&store.delete(&ids[1..2]).unwrap_err());
-    store.bring_back().unwrap();
+    comes_back(&store, number);
     assert_eq!(shown(&store), ids, "the one that stayed was no step");
 }
 
@@ -92,9 +126,9 @@ fn a_file_that_is_gone_or_never_was_is_no_trouble() {
         fs::remove_file(room.desk.place("Screenshots").join(name)).unwrap();
     }
     let all = [&ids[..], std::slice::from_ref(&never)].concat();
-    store.delete(&all).unwrap();
+    let number = store.delete(&all).unwrap().number;
     assert!(shown(&store).is_empty());
-    store.bring_back().unwrap();
+    comes_back(&store, number);
     assert_eq!(shown(&store).len(), 4);
     assert!(store.is_gone(&ids[0]) && !store.is_gone(&never));
     assert!(store.open(&never).is_ok());
@@ -106,7 +140,7 @@ fn a_file_that_cannot_come_back_is_said_and_the_picture_comes_back() {
     let room = Room::new("no-file");
     let store = room.store();
     let ids = three(&store);
-    store.delete(&ids[..1]).unwrap();
+    let number = store.delete(&ids[..1]).unwrap().number;
     for place in [
         room.desk.place("Trash"),
         room.folder.join("pictures").join("deleted"),
@@ -117,7 +151,7 @@ fn a_file_that_cannot_come_back_is_said_and_the_picture_comes_back() {
             let _ = fs::remove_file(file.join("file"));
         }
     }
-    let told = store.bring_back().unwrap();
+    let told = comes_back(&store, number);
     assert!(told.contains("its file is not"), "{told}");
     assert_eq!(shown(&store), ids);
     assert!(store.open(&ids[0]).is_ok());
@@ -128,16 +162,18 @@ fn what_cannot_come_back_now_can_be_tried_again() {
     let room = Room::new("try-again");
     let store = room.store();
     let ids = three(&store);
-    store.delete(&ids).unwrap();
+    let number = store.delete(&ids).unwrap().number;
     // Nothing can be written there for a moment.
     let album = room.folder.join("pictures");
     let aside = room.folder.join("aside");
     rename(&album.join("originals"), &aside).unwrap();
     fs::write(album.join("originals"), b"").unwrap();
-    is_plain(&store.bring_back().unwrap_err());
+    let back = store.bring_back(number);
+    assert!(back.is_left);
+    is_plain(&back.told.unwrap_err());
     fs::remove_file(album.join("originals")).unwrap();
     rename(&aside, &album.join("originals")).unwrap();
-    store.bring_back().unwrap();
+    comes_back(&store, number);
     assert_eq!(shown(&store), ids);
     assert_eq!(room.desk.screenshots().len(), 3);
 }
@@ -147,7 +183,7 @@ fn nothing_of_it_is_left_when_openctrl_ends() {
     let room = Room::new("ends");
     let store = room.store();
     let ids = three(&store);
-    store.delete(&ids).unwrap();
+    let number = store.delete(&ids).unwrap().number;
     store.ends();
     assert_eq!(room.desk.did(), ["give back"]);
     assert!(names(&room.folder.join("pictures").join("deleted")).is_empty());
@@ -162,7 +198,7 @@ fn nothing_of_it_is_left_when_openctrl_ends() {
         3,
         "that is the person's"
     );
-    is_plain(&store.bring_back().unwrap_err());
+    is_too_late(&store, number);
     is_plain(&store.delete(&ids).unwrap_err());
     is_plain(&store.delete(&[]).unwrap_err());
 }

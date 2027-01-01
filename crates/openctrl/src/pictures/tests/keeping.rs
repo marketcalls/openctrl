@@ -466,13 +466,13 @@ fn what_could_not_be_forgotten_is_said() {
         let marks = vec![cover(1)];
         leave(&store, id, Sheet { marks, ..sheet });
     }
-    store.delete(&ids[1..]).unwrap();
+    let deletion = store.delete(&ids[1..]).unwrap();
     let told = store.forget_original(&ids).unwrap();
     assert!(told.contains("but not for all"), "{told}");
     assert!(!is_pink(&store.original(&ids[0]).unwrap().unwrap().ground));
     is_plain(&store.forget_original(&ids[1..]).unwrap_err());
     // What is damaged hides nothing, so it may not become the only one that is left.
-    store.bring_back().unwrap();
+    store.bring_back(deletion.number).told.unwrap();
     fs::write(marks_file(&room, &ids[1]), "").unwrap();
     is_plain(&store.forget_original(&ids[1..]).unwrap_err());
     assert!(store.original(&ids[1]).unwrap().is_some());

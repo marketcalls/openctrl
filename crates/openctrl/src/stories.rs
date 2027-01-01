@@ -425,6 +425,63 @@ fn what_is_saved_at_once_can_be_taken_back() {
     assert!(of_it.is_empty(), "{of_it:?}");
 }
 
+/// Two can delete: the library, and the engine when somebody takes back what it has saved.
+#[test]
+fn undo_in_the_library_brings_back_what_was_deleted_there() {
+    let mut story = Story::with_a_cover("which-one", []);
+    story.closes();
+    story.shows_library();
+    story.stage.hears("delete number 1");
+    assert!(story.stage.library().is_empty());
+
+    story
+        .stage
+        .types("take a picture of this window and save it");
+    let is_saved = |stage: &mut Stage| stage.line().starts_with("Saved as");
+    story.stage.until("it is saved", is_saved);
+    story.stage.types("undo that");
+    let is_deleted = |stage: &mut Stage| stage.line() == "The picture is deleted";
+    story.stage.until("it is gone again", is_deleted);
+
+    story.shows_library();
+    assert!(story.stage.library().is_empty());
+    story.stage.hears("bring it back");
+    assert_eq!(story.stage.line(), "The picture is back");
+    assert_eq!(story.stage.library().len(), 1);
+    story.stage.hears("open number 1");
+    assert_eq!(story.stage.marks(), [ARROW, COVER]);
+}
+
+/// One of them has to wait, and until then nobody may lose the way to it.
+#[test]
+fn what_did_not_come_back_with_the_others_can_be_tried_again() {
+    let mut story = Story::with_a_cover("not-all", []);
+    story.closes();
+    let later = Taken {
+        time: [2027, 1, 1, 10, 43, 0],
+        ..window()
+    };
+    *story.tools.0.shows.lock().unwrap() = Some(later);
+    story.takes_a_picture();
+    story.closes();
+    story.shows_library();
+    story.stage.hears("delete all of them");
+    assert!(story.stage.library().is_empty());
+
+    // Something lies in the way for a moment.
+    let place = story.room.folder.join("pictures/originals/20270101-104207");
+    fs::create_dir_all(place.join("something")).unwrap();
+    story.stage.hears("bring it back");
+    assert_eq!(story.stage.library().len(), 1);
+    let line = story.stage.line();
+    assert!(line.contains("Not all came back"), "{line}");
+    fs::remove_dir_all(&place).unwrap();
+    story.stage.hears("bring it back");
+    assert_eq!(story.stage.library().len(), 2);
+    story.stage.hears("open number 2");
+    assert_eq!(story.stage.marks(), [ARROW, COVER]);
+}
+
 /// As [`crate::tools::RealTools::with_screenshots`] does it with every one.
 #[test]
 fn a_screenshot_is_in_the_library_and_can_be_changed() {

@@ -5,7 +5,7 @@ use openctrl_core::insert::Loan;
 use openctrl_core::screen::Signal;
 use openctrl_core::taking::{Shown, Taken};
 use openctrl_picture::{Letters, Neighbor, Pixmap, Sheet};
-use openctrl_ui::{Card, Counts, Finished, Left, Pictures, SaveAs, Told};
+use openctrl_ui::{Back, Card, Counts, Deletion, Finished, Left, Pictures, SaveAs, Told};
 use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -56,9 +56,10 @@ impl Pictures for Library {
         self.does(what, "Saved as “Our cabin” in Screenshots")
     }
 
-    fn delete(&self, ids: &[Id]) -> Told {
+    fn delete(&self, ids: &[Id]) -> Result<Deletion, String> {
         let ids: Vec<_> = ids.iter().map(Id::to_string).collect();
-        self.does(format!("delete {}", ids.join(", ")), "Deleted")
+        let told = self.does(format!("delete {}", ids.join(", ")), "Deleted")?;
+        Ok(Deletion { number: 1, told })
     }
 
     fn letters(&self) -> Letters {
@@ -165,7 +166,7 @@ impl Pictures for Library {
         unreachable!()
     }
 
-    fn bring_back(&self) -> Told {
+    fn bring_back(&self, _: u64) -> Back {
         unreachable!()
     }
 

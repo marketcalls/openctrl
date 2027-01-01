@@ -4,6 +4,7 @@
 mod pictures;
 
 use super::*;
+use crate::photo::PhotoWindow;
 use crate::studio::tests::{Desk, FORGOTTEN, sheet};
 use crate::voice::Moment;
 use gpui::{Modifiers, MouseButton, TestAppContext, VisualTestContext, point, px, size};
@@ -478,6 +479,51 @@ fn what_could_not_be_taken_back_can_be_tried_again(cx: &mut TestAppContext) {
     library.desk.pictures.fails.lock().unwrap().take();
     library.click("Undo");
     assert_eq!(library.numbered().len(), 7);
+}
+
+/// What came before it can still be taken back.
+#[gpui::test]
+fn what_was_deleted_too_long_ago_does_not_stand_in_the_way(cx: &mut TestAppContext) {
+    let mut library = Library::new(cx);
+    library.hears("add the word tax to number 1");
+    library.hears("delete number 3");
+    library.desk.pictures.forgets_deletions();
+    library.hears("undo");
+    assert_eq!(library.numbered().len(), 6);
+    let Some(Scene::Problem { text, .. }) = library.desk.shown(&mut library.cx) else {
+        panic!("nothing was said");
+    };
+    assert!(text.contains("too long ago"), "{text}");
+    library.click("Undo");
+    assert_eq!(library.line(), "Taken back");
+}
+
+/// The editor was closed last, so its button stands in the bar. Whoever looks at the library says "undo" to that.
+#[gpui::test]
+fn undo_is_heard_also_after_the_editor_was_closed(cx: &mut TestAppContext) {
+    let mut library = Library::new(cx);
+    for words in ["undo", "bring it back", "undo that"] {
+        library.hears("open number 1");
+        let windows = library.cx.windows().into_iter();
+        let mut editors = windows.filter_map(|it| it.downcast::<PhotoWindow>());
+        let editor = editors.next().expect("it opens");
+        let front = |_: &mut PhotoWindow, window: &mut Window, _: &mut Context<_>| {
+            window.activate_window();
+        };
+        library.desk.hear(Moment::Starting, &mut library.cx);
+        editor.update(&mut library.cx, front).unwrap();
+        library.cx.run_until_parked();
+        let closes = Moment::Over("close it".into());
+        library.desk.hear(closes, &mut library.cx);
+        assert_eq!(library.line(), "Closed. It is in your pictures");
+        library.desk.pictures.did();
+        library.hears(words);
+        let did = library.did();
+        assert!(
+            did.iter().any(|it| it.starts_with("open")),
+            "{words}: {did:?}"
+        );
+    }
 }
 
 /// Nobody has to open the library for that.

@@ -24,8 +24,19 @@ impl Bar {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.follow(String::new(), scenes, window, cx);
         self.for_studio = Some(SystemTime::now());
+        self.follows(String::new(), scenes, window, cx);
+    }
+
+    /// Whoever says "undo that" with the library in front means what openctrl did last, and that may be this.
+    pub(super) fn tells_studio(&self, scene: &Scene, cx: &mut Context<Self>) {
+        let can_be_undone = matches!(scene, Scene::Done { undo: Some(_), .. });
+        if can_be_undone
+            && self.for_studio.is_none()
+            && let Some(studio) = self.studio.clone()
+        {
+            studio.update(cx, |studio, _| studio.engine_did());
+        }
     }
 
     /// Whether the words were for a window of the studio. Then they are done or under way.
