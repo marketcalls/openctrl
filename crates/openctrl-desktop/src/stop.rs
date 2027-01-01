@@ -318,8 +318,8 @@ fn listen(task: Option<Signal>) {
     watch_on(&signal, round, || secure_input() && !types_secret());
 }
 
-/// Pauses the task as soon as the system hides the keys, because from then on Escape could not stop it. Only once each time, so
-/// that the person can let it go on. `round` waits for so long, and gives back whether the watcher goes on.
+/// Pauses the task as long as the system hides the keys, because Escape could not stop it then. Only once each time, so that the person
+/// can let it go on. `round` waits for so long, and gives back whether the watcher goes on.
 fn watch_on(
     signal: &Signal,
     mut round: impl FnMut(Duration) -> bool,
@@ -328,8 +328,10 @@ fn watch_on(
     let mut was_hidden = false;
     while round(ASK) {
         let is_hidden = hidden();
-        if is_hidden && !was_hidden {
-            signal.pause();
+        match is_hidden {
+            true if !was_hidden => signal.keys_are_hidden(),
+            true => {}
+            false => signal.keys_are_back(),
         }
         was_hidden = is_hidden;
     }
@@ -629,6 +631,27 @@ mod tests {
         thread::sleep(ASK * 2);
         hides.store(true, Ordering::SeqCst);
         assert!(is_soon(&signal, Err(Trouble::Paused)));
+        end();
+    }
+
+    /// Nobody has to say "go on" after every password. But whoever said "wait" meanwhile still means it.
+    #[test]
+    fn the_task_goes_on_by_itself_when_the_password_field_is_left() {
+        let hides = Arc::new(AtomicBool::new(true));
+        let hidden = hides.clone();
+        let (signal, end) = task(move || hidden.load(Ordering::SeqCst));
+        for expected in [Ok(()), Err(Trouble::Paused)] {
+            hides.store(true, Ordering::SeqCst);
+            assert!(is_soon(&signal, Err(Trouble::Paused)));
+            if expected.is_err() {
+                signal.pause();
+            }
+            hides.store(false, Ordering::SeqCst);
+            thread::sleep(ASK * 2);
+            assert!(is_soon(&signal, expected));
+        }
+        signal.resume();
+        assert_eq!(signal.check(), Ok(()));
         end();
     }
 

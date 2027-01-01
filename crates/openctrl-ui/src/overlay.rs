@@ -1095,7 +1095,7 @@ mod tests {
                 text: "Opening Mail".into(),
                 state: StepState::Now,
             }],
-            said: None,
+            ..Progress::default()
         })
     }
 

@@ -478,38 +478,49 @@ pub trait Desktop {
 #[derive(Clone, Debug, Default)]
 pub struct Signal(Arc<AtomicU8>);
 
-const GO: u8 = 0;
-const PAUSE: u8 = 1;
-const STOP: u8 = 2;
+/// Each one is a bit, because there can be two reasons to pause at the same time.
+const PAUSED: u8 = 1;
+const KEYS_HIDDEN: u8 = 2;
+const STOPPED: u8 = 4;
 
 impl Signal {
     /// Cannot be taken back. A new task gets a new signal.
     pub fn stop(&self) {
-        self.0.store(STOP, Ordering::SeqCst);
+        self.0.fetch_or(STOPPED, Ordering::SeqCst);
     }
 
     pub fn pause(&self) {
-        self.change(GO, PAUSE);
+        self.0.fetch_or(PAUSED, Ordering::SeqCst);
     }
 
+    /// The person wants it, whatever the reason for the pause was.
     pub fn resume(&self) {
-        self.change(PAUSE, GO);
+        self.0.fetch_and(!(PAUSED | KEYS_HIDDEN), Ordering::SeqCst);
+    }
+
+    /// The system tells nobody what is pressed any more, such as while a password is typed. Nobody could stop anything with Escape then,
+    /// so openctrl pauses by itself.
+    pub fn keys_are_hidden(&self) {
+        self.0.fetch_or(KEYS_HIDDEN, Ordering::SeqCst);
+    }
+
+    /// This pause ends by itself. One that the person wanted stays.
+    pub fn keys_are_back(&self) {
+        self.0.fetch_and(!KEYS_HIDDEN, Ordering::SeqCst);
+    }
+
+    /// Whether it pauses, and hidden keys are the only reason.
+    pub fn waits_for_keys(&self) -> bool {
+        self.0.load(Ordering::SeqCst) == KEYS_HIDDEN
     }
 
     /// Ask this before every single input.
     pub fn check(&self) -> Result<(), Trouble> {
         match self.0.load(Ordering::SeqCst) {
-            GO => Ok(()),
-            PAUSE => Err(Trouble::Paused),
+            0 => Ok(()),
+            state if state & STOPPED == 0 => Err(Trouble::Paused),
             _ => Err(Trouble::Stopped),
         }
-    }
-
-    fn change(&self, from: u8, to: u8) {
-        // If it is something else by now, that counts.
-        let _ = self
-            .0
-            .compare_exchange(from, to, Ordering::SeqCst, Ordering::SeqCst);
     }
 }
 
@@ -629,6 +640,25 @@ mod tests {
         button.stop();
         button.resume();
         button.pause();
+        button.keys_are_hidden();
+        button.keys_are_back();
         assert_eq!(signal.check(), Err(Trouble::Stopped));
+    }
+
+    #[test]
+    fn only_the_person_ends_the_pause_that_they_wanted() {
+        let signal = Signal::default();
+        signal.keys_are_hidden();
+        assert!(signal.waits_for_keys() && signal.check() == Err(Trouble::Paused));
+        signal.pause();
+        assert!(!signal.waits_for_keys());
+        signal.keys_are_back();
+        assert_eq!(signal.check(), Err(Trouble::Paused));
+        signal.resume();
+        assert_eq!(signal.check(), Ok(()));
+        // Whoever knows about the password can let it go on all the same.
+        signal.keys_are_hidden();
+        signal.resume();
+        assert_eq!(signal.check(), Ok(()));
     }
 }

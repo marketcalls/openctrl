@@ -7,7 +7,7 @@ use crate::scene::Scene;
 use crate::screen::Signal;
 use crate::task::{Consent, Person};
 use std::collections::VecDeque;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 pub struct FakePerson {
     pub world: Shared,
@@ -94,9 +94,12 @@ impl Person for FakePerson {
         signal.resume();
     }
 
-    fn wait_until_back(&mut self, signal: &Signal, left: &mut dyn FnMut()) {
+    fn wait_until_back(&mut self, signal: &Signal, end: Option<Instant>, left: &mut dyn FnMut()) {
         if self.leaves {
             left();
+        }
+        if end.is_some() {
+            return; // and nobody has left the password field by then
         }
         self.wait_for_resume(signal);
     }

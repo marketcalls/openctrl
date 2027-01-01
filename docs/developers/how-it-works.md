@@ -606,11 +606,12 @@ input it is asked again.
 
 | Who sets it | When |
 |---|---|
-| The `stop` thread | Esc twice within 600 ms stops. While the system of a Mac hides the keys, the task waits |
+| The `stop` thread | Esc twice within 600 ms stops. While the system of a Mac hides the keys, the task waits, and goes on by itself after that (`Signal::keys_are_hidden`, `keys_are_back`) |
 | The bar | The Stop button, "stop", "wait" |
 | The lock of the computer | `Session::is_open` gives `Trouble::Locked`, and the task waits |
 
 `stop()` is final. A new task gets a new signal. The mouse and all keys but Esc change nothing about a task.
+`resume()` ends every pause, and `keys_are_back()` only the one that openctrl has begun itself.
 
 The `stop` thread only notes what the hands of the person do (`person.rs` in `openctrl-desktop`): the last movement, the last key,
 the last switch to another window, and the last click with the window that it reached at that moment. Which key it was is not

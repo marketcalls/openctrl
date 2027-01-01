@@ -351,6 +351,7 @@ These texts speak to the person, so tell them.
 | `The system does not allow it: Accessibility` | Mac: a permission is missing. Also `Screen Recording` |
 | `I can’t read your settings. They say which apps and sites I must stay out of. Please start openctrl again.` | |
 | `openctrl could not go on.` | |
+| `The person is typing a password, or an app keeps the keyboard for itself. Until that is over, they could not stop openctrl with Esc, so nothing more was done in this call. Try it again in a moment, and tell them if it does not end.` | macOS, if that lasts until the call ends. What ran before stands in your next answer |
 
 After Stop and after a second no, some of the steps may have run, and the answer does not say which. Ask the person before you go
 on.

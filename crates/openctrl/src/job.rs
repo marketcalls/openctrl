@@ -1192,6 +1192,8 @@ pub mod tests {
         /// The id of the app in front, if it is another one than the notes.
         pub front_id: Mutex<Option<String>>,
         pub cannot_stop: Mutex<bool>,
+        /// Somebody types a password right after the task has begun.
+        pub hides_keys: Mutex<bool>,
         pub no_agents: Mutex<bool>,
         pub no_questions: Mutex<bool>,
         /// There is something to pay in the window, and nothing to delete.
@@ -1351,9 +1353,12 @@ pub mod tests {
             can.then(|| Box::new(Clip(self.clone())) as Box<dyn Hears>)
         }
 
-        fn watch(&self, _: &Signal) -> Result<Box<dyn Any + Send>, Problem> {
+        fn watch(&self, signal: &Signal) -> Result<Box<dyn Any + Send>, Problem> {
             if *self.0.cannot_stop.lock().unwrap() {
                 return Err(problem("The stop keys do not work", "", None));
+            }
+            if *self.0.hides_keys.lock().unwrap() {
+                signal.keys_are_hidden();
             }
             Ok(Box::new(self.0.watching.clone()))
         }

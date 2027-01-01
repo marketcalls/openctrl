@@ -821,7 +821,8 @@ impl<'w, 'a> Run<'w, 'a> {
         self.worker.person.show(Scene::Working(progress));
     }
 
-    /// Waits while the person speaks or after their "wait", and gives back whether it did. The end if they pressed Stop.
+    /// Waits while the person speaks, after their "wait" and while the system hides the keys, and gives back whether it did. The end if
+    /// they pressed Stop.
     pub(super) fn hold(&mut self) -> Result<bool, Outcome> {
         let mut paused = false;
         loop {
@@ -835,9 +836,15 @@ impl<'w, 'a> Run<'w, 'a> {
                 Err(Trouble::Paused) => {
                     let progress = self.memory.progress.clone();
                     self.worker.person.show(Scene::Paused(progress));
-                    let desktop = &mut *self.worker.desktop;
+                    let (desktop, signal) = (&mut *self.worker.desktop, self.worker.signal);
+                    // A coding agent gives up at some time, and would never hear what was in the way.
+                    let end = self.limit.filter(|_| signal.waits_for_keys());
+                    let end = end.map(|limit| limit.end);
                     let left = &mut || desktop.person_left();
-                    self.worker.person.wait_until_back(self.worker.signal, left);
+                    self.worker.person.wait_until_back(signal, end, left);
+                    if signal.waits_for_keys() && end.is_some_and(|end| Instant::now() >= end) {
+                        return Err(Outcome::Stuck(Trouble::Failed(KEYS_HIDDEN.into())));
+                    }
                     paused = true;
                     self.waited = true;
                 }
@@ -1050,5 +1057,7 @@ fn has_no_address(window: &Window) -> bool {
     matches!(window.address, Some(Err(_)))
 }
 
+pub(super) const KEYS_HIDDEN: &str = "The person is typing a password, or an app keeps the keyboard for itself. Until that is over, they \
+    could not stop openctrl with Esc, so nothing more was done in this call. Try it again in a moment, and tell them if it does not end.";
 const NOT_ASKED: &str =
     "Your question was not asked, because the person has just added something. Read it first.";

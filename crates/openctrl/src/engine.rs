@@ -274,7 +274,7 @@ impl Opening {
                 text: format!("Opening {}", self.name),
                 state,
             }],
-            said: None,
+            ..Progress::default()
         }
     }
 }

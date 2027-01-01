@@ -159,6 +159,8 @@ pub struct Progress {
     pub steps: Vec<Step>,
     /// The answer to something that the person asked in between.
     pub said: Option<String>,
+    /// Why it waits, if that was not the idea of the person. In a few words.
+    pub waits_for: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -213,7 +215,7 @@ mod tests {
                     state: *state,
                 })
                 .collect(),
-            said: None,
+            ..Progress::default()
         }
     }
 

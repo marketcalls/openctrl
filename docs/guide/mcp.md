@@ -361,7 +361,8 @@ With each of these, the agent hears the reason. All texts are in [Tools](../refe
 | Stop the agent itself | openctrl notices it and stops as well |
 
 - **If openctrl could not notice Esc, it does not start.** On a Mac this is so while a password is being typed, on Windows while
-  the system asks for a permission.
+  the system asks for a permission. If you go to a password field in the middle of a call, openctrl waits until you have left it. If
+  that takes too long, the agent hears why and can try it again.
 - **A key press that is on its way** when another window jumps to the front cannot be called back. openctrl checks the window before
   each one, so it is one at most.
 - **"Undo that"** cannot take back what an agent did. openctrl tells you so: "claude-code did that. Ask it to take it back, or say

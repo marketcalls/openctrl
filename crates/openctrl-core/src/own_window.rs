@@ -108,7 +108,7 @@ impl OwnWindow {
                 Err(Trouble::Paused) => {
                     let desktop = &mut *hands.desktop;
                     let left = &mut || desktop.person_left();
-                    hands.person.wait_until_back(hands.signal, left);
+                    hands.person.wait_until_back(hands.signal, None, left);
                 }
                 rested => break rested.map_err(stuck)?,
             }

@@ -243,9 +243,9 @@ impl Agents {
             }
             Err(Refused { scene, why }) => (*scene, Err(why)),
         };
-        let scene = match signal.check() {
-            Ok(()) => scene,
-            Err(_) => done(&face, "Stopped".into()),
+        let scene = match is_stopped {
+            true => done(&face, "Stopped".into()),
+            false => scene,
         };
         let did = face.progress().finished() > 0;
         self.end(number, scene, process, &guest, did);
@@ -942,6 +942,26 @@ mod tests {
         *desk.tools.0.no_agents.lock().unwrap() = true;
         assert!(desk.call(steps([press()])).join().unwrap().failed);
         assert_eq!(watches(&desk), 0);
+    }
+
+    /// An agent that only waits gives up, and then nobody knows what was in the way.
+    #[test]
+    fn a_password_in_the_way_is_no_stop() {
+        let mut desk = Desk::with(Duration::from_millis(300));
+        *desk.tools.0.no_questions.lock().unwrap() = true;
+        *desk.tools.0.hides_keys.lock().unwrap() = true;
+        let reply = desk.call(Wants::See { picture: false }).join().unwrap();
+        assert!(reply.failed);
+        assert!(reply.text.contains("typing a password"), "{}", reply.text);
+        let paused = desk.next();
+        assert!(matches!(&paused, Scene::Paused(it) if it.waits_for.is_some()));
+        let done = desk.next();
+        assert!(
+            matches!(&done, Scene::Done { text, .. } if text != "Stopped"),
+            "{done:?}"
+        );
+        *desk.tools.0.hides_keys.lock().unwrap() = false;
+        desk.does(Wants::See { picture: false });
     }
 
     #[test]

@@ -24,6 +24,7 @@ This page says for each one which tests hold it, so that no release loses it aga
 | The mouse never pauses the work | A movement, a click or the wheel neither pauses nor ends a task, and nothing lands in the wrong place because of it | open |
 | It goes on by itself | A locked computer does not end a task | `a_task_waits_while_the_computer_is_locked_and_then_goes_on` |
 | It goes on by itself | A gap in the internet of up to 10 minutes does not end a task | `a_connection_that_is_gone_for_minutes_does_not_end_a_task` |
+| It goes on by itself | A password field pauses a task only until the person leaves it, and the bar says so. Nobody has to say "go on" | `the_task_goes_on_by_itself_when_the_password_field_is_left`, `a_password_field_says_why_it_waits_and_nobody_has_to_go_on` |
 | It goes on by itself | Something in the way does not end a task | open |
 | It goes on by itself | A long job has no end before its work is done | open |
 | It goes on by itself | After a way that failed, it takes another one before it gives up | open |

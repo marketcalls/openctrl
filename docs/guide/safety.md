@@ -62,7 +62,8 @@ not work either, so it does not start.
 | "Windows waits for you" | Windows | It asks for a permission or a password |
 
 Commands without AI work all the same, such as "open Notes". They are over in a moment. While a task runs, openctrl keeps looking
-whether the keys still arrive.
+whether the keys still arrive. If you go to a password field on a Mac, it waits and the bar says "Password field in {app}". It goes on
+by itself when you have left the field.
 
 ## What openctrl never does
 

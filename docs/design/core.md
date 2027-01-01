@@ -481,11 +481,11 @@ Rules live in `core` and judge the real control found on screen, never the model
 - **Questions** cannot be answered by accident or by a program. Answer keys work only while the question has the focus, an answer
   in its first second does not count, input created by software is refused, and only one list of steps runs at a time. An answer
   to `ask_user` never counts as a yes to a safety question.
-- **Questions can be answered aloud.** "No" always counts. Opening a plain page takes a "yes", because saying its name would open it
-  as well. Everything else takes a yes only with a number that is new for every question and stands nowhere but there, so that no
-  video in the room can say it. After two wrong numbers, and for whatever a coding agent wants, only a hand can say yes. Other words
-  end the question, go to the task, and are never a yes to that step. One question about an agent is an exception, see "The same switch
-  counts for coding agents" below.
+- **Questions can be answered aloud.** "No" always counts. Opening a plain page takes a "yes", because saying its name would open
+  it as well. Everything else takes a yes only with a number that is new for every question and stands nowhere but there, so that
+  no video in the room can say it. After two wrong numbers, and for whatever a coding agent wants, only a hand can say yes. Other
+  words end the question, go to the task, and are never a yes to that step. One question about an agent is an exception, see "The
+  same switch counts for coding agents" below.
 - **Without questions,** which is how openctrl begins since 0.2.0. The owner decided that on 2026-12-31, and
   more protection may come later. A person can switch the questions on in Settings. Without them, their own words are the yes to
   everything that they ask for, also if openctrl heard them wrong. Nothing on the screen can order more than they did: what sends,
@@ -591,12 +591,12 @@ Rules live in `core` and judge the real control found on screen, never the model
   allowed again. With several agents it counts for all of them, because nobody can tell which one is meant. Esc twice counts only
   during a call. Switching agents off ends a running call, too.
 - **Stop:** Esc twice stops at once, checked before every single input. "Wait" pauses and offers to resume. Moving the mouse does
-  neither. It paused the task until the owner changed that on 2027-01-01: on Windows a hand at the mouse stopped the work again and
-  again, and the person wanted it to go on. So each press carries its own place, and what needs the real pointer waits a moment for
-  the hand, but never for long. A Stop button is always visible while a task runs. openctrl's own input is marked, so that it never
-  stops itself. While the system blocks key monitoring (for example in a password field), the task pauses. Before each task
-  openctrl sends itself a marked test event: if stop does not see it, no task starts. The newest macOS
-  can leave stop without any events while every permission check still looks fine.
+  neither. It paused the task until the owner changed that on 2027-01-01: on Windows a hand at the mouse stopped the work again
+  and again, and the person wanted it to go on. So each press carries its own place, and what needs the real pointer waits a
+  moment for the hand, but never for long. A Stop button is always visible while a task runs. openctrl's own input is marked, so
+  that it never stops itself. While the system blocks key monitoring (for example in a password field), the task pauses, the bar
+  says so, and it goes on by itself when that is over. Before each task openctrl sends itself a marked test event: if stop does
+  not see it, no task starts. The newest macOS can leave stop without any events while every permission check still looks fine.
 - **Spending:** pauses and asks at a daily limit, $5 by default, and when a single command gets expensive. For a model whose price
   is unknown neither can work, and the settings say so.
 
@@ -626,9 +626,10 @@ Rules live in `core` and judge the real control found on screen, never the model
   the clipboard asks, unless openctrl filled it.
 - Password managers, bank and payment apps and sites, and whatever the user hides are left out of lists and screenshots.
 - A screenshot that the person asks for is a file on this computer. It shows the whole screen, without password managers and what
-  the person hid, or the window of the one app that they named, and openctrl gives it to no AI. A coding agent could open the file, and nothing in it is masked. If the person wants
-  questions, it needs a yes for each one. If not, it gets one of a single app that is open to it, and none of the whole screen.
-  [Decided in part, 2027-01-01: no questions. That the whole screen is left out is a call]
+  the person hid, or the window of the one app that they named, and openctrl gives it to no AI. A coding agent could open the
+  file, and nothing in it is masked. If the person wants questions, it needs a yes for each one. If not, it gets one of a single
+  app that is open to it, and none of the whole screen. [Decided in part, 2027-01-01: no questions. That the whole screen is left
+  out is a call]
 - openctrl's own windows are left out of its screenshots. On Windows they are also hidden while a person shares the screen, unless
   they switch that off in Settings. Then they are missing in the person's own screenshots and recordings as well. macOS offers no
   dependable way, and Settings says so.
@@ -752,8 +753,8 @@ only open apps and websites, come right after step 1. The rules of step 4 still 
 
 Known now, so that the core does not have to be rebuilt later. Each is confirmed in its own stage.
 
-- **Linux, X11:** reading, acting, capture, Esc twice and waiting for a hand at the mouse are all possible. The screenshots that people ask for come
-  with stage 3. On Wayland the system takes them for us and may ask the person each time.
+- **Linux, X11:** reading, acting, capture, Esc twice and waiting for a hand at the mouse are all possible. The screenshots that
+  people ask for come with stage 3. On Wayland the system takes them for us and may ask the person each time.
 - **Linux, Wayland:** apps cannot watch keys or the mouse everywhere, and cannot see where other windows are. So Esc twice
   needs a replacement (Stop button, stop command), and hidden apps cannot be kept out of screenshots dependably. A
   floating window without focus exists only on some desktops. openctrl says all this before the first use there.

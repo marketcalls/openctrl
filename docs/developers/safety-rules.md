@@ -380,6 +380,9 @@ For a coding agent they differ, because its visit can last for hours and it can 
 - **No task without proof.** Before a task, `StopWatch::prove(500 ms)` sends openctrl itself a harmless event that is marked, and
   waits until its own watcher has seen it. If that fails, the task does not start: `I could not notice when you press Esc`, or
   `A password is being typed …` while the system hides all keys.
+- **No work while Esc could not stop it.** As long as a Mac hides the keys, the task pauses (`watch_on` in `stop.rs`,
+  `Signal::keys_are_hidden`). That ends by itself when the field is left, but not if the person said "wait" meanwhile. "Go on" lets it
+  work all the same until the next such field. A coding agent does not wait longer than its call may take (`KEYS_HIDDEN`).
 - **Esc twice within 600 ms** stops. So do the Stop button and the word "stop".
 - **The mouse** pauses nothing. The owner changed that on 2027-01-01. So no input may rely on a pointer that stays where it is: a
   press carries its own place, and what needs the real pointer waits a moment for the hand first (`hands.rs` in

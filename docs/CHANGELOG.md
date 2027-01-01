@@ -43,6 +43,10 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   processor on Windows or a Mac.
 - **A gap in the internet does not end a long job.** openctrl tries again for 10 minutes instead of one and goes on by itself when the
   connection is back. The bar says what it waits for.
+- **A password field no longer stops the work for good.** On a Mac, openctrl waits while you type a password, because nobody could
+  stop it with Esc then. It said only "Your turn", and did not go on until you told it to. Now the bar says "Password field in"
+  and the name of the app, and the work goes on by itself when you have left the field. A coding agent hears the reason if that
+  takes too long.
 - **A Codex that is too old says so.** openctrl now asks you to update it. Before, the card only said "failed to load configuration".
 - **"Open" finds an app without the year or the version in its name.** Before, a number in the middle of the name had to be said,
   too. If two years of the same app are there, openctrl asks which one.

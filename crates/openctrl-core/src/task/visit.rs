@@ -12,7 +12,7 @@ use crate::ai::{Ai, AiTrouble, Reply, Request, Step, Turn, Usage};
 use crate::privacy::Masked;
 use crate::safety::{Told, Verdict};
 use crate::scene::State;
-use crate::screen::{Desktop, Signal, Target};
+use crate::screen::{Desktop, Signal, Target, Trouble};
 use std::fmt;
 use std::ops::ControlFlow;
 use std::time::{Duration, Instant};
@@ -252,7 +252,7 @@ impl Run<'_, '_> {
         }
         let heard = match result {
             // Whatever else was the reason, the person pressed Stop.
-            Err(_) if self.worker.signal.check().is_err() => fixed(STOPPED, true),
+            Err(_) if self.worker.signal.check() == Err(Trouble::Stopped) => fixed(STOPPED, true),
             Err(Outcome::Stopped) => fixed(STOPPED, true),
             Err(Outcome::Refused) => fixed(REFUSED, true),
             Err(outcome) => {
@@ -309,8 +309,9 @@ mod tests {
     use crate::address::Address;
     use crate::safety::{ForAgent, Rules};
     use crate::scene::Scene;
-    use crate::screen::{ControlId, Role, Trouble, WindowId};
+    use crate::screen::{ControlId, Role, WindowId};
     use crate::task::fake::*;
+    use crate::task::run::KEYS_HIDDEN;
     use crate::task::stage::{Stage, stage};
     use std::time::SystemTime;
 
@@ -484,6 +485,25 @@ mod tests {
         assert!(!agent.asks(types(&agent)).failed, "{}", agent.screen);
         let sent = agent.stage.inputs();
         assert_eq!(sent, ["Focus a window in To Kim", "Type Name in First"]);
+    }
+
+    /// Otherwise it would wait in vain, give up, and hear nothing of what it has done or of what was in the way.
+    #[test]
+    fn an_agent_hears_that_a_password_is_in_the_way() {
+        let mut agent = Agent::new(page());
+        agent.visit.limit = limit(Duration::from_millis(50), 0);
+        agent
+            .stage
+            .after(1, Moment::Find, |w| w.signal.keys_are_hidden());
+        let name = Action::SetValue(agent.number("Name"), "hall".into());
+        let heard = agent.asks(vec![agent.press("Light"), name]);
+        assert!(heard.failed && !heard.over, "nobody has stopped it");
+        assert_eq!(agent.screen, KEYS_HIDDEN);
+        assert_eq!(agent.stage.inputs(), ["Press Light in First"]);
+        // What ran before stands in its next answer.
+        agent.stage.world.borrow().signal.keys_are_back();
+        assert!(!agent.asks(vec![]).failed);
+        assert!(agent.screen.contains("\"Pressing Light\": done"));
     }
 
     fn limit(end: Duration, question: u64) -> Option<Limit> {

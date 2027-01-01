@@ -56,7 +56,8 @@ One line names the step that runs now. The name in it comes from the control on 
 
 | Also there | Meaning |
 |---|---|
-| `Your turn` | It waits, because you said "wait", because you are speaking, or because the system hides your keys right now. `Resume` goes on, `Stop` ends it |
+| `Your turn` | It waits, because you said "wait" or because you are speaking. `Resume` goes on, `Stop` ends it |
+| `Password field in {app}`, `A password field is open` | Mac. It waits, because your Mac keeps all keys to itself meanwhile, so pressing Esc twice could not stop it. It goes on by itself when you have left the field. `Resume` goes on at once, `Stop` ends it |
 | `Which number?` | Numbers are on the screen, and it waits for yours |
 | `Say “stop”, or what to change` | It listens while it works |
 | `What should I do next?` | It listens, and the last task is over |

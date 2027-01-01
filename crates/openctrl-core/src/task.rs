@@ -124,8 +124,9 @@ pub trait Person {
     /// The person is speaking or said "wait". Blocks until they resume or stop.
     fn wait_for_resume(&mut self, signal: &Signal);
 
-    /// The same, and calls `left` once if that takes so long that they may have left the computer.
-    fn wait_until_back(&mut self, signal: &Signal, _left: &mut dyn FnMut()) {
+    /// The same, and calls `left` once if that takes so long that they may have left the computer. Ends at `end` all the same, and also if
+    /// there is another reason to wait than before.
+    fn wait_until_back(&mut self, signal: &Signal, _end: Option<Instant>, _left: &mut dyn FnMut()) {
         self.wait_for_resume(signal);
     }
 

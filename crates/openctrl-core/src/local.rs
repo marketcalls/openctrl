@@ -251,7 +251,7 @@ pub(crate) fn once(
         Err(Trouble::Paused) => {
             let desktop = &mut *hands.desktop;
             let left = &mut || desktop.person_left();
-            hands.person.wait_until_back(hands.signal, left);
+            hands.person.wait_until_back(hands.signal, None, left);
             Ok(ControlFlow::Continue(()))
         }
         Err(trouble) => Err(stuck(trouble)),
@@ -811,7 +811,7 @@ mod tests {
     use crate::scene::Scene;
     use crate::screen::{Desktop, Running, Settled, Signal, Target, Window, WindowId};
     use crate::task::{End, Person};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     /// Two windows, and what happened.
     #[derive(Default)]
@@ -902,7 +902,7 @@ mod tests {
             signal.resume();
         }
 
-        fn wait_until_back(&mut self, signal: &Signal, left: &mut dyn FnMut()) {
+        fn wait_until_back(&mut self, signal: &Signal, _: Option<Instant>, left: &mut dyn FnMut()) {
             left();
             self.wait_for_resume(signal);
         }

@@ -3389,7 +3389,7 @@ pub mod tests {
         let progress = Progress {
             title: "Call the office".into(),
             steps: vec![step("Pressing Call", State::Now), step("Wait", State::Next)],
-            said: None,
+            ..Progress::default()
         };
         desk.show(Scene::Working(progress), cx);
         assert_eq!(size(cx), SMALLEST);
@@ -3423,6 +3423,7 @@ pub mod tests {
                     state: State::Now,
                 }],
                 said: said.map(String::from),
+                ..Progress::default()
             })
         };
         let mut view = gpui::VisualTestContext::from_window(desk.any(), cx);

@@ -278,8 +278,7 @@ impl Rest {
             masker: Masker::new(told.words.as_deref()),
             progress: Progress {
                 title: told.words.as_deref().map(title).unwrap_or_default(),
-                steps: Vec::new(),
-                said: None,
+                ..Progress::default()
             },
             told,
             earlier: Vec::new(),
