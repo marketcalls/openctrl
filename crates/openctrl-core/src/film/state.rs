@@ -21,6 +21,8 @@ pub struct State {
     pub minutes_left: Option<u32>,
     /// What went wrong although it goes on. The newest one last.
     pub notes: Vec<Note>,
+    /// So many places the person wanted to find again. They have to see that openctrl heard it.
+    pub marks: usize,
     /// So many pictures are not in the video, because the computer was too slow or because something was on them that must be in no
     /// video.
     pub left_out: u64,
@@ -99,6 +101,7 @@ impl State {
             computer: 0.0,
             minutes_left: None,
             notes: Vec::new(),
+            marks: 0,
             left_out: 0,
         }
     }
@@ -152,24 +155,25 @@ impl State {
     }
 
     fn what_it_records(&self) -> String {
+        let is_sound = self.kind == Kind::Sound;
+        let parts = [
+            (self.with.my_voice, "your voice"),
+            (self.with.camera, "the camera"),
+            (self.with.computer && is_sound, "the sound of the computer"),
+        ];
+        let parts: Vec<&str> = parts.iter().filter(|it| it.0).map(|it| it.1).collect();
+        let parts = parts.join(" and ");
         let what = match self.kind {
             Kind::Window => "One window",
             Kind::Screen => "The whole screen",
             Kind::Area => "An area",
-            Kind::Sound => "Only sound",
+            Kind::Sound if parts.is_empty() => "Only sound",
+            // Short enough for the sign, which has two lines for it beside its buttons.
+            Kind::Sound => return format!("Only {parts}"),
         };
-        let parts = [
-            (self.with.my_voice, "your voice"),
-            (self.with.camera, "the camera"),
-            (
-                self.with.computer && self.kind == Kind::Sound,
-                "the sound of the computer",
-            ),
-        ];
-        let parts: Vec<&str> = parts.iter().filter(|it| it.0).map(|it| it.1).collect();
         match parts.is_empty() {
             true => what.into(),
-            false => format!("{what}, with {}", parts.join(" and ")),
+            false => format!("{what}, with {parts}"),
         }
     }
 }
@@ -212,6 +216,26 @@ mod tests {
             state.in_words(),
             "One window, with your voice and the camera"
         );
+        for (with, words) in [
+            ((true, false), "Only your voice"),
+            ((false, true), "Only the sound of the computer"),
+            (
+                (true, true),
+                "Only your voice and the sound of the computer",
+            ),
+            ((false, false), "Only sound"), // both devices are gone
+        ] {
+            let with = With {
+                my_voice: with.0,
+                computer: with.1,
+                ..With::default()
+            };
+            let sound = State {
+                phase: Phase::Records,
+                ..State::new(Kind::Sound, with, 3)
+            };
+            assert_eq!(sound.in_words(), words);
+        }
         state.phase = Phase::Paused;
         assert_eq!(state.in_words(), "Nothing is recorded");
         state.length = Millis::of_seconds(48);

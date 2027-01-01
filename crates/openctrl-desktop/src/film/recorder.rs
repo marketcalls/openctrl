@@ -231,6 +231,7 @@ impl Shared {
         }
         state.length = now.course.length(at).into();
         state.paused = now.course.rests(at).into();
+        state.marks = now.course.marks().len();
         let is_heard = |at_last: Duration| {
             state.phase != Phase::Paused && at.saturating_sub(at_last) < QUIET_AFTER
         };
