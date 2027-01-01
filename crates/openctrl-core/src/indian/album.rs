@@ -670,6 +670,18 @@ pub(crate) fn in_english(text: &str) -> Option<String> {
     }
 }
 
+/// "My report picture" for "मेरी report picture लो". Nothing if nobody says to take something.
+pub(crate) fn what_to_take(text: &str) -> Option<String> {
+    let words = text.split_whitespace().map(without_marks);
+    let words: Vec<_> = words.filter(|word| !word.is_empty()).collect();
+    let (take, what) = words.split_last()?;
+    let what = match what {
+        [my, rest @ ..] if is(MY, my) => rest,
+        what => what,
+    };
+    (is(TAKE, take) && !what.is_empty()).then(|| what.join(" "))
+}
+
 /// The sentence in pieces, which stand in another order in English.
 #[derive(Default)]
 struct Parts<'a> {

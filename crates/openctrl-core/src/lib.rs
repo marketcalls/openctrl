@@ -27,6 +27,7 @@ pub mod name;
 mod pages;
 pub mod passage;
 mod pixels;
+pub mod preset;
 pub mod privacy;
 pub mod private_file;
 pub mod projects;
