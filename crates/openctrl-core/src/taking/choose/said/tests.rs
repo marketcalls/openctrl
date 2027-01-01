@@ -406,6 +406,7 @@ fn what_is_recorded_with_a_video_can_be_said() {
         "with Mara",
         "no idea",
         "the sound of music",
+        "mute the sound",
     ] {
         assert_eq!(read(text), None, "{text}");
     }

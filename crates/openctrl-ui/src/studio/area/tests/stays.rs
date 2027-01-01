@@ -47,8 +47,8 @@ fn a_screen_that_does_not_answer_is_not_waited_for(cx: &mut TestAppContext) {
     let desk = desk(cx);
     let never = cx.background_spawn(std::future::pending());
     desk.studio.update(cx, |studio, cx| {
-        let take = Take::of(What::AreaByHand);
-        studio.area_opens_with(never, take, String::new(), cx);
+        let picture = Wanted::Picture(Take::of(What::AreaByHand));
+        studio.area_opens_with(never, picture, String::new(), cx);
     });
     cx.run_until_parked();
     assert!(is_open(&desk, cx), "so that it can be left");
@@ -71,14 +71,6 @@ fn one_window_that_does_not_open_closes_the_others(cx: &mut TestAppContext) {
     says_why(&desk, "the second one", cx);
 }
 
-fn after(time: Duration, cx: &mut TestAppContext) {
-    let steps = time.as_millis() / LOOK_AGAIN.as_millis();
-    for _ in 0..=steps {
-        cx.executor().advance_clock(LOOK_AGAIN);
-        cx.run_until_parked();
-    }
-}
-
 #[gpui::test]
 fn somebody_who_does_nothing_gets_the_screen_back(cx: &mut TestAppContext) {
     let desk = chooses(cx);
@@ -89,7 +81,7 @@ fn somebody_who_does_nothing_gets_the_screen_back(cx: &mut TestAppContext) {
     assert!(is_open(&desk, cx), "it counts from what they did last");
     after(STAY / 2, cx);
     is_gone(&desk, "a minute", cx);
-    assert_eq!(desk.line(cx), TOO_LONG);
+    assert_eq!(desk.line(cx), TOO_LONG[0]);
 }
 
 #[gpui::test]
@@ -106,7 +98,7 @@ fn other_displays_end_it(cx: &mut TestAppContext) {
     SCREENS.set(vec![display((0.0, 0.0), (1920.0, 1080.0), 1.0)]);
     after(LOOK_AGAIN, cx);
     is_gone(&desk, "another size", cx);
-    assert_eq!(desk.line(cx), OTHER_SCREENS);
+    assert_eq!(desk.line(cx), OTHER_SCREENS[0]);
 }
 
 /// It would press buttons below the dark windows, and nobody could see it.

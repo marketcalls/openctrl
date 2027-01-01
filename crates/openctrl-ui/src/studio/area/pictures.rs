@@ -9,11 +9,13 @@ use super::tests::shown;
 use super::*;
 use crate::home::tests::{FakeHome, preferences};
 use crate::pictures::save;
+use crate::studio::tests::films::there;
 use gpui::{
     Bounds, HeadlessAppContext, IntoElement, ParentElement, Render, Styled, Window, div, px, rgb,
     size,
 };
 use gpui_platform_apple::AppleTextSystem;
+use openctrl_core::preset::{self, Way};
 use openctrl_core::settings::{Appearance, Settings};
 use openctrl_core::taking::choose::{Order, read};
 use openctrl_core::taking::{self, ShownWindow, What};
@@ -89,13 +91,21 @@ fn draws(name: &str, dark: bool, (width, height): (f32, f32), sentences: &[&str]
         .open_window(all.size, |window, cx| {
             let home = preferences(home, cx);
             home.update(cx, |home, cx| {
-                let way = openctrl_core::preset::Way::default();
+                let way = Way::default();
+                let lesson = Way {
+                    what: preset::What::VideoOfWindow,
+                    my_voice: true,
+                    computer_sound: true,
+                    pointer: true,
+                    ..Way::default()
+                };
                 let keep = |settings: &mut Settings| {
                     settings.presets.keep("report picture", way).unwrap();
+                    settings.presets.keep("lesson video", lesson).unwrap();
                 };
                 home.change(keep, cx);
             });
-            let take = Take::of(What::AreaByHand);
+            let take = Wanted::Picture(Take::of(What::AreaByHand));
             let chooser = Chooser::new(&displays, all.center(), &seen, &take, home).unwrap();
             let chooser = cx.new(|_| chooser);
             let area = cx.new(|cx| AreaWindow::new(chooser.clone(), 0, window, cx));
@@ -110,11 +120,18 @@ fn draws(name: &str, dark: bool, (width, height): (f32, f32), sentences: &[&str]
                         });
                         continue;
                     }
-                    "preset" => {
+                    "preset" | "preset for videos" => {
                         let preferences = chooser.read(cx).preferences.read(cx);
-                        vec![Order::Preset(
-                            preferences.settings().presets.all()[0].clone(),
-                        )]
+                        let place = usize::from(*sentence != "preset");
+                        let preset = &preferences.settings().presets.all()[place];
+                        vec![Order::Preset(preset.clone())]
+                    }
+                    // As the system answers on a computer without one.
+                    "no camera is there" => {
+                        chooser.update(cx, |it, _| {
+                            it.devices.looked(Some(there()), it.choice.with())
+                        });
+                        continue;
                     }
                     sentence => read(sentence).unwrap(),
                 };
@@ -141,5 +158,10 @@ fn area() {
         draws(&name("whole"), dark, SCREEN, &all);
         draws(&name("window"), dark, (1280.0, 720.0), &["window one"]);
         draws(&name("small"), dark, (800.0, 600.0), &["top left corner"]);
+        let video = ["preset for videos", "window one"];
+        draws(&name("video"), dark, SCREEN, &video);
+        let without = ["a video", "no camera is there", "form"];
+        draws(&name("video-without-camera"), dark, SCREEN, &without);
+        draws(&name("video-small"), dark, (683.0, 384.0), &video);
     }
 }

@@ -99,8 +99,12 @@ pub(super) fn sources(words: &[&str]) -> Option<Vec<Order>> {
         | ["turn" | "switch", name @ .., "off"]
         | [name @ .., "off"]
         | ["leave", "out", name @ ..]
-        | ["mute", name @ ..]
         | ["dont" | "not", "record", name @ ..] => named(name, false),
+        ["mute", name @ ..] => {
+            // "Mute the sound" is about the computer itself, as everywhere.
+            let is_computer = |it: &Order| matches!(it, Order::With(Source::Computer, _));
+            named(name, false).filter(|all| !all.iter().any(is_computer))
+        }
         // A name alone turns it on, also if it is on already: who says it twice wants to be sure, and would lose an hour of their
         // voice. "Me" and "everything" alone can be about anything, and the pointer has words of its own.
         ["me" | "mouse" | "everything"] => None,

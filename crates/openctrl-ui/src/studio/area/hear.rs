@@ -1,6 +1,7 @@
 //! What a sentence means while an area is chosen.
 
 use super::chooser::Chooser;
+use super::words;
 use crate::own::{self, Own};
 use crate::studio::{Part, Studio};
 use gpui::{Context, Entity};
@@ -12,8 +13,10 @@ use openctrl_core::{Meaning, Wish, understand};
 /// Of what they have said, in the bar.
 const LONGEST: usize = 60;
 
-const NOT_UNDERSTOOD: &str =
-    "I did not understand that. Say “window one”, “bigger”, “take it” or “cancel”.";
+const NOT_UNDERSTOOD: [&str; 2] = [
+    "I did not understand that. Say “window one”, “bigger”, “take it” or “cancel”.",
+    "I did not understand that. Say “window one”, “with my voice”, “start” or “cancel”.",
+];
 
 impl Studio {
     /// Whether it was about the area.
@@ -53,7 +56,7 @@ impl Studio {
                     return true;
                 }
             },
-            None => NOT_UNDERSTOOD.into(),
+            None => words(NOT_UNDERSTOOD, chooser.read(cx).choice.is_video()).into(),
         };
         self.area_is_not_meant(wish, why, cx)
     }
@@ -79,10 +82,14 @@ impl Studio {
         match said {
             Said::Take(preset) => {
                 let done = chooser.update(cx, |it, cx| it.follow(&[Order::Preset(preset)], cx));
-                let words = wish.in_english().to_lowercase();
-                let takes_it = words.split_whitespace().any(|word| word == "take");
-                let is_ready = || chooser.read(cx).choice.take().is_ok();
-                let done = match done == Done::Yes && takes_it && is_ready() {
+                let chooser = chooser.read(cx);
+                let verbs: &[&str] = match chooser.choice.is_video() {
+                    true => &["record", "start"],
+                    false => &["take"],
+                };
+                let said = wish.in_english().to_lowercase();
+                let takes_it = said.split_whitespace().any(|word| verbs.contains(&word));
+                let done = match done == Done::Yes && takes_it && chooser.wanted().is_ok() {
                     true => Done::Takes,
                     false => done,
                 };

@@ -332,10 +332,6 @@ impl Studio {
     }
 
     /// Records, as if the person had said it. Only for a click or a word of theirs.
-    #[expect(
-        dead_code,
-        reason = "the half for videos of the bar for taking presses it"
-    )]
     pub(crate) fn records(&mut self, record: Record) {
         let show = self.show();
         self.engine.video(AboutVideo::Record(record), show);

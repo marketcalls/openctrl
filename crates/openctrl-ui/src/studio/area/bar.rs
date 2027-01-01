@@ -1,11 +1,10 @@
-//! The bar for taking: what is taken, the pointer, how long to wait, what happens then, and the button that does it. Each of them
-//! can also be said with the words that stand on it.
-//!
-//! Videos get a choice of their own at the left of the first row, before the five kinds.
+//! The bar for taking: whether it is a picture or a video, what is in it, and the button that does it. Below, a picture has the pointer,
+//! how long to wait and what happens then, and a video has what is recorded with it. Each of them can also be said with the words that
+//! stand on it.
 
 use super::chooser::Chooser;
 use crate::controls::{Pick, Picked, switch};
-use crate::editors::Sign;
+use crate::editors::{Sign, choice, choices};
 use crate::parts::{Button, Kind as Look, SEMIBOLD, pressable, reachable};
 use crate::theme::Theme;
 use gpui::{
@@ -14,6 +13,7 @@ use gpui::{
     Styled, Toggled, Window, div, point, prelude::FluentBuilder, px, rgba, size,
 };
 use openctrl_core::editor::Tool;
+use openctrl_core::film::Source;
 use openctrl_core::preset::Preset;
 use openctrl_core::taking::Then;
 use openctrl_core::taking::choose::{Kind, Order};
@@ -36,6 +36,19 @@ const THENS: [(Then, &str); 4] = [
     (Then::Words, "Then copy the words"),
 ];
 const NO_PRESET: &str = "No preset";
+/// In the order in which they stand there.
+const SOURCES: [(Source, &str); 4] = [
+    (Source::Voice, "My voice"),
+    (Source::Computer, "Sound of the computer"),
+    (Source::Camera, "Camera"),
+    (Source::Pointer, "Pointer"),
+];
+/// "Picture" and "Video" beside each other, with the gap to the kinds.
+const BOTH: Pixels = px(176.0);
+/// On a display that is narrower than the bar.
+const LEAST_OF_BOTH: Pixels = px(126.0);
+/// Of a kind. "Whole screen" has just enough room.
+const LEAST: Pixels = px(74.0);
 
 /// On a display of this size, in points.
 pub fn place(display: Size<Pixels>) -> Bounds<Pixels> {
@@ -57,7 +70,7 @@ pub struct TakeBar {
     offered: Offered,
 }
 
-/// What the three menus offer, and what counts now.
+/// What the three menus offer, and what counts now. A video only has the last one.
 #[derive(Clone, Debug, Default, PartialEq)]
 struct Offered {
     waits: Vec<Duration>,
@@ -78,7 +91,9 @@ impl Offered {
             waits.sort_unstable();
         }
         let kept = chooser.preferences.read(cx).settings().presets.all();
-        let presets = kept.iter().filter(|it| !it.way.what.is_video());
+        let presets = kept
+            .iter()
+            .filter(|it| it.way.what.is_video() == choice.is_video());
         Offered {
             waits,
             wait,
@@ -175,8 +190,9 @@ impl TakeBar {
             .debug_selector(move || name.into())
             .aria_toggled(toggled)
             .w(px(92.0))
+            .min_w(LEAST)
+            .flex_shrink(1.0)
             .h(px(54.0))
-            .flex_none()
             .flex()
             .flex_col()
             .items_center()
@@ -198,45 +214,118 @@ impl TakeBar {
             }))
     }
 
-    fn pointer_switch(&self, cx: &mut Context<Self>) -> Div {
-        let is_on = self.chooser.read(cx).choice.pointer();
-        let press = cx.listener(|this, _, _, cx| this.give(Some(Order::Pointer(None)), cx));
+    fn picture_or_video(&self, cx: &mut Context<Self>) -> Div {
+        let is_video = self.chooser.read(cx).choice.is_video();
+        let cells = [("Picture", false), ("Video", true)].map(|(name, video)| {
+            let press = cx.listener(move |this, _, _, cx| {
+                this.give(Some(Order::Video(video)), cx);
+            });
+            choice("", name, is_video == video, &self.theme).on_click(press)
+        });
         div()
+            .w(BOTH)
+            .min_w(LEAST_OF_BOTH)
+            .flex_shrink(1.0)
+            .pr(px(10.0))
+            .child(choices("", cells.into(), &self.theme))
+    }
+
+    /// Why it cannot be on, if that is so, is for a screen reader. The bar above says it to whoever presses it.
+    fn switch(
+        &self,
+        name: &'static str,
+        is_on: bool,
+        refusal: Option<SharedString>,
+        order: Order,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let theme = self.theme;
+        let press = cx.listener(move |this, _, _, cx| this.give(Some(order.clone()), cx));
+        let is_refused = refusal.is_some();
+        let switch = switch(name, is_on, &theme, press)
+            .when_some(refusal, |switch, why| switch.aria_description(why))
+            .when(is_refused, |switch| switch.opacity(0.5));
+        div()
+            .flex_none()
             .flex()
             .items_center()
             .gap(px(9.0))
             .text_size(px(14.0))
             .line_height(px(20.0))
-            .child(switch("Pointer", is_on, &self.theme, press))
-            .child("Pointer")
+            .when(is_refused, |row| row.text_color(theme.muted))
+            .child(switch)
+            .child(div().min_w_0().truncate().child(name))
+    }
+
+    /// What is recorded with a video. Another order than the one that counts now, so a press is never lost on what is not there.
+    fn sources(&self, cx: &mut Context<Self>) -> Vec<Div> {
+        let chooser = self.chooser.read(cx);
+        let now = SOURCES.map(|(source, name)| {
+            let refusal = chooser.devices.refusal(source).map(SharedString::new);
+            (source, name, chooser.records_with(source), refusal)
+        });
+        let all = now.into_iter().map(|(source, name, is_on, refusal)| {
+            let order = Order::With(source, Some(!is_on));
+            let switch = self.switch(name, is_on, refusal, order, cx);
+            // On a narrow display the longest name makes room, and the first word of it is enough.
+            let gives_way = source == Source::Computer;
+            switch.when(gives_way, |it| it.flex_shrink(1.0).min_w(px(96.0)))
+        });
+        all.collect()
+    }
+
+    fn first_row(&self, cx: &mut Context<Self>) -> Div {
+        let choice = &self.chooser.read(cx).choice;
+        let does = match choice.is_video() {
+            true => "Start",
+            false => "Take it",
+        };
+        let kinds = choice.kinds();
+        let take = cx.listener(|this, _, _, cx| this.give(Some(Order::Take), cx));
+        let kinds: Vec<_> = kinds
+            .iter()
+            .map(|kind| self.kind_button(*kind, cx))
+            .collect();
+        div()
+            .flex()
+            .items_center()
+            .gap(px(4.0))
+            .child(self.picture_or_video(cx))
+            .children(kinds)
+            .child(div().flex_1())
+            .child(Button::new(does, Look::Main, &self.theme, take).in_window())
+    }
+
+    fn second_row(&self, cx: &mut Context<Self>) -> Div {
+        let choice = &self.chooser.read(cx).choice;
+        let (is_video, pointer) = (choice.is_video(), choice.pointer());
+        let switches = match is_video {
+            true => self.sources(cx),
+            false => vec![self.switch("Pointer", pointer, None, Order::Pointer(None), cx)],
+        };
+        let menus = (!is_video).then(|| [self.wait.clone(), self.then.clone()]);
+        let menus = menus.into_iter().flatten();
+        let has_presets = !self.offered.presets.is_empty();
+        let presets = has_presets.then(|| {
+            // The person chose the name, and it can be long.
+            let menu = div().min_w(px(96.0)).flex_shrink(3.0);
+            menu.child(self.preset.clone())
+        });
+        div()
+            .flex()
+            .items_center()
+            .gap(px(22.0))
+            .children(switches)
+            .child(div().flex_1())
+            .children(menus.map(|menu| div().flex_none().child(menu)))
+            .children(presets)
     }
 }
 
 impl Render for TakeBar {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let theme = self.theme;
-        let take = cx.listener(|this, _, _, cx| this.give(Some(Order::Take), cx));
-        let kinds: Vec<_> = Kind::ALL
-            .iter()
-            .map(|kind| self.kind_button(*kind, cx))
-            .collect();
-        let first = div()
-            .flex()
-            .items_center()
-            .gap(px(4.0))
-            .children(kinds)
-            .child(div().flex_1())
-            .child(Button::new("Take it", Look::Main, &theme, take).in_window());
-        let has_presets = !self.offered.presets.is_empty();
-        let second = div()
-            .flex()
-            .items_center()
-            .gap(px(22.0))
-            .child(self.pointer_switch(cx))
-            .child(div().flex_1())
-            .child(self.wait.clone())
-            .child(self.then.clone())
-            .children(has_presets.then(|| self.preset.clone()));
+        let (first, second) = (self.first_row(cx), self.second_row(cx));
         div()
             .id("bar for taking")
             .debug_selector(|| "bar for taking".into())

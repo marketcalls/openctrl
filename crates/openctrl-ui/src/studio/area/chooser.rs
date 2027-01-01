@@ -1,11 +1,14 @@
 //! What is chosen, for all windows together, and how their points become those of the core.
 
+use super::Wanted;
+use super::devices::Devices;
 use crate::home::Preferences;
 use crate::place::Display;
 use gpui::{Bounds, Context, Entity, EventEmitter, Pixels, Point, point, px, size};
+use openctrl_core::film::Source;
 use openctrl_core::screen::Place;
+use openctrl_core::taking::Shown;
 use openctrl_core::taking::choose::{Choice, Done, Order, Screen};
-use openctrl_core::taking::{Shown, Take};
 
 /// What came of the mouse or a key, for the studio.
 pub enum Wants {
@@ -13,12 +16,16 @@ pub enum Wants {
     Leave,
     /// Why nothing happened.
     Word(String),
+    /// Somebody has to find out what can be recorded.
+    Look,
 }
 
 impl EventEmitter<Wants> for Chooser {}
 
 pub struct Chooser {
     pub choice: Choice,
+    /// Only for a video.
+    pub(super) devices: Devices,
     pub preferences: Entity<Preferences>,
     /// In the order of their numbers. Each has a window.
     displays: Vec<Display>,
@@ -29,11 +36,11 @@ pub struct Chooser {
 
 impl Chooser {
     /// Nothing if the system and the camera do not know the same displays, because then nobody knows what would be in the picture.
-    pub fn new(
+    pub(super) fn new(
         displays: &[Display],
         pointer: Point<Pixels>,
         shown: &Shown,
-        take: &Take,
+        wanted: &Wanted,
         preferences: Entity<Preferences>,
     ) -> Option<Chooser> {
         let corners = shown.displays.iter().map(|it| (it.place.x, it.place.y));
@@ -46,8 +53,14 @@ impl Chooser {
             unit: display.scale,
             pixels: seen.scale / display.scale,
         });
+        let (screens, windows) = (screens.collect(), &shown.windows);
+        let choice = match wanted {
+            Wanted::Picture(take) => Choice::new(screens, with_bar, windows, take),
+            Wanted::Video(record) => Choice::of_video(screens, with_bar, windows, record),
+        };
         Some(Chooser {
-            choice: Choice::new(screens.collect(), with_bar, &shown.windows, take),
+            choice,
+            devices: Devices::default(),
             preferences,
             displays,
             with_bar,
@@ -91,11 +104,48 @@ impl Chooser {
         self.touched += 1;
     }
 
+    /// What would come of it now. Otherwise why nothing would.
+    pub(super) fn wanted(&self) -> Result<Wanted, String> {
+        match self.choice.is_video() {
+            true => self.choice.record().map(Wanted::Video),
+            false => self.choice.take().map(Wanted::Picture),
+        }
+    }
+
+    /// Whether this will be in the video: the person wants it, and nothing is known that speaks against it.
+    pub fn records_with(&self, source: Source) -> bool {
+        self.choice.with().has(source) && self.devices.refusal(source).is_none()
+    }
+
     /// For what was said. Whoever asks sees to it that the picture is taken.
     pub fn follow(&mut self, orders: &[Order], cx: &mut Context<Self>) -> Done {
         self.is_touched();
         cx.notify();
-        self.choice.give(orders)
+        let done = self.choice.give(orders);
+        let with = self.choice.with();
+        for order in orders {
+            match order {
+                Order::With(source, _) if with.has(*source) => self.devices.names(*source),
+                Order::Preset(_) => self.devices.names_all(with),
+                _ => {}
+            }
+        }
+        self.looks(cx);
+        done
+    }
+
+    /// Asks for a look if there is anything to find out.
+    pub fn looks(&mut self, cx: &mut Context<Self>) {
+        if !self.choice.is_video() {
+            return;
+        }
+        if !self.devices.is_known() {
+            let with = self.choice.with();
+            self.devices.names_all(with);
+        }
+        if !self.devices.is_known() || self.devices.has_new_names() {
+            cx.emit(Wants::Look);
+        }
     }
 
     /// For the keys and the buttons.

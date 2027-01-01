@@ -27,6 +27,22 @@ pub struct FakeFilms {
     /// What can go wrong goes wrong, and this is why.
     pub fails: Mutex<Option<String>>,
     pub unfinished: Mutex<Vec<Unfinished>>,
+    /// What can be recorded. Without this it is everything but the camera.
+    pub there: Mutex<Option<There>>,
+    /// What the system asks the person for now. It waits until the test [`answers`](FakeFilms::answers).
+    asked: Mutex<Vec<(Source, Answered)>>,
+}
+
+type Answered = Box<dyn Fn() + Send>;
+
+/// Without a camera.
+pub fn there() -> There {
+    There {
+        screen: May::Yes,
+        voice: May::Yes,
+        computer: May::Yes,
+        camera: May::No("No camera is connected".into()),
+    }
 }
 
 impl FakeFilms {
@@ -35,6 +51,17 @@ impl FakeFilms {
         let rules = Rules::default();
         self.begin(Asker::Person, &record, &rules).unwrap();
         self.running.lock().unwrap().clone().unwrap()
+    }
+
+    /// As if the person had answered what the system asked them for. Returns what that was.
+    pub fn answers(&self, there: There) -> Vec<Source> {
+        *self.there.lock().unwrap() = Some(there);
+        let asked = std::mem::take(&mut *self.asked.lock().unwrap());
+        let answered = asked.into_iter().map(|(source, answered)| {
+            answered();
+            source
+        });
+        answered.collect()
     }
 
     fn does(&self, what: &str) -> Result<(), String> {
@@ -91,16 +118,11 @@ impl Films for FakeFilms {
     }
 
     fn there(&self) -> There {
-        There {
-            screen: May::Yes,
-            voice: May::Yes,
-            computer: May::Yes,
-            camera: May::No("No camera is connected".into()),
-        }
+        self.there.lock().unwrap().clone().unwrap_or_else(there)
     }
 
-    fn ask_for(&self, _: Source, answered: Box<dyn Fn() + Send>) {
-        answered();
+    fn ask_for(&self, source: Source, answered: Answered) {
+        self.asked.lock().unwrap().push((source, answered));
     }
 
     fn open(&self, id: &Id) -> Result<ToCut, String> {
