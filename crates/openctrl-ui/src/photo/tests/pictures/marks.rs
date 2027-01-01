@@ -17,16 +17,18 @@ fn form(form: Form) -> Vec<Setting> {
     vec![Setting::Form(form)]
 }
 
+/// A line by hand.
+fn wave(x: f32, y: f32) -> At {
+    let point = |step: u8| {
+        let far = f32::from(step);
+        at(x + far * 7.0, y + 9.0 * (far * 0.9).sin())
+    };
+    At::Stroke((0..18).map(point).collect())
+}
+
 /// What somebody would do with this tool on the page.
 fn shown_by(tool: Tool) -> Vec<Order> {
     let sun = at(579.0, 103.0);
-    let wave = |x: f32, y: f32| {
-        let point = |step: u8| {
-            let far = f32::from(step);
-            at(x + far * 7.0, y + 9.0 * (far * 0.9).sin())
-        };
-        At::Stroke((0..18).map(point).collect())
-    };
     let words = |words: &str| Setting::Words(words.into());
     match tool {
         Tool::Move => vec![

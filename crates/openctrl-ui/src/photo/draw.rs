@@ -207,18 +207,18 @@ impl Drawing {
                     && wanted.part == shown.part
                     && is_the_same(&wanted.sheet, &shown.sheet)
             }
-            // What cannot be drawn is not tried again and again.
+            // What cannot be drawn is not tried again by itself.
             _ => true,
         };
         if let Some(shown) = shown {
             self.replace(shown, cx);
+            cx.notify(); // and only then, or the window would ask for the same again without an end
         }
         if is_the_newest {
             self.wanted = None;
         } else {
             self.draw(cx);
         }
-        cx.notify();
     }
 
     /// Whatever goes is taken from the graphics card, or it keeps every one of them.
