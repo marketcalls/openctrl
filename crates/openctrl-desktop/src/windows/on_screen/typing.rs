@@ -3,6 +3,7 @@
 //! Every one of these runs with three fields, because letters reach them in different ways: a classic one, one that the app
 //! draws itself, and one that is drawn and says nothing about what is in it.
 
+use super::super::find::covered;
 use super::super::input::letters::{MOST_ON_THE_WAY, MOST_UNSEEN};
 use super::super::stop::StopWatch;
 use super::super::stop::tests::{move_as_a_person, press_escape_as_a_person};
@@ -268,7 +269,12 @@ fn type_while_a_window_comes(place: Place, special: &str, most: usize) -> Option
         place.special
     );
     println!("{what}");
-    let has_noticed = matches!(result, Err(Trouble::Unclear | Trouble::LostFocus(_)));
+    let has_noticed = match &result {
+        Err(Trouble::Unclear | Trouble::LostFocus(_)) => true,
+        // It came while openctrl looked whether the field is free, so before the first letter.
+        Err(trouble) => *trouble == covered() && letters.is_empty(),
+        Ok(_) => false,
+    };
     (other > most || !has_noticed).then_some(what)
 }
 
