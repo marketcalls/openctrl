@@ -27,6 +27,8 @@ pub(super) enum Kind {
     Install,
     /// Runs a program or a script
     Run,
+    /// Lets the programs inside a document start. Most of them come from somebody else.
+    Inside,
     /// Restart, sleep, lock, force quit and the like
     Power,
     SignOut,
@@ -152,6 +154,12 @@ const WORDS: &[(Kind, &str)] = &[
          two factor, 2 factor, two step, 2 step, 2fa, firewall, passkey, remote login, remote management, \
          screen sharing, file sharing, antivirus, filevault, make admin, ^assign as, ^set as admin, ^set as owner, \
          make owner, remote access, ^admit, let them in, start recording",
+    ),
+    (
+        Kind::Inside,
+        "=enable content, enable this content, enable all content, enable active content, enable blocked content, \
+         =activate content, =unblock content, ^enable macros, ^enable macro, ^enable all macros, ^enable vba macros, \
+         ^activate macros, ^turn on macros, ^unblock macros, enable javascript for this document, ^enable activex",
     ),
     (Kind::Install, "^install, install update"),
     (
@@ -854,7 +862,7 @@ fn seriousness(kind: Kind) -> u8 {
         Kind::Delete | Kind::Uninstall => 1,
         Kind::Replace | Kind::Discard | Kind::Cancel => 2,
         Kind::Power | Kind::SignOut => 3,
-        Kind::Run | Kind::Install => 4,
+        Kind::Run | Kind::Inside | Kind::Install => 4,
         Kind::Share | Kind::Upload | Kind::Send => 5,
         Kind::Allow | Kind::Sign => 6,
         Kind::Final => 7,
@@ -979,8 +987,13 @@ fn hint_in(sentence: &str) -> Option<Hint> {
         ("logged out", Kind::SignOut),
         ("wants to", Kind::Allow),
         ("would like to", Kind::Allow),
+        ("enable macros", Kind::Inside),
+        ("enable content", Kind::Inside),
+        ("enable this content", Kind::Inside),
     ]
     .into_iter()
+    // "You can enable macros in the settings" asks for nothing.
+    .filter(|(_, kind)| *kind != Kind::Inside || sentence.ends_with('?'))
     .find(|(phrase, _)| has_all(phrase));
     if let Some((_, kind)) = by_phrase {
         return Some(Hint {

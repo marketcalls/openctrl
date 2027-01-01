@@ -152,6 +152,7 @@ This is for whoever switched the questions on. They are off at first, except in 
 | Share or publish | "Share this?" | Share | Yes |
 | Upload a file | "Upload this?" | Upload | Yes |
 | Start a program or a script | "Run this program?" | Run | Yes |
+| Start the programs inside a document | "Enable Content?" | Enable Content | Yes |
 | Restart, sleep, lock, shut down | "Switch this off?" | Go on | Yes |
 | Force an app to quit | "Force quit {app}?" | Force quit | Yes |
 | Close a window with changes that are not saved | "Close without saving?" | Close | Yes |

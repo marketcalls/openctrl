@@ -451,6 +451,7 @@ a question is built:
 | `Share this?`, `Upload this?`, `Upload “{file}”?` | `Share`, `Upload` | Giving something to others or to a site |
 | `Allow this?` | `Allow` | A permission, a warning, a change of a password |
 | `Run this program?`, `Open “{name}”?`, `Open this?`, `Open: {n} items?` | `Run`, `Open` | Something that can start a program: `This can start a program.` or `openctrl cannot tell whether this starts a program.` |
+| `Start the programs inside this document?` | `Start them` | "Enable Content" or "Enable Macros", also in other languages. The question mostly has the name of the button |
 | `Switch this off?`, `Quit {app}?`, `Force quit {app}?` | `Go on`, `Quit`, `Force quit` | Restarting, locking, ending. For a console and for an app that shows another computer: `Whatever still runs in it will end.` For a forced end: `It ends at once. What is not saved in it is lost.` |
 | `Sign in?`, `Sign out?` | `Sign in`, `Sign out` | An account |
 | `Sign this?`, `Draw a signature?`, `Click in this field?` | `Sign`, `Click` | A signature: `A drawn signature can count as much as one on paper.` or `A click can count as much as a signature on paper.` |

@@ -8,6 +8,10 @@ use crate::indian::orders;
 /// "Cancel the meeting" deletes it from a calendar. The mail about an order is not deleted by "cancel the order".
 const CANCELLED: &str = "cancel meeting, cancel appointment, cancel event, cancel reminder, cancel alarm, cancel invitation, call off";
 
+/// "Open the report" and "allow Kim to see it" start no program that is in it.
+const PROGRAMS: &str = "enable content, unblock content, enable macro, allow macro, run macro, start macro, activate macro, \
+                        turn on macro, unblock macro, execute macro, trust macro, enable javascript, enable activex";
+
 impl Told {
     /// Whether the request says to do something like this.
     pub(in crate::safety) fn asks_for(&self, kind: Kind, request: &Request) -> bool {
@@ -22,6 +26,9 @@ impl Told {
         const PICTURES: &str = "photo photos picture pictures image images video videos clip clips song logo screenshot pdf file \
                                 recording";
         let orders = || request.orders(&kind.asked_with());
+        let says = |words: &str| {
+            request.says_to(&words.split_whitespace().collect::<Vec<_>>()) == Some(true)
+        };
         match kind {
             Kind::Pay => orders() || request.sends_money(),
             Kind::Send if request.holds_a_conversation() => true,
@@ -33,11 +40,11 @@ impl Told {
                         && is_for_it())
             }
             Kind::Delete => {
-                let says = |words: &str| {
-                    request.says_to(&words.split_whitespace().collect::<Vec<_>>()) == Some(true)
-                };
                 let is_cancelled = || CANCELLED.split(", ").any(says);
                 orders() || (!request.holds_back(&kind.asked_with()) && is_cancelled())
+            }
+            Kind::Inside => {
+                !request.holds_back(&kind.asked_with()) && PROGRAMS.split(", ").any(says)
             }
             _ => orders(),
         }
@@ -131,6 +138,11 @@ impl Kind {
                 "run open start launch execute",
                 "",
             ),
+            Kind::Inside => (
+                "enable, unblock, activate, run, allow, start",
+                "enable unblock activate run allow",
+                "",
+            ),
             Kind::Power => (
                 "restart, reboot, shut, sleep, lock, hibernate, turn off, switch off, power off, quit, close, kill, end, stop, \
                  terminate, force",
@@ -188,6 +200,7 @@ impl Kind {
             Kind::Allow => "allow it",
             Kind::Install => "install it",
             Kind::Run => "run it",
+            Kind::Inside => "enable the macros",
             Kind::Power => "quit it",
             Kind::SignOut => "sign out",
             Kind::Send => "send it",

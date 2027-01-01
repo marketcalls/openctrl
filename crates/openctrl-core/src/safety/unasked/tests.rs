@@ -1,5 +1,6 @@
 mod conversation;
 mod everyday;
+mod inside;
 mod letters;
 mod looking_up;
 mod own_words;

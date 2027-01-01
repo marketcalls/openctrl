@@ -284,7 +284,7 @@ taken back is asked, every time.**
 | To replace or lose something | "Replace this text?", "Replace what is there?", "Go on without saving?", "Close without saving?" |
 | To give something away | "Share this?", "Upload this?", "Allow this?" |
 | To cancel, sign or sign out | "Cancel this?", "Sign this?", "Sign out?" |
-| To start or install a program | "Open “X”?" with "This can start a program.", "Run this program?", "Install this?" |
+| To start or install a program | "Open “X”?" with "This can start a program.", "Run this program?", "Install this?", "Enable Content?" in a document |
 | To type into a password field | "Type into a password field?" |
 | To save a picture of the screen | "Save a picture of your whole screen?", "Save a picture of “Notes”?" |
 | To draw | "Draw here?", once for each app or site. "Draw a signature?" every time |

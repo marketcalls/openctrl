@@ -32,6 +32,12 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   whether it may continue hears each time that it has to. The same if you say "now also write a poem below it" while it works. If
   it types nothing even then, you get the text in the bar, and nothing is lost. Whoever only asks for a story or an explanation
   still gets it in the bar, also with "write a poem and read it to me", and "make it longer" after that changes it there.
+- **"Don't save over the old one" loses nothing.** openctrl took it for "don't save". If an app then asked about the changes, it could
+  press "Don't Save", and the new work was gone. Now it keeps both.
+- **openctrl starts no program inside a document on its own.** A button such as "Enable Content" or "Enable Macros" counted as
+  harmless, although it lets programs run that somebody else may have put there. Now openctrl presses it only if you say so, such as
+  "enable the macros". It knows such buttons in 16 more languages. With the questions on, it asks. "Enable Editing" starts nothing
+  and stays free. A coding agent decides that itself while the questions are off, like everything else.
 - **A long document no longer stops the work.** The AI gets only the beginning of a text of more than 2,000 letters. So every further
   part of a long story looked as if nothing had changed, and after three of them the task ended. Now a part that the app has taken
   counts as done, and the AI hears that only the beginning is shown. An AI that pressed Return between two paragraphs was told that

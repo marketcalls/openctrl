@@ -219,6 +219,7 @@ These are the kinds, with the question if there is no better name for it, the bu
 | `Allow` | `Allow this?` | `Allow` | no |
 | `Install` | `Install this?` | `Install` | no |
 | `Run` | `Run this program?` | `Run` | yes |
+| `Inside` | `Start the programs inside this document?` | `Start them` | yes |
 | `Power` | `Switch this off?` | `Go on` | yes |
 | `SignOut` | `Sign out?` | `Sign out` | no |
 | `Send` | `Send this?` | `Send` | no |
