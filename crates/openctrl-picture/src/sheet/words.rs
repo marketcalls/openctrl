@@ -169,6 +169,7 @@ mod tests {
                 app: "Mail".into(),
                 title: "To Mara: the cabin".into(),
                 taken: [2027, 1, 1, 10, 42, 7],
+                unread: None,
             }),
         }
     }

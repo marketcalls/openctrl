@@ -107,6 +107,7 @@ const NO_VIDEO: &str =
     "The editor is only for pictures. Say “show it in its folder” to play this one.";
 const NOT_LOOKED: &str =
     "I have not looked for words in this picture yet.\nSay “open it”, and then “copy the words”.";
+const NOT_READ: &str = "I could not read the words in this picture.";
 const NO_WORDS: &str = "There are no words in it that I could copy.";
 
 /// What a mutex holds here is whole after every single change, so a fault elsewhere does not matter.
@@ -622,9 +623,17 @@ impl Pictures for Store {
 
     fn words(&self, id: &Id) -> Result<String, String> {
         let entry = self.entry(id)?;
-        match entry.original.is_none() && entry.words.is_empty() {
-            true => Err(NOT_LOOKED.into()),
-            false => Ok(entry.words),
+        if !entry.words.is_empty() {
+            return Ok(entry.words);
+        }
+        // None at all can also mean that nobody could read it.
+        match self.marked(id)? {
+            None => Err(NOT_LOOKED.into()),
+            Some(Ok(sheet)) => match &sheet.about.unread {
+                Some(why) => Err(format!("{NOT_READ}\n{why}")),
+                None => Ok(String::new()),
+            },
+            Some(Err(_)) => Ok(String::new()),
         }
     }
 

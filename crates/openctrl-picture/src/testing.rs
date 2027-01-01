@@ -75,6 +75,7 @@ pub(crate) fn sheet(ground: Pixmap, scale: f32, whole: Whole) -> Sheet {
         app: "Lakeside cabins".to_owned(),
         title: "Book a cabin".to_owned(),
         taken: [2027, 6, 12, 10, 42, 7],
+        unread: None,
     };
     Sheet {
         ground: Arc::new(ground),

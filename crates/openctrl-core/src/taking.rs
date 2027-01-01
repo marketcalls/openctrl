@@ -101,6 +101,8 @@ pub struct Taken {
     pub time: [i32; 6],
     /// Only for a long page that could not be taken to its end: why, in words for the person.
     pub incomplete: Option<String>,
+    /// Nobody could read the words in it, and why, in words for the person. Then there may be any words in it.
+    pub unread: Option<String>,
     /// The fields for something secret, so that no word is recognized in them. In the same points as the place.
     pub secrets: Vec<Place>,
 }

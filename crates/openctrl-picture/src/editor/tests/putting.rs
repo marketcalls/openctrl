@@ -283,6 +283,33 @@ fn hiding_covers_all_places_where_it_was_seen() {
     }
 }
 
+/// "Nothing looks private" would be taken for a promise.
+#[test]
+fn nobody_hears_that_nothing_is_private_in_a_picture_that_was_not_read() {
+    const WHY: &str = "Windows has no text recognition.";
+    let mut editor = page(1.0);
+    let mut unread = editor.now.sheet.clone();
+    unread.about = Arc::new(About {
+        unread: Some(WHY.into()),
+        ..About::default()
+    });
+    unread = {
+        let text = unread.as_text(&mut |_| "ground".into());
+        Sheet::read(&text, &mut |_| Some(unread.ground.clone())).unwrap()
+    };
+    editor = Editor::new(unread, letters());
+    for at in [At::Private, named("the mail address"), named("Mara")] {
+        let says = refuses(&mut editor, put(Tool::Hide, at));
+        assert!(
+            says.contains("could not read") && says.ends_with(WHY),
+            "{says}"
+        );
+    }
+    // What the window itself told is there.
+    does(&mut editor, put(Tool::Hide, named("Price 20")));
+    does(&mut editor, put(Tool::Hide, At::Spot(Spot::TopRight)));
+}
+
 #[test]
 fn nothing_private_is_said_and_not_guessed() {
     refuses(&mut page(1.0), put(Tool::Hide, At::Private));

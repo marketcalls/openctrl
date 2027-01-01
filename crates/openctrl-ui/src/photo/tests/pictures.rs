@@ -386,6 +386,7 @@ fn sheet(ground: Arc<Pixmap>, title: &str, marks: Vec<(Kind, Style)>) -> Sheet {
             app: "Browser".into(),
             title: title.into(),
             taken: [2027, 1, 1, 10, 42, 0],
+            unread: None,
         }),
     }
 }

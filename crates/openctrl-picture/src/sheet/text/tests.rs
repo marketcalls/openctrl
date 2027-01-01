@@ -41,6 +41,7 @@ fn full() -> Sheet {
             app: "Browser".into(),
             title: "Our cabin".into(),
             taken: [2027, 6, 12, 10, 42, 7],
+            unread: None,
         }),
     }
 }

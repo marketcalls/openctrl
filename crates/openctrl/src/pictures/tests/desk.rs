@@ -309,6 +309,7 @@ pub fn taken() -> Taken {
         title: "Our cabin".into(),
         time: [2027, 1, 1, 10, 42, 7],
         incomplete: None,
+        unread: None,
         secrets: Vec::new(),
     }
 }
@@ -336,6 +337,7 @@ pub fn finished(picture: &Arc<Pixmap>) -> Finished {
             app: "Browser".into(),
             title: "Our cabin".into(),
             taken: [2027, 1, 1, 10, 42, 7],
+            unread: None,
         }),
         hidden: Vec::new(),
     }

@@ -12,6 +12,8 @@ use openctrl_core::editor::{Area, At, Point, Side, Spot, Tool, Which};
 use std::borrow::Cow;
 
 /// Whoever goes on after "hide the price" relies on it, above all before sending the picture.
+const NOT_READ: &str = "I could not read the words in this picture, so I could miss something. Say where it is, such as the top right, \
+                        or draw around it.";
 const UNREAD: &str = "I cannot read one of the pictures in here, so I could miss something. Say where it is, such as the top right, or \
                       draw around it.";
 
@@ -208,6 +210,10 @@ impl Editor {
             }
             At::Everything => one(Target::Area(picture)),
             At::Private => {
+                // Some of it may have a name all the same, but nobody would look for the rest.
+                if let Some(why) = self.may_miss() {
+                    return Err(Stop::Not(why));
+                }
                 let found = private::all(&self.things_for(tool), &picture, None);
                 if found.is_empty() {
                     let words = "I see nothing here that looks private. Say what to hide, or draw \
@@ -289,7 +295,18 @@ impl Editor {
         if found.is_empty() && !hides {
             found = private();
         }
+        if found.is_empty()
+            && let Some(why) = self.may_miss()
+        {
+            return Err(Stop::Not(why));
+        }
         Ok(vec![Target::On(self.only(name, found)?)])
+    }
+
+    /// "I see nothing of it" would be wrong in a picture that nobody could read.
+    fn may_miss(&self) -> Option<String> {
+        let why = self.now.sheet.about.unread.as_ref()?;
+        Some(format!("{NOT_READ}\n{why}"))
     }
 
     /// The one that is meant. If there are several, the person has said which, or is asked now.

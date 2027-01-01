@@ -34,6 +34,7 @@ impl Sheet {
                 app: taken.app.clone(),
                 title: taken.title.clone(),
                 taken: taken.time,
+                unread: taken.unread.clone(),
             }),
         })
     }
@@ -93,6 +94,7 @@ mod tests {
             title: "Our cabin".into(),
             time: [2026, 5, 29, 10, 42, 7],
             incomplete: None,
+            unread: None,
             secrets: Vec::new(),
         }
     }

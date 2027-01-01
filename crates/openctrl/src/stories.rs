@@ -111,6 +111,7 @@ fn window() -> Taken {
         title: "Our cabin".into(),
         time: [2027, 1, 1, 10, 42, 7],
         incomplete: None,
+        unread: None,
         secrets: Vec::new(),
     }
 }

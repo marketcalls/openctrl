@@ -376,6 +376,7 @@ impl Taker<'_, '_> {
                 .unwrap_or_default(),
             time: self.camera.now(),
             incomplete: None,
+            unread: None,
             secrets: look
                 .map(|it| seen::secrets_in(it, &shot))
                 .unwrap_or_default(),

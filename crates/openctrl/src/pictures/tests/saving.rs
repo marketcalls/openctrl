@@ -206,6 +206,28 @@ fn a_picture_beside_another_one_brings_the_words_that_can_be_seen() {
     is_plain(&store.neighbor_from_file(&none).err().unwrap());
 }
 
+/// Otherwise "hide everything private" says that there is nothing, and somebody believes it.
+#[test]
+fn a_picture_that_nobody_could_read_says_so_for_good() {
+    let room = Room::new("unread");
+    let store = room.store();
+    *room.desk.cannot_read.lock().unwrap() = true;
+    let png = file::png(&picture(), 2.0).unwrap();
+    let sheet = store.open_file(&room.file("offer.png", &png)).unwrap();
+    assert!(sheet.about.unread.is_some());
+    let unread = Taken {
+        unread: Some("Nobody can read here.".into()),
+        seen: Vec::new(),
+        ..taken()
+    };
+    let id = store.keep(&unread).unwrap();
+    *room.desk.cannot_read.lock().unwrap() = false;
+    let store = room.store();
+    assert_eq!(store.open(&id).unwrap().about.unread, unread.unread);
+    let why = store.words(&id).unwrap_err();
+    assert!(why.contains("could not read"), "{why}");
+}
+
 #[test]
 fn what_is_no_picture_is_said_plainly() {
     let room = Room::new("no-picture");

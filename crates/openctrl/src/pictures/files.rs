@@ -98,6 +98,7 @@ fn in_points(area: &Area, scale: f32) -> Place {
 fn read_words(taken: &mut Taken, desk: &dyn Desk) -> Option<()> {
     let pixels = taken.width as usize * taken.height as usize;
     let is_small = pixels <= READS_AT_MOST;
+    taken.unread = (!is_small).then(|| "It is too large for that.".into());
     is_small.then(|| recognize(taken, &mut |part| desk.words(part)).ok())?
 }
 
@@ -123,6 +124,7 @@ fn taken(picture: &Pixmap, scale: f32, about: &About) -> Taken {
         title: about.title.clone(),
         time: about.taken,
         incomplete: None,
+        unread: None,
         secrets: Vec::new(),
     }
 }
@@ -138,6 +140,7 @@ pub fn about(file: &Path, now: Time) -> About {
             .to_string_lossy()
             .into(),
         taken: written.and_then(by_the_clock).unwrap_or(now),
+        unread: None,
     }
 }
 
