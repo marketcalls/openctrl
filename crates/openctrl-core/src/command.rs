@@ -3,6 +3,7 @@
 
 use crate::address::{Address, Refused};
 use crate::album::{self, Find};
+use crate::film::{self, Record};
 use crate::indian;
 use crate::local::{self, Local};
 use crate::spoken::plain_words;
@@ -34,6 +35,8 @@ pub enum Meaning {
     Take(Take),
     /// Something with the pictures that openctrl has taken, such as "show my last pictures".
     Find(Find),
+    /// A video of the screen with its sound, or only sound.
+    Record(Record),
     Unknown,
 }
 
@@ -76,9 +79,18 @@ pub fn asks_for_the_browser(wish: &Wish, apps: &[App]) -> bool {
 
 /// Only a command that matches completely counts. "Open my mail and reply to Sam" is for the AI.
 ///
-/// What is taken from the screen comes first, because [`taking::read`] leaves alone what has a meaning below. The
-/// pictures that there are come last, because their sentences have few words of their own.
+/// Recordings of the screen come last, because [`film::read`] knows nothing of the apps. So "start recording" still opens the app that
+/// is called "Recording", and everything else keeps the meaning that it had before them, too.
 pub fn understand(text: &str, apps: &[App]) -> Meaning {
+    match without_recordings(text, apps) {
+        Meaning::Unknown => film::read(text).map_or(Meaning::Unknown, Meaning::Record),
+        meaning => meaning,
+    }
+}
+
+/// What everything meant before recordings came. What is taken from the screen is first, because [`taking::read`] leaves alone what
+/// has a meaning below. The pictures that there are come last, because their sentences have few words of their own.
+fn without_recordings(text: &str, apps: &[App]) -> Meaning {
     if let Some(take) = taking::read(text) {
         return Meaning::Take(take);
     }
@@ -527,6 +539,8 @@ fn plain(words: &[&str]) -> String {
 }
 
 #[cfg(test)]
+mod beside_films;
+#[cfg(test)]
 mod beside_pictures;
 
 #[cfg(test)]
@@ -623,6 +637,7 @@ mod tests {
             Meaning::Refused(reason) => format!("{reason:?}"),
             Meaning::Take(take) => format!("take {take:?}"),
             Meaning::Find(find) => format!("find {find:?}"),
+            Meaning::Record(record) => format!("record {record:?}"),
             Meaning::Unknown => "unknown".into(),
         }
     }

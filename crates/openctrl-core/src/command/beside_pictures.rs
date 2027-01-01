@@ -5,7 +5,7 @@ use super::*;
 use crate::taking::{Then, What};
 
 /// The files whose tests are full of sentences that people say.
-const WITH_SENTENCES: [&str; 8] = [
+pub(super) const WITH_SENTENCES: [&str; 8] = [
     include_str!("../local.rs"),
     include_str!("../touch.rs"),
     include_str!("../command.rs"),
@@ -16,7 +16,7 @@ const WITH_SENTENCES: [&str; 8] = [
     include_str!("../wish.rs"),
 ];
 
-fn apps() -> Vec<App> {
+pub(super) fn apps() -> Vec<App> {
     let names = "Calculator, Calendar, Mail, Big Mail, Photo Studio, Sound Studio, Text Editor, Notes, Terminal, Chat, \
                  Weather, Camera, Music, Preview, Files, Settings, Screenshot, Photos, Pictures, Browser, Photo, Library";
     let app = |name: &str| App {
@@ -26,9 +26,10 @@ fn apps() -> Vec<App> {
     names.split(", ").map(app).collect()
 }
 
-/// Everything that stands in quotation marks in the tests of a file, and its parts, because several sentences often share a text.
-fn sentences(file: &str) -> Vec<String> {
-    let tests = file.find("mod tests {").map_or("", |at| &file[at..]);
+/// Everything that stands in quotation marks in the tests of a file, and its parts, because several sentences often share a text. Some
+/// files are nothing but tests.
+pub(super) fn sentences(file: &str) -> Vec<String> {
+    let tests = file.find("mod tests {").map_or(file, |at| &file[at..]);
     let (mut all, mut now) = (Vec::new(), None::<String>);
     let mut signs = tests.chars().peekable();
     while let Some(sign) = signs.next() {
