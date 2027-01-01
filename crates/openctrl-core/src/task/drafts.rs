@@ -2,9 +2,12 @@
 //! whether it may paste it. Whether that was the work is no question of its words: somebody ordered a text, and nothing like it was
 //! typed.
 
+use super::memory::{Key, control};
+use super::step::the_same;
 use crate::action::Action;
 use crate::safety::pastes;
-use crate::screen::{Role, Target};
+use crate::safety::typing::is_cut;
+use crate::screen::{Look, Role, Target};
 use crate::spoken::plain_words;
 
 /// So often an AI hears that its text is not in the app. After that the person gets what there is.
@@ -12,6 +15,12 @@ const MOST: u32 = 2;
 /// In one line, a shorter answer only says something about the work. A poem has several.
 const WORDS: usize = 25;
 const LINES: usize = 3;
+
+/// An AI that hears that nothing changed writes the same part a second time.
+pub(super) const ONLY_THE_BEGINNING: &str = "done. The text is there, but the list of controls shows only the beginning of it. \
+    If there is a next part, type it now.";
+pub(super) const READ_ITS_END: &str = "The list shows only the beginning of a long text. Read it to its end with read_text and \
+    read_on, and type only what is missing there.";
 
 #[derive(Default)]
 pub(super) struct Drafts {
@@ -78,6 +87,16 @@ impl Drafts {
         let is_in_the_answer = letters(answer) * 2 >= letters(&text);
         (!is_there && !is_in_the_answer).then_some(text)
     }
+}
+
+/// Whether this step wrote into a text that is so long that the list shows only its beginning.
+pub(super) fn goes_out_of_sight(action: &Action, before: &Look, now: &Look) -> bool {
+    let (Action::Type(id, _) | Action::SetValue(id, _)) = action else {
+        return false;
+    };
+    let field = Key::of(&Action::ReadText(*id), before);
+    let there = control(before, *id).and_then(|it| the_same(&field, it.place, now));
+    there.is_some_and(|it| it.value.as_deref().is_some_and(is_cut))
 }
 
 fn letters(text: &str) -> usize {

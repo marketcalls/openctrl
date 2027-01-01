@@ -15,7 +15,7 @@ use super::read::{LONGEST_READ, Limits, MOST_READ, READ, place, read};
 use super::selected::{in_list, selected_in};
 use super::system::{self, is_front, running};
 use super::tree::{self, takes_text};
-use super::typed::{NOT_SELECTED, ONLY_IN_FIELDS, holds, is_code};
+use super::typed::{NOT_SELECTED, ONLY_IN_FIELDS, has_arrived, holds, in_one_piece, is_code};
 use super::watch::{Watch, listen};
 use super::window::is_window;
 use super::{
@@ -457,21 +457,25 @@ impl Found {
         signal: &Signal,
     ) -> Result<(), Trouble> {
         let has_lines = self.control()?.role == Role::TextArea;
-        if has_lines
-            && is_code(text)
-            && let Some(sent) = self.paste(text, signal)
+        // A terminal takes a text with line breaks over the clipboard in its own way.
+        let is_fit = has_lines && (is_code(text) || !terminal::is_in(&self.target));
+        if let Some((body, keys)) = in_one_piece(text).filter(|_| is_fit)
+            && let Some(sent) = self.paste(body, signal)
         {
-            return sent;
+            sent?;
+            let behind = self.send_text(&pieces(keys), false, 0, watch, signal);
+            return behind.map_err(|trouble| half_done(true, trouble));
         }
         self.send_text(&pieces(text), false, replaced, watch, signal)
     }
 
-    /// In one piece, because an editor adds brackets and spaces to what comes letter by letter. Nothing if it has to be typed
-    /// all the same.
+    /// In one piece, see [`in_one_piece`]. Nothing if it has to be typed all the same.
     fn paste(&self, text: &str, signal: &Signal) -> Option<Result<(), Trouble>> {
         let (code, needs_shift) = code("v", &layout::current()?)?;
         let element = self.element().ok()?;
         let before = content(element).ok()?;
+        let selected = element.get("AXSelectedTextRange").ok();
+        let stays = without_selected(before.as_deref().unwrap_or_default(), selected);
         let lent = makes_room_for_words().then(|| clipboard::lend(&plain(text)))??;
         let keys = input::Held {
             main: true,
@@ -486,7 +490,10 @@ impl Found {
             }
             return Some(Err(trouble));
         }
-        let is_there = || content(element).is_ok_and(|now| now != before);
+        let is_there = || {
+            let now = content(element).ok().filter(|now| *now != before);
+            now.is_some_and(|now| has_arrived(text, &stays, &now.unwrap_or_default()))
+        };
         if wait_until(PASTES, is_there) {
             lent.give_back();
             return Some(Ok(()));

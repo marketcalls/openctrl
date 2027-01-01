@@ -628,6 +628,19 @@ fn what_may_be_there_only_in_part_is_asked_and_told_that_way() {
     stage.play("write a letter to Sam");
     contains(&stage.person.questions[0], "Is all of it there?");
     contains(&stage.told_ai(1), "ended after the first part");
+    contains_not(&stage.told_ai(1), "read_text");
+}
+
+/// The list shows only the beginning of it, and an AI that looks there writes the same part once more.
+#[test]
+fn whoever_looks_for_the_end_of_a_long_text_hears_how_to_read_it() {
+    let long = "All night the wind pulled at the door. ".repeat(20).leak();
+    let replies = [says([types("Body", long)]), says([done("Written.")])];
+    let mut stage = stage(page(), replies);
+    stage.world.borrow_mut().reports = vec![Trouble::Unclear];
+    stage.play("write a letter to Sam");
+    contains(&stage.told_ai(1), "ended after the first part");
+    contains(&stage.told_ai(1), "read_text");
 }
 
 /// No window shows what was copied.

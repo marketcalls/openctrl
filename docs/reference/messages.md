@@ -805,7 +805,7 @@ stands in one line, `Step {n}: {step}: {result}` or with the step alone in front
 | `done, but nothing changed on the screen.` | It ran. Look before you repeat it |
 | `done, but the screen could not be read afterwards.` | Use `see` |
 | `done. The text is there, but the list of controls shows only the beginning of it. If there is a next part, type it now.` | After `type` into a text of more than 2,000 letters |
-| `done. The list of controls does not show what is drawn.`, `done. The list of controls does not show what is selected.` | It cannot be checked by the list |
+| `done. The list of controls does not show what is drawn.`, `done. The list of controls does not show what is selected. A text that you type now takes its place.` | It cannot be checked by the list |
 | `done. The list of controls shows no change, but the picture does. Look at it before you do this again.` | Look at the picture |
 | `done. It is empty.` | The field was read |
 | `done. This is the text:` | The text follows |
@@ -839,7 +839,8 @@ stands in one line, `Step {n}: {step}: {result}` or with the step alone in front
 | `nobody can tell whether it worked. The person says: {answer}` | openctrl asked the person. The answers are `Yes, it worked`, `No, it did not`, `Yes, all of it` and `No, only a part` |
 | `Part of it may have run, so look at what is there now.` | Behind the reason why a longer step ended |
 | `Look at the screen, and do it again only if it shows that it did not work.` | A harmless step |
-| `it ended after the first part, because nobody can see whether it arrives. Look at what is there, and if you cannot see it either, do not write the beginning again.` | A long text into an app that shows nothing of it |
+| `it ended after the first part, because nobody can see whether it arrives. Look at what is there, and if you cannot see it either, do not write the beginning again.` | A long text into an app that shows nothing of it, or only a part of it |
+| `The list shows only the beginning of a long text. Read it to its end with read_text and read_on, and type only what is missing there.` | The same, for a text of more than 500 letters |
 | `It may have been done already, and openctrl cannot tell the two apart, so it is left out. Do the rest, and name at the end what is missing.` | For a coding agent it ends with `Go on with the rest, and tell the person what may be missing.` |
 | `Nothing after that step was carried out.` | The first step that fails ends the list |
 

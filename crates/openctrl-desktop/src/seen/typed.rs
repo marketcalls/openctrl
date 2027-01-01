@@ -1,6 +1,7 @@
 //! What openctrl typed itself. The AI plans several steps from one look, and the rows and fields that it named then are still
 //! the same ones after that, although they hold something else.
 
+use super::shown::words;
 use super::tree::{Node, name_by_content};
 use openctrl_core::action::Action;
 use openctrl_core::passage::replaced;
@@ -123,6 +124,49 @@ pub fn is_code(text: &str) -> bool {
             || lines().any(|it| it.starts_with([' ', '\t'])))
 }
 
+/// What of this text goes into a field with several lines in one piece, and the keys behind it. Nothing if all of it is typed.
+///
+/// Letter by letter, every line break is a Return, and that presses the button of a question that comes up meanwhile. A part of a
+/// long story has many of them, and takes long enough for something to come up. At its end, a Return can be meant as a key: in a
+/// chat it sends.
+pub fn in_one_piece(text: &str) -> Option<(&str, &str)> {
+    /// A shorter one is typed in a few seconds, and nobody touches the clipboard for it.
+    const LONG: usize = 1_000;
+    if is_code(text) {
+        return Some((text, ""));
+    }
+    let body = text.trim_end_matches(['\n', '\r', '\t']);
+    let is_long = body.contains('\n') && body.chars().nth(LONG).is_some();
+    is_long.then(|| text.split_at(body.len()))
+}
+
+/// Whether a text that came in one piece is there to its end. A field can take less than it gets, and the next part of a story would
+/// then go on behind half of this one. `stays` is what was in the field without what was selected there. The same words can stand in
+/// it already, and more than once in the text.
+pub fn has_arrived(text: &str, stays: &str, now: &str) -> bool {
+    let end = ending(text);
+    let times = |it: &str| words(it).matches(&end).count();
+    let is_all = || times(now) >= times(stays) + times(text);
+    // An editor tells only the lines around the caret, and that is behind the text then.
+    let is_in_view = || is_code(text) && times(now) > 0;
+    end.is_empty() || is_all() || is_in_view()
+}
+
+/// The same for a document that is too long to be read: `before` and `now` are what stands in front of the caret.
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+pub fn ends_with(text: &str, before: &str, now: &str) -> bool {
+    now != before && words(now).ends_with(&ending(text))
+}
+
+/// Without the signs between the letters, which a field may write in its own way.
+fn ending(text: &str) -> String {
+    /// More would be more than an editor tells of some code, which has many short lines.
+    const ENOUGH: usize = 20;
+    let words = words(text);
+    let start = words.char_indices().rev().nth(ENOUGH - 1);
+    words[start.map_or(0, |(at, _)| at)..].into()
+}
+
 /// Whether all letters and digits of `part` are in this text in the same order. A field may add something or write it its own
 /// way.
 pub fn holds(text: &str, part: &str) -> bool {
@@ -171,6 +215,43 @@ mod tests {
         ] {
             assert!(!is_code(text), "{text}");
         }
+    }
+
+    #[test]
+    fn a_long_text_with_several_lines_goes_in_one_piece_without_the_keys_behind_it() {
+        let line = "All night the wind pulled at the door. ".repeat(20);
+        let long = format!("{line}\n\n{line}");
+        assert_eq!(in_one_piece(&long), Some((&*long, "")));
+        let sends = format!("{long}\n");
+        assert_eq!(in_one_piece(&sends), Some((&*long, "\n")));
+        // An editor gets the last line break of code with it, as before.
+        assert_eq!(in_one_piece("f(a)\nb\n"), Some(("f(a)\nb\n", "")));
+        for typed in ["Hi Kim,\n\nsee you.", &line.repeat(3), &line, ""] {
+            assert_eq!(in_one_piece(typed), None, "{typed}");
+        }
+    }
+
+    #[test]
+    fn a_text_is_there_only_with_its_end() {
+        let part = |number| {
+            format!("{number}. The cat slept.\n\n\u{201c}The sea is not angry any more.\u{201d}")
+        };
+        let (one, two) = (part(1), part(2));
+        assert!(has_arrived(&one, "", &one));
+        // An app writes line breaks, quotation marks and spaces in its own way.
+        let other = one.replace("\n\n", "\r").replace('\u{201c}', "\"");
+        assert!(has_arrived(&one, "", &other));
+        assert!(!has_arrived(&one, "", &one[..one.len() / 2]));
+        // Every part of this story ends with the same words.
+        let both = format!("{one}{two}");
+        assert!(has_arrived(&two, &one, &both));
+        assert!(!has_arrived(&two, &one, &both[..both.len() - 20]));
+        assert!(!has_arrived(&both, "", &one));
+        assert!(has_arrived("\u{1f600}", "", "\u{1f600}"));
+
+        assert!(ends_with(&two, &one, &both));
+        assert!(!ends_with(&two, &one, &one));
+        assert!(!ends_with(&two, &one, &both[..both.len() - 20]));
     }
 
     #[test]

@@ -86,6 +86,11 @@ impl Seen {
     }
 }
 
+/// Whether the AI gets only the beginning of it as the value of a field.
+pub(super) fn is_cut(text: &str) -> bool {
+    text.chars().nth(VALUE).is_some()
+}
+
 /// The areas of a look that the app paints itself. What moves elsewhere can be an advertisement.
 fn sheets(look: &Look) -> impl Iterator<Item = Place> {
     look.controls.iter().filter_map(|control| control.free)
