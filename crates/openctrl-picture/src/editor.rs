@@ -33,7 +33,6 @@ use openctrl_core::editor::{
 };
 use own::OwnStyles;
 use series::Series;
-use shape::Ruler;
 use std::collections::VecDeque;
 use std::sync::Arc;
 use tiny_skia::Pixmap;
@@ -42,6 +41,8 @@ pub use list::{Listed, step as step_sign};
 pub use look::fits as tool_has;
 pub use mouse::AreaBy;
 pub use own::{FIRST_SET, OwnStyle, read_styles, write_styles};
+pub(crate) use room::is_in;
+pub(crate) use shape::{Ruler, moved};
 
 pub struct Editor {
     now: Moment,

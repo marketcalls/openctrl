@@ -26,12 +26,11 @@ const WHITE: u32 = 0xffffff;
 
 /// Everything to paint, in points from the corner of the desk.
 struct Painting {
-    /// And whether it lies there like a page.
-    picture: Option<(Arc<RenderImage>, bool)>,
-    /// Where it lies.
+    /// What is drawn of the picture, from the back to the front.
+    drawn: Vec<Drawn>,
+    /// Where the whole picture lies, and whether it lies there like a page.
     at: Area,
-    /// The size of the picture is exactly that of the drawing, so no pixel is between two of the display.
-    exact: bool,
+    is_a_page: bool,
     /// The lines of the grid, and those that something snaps to at the moment.
     grid: Vec<[Place; 2]>,
     guides: Vec<[Place; 2]>,
@@ -45,6 +44,13 @@ struct Painting {
     cut: Option<([Place; 4], bool)>,
     frames: Vec<Outline>,
     theme: Theme,
+}
+
+struct Drawn {
+    picture: Arc<RenderImage>,
+    at: Area,
+    /// The size of the picture is exactly that of the drawing, so no pixel is between two of the display.
+    exact: bool,
 }
 
 /// In points from the corner of the desk.
@@ -101,9 +107,15 @@ impl PhotoWindow {
     }
 
     fn painting(&self, placed: &Placed, cx: &App) -> Painting {
-        let shown = self.screen.read(cx).shown();
+        let screen = self.screen.read(cx);
+        let drawn = screen.layers().map(|shown| Drawn {
+            picture: shown.picture.clone(),
+            at: shown
+                .part
+                .map_or_else(|| placed.picture(), |part| placed.part(&part)),
+            exact: shown.zoom() == placed.zoom,
+        });
         let on_desk = |at: &Point| placed.on_desk(*at);
-        let exact = shown.is_some_and(|shown| shown.zoom() == placed.zoom);
         let line = |line: &[Point]| -> Vec<Place> { line.iter().map(on_desk).collect() };
         let chosen = self.work.chosen_part();
         let erases = self.work.tool() == Tool::Eraser && matches!(self.mouse, Mouse::Mark { .. });
@@ -130,9 +142,9 @@ impl PhotoWindow {
         };
         let guides = self.work.guides();
         Painting {
-            picture: shown.map(|shown| (shown.picture.clone(), shown.is_a_page)),
+            drawn: drawn.collect(),
             at: placed.picture(),
-            exact,
+            is_a_page: screen.shown().is_some_and(|shown| shown.is_a_page),
             grid: self.grid(placed),
             guides: guides
                 .iter()
@@ -369,7 +381,12 @@ impl Painting {
             origin: at((area.x, area.y)),
             size: size(px(area.width), px(area.height)),
         };
-        self.paint_picture(on_desk(&self.at), window);
+        if self.is_a_page {
+            self.paint_page(on_desk(&self.at), window);
+        }
+        for drawn in &self.drawn {
+            self.paint_drawn(drawn, on_desk(&drawn.at), window);
+        }
         let fine = Rgba {
             a: 0.18,
             ..self.theme.pointer
@@ -404,23 +421,21 @@ impl Painting {
         }
     }
 
-    fn paint_picture(&self, bounds: Bounds<Pixels>, window: &mut Window) {
-        let Some((picture, is_a_page)) = &self.picture else {
-            return;
+    fn paint_page(&self, bounds: Bounds<Pixels>, window: &mut Window) {
+        let shadow = |down: f32, soft: f32, color: u32| {
+            BoxShadow::new(px(0.0), px(down), rgba(color).into()).blur_radius(px(soft))
         };
-        if *is_a_page {
-            let shadow = |down: f32, soft: f32, color: u32| {
-                BoxShadow::new(px(0.0), px(down), rgba(color).into()).blur_radius(px(soft))
-            };
-            let shadows = [shadow(2.0, 4.0, 0x1f112614), shadow(18.0, 44.0, 0x1f112624)];
-            window.paint_drop_shadows(bounds, Corners::default(), &shadows);
-            // Or the shadow could be seen through what was taken out of the picture.
-            window.paint_quad(fill(bounds, self.theme.desk));
-        }
+        let shadows = [shadow(2.0, 4.0, 0x1f112614), shadow(18.0, 44.0, 0x1f112624)];
+        window.paint_drop_shadows(bounds, Corners::default(), &shadows);
+        // Or the shadow could be seen through what was taken out of the picture.
+        window.paint_quad(fill(bounds, self.theme.desk));
+    }
+
+    fn paint_drawn(&self, drawn: &Drawn, bounds: Bounds<Pixels>, window: &mut Window) {
         let scale = window.scale_factor();
-        let bounds = match self.exact {
+        let bounds = match drawn.exact {
             true => {
-                let pixels = picture.size(0);
+                let pixels = drawn.picture.size(0);
                 let side = |pixels: gpui::DevicePixels| px(i32::from(pixels) as f32 / scale);
                 Bounds {
                     origin: bounds.origin,
@@ -429,12 +444,14 @@ impl Painting {
             }
             false => bounds,
         };
+        // What lies below it is the same picture, only less sharp, and must not be seen through this one.
+        window.paint_quad(fill(bounds, self.theme.desk));
         // It fails only if the graphics card has no room, and then the next drawing tries again.
         let _ = window.paint_image(
             bounds,
             bounds,
             Corners::default(),
-            picture.clone(),
+            drawn.picture.clone(),
             0,
             false,
         );

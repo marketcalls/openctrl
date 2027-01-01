@@ -74,11 +74,6 @@ impl Scale {
     }
 }
 
-/// A number that somebody changes, between two limits. `step` is what one step adds.
-pub fn changed(now: f32, by: Amount, limits: RangeInclusive<f32>, step: f32) -> f32 {
-    plus(limits, step).changed(now, by)
-}
-
 /// An order that was understood and leaves everything as it is.
 pub const ALREADY: &str = "It is like that already, or it goes no further.";
 /// The same for a size.

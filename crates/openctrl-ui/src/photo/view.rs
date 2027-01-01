@@ -190,6 +190,33 @@ impl Placed {
         }
     }
 
+    /// How large the finished picture is, in its own pixels.
+    pub fn size(&self) -> (f32, f32) {
+        (self.layout.width, self.layout.height)
+    }
+
+    /// What of the sheet is in view. With a slant, only about so much.
+    pub fn seen(&self) -> Area {
+        let (width, height) = self.desk;
+        Area::between(self.on_sheet(0.0, 0.0), self.on_sheet(width, height))
+    }
+
+    /// Where a part of the sheet lies that is drawn alone, in points. It begins at a whole pixel of the display, or it would not
+    /// be sharp.
+    pub fn part(&self, part: &Area) -> Area {
+        let (x, y) = self.on_desk(Point {
+            x: part.x,
+            y: part.y,
+        });
+        let whole = |points: f32| (points * self.scale).round() / self.scale;
+        Area {
+            x: whole(x),
+            y: whole(y),
+            width: self.points(part.width),
+            height: self.points(part.height),
+        }
+    }
+
     pub fn desk(&self) -> (f32, f32) {
         self.desk
     }

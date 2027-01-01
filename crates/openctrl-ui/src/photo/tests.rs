@@ -3,10 +3,12 @@
 mod brought;
 mod desk;
 mod fake;
+mod large;
 #[cfg(target_os = "macos")]
 mod pictures;
 mod said;
 mod settings;
+mod speed;
 mod stories;
 
 use crate::home::Preferences;

@@ -17,6 +17,7 @@ mod marks;
 mod part;
 #[cfg(test)]
 mod samples;
+mod seen;
 mod soft;
 #[cfg(test)]
 mod speed;
@@ -49,6 +50,8 @@ pub struct Painter {
     own: HashMap<String, Arc<Pixmap>>,
     ground: Option<Ground>,
     stack: Option<Stack>,
+    /// What lies below the part that is in view, if only that is drawn.
+    cut: Option<seen::Cut>,
 }
 
 /// How big the finished picture is, and where the sheet lies in it. Both in pixels of the picture.
@@ -69,6 +72,7 @@ impl Painter {
             own: HashMap::new(),
             ground: None,
             stack: None,
+            cut: None,
         }
     }
 

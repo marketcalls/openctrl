@@ -291,10 +291,10 @@ impl PhotoWindow {
 
 impl Render for PhotoWindow {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let (placed, layout) = (self.placed(window), self.layout());
+        let placed = self.placed(window);
         let sheet = self.work.sheet();
         self.screen.update(cx, |screen, cx| {
-            screen.want(sheet, placed.zoom, (layout.width, layout.height), cx);
+            screen.want(sheet, &draw::View::of(&placed), cx);
         });
         let theme = self.theme;
         let middle = div()

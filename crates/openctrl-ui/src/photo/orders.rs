@@ -2,7 +2,6 @@
 
 use crate::photo::PhotoWindow;
 use crate::photo::color::Ink;
-use crate::photo::draw::part_of;
 use crate::photo::host::Another;
 use crate::photo::mouse::Mouse;
 use crate::photo::ready::STRIPS;
@@ -13,7 +12,7 @@ use gpui::{AppContext, Context, Window};
 use openctrl_core::editor::{
     Amount, Area, At, Crop, Effect, EffectSetting, Order, Point, Ratio, Setting, Tool, Use, Which,
 };
-use openctrl_picture::{Done, MarkId, Painter, Sheet};
+use openctrl_picture::{Done, MarkId, Painter, Sheet, crop};
 use std::sync::Arc;
 
 /// What one press of plus or minus does to the zoom.
@@ -107,7 +106,7 @@ impl PhotoWindow {
                 painter.keep_symbol(&name, picture);
             }
             let picture = painter.draw(&sheet, 1.0);
-            let part = part.and_then(|part| part_of(&picture, &part));
+            let part = part.and_then(|part| crop(&picture, part));
             part.unwrap_or(picture)
         });
         let (host, wanted) = (self.host.clone(), what.clone());
