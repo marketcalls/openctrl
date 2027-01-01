@@ -1,0 +1,91 @@
+# Presentations
+
+Date: 2027-01-01. Status: being built. The look of the slides is drawn and waits for the owner. It stands in one small file with plain
+numbers, `crates/openctrl-core/src/slides/look.rs`, so it can still change.
+
+**Goal:** "Make a presentation with eight slides about water pollution" ends with a finished presentation, open in the presentation app,
+where every title, point and note can be changed. Nobody was asked anything and nobody touched the keyboard or the mouse. The same by
+voice and for a coding agent, on Windows and on a Mac.
+
+## What one can say
+
+| They say | What happens |
+|---|---|
+| "Make a presentation about X", in any language | The AI writes the slides in that language, openctrl makes the file and opens it |
+| "Make it with sixty slides" | It comes in portions of ten. The bar says how far it is, and the app opens once, at the end |
+| "Add a slide about Y" | One slide more, at a fitting place. All others stay as they were |
+| "Make the heading on slide 3 larger" | Only that heading changes |
+| "Put this picture on slide 2" | The picture last made or opened in openctrl, cut to fit and never stretched |
+| "Undo that" | The version before comes back. A new presentation goes into the trash, and "do it again" brings it back |
+| "Save it as a PDF" | The AI uses the window of the presentation app |
+
+## How it works
+
+1. The AI gives only the content: titles, points, columns, one big number, a table, a picture, notes. Three steps do it all:
+   `make_slides`, `change_slides` and `read_slides`.
+2. openctrl writes a real file of the kind `.pptx` into Documents. There is no clicking through the app, no script and no macro.
+   That is fast, and it works the same with every presentation app.
+3. It asks the system which app shows such files, and opens the file there.
+
+**The layout is no choice of the AI.** openctrl takes the one that fits what is on the slide. That is one decision less and one
+mistake less.
+
+**Text that is too long** first becomes a little smaller, and then goes onto a second slide. openctrl measures the letters itself,
+because the apps do not do it until somebody clicks into the text. Nothing stands outside a slide, and nothing is lost.
+
+**Numbers of slides** in a list of changes are always those from before the list. So "take out 1 and 2, and put a new one behind 5"
+means the same in any order, and nobody has to count along. All changes of a list are made, or none.
+
+**What openctrl keeps:** the content of the last 20 presentations, in its own folder on this computer. Without it, "add a slide" an
+hour later would not work. If somebody has worked on the file in the meantime, it stays as it is, and the new version comes beside it
+under another name.
+
+| On one slide | At most |
+|---|---|
+| Title, line below it, each point | 200 letters |
+| Points | 8 |
+| Columns, each with a title and points | 2 or 3 |
+| One big number, with a text beside it | 20 letters, 200 letters |
+| Table, with its first row as the head | 8 rows and 6 columns, 100 letters in a cell |
+| Notes | 3,000 letters |
+
+One step brings at most 10 slides, and one presentation has at most 200.
+
+## What stays closed
+
+- No file is written over that somebody else made or changed.
+- After the AI has read a page, a mail or a chat, it writes slides only if the person ordered a presentation or this task has made
+  one already. A coding agent always may, because its person decides there.
+- An app that openctrl has to stay out of stays closed. Then the person hears where the file is.
+- There is no macro, no formula, no link to outside and no name of the person in the file.
+- "Stop" counts before each portion, before closing and before opening. What is saved until then is told.
+- What was hidden from the AI is put in when the file is written, and hidden again when the AI reads the slides.
+
+## Order of work
+
+- [ ] **1. Types and steps.** What a slide is, the limits, the changes, and the three steps. No AI is told of them yet.
+- [ ] **2. The writer.** A new crate, `openctrl-slides`, that makes the file and measures the text.
+- [ ] **3. Running it** in a task and for coding agents, with every answer that the AI gets. `write_file` refuses such files then.
+- [ ] **4. The app.** Ask the system for it and open the file, on both systems. Without any app the folder opens.
+- [ ] **5. Wiring.** The kept content, undo and redo.
+- [ ] **6. No questions.** How many slides, which style and "does this look good?" stay with the AI. An outline in the answer is not
+      the work.
+- [ ] **7. Typing into slides on Windows**, for presentations that openctrl did not make. Only after a look at the real app.
+- [ ] **8. The pages** for users and agents, the row in the coverage list, a whole job in the benchmark.
+
+## Left out for now
+
+Charts that can be edited, points below points, animations, sound and video, own templates, pictures from the web or made by an AI,
+and steering the app from inside. Text documents and spreadsheets as files need a plan of their own.
+
+## To try on a real Windows
+
+The app is not on the computer of the checks, so only the owner's computer can tell:
+
+- Does it open the file without a message about repairing it? English, Hindi, Arabic and Tamil, and one with forty slides.
+- Are all letters there, and does anything run out of a slide? Can everything be edited and saved?
+- What comes on top at the first start, such as a window for signing in, and how long does that start take?
+- What happens when openctrl writes the file again while it is open, and when Documents lies in the cloud?
+- What does a computer without such an app show?
+- As what does the app announce a title box? That decides point 7.
+- At the end: the whole order by voice in English, Hindi and Tamil, then over MCP, then the changes, then undo.
