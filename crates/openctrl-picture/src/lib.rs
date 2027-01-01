@@ -1,0 +1,24 @@
+//! A picture and what a person puts on it. Knows no system, no window and no network, so all of it is tested on every computer.
+//!
+//! - [`Sheet`] is the picture at one moment: its pixels, what can be seen in them, the marks and the effects.
+//! - [`Editor`] changes it by [`Order`](openctrl_core::editor::Order)s and with the mouse, and takes every change back.
+//! - [`Painter`] draws a sheet. The screen and the saved file get the same drawing in another size, so a mark is never somewhere
+//!   else in the file than it was on the screen.
+//! - [`file`] makes the bytes of a saved picture.
+
+mod draw;
+mod editor;
+pub mod file;
+mod mark;
+#[allow(dead_code, reason = "the editor begins to use it in the next commit")]
+mod pixels;
+mod sheet;
+
+pub use draw::{Layout, Letters, Painter};
+pub use editor::{Done, Editor, Frame, Grip, Hit};
+pub use mark::{Kind, Mark, MarkId, Shadow, Style};
+pub use sheet::{
+    About, Background, Border, Caption, Curl, Edges, Filter, Light, Replaced, SharedPicture, Sheet,
+    Slant, Spotlight, Thing, ThingKind, Watermark, Whole, WholeShadow,
+};
+pub use tiny_skia::Pixmap;
