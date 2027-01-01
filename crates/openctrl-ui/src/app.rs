@@ -280,6 +280,8 @@ impl Windows {
             MenuChoice::Open => self.overlay.update(cx, |overlay, cx| overlay.open(cx)),
             MenuChoice::Settings => self.settings(None, cx),
             MenuChoice::Updates => self.updates(cx),
+            MenuChoice::Picture => self.overlay.update(cx, Overlay::takes_picture),
+            MenuChoice::Pictures => self.overlay.update(cx, Overlay::shows_pictures),
             MenuChoice::Quit => quit::quit(cx),
         }
     }
@@ -446,11 +448,13 @@ mod tests {
     use crate::bar::Bar;
     use crate::bar::tests::FakeEngine;
     use crate::home::tests::{FakeHome, FakeShortcuts};
+    use crate::studio::LibraryWindow;
     use crate::studio::tests::{FakePictures, taken};
     use crate::updates::tests::{FakeUpdater, new_version};
     use crate::voice::{Moment, Open};
     use gpui::{AnyWindowHandle, Modifiers, TestAppContext, VisualTestContext};
     use openctrl_core::ForStudio;
+    use openctrl_core::taking::What;
     use std::cell::{Cell, RefCell};
     use std::sync::{Arc, Mutex};
     use std::time::Duration;
@@ -715,6 +719,31 @@ mod tests {
             }
             cx.run_until_parked();
         }
+    }
+
+    #[gpui::test]
+    fn the_menu_takes_a_picture_and_shows_all_of_them(cx: &mut TestAppContext) {
+        let desk = Desk::new(FakeUpdater::default(), cx);
+        let library = Arc::new(FakePictures::default());
+        desk.has_pictures(library, cx);
+        let choose = |choice, cx: &mut TestAppContext| {
+            let choose = |windows: &mut Windows, cx: &mut Context<Windows>| {
+                windows.choose(choice, cx);
+            };
+            desk.windows.update(cx, choose);
+            cx.run_until_parked();
+        };
+        choose(MenuChoice::Picture, cx);
+        let taken = desk.engine.takes.take();
+        let what: Vec<_> = taken
+            .iter()
+            .map(|(take, more)| (&take.what, more))
+            .collect();
+        assert_eq!(what, [(&What::AreaByHand, &String::new())]);
+        choose(MenuChoice::Pictures, cx);
+        let bar = window::<Bar>(cx).downcast::<Bar>().unwrap();
+        let says = bar.read_with(cx, |bar, _| bar.scene().is_some()).unwrap();
+        assert!(says || is_there::<LibraryWindow>(cx));
     }
 
     /// Whoever wants openctrl to end, and nobody is asked. Another openctrl reads the same library, so that comes later.

@@ -5,6 +5,8 @@ use crate::studio::{InFront, Studio};
 use futures::StreamExt;
 use gpui::{Context, Entity};
 use openctrl_core::ForStudio;
+use openctrl_core::album::{Does, Find, Search};
+use openctrl_core::taking::{Take, What};
 
 impl Overlay {
     /// Once, before the person can do anything.
@@ -32,6 +34,23 @@ impl Overlay {
             self.asked_for_settings = true;
             studio.update(cx, |studio, cx| studio.opens(what, cx));
         }
+    }
+
+    /// The way with the mouse, so it also chooses with the mouse what will be in it.
+    pub fn takes_picture(&mut self, cx: &mut Context<Self>) {
+        if let Some(studio) = &self.studio {
+            studio.update(cx, |studio, _| {
+                studio.takes(&Take::of(What::AreaByHand), "");
+            });
+        }
+    }
+
+    pub fn shows_pictures(&mut self, cx: &mut Context<Self>) {
+        let all = Find {
+            does: Does::Show(Search::default()),
+            only_here: false,
+        };
+        self.opens_in_studio(ForStudio::Find(all), cx);
     }
 
     /// As for a coding agent: the bar comes by itself as soon as there is a scene.
