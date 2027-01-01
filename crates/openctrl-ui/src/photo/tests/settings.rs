@@ -20,13 +20,7 @@ fn every_tool_can_be_taken_and_shows_its_settings(cx: &mut TestAppContext) {
     let desk = Desk::new(cx);
     for tool in Tool::ALL {
         desk.click(tool.name(), cx);
-        let taken = desk.orders();
-        // Styles of the person belong to the tools that they were made with.
-        let expected = match tool {
-            Tool::MyStyles => vec![],
-            tool => vec![Order::Take(tool)],
-        };
-        assert_eq!(taken, expected);
+        assert_eq!(desk.orders(), [Order::Take(tool)]);
         assert_eq!(desk.read(cx, PhotoWindow::shown_tool), tool);
     }
 }
@@ -39,7 +33,7 @@ fn a_press_changes_one_setting(cx: &mut TestAppContext) {
         ("Color: Green", Setting::Color(Color::GREEN)),
         ("Start: Dot", Setting::Start(Tip::Dot)),
         ("Curved", Setting::Curved(true)),
-        ("Shadow", Setting::Shadow(ShadowSetting::On(true))),
+        ("Shadow", Setting::Shadow(ShadowSetting::On(false))),
     ] {
         desk.click(button, cx);
         assert_eq!(desk.orders(), [set(setting)]);
@@ -61,7 +55,7 @@ fn a_slider_that_is_pulled_is_one_step_to_take_back(cx: &mut TestAppContext) {
     desk.take(Tool::Arrow, cx);
     desk.drag((100.0, 100.0), (300.0, 300.0), cx);
     let width = |cx: &mut TestAppContext| desk.sheet(cx).marks[0].style.width;
-    assert_eq!(width(cx), 4.0);
+    assert_eq!(width(cx), 7.0);
     let bounds = desk.view(cx).debug_bounds("Width").unwrap();
     assert_eq!(bounds.size.width, px(113.0), "as in the design");
     let mut view = desk.view(cx);
@@ -74,7 +68,74 @@ fn a_slider_that_is_pulled_is_one_step_to_take_back(cx: &mut TestAppContext) {
     assert_eq!(width(cx), 25.0, "it stops at its end");
     view.simulate_mouse_up(bounds.center(), MouseButton::Left, none);
     desk.hear(vec![Order::Undo(1)], cx);
-    assert_eq!(width(cx), 4.0);
+    assert_eq!(width(cx), 7.0);
+    desk.hear(vec![Order::Redo(1)], cx);
+    assert_eq!(width(cx), 25.0);
+}
+
+#[gpui::test]
+fn a_slider_that_comes_back_to_its_place_was_never_pulled(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    desk.take(Tool::Arrow, cx);
+    desk.drag((100.0, 100.0), (300.0, 300.0), cx);
+    desk.click("Color: Blue", cx);
+    desk.hear(vec![Order::Undo(1)], cx);
+    let bounds = desk.view(cx).debug_bounds("Width").unwrap();
+    let mut view = desk.view(cx);
+    let none = Modifiers::default();
+    // Seven of 25 on a line that is 97 long, and half a knob before it.
+    let begin = bounds.origin + point(px(8.0 + 97.0 * (7.0 - 0.5) / 24.5), px(8.0));
+    view.simulate_mouse_down(begin, MouseButton::Left, none);
+    for x in [60.0, 90.0] {
+        let at = bounds.origin + point(px(x), px(8.0));
+        view.simulate_mouse_move(at, MouseButton::Left, none);
+    }
+    assert_ne!(desk.sheet(cx).marks[0].style.width, 7.0);
+    view.simulate_mouse_move(begin, MouseButton::Left, none);
+    view.simulate_mouse_up(begin, MouseButton::Left, none);
+    assert_eq!(desk.sheet(cx).marks[0].style.width, 7.0);
+    assert!(
+        desk.host.told.borrow().is_empty(),
+        "there is nothing to tell"
+    );
+    // What was taken back before can still come again.
+    desk.hear(vec![Order::Redo(1)], cx);
+    assert_eq!(desk.sheet(cx).marks[0].style.color, Color::BLUE);
+}
+
+#[gpui::test]
+fn escape_gives_up_a_slider_that_is_pulled(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    desk.take(Tool::Arrow, cx);
+    desk.drag((100.0, 100.0), (300.0, 300.0), cx);
+    let bounds = desk.view(cx).debug_bounds("Width").unwrap();
+    let mut view = desk.view(cx);
+    view.simulate_mouse_down(bounds.center(), MouseButton::Left, Modifiers::default());
+    assert_ne!(desk.sheet(cx).marks[0].style.width, 7.0);
+    desk.keys("escape", cx);
+    assert_eq!(desk.sheet(cx).marks[0].style.width, 7.0);
+    assert_eq!(desk.read(cx, |editor| editor.work.chosen().len()), 1);
+}
+
+#[gpui::test]
+fn a_text_gets_its_looks_while_it_is_written(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    desk.take(Tool::Text, cx);
+    desk.click_at((200.0, 100.0), cx);
+    desk.write("Our", cx);
+    desk.click("Color: Blue", cx);
+    desk.write(" cabin", cx);
+    let bounds = desk.view(cx).debug_bounds("Size").unwrap();
+    desk.view(cx)
+        .simulate_click(bounds.center(), Modifiers::default());
+    desk.write("!", cx);
+    let style = desk.sheet(cx).marks[0].style.clone();
+    assert_eq!(style.words, "Our cabin!");
+    assert_eq!(style.color, Color::BLUE);
+    assert_ne!(style.size, Style::of(Tool::Text).size);
+    desk.keys("escape", cx);
+    desk.hear(vec![Order::Undo(1)], cx);
+    assert!(desk.sheet(cx).marks.is_empty(), "all of it is one step");
 }
 
 #[gpui::test]
@@ -130,13 +191,13 @@ fn any_color_unfolds_below_its_row(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_list_chooses_and_shift_adds(cx: &mut TestAppContext) {
     let desk = Desk::new(cx);
-    desk.take(Tool::Shape, cx);
+    desk.take_for_good(Tool::Shape, cx);
     desk.drag((590.0, 390.0), (730.0, 440.0), cx);
     desk.drag((100.0, 100.0), (200.0, 160.0), cx);
     desk.orders();
-    desk.click("1, Box around Book", cx);
+    desk.click("1, Circle around Book", cx);
     assert_eq!(desk.orders(), [Order::Choose(Which::Numbers(vec![1]))]);
-    let other = desk.middle("2, Box", cx);
+    let other = desk.middle("2, Circle", cx);
     let shift = Modifiers {
         shift: true,
         ..Modifiers::default()
@@ -209,12 +270,12 @@ fn a_look_can_be_kept_used_renamed_and_forgotten(cx: &mut TestAppContext) {
     desk.click("My styles", cx);
     desk.orders();
     desk.click("Red arrow", cx);
-    let orders = desk.orders();
-    assert_eq!(orders[0], Order::Take(Tool::Arrow));
-    let Order::Set { settings, .. } = &orders[1] else {
-        panic!("{orders:?}");
-    };
-    assert!(settings.contains(&Setting::Color(Color::RED)));
+    assert!(matches!(
+        &desk.orders()[..],
+        [Order::Style(OwnStyle::Use(name))] if name == "Red arrow"
+    ));
+    let next = |editor: &PhotoWindow| (editor.work.tool(), editor.work.style().color);
+    assert_eq!(desk.read(cx, next), (Tool::Arrow, Color::RED));
     assert_eq!(desk.read(cx, PhotoWindow::shown_tool), Tool::MyStyles);
     desk.hear(
         vec![Order::Style(OwnStyle::Rename("way".into(), "Path".into()))],
@@ -224,10 +285,10 @@ fn a_look_can_be_kept_used_renamed_and_forgotten(cx: &mut TestAppContext) {
     desk.click("Forget this style", cx);
     assert_eq!(names(&desk), ["Red arrow"]);
     let done = desk.hear(vec![Order::Style(OwnStyle::Use("Gone".into()))], cx);
-    assert_eq!(
-        done,
-        Done::Not("None of your styles is called “Gone”.".into())
-    );
+    let Done::Not(why) = done else {
+        panic!("{done:?}");
+    };
+    assert_eq!(why, "There is no style Gone. You have Red arrow.");
 }
 
 #[gpui::test]
@@ -359,7 +420,7 @@ fn tab_reaches_every_button_and_comes_back(cx: &mut TestAppContext) {
 #[gpui::test]
 fn several_steps_keep_their_own_numbers(cx: &mut TestAppContext) {
     let desk = Desk::new(cx);
-    desk.take(Tool::Steps, cx);
+    desk.take_for_good(Tool::Steps, cx);
     assert!(desk.shows("Next one", cx));
     desk.click_at((100.0, 100.0), cx);
     desk.click_at((300.0, 100.0), cx);

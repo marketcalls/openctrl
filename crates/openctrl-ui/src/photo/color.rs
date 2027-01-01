@@ -11,7 +11,7 @@ pub const SWATCHES: [(&str, Color); 16] = [
     ("Red", Color::RED),
     ("Orange", Color(0xe8, 0x74, 0x2a)),
     ("Amber", Color::AMBER),
-    ("Yellow", Color(0xff, 0xe1, 0x4d)),
+    ("Yellow", Color::YELLOW),
     ("Light green", Color(0x8f, 0xbf, 0x4d)),
     ("Green", Color::GREEN),
     ("Dark green", Color(0x1f, 0x5c, 0x5a)),
@@ -31,7 +31,9 @@ pub enum Ink {
     Color,
     Inside,
     Edge,
+    /// In the circle of a step, and in a bubble.
     Number,
+    Words,
     Shadow,
     Border,
     /// What another color turns into, and that one.
@@ -48,7 +50,7 @@ impl Ink {
             Ink::Color => Setting::Color(color?),
             Ink::Inside => Setting::Inside(color),
             Ink::Edge => Setting::Edge(color),
-            Ink::Number => Setting::NumberColor(color?),
+            Ink::Number | Ink::Words => Setting::NumberColor(color?),
             Ink::Shadow => Setting::Shadow(ShadowSetting::Color(color?)),
             Ink::Border => return effect(Effect::Border, EffectSetting::Color(color?)),
             Ink::NewColor => return effect(Effect::ReplaceColor, EffectSetting::Color(color?)),
@@ -71,7 +73,7 @@ impl Ink {
     pub fn now(self, style: &Style, sheet: &Sheet) -> Option<Color> {
         let whole = &sheet.whole;
         match self {
-            Ink::Color => Some(style.color),
+            Ink::Color | Ink::Words => Some(style.color),
             Ink::Inside => style.inside,
             Ink::Edge => style.edge,
             Ink::Number => Some(style.number_color),

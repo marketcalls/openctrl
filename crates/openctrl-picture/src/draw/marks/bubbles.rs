@@ -173,7 +173,7 @@ impl Bubble {
                 Dashes::Full,
             ),
             BubbleForm::Box => self.filled(
-                outline::boxed(body, points(2.0), tip, points(1.0)),
+                outline::boxed(body, points(5.0), tip, points(1.0)),
                 Dashes::Full,
             ),
             BubbleForm::Oval => self.filled(outline::oval(body, tip, points(1.0)), Dashes::Full),

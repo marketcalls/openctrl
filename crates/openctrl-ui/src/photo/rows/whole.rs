@@ -9,7 +9,7 @@ use openctrl_core::editor::{
 };
 use openctrl_picture::{
     Background, Border, Caption, Curl, Edges, Filter, Light, Replaced, Sheet, Slant, Spotlight,
-    Watermark, Whole, WholeShadow,
+    Style, Watermark, Whole, WholeShadow,
 };
 
 pub fn of_whole(now: &Now) -> Vec<Row> {
@@ -207,11 +207,12 @@ fn slide(
     })
 }
 
-fn ink(label: &'static str, ink: Ink, now: &Now) -> Row {
+/// `sheet` has the effect already, so that the color with which it begins has its ring.
+fn ink(label: &'static str, ink: Ink, style: &Style, sheet: &Sheet) -> Row {
     Row::Inks {
         label,
         ink,
-        now: ink.now(now.style, now.sheet),
+        now: ink.now(style, sheet),
         open: false,
     }
 }
@@ -230,7 +231,10 @@ fn of_effect(effect: Effect, now: &Now) -> Vec<Row> {
                 (1.0, 24.0),
                 EffectSetting::Width,
             );
-            vec![ink("Color", Ink::Border, now), Row::Slide(width)]
+            vec![
+                ink("Color", Ink::Border, now.style, &sheet),
+                Row::Slide(width),
+            ]
         }),
         Effect::Edges => whole.edges.map(edges),
         Effect::Caption => whole
@@ -255,7 +259,7 @@ fn of_effect(effect: Effect, now: &Now) -> Vec<Row> {
                 EffectSetting::Corners,
             );
             vec![
-                ink("Color", Ink::Background, now),
+                ink("Color", Ink::Background, now.style, &sheet),
                 Row::Slide(room),
                 Row::Slide(corners),
             ]
@@ -422,13 +426,18 @@ fn replaced(replaced: Option<Replaced>, now: &Now) -> Vec<Row> {
     let takes = now.ways.takes_color == Some(Ink::OldColor);
     let part = EffectSetting::At(only_inside(!only));
     vec![
-        ink("Old color", Ink::OldColor, now),
+        ink("Old color", Ink::OldColor, now.style, now.sheet),
         Row::Switches(vec![switch(
             "Take it from the picture",
             takes,
             Press::TakeColor(Ink::OldColor, !takes),
         )]),
-        ink("New color", Ink::NewColor, now),
+        Row::Inks {
+            label: "New color",
+            ink: Ink::NewColor,
+            now: Some(replaced.map_or(Color::BLUE, |replaced| replaced.to)),
+            open: false,
+        },
         Row::Slide(slide(
             Effect::ReplaceColor,
             "How alike",
@@ -587,13 +596,24 @@ fn sizes(now: &Now) -> Vec<Row> {
         String::new(),
     ));
     if now.ways.open == Some(Part::CanvasColor) {
-        rows.push(ink("Color", Ink::Canvas, now));
+        rows.push(ink("Color", Ink::Canvas, now.style, now.sheet));
     }
-    rows.push(act(
+    rows.push(open(
         Sign::Combine,
         "Several pictures in one",
-        Order::AddPicture(None),
+        Part::Another,
+        String::new(),
     ));
+    if now.ways.open == Some(Part::Another) {
+        let last = Order::AddPicture(None);
+        rows.push(act(Sign::More, "The last one", last));
+        rows.push(Row::Do {
+            sign: Sign::More,
+            label: "One from a file",
+            detail: "".into(),
+            press: Press::AddFile,
+        });
+    }
     rows
 }
 

@@ -1,5 +1,6 @@
-//! The window with an editor that is simple enough to be right, and an app that only writes down what it is asked for.
+//! The window with the real editor, and an app that only writes down what it is asked for.
 
+mod brought;
 mod desk;
 mod fake;
 #[cfg(target_os = "macos")]
@@ -11,7 +12,8 @@ use crate::home::Preferences;
 use crate::home::tests::{FakeHome, FakeShortcuts};
 use crate::photo::PhotoWindow;
 use crate::photo::rows::Ways;
-pub use fake::{FakeHost, FakeWork, sheet};
+use fake::{Answers, Orders, Watched, one_color};
+pub use fake::{FakeHost, sheet};
 use gpui::{
     AnyWindowHandle, AppContext, Modifiers, MouseButton, Pixels, Point as Place, TestAppContext,
     VisualTestContext, WindowHandle, point, px, size,
@@ -19,15 +21,20 @@ use gpui::{
 use openctrl_core::editor::{Order, Point, Tool};
 use openctrl_core::settings::{Appearance, Settings};
 use openctrl_picture::{Done, Letters, Sheet};
-use std::cell::RefCell;
-use std::collections::VecDeque;
 use std::rc::Rc;
+use std::sync::LazyLock;
+
+/// The fonts of this computer, which take a moment, so all tests share them.
+pub fn letters() -> Letters {
+    static LETTERS: LazyLock<Letters> = LazyLock::new(Letters::new);
+    LETTERS.clone()
+}
 
 pub struct Desk {
     pub host: Rc<FakeHost>,
-    orders: Rc<RefCell<Vec<Order>>>,
+    orders: Orders,
     /// What the editor answers to the next orders, instead of doing them.
-    answers: Rc<RefCell<VecDeque<Done>>>,
+    answers: Answers,
     window: WindowHandle<PhotoWindow>,
 }
 
@@ -49,12 +56,12 @@ impl Desk {
     }
 
     pub fn with(sheet: Sheet, host: FakeHost, cx: &mut TestAppContext) -> Desk {
-        let (work, orders, answers) = FakeWork::new(sheet);
+        let (work, orders, answers) = Watched::new(sheet, letters());
         let host = Rc::new(host);
         let app = host.clone();
         let preferences = cx.update(|cx| preferences(Appearance::Light, cx));
         let window = cx.open_window(size(px(1440.0), px(900.0)), |window, cx| {
-            PhotoWindow::new(Box::new(work), Letters::new(), app, preferences, window, cx)
+            PhotoWindow::new(Box::new(work), letters(), app, preferences, window, cx)
         });
         let window_of_it = VisualTestContext::from_window(window.into(), cx);
         window_of_it.simulate_scale_factor_change(1.0);
@@ -98,9 +105,16 @@ impl Desk {
         view.run_until_parked();
     }
 
+    /// For one mark. After that the mouse chooses and moves again.
     fn take(&self, tool: Tool, cx: &mut TestAppContext) {
         self.click(tool.name(), cx);
         self.orders();
+    }
+
+    /// For as many marks as somebody likes.
+    fn take_for_good(&self, tool: Tool, cx: &mut TestAppContext) {
+        self.take(tool, cx);
+        self.take(tool, cx);
     }
 
     fn keys(&self, keys: &str, cx: &mut TestAppContext) {

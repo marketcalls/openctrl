@@ -2,7 +2,6 @@
 
 use crate::parts::{pressable, reachable};
 use crate::photo::PhotoWindow;
-use crate::photo::desk::AROUND;
 use crate::photo::icon::Sign;
 use crate::photo::view::Placed;
 use gpui::{
@@ -31,7 +30,7 @@ impl PhotoWindow {
         if chosen.len() < 2 || self.typing.is_some() {
             return None;
         }
-        let all = placed.area_on_desk(&self.around_all()?).grown(AROUND);
+        let all = placed.area_on_desk(&self.around_all(placed)?);
         let (width, height) = placed.desk();
         let most = (width - WIDTH - MARGIN).max(MARGIN);
         let left = (all.right() - FROM_THE_END - WIDTH).clamp(MARGIN, most);

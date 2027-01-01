@@ -2,7 +2,6 @@
 
 use crate::parts::SEMIBOLD;
 use crate::photo::PhotoWindow;
-use crate::photo::list::area_of;
 use crate::photo::view::Placed;
 use crate::text_input::TextEvent;
 use gpui::{
@@ -25,6 +24,8 @@ pub struct Typing {
     mark: MarkId,
     /// It was put just now, so without words nothing of it stays.
     new: bool,
+    /// Until the first letter, a new one only shows where its words will stand.
+    written: bool,
 }
 
 impl PhotoWindow {
@@ -39,15 +40,29 @@ impl PhotoWindow {
 
     /// With the words that are there, and with this letter behind them.
     pub fn begin_typing(&mut self, letter: &str, window: &mut Window, cx: &mut Context<Self>) {
+        self.type_into(letter, false, window, cx);
+    }
+
+    fn type_into(&mut self, letter: &str, new: bool, window: &mut Window, cx: &mut Context<Self>) {
         let Some(mark) = self.takes_words() else {
             return;
         };
-        let words = format!("{}{letter}", mark.style.words);
+        let mark_id = mark.id;
+        let words = match new {
+            true => String::new(),
+            false => format!("{}{letter}", mark.style.words),
+        };
+        self.end_series();
+        if new {
+            self.work.go_on_with_last_step(); // the text and its words are one
+        } else {
+            self.work.begin_series();
+        }
         self.typing = Some(Typing {
-            mark: mark.id,
-            new: false,
+            mark: mark_id,
+            new,
+            written: !new,
         });
-        self.series = None;
         self.fields.typing.update(cx, |field, cx| {
             field.set_text(&words, cx);
             window.focus(field.focus(), cx);
@@ -68,22 +83,29 @@ impl PhotoWindow {
         if before.marks.iter().any(|old| old.id == mark) {
             return; // it was only moved
         }
-        self.begin_typing("", window, cx);
-        if let Some(typing) = &mut self.typing {
-            typing.new = true;
+        self.type_into("", true, window, cx);
+    }
+
+    /// After something else in the window had the keyboard, such as a color for the text.
+    pub fn write_on(&self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.typing.is_some() {
+            let field = self.fields.typing.read(cx).focus().clone();
+            window.focus(&field, cx);
         }
     }
 
     pub fn typed(&mut self, event: &TextEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.typing.is_none() {
+        let Some(typing) = &mut self.typing else {
             return;
-        }
+        };
         let words = match event {
             TextEvent::Changed => self.fields.typing.read(cx).text().to_string(),
             TextEvent::Submitted(text) => text.clone(),
         };
+        typing.written |= !words.is_empty();
+        let is_written = typing.written;
         let now = self.takes_words().map(|mark| &mark.style.words);
-        if now.is_some_and(|now| *now != words) {
+        if is_written && now.is_some_and(|now| *now != words) {
             let order = Order::Set {
                 which: Which::Chosen,
                 settings: vec![Setting::Words(words)],
@@ -101,31 +123,34 @@ impl PhotoWindow {
         };
         window.focus(&self.focus, cx);
         cx.notify();
-        self.series = None;
-        // Nobody could see or find a text without words. A new one goes as if it had never been there, and the letters that were
-        // typed and taken back may be a step of their own.
-        for _ in 0..if typing.new { 2 } else { 0 } {
-            if self.has_no_words(typing.mark) {
-                self.give(Order::Undo(1), window, cx);
-            }
+        if !self.has_no_words(typing) {
+            return self.end_series();
         }
-        if self.has_no_words(typing.mark) {
-            self.give(Order::Delete(Which::Chosen), window, cx);
+        // Nobody could see or find a text without words. A new one goes as if it had never been there.
+        if typing.new {
+            return self.give_up_series(window, cx);
         }
+        let before = self.work.sheet().clone();
+        self.work.settle();
+        self.work.try_out(&Order::Delete(Which::Chosen));
+        self.end_series();
+        self.after(&before, window, cx);
     }
 
     /// For a window that is closed in the middle of it.
     pub fn sheet_to_keep(&self) -> Sheet {
         let mut sheet = self.work.sheet().clone();
-        if let Some(typing) = self.typing.filter(|typing| self.has_no_words(typing.mark)) {
+        if let Some(typing) = self.typing.filter(|typing| self.has_no_words(*typing)) {
             sheet.marks.retain(|mark| mark.id != typing.mark);
         }
         sheet
     }
 
-    fn has_no_words(&self, mark: MarkId) -> bool {
+    /// A bubble is there without words, too.
+    fn has_no_words(&self, typing: Typing) -> bool {
         self.takes_words().is_some_and(|it| {
-            it.id == mark && it.kind.tool() == Tool::Text && it.style.words.trim().is_empty()
+            let is_empty = !typing.written || it.style.words.trim().is_empty();
+            it.id == typing.mark && it.kind.tool() == Tool::Text && is_empty
         })
     }
 
@@ -134,6 +159,7 @@ impl PhotoWindow {
         let mark = self.takes_words().map(|mark| mark.id);
         if self.typing.is_some_and(|typing| Some(typing.mark) != mark) {
             self.typing = None;
+            self.end_series();
             window.focus(&self.focus, cx);
         }
     }
@@ -146,7 +172,7 @@ impl PhotoWindow {
     ) -> Option<impl IntoElement + use<>> {
         self.typing?;
         let mark = self.takes_words()?;
-        let area = area_of(mark, self.work.sheet().scale, &self.letters);
+        let area = mark.area(self.work.sheet().scale, &self.letters);
         let area = placed.area_on_desk(&area);
         let room = self.room(window);
         let most = (room.width - WIDTH - GAP).max(GAP);

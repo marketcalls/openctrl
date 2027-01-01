@@ -5,13 +5,12 @@ use crate::photo::art::{
 };
 use gpui::rgb;
 use openctrl_core::editor::{
-    Across, Amount, BubbleForm, Color, Count, Cover, Dashes, EdgeForm, Form, Setting,
-    ShadowSetting, Symbol, Tip, Tool,
+    Across, Amount, BubbleForm, Color, Count, Cover, Dashes, EdgeForm, Form, Setting, Symbol, Tip,
+    Tool,
 };
 use openctrl_picture::Style;
 
 pub const GRAY: Color = Color(0xb8, 0xaf, 0xbd);
-pub const YELLOW: Color = Color(0xff, 0xe1, 0x4d);
 const SLATE: Color = Color(0x5c, 0x7f, 0x9c);
 
 #[derive(Clone, Debug, PartialEq)]
@@ -65,7 +64,10 @@ pub fn chosen(all: &[Ready], style: &Style) -> Option<usize> {
             .iter()
             .filter(|it| !matches!(it, Setting::Width(_)));
         let mut others = others.peekable();
-        (others.peek().is_some() || width(ready).is_some()) && others.all(|it| has(style, it))
+        let is_bubble = |it: &Setting| matches!(it, Setting::Bubble(_));
+        let about_a_bubble = ready.settings.iter().any(is_bubble);
+        let is_something = others.peek().is_some() || width(ready).is_some();
+        is_something && others.all(|it| has(style, it, about_a_bubble))
     };
     let fitting = all.iter().enumerate().filter(|(_, ready)| fits(ready));
     fitting
@@ -73,13 +75,14 @@ pub fn chosen(all: &[Ready], style: &Style) -> Option<usize> {
         .map(|(number, _)| number)
 }
 
-/// Whether a style has this already. Only for what the ready ones set.
-fn has(style: &Style, setting: &Setting) -> bool {
+/// Whether a style has this already. Only for what the ready ones set. The words of a bubble have the color of letters.
+fn has(style: &Style, setting: &Setting, is_about_a_bubble: bool) -> bool {
     let near = |one: f32, other: f32| (one - other).abs() < 0.01;
     match setting {
         Setting::Color(color) => style.color == *color,
         Setting::Inside(color) => style.inside == *color,
         Setting::Edge(color) => style.edge == *color,
+        Setting::NumberColor(color) if is_about_a_bubble => style.color == *color,
         Setting::NumberColor(color) => style.number_color == *color,
         Setting::Line(line) => style.line == *line,
         Setting::Start(tip) => style.start == *tip,
@@ -124,15 +127,20 @@ fn arrows(paper: &Paper) -> Vec<Ready> {
         let art = arrow(paper.of(color), drawn, gaps_of(gaps), both, curved);
         ready(name, settings, art)
     };
-    let plain = PLAIN.map(|(name, color)| one(name, color, USUAL, (Full, false, false)));
+    let plain = PLAIN.map(|(name, color)| one(name, color, STRONG, (Full, false, false)));
     let others = [
-        ("Red, curved", Color::RED, USUAL, (Full, false, true)),
-        ("Red, dots", Color::RED, USUAL, (Dots, false, false)),
-        ("Blue, dashes", Color::BLUE, USUAL, (Long, false, false)),
-        ("Green, both ends", Color::GREEN, USUAL, (Full, true, false)),
+        ("Red, curved", Color::RED, STRONG, (Full, false, true)),
+        ("Red, dots", Color::RED, STRONG, (Dots, false, false)),
+        ("Blue, dashes", Color::BLUE, STRONG, (Long, false, false)),
+        (
+            "Green, both ends",
+            Color::GREEN,
+            STRONG,
+            (Full, true, false),
+        ),
         ("Ink, thin", Color::INK, THIN, (Full, false, false)),
         ("Red, wide", Color::RED, WIDE, (Full, false, false)),
-        ("Blue, curved", Color::BLUE, USUAL, (Full, false, true)),
+        ("Blue, curved", Color::BLUE, STRONG, (Full, false, true)),
     ];
     let others = others.map(|(name, color, width, form)| one(name, color, width, form));
     plain.into_iter().chain(others).collect()
@@ -140,7 +148,9 @@ fn arrows(paper: &Paper) -> Vec<Ready> {
 
 /// In points.
 const THIN: f32 = 2.0;
-const USUAL: f32 = 4.0;
+const USUAL: f32 = 5.0;
+/// Of an arrow.
+const STRONG: f32 = 7.0;
 const WIDE: f32 = 12.0;
 
 fn gaps_of(line: Dashes) -> &'static str {
@@ -193,7 +203,7 @@ fn pens(paper: &Paper) -> Vec<Ready> {
 
 fn markers() -> Vec<Ready> {
     let colors = [
-        ("Yellow", YELLOW),
+        ("Yellow", Color::YELLOW),
         ("Green", Color(0x8e, 0xe6, 0xa8)),
         ("Blue", Color(0x8c, 0xc8, 0xff)),
         ("Pink", Color(0xff, 0x9f, 0xc0)),
@@ -271,21 +281,25 @@ fn texts(paper: &Paper) -> Vec<Ready> {
         one("White with a red edge", white, Some(Color::RED), None),
         one("White with an ink edge", white, Some(ink), None),
         one("White on red", white, None, Some(Color::RED)),
-        one("Ink on yellow", ink, None, Some(YELLOW)),
+        one("Ink on yellow", ink, None, Some(Color::YELLOW)),
         one("White on ink", white, None, Some(ink)),
         one("Gray", GRAY, None, None),
         one("White with a blue edge", white, Some(Color::BLUE), None),
     ]
 }
 
+/// The first twelve are those of the design. The last row has one for each form that has no button there.
 fn bubbles(paper: &Paper) -> Vec<Ready> {
-    use BubbleForm::{ArrowBox, Box, Callout, Note, Rounded, Thought};
+    use BubbleForm::{
+        ArrowBox, Banner, Box, Callout, Cloud, Note, Oval, Rounded, Shout, Thought, Underline,
+        Whisper,
+    };
     let settings = |form, inside, edge, words| {
         vec![
             Setting::Bubble(form),
             Setting::Inside(inside),
             Setting::Edge(edge),
-            Setting::Color(words),
+            Setting::NumberColor(words),
         ]
     };
     let full = |name: &str, form, inside: Color, words: Color| {
@@ -296,11 +310,20 @@ fn bubbles(paper: &Paper) -> Vec<Ready> {
         ready(name, settings(form, Some(inside), None, words), art)
     };
     let open = |name: &str, form, edge: Color, width| {
-        let art = vec![line(bubble(form), paper.of(edge), width)];
+        let gaps = if form == Whisper { "5 5" } else { "" };
+        let art = vec![line(bubble(form), paper.of(edge), width).with_gaps(gaps)];
         let inside = Some(Color::WHITE);
         ready(name, settings(form, inside, Some(edge), Color::INK), art)
     };
     let (white, ink) = (Color::WHITE, Color::INK);
+    let underline = ready(
+        "Words with a red line below",
+        settings(Underline, None, Some(Color::RED), Color::RED),
+        vec![
+            line(bubble(Underline), paper.of(Color::RED), 3.0),
+            words_in(Underline, paper.of(Color::RED)),
+        ],
+    );
     vec![
         full("Red box", Box, Color::RED, white),
         full("Blue box", Box, Color::BLUE, white),
@@ -312,8 +335,14 @@ fn bubbles(paper: &Paper) -> Vec<Ready> {
         open("Rounded with a blue edge", Rounded, Color::BLUE, 3.0),
         open("Arrow with a green edge", ArrowBox, Color::GREEN, 3.0),
         open("Box with a line", Callout, ink, 3.0),
-        full("Yellow note", Note, YELLOW, ink),
+        full("Yellow note", Note, Color::YELLOW, ink),
         open("Thought with an ink edge", Thought, ink, 2.4),
+        full("Blue oval", Oval, Color::BLUE, white),
+        full("Red shout", Shout, Color::RED, white),
+        open("Whisper with an ink edge", Whisper, ink, 2.4),
+        full("Blue cloud", Cloud, Color::BLUE, white),
+        underline,
+        full("Green banner", Banner, Color::GREEN, white),
     ]
 }
 
@@ -629,64 +658,6 @@ fn drawn_width(width: f32) -> f32 {
     (width * 0.75).clamp(1.6, 7.0)
 }
 
-/// Everything about a style as settings, so that a style of the person goes the same way as any other order. Words and numbers belong
-/// to one mark and not to a style.
-pub fn settings_of(style: &Style) -> Vec<Setting> {
-    let to = Amount::To;
-    let mut all = vec![
-        Setting::Color(style.color),
-        Setting::Inside(style.inside),
-        Setting::Edge(style.edge),
-        Setting::EdgeWidth(to(style.edge_width)),
-        Setting::Width(to(style.width)),
-        Setting::Line(style.line),
-        Setting::Start(style.start),
-        Setting::End(style.end),
-        Setting::StartSize(to(style.start_size)),
-        Setting::EndSize(to(style.end_size)),
-        Setting::SeeThrough(to(style.see_through * 100.0)),
-        Setting::Curved(style.curved),
-        Setting::Smooth(style.smooth),
-        Setting::SquareTip(style.square_tip),
-        Setting::FollowsText(style.follows_text),
-        Setting::Form(style.form),
-        Setting::Bubble(style.bubble),
-        Setting::GrowsWithWords(style.grows),
-        Setting::Symbol(style.symbol.clone()),
-        Setting::Font(style.font.clone().unwrap_or_default()),
-        Setting::Bold(style.bold),
-        Setting::Italic(style.italic),
-        Setting::Underlined(style.underlined),
-        Setting::Align(style.align),
-        Setting::Size(to(style.size)),
-        Setting::LineSpace(to(style.line_space)),
-        Setting::Count(style.count),
-        Setting::NumberColor(style.number_color),
-        Setting::Bigger(to(style.bigger)),
-        Setting::Cover(style.cover),
-        Setting::Strength(to(style.strength)),
-        Setting::Alike(to(style.alike)),
-        Setting::Everywhere(style.everywhere),
-        Setting::Behind(style.behind),
-        Setting::SoftEdge(to(style.soft_edge)),
-        Setting::ColorsFromPicture(style.colors_from_picture),
-        Setting::PicturesToo(style.pictures_too),
-    ];
-    all.push(Setting::Shadow(ShadowSetting::On(style.shadow.is_some())));
-    if let Some(shadow) = style.shadow {
-        all.extend(
-            [
-                ShadowSetting::Direction(shadow.direction),
-                ShadowSetting::Color(shadow.color),
-                ShadowSetting::Soft(to(shadow.soft)),
-                ShadowSetting::Distance(to(shadow.distance)),
-            ]
-            .map(Setting::Shadow),
-        );
-    }
-    all
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -702,19 +673,31 @@ mod tests {
                 let same = all.iter().position(|other| other.name == ready.name);
                 assert_eq!(same, Some(number), "{tool:?}: {}", ready.name);
             }
-            assert!(all.len() <= 12 && all.len() != 1, "{tool:?}");
+            let most = if tool == Tool::Bubble { 18 } else { 12 };
+            assert!(all.len() <= most && all.len() % 6 == 0, "{tool:?}");
         }
     }
 
     #[test]
     fn a_new_tool_begins_with_a_style_that_is_on_its_buttons() {
         let begins = |tool| chosen(&styles(tool, &PAPER()), &Style::of(tool));
-        for tool in [Tool::Arrow, Tool::Shape, Tool::Text, Tool::Steps, Tool::Pen] {
-            assert_eq!(begins(tool), Some(0), "{tool:?}");
+        // Those that have a ring in the design.
+        for (tool, ring) in [
+            (Tool::Arrow, 0),
+            (Tool::Line, 2),
+            (Tool::Pen, 0),
+            (Tool::Marker, 0),
+            (Tool::Shape, 1),
+            (Tool::Text, 0),
+            (Tool::Bubble, 0),
+            (Tool::Steps, 0),
+            (Tool::Magnify, 0),
+            (Tool::Hide, 0),
+            (Tool::Fill, 3),
+            (Tool::Eraser, 2),
+        ] {
+            assert_eq!(begins(tool), Some(ring), "{tool:?}");
         }
-        assert_eq!(begins(Tool::Magnify), Some(5));
-        assert_eq!(begins(Tool::Eraser), Some(4));
-        assert_eq!(begins(Tool::Hide), Some(0));
     }
 
     #[test]
@@ -741,19 +724,18 @@ mod tests {
     }
 
     #[test]
-    fn a_style_of_the_person_keeps_everything_but_words_and_numbers() {
-        let style = Style {
-            words: "Our cabin".into(),
-            number: 7,
-            see_through: 0.35,
-            ..Style::of(Tool::Magnify)
-        };
-        let settings = settings_of(&style);
-        assert!(settings.contains(&Setting::SeeThrough(Amount::To(35.0))));
-        assert!(settings.contains(&Setting::Shadow(ShadowSetting::On(true))));
-        assert!(settings.contains(&Setting::Font(String::new())));
-        let of_one_mark = |it: &Setting| matches!(it, Setting::Words(_) | Setting::Number(_));
-        assert!(!settings.iter().any(of_one_mark));
+    fn every_form_of_a_bubble_has_a_button() {
+        let all = styles(Tool::Bubble, &PAPER());
+        let forms: Vec<BubbleForm> = all
+            .iter()
+            .filter_map(|ready| match ready.settings[0] {
+                Setting::Bubble(form) => Some(form),
+                _ => None,
+            })
+            .collect();
+        for form in BubbleForm::ALL {
+            assert!(forms.contains(&form), "{form:?}");
+        }
     }
 
     #[test]

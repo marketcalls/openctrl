@@ -10,45 +10,12 @@ use gpui::{
     SharedString, StatefulInteractiveElement, Styled, div, prelude::FluentBuilder, px,
 };
 use openctrl_core::editor::{Area, Form, Order, Point, Symbol, Which};
-use openctrl_picture::{Kind, Letters, Mark, MarkId, Sheet, Thing, ThingKind};
+use openctrl_picture::{Kind, Mark, MarkId, Sheet, Thing, ThingKind};
 
 /// Something so near to the end of an arrow is what it points to, in points.
 const NEAR: f32 = 14.0;
 /// More of a text does not fit into a row.
 const LONGEST: usize = 40;
-
-/// Around all of it, in pixels of the sheet.
-pub fn area_of(mark: &Mark, scale: f32, letters: &Letters) -> Area {
-    let dot = |at: &Point| Area::between(*at, *at);
-    let around = |points: &mut dyn Iterator<Item = Area>| {
-        let first = points.next().unwrap_or_default();
-        points.fold(first, |all, one| all.with(&one))
-    };
-    let half_a_line = mark.style.width * scale / 2.0;
-    match &mark.kind {
-        Kind::Arrow { from, to, bend } | Kind::Line { from, to, bend } => {
-            let points = [Some(from), Some(to), bend.as_ref()];
-            around(&mut points.into_iter().flatten().map(dot)).grown(half_a_line)
-        }
-        Kind::Pen(points) => around(&mut points.iter().map(dot)).grown(half_a_line),
-        Kind::Marker(strokes) => around(&mut strokes.iter().flatten().map(dot)).grown(half_a_line),
-        Kind::Shape(area) | Kind::Symbol(area) | Kind::Piece { area, .. } => *area,
-        Kind::Text { at, width } => {
-            let size = letters.size(&mark.style, scale, *width);
-            Area {
-                x: at.x,
-                y: at.y,
-                width: size.0,
-                height: size.1,
-            }
-        }
-        Kind::Bubble { area, tip } => area.with(&dot(tip)),
-        Kind::Step(center) => dot(center).grown(mark.style.size * scale / 2.0),
-        Kind::Magnify { at, .. } => *at,
-        Kind::Hide(areas) => around(&mut areas.iter().copied()),
-        Kind::Simplify { words, pictures } => around(&mut words.iter().chain(pictures).copied()),
-    }
-}
 
 /// What the person sees in the list, and what an order about it is called.
 pub fn name_of(mark: &Mark, sheet: &Sheet) -> String {

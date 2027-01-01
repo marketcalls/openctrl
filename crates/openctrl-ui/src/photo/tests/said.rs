@@ -25,9 +25,22 @@ fn arrow_to(name: &str) -> Order {
 fn orders_go_to_the_editor_one_after_the_other(cx: &mut TestAppContext) {
     let desk = Desk::new(cx);
     let orders = vec![arrow_to("Book"), Order::Repeat(Which::Chosen)];
-    assert_eq!(desk.hear(orders.clone(), cx), Done::Changed("Done".into()));
+    let done = desk.hear(orders.clone(), cx);
+    assert_eq!(done, Done::Changed("Arrow is repeated".into()));
     assert_eq!(desk.orders(), orders);
+    assert_eq!(desk.sheet(cx).marks.len(), 2);
     assert_eq!(desk.hear(Vec::new(), cx), Done::Not(String::new()));
+}
+
+#[gpui::test]
+fn one_sentence_is_one_step_to_take_back(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    let orders = vec![arrow_to("Book"), arrow_to("Your mail")];
+    desk.hear(orders, cx);
+    assert_eq!(desk.sheet(cx).marks.len(), 2);
+    desk.keys(if super::super::MAC { "cmd-z" } else { "ctrl-z" }, cx);
+    assert!(desk.sheet(cx).marks.is_empty());
+    assert!(!desk.read(cx, |editor| editor.work.can_undo()));
 }
 
 #[gpui::test]

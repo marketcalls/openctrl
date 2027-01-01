@@ -44,7 +44,9 @@ pub use home::{
     SpeechModel, SpeechNow, SpeechService, Understands,
 };
 pub use overlay::Options;
-pub use photo::{Answer, Host, KeptStyle, LastPicture, PhotoWindow, open as open_picture};
+pub use photo::{
+    Another, Answer, Brought, Host, KeptStyle, LastPicture, PhotoWindow, open as open_picture,
+};
 pub use studio::{Card, Counts, Finished, Left, Pictures, SaveAs, Told};
 pub use updates::{Job, NewVersion, Updater};
 pub use voice::{Aim, Aside, Ears, Listening, Moment, Open};

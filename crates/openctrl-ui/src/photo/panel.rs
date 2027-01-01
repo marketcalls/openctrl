@@ -51,7 +51,7 @@ impl PhotoWindow {
             sheet: self.work.sheet(),
             ways: &self.ways,
             paper: Paper::new(self.is_dark()),
-            own_pictures: &self.own_pictures,
+            own_pictures: &self.own_names,
             chosen: self.work.chosen().len(),
         };
         let (title, keeps, rows) = self.settings(&now);
@@ -114,7 +114,8 @@ impl PhotoWindow {
         }
         if self.ways.my_styles {
             let name = Tool::MyStyles.name().into();
-            return (name, false, self.kept.rows(&now.paper));
+            let rows = self.kept.rows(self.work.own_styles(), &now.paper);
+            return (name, false, rows);
         }
         let tool = self.tool_of_chosen().unwrap_or(self.work.tool());
         let keeps = tool.leaves_a_mark();
@@ -195,7 +196,6 @@ impl PhotoWindow {
 
     fn presses(&self, press: Press, cx: &mut Context<Self>) -> Click {
         Box::new(cx.listener(move |this, _, window, cx| {
-            this.end_typing(window, cx);
             this.press(press.clone(), window, cx);
         }))
     }

@@ -241,7 +241,8 @@ fn a_strip_goes_over_the_whole_picture(cx: &mut TestAppContext) {
     };
     assert_eq!(
         (at.x, at.width, at.y, at.height),
-        (300.0, 120.0, 0.0, 520.0)
+        (300.0, 120.0, 0.0, 448.0),
+        "the first strip is gone already"
     );
 }
 
@@ -287,10 +288,12 @@ fn a_new_text_waits_for_its_words(cx: &mut TestAppContext) {
     desk.keys("enter", cx);
     assert!(!desk.shows("words", cx));
     assert_eq!(desk.sheet(cx).marks[0].style.words, "Our cabin");
-    // All letters are one step.
+    // The text and all its letters are one step.
     desk.keys("escape", cx);
     desk.hear(vec![Order::Undo(1)], cx);
-    assert_eq!(desk.sheet(cx).marks[0].style.words, "");
+    assert!(desk.sheet(cx).marks.is_empty());
+    desk.hear(vec![Order::Redo(1)], cx);
+    assert_eq!(desk.sheet(cx).marks[0].style.words, "Our cabin");
 }
 
 #[gpui::test]
@@ -300,6 +303,8 @@ fn a_text_without_words_does_not_stay(cx: &mut TestAppContext) {
     desk.click_at((200.0, 100.0), cx);
     desk.keys("escape", cx);
     assert!(desk.sheet(cx).marks.is_empty());
+    assert!(!desk.read(cx, |editor| editor.work.can_undo()), "no trace");
+    desk.take_for_good(Tool::Text, cx);
     desk.click_at((200.0, 100.0), cx);
     desk.write("a", cx);
     desk.keys("backspace", cx);
@@ -390,9 +395,9 @@ fn delete_takes_a_chosen_part_out_of_the_picture(cx: &mut TestAppContext) {
 
 #[gpui::test]
 fn escape_goes_back_one_thing_after_the_other(cx: &mut TestAppContext) {
-    let desk = with_shapes(cx);
-    desk.take(Tool::Shape, cx);
-    desk.click_at((80.0, 70.0), cx);
+    let desk = Desk::new(cx);
+    desk.take_for_good(Tool::Shape, cx);
+    desk.drag((50.0, 50.0), (110.0, 90.0), cx);
     desk.click("The whole picture", cx);
     desk.keys("escape", cx);
     assert!(!desk.ways(cx).whole && desk.orders().is_empty());
@@ -419,15 +424,42 @@ fn several_marks_have_one_frame_and_a_bar_to_line_them_up(cx: &mut TestAppContex
         desk.click(button, cx);
         assert_eq!(desk.orders(), [order]);
     }
-    // At the corner on the bottom right, which is 8 away from the last mark. The other corner stays.
-    desk.down((318.0, 198.0), cx);
-    desk.pull((594.0, 354.0), cx);
-    desk.up((594.0, 354.0), cx);
-    let orders = desk.orders();
-    let Some(Order::Resize(Which::Chosen, Amount::To(percent))) = orders.last() else {
-        panic!("{orders:?}");
+}
+
+#[gpui::test]
+fn several_marks_are_pulled_together_and_one_corner_stays(cx: &mut TestAppContext) {
+    let desk = with_shapes(cx);
+    desk.hear(vec![Order::Choose(Which::All)], cx);
+    // At the corner on the bottom right, which is 8 away from the last mark.
+    let pull = |to, cx: &mut TestAppContext| {
+        desk.down((318.0, 198.0), cx);
+        desk.pull((400.0, 200.0), cx);
+        desk.pull(to, cx);
+        desk.up(to, cx);
     };
-    assert!((percent - 200.0).abs() < 5.0, "{percent}");
+    pull((594.0, 354.0), cx);
+    let near = |place: usize, wanted: [f32; 4], cx: &mut TestAppContext| {
+        let Kind::Shape(area) = desk.sheet(cx).marks[place].kind else {
+            panic!("no shape");
+        };
+        let found = [area.x, area.y, area.width, area.height];
+        let far = found
+            .iter()
+            .zip(wanted)
+            .map(|(one, other)| (one - other).abs());
+        assert!(far.fold(0.0, f32::max) < 2.0, "{found:?} {wanted:?}");
+    };
+    // Twice as far from the corner that stays, which is at (42, 42).
+    near(0, [58.0, 58.0, 120.0, 80.0], cx);
+    near(1, [458.0, 258.0, 120.0, 80.0], cx);
+    desk.hear(vec![Order::Undo(1)], cx);
+    near(0, [50.0, 50.0, 60.0, 40.0], cx);
+    // Much smaller than a tenth is no larger again.
+    pull((46.0, 44.0), cx);
+    let Kind::Shape(area) = desk.sheet(cx).marks[1].kind else {
+        panic!("no shape");
+    };
+    assert!(area.width < 6.0, "{area:?}");
 }
 
 #[gpui::test]

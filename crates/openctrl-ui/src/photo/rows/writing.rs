@@ -45,7 +45,7 @@ fn bubble(rows: &mut Vec<Row>, now: &Now) {
     rows.extend([
         inks("Inside", Ink::Inside, now),
         inks_or_none("Edge", Ink::Edge, now),
-        inks("Words", Ink::Color, now),
+        inks("Words", Ink::Words, now),
         lines(now),
         Row::Slide(amount("Size", style.size, LETTERS, Setting::Size)),
         see_through(now),

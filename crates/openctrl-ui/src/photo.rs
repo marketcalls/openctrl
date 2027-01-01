@@ -2,12 +2,14 @@
 //! the picture is an [`Order`](openctrl_core::editor::Order) for the editor in `openctrl-picture`, so a button, a key and a sentence
 //! always do the same.
 //!
-//! - `orders.rs` carries out orders, whoever gives them, and `hear.rs` those that were said.
+//! - `orders.rs` carries out orders, whoever gives them, `hear.rs` those that were said, and `steps.rs` says what of it is one step
+//!   when it is taken back.
 //! - `desk.rs` and `mouse.rs` are the picture in the middle, `draw.rs` draws it away from the UI thread.
 //! - `rows.rs` says what stands in the settings on the right, `panel.rs` draws that.
 //! - `host.rs` is what the window leaves to the app, and `known.rs` what the app may know about it.
 
 mod art;
+mod brought;
 mod color;
 mod desk;
 mod draw;
@@ -24,6 +26,7 @@ mod orders;
 mod panel;
 mod ready;
 mod rows;
+mod steps;
 mod strip;
 mod styles;
 #[cfg(test)]
@@ -34,7 +37,7 @@ mod view;
 mod words;
 mod work;
 
-pub use host::{Answer, Host, KeptStyle, LastPicture};
+pub use host::{Another, Answer, Brought, Host, KeptStyle, LastPicture};
 
 use crate::home::{Changed, Preferences};
 use crate::theme::Theme;
@@ -48,11 +51,11 @@ use gpui::{
 use hear::Asked;
 use mouse::Mouse;
 use openctrl_core::editor::{Order, Tool};
-use openctrl_picture::{Editor, Layout, Letters, Painter, Sheet};
-use orders::Series;
+use openctrl_picture::{Editor, Layout, Letters, Painter, Pixmap, Sheet};
 use rows::Ways;
-use std::collections::VecDeque;
+use std::collections::{HashMap, VecDeque};
 use std::rc::Rc;
+use std::sync::Arc;
 use strip::Small;
 use styles::Kept;
 use title::State;
@@ -88,8 +91,10 @@ pub struct PhotoWindow {
     view: View,
     ways: Ways,
     mouse: Mouse,
-    /// Steps that count as one when they are taken back.
-    series: Option<Series>,
+    /// What is changed bit by bit at the moment, such as the label of a slider.
+    series: Option<&'static str>,
+    /// How many steps there were before the sentence that is carried out.
+    sentence: usize,
     asked: Option<Asked>,
     /// What was said after the order that had to ask.
     waiting: VecDeque<Order>,
@@ -98,7 +103,11 @@ pub struct PhotoWindow {
     state: State,
     last: Vec<Small>,
     kept: Kept,
-    own_pictures: Vec<String>,
+    /// Of the pictures of the person, and those that the app has read already.
+    own_names: Vec<String>,
+    own_pictures: HashMap<String, Arc<Pixmap>>,
+    /// As long as the app looks for another picture to put beside this one.
+    brings: Option<Task<()>>,
     focus: FocusHandle,
     _subscriptions: Vec<Subscription>,
 }
@@ -123,7 +132,7 @@ fn ready_to_work(sheet: Sheet, letters: &Letters, ways: &Ways) -> Box<dyn Work> 
     let mut editor = Editor::new(sheet, letters.clone());
     editor.carry_out(&Order::Snap(ways.snap));
     editor.carry_out(&Order::Grid(ways.grid));
-    Box::new(editor)
+    Box::new(Box::new(editor))
 }
 
 fn window_options(cx: &App) -> WindowOptions {
@@ -179,8 +188,10 @@ impl PhotoWindow {
         let mut editor = PhotoWindow {
             painter: Painter::new(letters.clone()),
             fields: Fields::new(&theme, window, cx),
-            kept: Kept::new(host.own_styles()),
-            own_pictures: host.own_pictures(),
+            kept: Kept::new(&host.own_styles()),
+            own_names: Vec::new(),
+            own_pictures: HashMap::new(),
+            brings: None,
             work,
             host,
             letters,
@@ -192,6 +203,7 @@ impl PhotoWindow {
             ways: Ways::default(),
             mouse: Mouse::Free,
             series: None,
+            sentence: 0,
             asked: None,
             waiting: VecDeque::new(),
             typing: None,
@@ -200,8 +212,7 @@ impl PhotoWindow {
             focus,
             _subscriptions: subscriptions,
         };
-        editor.last = strip::small_pictures(editor.host.last_pictures());
-        editor.show_what_is_set(cx);
+        editor.look_again(cx);
         editor
     }
 
@@ -219,8 +230,8 @@ impl PhotoWindow {
         self.work.carry_out(&Order::Take(tool));
         self.view.show_all();
         self.mouse = Mouse::Free;
-        (self.series, self.asked) = (None, None);
-        self.waiting.clear();
+        (self.series, self.brings) = (None, None);
+        self.ask_no_more();
         self.ways.all_at_once = None;
         self.state = State::default();
         self.look_again(cx);
@@ -230,8 +241,8 @@ impl PhotoWindow {
     pub fn look_again(&mut self, cx: &mut Context<Self>) {
         strip::drop_all(&mut self.last, cx);
         self.last = strip::small_pictures(self.host.last_pictures());
-        self.own_pictures = self.host.own_pictures();
-        self.kept.replace(self.host.own_styles());
+        self.work.know_own_styles(self.host.own_styles());
+        self.know_own_pictures(cx);
         self.show_what_is_set(cx);
     }
 

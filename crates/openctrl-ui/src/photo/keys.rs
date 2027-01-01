@@ -1,6 +1,5 @@
 //! The keyboard. Every key does what a button or a sentence does, too.
 
-use crate::photo::mouse::Mouse;
 use crate::photo::{MAC, PhotoWindow};
 use gpui::{Context, KeyDownEvent, Modifiers, Window};
 use openctrl_core::editor::{Amount, Order, Shift, Tool, Use, Which};
@@ -87,6 +86,9 @@ impl PhotoWindow {
     /// One thing after the other, until only the picture is left.
     fn escape(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         cx.notify();
+        if self.let_go_of_it(window, cx) {
+            return;
+        }
         window.focus(&self.focus, cx);
         if self.typing.is_some() {
             return self.end_typing(window, cx);
@@ -95,13 +97,6 @@ impl PhotoWindow {
             return self.waiting.clear();
         }
         if self.ways.takes_color.take().is_some() {
-            return;
-        }
-        if matches!(
-            self.mouse,
-            Mouse::Corners { .. } | Mouse::Part { .. } | Mouse::Hand(_)
-        ) {
-            self.mouse = Mouse::Free;
             return;
         }
         if self.ways.whole {

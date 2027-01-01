@@ -31,6 +31,8 @@ pub enum Press {
     Gap(f32),
     AllAtOnce(bool),
     AddOwnPicture,
+    /// A picture from a file, beside this one.
+    AddFile,
     Open(Part),
     OwnWords(bool),
     WatermarkPicture(bool),
@@ -43,6 +45,8 @@ pub enum Part {
     Size,
     Canvas,
     CanvasColor,
+    /// Which other picture comes beside this one.
+    Another,
 }
 
 /// How a part of the picture is chosen with the mouse.

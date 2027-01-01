@@ -1,7 +1,7 @@
 //! What somebody does bit by bit is one step: pulling a slider, writing words, and a sentence with several orders.
 
 use super::*;
-use openctrl_core::editor::{Amount, Shift};
+use openctrl_core::editor::{Amount, Form, Shift};
 
 fn width(points: f32) -> Order {
     set(Which::Chosen, Setting::Width(Amount::To(points)))
@@ -186,4 +186,25 @@ fn the_orders_of_one_sentence_can_be_joined_to_one_step() {
     editor.join_steps(editor.steps_done());
     editor.join_steps(99);
     assert_eq!(does(&mut editor, Order::Undo(9)), "2 steps are taken back");
+}
+
+#[test]
+fn several_marks_get_bigger_from_one_corner() {
+    let mut editor = page(1.0);
+    for x in [100.0, 300.0] {
+        let form = vec![Setting::Form(Form::Box)];
+        let order = put_with(Tool::Shape, At::Area(area(x, 100.0, 50.0, 40.0)), form);
+        does(&mut editor, order);
+    }
+    does(&mut editor, Order::Choose(Which::All));
+    let steps = editor.steps_done();
+    let holds = Point { x: 100.0, y: 100.0 };
+    for factor in [3.0, 0.5, f32::NAN, 2.0] {
+        editor.try_to_size(holds, factor);
+    }
+    editor.end_series();
+    assert_eq!(editor.steps_done(), steps + 1);
+    let places: Vec<Area> = editor.frames().iter().map(|frame| frame.area).collect();
+    assert_eq!(places[0], area(100.0, 100.0, 100.0, 80.0));
+    assert_eq!(places[1], area(500.0, 100.0, 100.0, 80.0));
 }

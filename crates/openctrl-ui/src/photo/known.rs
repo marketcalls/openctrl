@@ -7,14 +7,14 @@ use openctrl_picture::Thing;
 impl PhotoWindow {
     /// For `openctrl_core::editor::understand`, as it is at this moment.
     pub fn seen(&self) -> Seen {
-        let styles = self.host.own_styles().into_iter();
+        let styles = self.work.own_styles().iter();
         Seen {
             marks: self.work.sheet().marks.len(),
             is_chosen: !self.work.chosen().is_empty(),
             has_part: !self.work.chosen_part().is_empty(),
             tool: self.work.tool(),
             numbers: self.asked.as_ref().map_or(0, |asked| asked.places.len()),
-            styles: styles.map(|style| style.name).collect(),
+            styles: styles.map(|style| style.name.clone()).collect(),
         }
     }
 

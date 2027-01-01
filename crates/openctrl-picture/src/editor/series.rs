@@ -4,7 +4,8 @@
 use super::history::Moment;
 use super::look::{ALREADY, NO_FURTHER};
 use super::{Done, Editor, Stop, refused};
-use openctrl_core::editor::Order;
+use crate::mark::{Mark, MarkId};
+use openctrl_core::editor::{Order, Point};
 
 pub(super) struct Series {
     /// For undo.
@@ -60,6 +61,38 @@ impl Editor {
                 stop => refused(stop),
             }
         })
+    }
+
+    /// Another try: everything that is chosen so many times as big, and this place stays where it is. For the frame around several
+    /// marks, which is pulled at the corner on the other side.
+    pub fn try_to_size(&mut self, holds: Point, factor: f32) -> Done {
+        if self.series.is_none() {
+            self.begin_series();
+        }
+        if let Some(series) = &self.series {
+            self.now = series.base.clone();
+        }
+        if !factor.is_finite() || !holds.x.is_finite() || !holds.y.is_finite() {
+            return Done::Not(String::new());
+        }
+        let factor = factor.clamp(0.05, 20.0);
+        let moves = |id: &MarkId| self.mark(*id).is_some_and(|mark| !mark.fixed);
+        let ids: Vec<MarkId> = self.now.chosen.iter().copied().filter(moves).collect();
+        let middle = |editor: &Editor, mark: &Mark| editor.ruler().bounds(mark).center();
+        for id in &ids {
+            let Some(mark) = self.mark(*id).cloned() else {
+                continue;
+            };
+            let old = middle(self, &mark);
+            let new = self.resized(&mark, factor);
+            let now = middle(self, &new);
+            let to = |holds: f32, old: f32| holds + (old - holds) * factor;
+            let (right, down) = (to(holds.x, old.x) - now.x, to(holds.y, old.y) - now.y);
+            let new = self.ruler().shifted(&new, right, down);
+            let new = self.brought_in(new, &mark);
+            self.change(*id, |_| new);
+        }
+        Done::Changed(self.said(&ids, if factor > 1.0 { "bigger" } else { "smaller" }))
     }
 
     /// What was tried last stays, and the next try comes on top of it.

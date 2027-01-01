@@ -20,6 +20,8 @@ pub struct Drawing {
     /// What comes next, if it is not what is drawn already.
     wanted: Option<Wanted>,
     shown: Option<Shown>,
+    /// Pictures of the person that the painter does not know yet, by their names.
+    unknown: Vec<(String, Arc<Pixmap>)>,
 }
 
 struct Wanted {
@@ -54,7 +56,13 @@ impl Drawing {
             painter: Some(Painter::new(letters)),
             wanted: None,
             shown: None,
+            unknown: Vec::new(),
         }
+    }
+
+    /// For symbols with this name. What is shown already may have one, so the next wish is always drawn.
+    pub fn know(&mut self, name: &str, picture: &Arc<Pixmap>) {
+        self.unknown.push((name.into(), picture.clone()));
     }
 
     pub fn shown(&self) -> Option<&Shown> {
@@ -71,7 +79,7 @@ impl Drawing {
             (None, Some(shown)) => is_new(&shown.sheet, shown.zoom),
             (None, None) => true,
         };
-        if new {
+        if new || !self.unknown.is_empty() {
             self.wanted = Some(Wanted {
                 sheet: sheet.clone(),
                 zoom,
@@ -89,6 +97,9 @@ impl Drawing {
         let Some(mut painter) = self.painter.take() else {
             return;
         };
+        for (name, picture) in self.unknown.drain(..) {
+            painter.keep_symbol(&name, picture);
+        }
         let drawing = cx.background_spawn(async move {
             let picture = for_the_screen(painter.draw(&sheet, zoom));
             (painter, picture, sheet)
@@ -110,10 +121,10 @@ impl Drawing {
         zoom: f32,
         cx: &mut Context<Self>,
     ) {
-        let is_the_newest = self
-            .wanted
-            .as_ref()
-            .is_none_or(|wanted| wanted.zoom == zoom && is_the_same(&wanted.sheet, &sheet));
+        let knows_all = self.unknown.is_empty();
+        let is_the_newest = self.wanted.as_ref().is_none_or(|wanted| {
+            knows_all && wanted.zoom == zoom && is_the_same(&wanted.sheet, &sheet)
+        });
         if let Some((picture, covers)) = picture {
             let before = self.shown.replace(Shown {
                 picture: Arc::new(picture),

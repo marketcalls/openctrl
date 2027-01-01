@@ -1,9 +1,11 @@
 //! The window of the editor as the design shows it, in light and in dark, and the settings of every tool.
 
-use super::{FakeHost, FakeWork, preferences};
+use super::{FakeHost, preferences};
 use crate::photo::color::Ink;
-use crate::photo::rows::Part;
-use crate::photo::{HEIGHT, KeptStyle, LEAST_HEIGHT, LEAST_WIDTH, LastPicture, PhotoWindow, WIDTH};
+use crate::photo::rows::{Part, Ways};
+use crate::photo::{
+    HEIGHT, KeptStyle, LEAST_HEIGHT, LEAST_WIDTH, LastPicture, PhotoWindow, WIDTH, ready_to_work,
+};
 use crate::pictures::save;
 use gpui::{
     AnyWindowHandle, App, AppContext, Div, FontWeight, HeadlessAppContext, IntoElement,
@@ -461,6 +463,12 @@ fn steps(ground: Arc<Pixmap>) -> Sheet {
     sheet(ground, "Four steps to the lake", marks)
 }
 
+/// Finding the fonts takes a moment, so all windows share them.
+fn letters() -> Letters {
+    static LETTERS: std::sync::LazyLock<Letters> = std::sync::LazyLock::new(Letters::new);
+    LETTERS.clone()
+}
+
 fn window(
     cx: &mut HeadlessAppContext,
     sheet: Sheet,
@@ -481,19 +489,11 @@ fn window_of(
         true => Appearance::Dark,
         false => Appearance::Light,
     };
-    let (work, ..) = FakeWork::new(sheet);
+    let letters = letters();
+    let work = ready_to_work(sheet, &letters, &Ways::default());
     let preferences = cx.update(|cx| preferences(look, cx));
     let editor = move |window: &mut Window, cx: &mut App| {
-        cx.new(|cx| {
-            PhotoWindow::new(
-                Box::new(work),
-                Letters::new(),
-                host,
-                preferences,
-                window,
-                cx,
-            )
-        })
+        cx.new(|cx| PhotoWindow::new(work, letters, host, preferences, window, cx))
     };
     let window = cx.open_window(size(px(width), px(height)), editor).unwrap();
     cx.run_until_parked();
