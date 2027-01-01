@@ -738,6 +738,35 @@ fn an_agent_that_keeps_its_tools_is_not_used() {
     }
 }
 
+/// An older one does not know every setting that keeps its own tools off, and its words for that help nobody.
+#[test]
+fn a_codex_that_is_too_old_says_how_to_update_it() {
+    let no_variant = "data did not match any variant of untagged enum FeatureToml\nin `features.multi_agent_v2`\n";
+    let refuses = |id: u64, words: String| {
+        AgentKind::Codex.hear(&json!({"id": id, "error": {"code": -32603, "message": words}}))
+    };
+    let Heard::Trouble(AiTrouble::WrongChoice(why)) =
+        refuses(2, format!("failed to load configuration: {no_variant}"))
+    else {
+        panic!("it is not said")
+    };
+    assert!(why.contains("codex update"), "{why}");
+    assert!(!why.contains("FeatureToml"), "{why}");
+    // The settings of the person are wrong, and an update would not help.
+    let own = refuses(6, format!("invalid configuration: {no_variant}"));
+    // Something else is wrong.
+    let other = refuses(2, "the disk is full".into());
+    for (heard, words) in [(own, "multi_agent_v2"), (other, "the disk is full")] {
+        let Heard::Trouble(AiTrouble::Other(why)) = heard else {
+            panic!("{heard:?}")
+        };
+        assert!(
+            why.contains(words) && !why.contains("codex update"),
+            "{why}"
+        );
+    }
+}
+
 /// With a program that really runs, as it does on the computer of a person.
 #[test]
 #[cfg(unix)]

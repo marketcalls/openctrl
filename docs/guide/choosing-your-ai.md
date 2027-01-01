@@ -83,6 +83,8 @@ safety rules. So openctrl starts it with its own tools switched off, and checks 
 
 - If the agent does not switch its tools off, openctrl does not use it: "{name} does not switch its own tools off here, so openctrl
   can’t keep you safe with it. Update {name}, or choose another AI in the settings."
+- Codex has to be version 0.163.0 or newer. An older one does not know every setting that keeps its tools off, and openctrl asks you
+  to update it.
 - It works in an empty folder of openctrl, not in one of your projects.
 - For Antigravity and OpenCode, openctrl opens its tool at `http://127.0.0.1` on a random port. It is open while the agent works,
   and up to 2 minutes longer, because openctrl keeps a started agent ready for your next sentence. It needs a random password that

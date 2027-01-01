@@ -196,9 +196,13 @@ the sign-in.
    folders that were added to the `PATH` while it was running. An agent that is only in the Linux inside Windows (WSL) does not
    count, because openctrl cannot start it there: install it in Windows, too.
 4. **`{name} does not switch its own tools off here`:** update the agent. openctrl uses it only without tools of its own.
-5. **`{name} does not use a plan here`:** the agent is signed in with a key that costs money for every use. Sign in there with your
+5. **`This Codex does not know a setting that openctrl needs`:** it is older than 0.163.0. Type `codex update` in a terminal, and then
+   `codex --version` to see whether it worked. Up to version 0.3.0, openctrl shows `Codex says: failed to load configuration` instead.
+   If it stays, there are probably two of them on your computer, and openctrl takes the first one that it finds:
+   [where it looks](choosing-your-ai.md#where-openctrl-looks-for-the-program).
+6. **`{name} does not use a plan here`:** the agent is signed in with a key that costs money for every use. Sign in there with your
    plan, or enter your key in openctrl, which then holds your daily limit.
-6. **`Your Claude plan has reached its limit for now.`** or the same for ChatGPT: wait, or choose another AI in the meantime.
+7. **`Your Claude plan has reached its limit for now.`** or the same for ChatGPT: wait, or choose another AI in the meantime.
 
 ## A coding agent cannot reach openctrl
 

@@ -195,6 +195,7 @@ Claude Code, Codex, Antigravity or OpenCode think for openctrl. `{name}` is one 
 | `Your ChatGPT plan has reached its limit for now. Codex shows when it goes on. Until then you can choose another AI in the settings.` | The same |
 | `{name} does not use a plan here, but something that costs money for every use. Sign in there with your plan. Or choose {service} in the settings and enter your key, and I keep to your limit for a day.` | The agent is signed in with a key. openctrl could hold no limit there |
 | `{name} does not switch its own tools off here, so openctrl can’t keep you safe with it. Update {name}, or choose another AI in the settings.` | The agent must have no tool but openctrl's. An old version may not allow that |
+| `This Codex does not know a setting that openctrl needs to keep you safe. It is probably too old: type “codex update” in a terminal. Or choose another AI in the settings.` | openctrl needs Codex 0.163.0 or newer |
 | `{name} does not offer this model with your plan. Choose another one.` | Choose another model |
 | `Claude Code cannot use your account now. Open Claude Code to see why.` | Open it and read what it says |
 | `Claude Code gets no answer from its service. Is there an internet connection?` | Go online. With Codex: `Codex gets no answer from its service. Is there an internet connection?` |

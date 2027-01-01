@@ -5,6 +5,7 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 
 ## Not released yet
 
+- **A Codex that is too old says so.** openctrl now asks you to update it. Before, the card only said "failed to load configuration".
 - Next: the full [benchmark](benchmarks/README.md), and repairs of what it shows.
 
 ## 0.3.0 (2027-01-01)
