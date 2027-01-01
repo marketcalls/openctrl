@@ -151,8 +151,7 @@ impl Studio {
         let Some(film) = &self.filming.film else {
             return false;
         };
-        let mut texts = std::iter::once(&wish.words).chain(&wish.english);
-        let Some(what) = texts.find_map(|text| during(text)) else {
+        let Some(what) = is_for_recording(wish) else {
             return false;
         };
         match what {
@@ -164,6 +163,16 @@ impl Studio {
         }
         cx.notify();
         true
+    }
+
+    /// "Stop" while a task runs as well. Nobody says in a hurry which of the two they mean, and what was recorded is kept, so both end.
+    /// "Never mind" is only about the task, and "stop recording" only about this.
+    pub fn stops_recording(&self, wish: &Wish) {
+        if let Some(film) = &self.filming.film
+            && is_for_recording(wish) == Some(During::Stop)
+        {
+            film.stop();
+        }
     }
 
     /// The button with this place in the last offer.
@@ -193,4 +202,10 @@ impl Studio {
         })
         .detach();
     }
+}
+
+/// In the words of the person, or in their translation.
+fn is_for_recording(wish: &Wish) -> Option<During> {
+    let mut texts = std::iter::once(&wish.words).chain(&wish.english);
+    texts.find_map(|text| during(text))
 }

@@ -188,7 +188,9 @@ impl Studio {
     /// Whether it was for the window in use, and then it is done or under way. Otherwise the words go on as always: "open the
     /// calculator" means the same everywhere.
     pub fn hear(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
-        if self.is_stopped(wish, cx) || self.filming_hears(wish, cx) {
+        // "Stop" is for all that goes on, so one does not keep it from the other.
+        let is_stopped = self.is_stopped(wish, cx);
+        if self.filming_hears(wish, cx) || is_stopped {
             return true;
         }
         let is_heard = match self.in_use(cx) {
@@ -216,7 +218,7 @@ impl Studio {
     }
 
     /// The same while a task runs, which goes on meanwhile. So nothing is for a window that needs the engine, because that would end
-    /// the task. "Stop" and the other short words are for the task, too, and "stop recording" is not.
+    /// the task. The short words are for the task, and "stop recording" is not.
     pub fn hear_beside_task(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
         if wish.short().is_none() && self.filming_hears(wish, cx) {
             return true;

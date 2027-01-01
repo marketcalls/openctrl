@@ -455,7 +455,7 @@ impl Bar {
         let to = to.unwrap_or_else(|| self.who_listens());
         let asks = matches!(self.scene, Some(Scene::Question { .. }));
         if aside == Aside::Stop {
-            self.stops_studio(cx);
+            self.stops_studio(&Wish::spoken("stop", None), cx);
         }
         match (aside, to) {
             // Whatever is there by now.

@@ -59,7 +59,7 @@ impl Bar {
     /// Whether the task that runs has nothing to do with these words, and goes on: a window did that, or it is about openctrl.
     pub(super) fn is_beside_task(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
         if wish.short() == Some(Short::Stop) {
-            self.stops_studio(cx);
+            self.stops_studio(wish, cx);
         }
         let studio = self.studio.clone();
         let is_for_window =
@@ -70,11 +70,12 @@ impl Bar {
         is_for_window || self.is_about_openctrl(wish, cx)
     }
 
-    /// What is on its way to somebody does not go out, whatever else "stop" is for.
-    pub(super) fn stops_studio(&self, cx: &mut Context<Self>) {
+    /// Whatever else "stop" is for: what is on its way to somebody does not go out, and a recording ends.
+    pub(super) fn stops_studio(&self, wish: &Wish, cx: &mut Context<Self>) {
         if let Some(studio) = self.studio.clone() {
             studio.update(cx, |studio, cx| {
-                studio.is_stopped(&Wish::spoken("stop", None), cx)
+                studio.is_stopped(wish, cx);
+                studio.stops_recording(wish);
             });
         }
     }
