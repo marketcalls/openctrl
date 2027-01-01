@@ -43,12 +43,14 @@ impl Board<'_> {
     pub(super) fn number(&self, slide: &Slide, number: &Number) -> Page {
         let top = self.top(slide);
         let fits = |_, setting| {
-            let pair = self.pair(number, setting);
+            let pair = self.pair(number, setting, top.room.height);
             let fits = pair.fits_the_width && is_at_most(pair.height, top.room.height);
             Fit::of(fits, pair.texts.iter().all(|it| it.keeps_words))
         };
         let parts = divide(1, slide.text_size, ways, fits).into_iter();
-        let pair = parts.map(|(_, setting)| self.pair(number, setting)).next();
+        let pair = parts
+            .map(|(_, setting)| self.pair(number, setting, top.room.height))
+            .next();
         let pair = pair.unwrap_or_default();
         let y = top.room.y + (top.room.height - pair.height).max(0.0) / 2.0;
         let moved = |words: Words| {
@@ -63,25 +65,30 @@ impl Board<'_> {
         self.page(Layout::Number, slide.clone(), texts)
     }
 
-    fn pair(&self, number: &Number, setting: Setting) -> Pair {
+    /// `room` is how high the two can be.
+    fn pair(&self, number: &Number, setting: Setting, room: f32) -> Pair {
         let Number { value, about } = number;
-        let about = |width| {
-            let texts = from_ref(about);
-            set(self.measure, Role::About, texts, setting.step, width)
-        };
+        let (step, all) = (setting.step, layout::WIDTH);
+        let about = |step, width| set(self.measure, Role::About, from_ref(about), step, width);
         if value.is_empty() {
-            let text = about(layout::WIDTH);
+            let text = about(step, all);
             return Pair {
                 height: text.height,
                 fits_the_width: true,
                 texts: vec![ending_at(text.height, look::EDGE, text)],
             };
         }
-        let value = self.value(value, setting.step);
+        let value = self.value(value, step);
         match setting.form {
             _ if number.about.is_empty() => value.alone(),
-            Form::Below => value.above(about(layout::WIDTH)),
-            _ => value.beside(about(look::ABOUT_WIDTH)),
+            Form::Below => {
+                // A number that is long for its line says nothing about the text, which stays as large as the room allows.
+                let sizes = (step..=step.max(-look::STEPS_TO_FIT)).rev();
+                let fits = |text: &Words| is_at_most(value.begin_below() + text.height, room);
+                let text = sizes.map(|step| about(step, all)).find(fits);
+                value.above(text.unwrap_or_else(|| about(step, all)))
+            }
+            _ => value.beside(about(step, look::ABOUT_WIDTH)),
         }
     }
 
@@ -125,10 +132,13 @@ impl Value {
         self.placed(ground, layout::WIDTH)
     }
 
-    /// Some digits of the font go as deep below the ground as a "g", so the text begins below them.
+    /// Some digits of the font go as deep below the ground as a "g", so a text below it begins under them.
+    fn begin_below(&self) -> f32 {
+        self.ground + self.words.letters.size * BELOW_GROUND + ABOVE_TEXT
+    }
+
     fn above(self, text: Words) -> Pair {
-        let deepest = self.ground + self.words.letters.size * BELOW_GROUND;
-        let height = deepest + ABOVE_TEXT + text.height;
+        let height = self.begin_below() + text.height;
         Pair {
             height,
             fits_the_width: self.fits,

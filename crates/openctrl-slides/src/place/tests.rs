@@ -289,3 +289,26 @@ fn a_usual_slide_looks_as_it_is_drawn() {
     let (above, below) = (points.y - title.bottom(), layout::FOOT - points.bottom());
     assert!((above - below).abs() < 0.01, "{above} {below}");
 }
+
+/// A number that is too long for its line says nothing about the text below it, which has all the room that it needs.
+#[test]
+fn a_long_number_does_not_make_its_text_too_small_to_read() {
+    let slide = Slide {
+        title: "The river".into(),
+        number: Some(Number {
+            value: "1,234,567,890 litres".into(),
+            about: "of water leave the village every year, and nobody has measured what is in it"
+                .into(),
+        }),
+        ..Slide::default()
+    };
+    let letters = Letters::none();
+    let measure = Measure::new(&letters);
+    let (pages, _) = pages(&of_slides(vec![slide]), &measure);
+    let step = |role| {
+        let words = pages[0].texts.iter().find(|it| it.role == role);
+        words.expect("it is on the slide").step
+    };
+    assert!(step(Role::Number) < -look::STEPS_TO_FIT);
+    assert!(step(Role::About) >= -look::STEPS_TO_FIT);
+}

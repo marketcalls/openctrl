@@ -494,8 +494,9 @@ cargo run -p openctrl-slides --example samples -- FOLDER
 ```
 
 On a Mac, `qlmanage -t -s 1280 -o FOLDER FILE` draws the first slide as a picture and opens no window. That preview is no proof for
-the app. In Arabic it puts the dash at the wrong end, and it does not turn the columns of a table around. It also ignores a map of
-colors that exchanges dark and light, which is why the theme for the look "night" calls a light color dark.
+the app. In Arabic it puts the dash at the wrong end, and it does not turn the columns of a table around. A word that is longer than
+its line runs out of the box, unless the text stands at the top. It also ignores a map of colors that exchanges dark and light,
+which is why the theme for the look "night" calls a light color dark.
 
 ## An operating system
 
