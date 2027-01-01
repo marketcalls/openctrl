@@ -98,7 +98,12 @@ fn changed(cards: &[Card], words: &[String], had: bool) -> Vec<(Vec<Id>, String)
 
 impl Studio {
     /// Does it at once, and says in a few words what came of it.
-    pub(super) fn library_does(&mut self, act: Act, cards: Vec<Card>, cx: &mut Context<Self>) {
+    pub(in crate::studio) fn library_does(
+        &mut self,
+        act: Act,
+        cards: Vec<Card>,
+        cx: &mut Context<Self>,
+    ) {
         let ids: Vec<Id> = cards.iter().map(|card| card.id.clone()).collect();
         let Some(first) = ids.first().cloned() else {
             return;

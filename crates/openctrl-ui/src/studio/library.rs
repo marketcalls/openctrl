@@ -26,7 +26,8 @@ pub use window::LibraryWindow;
 
 use super::{Card, InFront, Part, Studio};
 use crate::{bar, own, window_bar};
-use acts::{Act, Step};
+pub(super) use acts::Act;
+use acts::Step;
 use gpui::{AnyWindowHandle, App, AppContext, Context, Entity, Subscription, Window, WindowHandle};
 use openctrl_core::album::{Does, Find, Search, Which};
 use openctrl_core::editor::Use;

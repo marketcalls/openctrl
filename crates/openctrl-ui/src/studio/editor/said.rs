@@ -11,21 +11,27 @@ use super::Studio;
 use super::keep::OnDesk;
 use crate::engine::AskedOfEditor;
 use crate::photo::{Author, PhotoWindow};
-use crate::studio::InFront;
+use crate::studio::library::Act;
 use crate::studio::sending::Sending;
+use crate::studio::{InFront, Pictures};
 use gpui::{App, Context};
 use openctrl_core::Wish;
-use openctrl_core::album::{self, Does, Which};
+use openctrl_core::album::{self, Does, NOT_THERE, Search, Which};
 use openctrl_core::editor::{
-    At, Order, Said, Seen, Use, answer, answered_number, is_for_others, is_harmless, place,
-    shows_numbers, understand,
+    At, Order, Said, Seen, Use, answer, answered_number, is_for_others, is_harmless, misses, place,
+    shows_numbers, understand, wants_the_other,
 };
 use openctrl_core::short::Short;
+use openctrl_core::spoken::plain_words;
 use openctrl_picture::{Done, MarkId};
 use std::rc::Rc;
 
 const WHICH: &str = "Which one? Say its number.";
 const NUMBERS: &str = "Say a number and what should be there, or only the number.";
+const WHICH_OTHER: &str =
+    "Which one do you mean? Say “show the numbers”, and then the number of it.";
+const NOT_IN_LIBRARY: &str =
+    "This picture is a file of yours and not in your pictures, so I leave the file as it is.";
 pub(super) const GONE: &str = "The picture is not open any more, so I changed nothing.";
 pub(super) const OTHER_MARKS: &str = "The picture has changed in the meantime. Say it once more.";
 
@@ -42,6 +48,12 @@ enum Meant {
     Orders(Vec<Order>),
     Send(Sending),
     ForgetOriginal,
+    /// Something else that the library does, and here it is about the picture that is open.
+    InLibrary(Act),
+    /// "No, the other one".
+    TheOther,
+    /// It stops in the middle, and this is what is missing.
+    Half(&'static str),
     /// Only an AI can know what to do.
     Ask(Wish),
 }
@@ -50,6 +62,8 @@ enum Meant {
 struct Now {
     seen: Seen,
     misses_a_place: bool,
+    /// The sentence before this one stopped in the middle.
+    half: Option<String>,
 }
 
 /// Nothing if it is not about the picture.
@@ -77,6 +91,10 @@ fn meant(wish: &Wish, now: &Now) -> Option<Meant> {
     if texts().any(|text| forgets_original(text)) {
         return Some(Meant::ForgetOriginal);
     }
+    // And "add the word tax to it" would write "tax to it".
+    if let Some(act) = texts().find_map(|text| notes_a_word(text)) {
+        return Some(Meant::InLibrary(act));
+    }
     let said: Vec<Said> = texts().map(|text| understand(text, seen)).collect();
     let asks = said.contains(&Said::ForTheAi);
     let orders = said.into_iter().find_map(|said| match said {
@@ -86,10 +104,76 @@ fn meant(wish: &Wish, now: &Now) -> Option<Meant> {
     if let Some(orders) = orders {
         return Some(Meant::Orders(orders));
     }
+    if let Some(half) = &now.half
+        && let Said::Orders(orders) = understand(&format!("{half} {}", wish.words), seen)
+    {
+        return Some(Meant::Orders(orders));
+    }
     if let Some(sending) = Sending::read(wish) {
         return Some(Meant::Send(sending));
     }
+    if texts().any(|text| wants_the_other(text)) {
+        return Some(Meant::TheOther);
+    }
+    if let Some(find) = texts().find_map(|text| album::read(text)) {
+        // "Delete my last picture" says which one, and is understood wherever somebody is.
+        return of_the_library(find.does)
+            .filter(|_| find.only_here)
+            .map(Meant::InLibrary);
+    }
+    if let Some(what) = texts().find_map(|text| misses(text)) {
+        return Some(Meant::Half(what));
+    }
     asks.then(|| Meant::Ask(wish.clone()))
+}
+
+/// "Add the word tax to it" and "take the word tax off it". Without "it", they are words to write, or to take out of the picture.
+fn notes_a_word(text: &str) -> Option<Act> {
+    const IT: [&str; 7] = [
+        "it",
+        "this",
+        "that",
+        "picture",
+        "image",
+        "screenshot",
+        "photo",
+    ];
+    let words = plain_words(text);
+    let names = |all: &[&str], word: Option<&String>| word.is_some_and(|it| all.contains(&&**it));
+    let is_named = words
+        .iter()
+        .take(3)
+        .any(|it| names(&["word", "words", "tag", "tags"], Some(it)));
+    if !is_named || !names(&IT, words.last()) {
+        return None;
+    }
+    match album::read(text)?.does {
+        Does::Add(own, Which::It) => Some(Act::Add(own)),
+        Does::TakeOff(own, Which::It) => Some(Act::TakeOff(own)),
+        _ => None,
+    }
+}
+
+/// What the library does with the picture that is open, and the editor knows nothing of.
+fn of_the_library(does: Does) -> Option<Act> {
+    let is_open_one = |which: &Which| match which {
+        Which::It => true,
+        Which::Found(search) => {
+            let without_kind = Search {
+                kind: None,
+                ..search.clone()
+            };
+            without_kind.is_everything()
+        }
+        Which::Numbers(_) | Which::Shown => false,
+    };
+    match does {
+        Does::Delete(which) if is_open_one(&which) => Some(Act::Delete),
+        Does::ShowFile(which) if is_open_one(&which) => Some(Act::ShowFile),
+        Does::Add(own, which) if is_open_one(&which) => Some(Act::Add(own)),
+        Does::TakeOff(own, which) if is_open_one(&which) => Some(Act::TakeOff(own)),
+        _ => None,
+    }
 }
 
 /// Only of the one that is open. "The original of number 2" is for the library.
@@ -102,6 +186,7 @@ fn forgets_original(text: &str) -> bool {
 pub struct Asked {
     desk: Rc<OnDesk>,
     marks: Vec<MarkId>,
+    words: String,
     rest: Rest,
 }
 
@@ -159,9 +244,11 @@ impl Studio {
     }
 
     fn meant(&mut self, wish: &Wish, cx: &mut Context<Self>) -> Option<Meant> {
+        let half = self.editor.half.clone();
         let now = self.in_window(cx, |photo, _, _| Now {
             seen: photo.seen(),
             misses_a_place: photo.misses_a_place(),
+            half,
         })?;
         meant(wish, &now)
     }
@@ -186,8 +273,10 @@ impl Studio {
             && !self.waits_for_a_picture(cx)
             && let Some(Heard { wish, with_picture }) = self.editor.heard.pop_front()
         {
-            let meant = self.meant(&wish, cx).unwrap_or(Meant::Ask(wish));
-            self.does(meant, with_picture, cx);
+            let meant = self.meant(&wish, cx);
+            let is_half = matches!(meant, Some(Meant::Half(_)));
+            self.editor.half = is_half.then(|| wish.words.trim_end_matches(['.', '…', ' ']).into());
+            self.does(meant.unwrap_or(Meant::Ask(wish)), with_picture, cx);
         }
     }
 
@@ -241,6 +330,17 @@ impl Studio {
             }
             Meant::Send(sending) => self.does_and_sends(sending, cx),
             Meant::ForgetOriginal => self.editor_forgets_original(cx),
+            Meant::InLibrary(act) => self.library_does_with_open_one(act, cx),
+            Meant::TheOther => {
+                let done = self.in_window(cx, |photo, window, cx| match photo.asks() {
+                    true => Some(vec![Done::Not(WHICH.into())]),
+                    false => photo.takes_the_other(window, cx),
+                });
+                let done = done.flatten();
+                let done = done.unwrap_or_else(|| vec![Done::Not(WHICH_OTHER.into())]);
+                self.came_of(&done, &[]);
+            }
+            Meant::Half(what) => self.says(what),
             Meant::Ask(wish) => {
                 let texts = || std::iter::once(&wish.words).chain(&wish.english);
                 let words = wish.words.clone();
@@ -253,6 +353,37 @@ impl Studio {
                 self.asks_the_ai(words, rest, cx);
             }
         }
+    }
+
+    /// As if somebody had chosen it there. First it goes into the library as it is now.
+    fn library_does_with_open_one(&mut self, act: Act, cx: &mut Context<Self>) {
+        let Some((desk, sheet)) = self.on_desk(cx) else {
+            return;
+        };
+        if desk.is_file() {
+            return self.says(NOT_IN_LIBRARY);
+        }
+        let left = self.leaves(&desk, sheet, cx);
+        cx.spawn(async move |this, cx| {
+            let _ = left.await; // what could not be kept is told elsewhere, and the picture itself may be there all the same
+            let Some(id) = desk.id() else { return };
+            let card = this.update(cx, |this, cx| {
+                let all = |pictures: &dyn Pictures| pictures.search(&Search::default());
+                this.ask(all, cx)
+            });
+            let Ok(card) = card else { return };
+            let card = card.await;
+            let _ = this.update(cx, |this, cx| {
+                let card = card
+                    .ok()
+                    .and_then(|all| all.into_iter().find(|it| it.id == id));
+                match card {
+                    Some(card) => this.library_does(act, vec![card], cx),
+                    None => this.says(NOT_THERE),
+                }
+            });
+        })
+        .detach();
     }
 
     /// Carries them out, and says whether the person hears something about it.
@@ -335,7 +466,12 @@ impl Studio {
         let Some((asked, marks)) = about else {
             return;
         };
-        self.editor.asked = Some(Asked { desk, marks, rest });
+        self.editor.asked = Some(Asked {
+            desk,
+            marks,
+            words: asked.words.clone(),
+            rest,
+        });
         let show = self.show();
         self.engine.orders(&asked, show);
     }
@@ -381,7 +517,7 @@ impl Studio {
             Rest::Sends(sending) => Some(sending),
             Rest::None | Rest::Alone(_) => None,
         };
-        Ok((answer(text, &seen)?, sends))
+        Ok((answer(text, &asked.words, &seen)?, sends))
     }
 }
 
@@ -401,6 +537,7 @@ mod tests {
         Now {
             seen: Seen::default(),
             misses_a_place: false,
+            half: None,
         }
     }
 

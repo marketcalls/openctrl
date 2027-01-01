@@ -264,3 +264,49 @@ fn each_window_follows_the_other(cx: &mut TestAppContext) {
     story.finds(Does::Delete(delete), cx);
     assert_eq!(story.row(cx), 1, "the deleted one is gone");
 }
+
+/// What the library does with the picture in front of the person. An AI that knows only the editor cannot.
+#[gpui::test]
+fn what_the_library_does_can_be_said_to_the_open_picture(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.did();
+    story.engine().submitted.take();
+    story.hears("add the word tax to it", cx);
+    assert!(story.marks(cx).is_empty(), "nobody wants to write that");
+    let has = |it: &Story, word: &str| {
+        let cards = it.pictures().cards.lock().unwrap();
+        cards
+            .iter()
+            .any(|card| card.own_words.iter().any(|own| own == word))
+    };
+    assert!(has(&story, "tax"));
+    story.hears("take the word tax off it", cx);
+    assert!(!has(&story, "tax"));
+    story.hears("show it in the folder", cx);
+    assert!(story.did().iter().any(|it| it.starts_with("show")));
+    story.hears("hide the price", cx);
+    for words in ["delete this picture", "delete the picture"] {
+        story.hears(words, cx);
+        assert!(story.pictures().cards.lock().unwrap().is_empty(), "{words}");
+        assert!(Story::windows(cx).is_empty(), "{words}");
+        story.desk.hears("undo that", cx);
+        let id = story.pictures().cards.lock().unwrap()[0].id.clone();
+        story.opens(&id, cx);
+        assert_eq!(story.marks(cx), ["Hide Black out"], "{words}");
+    }
+    assert!(story.engine().orders.borrow().is_empty());
+    assert_eq!(story.engine().submitted.take(), Vec::<String>::new());
+}
+
+/// It says which one, wherever somebody is.
+#[gpui::test]
+fn a_picture_that_is_named_is_not_for_the_editor(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    let words = "delete my last picture";
+    assert!(
+        !story
+            .desk
+            .studio
+            .update(cx, |it, cx| it.editor_hears(&words.into(), cx))
+    );
+}

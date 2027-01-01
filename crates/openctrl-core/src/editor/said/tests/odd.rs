@@ -33,7 +33,7 @@ fn odd_input_is_read_without_harm() {
     for text in ODD {
         for seen in [fresh(), chosen(), with_part()] {
             let _ = understand(text, &seen);
-            let _ = super::super::ask::answer(text, &seen);
+            let _ = super::super::ask::answer(text, text, &seen);
         }
     }
     for text in ["", " ", "...", "?!", "\n\n"] {

@@ -1,9 +1,19 @@
 //! What an AI gets, and what may come back from it.
 
 use super::super::about::{has_consequences, is_harmless};
-use super::super::ask::{EXAMPLES, answer, is_for_others, request};
+use super::super::ask::{self, EXAMPLES, is_for_others, request};
 use super::*;
 use crate::editor::{Cover, Form, Use};
+
+fn answer(text: &str, seen: &Seen) -> Result<Vec<Order>, String> {
+    ask::answer(text, "make it nicer", seen)
+}
+
+#[test]
+fn only_who_wants_a_copy_gets_one() {
+    let orders = ask::answer("copy it", "make it friendlier and copy it", &fresh());
+    assert_eq!(orders, Ok(vec![Order::Use(Use::Copy)]));
+}
 
 #[test]
 fn every_example_for_the_ai_is_understood() {
@@ -84,7 +94,6 @@ fn an_answer_is_orders_line_by_line() {
         ),
     ];
     assert_eq!(found, Ok(all));
-    assert_eq!(answer("copy it", &fresh()), Ok(vec![Order::Use(Use::Copy)]));
 }
 
 /// "Explain what a mortgage is" begins like a wish for the editor, and only the AI can tell.
@@ -128,6 +137,8 @@ fn what_an_ai_may_not_do() {
         "save it as invoice",
         "save it as a pdf called invoice",
         "print it",
+        "copy it",
+        "make the picture a bit brighter\ncopy the words",
         "insert it",
         "put it into the app",
         "close",

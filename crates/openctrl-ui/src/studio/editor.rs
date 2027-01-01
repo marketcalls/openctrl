@@ -61,6 +61,8 @@ pub(super) struct Editing {
     heard: VecDeque<Heard>,
     waits: bool,
     asked: Option<Asked>,
+    /// What was said last, if it stopped in the middle. The next words may be the rest of it.
+    half: Option<String>,
     /// The picture that went to another app last.
     inserted: Weak<OnDesk>,
     /// Why the picture is not all of what they wanted, until they have heard it.
