@@ -138,6 +138,7 @@ mod tests {
             signal: &Signal,
             limit: Duration,
         ) -> Result<(), Trouble> {
+            let _alone = crate::link::no_program_starts();
             hand_over(
                 &self.0.join("lp"),
                 png,
