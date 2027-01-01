@@ -64,6 +64,13 @@ impl Timeline {
         self.parts.last().is_some_and(|it| it.1.is_some())
     }
 
+    /// How long the pause lasts that is not over yet.
+    pub fn rests(&self, now: Duration) -> Duration {
+        let since = self.parts.last().and_then(|it| it.1);
+        let since = since.filter(|_| !self.is_over);
+        since.map_or(Duration::ZERO, |it| now.saturating_sub(it))
+    }
+
     /// Where this moment is in the recording. Nothing if it was not recorded.
     pub fn recorded(&self, moment: Duration) -> Option<Duration> {
         let mut before = Duration::ZERO;

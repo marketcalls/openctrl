@@ -1,10 +1,16 @@
 //! When a recording ends by itself, and when it warns before.
 
-use super::{End, Millis, State, Warning};
+use super::{End, Millis, Phase, State, Warning};
+use crate::taking::LONGEST_WAIT;
 use std::time::Duration;
 
 /// No recording is longer. Somebody who forgot it does not find a full disk the next day.
 pub const LONGEST: Duration = Duration::from_secs(60 * 60);
+/// No pause is longer either. Somebody went away and does not come back to it.
+pub const LONGEST_PAUSE: Duration = LONGEST;
+/// After so long in a pause openctrl takes it that nobody is there. So the computer may lock itself as usual, and microphone and
+/// camera are off until it goes on. It is as long as the longest countdown, because whoever waits for that touches nothing either.
+pub const LEFT_ALONE: Duration = LONGEST_WAIT;
 /// So long before the end the sign says that it is near.
 pub const WARN_BEFORE: Duration = Duration::from_secs(10 * 60);
 /// So many bytes stay free for everything else on the computer. Below that, systems begin to fail in strange ways.
@@ -41,14 +47,18 @@ pub fn minutes_left(room: u64, written: u64, length: Duration) -> u32 {
 pub struct Warned {
     time: bool,
     room: bool,
+    /// In this pause.
+    pause: bool,
 }
 
 impl Warned {
     /// A warning that the person does not know yet. Ask with every new state.
     pub fn next(&mut self, state: &State) -> Option<Warning> {
+        self.pause &= state.phase == Phase::Paused;
         let warning = state.warning()?;
         let was_told = match warning {
             Warning::Time(_) => &mut self.time,
+            Warning::Pause(_) => &mut self.pause,
             // Until then the room is a guess, and a wrong one would only worry people.
             Warning::Room(_) if state.length < Millis::from(ENOUGH_TO_MEASURE) => return None,
             Warning::Room(_) => &mut self.room,
@@ -109,5 +119,23 @@ mod tests {
         }
         state.phase = Phase::Ends;
         assert_eq!(Warned::default().next(&state), None);
+    }
+
+    /// And that says nothing about the end of the next pause or of the hour.
+    #[test]
+    fn the_end_of_a_pause_is_told_once_in_each() {
+        let mut state = State::new(Kind::Window, With::default(), 3);
+        let mut warned = Warned::default();
+        for (phase, paused, told) in [
+            (Phase::Paused, 49, None),
+            (Phase::Paused, 50, Some(Warning::Pause(10))),
+            (Phase::Paused, 51, None),
+            (Phase::Records, 0, None),
+            (Phase::Paused, 1, None),
+            (Phase::Paused, 52, Some(Warning::Pause(8))),
+        ] {
+            (state.phase, state.paused) = (phase, Millis::of_seconds(paused * 60));
+            assert_eq!(warned.next(&state), told, "{paused}");
+        }
     }
 }

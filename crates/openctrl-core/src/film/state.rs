@@ -12,6 +12,8 @@ pub struct State {
     pub with: With,
     /// How long the video is so far, without the pauses.
     pub length: Millis,
+    /// How long it pauses already. Nothing if it does not.
+    pub paused: Millis,
     /// From 0, which is silence, to 1, which is very loud. Nothing while it pauses, and 0 for a sound that is not recorded.
     pub voice: f32,
     pub computer: f32,
@@ -54,6 +56,8 @@ pub enum End {
     Stopped,
     /// After an hour.
     TimeUp,
+    /// After an hour in one pause.
+    Forgotten,
     /// The disk is almost full.
     NoRoom,
     /// What was recorded is not there any more, such as a window that was closed.
@@ -76,6 +80,8 @@ pub struct Note {
 pub enum Warning {
     /// It ends by itself after so many minutes.
     Time(u32),
+    /// The same, because of a pause that lasts so long already. It does not if the person goes on.
+    Pause(u32),
     /// The disk has room for so many minutes.
     Room(u32),
 }
@@ -88,6 +94,7 @@ impl State {
             kind,
             with,
             length: Millis(0),
+            paused: Millis(0),
             voice: 0.0,
             computer: 0.0,
             minutes_left: None,
@@ -113,6 +120,13 @@ impl State {
         let minutes = |millis: u64| u32::try_from(millis.div_ceil(60_000)).unwrap_or(u32::MAX);
         let time = minutes(longest.saturating_sub(self.length.0));
         let before = minutes(before);
+        let pause = Millis::from(super::LONGEST_PAUSE).0;
+        let pause = minutes(pause.saturating_sub(self.paused.0));
+        // Meanwhile the hour comes no nearer, but others can fill the disk.
+        let ends_first = pause <= before && self.minutes_left.is_none_or(|room| pause < room);
+        if self.phase == Phase::Paused && ends_first {
+            return Some(Warning::Pause(pause));
+        }
         match self.minutes_left {
             Some(room) if room < before && room < time => Some(Warning::Room(room)),
             _ if time <= before => Some(Warning::Time(time)),
@@ -165,6 +179,7 @@ impl End {
         match self {
             End::Stopped => "You ended it.",
             End::TimeUp => "It ended after an hour, because no recording is longer.",
+            End::Forgotten => "It ended because it was paused for an hour.",
             End::NoRoom => "It ended because the disk is almost full.",
             End::Gone => "It ended because what it recorded was closed.",
             End::Broken => "It ended because the system did not go on.",
@@ -224,6 +239,15 @@ mod tests {
             state.length = Millis(length * minute);
             state.minutes_left = room;
             assert_eq!(state.warning(), warning, "{length} {room:?}");
+        }
+        state.phase = Phase::Paused;
+        for (paused, room, warning) in [
+            (1, Some(500), Warning::Time(5)),
+            (52, Some(500), Warning::Pause(8)),
+            (52, Some(3), Warning::Room(3)),
+        ] {
+            (state.paused, state.minutes_left) = (Millis(paused * minute), room);
+            assert_eq!(state.warning(), Some(warning), "{paused}");
         }
         state.phase = Phase::GetsReady(3);
         assert_eq!(state.warning(), None);

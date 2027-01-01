@@ -1,7 +1,9 @@
 //! A recording from its countdown to its end: when it runs, when it pauses, what the person marked, and which sentences belong to
 //! openctrl and not in the video. Knows no clock and no disk, so whoever asks says what time it is.
 
-use super::{During, End, Millis, Part, Pause, Phase, Piece, Timeline, has_to_end};
+use super::{
+    During, End, LEFT_ALONE, LONGEST_PAUSE, Millis, Part, Pause, Phase, Piece, Timeline, has_to_end,
+};
 use std::time::Duration;
 
 /// All times are those of one clock that never stops, also not in a pause.
@@ -130,10 +132,22 @@ impl Course {
         }
     }
 
-    /// Ends it after an hour, or if the disk is almost full. `room` is what the disk has left, or nothing if nobody knows.
+    /// Ends it after an hour, also after an hour in one pause, or if the disk is almost full. `room` is what the disk has left, or
+    /// nothing if nobody knows.
     pub fn end_in_time(&mut self, now: Duration, room: Option<u64>) -> bool {
-        let why = has_to_end(self.length(now), room);
+        let is_forgotten = self.rests(now) >= LONGEST_PAUSE;
+        let why = has_to_end(self.length(now), room).or(is_forgotten.then_some(End::Forgotten));
         why.is_some_and(|why| self.end(why, now))
+    }
+
+    /// How long the pause lasts that is not over yet.
+    pub fn rests(&self, now: Duration) -> Duration {
+        self.timeline.rests(now)
+    }
+
+    /// Nobody seems to be there any more. See [`LEFT_ALONE`].
+    pub fn is_left_alone(&self, now: Duration) -> bool {
+        self.rests(now) >= LEFT_ALONE
     }
 
     pub fn has_begun(&self) -> bool {
@@ -285,6 +299,27 @@ mod tests {
         let mut course = begun();
         assert!(course.said(During::ThrowAway, MILLI(4_000), MILLI(5_000)));
         assert!(course.is_unwanted() && course.ended().is_some());
+    }
+
+    /// The microphone would listen and the computer would never lock itself until somebody finds it the next day.
+    #[test]
+    fn a_pause_that_was_forgotten_ends_it() {
+        let mut course = begun();
+        course.pause(MILLI(5_000));
+        let hour = LONGEST_PAUSE + MILLI(5_000);
+        for (now, is_left_alone) in [
+            (MILLI(4_000), false),
+            (MILLI(5_001), false),
+            (MILLI(5_000) + LEFT_ALONE, true),
+            (hour - MILLI(1), true),
+        ] {
+            assert!(!course.end_in_time(now, Some(RESERVE * 9)));
+            assert_eq!(course.is_left_alone(now), is_left_alone, "{now:?}");
+        }
+        assert!(course.end_in_time(hour, Some(RESERVE * 9)));
+        assert_eq!(course.ended(), Some((End::Forgotten, hour)));
+        assert!(!course.is_left_alone(hour), "it is over");
+        assert_eq!(course.length(hour), MILLI(2_000), "and that is kept");
     }
 
     #[test]
