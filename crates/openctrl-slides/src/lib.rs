@@ -29,6 +29,7 @@ use openctrl_core::screen::{Signal, Trouble};
 use openctrl_core::slides::{Divided, Field, Picture, Presentation, Slide};
 use openctrl_picture::Letters;
 use picture::Shape;
+use place::Page;
 use std::collections::HashMap;
 use std::fmt;
 use writing::Writing;
@@ -97,10 +98,10 @@ pub fn make(
         is_allowed(slide).map_err(|why| NotMade::Slide { number, why })?;
     }
     let pictures = pictures(&presentation.slides, picture)?;
-    let writing = writing(&mut presentation);
     let measure = Measure::new(letters);
-    let (pages, divided) =
+    let (mut pages, divided) =
         place::pages(&presentation, &measure, signal).map_err(NotMade::Halted)?;
+    let writing = writing(&presentation.name, &mut pages);
     let content = ToWrite {
         name: &presentation.name,
         look: presentation.look,
@@ -154,9 +155,9 @@ fn is_allowed(slide: &Slide) -> Result<(), String> {
     fields.iter().try_for_each(Field::fits)
 }
 
-fn writing(presentation: &mut Presentation) -> Writing {
-    let name = presentation.name.as_str();
-    let texts = presentation.slides.iter_mut().flat_map(Slide::texts);
+/// Of the texts as they stand on the pages, where a title or a head can come twice. The next time that is all there is to count.
+fn writing(name: &str, pages: &mut [Page]) -> Writing {
+    let texts = pages.iter_mut().flat_map(|page| page.slide.texts());
     let texts = texts.map(|text| text.as_str());
     Writing::of(&texts.chain([name]).collect::<Vec<&str>>())
 }

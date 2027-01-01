@@ -1,32 +1,12 @@
 //! Decides how large a text becomes, and on how many slides it goes: the usual size, then a few sizes smaller, and then a second
 //! slide.
 
-use openctrl_core::slides::Size;
 use openctrl_core::slides::look::STEPS_TO_KEEP_WORDS;
+use openctrl_core::slides::{Form, Setting, Size, Slide};
 use std::ops::{Range, RangeInclusive};
 
 /// So small that the longest text that the core allows still fits. Nobody gets to see it with words that a person would write.
 const SMALLEST: i32 = -14;
-
-/// How something is set that has to fit.
-#[derive(Clone, Copy, Debug, PartialEq)]
-pub struct Setting {
-    /// Times larger or smaller than usual.
-    pub step: i32,
-    pub form: Form,
-}
-
-/// How it uses the room. What the last two mean depends on what it is.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Form {
-    Usual,
-    /// Takes all of the width.
-    Wide,
-    /// As wide, and with less room between the points or around the texts of a table.
-    Tight,
-    /// The text stands below the number and not beside it.
-    Below,
-}
 
 /// How something can become smaller.
 pub struct Ways {
@@ -70,12 +50,27 @@ impl Fit {
     }
 }
 
-/// Divides `many` things, such as points, in their order among as few slides as they need. Each part is as large as it can be and as
-/// long as the others. `fits` says whether a part has room on one slide.
+/// The parts of a slide with `many` things, such as points. One that came from a longer slide is set as it was found then, as long as it
+/// has room like that.
+pub fn parts_of(
+    slide: &Slide,
+    many: usize,
+    ways: &Ways,
+    fits: impl Fn(Range<usize>, Setting) -> Fit,
+) -> Vec<(Range<usize>, Setting)> {
+    let taken = slide.taken.as_ref().and_then(|it| it.text);
+    match taken.filter(|setting| fits(0..many, *setting) > Fit::No) {
+        Some(setting) => vec![(0..many, setting)],
+        None => divide(many, slide.text_size, ways, fits),
+    }
+}
+
+/// Divides `many` things in their order among as few slides as they need. Each part is as large as it can be and as long as the others.
+/// `fits` says whether a part has room on one slide.
 ///
 /// "Larger" means larger than it would be without that word, or nobody would see a difference on a slide that is full. So it can need
 /// one slide more.
-pub fn divide(
+fn divide(
     many: usize,
     wish: Size,
     ways: &Ways,

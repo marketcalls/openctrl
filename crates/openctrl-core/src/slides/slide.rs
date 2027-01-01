@@ -1,6 +1,7 @@
 //! What stands on one slide, as plain content, and how much of it fits. There is no choice of a layout: whoever writes the file takes the
 //! one that fits what is there.
 
+use super::Taken;
 use serde::{Deserialize, Serialize};
 use std::fmt;
 use std::ops::RangeInclusive;
@@ -47,6 +48,9 @@ pub struct Slide {
     /// Of everything else on it.
     #[serde(skip_serializing_if = "Size::is_normal")]
     pub text_size: Size,
+    /// Only on a slide that came from a longer one. Whoever writes the file sets it, and the AI never does.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub taken: Option<Taken>,
 }
 
 #[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
@@ -251,6 +255,14 @@ impl Slide {
     /// With each of these in place of what was there.
     pub fn with(mut self, fields: impl IntoIterator<Item = Field>) -> Slide {
         for field in fields {
+            let larger = match &field {
+                Field::TitleSize(size) => size.steps() - self.title_size.steps(),
+                Field::TextSize(size) => size.steps() - self.text_size.steps(),
+                _ => 0,
+            };
+            if let Some(taken) = &mut self.taken {
+                taken.changes(&field, larger);
+            }
             match field {
                 Field::Title(text) => self.title = text,
                 Field::Under(text) => self.under = text,
@@ -312,6 +324,7 @@ impl Slide {
             notes,
             title_size: _,
             text_size: _,
+            taken: _,
         } = self;
         let mut texts = vec![title, under, notes];
         texts.extend(points);

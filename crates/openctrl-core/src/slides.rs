@@ -4,6 +4,7 @@
 mod change;
 pub mod look;
 mod slide;
+mod taken;
 #[cfg(test)]
 mod tests;
 
@@ -19,6 +20,7 @@ pub use slide::{
     COLUMNS, Column, Field, LONGEST_CELL, LONGEST_LINE, LONGEST_NOTES, LONGEST_NUMBER, MOST_CELLS,
     MOST_POINTS, MOST_ROWS, Number, Picture, Size, Slide,
 };
+pub use taken::{Form, Setting, Taken};
 
 /// In one presentation.
 pub const MOST_SLIDES: usize = 200;

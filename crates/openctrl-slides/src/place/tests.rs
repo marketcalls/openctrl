@@ -1,4 +1,5 @@
 use super::*;
+use crate::picture::PictureFile;
 use openctrl_core::slides::{Column, Look, Number, Picture};
 use openctrl_picture::Letters;
 
@@ -248,6 +249,39 @@ fn everything_is_there_once_and_in_its_order() {
         }
     }
     assert_eq!(pages.count(), 0);
+}
+
+/// Every change of a presentation writes all of it again, from the slides as they stand in the file. Nobody wants the others to look
+/// different then.
+#[test]
+fn a_file_that_is_written_again_is_the_same() {
+    let mut chance = Chance(23);
+    let river = crate::tests::samples::river().expect("it can be drawn");
+    let picture = |_: &str| {
+        Some(PictureFile {
+            bytes: river.clone(),
+            about: String::new(),
+        })
+    };
+    let (none, own) = (Letters::none(), Letters::new());
+    let written = |presentation: &Presentation, letters: &Letters| {
+        let signal = Signal::default();
+        crate::make(presentation, letters, &picture, &signal).expect("it has room")
+    };
+    let mut slides =
+        std::iter::repeat_with(|| chance.slide()).filter(|it| it.goes_together().is_ok());
+    let mut divided = 0;
+    for nth in 0..60 {
+        // The fonts of this computer take longer.
+        let letters = if nth < 50 { &none } else { &own };
+        let once = written(&of_slides(slides.by_ref().take(4).collect()), letters);
+        let again = written(&once.presentation, letters);
+        divided += once.divided.len();
+        assert_eq!(again.divided, []);
+        assert!(again.presentation == once.presentation);
+        assert!(again.bytes == once.bytes, "{:?}", once.divided);
+    }
+    assert!(divided > 40, "{divided}");
 }
 
 /// The numbers that are drawn for the owner.

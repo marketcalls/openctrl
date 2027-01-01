@@ -145,7 +145,7 @@ fn every_kind_of_change_is_understood() {
         panic!("another step");
     };
     let title = vec![Field::TitleSize(Size::Larger)];
-    let new = slide_of(json!({"title": "a"}));
+    let new = Box::new(slide_of(json!({"title": "a"})));
     let expected = [
         Change::Edit {
             slide: 3,

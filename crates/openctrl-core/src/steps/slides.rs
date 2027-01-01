@@ -232,7 +232,10 @@ fn change(value: Value) -> Result<Change, String> {
         ("add_after", _) => {
             let new = Slide::default().with(with);
             new.goes_together()?;
-            Ok(Change::AddAfter { slide, new })
+            Ok(Change::AddAfter {
+                slide,
+                new: Box::new(new),
+            })
         }
         ("remove", _) => Ok(Change::Remove { slide }),
         ("move_after", Some(to)) => Ok(Change::MoveAfter { slide, to }),

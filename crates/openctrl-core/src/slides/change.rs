@@ -14,7 +14,7 @@ pub enum Change {
     /// A new one behind this one. 0 is the place before the first.
     AddAfter {
         slide: usize,
-        new: Slide,
+        new: Box<Slide>,
     },
     Remove {
         slide: usize,
@@ -106,7 +106,7 @@ impl Places {
             Change::AddAfter { slide, new } => {
                 let new = Place {
                     was: None,
-                    slide: Some(new.clone()),
+                    slide: Some((**new).clone()),
                     behind: Some(*slide),
                 };
                 self.put(vec![new], *slide)?;

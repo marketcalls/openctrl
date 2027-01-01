@@ -9,7 +9,6 @@ mod table;
 #[cfg(test)]
 mod tests;
 
-use crate::divide::{Form, Setting};
 use crate::layout::{self, FREE_IN_BOX, Layout, area};
 use crate::measure::Measure;
 use crate::role::{Anchor, Role};
@@ -17,7 +16,7 @@ use crate::writing::stands_higher;
 use openctrl_core::editor::Area;
 use openctrl_core::screen::{Signal, Trouble};
 use openctrl_core::slides::look::{self, Letters};
-use openctrl_core::slides::{Divided, Presentation, Size, Slide};
+use openctrl_core::slides::{Divided, Form, Presentation, Setting, Size, Slide, Taken};
 
 pub use table::{Table, roles};
 
@@ -103,7 +102,11 @@ pub fn pages(
         signal.check()?;
         let begin = pages.len() + 1;
         measure.forget();
-        pages.extend(board.pages(slide, number == 1 || number == last));
+        let mut new = board.pages(slide, number == 1 || number == last);
+        let is_part = new.len() > 1 || slide.taken.is_some();
+        new.iter_mut()
+            .for_each(|page| page.notes_what_it_took(is_part));
+        pages.extend(new);
         if pages.len() > begin {
             divided.push(Divided {
                 slide: number,
@@ -112,6 +115,16 @@ pub fn pages(
         }
     }
     Ok((pages, divided))
+}
+
+impl Page {
+    /// Alone, a part of a longer slide would look different when the file is written again. All others are found again as they are.
+    fn notes_what_it_took(&mut self, is_part: bool) {
+        let mut titles = self.texts.iter().filter(|it| it.role == Role::Title);
+        let title = titles.next().map(|it| it.step);
+        let taken = self.slide.taken.take().unwrap_or_default();
+        self.slide.taken = is_part.then_some(Taken { title, ..taken });
+    }
 }
 
 impl Words {
@@ -257,10 +270,18 @@ impl<'a> Board<'a> {
                 room_without_under: room,
             };
         }
-        let (width, most) = (layout.width(), most_lines * look::TITLE.line);
-        let title = shrunk(self.measure, Role::Title, &slide.title, width, most);
-        let most = END_OF_LARGER - below - look::EDGE;
-        let title = self.wished(title, slide.title_size, most);
+        let (width, usual) = (layout.width(), most_lines * look::TITLE.line);
+        let larger = END_OF_LARGER - below - look::EDGE;
+        let taken = slide.taken.as_ref().and_then(|it| it.title);
+        let taken = taken.map(|step| {
+            let title = [slide.title.clone()];
+            set(self.measure, Role::Title, &title, step, width)
+        });
+        let taken = taken.filter(|it| is_at_most(it.height, usual.max(larger)));
+        let title = taken.unwrap_or_else(|| {
+            let title = shrunk(self.measure, Role::Title, &slide.title, width, usual);
+            self.wished(title, slide.title_size, larger)
+        });
         let end = look::EDGE + title.height;
         let (room, next) = (layout::room_below(end), end + look::ABOVE_UNDER);
         Top {
@@ -362,8 +383,12 @@ fn is_close(one: f32, other: f32) -> bool {
 }
 
 /// One of the pages for a slide that is too long. What belongs only once stays on the first one.
-fn part(slide: &Slide, nth: usize) -> Slide {
+fn part(slide: &Slide, nth: usize, setting: Setting) -> Slide {
     let mut slide = slide.clone();
+    slide.taken = Some(Taken {
+        text: Some(setting),
+        ..Taken::default()
+    });
     if nth > 0 {
         slide.under.clear();
         slide.notes.clear();

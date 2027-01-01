@@ -1,12 +1,12 @@
 //! Two or three columns, each with a head, a line below it, and points without dashes.
 
 use super::{Board, Page, Words, is_at_most, part, set};
-use crate::divide::{Fit, Setting, Ways, by_size, divide};
+use crate::divide::{Fit, Ways, by_size, parts_of};
 use crate::layout::{self, AROUND_LINE, FREE_IN_BOX, Layout, area};
 use crate::role::Role;
 use openctrl_core::editor::Area;
 use openctrl_core::slides::look;
-use openctrl_core::slides::{Column, Slide};
+use openctrl_core::slides::{Column, Setting, Slide};
 use std::ops::Range;
 
 const WAYS: Ways = Ways {
@@ -33,9 +33,9 @@ impl Board<'_> {
             Fit::of(is_at_most(found.height, top.room.height), keeps_words)
         };
         let longest = slide.columns.iter().map(|it| it.points.len()).max();
-        let parts = divide(longest.unwrap_or(0), slide.text_size, &WAYS, fits);
+        let parts = parts_of(slide, longest.unwrap_or(0), &WAYS, fits);
         let page = |(nth, (range, setting)): (usize, (Range<usize>, Setting))| {
-            let mut slide = part(slide, nth);
+            let mut slide = part(slide, nth, setting);
             slide.columns = cut(&slide.columns, range);
             self.page_with_columns(slide, setting, top.of_page(nth))
         };

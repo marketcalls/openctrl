@@ -1,14 +1,14 @@
 //! A table over the whole width. Its first row is the head, which comes again on every slide if the table is too long for one.
 
 use super::{Board, Page, TIGHT, is_at_most, part};
-use crate::divide::{Fit, Form, Setting, Ways, divide, in_form};
+use crate::divide::{Fit, Ways, in_form, parts_of};
 use crate::layout::{self, Layout, area};
 use crate::measure::Face;
 use crate::role::Role;
 use crate::writing::stands_higher;
 use openctrl_core::editor::Area;
-use openctrl_core::slides::Slide;
 use openctrl_core::slides::look::{self, Letters};
+use openctrl_core::slides::{Form, Setting, Slide};
 use std::ops::Range;
 
 pub struct Table {
@@ -43,7 +43,7 @@ const MOST_LINES: usize = 12;
 /// Lines break between words and are never quite full.
 const NEVER_FULL: f32 = 1.1;
 
-/// What all rows have in common at one setting.
+/// What the rows of one slide have in common at one setting.
 struct Grid {
     widths: Vec<f32>,
     letters: Letters,
@@ -54,19 +54,33 @@ struct Grid {
 impl Board<'_> {
     pub(super) fn table(&self, slide: &Slide) -> Vec<Page> {
         let top = self.top(slide);
-        let fits = |range: Range<usize>, setting: Setting| {
-            let grid = self.grid(&slide.table, setting);
-            let rows = self.rows(&cut(&slide.table, range), &grid);
-            let height: f32 = rows.iter().map(|row| row.height).sum();
-            Fit::of(is_at_most(height, top.room.height), grid.keeps_words)
+        // The columns are as wide on every slide that the table needs.
+        let widths = |setting: Setting| {
+            let taken = slide.taken.as_ref().filter(|it| it.text == Some(setting));
+            let taken = taken.map(|it| it.widths.clone());
+            let cells = slide.table.first().map_or(0, Vec::len);
+            let taken = taken.filter(|it| it.len() == cells);
+            taken.unwrap_or_else(|| self.widths(&slide.table, setting))
         };
-        let parts = divide(slide.table.len() - 1, slide.text_size, &WAYS, fits);
+        let set = |range: Range<usize>, setting: Setting, widths: Vec<f32>| {
+            let rows = cut(&slide.table, range);
+            let grid = self.grid(&rows, setting, widths);
+            (self.rows(&rows, &grid), grid)
+        };
+        let fits = |range: Range<usize>, setting: Setting| {
+            let (rows, grid) = set(range, setting, widths(setting));
+            Fit::of(is_at_most(height(&rows), top.room.height), grid.keeps_words)
+        };
+        let parts = parts_of(slide, slide.table.len() - 1, &WAYS, fits);
         let page = |(nth, (range, setting)): (usize, (Range<usize>, Setting))| {
-            let grid = self.grid(&slide.table, setting);
-            let mut slide = part(slide, nth);
-            slide.table = cut(&slide.table, range);
-            let ((texts, room), rows) = (top.of_page(nth), self.rows(&slide.table, &grid));
-            let height: f32 = rows.iter().map(|row| row.height).sum();
+            let widths = widths(setting);
+            let mut slide = part(slide, nth, setting);
+            slide.table = cut(&slide.table, range.clone());
+            if let Some(taken) = &mut slide.taken {
+                taken.widths.clone_from(&widths);
+            }
+            let ((texts, room), (rows, grid)) = (top.of_page(nth), set(range, setting, widths));
+            let height = height(&rows);
             let y = room.y + (room.height - height).max(0.0) / 2.0;
             let table = Table {
                 area: area(look::EDGE, y, layout::WIDTH, height),
@@ -83,44 +97,58 @@ impl Board<'_> {
         parts.into_iter().enumerate().map(page).collect()
     }
 
-    fn grid(&self, rows: &[Vec<String>], setting: Setting) -> Grid {
-        let stands_higher = rows.iter().flatten().any(|cell| stands_higher(cell));
-        let (letters, _) = Role::Cell.letters(stands_higher, setting.step);
-        let (usual, _) = Role::Cell.letters(stands_higher, 0);
-        let around = look::AROUND_CELL * letters.size / usual.size;
+    /// Of the columns of a whole table: as they are drawn, unless others save a line.
+    fn widths(&self, rows: &[Vec<String>], setting: Setting) -> Vec<f32> {
+        let (letters, _) = letters(rows, setting.step);
+        let words = self.needs(rows, |cell, face| {
+            self.measure.width_for_words(cell, face, letters.size)
+        });
+        let lines = self.needs(rows, |cell, face| {
+            self.measure.width_for_one_line(cell, face, letters.size)
+        });
+        let drawn = widths(&words);
+        let Some(others) = widths_for_few_lines(&words, &lines) else {
+            return drawn;
+        };
+        let height = |widths: &Vec<f32>| {
+            let grid = self.grid(rows, setting, widths.clone());
+            height(&self.rows(rows, &grid))
+        };
+        if is_at_most(height(&drawn), height(&others)) {
+            drawn
+        } else {
+            others
+        }
+    }
+
+    /// Of each column what its widest cell needs, with the room to the next column.
+    fn needs(&self, rows: &[Vec<String>], of_cell: impl Fn(&str, Face) -> f32) -> Vec<f32> {
         let many = rows.first().map_or(0, Vec::len);
-        // Of each column what its widest cell needs, with the room to the next column.
-        let widest = |needs: &dyn Fn(&str, Face) -> f32| -> Vec<f32> {
-            let need = |column: usize| {
-                let cells = rows.iter().zip(roles());
-                let cells = cells.map(|(row, role)| needs(&row[column], role.face()));
-                cells.fold(0.0, f32::max) + look::BESIDE_CELL
-            };
-            (0..many).map(need).collect()
+        let need = |column: usize| {
+            let cells = rows.iter().zip(roles());
+            let cells = cells.map(|(row, role)| of_cell(&row[column], role.face()));
+            cells.fold(0.0, f32::max) + look::BESIDE_CELL
         };
-        let measure = self.measure;
-        let words = widest(&|cell, face| measure.width_for_words(cell, face, letters.size));
-        let lines = widest(&|cell, face| measure.width_for_one_line(cell, face, letters.size));
-        let grid = |widths: Vec<f32>| {
-            let enough = |(need, width): (&f32, &f32)| *need <= width + 0.01;
-            Grid {
-                keeps_words: words.iter().zip(&widths).all(enough),
-                widths,
-                letters,
-                around: if setting.form == Form::Tight {
-                    around * TIGHT
-                } else {
-                    around
-                },
-            }
-        };
-        let as_drawn = grid(widths(&words));
-        let height =
-            |grid: &Grid| -> f32 { self.rows(rows, grid).iter().map(|row| row.height).sum() };
-        // The drawn widths stay unless others save a line.
-        let fewer = widths_for_few_lines(&words, &lines).map(grid);
-        let fewer = fewer.filter(|it| !is_at_most(height(&as_drawn), height(it)));
-        fewer.unwrap_or(as_drawn)
+        (0..many).map(need).collect()
+    }
+
+    fn grid(&self, rows: &[Vec<String>], setting: Setting, widths: Vec<f32>) -> Grid {
+        let (letters, usual) = letters(rows, setting.step);
+        let around = look::AROUND_CELL * letters.size / usual.size;
+        let words = self.needs(rows, |cell, face| {
+            self.measure.width_for_words(cell, face, letters.size)
+        });
+        let enough = |(need, width): (&f32, &f32)| *need <= width + 0.01;
+        Grid {
+            keeps_words: words.iter().zip(&widths).all(enough),
+            widths,
+            letters,
+            around: if setting.form == Form::Tight {
+                around * TIGHT
+            } else {
+                around
+            },
+        }
     }
 
     fn rows(&self, rows: &[Vec<String>], grid: &Grid) -> Vec<Row> {
@@ -143,6 +171,17 @@ impl Board<'_> {
         };
         rows.iter().zip(roles()).map(row).collect()
     }
+}
+
+/// At this step, and the usual ones.
+fn letters(rows: &[Vec<String>], step: i32) -> (Letters, Letters) {
+    let stands_higher = rows.iter().flatten().any(|cell| stands_higher(cell));
+    let at = |step: i32| Role::Cell.letters(stands_higher, step).0;
+    (at(step), at(0))
+}
+
+fn height(rows: &[Row]) -> f32 {
+    rows.iter().map(|row| row.height).sum()
 }
 
 /// Of the cells, row by row.

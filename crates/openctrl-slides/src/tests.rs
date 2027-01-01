@@ -3,7 +3,7 @@
 mod check;
 mod looks;
 pub mod reader;
-mod samples;
+pub(crate) mod samples;
 mod shown;
 
 use super::*;

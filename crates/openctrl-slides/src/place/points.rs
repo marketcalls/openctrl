@@ -1,13 +1,13 @@
 //! Points with a dash before each.
 
 use super::{Board, Page, is_at_most, part};
-use crate::divide::{Fit, Form, Setting, Ways, divide, tight};
+use crate::divide::{Fit, Ways, parts_of, tight};
 use crate::layout::{FREE_IN_BOX, Layout, points};
 use crate::place::Words;
 use crate::role::Role;
 use openctrl_core::editor::Area;
-use openctrl_core::slides::Slide;
 use openctrl_core::slides::look::STEPS_TO_FIT;
+use openctrl_core::slides::{Form, Setting, Slide};
 use std::ops::Range;
 
 /// First in the middle of the slide, then over its whole width, and at the end closer together.
@@ -33,11 +33,11 @@ impl Board<'_> {
             let words = set(range, setting, top.room);
             Fit::of(is_at_most(words.height, top.room.height), words.keeps_words)
         };
-        let parts = divide(slide.points.len(), slide.text_size, &WAYS, fits);
+        let parts = parts_of(slide, slide.points.len(), &WAYS, fits);
         let page = |(nth, (range, setting)): (usize, (Range<usize>, Setting))| {
             let (mut texts, room) = top.of_page(nth);
             texts.push(set(range.clone(), setting, room));
-            let mut slide = part(slide, nth);
+            let mut slide = part(slide, nth, setting);
             slide.points = slide.points[range].to_vec();
             self.page(Layout::Points, slide, texts)
         };

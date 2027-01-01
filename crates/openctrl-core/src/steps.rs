@@ -1145,7 +1145,7 @@ mod tests {
                     name: None,
                     changes: vec![Change::AddAfter {
                         slide: 2,
-                        new: rivers(),
+                        new: Box::new(rivers()),
                     }],
                 }),
             ),

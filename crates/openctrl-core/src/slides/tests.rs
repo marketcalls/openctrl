@@ -18,7 +18,7 @@ fn presentation(titles: &[&str]) -> Presentation {
 }
 
 fn add(slide: usize, title: &str) -> Change {
-    let new = self::slide(title);
+    let new = Box::new(self::slide(title));
     Change::AddAfter { slide, new }
 }
 
@@ -512,6 +512,48 @@ fn a_presentation_is_kept_as_plain_text() {
     let other = json!({"name": "a", "slides": [{"title": "b", "sound": 7}]});
     let other: Presentation = serde_json::from_value(other).unwrap();
     assert_eq!((titles(&other).as_str(), other.look), ("b", Look::Day));
+}
+
+/// A part of a longer slide is as small as the others. It stays like that until somebody changes what was found for it.
+#[test]
+fn a_part_of_a_longer_slide_keeps_its_size_until_it_gets_another_content() {
+    let text = Setting {
+        step: -2,
+        form: Form::Tight,
+    };
+    let part = Slide {
+        points: vec!["a".into()],
+        taken: Some(Taken {
+            title: Some(-1),
+            text: Some(text),
+            widths: vec![140.0, 420.5],
+        }),
+        ..slide("1")
+    };
+    let now = |field: Field| {
+        let taken = part.clone().with([field]).taken.expect("it stays a part");
+        let step = taken.text.map(|it| it.step);
+        (taken.title, step, taken.widths.is_empty())
+    };
+    assert_eq!(now(Field::Notes("b".into())), (Some(-1), Some(-2), false));
+    assert_eq!(now(Field::Under("b".into())), (Some(-1), Some(-2), false));
+    assert_eq!(now(Field::Title("b".into())), (None, Some(-2), false));
+    assert_eq!(now(Field::Points(vec![])), (Some(-1), None, true));
+    assert_eq!(now(Field::Table(vec![])), (Some(-1), None, true));
+    // Smaller than what everybody sees, and not than what it would be alone.
+    let smaller = Field::TextSize(Size::Smaller);
+    assert_eq!(now(smaller.clone()), (Some(-1), Some(-3), true));
+    let larger = Field::TitleSize(Size::Larger);
+    assert_eq!(now(larger), (Some(0), Some(-2), false));
+    let and_back = [smaller, Field::TextSize(Size::Normal)];
+    let taken = part.clone().with(and_back).taken;
+    assert_eq!(taken.and_then(|it| it.text), Some(text));
+
+    let written = serde_json::to_value(&part).unwrap();
+    let expected =
+        json!({"title": -1, "text": {"step": -2, "form": "tight"}, "widths": [140.0, 420.5]});
+    assert_eq!(written["taken"], expected);
+    assert!(serde_json::from_value::<Slide>(written).unwrap() == part);
 }
 
 #[test]

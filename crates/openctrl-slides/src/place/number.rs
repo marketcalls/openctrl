@@ -1,13 +1,13 @@
 //! One big number, and beside it what it is about. Both stand on the same ground.
 
 use super::{Board, Page, Words, is_at_most, set};
-use crate::divide::{Fit, Form, Setting, Ways, divide, in_form};
+use crate::divide::{Fit, Ways, in_form, parts_of};
 use crate::layout::{self, FREE_IN_BOX, Layout, area};
 use crate::role::Role;
 use crate::script::LINE_OF_APP;
 use openctrl_core::editor::Area;
 use openctrl_core::slides::look;
-use openctrl_core::slides::{Number, Slide};
+use openctrl_core::slides::{Form, Number, Setting, Slide};
 use std::slice::from_ref;
 
 /// How far the deepest letters go below the line on which they stand, as a share of the size. Of both fonts of the look.
@@ -52,8 +52,8 @@ impl Board<'_> {
             let fits = pair.fits_the_width && is_at_most(pair.height, top.room.height);
             Fit::of(fits, pair.texts.iter().all(|it| it.keeps_words))
         };
-        let parts = divide(1, slide.text_size, &WAYS, fits).into_iter();
-        let pair = parts
+        let pair = parts_of(slide, 1, &WAYS, fits)
+            .into_iter()
             .map(|(_, setting)| self.pair(number, setting, top.room.height))
             .next();
         let pair = pair.unwrap_or_default();

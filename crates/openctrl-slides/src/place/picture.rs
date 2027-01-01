@@ -1,7 +1,7 @@
 //! A picture at the right, and a title with a text beside it. What has no room beside the picture goes onto a slide of its own.
 
 use super::{Board, Page, is_at_most, part};
-use crate::divide::{Fit, Ways, by_size, divide, tight};
+use crate::divide::{Fit, Ways, by_size, parts_of, tight};
 use crate::layout::{FREE_IN_BOX, Layout};
 use crate::role::Role;
 use openctrl_core::editor::Area;
@@ -29,8 +29,8 @@ impl Board<'_> {
             let words = list(range, setting);
             Fit::of(is_at_most(words.height, top.room.height), words.keeps_words)
         };
-        let mut parts = divide(texts.len(), slide.text_size, &WAYS, fits).into_iter();
-        let (mut shown, mut beside) = (top.texts, 0);
+        let mut parts = parts_of(slide, texts.len(), &WAYS, fits).into_iter();
+        let (mut first, mut shown, mut beside) = (slide.clone(), top.texts, 0);
         if let Some((range, setting)) = parts.next().filter(|(range, _)| !range.is_empty()) {
             let place = Area {
                 x: look::EDGE,
@@ -39,10 +39,17 @@ impl Board<'_> {
             };
             beside = range.end - usize::from(under.is_some());
             shown.push(list(range, setting).within(place));
+            first = part(slide, 0, setting);
         }
-        let (mut first, mut rest) = (slide.clone(), part(slide, 1));
-        rest.points = first.points.split_off(beside);
-        rest.picture = None;
+        // What goes onto slides without a picture finds its size there.
+        let rest = Slide {
+            under: String::new(),
+            points: first.points.split_off(beside),
+            notes: String::new(),
+            picture: None,
+            taken: None,
+            ..slide.clone()
+        };
         let mut pages = vec![self.page(layout, first, shown)];
         if !rest.points.is_empty() {
             pages.extend(self.points(&rest));

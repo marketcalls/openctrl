@@ -483,6 +483,11 @@ of a width is used that another font may be 5 % wider, and 10 % for Indian scrip
 fonts for them. A line counts as 1.21 times as high as its letters, because the app makes it about that high in every font. Measuring is
 what takes the time, so `measure.rs` asks the fonts once for each text and only counts the lines again.
 
+**Every change writes the whole file again,** from the slides as they stand in it, and the others have to look the same then. So a part
+of a longer slide notes in `Slide::taken` how large its texts became together with the others, and how wide the columns of its table
+are. `parts_of` in `divide.rs` takes that again as long as it has room. Whoever computes something new from more than one slide notes
+it there, too. `a_file_that_is_written_again_is_the_same` compares the bytes.
+
 **The apps are stricter than the published description of the format,** and never say what disturbs them. What is known about it is
 in `tests/check.rs`, and every file of the tests goes through it:
 

@@ -73,7 +73,8 @@ One step brings at most 10 slides, and one presentation has at most 200.
       full as the steps allow take 0.3 seconds with points, 0.8 with columns and 1.5 with tables. A build for development needs
       five to eight times as long. "Stop" counts between two slides. Not opened in the real app yet.
 - [ ] **3. Running it** in a task and for coding agents, with every answer that the AI gets. `write_file` refuses such files then.
-      Slides that were divided count as well, so this part also decides what happens when that brings more than 200.
+      Slides that were divided count as well, so this part also decides what happens when that brings more than 200. `taken` on such
+      a slide is only for the writer, and the AI does not get to see it.
 - [ ] **4. The app.** Ask the system for it and open the file, on both systems. Without any app the folder opens.
 - [ ] **5. Wiring.** The kept content, undo and redo.
 - [ ] **6. No questions.** How many slides, which style and "does this look good?" stay with the AI. An outline in the answer is not
