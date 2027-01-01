@@ -261,11 +261,23 @@ It has to be them, because a question that comes up by itself has to be read. So
 - The window that is in front now was there at the last look.
 - Since then they have clicked into it, or have gone to another window with Cmd+Tab, Alt+Tab and the like, the Dock or the task bar.
 
-Right after a step, a window of the same app stays in front in any case, because the step itself can have brought it up.
+Right after a step, a window of the same app can also be what this step has brought up. So it counts as theirs only if it was there
+before, is no dialog, and they went to it after the step had begun.
 
 Otherwise everything is as if nobody was there: the AI hears that something came to the front. That also holds for a private
-window, for the first look of a task, after words of the person, for `wait_for`, and after a long wait. After three times within one
-step, the AI is told and decides.
+window, for the first look of a task, for `wait_for`, and after a long wait. After three times within one step, the AI is told and
+decides.
+
+Three more rules keep their window and the one of openctrl apart:
+
+- **What came of a step is never judged by their window.** If they do not pause there, the AI hears `done, but the person is in
+  another window now, so openctrl could not see what came of it.` The next step of the list waits for their hands again. No task ends
+  with "done" on such a look.
+- **Words of the person leave their window in front,** because "this one" can mean it. The AI is told that it is theirs. An answer to
+  a question is no such reason: openctrl brings its own window back, and tells the AI where they were when they answered.
+- **The AI takes no window from under their hands either.** Before a step that puts something in front (`focus_window`, `open_app`,
+  `open_url`, `open_folder`), openctrl waits up to 5 seconds for half a second without a key or a click. If there is none, the step
+  is not done, and the AI hears that it has to wait.
 
 **Work without an AI** has no run of the task loop. The picture of a long page and a picture that is put into an app do the same with
 `own_window.rs`, three times at most in the whole job. What begins anew goes through `local::once`, so the rules judge it again, and
@@ -285,7 +297,8 @@ for a world in which it worked. If the very same step fails twice, the task ends
 
 A step that sends, pays, deletes or submits is never repeated by openctrl itself. If it is not certain what came of it
 (`Trouble::Unclear`, or `Trouble::NoAnswer` for something risky), openctrl asks the person, or with questions switched off it
-tells the AI `nobody can tell whether it worked.` and `It will not be done again in this task.`
+tells the AI `nobody can tell whether it worked.` and `It will not be done again in this task.` Nobody is asked either if they
+clicked away in the middle of a text themselves, because then they know least of all how much of it is there.
 
 The same holds for the network. If a reply breaks off after a step has run, the request is not sent again. A new round begins,
 with a new look at the screen.

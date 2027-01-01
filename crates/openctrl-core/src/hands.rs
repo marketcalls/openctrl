@@ -4,7 +4,6 @@
 //! their hands rest, and never for long.
 
 use crate::screen::{Desktop, Signal, Trouble};
-use std::cell::RefCell;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -68,20 +67,27 @@ pub fn wait_until_still(
 /// Waits until their hands rest, and whether they do. Whatever they type, click or hold at this moment would go to the window that
 /// openctrl puts in front.
 pub(crate) fn rest(desktop: &mut dyn Desktop, signal: &Signal) -> Result<bool, Trouble> {
-    let desktop = RefCell::new(desktop);
-    let pressed = || {
-        let did = desktop.borrow_mut().person_did();
-        let now = did.holds.then(Instant::now);
-        (now.max(did.pressed()), did.moved)
-    };
-    let all = || {
-        let (pressed, moved) = pressed();
-        pressed.max(moved)
-    };
+    let all = || last_pressed(&mut *desktop).max(desktop.person_did().moved);
     wait_until_still(all, (RESTS, LONGEST), signal, thread::sleep)?;
     // A hand that only moves the mouse does no harm.
-    wait_until_still(|| pressed().0, (GAP, LONGEST), signal, thread::sleep)?;
-    Ok(pressed().0.is_none_or(|last| last.elapsed() >= GAP))
+    gap(desktop, signal)
+}
+
+/// Waits for the first moment between two of their keys or clicks, and whether there is one.
+pub(crate) fn gap(desktop: &mut dyn Desktop, signal: &Signal) -> Result<bool, Trouble> {
+    let pressed = || last_pressed(&mut *desktop);
+    wait_until_still(pressed, (GAP, LONGEST), signal, thread::sleep)?;
+    Ok(!is_at_it(desktop))
+}
+
+/// Whether they type or click at this moment, or hold something down.
+pub(crate) fn is_at_it(desktop: &mut dyn Desktop) -> bool {
+    last_pressed(desktop).is_some_and(|last| last.elapsed() < GAP)
+}
+
+fn last_pressed(desktop: &mut dyn Desktop) -> Option<Instant> {
+    let did = desktop.person_did();
+    did.holds.then(Instant::now).max(did.pressed())
 }
 
 #[cfg(test)]

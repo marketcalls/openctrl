@@ -810,6 +810,7 @@ stands in one line, `Step {n}: {step}: {result}` or with the step alone in front
 | `done.` | It worked, and the screen shows a change |
 | `done, but nothing changed on the screen.` | It ran. Look before you repeat it |
 | `done, but the screen could not be read afterwards.` | Use `see` |
+| `done, but the person is in another window now, so openctrl could not see what came of it.` | It ran. Look before you say that it worked |
 | `done. The text is there, but the list of controls shows only the beginning of it. If there is a next part, type it now.` | After `type` into a text of more than 2,000 letters |
 | `done. The list of controls does not show what is drawn.`, `done. The list of controls does not show what is selected. A text that you type now takes its place.` | It cannot be checked by the list |
 | `done. The list of controls shows no change, but the picture does. Look at it before you do this again.` | Look at the picture |
@@ -879,7 +880,8 @@ Why a step was `not done`, besides the reasons in [Why a step did not work](#why
 | `Something else came to the front.` | Look, then go on. It was no click of the person: after one, openctrl brings the window back itself |
 | `Something else came to the front while the person clicked or typed.` | Look what it is. It was not there before |
 | `The person works in another window at the moment, and the one that you work in did not stay in front, although openctrl brought it back 3 times. Nothing was done in theirs. Bring yours to the front and go on, or end and tell them what is left.` | As it says |
-| `The person is typing or clicking in another window without a stop, so openctrl did not take it away from them. Nothing was done in theirs. Bring yours to the front and go on, or end and tell them what is left.` | As it says |
+| `The person is typing or clicking in another window without a stop, so openctrl did not take it away from them. Nothing was done in theirs. Bring yours to the front and go on: openctrl waits up to 5 seconds for a gap between their keys first. Or end and tell them what is left.` | As it says |
+| `The person is typing without a stop or holds something down, and that would land in what you want to put in front. Wait a moment, for example with wait_for, and try it again. Or end and tell them what is left.` | Before a step that puts a window, an app or an address in front |
 | `The person holds down a key or a button of the mouse, and an input would get mixed up with that. Nothing was done. Try it again, or end and tell them what is left.` | openctrl has waited for it already |
 | `The person clicked or typed in this window themselves since you last saw it. What you want to do may be done already, or something else may be open now. Look at what is there, and do only what is left.` | Before a text or a paste, and before what sends, pays or deletes. Before a text that is typed, also: `The caret may stand somewhere else now. If you write on behind a text, put the caret at its end first.` |
 | `The app did not answer in time.` | Look, then try again |

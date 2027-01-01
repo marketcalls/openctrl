@@ -48,6 +48,7 @@ impl Run<'_, '_> {
                 let text = format!("My answer to your question: {text}");
                 self.reply.answers.push(Turn::Person(masker.mask(&text)));
                 self.memory.learned = true;
+                self.away.has_answered = true;
             }
             None => {
                 self.memory.unanswered = question;

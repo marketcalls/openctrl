@@ -4,13 +4,15 @@
 //! the step that was not done. What may have happened already is no case for this, because nobody does it a second time.
 
 use super::Outcome;
+use super::memory::Last;
 use super::page::Seen;
 use super::run::{Run, is_about_windows};
+use super::step::{Fate, NOTHING_COPIED};
 use crate::action::Action;
-use crate::ai::Turn;
-use crate::hands::{LETS_GO, LONGEST, WAITS, rest};
+use crate::hands::{LETS_GO, LONGEST, WAITS, gap, is_at_it, rest};
 use crate::safety::Verdict;
-use crate::screen::Trouble;
+use crate::scene::State;
+use crate::screen::{Look, Settled, Trouble, WindowId};
 use std::time::Instant;
 
 /// So often within one step. After that, the AI decides.
@@ -48,6 +50,24 @@ pub(super) struct Away {
     is_free: bool,
     /// Until then their keys went somewhere else: to another window, or to a question of openctrl.
     pub(super) until: Option<Instant>,
+    /// They said something by themselves since the AI last looked.
+    pub(super) has_spoken: bool,
+    /// The same with an answer to a question.
+    pub(super) has_answered: bool,
+    /// The newest look shows this window, and it is theirs.
+    theirs: Option<WindowId>,
+    /// What a step has changed in its own window was not seen yet.
+    has_missed_a_step: bool,
+}
+
+impl Away {
+    /// Of a task that begins or goes on. `has_spoken` is whether they said that with words.
+    pub(super) fn after_words(has_spoken: bool) -> Away {
+        Away {
+            has_spoken,
+            ..Away::default()
+        }
+    }
 }
 
 impl Run<'_, '_> {
@@ -55,6 +75,7 @@ impl Run<'_, '_> {
     pub(super) fn stays_here(&mut self) {
         self.away.times = 0;
         self.away.is_free = false;
+        self.away.theirs = None;
     }
 
     /// openctrl only waits now and needs no window in front, so they can work in any other one until the next step.
@@ -64,14 +85,64 @@ impl Run<'_, '_> {
 
     /// For the AI. While it was thinking, the person may have begun to work somewhere else.
     pub(super) fn look_at_its_window(&mut self) -> Result<Seen, Outcome> {
-        // Whoever has just said something may have gone there to show what they mean.
-        let has_spoken = matches!(self.memory.talk.last(), Some(Turn::Person(_)));
-        let may_stay = self.away.is_free || self.away.times == MOST || has_spoken;
+        // Whoever has just said something may have gone there to show what they mean. An answer to a question is no reason: they
+        // give it beside their own work.
+        let has_spoken = std::mem::take(&mut self.away.has_spoken);
+        let has_answered = std::mem::take(&mut self.away.has_answered);
+        let was_told = self.away.times == MOST;
+        let may_stay = self.away.is_free || was_told || has_spoken;
+        let theirs = self.away.theirs;
         self.stays_here();
-        match may_stay {
-            true => self.look_for_ai(),
-            false => self.look_here(false, Self::look_for_ai),
+        self.away.has_missed_a_step = false;
+        if !may_stay {
+            let seen = self.look_here(false, Self::look_for_ai)?;
+            if has_answered && self.away.times > 0 && self.away.theirs.is_none() {
+                self.note(ANSWERED_THERE.into());
+            }
+            return Ok(seen);
         }
+        let seen = self.look_for_ai()?;
+        if was_told {
+            self.away.theirs = theirs;
+            return Ok(seen);
+        }
+        self.away.theirs = self.their_window(&seen, false);
+        if self.away.theirs.is_some() {
+            self.note(THEIRS.into());
+        }
+        Ok(seen)
+    }
+
+    /// Whether this look shows a window of theirs, which says nothing about what came of a step.
+    pub(super) fn is_theirs(&self, seen: &Seen) -> bool {
+        let there = seen.look.window.as_ref().map(|it| it.id);
+        self.away.theirs.is_some() && there == self.away.theirs
+    }
+
+    /// Whoever is in the middle of a word would write the rest of it into what this step puts in front. What the AI hears if there
+    /// is no gap between their keys.
+    pub(super) fn waits_for_a_gap(&mut self, action: &Action) -> Result<Option<Fate>, Outcome> {
+        let takes_the_front = matches!(
+            action,
+            Action::FocusWindow(_)
+                | Action::OpenApp(_)
+                | Action::OpenUrl(_)
+                | Action::OpenFolder(_)
+        );
+        if !takes_the_front || !is_at_it(&mut *self.worker.desktop) {
+            return Ok(None);
+        }
+        if self.is_late(LONGEST) {
+            return Ok(Some(Fate::Late));
+        }
+        self.waited = true;
+        let has_gap = self.meanwhile(WAITS.into(), |run| {
+            gap(&mut *run.worker.desktop, run.worker.signal)
+        });
+        if self.hold()? && self.is_corrected() {
+            return Ok(Some(Fate::Corrected));
+        }
+        Ok((has_gap == Ok(false)).then(|| Fate::Look(format!("not done. {NO_GAP}"))))
     }
 
     /// What came of a step.
@@ -80,6 +151,42 @@ impl Run<'_, '_> {
             true => self.look_after(action),
             false => self.look_here(true, |run| run.look_after(action)),
         }
+    }
+
+    /// What is left of a step that was done while the person is in a window of their own and does not pause there. That window says
+    /// nothing about what came of it, so the newest look stays the one before, and the next step waits for their hands again.
+    /// `is_certain` if the system itself said that it worked. Gives back whether the steps after this one make no sense any more.
+    pub(super) fn leave_unseen(
+        &mut self,
+        action: &Action,
+        known: &str,
+        settled: Settled,
+        is_certain: bool,
+    ) -> bool {
+        let nothing = Look::default();
+        let last = if is_certain {
+            Last::Changed
+        } else {
+            Last::Unseen
+        };
+        self.end_step(State::Done(self.began.elapsed()));
+        self.remember_filled(action, &nothing);
+        self.remember_for_the_reply(action, last, settled, &nothing);
+        self.memory.record.spoil();
+        self.away.has_missed_a_step = true;
+        // The desktop has seen a text arrive.
+        self.memory.learned |= action.typed().is_some();
+        if !matches!(action, Action::WaitFor(..)) {
+            self.memory.last = last;
+        }
+        let copied_nothing = self.has_copied_nothing();
+        let result = if copied_nothing {
+            NOTHING_COPIED
+        } else {
+            BEHIND_THEIRS
+        };
+        self.tell_step(known, result);
+        copied_nothing
     }
 
     /// For a saved task, which looks until the screen is as its next step needs it.
@@ -105,7 +212,7 @@ impl Run<'_, '_> {
             Trouble::LostFocus(_) if is_planned_for_it && !only_waits && self.has_pressed() => {
                 let seen = self.read(|desktop| desktop.look_at_front(false))?;
                 // They can also be back already, or in another field of the same window.
-                if here(&seen) != window && !self.is_with_them(&seen, false) {
+                if here(&seen) != window && self.their_window(&seen, false).is_none() {
                     return Ok(Back::Look(CAME_UP));
                 }
             }
@@ -121,12 +228,17 @@ impl Run<'_, '_> {
         if self.is_corrected() {
             return Ok(Back::Corrected);
         }
-        Ok(match hands {
-            Hands::Spoke => Back::There,
-            Hands::Busy => Back::Look(if is_held { HOLDS } else { BUSY }),
-            Hands::Rest if is_held || self.brings_back()? => Back::There,
-            Hands::Rest => Back::No,
-        })
+        let is_back = match hands {
+            Hands::Spoke => return Ok(Back::There),
+            Hands::Busy => return Ok(Back::Look(if is_held { HOLDS } else { BUSY })),
+            Hands::Rest => is_held || self.brings_back()?,
+        };
+        if is_back && std::mem::take(&mut self.away.has_missed_a_step) {
+            // Otherwise a message that goes out would look as if nothing had changed since before it was written.
+            let seen = self.look(false)?;
+            self.memory.is_shown(seen);
+        }
+        Ok(if is_back { Back::There } else { Back::No })
     }
 
     /// Looks again after its window was brought back, if the person had gone to another one.
@@ -135,64 +247,71 @@ impl Run<'_, '_> {
         after_a_step: bool,
         look: impl Fn(&mut Self) -> Result<Seen, Outcome>,
     ) -> Result<Seen, Outcome> {
-        loop {
+        let seen = loop {
             let seen = look(self)?;
-            if !self.is_with_them(&seen, after_a_step) {
-                return Ok(seen);
+            if self.their_window(&seen, after_a_step).is_none() {
+                break seen;
             }
             if self.away.times == MOST {
                 self.note(AWAY.into());
-                return Ok(seen);
+                break seen;
             }
             if self.is_late(LONGEST * 2) {
-                return Ok(seen);
+                break seen;
             }
             match self.until_they_rest(WAITS)? {
                 Hands::Rest if self.brings_back()? => {}
                 // That took a while, and whoever spoke meanwhile may mean what is in front now.
-                Hands::Rest | Hands::Spoke => return look(self),
+                Hands::Rest | Hands::Spoke => break look(self)?,
                 Hands::Busy => {
                     self.note(BUSY.into());
-                    return look(self);
+                    break look(self)?;
                 }
             }
-        }
+        };
+        self.away.theirs = self.their_window(&seen, after_a_step);
+        Ok(seen)
     }
 
-    /// Whether another window is in front because the person went there. One can also come up by itself, and then the AI has to hear
-    /// of it. So it has to be one that was there before, and they clicked into it or switched to it.
-    fn is_with_them(&mut self, seen: &Seen, after_a_step: bool) -> bool {
+    /// The window in front, if the person went there. One can also come up by itself, and then the AI has to hear of it. So it has
+    /// to be one that was there before, and they clicked into it or switched to it.
+    fn their_window(&mut self, seen: &Seen, after_a_step: bool) -> Option<WindowId> {
         let before = &self.memory.newest;
-        let Some(ours) = before.look.window.as_ref() else {
-            return false;
-        };
-        let there = seen.look.window.as_ref().map(|it| it.id);
+        let ours = before.look.window.as_ref()?;
+        let there = seen.look.window.as_ref()?;
         // What openctrl may not see is nothing to guess about.
-        if there == Some(ours.id) || before.hidden.is_some() || seen.hidden.is_some() {
-            return false;
+        if there.id == ours.id || before.hidden.is_some() || seen.hidden.is_some() {
+            return None;
         }
-        let was_there = before.look.others.iter().any(|it| Some(it.id) == there);
-        // Right after a step in the same app, it can also be a question that this step has brought up.
-        let may_be_asked = after_a_step && before.look.front == seen.look.front;
-        was_there && !may_be_asked && self.has_gone_there()
+        if !before.look.others.iter().any(|it| it.id == there.id) {
+            return None;
+        }
+        // Right after a step in the same app, it can also be what this step has brought up, such as a question. So it has to be
+        // certain that they went there after the step had begun.
+        let can_be_of_the_step = after_a_step && before.look.front == seen.look.front;
+        let is_question = there.dialog;
+        let gone_there = match can_be_of_the_step {
+            true => !is_question && self.has_gone_since(self.away.until.max(Some(self.began))),
+            false => self.has_gone_since(self.memory.newest.began),
+        };
+        gone_there.then_some(there.id)
     }
 
     /// Since openctrl last looked at the window that it works in.
     fn has_pressed(&mut self) -> bool {
         let pressed = self.worker.desktop.person_did().pressed();
-        self.is_new(pressed)
+        is_new(pressed, self.memory.newest.began)
     }
 
     /// The same for a click into the window that is in front now, or a switch to another one.
-    fn has_gone_there(&mut self) -> bool {
-        let clicked = self.worker.desktop.person_clicked_here();
-        let switched = self.worker.desktop.person_did().switched;
-        self.is_new(clicked.max(switched))
+    pub(super) fn has_gone_there(&mut self) -> bool {
+        self.has_gone_since(self.memory.newest.began)
     }
 
-    fn is_new(&self, at: Option<Instant>) -> bool {
-        let since = self.memory.newest.began;
-        since.is_some_and(|since| at.is_some_and(|at| at >= since))
+    fn has_gone_since(&mut self, since: Option<Instant>) -> bool {
+        let clicked = self.worker.desktop.person_clicked_here();
+        let switched = self.worker.desktop.person_did().switched;
+        is_new(clicked.max(switched), since)
     }
 
     /// Breaks off if they speak or said "wait".
@@ -232,12 +351,25 @@ impl Run<'_, '_> {
     }
 }
 
+fn is_new(at: Option<Instant>, since: Option<Instant>) -> bool {
+    since.is_some_and(|since| at.is_some_and(|at| at >= since))
+}
+
 /// For the AI.
 const AWAY: &str = "The person works in another window at the moment, and the one that you work in did not stay in front, \
     although openctrl brought it back 3 times. Nothing was done in theirs. Bring yours to the front and go on, or end and tell \
     them what is left.";
 const BUSY: &str = "The person is typing or clicking in another window without a stop, so openctrl did not take it away from them. \
-    Nothing was done in theirs. Bring yours to the front and go on, or end and tell them what is left.";
+    Nothing was done in theirs. Bring yours to the front and go on: openctrl waits up to 5 seconds for a gap between their keys \
+    first. Or end and tell them what is left.";
+const NO_GAP: &str = "The person is typing without a stop or holds something down, and that would land in what you want to put in \
+    front. Wait a moment, for example with wait_for, and try it again. Or end and tell them what is left.";
+const THEIRS: &str = "The person went to the window in front themselves, and openctrl left it there. It is not the one that you worked \
+    in. Unless they mean it, bring yours to the front before you press or type anything.";
+const BEHIND_THEIRS: &str =
+    "done, but the person is in another window now, so openctrl could not see what came of it.";
+const ANSWERED_THERE: &str = "The person was in another window while they answered, and openctrl brought yours back. If their answer \
+    means that window, it is most likely the first one in the list of the others.";
 const HOLDS: &str = "The person holds down a key or a button of the mouse, and an input would get mixed up with that. Nothing was \
     done. Try it again, or end and tell them what is left.";
 const CAME_UP: &str = "Something else came to the front while the person clicked or typed.";
@@ -249,7 +381,6 @@ mod tests {
     use super::*;
     use crate::ai::{Step, Until};
     use crate::hands::{GAP, PersonDid};
-    use crate::screen::WindowId;
     use std::time::Duration;
 
     /// What the person works in meanwhile. The AI never meant it, so the fake world notices every input that lands there.
@@ -315,6 +446,147 @@ mod tests {
         assert_eq!(told, undisturbed.told_ai(1));
     }
 
+    /// A page and a chat beside it are often two windows of one browser. No step has brought the other one up.
+    #[test]
+    fn a_click_into_another_window_of_the_same_app_counts_right_after_a_step() {
+        let same_app = || {
+            let mut kim = letter();
+            kim.window.app = chat().window.app;
+            kim
+        };
+        let goes: [fn(&mut World, Pane); 2] = [World::person_goes_to, World::person_switches_to];
+        for goes in goes {
+            for (moment, before) in [(Moment::Settle, 0), (Moment::Look, 1)] {
+                let mut stage = stage(vec![same_app(), chat()], [sends()]);
+                stage.after(before, moment, move |w| goes(w, same_app()));
+                stage.play("send hi to Sam");
+                assert_eq!(stage.sent(), ["hi"], "{moment:?}");
+                let all = ["Fill Message in Sam", "Press Send in Sam"];
+                assert_eq!(inputs(&stage), all, "{moment:?}");
+                let count = (came_back(&stage), stage.requests());
+                assert_eq!(count, (1, 1), "{moment:?}");
+            }
+        }
+        // But a question of the app has to be read, also if they clicked into it.
+        let question = || dialog(4, "Chat", "Delete?", vec![button("No", Effect::Close)]);
+        let ends = || says([step(Step::Say("It asks something.".into()))]);
+        let mut stage = stage(vec![question(), chat()], [sends(), ends(), ends()]);
+        stage.at(Moment::Settle, move |w| w.person_goes_to(question()));
+        stage.play("send hi to Sam");
+        assert_eq!(came_back(&stage), 0);
+        assert!(stage.told_ai(1).contains("Delete?"));
+    }
+
+    /// They answer with their voice and write to somebody else meanwhile. What the AI does next is meant for its own window.
+    #[test]
+    fn an_answer_does_not_leave_their_window_to_the_ai() {
+        let choices = vec!["Sam Weber".into(), "Sam Stone".into()];
+        let asks = says([step(Step::Ask("Which Sam?".into(), choices))]);
+        let mut stage = stage(panes(), [asks, sends()]);
+        stage.person.answers = ["Sam Weber".into()].into();
+        stage.at(Moment::Answer, |w| w.person_goes_to(letter()));
+        stage.play("send hi to Sam");
+        assert_eq!((stage.sent(), came_back(&stage)), (vec!["hi".into()], 1));
+        let all = ["Fill Message in Sam", "Press Send in Sam"];
+        assert_eq!(inputs(&stage), all);
+        // "This one" can mean the window that they went to.
+        assert!(stage.told_ai(1).contains(ANSWERED_THERE));
+    }
+
+    /// Whoever adds something may have gone there to show what they mean. The AI hears whose window it sees.
+    #[test]
+    fn whoever_says_something_stays_where_they_are() {
+        let ends = says([step(Step::Say("I see.".into()))]);
+        let mut stage = stage(panes(), [sends(), ends]);
+        stage.person.in_pause = ["I mean this one".into()].into();
+        stage.at(Moment::Find, |w| w.signal.pause());
+        stage.at(Moment::Pause, |w| w.person_goes_to(letter()));
+        stage.play("send hi to Sam");
+        assert_eq!(stage.inputs(), [""; 0]);
+        let told = stage.told_ai(1);
+        assert!(told.contains("Dear Kim") && told.contains(THEIRS), "{told}");
+    }
+
+    /// Otherwise "Sent." could be said although a page had asked something, or had refused the message.
+    #[test]
+    fn nobody_hears_that_it_is_done_if_only_their_window_was_seen() {
+        let refuses = Effect::Add("It was not sent. Try it again later.");
+        let mut chat = chat();
+        chat.things[1] = button("Send", refuses);
+        let insists = || says([done("Sent.")]);
+        let replies = [sends(), insists(), insists()];
+        let mut stage = stage(vec![letter(), chat], replies);
+        stage.after(1, Moment::Settle, |w| {
+            w.person_goes_to(letter());
+            w.hands = Some(Box::new(writes_on));
+        });
+        let report = stage.play("send hi to Sam");
+        assert!(stage.told_ai(1).contains("Nobody could see"));
+        let Outcome::Said(text) = report.outcome else {
+            panic!("{report:?}");
+        };
+        assert!(text.contains("could not see what came"), "{text}");
+    }
+
+    fn writes_on() -> PersonDid {
+        PersonDid {
+            typed: Some(Instant::now()),
+            ..PersonDid::default()
+        }
+    }
+
+    /// Long after the wait for the first step was over. The next one waits again, and no AI has to be asked for that.
+    #[test]
+    fn the_next_step_waits_for_them_once_more() {
+        // The same field is in their window, and what stands there is theirs.
+        let mut stage = stage(panes(), [sends()]);
+        stage.at(Moment::Settle, |w| {
+            w.person_goes_to(letter());
+            let until = Instant::now() + LONGEST * 2 + LONGEST / 2;
+            w.hands = Some(Box::new(move || PersonDid {
+                typed: Some(Instant::now().min(until)),
+                ..PersonDid::default()
+            }));
+        });
+        stage.play("send hi to Sam");
+        assert_eq!((stage.sent(), stage.requests()), (vec!["hi".into()], 1));
+        let all = ["Fill Message in Sam", "Press Send in Sam"];
+        assert_eq!(inputs(&stage), all);
+    }
+
+    /// The AI hears that it may bring its window back. In the middle of a word that would be too early as well.
+    #[test]
+    fn the_ai_takes_no_window_from_under_their_hands_either() {
+        let brings = || {
+            let focus = step(Step::Do(Action::FocusWindow(WindowId(1))));
+            says([focus, fill("Message", "hi"), press("Send"), done("Sent.")])
+        };
+        let ends = says([step(Step::Say("You are busy.".into()))]);
+        let mut stage = self::stage(panes(), [sends(), brings(), ends]);
+        stage.at(Moment::Act, |w| {
+            w.person_goes_to(letter());
+            w.hands = Some(Box::new(writes_on));
+        });
+        stage.play("send hi to Sam");
+        assert_eq!(stage.inputs(), [""; 0], "not even the window");
+        assert!(stage.told_ai(2).contains(NO_GAP));
+
+        // They make a pause after all, and the numbers of the other window lead nowhere, so the AI looks first.
+        let replies = [sends(), brings(), sends(), sends()];
+        let mut stage = self::stage(panes(), replies);
+        stage.at(Moment::Act, |w| {
+            w.person_goes_to(letter());
+            let until = Instant::now() + LONGEST * 2 + LONGEST / 2;
+            w.hands = Some(Box::new(move || PersonDid {
+                typed: Some(Instant::now().min(until)),
+                ..PersonDid::default()
+            }));
+        });
+        stage.play("send hi to Sam");
+        assert_eq!(stage.sent(), ["hi"]);
+        assert!(!inputs(&stage).iter().any(|it| it.ends_with("To Kim")));
+    }
+
     /// It is the yes to this step, and the step was not done yet.
     #[test]
     fn a_yes_still_counts_after_the_person_was_away() {
@@ -338,6 +610,8 @@ mod tests {
         stage.play("write to Sam");
         assert_eq!(inputs(&stage), ["Type Message in Sam"]);
         assert_eq!(stage.sent(), [""; 0]);
+        // Whoever clicked away cannot know how much of it is there.
+        assert_eq!(stage.person.questions, [""; 0]);
     }
 
     /// An alarm or a call. What is in front now is news for the AI, as before.

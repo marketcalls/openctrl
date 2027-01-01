@@ -329,7 +329,8 @@ These were the first names. The steps as they are called today: [Steps](../refer
   puts its own window in front again and does the step that was not done. What may have happened already is never done again. If they
   do not pause for 10 seconds, or after three times within one step, the AI hears it and decides. The owner wanted this on
   2027-01-01: one click of theirs had ended the work. A window that comes up by itself stays in front as before, and so does a
-  private one. The same holds for the picture of a long page and for a picture that is put into an app, which need no AI.
+  private one. The same holds for the picture of a long page and for a picture that is put into an app, which need no AI. What came
+  of a step is never judged by the person's window, and the AI takes no window from under their hands either.
 - *If the person clicks or types in the window that openctrl works in,* nothing is written, pasted, sent, paid or deleted
   before the AI has looked again. They may have pressed the same button themselves, or have opened another chat. "Insert it" has no
   AI, so it compares the window itself, and if something else is open there, it says so and pastes nothing.

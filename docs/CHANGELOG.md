@@ -14,7 +14,9 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **A click into another window does not end the work.** openctrl does not go on there. It waits until your hands have rested for a
   second, brings its own window back and goes on with the step that was not done. The same after Cmd+Tab, Alt+Tab, the Dock and the
   task bar. If you write there without a pause, it does not take the window from you, and the AI decides after 10 seconds. Before,
-  the work stopped there or began anew. The picture of a long page and "insert it" do the same. Tried with a made-up desktop only, not
+  the work stopped there or began anew. The picture of a long page and "insert it" do the same. It also comes back after you answered
+  a question from another window, and if you went to a second window of the same app. And it never takes your window for a sign
+  that something was sent. Tried with a made-up desktop only, not
   yet on a real screen.
 - **If you press something yourself in the window that openctrl works in,** it looks again before it writes or sends anything there.
   So nothing goes out twice, or to somebody else whose chat you have just opened. "Insert it" looks as well, and does not paste the

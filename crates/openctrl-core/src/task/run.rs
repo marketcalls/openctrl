@@ -229,6 +229,7 @@ impl<'w, 'a> Run<'w, 'a> {
             false => TURNS,
         };
         let (paid_before, used_before) = (memory.usage, worker.ai.used());
+        let has_words = matches!(memory.talk.last(), Some(Turn::Person(_)));
         Run {
             paid_before,
             used_before,
@@ -247,7 +248,7 @@ impl<'w, 'a> Run<'w, 'a> {
             limit: None,
             stands: Stands::default(),
             types_a_sum: false,
-            away: Away::default(),
+            away: Away::after_words(has_words),
         }
     }
 
@@ -423,6 +424,7 @@ impl<'w, 'a> Run<'w, 'a> {
 
     /// Stops the task when it stands still.
     fn check_progress(&mut self, seen: &Seen) -> Result<(), Outcome> {
+        let is_theirs = self.is_theirs(seen);
         let memory = &mut self.memory;
         let before = memory.before.replace(seen.clone());
         let painted = std::mem::take(&mut memory.touched);
@@ -430,7 +432,7 @@ impl<'w, 'a> Run<'w, 'a> {
         let changed = before.as_ref().is_none_or(|before| !is_same(before));
         let late = match memory.last {
             Last::Unchanged | Last::Repainted => !is_same(&memory.newest),
-            Last::Unseen => changed && seen.hidden.is_none(),
+            Last::Unseen => changed && seen.hidden.is_none() && !is_theirs,
             _ => false,
         };
         if late {
@@ -479,6 +481,7 @@ impl<'w, 'a> Run<'w, 'a> {
             memory.known.append(&mut memory.shown);
             memory.unanswered.clear(); // they are there again
             memory.asks_again = false;
+            self.away.has_spoken = true;
         }
         let mut turns = Vec::new();
         for wish in &added {

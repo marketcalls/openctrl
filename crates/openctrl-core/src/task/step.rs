@@ -307,6 +307,9 @@ impl Run<'_, '_> {
             if self.hold()? && self.is_corrected() {
                 return Ok(Fate::Corrected);
             }
+            if let Some(fate) = self.waits_for_a_gap(action)? {
+                return Ok(fate);
+            }
             if !self.is_still_expected()? {
                 return Ok(not(Trouble::Gone));
             }
@@ -630,7 +633,7 @@ impl Run<'_, '_> {
     }
 
     /// What the next steps of this reply have to know about this one.
-    fn remember_for_the_reply(
+    pub(super) fn remember_for_the_reply(
         &mut self,
         action: &Action,
         last: Last,
@@ -817,6 +820,11 @@ impl Run<'_, '_> {
         }
         let settled = self.settle()?;
         let seen = self.look_beside(action)?;
+        if self.is_theirs(&seen) {
+            let is_certain = is_adjusted || is_drawn || is_selected || is_replaced;
+            let is_certain = is_certain || copies_or_saves(action, &self.shown.look);
+            return Ok(self.leave_unseen(action, known, settled, is_certain));
+        }
         // The desktop looked at the end of it. A document that grows part by part would else count as one that stands still.
         let is_longer = drafts::goes_out_of_sight(action, &self.shown.look, &seen.look);
         self.end_step(State::Done(self.began.elapsed()));
@@ -889,14 +897,19 @@ impl Run<'_, '_> {
         }
         let mut is_different = differs.is_some() || others.is_some();
         let mut result = differs.unwrap_or(result) + &others.unwrap_or_default();
-        let before = self.memory.copied_before.take();
-        if before.is_some_and(|before| !has_copied(before, &mut *self.worker.desktop)) {
+        if self.has_copied_nothing() {
             self.memory.record.spoil();
             is_different = true;
             result = NOTHING_COPIED.into();
         }
         self.tell_step(known, &result);
         Ok(is_different)
+    }
+
+    /// Whether this step was to copy something, and nothing new is on the clipboard.
+    pub(super) fn has_copied_nothing(&mut self) -> bool {
+        let before = self.memory.copied_before.take();
+        before.is_some_and(|before| !has_copied(before, &mut *self.worker.desktop))
     }
 
     /// Not for what only a picture shows, such as a game: there the lists stay the same while a lot happens.
@@ -1004,7 +1017,7 @@ impl Run<'_, '_> {
         Some(told)
     }
 
-    fn remember_filled(&mut self, action: &Action, now: &Look) {
+    pub(super) fn remember_filled(&mut self, action: &Action, now: &Look) {
         let look = &self.shown.look;
         let (id, word) = match action {
             Action::Type(id, text) | Action::SetValue(id, text) => (*id, Some(text)),
@@ -1186,7 +1199,9 @@ impl Run<'_, '_> {
         step: (Key, Whose),
     ) -> Result<(), Outcome> {
         self.settle()?;
-        if self.worker.person.wants_no_questions() {
+        // Whoever clicked away in the middle of a text knows least of all how much of it is there.
+        let went_away = in_part && self.has_gone_there();
+        if self.worker.person.wants_no_questions() || went_away {
             let unclear = if in_part { UNCLEAR_PART } else { UNCLEAR };
             self.memory.last = Last::Unseen;
             let what_now = if in_part || self.reply.risky {
@@ -1301,7 +1316,7 @@ pub(super) const ADDED: &str =
 const LATE: &str =
     "not done yet, because this call has taken too long. Go on with this step in a new call.";
 /// Some apps for drawings and films have a clipboard of their own, so this is no step that did not work.
-const NOTHING_COPIED: &str = "done, but nothing new came onto the clipboard of the system. What was copied before is still on it, \
+pub(super) const NOTHING_COPIED: &str = "done, but nothing new came onto the clipboard of the system. What was copied before is still on it, \
     so do not paste that. Select it first and copy again.";
 pub(super) const NOTHING_AFTER: &str = "Nothing after that step was carried out.";
 const RAN_BEFORE: &str = "not done again, because it already ran before this reply.";
