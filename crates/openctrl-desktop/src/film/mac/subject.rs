@@ -183,6 +183,7 @@ mod tests {
                 window(6, "Notes", 30, at(1_600.0, 50.0, 801.0, 600.0)),
                 window(7, "Chat", 40, at(100.0, 100.0, 700.0, 500.5)),
             ],
+            ..Shown::default()
         }
     }
 
@@ -246,7 +247,7 @@ mod tests {
         }
         let nothing = Shown {
             displays: shown().displays,
-            windows: vec![],
+            ..Shown::default()
         };
         assert!(subject(&What::Front, &nothing, None).is_err());
         let dark = Shown::default();
@@ -263,6 +264,7 @@ mod tests {
                 scale: 2.0,
             }],
             windows: vec![],
+            ..Shown::default()
         };
         let screen = subject(&What::Screen, &huge, None).unwrap();
         assert!(screen.width <= 4_096 && screen.height <= 2_304);

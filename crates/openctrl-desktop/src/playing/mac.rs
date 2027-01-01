@@ -143,10 +143,11 @@ pub(crate) fn content() -> Option<Retained<SCShareableContent>> {
         }
     });
     // SAFETY: the block owns everything it uses, and a sender may be used on any thread. Also windows that nobody sees count,
-    // because music plays on behind other windows.
+    // because music plays on behind other windows, and what lies on the desktop, because a recording can only leave out what is in the
+    // list.
     unsafe {
         SCShareableContent::getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler(
-            true, false, &found,
+            false, false, &found,
         );
     }
     drop(found);

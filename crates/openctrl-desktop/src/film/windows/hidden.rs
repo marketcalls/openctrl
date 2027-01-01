@@ -137,8 +137,8 @@ fn one_sees(at: usize, all: &[Seen], hidden: &[u64]) -> Vec<Area> {
 /// Of all windows that must not be in the video, as the core says.
 fn numbers(rules: &Rules, all: &All, gone: &[&Seen]) -> Vec<u64> {
     let windows = |which: Vec<&ShownWindow>| Shown {
-        displays: Vec::new(),
         windows: which.into_iter().cloned().collect(),
+        ..Shown::default()
     };
     let seen = gone.iter().copied().chain(&all.seen);
     let shown = windows(seen.map(|it| &it.window).collect());

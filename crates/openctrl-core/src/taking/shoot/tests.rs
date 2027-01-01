@@ -487,12 +487,52 @@ fn a_window_that_is_not_found_again_takes_all_of_its_app_with_it() {
         agent: None,
     };
     let mut on_screen = Shown {
-        displays: vec![],
         windows,
+        ..Shown::default()
     };
     assert_eq!(hidden_pages(&rules, &look, &on_screen), [1, 2]);
     on_screen.windows[1].place = place(1.5, 2.0, 3.0, 4.5);
     assert_eq!(hidden_pages(&rules, &look, &on_screen), [2]);
+}
+
+/// Such as the symbol of a diary in the menu bar and the panel under it. A browser whose page is hidden keeps its symbol, which shows
+/// nothing of the page.
+#[test]
+fn what_lies_around_the_windows_counts_by_its_app() {
+    let shown = |number: u64, name: &str, pid: u32| ShownWindow {
+        number,
+        app: app(name, pid),
+        title: String::new(),
+        place: place(0.0, 0.0, 50.0, 50.0),
+        is_beside: true,
+    };
+    let page = Window {
+        app: app("Browser", 9),
+        place: place(0.0, 0.0, 50.0, 50.0),
+        address: Some(Ok("https://private.example.com/".into())),
+        ..Window::default()
+    };
+    let on_screen = Shown {
+        windows: vec![ShownWindow {
+            is_beside: false,
+            ..shown(1, "Browser", 9)
+        }],
+        around: vec![shown(2, "Diary", 8), shown(3, "Browser", 9)],
+        ..Shown::default()
+    };
+    let look = Look {
+        others: vec![page],
+        ..Look::default()
+    };
+    let hides = |what: &str| {
+        let rules = Rules {
+            hidden: vec![what.into()],
+            agent: None,
+        };
+        hidden(&rules, &on_screen, Some(&look))
+    };
+    assert_eq!(hides("com.example.diary"), [2]);
+    assert_eq!(hides("private.example.com"), [1]);
 }
 
 #[test]

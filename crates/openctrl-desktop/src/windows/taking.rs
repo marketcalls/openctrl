@@ -40,6 +40,7 @@ impl Camera for WindowsCamera {
             Ok(Shown {
                 displays: displays.collect(),
                 windows: windows(),
+                around: Vec::new(), // the system draws the symbols of the apps itself
             })
         })
     }

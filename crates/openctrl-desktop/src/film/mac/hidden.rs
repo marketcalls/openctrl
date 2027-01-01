@@ -19,6 +19,8 @@ pub(super) struct All {
     pub own: Vec<(u64, Place)>,
     /// On the screen, from the front to the back. Before them are those that came and went since the last look.
     pub shown: Vec<ShownWindow>,
+    /// What lies above and below them, see [`Shown::around`].
+    pub around: Vec<ShownWindow>,
     /// What the browsers among them show.
     pub pages: Vec<Page>,
     /// Those that nobody sees now, because they are on another desktop, put away or not open yet.
@@ -60,8 +62,9 @@ const EVERYTHING: Place = Place {
 /// What [`Lookout::look`](crate::film::source::Lookout::look) gives back. `place` is what is recorded.
 pub(super) fn must_go(rules: &Rules, of: Of, place: Place, all: All) -> Vec<Kept> {
     let shown = Shown {
-        displays: Vec::new(),
         windows: all.shown,
+        around: all.around,
+        ..Shown::default()
     };
     let numbers = must_be_hidden(rules, &shown, Some(&look(&shown.windows, all.pages)));
     if let Of::Window(number) = of {
@@ -76,10 +79,8 @@ pub(super) fn must_go(rules: &Rules, of: Of, place: Place, all: All) -> Vec<Kept
             .collect();
     }
     let seen = |it: Place| overlap(it, place).into_iter().collect();
-    let hidden = shown
-        .windows
-        .iter()
-        .filter(|it| numbers.contains(&it.number));
+    let hidden = shown.windows.iter().chain(&shown.around);
+    let hidden = hidden.filter(|it| numbers.contains(&it.number));
     let hidden = hidden.map(|it| (it.number, it.place));
     let all_seen = all
         .own
@@ -123,7 +124,6 @@ fn of_hidden_apps(rules: &Rules, others: Vec<(u64, Running)>) -> Vec<u64> {
         apps.entry(app.pid).or_insert(app);
     }
     let shown = Shown {
-        displays: Vec::new(),
         windows: apps
             .into_iter()
             .map(|(pid, app)| ShownWindow {
@@ -134,6 +134,7 @@ fn of_hidden_apps(rules: &Rules, others: Vec<(u64, Running)>) -> Vec<u64> {
                 is_beside: false,
             })
             .collect(),
+        ..Shown::default()
     };
     let hidden = must_be_hidden(rules, &shown, None);
     let of_hidden = others.iter().filter(|it| hidden.contains(&it.1.pid.into()));
@@ -164,6 +165,8 @@ pub(super) fn page(
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::mac::system::Listed;
+    use crate::mac::taking::shown;
 
     const PLACE: Place = Place {
         x: 100.0,
@@ -220,12 +223,12 @@ mod tests {
                 window(7, app("Diary", 30), at(50.0, 200.0)),
                 window(8, app("Notes", 40), at(300.0, 200.0)),
             ],
-            pages: vec![],
             others: vec![
                 (70, app("Diary", 30)),
                 (80, app("Notes", 40)),
                 (90, app("Mail", 50)),
             ],
+            ..All::default()
         }
     }
 
@@ -245,6 +248,43 @@ mod tests {
         assert!(of(70).is_empty(), "nobody sees it yet");
         let kept = must_go(&rules(&[]), Of::Screen, PLACE, all());
         assert_eq!(numbers(&kept), [1]);
+    }
+
+    /// A diary that is only a symbol in the menu bar, with a panel that opens under it, and that puts a note on the desktop.
+    #[test]
+    fn a_hidden_app_goes_from_every_level() {
+        let listed = |number, pid, layer| Listed {
+            number,
+            pid,
+            layer,
+            place: at(200.0, 150.0),
+        };
+        let list = [
+            listed(1, 30, 25),
+            listed(2, 40, 25), // the symbol of the notes, and the bar itself
+            listed(3, 9, 24),
+            listed(4, 30, 20),
+            listed(5, 40, 0),
+            listed(6, 30, -2_147_483_603),
+            listed(7, 9, -2_147_483_623),
+        ];
+        let name = |pid| match pid {
+            30 => app("Diary", pid),
+            40 => app("Notes", pid),
+            _ => app("System", pid),
+        };
+        let shown = shown(list.map(|it| (it, String::new())), name);
+        assert_eq!(shown.windows.len(), 1, "nobody calls the others windows");
+        let all = All {
+            shown: shown.windows,
+            around: shown.around,
+            ..All::default()
+        };
+        let diary = rules(&["com.example.diary"]);
+        let kept = must_go(&diary, Of::Screen, PLACE, all.clone());
+        assert_eq!(numbers(&kept), [1, 4, 6]);
+        assert!(kept.iter().all(|it| it.seen == [at(200.0, 150.0)]));
+        assert!(must_go(&rules(&[]), Of::Screen, PLACE, all).is_empty());
     }
 
     /// The system is to leave it out before it comes into the picture.

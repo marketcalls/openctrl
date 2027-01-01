@@ -371,6 +371,7 @@ impl Camera for Stage {
         Ok(Shown {
             displays: world.displays.clone(),
             windows: world.shown(),
+            around: Vec::new(),
         })
     }
 

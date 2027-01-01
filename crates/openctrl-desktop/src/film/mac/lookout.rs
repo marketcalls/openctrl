@@ -5,13 +5,13 @@ use super::hidden::{All, Page, must_go, page};
 use crate::film::Trouble;
 use crate::film::source::{Lookout, Subject};
 use crate::mac::system::{self, Listed};
-use crate::mac::taking::{as_shown, is_of_an_app};
+use crate::mac::taking::shown;
 use crate::mac::window::Windows;
 use objc2::rc::autoreleasepool;
 use openctrl_core::film::Kept;
 use openctrl_core::safety::Rules;
 use openctrl_core::screen::{Place, Running, Unreadable};
-use openctrl_core::taking::{Of, ShownWindow};
+use openctrl_core::taking::{Of, Shown, ShownWindow};
 use std::collections::{HashMap, HashSet};
 use std::path::PathBuf;
 use std::sync::mpsc::{Receiver, Sender, channel};
@@ -73,21 +73,24 @@ fn nobody_knows() -> Trouble {
 impl Looks {
     fn all(&mut self, listed: Vec<(Listed, String)>, rules: &Rules) -> Result<All, Trouble> {
         let now: HashSet<u64> = listed.iter().map(|it| it.0.number.into()).collect();
-        let passed = self.passing.take().into_iter();
+        let mut passed = self.passing.take();
         let (own, others): (Vec<_>, Vec<_>) =
             listed.into_iter().partition(|it| it.0.pid == process::id());
-        let shown = others.into_iter().filter(|it| is_of_an_app(it.0.layer));
-        let shown = shown.map(|(window, title)| as_shown(&window, self.apps.of(window.pid), title));
-        let shown: Vec<ShownWindow> = passed
-            .filter(|it| !now.contains(&it.number))
-            .chain(shown.collect::<Vec<_>>())
-            .collect();
+        let others = shown(others, |pid| self.apps.of(pid));
+        for (all, more) in [
+            (&mut passed.windows, others.windows),
+            (&mut passed.around, others.around),
+        ] {
+            all.retain(|it| !now.contains(&it.number));
+            all.extend(more);
+        }
         let own = own.iter().map(|it| (it.0.number.into(), it.0.place));
         let all = All {
             own: own.collect(),
             others: self.others(&now),
-            pages: self.pages(&shown, rules)?,
-            shown,
+            pages: self.pages(&passed.windows, rules)?,
+            shown: passed.windows,
+            around: passed.around,
         };
         Ok(all.with_recorded(self.of, |app| self.apps.is_browser(app)))
     }
@@ -243,7 +246,7 @@ impl Pages {
 
 /// Windows that came and went between two looks, such as a question that is answered at once.
 struct Passing {
-    new: Arc<Mutex<Vec<ShownWindow>>>,
+    new: Arc<Mutex<Shown>>,
 }
 
 impl Passing {
@@ -255,13 +258,13 @@ impl Passing {
     }
 
     /// Everything that is new since the last time, also if it is still there.
-    fn take(&self) -> Vec<ShownWindow> {
+    fn take(&self) -> Shown {
         std::mem::take(&mut *self.new.lock().unwrap_or_else(PoisonError::into_inner))
     }
 }
 
 /// Until nobody wants to know it any more.
-fn notice(new: &Weak<Mutex<Vec<ShownWindow>>>) {
+fn notice(new: &Weak<Mutex<Shown>>) {
     let mut apps = Apps::default();
     let mut known: HashSet<u32> = system::window_numbers().into_iter().collect();
     loop {
@@ -277,13 +280,16 @@ fn notice(new: &Weak<Mutex<Vec<ShownWindow>>>) {
                 return;
             }
             let opened = system::windows_with(&opened).into_iter();
-            let opened = opened.filter(|(it, _)| it.pid != process::id() && is_of_an_app(it.layer));
-            let opened: Vec<ShownWindow> = opened
-                .map(|(window, title)| as_shown(&window, apps.of(window.pid), title))
-                .collect();
-            let mut new = new.lock().unwrap_or_else(PoisonError::into_inner);
-            let room = MOST_PASSED.saturating_sub(new.len());
-            new.extend(opened.into_iter().take(room));
+            let opened = opened.filter(|(it, _)| it.pid != process::id());
+            let opened = shown(opened, |pid| apps.of(pid));
+            let new = &mut *new.lock().unwrap_or_else(PoisonError::into_inner);
+            for (all, more) in [
+                (&mut new.windows, opened.windows),
+                (&mut new.around, opened.around),
+            ] {
+                let room = MOST_PASSED.saturating_sub(all.len());
+                all.extend(more.into_iter().take(room));
+            }
         });
     }
 }

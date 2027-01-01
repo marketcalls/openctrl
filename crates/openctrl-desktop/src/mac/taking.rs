@@ -41,17 +41,18 @@ impl Camera for MacCamera {
         may_look()?;
         let mut titles = system::titles();
         let mut apps: HashMap<u32, Running> = HashMap::new();
-        let windows = system::windows()
-            .into_iter()
-            .filter(|it| it.pid != process::id() && is_of_an_app(it.layer));
-        let windows = windows.map(|it| {
-            let app = apps.entry(it.pid);
-            let app = app.or_insert_with_key(|pid| system::running(*pid)).clone();
-            as_shown(&it, app, titles.remove(&it.number).unwrap_or_default())
+        let windows = system::windows().into_iter();
+        let windows = windows.filter(|it| it.pid != process::id()).map(|it| {
+            let title = titles.remove(&it.number);
+            (it, title.unwrap_or_default())
         });
+        let app = |pid| {
+            let app = apps.entry(pid);
+            app.or_insert_with_key(|pid| system::running(*pid)).clone()
+        };
         Ok(Shown {
-            windows: windows.collect(),
             displays: displays()?,
+            ..shown(windows, app)
         })
     }
 
@@ -76,15 +77,26 @@ impl Camera for MacCamera {
     }
 }
 
-/// For the rules of the core.
-pub(crate) fn as_shown(window: &Listed, app: Running, title: String) -> ShownWindow {
-    ShownWindow {
-        number: window.number.into(),
-        app,
-        title,
-        place: window.place,
-        is_beside: window.layer != 0 || !dials::is_large(window),
+/// What the system lists, with the titles, for the rules of the core.
+pub(crate) fn shown(
+    windows: impl IntoIterator<Item = (Listed, String)>,
+    mut app: impl FnMut(u32) -> Running,
+) -> Shown {
+    let mut shown = Shown::default();
+    for (window, title) in windows {
+        let all = match is_of_an_app(window.layer) {
+            true => &mut shown.windows,
+            false => &mut shown.around,
+        };
+        all.push(ShownWindow {
+            number: window.number.into(),
+            app: app(window.pid),
+            title,
+            place: window.place,
+            is_beside: window.layer != 0 || !dials::is_large(&window),
+        });
     }
+    shown
 }
 
 fn may_look() -> Result<(), Trouble> {
@@ -110,7 +122,7 @@ fn failed() -> Trouble {
 }
 
 /// Below the windows are the desktop and its files, and above them what belongs to the system.
-pub(crate) fn is_of_an_app(layer: i64) -> bool {
+fn is_of_an_app(layer: i64) -> bool {
     layer >= 0 && layer != DOCK && !BARS.contains(&layer)
 }
 
@@ -218,10 +230,11 @@ fn images(orders: &[Order], pointer: bool) -> Result<Vec<(Spot, Image)>, Trouble
             }
         }
     });
-    // SAFETY: the block owns everything it uses, and a sender may be used on any thread.
+    // SAFETY: the block owns everything it uses, and a sender may be used on any thread. Also with what lies on the desktop, because
+    // one can only leave out what is in the list.
     unsafe {
         SCShareableContent::getShareableContentExcludingDesktopWindows_onScreenWindowsOnly_completionHandler(
-            true, true, &found,
+            false, true, &found,
         );
     }
     // The block holds a sender too. Without this one, a failure would only be noticed at the limit.

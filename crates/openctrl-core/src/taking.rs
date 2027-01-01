@@ -178,6 +178,9 @@ pub struct Shown {
     pub displays: Vec<Display>,
     /// Those that can be seen, from the front to the back, without openctrl's own.
     pub windows: Vec<ShownWindow>,
+    /// What a system shows above and below all windows: symbols in the menu bar with what opens out of them, and what lies on the
+    /// desktop. Nobody calls that a window, so nobody can ask for a picture of it. But a password manager has such a symbol too.
+    pub around: Vec<ShownWindow>,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]

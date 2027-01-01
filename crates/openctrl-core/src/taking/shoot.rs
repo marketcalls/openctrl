@@ -393,7 +393,8 @@ pub fn window_of<'a>(name: &str, windows: &'a [ShownWindow]) -> Result<&'a Shown
 /// The windows that are in no picture, as far as their app, their title and a look tell, with what opened out of them.
 pub(crate) fn hidden(rules: &Rules, shown: &Shown, look: Option<&Look>) -> Vec<u64> {
     let is_hidden = |it: &&ShownWindow| rules.hides(&it.app, Some(&without_address(it))).is_some();
-    let windows = shown.windows.iter().filter(is_hidden);
+    let windows = shown.windows.iter().chain(&shown.around);
+    let windows = windows.filter(is_hidden);
     let mut numbers: Vec<u64> = windows.map(|it| it.number).collect();
     if let Some(look) = look {
         numbers.extend(hidden_pages(rules, look, shown));
