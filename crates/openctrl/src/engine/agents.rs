@@ -960,6 +960,20 @@ mod tests {
         assert!(desk.scenes.try_recv().is_err() && desk.visits.try_recv().is_err());
     }
 
+    /// Its slides have limits, and it can only keep them if it hears which one it went over.
+    #[test]
+    fn an_agent_hears_what_is_wrong_with_a_presentation() {
+        let why = |name: &str| {
+            let step = json!({"do": "make_slides", "name": name, "slides": []});
+            let wants = Wants::DoSteps { steps: vec![step] };
+            understand(wants).err().unwrap()
+        };
+        assert!(why("Water").contains(
+            "Step 1 does not fit the description of this tool. One step takes 1 to 10 slides"
+        ));
+        assert!(why("").contains("\"make_slides\" needs \"name\""));
+    }
+
     #[test]
     fn the_settings_hear_of_an_agent_only_after_the_person_allowed_it() {
         let mut desk = Desk::new();
