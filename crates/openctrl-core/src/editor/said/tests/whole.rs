@@ -136,6 +136,12 @@ fn seeing_and_taking_back() {
 }
 
 #[test]
+fn several_numbers_stay_several() {
+    let three = Order::Delete(Which::Numbers(vec![1, 2, 3]));
+    check(&chosen(), vec![("delete numbers 1, 2 and 3", vec![three])]);
+}
+
+#[test]
 fn using_the_picture() {
     let used = |it| vec![Order::Use(it)];
     let named = |name: &str, format| vec![Order::Use(Use::SaveAs(name.into(), format))];
