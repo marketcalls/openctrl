@@ -337,7 +337,8 @@ then changes only these words and leaves the rest, so bold words stay bold.
 1. **Open the document or name the app.** Otherwise openctrl takes a new document, so that nothing is written over what you have.
 2. **The text goes straight into the app, part by part.** You are not asked whether, where or in which style. Say it with the order if
    it matters: "a funny story, about three pages, in Hindi".
-3. **A long part is pasted,** because that is faster than letter by letter. What you had on the clipboard comes back.
+3. **A long part is pasted,** because that is faster than letter by letter. What you had on the clipboard
+   [comes back](privacy.md#the-clipboard).
 4. **If you only want to hear or read it,** say "tell me a story" or "write a poem and read it to me". Then it stands in the bar, and
    "make it longer" changes it there. To get it into an app after that, say "put it into the document".
 

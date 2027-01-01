@@ -196,23 +196,21 @@ impl Lent {
         OWN.store(board.changeCount(), Ordering::Relaxed);
     }
 
-    /// For an app that may still paste. Whatever is on the clipboard at that moment goes into its field.
-    pub fn give_back_later(self) {
-        #[cfg(test)]
-        let Err(this) = super::fake::give_back_later(self) else {
-            return;
-        };
-        #[cfg(not(test))]
-        let this = self;
+    /// For an app that may still fetch the picture before.
+    fn give_back_later(self) {
         thread::spawn(move || {
             thread::sleep(LATER);
-            this.give_back();
+            self.give_back();
         });
     }
 }
 
 impl Lease for Lent {
     fn is_there(&self) -> bool {
+        #[cfg(test)]
+        if let Some(is_there) = super::fake::is_lent(self) {
+            return is_there;
+        }
         NSPasteboard::generalPasteboard().changeCount() == self.number
     }
 

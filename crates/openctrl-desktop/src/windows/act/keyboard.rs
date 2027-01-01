@@ -1,6 +1,5 @@
 //! Text and keys for the control that was judged, and the way of the focus to it.
 
-use super::super::clipboard;
 use super::super::desk::Desk;
 use super::super::find::Found;
 use super::super::habits::{has_same_lines, is_all, is_typed_over, last_letters, misses_a_change};
@@ -22,7 +21,7 @@ use super::field::{
 use super::{
     BUSY, Done, SIGN, after_sending, is_same_text, nobody_holds, sent, uncover, wait_until, ways,
 };
-use crate::keep::{before_keys, makes_room_for_words};
+use crate::keep::{before_keys, lend_words};
 use crate::seen::focus::no_focus;
 use crate::seen::terminal;
 use crate::seen::typed::{
@@ -392,7 +391,7 @@ impl Desk {
         let element = found.element().ok()?;
         let keyboard = self.keyboard(found, false, signal).ok()?;
         let is_there = arrival(element, text, before, replaced);
-        let lent = makes_room_for_words().then(|| clipboard::lend(&plain(text)))??;
+        let lent = lend_words(&plain(text))?;
         if let Err(trouble) = keyboard.send_key(&chord(&keys, code, needs_shift), || Ok(())) {
             // It may have gone out all the same.
             match trouble {

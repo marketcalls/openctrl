@@ -390,7 +390,9 @@ gives back what the person had there. That is kept in memory as it is and never 
 marks that keep it out of clipboard histories and off other devices. If what is there cannot be given back, such as a password of
 a password manager or cells that an app hands over only later, or if the system would ask the person, openctrl types the text
 instead. Afterwards it looks whether the end of a long text is in the field, and in a document that is too long to read, whether
-it stands before the caret. If not, nobody knows how much of it is there, and it is not written a second time.
+it stands before the caret. If not, nobody knows how much of it is there, and it is not written a second time. The text stays on the
+clipboard for up to 30 seconds then, or until the person clicks or goes to another window. Texts and pictures share one place for
+what the person had copied, so a second part never takes the first one for theirs.
 
 **Sheets.** A sheet reads what was typed only when another cell is chosen, and can make a date of "10.5" or drop a zero in front. So
 openctrl looks at the cell afterwards. Fewer decimals, a percent sign or a currency are no difference. A cell shows only what came

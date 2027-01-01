@@ -59,8 +59,6 @@ struct Clipboard {
     stays: bool,
     lent: Option<Spring>,
     pasted: Option<Spring>,
-    /// What is to be given back only after a while.
-    later: Option<Lent>,
 }
 
 #[derive(Clone, Default)]
@@ -441,7 +439,6 @@ pub fn has_copied(words: &str) {
                 stays: false,
                 lent: None,
                 pasted: None,
-                later: None,
             });
         }
     });
@@ -476,9 +473,7 @@ pub fn when_pasted(spring: impl FnOnce() + 'static) {
 
 /// So long that whatever openctrl put off has happened.
 pub fn time_goes_by() {
-    if let Some(lent) = clipboard(|it| it.later.take()) {
-        lent.give_back();
-    }
+    crate::keep::give_back_now();
 }
 
 /// The outer one is nothing outside of a test with a pretend app.
@@ -512,12 +507,11 @@ pub fn give_back(lent: &Lent) -> Option<()> {
     })
 }
 
-pub fn give_back_later(lent: Lent) -> Result<(), Lent> {
-    if screen(|_| ()).is_none() {
-        return Err(lent);
-    }
-    clipboard(|it| it.later = Some(lent));
-    Ok(())
+pub fn is_lent(lent: &Lent) -> Option<bool> {
+    screen(|it| {
+        let there = it.clipboard.as_ref();
+        there.is_some_and(|it| it.times == lent.number)
+    })
 }
 
 /// One text less until it happens.

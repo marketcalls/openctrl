@@ -1,7 +1,6 @@
 //! Carries out what was approved. Whatever it sends goes to the control that was judged, or nowhere.
 
 use super::ax::{Element, Failed, Value, sure};
-use super::clipboard;
 use super::dates;
 use super::files::FILE_MANAGER;
 use super::find::{Aim, Found, is_inside, switched_off, unknown_keyboard};
@@ -24,7 +23,7 @@ use super::{
 };
 use crate::apps;
 use crate::closing::{ASKS, ASKS_BEHIND, ENDS, still_open};
-use crate::keep::{before_keys, makes_room_for_words};
+use crate::keep::{before_keys, lend_words};
 use crate::screenshot::Whose;
 use crate::seen::focus::no_focus;
 use crate::seen::number::{is_between, number_in};
@@ -477,7 +476,7 @@ impl Found {
         let before = content(element).ok()?;
         let selected = element.get("AXSelectedTextRange").ok();
         let stays = without_selected(before.as_deref().unwrap_or_default(), selected);
-        let lent = makes_room_for_words().then(|| clipboard::lend(&plain(text)))??;
+        let lent = lend_words(&plain(text))?;
         let keys = input::Held {
             main: true,
             shift: needs_shift,

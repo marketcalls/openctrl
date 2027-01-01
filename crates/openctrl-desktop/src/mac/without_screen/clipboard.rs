@@ -105,6 +105,46 @@ fn a_long_text_that_arrives_only_in_part_is_not_called_done() {
     }
 }
 
+/// For an editor that does not tell what was pasted into it.
+fn shows_something_else(page: &Element) {
+    fake::set(page, "AXValue", fake::text("another line"));
+    fake::set(page, "AXSelectedTextRange", Value::Range(0, 0));
+}
+
+/// Many editors on a web page never say what is in them, so this is so after every part. The second loan must not take the first part
+/// for something that the person had copied, or their next paste would put it into a chat.
+#[test]
+fn two_parts_that_nobody_saw_arrive_cost_the_person_nothing() {
+    let (mut desk, all) = a_document("");
+    for number in 1..=3 {
+        let page = all[0].clone();
+        fake::when_pasted(move || shows_something_else(&page));
+        let done = type_into(&mut desk, "Page", &part(number));
+        assert_eq!(done, Err(Trouble::Unclear));
+        assert!(fake::copied() == part(number), "an app may still fetch it");
+    }
+    assert_eq!(desk.sent(), ["pasted"; 3]);
+    fake::time_goes_by();
+    assert_eq!(fake::copied(), COPIED);
+}
+
+/// Whoever says "paste" means what they have copied themselves.
+#[test]
+fn a_text_that_still_lies_there_is_not_what_the_person_pastes() {
+    let (mut desk, all) = a_document("");
+    let page = all[0].clone();
+    fake::when_pasted(move || shows_something_else(&page));
+    let done = type_into(&mut desk, "Page", &part(1));
+    assert_eq!(done, Err(Trouble::Unclear));
+    let paste = Keys {
+        key: "v".into(),
+        main: true,
+        ..Keys::default()
+    };
+    crate::keep::before_keys(&paste);
+    assert_eq!(fake::copied(), COPIED);
+}
+
 /// Such an editor tells only the lines around the caret, and they are all of the field for whoever asks.
 #[test]
 fn code_is_there_if_an_editor_shows_the_lines_at_its_end() {

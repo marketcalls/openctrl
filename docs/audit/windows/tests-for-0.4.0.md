@@ -105,6 +105,8 @@ Both stopped the owner's own work, so they matter as much as part 2.
       part appears. Nothing of the story stands in the chat, and no part is missing or there twice. Then click into the middle of the
       document. The AI is told to put the caret at the end before it writes on. Nobody knows yet whether it does: the next part must
       not stand where you clicked.
+- [ ] Copy a word of your own before the long story, and press Ctrl+V in the chat after some of its parts. Your word comes, and never a
+      part of the story. The same with a document on a web page that openctrl cannot read. There, wait 5 seconds after the click.
 - [ ] "Take a picture of this window in 5 seconds". Move the mouse all the time and open a menu. The bar counts down to 1 and never
       says 0, and the menu is in the picture.
 - [ ] "Take a picture of the whole page" in a browser, and click into another window while it scrolls. Your window does not scroll,

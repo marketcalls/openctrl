@@ -11,7 +11,7 @@ mod clipboard;
 mod dates;
 mod dials;
 #[cfg(test)]
-mod fake;
+pub(crate) mod fake;
 mod files;
 mod find;
 mod folders;
