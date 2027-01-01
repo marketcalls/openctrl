@@ -30,6 +30,14 @@ impl Thing {
             Thing::Video => "video",
         }
     }
+
+    /// What the bar says.
+    fn doing(self) -> &'static str {
+        match self {
+            Thing::Picture => "Putting the picture into the app",
+            Thing::Video => "Putting the video into the app",
+        }
+    }
 }
 
 /// Something that lies on the clipboard, and what was there before.
@@ -90,7 +98,7 @@ pub fn insert(
         app: &app,
         since,
     };
-    let mut own = OwnWindow::new(&look, since, DOING);
+    let mut own = OwnWindow::new(&look, since, thing.doing());
     let pasted = press(&paste, &place, &mut own, told, &*loan, hands);
     match pasted {
         Ok(()) => {
@@ -109,7 +117,6 @@ pub fn insert(
     }
 }
 
-const DOING: &str = "Putting the picture into the app";
 const COPIED_ELSE: &str =
     "Something else was copied in the meantime, so I did not paste.\nSay “insert it” again.";
 const OLD_ONE: &str =
@@ -190,13 +197,14 @@ fn press(
         did: hands.did,
         entered: hands.entered,
     };
+    let may_paste = || why_not(loan).map_or(Ok(()), |why| Err(Outcome::Said(why.into())));
     let pasted = loop {
         let last = own.since();
         let still = |desktop: &mut dyn Desktop| place.is_still_open(last, desktop);
         match local::once(paste, place.look, told, &mut same, still) {
             Ok(ControlFlow::Break(_)) => break Ok(()),
             Ok(ControlFlow::Continue(())) => {}
-            Err(end) => match own.begins_anew(&end, told, &mut same) {
+            Err(end) => match own.begins_anew_if(&end, told, &mut same, &may_paste) {
                 Ok(true) => {}
                 Ok(false) => break Err(end),
                 Err(end) => break Err(end),
@@ -358,7 +366,7 @@ fn has_changed(before: &Look, now: &Look) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::hands::PersonDid;
+    use crate::hands::{PersonDid, WAITS};
     use crate::safety::{Approved, Question, Rules, fake};
     use crate::scene::Scene;
     use crate::screen::{ControlId, Running, Settled, Signal, Window};
@@ -420,11 +428,15 @@ mod tests {
         clicked_here: Option<(Instant, bool)>,
         /// The person goes to another window as soon as it is pasted.
         leaves_after_it: bool,
+        /// They copy something in it while openctrl waits for their hands.
+        copies_meanwhile: bool,
         came_back: usize,
         pasted: usize,
         /// With a picture on the clipboard at that moment.
         pasted_a_picture: usize,
         others: Vec<Action>,
+        /// What the bar says.
+        shown: Rc<RefCell<Vec<String>>>,
     }
 
     impl Desk {
@@ -457,10 +469,12 @@ mod tests {
                 did: PersonDid::default(),
                 clicked_here: None,
                 leaves_after_it: false,
+                copies_meanwhile: false,
                 came_back: 0,
                 pasted: 0,
                 pasted_a_picture: 0,
                 others: Vec::new(),
+                shown: Rc::default(),
             }
         }
 
@@ -615,10 +629,20 @@ mod tests {
 
     struct Someone {
         says: Consent,
+        shown: Rc<RefCell<Vec<String>>>,
+        /// They copy something while openctrl waits for their hands.
+        copies: Option<Rc<Board>>,
     }
 
     impl Person for Someone {
-        fn show(&mut self, _: Scene) {}
+        fn show(&mut self, scene: Scene) {
+            if let Scene::Working(now) = scene {
+                if let Some(board) = self.copies.take() {
+                    board.has_picture.set(false);
+                }
+                self.shown.borrow_mut().push(now.title);
+            }
+        }
 
         fn wants_no_questions(&self) -> bool {
             true
@@ -658,9 +682,14 @@ mod tests {
             board.has_picture.set(true);
             Ok(Box::new(Lent(board.clone())) as Box<dyn Loan>)
         };
+        let mut someone = Someone {
+            says: Consent::No,
+            shown: desk.shown.clone(),
+            copies: desk.copies_meanwhile.then(|| desk.board.clone()),
+        };
         let mut hands = Hands {
             desktop: desk,
-            person: &mut Someone { says: Consent::No },
+            person: &mut someone,
             judge,
             signal,
             did: false,
@@ -881,16 +910,42 @@ mod tests {
         }
     }
 
-    /// Whoever goes to another window often does that to copy something.
+    /// Whoever goes to another window often does that to copy something, or to change the video once more. Then there is nothing left
+    /// to do in the app, so nobody is taken back to it.
     #[test]
-    fn what_they_copied_in_another_window_is_not_pasted() {
-        let mut desk = Desk::mail();
-        desk.happens = vec![|desk| {
+    fn what_cannot_be_pasted_any_more_takes_nobody_away_from_their_window() {
+        let copies: fn(&mut Desk) = |desk| {
             desk.is_left();
             desk.board.has_picture.set(false);
-        }];
+        };
+        let changes: fn(&mut Desk) = |desk| {
+            desk.is_left();
+            desk.board.is_outdated.set(true);
+        };
+        for (happens, why) in [(copies, COPIED_ELSE), (changes, OLD_ONE)] {
+            let mut desk = Desk::mail();
+            desk.happens = vec![happens];
+            assert_eq!(by_the_rules(&mut desk), Outcome::Said(why.into()));
+            assert_eq!((desk.pasted, desk.came_back), (0, 0), "{why}");
+            assert!(desk.shown.borrow().is_empty(), "nobody is waited for");
+        }
+        let mut desk = Desk::mail();
+        desk.happens = vec![Desk::is_left];
+        desk.copies_meanwhile = true;
         assert_eq!(by_the_rules(&mut desk), Outcome::Said(COPIED_ELSE.into()));
-        assert_eq!((desk.pasted, desk.came_back), (0, 1));
+        assert_eq!((desk.pasted, desk.came_back), (0, 0));
+    }
+
+    #[test]
+    fn the_bar_says_what_goes_there() {
+        for (thing, name) in [(Thing::Picture, "picture"), (Thing::Video, "video")] {
+            let mut desk = Desk::mail();
+            desk.happens = vec![Desk::is_left];
+            let go = |action: &Action, target: &Target, _: &Told| fake::go(action, target);
+            run_with(thing, &mut desk, &Signal::default(), &go);
+            let doing = format!("Putting the {name} into the app");
+            assert_eq!(*desk.shown.borrow(), [WAITS.into(), doing]);
+        }
     }
 
     /// Another window is in front because they went there, and that says nothing about the picture.

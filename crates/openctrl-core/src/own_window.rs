@@ -15,6 +15,9 @@ use std::time::Instant;
 /// So often within one job. Whoever goes away once more wants to be somewhere else.
 const MOST: u32 = 3;
 
+/// Whether it still makes sense to go on, or how it ends otherwise.
+type Still<'a> = &'a dyn Fn() -> Result<(), Outcome>;
+
 pub(crate) struct OwnWindow {
     /// With the window in front.
     look: Look,
@@ -61,18 +64,41 @@ impl OwnWindow {
         told: &Told,
         hands: &mut Hands,
     ) -> Result<bool, Outcome> {
+        self.begins_anew_if(end, told, hands, &|| Ok(()))
+    }
+
+    /// The same for something that can lose its sense meanwhile. `still` says so, and is asked before the wait for their hands, and
+    /// once more before the window takes the place of theirs.
+    pub fn begins_anew_if(
+        &mut self,
+        end: &Outcome,
+        told: &Told,
+        hands: &mut Hands,
+        still: Still,
+    ) -> Result<bool, Outcome> {
         match end {
             Outcome::Stuck(Trouble::Held) => self.waits(LETS_GO, hands),
-            Outcome::Stuck(Trouble::LostFocus(_)) => self.comes_back(told, hands),
+            Outcome::Stuck(Trouble::LostFocus(_)) => self.comes_back_if(told, hands, still),
             _ => Ok(false),
         }
     }
 
     /// Puts the window in front again if the person went to another one. Whether it is there now.
     pub fn comes_back(&mut self, told: &Told, hands: &mut Hands) -> Result<bool, Outcome> {
+        self.comes_back_if(told, hands, &|| Ok(()))
+    }
+
+    fn comes_back_if(
+        &mut self,
+        told: &Told,
+        hands: &mut Hands,
+        still: Still,
+    ) -> Result<bool, Outcome> {
+        still()?;
         if !self.is_left(hands) || is_private(told, hands)? || !self.waits(WAITS, hands)? {
             return Ok(false);
         }
+        still()?;
         let window = self.look.window.as_ref().map(|it| it.id);
         let focus = Action::FocusWindow(window.unwrap_or_default());
         self.since = Instant::now();
