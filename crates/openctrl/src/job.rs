@@ -1,6 +1,7 @@
 //! One task with the AI, from the person's words to the last scene.
 
 mod ended;
+mod meter;
 mod needs;
 
 use crate::clip::NotYet;
@@ -12,24 +13,25 @@ use crate::engine::taking::sending::{self, OnClipboard};
 use crate::face::{Face, Meant};
 use crate::services::AboutAi;
 use openctrl_core::action::{Action, Dial};
-use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Usage};
+use openctrl_core::ai::Ai;
 use openctrl_core::hearing::Hears;
 use openctrl_core::learned::{Played, Player};
 use openctrl_core::local::{Local, says_it_is_brighter, speaks_of_a_photo};
 use openctrl_core::privacy::Mark;
 use openctrl_core::safety::Told;
 use openctrl_core::screen::{Desktop, InFront, Look, Signal, Trouble};
-use openctrl_core::task::{Budget, Computer, Earlier, End, Hands, Outcome, Rest, System, Worker};
+use openctrl_core::task::{
+    Budget, Computer, Earlier, End, Hands, Outcome, Report, Rest, System, Worker,
+};
 use openctrl_core::touch::{
     self, INTO_A_FIELD, Touch, Touched, Typed, Waiting, may_go_on, says_thanks,
 };
 use openctrl_core::{It, Part, Progress, Scene, Way, Wish};
 use openctrl_ui::Finished;
-use std::cell::Cell;
-use std::ops::ControlFlow;
 use std::time::Duration;
 
 pub use ended::Ended;
+pub use meter::Meter;
 pub use needs::{Service, Tools};
 
 fn system() -> Option<System> {
@@ -410,18 +412,31 @@ impl Job {
         rest.comes_before(std::mem::take(&mut self.next));
         rest.has_opened(std::mem::take(&mut self.opened));
         let report = worker.go_on(rest);
+        meter.count(); // the service may have told more by now
+        let counted = meter.counted.get();
+        Ok(self.came_to(report, face.progress().clone(), counted, first, tools))
+    }
+
+    /// What the AI came to. `first` is what it could spend when it began, and `counted` what it has spent.
+    fn came_to(
+        &mut self,
+        report: Report,
+        progress: Progress,
+        counted: f64,
+        first: Budget,
+        tools: &dyn Tools,
+    ) -> Ended {
         // The day may be far over its limit, and then a little more than the limit would still be nothing.
-        let over_the_limits = |command: f64| {
+        let over_the_limits = || {
             let day = tools.budget().spent_today - first.per_day;
-            day.max(command - first.per_command).max(0.0)
+            day.max(counted - first.per_command).max(0.0)
         };
         let end = End::from(&report);
-        meter.count(); // the service may have told more by now
         tools.learn(&report);
         tools.ended(&report.outcome, false);
         let more = format!("${:.2}", first.per_command);
         let more = report.rest.is_some().then_some(&*more);
-        let scene = ending::card(&report, face.progress().clone(), more);
+        let scene = ending::card(&report, progress, more);
         let job = report.rest.map(|rest| Job {
             rest,
             next: Vec::new(),
@@ -433,20 +448,20 @@ impl Job {
             draft: None,
             is_no_text: false,
             in_part: false,
-            counted: meter.counted.get(),
+            counted,
             more: match report.outcome {
-                Outcome::TooExpensive => first.per_command + over_the_limits(meter.counted.get()),
+                Outcome::TooExpensive => first.per_command + over_the_limits(),
                 _ => self.more,
             },
             end: end.clone(),
             picture: self.picture.take(),
         });
         let scene = with_what_was_found(scene, report.so_far.found_out);
-        Ok(Ended {
+        Ended {
             job,
             must_be_read: report.must_be_read,
             ..Ended::with(scene, end)
-        })
+        }
     }
 
     /// Nothing watches the stop keys here, because it is over before anybody could press them. So this also works before the
@@ -860,58 +875,6 @@ fn with_what_was_not_written(scene: Scene, words: &str) -> Scene {
     }
 }
 
-/// Adds what a task costs to the day after every reply, because openctrl can quit before the task has ended.
-pub struct Meter<'a> {
-    ai: &'a dyn Ai,
-    tools: &'a dyn Tools,
-    /// Dollars of this task that are not on the bill of this AI.
-    before: f64,
-    /// Dollars of this task that were added to the day.
-    counted: Cell<f64>,
-}
-
-impl<'a> Meter<'a> {
-    pub fn new(ai: &'a dyn Ai, tools: &'a dyn Tools, counted: f64) -> Meter<'a> {
-        Meter {
-            ai,
-            tools,
-            before: counted - ai.used().dollars.unwrap_or_default(),
-            counted: Cell::new(counted),
-        }
-    }
-
-    /// Always the difference to what was counted before, so that nothing counts twice. An estimate that was too high is taken
-    /// back like this, too.
-    pub fn count(&self) {
-        let cost = self.before + self.ai.used().dollars.unwrap_or_default();
-        let new = cost - self.counted.replace(cost);
-        if new != 0.0 {
-            self.tools.spent(new);
-        }
-    }
-}
-
-impl Ai for Meter<'_> {
-    fn ask(
-        &self,
-        request: &Request,
-        signal: &Signal,
-        each: &mut dyn FnMut(Step) -> ControlFlow<()>,
-    ) -> Result<Reply, AiTrouble> {
-        let reply = self.ai.ask(request, signal, each);
-        self.count();
-        reply
-    }
-
-    fn sees(&self) -> bool {
-        self.ai.sees()
-    }
-
-    fn used(&self) -> Usage {
-        self.ai.used()
-    }
-}
-
 /// Answers that the AI gave before the rest went wrong.
 fn with_what_was_found(scene: Scene, found_out: Option<String>) -> Scene {
     match (scene, found_out) {
@@ -988,7 +951,7 @@ pub mod tests {
     use crate::engine::taking::tests::fake::{Board, Library};
     use crate::face::{PATIENCE, face};
     use crate::films::tests::Recorder;
-    use openctrl_core::ai::{Thought, Turn};
+    use openctrl_core::ai::{AiTrouble, Reply, Request, Step, Thought, Turn, Usage};
     use openctrl_core::hearing::{self, Heard};
     use openctrl_core::insert::Loan;
     use openctrl_core::learned::{Memory, Record, Task};
@@ -1001,11 +964,12 @@ pub mod tests {
         Window, WindowId, Word,
     };
     use openctrl_core::taking::{NotTaken, Take, Taken};
-    use openctrl_core::task::{ForGood, Report, SoFar};
+    use openctrl_core::task::{ForGood, SoFar};
     use openctrl_desktop::Press;
     use openctrl_ui::{Films, Pictures, Show};
     use std::any::Any;
     use std::collections::VecDeque;
+    use std::ops::ControlFlow;
     use std::path::{Path, PathBuf};
     use std::sync::{Arc, Mutex};
     use std::time::SystemTime;

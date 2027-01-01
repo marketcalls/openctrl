@@ -1,10 +1,10 @@
 //! What is left when a job has ended.
 
 use super::Job;
-use crate::ending::Problem;
+use crate::ending::{Problem, problem};
 use crate::engine::numbers::Numbers;
-use openctrl_core::Scene;
 use openctrl_core::task::End;
+use openctrl_core::{Progress, Scene};
 
 pub struct Ended {
     /// The last one.
@@ -37,6 +37,19 @@ impl Ended {
             wrote: false,
             entered: false,
             must_be_read: false,
+        }
+    }
+
+    /// Something in openctrl has failed that must not. `end` is what had come of the job before.
+    pub fn after_a_fault(progress: &Progress, end: End) -> Ended {
+        let text = "This is a fault in openctrl. What was done before that stays done.";
+        let problem = problem("Something went wrong", text, None);
+        // Whoever is told only that it is not finished sends the same message once more.
+        let so_far = Some(End::so_far(progress));
+        Ended {
+            end: so_far.filter(|it| *it != End::nothing()).unwrap_or(end),
+            in_part: true,
+            ..problem.into()
         }
     }
 }

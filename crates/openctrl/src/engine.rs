@@ -848,17 +848,8 @@ impl Worker {
             let job = job.after(before);
             let end = job.end().clone();
             let run = || job.run(&*worker.tools, &mut face, &signal, &begins, &mut typed);
-            let ended = catch_unwind(AssertUnwindSafe(run)).unwrap_or_else(|_| {
-                let text = "This is a fault in openctrl. What was done before that stays done.";
-                let problem = problem("Something went wrong", text, None);
-                // Whoever is told only that it is not finished sends the same message once more.
-                let so_far = Some(End::so_far(face.progress()));
-                Ended {
-                    end: so_far.filter(|it| *it != End::nothing()).unwrap_or(end),
-                    in_part: true,
-                    ..problem.into()
-                }
-            });
+            let ended = catch_unwind(AssertUnwindSafe(run));
+            let ended = ended.unwrap_or_else(|_| Ended::after_a_fault(face.progress(), end));
             let mut task = lock(&task);
             if signal.check() == Err(Trouble::Stopped) && task.number == number {
                 task.next.clear(); // Stop is for everything
