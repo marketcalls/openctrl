@@ -462,12 +462,7 @@ impl World {
     pub(super) fn look(&mut self) -> Look {
         self.newest.number += 1;
         let mut controls = self.controls();
-        for value in controls.iter_mut().filter_map(|it| it.value.as_mut()) {
-            // As a real screen is read.
-            if let Some((end, _)) = value.char_indices().nth(2000) {
-                value.replace_range(end.., "\u{2026}");
-            }
-        }
+        controls.iter_mut().for_each(as_on_a_screen);
         let others = &self.panes[..self.panes.len() - 1];
         self.newest = Look {
             number: self.newest.number,
@@ -560,7 +555,9 @@ impl World {
             if look.window.as_ref().map(|w| w.id) != Some(front.window.id) {
                 return Err(self.lost());
             }
-            target.control = Some(self.again(seen)?);
+            let mut control = self.again(seen)?;
+            as_on_a_screen(&mut control);
+            target.control = Some(control);
             target.around = self.around(target.control.as_ref());
             let fields = target_fields(&self.front().things);
             target.fields = fields;
@@ -668,6 +665,8 @@ impl World {
             self.wrong("An action in another window than the AI meant");
         }
         self.still(target)?;
+        // The app itself has all of a long text.
+        let control = &self.again(control)?;
         if self.slow > 0 {
             self.slow -= 1;
             return Err(Trouble::Slow);
@@ -833,6 +832,15 @@ impl World {
             }
         }
         Ok(())
+    }
+}
+
+/// Neither the list nor a target holds more of a long text.
+fn as_on_a_screen(control: &mut Control) {
+    if let Some(value) = &mut control.value
+        && let Some((end, _)) = value.char_indices().nth(2000)
+    {
+        value.replace_range(end.., "\u{2026}");
     }
 }
 

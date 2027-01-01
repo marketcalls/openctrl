@@ -12,6 +12,9 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **A text that you order goes into the app.** If the AI writes your story into its answer, or ends with "If you like it, I can paste
   it", openctrl tells it that nothing is in the document yet, and it goes on. If it does not do that even then, you get the text in
   the bar, and nothing is lost. Whoever only asks for a story or an explanation still gets it in the bar.
+- **A long document no longer stops the work.** The AI gets only the beginning of a text of more than 2,000 letters. So every further
+  part of a long story looked as if nothing had changed, and after three of them the task ended. Now a part that the app has taken
+  counts as done, and the AI hears that only the beginning is shown.
 - **A Codex that is too old says so.** openctrl now asks you to update it. Before, the card only said "failed to load configuration".
 - **"Open" finds an app without the year or the version in its name.** Before, a number in the middle of the name had to be said, too. If
   two years of the same app are there, openctrl asks which one.

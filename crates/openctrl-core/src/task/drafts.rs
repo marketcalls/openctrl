@@ -97,12 +97,20 @@ mod tests {
     use crate::ai::Step;
     use crate::safety::Rules;
     use crate::screen::{Role, Trouble};
+    use std::cell::Cell;
+    use std::sync::LazyLock;
 
     const ORDERED: &str = "write a very long story about a lighthouse in the document";
 
     const STORY: &str = "The keeper lit the lamp, and far out a boat turned. All night the wind pulled at the door. \
                          Nobody slept on the island but the cat. In the morning a letter lay on the stairs, wet and without \
                          a name. \u{201c}Come back,\u{201d} it said, \u{201c}the sea is not angry any more.\u{201d}";
+
+    /// 5,000 words in parts of about 350. Each ends like the one before, so the last letter does not tell them apart.
+    static PARTS: LazyLock<Vec<String>> = LazyLock::new(|| {
+        let part = |number| format!("Chapter {number}\n{}", format!("{STORY}\n").repeat(7));
+        (1..=14).map(part).collect()
+    });
 
     fn document() -> Vec<Pane> {
         let mut page = field("Page", "");
@@ -256,5 +264,31 @@ mod tests {
         stage.play(ORDERED);
         assert_eq!(stage.inputs().len(), 1);
         assert_eq!(stage.requests(), 2);
+    }
+
+    /// As an AI sends it: one part or two in each reply.
+    #[test]
+    fn a_very_long_story_gets_into_the_document_part_by_part() {
+        for in_one in [1, 2] {
+            let mut stage = writes_for_them([]);
+            let sent = Cell::new(0);
+            stage.ai.otherwise = Some(Box::new(move |_| {
+                let next = PARTS.iter().skip(sent.get()).take(in_one);
+                let steps: Vec<_> = next.map(|part| types("Page", part)).collect();
+                sent.set(sent.get() + steps.len());
+                match steps.is_empty() {
+                    true => says([done("The story is in the document.")]),
+                    false => Says { steps, ..says([]) },
+                }
+            }));
+            let report = stage.play(ORDERED);
+            assert_eq!(text(&report), "The story is in the document.");
+            assert_eq!(stage.value("Page"), PARTS.concat());
+            for request in 1..stage.requests() {
+                let told = stage.told_ai(request);
+                assert!(!told.contains("nothing changed"), "{request}: {told}");
+            }
+            assert_eq!(stage.requests(), PARTS.len() / in_one + 1);
+        }
     }
 }

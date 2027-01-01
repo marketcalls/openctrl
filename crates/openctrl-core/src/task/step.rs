@@ -15,7 +15,7 @@ use crate::address::Address;
 use crate::boxes;
 use crate::moment::{Moment, parts_of_a_day};
 use crate::passage;
-use crate::safety::typing::{is_a_cell, is_correction, is_in_sheet, selects_much};
+use crate::safety::typing::{is_a_cell, is_correction, is_cut, is_in_sheet, selects_much};
 use crate::safety::{
     Boxes, Deed, Painted, Question, Told, Verdict, is_for_people, is_painted, only_shows, place_of,
     recipients, words_of,
@@ -742,7 +742,6 @@ impl Run<'_, '_> {
         let is_adjusted = matches!(action, Action::Adjust(_) | Action::Photograph(..));
         let is_drawn = matches!(action, Action::Draw(..));
         let is_selected = matches!(action, Action::Select(..));
-        // Of a long text, the list shows only the beginning.
         let is_replaced = matches!(action, Action::Replace { .. });
         let (place, text, asks) = match action {
             _ if is_adjusted => (text, None, false),
@@ -780,6 +779,8 @@ impl Run<'_, '_> {
         }
         let settled = self.settle()?;
         let seen = self.look_after(action)?;
+        // The desktop looked at the end of it. A document that grows part by part would else count as one that stands still.
+        let is_longer = writes_out_of_sight(action, &self.shown.look, &seen.look);
         self.end_step(State::Done(self.began.elapsed()));
         // Then the next turn needs a picture, too, to see what came of the next step.
         let mut only_painted = is_drawn;
@@ -787,7 +788,9 @@ impl Run<'_, '_> {
             _ if copies_or_saves(action, &self.shown.look) => Last::Changed,
             Some(Hidden::Unreadable(_) | Hidden::OutOfReach(_) | Hidden::NoAddress) => Last::Unseen,
             // No window shows how loud it is, and no control what is drawn or selected. The system said that it worked.
-            _ if is_adjusted || is_drawn || is_selected || is_replaced => Last::Changed,
+            _ if is_adjusted || is_drawn || is_selected => Last::Changed,
+            // Of a long text, the list shows only the beginning.
+            _ if is_replaced || is_longer => Last::Changed,
             _ if !seen.same_after(&self.memory.newest, action, &[]) => Last::Changed,
             _ if !seen.same_after(&self.memory.newest, action, &self.memory.touched) => {
                 only_painted = true;
@@ -814,7 +817,7 @@ impl Run<'_, '_> {
         self.memory.see(seen);
         self.memory.look_closer |= only_painted;
         // Without this, a drawing in many replies would look like a task that stands still.
-        self.memory.learned |= is_drawn || is_replaced;
+        self.memory.learned |= is_drawn || is_replaced || is_longer;
         if last == Last::Changed {
             self.memory.is_another_screen();
         }
@@ -835,6 +838,7 @@ impl Run<'_, '_> {
             // Otherwise the AI could think that nothing came of it, and draw it a second time.
             _ if is_drawn => "done. The list of controls does not show what is drawn.",
             _ if is_selected => "done. The list of controls does not show what is selected.",
+            _ if is_longer => ONLY_THE_BEGINNING,
             _ => "done.",
         }
         .to_owned();
@@ -1250,6 +1254,9 @@ const DID_NOT: &str = "No, it did not";
 
 const ONLY_THE_PICTURE: &str = "done. The list of controls shows no change, but the picture does. Look at it before you do this \
     again.";
+/// An AI that hears that nothing changed writes the same part a second time.
+const ONLY_THE_BEGINNING: &str = "done. The text is there, but the list of controls shows only the beginning of it. If there is a \
+    next part, type it now.";
 const ASKS_FIRST: &str =
     "not closed yet, because it asks something first. The question is on the screen now.";
 pub(super) const ADDED: &str =
@@ -1455,6 +1462,16 @@ fn the_same<'l>(field: &Key, place: Place, now: &'l Look) -> Option<&'l Control>
         [only] => Some(only),
         _ => same.into_iter().find(|it| it.place == place),
     }
+}
+
+/// Whether this step wrote into a text that is so long that the list shows only its beginning.
+fn writes_out_of_sight(action: &Action, before: &Look, now: &Look) -> bool {
+    let (Action::Type(id, _) | Action::SetValue(id, _)) = action else {
+        return false;
+    };
+    let field = Key::of(&Action::ReadText(*id), before);
+    let there = control(before, *id).and_then(|it| the_same(&field, it.place, now));
+    there.is_some_and(|it| it.value.as_deref().is_some_and(is_cut))
 }
 
 fn is_empty(field: &Control) -> bool {

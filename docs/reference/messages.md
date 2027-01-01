@@ -804,6 +804,7 @@ stands in one line, `Step {n}: {step}: {result}` or with the step alone in front
 | `done.` | It worked, and the screen shows a change |
 | `done, but nothing changed on the screen.` | It ran. Look before you repeat it |
 | `done, but the screen could not be read afterwards.` | Use `see` |
+| `done. The text is there, but the list of controls shows only the beginning of it. If there is a next part, type it now.` | After `type` into a text of more than 2,000 letters |
 | `done. The list of controls does not show what is drawn.`, `done. The list of controls does not show what is selected.` | It cannot be checked by the list |
 | `done. The list of controls shows no change, but the picture does. Look at it before you do this again.` | Look at the picture |
 | `done. It is empty.` | The field was read |
