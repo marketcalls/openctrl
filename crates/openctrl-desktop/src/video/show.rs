@@ -270,7 +270,7 @@ impl Show {
         let plays = state.player.plays();
         let views = state.views.iter().filter(|it| it.is_on);
         let next = views.filter_map(|view| match view.screen.next() {
-            _ if view.screen.is_waiting() => Some(SOON),
+            _ if view.screen.is_waiting() || view.screen.is_late(time) => Some(SOON),
             Some(next) if plays || next <= time => Some(
                 next.saturating_sub(time)
                     .div_f32(state.player.speed())

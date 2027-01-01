@@ -229,7 +229,13 @@ pub(super) struct Screen {
     is_new: bool,
     /// One that is only near the next one, for somebody who would have to wait for it.
     rough: Option<Picture>,
+    /// When the one on the screen began to be seen. Nothing after a jump.
+    shown: Option<Duration>,
+    has_ended: bool,
 }
+
+/// In no usual video a picture is seen for a shorter time.
+const BRIEF: Duration = Duration::from_millis(8);
 
 impl Screen {
     pub fn new(room: usize) -> Screen {
@@ -239,6 +245,8 @@ impl Screen {
             missed: 0,
             is_new: true,
             rough: None,
+            shown: None,
+            has_ended: false,
         }
     }
 
@@ -247,6 +255,8 @@ impl Screen {
         self.waiting.clear();
         self.is_new = true;
         self.rough = None;
+        self.shown = None;
+        self.has_ended = false;
     }
 
     pub fn has_room(&self) -> bool {
@@ -275,8 +285,9 @@ impl Screen {
             due => due,
         };
         let mut pictures = self.waiting.drain(..due.min(self.waiting.len()));
-        let picture = pictures.next_back()?.1;
+        let (seen, picture) = pictures.next_back()?;
         self.missed += pictures.count() as u64;
+        self.shown = Some(seen);
         self.is_new = false;
         Some(picture)
     }
@@ -288,6 +299,7 @@ impl Screen {
 
     /// No more will come, so nobody has to wait for one.
     pub fn end(&mut self) {
+        self.has_ended = true;
         if self.waiting.is_empty() {
             self.is_new = false;
         }
@@ -301,6 +313,12 @@ impl Screen {
     /// Whether an old picture is still on the screen, because none came after a jump.
     pub fn is_waiting(&self) -> bool {
         self.is_new
+    }
+
+    /// Whether another picture may belong to this moment, which is not ready yet. In a pause and at the end, too.
+    pub fn is_late(&self, now: Duration) -> bool {
+        let is_old = self.shown.is_some_and(|it| now >= it + BRIEF);
+        is_old && self.waiting.is_empty() && !self.has_ended
     }
 
     pub fn missed(&self) -> u64 {
@@ -490,14 +508,38 @@ mod tests {
         assert_eq!(film.opened.get(), 2);
     }
 
-    #[test]
-    fn a_picture_comes_once_and_those_that_are_too_late_are_counted() {
-        let picture = |index| Picture {
+    fn picture(index: u64) -> Picture {
+        Picture {
             time: PICTURE(index),
             width: 1,
             height: 1,
             pixels: vec![0; 4],
-        };
+        }
+    }
+
+    /// Or the window stops asking when the sound is over, and the last picture of the video is never seen.
+    #[test]
+    fn a_picture_that_is_not_ready_in_time_is_waited_for() {
+        let mut screen = Screen::new(4);
+        screen.add(PICTURE(0), picture(0));
+        assert!(screen.due(PICTURE(0)).is_some());
+        assert!(
+            !screen.is_late(PICTURE(0) + MILLI(5)),
+            "it is the right one"
+        );
+        assert!(screen.is_late(PICTURE(2)), "nobody knows whether it is");
+        screen.add(PICTURE(1), picture(1));
+        assert!(!screen.is_late(PICTURE(2)), "it is there and due");
+        assert!(screen.due(PICTURE(2)).is_some());
+        assert!(screen.is_late(PICTURE(3)));
+        screen.end();
+        assert!(!screen.is_late(PICTURE(3)), "no more will come");
+        screen.clear();
+        assert!(!screen.is_late(PICTURE(3)), "that is a jump");
+    }
+
+    #[test]
+    fn a_picture_comes_once_and_those_that_are_too_late_are_counted() {
         let mut screen = Screen::new(4);
         assert!(screen.due(SECOND(9)).is_none());
         for index in 3..7 {
