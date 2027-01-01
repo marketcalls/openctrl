@@ -38,6 +38,8 @@ pub mod stop;
 /// Also on the other systems in tests, because a part of it only computes.
 #[cfg(any(target_os = "macos", target_os = "windows", test))]
 pub mod taking;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub mod video;
 /// In tests also on the other systems, because half of it only computes.
 #[cfg(any(target_os = "windows", test))]
 pub mod windows;
