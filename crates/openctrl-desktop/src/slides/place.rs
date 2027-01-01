@@ -1,7 +1,7 @@
 //! Where a presentation goes, so that nothing is lost that somebody has made or changed.
 
 use super::ENDING;
-use crate::keep;
+use crate::keep::{self, NotTrashed, Trashed};
 use openctrl_core::folder::Folder;
 use std::io;
 use std::path::{Path, PathBuf};
@@ -30,6 +30,15 @@ pub fn write_over(
 ) -> io::Result<PathBuf> {
     let may = || is_closed(file, CLOSES) && is_ours();
     keep::put_over(file, name, bytes, may)
+}
+
+/// Into the trash of the system. An error says why it is still where it was. No copy stays beside the trash, because whoever wrote the
+/// presentation knows what stands in it.
+pub fn to_trash(file: &Path) -> Result<Trashed, NotTrashed> {
+    // On Windows, the trash takes no file that an app still holds. If it holds it for longer, the system says so.
+    is_closed(file, CLOSES);
+    let nowhere = file.with_extension("no-such-folder");
+    keep::to_trash(file, &nowhere)
 }
 
 /// The window was closed a moment ago, and the app still has to tidy up.

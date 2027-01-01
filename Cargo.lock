@@ -4320,6 +4320,7 @@ dependencies = [
  "openctrl-desktop",
  "openctrl-drivers",
  "openctrl-picture",
+ "openctrl-slides",
  "openctrl-speech",
  "openctrl-ui",
  "openctrl-update",

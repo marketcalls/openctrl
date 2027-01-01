@@ -12,7 +12,7 @@ use openctrl_core::screen::{Running, Signal, Trouble};
 use openctrl_core::{App, Meaning, understand};
 use std::path::Path;
 
-pub use place::{folders, write_new, write_over};
+pub use place::{folders, to_trash, write_new, write_over};
 
 const ENDING: &str = "pptx";
 

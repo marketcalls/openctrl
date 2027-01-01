@@ -2,6 +2,8 @@
 //! picture, only how it was taken and what came of it.
 
 use super::{Taking, presets};
+use crate::engine::JUST_DONE;
+use crate::slides;
 use openctrl_core::album::Id;
 use openctrl_core::preset::{Presets, SavedAs, Way};
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
@@ -18,6 +20,8 @@ struct Known {
     /// For the area that the person draws right now.
     saved_as: Option<SavedAs>,
     did: Option<Did>,
+    /// What "do it again" means, as long as they have asked for nothing else since.
+    taken_back: Option<(slides::Deed, SystemTime)>,
     /// When a picture found no place in another app.
     not_inserted: Option<SystemTime>,
 }
@@ -42,6 +46,8 @@ pub(in crate::engine) enum Deed {
     Saved(Id),
     /// The presets, as they were before.
     Presets(Presets),
+    /// It knows by itself whether it was taken back.
+    Slides(slides::Deed),
 }
 
 impl Last {
@@ -108,5 +114,16 @@ impl Last {
         if let Some(did) = &mut self.known().did {
             did.deed = None;
         }
+    }
+
+    pub(super) fn can_be_done_again(&self, deed: &slides::Deed) {
+        self.known().taken_back = Some((deed.clone(), SystemTime::now()));
+    }
+
+    /// Only once, because whatever they say next, the one after that is about something else.
+    pub(super) fn to_do_again(&self) -> Option<slides::Deed> {
+        let (deed, since) = self.known().taken_back.take()?;
+        let is_recent = since.elapsed().is_ok_and(|ago| ago < JUST_DONE);
+        is_recent.then_some(deed)
     }
 }

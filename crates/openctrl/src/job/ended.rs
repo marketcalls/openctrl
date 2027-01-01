@@ -3,6 +3,7 @@
 use super::Job;
 use crate::ending::{Problem, problem};
 use crate::engine::numbers::Numbers;
+use crate::slides::Deed;
 use openctrl_core::task::End;
 use openctrl_core::{Progress, Scene};
 
@@ -23,6 +24,8 @@ pub struct Ended {
     pub entered: bool,
     /// As `Report` has it.
     pub must_be_read: bool,
+    /// The presentations that it has made or changed.
+    pub slides: Option<Deed>,
 }
 
 impl Ended {
@@ -37,6 +40,7 @@ impl Ended {
             wrote: false,
             entered: false,
             must_be_read: false,
+            slides: None,
         }
     }
 
@@ -52,6 +56,22 @@ impl Ended {
             ..problem.into()
         }
     }
+
+    /// "Undo that" can take these back.
+    pub fn with_slides(mut self, slides: Option<Deed>) -> Ended {
+        if slides.is_some() {
+            self.scene = can_be_undone(self.scene);
+        }
+        Ended { slides, ..self }
+    }
+}
+
+/// With the button for it, if there is room for one.
+pub fn can_be_undone(mut scene: Scene) -> Scene {
+    if let Scene::Done { undo, .. } = &mut scene {
+        *undo = Some("Undo".into());
+    }
+    scene
 }
 
 impl From<Problem> for Ended {

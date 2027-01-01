@@ -10,6 +10,7 @@ use crate::models::Models;
 use crate::pictures::Store;
 use crate::purse::Purse;
 use crate::services;
+use crate::slides::{self, Slides};
 use openctrl_core::ai::{AiTrouble, Thought};
 use openctrl_core::hearing::Hears;
 use openctrl_core::insert::Loan;
@@ -41,6 +42,7 @@ pub struct RealTools {
     models: Option<Models>,
     pictures: Arc<Store>,
     films: Arc<Films>,
+    slides: Arc<Slides>,
 }
 
 /// Both share the library and the trash.
@@ -50,12 +52,18 @@ fn kept_in(folder: &Path) -> (Arc<Store>, Arc<Films>) {
     (pictures, films)
 }
 
+/// The newest of these pictures can stand on a slide.
+fn slides_with(folder: &Path, pictures: &Arc<Store>) -> Arc<Slides> {
+    Arc::new(Slides::new(folder, pictures.clone()))
+}
+
 impl RealTools {
     pub fn new(folder: PathBuf) -> RealTools {
         let (pictures, films) = kept_in(&folder);
         RealTools {
             purse: Purse::new(&folder),
             learned: Learned::new(&folder),
+            slides: slides_with(&folder, &pictures),
             pictures,
             films,
             folder,
@@ -67,6 +75,7 @@ impl RealTools {
     pub fn with_pictures(self, folder: &Path) -> RealTools {
         let (pictures, films) = kept_in(folder);
         RealTools {
+            slides: slides_with(&self.folder, &pictures),
             pictures,
             films,
             ..self
@@ -156,6 +165,10 @@ impl Tools for RealTools {
 
     fn workshop(&self) -> Option<Box<dyn Workshop>> {
         Here::new().map(|here| Box::new(here) as Box<dyn Workshop>)
+    }
+
+    fn slides(&self) -> Option<Arc<Slides>> {
+        slides::IS_ON.then(|| self.slides.clone())
     }
 
     fn hears(&self) -> Option<Box<dyn Hears>> {

@@ -4,8 +4,10 @@
 use super::{AGENT_THINKS, LastCall, Now, Task, Unseen, Visits, Worker, lock};
 use crate::ending::Problem;
 use crate::face::{Face, face};
+use crate::job::can_be_undone;
 use crate::pictures::idle::Idle;
 use crate::services::LastAgent;
+use crate::slides::{Deed, presenter};
 use openctrl_core::Scene;
 use openctrl_core::agent::{Call, Reply, SHOW, SPEAKS, Wants};
 use openctrl_core::ai::Step;
@@ -228,26 +230,26 @@ impl Agents {
             guest.visit.was_cut_off();
         }
         let is_stopped = signal.check() == Err(Trouble::Stopped);
-        let is_over = matches!(&result, Ok((heard, _)) if heard.over);
+        let is_over = matches!(&result, Ok(came) if came.heard.over);
         if guest.may.works() && gone.is_none() && (is_stopped || is_over) {
             self.stops(&mut guest);
         }
-        let (scene, reply) = match result {
-            Ok((heard, scene)) => {
+        let (scene, slides, reply) = match result {
+            Ok(came) => {
                 let reply = Reply {
-                    text: heard.text.as_str().into(),
+                    text: came.heard.text.as_str().into(),
                     picture: None, // None is offered yet: the ones of a visit are not covered.
-                    failed: heard.failed,
+                    failed: came.heard.failed,
                 };
-                (scene, Ok(reply))
+                (came.scene, came.slides, Ok(reply))
             }
-            Err(Refused { scene, why }) => (*scene, Err(why)),
+            Err(Refused { scene, why }) => (*scene, None, Err(why)),
         };
         let scene = match is_stopped {
             true => done(&face, "Stopped".into()),
             false => scene,
         };
-        let did = face.progress().finished() > 0;
+        let did = (face.progress().finished() > 0 || slides.is_some()).then_some(slides);
         self.end(number, scene, process, &guest, did);
         if is_off {
             self.between.let_go();
@@ -351,14 +353,26 @@ impl Agents {
         Ok((task.number, face))
     }
 
-    fn end(&self, number: u64, scene: Scene, process: u32, guest: &Guest, did: bool) {
+    /// `did` is nothing if nothing has changed on the computer.
+    fn end(
+        &self,
+        number: u64,
+        scene: Scene,
+        process: u32,
+        guest: &Guest,
+        did: Option<Option<Deed>>,
+    ) {
         let mut task = lock(&self.task);
         let call = LastCall {
             name: guest.name.clone(),
+            slides: None,
             since: SystemTime::now(),
         };
-        if did {
-            task.agent_did = Some(call.clone());
+        if let Some(slides) = did {
+            task.agent_did = Some(LastCall {
+                slides,
+                ..call.clone()
+            });
         }
         // Only this one. Another one may be thinking right now, and "stop" has to reach it.
         task.agents.retain(|_, call| call.is_within(self.forgotten));
@@ -383,7 +397,7 @@ impl Agents {
         app: Option<Running>,
         face: &mut Face,
         signal: &Signal,
-    ) -> Result<(Heard, Scene), Refused> {
+    ) -> Result<Came, Refused> {
         let tools = &self.worker.tools;
         // Before the question, because it also tells who answers it.
         let watch = tools.watch(signal)?;
@@ -397,12 +411,13 @@ impl Agents {
             }),
             ..tools.rules()?
         };
+        let slides = tools.slides().map(|it| it.begins(self.growing(guest)));
         let mut hands = Hands {
             desktop: &mut *desktop,
             person: face,
             judge: &|action, target, told| rules.judge(action, target, told),
             signal,
-            presenter: None,
+            presenter: presenter(slides.as_ref()),
             did: false,
             entered: false,
         };
@@ -419,7 +434,25 @@ impl Agents {
             1 => format!("{name} did 1 step"),
             many => format!("{name} did {many} steps"),
         };
-        Ok((heard, done(face, text)))
+        let slides = slides.and_then(|it| it.did());
+        let scene = done(face, text);
+        let scene = match slides {
+            Some(_) => can_be_undone(scene),
+            None => scene,
+        };
+        Ok(Came {
+            heard,
+            scene,
+            slides,
+        })
+    }
+
+    /// An agent sends a long presentation in several calls, and "undo that" takes all of it back.
+    fn growing(&self, guest: &Guest) -> Option<Deed> {
+        let task = lock(&self.task);
+        let last = task.agent_did.as_ref();
+        let last = last.filter(|it| it.name == guest.name)?;
+        last.slides.clone().filter(Deed::still_grows)
     }
 
     /// The first time, if the person wants to be asked, and whenever they have stopped it. The second question stays for everybody:
@@ -479,6 +512,14 @@ impl Agents {
             }),
         }
     }
+}
+
+/// What came of a call.
+struct Came {
+    heard: Heard,
+    scene: Scene,
+    /// What it has done with presentations.
+    slides: Option<Deed>,
 }
 
 /// Nothing of it was done.

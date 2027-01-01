@@ -12,6 +12,7 @@ use crate::engine::taking::Command;
 use crate::engine::taking::sending::{self, OnClipboard};
 use crate::face::{Face, Meant};
 use crate::services::AboutAi;
+use crate::slides::{Deed, OnlyTells, presenter};
 use openctrl_core::action::{Action, Dial};
 use openctrl_core::ai::Ai;
 use openctrl_core::hearing::Hears;
@@ -20,6 +21,7 @@ use openctrl_core::local::{Local, says_it_is_brighter, speaks_of_a_photo};
 use openctrl_core::privacy::Mark;
 use openctrl_core::safety::Told;
 use openctrl_core::screen::{Desktop, InFront, Look, Signal, Trouble};
+use openctrl_core::slides::Presenter;
 use openctrl_core::task::{
     Budget, Computer, Earlier, End, Hands, Outcome, Report, Rest, System, Worker,
 };
@@ -30,7 +32,7 @@ use openctrl_core::{It, Part, Progress, Scene, Way, Wish};
 use openctrl_ui::Finished;
 use std::time::Duration;
 
-pub use ended::Ended;
+pub use ended::{Ended, can_be_undone};
 pub use meter::Meter;
 pub use needs::{Service, Tools};
 
@@ -84,6 +86,8 @@ pub struct Job {
     end: End,
     /// It lies on the clipboard while the AI works.
     picture: Option<Finished>,
+    /// What it has done with presentations until now, so that "undo that" takes all of it back.
+    slides: Option<Deed>,
 }
 
 enum AtOnce {
@@ -114,6 +118,7 @@ impl Job {
             more: 0.0,
             end: End::nothing(),
             picture: None,
+            slides: None,
         }
     }
 
@@ -216,6 +221,7 @@ impl Job {
         self.rest.has_opened(self.opened);
         // The AI hears of it now as well, or it would be asked something else later. Nothing is recorded yet.
         let hears = tools.hears().map(|_| &NotYet as &dyn Hears);
+        let slides = tools.slides().map(|it| OnlyTells(it.begins(None)));
         let mut worker = Worker {
             desktop: &mut OnlyLooks(desktop),
             ai,
@@ -226,7 +232,7 @@ impl Job {
             computer,
             workshop: None, // what the AI writes waits until they have finished speaking
             hears,
-            presenter: None,
+            presenter: slides.as_ref().map(|it| it as &dyn Presenter),
         };
         worker.go_on(self.rest);
     }
@@ -392,6 +398,7 @@ impl Job {
         let ai = Ahead::new(ai, draft, words.unwrap_or_default());
         let meter = Meter::new(&ai, tools, self.counted);
         let (workshop, hears) = (tools.workshop(), tools.hears());
+        let slides = tools.slides().map(|it| it.begins(self.slides.clone()));
         let mut worker = Worker {
             desktop: &mut *desktop,
             ai: &meter,
@@ -406,7 +413,7 @@ impl Job {
             computer,
             workshop: workshop.as_deref(),
             hears: hears.as_deref(),
-            presenter: None,
+            presenter: presenter(slides.as_ref()),
         };
         let mut rest = std::mem::replace(&mut self.rest, Rest::new(Told::default()));
         rest.comes_before(std::mem::take(&mut self.next));
@@ -414,6 +421,8 @@ impl Job {
         let report = worker.go_on(rest);
         meter.count(); // the service may have told more by now
         let counted = meter.counted.get();
+        let did = slides.and_then(|it| it.did());
+        self.slides = did.or(self.slides.take());
         Ok(self.came_to(report, face.progress().clone(), counted, first, tools))
     }
 
@@ -455,12 +464,13 @@ impl Job {
             },
             end: end.clone(),
             picture: self.picture.take(),
+            slides: self.slides.clone(),
         });
         let scene = with_what_was_found(scene, report.so_far.found_out);
         Ended {
             job,
             must_be_read: report.must_be_read,
-            ..Ended::with(scene, end)
+            ..Ended::with(scene, end).with_slides(self.slides.clone())
         }
     }
 
@@ -492,12 +502,13 @@ impl Job {
         let mut desktop = tools.desktop()?;
         let rules = tools.rules()?;
         begins(false);
+        let slides = tools.slides().map(|it| it.begins(None));
         let mut hands = Hands {
             desktop: &mut *desktop,
             person: face,
             judge: &|action, target, told| rules.judge(action, target, told),
             signal,
-            presenter: None,
+            presenter: presenter(slides.as_ref()),
             did: false,
             entered: false,
         };
@@ -689,12 +700,13 @@ impl Job {
             }
         };
         face.finishes();
+        let slides = tools.slides().map(|it| it.begins(None));
         let mut hands = Hands {
             desktop,
             person: face,
             judge: &|action, target, told| rules.judge(action, target, told),
             signal,
-            presenter: None,
+            presenter: presenter(slides.as_ref()),
             did: false,
             entered: false,
         };
@@ -951,6 +963,7 @@ pub mod tests {
     use crate::engine::taking::tests::fake::{Board, Library};
     use crate::face::{PATIENCE, face};
     use crate::films::tests::Recorder;
+    use crate::slides::Slides;
     use openctrl_core::ai::{AiTrouble, Reply, Request, Step, Thought, Turn, Usage};
     use openctrl_core::hearing::{self, Heard};
     use openctrl_core::insert::Loan;
@@ -1081,6 +1094,10 @@ pub mod tests {
         pub shows: Mutex<Option<Taken>>,
         pub presets: Mutex<Presets>,
         pub library: Arc<Library>,
+        /// Whether the AI heard each time that openctrl can make presentations.
+        pub presents: Mutex<Vec<bool>>,
+        /// Without it, openctrl makes none here.
+        pub slides: Mutex<Option<Arc<Slides>>>,
         pub films: Arc<Recorder>,
         /// The real one, instead of that.
         pub store: Mutex<Option<Arc<dyn Pictures>>>,
@@ -1296,6 +1313,10 @@ pub mod tests {
             self.0.films.clone()
         }
 
+        fn slides(&self) -> Option<Arc<Slides>> {
+            self.0.slides.lock().unwrap().clone()
+        }
+
         fn take(&self, take: &Take, _: &Told, _: &Rules, _: &mut Hands) -> Result<Taken, NotTaken> {
             self.0.taken.lock().unwrap().push(take.clone());
             let shows = self.0.shows.lock().unwrap().clone();
@@ -1363,6 +1384,7 @@ pub mod tests {
             *self.0.said.lock().unwrap() = said.collect::<Vec<_>>().join("\n\n");
             *self.0.asked.lock().unwrap() += 1;
             self.0.thought.lock().unwrap().push(request.thought);
+            self.0.presents.lock().unwrap().push(request.presents);
             self.0.day.lock().unwrap().push(self.day());
             drop(self.0.thinking.lock());
             if signal.check() == Err(Trouble::Stopped) {

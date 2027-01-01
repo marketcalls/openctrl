@@ -30,7 +30,7 @@ Counted on 2027-01-02:
 | 135 | `hear` | `crates/openctrl-ui/src/bar.rs` |
 | 135 | `understand` | `crates/openctrl-desktop/src/mac/read.rs` |
 | 132 | `search` | `crates/openctrl-desktop/src/mac/find.rs` |
-| 121 | `try_to_run` | `crates/openctrl/src/job.rs` |
+| 124 | `try_to_run` | `crates/openctrl/src/job.rs` |
 | 109 | `pressed` | `crates/openctrl-core/src/safety/press.rs` |
 | 109 | `press_named` | `crates/openctrl-core/src/safety/press.rs` |
 
@@ -42,7 +42,7 @@ Counted on 2027-01-02:
 | 1598 | `crates/openctrl-core/src/task/seeing.rs` |
 | 1455 | `crates/openctrl-core/src/safety/ordered.rs` |
 | 1436 | `crates/openctrl-desktop/src/mac/act.rs` |
-| 1396 | `crates/openctrl/src/engine.rs` |
+| 1401 | `crates/openctrl/src/engine.rs` |
 | 1362 | `crates/openctrl-core/src/safety/meaning.rs` |
 | 1249 | `crates/openctrl-ui/src/bar.rs` |
 | 1133 | `crates/openctrl-core/src/indian.rs` |

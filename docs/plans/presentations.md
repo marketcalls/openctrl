@@ -78,7 +78,9 @@ One step brings at most 10 slides, and one presentation has at most 200.
 - [x] **4. The app.** openctrl asks the system which apps open such files. What only previews them, asks for an app or sends them to the
       internet first does not count. The file goes to exactly the chosen app. Without any app the folder opens, with the file selected.
       A file that an app shows at this moment stays as it is, and the new one comes beside it. Not tried on Windows yet.
-- [ ] **5. Wiring.** The kept content, undo and redo.
+- [x] **5. Wiring.** The app writes the file, keeps the content of the last 20 and gives the steps to every task and every coding agent.
+      "Undo that" and "do it again" take one whole command back and do it again, also after a coding agent did it. They leave a file
+      alone that somebody has worked on. Tried with pretend apps only.
 - [ ] **6. No questions.** How many slides, which style and "does this look good?" stay with the AI. An outline in the answer is not
       the work.
 - [ ] **7. Typing into slides on Windows**, for presentations that openctrl did not make. Only after a look at the real app.
@@ -91,7 +93,8 @@ and steering the app from inside. Text documents and spreadsheets as files need 
 
 ## To try on a real Windows
 
-The app is not on the computer of the checks, so only the owner's computer can tell:
+The app is not on the computer of the checks, so only the owner's computer can tell. The tests for it are in part 7 of
+[the list](../audit/windows/tests-for-0.4.0.md#part-7-presentations).
 
 - Does it open the file without a message about repairing it? English, Hindi, Arabic and Tamil, and one with forty slides.
 - Are all letters there, and does anything run out of a slide? Can everything be edited and saved?

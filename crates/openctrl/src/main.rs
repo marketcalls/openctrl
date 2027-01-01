@@ -44,6 +44,8 @@ mod running;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod services;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
+mod slides;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 mod speech_page;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod speech_service;

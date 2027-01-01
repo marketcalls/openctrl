@@ -4,6 +4,7 @@ use super::ends;
 use crate::ending::{Problem, problem};
 use crate::face::Face;
 use crate::job::{Ended, Tools};
+use crate::slides::presenter;
 use openctrl_core::insert;
 use openctrl_core::safety::Told;
 use openctrl_core::screen::Signal;
@@ -23,12 +24,13 @@ pub(super) fn insert(
     let mut desktop = tools.desktop()?;
     let rules = tools.rules()?;
     begins(false);
+    let slides = tools.slides().map(|it| it.begins(None));
     let mut hands = Hands {
         desktop: &mut *desktop,
         person: face,
         judge: &|action, target, told| rules.judge(action, target, told),
         signal,
-        presenter: None,
+        presenter: presenter(slides.as_ref()),
         did: false,
         entered: false,
     };

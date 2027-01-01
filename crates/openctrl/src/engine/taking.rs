@@ -19,6 +19,7 @@
 mod inserting;
 mod last;
 mod orders;
+mod presented;
 mod presets;
 pub mod sending;
 #[cfg(test)]
@@ -30,6 +31,7 @@ use super::{LocalEngine, Now, System, Task, Worker, filming, goes_on_or_shows, l
 use crate::ending::{self, Problem, problem};
 use crate::face::Face;
 use crate::job::{Ended, Job, Tools};
+use crate::slides::{self, presenter};
 pub use last::Last;
 use last::{Deed, NoPreset};
 use openctrl_core::album::Find;
@@ -43,6 +45,7 @@ use openctrl_core::{Action, ForStudio, Meaning, Progress, Scene, Wish, touch};
 use openctrl_picture::Sheet;
 use openctrl_ui::{AboutVideo, AskedOfEditor, Finished, Show};
 use orders::Orders;
+use presented::{Goes, says_once_more};
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
@@ -60,6 +63,8 @@ pub(super) enum Wanted {
     Cannot(String),
     /// What the last command about pictures did. Nothing if that was taken back already.
     TakeBack(Option<Deed>),
+    /// After that, what came of it once more.
+    DoAgain(slides::Deed),
     Insert(Finished),
     /// The one that found no place a moment ago. The windows for pictures have it.
     InsertAgain,
@@ -97,12 +102,14 @@ pub(super) fn comes_first(
     worker: &Worker,
     task: &Mutex<Task>,
 ) -> Option<Job> {
+    let undone = worker.last.to_do_again();
     let wanted = match touch::takes_back(wish.in_english()) {
-        true => lock(task)
-            .picture_to_take_back(&worker.last)
-            .map(Wanted::TakeBack),
-        false if inserts_again(wish, &worker.last) => Some(Wanted::InsertAgain),
-        false => preset_or_picture(wish, meaning, worker),
+        true => lock(task).to_take_back(&worker.last).map(Wanted::TakeBack),
+        false => undone
+            .filter(|_| says_once_more(wish))
+            .map(Wanted::DoAgain)
+            .or_else(|| inserts_again(wish, &worker.last).then_some(Wanted::InsertAgain))
+            .or_else(|| preset_or_picture(wish, meaning, worker)),
     };
     if wanted.is_none() && !matches!(meaning, Meaning::Take(_) | Meaning::Find(_)) {
         worker.last.is_about_something_else();
@@ -220,12 +227,13 @@ impl Command {
                 let mut desktop = tools.desktop()?;
                 let rules = tools.rules()?;
                 begins(false);
+                let slides = tools.slides().map(|it| it.begins(None));
                 let mut hands = Hands {
                     desktop: &mut *desktop,
                     person: face,
                     judge: &|action, target, told| rules.judge(action, target, told),
                     signal,
-                    presenter: None,
+                    presenter: presenter(slides.as_ref()),
                     did: false,
                     entered: false,
                 };
@@ -238,7 +246,24 @@ impl Command {
             }
             Wanted::Preset(said) => presets::carry_out(said, words, tools, &self.last),
             Wanted::Cannot(why) => Ok(ends(Outcome::Said(why.clone()))),
-            Wanted::TakeBack(deed) => take_back(deed.as_ref(), tools, &self.last),
+            Wanted::TakeBack(Some(Deed::Slides(deed))) => {
+                let goes = Goes::back(deed, &self.last);
+                goes.carry_out(told, tools, face, signal, begins)
+            }
+            Wanted::DoAgain(deed) => {
+                let goes = Goes::again(deed, &self.last);
+                goes.carry_out(told, tools, face, signal, begins)
+            }
+            Wanted::TakeBack(Some(Deed::Saved(id))) => {
+                let cannot = |why: String| problem("I could not take that back", &why, None);
+                let told = tools.pictures().delete(std::slice::from_ref(id));
+                Ok(self.took_back(told.map_err(cannot)?.told))
+            }
+            Wanted::TakeBack(Some(Deed::Presets(before))) => {
+                tools.keep_presets(before.clone())?;
+                Ok(self.took_back("Your presets are as they were".into()))
+            }
+            Wanted::TakeBack(None) => Ok(ends(Outcome::Said("That is taken back already.".into()))),
             Wanted::Insert(picture) => {
                 self.last.may_be_inserted_again(false);
                 let ended = inserting::insert(picture, told, tools, face, signal, begins);
@@ -255,6 +280,11 @@ impl Command {
                 Orders { asked, more, last }.ask(told, tools, face, signal, begins)
             }
         }
+    }
+
+    fn took_back(&self, text: String) -> Ended {
+        self.last.is_taken_back();
+        ends(Outcome::Done(text))
     }
 }
 
@@ -342,23 +372,6 @@ impl Several {
         };
         Some(Job::picture(wish.clone(), command))
     }
-}
-
-fn take_back(deed: Option<&Deed>, tools: &dyn Tools, last: &Last) -> Result<Ended, Problem> {
-    let cannot = |why: String| problem("I could not take that back", &why, None);
-    let text = match deed {
-        None => return Ok(ends(Outcome::Said("That is taken back already.".into()))),
-        Some(Deed::Saved(id)) => {
-            let id = std::slice::from_ref(id);
-            tools.pictures().delete(id).map_err(cannot)?.told
-        }
-        Some(Deed::Presets(before)) => {
-            tools.keep_presets(before.clone())?;
-            "Your presets are as they were".into()
-        }
-    };
-    last.is_taken_back();
-    Ok(ends(Outcome::Done(text)))
 }
 
 /// As it is, without a mark. To draw nothing on it needs no letters.
@@ -456,7 +469,7 @@ impl<S: System> LocalEngine<S> {
     pub(super) fn takes_back(&self) {
         let (deed, show) = {
             let task = lock(&self.task);
-            let deed = task.picture_to_take_back(&self.worker.last);
+            let deed = task.to_take_back(&self.worker.last);
             (deed, task.show.clone())
         };
         if let (Some(deed), Some(show)) = (deed, show) {
@@ -467,11 +480,11 @@ impl<S: System> LocalEngine<S> {
 
 impl Task {
     /// Only if nothing else was done since.
-    fn picture_to_take_back(&self, last: &Last) -> Option<Option<Deed>> {
-        if self.agent_did_it().is_some() {
-            return None;
+    fn to_take_back(&self, last: &Last) -> Option<Option<Deed>> {
+        match self.agent_did_it() {
+            Some(agent) => Some(Some(Deed::Slides(agent.slides.clone()?))),
+            None => last.to_take_back(&self.last_done()?.earlier.wish.words),
         }
-        last.to_take_back(&self.last_done()?.earlier.wish.words)
     }
 
     /// As `begin` does it, for something that was not said and so has only one meaning.

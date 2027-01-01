@@ -1,6 +1,7 @@
 //! What a task needs, whoever gives it. On this computer that is `RealTools` in `tools`, and a test has its own.
 
 use crate::ending::Problem;
+use crate::slides::Slides;
 use openctrl_core::ai::{Ai, Thought};
 use openctrl_core::hearing::Hears;
 use openctrl_core::insert::Loan;
@@ -33,6 +34,8 @@ pub trait Tools: Send + Sync + 'static {
     fn rules(&self) -> Result<Rules, Problem>;
     /// Where openctrl writes software for the person. Nothing if it cannot do that here.
     fn workshop(&self) -> Option<Box<dyn Workshop>>;
+    /// Writes presentations and opens them. Nothing if openctrl cannot do that here.
+    fn slides(&self) -> Option<Arc<Slides>>;
     /// Listens to what an app plays. Nothing if openctrl cannot do that here. Asked for every request, so it begins with nothing yet.
     fn hears(&self) -> Option<Box<dyn Hears>>;
     /// Whether the person wants to be asked before something is sent, deleted or bought.

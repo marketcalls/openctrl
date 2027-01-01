@@ -11,6 +11,7 @@ use crate::ending::{answer, hint, problem, with_what_waits};
 use crate::face::{Buttons, PATIENCE, face};
 use crate::job::{Ended, Job, Tools};
 use crate::services::{LastAgent, about_ai};
+use crate::slides;
 use agents::Agents;
 use early::Early;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
@@ -140,6 +141,8 @@ struct Task {
 #[derive(Clone)]
 struct LastCall {
     name: String,
+    /// The presentations that it has made or changed in this call.
+    slides: Option<slides::Deed>,
     /// By the clock, because no other time goes on while the computer sleeps.
     since: SystemTime,
 }
@@ -862,6 +865,7 @@ impl Worker {
             task.typed = typed;
             if task.number != number {
                 task.ended_late(number, ended.end);
+                task.has_presented(number, ended.slides, &worker.last);
             } else {
                 let needed_no_ai = matches!(&task.now, Now::Working(buttons) if !buttons.hears);
                 let worked = taking::has_worked(&ended);
@@ -882,6 +886,7 @@ impl Worker {
                     last.wrote = ended.wrote;
                     last.entered = ended.entered;
                 }
+                task.has_presented(number, ended.slides, &worker.last);
                 let next = task.next.front();
                 let is_chosen = next.is_some_and(|it| task.has_the_number(&it.wish).is_some());
                 match () {
@@ -1074,11 +1079,11 @@ impl Task {
         })
     }
 
-    /// Its name, if the last thing that was done is something that a coding agent did.
-    fn agent_did_it(&self) -> Option<&str> {
+    /// If the last thing that was done is something that a coding agent did.
+    fn agent_did_it(&self) -> Option<&LastCall> {
         let agent = self.agent_did.as_ref()?;
         let is_newest = self.last_done().is_none_or(|own| own.since < agent.since);
-        (is_newest && agent.is_within(JUST_DONE)).then_some(&agent.name)
+        (is_newest && agent.is_within(JUST_DONE)).then_some(agent)
     }
 
     /// "Pause the music", and then "continue". A task that stopped long before stays as it is.
@@ -1305,7 +1310,7 @@ fn start<S: System>(
             let is_about_the_last = touch::takes_back(wish.in_english());
             let (agent, last, before) = match lock(task) {
                 now if is_about_the_last => (
-                    now.agent_did_it().map(String::from),
+                    now.agent_did_it().map(|it| it.name.clone()),
                     now.what_was_done(apps),
                     now.is_to_be_taken_back(),
                 ),
