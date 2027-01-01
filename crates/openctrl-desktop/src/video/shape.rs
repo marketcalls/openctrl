@@ -2,18 +2,45 @@
 
 use super::{Format, Picture, Trouble};
 
+/// How large a video can be that a system writes and reads.
+#[derive(Clone, Copy, Debug)]
+struct Most {
+    width: u32,
+    height: u32,
+    pixels: u64,
+}
+
 /// So many pixels every encoder takes, in the hardware too. It is the limit of the format at level 5.1.
-const MOST_PIXELS: u64 = 4096 * 2304;
-const LONGEST_SIDE: u32 = 4096;
+const ON_A_MAC: Most = Most {
+    width: 4096,
+    height: 4096,
+    pixels: 4096 * 2304,
+};
+/// By its manual Windows reads nothing higher, and with 30 pictures a second nothing larger has room at level 5.1, see
+/// <https://learn.microsoft.com/en-us/windows/win32/medfound/h-264-video-decoder>. It may read more, and a test for a real Windows
+/// computer says so. But nobody should find out after an hour that their recording cannot be opened.
+const ON_WINDOWS: Most = Most {
+    width: 4096,
+    height: 2304,
+    pixels: 3840 * 2160,
+};
+const MOST: Most = match cfg!(target_os = "windows") {
+    true => ON_WINDOWS,
+    false => ON_A_MAC,
+};
 /// Nobody needs a smaller video, and no encoder was tried with one.
 const SHORTEST_SIDE: u32 = 64;
 
 /// The size that a video of something so large can have: the same shape, not too large, and only even numbers. Whoever takes the
 /// pictures asks the system for this size, because making each one smaller takes too long here.
 pub fn fitting(width: u32, height: u32) -> (u32, u32) {
+    fitting_into(width, height, &MOST)
+}
+
+fn fitting_into(width: u32, height: u32, most: &Most) -> (u32, u32) {
     let (wide, high) = (f64::from(width.max(1)), f64::from(height.max(1)));
-    let by_side = f64::from(LONGEST_SIDE) / wide.max(high);
-    let by_pixels = (MOST_PIXELS as f64 / (wide * high)).sqrt();
+    let by_side = (f64::from(most.width) / wide).min(f64::from(most.height) / high);
+    let by_pixels = (most.pixels as f64 / (wide * high)).sqrt();
     let smaller = by_side.min(by_pixels).min(1.0);
     // Downwards if it had to become smaller, or it would be too large again.
     let side = |pixels: f64| match smaller < 1.0 {
@@ -33,8 +60,8 @@ pub(super) fn encoded(format: &Format) -> Result<(u32, u32), Trouble> {
     if width == 0 || height == 0 {
         return Err(Trouble::Empty);
     }
-    let most = LONGEST_SIDE;
-    if width > most || height > most || u64::from(width) * u64::from(height) > MOST_PIXELS {
+    let pixels = u64::from(width) * u64::from(height);
+    if width > MOST.width || height > MOST.height || pixels > MOST.pixels {
         return Err(Trouble::TooLarge);
     }
     Ok((even(width), even(height)))
@@ -113,7 +140,9 @@ mod tests {
     fn a_usual_size_stays_and_only_becomes_even() {
         assert_eq!(fitting(1920, 1080), (1920, 1080));
         assert_eq!(fitting(1921, 1079), (1922, 1080));
-        assert_eq!(fitting(4096, 2304), (4096, 2304));
+        assert_eq!(fitting(3840, 2160), (3840, 2160));
+        assert_eq!(fitting_into(4096, 2304, &ON_A_MAC), (4096, 2304));
+        assert_eq!(fitting_into(2160, 3840, &ON_A_MAC), (2160, 3840));
         assert_eq!(fitting(1, 0), (64, 64));
     }
 
@@ -138,6 +167,38 @@ mod tests {
                 assert!((before - after).abs() / before < 0.01, "{width}x{height}");
             }
         }
+    }
+
+    /// Such as an upright screen. Otherwise Windows could write a video that it cannot read.
+    #[test]
+    fn on_windows_no_video_is_larger_than_its_manual_says() {
+        for (width, height) in [
+            (3840, 2160),
+            (2160, 3840),
+            (1440, 2560),
+            (4096, 2304),
+            (5120, 2880),
+            (3456, 2234),
+            (4097, 2049),
+            (7680, 2160),
+            (3000, 9000),
+        ] {
+            let (wide, high) = fitting_into(width, height, &ON_WINDOWS);
+            assert!(
+                wide <= 4096 && high <= 2304,
+                "{width}x{height}: {wide}x{high}"
+            );
+            // At level 5.1, counted in blocks of 16 x 16.
+            let blocks = wide.div_ceil(16) * high.div_ceil(16) * 30;
+            assert!(blocks <= 983_040, "{width}x{height}: {wide}x{high}");
+            let shape = f64::from(wide) / f64::from(high) * f64::from(height) / f64::from(width);
+            assert!(
+                (shape - 1.0).abs() < 0.01,
+                "{width}x{height}: {wide}x{high}"
+            );
+        }
+        assert_eq!(fitting_into(3840, 2160, &ON_WINDOWS), (3840, 2160));
+        assert_eq!(fitting_into(1200, 1920, &ON_WINDOWS), (1200, 1920));
     }
 
     #[test]

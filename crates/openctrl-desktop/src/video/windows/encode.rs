@@ -61,7 +61,11 @@ struct Track {
 
 impl File {
     pub fn create(file: &Path, format: &Format) -> Result<File, Trouble> {
-        let size = shape::encoded(format)?;
+        File::of_size(shape::encoded(format)?, file, format)
+    }
+
+    /// Also one that is larger than openctrl makes it, so that a test can find out what Windows really takes.
+    pub(super) fn of_size(size: (u32, u32), file: &Path, format: &Format) -> Result<File, Trouble> {
         let media = Media::start()?;
         let rate = format.rate.clamp(1, 120);
         let (pictures, settings) = picture_encoder(&media, size, rate)?;

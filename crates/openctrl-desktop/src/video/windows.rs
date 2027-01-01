@@ -49,6 +49,45 @@ fn trouble(error: Error) -> Trouble {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::video::line::Encoder;
+    use crate::video::tests::{Folder, format, not_tried, number, numbered, time_of};
+    use crate::video::{Pace, Reader};
+
+    /// The first two are the largest that openctrl makes. Nobody has written down whether Windows can do more, such as an upright
+    /// screen in all its pixels, so this says it.
+    #[test]
+    #[ignore = "takes long, and says what this Windows can do"]
+    fn how_large_a_video_windows_writes_and_reads() {
+        const PICTURES: u32 = 60;
+        let folder = Folder::new();
+        let try_it = |size: (u32, u32)| {
+            let file = folder.file(&format!("{}x{}.mp4", size.0, size.1));
+            let mut writes = File::of_size(size, &file, &format(size, &[], Pace::Patient))?;
+            for index in 0..PICTURES {
+                writes.picture(&numbered(index, size))?;
+            }
+            writes.finish(time_of(PICTURES))?;
+            let about = Reader::open(&file)?.about().clone();
+            let last = Reader::open(&file)?.picture_at(time_of(PICTURES - 1))?;
+            Ok::<_, Trouble>((about.width, about.height, number(&last, size)))
+        };
+        let promised = [(3_840, 2_160), (1_296, 2_304)];
+        let more = [
+            (4_096, 2_304),
+            (1_440, 2_560),
+            (2_160, 3_840),
+            (2_304, 4_096),
+        ];
+        for size in promised.into_iter().chain(more) {
+            let went = try_it(size);
+            println!("{size:?}: {went:?}");
+            if went == Err(Trouble::Missing) {
+                return not_tried();
+            }
+            let is_right = went == Ok((size.0, size.1, PICTURES - 1));
+            assert!(is_right || more.contains(&size), "{size:?}: {went:?}");
+        }
+    }
 
     #[test]
     fn times_stay_what_they_are() {
