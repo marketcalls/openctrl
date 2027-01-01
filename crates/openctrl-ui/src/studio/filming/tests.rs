@@ -73,6 +73,19 @@ fn the_few_words_for_a_recording_come_to_it_and_nothing_else(cx: &mut TestAppCon
     assert_eq!(desk.engine.submitted.take(), ["open the calculator"]);
 }
 
+/// Whoever has their voice in it says "போதும்" as a part of what they explain, and the ears know that. Without it, they say that to
+/// openctrl.
+#[gpui::test]
+fn enough_ends_a_recording_that_has_no_voice_in_it(cx: &mut TestAppContext) {
+    for words in ["போதும்", "बस"] {
+        let desk = Desk::new(cx);
+        let film = records(&desk, usual(), cx);
+        desk.hears(words, cx);
+        assert_eq!(*film.told.lock().unwrap(), [During::Stop], "{words}");
+        assert!(desk.engine.submitted.borrow().is_empty());
+    }
+}
+
 /// A task runs as well. "Stop" is said in a hurry, and whoever says it wants everything to end: the recording is kept, so nothing is
 /// lost by it. All other short words are for the task, as always.
 #[gpui::test]

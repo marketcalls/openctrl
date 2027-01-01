@@ -182,4 +182,20 @@ fn a_recording_can_be_steered() {
     {
         assert_eq!(during(text), None, "{text}");
     }
+    // "Not needed" and "enough", as somebody says them in the middle of what they explain.
+    for text in [
+        "வேண்டாம்",
+        "வேணாம்",
+        "போதும்",
+        "vendam",
+        "podhum",
+        "बस",
+        "बस करो",
+        "bas",
+    ] {
+        assert_eq!(during(text), None, "{text}");
+    }
+    for text in ["बस, रुको", "போதும், நிறுத்து"] {
+        assert_eq!(during(text), Some(During::Stop), "{text}");
+    }
 }

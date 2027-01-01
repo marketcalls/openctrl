@@ -40,6 +40,7 @@ use gpui::Context;
 use openctrl_core::Wish;
 use openctrl_core::album::Id;
 use openctrl_core::film::{During, End, Then, during};
+use openctrl_core::short::Short;
 use std::sync::Arc;
 
 const COPY: &str = "Copy";
@@ -243,8 +244,11 @@ impl Studio {
     }
 }
 
-/// In the words of the person, or in their translation.
+/// In the words of the person, or in their translation. "போதும்" ("enough") is no word for a recording that hears them, because they say
+/// it while they explain something. But what gets here was said to openctrl.
 fn is_for_recording(wish: &Wish) -> Option<During> {
     let mut texts = std::iter::once(&wish.words).chain(&wish.english);
-    texts.find_map(|text| during(text))
+    let is_enough = || wish.short() == Some(Short::Stop) && wish.is_enough();
+    let said = texts.find_map(|text| during(text));
+    said.or_else(|| is_enough().then_some(During::Stop))
 }

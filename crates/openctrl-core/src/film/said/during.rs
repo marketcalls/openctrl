@@ -4,7 +4,7 @@
 use crate::command::bare;
 use crate::film::During;
 use crate::indian;
-use crate::short::{Short, short};
+use crate::short::{Short, is_enough, short};
 use crate::spoken::plain_words;
 
 const PHRASES: &[(During, &[&str])] = &[
@@ -124,6 +124,8 @@ pub fn during(text: &str) -> Option<During> {
         Short::Stop if has(&["no", "dont", "mind", "nevermind", "leave", "forget", "not"]) => {
             has(&["stop", "cancel", "halt", "abort"]).then_some(During::Stop)
         }
+        // The same in Tamil and Hindi: "வேண்டாம்" and "बस" are also "not needed" and "enough".
+        Short::Stop if is_enough(text) => None,
         Short::Stop => Some(During::Stop),
         // "One second" is no wish for a pause.
         Short::Wait => {
