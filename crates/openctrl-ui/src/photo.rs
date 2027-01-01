@@ -42,7 +42,7 @@ pub use hear::Author;
 pub use host::{Another, Answer, Brought, Host, KeptStyle, LastPicture, OwnPicture};
 pub(crate) use icon::Sign;
 pub(crate) use keys::main_key;
-pub use work::is_the_same;
+pub use work::{ToWorkOn, is_the_same};
 
 use crate::home::{Changed, Preferences};
 use crate::theme::Theme;
@@ -121,7 +121,7 @@ pub struct PhotoWindow {
 
 /// Opens the editor with this picture, on this display or else on the first one.
 pub fn open(
-    sheet: Sheet,
+    picture: ToWorkOn,
     fonts: Fonts,
     host: Rc<dyn Host>,
     preferences: Entity<Preferences>,
@@ -130,13 +130,17 @@ pub fn open(
 ) -> Task<gpui::Result<WindowHandle<PhotoWindow>>> {
     let options = window_bar::options("openctrl picture", display, cx);
     cx.open_window(options, move |window, cx| {
-        let work = ready_to_work(sheet, Letters::none());
+        let work = ready_to_work(picture, Letters::none());
         cx.new(|cx| PhotoWindow::new(work, fonts, host, preferences, window, cx))
     })
 }
 
-fn ready_to_work(sheet: Sheet, letters: Letters) -> Box<dyn Work> {
-    Box::new(Box::new(Editor::new(sheet, letters)))
+fn ready_to_work(picture: ToWorkOn, letters: Letters) -> Box<dyn Work> {
+    let mut editor = Editor::new(picture.sheet, letters);
+    if let Some(original) = picture.original {
+        editor.know_original(original);
+    }
+    Box::new(Box::new(editor))
 }
 
 /// It knows the pictures of the person, so what it draws is the same on the screen and in the file.
@@ -252,7 +256,7 @@ impl PhotoWindow {
     /// Another picture in the same window. The app gets the one before as if its window was closed.
     pub fn show(
         &mut self,
-        sheet: Sheet,
+        picture: ToWorkOn,
         host: Rc<dyn Host>,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -261,7 +265,7 @@ impl PhotoWindow {
         self.host.closed(self.work.sheet().clone());
         self.host = host;
         let tool = self.work.tool();
-        self.work = ready_to_work(sheet, self.letters.clone());
+        self.work = ready_to_work(picture, self.letters.clone());
         self.work.carry_out(&Order::Take(tool));
         self.show_work(cx);
     }

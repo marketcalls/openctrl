@@ -2,6 +2,7 @@
 
 use super::keep::{AT_THE_LATEST, PAUSE};
 use super::*;
+use crate::studio::Pictures;
 use openctrl_core::editor::Order;
 use openctrl_picture::{Editor, Letters, write_styles};
 use std::sync::atomic::Ordering;
@@ -74,6 +75,38 @@ fn what_was_closed_can_be_opened_again(cx: &mut TestAppContext) {
     assert_eq!(story.marks(cx), ["Hide Black out"]);
     // The same by voice, with the words on the button.
     story.hears("close it", cx);
+    story.desk.hears("open again", cx);
+    assert_eq!(story.marks(cx), ["Hide Black out"]);
+}
+
+/// Also after it was closed, and however often: what was cut off or covered is only put aside.
+#[gpui::test]
+fn what_is_opened_again_goes_back_to_how_it_was_taken(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.hears("crop it to the price", cx);
+    story.hears("hide the price", cx);
+    let cropped = story.sheet(cx).ground.width();
+    assert!(cropped < 400, "{cropped}");
+    for _ in 0..2 {
+        story.hears("close it", cx);
+        story.desk.hears("open again", cx);
+        assert_eq!(story.sheet(cx).ground.width(), cropped);
+    }
+    story.hears("back to the original", cx);
+    assert_eq!(story.sheet(cx).ground.width(), 400, "{}", story.lines(cx));
+    assert!(story.marks(cx).is_empty());
+    story.hears("undo", cx);
+    assert_eq!(story.sheet(cx).ground.width(), cropped);
+}
+
+/// It was saved as a file long ago, and its original is gone. Then it is opened as it is.
+#[gpui::test]
+fn a_picture_without_its_original_can_be_opened(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.hears("hide the price", cx);
+    story.hears("close it", cx);
+    let id = story.pictures().cards.lock().unwrap()[0].id.clone();
+    story.pictures().forget_original(&[id]).unwrap();
     story.desk.hears("open again", cx);
     assert_eq!(story.marks(cx), ["Hide Black out"]);
 }

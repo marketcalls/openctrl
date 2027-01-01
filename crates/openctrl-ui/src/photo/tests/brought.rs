@@ -172,7 +172,7 @@ fn a_picture_for_another_sheet_comes_too_late(cx: &mut TestAppContext) {
     desk.hear(vec![add(None)], cx);
     desk.window
         .update(cx, |editor, window, cx| {
-            editor.show(sheet(300, 200), desk.host.clone(), window, cx)
+            editor.show(sheet(300, 200).into(), desk.host.clone(), window, cx)
         })
         .unwrap();
     cx.run_until_parked();

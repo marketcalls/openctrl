@@ -231,7 +231,7 @@ fn another_picture_takes_the_same_window(cx: &mut TestAppContext) {
     let next = Rc::new(FakeHost::default());
     desk.window
         .update(cx, |editor, window, cx| {
-            editor.show(sheet(300, 200), next.clone(), window, cx);
+            editor.show(sheet(300, 200).into(), next.clone(), window, cx);
         })
         .unwrap();
     cx.run_until_parked();

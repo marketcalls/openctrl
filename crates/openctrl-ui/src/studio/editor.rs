@@ -17,7 +17,7 @@ mod said;
 mod tests;
 
 use super::Studio;
-use crate::photo::{self, PhotoWindow};
+use crate::photo::{self, PhotoWindow, ToWorkOn};
 use crate::{own, panel, place};
 use futures::future::Shared;
 use gpui::{AnyWindowHandle, App, AppContext, Context, DisplayId, Task, Window, WindowHandle};
@@ -69,7 +69,7 @@ pub(super) struct Editing {
 /// On its way to the desk.
 struct Next {
     place: Arc<Mutex<Place>>,
-    sheet: Task<Result<Sheet, String>>,
+    picture: Task<Result<ToWorkOn, String>>,
     display: Option<DisplayId>,
     /// What was said about it already.
     more: Option<Wish>,
@@ -93,14 +93,17 @@ impl Studio {
         self.keeps_new(place.clone(), cx);
         let displays = panel::numbered_displays();
         let display = place::display_of_picture(&displays, &taken.place).map(DisplayId::new);
-        let sheet = self.ask(
-            move |_| Sheet::of(&taken).ok_or_else(|| TOO_LARGE.into()),
+        let picture = self.ask(
+            move |_| match Sheet::of(&taken) {
+                Some(sheet) => Ok(sheet.into()),
+                None => Err(TOO_LARGE.into()),
+            },
             cx,
         );
         let more = Some(more).filter(|more| !more.trim().is_empty());
         let next = Next {
             place,
-            sheet,
+            picture,
             display,
             more: more.map(Wish::from),
         };
@@ -113,20 +116,22 @@ impl Studio {
         if is_there.as_ref() == Some(&id) && self.editor.next.is_none() {
             return self.comes_to_front(cx);
         }
-        let sheet = match self.takes_unkept(&id) {
-            Some((_, sheet)) => Task::ready(Ok(sheet)),
-            None => {
-                // It may be the one that was closed a moment ago, and is not kept yet.
-                let (pictures, id) = (self.pictures.clone(), id.clone());
-                let opened = self.in_turn(async move { pictures.open(&id) }, cx);
-                cx.background_spawn(async move {
-                    opened.await.unwrap_or_else(|_| Err(super::A_FAULT.into()))
-                })
-            }
+        let unkept = self.takes_unkept(&id).map(|(_, sheet)| sheet);
+        let (pictures, kept) = (self.pictures.clone(), id.clone());
+        let opens = async move {
+            let sheet = unkept.map_or_else(|| pictures.open(&kept), Ok)?;
+            // Without it, the original is how it is now. That is no reason not to open it.
+            let original = pictures.original(&kept).ok().flatten();
+            Ok(ToWorkOn { sheet, original })
         };
+        // It may be the one that was closed a moment ago, and is not kept yet.
+        let opened = self.in_turn(opens, cx);
+        let picture = cx.background_spawn(async move {
+            opened.await.unwrap_or_else(|_| Err(super::A_FAULT.into()))
+        });
         let next = Next {
             place: Arc::new(Mutex::new(Place::Kept(id))),
-            sheet,
+            picture,
             display: super::with_pointer(),
             more: None,
         };
@@ -137,7 +142,7 @@ impl Studio {
     pub(super) fn opens_file(&mut self, file: PathBuf, cx: &mut Context<Self>) {
         let next = Next {
             place: Arc::new(Mutex::new(Place::File)),
-            sheet: self.ask(move |pictures| pictures.open_file(&file), cx),
+            picture: self.ask(move |pictures| Ok(pictures.open_file(&file)?.into()), cx),
             display: super::with_pointer(),
             more: None,
         };
@@ -165,8 +170,8 @@ impl Studio {
         let _begins_now = self.gets_ready(cx);
         cx.spawn(async move |this, cx| {
             while let Ok(Some(mut next)) = this.update(cx, Self::takes_next) {
-                let sheet = (&mut next.sheet).await;
-                let opens = this.update(cx, |this, cx| this.puts_on_desk(next, sheet, cx));
+                let picture = (&mut next.picture).await;
+                let opens = this.update(cx, |this, cx| this.puts_on_desk(next, picture, cx));
                 if let Ok(Some((desk, opens))) = opens {
                     let opened = opens.await;
                     let _ = this.update(cx, |this, cx| this.opened(desk, opened, cx));
@@ -189,25 +194,25 @@ impl Studio {
     fn puts_on_desk(
         &mut self,
         next: Next,
-        sheet: Result<Sheet, String>,
+        picture: Result<ToWorkOn, String>,
         cx: &mut Context<Self>,
     ) -> Option<(Rc<OnDesk>, Task<Opened>)> {
         if self.editor.next.is_some() {
             return None; // the person wants another one by now
         }
-        let sheet = match sheet {
-            Ok(sheet) => sheet,
+        let picture = match picture {
+            Ok(picture) => picture,
             Err(why) => {
                 self.regrets(NOT_OPENED, why, cx);
                 return None;
             }
         };
-        let desk = Rc::new(OnDesk::new(next.place, sheet.clone()));
+        let desk = Rc::new(OnDesk::new(next.place, picture.sheet.clone()));
         let host = self.host_of(&desk, cx);
         // Nothing of what was said before is about this one.
         self.editor.heard = next.more.into_iter().collect();
         self.editor.asked = None;
-        let (again, for_it) = (sheet.clone(), host.clone());
+        let (again, for_it) = (picture.clone(), host.clone());
         let is_shown = self.in_window(cx, |photo, window, cx| {
             photo.show(again, for_it, window, cx);
         });
@@ -217,7 +222,7 @@ impl Studio {
             return None;
         }
         let (fonts, preferences) = (self.letters(cx), self.preferences.clone());
-        let opens = photo::open(sheet, fonts, host, preferences, next.display, cx);
+        let opens = photo::open(picture, fonts, host, preferences, next.display, cx);
         Some((desk, opens))
     }
 

@@ -501,7 +501,7 @@ fn window_of(
         true => Appearance::Dark,
         false => Appearance::Light,
     };
-    let work = ready_to_work(sheet, letters());
+    let work = ready_to_work(sheet.into(), letters());
     let preferences = cx.update(|cx| preferences(look, cx));
     let editor = move |window: &mut Window, cx: &mut App| {
         cx.new(|cx| PhotoWindow::new(work, fonts(), host, preferences, window, cx))

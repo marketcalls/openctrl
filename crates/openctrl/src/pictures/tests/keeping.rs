@@ -125,12 +125,13 @@ fn every_mark_is_there_again_the_next_day() {
     assert_eq!(drawn(&room.store()), before);
     assert!(store.own_picture("Our sign").is_some());
     // What was taken is still there, and nothing was written twice.
-    same(&store.original(&id).unwrap(), &Sheet::of(&taken()).unwrap());
+    let original = || store.original(&id).unwrap().unwrap();
+    same(&original(), &Sheet::of(&taken()).unwrap());
     let files = room.kept().len();
     leave(&store, &id, store.open(&id).unwrap());
     assert_eq!(room.kept().len(), files);
     // And what no mark needs any more is gone.
-    leave(&store, &id, store.original(&id).unwrap());
+    leave(&store, &id, original());
     assert!(room.kept().len() < files);
     same(
         &room.store().open(&id).unwrap(),
@@ -189,7 +190,7 @@ fn what_is_hidden_is_nowhere_else() {
         );
     }
     // The mark can still be taken off, until they want nothing of it to be left.
-    assert!(is_pink(&store.original(&id).unwrap().ground));
+    assert!(is_pink(&store.original(&id).unwrap().unwrap().ground));
     store.forget_original(std::slice::from_ref(&id)).unwrap();
     for (name, bytes) in room.kept() {
         assert!(!String::from_utf8_lossy(&bytes).contains("4711"), "{name}");
@@ -197,7 +198,7 @@ fn what_is_hidden_is_nowhere_else() {
     }
     let store = room.store();
     assert!(!is_pink(&store.open(&id).unwrap().ground));
-    assert!(!is_pink(&store.original(&id).unwrap().ground));
+    assert!(store.original(&id).unwrap().is_none());
     assert!(!store.search(&Search::default()).unwrap()[0].has_marks);
 }
 

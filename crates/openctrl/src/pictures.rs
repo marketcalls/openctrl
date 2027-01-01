@@ -3,7 +3,8 @@
 //!
 //! - `library` has the album, `marks` writes a sheet into it, and `small` holds the small pictures that are shown. What is large goes
 //!   out of memory with `idle`.
-//! - `saved` notes a screenshot that is a file already, `deleted` brings back what was deleted, `own` has the styles and the pictures of the person, and `files` opens any picture.
+//! - `saved` notes a screenshot that is a file already, `deleted` brings back what was deleted, `own` has the styles and the pictures
+//!   of the person, and `files` opens any picture.
 //! - `desk` is the computer around it.
 //!
 //! What this part may rely on:
@@ -331,7 +332,9 @@ impl Pictures for Store {
             Some(Err(NotRead::Broken)) if locked(&self.told).insert(id.clone()) => {
                 return Err(DAMAGED.into());
             }
-            Some(Err(NotRead::Broken)) => return self.original(id),
+            Some(Err(NotRead::Broken)) => {
+                return self.original(id)?.ok_or_else(|| NOTHING_LEFT.into());
+            }
             None => {
                 let (picture, scale) = self.saved(id)?;
                 let sheet = files::sheet(&picture, scale, &marks::about(&entry), &*self.desk);
@@ -350,13 +353,13 @@ impl Pictures for Store {
         Ok(sheet)
     }
 
-    fn original(&self, id: &Id) -> Result<Sheet, String> {
+    fn original(&self, id: &Id) -> Result<Option<Sheet>, String> {
         let entry = self.entry(id)?;
         let Some(original) = self.library.with(|album| album.original(id)) else {
-            return self.open(id);
+            return Ok(None);
         };
         let first = self.names.read_first(id, &entry, &original);
-        first.ok_or_else(|| NOTHING_LEFT.into())
+        first.map(Some).ok_or_else(|| NOTHING_LEFT.into())
     }
 
     fn forget_original(&self, ids: &[Id]) -> Told {

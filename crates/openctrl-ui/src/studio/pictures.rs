@@ -121,8 +121,9 @@ pub trait Pictures: Send + Sync {
     fn open(&self, id: &Id) -> Result<Sheet, String>;
 
     /// As it was taken, without any mark, for [`Editor::know_original`](openctrl_picture::Editor::know_original). Call it after
-    /// [`Pictures::open`]: if nobody cropped the picture, both share their pixels.
-    fn original(&self, id: &Id) -> Result<Sheet, String>;
+    /// [`Pictures::open`]: if nobody cropped the picture, both share their pixels. Nothing if only the saved file is left, because
+    /// then that is all there is.
+    fn original(&self, id: &Id) -> Result<Option<Sheet>, String>;
 
     /// From now on, nothing is left of what is hidden in these pictures, and their marks stay for good. Only for those that were
     /// saved, because of the others it is the only picture that there is.

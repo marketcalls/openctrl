@@ -53,6 +53,8 @@ pub struct FakePictures {
     pub cards: Mutex<Vec<Card>>,
     /// How each was left.
     pub sheets: Mutex<Vec<(Id, Sheet)>>,
+    /// How those were taken that came with [`Pictures::keep`].
+    originals: Mutex<Vec<(Id, Sheet)>>,
     /// Each step that can be brought back.
     deleted: Mutex<Vec<Vec<Card>>>,
     /// Such as "keep" and "copy 200 x 100", in the order in which it was asked.
@@ -94,6 +96,7 @@ impl Default for FakePictures {
         FakePictures {
             cards: Mutex::default(),
             sheets: Mutex::default(),
+            originals: Mutex::default(),
             deleted: Mutex::default(),
             did: Mutex::default(),
             fails: Mutex::default(),
@@ -172,7 +175,9 @@ impl Pictures for FakePictures {
             },
         );
         let sheet = Sheet::of(taken).unwrap();
-        self.sheets.lock().unwrap().push((id.clone(), sheet));
+        for kept in [&self.sheets, &self.originals] {
+            kept.lock().unwrap().push((id.clone(), sheet.clone()));
+        }
         Ok(id)
     }
 
@@ -181,14 +186,20 @@ impl Pictures for FakePictures {
         self.sheet(id)
     }
 
-    fn original(&self, id: &Id) -> Result<Sheet, String> {
+    fn original(&self, id: &Id) -> Result<Option<Sheet>, String> {
         self.does(format!("original {id}"))?;
-        Ok(Sheet::of(&taken()).unwrap())
+        let originals = self.originals.lock().unwrap();
+        let original = originals.iter().find(|(it, _)| it == id);
+        Ok(original.map(|(_, sheet)| sheet.clone()))
     }
 
     fn forget_original(&self, ids: &[Id]) -> Told {
         self.does(format!("forget {} originals", ids.len()))?;
         self.change(ids, |card| card.has_marks = false);
+        self.originals
+            .lock()
+            .unwrap()
+            .retain(|(id, _)| !ids.contains(id));
         Ok("Done".into())
     }
 

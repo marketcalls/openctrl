@@ -5,6 +5,24 @@ use openctrl_picture::{Done, Editor, Sheet};
 use std::ops::DerefMut;
 use std::sync::Arc;
 
+/// A picture for the window.
+#[derive(Clone)]
+pub struct ToWorkOn {
+    pub sheet: Sheet,
+    /// How it was taken, if somebody has changed it since. "Back to the original" means this one.
+    pub original: Option<Sheet>,
+}
+
+/// One that was just taken, or that comes from a file.
+impl From<Sheet> for ToWorkOn {
+    fn from(sheet: Sheet) -> ToWorkOn {
+        ToWorkOn {
+            sheet,
+            original: None,
+        }
+    }
+}
+
 pub trait Work: DerefMut<Target = Editor> {
     fn carry_out(&mut self, order: &Order) -> Done;
     /// One step for undo. What came of each, up to the first one that cannot be carried out yet or at all.

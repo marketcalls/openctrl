@@ -81,7 +81,7 @@ impl Pictures for Library {
         unreachable!()
     }
 
-    fn original(&self, _: &Id) -> Result<Sheet, String> {
+    fn original(&self, _: &Id) -> Result<Option<Sheet>, String> {
         unreachable!()
     }
 
