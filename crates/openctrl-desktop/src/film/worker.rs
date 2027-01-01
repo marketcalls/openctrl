@@ -2,6 +2,7 @@
 
 use super::open::InUse;
 use super::pieces::{Frame, Piece, Pieces};
+use super::pointing::Pointer;
 use super::recorder::{Job, Shared};
 use super::source::{Eye, Lookout, Opened, Screen, Sources, Subject};
 use super::{Trouble, disk};
@@ -10,10 +11,10 @@ use crate::microphone::level;
 use crate::video::{self, Format, Pace, Picture, Sound, Writer};
 use openctrl_core::editor::{Area, Color};
 use openctrl_core::film::{
-    Allowed, Check, End, Event, Guard, Kind, Millis, Over, Pointed, Recorded, Recording, Source,
-    Track, TrailFile, What, With, frames, has_to_end, minutes_left, time,
+    Allowed, Check, End, Event, Guard, Kind, Millis, Over, Recorded, Recording, Source, Track,
+    TrailFile, What, With, frames, has_to_end, minutes_left, time,
 };
-use openctrl_core::screen::{self, Place};
+use openctrl_core::screen;
 use openctrl_core::taking::Of;
 use openctrl_picture::film::Canvas;
 use std::path::PathBuf;
@@ -68,10 +69,8 @@ struct Worker {
     opened: Vec<Opened>,
     looking: Option<JoinHandle<()>>,
     guard: Guard<Frame>,
-    /// Where the newest picture of the screen was taken.
-    place: Place,
+    pointer: Pointer,
     has_picture: bool,
-    is_pointer_away: bool,
     /// How often nobody could say what was there, one after the other.
     blind: u32,
     /// Up to when everything arrived, by the clock: looks, my voice, and the computer.
@@ -299,17 +298,20 @@ impl Worker {
         };
         files.secure();
         shared.lock().folder = Some(folder);
+        let recorded = &files.recording.recorded;
         Ok(Worker {
             shared: shared.clone(),
             pieces,
-            place: subject.as_ref().map(|it| it.place).unwrap_or_default(),
+            pointer: Pointer::new(
+                subject.as_ref().map(|it| it.place).unwrap_or_default(),
+                (recorded.width, recorded.height),
+            ),
             subject,
             files,
             opened,
             looking,
             guard: Guard::new(WAITING),
             has_picture: false,
-            is_pointer_away: true,
             blind: 0,
             until: [Duration::ZERO; 3],
             next_house: Duration::ZERO,
@@ -330,6 +332,7 @@ impl Worker {
                 self.files.recording.recorded.began = keep::now();
                 self.write_down();
             }
+            self.pointer_since();
             let now = self.shared.clock.now();
             if let Some((_, end)) = self.shared.ended() {
                 if self.is_complete(end) || now >= end + LATE {
@@ -368,10 +371,14 @@ impl Worker {
     fn take(&mut self, piece: Piece) {
         match piece {
             Piece::Screen(frame) => {
-                self.place = frame.place;
                 let at = frame.picture.time;
+                let recorded = self.recorded(at);
+                let event = self
+                    .pointer
+                    .moves_to(recorded.map(Millis::from), frame.place);
+                self.point(event);
                 // Nobody needs those from before the beginning and from a pause.
-                if self.recorded(at).is_some() {
+                if recorded.is_some() {
                     self.guard.add(at, frame.without.clone(), frame);
                 }
             }
@@ -400,7 +407,12 @@ impl Worker {
                     self.shared.lose(Source::Camera, why.to_string());
                 }
             }
-            Piece::Pointer { at, x, y, what } => self.pointer(at, (x, y), what),
+            Piece::Pointer { at, x, y, what } => {
+                self.pointer_since();
+                let at = self.recorded(at).map(Millis::from);
+                let event = self.pointer.says(at, (x, y), what);
+                self.point(event);
+            }
             Piece::Gone => {
                 self.shared.end(End::Gone);
             }
@@ -514,32 +526,18 @@ impl Worker {
         }
     }
 
-    /// From points of the screen to pixels of the picture.
-    fn pointer(&mut self, at: Duration, (x, y): (f32, f32), what: Pointed) {
-        let Some(at) = self.recorded(at) else {
-            return;
-        };
-        let Recorded { width, height, .. } = self.files.recording.recorded;
-        let (width, height) = (width as f32, height as f32);
-        let place = self.place;
-        let (x, y) = (
-            (x - place.x) * width / place.width,
-            (y - place.y) * height / place.height,
-        );
-        let is_inside = (0.0..width).contains(&x) && (0.0..height).contains(&y);
-        let what = if is_inside { what } else { Pointed::Away };
-        let is_away = what == Pointed::Away;
-        if is_away && self.is_pointer_away {
-            return;
-        }
-        self.is_pointer_away = is_away;
-        let event = Event {
-            at: at.into(),
-            x,
-            y,
-            what,
-        };
-        if let Some(Err(why)) = self.files.trail.as_mut().map(|it| it.add(&event)) {
+    /// Where the pointer stands while it begins, and while it goes on after a pause.
+    fn pointer_since(&mut self) {
+        let since = self.shared.lock().course.since();
+        let event = self.pointer.records_since(since);
+        self.point(event);
+    }
+
+    fn point(&mut self, event: Option<Event>) {
+        let added = event
+            .zip(self.files.trail.as_mut())
+            .map(|(event, trail)| trail.add(&event));
+        if let Some(Err(why)) = added {
             self.files.trail = None;
             self.shared
                 .lose(Source::Pointer, Trouble::from(why).to_string());

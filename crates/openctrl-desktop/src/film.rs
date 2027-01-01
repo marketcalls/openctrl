@@ -33,6 +33,7 @@ mod open;
 #[cfg(test)]
 mod page;
 mod pieces;
+mod pointing;
 mod preview;
 mod recorder;
 #[cfg(test)]

@@ -11,7 +11,7 @@ use crate::video::{Picture, RATE, Reader};
 use openctrl_core::editor::Area;
 use openctrl_core::film::{
     Changes, During, End, Format, Kind, Millis, NotOpened, Over, Part, Phase, Pointed, RESERVE,
-    Record, Recorded, Recording, Size, Source, State, Trail, What, With,
+    Record, Recorded, Recording, Shape, Size, Source, State, Trail, What, With,
 };
 use openctrl_core::safety::{ForAgent, Rules};
 use openctrl_core::screen::Signal;
@@ -224,6 +224,46 @@ fn every_picture_begins_where_something_can_be_cut() {
         let is_whole = |it: &Duration| Millis::whole(*it + ROUNDED).abs_diff(*it) <= ROUNDED;
         assert!(times.iter().all(is_whole), "{times:?}");
     }
+}
+
+/// The system says something about the pointer only if that changes. People often take their hand away from the mouse before they begin.
+#[test]
+fn a_pointer_that_stands_still_is_in_the_video_all_the_time() {
+    let (folder, sources) = (Folder::new(), MadeUp::default());
+    sources.rest_pointer(20.0, 30.0);
+    let pointer = With {
+        my_voice: false,
+        computer: false,
+        ..With::default()
+    };
+    let record = Record {
+        wait: MILLI(300),
+        ..wanted(What::Front, pointer)
+    };
+    let recorder = start(&record, &sources, &folder);
+    if !records_for(&recorder, 300) {
+        return;
+    }
+    recorder.pause();
+    sources.rest_pointer(50.0, 30.0);
+    thread::sleep(MILLI(100));
+    recorder.go_on();
+    let here = recorder.state().length.0;
+    records_for(&recorder, here + 300);
+    // The window moves away under it, 10 points to the left.
+    sources.move_for_a_moment(-10.0);
+    let here = recorder.state().length.0;
+    records_for(&recorder, here + 300);
+    recorder.stop();
+    let (recording, _) = kept(recorder.wait());
+
+    let trail = Trail::read(&recording.pointer());
+    let pause = recording.recorded.pauses[0].at;
+    assert_eq!(trail.at(Millis(0)), Some((40.0, 60.0, Shape::Hand)));
+    assert_eq!(trail.at(Millis(pause.0 - 1)), trail.at(Millis(0)));
+    assert_eq!(trail.at(pause), Some((100.0, 60.0, Shape::Hand)));
+    let events = trail.events();
+    assert!(events.iter().any(|it| it.x == 120.0), "{events:?}");
 }
 
 /// A red window opens, moves and closes all the time, and nobody may see a single red pixel of it. Once the system leaves it out as

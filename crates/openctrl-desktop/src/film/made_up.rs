@@ -42,6 +42,8 @@ struct World {
     hides_itself: Mutex<u32>,
     /// Nobody can say which windows are open.
     is_blind: AtomicBool,
+    /// Where the pointer stands in the beginning, if nobody moves it.
+    rests: Mutex<Option<(f32, f32)>>,
     /// Something happens that nobody thought of.
     breaks: AtomicBool,
     fails: Mutex<Option<(Source, Why)>>,
@@ -88,6 +90,31 @@ impl MadeUp {
         *self.0.hides_itself.lock().unwrap() = looks;
     }
 
+    /// The pointer stands still there, in points beside the corner of what is recorded. So its source speaks only once, and then each
+    /// time that this is called.
+    pub fn rest_pointer(&self, x: f32, y: f32) {
+        let (x, y) = (PLACE.x + x, PLACE.y + y);
+        *self.0.rests.lock().unwrap() = Some((x, y));
+        let pieces = self.0.pieces.lock().unwrap();
+        if let Some(pieces) = &*pieces {
+            pieces.give(stands(pieces, (x, y)));
+        }
+    }
+
+    /// For one picture, what is recorded lies so much further to the right.
+    pub fn move_for_a_moment(&self, points: f32) {
+        let pieces = self.0.pieces.lock().unwrap();
+        let pieces = pieces.as_ref().unwrap();
+        pieces.give(Piece::Screen(Frame {
+            picture: draw(pieces.clock().now(), None),
+            place: Place {
+                x: PLACE.x + points,
+                ..PLACE
+            },
+            without: Vec::new(),
+        }));
+    }
+
     /// Whether anything of the computer was opened.
     pub fn is_opened(&self) -> bool {
         self.0.pieces.lock().unwrap().is_some()
@@ -131,6 +158,15 @@ impl MadeUp {
             Some((it, why)) if it == source => Err(why(source)),
             _ => Ok(()),
         }
+    }
+}
+
+fn stands(pieces: &Pieces, (x, y): (f32, f32)) -> Piece {
+    Piece::Pointer {
+        at: pieces.clock().now(),
+        x,
+        y,
+        what: Pointed::Moved(Shape::Hand),
     }
 }
 
@@ -258,6 +294,10 @@ impl Sources for MadeUp {
     /// Goes to and fro through the middle and beyond the left edge, and presses all the time.
     fn pointer(&self, pieces: &Pieces) -> Result<Opened, Trouble> {
         self.open(Source::Pointer)?;
+        if let Some(place) = *self.0.rests.lock().unwrap() {
+            pieces.give(stands(pieces, place));
+            return Ok(Box::new(()));
+        }
         let mut count = 0;
         Ok(Box::new(again(pieces, EACH, move |pieces, _, at| {
             count += 1;

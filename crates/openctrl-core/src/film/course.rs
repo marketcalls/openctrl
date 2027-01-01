@@ -153,6 +153,13 @@ impl Course {
         self.timeline.length(now)
     }
 
+    /// Where in the recording that begins which is recorded now: at its beginning, or after the last pause. Nothing if nothing is
+    /// recorded now.
+    pub fn since(&self) -> Option<Millis> {
+        let runs = self.timeline.has_begun() && !self.timeline.is_paused();
+        runs.then(|| self.pauses().last().map_or(Millis(0), |it| it.at))
+    }
+
     /// Where this moment is in the recording. Nothing if it was not recorded.
     pub fn recorded(&self, moment: Duration) -> Option<Duration> {
         self.timeline.recorded(moment)
@@ -205,18 +212,22 @@ mod tests {
         assert!(!course.pause(MILLI(2_999)) && !course.mark(MILLI(2_999)));
         assert!(course.begin(MILLI(3_010)));
         assert!(!course.begin(MILLI(3_020)), "only once");
+        assert_eq!(course.since(), Some(Millis(0)));
         assert_eq!(course.phase(MILLI(4_000)), Phase::Records);
         assert!(course.pause(MILLI(5_010)) && !course.pause(MILLI(5_020)));
         assert_eq!(course.phase(MILLI(6_000)), Phase::Paused);
         assert_eq!(course.length(MILLI(9_000)), MILLI(2_000));
+        assert_eq!(course.since(), None);
         assert!(!course.mark(MILLI(6_000)), "there is nothing to mark");
         assert!(course.go_on(MILLI(10_010)) && !course.go_on(MILLI(10_020)));
+        assert_eq!(course.since(), Some(Millis(2_000)));
         assert!(course.mark(MILLI(10_510)));
         assert!(course.end(End::Gone, MILLI(11_010)));
         assert!(!course.end(End::Stopped, MILLI(12_000)));
         assert_eq!(course.ended(), Some((End::Gone, MILLI(11_010))));
         assert_eq!(course.phase(MILLI(12_000)), Phase::Ends);
         assert_eq!(course.length(MILLI(12_000)), MILLI(3_000));
+        assert_eq!(course.since(), None);
         assert_eq!(course.marks(), [Millis(2_500)]);
         assert!(!course.go_on(MILLI(12_000)) && !course.begin(MILLI(12_000)));
     }
