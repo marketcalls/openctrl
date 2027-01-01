@@ -136,6 +136,33 @@ fn words_are_copied_without_what_is_hidden(cx: &mut TestAppContext) {
     );
 }
 
+/// A long page that moved by itself, for example. The picture looks as if it was all of it.
+#[gpui::test]
+fn the_person_hears_what_is_missing_in_the_picture(cx: &mut TestAppContext) {
+    const WHY: &str = "The page moved by itself, so its end is missing.";
+    let story = Story::begins(cx);
+    for _ in 0..2 {
+        let taken = Taken {
+            incomplete: Some(WHY.into()),
+            ..cabin()
+        };
+        let edits = |studio: &mut Studio, cx: &mut Context<Studio>| {
+            studio.edits(Arc::new(taken), String::new(), cx);
+        };
+        story.desk.studio.update(cx, edits);
+        cx.run_until_parked();
+        assert_eq!(story.lines(cx), WHY);
+        story.closes_window(cx);
+    }
+    story.takes("", cx);
+    story.hears("hide the price", cx);
+    assert_ne!(
+        story.lines(cx),
+        WHY,
+        "only for the picture that it is about"
+    );
+}
+
 #[gpui::test]
 fn another_picture_of_the_library_comes_into_this_one(cx: &mut TestAppContext) {
     let story = Story::begins(cx);

@@ -60,6 +60,8 @@ pub(super) struct Editing {
     heard: VecDeque<Wish>,
     waits: bool,
     asked: Option<Asked>,
+    /// Why the picture is not all of what they wanted, until they have heard it.
+    missing: Option<String>,
     /// The printer, as long as it works on something.
     prints: Weak<Signal>,
     /// The person said that it should close, so they hear that it did.
@@ -77,6 +79,8 @@ struct Next {
     display: Option<DisplayId>,
     /// What was said about it already.
     more: Option<Wish>,
+    /// What the person has to know about it, as soon as they see it.
+    missing: Option<String>,
 }
 
 impl Editing {
@@ -97,6 +101,7 @@ impl Studio {
         self.keeps_new(&desk, cx);
         let displays = panel::numbered_displays();
         let display = place::display_of_picture(&displays, &taken.place).map(DisplayId::new);
+        let missing = taken.incomplete.clone();
         let picture = self.ask(
             move |_| match Sheet::of(&taken) {
                 Some(sheet) => Ok(sheet.into()),
@@ -111,6 +116,7 @@ impl Studio {
             picture,
             display,
             more: more.map(Wish::from),
+            missing,
         };
         self.brings_to_desk(next, cx);
     }
@@ -140,6 +146,7 @@ impl Studio {
             picture,
             display: super::with_pointer(),
             more: None,
+            missing: None,
         };
         self.brings_to_desk(next, cx);
     }
@@ -152,6 +159,7 @@ impl Studio {
             picture: self.ask(move |pictures| Ok(pictures.open_file(&file)?.into()), cx),
             display: super::with_pointer(),
             more: None,
+            missing: None,
         };
         self.brings_to_desk(next, cx);
     }
@@ -226,6 +234,7 @@ impl Studio {
         // Nothing of what was said before is about this one.
         self.editor.heard = next.more.into_iter().collect();
         self.editor.asked = None;
+        self.editor.missing = next.missing;
         let (again, for_it) = (picture.clone(), host.clone());
         let is_shown = self.in_window(cx, |photo, window, cx| {
             photo.show(again, for_it, window, cx);
@@ -260,6 +269,9 @@ impl Studio {
         self.editor.desk = Some(desk);
         self.comes_to_front(cx);
         self.editor_looks_again(None, cx); // another one of them is open now
+        if let Some(missing) = self.editor.missing.take() {
+            self.says(missing);
+        }
         self.hears_what_waits(cx);
     }
 
