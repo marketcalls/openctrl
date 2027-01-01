@@ -472,6 +472,18 @@ fn a_video_that_nobody_here_understands_is_not_passed_on() {
 }
 
 #[test]
+fn nothing_can_be_chosen_again() {
+    let mut cutter = cutter();
+    let choose = Order::Choose(Moment::At(SECOND(12)), Moment::At(SECOND(18)));
+    cutter.carry_out(&choose, Millis(0));
+    assert_eq!(cutter.chosen(), Some(part(12, 18)));
+    let before = cutter.changes().clone();
+    cutter.choose_nothing();
+    assert_eq!((cutter.chosen(), cutter.changes()), (None, &before));
+    assert!(!cutter.can_undo(), "there is nothing to take back");
+}
+
+#[test]
 fn the_marked_places_around_the_person_are_found() {
     let recorded = Recorded {
         marks: vec![SECOND(10), SECOND(20), SECOND(30)].into(),

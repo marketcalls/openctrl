@@ -183,6 +183,11 @@ impl Cutter {
         self.state.chosen
     }
 
+    /// Nothing is chosen any more. It changes nothing in the video.
+    pub fn choose_nothing(&mut self) {
+        self.state.chosen = None;
+    }
+
     /// What [`film::understand`] and an AI have to know about the video. `here` is where the person is in the recording.
     pub fn seen(&self, here: Millis, plays: bool) -> film::Seen {
         let changes = self.changes();
