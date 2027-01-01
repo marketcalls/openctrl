@@ -5,6 +5,8 @@
 
 #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
 mod loan;
+#[cfg_attr(not(target_os = "windows"), allow(dead_code))]
+mod paper;
 #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
 mod save;
 #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
@@ -16,12 +18,14 @@ use loan::Waiting;
 use openctrl_core::folder::Folder;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use openctrl_core::insert::Loan;
-use openctrl_core::screen::Trouble;
+use openctrl_core::screen::{Signal, Trouble, visible};
 use std::path::{Path, PathBuf};
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 use std::sync::LazyLock;
 
 pub(crate) use loan::{Lease, Stays};
+#[cfg(target_os = "windows")]
+pub(crate) use paper::{Laid, Paper, lay};
 pub(crate) use save::put_new;
 pub use trash::Trashed;
 
@@ -166,6 +170,34 @@ fn save_in(
     Ok(Saved { file, told })
 }
 
+/// One picture on one sheet, as large as it fits, on the printer that the person uses otherwise. Opens no window and asks nothing.
+/// Gives back what to tell. After [`Trouble::Unclear`] the printer may have it, so never do it again without asking.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub fn print(png: &[u8], title: &str, signal: &Signal) -> Result<String, Trouble> {
+    system::print(png, &title_for(title), signal)?;
+    Ok("Sent to the printer".into())
+}
+
+/// Printing uses neither the mouse nor the keyboard, so it goes on while the person has them.
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+pub(crate) fn unless_stopped(signal: &Signal) -> Result<(), Trouble> {
+    match signal.check() {
+        Err(Trouble::Stopped) => Err(Trouble::Stopped),
+        _ => Ok(()),
+    }
+}
+
+/// It stands in the list of the printer, and some print it, too.
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+fn title_for(wish: &str) -> String {
+    const MOST: usize = 60;
+    let title: String = visible(wish).chars().take(MOST).collect();
+    match title.trim() {
+        "" => "Picture".into(),
+        title => title.into(),
+    }
+}
+
 /// Into the trash of the system, never away for good. An error says why the file is still where it was.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub fn to_trash(file: &Path) -> Result<Trashed, Trouble> {
@@ -182,6 +214,23 @@ pub(crate) fn name_of(folder: &Path) -> String {
 mod tests {
     use super::*;
     use std::fs;
+
+    #[test]
+    fn only_a_stop_ends_what_needs_no_mouse() {
+        let signal = Signal::default();
+        assert_eq!(unless_stopped(&signal), Ok(()));
+        signal.pause();
+        assert_eq!(unless_stopped(&signal), Ok(()));
+        signal.stop();
+        assert_eq!(unless_stopped(&signal), Err(Trouble::Stopped));
+    }
+
+    #[test]
+    fn the_list_of_the_printer_shows_one_short_line() {
+        assert_eq!(title_for("Report\nfor\tSam"), "Report for Sam");
+        assert_eq!(title_for(" "), "Picture");
+        assert_eq!(title_for(&"ü".repeat(500)).chars().count(), 60);
+    }
 
     #[test]
     fn the_person_hears_what_it_is_called() {

@@ -102,6 +102,31 @@ impl Bitmap {
         Some(all)
     }
 
+    /// What stands before the pixels of [`Bitmap::flat`].
+    pub const fn length_of_header() -> usize {
+        OLD_HEADER as usize
+    }
+
+    /// A quarter turn to the right, so that what was on the left is at the top.
+    pub fn turned(&self) -> Bitmap {
+        let (width, height) = (self.pixels.width, self.pixels.height);
+        let (all, _) = self.pixels.bytes.as_chunks::<4>();
+        let mut bytes = Vec::with_capacity(self.pixels.bytes.len());
+        for column in 0..width {
+            for row in (0..height).rev() {
+                bytes.extend(all[row * width + column]);
+            }
+        }
+        Bitmap {
+            pixels: Pixels {
+                width: height,
+                height: width,
+                bytes,
+            },
+            density: (self.density.1, self.density.0),
+        }
+    }
+
     fn lines(&self) -> impl Iterator<Item = &[u8]> {
         self.pixels.bytes.chunks_exact(self.pixels.width * 4).rev()
     }
@@ -168,6 +193,18 @@ mod tests {
         assert_eq!(number(&all, 12), 1 | 24 << 16);
         assert_eq!(all[40..52], [255, 255, 255, 0, 0, 255, 0, 0, 255, 0, 0, 0]);
         assert_eq!(all[52..64], [0, 0, 255, 255, 0, 0, 127, 127, 127, 0, 0, 0]);
+    }
+
+    #[test]
+    fn a_turned_one_has_its_left_side_at_the_top() {
+        let picture = Bitmap::read(&png(2, &[RED, BLUE, HALF, CLEAR], None)).unwrap();
+        let turned = picture.turned();
+        let order: Vec<u8> = turned.pixels.bytes.chunks(4).map(|it| it[3]).collect();
+        assert_eq!(order, [128, 255, 0, 255]);
+        let long = Bitmap::read(&png(3, &[RED; 3], None)).unwrap().turned();
+        assert_eq!(long.size(), (1, 3));
+        let same = (0..4).fold(picture.turned(), |it, _| it.turned());
+        assert_eq!(same.pixels, picture.turned().pixels);
     }
 
     #[test]

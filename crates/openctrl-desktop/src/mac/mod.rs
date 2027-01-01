@@ -27,6 +27,7 @@ pub(crate) mod on_screen;
 mod picture;
 mod pixels;
 mod pointer;
+mod print;
 mod read;
 mod selected;
 mod settings;

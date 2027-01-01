@@ -62,6 +62,8 @@ mod picture;
 #[cfg(target_os = "windows")]
 mod post;
 #[cfg(target_os = "windows")]
+mod print;
+#[cfg(target_os = "windows")]
 pub mod programs;
 #[cfg(target_os = "windows")]
 mod read;
