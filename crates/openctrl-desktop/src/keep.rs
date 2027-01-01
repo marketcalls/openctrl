@@ -67,9 +67,23 @@ fn copied(is_there: bool) -> Result<(), Trouble> {
 /// For [`openctrl_core::insert::insert`]. An error says what the person can do instead, and then the clipboard is as it was.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub fn lend_picture(png: &[u8]) -> Result<Box<dyn Loan>, String> {
+    lend(What::Picture(png))
+}
+
+/// The same with a file, which has to stay where it is until the app has read it.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub fn lend_file(file: &Path) -> Result<Box<dyn Loan>, String> {
+    if !file.is_file() {
+        return Err(Stays::Failed.in_words());
+    }
+    lend(What::File(file))
+}
+
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn lend(what: What) -> Result<Box<dyn Loan>, String> {
     let lent = match SLOT.take() {
-        Some(before) => system::lend_instead(before, png),
-        None => system::lend_picture(png),
+        Some(before) => system::lend_instead(before, what),
+        None => system::lend_for_paste(what),
     };
     let lent = lent.map_err(Stays::in_words)?;
     Ok(Box::new(Lent(SLOT.keep(lent))))
@@ -118,6 +132,15 @@ impl Loan for Lent {
     fn give_back_later(self: Box<Self>) {
         SLOT.give_back_later(self.0);
     }
+}
+
+/// What an app pastes.
+#[derive(Clone, Copy, Debug)]
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+pub(crate) enum What<'a> {
+    /// A PNG.
+    Picture(&'a [u8]),
+    File(&'a Path),
 }
 
 /// Where a file goes.

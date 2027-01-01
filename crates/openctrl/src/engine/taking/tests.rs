@@ -3,8 +3,8 @@ mod inserting;
 mod numbers;
 mod orders;
 mod presets;
-mod sending;
-mod without_editor;
+pub mod sending;
+pub mod without_editor;
 
 use super::*;
 use crate::engine::tests::FakeSystem;
@@ -66,6 +66,19 @@ impl Desk {
         panic!("nothing came of it");
     }
 
+    /// Until the bar says that this goes on.
+    pub fn waits_for(&mut self, title: &str) {
+        let until = Instant::now() + Duration::from_secs(60);
+        while Instant::now() < until {
+            match self.scenes.try_recv() {
+                Ok(Scene::Working(now)) if now.title == title => return,
+                Ok(_) => {}
+                Err(_) => sleep(Duration::from_millis(2)),
+            }
+        }
+        panic!("the bar never says “{title}”");
+    }
+
     pub fn took(&self) -> Vec<Take> {
         std::mem::take(&mut *self.tools.0.taken.lock().unwrap())
     }
@@ -88,7 +101,7 @@ impl Desk {
         *self.tools.0.library.fails.lock().unwrap() = Some((word, why));
     }
 
-    fn presses(&mut self, action: Action) -> Scene {
+    pub fn presses(&mut self, action: Action) -> Scene {
         self.engine.press(action);
         self.next()
     }

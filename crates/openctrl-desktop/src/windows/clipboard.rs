@@ -3,7 +3,7 @@
 
 use super::bitmap::Bitmap;
 use super::watch::listen;
-use crate::keep::{Lease, Stays};
+use crate::keep::{Lease, Stays, What};
 use std::os::windows::ffi::OsStrExt;
 use std::path::Path;
 use std::ptr::copy_nonoverlapping;
@@ -56,19 +56,26 @@ pub fn lend(text: &str) -> Option<Lent> {
     lend_forms(words(text), MOST).ok()
 }
 
-/// The same with a picture.
-pub fn lend_picture(png: &[u8]) -> Result<Lent, Stays> {
-    let picture = picture(png).ok_or(Stays::Failed)?;
-    lend_forms(picture, MOST_WITH_A_PICTURE)
+/// The same with a picture or a file.
+pub fn lend_for_paste(what: What) -> Result<Lent, Stays> {
+    let forms = forms(what).ok_or(Stays::Failed)?;
+    lend_forms(forms, MOST_WITH_A_PICTURE)
 }
 
-/// Another picture instead of the one that still lies there.
-pub fn lend_instead(before: Lent, png: &[u8]) -> Result<Lent, Stays> {
-    let (Some(picture), Some(open)) = (picture(png), Open::new()) else {
+/// Another one instead of what still lies there from openctrl.
+pub fn lend_instead(before: Lent, what: What) -> Result<Lent, Stays> {
+    let (Some(forms), Some(open)) = (forms(what), Open::new()) else {
         before.give_back_later();
         return Err(Stays::Failed);
     };
-    put(open, before.old, picture)
+    put(open, before.old, forms)
+}
+
+fn forms(what: What) -> Option<Vec<Form>> {
+    match what {
+        What::Picture(png) => picture(png),
+        What::File(file) => Some(place(file)),
+    }
 }
 
 /// The person wants to have it there.
@@ -421,9 +428,9 @@ pub mod tests {
     #[ignore = "changes the clipboard"]
     fn a_picture_comes_and_goes() {
         copy(&[("text", &wide("mine"))]);
-        let first = lend_picture(FOUR).unwrap();
+        let first = lend_for_paste(What::Picture(FOUR)).unwrap();
         assert_eq!(copied(PNG).as_deref(), Some(FOUR));
-        let second = lend_instead(first, FOUR).unwrap();
+        let second = lend_instead(first, What::Picture(FOUR)).unwrap();
         assert!(second.is_there());
         Lent::give_back(second);
         assert_eq!(copied("text"), Some(wide("mine")));

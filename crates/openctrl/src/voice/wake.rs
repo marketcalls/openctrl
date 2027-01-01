@@ -51,9 +51,9 @@ pub trait Place {
 
 /// What has ended the waiting.
 pub enum Waited {
-    /// Somebody said the name. The microphone is still on, but not if it may have been a video that said it: then nothing of the
+    /// Somebody began to say the name then. The microphone is still on, but not if it may have been a video that said it: then nothing of the
     /// sentence is kept, because the bar would do it as soon as the video is over.
-    Called(Option<Carried>),
+    Called(Option<Carried>, Instant),
     /// Something else has to be done.
     Over,
     Private,
@@ -82,7 +82,7 @@ pub fn next_or_name<T, P: Place>(
     orders: &Receiver<T>,
     waits: &Waits,
     has_to_look: &mut dyn FnMut() -> bool,
-    called: &mut dyn FnMut(),
+    called: &mut dyn FnMut(Instant),
 ) -> (Result<T, RecvTimeoutError>, Option<Carried>) {
     let end = Instant::now() + waits.most;
     loop {
@@ -101,8 +101,8 @@ pub fn next_or_name<T, P: Place>(
             order.is_some()
         });
         let pause = match waited {
-            Waited::Called(carried) => {
-                called();
+            Waited::Called(carried, since) => {
+                called(since);
                 return (orders.recv_timeout(waits.answer), carried);
             }
             Waited::Over => return (order.unwrap_or(Err(RecvTimeoutError::Timeout)), None),
@@ -167,12 +167,12 @@ pub fn wait_for_name<P: Place>(place: &mut P, is_over: &mut dyn FnMut() -> bool)
             match hears.part(part, until, place, is_over) {
                 Heeds::Nothing => {}
                 Heeds::Ended(waited) => return waited,
-                Heeds::Name(sound) => {
+                Heeds::Name { sound, began } => {
                     let sound = sound.map(|sound| Carried {
                         sound: Some((sound, until)),
                         microphone,
                     });
-                    return Waited::Called(sound);
+                    return Waited::Called(sound, began);
                 }
             }
         }
@@ -188,8 +188,11 @@ pub fn wait_for_name<P: Place>(place: &mut P, is_over: &mut dyn FnMut() -> bool)
 enum Heeds {
     /// It goes on.
     Nothing,
-    /// With the sound of the sentence so far. Nothing if it may have been a video that said it.
-    Name(Option<Vec<f32>>),
+    Name {
+        /// Of the sentence so far. Nothing if it may have been a video that said it.
+        sound: Option<Vec<f32>>,
+        began: Instant,
+    },
     Ended(Waited),
 }
 
@@ -265,10 +268,15 @@ impl Hears {
             Found::Interrupted => return Heeds::Ended(Waited::Over),
             // To somebody else, or by them.
             Found::Name if self.alone.is_some() && place.in_a_call() => {}
-            Found::Name if self.has_played || place.plays() => return Heeds::Name(None),
             Found::Name => {
-                let sentence = self.now.take();
-                return Heeds::Name(sentence.map(|it| it.sound));
+                let may_be_a_video = self.has_played || place.plays();
+                let Some(sentence) = self.now.take() else {
+                    return Heeds::Nothing;
+                };
+                return Heeds::Name {
+                    sound: (!may_be_a_video).then_some(sentence.sound),
+                    began: sentence.spoken.began,
+                };
             }
             Found::NoName(words) => {
                 self.lost_in_a_row = 0;
@@ -489,7 +497,7 @@ mod tests {
     fn the_name_is_enough_and_the_whole_sentence_comes_along() {
         let next = room(10).chain(voice(8)).chain([so_far("Hey openctrl")]);
         let (waited, world) = wait(next.chain(voice(3)), "");
-        let Waited::Called(Some(mut microphone)) = waited else {
+        let Waited::Called(Some(mut microphone), _) = waited else {
             panic!("nobody was called");
         };
         assert!(microphone.begins_with_name());
@@ -531,7 +539,7 @@ mod tests {
                 next.extend(voice(3).chain([so_far(words)]));
             }
             let (waited, _) = wait(next.into_iter().chain(room(10)), last);
-            matches!(waited, Waited::Called(_))
+            matches!(waited, Waited::Called(..))
         };
         assert!(said(&["open control"], "Open control."));
         assert!(said(&["open control", "open control stop"], ""));
@@ -612,7 +620,7 @@ mod tests {
     fn the_name_opens_the_bar_during_a_recording() {
         let next = room(10).chain(voice(8)).chain([so_far("Hey openctrl")]);
         let (waited, world, film) = recorded(next.chain(voice(3)), "");
-        let Waited::Called(Some(mut microphone)) = waited else {
+        let Waited::Called(Some(mut microphone), _) = waited else {
             panic!("nobody was called");
         };
         let Some(Event::Sound { until, .. }) = microphone.next(STEP) else {
@@ -640,7 +648,7 @@ mod tests {
         let talk = room(10).chain(voice(10)).chain([so_far("so that was it")]);
         let next = talk.chain(room(4)).chain(voice(5));
         let (waited, _) = wait(next.chain([so_far("hey openctrl")]).chain(room(9)), "");
-        assert!(matches!(waited, Waited::Called(_)));
+        assert!(matches!(waited, Waited::Called(..)));
     }
 
     #[test]
@@ -649,7 +657,7 @@ mod tests {
         let long = room(10).chain(voice(100)).chain(room(5));
         let (waited, world) = wait(long.chain(name).chain(room(9)), "and so on and on");
         assert!(
-            matches!(waited, Waited::Called(_)),
+            matches!(waited, Waited::Called(..)),
             "the next one counts again"
         );
         let most = SAMPLES_A_SECOND * 5;
@@ -704,7 +712,7 @@ mod tests {
         let name = voice(5).chain([so_far("hey openctrl")]);
         let next = room(10).chain(crash).chain(sentence()).chain(sentence());
         let (waited, _) = wait(next.chain(name).chain(room(9)), "");
-        assert!(matches!(waited, Waited::Called(_)));
+        assert!(matches!(waited, Waited::Called(..)));
         let crash = [Next::Loses(Some(Lost::Crashed))];
         let next = room(10).chain(crash).chain(sentence()).chain(sentence());
         let (waited, world) = wait(next.chain(sentence()).chain(room(50)), "");
@@ -785,7 +793,7 @@ mod tests {
             .chain(loses(None));
         let name = voice(5).chain([so_far("hey openctrl")]);
         let (waited, _) = wait(next.chain(name).chain(room(9)), "see you at five");
-        assert!(matches!(waited, Waited::Called(_)));
+        assert!(matches!(waited, Waited::Called(..)));
     }
 
     /// A page could play "Hey openctrl, delete everything", and be silent again before the bar listens.
@@ -814,7 +822,7 @@ mod tests {
         for (which, clip) in clips.into_iter().enumerate() {
             let next = room(10).chain(clip).chain(plays(false));
             let (waited, world) = wait(next.chain(room(9)), "");
-            assert!(matches!(waited, Waited::Called(None)), "clip {which}");
+            assert!(matches!(waited, Waited::Called(None, _)), "clip {which}");
             assert_eq!(count(&world, "microphone off"), 1, "the rest is gone, too");
         }
         // A video that was over before is no reason to forget what a person says.
@@ -824,7 +832,19 @@ mod tests {
             .chain(plays(false));
         let person = voice(5).chain(name()).chain(room(9));
         let (waited, _) = wait(room(10).chain(video).chain(person), "see you at five");
-        assert!(matches!(waited, Waited::Called(Some(_))));
+        assert!(matches!(waited, Waited::Called(Some(_), _)));
+    }
+
+    /// So the video goes back to there, and "here" means it.
+    #[test]
+    fn it_tells_when_the_sentence_with_the_name_began() {
+        let name = voice(8).chain([so_far("hey openctrl")]);
+        let (waited, world) = wait(room(10).chain(name), "");
+        let Waited::Called(_, since) = waited else {
+            panic!("nobody was called");
+        };
+        // With the first letters, before the voice is loud.
+        assert_eq!(since - world.goes_on, Duration::from_millis(900));
     }
 
     const SOON: Duration = Duration::from_millis(5);
@@ -847,7 +867,7 @@ mod tests {
     ) -> (Result<&'static str, RecvTimeoutError>, bool, usize) {
         world.has_keys();
         let mut calls = 0;
-        let mut call = || calls += 1;
+        let mut call = |_| calls += 1;
         let (order, carried) = next_or_name(world, orders, waits, &mut || true, &mut call);
         (order, carried.is_some(), calls)
     }
@@ -875,13 +895,13 @@ mod tests {
             world.has_keys();
             world
         };
-        let mut call = || send.send("listen").unwrap();
+        let mut call = |_| send.send("listen").unwrap();
         let (order, carried) =
             next_or_name(&mut world(), &orders, &waits(), &mut || true, &mut call);
         assert_eq!(order, Ok("listen"));
         assert!(carried.is_some());
         // The bar did not want to.
-        let mut call = || {};
+        let mut call = |_| {};
         let (order, _) = next_or_name(&mut world(), &orders, &waits(), &mut || true, &mut call);
         assert_eq!(order, Err(RecvTimeoutError::Timeout));
     }
@@ -901,7 +921,7 @@ mod tests {
             locked: &locked,
         };
         let mut calls = 0;
-        let mut call = || calls += 1;
+        let mut call = |_| calls += 1;
         let next = next_or_name::<(), _>(&mut place, &orders, &waits(), &mut || true, &mut call);
         assert!(next.1.is_some());
         assert_eq!(calls, 1);
@@ -968,7 +988,7 @@ mod tests {
                 looks += 1;
                 has_to_look || left.borrow().is_empty()
             };
-            let (next, _) = next_or_name(&mut world, &orders, &waits, &mut look, &mut || {});
+            let (next, _) = next_or_name(&mut world, &orders, &waits, &mut look, &mut |_| {});
             assert_eq!(next, Err(RecvTimeoutError::Timeout));
             assert_eq!(looks > 10, !has_to_look, "{looks}");
             // It asks before it turns anything on.
@@ -987,7 +1007,7 @@ mod tests {
             ..waits()
         };
         let began = Instant::now();
-        let (next, _) = next_or_name(&mut world, &orders, &waits, &mut || true, &mut || {});
+        let (next, _) = next_or_name(&mut world, &orders, &waits, &mut || true, &mut |_| {});
         assert_eq!(next, Err(RecvTimeoutError::Timeout));
         assert!(began.elapsed() >= 4 * SOON);
     }
@@ -999,7 +1019,7 @@ mod tests {
             .chain(room(10))
             .chain(voice(5));
         let (waited, _) = wait(next.chain([so_far("hey openctrl")]), "");
-        assert!(matches!(waited, Waited::Called(_)));
+        assert!(matches!(waited, Waited::Called(..)));
     }
 
     /// A recording as fast as it was spoken, between a second of silence and three.
@@ -1145,6 +1165,14 @@ mod tests {
             false
         }
 
+        fn own_plays(&self) -> bool {
+            false
+        }
+
+        fn by_service(&self) -> bool {
+            false
+        }
+
         fn in_a_call(&mut self) -> bool {
             false
         }
@@ -1202,7 +1230,7 @@ mod tests {
         let end = spoken as f64 / SAMPLES_A_SECOND as f64;
         let took = began.elapsed().as_secs_f64() - end;
         match waited {
-            Waited::Called(carried) => Some((took, carried)),
+            Waited::Called(carried, _) => Some((took, carried)),
             _ => None,
         }
     }

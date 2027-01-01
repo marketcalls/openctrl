@@ -11,7 +11,7 @@ use crate::quit;
 use crate::settings::{self, Page, SettingsWindow, View};
 use crate::setup::{self, SetupWindow, Wants};
 use crate::shortcut::Shortcut;
-use crate::studio::{Films, Pictures, Studio};
+use crate::studio::{Films, Pictures, Plays, Studio};
 use crate::updates::{Leaving, Updater, Updates};
 use crate::voice::{Aim, Ears};
 use futures::StreamExt;
@@ -84,7 +84,7 @@ pub fn run(
         let for_bar = engine.clone();
         let overlay = cx.new(|cx| Overlay::new(&options, for_bar, for_overlay, works, cx));
         let studio = cx.new(|_| Studio::new(pictures, films, engine, preferences.clone()));
-        connect(studio, &overlay, cx);
+        connect(studio.clone(), &overlay, cx);
         if let Some(back) = Back::after(&updater) {
             let listens = updater.comes_back();
             overlay.update(cx, |overlay, _| overlay.come_back(back, listens));
@@ -98,11 +98,14 @@ pub fn run(
             Updates::new(Rc::new(updater), for_updates, busy, listens, cx)
         });
         let first_start = !preferences.read(cx).settings().first_start_done && !options.events;
-        listen(Rc::new(ears), &preferences, &overlay, cx);
+        let ears: Rc<dyn Ears> = Rc::new(ears);
+        tells_what_plays(&studio, ears.clone(), cx);
+        listen(ears, &preferences, &overlay, cx);
         let menu = Box::new(|keys| Some(MenuBar::new(keys)));
         let windows = cx.new(|cx| Windows::new(preferences, updates, &overlay, menu, cx));
         windows.update(cx, |windows, cx| {
             windows.show_menu(cx);
+            windows.watches(&studio, cx);
             if first_start {
                 windows.setup(cx);
             } else if opened_again {
@@ -134,6 +137,12 @@ pub(crate) fn connect(studio: Entity<Studio>, overlay: &Entity<Overlay>, cx: &mu
         studio.starts(cx);
         studio.saves_drafts(cx);
     });
+}
+
+/// Or they would take a voice in a video for the person.
+fn tells_what_plays(studio: &Entity<Studio>, ears: Rc<dyn Ears>, cx: &mut App) {
+    cx.subscribe(studio, move |_, Plays(now), _| ears.plays(*now))
+        .detach();
 }
 
 /// Shows what the person says where it will go.
@@ -190,6 +199,8 @@ struct Windows {
     settings: Option<WindowHandle<SettingsWindow>>,
     make_menu: MakeMenu,
     menu: Option<MenuBar>,
+    /// Then the menu has "Stop recording".
+    records: bool,
     /// openctrl starts once more, and this one ends in a moment.
     opens_again: Option<Task<()>>,
 }
@@ -267,6 +278,7 @@ impl Windows {
             settings: None,
             make_menu,
             menu: None,
+            records: false,
             opens_again: None,
         }
     }
@@ -276,6 +288,7 @@ impl Windows {
         let Some((menu, mut choices)) = (self.make_menu)(keys) else {
             return;
         };
+        menu.show_recording(self.records);
         self.menu = Some(menu);
         cx.spawn(async move |this, cx| {
             while let Some(choice) = choices.next().await {
@@ -285,6 +298,20 @@ impl Windows {
         .detach();
     }
 
+    /// The menu says "Stop recording" while it records.
+    fn watches(&mut self, studio: &Entity<Studio>, cx: &mut Context<Self>) {
+        let shows = |this: &mut Windows, studio: Entity<Studio>, cx: &mut Context<Self>| {
+            let now = studio.read(cx).is_recording();
+            if std::mem::replace(&mut this.records, now) != now
+                && let Some(menu) = &this.menu
+            {
+                menu.show_recording(now);
+            }
+        };
+        shows(self, studio.clone(), cx);
+        cx.observe(studio, shows).detach();
+    }
+
     fn choose(&mut self, choice: MenuChoice, cx: &mut Context<Self>) {
         match choice {
             MenuChoice::Open => self.overlay.update(cx, |overlay, cx| overlay.open(cx)),
@@ -292,6 +319,7 @@ impl Windows {
             MenuChoice::Updates => self.updates(cx),
             MenuChoice::Picture => self.overlay.update(cx, Overlay::takes_picture),
             MenuChoice::Video => self.overlay.update(cx, Overlay::takes_video),
+            MenuChoice::StopRecording => self.overlay.read(cx).stops_recording(cx),
             MenuChoice::Pictures => self.overlay.update(cx, Overlay::shows_pictures),
             MenuChoice::Quit => quit::quit(cx),
         }
@@ -463,15 +491,17 @@ mod tests {
     use crate::studio::Became;
     use crate::studio::LibraryWindow;
     use crate::studio::tests::films::{FakeFilms, usual};
+    use crate::studio::tests::has_one_display;
     use crate::studio::tests::{FakePictures, taken};
     use crate::updates::tests::{FakeUpdater, new_version};
     use crate::voice::{Moment, Open};
     use gpui::{AnyWindowHandle, Modifiers, TestAppContext, VisualTestContext};
     use openctrl_core::ForStudio;
+    use openctrl_core::film::During;
     use openctrl_core::taking::What;
     use std::cell::{Cell, RefCell};
     use std::sync::{Arc, Mutex};
-    use std::time::Duration;
+    use std::time::{Duration, Instant};
 
     struct Desk {
         windows: Entity<Windows>,
@@ -551,6 +581,8 @@ mod tests {
             cx.update(|cx| {
                 let studio = cx.new(|_| Studio::new(library, films, engine, preferences));
                 connect(studio.clone(), &self.overlay, cx);
+                self.windows
+                    .update(cx, |windows, cx| windows.watches(&studio, cx));
                 studio
             })
         }
@@ -630,6 +662,11 @@ mod tests {
             }
             fn stop(&self) {}
             fn works(&self, _: bool) {}
+            fn plays(&self, plays: bool) {
+                self.0
+                    .borrow_mut()
+                    .push(if plays { "a video plays" } else { "silence" });
+            }
         }
         let desk = Desk::new(FakeUpdater::default(), cx);
         let ears = Rc::<Told>::default();
@@ -643,7 +680,12 @@ mod tests {
             desk.overlay.update(cx, |_, cx| cx.emit(wish));
         }
         let told = ["with the bar", "after a click", "after its name", "not"];
-        assert_eq!(*ears.0.borrow(), told);
+        assert_eq!(ears.0.take(), told);
+        let studio = desk.has_pictures(Arc::default(), cx);
+        cx.update(|cx| tells_what_plays(&studio, ears.clone(), cx));
+        studio.update(cx, |_, cx| cx.emit(Plays(true)));
+        studio.update(cx, |_, cx| cx.emit(Plays(false)));
+        assert_eq!(ears.0.take(), ["a video plays", "silence"]);
     }
 
     #[gpui::test]
@@ -672,9 +714,9 @@ mod tests {
             (desk.icons.get(), desk.why_not(cx)),
             (2, Some(DID_NOT_START))
         );
-        let called = desk
-            .overlay
-            .update(cx, |overlay, cx| overlay.hear(Moment::Called, cx));
+        let called = desk.overlay.update(cx, |overlay, cx| {
+            overlay.hear(Moment::Called(Instant::now()), cx)
+        });
         assert!(called, "and it has its name again");
         desk.open_again(cx);
         cx.run_until_parked();
@@ -790,6 +832,30 @@ mod tests {
         let bar = window::<Bar>(cx).downcast::<Bar>().unwrap();
         let says = bar.read_with(cx, |bar, _| bar.scene().is_some()).unwrap();
         assert!(says || is_there::<LibraryWindow>(cx));
+    }
+
+    /// The sign has a button as well, but the menu is where somebody looks who began it there.
+    #[gpui::test]
+    fn the_menu_ends_a_recording(cx: &mut TestAppContext) {
+        let desk = Desk::new(FakeUpdater::default(), cx);
+        let films = Arc::new(FakeFilms::default());
+        let studio = desk.has_videos(Arc::default(), films.clone(), cx);
+        studio.update(cx, |studio, _| has_one_display(studio));
+        let stops = |windows: &mut Windows, cx: &mut Context<Windows>| {
+            windows.choose(MenuChoice::StopRecording, cx);
+        };
+        desk.windows.update(cx, stops); // it was over already when they pressed
+        let records = |cx: &TestAppContext| desk.windows.read_with(cx, |it, _| it.records);
+        assert!(!records(cx));
+        let film = films.records(usual());
+        cx.run_until_parked();
+        assert!(records(cx));
+        desk.windows.update(cx, stops);
+        assert_eq!(film.told.lock().unwrap()[..], [During::Stop]);
+        *film.became.lock().unwrap() = Some(Became::Nothing(None));
+        cx.executor().advance_clock(Duration::from_secs(1));
+        cx.run_until_parked();
+        assert!(!records(cx));
     }
 
     /// Whoever wants openctrl to end, and nobody is asked. Another openctrl reads the same library, so that comes later.

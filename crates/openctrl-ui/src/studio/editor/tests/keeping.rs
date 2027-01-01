@@ -402,7 +402,7 @@ fn styles_that_are_not_read_yet_are_not_replaced(cx: &mut TestAppContext) {
     let story = Story { desk };
     story.takes("", cx);
     story.desk.studio.update(cx, |studio, cx| {
-        *studio.editor.known.borrow_mut() = Known::default(); // as before they come
+        *studio.editor.own.borrow_mut() = Own::default(); // as before they come
         studio.in_window(cx, |photo, window, cx| {
             photo.look_again(cx);
             let orders = vec![Order::Take(Tool::Arrow), Order::KeepStyle("Mine".into())];

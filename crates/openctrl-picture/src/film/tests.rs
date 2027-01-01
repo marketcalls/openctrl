@@ -742,6 +742,42 @@ fn something_is_hidden_by_what_it_is_called() {
     assert!(!is_changed(&cutter.carry_out(&hide("price"), SECOND(6))));
 }
 
+/// The words of another picture would hide another place, and what should be hidden could be seen.
+#[test]
+fn something_is_hidden_where_it_stands_in_that_picture() {
+    let mut cutter = cutter();
+    let hide = |name: &str| Order::Hide(At::Named(name.into()), Stretch::Everything);
+    let go_to = |second: u64| Order::GoTo(Moment::At(SECOND(second)));
+    let free = Order::Hide(At::Spot(Spot::Middle), Stretch::Everything);
+    let here = SECOND(6);
+    assert!(cutter.has_to_read(&[free, go_to(8)], here).is_empty());
+    assert_eq!(cutter.has_to_read(&[hide("price")], here), [here]);
+    // Also where something is cut off before, and the beginning is another place then.
+    let orders = [
+        Order::TrimStart(Moment::At(SECOND(3))),
+        Order::GoTo(Moment::AfterStart(SECOND(0))),
+        hide("price"),
+        go_to(8),
+        hide("total"),
+    ];
+    let wanted = [SECOND(3), SECOND(8)];
+    assert_eq!(cutter.has_to_read(&orders, here), wanted);
+    assert!(cutter.is_kept(), "nothing has happened yet");
+
+    cutter.sees(words(&[("Price", 90.0, 50.0), ("Total", 90.0, 70.0)]));
+    let done = cutter.carry_out_all(&orders, here, By::Person);
+    assert!(done.is_err(), "that is another picture");
+    cutter.sees_at(SECOND(3), words(&[("Price", 10.0, 10.0)]));
+    cutter.sees_at(
+        SECOND(8),
+        words(&[("Price", 30.0, 30.0), ("Total", 60.0, 20.0)]),
+    );
+    cutter.carry_out_all(&orders, here, By::Person).unwrap();
+    let hidden = cutter.changes().hidden.iter().map(|it| it.places[0].area);
+    let places: Vec<_> = hidden.map(|it| (it.x.round(), it.y.round())).collect();
+    assert_eq!(places, [(7.0, 7.0), (57.0, 17.0)]);
+}
+
 #[test]
 fn a_picture_changes_although_the_screen_stands_still() {
     let event = Event {

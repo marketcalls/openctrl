@@ -406,10 +406,8 @@ fn own_pictures_are_there_for_symbols(cx: &mut TestAppContext) {
     cx.run_until_parked();
     assert_eq!(*story.pictures().own.lock().unwrap(), ["Our sign"]);
     let known = story.desk.studio.read_with(cx, |studio, _| {
-        let known = studio.editor.known.borrow();
-        known
-            .own
-            .pictures
+        let own = studio.editor.own.borrow();
+        own.pictures
             .iter()
             .map(|own| own.name.clone())
             .collect::<Vec<_>>()

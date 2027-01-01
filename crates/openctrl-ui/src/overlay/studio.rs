@@ -9,6 +9,7 @@ use openctrl_core::ForStudio;
 use openctrl_core::album::{Does, Find, Search};
 use openctrl_core::film::{self, Record};
 use openctrl_core::taking::{Take, What};
+use std::time::Instant;
 
 impl Overlay {
     /// Once, before the person can do anything.
@@ -76,6 +77,19 @@ impl Overlay {
     pub fn takes_video(&mut self, cx: &mut Context<Self>) {
         let record = Record::of(film::What::AreaByHand);
         self.opens_in_studio(ForStudio::ChooseAreaOfVideo(record), cx);
+    }
+
+    /// Somebody called openctrl then, and a video that plays would only disturb them.
+    pub(super) fn hushes_player(&self, since: Instant, cx: &mut Context<Self>) {
+        if let Some(studio) = self.studio.clone() {
+            studio.update(cx, |studio, cx| studio.is_made_silent(since, cx));
+        }
+    }
+
+    pub fn stops_recording(&self, cx: &App) {
+        if let Some(studio) = &self.studio {
+            studio.read(cx).stops_recording();
+        }
     }
 
     pub fn shows_pictures(&mut self, cx: &mut Context<Self>) {

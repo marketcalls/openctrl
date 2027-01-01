@@ -223,6 +223,10 @@ impl openctrl_ui::Films for Films {
         Ok(making::copy(&self.kit, id)?)
     }
 
+    fn for_an_app(&self, id: &Id) -> Result<Arc<dyn Saving>, String> {
+        Ok(making::for_an_app(&self.kit, id)?)
+    }
+
     fn how_large(&self, id: &Id, how: &SaveFilm) -> Result<String, String> {
         making::how_large(&self.kit, id, how)
     }

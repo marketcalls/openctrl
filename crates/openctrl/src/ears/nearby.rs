@@ -2,6 +2,7 @@
 
 use super::chosen;
 use crate::models::{Models, language};
+use crate::voice::player::OwnPlayer;
 use crate::voice::{Microphone, Place, Recognizer, without_own_sound};
 use futures::channel::mpsc::UnboundedSender;
 use openctrl_core::settings::{Speech as Speaking, SpeechBy};
@@ -63,6 +64,7 @@ pub struct Nearby<'a> {
     /// The recording that hears the person as well.
     pub film: Option<Arc<dyn RunningFilm>>,
     pub show: &'a UnboundedSender<(Aim, Moment)>,
+    pub player: OwnPlayer,
 }
 
 impl Place for Nearby<'_> {
@@ -108,7 +110,7 @@ impl Place for Nearby<'_> {
     }
 
     fn plays(&mut self) -> bool {
-        microphone::computer_plays()
+        microphone::computer_plays() || self.player.is_heard()
     }
 }
 

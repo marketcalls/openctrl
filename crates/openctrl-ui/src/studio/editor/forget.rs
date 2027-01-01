@@ -131,7 +131,7 @@ impl Studio {
         self.editor.desk = Some(new);
         self.editor.asked = None; // the marks that it knows are gone
         self.in_window(cx, |photo, window, cx| photo.show(flat, host, window, cx));
-        self.editor_looks_again(None, cx);
+        self.last_look_again(None, cx);
         true
     }
 }

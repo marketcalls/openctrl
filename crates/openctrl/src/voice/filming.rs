@@ -144,9 +144,9 @@ fn counts_beside(what: During, words: &str, is_called: bool, besides: Besides) -
     match (besides, what) {
         (_, During::Stop) => true,
         (Besides::Call, _) => false,
-        (Besides::Plays, During::Pause | During::Mark) => true,
-        (Besides::Plays, During::GoOn) => is_called || names_the_recording(words),
-        (Besides::Plays, During::ThrowAway) => is_called,
+        (Besides::Plays | Besides::Own, During::Pause | During::Mark) => true,
+        (Besides::Plays | Besides::Own, During::GoOn) => is_called || names_the_recording(words),
+        (Besides::Plays | Besides::Own, During::ThrowAway) => is_called,
     }
 }
 

@@ -12,14 +12,18 @@ mod telling;
 
 use super::*;
 use crate::home::tests::preferences;
-pub use fake::{FakeHost, Played, to_cut};
+pub use fake::{FakeHost, Played, Plays, to_cut};
 use fake::{cut_before, recorded};
 use gpui::{
     AnyWindowHandle, Modifiers, MouseButton, Pixels, Point as Place, TestAppContext,
     VisualTestContext, point, px, size,
 };
-use openctrl_core::film::{By, Changes, Cut, Hidden, Moment, Order, Part, Said, understand};
+use openctrl_core::editor::{Area, At};
+use openctrl_core::film::{
+    By, Changes, Cut, Hidden, Moment, Order, Part, Said, Stretch, understand,
+};
 use openctrl_picture::film::{Done, NotDone};
+use openctrl_picture::{Thing, ThingKind};
 
 struct Desk {
     host: Rc<FakeHost>,
@@ -241,8 +245,49 @@ fn here_is_where_the_word_began(cx: &mut TestAppContext) {
             film.speaks_no_more(cx);
         })
         .unwrap();
-    assert!(desk.played.lock().plays, "nobody has given an order");
-    assert_eq!(here(cx), Millis(20_000));
+    // Whoever says "stop" and then "cut off everything before here" means the same place.
+    assert!(!desk.played.lock().plays, "it plays on when they say so");
+    assert_eq!(here(cx), Millis(at_first.0 - 2_000));
+    desk.window
+        .update(cx, |film, _, cx| {
+            film.speaks_since(Instant::now(), cx);
+            film.speaks_no_more(cx);
+        })
+        .unwrap();
+    assert_eq!(here(cx), Millis(at_first.0 - 2_000), "it stood still");
+}
+
+/// "Hide the address" needs the words of the picture that they mean, also if that is not the one they see.
+#[gpui::test]
+fn another_picture_can_be_read_before(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    let price = Thing {
+        name: "Price".into(),
+        kind: ThingKind::Word { first: true },
+        area: Area {
+            x: 300.0,
+            y: 200.0,
+            width: 60.0,
+            height: 20.0,
+        },
+    };
+    let orders = [
+        Order::GoTo(Moment::At(Millis(20_000))),
+        Order::Hide(At::Named("price".into()), Stretch::Everything),
+    ];
+    let hides = |film: &mut FilmWindow, window: &mut Window, cx: &mut Context<FilmWindow>| {
+        film.hear(&orders, Millis(0), By::Person, window, cx)
+            .is_ok()
+    };
+    desk.window
+        .update(cx, |film, window, cx| {
+            assert!(!hides(film, window, cx), "nobody has read it");
+            assert_eq!(film.has_to_read(&orders, Millis(0)), [Millis(20_000)]);
+            film.sees_at(Millis(20_000), vec![price]);
+            assert!(hides(film, window, cx));
+            assert_eq!(film.changes().hidden.len(), 1);
+        })
+        .unwrap();
 }
 
 #[gpui::test]

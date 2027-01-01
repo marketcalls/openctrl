@@ -2,6 +2,7 @@
 
 #[cfg(target_os = "macos")]
 mod pictures;
+mod videos;
 
 use super::*;
 use crate::photo::PhotoWindow;
@@ -116,6 +117,12 @@ impl Library {
         assert!(!self.goes_on(text), "“{text}” went to the engine");
     }
 
+    /// As [`Desk::hears_by_itself`].
+    fn hears_by_itself(&mut self, text: &str) {
+        self.comes_to_front();
+        self.desk.hears_by_itself(text, &mut self.cx);
+    }
+
     /// As [`Desk::hears_at_once`].
     fn hears_at_once(&mut self, all: &[&str]) -> Vec<bool> {
         self.comes_to_front();
@@ -190,6 +197,35 @@ impl Library {
     fn click_with(&mut self, selector: &'static str, keys: Modifiers) {
         let place = self.place(selector);
         self.cx.simulate_click(place, keys);
+        self.cx.run_until_parked();
+    }
+
+    fn double_click(&mut self, selector: &'static str) {
+        let position = self.place(selector);
+        let (button, modifiers) = (MouseButton::Left, Modifiers::default());
+        for click_count in [1, 2] {
+            self.cx.simulate_event(gpui::MouseDownEvent {
+                position,
+                button,
+                modifiers,
+                click_count,
+                first_mouse: false,
+            });
+            self.cx.simulate_event(gpui::MouseUpEvent {
+                position,
+                button,
+                modifiers,
+                click_count,
+            });
+        }
+        self.cx.run_until_parked();
+    }
+
+    /// The menu opens there.
+    fn right_click(&mut self, selector: &'static str) {
+        let place = self.place(selector);
+        self.cx
+            .simulate_mouse_down(place, MouseButton::Right, Modifiers::default());
         self.cx.run_until_parked();
     }
 
@@ -507,8 +543,8 @@ fn one_that_does_not_work_does_not_cost_the_others(cx: &mut TestAppContext) {
     let lost = cards.into_iter().find(|it| it.name == names[1]).unwrap();
     *library.desk.pictures.lost.lock().unwrap() = Some(lost.id);
     for (words, what) in [
-        ("save numbers 1, 2 and 3", "save"),
-        ("print numbers 1, 2 and 3", "print"),
+        ("save numbers 1, 2 and 4", "save"),
+        ("print numbers 1, 2 and 4", "print"),
     ] {
         library.did();
         library.hears(words);
@@ -678,28 +714,7 @@ fn the_mouse_chooses_and_opens(cx: &mut TestAppContext) {
             }
         })
     });
-    let place = library.place("card 0");
-    for count in [1, 2] {
-        for event in ["down", "up"] {
-            let (button, modifiers) = (MouseButton::Left, Modifiers::default());
-            match event {
-                "down" => library.cx.simulate_event(gpui::MouseDownEvent {
-                    position: place,
-                    button,
-                    modifiers,
-                    click_count: count,
-                    first_mouse: false,
-                }),
-                _ => library.cx.simulate_event(gpui::MouseUpEvent {
-                    position: place,
-                    button,
-                    modifiers,
-                    click_count: count,
-                }),
-            }
-        }
-    }
-    library.cx.run_until_parked();
+    library.double_click("card 0");
     assert_eq!(library.chosen(), ["Four steps"]);
     library.keys("right enter");
     assert_eq!(opened.borrow()[..], ["Four steps", "Way to the lake"]);
@@ -708,13 +723,7 @@ fn the_mouse_chooses_and_opens(cx: &mut TestAppContext) {
 #[gpui::test]
 fn the_menu_has_the_rest(cx: &mut TestAppContext) {
     let mut library = Library::new(cx);
-    let menu = |library: &mut Library| {
-        let place = library.place("card 1");
-        library
-            .cx
-            .simulate_mouse_down(place, MouseButton::Right, Modifiers::default());
-        library.cx.run_until_parked();
-    };
+    let menu = |library: &mut Library| library.right_click("card 1");
     menu(&mut library);
     assert_eq!(library.chosen(), ["Way to the lake"]);
     library.click("Copy its words");
@@ -734,14 +743,10 @@ fn the_menu_has_the_rest(cx: &mut TestAppContext) {
     library.keys("escape");
     assert!(library.cx.debug_bounds("Insert").is_none());
     menu(&mut library);
-    let other = library.place("card 2");
-    library
-        .cx
-        .simulate_mouse_down(other, MouseButton::Right, Modifiers::default());
-    library.cx.run_until_parked();
+    library.right_click("card 2");
     assert_eq!(library.chosen(), ["How to book"], "the next one right away");
     assert!(library.cx.debug_bounds("Delete").is_some());
-    assert!(library.cx.debug_bounds("Insert").is_none(), "a video");
+    assert!(library.cx.debug_bounds("Print").is_none(), "a video");
     library.keys("escape");
     menu(&mut library);
     library.click("Insert");

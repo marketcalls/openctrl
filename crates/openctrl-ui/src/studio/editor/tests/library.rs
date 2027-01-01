@@ -33,9 +33,9 @@ impl Story {
     /// How many pictures stand below the one in the editor.
     fn row(&self, cx: &mut TestAppContext) -> usize {
         let now = self.pictures().now();
-        self.desk.studio.read_with(cx, |studio, _| {
-            studio.editor.known.borrow().last_pictures(None, &now).len()
-        })
+        self.desk
+            .studio
+            .read_with(cx, |studio, _| studio.last.borrow().row(None, &now).len())
     }
 
     fn library(cx: &TestAppContext) -> Option<WindowHandle<LibraryWindow>> {

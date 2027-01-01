@@ -212,6 +212,53 @@ fn a_video_is_deleted_with_all_that_belongs_to_it() {
     studio.films.open(&id).unwrap().into_files().close();
 }
 
+/// The engine lends the clipboard to it by itself, and gives back what the person had there.
+#[test]
+fn a_file_for_an_app_is_no_copy_on_the_clipboard() {
+    let studio = Studio::new("for-an-app");
+    let id = studio.video();
+    let for_an_app = || {
+        let making = studio.films.for_an_app(&id).unwrap();
+        done(Ok(making.clone()));
+        making.file().unwrap()
+    };
+    let copied = || std::mem::take(&mut *studio.desk.copied.lock().unwrap());
+    let file = for_an_app();
+    assert!(!is_black(&file) && copied().is_empty());
+    assert_eq!(for_an_app(), file, "it is there already");
+    done(studio.films.copy(&id));
+    assert_eq!(
+        copied()[..],
+        *std::slice::from_ref(&file),
+        "“copy it” means the same one"
+    );
+    change(&studio, &id, hide_all);
+    assert!(!file.exists());
+    let file = for_an_app();
+    assert!(is_black(&file));
+
+    done(studio.films.save(&id, &MP4));
+    let saved = for_an_app();
+    assert!(saved.starts_with(&studio.desk.places[0]), "{saved:?}");
+    assert!(copied().is_empty());
+}
+
+/// Whichever comes first. The other one is said while it is being made, or just after that.
+#[test]
+fn what_is_made_for_an_app_can_be_copied_as_well() {
+    let studio = Studio::new("for-both");
+    let id = studio.video();
+    for is_first in [true, false] {
+        let app = is_first.then(|| studio.films.for_an_app(&id).unwrap());
+        done(studio.films.copy(&id));
+        let app = app.unwrap_or_else(|| studio.films.for_an_app(&id).unwrap());
+        done(Ok(app.clone()));
+        let copied = std::mem::take(&mut *studio.desk.copied.lock().unwrap());
+        assert_eq!(copied, [app.file().unwrap()]);
+        change(&studio, &id, |it| it.hidden = Default::default());
+    }
+}
+
 /// It says how long it may be. Then only the file of the person is left, and that is enough to show and to copy it.
 #[test]
 fn a_recording_goes_a_month_after_its_video_was_saved() {

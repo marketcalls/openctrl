@@ -4,7 +4,7 @@
 //! - `editor/keep.rs` keeps every picture, so that nothing is ever lost and nobody is asked.
 //! - `editor/forget.rs` lets go of the original of a picture for good.
 //! - `editor/host.rs` does what the window asks the app for: copy, save, print, insert, the library.
-//! - `editor/known.rs` fetches what the window shows besides the picture: the last ones, and what the person keeps for it.
+//! - `editor/known.rs` fetches the styles and pictures that the person keeps for it.
 //! - `editor/said.rs` is what the person says while the editor is in front.
 //!
 //! What the others rely on: after [`Studio::edits`] and [`Studio::editor_gets`] comes either [`InFront`](super::InFront), also if
@@ -24,7 +24,7 @@ use crate::{own, panel, place};
 use futures::future::Shared;
 use gpui::{AnyWindowHandle, App, AppContext, Context, DisplayId, Task, Window, WindowHandle};
 use keep::{Keeping, OnDesk, Place};
-use known::Known;
+use known::Own;
 use openctrl_core::Wish;
 use openctrl_core::album::Id;
 use openctrl_core::taking::Taken;
@@ -53,9 +53,7 @@ pub(super) struct Editing {
     /// Somebody fetches it already, and looks for another one afterwards.
     opening: bool,
     keeping: Keeping,
-    known: Rc<RefCell<Known>>,
-    /// How often somebody has looked what else is in the library.
-    looks: u64,
+    own: Rc<RefCell<Own>>,
     ready: Option<Shared<Task<()>>>,
     /// Said, and not carried out yet, because something is still missing for that.
     heard: VecDeque<Heard>,
@@ -87,6 +85,11 @@ struct Next {
 }
 
 impl Editing {
+    /// The one in the window, if the library has it.
+    pub fn open_one(&self) -> Option<Id> {
+        self.desk.as_ref()?.id()
+    }
+
     pub fn is_open(&self) -> bool {
         self.window.is_some() || self.opening
     }
@@ -271,7 +274,7 @@ impl Studio {
         self.editor.keeping.lets_go(&desk);
         self.editor.desk = Some(desk);
         self.comes_to_front(cx);
-        self.editor_looks_again(None, cx); // another one of them is open now
+        self.last_look_again(None, cx); // another one of them is open now
         if let Some(missing) = self.editor.missing.take() {
             self.says(missing);
         }
@@ -319,11 +322,11 @@ impl Studio {
         }
     }
 
-    /// With the last window, the fonts and the small pictures go.
+    /// With the last window, the fonts and the own pictures go.
     fn editor_left(&mut self, cx: &mut Context<Self>) {
         if !self.editor.is_open() {
             self.editor.ready = None;
-            *self.editor.known.borrow_mut() = Known::default();
+            *self.editor.own.borrow_mut() = Own::default();
             self.window_left(cx);
         }
     }
@@ -338,6 +341,11 @@ impl Studio {
         let desk = self.editor.desk.clone()?;
         let photo = self.editor.window?.read(cx).ok()?;
         Some((desk, photo.sheet_to_keep()))
+    }
+
+    /// The row below has others, or they look different.
+    pub(super) fn editor_shows_last(&self, cx: &mut Context<Self>) {
+        self.in_window(cx, |photo, _, cx| photo.look_again(cx));
     }
 
     /// Nothing if there is no window.

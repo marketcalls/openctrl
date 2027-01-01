@@ -107,6 +107,13 @@ impl Studio {
         self.filming.film.is_some()
     }
 
+    /// What was recorded is kept, as with "stop".
+    pub fn stops_recording(&self) {
+        if let Some(film) = &self.filming.film {
+            film.stop();
+        }
+    }
+
     /// The sign comes, and stays until it is over.
     fn filming_begins(&mut self, film: Arc<dyn RunningFilm>, cx: &mut Context<Self>) {
         self.filming.film = Some(film.clone());
@@ -185,7 +192,7 @@ impl Studio {
 
     /// "Stop" while a task runs as well. Nobody says in a hurry which of the two they mean, and what was recorded is kept, so both end.
     /// "Never mind" is only about the task, and "stop recording" only about this.
-    pub fn stops_recording(&self, wish: &Wish) {
+    pub fn recording_hears_stop(&self, wish: &Wish) {
         if let Some(film) = &self.filming.film
             && is_for_recording(wish) == Some(During::Stop)
         {

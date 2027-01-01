@@ -1,7 +1,7 @@
 //! Puts a text or a picture on the clipboard, for good if the person wants to copy it, or for a moment to paste it. Then it gives back
 //! what the person had there. That is kept in memory as it is. Nobody looks at it, and it is never logged or sent.
 
-use crate::keep::{Lease, Stays};
+use crate::keep::{Lease, Stays, What};
 use objc2::runtime::NSObjectProtocol;
 use objc2::runtime::ProtocolObject;
 use objc2::sel;
@@ -54,20 +54,27 @@ pub fn lend(text: &str) -> Option<Lent> {
     lend_on(&NSPasteboard::generalPasteboard(), words(text), MOST).ok()
 }
 
-/// The same with a picture.
-pub fn lend_picture(png: &[u8]) -> Result<Lent, Stays> {
-    let picture = picture(png).ok_or(Stays::Failed)?;
+/// The same with a picture or a file.
+pub fn lend_for_paste(what: What) -> Result<Lent, Stays> {
+    let item = item(what).ok_or(Stays::Failed)?;
     let board = NSPasteboard::generalPasteboard();
-    lend_on(&board, picture, MOST_WITH_A_PICTURE)
+    lend_on(&board, item, MOST_WITH_A_PICTURE)
 }
 
-/// Another picture instead of the one that still lies there.
-pub fn lend_instead(before: Lent, png: &[u8]) -> Result<Lent, Stays> {
-    let Some(picture) = picture(png) else {
+/// Another one instead of what still lies there from openctrl.
+pub fn lend_instead(before: Lent, what: What) -> Result<Lent, Stays> {
+    let Some(item) = item(what) else {
         before.give_back_later();
         return Err(Stays::Failed);
     };
-    put_on(&NSPasteboard::generalPasteboard(), before.old, picture)
+    put_on(&NSPasteboard::generalPasteboard(), before.old, item)
+}
+
+fn item(what: What) -> Option<Item> {
+    match what {
+        What::Picture(png) => picture(png),
+        What::File(file) => place(file),
+    }
 }
 
 /// The person wants to have it there.
@@ -284,6 +291,23 @@ mod tests {
         let found = found.downcast::<NSURL>().unwrap();
         assert!(found.isFileURL());
         assert_eq!(found.to_file_path().as_deref(), Some(file));
+        away(&board);
+    }
+
+    /// Only for a moment, and then the person has back what they copied.
+    #[test]
+    fn a_file_is_lent_like_a_picture() {
+        let _alone = alone();
+        let before = vec![vec![form("public.utf8-plain-text", b"mine")]];
+        let board = copied(&before);
+        let file = Path::new("/tmp/Our cabin.mp4");
+        let lent = lend_on(&board, item(What::File(file)).unwrap(), MOST).unwrap();
+        let now = all_of(&board, MOST).unwrap();
+        let has = |name: &str| now[0].iter().any(|it| it.0 == name);
+        assert!(has("public.file-url") && PASSING.iter().all(|it| has(it)));
+        let second = put_on(&board, lent.old, picture(PNG).unwrap()).unwrap();
+        second.give_back_to(&board);
+        assert_eq!(all_of(&board, MOST).unwrap(), before);
         away(&board);
     }
 

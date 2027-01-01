@@ -1,11 +1,13 @@
 //! Who may begin a recording, and one that is only numbers for everybody who tests something around it.
 
 mod desk;
+pub mod file;
 mod making;
 mod recording;
 
 use super::*;
 use desk::{Studio, ended, notes};
+use file::Making;
 use openctrl_core::film::{During, Kind, Phase, State, What};
 use openctrl_core::safety::ForAgent;
 use openctrl_ui::{Became, Films as _};
@@ -113,6 +115,8 @@ pub struct Recorder {
     pub fails: Mutex<Option<String>>,
     /// The one that began last, or that a test has put there.
     pub running: Mutex<Option<Arc<Running>>>,
+    /// The file for another app.
+    pub making: Mutex<Option<Arc<Making>>>,
 }
 
 /// Nobody waits for the sign here. The rest is for the windows.
@@ -168,6 +172,15 @@ impl openctrl_ui::Films for Recorder {
 
     fn copy(&self, _: &Id) -> Result<Arc<dyn Saving>, String> {
         unreachable!()
+    }
+
+    fn for_an_app(&self, id: &Id) -> Result<Arc<dyn Saving>, String> {
+        let making = self.making.lock().unwrap().clone().expect("a file");
+        if let Some(why) = making.refused {
+            return Err(why.into());
+        }
+        *making.of.lock().unwrap() = Some(id.clone());
+        Ok(making)
     }
 
     fn how_large(&self, _: &Id, _: &SaveFilm) -> Result<String, String> {

@@ -1,9 +1,10 @@
-//! Files that are made of a video: one that the person saves, and one that they copy.
+//! Files that are made of a video: one that the person saves, and one that they copy or that goes into another app.
 //!
 //! Both show the changes that were kept last when they begin. What is hidden afterwards must not get out with them:
 //!
 //! - **A copy** lies with its recording, in the folder that loses everything finished with every change. Nobody hands it out if something
-//!   has changed meanwhile, and a change stops one that is still being made.
+//!   has changed meanwhile, and a change stops one that is still being made. The engine takes the same file for another app, and only the
+//!   clipboard is left alone then.
 //! - **A saved file** belongs to the person, and they said when. So it goes on, and they hear that it is from before. The library knows
 //!   what each file shows, so none from before a change is ever taken for the video as it is now.
 
@@ -15,7 +16,7 @@ use openctrl_core::film::{Changes, Format, Size, Steps};
 use openctrl_desktop::film::{self, Job, Trouble};
 use openctrl_desktop::keep::{Saved, Where};
 use openctrl_picture::file;
-use openctrl_ui::{Made, SaveFilm, Saving, Told};
+use openctrl_ui::{Made, SaveFilm, Saving};
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -42,8 +43,27 @@ pub struct Work {
     is_outdated: AtomicBool,
     /// What was written, as soon as it is whole.
     file: Mutex<Option<PathBuf>>,
+    clipboard: Mutex<Clipboard>,
     made: Mutex<Option<Made>>,
     has_made: Condvar,
+}
+
+/// Who wants the file as it looks now.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum For {
+    Clipboard,
+    App,
+}
+
+/// Whether it goes onto the clipboard. The person may say so while it is being made for an app.
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+enum Clipboard {
+    #[default]
+    LeftAlone,
+    GetsIt,
+    HasIt,
+    /// Nobody looks any more whether it should get it.
+    TooLate,
 }
 
 impl Work {
@@ -53,24 +73,55 @@ impl Work {
             is_stopped: AtomicBool::default(),
             is_outdated: AtomicBool::default(),
             file: Mutex::default(),
+            clipboard: Mutex::default(),
             made: Mutex::default(),
             has_made: Condvar::new(),
         })
     }
 
-    /// For what is there already.
-    fn done(told: Told) -> Arc<Work> {
+    /// For a file that is there already.
+    fn done(kit: &Kit, file: PathBuf, for_whom: For) -> Result<Arc<Work>, String> {
+        if for_whom == For::Clipboard {
+            hand_out(kit, &file)?;
+        }
         let work = Work::new();
-        work.ends(Made::Done(told));
-        work
+        *locked(&work.file) = Some(file);
+        work.ends(Made::Done(Ok(COPIED.into())));
+        Ok(work)
+    }
+
+    /// Whether it does this as well, because it is not over yet.
+    fn is_also(&self, for_whom: For) -> bool {
+        if !self.goes_on() {
+            return false;
+        }
+        let mut clipboard = locked(&self.clipboard);
+        match (for_whom, *clipboard) {
+            (For::Clipboard, Clipboard::LeftAlone) => *clipboard = Clipboard::GetsIt,
+            (For::Clipboard, Clipboard::TooLate) => return false,
+            _ => {}
+        }
+        true
+    }
+
+    /// Whether the clipboard has to get it now. Asked again after that, until it is not.
+    fn is_for_the_clipboard(&self) -> bool {
+        let mut clipboard = locked(&self.clipboard);
+        let gets_it = *clipboard == Clipboard::GetsIt;
+        *clipboard = match gets_it {
+            true => Clipboard::HasIt,
+            false => Clipboard::TooLate,
+        };
+        gets_it
     }
 
     /// On a thread of its own. It ends with what `makes` gives back.
     fn begin(
+        self: Arc<Work>,
         kit: &Arc<Kit>,
         makes: impl FnOnce(&Kit, &Work) -> Result<String, Failed> + Send + 'static,
     ) -> Result<Arc<Work>, String> {
-        let work = Work::new();
+        let work = self;
         let (own, kit) = (work.clone(), kit.clone());
         let makes = move || {
             let ends = Ends(own);
@@ -185,6 +236,10 @@ impl Saving for Work {
     fn result(&self) -> Option<Made> {
         locked(&self.made).clone()
     }
+
+    fn file(&self) -> Option<PathBuf> {
+        locked(&self.file).clone()
+    }
 }
 
 /// The last copy of each video, as long as it shows what the video looks like.
@@ -196,7 +251,7 @@ pub fn save(kit: &Arc<Kit>, id: &Id, how: &SaveFilm) -> Result<Arc<Work>, String
     let job = job(kit, id, how)?;
     kit.store.uses_video(id);
     let id = id.clone();
-    Work::begin(kit, move |kit, work| {
+    Work::new().begin(kit, move |kit, work| {
         let saved = work.write_in_first(&job, kit.desk.places())?;
         let mut told = saved.told;
         if job.recording.changes().ok().as_ref() != Some(&job.changes) {
@@ -210,22 +265,29 @@ pub fn save(kit: &Arc<Kit>, id: &Id, how: &SaveFilm) -> Result<Arc<Work>, String
     })
 }
 
-/// The file that is there, or a new one that goes with the next change.
 pub fn copy(kit: &Arc<Kit>, id: &Id) -> Result<Arc<Work>, String> {
+    as_it_looks(kit, id, For::Clipboard)
+}
+
+pub fn for_an_app(kit: &Arc<Kit>, id: &Id) -> Result<Arc<Work>, String> {
+    as_it_looks(kit, id, For::App)
+}
+
+/// The file that is there, or a new one that goes with the next change.
+fn as_it_looks(kit: &Arc<Kit>, id: &Id, for_whom: For) -> Result<Arc<Work>, String> {
     if let Some(file) = kit.store.file_as_it_looks(id) {
-        return hand_out(kit, &file).map(|()| Work::done(Ok(COPIED.into())));
+        return Work::done(kit, file, for_whom);
     }
     let job = job(kit, id, &SaveFilm::default())?;
     kit.store.uses_video(id);
     // Nobody changes the video between the look at the last copy and the new one.
     let mut copies = locked(&kit.copies.0);
     if let Some(last) = copies.get(id) {
-        if last.goes_on() {
+        if last.is_also(for_whom) {
             return Ok(last.clone());
         }
-        let file = locked(&last.file).clone().filter(|it| it.is_file());
-        if let Some(file) = file {
-            return hand_out(kit, &file).map(|()| Work::done(Ok(COPIED.into())));
+        if let Some(file) = last.file().filter(|it| it.is_file()) {
+            return Work::done(kit, file, for_whom);
         }
     }
     let folder = job.recording.room_for_copy().map_err(|_| NOT_BEGUN)?;
@@ -233,14 +295,18 @@ pub fn copy(kit: &Arc<Kit>, id: &Id) -> Result<Arc<Work>, String> {
         place: Where::Path(folder),
         ..job
     };
-    let work = Work::begin(kit, move |kit, work| {
+    let work = Work::new();
+    work.is_also(for_whom);
+    let work = work.begin(kit, move |kit, work| {
         let is_outdated = || work.is_outdated.load(Ordering::SeqCst);
         let saved = work.write(job).map_err(|(why, _)| match why {
             Trouble::Stopped if is_outdated() => CHANGED.into(),
             why => Failed::from(why),
         })?;
         *locked(&work.file) = Some(saved.file.clone());
-        hand_out(kit, &saved.file).map_err(Failed::Why)?;
+        while work.is_for_the_clipboard() {
+            hand_out(kit, &saved.file).map_err(Failed::Why)?;
+        }
         Ok(COPIED.into())
     })?;
     copies.insert(id.clone(), work.clone());

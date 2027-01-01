@@ -89,7 +89,10 @@ pub(super) fn leaves(wish: &Wish) -> bool {
 impl Bar {
     /// Whether they only said what stands on a button. Then it is pressed.
     pub(super) fn says_what_is_shown(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
-        let Some((scene, _)) = self.was_shown.take().filter(|_| wish.spoken) else {
+        // Typed, they are often a key for the app in front, such as "copy". Only what was just offered is meant then, too.
+        let can_be_meant = |scene: &Scene| wish.spoken || matches!(scene, Scene::Offer { .. });
+        let was_shown = self.was_shown.take();
+        let Some((scene, _)) = was_shown.filter(|(scene, _)| can_be_meant(scene)) else {
             let is_free = wish.spoken && self.scene.is_none();
             return is_free && (self.is_about_the_note(wish, cx) || self.answers_news(wish, cx));
         };

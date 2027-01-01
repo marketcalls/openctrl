@@ -7,7 +7,7 @@ use super::*;
 use crate::bar::tests::FakeEngine;
 use crate::home::tests::preferences;
 use crate::overlay::{Options, Overlay};
-use crate::voice::{Listening, Moment};
+use crate::voice::{Listening, Moment, Open};
 pub use fake::{FORGOTTEN, FakePictures, letters, sheet, taken};
 use films::FakeFilms;
 use gpui::TestAppContext;
@@ -22,6 +22,12 @@ pub struct Desk {
     pub films: Arc<FakeFilms>,
     pub studio: Entity<Studio>,
     pub overlay: Entity<Overlay>,
+}
+
+/// For choosing an area, and for the sign of a recording.
+pub fn has_one_display(studio: &mut Studio) {
+    area::tests::has_one_display(studio);
+    filming::tests::has_one_display(studio);
 }
 
 impl Desk {
@@ -39,10 +45,7 @@ impl Desk {
             let options = Options { events: false };
             let overlay = cx.new(|cx| Overlay::new(&options, for_bar, home.clone(), Ok(()), cx));
             let studio = cx.new(|_| Studio::new(store, recorder, for_studio, home));
-            studio.update(cx, |studio, _| {
-                area::tests::has_one_display(studio);
-                filming::tests::has_one_display(studio);
-            });
+            studio.update(cx, |studio, _| has_one_display(studio));
             let for_overlay = studio.clone();
             overlay.update(cx, |overlay, cx| overlay.works_with(for_overlay, cx));
             studio.update(cx, Studio::starts);
@@ -70,6 +73,21 @@ impl Desk {
     /// The same by voice.
     pub fn hears(&self, words: &str, cx: &mut TestAppContext) {
         for moment in [Moment::Starting, Moment::Over(words.into())] {
+            self.hear(moment, cx);
+        }
+    }
+
+    /// Without a key, as somebody speaks who keeps the microphone on. Then the next sentence counts although the last one did not work.
+    pub fn hears_by_itself(&self, words: &str, cx: &mut TestAppContext) {
+        let so_far = Listening {
+            words: words.into(),
+            ..Listening::default()
+        };
+        for moment in [
+            Moment::Open(Open::default()),
+            Moment::Listening(so_far),
+            Moment::Over(words.into()),
+        ] {
             self.hear(moment, cx);
         }
     }

@@ -1,10 +1,11 @@
 //! What the window for cutting asks the app for. It does so in the middle of its own work, so everything goes through a channel, and the
-//! studio does it a moment later, one after the other. So nothing is made of a video before its last changes are kept.
+//! studio does it a moment later. Only the last changes are here at once, see `cutting/keep.rs`.
 
+use super::keep::NotKept;
 use crate::editors::{Answer, LastPicture};
-use crate::engine::AboutVideo;
 use crate::film::{Files, Host, HowLarge, Read};
-use crate::studio::{Films, Pictures, SaveFilm, Studio};
+use crate::studio::last::Row;
+use crate::studio::{Pictures, SaveFilm, Studio};
 use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
 use gpui::{AppContext, Context};
@@ -14,13 +15,12 @@ use openctrl_core::film::{Changes, Format, Millis, Record, Size, Steps, Use, Wha
 use std::rc::Rc;
 use std::sync::Arc;
 
-const NOT_KEPT: &str = "I could not keep what you did with this video";
-
 enum Asks {
-    Keep(Changes, Steps),
+    Keep,
     Use(Use, Answer),
     AsPicture(Millis, Answer),
     Read(Millis, Changes, Read),
+    Open(u64),
     HowLarge(Format, Size, HowLarge),
     Library,
     Another,
@@ -30,8 +30,11 @@ enum Asks {
 
 /// One for each video that is shown.
 struct Link {
+    id: Id,
+    not_kept: NotKept,
     asks: UnboundedSender<Asks>,
     pictures: Arc<dyn Pictures>,
+    last: Row,
 }
 
 impl Link {
@@ -42,7 +45,8 @@ impl Link {
 
 impl Host for Link {
     fn keep(&self, changes: Changes, steps: Steps) {
-        self.ask(Asks::Keep(changes, steps));
+        self.not_kept.add(&self.id, changes, steps);
+        self.ask(Asks::Keep);
     }
 
     fn use_it(&self, what: Use, answer: Answer) {
@@ -61,12 +65,13 @@ impl Host for Link {
         self.ask(Asks::HowLarge(format, size, answer));
     }
 
-    /// Not there yet: the editor for pictures knows them already, see `editor/known.rs`.
     fn last_pictures(&self) -> Vec<LastPicture> {
-        Vec::new()
+        self.last.borrow().row(Some(&self.id), &self.pictures.now())
     }
 
-    fn open_picture(&self, _: u64) {}
+    fn open_picture(&self, number: u64) {
+        self.ask(Asks::Open(number));
+    }
 
     fn show_library(&self) {
         self.ask(Asks::Library);
@@ -90,61 +95,54 @@ impl Host for Link {
 }
 
 impl Studio {
-    pub(super) fn host_of_video(&self, id: &Id, cx: &mut Context<Self>) -> Rc<dyn Host> {
+    /// `time` says which opening of this video it is for.
+    pub(super) fn host_of_video(
+        &self,
+        id: &Id,
+        time: usize,
+        cx: &mut Context<Self>,
+    ) -> Rc<dyn Host> {
         let (asks, mut asked) = unbounded();
-        let id = id.clone();
+        let of = id.clone();
         cx.spawn(async move |this, cx| {
-            // Why the last change is not kept.
-            let mut behind = None;
             while let Some(what) = asked.next().await {
-                let Asks::Keep(changes, steps) = what else {
-                    let why = behind.clone();
-                    let does = |this: &mut Studio, cx: &mut Context<Studio>| {
-                        this.does_for_video(&id, what, why, cx);
-                    };
-                    if this.update(cx, does).is_err() {
-                        return;
-                    }
-                    continue;
+                let does = |this: &mut Studio, cx: &mut Context<Studio>| {
+                    this.does_for_video(&of, time, what, cx);
                 };
-                let kept = id.clone();
-                let keeps = move |films: &dyn Films| films.keep_changes(&kept, &changes, &steps);
-                let Ok(keeps) = this.update(cx, |this, cx| this.ask_films(keeps, cx)) else {
+                if this.update(cx, does).is_err() {
                     return;
-                };
-                behind = keeps.await.err();
-                let _ = this.update(cx, |this, cx| match &behind {
-                    Some(why) => this.regrets(NOT_KEPT, why.clone(), cx),
-                    None => this.pictures_have_changed(Some(&id), cx),
-                });
+                }
             }
         })
         .detach();
         Rc::new(Link {
+            id: id.clone(),
+            not_kept: self.cutting.not_kept.clone(),
             asks,
             pictures: self.pictures.clone(),
+            last: self.last.clone(),
         })
     }
 
-    /// `behind` says why its last change is not kept. Then nothing is made of it, because it could show what was hidden a moment ago.
-    fn does_for_video(
-        &mut self,
-        id: &Id,
-        what: Asks,
-        behind: Option<String>,
-        cx: &mut Context<Self>,
-    ) {
-        match (what, behind) {
-            (Asks::Use(_, answer) | Asks::AsPicture(_, answer), Some(why)) => {
-                let _ = answer.send(Err(why));
+    fn does_for_video(&mut self, id: &Id, time: usize, what: Asks, cx: &mut Context<Self>) {
+        match what {
+            Asks::Keep => {
+                let kept = self.keeps_video(id, cx);
+                cx.spawn(async move |this, cx| {
+                    if let Err(why) = kept.await {
+                        let _ = this.update(cx, |this, cx| this.tells_not_kept(&why, cx));
+                    }
+                })
+                .detach();
             }
-            (Asks::Use(what, answer), None) => {
+            Asks::Use(what, answer) => {
                 self.uses_video(id, what, cx);
                 let _ = answer.send(Ok(()));
             }
-            (Asks::AsPicture(at, answer), None) => {
+            Asks::AsPicture(at, answer) => {
                 let of = id.clone();
-                let picture = self.ask_films(move |films| films.as_picture(&of, at), cx);
+                let picture =
+                    self.ask_films_as_left(id, move |films| films.as_picture(&of, at), cx);
                 cx.spawn(async move |this, cx| {
                     let picture = picture.await;
                     let _ = answer.send(picture.as_ref().map(drop).map_err(Clone::clone));
@@ -154,7 +152,7 @@ impl Studio {
                 })
                 .detach();
             }
-            (Asks::Read(at, changes, answer), _) => {
+            Asks::Read(at, changes, answer) => {
                 let of = id.clone();
                 let read = self.ask_films(move |films| films.read(&of, &changes, at), cx);
                 cx.background_spawn(async move {
@@ -164,7 +162,7 @@ impl Studio {
                 })
                 .detach();
             }
-            (Asks::HowLarge(format, size, answer), _) => {
+            Asks::HowLarge(format, size, answer) => {
                 let (of, how) = (
                     id.clone(),
                     SaveFilm {
@@ -181,22 +179,22 @@ impl Studio {
                 })
                 .detach();
             }
-            (Asks::Library, _) => {
+            Asks::Open(number) => self.opens_one_of_last(number, cx),
+            Asks::Library => {
                 let find = Find {
                     does: Does::Show(Search::default()),
                     only_here: false,
                 };
                 self.opens(ForStudio::Find(find), cx);
             }
-            (Asks::Another, _) => {
+            Asks::Another => {
                 self.opens(
                     ForStudio::ChooseAreaOfVideo(Record::of(What::AreaByHand)),
                     cx,
                 );
             }
-            (Asks::Tell(words), _) => self.says(words),
-            (Asks::Closed(files), _) => self.cutting_left(id, files, cx),
-            (Asks::Keep(..), _) => {} // the loop has done it
+            Asks::Tell(words) => self.says(words),
+            Asks::Closed(files) => self.cutting_left(id, time, files, cx),
         }
     }
 
@@ -209,10 +207,7 @@ impl Studio {
             Use::SaveAs(name, format, size) => {
                 self.saves_video(id, how(Some(name), format, size), cx);
             }
-            Use::Insert => {
-                let show = self.show();
-                self.engine.video(AboutVideo::Insert(id), show);
-            }
+            Use::Insert => self.hands_over_video(None, id, cx),
             Use::Close => {} // the window does that by itself
         }
     }

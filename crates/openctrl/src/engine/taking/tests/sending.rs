@@ -9,7 +9,7 @@ use std::sync::atomic::Ordering;
 
 const WISH: &str = "send it to Mara";
 
-fn pastes() -> Step {
+pub fn pastes() -> Step {
     let keys = Keys {
         key: "v".into(),
         main: true,
@@ -23,7 +23,7 @@ fn is_sent() -> Step {
 }
 
 /// A chat with a message in front, and an AI that says this.
-fn desk(replies: impl IntoIterator<Item = Vec<Step>>) -> Desk {
+pub(in crate::engine) fn desk(replies: impl IntoIterator<Item = Vec<Step>>) -> Desk {
     let desk = Desk::with(FakeTools::saying(replies));
     *desk.tools.0.text.lock().unwrap() = Some(String::new());
     desk

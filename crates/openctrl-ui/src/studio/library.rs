@@ -13,11 +13,13 @@
 
 mod acts;
 mod choice;
+pub(super) mod open_one;
 mod rows;
 mod said;
 mod shown;
 #[cfg(test)]
 mod tests;
+mod videos;
 mod wanted;
 mod window;
 mod words;
@@ -26,8 +28,8 @@ pub use window::LibraryWindow;
 
 use super::{Card, InFront, Part, Studio};
 use crate::{bar, own, window_bar};
-pub(super) use acts::Act;
 use acts::Step;
+pub(super) use acts::{Act, came_of};
 use gpui::{AnyWindowHandle, App, AppContext, Context, Entity, Subscription, Window, WindowHandle};
 use openctrl_core::album::{Does, Find, Search, Which};
 use openctrl_core::editor::Use;
@@ -35,6 +37,7 @@ use openctrl_core::taking::{Take, What};
 use openctrl_core::{Action, Wish};
 use said::Said;
 use window::Wants;
+pub(super) use words::length;
 
 const WHICH: &str = "Which one? Say its number";
 const SAY_ITS_NUMBER: &str = "Say its number, such as “number 2”.";
@@ -136,6 +139,7 @@ impl Studio {
                 self.in_library(cx, |library, window, cx| library.turns(turn, window, cx));
             }
             Said::Save(which, how) => self.acts(Act::Save(how), which, cx),
+            Said::SaveFilm(which, how) => self.acts(Act::SaveFilm(how), which, cx),
             Said::Send(to, which) => self.acts(to.map_or(Act::Insert, Act::Send), which, cx),
             Said::UndoThat if self.engine_was_last() => return false,
             Said::Undo | Said::UndoThat => self.undoes_last(cx),
@@ -147,7 +151,9 @@ impl Studio {
 
     /// Another part may have done something after the library, such as closing the editor.
     fn undoes_last(&mut self, cx: &mut Context<Self>) {
-        let other = self.offered.filter(|(part, _)| *part != Part::Library);
+        // A file that is being made has only "Stop", and nobody means that.
+        let is_other = |part: Part| !matches!(part, Part::Library | Part::Saving);
+        let other = self.offered.filter(|(part, _)| is_other(*part));
         if other.is_some_and(|(_, since)| bar::is_still_meant(&since)) {
             self.press(Action::Undo, cx);
         } else if !self.undoes(cx) {

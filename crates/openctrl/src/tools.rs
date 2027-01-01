@@ -304,6 +304,10 @@ impl Tools for RealTools {
         keep::lend_picture(png)
     }
 
+    fn lend_file(&self, file: &Path) -> Result<Box<dyn Loan>, String> {
+        keep::lend_file(file)
+    }
+
     fn forget(&self, words: &str) {
         // If the disk is full, it stays, and they can still delete it in the settings.
         let _ = self.learned.forget(Some(words));

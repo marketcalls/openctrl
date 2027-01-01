@@ -76,6 +76,8 @@ pub struct Cutter {
     kept: Changes,
     /// What can be read in the picture that the person sees.
     things: Vec<Thing>,
+    /// The same of other pictures, for a sentence that goes to them first.
+    read: Vec<(Millis, Vec<Thing>)>,
 }
 
 /// Everything that orders can change.
@@ -128,6 +130,7 @@ impl Cutter {
             },
             recorded,
             things: Vec::new(),
+            read: Vec::new(),
         }
     }
 
@@ -176,6 +179,35 @@ impl Cutter {
     /// name. Nothing for another picture, as long as nobody has read that one.
     pub fn sees(&mut self, things: Vec<Thing>) {
         self.things = things;
+        self.read.clear();
+    }
+
+    /// The same for the picture of this moment, which counts more until somebody sees another one.
+    pub fn sees_at(&mut self, at: Millis, things: Vec<Thing>) {
+        self.read.push((at, things));
+    }
+
+    /// The pictures that somebody has to read before these orders hide something by its name. Otherwise it is looked for in another
+    /// picture, and stands at another place there. Nothing is carried out yet.
+    pub fn has_to_read(&mut self, orders: &[Order], here: Millis) -> Vec<Millis> {
+        let hides = |order: &&Order| matches!(order, Order::Hide(at, _) if is_by_name(at));
+        let as_it_was = self.state.clone();
+        let mut pictures = Vec::new();
+        for (index, _) in orders.iter().enumerate().filter(|(_, it)| hides(it)) {
+            let before = orders[..index].iter().filter(|it| !hides(it)).cloned();
+            let before: Vec<_> = before.collect();
+            let done = self.carry_out_all(&before, here, By::Person);
+            self.state = as_it_was.clone();
+            // Then none of them is carried out, and the person hears why.
+            let Ok(done) = done else { continue };
+            let place = done.iter().rev().find_map(|done| match done {
+                Done::Watch(Watch::GoTo(place)) => Some(*place),
+                _ => None,
+            });
+            pictures.push(place.unwrap_or(here));
+        }
+        pictures.dedup();
+        pictures
     }
 
     /// The part that is chosen in the timeline.
@@ -265,8 +297,11 @@ impl Cutter {
             match done {
                 Ok(done) => {
                     // "Go to 0:30 and cut off the end".
-                    if let Done::Watch(Watch::GoTo(place)) = done {
+                    if let Done::Watch(Watch::GoTo(place)) = done
+                        && place != here
+                    {
                         here = place;
+                        self.things.clear(); // they stand in the picture from before
                     }
                     all.push(done);
                 }
@@ -458,8 +493,9 @@ impl Cutter {
     }
 
     fn hide(&mut self, at: &At, stretch: Stretch, here: Millis) -> Result<Done, String> {
+        let read = self.read.iter().rfind(|(at, _)| *at == here);
         let seen = Seen {
-            things: &self.things,
+            things: read.map_or(&self.things, |(_, things)| things),
             whole: Area {
                 x: 0.0,
                 y: 0.0,
@@ -509,6 +545,16 @@ impl Cutter {
                 .ok_or("It does not play slower than this.")?,
         };
         Ok(self.state.speed)
+    }
+}
+
+/// Whether nobody knows where it is without reading the picture.
+fn is_by_name(at: &At) -> bool {
+    match at {
+        At::Named(_) | At::Private => true,
+        At::Each(all) => all.iter().any(is_by_name),
+        At::Beyond(at, _) => is_by_name(at),
+        _ => false,
     }
 }
 

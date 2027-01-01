@@ -18,7 +18,7 @@ use crate::theme::Theme;
 use crate::updates::News;
 use crate::voice::{
     Aside, HEARS_NOTHING, LOST, Listening, Moment, NOTHING_HEARD, Open, PLAYS, PLAYS_AT_WORK,
-    PLAYS_BUT_STOP, SPEAK_NOW, TAKEN, TAKEN_BUT_STOP, THE_KEYS,
+    PLAYS_BUT_STOP, SPEAK_NOW, TAKEN, TAKEN_BUT_STOP, THE_KEYS, YOUR_VIDEO_PLAYS,
 };
 use asked::Asked;
 use futures::StreamExt;
@@ -326,9 +326,12 @@ impl Bar {
                 }
                 return;
             }
-            Moment::Quiet | Moment::Called => return,
+            Moment::Quiet | Moment::Called(_) => return,
             Moment::Aside(aside) => return self.hears_beside(aside, window, cx),
-            Moment::Starting => self.forget_what_was_shown(cx),
+            Moment::Starting => {
+                self.forget_what_was_shown(cx);
+                self.tells_studio_who_speaks(Some(Instant::now()), cx); // whoever it is for
+            }
             _ => {}
         }
         self.about_words = None;
@@ -419,7 +422,7 @@ impl Bar {
                 let fix = fix.map(way);
                 return self.show(Scene::Problem { title, text, fix }, window, cx);
             }
-            Moment::Called
+            Moment::Called(_)
             | Moment::Open(_)
             | Moment::Aside(_)
             | Moment::Quiet
@@ -452,6 +455,9 @@ impl Bar {
     /// One of the few words that count although a film may have said them. Each does what is safe if nobody meant it.
     fn hears_beside(&mut self, aside: Aside, window: &mut Window, cx: &mut Context<Self>) {
         let to = self.begins_to_speak.take();
+        let Some(aside) = self.beside_own_player(aside, cx) else {
+            return cx.notify();
+        };
         let to = to.unwrap_or_else(|| self.who_listens());
         let asks = matches!(self.scene, Some(Scene::Question { .. }));
         self.recording_hears_beside(&aside, to == To::Bar, cx);
@@ -521,8 +527,7 @@ impl Bar {
         self.speaks_to = None;
         if now.is_some_and(|open| open.level > 0.0) {
             let to = self.begins_to_speak.unwrap_or_else(|| self.who_listens());
-            self.begins_to_speak = Some(to);
-            self.tells_studio_who_speaks(Some(Instant::now()), cx);
+            self.begins_to_speak = Some(to); // not for the studio yet: this may be the voice in a video
         } else {
             self.begins_to_speak = None;
             self.tells_studio_who_speaks(None, cx);
@@ -562,6 +567,7 @@ impl Bar {
             (Open { taken: true, .. }, To::Bar | To::Nobody) => Some(TAKEN),
             (Open { lost: true, .. }, _) if self.is_beside_sound() => Some(HEARS_NOTHING),
             (Open { taken: true, .. }, _) => Some(TAKEN_BUT_STOP),
+            (Open { own: true, .. }, to) if to != To::Question => Some(YOUR_VIDEO_PLAYS),
             (Open { plays: true, .. }, To::Bar | To::Nobody) => Some(PLAYS),
             (Open { plays: true, .. }, To::Task { paused: true }) => Some(PLAYS_BUT_STOP),
             (Open { plays: true, .. }, To::Task { .. }) => Some(PLAYS_AT_WORK),
@@ -577,6 +583,7 @@ impl Bar {
     fn turn_listening(&mut self, cx: &mut Context<Self>) {
         let on = !(self.asked_to_listen || self.is_open());
         self.asked_to_listen = on;
+        self.hushes_studio(cx);
         if !self.is_open() {
             self.ask_for(self.invites(), cx);
         }
@@ -1100,6 +1107,8 @@ impl Bar {
         match pressed {
             Pressed::Action(action @ Action::Choose(_)) if is_offered => {
                 self.studio_presses(action, cx);
+                self.scene = None; // they have chosen, and what comes of it stands here next
+                self.ask_for(self.invites(), cx);
             }
             Pressed::Action(Action::Choose(choice)) => {
                 let now = cx.background_executor().now();
@@ -2650,7 +2659,14 @@ pub mod tests {
         assert_eq!(trouble(&desk, cx), Some(LOST));
         hear(&desk, [open()], cx);
         assert_eq!(trouble(&desk, cx), None);
-        for text in [TAKEN, PLAYS, PLAYS_AT_WORK, PLAYS_BUT_STOP, TAKEN_BUT_STOP] {
+        for text in [
+            TAKEN,
+            PLAYS,
+            PLAYS_AT_WORK,
+            PLAYS_BUT_STOP,
+            TAKEN_BUT_STOP,
+            YOUR_VIDEO_PLAYS,
+        ] {
             assert!(
                 text.contains("old the keys while you speak"),
                 "the way out: {text}"

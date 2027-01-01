@@ -4,6 +4,8 @@ use super::without_editor::says;
 use super::*;
 use openctrl_core::ai::{AiTrouble, Thought};
 use openctrl_core::editor::Seen;
+use openctrl_core::film::{self, Millis};
+use openctrl_ui::{AboutVideo, AskedOfEditor, AskedOfFilm};
 
 const CARD: &str = "4111 1111 1111 1111";
 
@@ -25,6 +27,33 @@ impl Desk {
 
 fn orders(text: &str) -> Scene {
     Scene::Studio(ForStudio::Orders(text.into()))
+}
+
+/// The window for cutting reads the answer itself, and the AI hears nothing out of the video.
+#[test]
+fn a_video_gets_its_orders_the_same_way() {
+    const CUT: &str = "cut out from 0:12 to 0:18";
+    let mut desk = Desk::with(FakeTools::saying([vec![Step::Say(CUT.into())]]));
+    *desk.tools.0.price.lock().unwrap() = 0.25;
+    *desk.tools.0.replies.lock().unwrap() =
+        [Err(AiTrouble::NoInternet), Ok(vec![Step::Say(CUT.into())])].into();
+    let asked = AskedOfFilm {
+        words: format!("take out the boring part with {CARD}"),
+        seen: film::Seen {
+            length: Millis(60_000),
+            here: Millis(12_000),
+            ..film::Seen::default()
+        },
+    };
+    desk.asks(|engine, show| engine.video(AboutVideo::Orders(asked), show));
+    assert!(says(desk.next()).contains("internet"));
+    let orders = Scene::Studio(ForStudio::OrdersForVideo(CUT.into()));
+    assert_eq!(desk.says("go on"), orders);
+    let told = desk.tools.0.told.lock().unwrap();
+    let asked = told.last().unwrap();
+    assert!(asked.contains("the boring part") && asked.contains("1:00 long"));
+    assert!(!asked.contains(CARD), "this is nobody's business");
+    assert_eq!(*desk.tools.0.looked_around.lock().unwrap(), 0);
 }
 
 const ARROW: &str = "arrow at \"Save\"";

@@ -61,7 +61,7 @@ pub use limit::{
 pub use millis::{BLINK, Millis, Part};
 pub use order::{Back, During, Format, Grow, Moment, Order, Size, Speed, Stretch, Use};
 pub(crate) use said::named_sources;
-pub use said::{Said, Seen, answer, during, read, request, understand};
+pub use said::{Said, Seen, answer, during, makes_silent, read, request, understand};
 pub use sample::{RATE, frames, time};
 pub use state::{End, Note, Over, Phase, State, Warning};
 pub use steps::Steps;

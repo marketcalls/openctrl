@@ -39,6 +39,7 @@ mod mouse;
 mod panel;
 mod place;
 mod pull;
+mod reading;
 mod rows;
 mod screen;
 #[cfg(test)]
@@ -110,6 +111,11 @@ struct Began {
     /// In the finished video.
     at: Millis,
     played: bool,
+}
+
+/// In the finished video, and at the speed at which it plays.
+fn before(at: Millis, by: Duration, speed: f32) -> Millis {
+    Millis(at.0.saturating_sub(Millis::from(by.mul_f32(speed)).0))
 }
 
 /// Opens the window with this video, on this display or else on the first one.
@@ -226,30 +232,26 @@ impl FilmWindow {
     /// For [`film::understand`](openctrl_core::film::understand), and for the AI that hears what this does not understand. It has
     /// nothing but times and numbers.
     pub fn seen(&self) -> Seen {
-        let plays = self.files.as_ref().is_some_and(|it| it.player.plays());
-        self.cutter.seen(self.here(), plays)
+        self.cutter.seen(self.here(), self.plays())
     }
 
-    /// The person began to speak then, and the next words are about what they saw at that moment. So it makes no sound any more. If it
-    /// is called again with an earlier time, somebody knows it better.
+    /// The person began to speak then, and the next words are about what they saw at that moment. So it makes no sound any more, and goes
+    /// back to there. If it is called again with an earlier time, somebody knows it better.
     pub fn speaks_since(&mut self, began: Instant, cx: &mut Context<Self>) {
         let Some(files) = &mut self.files else { return };
-        let back = |at: Millis, by: Duration| {
-            Millis(at.0.saturating_sub(Millis::from(by.mul_f32(self.speed)).0))
-        };
         match &mut self.began {
-            Some(before) if began < before.since => {
-                if before.played {
-                    before.at = back(before.at, before.since - began);
+            Some(known) if began < known.since => {
+                if known.played {
+                    known.at = before(known.at, known.since - began, self.speed);
                 }
-                before.since = began;
+                known.since = began;
             }
-            Some(_) => {}
+            Some(_) => return,
             None => {
                 let played = files.player.plays();
                 let (now, _) = files.player.finished();
                 let at = match played {
-                    true => back(now, began.elapsed()),
+                    true => before(now, began.elapsed(), self.speed),
                     false => now,
                 };
                 files.player.pause();
@@ -258,24 +260,41 @@ impl FilmWindow {
                     at,
                     played,
                 });
-                self.look(cx);
-                self.looks(cx);
-                cx.notify();
             }
+        }
+        if let Some(Began {
+            at, played: true, ..
+        }) = self.began
+        {
+            files.player.go_to(self.cutter.in_recording(at));
+            self.look(cx);
+            self.looks(cx);
+            cx.notify();
         }
     }
 
-    /// What they said is carried out, or it was for somebody else, or nothing but a noise. If nobody gave an order meanwhile, it goes on
-    /// playing.
+    /// What they said is carried out, or it was for somebody else, or nothing but a noise. It plays on only when they say so.
     pub fn speaks_no_more(&mut self, cx: &mut Context<Self>) {
-        let Some(began) = self.began.take() else {
-            return;
-        };
-        if let Some(files) = self.files.as_mut().filter(|_| began.played) {
-            files.player.play();
+        if self.began.take().is_some() {
+            cx.notify();
         }
-        self.look(cx);
-        cx.notify();
+    }
+
+    pub fn plays(&self) -> bool {
+        self.files.as_ref().is_some_and(|it| it.player.plays())
+    }
+
+    /// Which moment of the recording one heard then. Nothing if it does not play.
+    pub fn was_at(&self, then: Instant) -> Option<Millis> {
+        let files = self.files.as_ref().filter(|it| it.player.plays())?;
+        let (now, _) = files.player.finished();
+        let heard = before(now, then.elapsed(), self.speed);
+        Some(self.cutter.in_recording(heard))
+    }
+
+    /// Whether it plays, or did until they began to speak. "Stop" is for that then, and for nothing else.
+    pub fn was_playing(&self) -> bool {
+        self.plays() || self.began.as_ref().is_some_and(|began| began.played)
     }
 
     /// Closes the files, because their folder goes away or changes its place. The window shows nothing any more, so it has to go, too.

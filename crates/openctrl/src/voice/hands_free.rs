@@ -164,7 +164,7 @@ fn attend<B: Body>(
         since_call += samples.len();
         awake.passes(samples.len());
         around.hear(&samples);
-        let parts = sentences.hear(&samples, now.pause());
+        let parts = sentences.hear(&samples, around.pause(now.pause()));
         // The pause is longer than the time between two looks, so there is always one after the last word.
         let begins = parts.iter().any(|part| matches!(part, Part::Begins { .. }));
         if begins || around.is_due(sentences.speaks(), &open) {
@@ -194,7 +194,7 @@ fn attend<B: Body>(
                 }
                 (Part::Begins { sound, ago }, Now::Nothing) => {
                     let spoken = Spoken::since(until, ago);
-                    match Sentence::begin(body, std::mem::take(&mut has_name), spoken) {
+                    match Sentence::begin(body, std::mem::take(&mut has_name), None, spoken) {
                         Ok(mut sentence) => {
                             sentence.recognizer.hear(&sound);
                             sentence.began_in_silence = around.was_silent();
@@ -210,7 +210,7 @@ fn attend<B: Body>(
                 (Part::GoesOn(sound), Now::Beside(heard, ..)) => heard.extend(sound),
                 (Part::Ends { ago }, Now::Beside(sound, besides, spoken)) => {
                     spoken.ends(until, ago);
-                    if *besides == Besides::Plays || body.works() || body.recording().is_some() {
+                    if *besides != Besides::Call || body.works() || body.recording().is_some() {
                         let beside = (*besides, *spoken);
                         let caught = Sentence::beside(sound, beside, body, changes, show)?;
                         match came_of(caught, &mut lost_beside, &mut open) {
@@ -501,13 +501,20 @@ type Tells = fn(Vec<String>, Sender<Heard>) -> Tell;
 
 impl Sentence {
     /// `has_name` if another model has heard the name of openctrl in it.
-    fn begin(body: &mut impl Body, has_name: bool, spoken: Spoken) -> Result<Sentence, Lost> {
-        Sentence::begin_with(body, has_name, spoken, |body, tell| body.recognize(tell))
+    fn begin(
+        body: &mut impl Body,
+        has_name: bool,
+        besides: Option<Besides>,
+        spoken: Spoken,
+    ) -> Result<Sentence, Lost> {
+        let recognize = |body: &mut _, tell| Body::recognize(body, tell);
+        Sentence::begin_with(body, has_name, besides, spoken, recognize)
     }
 
     fn begin_with<B: Body>(
         body: &mut B,
         has_name: bool,
+        besides: Option<Besides>,
         spoken: Spoken,
         recognize: impl FnOnce(&mut B, Tell) -> Option<Box<dyn Recognizer>>,
     ) -> Result<Sentence, Lost> {
@@ -519,6 +526,7 @@ impl Sentence {
         let tells: Tells = match &recorded {
             _ if has_name => tells_what_follows_the_name,
             Some(_) => tells_with_the_name,
+            None if besides == Some(Besides::Own) => tells_with_the_name, // it is one of the words that count then
             None => tells_the_bar,
         };
         let recognizer = recognize(body, tells(body.usual_sites(), tell));
@@ -561,10 +569,11 @@ impl Sentence {
         show: &mut dyn FnMut(Moment),
     ) -> Option<Caught> {
         let stays_here = besides == Besides::Call && !body.works();
-        let sentence = Sentence::begin_with(body, false, spoken, |body, tell| match stays_here {
+        let recognize = |body: &mut B, tell| match stays_here {
             true => body.recognize_here(tell),
             false => body.recognize(tell),
-        });
+        };
+        let sentence = Sentence::begin_with(body, false, Some(besides), spoken, recognize);
         let mut sentence = match sentence {
             Ok(sentence) => sentence,
             Err(why) => return Some(Caught::Lost(why)),
@@ -589,7 +598,7 @@ impl Sentence {
                 Left::Do(words) => self.is_about(words),
             }
         }
-        Some(match besides.counts(&self.wish()) {
+        Some(match besides.counts(&self.wish(), self.spoken.began) {
             Some(aside) => {
                 show(Moment::Aside(aside));
                 Caught::Words

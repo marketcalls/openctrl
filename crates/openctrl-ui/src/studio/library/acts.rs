@@ -1,13 +1,14 @@
 //! What can be done with pictures without opening them, and how it is taken back.
 
-use crate::studio::{AsLeft, Back, Card, Finished, Part, Pictures, SaveAs, Studio, Told};
+use super::videos::ONLY_VIDEOS;
+use crate::studio::{AsLeft, Back, Card, Finished, Part, Pictures, SaveAs, SaveFilm, Studio, Told};
 use gpui::Context;
 use openctrl_core::Wish;
 use openctrl_core::album::{Id, Kind};
 use openctrl_core::editor::Use;
 
 const UNDO: &str = "Undo";
-const NO_WORDS: &str = "There are no words in this picture";
+const NO_WORDS: &str = "There are no words in it";
 const HERE: &str = "Here it is";
 
 #[derive(Clone, Debug, PartialEq)]
@@ -20,6 +21,8 @@ pub enum Act {
     Send(Wish),
     Print,
     Save(SaveAs),
+    /// In a way that only a video knows, such as a moving GIF.
+    SaveFilm(SaveFilm),
     ShowFile,
     /// Nobody can take it back, so it is only done with one at a time.
     ForgetOriginal,
@@ -48,7 +51,10 @@ impl Act {
     /// The clipboard holds only one picture, and the editor shows only one.
     pub fn takes_several(&self) -> bool {
         use Act::*;
-        matches!(self, Print | Save(_) | Add(_) | TakeOff(_) | Delete)
+        matches!(
+            self,
+            Print | Save(_) | SaveFilm(_) | Add(_) | TakeOff(_) | Delete
+        )
     }
 
     /// Above the reason why it did not work.
@@ -59,7 +65,7 @@ impl Act {
             Act::Insert => "I could not insert it",
             Act::Send(_) => "I could not send it",
             Act::Print => "I could not print it",
-            Act::Save(_) => "I could not save it",
+            Act::Save(_) | Act::SaveFilm(_) => "I could not save it",
             Act::ShowFile => "I could not show its file",
             Act::ForgetOriginal => "I could not forget its original",
             Act::Add(_) | Act::TakeOff(_) => "I could not change its words",
@@ -104,15 +110,16 @@ impl Studio {
         cards: Vec<Card>,
         cx: &mut Context<Self>,
     ) {
+        let cards = self.does_with_videos(&act, cards, cx);
         let ids: Vec<Id> = cards.iter().map(|card| card.id.clone()).collect();
         let Some(first) = ids.first().cloned() else {
             return;
         };
         match act.clone() {
-            Act::Open if cards[0].kind == Kind::Video => self.cuts(first, cx),
             Act::Open => self.opens_kept(first, cx),
             Act::Insert | Act::Send(_) => self.hands_over(act, first, cx),
             Act::ForgetOriginal => self.forgets_original(first, cx),
+            Act::SaveFilm(_) => self.says(ONLY_VIDEOS),
             Act::CopyWords => self.library_tells(
                 act,
                 move |library| match library.words(&first)?.as_str() {
@@ -276,7 +283,7 @@ impl Studio {
     /// To the engine, which goes on with it in another app.
     fn hands_over(&mut self, act: Act, id: Id, cx: &mut Context<Self>) {
         if act == Act::Insert {
-            self.inserted = Some(id.clone());
+            self.inserted = Some((id.clone(), Kind::Picture));
         }
         let way = self.leaving.begins();
         let finished = self.ask_as_left(move |library| library.finished(&id), cx);
@@ -308,17 +315,29 @@ fn each(cards: &[Card], goes_on: impl Fn() -> bool, work: impl Fn(&Id) -> Told) 
     for card in cards.iter().take_while(|_| goes_on()) {
         match work(&card.id) {
             Ok(it) => (done, told) = (done + 1, it),
-            Err(why) => failed = failed.or(Some((&card.name, why))),
+            Err(why) => failed = failed.or(Some((card.name.as_str(), why))),
         }
     }
-    let all = super::words::pictures(cards.len());
+    came_of(Kind::Picture, cards.len(), done, told, failed)
+}
+
+/// What was done with so many of all these, in one line. `told` is what was said about the last of them, and `failed` is the first that did
+/// not work, with its name.
+pub(in crate::studio) fn came_of(
+    kind: Kind,
+    all: usize,
+    done: usize,
+    told: String,
+    failed: Option<(&str, String)>,
+) -> Told {
+    let in_words = super::words::so_many(kind, all);
     match failed {
         Some((_, why)) if done == 0 => Err(why),
-        Some((name, why)) => Ok(format!("Done with {done} of {all}.\n“{name}”: {why}")),
+        Some((name, why)) => Ok(format!("Done with {done} of {in_words}.\n“{name}”: {why}")),
         None if done == 0 => Err("It was stopped before it began.".into()),
-        None if done < cards.len() => Ok(format!("Stopped. Done with {done} of {all}")),
+        None if done < all => Ok(format!("Stopped. Done with {done} of {in_words}")),
         None if done == 1 => Ok(told),
-        None => Ok(format!("Done with {all}")),
+        None => Ok(format!("Done with {in_words}")),
     }
 }
 

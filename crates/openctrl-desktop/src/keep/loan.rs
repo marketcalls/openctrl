@@ -1,11 +1,11 @@
-//! A picture that lies on the clipboard only until an app has pasted it.
+//! A picture or a file that lies on the clipboard only until an app has pasted it.
 
 use openctrl_core::action::Keys;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::thread;
 use std::time::Duration;
 
-/// An app that has not fetched the picture by then never will. A page in a browser can take some seconds.
+/// An app that has not fetched it by then never will. A page in a browser can take some seconds.
 const LATER: Duration = Duration::from_secs(30);
 
 /// Why the clipboard stays as it is.
@@ -16,13 +16,13 @@ pub(crate) enum Stays {
     Asks,
     /// A password, something very large, or something that only the other app can make.
     CannotComeBack,
-    /// The picture did not get there.
+    /// It did not get there.
     Failed,
 }
 
 impl Stays {
     pub(super) fn in_words(self) -> String {
-        const INSTEAD: &str = "say “copy it”, and then “paste” where the picture should go.";
+        const INSTEAD: &str = "say “copy it”, and then “paste” where it should go.";
         match self {
             Stays::Asks => format!(
                 "macOS does not let me keep what you copied before, so I left it there.\nAllow openctrl to paste from other apps in the \
@@ -31,7 +31,10 @@ impl Stays {
             Stays::CannotComeBack => format!(
                 "I could not bring back what you copied before, so I left it there.\nIf you do not need it, {INSTEAD}"
             ),
-            Stays::Failed => "The picture did not get onto the clipboard.\nSay “insert it” to try again, or “save it”.".into(),
+            Stays::Failed => {
+                "It did not get onto the clipboard.\nSay “insert it” to try again, or “save it”."
+                    .into()
+            }
         }
     }
 }
@@ -49,7 +52,7 @@ pub(super) fn pastes(keys: &Keys) -> bool {
     !keys.alt && (keys.main && key == "v" || keys.shift && key == "insert")
 }
 
-/// The one picture that lies there, in use or only until an app has fetched it. Whoever lends the next one takes it from here, because
+/// The one thing that lies there, in use or only until an app has fetched it. Whoever lends the next one takes it from here, because
 /// only it knows what the person had copied before.
 pub(super) struct Slot<L>(Arc<Mutex<Held<L>>>);
 

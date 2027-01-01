@@ -1,79 +1,133 @@
 //! Files that are made of videos, for the sign, the window for cutting and the library. It takes seconds or minutes, so the person goes
-//! on meanwhile, and hears at the end what came of it, whatever is open then.
+//! on meanwhile. The bar says how far it is as long as nothing else stands there, and at the end what came of it, whatever is open then.
 //!
-//! What is made shows the changes that were kept last. So whoever shows the video keeps them first.
+//! What is made shows the changes that were written down last, see `cutting/keep.rs`.
 
-use super::{Films, Made, SaveFilm, Saving, Studio};
-use gpui::Context;
-use openctrl_core::Wish;
-use openctrl_core::album::Id;
+#[cfg(test)]
+mod tests;
+
+use super::{Films, Made, Part, STOPPED, SaveFilm, Saving, Studio, Told};
+use crate::engine::Show;
+use crate::studio::library::came_of;
+use gpui::{AsyncApp, Context, WeakEntity};
+use openctrl_core::album::{Id, Kind};
 use openctrl_core::short::Short;
+use openctrl_core::{Progress, Scene, Wish};
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, SystemTime};
 
 const LOOK_AGAIN: Duration = Duration::from_millis(200);
+const STOP: &str = "Stop";
 
 /// Those that go on.
 #[derive(Default)]
-pub(super) struct Savings(Vec<Arc<dyn Saving>>);
+pub(super) struct Savings {
+    all: Vec<Rc<Going>>,
+    /// Where the bar says how far it is, and what it says there. Nothing if something else stands there by now.
+    line: Option<(Show, String)>,
+}
+
+/// What the person wanted with one word. It can be about several videos, and those are made one after the other.
+struct Going {
+    /// "Saving" and "Copying".
+    verb: &'static str,
+    count: usize,
+    /// Which one it is now, from 1.
+    number: Cell<usize>,
+    now: RefCell<Option<Arc<dyn Saving>>>,
+    is_stopped: Cell<bool>,
+}
 
 impl Savings {
     pub fn is_any(&self) -> bool {
-        !self.0.is_empty()
+        !self.all.is_empty()
     }
 }
 
+impl Going {
+    fn new(verb: &'static str, count: usize) -> Rc<Going> {
+        Rc::new(Going {
+            verb,
+            count,
+            number: Cell::new(1),
+            now: RefCell::default(),
+            is_stopped: Cell::default(),
+        })
+    }
+
+    fn stops(&self) {
+        self.is_stopped.set(true);
+        if let Some(now) = &*self.now.borrow() {
+            now.stop();
+        }
+    }
+
+    /// "Saving, 40 percent".
+    fn in_words(&self) -> String {
+        let mut words = self.verb.to_owned();
+        if self.count > 1 {
+            words += &format!(" {} of {}", self.number.get(), self.count);
+        }
+        let progress = self.now.borrow().as_ref().map(|it| it.progress());
+        if let Some(progress) = progress {
+            // Not all of it before it is over, and a mistake in it becomes 0 here.
+            let percent = (progress * 100.0).clamp(0.0, 99.0) as u32;
+            words += &format!(", {percent} percent");
+        }
+        words
+    }
+}
+
+type Begins = Arc<dyn Fn(&dyn Films, &Id) -> Result<Arc<dyn Saving>, String> + Send + Sync>;
+
 impl Studio {
     pub(super) fn saves_video(&mut self, id: Id, how: SaveFilm, cx: &mut Context<Self>) {
-        self.makes(
-            "I could not save the video",
-            move |films| films.save(&id, &how),
-            cx,
-        );
+        self.saves_videos(vec![(id, String::new())], how, cx);
+    }
+
+    /// Each with its name, for what did not work.
+    pub(super) fn saves_videos(
+        &mut self,
+        videos: Vec<(Id, String)>,
+        how: SaveFilm,
+        cx: &mut Context<Self>,
+    ) {
+        let failed = match videos.len() {
+            1 => "I could not save the video",
+            _ => "I could not save the videos",
+        };
+        let begins = Arc::new(move |films: &dyn Films, id: &Id| films.save(id, &how));
+        self.makes(videos, "Saving", failed, begins, cx);
     }
 
     pub(super) fn copies_video(&mut self, id: Id, cx: &mut Context<Self>) {
-        self.makes(
-            "I could not copy the video",
-            move |films| films.copy(&id),
-            cx,
-        );
+        let begins = Arc::new(|films: &dyn Films, id: &Id| films.copy(id));
+        let video = vec![(id, String::new())];
+        self.makes(video, "Copying", "I could not copy the video", begins, cx);
     }
 
     fn makes(
         &mut self,
+        videos: Vec<(Id, String)>,
+        verb: &'static str,
         failed: &'static str,
-        begins: impl FnOnce(&dyn Films) -> Result<Arc<dyn Saving>, String> + Send + 'static,
+        begins: Begins,
         cx: &mut Context<Self>,
     ) {
-        let begins = self.ask_films(begins, cx);
+        let going = Going::new(verb, videos.len());
+        self.savings.all.push(going.clone());
+        self.says_how_far(&going);
         cx.spawn(async move |this, cx| {
-            let saving = match begins.await {
-                Ok(saving) => saving,
-                Err(why) => {
-                    let _ = this.update(cx, |this, cx| this.regrets(failed, why, cx));
-                    return;
-                }
-            };
-            let goes_on = saving.clone();
-            if this
-                .update(cx, |this, _| this.savings.0.push(goes_on))
-                .is_err()
-            {
-                return;
-            }
-            let made = loop {
-                if let Some(made) = saving.result() {
-                    break made;
-                }
-                cx.background_executor().timer(LOOK_AGAIN).await;
-            };
+            let came = makes_all(&this, &videos, &begins, &going, cx).await;
             let _ = this.update(cx, |this, cx| {
-                this.savings.0.retain(|it| !Arc::ptr_eq(it, &saving));
-                match made {
-                    Made::Done(Ok(told)) => this.says(told),
-                    Made::Done(Err(why)) => this.regrets(failed, why, cx),
-                    Made::Stopped => this.says(super::STOPPED),
+                this.savings.all.retain(|it| !Rc::ptr_eq(it, &going));
+                this.savings.line = None;
+                match came {
+                    None => this.says(STOPPED),
+                    Some(Ok(told)) => this.says_surely(told, cx),
+                    Some(Err(why)) => this.regrets(failed, why, cx),
                 }
                 this.pictures_have_changed(None, cx);
             });
@@ -81,14 +135,111 @@ impl Studio {
         .detach();
     }
 
+    /// Below it stands "Stop". While a task runs, the bar belongs to that.
+    fn says_how_far(&mut self, going: &Going) {
+        if self.engine.is_working() {
+            self.savings.line = None;
+            return;
+        }
+        let words = going.in_words();
+        let show = self.show();
+        show.scene(how_far(&words));
+        self.offered = Some((Part::Saving, SystemTime::now()));
+        self.savings.line = Some((show, words));
+    }
+
+    /// Only as long as the person still sees the line. Whoever said or closed something meanwhile wants the bar for that.
+    fn says_it_again(&mut self, going: &Going) {
+        let is_offered = matches!(self.offered, Some((Part::Saving, _)));
+        let Some((show, before)) = &mut self.savings.line else {
+            return;
+        };
+        let words = going.in_words();
+        if words == *before {
+            return;
+        }
+        if !is_offered || self.engine.is_working() || !show.scene(how_far(&words)) {
+            self.savings.line = None;
+            return;
+        }
+        *before = words;
+    }
+
     /// "Stop", if it was for nothing else. All of them stop, because nobody can say which one they mean.
     pub(super) fn savings_hear(&mut self, wish: &Wish) -> bool {
         if wish.short() != Some(Short::Stop) || !self.savings.is_any() {
             return false;
         }
-        for saving in &self.savings.0 {
-            saving.stop();
-        }
+        self.savings_stop();
         true
+    }
+
+    /// The person hears it as soon as nothing is left of the files.
+    pub(super) fn savings_stop(&self) {
+        for going in &self.savings.all {
+            going.stops();
+        }
+    }
+}
+
+fn how_far(words: &str) -> Scene {
+    Scene::Done {
+        progress: Progress::default(),
+        text: words.into(),
+        undo: Some(STOP.into()),
+    }
+}
+
+/// Nothing if the person stopped it. What is done by then stays.
+async fn makes_all(
+    this: &WeakEntity<Studio>,
+    videos: &[(Id, String)],
+    begins: &Begins,
+    going: &Rc<Going>,
+    cx: &mut AsyncApp,
+) -> Option<Told> {
+    let (mut done, mut told, mut failed) = (0, String::new(), None);
+    for (index, (id, name)) in videos.iter().enumerate() {
+        going.number.set(index + 1);
+        let begins = begins.clone();
+        match makes_one(this, id, begins, going, cx).await {
+            Made::Done(Ok(it)) => (done, told) = (done + 1, it),
+            Made::Done(Err(why)) => failed = failed.or(Some((name.as_str(), why))),
+            Made::Stopped => return None,
+        }
+    }
+    Some(came_of(Kind::Video, videos.len(), done, told, failed))
+}
+
+async fn makes_one(
+    this: &WeakEntity<Studio>,
+    id: &Id,
+    begins: Begins,
+    going: &Rc<Going>,
+    cx: &mut AsyncApp,
+) -> Made {
+    let of = id.clone();
+    let begun = this.update(cx, |this, cx| {
+        this.ask_films_as_left(id, move |films| begins(films, &of), cx)
+    });
+    let Ok(begun) = begun else {
+        return Made::Stopped; // openctrl has ended
+    };
+    let saving = match begun.await {
+        Ok(saving) => saving,
+        Err(_) if going.is_stopped.get() => return Made::Stopped,
+        Err(why) => return Made::Done(Err(why)),
+    };
+    if going.is_stopped.get() {
+        saving.stop(); // before it had begun
+    }
+    *going.now.borrow_mut() = Some(saving.clone());
+    loop {
+        if let Some(made) = saving.result() {
+            *going.now.borrow_mut() = None;
+            return made;
+        }
+        let _ = this.update(cx, |this, _| this.says_it_again(going));
+        cx.background_executor().timer(LOOK_AGAIN).await;
     }
 }

@@ -7,7 +7,6 @@ use openctrl_core::film::Record;
 use openctrl_core::preset::{self, Presets, Said, Way};
 use openctrl_core::taking::{Take, Then, What};
 use openctrl_core::task::Outcome;
-use openctrl_ui::AboutVideo;
 use std::time::Duration;
 
 /// Whether these words are for here. "Keep this as" can be about anything: a mail, a file, a setting. It is about a picture right
@@ -22,7 +21,7 @@ pub(super) fn is_meant(said: &Said, last: &Last) -> bool {
 /// What to do for this one.
 pub(super) fn wanted(way: &Way) -> Option<Wanted> {
     match Record::in_this_way(way) {
-        Some(record) => Some(Wanted::Film(AboutVideo::Record(record))),
+        Some(record) => Some(Wanted::Record(record)),
         None => taking(way).map(Wanted::Take),
     }
 }

@@ -1,16 +1,17 @@
-//! The question to the AI what the editor should do, and its answer. What is private in it is hidden on the way there, and stands in
-//! the answer again, so that "hide the mail address" finds its place in the picture.
+//! The question to the AI what the editor or the window for cutting should do, and its answer. What is private in it is hidden on the way
+//! there, and stands in the answer again, so that "hide the mail address" finds its place in the picture.
 
 use super::{Seen, request};
 use crate::ai::{Ai, AiTrouble, Request, Step, Thought, Turn};
+use crate::film;
 use crate::privacy::{Masked, Masker};
 use crate::screen::Signal;
 use std::ops::ControlFlow;
 
 /// The services let an AI answer with words or with steps, and both are fine here.
-const HOW: &str = "You write orders for the editor of a picture, and the program reads them line by line. Answer with these lines as \
+const HOW: &str = "You write orders for a program that changes a picture or a video, and it reads them line by line. Answer with these lines as \
                    plain text. Call no tool. If you cannot answer without one, use a single step \u{201c}say\u{201d} that has all lines as its text. \
-                   You see no screen and no picture, and nothing else can be done here.";
+                   You see no screen, no picture and no video, and nothing else can be done here.";
 
 pub struct Asked {
     masker: Masker,
@@ -30,6 +31,14 @@ impl Asked {
         Asked { masker, request }
     }
 
+    /// With the words of the person about the video in the window for cutting. Nothing else of it is told but times.
+    pub fn about_video(words: &str, seen: &film::Seen) -> Asked {
+        let mut masker = Masker::new(None);
+        let words = masker.person_said(words);
+        let request = masker.mask(&film::request(words.as_str(), seen));
+        Asked { masker, request }
+    }
+
     fn request(&self, thought: Option<Thought>) -> Request {
         Request {
             thought: thought.unwrap_or_default(),
@@ -39,7 +48,7 @@ impl Asked {
         }
     }
 
-    /// Its orders, for [`answer`](super::answer). Blocks until they are there. An AI that wants to do something itself is not heard.
+    /// Its orders, for [`answer`](super::answer) or [`film::answer`]. Blocks until they are there. An AI that wants to do something itself is not heard.
     /// `thought` is how long it thinks, if the person has decided that.
     pub fn ask(
         &self,
@@ -235,6 +244,28 @@ mod tests {
         let asked = Asked { masker, ..asked };
         let line = format!("put a red arrow on \"{}\"", hidden.as_str());
         assert_eq!(asked.filled(&line), line);
+    }
+
+    /// Nothing out of it, and the person's own words are masked like all others.
+    #[test]
+    fn about_a_video_only_their_words_and_times_are_told() {
+        let seen = film::Seen {
+            length: film::Millis(80_000),
+            here: film::Millis(12_000),
+            ..film::Seen::default()
+        };
+        let words = format!("make it shorter and hide {CARD} where it is boring");
+        let asked = Asked::about_video(&words, &seen);
+        let orders = "cut out from 0:12 to 0:18\nhide \"THIS\" from here to the end";
+        let ai = Says::steps([Step::Say(orders.into())]);
+        let said = asked.ask(&ai, None, &Signal::default()).unwrap();
+        let heard = ai.heard();
+        for part in ["make it shorter", "1:20 long", "is at 0:12", "HIDDEN_"] {
+            assert!(heard.contains(part), "{part}: {heard}");
+        }
+        assert!(!heard.contains(CARD), "{heard}");
+        assert!(said.contains(&format!("hide \"{CARD}\"")), "{said}");
+        assert_eq!(film::answer(&said, &seen).unwrap().len(), 2);
     }
 
     #[test]

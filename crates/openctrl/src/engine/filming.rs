@@ -10,7 +10,7 @@
 //! - [`Tools::films`] is the same one that the windows and the ears have. What is made of a video there is made of the changes that the
 //!   window kept last, so an [`Id`](openctrl_core::album::Id) is enough here.
 //! - `inserting`, `sending` and `orders` in `taking/` do the same for a picture, with every check before each key. A video goes the same
-//!   way, and not a second one.
+//!   way, and not a second one. Only, its file has to be made before, which [`handing`] waits for.
 //!
 //! What the others rely on:
 //!
@@ -23,6 +23,7 @@
 //! - If several windows have the name that the person said, each gets a number, and the countdown begins when they have said one.
 //! - The bar gets every end as a [`Scene::Studio`](openctrl_core::Scene::Studio) or in words, and nothing comes after that.
 
+pub(super) mod handing;
 #[cfg(test)]
 mod tests;
 
@@ -33,7 +34,6 @@ use crate::ending::{Problem, problem};
 use crate::job::{Ended, Job, Tools};
 use openctrl_core::film::{Asker, Choice, Record, What, windows_called};
 use openctrl_core::{ForStudio, Scene, Wish, is_the_browser, touch};
-use openctrl_ui::AboutVideo;
 
 /// "Try again" after one that did not begin. Only what is said whole begins one.
 pub(super) const SAY_IT_WHOLE: &str =
@@ -48,42 +48,12 @@ impl Worker {
         {
             name.clone_from(&browser.name);
         }
-        self.about_pictures(wish, Wanted::Film(AboutVideo::Record(record)))
+        self.about_pictures(wish, Wanted::Record(record))
     }
 }
 
-/// What a window for videos wants, in the words that the person would say for it.
-pub(super) fn wish(about: &AboutVideo) -> Wish {
-    match about {
-        AboutVideo::Record(_) => "record a video".into(),
-        AboutVideo::Insert(_) => "insert the video".into(),
-        AboutVideo::Send(wish, _) => wish.clone(),
-        AboutVideo::Orders(asked) => (&*asked.words).into(),
-    }
-}
-
-/// Blocks until it is done. A recording goes on after that by itself.
-pub(super) fn carry_out(
-    about: &AboutVideo,
-    tools: &dyn Tools,
-    last: &Last,
-) -> Result<Ended, Problem> {
-    let cannot = |title: &str, text: &str| Err(problem(title, text, None));
-    match about {
-        AboutVideo::Record(record) => begins(record, tools, last),
-        AboutVideo::Insert(_) | AboutVideo::Send(..) => cannot(
-            "openctrl cannot put a video into another app yet",
-            "Say “copy it”, and then paste it there.",
-        ),
-        AboutVideo::Orders(_) => cannot(
-            "I did not understand what to do with this video",
-            "Say it in other words, such as “cut from 12 to 18 seconds”.",
-        ),
-    }
-}
-
-/// Only the person gets here, see above.
-fn begins(record: &Record, tools: &dyn Tools, last: &Last) -> Result<Ended, Problem> {
+/// Only the person gets here, see above. The recording goes on by itself after that.
+pub(super) fn begins(record: &Record, tools: &dyn Tools, last: &Last) -> Result<Ended, Problem> {
     if record.what == What::AreaByHand {
         return Ok(goes_on(ForStudio::ChooseAreaOfVideo(record.clone())));
     }
@@ -133,8 +103,7 @@ impl Several {
         let number = touch::read_one_of(words, self.choices.len())?;
         let mut record = self.record.clone();
         record.what = What::Window(self.choices.get(number)?.window);
-        let wanted = Wanted::Film(AboutVideo::Record(record));
-        let command = Command::new(wanted, self.last.clone());
+        let command = Command::new(Wanted::Record(record), self.last.clone());
         Some(Job::picture(wish.clone(), command))
     }
 }

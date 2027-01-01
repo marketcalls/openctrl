@@ -153,10 +153,6 @@ impl FilmWindow {
         self.recorded.kind == Kind::Sound
     }
 
-    pub(super) fn plays(&self) -> bool {
-        self.files.as_ref().is_some_and(|it| it.player.plays())
-    }
-
     /// What the settings have to know. `cutter` is the one of the video, or the copy on which something is tried out.
     pub(super) fn now_of<'a>(&'a self, cutter: &'a Cutter) -> Now<'a> {
         let all = &cutter.changes().hidden;

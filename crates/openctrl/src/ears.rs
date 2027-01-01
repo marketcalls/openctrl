@@ -11,6 +11,7 @@ use crate::tools;
 use crate::voice;
 use crate::voice::filming::with_my_voice;
 use crate::voice::names::Names;
+use crate::voice::player::OwnPlayer;
 use crate::voice::{
     Body, Carried, Ended, Microphone, Recognizer, listen, listen_on, missed, next_or_name,
     no_sound, password, problem, without_own_sound,
@@ -187,6 +188,10 @@ impl Ears for RealEars {
     fn works(&self, works: bool) {
         self.router.works.store(works, Ordering::Relaxed);
     }
+
+    fn plays(&self, plays: bool) {
+        self.router.player.plays(plays);
+    }
 }
 
 struct Listener {
@@ -307,6 +312,7 @@ impl Listener {
             expected: name::EXPECTED.map(String::from).into(),
             film,
             show: &self.show,
+            player: self.router.player.clone(),
         };
         let waits = voice::Waits {
             private: UNLOCKED,
@@ -324,8 +330,8 @@ impl Listener {
             let may_watch = || permissions::granted(permissions::Permission::WatchInput);
             !self.keys.is_empty() && !watches && may_watch()
         };
-        let mut called = || {
-            let _ = self.show.unbounded_send((Aim::Bar, Moment::Called)); // the app is about to end
+        let mut called = |since| {
+            let _ = self.show.unbounded_send((Aim::Bar, Moment::Called(since))); // the app is about to end
         };
         let next = next_or_name(&mut place, orders, &waits, &mut has_to_look, &mut called);
         let (order, carried) = next;
@@ -766,12 +772,21 @@ impl Body for ThisComputer<'_> {
         microphone::computer_plays()
     }
 
+    fn own_plays(&self) -> bool {
+        self.router.player.is_heard()
+    }
+
+    fn by_service(&self) -> bool {
+        ThisComputer::by_service(self)
+    }
+
     fn in_a_call(&mut self) -> bool {
         microphone::others_record()
     }
 
     fn works(&mut self) -> bool {
-        self.router.works.load(Ordering::Relaxed)
+        // Also a video that somebody watches, so that "stop" counts beside a call as well.
+        self.router.works.load(Ordering::Relaxed) || self.router.player.is_heard()
     }
 
     /// Asked for every bit of sound, and the system takes a moment for each answer.
@@ -841,6 +856,7 @@ struct Router {
     number: Arc<AtomicU64>,
     /// Whether openctrl does something that a word could stop. The bar tells with every moment that it shows.
     works: Arc<AtomicBool>,
+    player: OwnPlayer,
 }
 
 struct Held {

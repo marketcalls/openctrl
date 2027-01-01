@@ -1,5 +1,6 @@
-//! What the editor does not understand, the AI turns into orders for it: one question, only with words, and the costs count like
-//! those of a task. What the answer means is for the editor to find out, which does nothing else with it than what a person could say.
+//! What the editor or the window for cutting does not understand, the AI turns into orders for it: one question, only with words, and the
+//! costs count like those of a task. What the answer means is for that window to find out, which does nothing else with it than what a
+//! person could say.
 
 use super::{Command, Last, Wanted, ended, goes_on};
 use crate::ending::{self, Problem};
@@ -11,10 +12,49 @@ use openctrl_core::safety::Told;
 use openctrl_core::screen::Signal;
 use openctrl_core::task::Outcome;
 use openctrl_core::{ForStudio, Wish};
-use openctrl_ui::AskedOfEditor;
+use openctrl_ui::{AskedOfEditor, AskedOfFilm};
+
+/// Who wants orders, and what the AI hears of it.
+#[derive(Clone)]
+pub(in crate::engine) enum Asks {
+    Editor(AskedOfEditor),
+    Cutting(AskedOfFilm),
+}
+
+impl Asks {
+    fn words(&self) -> &str {
+        match self {
+            Asks::Editor(asked) => &asked.words,
+            Asks::Cutting(asked) => &asked.words,
+        }
+    }
+
+    /// Without anything private.
+    fn masked(&self) -> Asked {
+        match self {
+            Asks::Editor(asked) => {
+                let AskedOfEditor {
+                    words,
+                    seen,
+                    things,
+                    marks,
+                } = asked;
+                Asked::new(words, seen, things, marks)
+            }
+            Asks::Cutting(AskedOfFilm { words, seen }) => Asked::about_video(words, seen),
+        }
+    }
+
+    fn gets(&self, orders: String) -> ForStudio {
+        match self {
+            Asks::Editor(_) => ForStudio::Orders(orders),
+            Asks::Cutting(_) => ForStudio::OrdersForVideo(orders),
+        }
+    }
+}
 
 pub(super) struct Orders<'a> {
-    pub asked: &'a AskedOfEditor,
+    pub asked: &'a Asks,
     /// Dollars that the person allowed in addition.
     pub more: f64,
     pub last: &'a Last,
@@ -39,17 +79,11 @@ impl Orders<'_> {
             let more = over.max(0.0) + budget.per_command;
             return Ok(self.later(Outcome::TooExpensive, more, told, tools, face));
         }
-        let AskedOfEditor {
-            words,
-            seen,
-            things,
-            marks,
-        } = self.asked;
         let meter = Meter::new(&*ai, tools, 0.0);
-        let answer = Asked::new(words, seen, things, marks).ask(&meter, tools.thinks(), signal);
+        let answer = self.asked.masked().ask(&meter, tools.thinks(), signal);
         meter.count(); // the service may have told more by now
         Ok(match answer {
-            Ok(orders) => goes_on(ForStudio::Orders(orders)),
+            Ok(orders) => goes_on(self.asked.gets(orders)),
             Err(AiTrouble::Stopped) => super::ends(Outcome::Stopped),
             Err(why) => self.later(Outcome::AiFailed(why), self.more, told, tools, face),
         })
@@ -62,7 +96,7 @@ impl Orders<'_> {
             wanted: Wanted::Orders(self.asked.clone(), more),
             last: self.last.clone(),
         };
-        let wish = Wish::from(told.words.as_deref().unwrap_or(&self.asked.words));
+        let wish = Wish::from(told.words.as_deref().unwrap_or(self.asked.words()));
         Ended {
             job: Some(Job::picture(wish, command)),
             ..ended(ending::scene(why, None, face.progress().clone(), &costs))
