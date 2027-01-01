@@ -18,8 +18,8 @@ use crate::film::source::{Lookout, Subject};
 use crate::microphone::prepare;
 use crate::session;
 use crate::windows::points::Area;
-use crate::windows::system::{self, Browsers};
-use crate::windows::taking::{number, on_screen};
+use crate::windows::system::{self, Browsers, is_cloaked};
+use crate::windows::taking::{laid_out, number, on_screen};
 use crate::windows::uia::Uia;
 use crate::windows::window::Windows;
 use openctrl_core::film::Kept;
@@ -138,18 +138,34 @@ impl Looks {
         for (window, area) in on_screen().filter(|it| !is_own(it.0)) {
             seen.extend(self.sight.of(window, area));
         }
+        if self.is_away() {
+            // What lies over it there, as far as Windows shows it in the pictures of a window.
+            for (window, area) in laid_out().filter(|it| is_cloaked(it.0) && !is_own(it.0)) {
+                seen.extend(self.sight.of(window, area).filter(|it| it.is_secondary));
+            }
+        }
         // Afterwards, so that nothing is lost in between. What opened meanwhile counts as gone, and the next look sees it.
         self.passed.extend(self.news.take());
         let elsewhere = match seen.iter().any(|it| it.shows_others) {
             true => self.elsewhere(&seen),
             false => Vec::new(),
         };
-        All {
+        let all = All {
             seen,
             passed: self.passed.clone(),
             elsewhere,
             pages: Vec::new(),
-        }
+        };
+        all.with_recorded(self.of, |number| {
+            let window = handle(number);
+            let area = system::seen(window).or(self.was).unwrap_or_default();
+            self.sight.of(window, area)
+        })
+    }
+
+    /// Whether a window is recorded alone that one does not see now, such as on another virtual desktop.
+    fn is_away(&self) -> bool {
+        matches!(self.of, Of::Window(number) if !is_shown(handle(number)))
     }
 
     /// Those of which Windows could show a small picture, although one does not see them now.

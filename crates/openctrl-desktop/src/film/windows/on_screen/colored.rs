@@ -14,13 +14,14 @@ use std::thread;
 use std::time::{Duration, Instant};
 use std::{env, fs};
 use windows::Win32::Foundation::{COLORREF, HWND, LPARAM, LRESULT, WPARAM};
+use windows::Win32::Graphics::Dwm::{DWMWA_CLOAK, DwmSetWindowAttribute};
 use windows::Win32::Graphics::Gdi::CreateSolidBrush;
 use windows::Win32::UI::WindowsAndMessaging::{
     CreateWindowExW, DefWindowProcW, DispatchMessageW, MSG, PM_REMOVE, PeekMessageW,
     RegisterClassW, SW_HIDE, SW_SHOWNOACTIVATE, SWP_NOACTIVATE, SWP_NOSIZE, SWP_NOZORDER,
     SetWindowPos, ShowWindow, WNDCLASSW, WS_EX_NOACTIVATE, WS_EX_TOPMOST, WS_POPUP, WS_VISIBLE,
 };
-use windows::core::w;
+use windows::core::{BOOL, w};
 
 /// What the other process is to do. Without it, a run of all tests does nothing there.
 const WANTED: &str = "OPENCTRL_TEST_FILM";
@@ -135,24 +136,38 @@ fn answer() {
     }
 }
 
+/// What the window of another process does.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Does {
+    Nothing,
+    /// It also goes away and comes back again and again.
+    Moves,
+    /// After a while nobody sees it any more, as on another virtual desktop.
+    GoesElsewhere,
+}
+
+impl Does {
+    const ALL: [Does; 3] = [Does::Nothing, Does::Moves, Does::GoesElsewhere];
+}
+
 /// What the other process is told.
-fn color(area: Area, moves: bool) -> String {
+fn color(area: Area, does: Does) -> String {
     let Area {
         left,
         top,
         right,
         bottom,
     } = area;
-    format!("color {left} {top} {right} {bottom} {moves}")
+    format!("color {left} {top} {right} {bottom} {does:?}")
 }
 
 /// Another process, until it is dropped.
 pub struct Other(Child);
 
 impl Other {
-    /// Shows the color there. If it `moves`, it also goes away and comes back again and again.
-    pub fn colored(area: Area, moves: bool) -> Other {
-        let wanted = color(area, moves);
+    /// Shows the color there.
+    pub fn colored(area: Area, does: Does) -> Other {
+        let wanted = color(area, does);
         let program = env::current_exe().unwrap();
         Other::new(&program, &wanted).expect("the other process shows no window")
     }
@@ -162,7 +177,7 @@ impl Other {
     pub fn of_another_app(area: Area, folder: &Folder) -> Other {
         let program = folder.file("openctrl-test-another.exe");
         fs::copy(env::current_exe().unwrap(), &program).unwrap();
-        let wanted = color(area, false);
+        let wanted = color(area, Does::Nothing);
         Other::new(&program, &wanted).expect("the other app shows no window")
     }
 
@@ -219,7 +234,7 @@ fn the_process_that_other_tests_start() {
             println!("{READY}");
             thread::sleep(LONGEST_LIFE);
         }
-        ["color", left, top, right, bottom, moves] => {
+        ["color", left, top, right, bottom, does] => {
             let number = |it: &str| it.parse::<i32>().unwrap();
             let area = Area {
                 left: number(left),
@@ -227,39 +242,57 @@ fn the_process_that_other_tests_start() {
                 right: number(right),
                 bottom: number(bottom),
             };
+            let mut all = Does::ALL.into_iter();
+            let does = all.find(|it| format!("{it:?}") == does);
             let window = open(area);
             println!("{READY}");
-            stay(window, area, moves == "true");
+            stay(window, area, does.unwrap());
         }
         _ => panic!("{wanted:?}"),
     }
 }
 
-/// Moves for a while, is gone for a while, comes back at another place, and so on.
-fn stay(window: HWND, area: Area, moves: bool) {
+fn stay(window: HWND, area: Area, does: Does) {
+    /// Whoever looks for the window finds it before.
+    const A_WHILE: i32 = 100;
     let begin = Instant::now();
     let mut turn = 0;
     while begin.elapsed() < LONGEST_LIFE {
         answer();
         thread::sleep(Duration::from_millis(40));
         turn += 1;
-        if !moves {
-            continue;
-        }
-        let flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
-        // SAFETY: a window of this thread.
-        unsafe {
-            match turn % 60 {
-                at @ 1..20 => {
-                    let (x, y) = (area.left + at * 7, area.top + at * 3);
-                    SetWindowPos(window, None, x, y, 0, 0, flags).unwrap();
-                }
-                35 => drop(ShowWindow(window, SW_HIDE)),
-                50 => drop(ShowWindow(window, SW_SHOWNOACTIVATE)),
-                _ => {}
-            }
+        match does {
+            Does::Nothing => {}
+            Does::Moves => moves(window, area, turn),
+            Does::GoesElsewhere if turn == A_WHILE => goes_elsewhere(window),
+            Does::GoesElsewhere => {}
         }
     }
+}
+
+/// Moves for a while, is gone for a while, comes back at another place, and so on.
+fn moves(window: HWND, area: Area, turn: i32) {
+    let flags = SWP_NOSIZE | SWP_NOZORDER | SWP_NOACTIVATE;
+    // SAFETY: a window of this thread.
+    unsafe {
+        match turn % 60 {
+            at @ 1..20 => {
+                let (x, y) = (area.left + at * 7, area.top + at * 3);
+                SetWindowPos(window, None, x, y, 0, 0, flags).unwrap();
+            }
+            35 => drop(ShowWindow(window, SW_HIDE)),
+            50 => drop(ShowWindow(window, SW_SHOWNOACTIVATE)),
+            _ => {}
+        }
+    }
+}
+
+/// An app may do with its own windows what Windows does with those of the other virtual desktops.
+fn goes_elsewhere(window: HWND) {
+    let yes = BOOL::from(true);
+    let length = size_of::<BOOL>() as u32;
+    // SAFETY: a window of this thread, and the value lives during the call.
+    unsafe { DwmSetWindowAttribute(window, DWMWA_CLOAK, (&raw const yes).cast(), length) }.unwrap();
 }
 
 /// Plays until it is dropped, quietly. Nothing without a speaker.

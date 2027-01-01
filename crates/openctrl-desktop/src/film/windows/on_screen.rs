@@ -12,6 +12,7 @@
 )]
 
 use super::slow;
+use super::subject::handle;
 use super::system::System;
 use super::target::Target;
 use crate::film::clock::Clock;
@@ -25,11 +26,11 @@ use crate::windows::on_screen::{Bench, TITLE};
 use crate::windows::points::Area;
 use crate::windows::taking::WindowsCamera;
 use crate::windows::{picture, system};
-use colored::{Colored, Other, is_ours, ours};
-use openctrl_core::film::{Record, What, With};
+use colored::{Colored, Does, Other, is_ours, ours};
+use openctrl_core::film::{Kind, Record, What, With};
 use openctrl_core::safety::Rules;
 use openctrl_core::screen::{Running, Signal};
-use openctrl_core::taking::{self, Camera};
+use openctrl_core::taking::{self, Camera, ShownWindow};
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -296,7 +297,7 @@ fn an_area_is_cut_out_exactly_there() {
     }
     for middle in places {
         let color = around(middle, (300, 180));
-        let _other = Other::colored(color, false);
+        let _other = Other::colored(color, Does::Nothing);
         let monitor = monitors.iter().find(|it| holds(it.area, middle));
         let scale = monitor.or(monitors.first()).unwrap().scale;
         let film = Film::of(&What::Area(scale.place(around(middle, (360, 240)))));
@@ -354,11 +355,16 @@ fn on_first(area: Area) -> What {
     What::Area(system::monitors().first().unwrap().scale.place(area))
 }
 
+fn window_of(other: &Other) -> ShownWindow {
+    let shown = WindowsCamera.shown().unwrap();
+    let mut windows = shown.windows.into_iter();
+    let window = windows.find(|it| it.app.pid == other.id());
+    window.expect("its window is not in the list")
+}
+
 /// How the rules know it.
 fn app_of(other: &Other) -> Running {
-    let shown = WindowsCamera.shown().unwrap();
-    let window = shown.windows.iter().find(|it| it.app.pid == other.id());
-    let app = window.expect("its window is not in the list").app.clone();
+    let app = window_of(other).app;
     println!("{} {}", app.name, app.id);
     app
 }
@@ -373,7 +379,7 @@ fn show_it(pictures: &[Picture]) -> usize {
 #[ignore = "needs a screen"]
 fn a_hidden_app_is_in_no_picture_of_a_video() {
     let area = around(first_display().middle(), (640, 400));
-    let other = Other::colored(around(area.middle(), (240, 160)), true);
+    let other = Other::colored(around(area.middle(), (240, 160)), Does::Moves);
     let app = app_of(&other);
     let Some(all) = video(on_first(area), &Rules::default(), 4_000) else {
         return;
@@ -400,6 +406,65 @@ fn a_hidden_app_is_in_no_picture_of_a_video() {
         all.len()
     );
     assert_eq!(show_it(&all), 0, "one sees the hidden app in a video");
+}
+
+/// The person goes to another virtual desktop. Windows shows the recorded window nowhere then, and nobody has written down whether it
+/// still gives pictures of it. This says so.
+#[test]
+#[ignore = "needs a screen"]
+fn a_hidden_window_that_is_recorded_alone_stays_covered_while_nobody_sees_it() {
+    let area = around(first_display().middle(), (240, 160));
+    let other = Other::colored(area, Does::GoesElsewhere);
+    let window = window_of(&other);
+    let (system, pieces) = (System::new(), Pieces::new(Clock::start()));
+    let scale = system::scale(handle(window.number));
+    system.between.begin(scale, area);
+    let subject = Subject {
+        of: taking::Of::Window(window.number),
+        kind: Kind::Window,
+        app: window.app.clone(),
+        title: window.title,
+        place: scale.place(area),
+        width: area.width().unsigned_abs(),
+        height: area.height().unsigned_abs(),
+        rate: 30,
+    };
+    let rules = Rules {
+        hidden: vec![window.app.id],
+        agent: None,
+    };
+    let mut lookout = system.lookout(&subject).unwrap();
+    let end = Instant::now() + PATIENCE;
+    while !system::is_cloaked(handle(window.number)) {
+        assert!(Instant::now() < end, "it did not go away");
+        thread::sleep(Duration::from_millis(50));
+    }
+    // Begun anew, because that is what brings a fresh picture, see `Quick::refresh`.
+    match system.screen(&subject, &pieces) {
+        Ok(_screen) => {
+            thread::sleep(A_WHILE);
+            let all = std::iter::from_fn(|| pieces.next(Duration::ZERO));
+            let seen = all
+                .filter(|it| matches!(it, Piece::Screen(frame) if ours(&frame.picture.pixels) > 0));
+            println!("{} pictures show it while nobody sees it", seen.count());
+        }
+        Err(why) => println!("Windows gives no picture of it: {why}"),
+    }
+    let end = Instant::now() + PATIENCE;
+    let found = loop {
+        match lookout.look(&rules) {
+            Ok(found) => break found,
+            Err(why) => assert!(Instant::now() < end, "{why}"),
+        }
+        thread::sleep(Duration::from_millis(50));
+    };
+    let place = subject.place;
+    let is_covered = found.iter().flat_map(|it| &it.seen).any(|it| {
+        let (right, bottom) = (place.x + place.width, place.y + place.height);
+        let holds_end = it.x + it.width >= right && it.y + it.height >= bottom;
+        it.x <= place.x && it.y <= place.y && holds_end
+    });
+    assert!(is_covered, "one could see it in the video: {found:?}");
 }
 
 /// Moves the window meanwhile, in jumps, and lets it stand still for a while, again and again.

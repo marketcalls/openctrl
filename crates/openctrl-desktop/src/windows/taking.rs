@@ -96,11 +96,13 @@ fn handle(number: u64) -> Result<HWND, Trouble> {
 
 /// Those that one can see, from the front to the back, also the small ones that the task bar leaves out.
 pub(crate) fn on_screen() -> impl Iterator<Item = (HWND, Area)> {
+    laid_out().filter(|it| !system::is_cloaked(it.0))
+}
+
+/// The same with those that Windows shows nowhere at the moment, such as on another virtual desktop.
+pub(crate) fn laid_out() -> impl Iterator<Item = (HWND, Area)> {
     let is_there = |it: &HWND| {
-        system::is_visible(*it)
-            && !system::is_cloaked(*it)
-            && !system::is_minimized(*it)
-            && !system::is_invisible(*it)
+        system::is_visible(*it) && !system::is_minimized(*it) && !system::is_invisible(*it)
     };
     let windows = system::windows().into_iter().filter(is_there);
     windows.filter_map(|it| Some((it, system::seen(it).filter(|it| !it.is_empty())?)))

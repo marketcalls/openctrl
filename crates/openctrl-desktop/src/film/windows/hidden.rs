@@ -32,7 +32,7 @@ pub struct Seen {
 /// All windows at one moment.
 #[derive(Clone, Debug, Default)]
 pub struct All {
-    /// On the screen, from the front to the back, without openctrl's own.
+    /// On the screen, from the front to the back, without openctrl's own. Also what is recorded alone, wherever it is.
     pub seen: Vec<Seen>,
     /// Those that were somewhere since the last look, and where. They may be gone again.
     pub passed: Vec<Seen>,
@@ -40,6 +40,23 @@ pub struct All {
     pub elsewhere: Vec<ShownWindow>,
     /// What the browsers among all of them show.
     pub pages: Vec<Page>,
+}
+
+impl All {
+    /// A window that is recorded alone can go on giving pictures where nobody sees it, such as on another virtual desktop. So it counts
+    /// like one that is seen. `look` says what is known about it.
+    pub fn with_recorded(mut self, of: Of, look: impl FnOnce(u64) -> Option<Seen>) -> All {
+        if let Of::Window(number) = of
+            && !self.seen.iter().any(|it| it.window.number == number)
+            && let Some(mut recorded) = look(number)
+        {
+            // Windows calls no window one of an app that nobody sees, and then nobody would ask for its page.
+            recorded.window.is_beside = false;
+            // Behind all others, because nobody knows what lies over it.
+            self.seen.push(recorded);
+        }
+        self
+    }
 }
 
 /// What is recorded.

@@ -212,6 +212,54 @@ fn only_the_window_itself_counts_if_it_is_recorded_alone() {
     assert_eq!(found[0].seen, [EVERYTHING]);
 }
 
+/// The person goes to another virtual desktop. Windows hides the recorded window there, and can still give a picture of it.
+#[test]
+fn a_hidden_window_that_is_recorded_alone_stays_hidden_on_another_desktop() {
+    // Windows does not call it the window of an app while nobody sees it, and only such a one is asked for its page.
+    let away = |app: &str| {
+        let mut window = seen(1, app, at(-1_000, 100, 400, 400));
+        window.window.is_beside = true;
+        window
+    };
+    let mail = seen(2, "Mail", at(-1_000, 100, 400, 400));
+    let found = |app: &str, rules: &Rules, page: Option<Result<&str, Unreadable>>| {
+        let all = all(vec![mail.clone()]);
+        let mut all = all.with_recorded(Of::Window(1), |_| Some(away(app)));
+        assert!(
+            all.seen
+                .iter()
+                .any(|it| it.window.number == 1 && !it.window.is_beside)
+        );
+        all.pages = page.into_iter().map(|it| (1, it.map(Into::into))).collect();
+        hidden(rules, &window(1), &all).0
+    };
+    let everything = [Veiled {
+        number: 1,
+        seen: vec![EVERYTHING],
+    }];
+    let rules = rules(&["diary.exe", "bank.example.com"]);
+    assert_eq!(found("Diary", &rules, None), everything);
+    assert_eq!(
+        found("Notes", &rules, None),
+        [],
+        "nobody has hidden this one"
+    );
+    for page in [Ok("https://bank.example.com/"), Err(Unreadable)] {
+        assert_eq!(found("Browser", &rules, Some(page)), everything);
+    }
+    let news = Some(Ok("https://news.example.com/"));
+    assert_eq!(found("Browser", &rules, news), []);
+}
+
+#[test]
+fn a_window_that_one_sees_is_looked_at_only_once() {
+    let all = || all(vec![seen(1, "Diary", at(-1_000, 100, 400, 400))]);
+    let nobody = |_| panic!("everything about it is known");
+    for of in [Of::Window(1), Of::Screen] {
+        assert_eq!(all().with_recorded(of, nobody).seen.len(), 1);
+    }
+}
+
 /// From Windows 11 24H2 on, the pictures of a window also show the menus and dialogs over it, and these can belong to another app.
 #[test]
 fn a_hidden_dialog_over_the_recorded_window_is_covered() {
