@@ -6,7 +6,7 @@
 //! - `saved` notes a screenshot that is a file already, `deleted` brings back what was deleted, and `forgets` lets an original go for
 //!   good. `own` has the styles and the pictures of the person, `files` opens any picture, and `drafts` has what somebody does with one
 //!   that is not in the library.
-//! - `desk` is the computer around it.
+//! - `desk` is the computer around it, and `disks` asks where a saved file is now.
 //!
 //! What this part may rely on:
 //!
@@ -26,6 +26,7 @@
 
 mod deleted;
 mod desk;
+mod disks;
 mod drafts;
 mod files;
 mod forgets;
@@ -41,11 +42,14 @@ pub mod tests;
 use crate::ending;
 use deleted::Deleted;
 use desk::{Desk, System};
+use disks::{Disks, FOR_A_CARD, FOR_THE_PERSON};
 use drafts::Drafts;
 use idle::{Idle, LONG};
 use library::{FRESH, Library};
 use marks::Names;
-use openctrl_core::album::{Album, Changed, Entry, Id, Kind, NOT_THERE, Search, Time, Whereabouts};
+use openctrl_core::album::{
+    Album, Changed, Entry, Id, Kind, NOT_THERE, SavedFile, Search, Time, Whereabouts,
+};
 use openctrl_core::editor::Format;
 use openctrl_core::screen::Signal;
 use openctrl_core::taking::{Shown, Taken};
@@ -66,6 +70,7 @@ pub struct Store {
     names: Names,
     small: small::Shown,
     deleted: Deleted,
+    disks: Disks,
     own: Own,
     drafts: Drafts,
     /// Loading them takes a second, so they stay until all windows are closed.
@@ -88,6 +93,8 @@ const NEWER: &str = "A newer openctrl worked on this picture, and this one does 
                      it then.";
 const DAMAGED: &str = "The marks on this picture are damaged, so I cannot show them.\nOpen it once more to get it as it was taken. Nothing \
                        is hidden in it then.";
+const OUT_OF_REACH: &str =
+    "So I cannot use it now.\nIf its disk is not connected, connect it, and say it again.";
 const IS_GONE: &str = "The file of this picture is not where it was saved. Somebody moved or deleted it.\nIf it is in the trash, say “open \
                        the trash”.";
 const NOTHING_LEFT: &str =
@@ -120,6 +127,7 @@ impl Store {
             names: Names::default(),
             small: small::Shown::default(),
             deleted: Deleted::default(),
+            disks: Disks::default(),
             own: Own::new(folder),
             drafts: Drafts::new(folder),
             letters: Idle::new(LONG),
@@ -142,11 +150,29 @@ impl Store {
 
     /// Where its file is now, or why there is none.
     fn saved_file(&self, id: &Id) -> Result<PathBuf, String> {
-        match self.library.with(|album| album.whereabouts(id)) {
+        self.entry(id)?;
+        let (saved, found) = self.look(id, FOR_THE_PERSON).ok_or(NOT_SAVED)?;
+        match found {
             Whereabouts::There(file) | Whereabouts::Renamed(file) => Ok(file),
             Whereabouts::Gone => Err(IS_GONE.into()),
-            Whereabouts::Never => Err(NOT_SAVED.into()),
+            Whereabouts::OutOfReach => {
+                let folder = files::folder_of(&saved.file);
+                Err(format!(
+                    "This picture is in {folder}, and that is not there. {OUT_OF_REACH}"
+                ))
+            }
         }
+    }
+
+    /// Its file, and where that is now. Nothing if it was never saved. Everybody else can use the library meanwhile.
+    fn look(&self, id: &Id, at_most: Duration) -> Option<(SavedFile, Whereabouts)> {
+        let saved = self.library.with(|album| album.saved_file(id))?;
+        let found = self.disks.look(&saved, &self.desk, at_most);
+        if let Whereabouts::Renamed(now) = &found {
+            self.library
+                .with(|album| album.was_renamed(id, &saved, now));
+        }
+        Some((saved, found))
     }
 
     /// Its file as a picture.
@@ -589,8 +615,9 @@ impl Pictures for Store {
     }
 
     fn is_gone(&self, id: &Id) -> bool {
-        self.library
-            .with(|album| album.whereabouts(id) == Whereabouts::Gone && album.get(id).is_some())
+        // With its original, nobody misses the file.
+        let is_all = self.entry(id).is_ok_and(|it| it.original.is_none());
+        is_all && matches!(self.look(id, FOR_A_CARD), Some((_, Whereabouts::Gone)))
     }
 
     fn words(&self, id: &Id) -> Result<String, String> {
@@ -631,7 +658,8 @@ impl Pictures for Store {
     }
 
     fn delete(&self, ids: &[Id]) -> Result<Deletion, String> {
-        let deletion = self.deleted.delete(ids, &self.library, &*self.desk);
+        let look = |id: &Id| self.look(id, FOR_THE_PERSON);
+        let deletion = self.deleted.delete(ids, &self.library, &*self.desk, &look);
         ids.iter().for_each(|id| self.small.forget(id));
         deletion
     }

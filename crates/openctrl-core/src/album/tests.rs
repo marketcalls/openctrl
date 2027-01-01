@@ -1,4 +1,5 @@
 use super::*;
+use crate::private_file::rename;
 use std::fs;
 use std::time::{Duration, Instant, SystemTime};
 
@@ -517,23 +518,41 @@ fn a_file_with_another_name_is_found_again() {
     saved.saved_as(file.clone(), None);
     let mut album = folder.album();
     let id = album.add(saved, None).unwrap();
-    assert_eq!(album.whereabouts(&id), Whereabouts::There(file.clone()));
+    let before = album.saved_file(&id).unwrap();
+    assert_eq!(before.look(), Whereabouts::There(file.clone()));
     let renamed = folder.0.join("holiday.png");
-    fs::rename(&file, &renamed).unwrap();
-    assert_eq!(
-        album.whereabouts(&id),
-        Whereabouts::Renamed(renamed.clone())
-    );
-    assert_eq!(album.whereabouts(&id), Whereabouts::There(renamed.clone()));
+    rename(&file, &renamed).unwrap();
+    assert_eq!(before.look(), Whereabouts::Renamed(renamed.clone()));
+    album.was_renamed(&id, &before, &renamed);
+    let now = album.saved_file(&id).unwrap();
+    assert_eq!(now.look(), Whereabouts::There(renamed.clone()));
+    album.was_renamed(&id, &before, &file);
+    assert_eq!(album.saved_file(&id), Some(now.clone()), "that is old news");
     let holiday = Search {
         words: vec!["holiday".into()],
         ..Search::default()
     };
     assert_eq!(album.search(&holiday, NOW).len(), 1);
     fs::remove_file(&renamed).unwrap();
-    assert_eq!(album.whereabouts(&id), Whereabouts::Gone);
+    assert_eq!(now.look(), Whereabouts::Gone);
     let never = album.add(entry(NOW, "", ""), None).unwrap();
-    assert_eq!(album.whereabouts(&never), Whereabouts::Never);
+    assert_eq!(album.saved_file(&never), None);
+}
+
+/// Nobody knows whether somebody deleted it, so nobody may say so.
+#[test]
+fn a_file_whose_folder_is_not_there_is_out_of_reach() {
+    let folder = Folder::new("out-of-reach");
+    let disk = folder.0.join("disk");
+    fs::create_dir_all(&disk).unwrap();
+    fs::write(disk.join("one.png"), b"1234").unwrap();
+    let mut saved = entry(NOW, "Mail", "");
+    saved.saved_as(disk.join("one.png"), None);
+    let mut album = folder.album();
+    let id = album.add(saved, None).unwrap();
+    let saved = album.saved_file(&id).unwrap();
+    rename(&disk, &folder.0.join("unplugged")).unwrap();
+    assert_eq!(saved.look(), Whereabouts::OutOfReach);
 }
 
 #[test]

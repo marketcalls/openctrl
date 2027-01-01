@@ -153,6 +153,15 @@ fn by_the_clock(time: SystemTime) -> Option<Time> {
     Some([year, month, day, hour, minute, second])
 }
 
+/// "the folder “Screenshots”". Never the whole path, because that has the name of the person in it.
+pub fn folder_of(file: &Path) -> String {
+    let name = file.parent().and_then(Path::file_name);
+    match name.map(|it| it.to_string_lossy()) {
+        Some(name) => format!("the folder “{name}”"),
+        None => "a folder on another disk".into(),
+    }
+}
+
 /// "Browser 2027-01-01 at 10.42.07". Never the title of the window, because that can say what is hidden in the picture. Only a file of
 /// the person, which comes from no app, keeps its own name.
 pub fn usual_name(about: &About) -> String {

@@ -2,6 +2,7 @@
 //! first whether it can go there, and leaves it where it is if not.
 
 use super::apps::with_com;
+use crate::keep::NotTrashed;
 use std::path::{Path, PathBuf};
 use std::sync::mpsc::{Sender, channel};
 use std::thread;
@@ -17,7 +18,7 @@ use windows::Win32::UI::Shell::{
 use windows::core::{HRESULT, HSTRING, PCWSTR, Ref, Result as Done, implement};
 
 /// Gives back where the file is then.
-pub fn put(file: &Path) -> Result<Option<PathBuf>, String> {
+pub fn put(file: &Path) -> Result<Option<PathBuf>, NotTrashed> {
     let file = HSTRING::from(file);
     // It needs a thread of its own kind, and nobody knows of which kind this one is.
     let work = thread::spawn(move || with_com(|| recycle(&file)));
@@ -31,18 +32,15 @@ enum News {
     Failed(HRESULT),
 }
 
-fn recycle(file: &HSTRING) -> Result<Option<PathBuf>, String> {
+fn recycle(file: &HSTRING) -> Result<Option<PathBuf>, NotTrashed> {
     let (send, news) = channel();
     // SAFETY: COM is ready on this thread, and all of this stays on it.
     let done = unsafe { operate(file, send) };
     match news.try_iter().last() {
         Some(News::Is(now)) => Ok(now),
-        Some(News::WouldBeGone) => Err(
-            "The recycle bin does not take this file, so I left it where it is. It is too large for it, or the disk has none."
-                .into(),
-        ),
-        Some(News::Failed(why)) => Err(in_words(why)),
-        None => Err(done.err().map_or(FAILED.into(), |why| in_words(why.code()))),
+        Some(News::WouldBeGone) => Err(NotTrashed::NoTrash),
+        Some(News::Failed(why)) => Err(in_words(why).into()),
+        None => Err(done.err().map_or(FAILED, |why| in_words(why.code())).into()),
     }
 }
 
@@ -70,14 +68,14 @@ unsafe fn operate(file: &HSTRING, send: Sender<News>) -> Done<()> {
 
 const FAILED: &str = "Windows did not put the file into the recycle bin. It is still where it was.";
 
-fn in_words(why: HRESULT) -> String {
+fn in_words(why: HRESULT) -> &'static str {
     match why {
-        COPYENGINE_E_SHARING_VIOLATION_SRC => OPEN.into(),
-        why if why == ERROR_SHARING_VIOLATION.to_hresult() => OPEN.into(),
+        COPYENGINE_E_SHARING_VIOLATION_SRC => OPEN,
+        why if why == ERROR_SHARING_VIOLATION.to_hresult() => OPEN,
         COPYENGINE_E_ACCESS_DENIED_SRC | COPYENGINE_E_REQUIRES_ELEVATION | E_ACCESSDENIED => {
-            "I may not delete anything in this folder, so the file is still there.".into()
+            "I may not delete anything in this folder, so the file is still there."
         }
-        _ => FAILED.into(),
+        _ => FAILED,
     }
 }
 

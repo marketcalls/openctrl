@@ -1,5 +1,6 @@
 //! The trash of a Mac. Each disk has its own.
 
+use crate::keep::NotTrashed;
 use objc2_foundation::{NSFeatureUnsupportedError, NSFileWriteNoPermissionError};
 use objc2_foundation::{
     NSFileManager, NSFileNoSuchFileError, NSFileWriteVolumeReadOnlyError, NSURL,
@@ -7,12 +8,15 @@ use objc2_foundation::{
 use std::path::{Path, PathBuf};
 
 /// Gives back where the file is then.
-pub fn put(file: &Path) -> Result<Option<PathBuf>, String> {
+pub fn put(file: &Path) -> Result<Option<PathBuf>, NotTrashed> {
     let url = NSURL::from_file_path(file).ok_or(FAILED)?;
     let mut now = None;
     let done =
         NSFileManager::defaultManager().trashItemAtURL_resultingItemURL_error(&url, Some(&mut now));
-    done.map_err(|why| in_words(why.code()))?;
+    done.map_err(|why| match why.code() == NSFeatureUnsupportedError {
+        true => NotTrashed::NoTrash,
+        false => NotTrashed::Because(in_words(why.code())),
+    })?;
     Ok(now.and_then(|it| it.to_file_path()))
 }
 
@@ -21,9 +25,6 @@ const FAILED: &str = "macOS did not put the file into the trash. It is still whe
 #[allow(non_upper_case_globals)] // names of the system
 fn in_words(code: isize) -> String {
     match code {
-        NSFeatureUnsupportedError => {
-            "There is no trash on this disk, so I left the file where it is.".into()
-        }
         NSFileWriteNoPermissionError | NSFileWriteVolumeReadOnlyError => {
             "I may not delete anything in this folder, so the file is still there.\nAllow openctrl to use the folder in the privacy \
              settings of the system, and say it again."
@@ -40,12 +41,7 @@ mod tests {
 
     #[test]
     fn every_trouble_is_told_in_words() {
-        for code in [
-            NSFeatureUnsupportedError,
-            NSFileWriteNoPermissionError,
-            NSFileNoSuchFileError,
-            0,
-        ] {
+        for code in [NSFileWriteNoPermissionError, NSFileNoSuchFileError, 0] {
             let text = in_words(code);
             assert!(text.contains("file") && !text.contains("rror"), "{text}");
         }

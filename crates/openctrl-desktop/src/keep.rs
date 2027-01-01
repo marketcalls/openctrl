@@ -27,7 +27,7 @@ pub(crate) use loan::{Lease, Stays};
 #[cfg(target_os = "windows")]
 pub(crate) use paper::{Laid, Paper, lay};
 pub(crate) use save::put_new;
-pub use trash::Trashed;
+pub use trash::{NotTrashed, Trashed};
 
 #[cfg(target_os = "macos")]
 use crate::mac::keep as system;
@@ -208,7 +208,7 @@ fn title_for(wish: &str) -> String {
 /// Into the trash of the system, never away for good. An error says why the file is still where it was. A copy of it stays in the
 /// folder `beside`, because a system can keep openctrl out of its trash. Only the person may look into that folder.
 #[cfg(any(target_os = "macos", target_os = "windows"))]
-pub fn to_trash(file: &Path, beside: &Path) -> Result<Trashed, Trouble> {
+pub fn to_trash(file: &Path, beside: &Path) -> Result<Trashed, NotTrashed> {
     Trashed::put(file, beside, system::to_trash)
 }
 

@@ -14,11 +14,13 @@ mod limit;
 mod said;
 mod search;
 mod told;
+mod whereabouts;
 
 pub use day::{Stretch, Time, When};
 pub use limit::{DAYS_KEPT, MOST_BYTES, MOST_ENTRIES, Tidied};
 pub use said::{Does, Find, Which, read, typed};
 pub use search::Search;
+pub use whereabouts::{SavedFile, Whereabouts};
 
 use disk::{Disk, Seen};
 use large::Way;
@@ -127,18 +129,6 @@ impl Removed {
     pub fn folder(&self) -> &Path {
         &self.aside
     }
-}
-
-/// Where the file of an entry is now.
-#[derive(Clone, Debug, PartialEq, Eq)]
-pub enum Whereabouts {
-    There(PathBuf),
-    /// The person gave it another name, and the album knows that now.
-    Renamed(PathBuf),
-    /// They deleted it or put it elsewhere.
-    Gone,
-    /// It was never saved.
-    Never,
 }
 
 /// Read once, and then kept in memory as long as somebody looks at it. 10,000 entries need some megabytes, so let go of it when
@@ -437,26 +427,6 @@ impl Album {
     /// Nobody can bring it back after this, and nothing of it is left.
     pub fn forget(&self, removed: Removed) {
         let _ = std::fs::remove_dir_all(removed.aside); // or it is swept a day later
-    }
-
-    /// Looks for the file of this entry. If it is not there any more, this goes through its folder, and a Mac may ask the person
-    /// whether openctrl may do that. So ask only when they want to see this one.
-    pub fn whereabouts(&mut self, id: &Id) -> Whereabouts {
-        let Some(entry) = self.get(id) else {
-            return Whereabouts::Gone;
-        };
-        let Some(file) = entry.file.clone() else {
-            return Whereabouts::Never;
-        };
-        if file.is_file() {
-            return Whereabouts::There(file);
-        }
-        let Some(other) = disk::same_file(&file, entry.bytes, entry.written) else {
-            return Whereabouts::Gone;
-        };
-        // If that cannot be written down, it is found again the next time.
-        let _ = self.change(id, |entry| entry.file = Some(other.clone()));
-        Whereabouts::Renamed(other)
     }
 }
 

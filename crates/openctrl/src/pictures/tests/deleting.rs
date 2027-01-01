@@ -1,6 +1,11 @@
 use super::super::deleted::MOST;
 use super::*;
 use openctrl_core::private_file::rename;
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+const A_LONG_TIME: Duration = Duration::from_secs(60);
 
 /// The newest first, each with its file.
 fn three(store: &Store) -> Vec<Id> {
@@ -130,7 +135,16 @@ fn a_file_that_is_gone_or_never_was_is_no_trouble() {
     assert!(shown(&store).is_empty());
     comes_back(&store, number);
     assert_eq!(shown(&store).len(), 4);
-    assert!(store.is_gone(&ids[0]) && !store.is_gone(&never));
+    assert!(
+        store
+            .show_in_folder(&ids[0])
+            .unwrap_err()
+            .contains("moved or deleted")
+    );
+    assert!(
+        !store.is_gone(&ids[0]) && !store.is_gone(&never),
+        "the original is here"
+    );
     assert!(store.open(&never).is_ok());
 }
 
@@ -201,4 +215,94 @@ fn nothing_of_it_is_left_when_openctrl_ends() {
     is_too_late(&store, number);
     is_plain(&store.delete(&ids).unwrap_err());
     is_plain(&store.delete(&[]).unwrap_err());
+}
+
+/// Such as a disk that is not connected now. Nobody may believe that the file is deleted.
+#[test]
+fn a_file_out_of_reach_is_not_said_to_be_deleted() {
+    let room = Room::new("out-of-reach");
+    let store = room.store();
+    let ids = three(&store);
+    let (folder, elsewhere) = (
+        room.desk.place("Screenshots"),
+        room.folder.join("unplugged"),
+    );
+    rename(&folder, &elsewhere).unwrap();
+    assert!(!store.is_gone(&ids[0]), "nobody knows that");
+    let why = store.show_in_folder(&ids[0]).unwrap_err();
+    assert!(
+        why.contains("“Screenshots”") && why.contains("disk"),
+        "{why}"
+    );
+
+    let Deletion { number, told } = store.delete(&ids[..1]).unwrap();
+    assert!(
+        told.starts_with("It is out of") && told.contains("“picture 3.png” is not deleted"),
+        "{told}"
+    );
+    assert_eq!(shown(&store).len(), 2, "it is out of the pictures");
+    rename(&elsewhere, &folder).unwrap();
+    comes_back(&store, number);
+    assert_eq!(shown(&store), ids);
+    assert!(store.show_in_folder(&ids[0]).is_ok());
+
+    rename(&folder, &elsewhere).unwrap();
+    let told = store.delete(&ids).unwrap().told;
+    assert!(
+        told.contains("picture 3.png") && told.contains("2 more"),
+        "{told}"
+    );
+}
+
+/// Such as a stick, or a folder on the network. It would stand in the library for ever.
+#[test]
+fn a_picture_on_a_disk_without_a_trash_leaves_the_library() {
+    let room = Room::new("no-trash");
+    let store = room.store();
+    let ids = three(&store);
+    *room.desk.no_trash.lock().unwrap() = true;
+    let Deletion { number, told } = store.delete(&ids[..1]).unwrap();
+    assert!(
+        told.contains("still in the folder “Screenshots”") && !told.contains("deleted"),
+        "{told}"
+    );
+    assert_eq!(shown(&store).len(), 2);
+    assert_eq!(
+        room.desk.screenshots().len(),
+        3,
+        "nobody deletes it for good"
+    );
+    comes_back(&store, number);
+    assert_eq!(shown(&store), ids);
+    assert!(store.show_in_folder(&ids[0]).is_ok());
+}
+
+/// A folder on the network can take for ever. Nobody waits for it who does not need it, and the person not for ever either.
+#[test]
+fn a_disk_that_does_not_answer_stops_nobody() {
+    let room = Room::new("no-answer");
+    let store = Arc::new(room.store());
+    let ids = three(&store);
+    store.forget_original(&ids[..1]).unwrap();
+    let hangs = room.desk.disk.lock().unwrap();
+    let (send, done) = mpsc::channel();
+    let (other, id) = (store.clone(), ids[0].clone());
+    let asks = thread::spawn(move || {
+        let _ = send.send(other.is_gone(&id));
+    });
+    assert_eq!(shown(&store), ids, "others go on meanwhile");
+    store.keep(&taken_at(9, "nine")).unwrap();
+    assert_eq!(
+        done.recv_timeout(A_LONG_TIME),
+        Ok(false),
+        "nobody knows that"
+    );
+    asks.join().unwrap();
+    is_plain(&store.show_in_folder(&ids[1]).unwrap_err());
+    drop(hangs);
+    let until = Instant::now() + A_LONG_TIME;
+    while store.show_in_folder(&ids[1]).is_err() {
+        assert!(Instant::now() < until, "it answers again");
+        thread::sleep(Duration::from_millis(5));
+    }
 }

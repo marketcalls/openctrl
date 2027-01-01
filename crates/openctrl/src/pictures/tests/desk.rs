@@ -2,11 +2,11 @@
 
 use crate::pictures::Store;
 use crate::pictures::desk::Desk;
-use openctrl_core::album::Time;
+use openctrl_core::album::{SavedFile, Time, Whereabouts};
 use openctrl_core::private_file::rename;
 use openctrl_core::screen::{Picture, Place, Role, Signal, Trouble, Word};
 use openctrl_core::taking::{Seen, Taken};
-use openctrl_desktop::keep::{self, Saved, Trashed, Where};
+use openctrl_desktop::keep::{self, NotTrashed, Saved, Trashed, Where};
 use openctrl_picture::{Pixmap, file};
 use openctrl_ui::Finished;
 use std::fs;
@@ -28,6 +28,10 @@ pub struct TestDesk {
     pub cannot_read: Mutex<bool>,
     /// Why the trash does not take a file with this in its name.
     pub stays: Mutex<Option<&'static str>>,
+    /// The disk has no trash.
+    pub no_trash: Mutex<bool>,
+    /// As long as somebody holds it, the disk does not answer.
+    pub disk: Mutex<()>,
     /// The trash is closed to openctrl, as on a Mac.
     pub trash_is_closed: Mutex<bool>,
 }
@@ -87,8 +91,18 @@ impl Desk for TestDesk {
         Ok("Sent to the printer".into())
     }
 
-    fn to_trash(&self, file: &Path, beside: &Path) -> Result<Trashed, Trouble> {
+    fn look(&self, saved: &SavedFile) -> Whereabouts {
+        let found = saved.look();
+        // Whoever holds this is a disk that does not answer.
+        drop(self.disk.lock().unwrap());
+        found
+    }
+
+    fn to_trash(&self, file: &Path, beside: &Path) -> Result<Trashed, NotTrashed> {
         let name = file.file_name().unwrap().to_string_lossy().into_owned();
+        if *self.no_trash.lock().unwrap() {
+            return Trashed::put(file, beside, |_| Err(NotTrashed::NoTrash));
+        }
         if self
             .stays
             .lock()
@@ -199,6 +213,8 @@ impl Room {
             on_a_ground: Mutex::default(),
             cannot_read: Mutex::default(),
             stays: Mutex::default(),
+            no_trash: Mutex::default(),
+            disk: Mutex::default(),
             trash_is_closed: Mutex::default(),
         };
         Room {
