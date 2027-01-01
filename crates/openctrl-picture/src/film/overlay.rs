@@ -1,5 +1,6 @@
 //! What lies over the picture of the screen.
 
+use openctrl_core::editor::{Area, Color};
 use openctrl_core::film::{Changes, Millis, Recorded, Trail};
 use std::sync::Arc;
 
@@ -20,19 +21,36 @@ impl<'a> Canvas<'a> {
         })
     }
 
-    /// Black from here to there, without the last column and row. What lies beside the picture is passed over.
-    fn black_out(&mut self, (left, top): (usize, usize), (right, bottom): (usize, usize)) {
-        const BLACK: [u8; 4] = [0, 0, 0, 255];
+    /// Fills an area with one color, in pixels of this picture: every pixel that shows a hair of it, and the one beside that, because
+    /// two pixels of a video share a color and a picture that was made smaller mixes its neighbors. What lies beside the picture is
+    /// passed over. If the area is no place at all, the whole picture is filled, because this is how something is hidden.
+    pub fn paint(&mut self, area: Area, color: Color) {
+        let sides = [area.x, area.y, area.right(), area.bottom()];
+        let [left, top, right, bottom] = match sides.iter().all(|it| it.is_finite()) {
+            true => [
+                (sides[0] - BEYOND).floor(),
+                (sides[1] - BEYOND).floor(),
+                (sides[2] + BEYOND).ceil(),
+                (sides[3] + BEYOND).ceil(),
+            ]
+            // Less than nothing becomes 0.
+            .map(|it| it as usize),
+            false => [0, 0, usize::MAX, usize::MAX],
+        };
         let (right, bottom) = (right.min(self.width), bottom.min(self.height));
         if left >= right {
             return;
         }
+        let Color(red, green, blue) = color;
         let rows = self.pixels.chunks_exact_mut(self.width * 4);
         for row in rows.take(bottom).skip(top) {
-            row[left * 4..right * 4].as_chunks_mut().0.fill(BLACK);
+            let pixels = row[left * 4..right * 4].as_chunks_mut().0;
+            pixels.fill([blue, green, red, 255]);
         }
     }
 }
+
+const BEYOND: f32 = 1.0;
 
 /// A picture of the camera, with the same kind of pixels.
 #[derive(Clone, Copy)]
@@ -58,9 +76,7 @@ fn is_whole(width: u32, height: u32, pixels: &[u8]) -> bool {
     bytes > 0 && bytes == pixels.len() as u64
 }
 
-/// Two pixels of a video share a color, and a picture that was made smaller mixes its neighbors. So a hidden area is covered a pixel
-/// further.
-const BEYOND: f64 = 1.0;
+const BLACK: Color = Color(0, 0, 0);
 
 /// Draws everything that is kept beside the video.
 pub struct Overlay {
@@ -89,26 +105,17 @@ impl Overlay {
         screen: &mut Canvas,
         _camera: Option<Still>,
     ) {
+        // Without a size, as in a recording whose text file was lost, this is no number, and nothing of the picture is shown.
+        let across = screen.width as f32 / self.size.0 as f32;
+        let down = screen.height as f32 / self.size.1 as f32;
         for area in changes.hidden_at(at) {
-            let factor = |own: usize, recorded: u32| own as f64 / f64::from(recorded);
-            let (across, down) = (
-                factor(screen.width, self.size.0),
-                factor(screen.height, self.size.1),
-            );
-            let first = |at: f32, factor: f64| (f64::from(at) * factor - BEYOND).floor();
-            let last = |at: f32, factor: f64| (f64::from(at) * factor + BEYOND).ceil();
-            let sides = [
-                first(area.x, across),
-                first(area.y, down),
-                last(area.right(), across),
-                last(area.bottom(), down),
-            ];
-            // Nobody knows where it is, such as in a recording whose text file was lost. Then nothing of the picture is shown.
-            let [left, top, right, bottom] = match sides.iter().all(|it| it.is_finite()) {
-                true => sides.map(|it| it.max(0.0) as usize),
-                false => [0, 0, usize::MAX, usize::MAX],
+            let here = Area {
+                x: area.x * across,
+                y: area.y * down,
+                width: area.width * across,
+                height: area.height * down,
             };
-            screen.black_out((left, top), (right, bottom));
+            screen.paint(here, BLACK);
         }
     }
 
