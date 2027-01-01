@@ -301,6 +301,7 @@ counts the real ones, so that is not your change.
 | `cargo test -p openctrl-desktop keys:: -- --ignored` | Writes into the real key store, and cleans up |
 | `cargo test -p openctrl-desktop --lib -- --ignored --nocapture what_the_microphone_hears` | Turns on the microphone. The system asks for the permission |
 | `cargo test -p openctrl-desktop --lib -- --ignored --nocapture what_the_watcher_tells` | Prints what the watcher sees while you hold keys |
+| `OPENCTRL_SHARED=/Volumes/Shared cargo test -p openctrl-desktop --lib -- --ignored --nocapture a_folder_on_another_computer` | Saves a file into this folder of another computer, reads it again and deletes it. Prints whether its disk promised to have written it down |
 | `cargo test -p openctrl-ui pictures -- --ignored` | Draws the windows of openctrl into files, to look at them |
 | `cargo test -p openctrl-drivers --lib -- --ignored --nocapture the_real` | **Uses a little of your plan:** asks the real Claude Code, Codex, Antigravity and OpenCode, whichever are here |
 | `cargo test -p openctrl-core --release speed -- --ignored --nocapture` | Prints how fast masking is |
