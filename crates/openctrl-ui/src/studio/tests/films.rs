@@ -11,6 +11,7 @@ use openctrl_core::film::{
 };
 use openctrl_core::safety::Rules;
 use openctrl_picture::Thing;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::Instant;
 
@@ -97,6 +98,7 @@ impl Films for FakeFilms {
             }),
             told: Mutex::default(),
             became: Mutex::default(),
+            has_no_keys: AtomicBool::default(),
         });
         let sign = self.sign.lock().unwrap();
         let sign = sign.as_ref().ok_or("nobody shows the sign")?;
@@ -168,6 +170,8 @@ pub struct FakeFilm {
     pub state: Mutex<State>,
     pub told: Mutex<Vec<During>>,
     pub became: Mutex<Option<Became>>,
+    /// The system does not let openctrl see the keys.
+    pub has_no_keys: AtomicBool,
 }
 
 impl FakeFilm {
@@ -202,6 +206,10 @@ impl RunningFilm for FakeFilm {
 
     fn stop(&self) {
         self.tell(During::Stop);
+    }
+
+    fn stops_with_escape(&self) -> bool {
+        !self.has_no_keys.load(Ordering::SeqCst)
     }
 
     fn throw_away(&self) {

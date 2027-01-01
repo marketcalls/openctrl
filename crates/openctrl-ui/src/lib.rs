@@ -33,6 +33,7 @@ mod settings;
 mod setup;
 mod shortcut;
 mod sketch;
+mod spoken;
 #[cfg(feature = "test-support")]
 mod stage;
 mod studio;

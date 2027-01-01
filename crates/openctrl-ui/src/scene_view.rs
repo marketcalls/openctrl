@@ -23,6 +23,8 @@ pub enum Pressed {
 
 /// So many characters fit next to the check mark.
 const LONGEST_LINE: usize = 44;
+/// With two buttons such as "Copy" and "Open it". What is longer gets lines of its own, because nothing may be cut off.
+const LONGEST_BESIDE_BUTTONS: usize = 26;
 
 type Press = Rc<dyn Fn(Pressed, &mut Window, &mut App)>;
 
@@ -369,16 +371,24 @@ impl SceneView {
         surface(&self.theme).child(self.bar(Icon::Check, what).children(undo))
     }
 
-    /// Something is there now. The last button is what most people want.
+    /// Something is there now, and nobody has to do anything with it. So no button stands out.
     fn offer(&self, what: &str, buttons: &[String]) -> Div {
         let button = |(place, label): (usize, &String)| {
-            let kind = match place + 1 == buttons.len() {
-                true => Kind::Main,
-                false => Kind::Quiet,
-            };
-            self.button(label, kind, Pressed::Action(Action::Choose(place)))
+            let pressed = Pressed::Action(Action::Choose(place));
+            self.button(label, Kind::Quiet, pressed)
         };
         let buttons = buttons.iter().enumerate().map(button);
+        if what.chars().count() > LONGEST_BESIDE_BUTTONS {
+            let (title, more) = what.split_once(". ").unwrap_or((what, ""));
+            let mark = Icon::Check.draw(icon::SIZE, self.theme.text);
+            let more = (!more.is_empty()).then(|| text(more).into_any_element());
+            return self.card(
+                Some(mark.into_any_element()),
+                title,
+                more,
+                buttons.collect(),
+            );
+        }
         surface(&self.theme).child(self.bar(Icon::Check, what).children(buttons))
     }
 

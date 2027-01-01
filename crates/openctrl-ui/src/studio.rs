@@ -14,7 +14,7 @@
 //! Who does what:
 //!
 //! - `editor.rs` and its folder open `PhotoWindow`, are its `Host`, keep every picture, and give the sentences to the editor.
-//! - `area.rs` lets the person choose an area, and has the bar with the ways to take a picture.
+//! - `area.rs` lets the person choose what is taken or recorded, and has the bar for both.
 //! - `library.rs` shows all pictures.
 //! - `filming.rs` has the sign of a recording, and offers what came of it.
 //! - `cutting.rs` opens `FilmWindow`, is its `Host`, and gives the sentences to it.
@@ -448,8 +448,19 @@ impl Studio {
             fix: None,
         };
         self.offered = None;
+        self.when_no_task_runs(cx, move |this, _| {
+            this.show().scene(problem);
+        });
+    }
+
+    /// At once most of the time, and otherwise as soon as the bar belongs to no task.
+    fn when_no_task_runs(
+        &mut self,
+        cx: &mut Context<Self>,
+        does: impl FnOnce(&mut Self, &mut Context<Self>) + 'static,
+    ) {
         if !self.engine.is_working() {
-            self.show().scene(problem);
+            does(self, cx);
             return;
         }
         cx.spawn(async move |this, cx| {
@@ -462,7 +473,7 @@ impl Studio {
                     Err(_) => return,
                 }
             }
-            let _ = this.update(cx, |this, _| this.show().scene(problem));
+            let _ = this.update(cx, does);
         })
         .detach();
     }

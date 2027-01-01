@@ -39,7 +39,10 @@ impl Desk {
             let options = Options { events: false };
             let overlay = cx.new(|cx| Overlay::new(&options, for_bar, home.clone(), Ok(()), cx));
             let studio = cx.new(|_| Studio::new(store, recorder, for_studio, home));
-            studio.update(cx, |studio, _| area::tests::has_one_display(studio));
+            studio.update(cx, |studio, _| {
+                area::tests::has_one_display(studio);
+                filming::tests::has_one_display(studio);
+            });
             let for_overlay = studio.clone();
             overlay.update(cx, |overlay, cx| overlay.works_with(for_overlay, cx));
             studio.update(cx, Studio::starts);
