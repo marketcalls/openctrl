@@ -44,10 +44,10 @@ pub(super) const EXAMPLES: [&str; 32] = [
 const MOST_THINGS: usize = 200;
 const LONGEST_NAME: usize = 80;
 /// Nobody wants more on one picture, so an answer with more is a mistake.
-const MOST_ORDERS: usize = 60;
+pub(crate) const MOST_ORDERS: usize = 60;
 
 const NOT_POSSIBLE: &str = "I cannot do that with the picture. Say it in smaller steps, such as \u{201c}put an arrow on Save\u{201d}.";
-const NOT_UNDERSTOOD: &str = "The AI gave an answer that I cannot use, so I changed nothing. Say it again, or in smaller steps.";
+pub(crate) const NOT_UNDERSTOOD: &str = "The AI gave an answer that I cannot use, so I changed nothing. Say it again, or in smaller steps.";
 const ONLY_YOU: &str = "Only you decide what happens with the picture. Say \u{201c}save it\u{201d}, \u{201c}print it\u{201d} or \
     \u{201c}close it\u{201d} yourself.";
 
@@ -131,7 +131,8 @@ fn clean(name: &str) -> String {
     line.chars().take(LONGEST_NAME).collect()
 }
 
-fn clean_wish(text: &str) -> String {
+/// What the person said, on one line and without quotes.
+pub(crate) fn clean_wish(text: &str) -> String {
     let words: Vec<_> = text.split_whitespace().collect();
     words.join(" ").replace('"', "'")
 }
@@ -191,7 +192,7 @@ fn go_on(seen: &mut Seen, order: &Order) {
 }
 
 /// Without what an AI likes to put before a line.
-fn without_bullet(line: &str) -> &str {
+pub(crate) fn without_bullet(line: &str) -> &str {
     let line = line.trim();
     if line.starts_with("```") {
         return "";

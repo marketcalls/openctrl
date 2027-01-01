@@ -5,7 +5,7 @@
 
 mod join;
 mod page;
-mod read;
+pub(crate) mod read;
 mod seen;
 mod shoot;
 mod shot;

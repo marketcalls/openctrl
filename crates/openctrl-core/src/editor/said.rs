@@ -8,7 +8,7 @@
 
 pub(crate) mod about;
 pub(crate) mod amount;
-mod ask;
+pub(crate) mod ask;
 mod change;
 mod color;
 mod effect;

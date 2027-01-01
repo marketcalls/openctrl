@@ -233,7 +233,8 @@ fn without_way_down<'a>(words: &'a [&'a str]) -> Option<&'a [&'a str]> {
     }
 }
 
-fn without_then<'a>(words: &'a [&'a str]) -> Option<(&'a [&'a str], Then)> {
+/// "And copy it", "and save it", and the words before it.
+pub(crate) fn without_then<'a>(words: &'a [&'a str]) -> Option<(&'a [&'a str], Then)> {
     let is_it = |word: &str| matches!(word, "it" | "that" | "this" | "them");
     match words {
         [words @ .., "and", "copy"] | [words @ .., "to" | "into" | "on", "clipboard"] => {
@@ -263,8 +264,8 @@ fn without_then<'a>(words: &'a [&'a str]) -> Option<(&'a [&'a str], Then)> {
     }
 }
 
-/// Nothing for a time that is too long. Otherwise the same words if none is in them.
-fn without_wait<'a>(words: &'a [&'a str]) -> Option<(&'a [&'a str], Duration)> {
+/// "In five seconds", and the words around it. Nothing for a time that is too long. Otherwise the same words if none is in them.
+pub(crate) fn without_wait<'a>(words: &'a [&'a str]) -> Option<(&'a [&'a str], Duration)> {
     let Some(unit) = words.iter().position(|it| unit(it).is_some()) else {
         return Some((words, Duration::ZERO));
     };
@@ -401,7 +402,7 @@ fn pictured(words: &[&str]) -> Option<What> {
 }
 
 /// Nothing if it can be something outside of the screen, such as "my dog".
-fn place(words: &[&str]) -> Option<What> {
+pub(crate) fn place(words: &[&str]) -> Option<What> {
     let is_this = matches!(
         words,
         ["this" | "that" | "current" | "active" | "front", ..]
