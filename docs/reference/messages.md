@@ -115,6 +115,32 @@ More can stand on the same card. The first six come when the AI says that it is 
 | `“{name}” is in Documents, with {n} slides.` | The task ended before openctrl saw it open, for example because you said "stop" |
 | `I have not done “{words}” yet. Say it once more.` | You asked for this while the task ran, and it did not come to it. With several: `Say them once more.` |
 
+After "undo that" and "do it again" for a presentation:
+
+| Text | When, and what to do |
+|---|---|
+| `“{name}” is in the trash`, `“{name}” is in the recycle bin` | It was new. Say "do it again" to get it back |
+| `“{name}” is as it was before` | It was changed |
+| `“{name}” is back` | After "do it again" |
+| `“{name}” is back. “{other}” stays, because somebody uses it` | An app had the file open, so this one is beside it |
+| `Somebody has worked on “{name}” since then, so it stays as it is. Say “undo” to take back the last change in the app.` | Nothing has changed |
+| `“{name}” is not where I saved it. Somebody moved or deleted it.` | The same |
+| `“{name}” is still there, because the trash does not take it.` | The disk has no trash. Delete the file yourself |
+| `That is taken back already.`, `That is back already.` | You said it twice |
+| `You said “wait”, so it stays as it is. Say it again when you are ready.` | Nothing has changed |
+
+If a presentation cannot be written or opened, the AI hears one of these and tells you:
+
+| Text | What to do |
+|---|---|
+| `There is no room for the presentation on the disk.` | Delete something that you do not need, and say it again |
+| `The system does not let me write into your documents.` | Mac: allow it under Privacy & Security, "Files and Folders". Windows: "Controlled folder access" in Windows Security |
+| `There are too many presentations with this name.` | Say another name |
+| `The presentation could not be written. The system says: {why}.` | Say it again |
+| `This app cannot change presentations.` | Name another one, or install one that can |
+| `I only open presentations that I have written and that are still there.` | Open any other one yourself, or say "open my documents" |
+| `The presentation is not where it was saved.` | Somebody moved or deleted it. Have it made once more |
+
 While it runs and shortly after:
 
 | Text | When, and what to do |

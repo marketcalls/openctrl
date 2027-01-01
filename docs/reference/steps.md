@@ -963,6 +963,8 @@ Every part of a slide can be left out, but one without anything on it is refused
 - **A slide with too much on it** becomes two: `Slide 2 was too long and became slides 2 and 3.` All numbers behind it are higher then.
 - **No file is written over** that somebody else made: `There was a file with this name already, and it stays as it is.` The answer
   has the new name.
+- **"Undo that"** from the person takes back everything that you sent of it, also in several calls.
+- Every answer stands under [Presentations](messages.md#presentations).
 
 | Fails with | |
 |---|---|
@@ -1029,7 +1031,8 @@ know.
 
 - Nothing on the screen moves. Private values are covered, and openctrl puts them back if you send the same word again.
 - A long one comes in parts. [`read_on`](#read_on) gives the next.
-- If somebody has worked on the file since, the answer says that this is missing here.
+- openctrl knows the last 20 that it made and that are still there. If somebody has worked on the file since, the answer says that this
+  is missing here.
 
 ---
 

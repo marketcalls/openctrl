@@ -14,7 +14,7 @@ Counted on 2027-01-02:
 - The core depends on none of the other crates.
 - 12 functions of the program and one of the test app are longer than 100 lines. Each has a mark. A new one fails the check, and
   so does a mark that is no longer needed.
-- 11 files have more than 1,000 lines without their tests, and one more is only a list of words. No check counts that.
+- 10 files have more than 1,000 lines without their tests, and one more is only a list of words. No check counts that.
 
 ## Functions to split
 
@@ -26,11 +26,11 @@ Counted on 2027-01-02:
 | 189 | `attempt` | `crates/openctrl-core/src/task/step.rs` |
 | 187 | `speech` | `crates/openctrl-ui/src/settings/speech.rs` |
 | 172 | `open` | `crates/openctrl-test-app/src/controls.rs` |
-| 167 | `try_to_run` | `crates/openctrl/src/job.rs` |
 | 137 | `attend` | `crates/openctrl/src/voice.rs` |
 | 135 | `hear` | `crates/openctrl-ui/src/bar.rs` |
 | 135 | `understand` | `crates/openctrl-desktop/src/mac/read.rs` |
 | 132 | `search` | `crates/openctrl-desktop/src/mac/find.rs` |
+| 124 | `try_to_run` | `crates/openctrl/src/job.rs` |
 | 109 | `pressed` | `crates/openctrl-core/src/safety/press.rs` |
 | 109 | `press_named` | `crates/openctrl-core/src/safety/press.rs` |
 
@@ -38,15 +38,14 @@ Counted on 2027-01-02:
 
 | Lines | File |
 |---|---|
-| 1629 | `crates/openctrl-core/src/task/step.rs` |
+| 1627 | `crates/openctrl-core/src/task/step.rs` |
 | 1598 | `crates/openctrl-core/src/task/seeing.rs` |
-| 1530 | `crates/openctrl/src/engine.rs` |
 | 1436 | `crates/openctrl-desktop/src/mac/act.rs` |
-| 1376 | `crates/openctrl-core/src/safety/meaning.rs` |
+| 1401 | `crates/openctrl/src/engine.rs` |
+| 1375 | `crates/openctrl-core/src/safety/meaning.rs` |
 | 1345 | `crates/openctrl-core/src/safety/ordered.rs` |
 | 1249 | `crates/openctrl-ui/src/bar.rs` |
 | 1133 | `crates/openctrl-core/src/indian.rs` |
-| 1124 | `crates/openctrl/src/job.rs` |
 | 1096 | `crates/openctrl/src/ears.rs` |
 | 1017 | `crates/openctrl-ui/src/overlay.rs` |
 

@@ -16,6 +16,7 @@ use crate::engine::{LocalEngine, System, Then};
 use crate::home;
 use crate::job::{Service, Tools};
 use crate::learned::Learned;
+use crate::slides::Slides;
 use costs::Counted;
 pub use event::Event;
 use event::{Tell, outcome};
@@ -434,6 +435,10 @@ impl<T: Tools> Measured<T> {
 impl<T: Tools> Tools for Measured<T> {
     fn workshop(&self) -> Option<Box<dyn Workshop>> {
         self.tools.workshop()
+    }
+
+    fn slides(&self) -> Option<Arc<Slides>> {
+        self.tools.slides()
     }
 
     fn hears(&self) -> Option<Box<dyn Hears>> {

@@ -42,6 +42,8 @@ cat > "$app/Contents/Info.plist" << TEXT
   <key>NSCameraUseContinuityCameraDeviceType</key><true/>
   <key>NSDesktopFolderUsageDescription</key>
   <string>openctrl saves the screenshots there that you ask for.</string>
+  <key>NSDocumentsFolderUsageDescription</key>
+  <string>openctrl saves the presentations there that you ask for.</string>
   <key>NSAppleEventsUsageDescription</key>
   <string>openctrl uses this only when you ask for something that needs it, such as dark mode.</string>
 </dict>

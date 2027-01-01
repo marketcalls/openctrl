@@ -28,7 +28,7 @@ use std::sync::LazyLock;
 pub(crate) use loan::{Lease, Stays};
 #[cfg(target_os = "windows")]
 pub(crate) use paper::{Laid, Paper, lay};
-pub(crate) use save::{Beside, put_new, take_half_away, to_disk};
+pub(crate) use save::{Beside, put_new, put_over, take_half_away, to_disk};
 pub use trash::{NotTrashed, Trashed};
 
 #[cfg(target_os = "macos")]
@@ -193,6 +193,12 @@ pub fn save(
     replaces: bool,
 ) -> Result<Saved, Trouble> {
     save_in(bytes, name, ending, &folder_of(place)?, replaces)
+}
+
+/// Where this folder of the person is. Nothing if the system does not say.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub(crate) fn place_of(folder: Folder) -> Option<PathBuf> {
+    system::folder(folder)
 }
 
 /// Where that is on this computer.

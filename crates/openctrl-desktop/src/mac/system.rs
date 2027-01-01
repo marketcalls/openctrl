@@ -16,6 +16,7 @@ use objc2_core_graphics::{
     kCGWindowNumber, kCGWindowOwnerPID,
 };
 use objc2_foundation::{NSBundle, NSString, NSURL};
+use objc2_uniform_type_identifiers::UTType;
 use openctrl_core::drawing::Spot;
 use openctrl_core::screen::{Place, Running, visible};
 use std::collections::HashMap;
@@ -360,6 +361,22 @@ pub fn chosen_browser() -> Option<PathBuf> {
     let page = NSURL::URLWithString(&NSString::from_str("https://example.com"))?;
     let app = NSWorkspace::sharedWorkspace().URLForApplicationToOpenURL(&page)?;
     Some(PathBuf::from(app.path()?.to_string()))
+}
+
+/// The apps that open files with this ending. The one that opens them if nobody says which is the first.
+pub fn for_files(ending: &str) -> Vec<PathBuf> {
+    let Some(kind) = UTType::typeWithFilenameExtension(&NSString::from_str(ending)) else {
+        return Vec::new();
+    };
+    let workspace = NSWorkspace::sharedWorkspace();
+    let chosen = workspace.URLForApplicationToOpenContentType(&kind);
+    let all = workspace.URLsForApplicationsToOpenContentType(&kind);
+    let mut apps = Vec::new();
+    for url in chosen.into_iter().chain(all.iter()) {
+        let app = url.path().map(|it| PathBuf::from(it.to_string()));
+        apps.extend(app.filter(|it| !apps.contains(it)));
+    }
+    apps
 }
 
 /// Another number as soon as any app begins to drag something that can go to other windows and apps.

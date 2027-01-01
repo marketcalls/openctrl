@@ -445,7 +445,7 @@ places know other languages: `ONLY_ABOUT_IT_ELSEWHERE` in `safety/opening.rs`, a
 ## The look of slides
 
 `openctrl-slides` turns a `slides::Presentation` of the core into the bytes of a `.pptx` file. It writes nothing to the disk and
-knows no system. Nothing calls it yet, see [the plan](../plans/presentations.md).
+knows no system. `openctrl/src/slides.rs` calls it, see [below](#writing-keeping-and-taking-back).
 
 ```rust
 pub fn make(
@@ -510,6 +510,46 @@ On a Mac, `qlmanage -t -s 1280 -o FOLDER FILE` draws the first slide as a pictur
 the app. In Arabic it puts the dash at the wrong end, and it does not turn the columns of a table around. A word that is longer than
 its line runs out of the box, unless the text stands at the top. It also ignores a map of colors that exchanges dark and light,
 which is why the theme for the look "night" calls a light color dark.
+
+### The app that shows them
+
+`openctrl-desktop/src/slides.rs` asks the system and opens the file. It decides nothing about the slides.
+
+| Function | What |
+|---|---|
+| `app(wished)` | The app with this name if the system knows it for such files, and otherwise the one that the person uses. `NOT_FOR_SLIDES` has the ids of those that do not count, because nobody can change a slide in them |
+| `open(file, app, signal)` | Gives the file to exactly this app. Without an app it shows the file in its folder. Judge the app by the safety rules before |
+| `folders()` | Where a new file goes: Documents first, and then two more, for a computer that keeps openctrl out of it |
+| `write_new`, `write_over` | Never half of a file. A file is written over only if nobody has worked on it and no app shows it |
+| `to_trash(file)` | For "undo that" |
+
+A Mac is asked by the kind of file, in `mac/system.rs`. Windows is asked in `windows/opens.rs`, which also gives the file to the app in
+the way that the app has told Windows. Only that reaches an app from the store. Windows says that a file is open as soon as the program
+runs. So `windows/show.rs` waits until a window has the name of the file in its title.
+
+Windows locks a file that is open, and a Mac does not. On both, the apps put a small file beside it as long as they show it, and
+`write_over` looks for that one.
+
+### Writing, keeping and taking back
+
+`crates/openctrl/src/slides.rs` is the `Presenter` of the core. `Tools::slides` gives one `Slides` for the whole app, and every command
+or call of a coding agent begins a `OneCommand` with it. An AI hears of presentations only where it gives one. The list of tools for
+coding agents is made in another program, so it has a switch of its own, `PRESENTS` in `openctrl-agent/src/helper.rs`.
+
+| Part | What |
+|---|---|
+| `slides.rs` | `write` makes the file, asks the signal once more and puts it into its place. `open` takes only a file that openctrl wrote, and judges the app a second time. The newest picture is made anew from its pixels, so it is upright and says nothing about the place where it was taken |
+| `slides/kept.rs` | The content of the last 20 in `slides` in the folder of openctrl, a file for each. Every one has the SHA-256 sum of the presentation, and only that decides whether somebody has worked on it. The content goes when the presentation is deleted |
+| `slides/deed.rs` | What "undo that" takes back. A new file goes into the trash, and a changed one gets what stood in it before |
+| `slides/desk.rs` | The computer around it: folders, app, trash, fonts, library. `slides/fake.rs` is the one for tests |
+| `engine/taking/presented.rs` | What the person says for it. It closes the window first, with `slides::close` of the core |
+
+**One command is one deed,** however many slides and files it wrote. `Last` in `engine/taking/last.rs` holds it beside the deeds with
+pictures, and `LastCall` the one of a coding agent. Portions that an agent sends in several calls are one deed, too, as long as more
+slides were announced. "Do it again" counts only right after "undo that", and after that "undo that" works once more.
+
+**Nothing is taken back that is not openctrl's any more.** If somebody has worked on the file, if its window does not close, or if the
+app saved something while it closed, the file stays as it is, and the person hears that.
 
 ## An operating system
 

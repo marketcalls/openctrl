@@ -139,6 +139,30 @@ they reach `main`.
 - [ ] Update from 0.3.0: settings and key are still there.
 - [ ] The [list of faults](faults.md): the other rows that say "to try in the app".
 
+## Part 7: presentations
+
+With an app for presentations installed. First what the computer tests by itself, and nobody may touch it meanwhile:
+
+`cargo test -p openctrl slides::on_screen -- --ignored --nocapture --test-threads 1`
+
+It takes a minute or two, opens small files of its own and closes them again. Keep what it prints. If a window stays open, close it
+without saving.
+
+- [ ] `a_new_presentation_opens_in_the_app_of_this_computer`. It prints which app Windows names, and how long it took until the window was
+      there. If it fails, the other two say nothing. (10)
+- [ ] `a_presentation_that_is_open_is_not_written_over`. It prints into which file the change went while the window was open. (10)
+- [ ] `undo_that_closes_the_window_and_do_it_again_opens_it`. It uses the recycle bin. (10)
+
+Then by hand, once openctrl offers presentations:
+
+- [ ] An app from the store, if there is one: the file opens in it, and not in the one that Windows would rather take.
+- [ ] Without any app for presentations, or with one that openctrl has to stay out of: the folder opens, and openctrl says where the file is.
+- [ ] Documents in a cloud folder, and with "Controlled folder access" switched on.
+- [ ] "Add a slide about" something while the presentation is open. The window closes, and comes back with one slide more.
+- [ ] Type something into a slide, do not save it, and say "undo that". The app asks whether to save, openctrl chooses "Cancel", and your
+      words are still there.
+- [ ] "Undo that" after a new presentation: the window closes and the file is in the recycle bin. "Do it again": it is open again.
+
 ## Good to know
 
 - On Windows 10 a yellow frame stands around what is recorded. It must not be in the video.

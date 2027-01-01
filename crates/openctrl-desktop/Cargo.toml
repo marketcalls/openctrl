@@ -27,7 +27,8 @@ cpal = "0.18.2"
 block2 = "0.6"
 dispatch2 = "0.3.1"
 objc2 = "0.6.5"
-objc2-app-kit = "0.3.2"
+# The feature asks which app opens a kind of file. Without it, only programs compile that get it from another crate.
+objc2-app-kit = { version = "0.3.2", features = ["objc2-uniform-type-identifiers"] }
 objc2-application-services = "0.3.2"
 objc2-av-foundation = { version = "0.3.2", default-features = false, features = [
     "std",
@@ -94,6 +95,11 @@ objc2-core-video = { version = "0.3.2", default-features = false, features = [
 ] }
 objc2-foundation = "0.3.2"
 objc2-service-management = "0.3.2"
+# Names a kind of file, to ask which app opens it. Part of objc2-app-kit.
+objc2-uniform-type-identifiers = { version = "0.3.2", default-features = false, features = [
+    "std",
+    "UTType",
+] }
 objc2-vision = { version = "0.3.2", default-features = false, features = [
     "std",
     "objc2-core-foundation",

@@ -3,6 +3,7 @@
 use super::apps::parents;
 use super::monitors::Monitor;
 use super::names::{self, Traits, is_app_window, is_app_window_anywhere, program_id, program_name};
+use super::opens;
 use super::points::{Area, Scale};
 use super::same::Shown;
 use super::solid;
@@ -51,10 +52,7 @@ use windows::Win32::UI::HiDpi::{
 };
 use windows::Win32::UI::Input::KeyboardAndMouse::IsWindowEnabled;
 use windows::Win32::UI::Shell::PropertiesSystem::{IPropertyStore, SHGetPropertyStoreForWindow};
-use windows::Win32::UI::Shell::{
-    ASSOCF_NONE, ASSOCSTR, ASSOCSTR_APPID, ASSOCSTR_EXECUTABLE, ASSOCSTR_FRIENDLYAPPNAME,
-    AssocQueryStringW, IVirtualDesktopManager, VirtualDesktopManager,
-};
+use windows::Win32::UI::Shell::{IVirtualDesktopManager, VirtualDesktopManager};
 use windows::Win32::UI::WindowsAndMessaging::{
     EnumChildWindows, EnumWindows, GA_ROOT, GA_ROOTOWNER, GW_OWNER, GWL_EXSTYLE, GWL_STYLE,
     GetAncestor, GetClassNameW, GetForegroundWindow, GetLastActivePopup,
@@ -723,55 +721,6 @@ pub fn shown(programs: &mut Programs) -> Vec<Shown<HWND>> {
     windows.into_iter().map(about).collect()
 }
 
-/// Something about the program that opens web pages.
-fn for_pages(what: ASSOCSTR) -> Option<String> {
-    let mut text = vec![0; 1024];
-    let mut length = text.len() as u32;
-    // SAFETY: the place is valid for `length` characters.
-    unsafe {
-        let place = Some(PWSTR(text.as_mut_ptr()));
-        AssocQueryStringW(
-            ASSOCF_NONE,
-            what,
-            w!("https"),
-            w!("open"),
-            place,
-            &mut length,
-        )
-        .ok()
-        .ok()?;
-    }
-    let end = text.iter().position(|it| *it == 0)?;
-    (end > 0).then(|| String::from_utf16_lossy(&text[..end]))
-}
-
-/// The browser that the person chose, without a process.
-pub fn chosen_browser() -> Running {
-    let program = for_pages(ASSOCSTR_EXECUTABLE);
-    // An app from the store is started by Windows. A program that is started itself can call itself anything.
-    let starts_itself = |it: &String| program_id(it) != "launchwinapp.exe";
-    let from_store = match program.as_ref().is_some_and(starts_itself) {
-        true => None,
-        false => for_pages(ASSOCSTR_APPID).filter(|it| names::is_from_store(it)),
-    };
-    let id = from_store.map(|it| it.to_lowercase());
-    let name = for_pages(ASSOCSTR_FRIENDLYAPPNAME).map(|name| visible(&name));
-    Running {
-        name: name
-            .or_else(|| program.as_deref().map(said_by))
-            .unwrap_or_default(),
-        id: id
-            .or_else(|| program.as_deref().map(program_id))
-            .unwrap_or_default(),
-        pid: 0,
-    }
-}
-
-/// Its file, unless it is an app from the store.
-pub fn browser_program() -> Option<String> {
-    for_pages(ASSOCSTR_EXECUTABLE)
-}
-
 /// Says which processes are browsers.
 #[derive(Default)]
 pub struct Browsers(Option<Vec<String>>);
@@ -810,7 +759,7 @@ fn browsers() -> Vec<String> {
             found.extend(command.as_deref().and_then(program_in));
         }
     }
-    found.extend(for_pages(ASSOCSTR_EXECUTABLE).as_deref().map(program_id));
+    found.extend(opens::browser_program().as_deref().map(program_id));
     found.retain(|it| !it.is_empty());
     found.sort_unstable();
     found.dedup();
@@ -952,8 +901,6 @@ mod tests {
     #[test]
     fn windows_knows_which_programs_are_browsers() {
         assert!(!browsers().is_empty());
-        let chosen = chosen_browser();
-        assert!(!chosen.id.is_empty(), "{chosen:?}");
     }
 
     #[test]

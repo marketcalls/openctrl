@@ -1,0 +1,79 @@
+//! What the presentations need of the computer around them. A test has one of its own, so that it opens nothing and never touches the trash
+//! of whoever runs it.
+
+use crate::{home, tools};
+use openctrl_core::album::{Kind, Search};
+use openctrl_core::safety::Rules;
+use openctrl_core::screen::{Running, Signal, Trouble};
+use openctrl_desktop::keep::{NotTrashed, Trashed};
+use openctrl_desktop::slides;
+use openctrl_picture::Letters;
+use openctrl_ui::{Finished, Pictures};
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+
+pub trait Desk: Send + Sync {
+    /// Where a new file goes, the best place first.
+    fn folders(&self) -> Vec<PathBuf>;
+
+    /// See [`slides::app`].
+    fn app_for(&self, wished: Option<&str>) -> Option<Running>;
+
+    /// See [`slides::open`].
+    fn open(&self, file: &Path, app: &Running, signal: &Signal) -> Result<(), Trouble>;
+
+    /// What openctrl must stay out of. Nothing if nobody can tell now.
+    fn rules(&self) -> Option<Rules>;
+
+    /// See [`slides::to_trash`].
+    fn to_trash(&self, file: &Path) -> Result<Trashed, NotTrashed>;
+
+    /// The fonts of this computer, to measure the texts. They are loaded once for several presentations.
+    fn letters(&self) -> Letters;
+
+    /// The newest one in the library, as it looks with everything that the person has put on it.
+    fn newest_picture(&self) -> Option<Finished>;
+}
+
+/// The real one.
+pub struct System {
+    /// Where the settings are.
+    pub folder: PathBuf,
+    pub pictures: Arc<dyn Pictures>,
+}
+
+impl Desk for System {
+    fn folders(&self) -> Vec<PathBuf> {
+        slides::folders()
+    }
+
+    fn app_for(&self, wished: Option<&str>) -> Option<Running> {
+        slides::app(wished)
+    }
+
+    fn open(&self, file: &Path, app: &Running, signal: &Signal) -> Result<(), Trouble> {
+        slides::open(file, app, signal)
+    }
+
+    fn rules(&self) -> Option<Rules> {
+        home::look(&self.folder).map(tools::rules)
+    }
+
+    fn to_trash(&self, file: &Path) -> Result<Trashed, NotTrashed> {
+        slides::to_trash(file)
+    }
+
+    fn letters(&self) -> Letters {
+        self.pictures.letters()
+    }
+
+    fn newest_picture(&self) -> Option<Finished> {
+        let pictures = Search {
+            kind: Some(Kind::Picture),
+            most: Some(1),
+            ..Search::default()
+        };
+        let found = self.pictures.search(&pictures).ok()?;
+        self.pictures.finished(&found.first()?.id).ok()
+    }
+}

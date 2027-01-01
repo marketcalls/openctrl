@@ -235,6 +235,8 @@ around them too."
 |---|---|
 | "undo" | The undo keys in the window in front |
 | "undo that" | What openctrl did last, up to 5 minutes ago. If no key can do it, the AI does the opposite. If openctrl did nothing in that time, it is the same as "undo" |
+| "undo that" after a presentation | A new one goes into the trash, and a changed one is as it was before. If somebody has worked on it since, it stays |
+| "do it again", "bring it back" right after that | It is there again |
 | "put it back" | The AI puts it back where it was |
 | "that's not what I meant", "I meant Kim" | The AI hears it as a correction, and a remembered task that was wrong is forgotten |
 

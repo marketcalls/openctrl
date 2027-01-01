@@ -738,10 +738,13 @@ For the AI, because somebody has to think of the words or something else is mean
 | `undo` | Presses the undo keys in the front window |
 | `undo it \| this \| that` | Takes back what openctrl did last, up to 5 minutes ago. After a typed text it presses undo. After "close tab" it opens the tab again. For anything that no key takes back, the AI does it. If openctrl did nothing in that time, it is the same as `undo` |
 | `put \| take it \| this \| that back` | The AI puts it back |
+| `do it \| this \| that again`, `redo it \| this \| that`, `put \| bring \| get \| take it \| this \| that back`, "try again" | Only right after "undo that", and only for a presentation: does it again. Up to 5 minutes later |
 
 - Without an AI, for something that no key takes back: "I cannot take that back without an AI.\nSay “undo”, and I press the undo
   keys in the window in front."
 - After a [coding agent](../guide/mcp.md) did it: "NAME did that. Ask it to take it back, or say “undo” for the window in front".
+- After openctrl or a coding agent made or changed a presentation, no AI is needed. A new one goes into the trash, and a changed one gets
+  back what stood in it before. If somebody has worked on it since then, it stays as it is, and you hear that.
 - "That's not what I meant", "that was the wrong one", "wrong one", "I meant Kim", "start over" and "forget that" also make
   openctrl forget a [remembered task](../guide/saved-tasks.md) that it has just repeated.
 
