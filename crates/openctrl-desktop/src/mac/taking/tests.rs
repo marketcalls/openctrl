@@ -63,7 +63,10 @@ fn a_window_comes_with_its_menus_and_nothing_else() {
 
 #[test]
 fn a_window_beyond_the_edge_of_the_display_is_there_as_a_whole() {
-    let displays = [display(place(0.0, 0.0, 1000.0, 600.0), 2.0)];
+    let displays = [
+        display(place(0.0, 0.0, 1000.0, 600.0), 2.0),
+        display(place(2000.0, 0.0, 1000.0, 600.0), 1.0),
+    ];
     for window in [
         place(900.0, 500.0, 300.0, 200.0),
         place(-5000.0, 0.0, 300.0, 200.0),

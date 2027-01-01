@@ -149,7 +149,8 @@ fn of_window(number: u64, listed: &[Listed], displays: &[Display]) -> Result<Pla
         let shown = overlap(it.place, window.place);
         shown.map_or(0.0, |it| it.width * it.height)
     };
-    let displays = displays.iter();
+    // Backwards, because of equals the last one counts: the main display for a window that is on none.
+    let displays = displays.iter().rev();
     let display = displays.max_by(|a, b| shown(a).total_cmp(&shown(b)));
     let scale = display.ok_or_else(failed)?.scale;
     let whole = spot(place, place, scale).ok_or_else(failed)?;
