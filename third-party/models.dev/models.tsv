@@ -1,4 +1,4 @@
-# Made by scripts/new-models.sh from https://models.dev on 2026-12-30. The newest models come first.
+# Made by scripts/new-models.sh from https://models.dev on 2027-01-01. The newest models come first.
 # = the service, then for each model: id, name if it is another, whether it sees pictures, dollars for a million tokens
 # (sent, known, kept, received), and above how many sent tokens these cost how many times as much (sent, received).
 = abliteration.ai	abliteration-ai	https://api.abliteration.ai/v1
@@ -79,7 +79,7 @@ meta/muse-spark-1.1	Muse Spark 1.1	sees	1.3225	0.1587	1.3225	4.4965
 z-ai/glm-5v-turbo	GLM 5V Turbo	sees	1.2	0.24	1.2	4
 google/gemma-4-31b-it	Gemma 4 31B Instruct	sees	1.04742	0.2645	1.04742	1.57642
 google/gemma-4-26b-a4b-it	Gemma 4 26B A4B IT	sees	0.1587	0.1058	0.1587	0.6348
-openai/gpt-5.4-nano	GPT-5.4 Nano	sees	0.2116	0.02116	0.2116	1.3225
+openai/gpt-5.4-nano	GPT-5.4 Nano	sees	0.2	0.02	0.2	1.25
 openai/gpt-5.4-mini	GPT-5.4 Mini	sees	1.587	0.1587	1.587	9.522
 mistralai/mistral-small-2603	Small 4	sees	0.198375	0.01587	0.198375	0.7935
 z-ai/glm-5-turbo	GLM 5 Turbo		1.2	0.24	1.2	4
@@ -219,8 +219,6 @@ glm-5.1	GLM-5.1		0.825	0.165	1.03125	3.301	32000	1.3333333333333335	1.1666161769
 qwen3.6-plus	Qwen3.6 Plus	sees	0.276	0.0276	0.345	1.651	256000	3.9891304347826084	3.9987886129618415
 qwen3.5-omni-plus	Qwen3.5 Omni Plus	sees	1.047805	1.047805	1.047805	5.987459
 qwen3.5-omni-flash	Qwen3.5 Omni Flash	sees	0.32931	0.32931	0.32931	1.99083
-MiniMax/MiniMax-M2.7	MiniMax-M2.7		0.31513	0.063026	0.31513	1.260521
-MiniMax/MiniMax-M2.1	MiniMax-M2.1		0.314607	0.031461	0.314607	1.258428
 siliconflow/deepseek-v3.2			0.29843	0.29843	0.29843	0.447645
 siliconflow/deepseek-v3.1-terminus			0.59686	0.59686	0.59686	1.790581
 siliconflow/deepseek-r1-0528			0.59686	0.59686	0.59686	2.387441
@@ -291,7 +289,7 @@ deepseek-ai/DeepSeek-V4.1-Flash-1214	DeepSeek V4.1 Flash 1214	sees	0.2	0.005	0.2
 dealignai/DeepSeek-V4.1-Flash-1214-UNCENSORED-TEE	DeepSeek V4.1 Flash 1214 UNCENSORED TEE	sees	0.55	0.077	0.55	1.4
 Qwen/Qwen4-35B-A3B-TEE	Qwen4 35B A3B TEE	sees	0.06	0.003	0.06	0.37
 Amazon-FMR/Ergo-TEE	Ergo TEE		1.6	0.0544	1.6	5.05
-zai-org/GLM-5.4-TEE	GLM 5.4 TEE		1.4	0.25998	1.4	4.4
+zai-org/GLM-5.4-TEE	GLM 5.4 TEE	sees	1.4	0.25998	1.4	4.4
 zai-org/GLM-5.4	GLM-5.4	sees	1.307	0.261	1.307	4.107
 thinkingmachines/Inkling-2-Mini-TEE	Inkling 2 Mini TEE	sees	0.06	0.02838	0.06	0.24
 Qwen/Qwen4-Max	Qwen4 Max	sees	1.5	0.075	1.5	4.5
@@ -343,9 +341,12 @@ command-r-08-2024	Command R		0.15	0.15	0.15	0.6
 = Confidential AI	confidential-ai	https://api.confidential.ai/v1
 deepseek-ai/DeepSeek-V4-Flash-0731	DeepSeek V4 Flash 0731		0.2	0.018	0.2	0.4
 = CoralBricks	coralbricks	https://inference.coralbricks.ai/v1
-amazon-ergo-1.0-value	Ergo 1.0		0.6	0.018	0.6	1.8
-deepseek-v4.1-flash-value	DeepSeek V4.1 Flash	sees	0.005	0.003	0.005	0.57
-deepseek-v4.1-flash-fast	DeepSeek V4.1 Flash	sees	0.45	0.009	0.45	1.8
+qwen4-35b-a3b-value	Qwen4 35B-A3B Value	sees	0.03	0.0015	0.03	0.18
+qwen4-35b-a3b	Qwen4 35B-A3B	sees	0.054	0.0027	0.054	0.324
+deepseek-v4.1-flash-value	DeepSeek V4.1 Flash	sees	0.005	0.00225	0.005	0.22
+deepseek-v4.1-flash-fast	DeepSeek V4.1 Flash	sees	0.325	0.0065	0.325	1.3
+deepseek-v4.1-flash-abliterated-value	DeepSeek V4.1 Flash Abliterated Value	sees	0.0938	0.003	0.0938	0.375
+deepseek-v4.1-flash-abliterated	DeepSeek V4.1 Flash Abliterated	sees	0.29	0.029	0.29	0.99
 deepseek-v4.1-flash	DeepSeek V4.1 Flash	sees	0.19	0.008	0.19	0.6
 = CoreWeave	wandb	https://api.inference.wandb.ai/v1
 deepseek-ai/DeepSeek-V4.1-Flash-1214	DeepSeek V4.1 Flash 1214	sees	0.15	0.003	0.15	0.6
@@ -375,23 +376,24 @@ meta-llama/Llama-3.3-70B-Instruct	Llama 3.3 70B		0.71	0.71	0.71	0.71
 meta-llama/Llama-3.1-8B-Instruct	Llama 3.1 8B		0.22	0.22	0.22	0.22
 = Cortecs	cortecs	https://api.cortecs.ai/v1
 hy4.1-flash	Hy4.1 flash	sees	0.321	0.064	0.321	0.642
-deepseek-v4.1-flash-1214	DeepSeek V4.1 Flash 1214	sees	0.103	0.003	0.103	0.512
+deepseek-v4.1-flash-1214	DeepSeek V4.1 Flash 1214	sees	0.103	0.003	0.103	0.515
 gpt-6.3-astra	GPT-6.3 Astra	sees	8.936	0.446	11.17	44.676
-orion-plus-27.1	Orion Plus 27.1	sees	0.056	0.003	0.056	0.334
-qwen4-35b-a3b	Qwen4 35B-A3B	sees	0.056	0.003	0.056	0.334
-ergo	Ergo 1.0		1.024	0.031	1.024	3.072
-glm-5.4	GLM-5.4	sees	1.229	0.267	1.229	4.301
+orion-plus-27.1	Orion Plus 27.1	sees	0.056	0.003	0.056	0.336
+qwen4-35b-a3b	Qwen4 35B-A3B	sees	0.056	0.003	0.056	0.336
+ergo	Ergo 1.0		1.031	0.031	1.031	3.091
+glm-5.4	GLM-5.4	sees	1.236	0.268	1.236	4.328
+bienenelfe-1.1	Bienenelfe 1.1		0.161	0.08	0.161	0.589
 gemini-4-neon	Gemini 4 Neon	sees	3.279	0.164	3.279	16.393
 gpt-6.2-sol	GPT-6.2 Sol	sees	2.385	0.119	2.981	11.922
 gpt-6.2-astra	GPT-6.2 Astra	sees	9.536	0.477	11.92	47.68
 hy4-flash	Hy4 flash	sees	0.321	0.064	0.321	0.642
 gemini-4-hydrogen	Gemini 4 Hydrogen	sees	1.622	0.081	1.622	8.107
 gemini-4-carbon	Gemini 4 Carbon	sees	4.42	0.221	4.42	22.098
-inkling-2-small	Inkling 2 Small	sees	0.307	0.061	0.307	1.024
+inkling-2-small	Inkling 2 Small	sees	0.309	0.062	0.309	1.031
 gpt-6.1-terra	GPT-6.1 Terra	sees	1.192	0.06	1.49	5.961
-kimi-k3.1-pro	Kimi K3.1 Pro	sees	2.048	0.204	2.048	10.241
-minimax-m3.1-flash	MiniMax-M3.1-Flash	sees	0.153	0.015	0.153	0.614
-deepseek-v4.1-flash-1017	DeepSeek V4.1 Flash 1017	sees	0.204	0.003	0.204	0.46
+kimi-k3.1-pro	Kimi K3.1 Pro	sees	2.061	0.207	2.061	10.303
+minimax-m3.1-flash	MiniMax-M3.1-Flash	sees	0.154	0.015	0.154	0.619
+deepseek-v4.1-flash-1017	DeepSeek V4.1 Flash 1017	sees	0.207	0.003	0.207	0.463
 nemotron-3.5-super-vl	Nemotron 3.5 Super VL 120B A12B	sees	0.161	0.021	0.161	0.535
 gemini-4-argon	Gemini 4 Argon	sees	4.42	0.221	4.42	22.098
 claude-haiku-5.5	Claude Haiku 5.5	sees	0.109	0.011	0.137	0.547
@@ -399,36 +401,36 @@ mistral-large-4-0	Mistral Large 4	sees	0.735	0.076	0.735	2.259
 kolibri-1			0.161	0.08	0.161	0.589
 gpt-6.1-sol	GPT-6.1 Sol	sees	2.385	0.119	2.981	11.922
 claude-sonnet-5.5	Claude Sonnet 5.5	sees	2.186	0.109	2.731	10.927
-orion-pro	Orion Pro	sees	0.148	0.036	0.148	1.536
+orion-pro	Orion Pro	sees	0.149	0.037	0.149	1.546
 gpt-6-sol	GPT-6 Sol	sees	2.385	0.239	2.981	11.922
 gpt-6-luna	GPT-6 Luna	sees	0.119	0.012	0.149	0.596
 claude-opus-5.5	Claude Opus 5.5	sees	4.37	0.218	5.463	21.853
-deepseek-v4.1-flash	DeepSeek V4.1 Flash	sees	0.307	0.077	0.307	1.229
+deepseek-v4.1-flash	DeepSeek V4.1 Flash	sees	0.309	0.077	0.309	1.236
 gpt-6-astra	GPT-6 Astra	sees	11.922	1.192	14.903	59.613
 gemini-3.8-flash	Gemini 3.8 Flash	sees	0.793	0.079	0.08	3.964
-glm-5.3-flash	GLM-5.3-Flash	sees	0.103	0.018	0.103	0.359
+glm-5.3-flash	GLM-5.3-Flash	sees	0.103	0.018	0.103	0.361
 qwen3.8-27b	Qwen3.8 27B	sees	0.161	0.08	0.161	0.696
-glm-5.3	GLM-5.3		0.512	0.153	0.512	2.048
+glm-5.3	GLM-5.3		0.515	0.154	0.515	2.061
 gemini-3.7-flash	Gemini 3.7 Flash	sees	0.72	0.072	0.036	3.603
-nemotron-3.5-lightning-30b-a3b	Nemotron 3.5 Lightning 30B A3B		0.061	0.031	0.061	0.246
-deepseek-v4-flash-0731	DeepSeek V4 Flash 0731		0.256	0.064	0.256	0.307
+nemotron-3.5-lightning-30b-a3b	Nemotron 3.5 Lightning 30B A3B		0.062	0.031	0.062	0.247
+deepseek-v4-flash-0731	DeepSeek V4 Flash 0731		0.258	0.064	0.258	0.309
 claude-opus-5	Claude Opus 5	sees	5.464	0.547	6.83	27.323
 gemini-3.6-flash	Gemini 3.6 Flash	sees	0.72	0.072	0.036	3.603
 gemini-3.5-flash-lite	Gemini 3.5 Flash Lite	sees	0.317	0.032	0.079	2.642
-kimi-k3	Kimi K3	sees	3.072	0.307	3.072	15.36
+kimi-k3	Kimi K3	sees	3.091	0.309	3.091	15.454
 gpt-5.6-terra	GPT-5.6 Terra	sees	2.186	0.218	2.733	13.106
 gpt-5.6-sol	GPT-5.6 Sol	sees	4.37	0.437	5.464	21.853
 gpt-5.6-luna	GPT-5.6 Luna	sees	0.218	0.03	0.278	1.31
 claude-sonnet-5	Claude Sonnet 5	sees	2.186	0.218	2.733	10.927
-kimi-k2.7-code	Kimi K2.7 Code	sees	0.645	0.153	0.645	3.584
-minimax-m3	MiniMax-M3	sees	0.307	0.061	0.307	1.229
+kimi-k2.7-code	Kimi K2.7 Code	sees	0.649	0.154	0.649	3.606
+minimax-m3	MiniMax-M3	sees	0.309	0.062	0.309	1.236
 claude-opus4-8	Claude Opus 4.8	sees	5.464	0.547	6.83	27.323
 gemini-3.5-flash	Gemini 3.5 Flash	sees	1.584	0.158	0.961	9.512
 gemini-3.1-flash-lite	Gemini 3.1 Flash Lite	sees	0.261	0.024	0.079	1.567
 mistral-medium-3.5		sees	1.472	0.148	1.472	7.536
-deepseek-v4-pro	DeepSeek V4 Pro		1.74	0.153	1.74	3.482
+deepseek-v4-pro	DeepSeek V4 Pro		1.751	0.154	1.751	3.503
 qwen3.6-27b	Qwen3.6 27B	sees	0.428	0.428	0.428	2.89
-kimi-k2.6	Kimi K2.6	sees	0.583	0.143	0.583	3.492
+kimi-k2.6	Kimi K2.6	sees	0.588	0.145	0.588	3.513
 qwen3.6-35b-a3b	Qwen3.6 35B-A3B	sees	0.182	0.027	0.182	1.231
 claude-opus4-7	Claude Opus 4.7	sees	5.464	0.547	6.83	27.323
 gemma-4-31b-it	Gemma 4 31B IT	sees	0.225	0.225	0.225	0.396
@@ -464,7 +466,7 @@ gpt-oss-20b	GPT OSS 20B		0.043	0.043	0.043	0.161
 gpt-oss-120b	GPT OSS 120B		0.086	0.01	0.086	0.428
 qwen3-coder-30b-a3b-instruct	Qwen3-Coder 30B-A3B Instruct		0.172	0.014	0.172	0.67
 codestral-2508	Codestral 25.08		0.353	0.035	0.353	1.06
-qwen3-30b-a3b-instruct-2507			0.103	0.103	0.103	0.307
+qwen3-30b-a3b-instruct-2507			0.103	0.103	0.103	0.309
 qwen3-235b-a22b-instruct-2507	Qwen3 235B-A22B Instruct 2507		0.803	0.018	0.803	2.408
 voxtral-small-2507			0.118	0.012	0.118	0.353
 deepseek-tng-r1t2-chimera	DeepSeek R1T2 Chimera		1.07	0.214	1.07	3.211
@@ -681,7 +683,6 @@ gemini-helium	Gemini Helium	sees	1.5	0.075	1.5	7.5
 mistral-5-nano	Mistral 5 Nano	sees	0.042	0.005	0.042	0.12
 mistral-5-flash	Mistral 5 Flash	sees	0.084	0.01	0.084	0.24
 ~deepseek-flash-latest	DeepSeek Flash Latest (DeepSeek V4.1 Flash 1214)	sees	0.098	0.00294	0.098	0.294
-minimax-m4-highspeed	MiniMax-M4-Highspeed		1.6	0.1	1.6	6.2
 ~gpt-astra-latest	GPT Astra Latest (GPT-6.3 Astra)	sees	8	0.4	10	40	272000	2	1.5
 gpt-6.3-astra-healthcare	GPT-6.3 Astra Healthcare	sees	8	0.4	10	40	272000	2	1.5
 gpt-6.3-astra	GPT-6.3 Astra	sees	8	0.4	10	40	272000	2	1.5
@@ -695,8 +696,8 @@ gpt-6.2-sol-healthcare	GPT-6.2 Sol Healthcare	sees	2	0.1	2.5	10	272000	2	1.5
 gpt-6.2-astra-healthcare	GPT-6.2 Astra Healthcare	sees	8	0.4	10	40	272000	2	1.5
 gpt-6.1-sol-healthcare	GPT-6.1 Sol Healthcare	sees	2	0.1	2	10	272000	2	1.5
 gpt-6-astra-healthcare	GPT-6 Astra Healthcare	sees	10	1	10	50	272000	2	1.5
-~glm-latest	GLM Latest (GLM-5.4)	sees	1.19	0.221	1.19	3.74
-glm-5.4	GLM-5.4	sees	1.19	0.221	1.19	3.74
+~glm-latest	GLM Latest (GLM-5.4)	sees	0.7	0.15	0.7	2.2
+glm-5.4	GLM-5.4	sees	0.7	0.15	0.7	2.2
 inkling-2-mini	Inkling 2 Mini	sees	0.075	0.0112	0.075	0.3
 ~gemini-neon-latest	Gemini Neon Latest (Gemini 4 Neon)	sees	3	0.15	3	15
 gemini-4-neon	Gemini 4 Neon	sees	3	0.15	3	15
@@ -717,12 +718,11 @@ hy4	Hy4	sees	0.834	0.042	0.834	2.501
 glm-5.3-flashx-legal	GLM-5.3-FlashX-Legal	sees	0.37	0.075	0.37	1.25
 ~gpt-terra-latest	GPT Terra Latest (GPT-6.1 Terra)	sees	1	0.05	1.25	5	272000	2	1.5
 gpt-6.1-terra	GPT-6.1 Terra	sees	1	0.05	1.25	5	272000	2	1.5
-~kimi-pro-latest	Kimi Pro Latest (Kimi K3.1 Pro)	sees	1.837	0.184	1.837	9.611
-kimi-k3.1-pro-highspeed	Kimi K3.1 Pro Highspeed	sees	4	0.2	4	20
-kimi-k3.1-pro	Kimi K3.1 Pro	sees	1.837	0.184	1.837	9.611
-minimax-m3.1-flash	MiniMax-M3.1-Flash	sees	0.075	0.0075	0.075	0.3
+~kimi-pro-latest	Kimi Pro Latest (Kimi K3.1 Pro)	sees	1	0.1	1	5
+kimi-k3.1-pro	Kimi K3.1 Pro	sees	1	0.1	1	5
+minimax-m3.1-flash	MiniMax-M3.1-Flash	sees	0.135	0.015	0.135	0.54
 deepseek-v4.1-flash-1017	DeepSeek V4.1 Flash 1017	sees	0.045	0.003	0.045	0.27
-phonellm-mini-alpha-2	PhoneLLM Mini Alpha 2		0.0011	0.0011	0.0011	0.0011
+phonellm-mini-alpha-2	PhoneLLM Mini Alpha 2		0.06	0.06	0.06	0.24
 muse-spark-open	Muse Spark Open	sees	1.25	0.15	1.25	4.25
 gemini-4-argon	Gemini 4 Argon	sees	4	0.2	0.375	20
 muse-wonder-1.0	Muse Wonder	sees	4	0.2	4	20
@@ -739,9 +739,8 @@ gpt-6-sol	GPT-6 Sol	sees	2	0.2	2.5	10	272000	2	1.5
 gpt-6-luna	GPT-6 Luna	sees	0.1	0.01	0.125	0.5	272000	2	1.5
 ember-1	Ember-1	sees	3	0.3	3	15
 claude-opus-5.5	Claude Opus 5.5	sees	4	0.2	5	20
-~grok-latest	Grok Latest (Grok 4.7)	sees	2	0.2	1.99998	6	200000	2.00001	2.0000033333333334
-grok-4.7	Grok 4.7	sees	2	0.2	1.99998	6	200000	2.00001	2.0000033333333334
-glm-5.3-flashx	GLM-5.3-FlashX	sees	0.37	0.075	0.37	1.25
+~grok-latest	Grok Latest (Grok 4.7)	sees	2	0.5	1.99998	6	200000	2	2
+grok-4.7	Grok 4.7	sees	2	0.5	1.99998	6	200000	2	2
 qwen3.8-omni-flash	Qwen3.8 Omni Flash	sees	0.15	0.15	0.15	0.47
 step-5-preview	Step 5 Preview	sees	1	0.05	1	2.7
 ~deepseek-v4-flash-latest	DeepSeek V4 Flash Latest (DeepSeek V4.1 Flash)	sees	0.14	0.0042	0.14	0.42
@@ -749,7 +748,7 @@ deepseek-v4.1-flash	DeepSeek V4.1 Flash	sees	0.14	0.0042	0.14	0.42
 gpt-6-astra	GPT-6 Astra	sees	10	1	12.5	50	272000	2	1.5
 qwen3.8-max-0902	Qwen3.8 Max 0902	sees	2	0.25	2.5	6
 muse-spark-1.3	Muse Spark 1.3	sees	1.25	0.15	1.25	4.25
-gemini-3.8-flash	Gemini 3.8 Flash	sees	0.75	0.075	0.041667	3.75
+gemini-3.8-flash	Gemini 3.8 Flash	sees	1.5	0.15	0.083333	7.5
 claude-fable-5.1	Claude Fable 5.1	sees	10	0.25	12.5	50
 ~glm-flash-latest	GLM Flash Latest (GLM-5.3-Flash)	sees	0.025	0.025	0.025	0.07
 qwen3.8-flash	Qwen3.8 Flash	sees	0.113	0.014	0.177	0.382
@@ -758,27 +757,26 @@ deepseek-v4-flash-vision-exp	DeepSeek V4 Flash Vision Exp	sees	0.2156	0.00686	0.
 qwen3.8-27b	Qwen3.8 27B	sees	0.09	0.0171	0.09	0.44
 glm-5.3	GLM-5.3		0.2	0.018	0.2	0.64
 ~deepseek-pro-latest	DeepSeek Pro Latest (DeepSeek V4 Pro 0813)		0.636	0.064	0.636	1.908
-gemini-3.7-flash	Gemini 3.7 Flash	sees	0.75	0.075	0.041667	3.75
+gemini-3.7-flash	Gemini 3.7 Flash	sees	1.5	0.15	0.083333	7.5
 deepseek-v4-pro-0813	DeepSeek V4 Pro 0813		0.636	0.064	0.636	1.908
 qwen3.8-2.4t-a95b	Qwen3.8 2.4T A95B		2	0.25	2.5	6
-grok-4.6	Grok 4.6	sees	2	0.2	1.99998	6
+grok-4.6	Grok 4.6	sees	2	0.5	1.99998	6
 muse-glimmer-30b	Muse Glimmer 30B	sees	0.3	0.04	0.3	1.2
 muse-spark-1.2	Muse Spark 1.2	sees	1.25	0.15	1.25	4.25
 qwen3.8-max	Qwen3.8 Max	sees	1.65	0.206	1.65	4.951
 deepseek-v4-flash-0731	DeepSeek V4 Flash 0731		0.06	0.015	0.06	0.18
-gemini-robotics-er-2-preview	Gemini Robotics-ER 2 Preview	sees	1	0.1	1	5
+gemini-robotics-er-2-preview	Gemini Robotics-ER 2 Preview	sees	2	0.2	2	10
 claude-opus-5	Claude Opus 5	sees	5	0.5	6.25	25
-gemini-3.6-flash	Gemini 3.6 Flash	sees	0.75	0.075	0.041667	3.75
+gemini-3.6-flash	Gemini 3.6 Flash	sees	1.5	0.15	0.083333	7.5
 gemini-3.5-flash-lite	Gemini 3.5 Flash Lite	sees	0.3	0.03	0.083333	2.5
 ~kimi-latest	Kimi Latest (Kimi K3)	sees	4.4	0.22	5.5	22
-kimi-k3	Kimi K3	sees	2.302993	0.255888	2.302993	11.514964
+kimi-k3	Kimi K3	sees	2.28636	0.25404	2.28636	11.431801
 gpt-5.6-terra	GPT-5.6 Terra	sees	2	0.2	2.5	12	272000	2	1.5
 gpt-5.6-sol	GPT-5.6 Sol	sees	4	0.4	5	20	272000	2	1.5
 gpt-5.6-luna	GPT-5.6 Luna	sees	0.2	0.02	0.25	1.2	272000	2	1.5
 grok-4.5	Grok 4.5	sees	2	0.3	2	6	200000	2	2
 claude-sonnet-5	Claude Sonnet 5	sees	2	0.2	2.5	10
 glm-5.2	GLM-5.2		0.5625	0.105	0.5625	1.8
-kimi-k2.7-code-highspeed	Kimi K2.7 Code Highspeed	sees	1.9	0.38	1.9	8
 kimi-k2.7-code	Kimi K2.7 Code	sees	0.95	0.19	0.95	4
 claude-fable-5	Claude Fable 5	sees	10	1	12.5	50
 nemotron-3-ultra-550b-a55b	Nemotron 3 Ultra 550B A55B		0.5	0.1	0.5	2.2
@@ -792,9 +790,9 @@ mistral-medium-2604	Mistral Medium 3.5	sees	1.5	0.15	1.5	7.5
 magistral-medium-latest	Magistral Medium (latest)	sees	1.5	0.15	1.5	7.5
 deepseek-v4-pro	DeepSeek V4 Pro		0.66	0.022	0.66	1.98
 deepseek-v4-flash	DeepSeek V4 Flash		0.09	0.018	0.09	0.18
-gpt-5.5-pro	GPT-5.5 Pro	sees	30	3	30	180	272000	2	1.5
+gpt-5.5-pro	GPT-5.5 Pro	sees	30	30	30	180	272000	2	1.5
 gpt-5.5	GPT-5.5	sees	5	0.5	5	30	272000	2	1.5
-kimi-k2.6	Kimi K2.6	sees	0.63972	0.63972	0.63972	3.198601
+kimi-k2.6	Kimi K2.6	sees	0.6351	0.6351	0.6351	3.1755
 grok-4.3	Grok 4.3	sees	1.25	0.2	1.25	2.5	200000	2	2
 claude-opus-4.7	Claude Opus 4.7	sees	5	0.5	6.25	25
 muse-spark-1.1	Muse Spark 1.1	sees	1.25	0.15	1.25	4.25
@@ -822,9 +820,9 @@ minimax-m2.5	MiniMax-M2.5	sees	0.3	0.03	0.3	1.2
 glm-5	GLM-5		1	0.2	1	3.2
 gpt-5.3-codex	GPT-5.3 Codex	sees	1.75	0.175	1.75	14
 claude-opus-4.6	Claude Opus 4.6	sees	5	0.5	6.25	25
-qwen3-coder-next	Qwen3 Coder Next		0.15993	0.15993	0.15993	0.85296
+qwen3-coder-next	Qwen3 Coder Next		0.158775	0.158775	0.158775	0.8468
 kimi-k2.5	Kimi K2.5	sees	0.5	0.125	0.5	2.8
-glm-4.7-flash	GLM-4.7-Flash		0.0605	0.0605	0.0605	0.4
+glm-4.7-flash	GLM-4.7-Flash		0.06	0.06	0.06	0.4
 minimax-m2.1	MiniMax-M2.1		0.3	0.03	0.3	1.2
 glm-4.7	GLM-4.7		0.4	0.08	0.4	1.75
 gemini-3-flash-preview	Gemini 3 Flash Preview	sees	0.5	0.05	0.083333	3
@@ -971,6 +969,9 @@ nova-micro-1-0	Nova Micro 1.0		0.04	0.011	0.04	0.16
 nova-lite-1-0	Nova Lite 1.0	sees	0.069	0.018	0.069	0.28
 = Fireworks AI	fireworks-ai	https://api.fireworks.ai/inference/v1
 accounts/fireworks/models/hy4p1-flash	Hy4.1 flash	sees	0.07	0.003	0.07	0.281
+accounts/fireworks/routers/kimi-k3p2-flash-us	Kimi K3.2 Flash (US)	sees	0.375	0.0075	0.375	1.5
+accounts/fireworks/routers/kimi-k3p2-flash-spot	Kimi K3.2 Flash Spot	sees	0.15	0.003	0.15	0.6
+accounts/fireworks/routers/kimi-k3p2-flash-flex	Kimi K3.2 Flash Flex	sees	0.15	0	0.15	0.6
 accounts/fireworks/models/kimi-k3p2-flash	Kimi K3.2 Flash	sees	0.3	0.006	0.3	1.2
 accounts/fireworks/models/ultramarine-1p5-flash	Ultramarine 1.5 Flash	sees	0.3	0.03	0.3	1
 accounts/fireworks/routers/deepseek-v4p1-flash-1214-us-spot	DeepSeek V4.1 Flash 1214 Spot (US)	sees	0.09375	0.001875	0.09375	0.375
@@ -997,6 +998,7 @@ accounts/fireworks/routers/kimi-k3p1-pro-us-spot	Kimi K3.1 Pro Spot (US)	sees	1.
 accounts/fireworks/routers/kimi-k3p1-pro-us	Kimi K3.1 Pro (US)	sees	2.5	0.25	2.5	12.5
 accounts/fireworks/routers/kimi-k3p1-pro-ultrafast	Kimi K3.1 Pro Ultra-fast	sees	5	0.5	5	25
 accounts/fireworks/routers/kimi-k3p1-pro-spot	Kimi K3.1 Pro Spot	sees	1	0.1	1	5
+accounts/fireworks/routers/kimi-k3p1-pro-flex	Kimi K3.1 Pro Flex	sees	1	0.1	1	5
 accounts/fireworks/models/kimi-k3p1-pro	Kimi K3.1 Pro	sees	2	0.2	2	10
 accounts/fireworks/routers/minimax-m3p1-flash-spot	MiniMax-M3.1-Flash Spot	sees	0.075	0.0075	0.075	0.3
 accounts/fireworks/models/minimax-m3p1-flash	MiniMax-M3.1-Flash	sees	0.15	0.015	0.15	0.6
@@ -1195,12 +1197,12 @@ glm-5.1	GLM-5.1		0.89955	0.1949	0.89955	3.5982	32000	1.3333333333333335	1.166666
 tencent/Hy4.1-flash	Hy4.1 flash	sees	0.055	0.00165	0.055	0.165
 meta-models/Muse-Glimmer-1.5-30B	Muse Glimmer 1.5	sees	0.26	0.035	0.26	1.08
 PrimeIntellect/INTELLECT-4	INTELLECT-4		0.1	0.01	0.1	0.4
-mistralai/NemoChonk-Nano-95B-A7B-Preview	Mistral 5 Nano	sees	0.0525	0.00625	0.0525	0.15
-mistralai/NemoChonk-Flash-422B-A24B-Preview	Mistral 5 Flash	sees	0.105	0.0125	0.105	0.3
-deepseek-ai/DeepSeek-V4.1-Flash-1214	DeepSeek V4.1 Flash 1214	sees	0.028	0.018	0.028	0.15
+mistralai/NemoChonk-Nano-95B-A7B-Preview	Mistral 5 Nano	sees	0.105	0.0125	0.105	0.3
+mistralai/NemoChonk-Flash-422B-A24B-Preview	Mistral 5 Flash	sees	0.21	0.025	0.21	0.6
+deepseek-ai/DeepSeek-V4.1-Flash-1214	DeepSeek V4.1 Flash 1214	sees	0.07	0.0091	0.07	0.12
 Qwen/Qwen4-35B-A3B	Qwen4 35B-A3B	sees	0.06	0.0015	0.06	0.1
 Amazon-FMR/Ergo	Ergo 1.0		0.9	0.03	0.9	2.1
-zai-org/GLM-5.4	GLM-5.4		0.9	0.19	0.9	2.4
+zai-org/GLM-5.4	GLM-5.4		1.12	0.18	1.12	0.9
 thinkingmachines/Inkling-2-Mini	Inkling 2 Mini	sees	0.06	0.012	0.06	0.24
 inclusionAI/LingSante-3.1-air-VL	LingSante 3.1 Air VL	sees	0.12	0.024	0.12	0.36
 RadixArk/DaisyRose-27B	DaisyRose-27B	sees	0.2	0.05	0.2	2.5
@@ -1208,7 +1210,7 @@ tencent/Hy4-flash	Hy4 flash	sees	0.035	0.0015	0.035	0.1405
 thinkingmachines/Inkling-2-Small	Inkling 2 Small	sees	0.3	0.03	0.3	1
 tencent/Hy4	Hy4	sees	0.417	0.021	0.417	1.2505
 LiquidAI/LFM3-1.7B	LFM3-1.7B		0.08	0.02	0.08	0.2
-moonshotai/Kimi-K3.1-Pro	Kimi K3.1 Pro	sees	0.66	0.059	0.66	4.01
+moonshotai/Kimi-K3.1-Pro	Kimi K3.1 Pro	sees	1	0.1	1	5
 MiniMaxAI/MiniMax-M3.1-Flash	MiniMax-M3.1-Flash	sees	0.09	0.009	0.09	0.38
 deepseek-ai/DeepSeek-V4.1-Flash-1017	DeepSeek V4.1 Flash 1017	sees	0.045	0.0025	0.045	0.27
 nvidia/NVIDIA-Nemotron-3.5-Super-VL-120B-A12B-BF16	Nemotron 3.5 Super VL 120B A12B	sees	0.1	0.08	0.1	0.4
@@ -1219,12 +1221,12 @@ mistralai/Mistral-Large-4-1T-A52B	Mistral Large 4	sees	0.7	0.07	0.7	2.1
 XiaomiMiMo/MiMo-V2.6-Flash-MOPD	MiMo-V2.6-Flash-MOPD		0.5	0.05	0.5	1
 XiaomiMiMo/MiMo-V2.6-Pro-RL	MiMo-V2.6-Pro	sees	0.3655	0.00306	0.3655	0.7395
 XiaomiMiMo/MiMo-V2.6-Flash-RL	MiMo-V2.6-Flash	sees	0.07	0.0014	0.07	0.14
-deepseek-ai/DeepSeek-V4.1-Flash	DeepSeek V4.1 Flash	sees	0.05	0.018	0.05	0.24
+deepseek-ai/DeepSeek-V4.1-Flash	DeepSeek V4.1 Flash	sees	0.05	0.024	0.05	0.24
 zai-org/GLM-5.3-Flash	GLM-5.3-Flash	sees	0.042	0.041	0.042	0.184
 ibm-granite/granite-4.2-8b	Granite 4.2 8B		0.06	0.015	0.06	0.15
 deepseek-ai/DeepSeek-V4-Flash-Vision-Exp	DeepSeek V4 Flash Vision Exp	sees	0.2156	0.0069	0.2156	0.6468
 zai-org/GLM-5.3	GLM-5.3		0.0774	0.0765	0.0774	1.554
-Qwen/Qwen3.8-27B	Qwen3.8 27B	sees	0.2	0.15	0.2	1.1
+Qwen/Qwen3.8-27B	Qwen3.8 27B	sees	0.14	0.042	0.14	1.1
 deepseek-ai/DeepSeek-V4-Pro-0813	DeepSeek V4 Pro 0813		0.9	0.0873	0.9	2.6
 Qwen/Qwen3.8-2.4T-A95B	Qwen3.8 2.4T A95B		2	0.25	2	6
 nvidia/NVIDIA-Nemotron-3.5-Lightning-30B-A3B-BF16	Nemotron 3.5 Lightning 30B A3B		0.025	0.005	0.025	0.1
@@ -1243,8 +1245,8 @@ deepseek-ai/DeepSeek-V4-Flash	DeepSeek V4 Flash		0.07	0.014	0.07	0.14
 Qwen/Qwen3.6-27B	Qwen3.6 27B	sees	0.32	0.32	0.32	3.2
 moonshotai/Kimi-K2.6	Kimi-K2.6	sees	0.57	0.114	0.57	2.4
 Qwen/Qwen3.6-35B-A3B	Qwen3.6 35B-A3B	sees	0.1	0.035	0.1	0.89
-google/gemma-4-31B-it	Gemma 4 31B IT	sees	0.087	0.044	0.087	0.146
-google/gemma-4-26B-A4B-it	Gemma 4 26B A4B IT	sees	0.0455	0.02275	0.0455	0.221
+google/gemma-4-31B-it	Gemma 4 31B IT	sees	0.059	0.029	0.059	0.098
+google/gemma-4-26B-A4B-it	Gemma 4 26B A4B IT	sees	0.039	0.02	0.039	0.141
 MiniMaxAI/MiniMax-M2.7	MiniMax-M2.7		0.6	0.6	0.6	1.8
 nvidia/NVIDIA-Nemotron-3-Super-120B-A12B-FP8	Nemotron 3 Super 120B A12B		0.075	0.075	0.075	0.4
 RekaAI/reka-edge-2603	Reka Edge	sees	0.1	0.1	0.1	0.1
@@ -1375,6 +1377,7 @@ deepseek-ai/DeepSeek-V4.1-Flash-1017	DeepSeek V4.1 Flash 1017	sees
 Qwen/Qwen3.8-Flash-Next	Qwen3.8 Flash Next	sees
 Qwen/Qwen3.8-27B	Qwen3.8 27B	sees
 = Modular	modular	https://api.modular.com/v1
+deepseek/deepseek-v4.1-flash-1214	DeepSeek V4.1 Flash 1214	sees	0.3	0.006	0.3	1.2
 MiniMaxAI/MiniMax-M3.1-Flash	MiniMax-M3.1-Flash	sees	0.15	0.015	0.15	0.6
 deepseek/deepseek-v4.1-flash-1017	DeepSeek V4.1 Flash 1017	sees	0.17	0.02	0.17	1.2
 zai-org/glm-5.3	GLM-5.3		1.4	0.26	1.4	4.4
@@ -1408,6 +1411,8 @@ morph-kimik3-fast	Kimi K3 Fast	sees	6	0.6	6	22.5
 morph-kimik3	Kimi K3	sees	2.5	0.29	2.5	14
 morph-glm52-744b	GLM-5.2		1.68	0.312	1.68	5.28
 = NanoGPT	nano-gpt	https://nano-gpt.com/api/v1
+qwen/qwen4-35b-a3b-fp8-abliterated	Qwen4 35B A3B FP8 Abliterated	sees	0.147	0.0105	0.147	0.8925
+bytedance/doubao-seed-2.1-pro	Doubao Seed 2.1 Pro	sees	1.2	0.24	0.0035	6
 openuncensored/muse-glimmer-1.5-30b-uncensored	Muse Glimmer 1.5 30B Uncensored		0.225	0.045	0.225	0.9
 openuncensored/kimi-k3.1-pro-uncensored	Kimi K3.1 Pro Uncensored (OpenUncensored)	sees	3.375	0.3375	3.375	6.75
 openuncensored/inkling-2-small-uncensored	Inkling 2 Small Uncensored	sees	0.9	0.9	0.9	3.6
@@ -1415,13 +1420,15 @@ openuncensored/inkling-2-mini-uncensored	Inkling 2 Mini Uncensored (non-TEE)	see
 openuncensored/deepseek-rsi:thinking	DeepSeek-RSI (Thinking)	sees	0.6	0.03	0.6	2.25
 openuncensored/deepseek-rsi	DeepSeek-RSI	sees	0.6	0.03	0.6	2.25
 nipux/blitz-1	Nipux Blitz-1	sees	0.106	0.106	0.106	0.53
+mrfakename/deepseek-v4.1-flash-1214-abliterated:thinking	DeepSeek V4.1 Flash 1214 Abliterated Thinking (mrfakename)	sees	0.1575	0.0105	0.1575	0.63
+mrfakename/deepseek-v4.1-flash-1214-abliterated	DeepSeek V4.1 Flash 1214 Abliterated (mrfakename)	sees	0.1575	0.0105	0.1575	0.63
 hauhaucs/qwen3.6-35b-a3b-uncensored-hauhaucs-aggressive	Qwen3.6 35B A3B Uncensored (Aggressive)		0.18	0.18	0.18	1.2
 salesforce-sovereign-intelligence/sov-omni-1-mini	SOV-Omni 1 Mini		0.2	0.2	0.2	0.4
 openuncensored/nemochonk-nano-95b-a7b-uncensored	NemoChonk Nano 95B A7B Uncensored		0.225	0.045	0.225	0.9
 logitshq/kimi-k3.1-pro-abliterated	Kimi K3.1 Pro Abliterated (Logits)	sees	4	0.4	4	15
 logitshq/deepseek-v4.1-flash-abliterated	DeepSeek V4.1 Flash Abliterated (Logits)	sees	0.12	0.019	0.12	0.45
 bsc-lt/alia-40b-instruct	ALIA 40B Instruct		0.36	0.36	0.36	0.72
-z-ai/glm-5.4-uncensored	GLM 5.4 Uncensored	sees	0.4	0.07	0.4	2
+z-ai/glm-5.4-uncensored	GLM 5.4 Uncensored	sees	1.98	0.33	1.98	5.5
 deepseek/deepseek-v4.1-flash-abliterated-fast	DeepSeek V4.1 Flash Abliterated Fast	sees	0.136	0.016	0.136	0.48
 uncensoredlabs/muse-glimmer-1.5-abliterated	Muse Glimmer 1.5 Abliterated	sees	0.04	0.004	0.04	0.16
 obliteratus/glm-5.4-obliterated	Obliteratus GLM 5.4 Obliterated	sees	1.2	0.16	1.2	2.2
@@ -1451,8 +1458,8 @@ google/gemini-4-helium	Gemini Helium	sees	1.5	0.075	1.5	7.5
 TEE/muse-glimmer-1.5	Meta Muse Glimmer 1.5 TEE		0.3	0.039	0.3	1.2
 TEE/deepseek-v4.1-flash-1214-uncensored	DeepSeek V4.1 Flash 1214 Uncensored TEE	sees	0.55	0.077	0.55	1.4
 perplexity/hydra-1-flash	Hydra 1 Flash		0.15	0.03	0	0.5
-mistralai/mistral-5-nano	Mistral 5 Nano	sees	0.0525	0.00625	0.0525	0.15
-mistralai/mistral-5-flash	Mistral 5 Flash	sees	0.105	0.0125	0.105	0.3
+mistralai/mistral-5-nano	Mistral 5 Nano	sees	0.105	0.0125	0.105	0.3
+mistralai/mistral-5-flash	Mistral 5 Flash	sees	0.21	0.025	0.21	0.6
 dealignai/deepseek-v4.1-flash-1214-uncensored:thinking	DeepSeek V4.1 Flash 1214 Uncensored (DealignAI) Thinking		0.15	0.01	0.15	0.6
 dealignai/deepseek-v4.1-flash-1214-uncensored	DeepSeek V4.1 Flash 1214 Uncensored (DealignAI)		0.15	0.01	0.15	0.6
 openuncensored/deepseek-v4.1-flash-1214-uncensored:thinking	DeepSeek V4.1 Flash 1214 Uncensored (OpenUncensored) (Thinking)	sees	0.12	0.019	0.12	0.45
@@ -1471,7 +1478,6 @@ TEE/deepseek-v4.1-flash-1214:thinking	DeepSeek V4.1 Flash 1214 TEE (Thinking)	se
 TEE/deepseek-v4.1-flash-1214	DeepSeek V4.1 Flash 1214 TEE	sees	0.35	0.049	0.35	1.4
 openai/gpt-6.3-astra	GPT 6.3 Astra	sees	8	0.4	10	40
 lyber/ergo-abliterated	Ergo Abliterated		1.1	0.33	1.1	3.33
-dealignai/qwen4-35b-a3b-abliterated	Qwen4 35B A3B Abliterated (DealignAI)		0.05	0.0075	0.05	0.16
 creekside/qwen4-35b-a3b-uncensored	Qwen4 35B A3B Heretic (Creekside)		0.099	0.0099	0.099	0.594
 coralbricks/deepseek-v4.1-flash-abliterated	DeepSeek V4.1 Flash 1214 Abliterated (CoralBricks)	sees	0.29	0.029	0.29	0.99
 orca/orcacyber-qwen4-35b-a3b	OrcaCyber Qwen4 35B A3B	sees	0.18	0.009	0.18	1.08
@@ -1507,6 +1513,7 @@ orca/orcacyber-step-5-preview	OrcaCyber Step 5 Preview	sees	2	0.2	2	5.4
 orca/orcacyber-ling-3.2-flash	OrcaCyber Ling 3.2 Flash	sees	0.6	0.12	0.6	1.8
 orca/orcacyber-inkling-2-mini	OrcaCyber Inkling 2 Mini	sees	0.2	0.05	0.2	0.5
 orca/orcacyber-hy4-flash	OrcaCyber Hy4 Flash	sees	0.07	0.003	0.07	0.281
+TEE/glm-5.4	GLM 5.4 TEE		1.4	0.25998	1.4	4.4
 thinkingmachines/inkling-2-mini	Inkling 2 Mini	sees	0.0375	0.0075	0.0375	0.15
 inclusionai/lingsante-3.1-air-vl	LingSante 3.1 Air VL	sees	0.12	0.024	0.12	0.36
 radixark/daisyrose-27b	DaisyRose 27B	sees	0.2	0.05	0.2	2.5
@@ -1589,11 +1596,11 @@ openai/gpt-6.1-sol	GPT 6.1 Sol	sees	2	0.1	2.5	10
 inclusionai/ling-3.1-flash	Ling 3.1 Flash		0.33	0.066	0.33	0.99
 anthropic/claude-sonnet-5.5:thinking	Claude Sonnet 5.5 Thinking	sees	2	0.1	2.5	10
 anthropic/claude-sonnet-5.5	Claude Sonnet 5.5	sees	2	0.1	2.5	10
-heabsy/cyberheabsy	CyberHeabsy		1.5	0.275	1.5	4.5
+heabsy/cyberheabsy	CyberHeabsy		1.50003	0.275	1.50003	4.5
 z-ai/glm-5.3-uncensored	GLM 5.3 Uncensored		0.55	0.3	0.55	1.4
 xiaomi/mimo-v2.6-flash-uncensored:thinking	MiMo V2.6 Flash Uncensored Thinking		0.5	0.1995	0.5	1.5
 xiaomi/mimo-v2.6-flash-uncensored	MiMo V2.6 Flash Uncensored		0.5	0.1995	0.5	1.5
-xiaomi/mimo-v2.6-flash-abliterated	MiMo V2.6 Flash Abliterated	sees	0.5	0.275	0.5	1.5
+xiaomi/mimo-v2.6-flash-abliterated	MiMo V2.6 Flash Abliterated	sees	0.50001	0.275	0.50001	1.50003
 perceptron/perceptron-mk1.5	Perceptron Mk1.5	sees	0.15	0.075	0.15	1.5
 qwen/qwen3.8-max-prime	Qwen3.8 Max Prime	sees	4	0.5	4	12
 aion-labs/aion-3.5-mini	AionLabs: Aion 3.5 Mini		0.7	0.18	0.7	1.4
@@ -1618,10 +1625,9 @@ openai/gpt-terra-latest	GPT Terra Latest	sees	1	0.05	1.25	5
 openai/gpt-sol-latest	GPT Sol Latest	sees	2	0.1	2.5	10
 openai/gpt-luna-latest	GPT Luna Latest	sees	0.1	0.01	0.125	0.5
 openai/gpt-astra-latest	GPT Astra Latest	sees	8	0.4	10	40
-inclusionai/ling-3.0-flash-vl	Ling 3.0 Flash VL	sees	0.08	0.016	0.08	0.24
 deepseek/deepseek-v4.1-flash:thinking	DeepSeek V4.1 Flash Thinking	sees	0.08	0.022	0.08	0.45
 deepseek/deepseek-v4.1-flash	DeepSeek V4.1 Flash	sees	0.08	0.022	0.08	0.45
-qwen/qwen3.8-27b-queen	Qwen 3.8 27B Queen	sees	0.25	0.18	0.25	1.5
+qwen/qwen3.8-27b-queen	Qwen 3.8 27B Queen	sees	0.25	0.125	0.25	1.5
 openai/gpt-6-astra-pro	GPT 6 Astra Pro	sees	10	1	12.5	50
 openai/gpt-6-astra	GPT 6 Astra	sees	10	1	12.5	50
 qwen/qwen3.8-max-0902	Qwen3.8 Max 0902	sees	2	0.25	2.5	6
@@ -1661,7 +1667,7 @@ deepseek/deepseek-v4-flash-0731	DeepSeek V4 Flash 0731		0.06	0.015	0.06	0.18
 z-ai/glm-5.3-flash-uncensored	GLM 5.3 Flash Uncensored	sees	0.1568	0.03135	0.1568	0.5225
 qwen/qwen3.8-27b-uncensored:thinking	Qwen 3.8 27B Uncensored Thinking	sees	1	0.22	1	3
 qwen/qwen3.8-27b-uncensored	Qwen 3.8 27B Uncensored	sees	1	0.22	1	3
-qwen/qwen3.8-27b-fable	Qwen 3.8 27B Fable	sees	0.25	0.18	0.25	1.5
+qwen/qwen3.8-27b-fable	Qwen 3.8 27B Fable	sees	0.25	0.125	0.25	1.5
 gemma-4-31b-it-novelist	Novelist	sees	0.1	0.05	0.1	0.45
 gemma-4-31b-it-isometry	Isometry	sees	0.1	0.05	0.1	0.45
 gemma-4-31b-it-gemsicle	Gemsicle	sees	0.1	0.05	0.1	0.45
@@ -1681,8 +1687,6 @@ Gemma-4-31B-MeroMero-v2	Gemma 4 31B MeroMero v2	sees	0.1	0.05	0.1	0.45
 Gemma-4-26B-A4B-MeroMero:thinking	Gemma 4 26B A4B MeroMero Thinking	sees	0.12	0.06	0.12	0.38
 Gemma-4-26B-A4B-MeroMero	Gemma 4 26B A4B MeroMero	sees	0.12	0.06	0.12	0.38
 anthropic/claude-opus-5	Claude Opus 5	sees	5	0.5	6.25	25
-inclusionai/ling-3.0-flash:thinking	Ling 3.0 Flash Thinking		0.075	0.015	0.075	0.22
-inclusionai/ling-3.0-flash	Ling 3.0 Flash		0.075	0.015	0.075	0.22
 google/gemini-flash-lite-latest	Gemini Flash Lite Latest	sees	0.3	0.03	0.08333	2.5
 google/gemini-3.6-flash	Gemini 3.6 Flash	sees	0.75	0.075	0.041667	3.75
 google/gemini-3.5-flash-lite	Gemini 3.5 Flash Lite	sees	0.3	0.03	0.08333	2.5
@@ -1699,7 +1703,6 @@ openai/gpt-5.6-sol	GPT 5.6 Sol	sees	4	0.4	5	20
 openai/gpt-5.6-luna-pro	GPT 5.6 Luna Pro	sees	0.2	0.02	0.25	1.2
 openai/gpt-5.6-luna	GPT 5.6 Luna	sees	0.2	0.02	0.25	1.2
 x-ai/grok-4.5	Grok 4.5		2	0.3	2	6
-tencent/hy3	Tencent Hy3		0.14	0.035	0.14	0.58
 longcat-2.0:thinking	LongCat 2.0 Thinking		0.75	0.015	0.75	3
 longcat-2.0	LongCat 2.0		0.75	0.015	0.75	3
 anthropic/claude-sonnet-5:thinking	Claude Sonnet 5 Thinking	sees	2	0.2	2.5	10
@@ -1720,7 +1723,7 @@ nvidia/nemotron-3-ultra-550b-a55b	Nvidia Nemotron 3 Ultra 550B		0.5	0.15	0.5	2.5
 qwen/qwen3.7-plus:thinking	Qwen3.7 Plus Thinking	sees	0.4	0.08	0.5	1.6
 qwen/qwen3.7-plus	Qwen3.7 Plus	sees	0.4	0.08	0.5	1.6
 mistral-code-latest	Mistral Code Latest		0.3	0.15	0.3	0.9
-mistral-code-agent-latest	Mistral Code Agent Latest		0.4	0.2	0.4	2
+mistral-code-agent-latest	Mistral Code Agent Latest		0.4	0.04	0.4	2
 minimax/minimax-m3:thinking	MiniMax M3 Thinking	sees	0.3	0.06	0.3	1.2
 minimax/minimax-m3	MiniMax M3	sees	0.3	0.06	0.3	1.2
 stepfun/step-3.7-flash:thinking	Step 3.7 Flash Thinking	sees	0.2	0.04	0.2	1.15
@@ -1794,7 +1797,7 @@ z-ai/glm-5v-turbo	GLM 5V Turbo	sees	1.2	0.24	1.2	4
 qwen/qwen3.6-plus	Qwen 3.6 Plus	sees	0.325	0.0325	0.40625	1.95
 google/gemma-4-31b-it:thinking	Gemma 4 31B Thinking	sees	0.1	0.05	0.1	0.35
 google/gemma-4-31b-it	Gemma 4 31B	sees	0.11	0.05	0.11	0.33
-google/gemma-4-26b-a4b-it:thinking	Gemma 4 26B A4B Thinking	sees	0.075	0.0375	0.075	0.225
+google/gemma-4-26b-a4b-it:thinking	Gemma 4 26B A4B Thinking	sees	0.06375	0.031875	0.06375	0.19125
 google/gemma-4-26b-a4b-it	Gemma 4 26B A4B	sees	0.0354	0.0177	0.0354	0.0943
 TEE/gemma4-31b:thinking	Gemma 4 31B Thinking TEE	sees	0.4	0.4	0.4	1
 TEE/gemma4-31b	Gemma 4 31B	sees	0.4	0.4	0.4	1
@@ -1868,7 +1871,7 @@ anthropic/claude-opus-4.5	Claude 4.5 Opus	sees	5	0.5	6.25	25
 openai/gpt-5.1-codex-max	GPT 5.1 Codex Max	sees	1.25	0.125	1.25	10
 openai/gpt-5.1-2025-11-13	GPT-5.1 (2025-11-13)		1.25	0.125	1.25	10
 openai/gpt-5.1	GPT 5.1	sees	1.25	0.125	1.25	10
-openai/gpt-oss-safeguard-20b	GPT OSS Safeguard 20B		0.075	0.075	0.075	0.3
+openai/gpt-oss-safeguard-20b	GPT OSS Safeguard 20B		0.17	0.09	0.17	0.36
 qwen/qwen3-vl-8b-instruct	Qwen3 VL 8B Instruct	sees	0.25	0.12	0.25	0.75
 anthropic/claude-haiku-4.5:thinking	Claude Haiku 4.5 Thinking	sees	1	0.1	1.25	5
 anthropic/claude-haiku-4.5	Claude Haiku 4.5	sees	1	0.1	1.25	5
@@ -1878,7 +1881,6 @@ z-ai/glm-4.6-original	GLM 4.6 Original		0.55	0.11	0.55	2.2
 z-ai/glm-4.6	GLM 4.6		0.55	0.11	0.55	2.2
 anthropic/claude-sonnet-4.5:thinking	Claude Sonnet 4.5 Thinking	sees	3	0.3	3.75	15
 anthropic/claude-sonnet-4.5	Claude Sonnet 4.5	sees	3	0.3	3.75	15
-moonshotai/Kimi-K2-Instruct-0905	Kimi K2 0905		0.6	0.6	0.6	2.5
 qwen3-vl-235b-a22b-instruct-original	Qwen3 VL 235B A22B Instruct Original	sees	0.3	0.15	0.3	1.9
 qwen/qwen3-vl-235b-a22b-instruct	Qwen3 VL 235B A22B Instruct	sees	0.3	0.15	0.3	1.9
 qwen/qwen3-next-80b-a3b-instruct	Qwen3 Next 80B A3B (Instruct)		0.09	0.09	0.09	1.1
@@ -1976,6 +1978,7 @@ google/gemini-2.5-flash-lite	Gemini 2.5 Flash-Lite	sees	0.1	0.01	0.1	0.4
 openai/gpt-4.1-mini	GPT-4.1 mini	sees	0.4	0.1	0.4	1.6
 openai/gpt-4.1	GPT-4.1	sees	2	0.5	2	8
 = Nebius Token Factory	nebius	https://api.tokenfactory.nebius.com/v1
+deepseek-ai/DeepSeek-V4.1-Flash-1214-fast	DeepSeek V4.1 Flash 1214 (fast)	sees	0.6	0.012	0.6	2.4
 deepseek-ai/DeepSeek-V4.1-Flash-1214	DeepSeek V4.1 Flash 1214	sees	0.3	0.006	0.3	1.2
 zai-org/GLM-5.4	GLM-5.4		1.4	0.26	1.4	4.4
 thinkingmachines/Inkling-2-Small	Inkling 2 Small	sees	0.3	0.06	0.3	1
@@ -2083,6 +2086,7 @@ poolside/laguna-xs-2.1	Laguna XS 2.1
 nvidia/nemotron-3-ultra-550b-a55b	Nemotron 3 Ultra 550B A55B
 nvidia/nemotron-3-nano-omni-30b-a3b-reasoning	Nemotron 3 Nano Omni	sees
 = Oathbreaker AI	oathbreaker	https://oathbreaker.ai/v1
+oathbreaker-muse-glimmer-1.5	Oathbreaker Muse Glimmer 1.5 Abliterated	sees	0.16	0.02	0.16	0.48
 oathbreaker-hy4.1-flash	Oathbreaker Hy4.1 Flash Abliterated		0.16	0.02	0.16	0.48
 oathbreaker-glm-5.4	Oathbreaker GLM-5.4 Abliterated	sees	3	0.3	3	4
 oathbreaker-deepseek-v4.1-flash-1214	Oathbreaker DeepSeek V4.1 Flash 1214 Abliterated	sees	0.4	0.05	0.4	1.2
@@ -2101,6 +2105,7 @@ xai.grok-4.20-non-reasoning	Grok 4.20 (Non-Reasoning)	sees	1.25	0.2	1.25	2.5	200
 openai.gpt-oss-20b	GPT OSS 20B		0.07	0.07	0.07	0.3
 openai.gpt-oss-120b	GPT OSS 120B		0.15	0.15	0.15	0.6
 = Ollama Cloud	ollama-cloud	https://ollama.com/v1
+kimi-k3.2-flash	Kimi K3.2 Flash	sees	0.3	0.006	0.3	1.2
 deepseek-v4.1-flash:1214	DeepSeek V4.1 Flash 1214	sees	0.15	0.003	0.15	0.6
 ergo	Ergo 1.0		1.1	0.033	1.1	3.3
 glm-5.4	GLM-5.4	sees	1.4	0.26	1.4	4.4
@@ -2166,8 +2171,6 @@ subq-savant-1.5	SubQ Savant 1.5	sees	0.1	0.01	0.1	0.5
 subq-savant-1.4	SubQ Savant 1.4	sees	0.1	0.01	0.1	0.5
 claude-sonnet-5-6	Claude Sonnet 5.6	sees	2	0.1	2.5	10
 claude-opus-5-6	Claude Opus 5.6	sees	4	0.2	5	20
-kimi-k3.1-pro-fast	Kimi K3.1 Pro Fast	sees	4	0.4	4	20
-glm-5.3-fast	GLM-5.3 Fast		2.8	0.52	2.8	8.8
 muse-ember-1.1	Muse Ember 1.1	sees	0.07	0.002	0.07	0.35
 gemini-helium	Gemini Helium	sees	1.5	0.075	1.5	7.5
 deepseek-v4.1-flash-fast	DeepSeek V4.1 Flash 1214 Fast	sees	0.6	0.012	0.6	2.4
@@ -2399,7 +2402,7 @@ gemini-3.5-flash-lite	Gemini 3.5 Flash Lite	sees	0.3	0.03	0.3	2.5
 kimi-k3	Kimi K3	sees	1.5	1.5	1.5	10
 claude-sonnet-5	Claude Sonnet 5	sees	2	2	2	10
 glm-5.2	GLM-5.2		0.5625	0.5625	0.5625	1.8
-deepseek-v4-pro	DeepSeek V4 Pro		0.9	0.9	0.9	1.7
+deepseek-v4-pro	DeepSeek V4 Pro		0.66	0.66	0.66	1.98
 gemini-3.1-pro-preview	Gemini 3.1 Pro Preview	sees	2	0.2	2	12	200000	2	1.5
 = Sakana AI	sakana	https://api.sakana.ai/v1
 fugu-max-v2.0	Fugu Max v2	sees	1	0.1	1	4.5
@@ -2598,7 +2601,6 @@ glm-5.3	GLM-5.3		1.4	0.26	1.4	4.4
 deepseek/deepseek-v4-pro	DeepSeek V4 Pro 0813		0.66	0.022	0.66	1.98
 deepseek-v4-pro-0813	DeepSeek V4 Pro 0813		0.66	0.022	0.66	1.98
 kimi-k3	Kimi K3	sees	3	0.3	3	15
-hy3	Hy3		0.132	0.033	0.132	0.528
 glm-5.2	GLM-5.2		1.4	0.26	1.4	4.4
 kimi-k2.7-code-highspeed	Kimi K2.7 Code Highspeed	sees	1.9	0.38	1.9	8
 kimi-k2.7-code	Kimi K2.7 Code	sees	0.95	0.19	0.95	4
@@ -2621,7 +2623,7 @@ gpt-oss-safeguard-120b			0.15	0.15	0.15	0.6
 gpt-oss-120b			0.15	0.15	0.15	0.6
 llama3-3-70b	Llama-3.3-70B-Instruct		1.75	1.75	1.75	2.75
 = Together AI	togetherai	https://api.together.ai/v1
-deepseek-ai/DeepSeek-V4.1-Flash-1214-spot	DeepSeek V4.1 Flash 1214 Spot	sees	0.075	0.0015	0.075	0.3
+deepseek-ai/DeepSeek-V4.1-Flash-1214-spot	DeepSeek V4.1 Flash 1214 Spot	sees	0.09	0.0015	0.09	0.36
 deepseek-ai/DeepSeek-V4.1-Flash-1214-fast	DeepSeek V4.1 Flash 1214 Fast	sees	0.48	0.0096	0.48	1.92
 deepseek-ai/DeepSeek-V4.1-Flash-1214	DeepSeek V4.1 Flash 1214	sees	0.24	0.0048	0.24	0.96
 stepfun-ai/Step-5	Step 5	sees	1	0.1	1	2.7
@@ -2705,19 +2707,19 @@ claude-opus-5-5	Claude Opus 5.5	sees	4	0.2	5	20
 grok-4-7	Grok 4.7	sees	2.27	0.57	2.27	6.8	200000	1.9955947136563879	2
 openai-gpt-6-astra-pro	GPT-6 Astra Pro	sees	10	1	12.5	50	272000	2	1.5
 openai-gpt-6-astra	GPT-6 Astra	sees	10	1	12.5	50	272000	2	1.5
-gemini-3-8-flash	Gemini 3.8 Flash	sees	0.9375	0.09375	0.9375	4.6875
+gemini-3-8-flash	Gemini 3.8 Flash	sees	1.875	0.1875	1.875	9.375
 claude-fable-5-1	Claude Fable 5.1	sees	10	0.25	12.5	50
 z-ai-glm-5-3-flash	GLM 5.3 Flash	sees	0.15	0.03	0.15	0.5
 qwen-3-8-flash	Qwen 3.8 Flash	sees	0.14	0.014	0.14	0.49
 z-ai-glm-5-3	GLM 5.3		1.75	0.325	1.75	5.5
 qwen-3-8-27b	Qwen 3.8 27B	sees	0.225	0.225	0.225	1.6
-gemini-3-7-flash	Gemini 3.7 Flash	sees	0.9375	0.09375	0.9375	4.6875
+gemini-3-7-flash	Gemini 3.7 Flash	sees	1.875	0.1875	1.875	9.375
 deepseek-v4-pro-0813	DeepSeek V4 Pro 0813		1.65	0.165	1.65	4.95
 qwen-3-8-2-4t-a95b	Qwen 3.8 2.4T		2	0.25	2	6
 grok-4-6	Grok 4.6	sees	2.27	0.57	2.27	6.8	200000	1.9955947136563879	2
 claude-opus-5-fast	Claude Opus 5 Fast	sees	10	1	12.5	50
 claude-opus-5	Claude Opus 5	sees	5	0.5	6.25	25
-gemini-3-6-flash	Gemini 3.6 Flash	sees	0.9375	0.09375	0.9375	4.6875
+gemini-3-6-flash	Gemini 3.6 Flash	sees	1.875	0.1875	1.875	9.375
 gemini-3-5-flash-lite	Gemini 3.5 Flash-Lite	sees	0.375	0.0375	0.375	3.125
 qwen-3-8-max	Qwen 3.8 Max	sees	2.5	0.3125	3.125	7.5
 kimi-k3-fast-api	Kimi K3 Fast	sees	4.5	0.45	4.5	22.5
@@ -2801,7 +2803,7 @@ minimax/minimax-m4	MiniMax M4	sees	0.8	0.05	0.8	3.1
 subquadratic/subq-savant-1.4	SubQ Savant 1.4	sees	0.05	0.005	0.05	0.25
 recursive/flint-v1.1	Flint v1.1
 stepfun/step-5	Step 5	sees	1	0.1	1	2.7
-scaledown/toolcall	Toolcall
+scaledown/toolcall	Toolcall		0.05	0.05	0.05	0
 amazon/ergo-1.0	Ergo 1.0		1	0.03	1.25	3
 vercel/auto	Auto	sees
 zai/glm-5.4	GLM 5.4	sees	1.4	0.18	1.4	4.4
@@ -2877,7 +2879,7 @@ openai/gpt-6-astra-fast	GPT-6 Astra (Fast)	sees	20	2	25	100	272001	2	1.5
 openai/gpt-6-astra	GPT-6 Astra	sees	10	1	12.5	50	272001	2	1.5
 inclusionai/ling-3.0-flash-sante	Ling 3.0 Flash Sante		0.075	0.015	0.075	0.22
 meta/muse-spark-1.3	Muse Spark 1.3	sees	1.25	0.15	1.25	4.25
-google/gemini-3.8-flash	Gemini 3.8 Flash	sees	0.75	0.075	0.75	3.75
+google/gemini-3.8-flash	Gemini 3.8 Flash	sees	1.5	0.15	1.5	7.5
 alibaba/qwen3.8-max-0902	Qwen3.8 Max 0902	sees	2	0.25	2.5	6
 anthropic/claude-fable-5.1	Claude Fable 5.1	sees	10	0.25	12.5	50
 tencent/hy4-preview	Tencent Hy4 Preview		0.834	0.042	0.834	2.501
@@ -2903,7 +2905,7 @@ thinkingmachines/inkling-small	Inkling Small	sees	0.45	0.1	0.45	1.2
 anthropic/claude-opus-5-fast	Claude Opus 5 (Fast)	sees	10	1	12.5	50
 anthropic/claude-opus-5	Claude Opus 5	sees	5	0.5	6.25	25
 inclusionai/ling-3.0-flash	Ling 3.0 Flash		0.021	0.0042	0.021	0.063
-google/gemini-3.6-flash	Gemini 3.6 Flash	sees	0.75	0.075	0.75	3.75
+google/gemini-3.6-flash	Gemini 3.6 Flash	sees	1.5	0.15	1.5	7.5
 google/gemini-3.5-flash-lite	Gemini 3.5 Flash Lite	sees	0.3	0.03	0.3	2.5
 alibaba/qwen3.8-max	Qwen 3.8 Max	sees	2	0.25	2.5	6
 moonshotai/kimi-k3-fast	Kimi K3 Fast	sees	6	0.6	6	22.5
@@ -3079,7 +3081,7 @@ DeepSeek-V4.1-Flash-1214	DeepSeek V4.1 Flash 1214	sees	0.066	0.0065	0.066	0.5
 Qwen4-35B-A3B	Qwen4 35B-A3B		0.03	0.003	0.03	0.18
 Ergo	Ergo 1.0		1	0.03	1	3
 GLM-5.4			1.2	0.22	1.2	4
-Kimi-K3.1-Pro-US	Kimi K3.1 Pro (US)	sees	1.8	0.18	1.8	8.1
+Kimi-K3.1-Pro-US	Kimi K3.1 Pro (US)	sees	1.8	0.18	1.8	6.5
 Kimi-K3.1-Pro	Kimi K3.1 Pro	sees	1.8	0.18	1.8	9
 DeepSeek-V4.1-Flash-1017	DeepSeek V4.1 Flash 1017	sees	0.066	0.0065	0.066	0.5
 DeepSeek-V4.1-Flash	DeepSeek V4.1 Flash	sees	0.19	0.012	0.19	0.65
