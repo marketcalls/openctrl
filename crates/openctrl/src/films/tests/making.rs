@@ -381,6 +381,37 @@ fn the_window_gets_everything_that_it_shows() {
     studio.store.delete(&[id]).unwrap();
 }
 
+/// The engine holds the file while the AI thinks, and asks once more before the key that pastes it.
+#[test]
+fn a_file_for_an_app_knows_that_the_video_was_changed() {
+    if !has_videos() {
+        return;
+    }
+    let studio = Studio::new("changed-since");
+    let id = studio.video();
+    let file = || {
+        let saving = studio.films.for_an_app(&id).unwrap();
+        assert!(matches!(made(&*saving), Made::Done(Ok(_))));
+        saving
+    };
+    let of_recording = file();
+    assert!(!of_recording.is_outdated());
+    change(&studio, &id, hide_all);
+    assert!(of_recording.is_outdated());
+
+    done(studio.films.save(&id, &MP4));
+    let saved = file();
+    assert!(saved.file().unwrap().starts_with(&studio.desk.places[0]));
+    assert!(!saved.is_outdated());
+    let before = changes_of(&studio, &id);
+    change(&studio, &id, |changes| changes.hidden = Default::default());
+    assert!(saved.is_outdated());
+    change(&studio, &id, |changes| *changes = before);
+    assert!(!saved.is_outdated(), "they took the change back");
+    studio.store.delete(&[id.clone()]).unwrap();
+    assert!(saved.is_outdated(), "it is not there any more");
+}
+
 #[test]
 fn a_change_ends_the_copy_that_is_from_before() {
     if !has_videos() {

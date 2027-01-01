@@ -3,11 +3,12 @@
 use crate::engine::taking::tests::Desk;
 use crate::engine::taking::tests::sending::{desk, pastes};
 use crate::engine::taking::tests::without_editor::{done, says};
+use crate::films::tests::desk::until;
 use crate::films::tests::file::Making;
 use openctrl_core::ai::Step;
 use openctrl_core::album::Id;
-use openctrl_core::screen::InFront;
-use openctrl_core::{Action, ForStudio, Scene};
+use openctrl_core::screen::{ControlId, InFront};
+use openctrl_core::{Action, ForStudio, Scene, action};
 use openctrl_ui::{AboutVideo, Engine};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
@@ -175,6 +176,43 @@ fn it_is_never_learned_and_never_sent_once_more_by_itself() {
     assert!(desk.tools.0.memory.lock().unwrap().find(WISH).is_none());
     desk.says("try again");
     assert_eq!(desk.counts(), [1, 1, 1]);
+}
+
+/// The AI needs half a minute, and the person hides a price meanwhile. The file on the clipboard still shows it.
+#[test]
+fn a_video_from_before_a_change_is_not_sent() {
+    let presses = Step::Do(action::Action::Press(ControlId(5)));
+    // It goes on without the video, and Mara would get a message about nothing.
+    let mut desk = desk([
+        vec![pastes()],
+        vec![presses],
+        vec![Step::Done("Mara has the video.".into())],
+    ]);
+    let making = desk.makes(Making::done());
+    let tools = desk.tools.clone();
+    let thinks = tools.0.thinking.lock().unwrap();
+    desk.wants(AboutVideo::Send(WISH.into(), id()));
+    until("a question to the AI", || {
+        (desk.asked_the_ai() > 0).then_some(())
+    });
+    making.is_outdated.store(true, Ordering::SeqCst);
+    drop(thinks);
+    let text = says(desk.next());
+    assert!(text.contains("did not send the old one"), "{text}");
+    assert!(text.contains("Say it again"), "{text}");
+    assert_eq!(desk.counts(), [1, 0, 1]);
+    assert_eq!(*desk.tools.0.pressed.lock().unwrap(), 0);
+}
+
+/// Another window for cutting can be open beside the app.
+#[test]
+fn a_video_from_before_a_change_is_not_inserted() {
+    let mut desk = desk([]);
+    let making = desk.makes(Making::done());
+    making.is_outdated.store(true, Ordering::SeqCst);
+    let text = says(desk.inserts_video());
+    assert!(text.contains("You changed the video meanwhile"), "{text}");
+    assert_eq!(desk.tools.0.board.pasted.load(Ordering::SeqCst), 0);
 }
 
 #[test]

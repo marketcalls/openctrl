@@ -165,6 +165,12 @@ pub trait Saving: Send + Sync {
     fn file(&self) -> Option<PathBuf> {
         None
     }
+
+    /// The video was changed or deleted since then, so this file shows more than the person wants. Only for [`Films::for_an_app`], and to
+    /// be asked right before somebody else gets the file.
+    fn is_outdated(&self) -> bool {
+        false
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

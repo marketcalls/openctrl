@@ -141,6 +141,11 @@ impl Store {
         self.library.with(|album| album.change(id, change))
     }
 
+    /// What it looks like now, as the album notes it. Two files with the same text here show the same.
+    pub fn looks_of(&self, id: &Id) -> Result<Option<String>, String> {
+        self.entry(id).map(|entry| entry.looks)
+    }
+
     /// Its saved file, if that shows the video as it is now. Nothing that was hidden later is in it.
     pub fn file_as_it_looks(&self, id: &Id) -> Option<PathBuf> {
         let is_same = self.entry(id).is_ok_and(|it| it.file_is_as_it_looks());

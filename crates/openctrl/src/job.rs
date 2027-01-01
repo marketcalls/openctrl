@@ -545,6 +545,9 @@ impl Job {
         };
         let end = End::from(&report);
         meter.count(); // the service may have told more by now
+        if let Some(why) = lent.why_not() {
+            return Ok(self.over(Outcome::Said(why.into()), tools));
+        }
         tools.learn(&report);
         tools.ended(&report.outcome, false);
         let more = format!("${:.2}", first.per_command);

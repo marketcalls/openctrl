@@ -8,7 +8,7 @@ use crate::engine::{LocalEngine, System, lock};
 use crate::face::Face;
 use crate::job::{Job, Tools};
 use openctrl_core::album::Id;
-use openctrl_core::insert::{Loan, while_it_is_there};
+use openctrl_core::insert::HandedOver;
 use openctrl_core::safety::Verdict;
 use openctrl_core::screen::{Signal, Target};
 use openctrl_core::{Wish, action::Action};
@@ -44,7 +44,7 @@ impl Handed {
 }
 
 /// Nothing if the task has nothing to hand over.
-pub struct OnClipboard(Option<Box<dyn Loan>>);
+pub struct OnClipboard(Option<HandedOver>);
 
 impl OnClipboard {
     /// Blocks until the file of a video is there. Nothing if the person stopped that.
@@ -62,7 +62,7 @@ impl OnClipboard {
             }
             Some(Handed::Video(id)) => {
                 let lent = match file_of(id, tools, face, signal) {
-                    Ok(file) => tools.lend_file(&file.path),
+                    Ok(file) => file.lend(tools),
                     Err(NoFile::Stopped) => return Ok(None),
                     Err(NoFile::Because(why)) => Err(why),
                 };
@@ -70,10 +70,10 @@ impl OnClipboard {
             }
         };
         let lent = lent.map_err(|why| problem(failed, &why, None))?;
-        Ok(Some(OnClipboard(Some(lent))))
+        Ok(Some(OnClipboard(Some(HandedOver::new(lent)))))
     }
 
-    /// The rules decide as always. In addition, nothing is pasted that the person has copied in the meantime.
+    /// The rules decide as always. In addition, nobody gets what the person has copied or hidden in the meantime.
     pub fn judge(
         &self,
         action: &Action,
@@ -81,17 +81,21 @@ impl OnClipboard {
         judge: impl FnOnce() -> Verdict,
     ) -> Verdict {
         match &self.0 {
-            Some(loan) => while_it_is_there(&**loan, action, target, judge),
+            Some(handed) => handed.judge(action, target, judge),
             None => judge(),
         }
+    }
+
+    /// What to tell the person instead of what the AI says, if the task had to end.
+    pub fn why_not(&self) -> Option<&'static str> {
+        self.0.as_ref().and_then(HandedOver::why_not)
     }
 }
 
 impl Drop for OnClipboard {
     fn drop(&mut self) {
         if let Some(lent) = self.0.take() {
-            // An app may fetch the picture only now.
-            lent.give_back_later();
+            lent.is_over();
         }
     }
 }

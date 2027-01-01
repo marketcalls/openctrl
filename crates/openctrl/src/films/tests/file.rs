@@ -14,6 +14,8 @@ pub struct Making {
     /// Nothing is begun, and this is why.
     pub refused: Option<&'static str>,
     pub is_stopped: AtomicBool,
+    /// The person has changed the video since.
+    pub is_outdated: AtomicBool,
     /// Of which video, as soon as somebody wanted it.
     pub of: Mutex<Option<Id>>,
 }
@@ -26,6 +28,7 @@ impl Making {
             file: std::env::temp_dir().join("How to book.mp4"),
             refused: None,
             is_stopped: AtomicBool::default(),
+            is_outdated: AtomicBool::default(),
             of: Mutex::default(),
         }
     }
@@ -68,6 +71,10 @@ impl Saving for Making {
 
     fn result(&self) -> Option<Made> {
         self.made.lock().unwrap().clone()
+    }
+
+    fn is_outdated(&self) -> bool {
+        self.is_outdated.load(Ordering::SeqCst)
     }
 
     fn file(&self) -> Option<PathBuf> {

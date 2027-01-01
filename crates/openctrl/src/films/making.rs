@@ -4,13 +4,13 @@
 //!
 //! - **A copy** lies with its recording, in the folder that loses everything finished with every change. Nobody hands it out if something
 //!   has changed meanwhile, and a change stops one that is still being made. The engine takes the same file for another app, and only the
-//!   clipboard is left alone then.
+//!   clipboard is left alone then. It asks once more right before the key that pastes it, because the AI can need a while until then.
 //! - **A saved file** belongs to the person, and they said when. So it goes on, and they hear that it is from before. The library knows
 //!   what each file shows, so none from before a change is ever taken for the video as it is now.
 
 use super::{Kit, in_words, locked};
 use crate::ending;
-use crate::pictures::videos;
+use crate::pictures::{Store, videos};
 use openctrl_core::album::Id;
 use openctrl_core::film::{Changes, Format, Size, Steps};
 use openctrl_desktop::film::{self, Job, Trouble};
@@ -46,6 +46,22 @@ pub struct Work {
     clipboard: Mutex<Clipboard>,
     made: Mutex<Option<Made>>,
     has_made: Condvar,
+    /// Only if it is to show the video as it looks now.
+    shows: Option<Shows>,
+}
+
+/// Which changes a file shows. They are compared with those that the album knows, because that hears of a change first.
+struct Shows {
+    id: Id,
+    looks: Option<String>,
+    store: Arc<Store>,
+}
+
+impl Shows {
+    fn is_as_it_looks(&self) -> bool {
+        let now = self.store.looks_of(&self.id);
+        now.is_ok_and(|now| now == self.looks)
+    }
 }
 
 /// Who wants the file as it looks now.
@@ -67,7 +83,7 @@ enum Clipboard {
 }
 
 impl Work {
-    fn new() -> Arc<Work> {
+    fn new(shows: Option<Shows>) -> Arc<Work> {
         Arc::new(Work {
             now: Mutex::default(),
             is_stopped: AtomicBool::default(),
@@ -76,15 +92,16 @@ impl Work {
             clipboard: Mutex::default(),
             made: Mutex::default(),
             has_made: Condvar::new(),
+            shows,
         })
     }
 
     /// For a file that is there already.
-    fn done(kit: &Kit, file: PathBuf, for_whom: For) -> Result<Arc<Work>, String> {
+    fn done(kit: &Kit, file: PathBuf, shows: Shows, for_whom: For) -> Result<Arc<Work>, String> {
         if for_whom == For::Clipboard {
             hand_out(kit, &file)?;
         }
-        let work = Work::new();
+        let work = Work::new(Some(shows));
         *locked(&work.file) = Some(file);
         work.ends(Made::Done(Ok(COPIED.into())));
         Ok(work)
@@ -240,6 +257,10 @@ impl Saving for Work {
     fn file(&self) -> Option<PathBuf> {
         locked(&self.file).clone()
     }
+
+    fn is_outdated(&self) -> bool {
+        self.shows.as_ref().is_some_and(|it| !it.is_as_it_looks())
+    }
 }
 
 /// The last copy of each video, as long as it shows what the video looks like.
@@ -251,7 +272,7 @@ pub fn save(kit: &Arc<Kit>, id: &Id, how: &SaveFilm) -> Result<Arc<Work>, String
     let job = job(kit, id, how)?;
     kit.store.uses_video(id);
     let id = id.clone();
-    Work::new().begin(kit, move |kit, work| {
+    Work::new(None).begin(kit, move |kit, work| {
         let saved = work.write_in_first(&job, kit.desk.places())?;
         let mut told = saved.told;
         if job.recording.changes().ok().as_ref() != Some(&job.changes) {
@@ -275,19 +296,27 @@ pub fn for_an_app(kit: &Arc<Kit>, id: &Id) -> Result<Arc<Work>, String> {
 
 /// The file that is there, or a new one that goes with the next change.
 fn as_it_looks(kit: &Arc<Kit>, id: &Id, for_whom: For) -> Result<Arc<Work>, String> {
+    // Whoever keeps changes waits for this as well. So nobody changes the video between the first look at it and the new copy, which would
+    // be from before then, and would be taken for the one that shows everything.
+    let mut copies = locked(&kit.copies.0);
+    let shows = |looks| Shows {
+        id: id.clone(),
+        looks,
+        store: kit.store.clone(),
+    };
     if let Some(file) = kit.store.file_as_it_looks(id) {
-        return Work::done(kit, file, for_whom);
+        let looks = kit.store.looks_of(id)?;
+        return Work::done(kit, file, shows(looks), for_whom);
     }
     let job = job(kit, id, &SaveFilm::default())?;
     kit.store.uses_video(id);
-    // Nobody changes the video between the look at the last copy and the new one.
-    let mut copies = locked(&kit.copies.0);
+    let shows = shows(Some(videos::looks(&job.changes)));
     if let Some(last) = copies.get(id) {
         if last.is_also(for_whom) {
             return Ok(last.clone());
         }
         if let Some(file) = last.file().filter(|it| it.is_file()) {
-            return Work::done(kit, file, for_whom);
+            return Work::done(kit, file, shows, for_whom);
         }
     }
     let folder = job.recording.room_for_copy().map_err(|_| NOT_BEGUN)?;
@@ -295,7 +324,7 @@ fn as_it_looks(kit: &Arc<Kit>, id: &Id, for_whom: For) -> Result<Arc<Work>, Stri
         place: Where::Path(folder),
         ..job
     };
-    let work = Work::new();
+    let work = Work::new(Some(shows));
     work.is_also(for_whom);
     let work = work.begin(kit, move |kit, work| {
         let is_outdated = || work.is_outdated.load(Ordering::SeqCst);
@@ -305,6 +334,9 @@ fn as_it_looks(kit: &Arc<Kit>, id: &Id, for_whom: For) -> Result<Arc<Work>, Stri
         })?;
         *locked(&work.file) = Some(saved.file.clone());
         while work.is_for_the_clipboard() {
+            if is_outdated() {
+                return Err(CHANGED.into());
+            }
             hand_out(kit, &saved.file).map_err(Failed::Why)?;
         }
         Ok(COPIED.into())
@@ -367,6 +399,51 @@ fn job(kit: &Kit, id: &Id, how: &SaveFilm) -> Result<Job, String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::films::tests::desk::{Studio, has_videos, made, picture_of};
+    use crate::pictures::tests::desk::is_near;
+    use openctrl_core::editor::Area;
+    use openctrl_core::film::{Millis, Part};
+    use openctrl_picture::Pixmap;
+
+    /// The change comes at the worst moment: a copy has begun, and does not know the changes yet.
+    #[test]
+    fn a_copy_shows_a_change_that_comes_while_it_begins() {
+        if !has_videos() {
+            return;
+        }
+        let studio = Studio::new("meanwhile");
+        let id = studio.video();
+        let kit = studio.films.kit.clone();
+        let changing = locked(&kit.copies.0); // as `keep_changes` holds it
+        let mut changes = kit.store.video(&id).unwrap().1.changes().unwrap();
+        let begins = thread::spawn({
+            let (kit, id) = (kit.clone(), id.clone());
+            move || as_it_looks(&kit, &id, For::Clipboard)
+        });
+        // On a slow computer it may not have begun by then, and that is good as well.
+        thread::sleep(Duration::from_millis(300));
+        let all = Area {
+            x: 0.0,
+            y: 0.0,
+            width: 10_000.0,
+            height: 10_000.0,
+        };
+        changes.hide(all, Part::between(Millis(0), Millis(600_000)));
+        let steps = Steps::default();
+        kit.store.keep_changes(&id, &changes, &steps).unwrap();
+        drop(changing);
+        let copy = begins.join().unwrap().unwrap();
+        assert!(matches!(made(&*copy), Made::Done(Ok(_))));
+        let recording = kit.store.video(&id).unwrap().1;
+        let now = film::picture_at(&recording, &changes, Millis(200)).unwrap();
+        let now = videos::pixmap(&now).unwrap();
+        let copied = picture_of(&copy.file().unwrap());
+        let middle = |it: &Pixmap| {
+            let pixel = it.pixel(it.width() / 2, it.height() / 2).unwrap();
+            [pixel.red(), pixel.green(), pixel.blue()]
+        };
+        assert!(is_near(middle(&now), middle(&copied)));
+    }
 
     #[test]
     fn a_size_is_said_so_that_somebody_understands_it() {

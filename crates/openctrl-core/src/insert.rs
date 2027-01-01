@@ -9,6 +9,7 @@ use crate::local;
 use crate::safety::{Told, Verdict, pastes};
 use crate::screen::{Control, FILE_MANAGERS, Look, Role, Target, Trouble};
 use crate::task::{Hands, Outcome};
+use std::cell::Cell;
 use std::time::Duration;
 
 /// What goes there.
@@ -32,6 +33,10 @@ impl Thing {
 pub trait Loan {
     /// Nobody has copied anything else since.
     fn is_there(&self) -> bool;
+    /// The person changed what was lent, and this shows how it was before. Perhaps they hid something in it.
+    fn is_outdated(&self) -> bool {
+        false
+    }
     /// At once. What somebody has copied since stays.
     fn give_back(self: Box<Self>);
     /// The same in a while, because some apps fetch it only after the key. Does not wait for that.
@@ -96,9 +101,11 @@ pub fn insert(
 
 const COPIED_ELSE: &str =
     "Something else was copied in the meantime, so I did not paste.\nSay “insert it” again.";
+const OLD_ONE: &str =
+    "You changed the video meanwhile, so I did not paste the old one.\nSay “insert it” again.";
 
 /// The rules decide as always. In addition, it still has to lie there: the person may have copied something while they
-/// were asked, or while they had the mouse, and that must not end up in a message.
+/// were asked, or while they had the mouse, and that must not end up in a message. Nor must what they have hidden since.
 fn press(
     paste: &Action,
     look: &Look,
@@ -107,9 +114,14 @@ fn press(
     hands: &mut Hands,
 ) -> Result<(), Outcome> {
     let judge = hands.judge;
-    let judge = |action: &Action, target: &Target, told: &Told| match loan.is_there() {
-        true => judge(action, target, told),
-        false => Verdict::Never(COPIED_ELSE.into()),
+    let judge = |action: &Action, target: &Target, told: &Told| {
+        if !loan.is_there() {
+            return Verdict::Never(COPIED_ELSE.into());
+        }
+        if loan.is_outdated() {
+            return Verdict::Never(OLD_ONE.into());
+        }
+        judge(action, target, told)
     };
     let mut same = Hands {
         desktop: &mut *hands.desktop,
@@ -126,17 +138,68 @@ fn press(
 
 const NOT_THERE: &str = "Something else was copied in the meantime, so it is not on the clipboard any more, and I did not paste.";
 
-/// The same for a task of the AI that has something like this: it goes by the rules as always, and pastes only as long as that lies
-/// there. What the person copied meanwhile is not for the one who gets it.
-pub fn while_it_is_there(
-    loan: &dyn Loan,
-    action: &Action,
-    target: &Target,
-    judge: impl FnOnce() -> Verdict,
-) -> Verdict {
-    match pastes(action, target) && !loan.is_there() {
-        true => Verdict::Never(NOT_THERE.into()),
-        false => judge(),
+const NOT_SENT: &str =
+    "You changed the video meanwhile, so I did not send the old one.\nSay it again.";
+/// Nobody here knows whether it was sent by then.
+const PASTED_BEFORE: &str = "You changed the video after I had pasted the old one, so I stopped.\nLook whether it was sent, and delete it there if \
+                             you do not want that.";
+
+/// The same for a task of the AI that hands something like this to somebody.
+pub struct HandedOver {
+    loan: Box<dyn Loan>,
+    was_pasted: Cell<bool>,
+    why_not: Cell<Option<&'static str>>,
+}
+
+impl HandedOver {
+    pub fn new(loan: Box<dyn Loan>) -> HandedOver {
+        HandedOver {
+            loan,
+            was_pasted: Cell::default(),
+            why_not: Cell::default(),
+        }
+    }
+
+    /// The task goes by the rules as always, and pastes only as long as that lies there: what the person copied meanwhile is not for the
+    /// one who gets it. If they changed what they want to send, it does nothing at all any more, or it would send a message without the
+    /// video, or the video with what is hidden by now.
+    pub fn judge(
+        &self,
+        action: &Action,
+        target: &Target,
+        judge: impl FnOnce() -> Verdict,
+    ) -> Verdict {
+        if self.why_not.get().is_none() && self.loan.is_outdated() {
+            let why = match self.was_pasted.get() {
+                true => PASTED_BEFORE,
+                false => NOT_SENT,
+            };
+            self.why_not.set(Some(why));
+        }
+        if let Some(why) = self.why_not.get() {
+            return Verdict::Never(why.into());
+        }
+        if !pastes(action, target) {
+            return judge();
+        }
+        if !self.loan.is_there() {
+            return Verdict::Never(NOT_THERE.into());
+        }
+        let verdict = judge();
+        if !matches!(verdict, Verdict::Never(_)) {
+            self.was_pasted.set(true); // also after a question that they may say yes to
+        }
+        verdict
+    }
+
+    /// For the person, if the task had to end because of that. Whatever the AI says about it then, it does not know better.
+    pub fn why_not(&self) -> Option<&'static str> {
+        self.why_not.get()
+    }
+
+    /// An app may fetch it only now.
+    pub fn is_over(self) {
+        self.loan.give_back_later();
     }
 }
 
@@ -207,7 +270,7 @@ mod tests {
     use crate::scene::Scene;
     use crate::screen::{ControlId, Desktop, Running, Settled, Signal, Window, WindowId};
     use crate::task::{Consent, Person};
-    use std::cell::{Cell, RefCell};
+    use std::cell::RefCell;
     use std::rc::Rc;
 
     const KEEPS: &str = "Say “copy it” instead.";
@@ -217,6 +280,7 @@ mod tests {
     struct Board {
         has_picture: Cell<bool>,
         is_locked: Cell<bool>,
+        is_outdated: Cell<bool>,
         told: RefCell<Vec<&'static str>>,
     }
 
@@ -225,6 +289,10 @@ mod tests {
     impl Loan for Lent {
         fn is_there(&self) -> bool {
             self.0.has_picture.get()
+        }
+
+        fn is_outdated(&self) -> bool {
+            self.0.is_outdated.get()
         }
 
         fn give_back(self: Box<Self>) {
@@ -557,18 +625,43 @@ mod tests {
         }
     }
 
+    fn key(key: &str) -> Action {
+        let keys = Keys {
+            key: key.into(),
+            main: true,
+            ..Keys::default()
+        };
+        Action::Key(ControlId(1), keys)
+    }
+
+    /// They hid something while the task went on. It may neither send the old one, nor a message without any.
+    #[test]
+    fn a_task_ends_if_what_it_sends_was_changed() {
+        for (before, why) in [(key("k"), NOT_SENT), (key("v"), PASTED_BEFORE)] {
+            let board = Rc::new(Board::default());
+            board.has_picture.set(true);
+            let handed = HandedOver::new(Box::new(Lent(board.clone())));
+            let judge = |action: &Action| {
+                let target = Target::default();
+                handed.judge(action, &target, || fake::go(action, &target))
+            };
+            assert!(matches!(judge(&before), Verdict::Go(_)));
+            assert_eq!(handed.why_not(), None);
+            board.is_outdated.set(true);
+            for action in [key("v"), key("k"), Action::Press(ControlId(2))] {
+                assert!(matches!(judge(&action), Verdict::Never(said) if said == why));
+            }
+            // Nothing is as it was, whatever they do next.
+            board.is_outdated.set(false);
+            assert!(matches!(judge(&key("v")), Verdict::Never(_)));
+            assert_eq!(handed.why_not(), Some(why));
+        }
+    }
+
     #[test]
     fn a_task_pastes_only_while_the_picture_is_there() {
         let board = Rc::new(Board::default());
-        let loan = Lent(board.clone());
-        let key = |key: &str| {
-            let keys = Keys {
-                key: key.into(),
-                main: true,
-                ..Keys::default()
-            };
-            Action::Key(ControlId(1), keys)
-        };
+        let handed = HandedOver::new(Box::new(Lent(board.clone())));
         let menu = |name: &str| Action::Menu(vec!["Edit".into(), name.into()]);
         for is_there in [true, false] {
             board.has_picture.set(is_there);
@@ -579,7 +672,7 @@ mod tests {
                 (menu("Select All"), false),
             ] {
                 let mut asked = 0;
-                let verdict = while_it_is_there(&loan, &action, &Target::default(), || {
+                let verdict = handed.judge(&action, &Target::default(), || {
                     asked += 1;
                     Verdict::Never("The rules say so.".into())
                 });
