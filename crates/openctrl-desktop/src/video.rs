@@ -40,6 +40,9 @@ use windows as system;
 use std::fmt;
 use std::time::Duration;
 
+/// A recording gets its pictures and times in the same form as a video that is read.
+#[cfg(target_os = "macos")]
+pub(crate) use mac::{copied, from_time};
 pub use openctrl_core::film::{Cuts, RATE};
 pub use player::Player;
 pub use reader::{About, Pictures, Reader, Sounds};

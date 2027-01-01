@@ -360,8 +360,9 @@ impl Taker<'_, '_> {
     }
 }
 
-/// The first one of an app that is called so. The whole name counts more than a word of it, and a window more than a menu.
-fn window_of<'a>(name: &str, windows: &'a [ShownWindow]) -> Result<&'a ShownWindow, NotTaken> {
+/// The first one of an app that is called so. The whole name counts more than a word of it, and a window more than a menu. Videos
+/// find their window by it too.
+pub fn window_of<'a>(name: &str, windows: &'a [ShownWindow]) -> Result<&'a ShownWindow, NotTaken> {
     let said = plain_words(name);
     let words = |it: &ShownWindow| plain_words(&it.app.name);
     let (beside, own): (Vec<_>, Vec<_>) = windows.iter().partition(|it| it.is_beside);

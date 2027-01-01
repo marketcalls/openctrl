@@ -79,38 +79,56 @@ impl Device for Real {
     type Stream = cpal::Stream;
 
     fn open(&self, tell: Sender<Heard>) -> Result<(cpal::Stream, u32), Trouble> {
-        let host = cpal::default_host();
-        // Never "the default device": the system would quietly go on with another one if that changes. And only a microphone,
-        // because from a loudspeaker `cpal` records what the computer plays.
-        let mut devices = host.input_devices().map_err(|error| trouble(&error))?;
-        let is_this = |device: &cpal::Device| device.id().is_ok_and(|id| id.id() == self.id);
-        let device = devices.find(is_this).ok_or(Trouble::Gone)?;
-        // In the format that it has, because `cpal` would change it for all other apps too.
-        let config = device
-            .default_input_config()
-            .map_err(|error| trouble(&error))?;
-        let format = config.sample_format();
-        let read =
-            reader(format).ok_or_else(|| Trouble::Broken(format!("unknown format {format}")))?;
-        let channels = usize::from(config.channels());
         let tell_trouble = tell.clone();
-        let stream = device.build_input_stream_raw(
-            config.config(),
-            format,
-            move |data, _| {
-                let _ = tell.send(Heard::Sound(read(data, channels)));
-            },
-            move |error| {
-                if let Some(heard) = interruption(&error) {
-                    let _ = tell_trouble.send(heard);
-                }
-            },
-            Some(ANSWER),
-        );
-        let stream = stream.map_err(|error| trouble(&error))?;
-        stream.play().map_err(|error| trouble(&error))?;
-        Ok((stream, config.sample_rate()))
+        let sound = move |samples, _| {
+            let _ = tell.send(Heard::Sound(samples));
+        };
+        let interrupted = move |heard| {
+            let _ = tell_trouble.send(heard);
+        };
+        listen(&self.id, sound, interrupted)
     }
+}
+
+/// Opens this microphone, and also says how many samples a second it delivers. A thread of the system calls both, so they must not
+/// wait for anything. `sound` gets one channel, and when its first sample was heard, by the clock with which the system writes times:
+/// that of `CMClock` on a Mac, and of `QueryPerformanceCounter` on Windows.
+pub(crate) fn listen(
+    id: &str,
+    sound: impl Fn(Vec<f32>, Duration) + Send + 'static,
+    interrupted: impl Fn(Heard) + Send + 'static,
+) -> Result<(cpal::Stream, u32), Trouble> {
+    let host = cpal::default_host();
+    // Never "the default device": the system would quietly go on with another one if that changes. And only a microphone,
+    // because from a loudspeaker `cpal` records what the computer plays.
+    let mut devices = host.input_devices().map_err(|error| trouble(&error))?;
+    let is_this = |device: &cpal::Device| device.id().is_ok_and(|it| it.id() == id);
+    let device = devices.find(is_this).ok_or(Trouble::Gone)?;
+    // In the format that it has, because `cpal` would change it for all other apps too.
+    let config = device
+        .default_input_config()
+        .map_err(|error| trouble(&error))?;
+    let format = config.sample_format();
+    let read = reader(format).ok_or_else(|| Trouble::Broken(format!("unknown format {format}")))?;
+    let channels = usize::from(config.channels());
+    let stream = device.build_input_stream_raw(
+        config.config(),
+        format,
+        move |data, info| {
+            let heard = info.timestamp().capture;
+            let heard = heard.checked_duration_since(cpal::StreamInstant::ZERO);
+            sound(read(data, channels), heard.unwrap_or_default());
+        },
+        move |error| {
+            if let Some(heard) = interruption(&error) {
+                interrupted(heard);
+            }
+        },
+        Some(ANSWER),
+    );
+    let stream = stream.map_err(|error| trouble(&error))?;
+    stream.play().map_err(|error| trouble(&error))?;
+    Ok((stream, config.sample_rate()))
 }
 
 type Reader = fn(&Data, usize) -> Vec<f32>;

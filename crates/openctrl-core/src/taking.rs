@@ -20,7 +20,7 @@ use std::time::Duration;
 pub use read::{LONGEST_WAIT, read, read_with_more};
 pub use seen::text_of;
 pub(crate) use shoot::hidden;
-pub use shoot::{last_area, take, with_room};
+pub use shoot::{last_area, take, window_of, with_room};
 pub use shot::{Part, Shot};
 
 /// What the person wants a picture of, and what happens to it.

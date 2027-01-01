@@ -37,7 +37,7 @@ mod text;
 mod trash;
 mod wake;
 mod watch;
-mod window;
+pub(crate) mod window;
 #[cfg(test)]
 mod without_screen;
 

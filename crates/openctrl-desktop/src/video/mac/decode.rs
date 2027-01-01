@@ -287,7 +287,8 @@ impl Iterator for Sounds {
     }
 }
 
-fn copied(pixels: &CVPixelBuffer, time: Duration) -> Option<Picture> {
+/// The picture itself, because the system uses its memory again. Only for pictures with four bytes for each pixel.
+pub fn copied(pixels: &CVPixelBuffer, time: Duration) -> Option<Picture> {
     let (width, height) = (
         CVPixelBufferGetWidth(pixels),
         CVPixelBufferGetHeight(pixels),
