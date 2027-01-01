@@ -17,6 +17,7 @@ pub mod folder;
 pub mod hearing;
 pub mod hold;
 pub mod indian;
+pub mod insert;
 mod itself;
 pub mod learned;
 pub mod leftover;
