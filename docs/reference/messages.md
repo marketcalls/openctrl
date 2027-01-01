@@ -120,6 +120,7 @@ While it runs and shortly after:
 | `Nothing is running. Say “press space” to pause a video` | You said "pause", and nothing was at work |
 | `Part of it may have been done already. Say the command itself once more` | You said "try again", and openctrl cannot know how much of the short command was done |
 | `Stopped. {name} does nothing more until you allow it` | You said "stop" within 2 minutes after a coding agent used openctrl |
+| `Stopped. Your coding agents do nothing more until you allow them` | The same, if there are several |
 | `{name} did that. Ask it to take it back, or say “undo” for the window in front` | You said "undo that", and a coding agent had done it |
 | `You are welcome` | You said thanks |
 
@@ -754,9 +755,11 @@ What an agent gets as the answer of a call through MCP. The tools themselves are
 | Text | When | What the agent should do |
 |---|---|---|
 | `openctrl is not open, or coding agents may not use it. Ask the person to open openctrl and to turn on “MCP server for coding agents” in its settings, under “MCP”.` | The helper reached nobody | Tell the person |
-| `The person has not allowed coding agents to use openctrl. They can switch on “MCP server for coding agents” in the settings of openctrl, under “MCP”.` | The switch is off | Tell the person |
+| `The person has not allowed coding agents to use openctrl. They can switch on “MCP server for coding agents” in the settings of openctrl, under “MCP”.` | The switch is off. In the middle of a call, some steps may have run before it. The first answer after it is on again says which | Tell the person |
 | `The person did not say whether you may use openctrl. Ask them to look at the openctrl bar.` | No answer within 45 seconds | Tell the person, then try once more |
-| `The person does not want you to use openctrl. Do not try again unless they ask you to. If they changed their mind, they turn “MCP server for coding agents” off and on in the settings of openctrl.` | They chose `Don’t allow` or `Don’t go on` | Stop |
+| `The person does not want you to use openctrl. Do not try again unless they ask you to. If they changed their mind, they turn “MCP server for coding agents” off and on in the settings of openctrl.` | They chose `Don’t allow` or `Don’t go on`, with the questions on | Stop |
+| `The person does not want you to go on. Do not try again unless they ask you to. At your next call, openctrl asks them once more.` | They said no at `Let “{name}” go on?`, with the questions off | Stop. Call again only if the person says so |
+| `openctrl is still starting. Try again a little later.` | The bar is not there yet | Wait |
 | `openctrl is doing something else for the person right now. Try again a little later.` | A task runs, the bar is in use, or the person dictates | Wait |
 | `openctrl was updated and no longer understands this helper. Restart your coding agent.` | An old helper still runs | Restart the agent |
 | `openctrl cannot tell which program is calling, so it does nothing.` | The system did not name the caller | Restart the agent |

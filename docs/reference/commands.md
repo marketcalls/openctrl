@@ -781,7 +781,8 @@ immediately, quickly, the, task, working, that's, I said, sorry. "Okay, can you 
 
 - "Stop" while an app opens: "Stopped. NAME may still open".
 - "Stop" and "wait" within 2 minutes after a [coding agent](../guide/mcp.md) used openctrl, if nothing else runs: "Stopped. NAME
-  does nothing more until you allow it".
+  does nothing more until you allow it". If there are several, it stops all of them: "Stopped. Your coding agents do nothing more
+  until you allow them".
 - "Pause" with nothing running: "Nothing is running. Say “press space” to pause a video". "Pause it", "pause this" and "pause
   that" go to the AI.
 - After "no", the words that you speak within 60 seconds are joined with it: "No." and then "the other one".

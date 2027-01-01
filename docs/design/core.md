@@ -538,7 +538,13 @@ Rules live in `core` and judge the real control found on screen, never the model
     the agent could open the file. A picture of one app goes, because the rules know which app it is. [Call]
   - A stop stays a stop, until the user lets that agent go on. openctrl remembers it by the name of the agent, because a new start
     would otherwise be a way around it. The question "Let … go on?" is the only one that is left. It can be answered aloud, since
-    nobody should need a hand for it: with a plain yes, and beside other sound with the number. [Call]
+    nobody should need a hand for it: with a plain yes, and beside other sound with the number. The bar listens for the answer by
+    itself, and only for this question. After a no the agent is told not to try again unless the user asks it to, and its next call
+    brings the question once more, because the switch in the settings takes a hand. [Call]
+  - Nothing tells a coding agent from another program of the same user. So the switch for agents lets in every one, and Settings
+    say so. An agent that can write files can also change the settings of openctrl. openctrl judges only what goes through it.
+  - Opening a program, an installer or a script is a step like any other, so it goes without a question. What the program then does
+    is out of the sight of openctrl.
 - **Software that openctrl writes** for the person goes into `openctrl-projects` in their home folder, with one folder for each
   project, and nowhere else. [Call]
   - Names lead to no other place: no `..`, nothing hidden, no links, no names of devices. Kinds that start something when they are
@@ -563,10 +569,11 @@ Rules live in `core` and judge the real control found on screen, never the model
   risky steps are part of the tests, and the number of needless questions is measured.
 - **A no** skips only that step. A second no, or stop, ends the task. In way A openctrl sees only single calls, so it then refuses
   all of them, `see` included, until the user allows the agent again in openctrl. After "Don't allow" the agent cannot ask again.
-  Whoever changes their mind turns the switch for coding agents off and on.
+  Whoever changes their mind turns the switch for coding agents off and on. Without questions, the next call asks once more.
 - **Always allow** can be chosen only for lookups that change nothing.
 - **Stop also counts while a coding agent thinks.** "Stop" or "wait" within two minutes of its last call means that it has to be
-  allowed again. Esc twice counts only during a call.
+  allowed again. With several agents it counts for all of them, because nobody can tell which one is meant. Esc twice counts only
+  during a call. Switching agents off ends a running call, too.
 - **Stop:** Esc twice stops at once, checked before every single input. Moving the mouse pauses and offers to resume, but not
   while openctrl only watches a window during a long wait. A Stop button is always visible while a task runs. openctrl's own input
   is marked, so that it never stops itself. While the system blocks key monitoring (for example in a password field), the task

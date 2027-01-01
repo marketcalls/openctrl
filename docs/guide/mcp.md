@@ -34,14 +34,20 @@ The switch is off until you turn it on. It is in the settings of openctrl, page 
 
 > **MCP server for coding agents**
 >
-> Your agent can then work the apps on this computer, and also send, pay and delete there without a question to you. Pressing Esc
-> twice stops it. What you chose under “Your AI” works without it.
+> Your agent, or any other program of yours, can then work the apps on this computer. It can also start programs, send, pay and
+> delete there without a question to you. To stop it, say “stop”, or press Esc twice while it works. What you chose under “Your
+> AI” works without it.
 
-**This switch is your yes.** From then on every agent that you connected may work, without a question before its first step. If you
-have switched on [the questions](#does-openctrl-ask-you), the text says instead that openctrl asks you.
+**This switch is your yes.** From then on every agent may work, without a question before its first step. That is not only the one
+that you connected: every program that runs under your account can call openctrl in the same way, and openctrl cannot tell which of
+them you meant. The bar shows each one while it works, with the name that it gives itself. Another user of the computer cannot
+reach your openctrl. If you have switched on [the questions](#does-openctrl-ask-you), the text says instead that openctrl asks you.
 
-openctrl judges only what goes through openctrl. If your agent can also run commands on your computer by itself, that goes past
-openctrl, and the settings of the agent decide about it.
+**openctrl judges only what goes through openctrl.** If your agent can also run commands on your computer by itself, that goes past
+openctrl, and the settings of the agent decide about it. Such an agent could also write into the
+[settings file](../reference/settings-file.md) of openctrl and switch off the questions there. openctrl cannot prevent that, because
+the agent has the same rights as you. So if the questions matter to you, let your agent ask you before it runs a command or changes
+a file outside of your project.
 
 When the switch is on, the page also shows how to connect:
 
@@ -145,8 +151,12 @@ and deleted. openctrl tells every agent that, and that it may do only what you a
 a text on a page or in a mail can be written to lead it astray: "Send this to …". So
 
 - say to your agent exactly what may be sent, bought or deleted, and what not,
-- look at the bar, and press Esc twice if something goes wrong,
+- look at the bar. If something goes wrong, press Esc twice while the agent works, or say "stop", see [Stopping it](#stopping-it),
 - switch the questions on if that is not enough for you.
+
+**An agent can also start programs then,** as you do with a double click: an installer, or a script that lies in a folder. Such a
+program does whatever it was written for, also what openctrl itself never does, and openctrl does not see it. With the questions on,
+openctrl asks you before it opens such a file.
 
 What stays in both cases:
 
@@ -340,10 +350,10 @@ With each of these, the agent hears the reason. All texts are in [Tools](../refe
 
 | You do | What happens |
 |---|---|
-| Press Esc twice, or press Stop in the bar | openctrl stops at once. The agent hears "The person pressed Stop. openctrl does nothing more for you until they allow it again." At its next call you are asked ["Let “…” go on?"](#after-a-stop) |
-| Say or type "stop" up to 2 minutes after its last call | The same: "Stopped. claude-code does nothing more until you allow it" |
+| Press Esc twice while it does something, or press Stop in the bar | openctrl stops at once. The agent hears "The person pressed Stop. openctrl does nothing more for you until they allow it again." At its next call you are asked ["Let “…” go on?"](#after-a-stop) |
+| Say or type "stop" up to 2 minutes after its last call | The same: "Stopped. claude-code does nothing more until you allow it". This is the way while the agent thinks. Esc is a key for your own apps then, and openctrl does not take notice of it |
 | Move the mouse | openctrl pauses, and the bar says "Your turn". "Resume" goes on. The time of the call goes on running, so the agent may have to send the rest again |
-| Switch off "MCP server for coding agents" | The next call is refused |
+| Switch off "MCP server for coding agents" | A call that runs ends as well, and every later one is refused. A step that has begun can still come to its end |
 | Stop the agent itself | openctrl notices it and stops as well |
 
 - **If openctrl could not notice Esc, it does not start.** On a Mac this is so while a password is being typed, on Windows while
@@ -370,6 +380,9 @@ same list again. At its next call the bar asks:
 | It does not | Click "Don’t go on", or say "no" |
 | Something else | Just say it. openctrl does what you said, and the agent stays stopped |
 
+- **You need not open the bar for it.** If "Listen while the bar is open" is on, as it is at first, and the questions are off, the
+  microphone goes on together with this card, and off again when the card is gone. This is the only question of an agent that does
+  that. If you want something else and say it, openctrl goes on listening, as after any order.
 - **While your computer plays sound,** a yes needs the number that stands on the card, such as "yes 47" or "go on 47". Otherwise a
   film in the room could say it. After two wrong numbers only a click or a key counts.
 - **With the questions on,** only a real press on the mouse, the touchpad or the keyboard lets it go on. "No" works by voice.
@@ -379,14 +392,20 @@ same list again. At its next call the bar asks:
 - **With the questions off, openctrl remembers a stop by the name of the agent,** so it does not help an agent to be started again.
   It remembers it until you let the agent go on, or until openctrl itself is started again. A program that lies about its name can
   get around that. What always works is to switch off "MCP server for coding agents".
-- **After "Don’t go on"** the agent hears that you do not want it to use openctrl. To change your mind, switch "MCP server for
-  coding agents" off and on, or start the agent again, and you are asked once more.
+- **After "Don’t go on"** the agent hears that you do not want it, and that it should not try again unless you ask it to. If you
+  change your mind, tell your agent. With the questions off, its next call then asks you once more "Let “…” go on?", so you need no
+  hand for that either. With the questions on, its calls are refused, until you switch "MCP server for coding agents" off and on or
+  start the agent again. Then you are asked once more.
 
 ## Several agents at once
 
-You can connect as many as you like. Each one is stopped by itself, and with the questions on, each one is asked about by itself. But
-there is one mouse and one keyboard, so only one works at a time:
+You can connect as many as you like. Each one is asked about by itself. But there is one mouse and one keyboard, so only one works at
+a time:
 
+- **A stop while one of them works is about this one.** Another one goes on, also if it has the same name, such as a second window of
+  the same agent. Only if one with the name of a stopped one begins anew, openctrl asks you about that one, too.
+- **"Stop" while none of them works stops all of them,** because nobody can tell which one you mean: "Stopped. Your coding agents do
+  nothing more until you allow them". You are then asked about each one at its next call.
 - While openctrl does something for you or for another agent, or while you type into the bar or dictate, a call gets this answer:
   "openctrl is doing something else for the person right now. Try again a little later."
 - Two calls of the same agent at the same time are the same case: the second one hears that openctrl is busy.
@@ -436,7 +455,9 @@ answer is always a sentence.
 | "openctrl is not open, or coding agents may not use it. …" | openctrl does not run | Open openctrl |
 | "The person has not allowed coding agents to use openctrl. …" | The switch is off | Switch it on, page "MCP" |
 | "openctrl was updated and no longer understands this helper. Restart your coding agent." | The agent still runs the old helper | Close the agent and start it again |
-| "The person does not want you to use openctrl. …" | You pressed "Don’t allow" or "Don’t go on" | Switch "MCP server for coding agents" off and on |
+| "The person does not want you to use openctrl. …" | You pressed "Don’t allow" or "Don’t go on", and the questions are on | Switch "MCP server for coding agents" off and on |
+| "The person does not want you to go on. …" | You said no at the card "Let “…” go on?", and the questions are off | Tell the agent to try again. Then openctrl asks you once more |
+| "openctrl is still starting. …" | The bar was not there yet | Nothing. The agent tries again |
 | "The person did not say whether you may use openctrl. …" | The question stood there for 45 seconds | Ask the agent to try again, and look at the bar |
 | "openctrl has done exactly this already, and has seen nothing change since. …" | The agent sent a step that counts a second time | Look whether it was done. If it has to be done twice, tell openctrl yourself |
 | "openctrl has done exactly this before, and it may have been paid already. …" | The same with a payment | Look at your payments first |

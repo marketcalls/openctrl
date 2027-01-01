@@ -20,9 +20,9 @@ Counted on 2026-12-31:
 
 | Lines | Function | File |
 |---|---|---|
-| 230 | `attempt` | `crates/openctrl-core/src/task/step.rs` |
 | 228 | `harm_of` | `crates/openctrl-core/src/safety/shell.rs` |
 | 225 | `attend` | `crates/openctrl/src/voice/hands_free.rs` |
+| 203 | `attempt` | `crates/openctrl-core/src/task/step.rs` |
 | 196 | `carry_out` | `crates/openctrl-core/src/touch.rs` |
 | 187 | `speech` | `crates/openctrl-ui/src/settings/speech.rs` |
 | 172 | `open` | `crates/openctrl-test-app/src/controls.rs` |
@@ -39,9 +39,9 @@ Counted on 2026-12-31:
 
 | Lines | File |
 |---|---|
-| 1628 | `crates/openctrl-core/src/task/step.rs` |
+| 1641 | `crates/openctrl-core/src/task/step.rs` |
 | 1581 | `crates/openctrl-core/src/task/seeing.rs` |
-| 1480 | `crates/openctrl/src/engine.rs` |
+| 1485 | `crates/openctrl/src/engine.rs` |
 | 1454 | `crates/openctrl-core/src/safety/ordered.rs` |
 | 1418 | `crates/openctrl-desktop/src/mac/act.rs` |
 | 1362 | `crates/openctrl-core/src/safety/meaning.rs` |

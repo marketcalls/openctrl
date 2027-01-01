@@ -21,7 +21,13 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **The guide tells the two kinds of questions apart:** those of openctrl, and those with which your agent asks whether it may use a
   tool. openctrl cannot switch off the second kind. [How to do that](guide/mcp.md#questions-that-come-from-your-agent)
 - **Let an agent go on by voice.** After you stopped an agent, openctrl asks whether it may go on, also without questions. You can now
-  say "yes" or "let it go on" instead of clicking. While your computer plays sound, it takes the number on the card.
+  say "yes" or "let it go on" instead of clicking. While your computer plays sound, it takes the number on the card. The bar listens
+  for your answer by itself, as long as the question is there. And if you said no and change your mind, just tell your agent to try
+  again.
+- **"Stop" reaches every coding agent.** With two of them, a stop or a no to one of them hid the other, so "stop" found nothing. And a
+  stop during the work of one no longer stops a second one of the same name.
+- **Switching off the MCP server ends what an agent is doing.** Before, a call that ran was still finished.
+- **An agent that calls while openctrl starts** hears that it is too early. Before, that counted as a stop.
 - **A stopped agent stays stopped** if you want no questions, also if it is started again.
 - **A coding agent can ask you again after a question that you missed.** Before, the one after it was not shown, and the next one
   ended with "openctrl could not go on."

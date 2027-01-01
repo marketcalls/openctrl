@@ -164,8 +164,9 @@ pub(super) fn about_agents(asks: bool) -> &'static str {
              can’t limit what the agent does with its own tools. What you chose under “Your AI” works without it."
         }
         false => {
-            "Your agent can then work the apps on this computer, and also send, pay and delete there without a question to you. \
-             Pressing Esc twice stops it. What you chose under “Your AI” works without it."
+            "Your agent, or any other program of yours, can then work the apps on this computer. It can also start programs, send, \
+             pay and delete there without a question to you. To stop it, say “stop”, or press Esc twice while it works. What you \
+             chose under “Your AI” works without it."
         }
     }
 }

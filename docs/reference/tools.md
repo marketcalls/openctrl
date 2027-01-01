@@ -312,11 +312,13 @@ All of these have `isError: true` and no look. Nothing of the call was done, exc
 | Text | What it means | What to do |
 |---|---|---|
 | `openctrl is not open, or coding agents may not use it. Ask the person to open openctrl and to turn on “MCP server for coding agents” in its settings, under “MCP”.` | No app answers | The person opens openctrl |
-| `The person has not allowed coding agents to use openctrl. They can switch on “MCP server for coding agents” in the settings of openctrl, under “MCP”.` | The app is open, the switch is off | |
+| `The person has not allowed coding agents to use openctrl. They can switch on “MCP server for coding agents” in the settings of openctrl, under “MCP”.` | The switch is off. If it was switched off in the middle of this call, some of the steps may have run. The first answer after it is on again says which | Tell the person |
 | `openctrl was updated and no longer understands this helper. Restart your coding agent.` | The helper is from an older version | Start the agent again |
 | `openctrl cannot tell which program is calling, so it does nothing.` | | Start the agent again |
 | `openctrl is doing something else for the person right now. Try again a little later.` | A task or another agent is at work, or the person types, speaks or dictates | Wait some seconds |
-| `The person does not want you to use openctrl. Do not try again unless they ask you to. If they changed their mind, they turn “MCP server for coding agents” off and on in the settings of openctrl.` | They said `Don’t allow` or `Don’t go on` | Stop, and tell the person |
+| `The person does not want you to use openctrl. Do not try again unless they ask you to. If they changed their mind, they turn “MCP server for coding agents” off and on in the settings of openctrl.` | They said `Don’t allow` or `Don’t go on`, and they want questions | Stop, and tell the person |
+| `The person does not want you to go on. Do not try again unless they ask you to. At your next call, openctrl asks them once more.` | They said no at the question whether you may go on, and want no other questions | Stop, and tell the person. Call again only if they say so |
+| `openctrl is still starting. Try again a little later.` | Its bar is not there yet, so nobody could see what you do | Wait some seconds |
 | `The person did not say whether you may use openctrl. Ask them to look at the openctrl bar.` | The question stood there for 45 seconds | Tell the person, then call again |
 | `openctrl closed before it answered. It may already have done some of the steps, so look with see before you do any of them again.` | The app ended in the middle. In the program, `see` stands between backquotes | Call `see` |
 | `Stopped.` | You gave up on the call | `see` says what ran |

@@ -362,12 +362,13 @@ server for coding agents" is off until you turn it on. This always counts for an
   question comes also if you want none. Then you can [answer it aloud](mcp.md#after-a-stop)
 - the same step that counts is not done twice while nothing has changed on the screen, and the same payment not for a day. A
   message that the agent writes and sends once more [goes out twice](mcp.md#nothing-that-counts-twice)
-- openctrl cannot limit what the agent does with its own tools
+- openctrl cannot limit what the agent does with its own tools. One that can change files could also change the settings of openctrl,
+  see [Switch it on](mcp.md#switch-it-on)
 
 **With the questions off,** as at first, openctrl asks nothing about an agent, and nothing is left out because you did not ask for
 it: openctrl cannot know that. What the agent sends is done, also if it pays, deletes or sends a message. So the agent alone decides
 about that. It can misunderstand you, and a text on the screen can lead it astray. openctrl tells every agent to do only what you
-asked it for, but it cannot check that.
+asked it for, but it cannot check that. It can also start programs, and what such a program does then, openctrl does not see.
 
 **With the questions on,** it is the strictest way:
 

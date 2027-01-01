@@ -210,7 +210,8 @@ This is the other direction: your coding agent uses openctrl through MCP.
 
 1. Is openctrl open?
 2. Is "MCP server for coding agents" on? It is in Settings, MCP.
-3. Did you click `Don’t allow` before? Switch it off and on again, then it may ask anew.
+3. Did you click `Don’t allow` or `Don’t go on` before? Switch it off and on again, then it may ask anew. If you want no questions,
+   tell your agent to try once more instead.
 4. After an update, restart the coding agent: `openctrl was updated and no longer understands this helper.`
 5. `openctrl is doing something else for the person right now.` comes while a task runs, while you use the bar and while you
    dictate.

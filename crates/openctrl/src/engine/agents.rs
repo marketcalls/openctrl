@@ -1,7 +1,7 @@
 //! Lets coding agents work through openctrl. Their helper calls here, once for every tool that the agent uses. The agent thinks,
 //! openctrl judges and acts, and the person sees it in the bar.
 
-use super::{LastCall, Now, Task, Visits, Worker, lock};
+use super::{LastCall, Now, Task, Unseen, Visits, Worker, lock};
 use crate::ending::Problem;
 use crate::face::{Face, face};
 use crate::services::LastAgent;
@@ -11,7 +11,7 @@ use openctrl_core::ai::Step;
 use openctrl_core::safety::{ForAgent, Rules};
 use openctrl_core::screen::{Running, Signal, Trouble};
 use openctrl_core::steps::read_step;
-use openctrl_core::task::{Done, Hands, Heard, Limit, Visit};
+use openctrl_core::task::{Done, Hands, Heard, Limit, Person, Visit};
 use openctrl_core::touch::Typed;
 use openctrl_desktop::link::{Line, Listener};
 use openctrl_ui::Show;
@@ -41,8 +41,12 @@ const SWITCHED_OFF: &str = "The person has not allowed coding agents to use open
 const NO_PROCESS: &str = "openctrl cannot tell which program is calling, so it does nothing.";
 const BUSY: &str =
     "openctrl is doing something else for the person right now. Try again a little later.";
+const STARTS: &str = "openctrl is still starting. Try again a little later.";
 const NOT_WANTED: &str = "The person does not want you to use openctrl. Do not try again unless they ask you to. If they \
                           changed their mind, they turn “MCP server for coding agents” off and on in the settings of openctrl.";
+/// For a person who wants no questions, and so may have no hand for that switch.
+const NOT_NOW: &str = "The person does not want you to go on. Do not try again unless they ask you to. At your next call, openctrl \
+                       asks them once more.";
 const NO_ANSWER: &str =
     "The person did not say whether you may use openctrl. Ask them to look at the openctrl bar.";
 
@@ -51,6 +55,8 @@ pub struct Agents {
     task: Arc<Mutex<Task>>,
     worker: Worker,
     visits: Visits,
+    /// Whether nobody can see the visits yet, because openctrl has just been started.
+    unseen: Unseen,
     /// By the process of the helper. The name is nothing to rely on, because every program can use any.
     guests: Mutex<HashMap<u32, Arc<Mutex<Guest>>>>,
     /// The names of those that the person stopped and has not let go on since. An agent that was started again calls from another
@@ -108,7 +114,7 @@ impl Agents {
     pub(super) fn new(
         task: Arc<Mutex<Task>>,
         worker: Worker,
-        visits: Visits,
+        (visits, unseen): (Visits, Unseen),
         last: LastAgent,
         show: Box<dyn Fn() + Send + Sync>,
     ) -> Agents {
@@ -116,6 +122,7 @@ impl Agents {
             task,
             worker,
             visits,
+            unseen,
             guests: Mutex::default(),
             stopped: Mutex::default(),
             done: Mutex::default(),
@@ -167,8 +174,12 @@ impl Agents {
 
     fn try_to_answer(&self, call: &str, line: &Line) -> Result<Reply, String> {
         let call = read(call).ok_or(OLD)?;
+        let times_off = self.last.times_off(); // first, or nobody would notice a change in between
         if !self.worker.tools.agents() {
             return Err(SWITCHED_OFF.into());
+        }
+        if lock(&self.unseen).is_some() {
+            return Err(STARTS.into());
         }
         let process = line.process().ok_or(NO_PROCESS)?;
         let work = understand(call.wants)?;
@@ -197,19 +208,21 @@ impl Agents {
             question: PATIENCE,
         });
         let app = self.worker.tools.app_of(process);
-        let (result, gave_up) = until_it_gives_up(line, &signal, || {
+        let is_off = || self.last.times_off() != times_off;
+        let (result, gone) = while_it_is_wanted(line, &signal, &is_off, || {
             self.work(&mut guest, work, app, &mut face, &signal)
         });
         *lock(&self.done) = guest.visit.done();
         if guest.may.works() {
             self.last.is(&guest.name);
         }
-        if line.is_gone() {
+        let is_off = gone == Some(Gone::SwitchedOff);
+        if line.is_gone() || is_off {
             guest.visit.was_cut_off();
         }
         let is_stopped = signal.check() == Err(Trouble::Stopped);
         let is_over = matches!(&result, Ok((heard, _)) if heard.over);
-        if guest.may.works() && !gave_up && (is_stopped || is_over) {
+        if guest.may.works() && gone.is_none() && (is_stopped || is_over) {
             self.stops(&mut guest);
         }
         let (scene, reply) = match result {
@@ -228,8 +241,11 @@ impl Agents {
             Err(_) => done(&face, "Stopped".into()),
         };
         let did = face.progress().finished() > 0;
-        self.end(number, scene, &guest, did);
-        reply
+        self.end(number, scene, process, &guest, did);
+        match is_off {
+            true => Err(SWITCHED_OFF.into()),
+            false => reply,
+        }
     }
 
     fn guest(&self, process: u32, name: String) -> Arc<Mutex<Guest>> {
@@ -270,18 +286,17 @@ impl Agents {
     /// What it may do from now on, also if the person has switched something in the settings since the last call.
     fn may(&self, guest: &Guest, asks: bool) -> May {
         let changed_their_mind = guest.times_off != self.last.times_off();
-        let may = match guest.may {
+        match guest.may {
+            May::Unknown | May::Unasked if asks => May::Unknown,
+            // Only one that nobody knows yet can be the one that was stopped before. Two of them may have the same name.
+            May::Unknown if lock(&self.stopped).contains(&guest.name) => May::Stopped,
+            May::Unknown => May::Unasked,
+            // Without questions, a switch in the settings must not be the only way back: it takes a hand.
+            May::Never if !asks => May::Stopped,
             May::Never if changed_their_mind => {
                 lock(&self.stopped).remove(&guest.name);
                 May::Unknown
             }
-            May::Unasked => May::Unknown,
-            may => may,
-        };
-        match may {
-            May::Unknown if asks => May::Unknown,
-            May::Unknown if lock(&self.stopped).contains(&guest.name) => May::Stopped,
-            May::Unknown => May::Unasked,
             may => may,
         }
     }
@@ -328,7 +343,7 @@ impl Agents {
         Ok((task.number, face))
     }
 
-    fn end(&self, number: u64, scene: Scene, guest: &Guest, did: bool) {
+    fn end(&self, number: u64, scene: Scene, process: u32, guest: &Guest, did: bool) {
         let mut task = lock(&self.task);
         let call = LastCall {
             name: guest.name.clone(),
@@ -337,7 +352,13 @@ impl Agents {
         if did {
             task.agent_did = Some(call.clone());
         }
-        task.agent = guest.may.works().then_some(call);
+        // Only this one. Another one may be thinking right now, and "stop" has to reach it.
+        task.agents.retain(|_, call| call.is_within(self.forgotten));
+        if guest.may.works() {
+            task.agents.insert(process, call);
+        } else {
+            task.agents.remove(&process);
+        }
         if task.number == number {
             task.now = Now::Finished;
             task.show(scene);
@@ -430,9 +451,13 @@ impl Agents {
                 self.stops(guest);
                 guest.may = May::Never;
                 guest.times_off = self.last.times_off();
+                let why = match face.wants_no_questions() {
+                    true => NOT_NOW,
+                    false => NOT_WANTED,
+                };
                 Err(Refused {
                     scene: Box::new(done(face, "Not allowed".into())),
-                    why: NOT_WANTED.into(),
+                    why: why.into(),
                 })
             }
             None => Err(Refused {
@@ -467,26 +492,43 @@ fn done(face: &Face, text: String) -> Scene {
     }
 }
 
-/// Ends the work when the agent lets go of the line. Returns whether it did so, and not the person before it.
-fn until_it_gives_up<T>(line: &Line, signal: &Signal, work: impl FnOnce() -> T) -> (T, bool) {
+/// Why the work for an agent ended early, if the person has not stopped it.
+#[derive(Clone, Copy, PartialEq)]
+enum Gone {
+    /// The agent has let go of the line.
+    GaveUp,
+    /// The person does not want any agent here any more.
+    SwitchedOff,
+}
+
+/// Ends the work when nobody waits for it any more, or when the person has switched agents off. Gives back which one it was.
+fn while_it_is_wanted<T>(
+    line: &Line,
+    signal: &Signal,
+    is_off: &(impl Fn() -> bool + Sync),
+    work: impl FnOnce() -> T,
+) -> (T, Option<Gone>) {
     let (end, ended) = channel::<()>();
     thread::scope(|scope| {
         let watches = scope.spawn(move || {
             while ended.recv_timeout(LOOK_AGAIN) == Err(RecvTimeoutError::Timeout) {
                 // An agent that leaves after Stop was stopped all the same.
                 if signal.check() == Err(Trouble::Stopped) {
-                    return false;
+                    return None;
                 }
-                if line.is_gone() {
-                    signal.stop();
-                    return true;
-                }
+                let gone = match is_off() {
+                    true => Gone::SwitchedOff,
+                    false if line.is_gone() => Gone::GaveUp,
+                    false => continue,
+                };
+                signal.stop();
+                return Some(gone);
             }
-            false
+            None
         });
         let result = work();
         drop(end);
-        (result, watches.join().unwrap_or(false))
+        (result, watches.join().ok().flatten())
     })
 }
 
@@ -653,6 +695,24 @@ mod tests {
             let mut guests = lock(&self.agents.guests);
             let all = std::mem::take(&mut *guests);
             guests.extend(all.into_iter().map(|(process, guest)| (process + 1, guest)));
+        }
+
+        /// From now on the calls come from the other one of two agents, so from another process.
+        fn the_other_one_calls(&self) {
+            let own = std::process::id();
+            let other = |process| if process == own { own + 1 } else { own };
+            let mut guests = lock(&self.agents.guests);
+            let all = std::mem::take(&mut *guests);
+            guests.extend(
+                all.into_iter()
+                    .map(|(process, guest)| (other(process), guest)),
+            );
+            let calls = &mut lock(&self.engine.task).agents;
+            let all = std::mem::take(calls);
+            calls.extend(
+                all.into_iter()
+                    .map(|(process, call)| (other(process), call)),
+            );
         }
 
         /// What this call did, without a question to the person.
@@ -1069,12 +1129,17 @@ mod tests {
         desk.presses_once();
         // It has long been at something else.
         let long_ago = SystemTime::now() - Duration::from_secs(150);
-        lock(&desk.engine.task).agent.as_mut().unwrap().since = long_ago;
+        let last_call = |desk: &Desk, since| {
+            for call in lock(&desk.engine.task).agents.values_mut() {
+                call.since = since;
+            }
+        };
+        last_call(&desk, long_ago);
         assert!(!desk.engine.has_agent());
         assert_eq!(desk.says("stop"), "Nothing is running");
         desk.presses_once();
         // This is about the music, and not about the agent.
-        lock(&desk.engine.task).agent.as_mut().unwrap().since = SystemTime::now();
+        last_call(&desk, SystemTime::now());
         let (show, _scenes) = Show::new();
         desk.engine.submit(&"pause it".into(), show);
         assert!(desk.engine.has_agent());
@@ -1409,6 +1474,110 @@ mod tests {
         assert_eq!(desk.pressed(), 2);
     }
 
+    /// Whoever switches it off in the middle of a call wants an end now. It is no stop, so the next yes is the switch again.
+    #[test]
+    fn switched_off_in_the_middle_the_rest_of_the_list_does_not_run() {
+        let mut desk = Desk::allowed();
+        let call = desk.call(steps([press(), delete()]));
+        // It waits there, so the moment is always the same.
+        assert!(desk.asks().contains("Delete"));
+        *desk.tools.0.no_agents.lock().unwrap() = true;
+        desk.last.is_switched_off();
+        assert!(matches!(desk.next(), Scene::Done { text, .. } if text == "Stopped"));
+        let reply = call.join().unwrap();
+        assert!(reply.failed && reply.text.contains("settings"));
+        assert_eq!(desk.pressed(), 1);
+        *desk.tools.0.no_agents.lock().unwrap() = false;
+        let reply = desk.call(steps([press()])).join().unwrap();
+        for says in ["\"Pressing New note\": done", "cut off"] {
+            assert!(reply.text.contains(says), "{says}: {}", reply.text);
+        }
+        desk.next();
+        desk.presses_once();
+    }
+
+    /// Nobody could see what it does, and nobody has stopped it.
+    #[test]
+    fn a_call_before_the_bar_is_there_comes_too_early_and_is_no_stop() {
+        let mut desk = Desk::without_questions();
+        let visits = std::mem::replace(&mut desk.visits, futures::channel::mpsc::unbounded().1);
+        *lock(&desk.agents.unseen) = Some(visits);
+        let reply = desk.call(steps([press()])).join().unwrap();
+        assert!(reply.failed && reply.text.contains("still starting"));
+        assert_eq!(desk.pressed(), 0);
+        desk.visits = desk.engine.visits().unwrap();
+        desk.does(see());
+        desk.does(steps([press()]));
+    }
+
+    /// Both are called the same, as two windows of one agent are.
+    #[test]
+    fn a_stop_during_a_call_is_only_about_the_one_that_called() {
+        let mut desk = Desk::without_questions();
+        desk.does(see());
+        desk.the_other_one_calls();
+        desk.does(see());
+        *desk.tools.0.stops.lock().unwrap() = true; // as soon as it presses something
+        assert!(desk.call(steps([press()])).join().unwrap().failed);
+        desk.next();
+        *desk.tools.0.stops.lock().unwrap() = false;
+        desk.the_other_one_calls();
+        desk.does(steps([press()]));
+        desk.the_other_one_calls();
+        desk.call(see());
+        assert_eq!(desk.asks(), GO_ON);
+    }
+
+    /// "Stop" has to reach whoever works, also if another one was just refused.
+    #[test]
+    fn a_no_to_one_agent_does_not_hide_the_other_one() {
+        let mut desk = Desk::without_questions();
+        assert!(!desk.call_as("Beta", see()).join().unwrap().failed);
+        desk.next();
+        assert_eq!(
+            desk.says("stop"),
+            "Stopped. Beta does nothing more until you allow it"
+        );
+        desk.the_other_one_calls();
+        assert!(!desk.call_as("Alpha", see()).join().unwrap().failed);
+        desk.next();
+        desk.the_other_one_calls();
+        let call = desk.call_as("Beta", see());
+        assert_eq!(desk.asks(), "Let “Beta” go on?");
+        desk.engine.choose_aloud(1);
+        assert!(call.join().unwrap().failed);
+        desk.next();
+        assert!(desk.engine.has_agent());
+        assert_eq!(
+            desk.says("stop"),
+            "Stopped. Alpha does nothing more until you allow it"
+        );
+        desk.the_other_one_calls();
+        desk.call_as("Alpha", see());
+        assert_eq!(desk.asks(), "Let “Alpha” go on?");
+    }
+
+    /// Nobody can say which one of them they mean, so it is all of them.
+    #[test]
+    fn stop_between_two_calls_stops_every_agent_and_says_so() {
+        let mut desk = Desk::without_questions();
+        assert!(!desk.call_as("Alpha", see()).join().unwrap().failed);
+        desk.next();
+        desk.the_other_one_calls();
+        assert!(!desk.call_as("Beta", see()).join().unwrap().failed);
+        desk.next();
+        let stopped = "Stopped. Your coding agents do nothing more until you allow them";
+        assert_eq!(desk.says("stop"), stopped);
+        for name in ["Beta", "Alpha"] {
+            let call = desk.call_as(name, see());
+            assert_eq!(desk.asks(), format!("Let “{name}” go on?"));
+            desk.engine.choose_aloud(0);
+            assert!(!call.join().unwrap().failed);
+            desk.next();
+            desk.the_other_one_calls();
+        }
+    }
+
     #[test]
     fn without_questions_an_agent_goes_on_after_an_hour_as_well() {
         let mut desk = Desk::made(|agents| agents.forgotten = Duration::ZERO);
@@ -1548,29 +1717,35 @@ mod tests {
         assert!(!reply.failed, "{}", reply.text);
     }
 
+    /// The switch in the settings takes a hand, so it must not be the only way back. The agent hears that it calls again only if
+    /// they ask it to, and then the card is there once more.
     #[test]
-    fn without_questions_a_no_to_going_on_is_the_last_word() {
+    fn without_questions_a_no_to_going_on_can_be_taken_back_aloud() {
         let mut desk = Desk::without_questions();
         desk.does(see());
         desk.does(steps([press()]));
-        let call = desk.stopped();
-        desk.engine.choose_aloud(1);
-        let reply = call.join().unwrap();
-        assert!(reply.text.contains("off and on"), "{}", reply.text);
-        desk.next();
-        let reply = desk.call(steps([press()])).join().unwrap();
-        assert!(reply.text.contains("off and on"), "{}", reply.text);
-        assert!(desk.scenes.try_recv().is_err() && desk.visits.try_recv().is_err());
-        // Started anew it asks once more, and does not simply begin.
-        desk.starts_the_agent_anew();
+        let changes: [fn(&Desk); 3] = [
+            |_| {},
+            Desk::starts_the_agent_anew,
+            |desk| desk.last.is_switched_off(),
+        ];
+        desk.says("stop");
+        for change in changes {
+            let call = desk.call(steps([press()]));
+            assert_eq!(desk.asks(), GO_ON);
+            desk.engine.choose_aloud(1);
+            let reply = call.join().unwrap();
+            assert!(reply.failed && !reply.text.contains("off and on"));
+            assert!(reply.text.contains("unless they ask you to"));
+            desk.next();
+            change(&desk);
+        }
+        assert_eq!(desk.pressed(), 1);
         let call = desk.call(see());
         assert_eq!(desk.asks(), GO_ON);
-        desk.engine.choose_aloud(1);
-        assert!(call.join().unwrap().failed);
+        desk.engine.choose_aloud(0);
+        assert!(!call.join().unwrap().failed);
         desk.next();
-        // Whoever switches agents off and on has changed their mind.
-        desk.last.is_switched_off();
-        desk.does(see());
         desk.does(steps([press()]));
         assert_eq!(desk.pressed(), 2);
     }
@@ -1584,10 +1759,9 @@ mod tests {
         desk.engine.press(Action::Choose(1));
         assert!(call.join().unwrap().failed);
         desk.next();
-        *desk.tools.0.no_questions.lock().unwrap() = true;
         let reply = desk.call(see()).join().unwrap();
         assert!(reply.text.contains("off and on"), "{}", reply.text);
-        desk.starts_the_agent_anew();
+        *desk.tools.0.no_questions.lock().unwrap() = true;
         let call = desk.call(see());
         assert_eq!(desk.asks(), GO_ON);
         desk.engine.choose_aloud(0);

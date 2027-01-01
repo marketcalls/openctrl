@@ -476,6 +476,15 @@ buys or deletes something is an `Ask`. What comes of that is one switch for ever
 After the person has stopped an agent, `Let “{name}” go on?` comes in both cases. The app that the agent runs in is out of reach, so
 that it cannot approve itself. One call takes at most 52 seconds, a question in it at most 45.
 
+- **Who is who** goes by the process that calls (`Agents::guests`). `Task::agents` holds the last call of each one, so that "stop"
+  between two calls finds all of them. Names count only for one that nobody knows yet: `Agents::stopped` holds the names of stopped
+  ones, or a new start would be a way around a stop.
+- **What the bar shows** comes through `Engine::visits`. The bar takes it once its window is there (`overlay/visits.rs`). Until then
+  every call hears that openctrl is still starting. Otherwise it would end because nobody looks, and that is the same as a stop.
+- **The microphone** goes on for that one question if the person wants no others, because nobody has opened the bar for it
+  (`Overlay::listens_for_going_on`).
+- **Switching agents off** ends a running call like a Stop, but it is none: `while_it_is_wanted` tells them apart.
+
 ## Finding a control again
 
 A number such as 12 is only valid for the look it came from. Between the look and the click, windows move and lists load. So a

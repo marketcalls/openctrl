@@ -1,5 +1,7 @@
 //! Shows and hides the one window, and decides who has the keyboard.
 
+mod visits;
+
 use crate::bar::{Bar, BarEvent};
 use crate::engine::Engine;
 use crate::events::Events;
@@ -13,8 +15,6 @@ use crate::shortcut::ShortcutError;
 use crate::sketch::{self, Sketches};
 use crate::updates::{News, Updater};
 use crate::voice::Moment;
-use futures::StreamExt;
-use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{
     App, AppContext, Bounds, Context, Entity, EventEmitter, Pixels, Point, Task, Window,
     WindowBackgroundAppearance, WindowBounds, WindowHandle, WindowKind, WindowOptions,
@@ -101,6 +101,8 @@ pub struct Overlay {
     listened: bool,
     /// It listens only because of its name.
     was_called: bool,
+    /// It listens only for the question whether an agent may go on.
+    listens_for_answer: bool,
     /// Another openctrl is about to run in place of this one.
     has_let_go: bool,
     /// With whether it listens again.
@@ -211,12 +213,14 @@ impl Overlay {
             news: None,
             listened: false,
             was_called: false,
+            listens_for_answer: false,
             has_let_go: false,
             comes_back: None,
         };
         overlay.follow(cx);
         cx.subscribe_self(|this, wish: &Listens, _| {
             this.listened &= *wish != Listens::Not;
+            this.listens_for_answer &= *wish != Listens::Not;
             this.was_called = *wish == Listens::Called;
         })
         .detach();
@@ -232,9 +236,6 @@ impl Overlay {
             this.note_left(cx);
         })
         .detach();
-        if let Some(visits) = overlay.engine.visits() {
-            show_visits(visits, cx).detach();
-        }
         overlay
     }
 
@@ -251,6 +252,7 @@ impl Overlay {
 
     pub fn open(&mut self, cx: &mut Context<Self>) {
         self.come(cx);
+        self.listens_for_answer = false; // from now on it is for them
         if self.preferences.read(cx).settings().speech.hands_free {
             cx.emit(Listens::WithTheBar);
         }
@@ -487,6 +489,7 @@ impl Overlay {
                 if !needs_answer || self.wanted == State::Hidden {
                     self.want(State::Watching, cx);
                 }
+                self.listens_for_going_on(cx);
                 let stays = self.stays(cx);
                 let stays = stays.filter(|_| !self.preferences.read(cx).settings().keep_visible);
                 self.leaving = stays.map(|time| self.leave_after(time, cx));
@@ -829,6 +832,10 @@ impl Overlay {
                     cx.subscribe(&bar, |this, _, event, cx| this.bar_says(event, cx))
                         .detach();
                 }
+                // Not before, or the first one would find nobody who looks.
+                if let Some(visits) = self.engine.visits() {
+                    visits::show_visits(visits, cx).detach();
+                }
                 if let Some((back, listens)) = self.comes_back.take() {
                     self.want(State::Watching, cx);
                     let _ = window.update(cx, |bar, window, cx| {
@@ -955,26 +962,6 @@ impl Overlay {
     }
 }
 
-fn show_visits(
-    mut visits: UnboundedReceiver<UnboundedReceiver<Scene>>,
-    cx: &mut Context<Overlay>,
-) -> Task<()> {
-    cx.spawn(async move |this, cx| {
-        while let Some(scenes) = visits.next().await {
-            let window = this.read_with(cx, |this, _| match this.slot {
-                Slot::Open { window, .. } => Some(window),
-                _ => None,
-            });
-            // Without a window nobody could see it, and whoever works then finds that out and stops.
-            if let Ok(Some(window)) = window {
-                let _ = window.update(cx, |bar, window, cx| {
-                    bar.follow(String::new(), scenes, window, cx);
-                });
-            }
-        }
-    })
-}
-
 /// A panel that takes the keyboard while the person's app stays the active one. It starts hidden and is placed when it is shown.
 fn hidden_window() -> WindowOptions {
     WindowOptions {
@@ -1001,6 +988,7 @@ mod tests {
     use crate::home::tests::{FakeHome, preferences};
     use crate::updates::tests::FakeUpdater;
     use gpui::{TestAppContext, point, px, size};
+    use openctrl_core::answer::ByVoice;
     use openctrl_core::settings::{Keys, Settings};
     use openctrl_core::{
         Action, Choice, It, Progress, State as StepState, Step as TaskStep, Weight, Wish,
@@ -2694,6 +2682,101 @@ mod tests {
         cx.run_until_parked();
         assert!(!show.scene(problem()), "nobody looks at the first any more");
         assert_eq!(shown(cx), Some(working()));
+    }
+
+    /// With what a coding agent shows.
+    fn around_an_agent(settings: Settings, cx: &mut TestAppContext) -> (Desk, crate::Show) {
+        let (send, visits) = futures::channel::mpsc::unbounded();
+        let engine = Rc::new(FakeEngine::default());
+        *engine.visits.borrow_mut() = Some(visits);
+        let (show, scenes) = crate::Show::new();
+        send.unbounded_send(scenes).unwrap();
+        let desk = Desk::around(engine, settings, Ok(()), cx);
+        // Without a window nobody could see it, and the agent would hear that somebody stopped it.
+        assert!(desk.engine.visits.borrow().is_some());
+        cx.run_until_parked();
+        assert!(desk.engine.visits.borrow().is_none());
+        (desk, show)
+    }
+
+    fn may_it_go_on(by_voice: ByVoice) -> Scene {
+        let choice = |label: &str, weight| Choice {
+            label: label.into(),
+            weight,
+        };
+        Scene::Question {
+            progress: Progress::default(),
+            title: "Let “A coding agent” go on?".into(),
+            about: String::new(),
+            choices: vec![
+                choice("Go on", Weight::Main),
+                choice("Don’t go on", Weight::No),
+            ],
+            write: false,
+            by_voice,
+        }
+    }
+
+    /// Nobody has opened the bar for it, and a person who works without their hands cannot click on the microphone.
+    #[gpui::test]
+    fn whether_an_agent_may_go_on_can_be_answered_without_a_hand(cx: &mut TestAppContext) {
+        let (desk, show) = around_an_agent(Settings::default(), cx);
+        let wanted = wishes(&desk, cx);
+        let shows = |scene: Scene, cx: &mut TestAppContext| {
+            assert!(show.scene(scene));
+            cx.run_until_parked();
+        };
+        // An agent must not turn on the microphone with a question of its own, and here only a hand can say yes.
+        for other in [question(), may_it_go_on(ByVoice::Never)] {
+            shows(other, cx);
+            assert!(wanted.borrow().is_empty());
+        }
+        shows(may_it_go_on(ByVoice::Plainly), cx);
+        assert_eq!(*wanted.borrow(), [Listens::WithTheBar]);
+        assert!(hear(&desk, open(), cx));
+        // What they say from now on may be for somebody else.
+        shows(working(), cx);
+        assert_eq!(*wanted.borrow(), [Listens::WithTheBar, Listens::Not]);
+        shows(working(), cx);
+        assert_eq!(wanted.borrow().len(), 2);
+    }
+
+    #[gpui::test]
+    fn the_question_about_an_agent_changes_nothing_for_who_listens_as_they_want(
+        cx: &mut TestAppContext,
+    ) {
+        let (desk, show) = around_an_agent(by_click(), cx);
+        let wanted = wishes(&desk, cx);
+        for scene in [may_it_go_on(ByVoice::Plainly), working()] {
+            assert!(show.scene(scene));
+            cx.run_until_parked();
+        }
+        assert!(wanted.borrow().is_empty(), "they listen only after a click");
+
+        let (desk, show) = around_an_agent(Settings::default(), cx);
+        desk.press(1, cx);
+        hear(&desk, open(), cx);
+        let wanted = wishes(&desk, cx);
+        for scene in [may_it_go_on(ByVoice::Plainly), working()] {
+            assert!(show.scene(scene));
+            cx.run_until_parked();
+        }
+        assert!(wanted.borrow().is_empty(), "it listened before");
+    }
+
+    /// They said something else instead, and go on speaking to openctrl.
+    #[gpui::test]
+    fn who_gives_an_order_at_the_question_about_an_agent_is_still_heard(cx: &mut TestAppContext) {
+        let (desk, show) = around_an_agent(Settings::default(), cx);
+        let wanted = wishes(&desk, cx);
+        assert!(show.scene(may_it_go_on(ByVoice::Plainly)));
+        cx.run_until_parked();
+        hear(&desk, open(), cx);
+        hear(&desk, says("open mail"), cx);
+        hear(&desk, Moment::Over(Wish::spoken("open mail", None)), cx);
+        assert_eq!(*desk.engine.submitted.borrow(), ["open mail"]);
+        desk.show(working(), cx);
+        assert_eq!(*wanted.borrow(), [Listens::WithTheBar]);
     }
 
     #[gpui::test]

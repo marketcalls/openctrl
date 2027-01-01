@@ -1960,7 +1960,17 @@ pub mod tests {
             "{agents}"
         );
         // Not everybody reads this page before they let an agent in.
-        assert!(ai::about_agents(false).contains("without a question to you"));
+        let without = ai::about_agents(false);
+        // Nothing tells an agent from another program of theirs, and Esc counts only while something is being done.
+        for says in [
+            "without a question to you",
+            "any other program of yours",
+            "start programs",
+            "say “stop”",
+            "Esc twice while it works",
+        ] {
+            assert!(without.contains(says), "{says}");
+        }
     }
 
     /// Many people use their messages in the browser.

@@ -688,6 +688,11 @@ impl Bar {
         self.pauses = Some(SystemTime::now() - time);
     }
 
+    /// What is shown belongs to words of the person, and not to work for somebody else.
+    pub fn follows_the_person(&self) -> bool {
+        !self.submitted.is_empty()
+    }
+
     /// The person speaks right now.
     pub fn is_listening(&self) -> bool {
         self.listening.is_some()

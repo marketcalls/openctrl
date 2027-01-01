@@ -207,6 +207,10 @@ The settings say it shorter: "Keys, tokens, ID and card numbers are masked first
 
 - **When it listens:** "only while you hold the key or the bar shows that it listens". That is so until you switch on "Listen for
   its name".
+- **After you stopped a coding agent,** the bar comes by itself and asks whether it may go on. If you want no questions, it listens for
+  your answer, and only as long as the question is there. Without an answer it leaves after 45 seconds, and comes again at the next
+  call of the agent. No other question of an agent turns on the microphone. If you don't want that, switch off "Listen while the bar
+  is open".
 - **If it waits for its name,** the microphone stays on while the bar is closed. Only your own computer looks for the name, also
   with Sarvam. What is said without the name is forgotten when the sentence is over, and no log says that somebody spoke. The
   sentence with the name goes the usual way, and so does what is said while the bar then listens. That ends after 10 seconds
@@ -259,8 +263,9 @@ openctrl. Then
 - openctrl has no influence on what the agent does with its own tools
 - it goes through a file (macOS) or a named pipe (Windows) on your computer, never through the network. Only your own user can open
   it
-- openctrl asks you before an agent begins only if you [want questions](mcp.md#does-openctrl-ask-you). If not, every agent that you
-  connected can look at the window in front at any time while the switch is on. The bar shows it
+- openctrl asks you before an agent begins only if you [want questions](mcp.md#does-openctrl-ask-you). If not, every program that
+  runs under your account can look at the window in front at any time while the switch is on, also one that you did not connect. The
+  bar shows it
 
 More about it: [MCP](mcp.md).
 

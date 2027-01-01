@@ -201,15 +201,17 @@ openctrl. How to connect one, step by step: [MCP](mcp.md).
 
 ### MCP server for coding agents (switch, off at first)
 
-"Your agent can then work the apps on this computer, and also send, pay and delete there without a question to you. Pressing Esc
-twice stops it. What you chose under “Your AI” works without it."
+"Your agent, or any other program of yours, can then work the apps on this computer. It can also start programs, send, pay and
+delete there without a question to you. To stop it, say “stop”, or press Esc twice while it works. What you chose under “Your AI”
+works without it."
 
 If "Ask before paying, deleting and sending" on the page "Safety" is on, the text is: "Your agent can then work the apps on this
 computer. openctrl asks you before anything is sent, paid or deleted, but can’t limit what the agent does with its own tools. What
 you chose under “Your AI” works without it."
 
-Switching it off counts at once, also for an agent that is connected. If you refused an agent and changed your mind, switch it off
-and on.
+Switching it off counts at once, also in the middle of what an agent does: a step that has begun ends, and the rest is left out. If
+you refused an agent and changed your mind, switch it off and on. Without questions you need not: openctrl asks you again when the
+agent [calls the next time](mcp.md#after-a-stop).
 
 When it is on, these rows appear:
 
