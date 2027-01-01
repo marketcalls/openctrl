@@ -118,6 +118,11 @@ pub(super) const FORMS: &[(&str, Form)] = &[
     ("star", Form::Star),
     ("hexagon", Form::Hexagon),
     ("diamond|rhombus", Form::Diamond),
+    // "Drop" alone is for a drop shadow.
+    (
+        "teardrop|tear drop|water drop|drop shape|drop form",
+        Form::Drop,
+    ),
 ];
 
 pub(super) const BUBBLES: &[(&str, BubbleForm)] = &[
@@ -158,6 +163,8 @@ pub(super) const SYMBOLS: &[(&str, Symbol)] = &[
     ("fire|flame", Symbol::Fire),
     ("clock", Symbol::Clock),
     ("eye", Symbol::Eye),
+    ("person|man|woman|user", Symbol::Person),
+    ("key", Symbol::Key),
 ];
 
 type Reader = fn(&mut Phrase, &mut About) -> Option<Vec<Setting>>;

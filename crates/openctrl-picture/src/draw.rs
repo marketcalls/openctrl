@@ -27,7 +27,6 @@ mod trace;
 mod under;
 mod whole;
 
-use crate::pixels::resized;
 use crate::sheet::Sheet;
 use ground::Ground;
 use layer::Region;
@@ -121,9 +120,16 @@ impl Painter {
     }
 }
 
-/// So many times as big. Never without any pixel.
+/// So many times as big. Never without any pixel. In the same way as every part that is drawn anew later, or the two would not fit
+/// together, and a black-out would get a light line around it.
 fn scaled(picture: &Pixmap, zoom: f32) -> Pixmap {
     let side = |pixels: u32| ((pixels as f32 * zoom).round() as u32).max(1);
-    let new = resized(picture, side(picture.width()), side(picture.height()));
-    new.unwrap_or_else(|| picture.clone())
+    let (width, height) = (side(picture.width()), side(picture.height()));
+    let area = Area {
+        x: 0.0,
+        y: 0.0,
+        width: width as f32,
+        height: height as f32,
+    };
+    fit::part(picture, area, Region::new(width, height)).unwrap_or_else(|| picture.clone())
 }

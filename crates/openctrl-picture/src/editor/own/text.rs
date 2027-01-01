@@ -59,7 +59,7 @@ named! {
     Cover: BlackOut Blur Squares;
     Dashes: Full Dashes Dots;
     Direction: TopLeft Top TopRight Left Around Right BottomLeft Bottom BottomRight;
-    Form: Box Circle RoundedBox Triangle Star Hexagon Diamond;
+    Form: Box Circle RoundedBox Triangle Star Hexagon Diamond Drop;
     Tip: Plain Flat Head Dot;
     Tool: Move Area SameColor Crop CutOut MyStyles Arrow Line Pen Marker Shape Symbol Text Bubble Steps Magnify Hide Simplify
         Fill Eraser;
@@ -88,7 +88,7 @@ macro_rules! symbols {
 
 symbols! {
     Check Cross Question Exclamation Star Heart Plus Minus Pointer Hand Pin Flag Lamp Lock Warning Info ThumbUp ThumbDown Smile
-    Fire Clock Eye
+    Fire Clock Eye Person Key
 }
 
 impl Value for bool {

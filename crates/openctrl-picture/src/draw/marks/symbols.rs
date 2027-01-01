@@ -208,6 +208,8 @@ impl Drawing {
                 self.line(&[(50.0, 24.0), (50.0, 51.0), (67.0, 61.0)], 8.5);
             }
             Symbol::Eye => self.eye(),
+            Symbol::Person => self.person(),
+            Symbol::Key => self.key(),
             Symbol::Own(_) => self.missing(),
         }
     }
@@ -404,6 +406,23 @@ impl Drawing {
         self.dot(50.0, 50.0, 20.5);
         self.body(circle(point(50.0, 50.0), 11.5));
         self.dot(54.0, 46.0, 3.6);
+    }
+
+    fn person(&mut self) {
+        self.body(circle(point(50.0, 29.0), 21.0));
+        let shoulders = Trace::from(point(13.0, 92.0))
+            .curve(point(13.0, 68.0), point(28.0, 56.0), point(50.0, 56.0))
+            .curve(point(72.0, 56.0), point(87.0, 68.0), point(87.0, 92.0));
+        self.round_body(shoulders.close().done(), 3.0);
+    }
+
+    /// With the teeth at the top right, like a key that is about to be turned.
+    fn key(&mut self) {
+        self.bar(&[(40.0, 60.0), (86.0, 14.0)], 12.0);
+        self.bar(&[(66.0, 34.0), (80.0, 48.0)], 11.0);
+        self.bar(&[(80.0, 20.0), (91.0, 31.0)], 11.0);
+        self.body(circle(point(31.0, 69.0), 25.0));
+        self.dot(31.0, 69.0, 9.5);
     }
 
     /// For an own symbol whose picture is not there any more. A mark that nobody sees could not be deleted either.

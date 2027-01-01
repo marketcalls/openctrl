@@ -107,6 +107,8 @@ pub(super) const EDGES: &[(&str, EdgeForm)] = &[
     ("torn|ragged|ripped|jagged|rough", EdgeForm::Torn),
     ("wavy|waves|wave|curly", EdgeForm::Waves),
     ("faded|fading|fade|soft|blurred", EdgeForm::Fade),
+    ("zigzag|zig zag|zigzagged", EdgeForm::Zigzag),
+    ("scalloped|scallop|half circles|bumpy", EdgeForm::Round),
 ];
 
 const BEHINDS: &[(&str, Behind)] = &[

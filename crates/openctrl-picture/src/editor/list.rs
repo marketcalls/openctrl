@@ -115,6 +115,7 @@ fn form(form: Form) -> &'static str {
         Form::Star => "Star",
         Form::Hexagon => "Hexagon",
         Form::Diamond => "Diamond",
+        Form::Drop => "Drop",
     }
 }
 

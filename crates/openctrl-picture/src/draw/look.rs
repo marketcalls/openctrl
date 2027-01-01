@@ -288,6 +288,7 @@ fn forms() {
         Form::Star,
         Form::Hexagon,
         Form::Diamond,
+        Form::Drop,
     ];
     let mut marks = Vec::new();
     for (column, form) in all.into_iter().enumerate() {

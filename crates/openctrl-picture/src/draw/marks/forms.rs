@@ -1,10 +1,13 @@
 //! Boxes, circles and the other forms.
 
 use crate::draw::part::{self, Part};
-use crate::draw::trace::{Pencil, oval, point, polygon, round_box};
+use crate::draw::trace::{Pencil, Trace, oval, point, polygon, round_box};
 use crate::mark::Style;
 use openctrl_core::editor::{Area, Form, Point};
 use tiny_skia::Path;
+
+/// How far down the middle of the circle of a drop is. Of the whole height.
+const DROP_IS_ROUND_AT: f32 = 0.43;
 
 /// `scale` is the size of a point in the picture.
 pub fn parts(area: Area, style: &Style, scale: f32) -> Vec<Part> {
@@ -19,7 +22,7 @@ pub fn parts(area: Area, style: &Style, scale: f32) -> Vec<Part> {
         dashes: style.line,
         sharp: style.form == Form::Box && style.line == openctrl_core::editor::Dashes::Full,
     });
-    let straight = !matches!(style.form, Form::Circle | Form::RoundedBox);
+    let straight = !matches!(style.form, Form::Circle | Form::RoundedBox | Form::Drop);
     let edge = edge.map(|pencil| pencil.closed(&path, straight));
     inside
         .into_iter()
@@ -48,7 +51,23 @@ pub fn outline(form: Form, area: Area, scale: f32) -> Option<Path> {
             at(0.0, 0.25),
         ]),
         Form::Diamond => polygon(&[at(0.5, 0.0), at(1.0, 0.5), at(0.5, 1.0), at(0.0, 0.5)]),
+        Form::Drop => drop(area),
     }
+}
+
+/// The upper half of a circle, and from its ends down to one point.
+fn drop(area: Area) -> Option<Path> {
+    let at = |x: f32, y: f32| point(area.x + area.width * x, area.y + area.height * y);
+    let round = Area {
+        height: area.height * 2.0 * DROP_IS_ROUND_AT,
+        ..area
+    };
+    Trace::from(at(0.5, 1.0))
+        .curve(at(0.36, 0.82), at(0.0, 0.71), at(0.0, DROP_IS_ROUND_AT))
+        .arc(round, 0.5, 1.0)
+        .curve(at(1.0, 0.71), at(0.64, 0.82), at(0.5, 1.0))
+        .close()
+        .done()
 }
 
 /// Five points. It touches all four sides of its area, which a star in a circle would not.
@@ -79,6 +98,7 @@ pub fn room(form: Form, area: Area) -> (Point, f32) {
         Form::Triangle => (0.64, 0.5),
         Form::Star => (0.54, 0.5),
         Form::Diamond => (0.5, 0.58),
+        Form::Drop => (DROP_IS_ROUND_AT, 0.62),
         Form::Circle | Form::Hexagon => (0.5, 0.72),
         Form::Box | Form::RoundedBox => (0.5, 0.78),
     };

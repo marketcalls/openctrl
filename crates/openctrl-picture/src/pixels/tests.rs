@@ -1,6 +1,6 @@
 use super::*;
 use crate::testing::*;
-use openctrl_core::editor::{Across, Area, Behind, EdgeForm, Turn};
+use openctrl_core::editor::{Across, Behind, EdgeForm, Turn};
 use tiny_skia::PremultipliedColorU8;
 
 /// Every pixel has a color of its own, as long as the picture is small.

@@ -191,6 +191,10 @@ fn cutting_out_a_strip() {
                 "take out the strip between the photo and the price with a faded edge",
                 strip(flat, Some(EdgeForm::Fade), 0.0),
             ),
+            (
+                "cut out the strip between the photo and the price with a zigzag edge",
+                strip(flat, Some(EdgeForm::Zigzag), 0.0),
+            ),
         ],
     );
 }
@@ -404,6 +408,7 @@ fn shapes() {
                 "draw a diamond around the form",
                 shape(Form::Diamond, vec![]),
             ),
+            ("draw a teardrop around the form", shape(Form::Drop, vec![])),
             (
                 "put a red frame around the form",
                 shape(Form::Box, vec![ink("red")]),
@@ -498,6 +503,11 @@ fn symbols() {
                     Symbol::Lock,
                     vec![Setting::SeeThrough(Steps(0.5)), Setting::Shadow(On(true))],
                 ),
+            ),
+            ("put a key next to the price", symbol(Symbol::Key, vec![])),
+            (
+                "put a person next to the price",
+                symbol(Symbol::Person, vec![]),
             ),
             (
                 "put my logo symbol next to the price",

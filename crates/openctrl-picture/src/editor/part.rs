@@ -132,7 +132,39 @@ pub fn outline(form: Form, area: &Area) -> Vec<Point> {
             at(0.0, 0.5),
         ],
         Form::Diamond => around(4, &|_| 0.5),
+        Form::Drop => drop(area),
     }
+}
+
+/// The upper half of an oval, and from its ends down to one point.
+fn drop(area: &Area) -> Vec<Point> {
+    const STEPS: usize = 36;
+    const ROUND: f32 = 0.43;
+    let at = |x: f32, y: f32| Point {
+        x: area.x + x * area.width,
+        y: area.y + y * area.height,
+    };
+    let above = (0..=STEPS).map(|step| {
+        let turn = std::f32::consts::PI * (1.0 - step as f32 / STEPS as f32);
+        at(0.5 + 0.5 * turn.cos(), ROUND * (1.0 - turn.sin()))
+    });
+    // From the right end to the point, and from there back up.
+    let side = |x: f32, step: usize| {
+        let (part, rest) = (step as f32 / STEPS as f32, 1.0 - step as f32 / STEPS as f32);
+        let curve = |from: f32, one: f32, two: f32, to: f32| {
+            from * rest.powi(3)
+                + 3.0 * one * part * rest.powi(2)
+                + 3.0 * two * part.powi(2) * rest
+                + to * part.powi(3)
+        };
+        at(
+            0.5 + x * curve(0.5, 0.5, 0.14, 0.0),
+            curve(ROUND, 0.71, 0.82, 1.0),
+        )
+    };
+    let right = (1..=STEPS).map(|step| side(1.0, step));
+    let left = (1..STEPS).rev().map(|step| side(-1.0, step));
+    above.chain(right).chain(left).collect()
 }
 
 fn rounded(area: &Area) -> Vec<Point> {
@@ -255,6 +287,7 @@ mod tests {
             Form::Star,
             Form::Hexagon,
             Form::Diamond,
+            Form::Drop,
         ];
         for form in forms {
             let area = box_of(&outline(form, &ALL));

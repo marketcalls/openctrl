@@ -213,7 +213,8 @@ impl PhotoWindow {
             Mouse::Together { holds, from } => {
                 let long = |to: Point| (to.x - holds.x).hypot(to.y - holds.y);
                 let factor = long(at) / long(*from).max(1.0);
-                let order = Order::Resize(Which::Chosen, Amount::To(100.0 * factor.clamp(0.05, 20.0)));
+                let order =
+                    Order::Resize(Which::Chosen, Amount::To(100.0 * factor.clamp(0.05, 20.0)));
                 return self.steer("Together", order, window, cx);
             }
             Mouse::Part { to, .. } | Mouse::Corners { to, .. } => *to = at,

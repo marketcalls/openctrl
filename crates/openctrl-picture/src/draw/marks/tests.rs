@@ -312,7 +312,13 @@ fn words_stay_inside_of_their_bubble() {
 
 #[test]
 fn steps_show_their_number_in_their_form() {
-    for form in [Form::Circle, Form::Star, Form::Triangle, Form::Box] {
+    for form in [
+        Form::Circle,
+        Form::Star,
+        Form::Triangle,
+        Form::Box,
+        Form::Drop,
+    ] {
         for number in [1, 27, 5_000] {
             let step = styled(1, Kind::Step(at(150.0, 100.0)), |style| {
                 (style.form, style.number, style.size) = (form, number, 60.0);

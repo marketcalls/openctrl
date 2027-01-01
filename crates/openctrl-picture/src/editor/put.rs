@@ -661,7 +661,7 @@ fn around_a_box(form: Form) -> f32 {
         Form::Box | Form::RoundedBox => 1.0,
         Form::Circle => std::f32::consts::SQRT_2,
         Form::Hexagon => 1.4,
-        Form::Triangle | Form::Diamond => 2.0,
+        Form::Triangle | Form::Diamond | Form::Drop => 2.0,
         Form::Star => 2.6,
     }
 }
