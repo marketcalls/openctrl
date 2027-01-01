@@ -1,0 +1,624 @@
+//! Takes the pieces as they come and writes them into the folder. One thread does all of it, in the order in which they came.
+
+use super::open::InUse;
+use super::pieces::{Frame, Piece, Pieces};
+use super::recorder::{Job, Shared};
+use super::source::{Lookout, Opened, Screen, Sources, Subject};
+use super::{Trouble, disk};
+use crate::keep;
+use crate::microphone::level;
+use crate::video::{self, Format, Pace, Picture, Sound, Writer};
+use openctrl_core::editor::{Area, Color};
+use openctrl_core::film::{
+    Allowed, Check, End, Event, Guard, Kind, Over, Pointed, Recorded, Recording, Source, Track,
+    TrailFile, What, frames, has_to_end, minutes_left, time,
+};
+use openctrl_core::screen::{self, Place};
+use openctrl_picture::film::Canvas;
+use std::path::PathBuf;
+use std::sync::Arc;
+use std::sync::mpsc::{RecvTimeoutError, Sender, channel};
+use std::thread::{self, JoinHandle};
+use std::time::Duration;
+
+/// So often somebody looks at the windows.
+const LOOK_EVERY: Duration = Duration::from_millis(100);
+/// At least so often it sees whether it has to end.
+const TICK: Duration = Duration::from_millis(50);
+/// So often it looks at the disk and writes down what is new.
+const KEEP_HOUSE: Duration = Duration::from_secs(1);
+/// A pulled plug costs about so much.
+const SECURE: Duration = Duration::from_secs(5);
+/// Some sounds arrive late. At the end it waits for them, but not longer than this.
+const LATE: Duration = Duration::from_millis(500);
+/// If nothing may be seen for so long in the beginning, the video begins with a covered picture. The sounds are waiting for one.
+const NO_PICTURE: Duration = Duration::from_secs(1);
+/// So many pictures wait for the next look.
+const WAITING: usize = 8;
+/// After so many looks without an answer the person is told why there is no picture.
+const BLIND: u32 = 10;
+const PICTURES_OF_CAMERA: u32 = 30;
+/// Of a recording that has only sound.
+const BLACK_SIZE: (u32, u32) = (640, 360);
+/// What lies over a window that is kept out.
+const COVER: Color = Color(128, 128, 128);
+
+/// From the countdown to the finished files.
+pub(super) fn record(shared: &Arc<Shared>, sources: &dyn Sources, job: &Job) -> Over {
+    let mut worker = match Worker::open(shared, sources, job) {
+        Ok(worker) => worker,
+        // Whoever stopped it meanwhile does not want to know.
+        Err(_) if shared.ended().is_some() => return Over::Nothing(None),
+        Err(trouble) => return Over::Nothing(Some(trouble.to_string())),
+    };
+    worker.run(sources);
+    worker.finish()
+}
+
+struct Worker {
+    shared: Arc<Shared>,
+    pieces: Pieces,
+    /// Nothing if there is only sound.
+    subject: Option<Subject>,
+    files: Files,
+    /// Everything that gives pieces, except for the screen.
+    opened: Vec<Opened>,
+    looking: Option<JoinHandle<()>>,
+    guard: Guard<Frame>,
+    /// Where the newest picture of the screen was taken.
+    place: Place,
+    has_picture: bool,
+    is_pointer_away: bool,
+    /// How often nobody could say what was there, one after the other.
+    blind: u32,
+    /// Up to when everything arrived, by the clock: looks, my voice, and the computer.
+    until: [Duration; 3],
+    next_house: Duration,
+}
+
+/// The folder while it is written. If the recording never began, it takes itself back.
+struct Files {
+    has_begun: bool,
+    recording: Recording,
+    screen: Option<Writer>,
+    camera: Option<Writer>,
+    trail: Option<TrailFile>,
+    securing: Option<(Sender<()>, JoinHandle<()>)>,
+    /// The folder is in use until all files are closed, so this is the last one.
+    _in_use: InUse,
+}
+
+impl Files {
+    fn create(job: &Job, subject: Option<&Subject>) -> Result<Files, Trouble> {
+        let (width, height) = subject.map_or(BLACK_SIZE, |it| (it.width, it.height));
+        let recorded = Recorded {
+            kind: subject.map_or(Kind::Sound, |it| it.kind),
+            app: subject.map_or_else(String::new, |it| it.app.clone()),
+            title: subject.map_or_else(String::new, |it| it.title.clone()),
+            began: keep::now(),
+            width,
+            height,
+            scale: subject.map_or(1.0, |it| width as f32 / it.place.width.max(1.0)),
+            tracks: job.with.into(),
+            ..Recorded::default()
+        };
+        let format = Format {
+            width,
+            height,
+            rate: subject.map_or(1, |it| it.rate),
+            sounds: recorded.tracks.channels(),
+            pace: Pace::Live,
+        };
+        let recording = Recording::create(&job.among, recorded)?;
+        let mut files = Files {
+            has_begun: false,
+            _in_use: InUse::new(recording.folder()),
+            recording,
+            screen: None,
+            camera: None,
+            trail: None,
+            securing: None,
+        };
+        files.screen = Some(Writer::new(&files.recording.screen(), &format)?);
+        if job.with.pointer {
+            files.trail = Some(files.recording.new_trail()?);
+        }
+        Ok(files)
+    }
+
+    fn open_camera(&mut self, width: u32, height: u32) -> Result<(), Trouble> {
+        let format = Format {
+            width,
+            height,
+            rate: PICTURES_OF_CAMERA,
+            sounds: Vec::new(),
+            pace: Pace::Live,
+        };
+        self.camera = Some(Writer::new(&self.recording.camera(), &format)?);
+        Ok(())
+    }
+
+    /// Again and again, on a thread of its own, because a disk can take long for it.
+    fn secure(&mut self) {
+        let files = self.all();
+        let (end, ended) = channel();
+        let work = move || {
+            while ended.recv_timeout(SECURE) == Err(RecvTimeoutError::Timeout) {
+                for file in &files {
+                    let _ = disk::secure(file); // tried again in some seconds
+                }
+            }
+        };
+        let thread = thread::Builder::new().name("recording to disk".into());
+        // Without it a pulled plug costs more, and everything else works.
+        self.securing = thread.spawn(work).ok().map(|thread| (end, thread));
+    }
+
+    /// Those that are not replaced as a whole.
+    fn all(&self) -> Vec<PathBuf> {
+        let recording = &self.recording;
+        let all = [recording.screen(), recording.camera(), recording.pointer()];
+        all.into_iter().filter(|it| it.exists()).collect()
+    }
+}
+
+impl Drop for Files {
+    fn drop(&mut self) {
+        if let Some((end, thread)) = self.securing.take() {
+            drop(end);
+            let _ = thread.join(); // it has nothing to say
+        }
+        (self.screen, self.camera, self.trail) = (None, None, None);
+        if !self.has_begun {
+            let _ = self.recording.clone().take_back(); // at worst an empty folder stays
+        }
+    }
+}
+
+impl Worker {
+    /// Opens everything, which takes some seconds at worst. If one thing fails that the person wanted, there is no recording: nobody
+    /// should talk for half an hour and find out then that the microphone was off.
+    fn open(shared: &Arc<Shared>, sources: &dyn Sources, job: &Job) -> Result<Worker, Trouble> {
+        let subject = match job.what {
+            What::OnlySound => None,
+            _ => Some(sources.subject(&job.what)?),
+        };
+        shared.lock().state.kind = subject.as_ref().map_or(Kind::Sound, |it| it.kind);
+        let mut files = Files::create(job, subject.as_ref())?;
+        let folder = files.recording.folder().to_owned();
+        if has_to_end(Duration::ZERO, sources.room(&folder)).is_some() {
+            return Err(Trouble::NoRoom);
+        }
+        let pieces = Pieces::new(shared.clock);
+        let mut opened = Vec::new();
+        if job.with.my_voice {
+            opened.push(sources.voice(job.devices.microphone.as_deref(), &pieces)?);
+        }
+        if job.with.computer {
+            opened.push(sources.computer(&pieces)?);
+        }
+        if job.with.camera {
+            let eye = sources.camera(job.devices.camera.as_deref(), &pieces)?;
+            files.open_camera(eye.width, eye.height)?;
+            opened.push(eye.opened);
+        }
+        if job.with.pointer {
+            opened.push(sources.pointer(&pieces)?);
+        }
+        let looking = match &subject {
+            Some(subject) => {
+                let lookout = sources.lookout(subject)?;
+                let screen = sources.screen(subject, &pieces)?;
+                Some(look(shared, &pieces, screen, lookout)?)
+            }
+            None => None,
+        };
+        files.secure();
+        shared.lock().folder = Some(folder);
+        Ok(Worker {
+            shared: shared.clone(),
+            pieces,
+            place: subject.as_ref().map(|it| it.place).unwrap_or_default(),
+            subject,
+            files,
+            opened,
+            looking,
+            guard: Guard::new(WAITING),
+            has_picture: false,
+            is_pointer_away: true,
+            blind: 0,
+            until: [Duration::ZERO; 3],
+            next_house: Duration::ZERO,
+        })
+    }
+
+    fn run(&mut self, sources: &dyn Sources) {
+        loop {
+            if let Some(piece) = self.pieces.next(TICK) {
+                self.take(piece);
+            }
+            // Only "stop" ends it. A pause means that the person uses their mouse, and that belongs in the video.
+            if self.shared.signal.check() == Err(screen::Trouble::Stopped) {
+                self.shared.end(End::Stopped);
+            }
+            if self.shared.begin() {
+                self.files.has_begun = true;
+                self.files.recording.recorded.began = keep::now();
+                self.write_down();
+            }
+            let now = self.shared.clock.now();
+            if let Some((_, end)) = self.shared.ended() {
+                if self.is_complete(end) || now >= end + LATE {
+                    return;
+                }
+                continue;
+            }
+            let length = self.length();
+            if let Some(why) = has_to_end(length, None) {
+                self.shared.end(why);
+            }
+            if !self.has_picture && length >= NO_PICTURE
+                || self.subject.is_none() && !length.is_zero()
+            {
+                self.cover_everything();
+            }
+            if now >= self.next_house {
+                self.next_house = now + KEEP_HOUSE;
+                self.keep_house(sources, length);
+            }
+        }
+    }
+
+    /// Whether everything that happened before the end has arrived.
+    fn is_complete(&self, end: Duration) -> bool {
+        let tracks = self.files.recording.recorded.tracks;
+        let [looked, voice, computer] = self.until.map(|it| it >= end);
+        (looked || self.subject.is_none())
+            && (voice || !tracks.voice)
+            && (computer || !tracks.computer)
+    }
+
+    fn length(&self) -> Duration {
+        let now = self.shared.clock.now();
+        self.shared.lock().timeline.length(now)
+    }
+
+    fn take(&mut self, piece: Piece) {
+        match piece {
+            Piece::Screen(frame) => {
+                self.place = frame.place;
+                let at = frame.picture.time;
+                // Nobody needs those from before the beginning and from a pause.
+                if self.recorded(at).is_some() {
+                    self.guard.add(at, frame.without.clone(), frame);
+                }
+            }
+            Piece::Looked(Some(check)) => {
+                (self.until[0], self.blind) = (check.from, 0);
+                for allowed in self.guard.checked(check) {
+                    self.picture(allowed);
+                }
+            }
+            Piece::Looked(None) => {
+                self.guard.unknown();
+                self.blind += 1;
+                if self.blind == BLIND {
+                    self.shared.note(Source::Screen, NOT_SEEN.into());
+                }
+            }
+            Piece::Voice(sound) => self.sound(Track::Voice, &sound),
+            Piece::Computer(sound) => self.sound(Track::Computer, &sound),
+            Piece::Camera(mut picture) => {
+                let Some(at) = self.recorded(picture.time) else {
+                    return;
+                };
+                picture.time = at;
+                let done = self.files.camera.as_ref().map(|it| it.picture(picture));
+                if let Some(Err(why)) = done {
+                    self.lose(Source::Camera, why.to_string());
+                }
+            }
+            Piece::Pointer { at, x, y, what } => self.pointer(at, (x, y), what),
+            Piece::Gone => {
+                self.shared.end(End::Gone);
+            }
+            Piece::Lost(Source::Screen, why) => {
+                if self.shared.end(End::Broken) {
+                    self.shared.note(Source::Screen, why);
+                }
+            }
+            Piece::Lost(source, why) => self.lose(source, why),
+        }
+    }
+
+    fn recorded(&self, at: Duration) -> Option<Duration> {
+        self.shared.lock().timeline.recorded(at)
+    }
+
+    /// It goes on without this one, and the person is told.
+    fn lose(&mut self, source: Source, why: String) {
+        let mut now = self.shared.lock();
+        let with = &mut now.state.with;
+        let was_there = match source {
+            Source::Screen => return,
+            Source::Voice => &mut with.my_voice,
+            Source::Computer => &mut with.computer,
+            Source::Camera => &mut with.camera,
+            Source::Pointer => &mut with.pointer,
+        };
+        let is_new = std::mem::take(was_there);
+        drop(now);
+        if is_new {
+            self.shared.note(source, why);
+        }
+    }
+
+    /// Something could not be written into the video.
+    fn check(&self, done: Result<(), video::Trouble>) {
+        let Err(why) = done else {
+            return;
+        };
+        match why {
+            video::Trouble::NoSpace => {
+                self.shared.end(End::NoRoom);
+            }
+            why => {
+                if self.shared.end(End::Broken) {
+                    self.shared.note(Source::Screen, why.to_string());
+                }
+            }
+        }
+    }
+
+    /// Paints over what must not be seen, before it gets anywhere else.
+    fn picture(&mut self, allowed: Allowed<Frame>) {
+        let Some(at) = self.recorded(allowed.at) else {
+            return;
+        };
+        let Frame {
+            mut picture, place, ..
+        } = allowed.frame;
+        let (width, height) = (picture.width, picture.height);
+        let Some(mut canvas) = Canvas::new(width, height, &mut picture.pixels) else {
+            return;
+        };
+        // A place that nobody knows is no number here, and then everything is painted over.
+        let (across, down) = (width as f32 / place.width, height as f32 / place.height);
+        for cover in &allowed.cover {
+            let area = Area {
+                x: (cover.x - place.x) * across,
+                y: (cover.y - place.y) * down,
+                width: cover.width * across,
+                height: cover.height * down,
+            };
+            canvas.paint(area, COVER);
+        }
+        picture.time = at;
+        self.write(picture);
+    }
+
+    fn write(&mut self, picture: Picture) {
+        self.has_picture = true;
+        if let Some(writer) = &self.files.screen {
+            self.check(writer.picture(picture));
+        }
+    }
+
+    /// Black if there is only sound.
+    fn cover_everything(&mut self) {
+        if self.has_picture {
+            return;
+        }
+        let Recorded { width, height, .. } = self.files.recording.recorded;
+        let Color(red, green, blue) = match self.subject {
+            Some(_) => COVER,
+            None => Color(0, 0, 0),
+        };
+        let pixels = [blue, green, red, 255].repeat(width as usize * height as usize);
+        self.write(Picture {
+            time: Duration::ZERO,
+            width,
+            height,
+            pixels,
+        });
+    }
+
+    fn sound(&mut self, track: Track, sound: &Sound) {
+        let tracks = self.files.recording.recorded.tracks;
+        let Some(number) = tracks.number(track) else {
+            return;
+        };
+        let channels = usize::from(tracks.channels()[number]);
+        let until = sound.time + time((sound.samples.len() / channels) as u64);
+        self.until[match track {
+            Track::Voice => 1,
+            Track::Computer => 2,
+        }] = until;
+        self.shared.heard(track, level(&sound.samples));
+        let parts = self.shared.lock().timeline.pieces(sound.time, until);
+        for part in parts {
+            let samples = |length: Duration| frames(length) as usize * channels;
+            let wanted = sound.samples.iter().skip(samples(part.skip));
+            let piece = Sound {
+                time: part.at,
+                samples: wanted.take(samples(part.length)).copied().collect(),
+            };
+            if let Some(writer) = &self.files.screen {
+                self.check(writer.sound(number, &piece));
+            }
+        }
+    }
+
+    /// From points of the screen to pixels of the picture.
+    fn pointer(&mut self, at: Duration, (x, y): (f32, f32), what: Pointed) {
+        let Some(at) = self.recorded(at) else {
+            return;
+        };
+        let Recorded { width, height, .. } = self.files.recording.recorded;
+        let (width, height) = (width as f32, height as f32);
+        let place = self.place;
+        let (x, y) = (
+            (x - place.x) * width / place.width,
+            (y - place.y) * height / place.height,
+        );
+        let is_inside = (0.0..width).contains(&x) && (0.0..height).contains(&y);
+        let what = if is_inside { what } else { Pointed::Away };
+        let is_away = what == Pointed::Away;
+        if is_away && self.is_pointer_away {
+            return;
+        }
+        self.is_pointer_away = is_away;
+        let event = Event {
+            at: at.into(),
+            x,
+            y,
+            what,
+        };
+        if let Some(Err(why)) = self.files.trail.as_mut().map(|it| it.add(&event)) {
+            self.files.trail = None;
+            self.lose(Source::Pointer, Trouble::from(why).to_string());
+        }
+    }
+
+    fn keep_house(&mut self, sources: &dyn Sources, length: Duration) {
+        if let Some(Err(why)) = self.files.trail.as_mut().map(TrailFile::flush) {
+            self.files.trail = None;
+            self.lose(Source::Pointer, Trouble::from(why).to_string());
+        }
+        self.write_down();
+        let room = sources.room(self.files.recording.folder());
+        let written = self.files.recording.bytes();
+        let mut now = self.shared.lock();
+        now.state.minutes_left = room.map(|it| minutes_left(it, written, length));
+        now.state.left_out = self.left_out();
+        drop(now);
+        if let Some(why) = has_to_end(length, room) {
+            self.shared.end(why);
+        }
+    }
+
+    fn left_out(&self) -> u64 {
+        let writer = self.files.screen.as_ref().map_or(0, Writer::left_out);
+        self.guard.left_out() + self.pieces.left_out() + writer
+    }
+
+    /// If there is something new that a crash should not take along.
+    fn write_down(&mut self) {
+        let before = self.files.recording.recorded.clone();
+        self.update();
+        if self.files.recording.recorded != before
+            && let Err(why) = self.files.recording.write()
+        {
+            let end = match Trouble::from(why) {
+                Trouble::NoRoom => End::NoRoom,
+                _ => End::Broken,
+            };
+            self.shared.end(end);
+        }
+    }
+
+    fn update(&mut self) {
+        let now = self.shared.lock();
+        let recorded = &mut self.files.recording.recorded;
+        recorded.pauses = now.timeline.pauses();
+        recorded.own_commands.clone_from(&now.own_commands);
+        recorded.marks.clone_from(&now.marks);
+    }
+
+    /// Completes the files. Whatever fails now, what was written stays.
+    fn finish(mut self) -> Over {
+        self.opened.clear();
+        if let Some(looking) = self.looking.take() {
+            let _ = looking.join(); // its last look waits in the line
+        }
+        while let Some(piece) = self.pieces.next(Duration::ZERO) {
+            self.take(piece);
+        }
+        let length = self.length();
+        let why = self.shared.ended().map_or(End::Broken, |it| it.0);
+        if length.is_zero() {
+            let notes = self.shared.lock().state.notes.pop();
+            let words = notes.map_or_else(|| why.in_words().into(), |it| it.words);
+            self.files.has_begun = false; // and so nothing is left of them
+            return Over::Nothing((why != End::Stopped).then_some(words));
+        }
+        self.cover_everything();
+        if let Some(writer) = self.files.screen.take() {
+            self.check(writer.finish(length));
+        }
+        if let Some(writer) = self.files.camera.take()
+            && let Err(why) = writer.finish(length)
+        {
+            self.lose(Source::Camera, why.to_string());
+        }
+        if let Some(mut trail) = self.files.trail.take()
+            && let Err(why) = trail.to_disk()
+        {
+            self.lose(Source::Pointer, Trouble::from(why).to_string());
+        }
+        self.update();
+        let left_out = self.left_out();
+        let recording = &mut self.files.recording;
+        recording.recorded.length = length.into();
+        recording.recorded.end = Some(why);
+        // No picture came, so the file is not there.
+        recording.recorded.tracks.camera &= recording.camera().exists();
+        let folder = recording.folder().to_owned();
+        if let Err(why) = recording.write() {
+            // Whoever opens it finds out how long it is, as after a crash.
+            self.shared
+                .note(Source::Screen, Trouble::from(why).to_string());
+        }
+        for file in self.files.all() {
+            let _ = disk::secure(&file); // it is written, and the system does it a little later
+        }
+        let mut now = self.shared.lock();
+        now.state.left_out = left_out;
+        match now.is_unwanted {
+            true => Over::ThrownAway(folder),
+            false => Over::Kept(folder, why),
+        }
+    }
+}
+
+const NOT_SEEN: &str = "openctrl cannot see which windows are open. Until it can, the video shows no new pictures, because something \
+                        hidden could be on them";
+
+/// Looks at the windows until the end, and once after it, because the last pictures wait for that.
+fn look(
+    shared: &Arc<Shared>,
+    pieces: &Pieces,
+    mut screen: Box<dyn Screen>,
+    mut lookout: Box<dyn Lookout>,
+) -> Result<JoinHandle<()>, Trouble> {
+    let (shared, pieces) = (shared.clone(), pieces.clone());
+    let clock = shared.clock;
+    let work = move || {
+        let mut without: Vec<u64> = Vec::new();
+        loop {
+            let is_last = shared.ended().is_some();
+            let rules = shared.lock().rules.clone();
+            let from = clock.now();
+            let hidden = lookout.look(&rules);
+            let to = clock.now();
+            if let Ok(hidden) = &hidden {
+                let mut windows: Vec<u64> = hidden.iter().map(|it| it.number).collect();
+                windows.sort_unstable();
+                if windows != without {
+                    screen.leave_out(&windows);
+                    without = windows;
+                }
+            }
+            let check = hidden.map(|hidden| Check { from, to, hidden });
+            pieces.give(Piece::Looked(check.ok()));
+            if is_last {
+                return;
+            }
+            shared.sleep(LOOK_EVERY.saturating_sub(to - from));
+        }
+    };
+    let thread = thread::Builder::new().name("recording windows".into());
+    thread
+        .spawn(work)
+        .map_err(|why| Trouble::Failed(why.to_string()))
+}

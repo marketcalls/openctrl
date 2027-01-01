@@ -1,0 +1,567 @@
+//! Recordings of a made-up screen with made-up sounds, through real video files. Nothing of the person's computer is in them.
+//!
+//! Some editions of Windows have no part for videos. There the tests say so and check only that openctrl says it, too.
+
+use super::made_up::{COMPUTER, MadeUp, SIZE, VOICE};
+use super::pieces::Piece;
+use super::*;
+use crate::video::tests::{Folder, strength};
+use crate::video::{Picture, RATE, Reader};
+use openctrl_core::editor::Area;
+use openctrl_core::film::{
+    Changes, End, Format, Hidden, Kind, Millis, Over, Part, Phase, Pointed, RESERVE, Record,
+    Recording, Size, Source, State, Trail, What, With,
+};
+use openctrl_core::safety::{ForAgent, Rules};
+use openctrl_core::screen::Signal;
+use std::path::{Path, PathBuf};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+use std::{fs, thread};
+
+/// For a computer that is very slow. Nothing takes so long on a usual one.
+const LIMIT: Duration = Duration::from_secs(120);
+const MILLI: fn(u64) -> Duration = Duration::from_millis;
+
+const ALL: With = With {
+    my_voice: true,
+    computer: true,
+    camera: true,
+    pointer: true,
+};
+
+fn wanted(what: What, with: With) -> Record {
+    Record {
+        with,
+        wait: Duration::ZERO,
+        ..Record::of(what)
+    }
+}
+
+fn start_with(record: &Record, sources: &MadeUp, folder: &Folder, signal: &Signal) -> Recorder {
+    let sources = Arc::new(sources.clone());
+    let (devices, rules) = (Devices::default(), Rules::default());
+    let among = folder.file("recordings");
+    Recorder::with(sources, record, &devices, &rules, &among, signal).unwrap()
+}
+
+fn start(record: &Record, sources: &MadeUp, folder: &Folder) -> Recorder {
+    start_with(record, sources, folder, &Signal::default())
+}
+
+fn wait_for(recorder: &Recorder, what: impl Fn(&State) -> bool) -> State {
+    let since = Instant::now();
+    loop {
+        let state = recorder.state();
+        if what(&state) {
+            return state;
+        }
+        assert!(since.elapsed() < LIMIT, "{state:?}");
+        thread::sleep(MILLI(5));
+    }
+}
+
+/// Until so much is recorded. False if this computer has no part for videos, which is said.
+fn records_for(recorder: &Recorder, length: u64) -> bool {
+    let is_over = |state: &State| matches!(state.phase, Phase::Over(_));
+    let state = wait_for(recorder, |it| it.length >= Millis(length) || is_over(it));
+    let missing = crate::video::Trouble::Missing.to_string();
+    match state.phase {
+        Phase::Over(Over::Nothing(Some(why))) if why == missing => {
+            println!("NOT TRIED: {why}");
+            false
+        }
+        Phase::Over(over) => panic!("{over:?}"),
+        _ => true,
+    }
+}
+
+fn kept(over: Over) -> (Recording, End) {
+    let Over::Kept(folder, end) = over else {
+        panic!("{over:?}");
+    };
+    (open(&folder).unwrap(), end)
+}
+
+fn folders(folder: &Folder) -> Vec<PathBuf> {
+    let all = fs::read_dir(folder.file("recordings"));
+    all.into_iter()
+        .flatten()
+        .map(|it| it.unwrap().path())
+        .collect()
+}
+
+fn pictures(file: &Path) -> Vec<Picture> {
+    let reader = Reader::open(file).unwrap();
+    let all = reader.pictures_from(Duration::ZERO, None).unwrap();
+    all.map(Result::unwrap).collect()
+}
+
+/// Blue, green and red in the middle of this pixel.
+fn color(picture: &Picture, x: u32, y: u32) -> [u8; 3] {
+    let at = (y * picture.width + x) as usize * 4;
+    [0, 1, 2].map(|it| picture.pixels[at + it])
+}
+
+fn is_red(color: [u8; 3]) -> bool {
+    color[2] > 140 && color[1] < 110 && color[0] < 110
+}
+
+fn is_green([blue, green, red]: [u8; 3]) -> bool {
+    green > 130 && red < 90 && blue < 90
+}
+
+/// On a computer that is too slow nobody looks at the windows often enough, and then no picture gets in. That is safe, and it is said.
+fn something_got_in(pictures: &[Picture]) -> bool {
+    let got_in = pictures.iter().any(|it| is_green(color(it, 300, 200)));
+    if !got_in {
+        println!("NOT SEEN: {} pictures, and all are covered", pictures.len());
+    }
+    got_in
+}
+
+fn has_red(picture: &Picture) -> bool {
+    let colors = picture.pixels.as_chunks::<4>().0.iter();
+    let red = colors.filter(|it| is_red([it[0], it[1], it[2]]));
+    red.count() > 0
+}
+
+#[test]
+fn everything_is_recorded_and_a_pause_is_not() {
+    let (folder, sources) = (Folder::new(), MadeUp::default());
+    let recorder = start(&wanted(What::Front, ALL), &sources, &folder);
+    if !records_for(&recorder, 1_000) {
+        return;
+    }
+    recorder.mark();
+    recorder.pause();
+    let before = recorder.state();
+    thread::sleep(MILLI(700));
+    let paused = recorder.state();
+    assert_eq!(paused.phase, Phase::Paused);
+    assert_eq!(paused.length, before.length);
+    assert_eq!((paused.voice, paused.computer), (0.0, 0.0));
+    recorder.go_on();
+    let here = recorder.state().length.0;
+    let state = wait_for(&recorder, |it| {
+        it.length.0 >= here + 1_000 && it.voice > 0.0 && it.computer > 0.0
+    });
+    assert_eq!((state.phase, state.kind), (Phase::Records, Kind::Window));
+    let now = Instant::now();
+    recorder.own_command(now - MILLI(400), now);
+    recorder.stop();
+    let (recording, end) = kept(recorder.wait());
+
+    let recorded = &recording.recorded;
+    assert_eq!((end, recorded.end), (End::Stopped, Some(End::Stopped)));
+    assert_eq!((&*recorded.app, recorded.scale), ("Notes", 2.0));
+    assert_eq!((recorded.width, recorded.height), SIZE);
+    let [pause] = recorded.pauses[..] else {
+        panic!("{:?}", recorded.pauses);
+    };
+    assert_eq!(pause.at, before.length);
+    assert!(pause.length >= Millis(700), "{pause:?}");
+    assert!(recorded.marks[0] <= pause.at, "{:?}", recorded.marks);
+    let command = recorded.own_commands[0];
+    assert!(command.length() >= Millis(390) && command.to <= recorded.length);
+    let changes = recording.changes().unwrap();
+    assert!(changes.cuts(recorded).length() < recorded.length.into());
+
+    let reader = Reader::open(&recording.screen()).unwrap();
+    let about = reader.about().clone();
+    println!("{about:?}, {recorded:?}, {} bytes", recording.bytes());
+    assert!(about.length.abs_diff(recorded.length.into()) < MILLI(150));
+    assert_eq!(about.sounds, [1, 2]);
+    for (track, channels, hertz) in [(0, 1, VOICE), (1, 2, COMPUTER)] {
+        let pieces = reader.sound_from(track, Duration::ZERO).unwrap();
+        let sound: Vec<f32> = pieces.flat_map(|it| it.unwrap().samples).collect();
+        let second = RATE as usize * usize::from(channels);
+        let length = sound.len() as f64 / second as f64;
+        assert!(
+            (length - about.length.as_secs_f64()).abs() < 0.15,
+            "{length}"
+        );
+        assert!(strength(&sound[second / 4..second / 2], channels, hertz) > 0.3);
+    }
+    something_got_in(&pictures(&recording.screen()));
+    let camera = pictures(&recording.camera());
+    assert!(camera.iter().all(|it| color(it, 50, 50)[0] > 130), "blue");
+    let trail = Trail::read(&recording.pointer());
+    let events = trail.events();
+    assert!(events.iter().any(|it| it.what == Pointed::Away));
+    assert!(
+        events
+            .iter()
+            .any(|it| matches!(it.what, Pointed::Pressed(_)))
+    );
+    for event in events.iter().filter(|it| it.what != Pointed::Away) {
+        assert!(
+            (0.0..320.0).contains(&event.x) && event.y == 120.0,
+            "{event:?}"
+        );
+    }
+    assert!(events.last().unwrap().at <= recorded.length);
+}
+
+/// A red window opens, moves and closes all the time, and nobody may see a single red pixel of it. Once the system leaves it out as
+/// well as it can, and once only the cover helps.
+#[test]
+fn what_is_hidden_is_in_no_picture() {
+    for leaves_out in [false, true] {
+        let (folder, sources) = (Folder::new(), MadeUp::default());
+        if leaves_out {
+            sources.leave_out();
+        }
+        sources.show_hidden(Some((100.0, 80.0)));
+        let recorder = start(&wanted(What::Screen, With::default()), &sources, &folder);
+        if !records_for(&recorder, 500) {
+            return;
+        }
+        for round in 0..30_u16 {
+            thread::sleep(MILLI(u64::from(round * 7 % 90)));
+            let at = f32::from(round * 37 % 110);
+            sources.show_hidden((round % 4 != 3).then_some((at, at / 2.0)));
+        }
+        // Stands still, so its cover is seen.
+        sources.show_hidden(Some((20.0, 20.0)));
+        let here = recorder.state().length.0;
+        records_for(&recorder, here + 1_500);
+        recorder.stop();
+        let (recording, _) = kept(recorder.wait());
+        let pictures = pictures(&recording.screen());
+        assert!(!pictures.iter().any(has_red), "leaves out: {leaves_out}");
+        if something_got_in(&pictures) {
+            let last = pictures.last().unwrap();
+            let (there, beside) = (color(last, 80, 70), color(last, 300, 200));
+            println!(
+                "{} pictures, the last one {there:?} {beside:?}",
+                pictures.len()
+            );
+            assert_eq!(is_green(there), leaves_out, "gray or green");
+        }
+    }
+}
+
+/// Then the video goes on without new pictures, and the sounds are complete.
+#[test]
+fn if_nobody_can_look_no_picture_gets_in() {
+    let (folder, sources) = (Folder::new(), MadeUp::default());
+    sources.be_blind(true);
+    let recorder = start(&wanted(What::Screen, With::default()), &sources, &folder);
+    if !records_for(&recorder, 1_500) {
+        return;
+    }
+    let state = wait_for(&recorder, |it| !it.notes.is_empty());
+    assert_eq!(state.notes[0].about, Source::Screen);
+    recorder.stop();
+    let (recording, _) = kept(recorder.wait());
+    for picture in pictures(&recording.screen()) {
+        let [blue, green, red] = color(&picture, 100, 100);
+        assert!(
+            blue.abs_diff(green) < 20 && green.abs_diff(red) < 20,
+            "gray"
+        );
+    }
+    assert!(recording.recorded.length >= Millis(1_500));
+}
+
+#[test]
+fn only_sound_is_a_black_video() {
+    let (folder, sources) = (Folder::new(), MadeUp::default());
+    let recorder = start(&wanted(What::OnlySound, ALL), &sources, &folder);
+    if !records_for(&recorder, 1_000) {
+        return;
+    }
+    recorder.stop();
+    let (recording, _) = kept(recorder.wait());
+    assert_eq!(recording.recorded.kind, Kind::Sound);
+    assert!(!recording.recorded.tracks.camera && !recording.pointer().exists());
+    for picture in pictures(&recording.screen()) {
+        assert!(color(&picture, 100, 100).iter().all(|it| *it < 20));
+    }
+}
+
+#[test]
+fn nobody_but_the_person_begins_one() {
+    let folder = Folder::new();
+    let rules = Rules {
+        agent: Some(ForAgent::default()),
+        ..Rules::default()
+    };
+    let sources = Arc::new(MadeUp::default());
+    let begin = |record: &Record, rules: &Rules| {
+        let (devices, among) = (Devices::default(), folder.file("recordings"));
+        let signal = Signal::default();
+        Recorder::with(sources.clone(), record, &devices, rules, &among, &signal).err()
+    };
+    let nothing = With {
+        my_voice: false,
+        computer: false,
+        ..ALL
+    };
+    for (record, rules, trouble) in [
+        (Record::of(What::Front), &rules, Trouble::NotThePerson),
+        (
+            Record::of(What::AreaByHand),
+            &Rules::default(),
+            Trouble::ByHand,
+        ),
+        (
+            wanted(What::OnlySound, nothing),
+            &Rules::default(),
+            Trouble::Nothing,
+        ),
+    ] {
+        assert_eq!(begin(&record, rules), Some(trouble));
+    }
+    assert!(!folder.file("recordings").exists());
+}
+
+/// Stopped during the countdown, or something that was wanted does not work: nobody finds a folder afterwards.
+#[test]
+fn what_never_began_leaves_nothing() {
+    let folder = Folder::new();
+    let record = Record {
+        wait: Duration::from_secs(600),
+        ..wanted(What::Front, ALL)
+    };
+    let recorder = start(&record, &MadeUp::default(), &folder);
+    let state = recorder.state();
+    assert!(
+        matches!(state.phase, Phase::GetsReady(500..=600)),
+        "{state:?}"
+    );
+    thread::sleep(MILLI(300));
+    recorder.pause(); // there is nothing to pause yet
+    recorder.stop();
+    let over = recorder.wait();
+    assert!(matches!(over, Over::Nothing(_)), "{over:?}");
+    assert_eq!(folders(&folder), Vec::<PathBuf>::new());
+    for source in [
+        Source::Screen,
+        Source::Voice,
+        Source::Computer,
+        Source::Camera,
+        Source::Pointer,
+    ] {
+        let sources = MadeUp::default().without(source);
+        let recorder = start(&wanted(What::Front, ALL), &sources, &folder);
+        let Over::Nothing(Some(why)) = recorder.wait_by_itself() else {
+            panic!("{source:?}");
+        };
+        let missing = crate::video::Trouble::Missing.to_string();
+        let refused = Trouble::NotAllowed(source).to_string();
+        assert!(why == refused || why == missing, "{source:?} {why}");
+        assert_eq!(folders(&folder), Vec::<PathBuf>::new());
+    }
+}
+
+#[test]
+fn a_lost_microphone_is_told_and_a_closed_window_ends_it() {
+    let (folder, sources) = (Folder::new(), MadeUp::default());
+    let recorder = start(&wanted(What::Front, ALL), &sources, &folder);
+    if !records_for(&recorder, 300) {
+        return;
+    }
+    for _ in 0..2 {
+        sources.give(Piece::Lost(Source::Voice, "It was unplugged".into()));
+    }
+    let state = wait_for(&recorder, |it| !it.notes.is_empty());
+    assert_eq!(state.phase, Phase::Records);
+    assert_eq!(state.notes[0].words, "It was unplugged");
+    assert!(!state.with.my_voice && state.with.computer);
+    sources.give(Piece::Gone);
+    let state = wait_for(&recorder, |it| !it.is_running());
+    assert_eq!(state.notes.len(), 1);
+    let (recording, end) = kept(recorder.wait());
+    assert_eq!(end, End::Gone);
+    assert!(recording.recorded.length >= Millis(300));
+}
+
+#[test]
+fn it_ends_by_the_signal_and_when_the_disk_is_full() {
+    let (folder, sources) = (Folder::new(), MadeUp::default());
+    sources.set_room(RESERVE / 2);
+    let record = wanted(What::Front, With::default());
+    let over = start(&record, &sources, &folder).wait_by_itself();
+    println!("{over:?}");
+    assert!(matches!(over, Over::Nothing(Some(_))));
+    assert_eq!(folders(&folder), Vec::<PathBuf>::new());
+
+    sources.set_room(RESERVE * 2);
+    let recorder = start(&record, &sources, &folder);
+    if !records_for(&recorder, 300) {
+        return;
+    }
+    sources.set_room(RESERVE - 1);
+    let state = wait_for(&recorder, |it| !it.is_running());
+    assert!(matches!(
+        state.phase,
+        Phase::Over(Over::Kept(_, End::NoRoom))
+    ));
+
+    sources.set_room(RESERVE * 2);
+    let signal = Signal::default();
+    let recorder = start_with(&record, &sources, &folder, &signal);
+    records_for(&recorder, 100);
+    signal.pause(); // the person takes their mouse
+    let here = recorder.state().length.0;
+    assert!(records_for(&recorder, here + 300));
+    signal.stop();
+    let state = wait_for(&recorder, |it| !it.is_running());
+    assert!(matches!(
+        state.phase,
+        Phase::Over(Over::Kept(_, End::Stopped))
+    ));
+}
+
+#[test]
+fn what_the_person_does_not_want_is_marked_for_the_trash() {
+    let folder = Folder::new();
+    let record = wanted(What::Front, With::default());
+    let recorder = start(&record, &MadeUp::default(), &folder);
+    if !records_for(&recorder, 200) {
+        return;
+    }
+    recorder.throw_away();
+    let over = recorder.wait();
+    assert_eq!(over, Over::ThrownAway(folders(&folder)[0].clone()));
+}
+
+/// A mistake in openctrl itself, which ends the thread. The sign may not go on forever, and what was recorded stays.
+#[test]
+fn a_mistake_in_the_worker_loses_nothing() {
+    let (folder, sources) = (Folder::new(), MadeUp::default());
+    let recorder = start(&wanted(What::Front, With::default()), &sources, &folder);
+    if !records_for(&recorder, 1_500) {
+        return;
+    }
+    sources.break_down();
+    let (recording, end) = kept(recorder.wait_by_itself());
+    assert_eq!(end, End::Broken);
+    assert!(recording.recorded.length >= Millis(1_000));
+    assert!(!pictures(&recording.screen()).is_empty());
+}
+
+/// Copies the folder while it records, as if the computer had stopped at that moment.
+#[test]
+fn a_crash_loses_only_the_last_moment() {
+    let folder = Folder::new();
+    let recorder = start(&wanted(What::Front, ALL), &MadeUp::default(), &folder);
+    if !records_for(&recorder, 4_000) {
+        return;
+    }
+    let original = folders(&folder)[0].clone();
+    assert_eq!(open(&original).err(), Some(Trouble::StillRecords));
+    let since = Instant::now();
+    let recording = loop {
+        let copy = folder.file("copy");
+        let _ = fs::remove_dir_all(&copy);
+        fs::create_dir(&copy).unwrap();
+        for file in fs::read_dir(&original).unwrap() {
+            let file = file.unwrap();
+            fs::copy(file.path(), copy.join(file.file_name())).unwrap();
+        }
+        match open(&copy) {
+            Ok(recording) if recording.recorded.length >= Millis(1_000) => break recording,
+            other => assert!(since.elapsed() < LIMIT, "{other:?}"),
+        }
+        thread::sleep(MILLI(200));
+    };
+    let length = recorder.state().length;
+    println!("{} of {length} s", recording.recorded.length);
+    assert_eq!(recording.recorded.end, Some(End::Crashed));
+    assert!(recording.recorded.tracks.voice && recording.recorded.tracks.computer);
+    assert!(!pictures(&recording.screen()).is_empty());
+    assert!(!Trail::read(&recording.pointer()).events().is_empty());
+    assert_eq!(open(recording.folder()).unwrap(), recording);
+    drop(recorder);
+    assert_eq!(open(&original).unwrap().recorded.end, Some(End::Stopped));
+}
+
+/// What is hidden later is black in the window and in a single picture. And nothing is left of a file that does not get done.
+#[test]
+fn the_preview_shows_what_will_be_saved() {
+    let folder = Folder::new();
+    let record = wanted(What::Front, With::default());
+    let recorder = start(&record, &MadeUp::default(), &folder);
+    if !records_for(&recorder, 2_000) {
+        return;
+    }
+    recorder.stop();
+    let (recording, _) = kept(recorder.wait());
+    let mut changes = Changes::first(&recording.recorded);
+    changes.cut_out(Part::between(Millis(0), Millis(500)));
+    let hidden = Hidden {
+        area: Area {
+            x: 40.0,
+            y: 40.0,
+            width: 60.0,
+            height: 60.0,
+        },
+        during: Part::between(Millis(1_000), Millis(1_500)),
+    };
+    let mut preview = Preview::open_silently(&recording, &changes).unwrap();
+    assert_eq!(preview.time(), Millis(500));
+    assert!(
+        preview
+            .finished()
+            .1
+            .0
+            .abs_diff(recording.recorded.length.0 - 500)
+            <= 50
+    );
+    let next = |preview: &mut Preview| {
+        let since = Instant::now();
+        loop {
+            if let Some(picture) = preview.picture() {
+                return picture;
+            }
+            assert!(since.elapsed() < LIMIT, "{:?}", preview.trouble());
+            thread::sleep(MILLI(5));
+        }
+    };
+    let is_black = |picture: &Picture| color(picture, 70, 70).iter().all(|it| *it < 20);
+    preview.go_to(Millis(1_200));
+    assert!(!is_black(&next(&mut preview)));
+    changes.hidden.push(hidden);
+    preview.change(&changes);
+    assert!(is_black(&next(&mut preview)));
+    assert_eq!(preview.picture(), None, "the same one is not drawn again");
+    for (at, black) in [(900, false), (1_000, true), (1_499, true), (1_500, false)] {
+        preview.go_to(Millis(at));
+        assert_eq!(preview.time(), Millis(at));
+        assert_eq!(is_black(&next(&mut preview)), black, "{at}");
+        let picture = picture_at(&recording, &changes, Millis(at)).unwrap();
+        assert_eq!(is_black(&picture), black, "{at}");
+    }
+    preview.close();
+
+    let job = Job {
+        recording,
+        changes,
+        format: Format::Mp4,
+        size: Size::default(),
+        file: folder.file("video.mp4"),
+    };
+    let saving = Saving::start(job).unwrap();
+    saving.stop();
+    let since = Instant::now();
+    while saving.result().is_none() {
+        assert!(since.elapsed() < LIMIT);
+        thread::sleep(MILLI(5));
+    }
+    assert!(saving.result().unwrap().is_err() && saving.progress() <= 1.0);
+    let all = fs::read_dir(folder.file("")).unwrap().count();
+    assert_eq!(all, 1, "only the recordings");
+}
+
+impl Recorder {
+    /// Until it ends without being told to.
+    fn wait_by_itself(self) -> Over {
+        match wait_for(&self, |it| !it.is_running()).phase {
+            Phase::Over(over) => over,
+            phase => panic!("{phase:?}"),
+        }
+    }
+}

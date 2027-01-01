@@ -25,7 +25,7 @@ mod shape;
 mod show;
 mod speaker;
 #[cfg(test)]
-mod tests;
+pub(crate) mod tests;
 mod track;
 mod trouble;
 #[cfg(target_os = "windows")]

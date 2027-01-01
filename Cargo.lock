@@ -4408,6 +4408,7 @@ dependencies = [
  "objc2-service-management",
  "objc2-vision",
  "openctrl-core",
+ "openctrl-picture",
  "png",
  "security-framework",
  "windows 0.62.2",

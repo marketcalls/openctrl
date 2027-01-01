@@ -25,6 +25,7 @@ pub(crate) use convert::{Converter, one_channel};
 pub use device::{Recording, list, record};
 pub(crate) use others::{Program, records_the_screen};
 pub use recording::Event;
+pub(crate) use recording::level;
 #[cfg(target_os = "windows")]
 pub(crate) use windows::{it_was_paused, prepare};
 

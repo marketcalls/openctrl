@@ -5,6 +5,8 @@ pub mod apps;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 mod closing;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
+pub mod film;
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod hold;
 /// In tests also on the other systems, because half of it only computes.
 #[cfg(any(target_os = "macos", target_os = "windows", test))]

@@ -13,6 +13,8 @@ workspace = true
 
 [dependencies]
 openctrl-core = { path = "../openctrl-core" }
+# What lies over the pictures of a video is drawn when it is saved and when it is played.
+openctrl-picture = { path = "../openctrl-picture" }
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2.189"
@@ -145,6 +147,7 @@ windows = { version = "0.62", features = [
   "Win32_System_LibraryLoader",
   "Win32_System_Memory",
   "Win32_System_Ole",
+  "Win32_System_Performance",
   "Win32_System_Pipes",
   "Win32_System_Power",
   "Win32_System_ProcessStatus",

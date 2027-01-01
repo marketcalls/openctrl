@@ -236,8 +236,8 @@ impl Silence {
     }
 }
 
-/// A normal voice is around the middle.
-fn level(samples: &[f32]) -> f32 {
+/// How loud it is, from 0 to 1. A normal voice is around the middle.
+pub fn level(samples: &[f32]) -> f32 {
     let sum: f32 = samples.iter().map(|sample| sample * sample).sum();
     let decibels = 10.0 * (sum / samples.len().max(1) as f32).log10();
     ((decibels + 60.0) / 50.0).clamp(0.0, 1.0)

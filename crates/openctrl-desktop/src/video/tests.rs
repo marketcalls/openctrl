@@ -16,10 +16,10 @@ const FIELD: u32 = 32;
 pub(super) const SIZE: (u32, u32) = (320, 240);
 
 /// A folder that vanishes again.
-pub(super) struct Folder(PathBuf);
+pub(crate) struct Folder(PathBuf);
 
 impl Folder {
-    pub(super) fn new() -> Folder {
+    pub(crate) fn new() -> Folder {
         static COUNT: AtomicU32 = AtomicU32::new(0);
         let count = COUNT.fetch_add(1, Ordering::Relaxed);
         let name = format!("openctrl video {} {count}", process::id());
@@ -28,7 +28,7 @@ impl Folder {
         Folder(folder)
     }
 
-    pub(super) fn file(&self, name: &str) -> PathBuf {
+    pub(crate) fn file(&self, name: &str) -> PathBuf {
         self.0.join(name)
     }
 }
@@ -96,7 +96,7 @@ pub(super) fn number(picture: &Picture, (width, _): (u32, u32)) -> u32 {
     (0..10).map(bit).sum()
 }
 
-pub(super) fn tone(hertz: f64, channels: u16, from: Duration, length: Duration) -> Sound {
+pub(crate) fn tone(hertz: f64, channels: u16, from: Duration, length: Duration) -> Sound {
     let rate = f64::from(RATE);
     let first = (from.as_secs_f64() * rate).round() as u64;
     let count = (length.as_secs_f64() * rate).round() as u64;
@@ -109,7 +109,7 @@ pub(super) fn tone(hertz: f64, channels: u16, from: Duration, length: Duration) 
 }
 
 /// How much of this tone is in the sound, from 0 to about 0.5.
-pub(super) fn strength(samples: &[f32], channels: u16, hertz: f64) -> f64 {
+pub(crate) fn strength(samples: &[f32], channels: u16, hertz: f64) -> f64 {
     let one: Vec<f32> = samples.iter().step_by(channels.into()).copied().collect();
     let part = |wave: fn(f64) -> f64| {
         let at = |index: usize| wave(index as f64 * hertz / f64::from(RATE) * TAU);

@@ -1,0 +1,103 @@
+//! Why something cannot be recorded, watched or saved, in words for the person.
+
+use crate::{microphone, video};
+use openctrl_core::film::{NotOpened, Source};
+use std::fmt;
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum Trouble {
+    /// Somebody else than the person wants to record, such as a coding agent.
+    NotThePerson,
+    /// The person has to draw the area first. Then it is an area like any other.
+    ByHand,
+    /// Neither a picture nor a sound was wanted.
+    Nothing,
+    /// Why this is not recorded.
+    Refused(String),
+    /// The person has to allow it in the settings of the system.
+    NotAllowed(Source),
+    /// It is not connected, or this computer has none.
+    Missing(Source),
+    /// The disk is nearly full.
+    NoRoom,
+    /// Nobody can open or delete it now.
+    StillRecords,
+    /// The person did not want it any more.
+    Stopped,
+    Folder(NotOpened),
+    Video(video::Trouble),
+    Failed(String),
+}
+
+impl fmt::Display for Trouble {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Trouble::NotThePerson => {
+                "Only you can begin a recording. Say \u{201c}record the screen\u{201d}"
+            }
+            Trouble::ByHand => "Draw the area that is to be recorded",
+            Trouble::Nothing => {
+                "There is nothing to record. Say what it should be, such as your voice"
+            }
+            Trouble::Refused(why) | Trouble::Failed(why) => why,
+            Trouble::NotAllowed(source) => return not_allowed(*source, f),
+            Trouble::Missing(Source::Voice) => "No microphone is connected",
+            Trouble::Missing(Source::Camera) => "No camera is connected",
+            Trouble::Missing(_) => "What you want to record is not there any more",
+            Trouble::NoRoom => "The disk is nearly full. Make some room on it and try again",
+            Trouble::StillRecords => "This video is still being recorded",
+            Trouble::Stopped => "Stopped",
+            Trouble::Folder(why) => return why.fmt(f),
+            Trouble::Video(why) => return why.fmt(f),
+        })
+    }
+}
+
+fn not_allowed(source: Source, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+    let what = match source {
+        Source::Voice => "the microphone",
+        Source::Camera => "the camera",
+        // Both systems give the sound of the computer and the pointer with the screen.
+        Source::Screen | Source::Computer | Source::Pointer => "the recording of the screen",
+    };
+    write!(
+        f,
+        "openctrl may not use {what}. Allow it in the settings of the system, under privacy"
+    )
+}
+
+impl std::error::Error for Trouble {}
+
+impl From<video::Trouble> for Trouble {
+    fn from(trouble: video::Trouble) -> Trouble {
+        match trouble {
+            video::Trouble::NoSpace => Trouble::NoRoom,
+            other => Trouble::Video(other),
+        }
+    }
+}
+
+impl From<NotOpened> for Trouble {
+    fn from(trouble: NotOpened) -> Trouble {
+        Trouble::Folder(trouble)
+    }
+}
+
+impl From<microphone::Trouble> for Trouble {
+    fn from(trouble: microphone::Trouble) -> Trouble {
+        match trouble {
+            microphone::Trouble::NotAllowed => Trouble::NotAllowed(Source::Voice),
+            microphone::Trouble::Gone => Trouble::Missing(Source::Voice),
+            other => Trouble::Failed(other.to_string()),
+        }
+    }
+}
+
+impl From<std::io::Error> for Trouble {
+    fn from(error: std::io::Error) -> Trouble {
+        match error.kind() {
+            std::io::ErrorKind::StorageFull => Trouble::NoRoom,
+            _ => Trouble::Failed(format!("The recording cannot be written: {error}")),
+        }
+    }
+}
