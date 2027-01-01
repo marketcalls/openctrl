@@ -466,8 +466,15 @@ coding agent -> openctrl-agent (MCP: see, do_steps, ask_user)
 ```
 
 `Told::default()` has no words of a person. So the rules never take a request of the agent for a yes, and every step that sends,
-buys or deletes something needs a question that a person answers with the mouse or the keyboard. The app that the agent runs in is
-out of reach, so that it cannot approve itself. One call takes at most 52 seconds, a question in it at most 45.
+buys or deletes something is an `Ask`. What comes of that is one switch for everybody (`asks` in the settings):
+
+- **Off, as at first:** it goes at once, and no agent is asked about before its first step (`May::Unasked`). Only what the rules
+  never allow is held back, and what would be done twice. More in
+  [The safety rules](safety-rules.md#without-questions).
+- **On:** it needs a question that a person answers with the mouse or the keyboard, and so does the first step of each agent.
+
+After the person has stopped an agent, `Let “{name}” go on?` comes in both cases. The app that the agent runs in is out of reach, so
+that it cannot approve itself. One call takes at most 52 seconds, a question in it at most 45.
 
 ## Finding a control again
 

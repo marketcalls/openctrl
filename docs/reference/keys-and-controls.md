@@ -63,8 +63,9 @@ wrong key could delete or send something, so openctrl does not guess.
 
 ## Which keys openctrl asks about
 
-openctrl judges a key by what it sets off, not by its name. These are the rules for a coding agent. For the person's own requests
-fewer questions come, see [Safety](../guide/safety.md).
+openctrl judges a key by what it sets off, not by its name. These are the rules for a coding agent, if the person wants questions.
+If they want none, as at first, such a key is pressed at once, see [MCP](../guide/mcp.md#does-openctrl-ask-you). For the person's
+own requests fewer questions come, see [Safety](../guide/safety.md).
 
 ### Pressed without a question
 

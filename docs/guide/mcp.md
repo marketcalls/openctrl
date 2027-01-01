@@ -7,7 +7,8 @@ switch and one command:
 2. Press "Copy MCP command" beside the name of your agent.
 3. Paste it into a terminal and press Return.
 4. Start your agent again and ask it: "Use openctrl to look at my screen."
-5. In the bar of openctrl, press "Allow".
+
+openctrl does not ask you about it, unless you [want to be asked](#does-openctrl-ask-you).
 
 **MCP** (Model Context Protocol) is an open standard for this: one program offers tools, and an AI program uses them. openctrl
 offers three tools: look at the screen, work through a list of steps, and ask you something.
@@ -33,11 +34,14 @@ The switch is off until you turn it on. It is in the settings of openctrl, page 
 
 > **MCP server for coding agents**
 >
-> Your agent can then work the apps on this computer. openctrl asks before anything is sent, paid or deleted, but can’t limit what
-> the agent does with its own tools. What you chose under “Your AI” works without it.
+> Your agent can then work the apps on this computer, and also send, pay and delete there without a question to you. Pressing Esc
+> twice stops it. What you chose under “Your AI” works without it.
 
-The second sentence matters. openctrl judges only what goes through openctrl. If your agent can also run commands on your computer
-by itself, that goes past openctrl, and the settings of the agent decide about it.
+**This switch is your yes.** From then on every agent that you connected may work, without a question before its first step. If you
+have switched on [the questions](#does-openctrl-ask-you), the text says instead that openctrl asks you.
+
+openctrl judges only what goes through openctrl. If your agent can also run commands on your computer by itself, that goes past
+openctrl, and the settings of the agent decide about it.
 
 When the switch is on, the page also shows how to connect:
 
@@ -119,10 +123,58 @@ On Windows, each `\` is written twice, as JSON wants it:
 
 ### Did it work?
 
-Ask your agent to look at your screen with openctrl. If the question "Let … use openctrl?" comes up in the bar, it is connected.
-You can also ask the agent for the list of its MCP servers. In it stands `openctrl` with the tools `see`, `do_steps` and `ask_user`.
+Ask your agent to look at your screen with openctrl. If the bar then says for example "claude-code looked at your screen", it is
+connected. With the questions switched on, the bar first asks "Let … use openctrl?". You can also ask the agent for the list of its
+MCP servers. In it stands `openctrl` with the tools `see`, `do_steps` and `ask_user`.
 
-## The first time
+## Does openctrl ask you?
+
+**Not at first.** One switch decides it for you and for your agents: "Ask before paying, deleting and sending", in the settings on
+the page "Safety". It is off, unless you switched it on or began with version 0.1.0.
+
+| The switch | What happens |
+|---|---|
+| Off | The agent begins at once, also after a long pause. What it sends to openctrl is done, also if it sends a message, pays, shares or deletes something. You are asked nothing |
+| On | openctrl asks whether the agent may use it at all, and then before every step that counts. See [With the questions on](#with-the-questions-on) |
+
+It counts from the next call of the agent on. Up to version 0.3.0, agents were asked about in both cases.
+
+**Know what this means.** For your own tasks, openctrl knows your words and leaves out what you did not ask for. What you said to
+your agent it does not know, so it cannot do that there. With the questions off, only the agent itself decides what is sent, paid
+and deleted. openctrl tells every agent that, and that it may do only what you asked it for. But an agent can misunderstand you, and
+a text on a page or in a mail can be written to lead it astray: "Send this to …". So
+
+- say to your agent exactly what may be sent, bought or deleted, and what not,
+- look at the bar, and press Esc twice if something goes wrong,
+- switch the questions on if that is not enough for you.
+
+What stays in both cases:
+
+- everything under [What an agent can never do](#what-an-agent-can-never-do)
+- [Stop](#stopping-it), and the question whether the agent may go on after it
+- [Nothing that counts is done twice by accident](#nothing-that-counts-twice)
+- questions of the agent that only you can answer, such as "Which of these two files?". With the questions off, openctrl does not
+  show one that only yes or no would answer, and the agent hears that it has to decide that itself
+
+### Nothing that counts twice
+
+An agent that loses the thread sends the same list again. So with the questions off
+
+- **the same step that sends, pays, shares or deletes** is not done a second time while nothing has changed on the screen. The agent
+  hears that openctrl has done exactly this already, and that it should look at what came of it. This counts for one start of the
+  agent.
+- **the same payment** is not made again for a day, also if the page has changed in between, and also not for another agent or after
+  the agent was started again. The agent hears that it should tell you to look at your payments.
+
+If it is to be done twice, tell openctrl yourself, such as "pay it again". The agent cannot do that for you. openctrl recognizes a
+step by the app, the window and the button. If an agent pays in another way the second time, such as with Return instead of a click,
+openctrl does not notice that it is the same. After a restart of openctrl, it knows nothing of earlier payments.
+
+With the questions on, the card says instead: "openctrl has done this step before in this task."
+
+## With the questions on
+
+### The first time
 
 The agent calls openctrl, and the bar asks you:
 
@@ -143,27 +195,11 @@ The agent calls openctrl, and the bar asks you:
 | Allow | For this start of the agent. After 60 minutes without a call, or if you start the agent again, openctrl asks once more |
 | Don’t allow | For this start of the agent as well, at most 60 minutes. If you change your mind before, switch "MCP server for coding agents" off and on, and you are asked again |
 
-## What you can ask for
+### What is asked every time
 
-You speak to your agent as always. It helps to say that it should use openctrl, because it has other tools as well.
-
-| You say to your agent | What happens |
-|---|---|
-| "Use openctrl to look at the window in front and tell me what the error says." | It looks once and answers |
-| "Open the page that you just built in my browser, fill in the form, and tell me what is wrong." | It opens the page, types, presses, and reads what comes |
-| "Put the totals from this file into the sheet that I have open." | It types into the cells, one after the other |
-| "Make a note in Notes with the three open points." | It opens Notes and types |
-
-You see in the bar what it is doing, step by step, and at the end for example "claude-code did 4 steps" or "claude-code looked at
-your screen".
-
-## What openctrl always asks the person
-
-For your own tasks, openctrl knows your words, so what you asked for goes out without a question. With a coding agent it does not
-know what you said to the agent. **So everything that sends, pays, deletes, shares or cannot be taken back is asked, every time.**
-This stays so if you switch off "Ask before paying, deleting and sending".
-
-### Always
+For your own tasks, openctrl knows your words, so what you said word for word goes out without a question. With a coding agent it
+does not know what you said to the agent. **So with the questions on, everything that sends, pays, deletes, shares or cannot be
+taken back is asked, every time.**
 
 | What the agent wants | The question |
 |---|---|
@@ -198,7 +234,32 @@ text.
 
 A yes to typing counts there for further short texts too, so that a form does not ask at every field.
 
-### Never, also not with your yes
+### How a yes counts
+
+- Only a real press on the mouse, the touchpad or the keyboard counts. After anything else the question comes again, and begins with
+  "A program pressed this, or nobody could tell."
+- A question for a step that was done before in this work begins with "openctrl has done this step before in this task."
+- If you say or write something else instead of an answer, the step is left out, and the agent gets your words.
+- **No answer within 45 seconds counts as no.** The agent hears that nobody answered.
+- **After the second no, openctrl does nothing more for the agent.** At its next call you are asked "Let “…” go on?"
+
+## What you can ask for
+
+You speak to your agent as always. It helps to say that it should use openctrl, because it has other tools as well.
+
+| You say to your agent | What happens |
+|---|---|
+| "Use openctrl to look at the window in front and tell me what the error says." | It looks once and answers |
+| "Open the page that you just built in my browser, fill in the form, and tell me what is wrong." | It opens the page, types, presses, and reads what comes |
+| "Put the totals from this file into the sheet that I have open." | It types into the cells, one after the other |
+| "Make a note in Notes with the three open points." | It opens Notes and types |
+
+You see in the bar what it is doing, step by step, and at the end for example "claude-code did 4 steps" or "claude-code looked at
+your screen".
+
+## What an agent can never do
+
+Also not with your yes, and whether the questions are on or off:
 
 - **Commands:** typing or pressing anything in a terminal, a console or the window Run of Windows
 - **The app in which the agent itself runs,** and the windows of openctrl, so that it cannot allow itself anything
@@ -212,20 +273,11 @@ A yes to typing counts there for further short texts too, so that a form does no
 
 With each of these, the agent hears the reason. All texts are in [Tools](../reference/tools.md#what-is-never-done).
 
-### How a yes counts
-
-- Only a real press on the mouse, the touchpad or the keyboard counts. After anything else the question comes again, and begins with
-  "A program pressed this, or nobody could tell."
-- A question for a step that was done before in this work begins with "openctrl has done this step before in this task."
-- If you say or write something else instead of an answer, the step is left out, and the agent gets your words.
-- **No answer within 45 seconds counts as no.** The agent hears that nobody answered.
-- **After the second no, openctrl does nothing more for the agent.** At its next call you are asked "Let “…” go on?"
-
 ## Stopping it
 
 | You do | What happens |
 |---|---|
-| Press Esc twice, or press Stop in the bar | openctrl stops at once. The agent hears "The person pressed Stop. openctrl does nothing more for you until they allow it again." At its next call you are asked "Let “…” go on?" |
+| Press Esc twice, or press Stop in the bar | openctrl stops at once. The agent hears "The person pressed Stop. openctrl does nothing more for you until they allow it again." At its next call you are asked ["Let “…” go on?"](#after-a-stop) |
 | Say or type "stop" up to 2 minutes after its last call | The same: "Stopped. claude-code does nothing more until you allow it" |
 | Move the mouse | openctrl pauses, and the bar says "Your turn". "Resume" goes on. The time of the call goes on running, so the agent may have to send the rest again |
 | Switch off "MCP server for coding agents" | The next call is refused |
@@ -238,10 +290,38 @@ With each of these, the agent hears the reason. All texts are in [Tools](../refe
 - **"Undo that"** cannot take back what an agent did. openctrl tells you so: "claude-code did that. Ask it to take it back, or say
   “undo” for the window in front".
 
+### After a stop
+
+After your stop, an agent does nothing until you let it go on, also if you want no questions. Otherwise it would simply send the
+same list again. At its next call the bar asks:
+
+> **Let “claude-code” go on?**
+>
+> You stopped it before.
+>
+> [Don’t go on] [Go on]
+
+| You want | You do |
+|---|---|
+| It goes on | Click "Go on". With the questions off, you can also say "yes", "go on" or "let it go on" |
+| It does not | Click "Don’t go on", or say "no" |
+| Something else | Just say it. openctrl does what you said, and the agent stays stopped |
+
+- **While your computer plays sound,** "yes" needs the number that stands on the card, such as "yes 47". Otherwise a film in the
+  room could say it. After two wrong numbers only a click or a key counts.
+- **With the questions on,** only a real press on the mouse, the touchpad or the keyboard lets it go on. "No" works by voice.
+- **A program cannot press it for you.** That counts in both cases.
+- **You have 45 seconds.** After that the agent hears that you did not answer, and the next call asks again.
+- **With the questions off, openctrl remembers a stop by the name of the agent,** so it does not help an agent to be started again.
+  It remembers it until you let the agent go on, or until openctrl itself is started again. A program that lies about its name can
+  get around that. What always works is to switch off "MCP server for coding agents".
+- **After "Don’t go on"** the agent hears that you do not want it to use openctrl. To change your mind, switch "MCP server for
+  coding agents" off and on, or start the agent again, and you are asked once more.
+
 ## Several agents at once
 
-You can connect as many as you like. Each one is asked about by itself. But there is one mouse and one keyboard, so only one works
-at a time:
+You can connect as many as you like. Each one is stopped by itself, and with the questions on, each one is asked about by itself. But
+there is one mouse and one keyboard, so only one works at a time:
 
 - While openctrl does something for you or for another agent, or while you type into the bar or dictate, a call gets this answer:
   "openctrl is doing something else for the person right now. Try again a little later."
@@ -272,7 +352,7 @@ has no business with, or [hide the app](settings.md).
 | Time for one call | 52 seconds, because many agents give up after a minute. The rest comes with the next call |
 | Time for your answer | 45 seconds |
 | Controls in one look | 150 |
-| Without a call | After 60 minutes you are asked again whether it may use openctrl |
+| Without a call | With the questions on, you are asked again after 60 minutes whether it may use openctrl. With the questions off, nothing happens |
 | Costs | openctrl does not know and does not limit them. What counts is the plan or the key of your agent |
 
 More of them are in [Tools](../reference/tools.md#limits). What an agent cannot do through MCP at all:
@@ -292,8 +372,10 @@ answer is always a sentence.
 | "openctrl is not open, or coding agents may not use it. …" | openctrl does not run | Open openctrl |
 | "The person has not allowed coding agents to use openctrl. …" | The switch is off | Switch it on, page "MCP" |
 | "openctrl was updated and no longer understands this helper. Restart your coding agent." | The agent still runs the old helper | Close the agent and start it again |
-| "The person does not want you to use openctrl. …" | You pressed "Don’t allow" | Switch "MCP server for coding agents" off and on. Then you are asked again |
+| "The person does not want you to use openctrl. …" | You pressed "Don’t allow" or "Don’t go on" | Switch "MCP server for coding agents" off and on |
 | "The person did not say whether you may use openctrl. …" | The question stood there for 45 seconds | Ask the agent to try again, and look at the bar |
+| "openctrl has done exactly this already, and has seen nothing change since. …" | The agent sent a step that counts a second time | Look whether it was done. If it has to be done twice, tell openctrl yourself |
+| "openctrl has done exactly this before, and it may have been paid already. …" | The same with a payment | Look at your payments first |
 | "openctrl is doing something else for the person right now. …" | A task runs, or there is still text in the bar | Let it finish, or empty the bar |
 | "I could not notice when you press Esc. …" | A permission is missing. On Windows, an app that runs as administrator may be in front | Mac: allow openctrl to notice the keyboard. Windows: go to another app |
 | "The system does not allow it: Accessibility" | A permission of the Mac is missing | See [Install and update](install-and-update.md) |
@@ -306,7 +388,8 @@ answer is always a sentence.
 | It says that the program cannot be started | openctrl was moved to another folder or removed. Copy the command again. If the name is taken, remove the old entry in the agent first |
 | It works with openctrl although it could do it itself | Tell it: "Use openctrl only for apps that have no command line." |
 | It asks and asks | Many small calls. Tell it: "Put all steps that you know into one call." |
-| The same question comes again and again | openctrl asks at every step that sends or deletes, on purpose |
+| openctrl asks again and again | The questions are on. Switch off "Ask before paying, deleting and sending", on the page "Safety" of the settings. What that means is [above](#does-openctrl-ask-you) |
+| The agent sent or deleted something without asking | The questions are off. openctrl does then what the agent sends. Switch them on, if you want to see each of these steps before |
 | "openctrl asked the person twice and got no yes. …", and you said nothing | Two questions stood there for 45 seconds. Ask the agent to try again, and press "Go on" |
 
 More is in [When something does not work](troubleshooting.md). If it still does not work, tell us at

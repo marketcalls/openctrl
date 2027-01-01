@@ -39,9 +39,9 @@ Counted on 2026-12-31:
 
 | Lines | File |
 |---|---|
-| 1644 | `crates/openctrl-core/src/task/step.rs` |
+| 1628 | `crates/openctrl-core/src/task/step.rs` |
 | 1581 | `crates/openctrl-core/src/task/seeing.rs` |
-| 1473 | `crates/openctrl/src/engine.rs` |
+| 1480 | `crates/openctrl/src/engine.rs` |
 | 1454 | `crates/openctrl-core/src/safety/ordered.rs` |
 | 1418 | `crates/openctrl-desktop/src/mac/act.rs` |
 | 1362 | `crates/openctrl-core/src/safety/meaning.rs` |

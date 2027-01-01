@@ -407,7 +407,7 @@ impl Person for Face {
     }
 
     fn wants_no_questions(&self) -> bool {
-        !self.asks && self.who.is_none()
+        !self.asks
     }
 
     fn allows(&mut self, question: &Question, again: bool, signal: &Signal) -> Consent {
@@ -568,16 +568,18 @@ mod tests {
         assert!(desk.buttons.finishes());
     }
 
-    /// Whatever a coding agent wants still needs a person.
+    /// One switch for what they ask for themselves and for what a coding agent wants.
     #[test]
-    fn only_a_person_can_do_without_questions() {
-        let mut face = Desk::new(PATIENCE).face;
-        assert!(!face.wants_no_questions());
-        face.asks(false);
-        assert!(face.wants_no_questions());
-        let mut agents = face.only_from_a_person(|| Press::Person);
-        agents.asks(false);
-        assert!(!agents.wants_no_questions());
+    fn whoever_wants_no_questions_gets_none_for_an_agent_either() {
+        for is_for_an_agent in [false, true] {
+            let mut face = Desk::new(PATIENCE).face;
+            if is_for_an_agent {
+                face = face.only_from_a_person(|| Press::Program);
+            }
+            assert!(!face.wants_no_questions());
+            face.asks(false);
+            assert!(face.wants_no_questions());
+        }
     }
 
     /// If the person finds something else than expected, the test ends at once instead of waiting for an answer.

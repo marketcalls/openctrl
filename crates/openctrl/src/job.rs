@@ -1137,6 +1137,8 @@ pub mod tests {
         pub cannot_stop: Mutex<bool>,
         pub no_agents: Mutex<bool>,
         pub no_questions: Mutex<bool>,
+        /// There is something to pay in the window, and nothing to delete.
+        pub has_a_bill: Mutex<bool>,
         /// Otherwise it is a person.
         pub a_program_presses: Mutex<bool>,
         /// The person presses Stop as soon as something was pressed.
@@ -1476,6 +1478,10 @@ pub mod tests {
                     .then(|| Ok("https://example.org/".into())),
                 ..Window::default()
             };
+            let risky = match *self.0.has_a_bill.lock().unwrap() {
+                true => "Pay now",
+                false => "Delete note",
+            };
             *self.0.pictures.lock().unwrap() += usize::from(picture);
             let picture = picture.then(|| Picture {
                 png: [1].into(),
@@ -1493,7 +1499,7 @@ pub mod tests {
                         value: Some(if notes > 0 { "on" } else { "off" }.into()),
                         ..control(3, Role::Switch, "Light".into())
                     },
-                    control(4, Role::Button, "Delete note".into()),
+                    control(4, Role::Button, risky.into()),
                 ]
                 .into_iter()
                 .chain(field)

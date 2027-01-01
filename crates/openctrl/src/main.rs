@@ -153,7 +153,7 @@ fn run(
             Ok,
         );
         match line {
-            Ok(line) => agents.serve(&line),
+            Ok(line) => std::sync::Arc::new(agents).serve(&line),
             Err(error) => eprintln!("openctrl cannot be reached by coding agents: {error}"),
         }
     });

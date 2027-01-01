@@ -36,9 +36,9 @@ no API key.
 | `ais_before` | A list of [AIs](#an-ai) | `[]` | The ones before it, the last one first. Going back to one with "use NAME" in the bar or in the settings window takes its model from here. At most 8 are kept, one for each service | none |
 | `thinks` | null, `"little"`, `"more"`, `"much"`, `"very_much"`, `"most"` | `null` | How long the AI thinks. `null` means that openctrl decides | Your AI, Effort |
 | `daily_limit` | null, or a whole number of cents from 0 to 4294967295 | `500` | openctrl asks before a day costs more. `500` is $5.00. `null` means no limit | Your AI, Daily limit |
-| `asks` | true or false | `false` (`true` in 0.1.0) | Whether openctrl asks before it pays, deletes or sends | Safety, Ask before paying, deleting and sending |
+| `asks` | true or false | `false` (`true` in 0.1.0) | Whether openctrl asks before it pays, deletes or sends, for the person and for coding agents | Safety, Ask before paying, deleting and sending |
 | `hides_from_others` | true or false | `true` | Hides openctrl on a shared screen. It has an effect on Windows only | Privacy, Hide openctrl while you share your screen |
-| `agents` | true or false | `false` | Coding agents may work through openctrl | MCP, MCP server for coding agents |
+| `agents` | true or false | `false` | Coding agents may work through openctrl. If `asks` is off, without a question | MCP, MCP server for coding agents |
 | `hidden` | A list of [apps and sites](#apps-and-sites) | `[]` | What openctrl stays out of, besides those that it always stays out of | Safety, Apps and Sites openctrl stays out of |
 | `messengers` | A list of [apps and sites](#apps-and-sites) | `[]` | Encrypted mail and messaging apps that a coding agent may use. In 0.1.0 also the ones that openctrl itself may use | Safety, Encrypted mail and messaging apps |
 | `learn` | true or false | `true` | Saves tasks that worked, and does them again without the AI | Saved tasks, Do them again without the AI |
@@ -248,7 +248,7 @@ It is best to quit openctrl first. If it runs, this is when it notices a change 
 
 | Key | Counts |
 |---|---|
-| `ai`, `thinks`, `daily_limit`, `asks`, `hidden`, `messengers`, `learn` | From the next task on |
+| `ai`, `thinks`, `daily_limit`, `asks`, `hidden`, `messengers`, `learn` | From the next task on, and from the next call of a coding agent on |
 | `agents` | At the next call of a coding agent |
 | `speech.by`, `speech.language`, `speech.service_language`, `speech.microphone`, `speech.sites` | When it listens the next time |
 | `speech.key`, `speech.only_bar`, `speech.wakes` | Within a minute |

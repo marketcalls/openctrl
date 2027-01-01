@@ -201,11 +201,15 @@ openctrl. How to connect one, step by step: [MCP](mcp.md).
 
 ### MCP server for coding agents (switch, off at first)
 
-"Your agent can then work the apps on this computer. openctrl asks before anything is sent, paid or deleted, but can’t limit what
-the agent does with its own tools. What you chose under “Your AI” works without it."
+"Your agent can then work the apps on this computer, and also send, pay and delete there without a question to you. Pressing Esc
+twice stops it. What you chose under “Your AI” works without it."
 
-Switching it off counts at once, also for an agent that is connected. If you refused an agent and want to be asked again, switch it
-off and on.
+If "Ask before paying, deleting and sending" on the page "Safety" is on, the text is: "Your agent can then work the apps on this
+computer. openctrl asks you before anything is sent, paid or deleted, but can’t limit what the agent does with its own tools. What
+you chose under “Your AI” works without it."
+
+Switching it off counts at once, also for an agent that is connected. If you refused an agent and changed your mind, switch it off
+and on.
 
 When it is on, these rows appear:
 
@@ -389,12 +393,13 @@ What openctrl never does, whatever you set here: [Safety](safety.md).
 
 ### Ask before paying, deleting and sending (switch, off at first)
 
-In version 0.1.0 it is on at first. An update leaves it as it is.
+In version 0.1.0 it is on at first. An update leaves it as it is. It counts for your own tasks and for coding agents that use
+openctrl over [MCP](mcp.md#does-openctrl-ask-you). Up to version 0.3.0, agents were asked about in both cases.
 
 | | |
 |---|---|
 | On | "Only what you already said word for word, and to whom, goes out without a question." |
-| Off | "openctrl does what you say at once, also if it heard you wrong. What you did not ask for is left out. Coding agents still have to ask." |
+| Off | "openctrl does what you say at once, also if it heard you wrong. What you did not ask for is left out. You are not asked about a coding agent that uses openctrl over MCP either." |
 
 ### Apps openctrl stays out of
 
@@ -415,7 +420,8 @@ openctrl does not open, read or work in such an app.
 
 The button "Allow one" is about coding agents that use openctrl over MCP. It leads to a page with two lists, "Apps" (those on this
 computer) and "Websites" (11 sites), with a switch for each. All are off at first: "What you ask for works in all of them. A coding
-agent that uses openctrl over MCP can read and use only what you allow here, and it still asks before it sends."
+agent that uses openctrl over MCP can read and use only what you allow here, and it can send there without a question to you." If
+the questions are on, it ends with "and openctrl still asks you before it sends."
 
 In version 0.1.0 the list counts for you, too, and openctrl asks before it uses such an app for the first time.
 

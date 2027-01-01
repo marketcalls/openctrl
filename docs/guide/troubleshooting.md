@@ -251,7 +251,8 @@ pays, deletes, or sends something that you did not say word for word, also befor
 what it does not understand, such as a button without a name.
 
 **To end all of it:** Settings, Safety, switch off "Ask before paying, deleting and sending". openctrl then does what you said at
-once, also if it heard you wrong. What you did not ask for is left out and named. Coding agents still have to ask.
+once, also if it heard you wrong. What you did not ask for is left out and named. You are not asked about coding agents that use
+openctrl over [MCP](mcp.md#does-openctrl-ask-you) either. What they send is done.
 
 If you want to keep the questions, but fewer of them:
 

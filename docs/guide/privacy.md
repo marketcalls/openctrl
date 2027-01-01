@@ -253,10 +253,11 @@ openctrl. Then
 
 - the agent sees the window in front as text, masked as above, and never a picture
 - what it sees goes on to the company of that agent
-- openctrl has no influence on what the agent does with its own tools: "can’t limit what the agent does with its own tools"
+- openctrl has no influence on what the agent does with its own tools
 - it goes through a file (macOS) or a named pipe (Windows) on your computer, never through the network. Only your own user can open
   it
-- openctrl asks you before an agent begins
+- openctrl asks you before an agent begins only if you [want questions](mcp.md#does-openctrl-ask-you). If not, every agent that you
+  connected can look at the window in front at any time while the switch is on. The bar shows it
 
 More about it: [MCP](mcp.md).
 

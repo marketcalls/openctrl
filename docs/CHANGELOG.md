@@ -8,6 +8,15 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **A Codex that is too old says so.** openctrl now asks you to update it. Before, the card only said "failed to load configuration".
 - **"Open" finds an app without the year or the version in its name.** Before, a number in the middle of the name had to be said, too. If
   two years of the same app are there, openctrl asks which one.
+- **No more questions about coding agents.** If "Ask before paying, deleting and sending" is off, as it is at first, openctrl does not
+  ask about an agent that uses it over MCP either: not whether it may begin, not before it sends, pays or deletes, and not after an
+  hour's pause. Before, agents were asked about in any case. **Know what it means:** openctrl cannot know what you asked your agent
+  for, so what the agent sends is done. Banks, password managers, terminals and everything else that openctrl never touches stay
+  closed. The same step that counts is not done twice by accident, and the same payment not for a day. Whoever wants to be asked
+  switches the questions on. [More](guide/mcp.md#does-openctrl-ask-you)
+- **Let an agent go on by voice.** After you stopped an agent, openctrl asks whether it may go on, also without questions. You can now
+  say "yes" or "let it go on" instead of clicking. While your computer plays sound, it takes the number on the card.
+- **A stopped agent stays stopped** if you want no questions, also if it is started again.
 - **A coding agent can ask you again after a question that you missed.** Before, the one after it was not shown, and the next one
   ended with "openctrl could not go on."
 - **Stop stays a stop for a coding agent.** One that gave up right after your Stop, or that you stopped in the last moment of a call,

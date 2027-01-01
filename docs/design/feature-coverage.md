@@ -180,7 +180,7 @@ Planned for 0.4.0 on macOS and Windows, nothing of it is built. Linux follows wi
 
 | Feature | Stage |
 |---|---|
-| Local tool server (MCP), so the user's coding agent can control the computer: many steps per call, a page of its own in the settings with copy-ready setup, also for any other app with MCP, questions shown in openctrl | 1 |
+| Local tool server (MCP), so the user's coding agent can control the computer: many steps per call, a page of its own in the settings with copy-ready setup, also for any other app with MCP, questions of the agent shown in openctrl; asks about the agent and its steps only if the user wants questions, and after a stop, which can be answered aloud (built, not tried with a real agent) | 1 |
 | Hand over one command from a terminal: machine-readable output, turn and time limits, exit codes; steps that need a yes are asked in the app or refused (not built yet) | 1 |
 | Browser extension: uses pages through their real controls; shows its status; stays out of private windows unless allowed | 6 |
 | Optional: reads pages and opens links in background tabs through the browser's debugging port, with a small preview | 6 |

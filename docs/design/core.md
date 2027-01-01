@@ -150,7 +150,8 @@ Two ways to work, both in 0.1. Whichever is used, every action passes the same s
 it on. The user then adds it once to their agent with a copy-ready line from Settings, and the agent can see the screen and act.
 
 - The agent starts a small helper program, which reaches the app through a socket that only this user can open. There is no
-  network port, so no website or other computer can reach it. The first connection of each agent is confirmed in openctrl.
+  network port, so no website or other computer can reach it. Whoever wants questions confirms the first connection of each agent
+  in openctrl. Without questions, the switch in Settings is the yes for all of them. [Decided, 2027-01-01]
 - When the agent takes a call back or ends, openctrl stops before the next step. Whatever the agent sends next is not carried out:
   it first hears which steps had run, because many agents send the same list again.
 - One call takes at most 52 seconds. Then it ends and says which steps ran, and the agent sends the rest in a new one. A question
@@ -440,7 +441,7 @@ Rules live in `core` and judge the real control found on screen, never the model
   recipient or form, and the words that go out are the user's own. Just before sending, `core` reads the whole message: the text
   must be exactly the user's words, with that one recipient and no old draft, quoted text, attachment or extra recipient.
   Otherwise it asks and shows the message. Text the AI wrote is always shown first, and the user can say what to change. In way A
-  openctrl does not see the user's words, so it always asks.
+  openctrl does not see the user's words, so it always asks, if the user wants questions.
 - **Judged by what it does, not by how.** A shortcut is looked up in the app's own menus and in a list of common ones. A line
   break in typed text counts as Return. Return and Space count as the button they would press. A drag counts as what the drop
   does. Return in a message field counts as sending.
@@ -467,14 +468,14 @@ Rules live in `core` and judge the real control found on screen, never the model
 - **Questions can be answered aloud.** "No" always counts. Opening a plain page takes a "yes", because saying its name would open it
   as well. Everything else takes a yes only with a number that is new for every question and stands nowhere but there, so that no
   video in the room can say it. After two wrong numbers, and for whatever a coding agent wants, only a hand can say yes. Other words
-  end the question, go to the task, and are never a yes to that step.
+  end the question, go to the task, and are never a yes to that step. One question about an agent is an exception, see "The same switch
+  counts for coding agents" below.
 - **Without questions,** which is how openctrl begins since 0.2.0. The owner decided that on 2026-12-31, and
   more protection may come later. A person can switch the questions on in Settings. Without them, their own words are the yes to
   everything that they ask for, also if openctrl heard them wrong. Nothing on the screen can order more than they did: what sends,
   deletes, pays, shares or signs something that their request does not name is left out, and openctrl says so and how to order it.
   The same such step is not done twice while nothing has changed, and the same payment not even after that. Yes or no questions of
-  the AI are not shown either, only those with something to choose from. What is never done stays so, Stop works as always, and
-  coding agents still have to ask.
+  the AI are not shown either, only those with something to choose from. What is never done stays so, and Stop works as always.
   - A prompt to another AI goes to nobody. So whoever names that AI, or was on its page, has ordered the prompt with what they want
     from it. After a text from elsewhere was read, only the first one, and none in an app that can also change files.
   - The request is read sentence by sentence. What it only mentions, asks about, tells somebody else or puts off ("don't send it
@@ -521,6 +522,20 @@ Rules live in `core` and judge the real control found on screen, never the model
   - "Chat with Sam and agree on a day" is an order for every message of that conversation, up to ten. They go only to the chat in
     which it began, or to somebody else whom the person named, and never name a sum of money that the person did not name. What
     Sam writes is no order. "Stop chatting" and "don't write to Sam any more" end it. [Call]
+- **The same switch counts for coding agents.** The owner decided that on 2027-01-01, after an agent had to ask at every step. Until
+  0.3.0 agents asked always. Without questions, whatever an agent sends goes at once, also if it pays, sends or deletes, and nobody
+  is asked before its first step or after a pause. openctrl does not know what the user said to the agent, so nothing can be left
+  out because it was not asked for. Only the agent decides that, and a text on the screen can lead it astray. This is the price of
+  the decision, and Settings and the guide say so. What holds all the same:
+  - What is never done stays so, for an agent with its own additions: no terminals, not the app in which it runs, and no encrypted
+    messengers until the user allows one.
+  - The instructions for every agent say that nothing may hold a step back, and that it sends, pays, shares and deletes only what
+    the user asked it for.
+  - The same step that counts is not done twice while nothing has changed. The same payment is not made again for a day, also not
+    by another agent or after a new start, because an agent that loses the thread sends the same list again. [Call]
+  - A stop stays a stop, until the user lets that agent go on. openctrl remembers it by the name of the agent, because a new start
+    would otherwise be a way around it. The question "Let … go on?" is the only one that is left. It can be answered aloud, since
+    nobody should need a hand for it: with a plain yes, and beside other sound with the number. [Call]
 - **Software that openctrl writes** for the person goes into `openctrl-projects` in their home folder, with one folder for each
   project, and nowhere else. [Call]
   - Names lead to no other place: no `..`, nothing hidden, no links, no names of devices. Kinds that start something when they are

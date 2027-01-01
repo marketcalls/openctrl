@@ -85,6 +85,8 @@ The complete schema, as the program sends it, is in [Tools](tools.md#the-complet
 
 1. It looks whether the person pressed Stop, took the mouse or said something.
 2. It finds the control again and asks the [safety rules](../developers/safety-rules.md). They say go, ask the person, or never.
+   **If the person wants no questions, "ask" means go for a coding agent.** That is so at first. So where this page says that the
+   person is asked, the step then runs at once, see [Does openctrl ask you?](../guide/mcp.md#does-openctrl-ask-you)
 3. It checks once more what is in front, then presses or types.
 4. It waits until the window is quiet: up to 8 times half a second, so at most 4 seconds.
 5. It reads the window again and compares it with before.
@@ -133,6 +135,8 @@ The list ends after these lines, because the next steps were planned for somethi
 | `not done. The person said no. Do not try it again, also not in another way. After a second no the task ends.` | They answered a question with no |
 | `not done. Nobody answered the question of openctrl in time, and that is no yes. The person may be away. Do not try to reach it in another way. If a second question gets no yes, the task ends.` | No answer within 45 seconds |
 | `the person took the mouse or locked the computer while it ran, so it may have run in part. Look at what is there now.` | It was broken off in the middle |
+| `not done. "openctrl has done exactly this already, and has seen nothing change since." Do not send this step again. …` | With the questions off. The step sends, pays, shares or deletes something, and it is the same once more |
+| `not done. "openctrl has done exactly this before, and it may have been paid already." Do not try it again, also not in another way. …` | The same with a payment, for a day. Tell the person to look at their payments |
 
 After a second no, openctrl does nothing more for this agent until the person allows it again, see
 [MCP](../guide/mcp.md#what-goes-wrong-and-how-to-see-it).
@@ -145,7 +149,8 @@ Sometimes an app gives no answer. openctrl then asks the person: `Pressing Send:
 |---|---|
 | `nobody can tell whether it worked. The person says: Yes, it worked` | Or `No, it did not` |
 | `it ended after the first part, because nobody can see whether it arrives. Look at what is there, and if you cannot see it either, do not write the beginning again. The person says: Yes, all of it` | For typing and drawing. Or `No, only a part` |
-| `… The person did not answer. It will not be done again in this task.` | Trying it once more gives `not done. "It may have been done already, and openctrl cannot tell the two apart, so it is left out. Do the rest, and name at the end what is missing."` |
+| `… The person did not answer. openctrl does not do it a second time. Look at what is there now, and if that does not show whether it worked, tell the person.` | Trying it once more gives `not done. "It may have been done already, and openctrl cannot tell the two apart, so it is left out. Go on with the rest, and tell the person what may be missing."` |
+| `nobody can tell whether it worked. Look at the screen, and do it again only if it shows that it did not work.` | With the questions off nobody is asked. If the step counts, or if it was typing or drawing, the sentence of the line above stands there instead |
 
 ### Before a message is typed or sent
 
@@ -282,8 +287,8 @@ Opens a web page in the browser that the person chose for web pages in their sys
 
 - **Not taken:** `file:`, `javascript:` and every other kind of address, and addresses with a user name in front, such as
   `https://`, a name, an `@` and then the site. The step is then not understood, and nothing of the list runs.
-- **For a coding agent, every site is asked about,** with the whole address: `Open example.com?` This is so also if the page is open
-  already. After a yes, the same site opens without a question, unless the address could carry something along:
+- **If the person wants questions, every site is asked about,** with the whole address: `Open example.com?` This is so also if the
+  page is open already. After a yes, the same site opens without a question, unless the address could carry something along:
   - a `?`, a `#`, or more than 200 letters
   - more than two words or more than three digits that no link and no address of that site has shown before. Over several addresses,
     eight words and eight digits are possible without a new yes. Usual parts such as `help`, `news` or `cart` do not count
@@ -790,7 +795,7 @@ Turns the sound, the brightness, what is playing, or dark mode, or saves a pictu
 - "Setting the volume": done.
 ```
 
-- **For a coding agent, the two screenshot words always ask:** `Save a picture of your whole screen?` and `Open the last
+- **If the person wants questions, the two screenshot words always ask:** `Save a picture of your whole screen?` and `Open the last
   screenshot?`
 - After text of others was read, `volume` and the two modes ask as well.
 - The file is called `Screenshot 2027-01-15 at 14.05.09.png`, one for each display. On a Mac it goes into the folder that the
@@ -824,8 +829,8 @@ Saves a picture of the front window of one app as a file for the person, without
 - "Taking a screenshot of Notes": done. The file is in the folder Desktop.
 ```
 
-- **For a coding agent it always asks:** `Save a picture of “Notes”?`, with `The program that asks for it could look at the
-  file.`
+- **If the person wants questions, it always asks:** `Save a picture of “Notes”?`, with `The program that asks for it could look at
+  the file.`
 - Fails with `This app has no open window that I could take a picture of. Open it first.`
 
 ### wait_for
