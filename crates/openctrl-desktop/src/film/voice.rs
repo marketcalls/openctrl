@@ -312,7 +312,8 @@ mod tests {
         for rate in [48_000, 44_100, 16_000] {
             for wrong in [200.0, -200.0, 0.0] {
                 let apart = apart(rate, wrong, 1.0);
-                assert!(apart < 0.002, "{rate} {wrong}: {apart} s");
+                println!("{rate} {wrong}: {apart} s apart at most");
+                assert!(apart < 0.001, "{rate} {wrong}: {apart} s");
             }
         }
     }
