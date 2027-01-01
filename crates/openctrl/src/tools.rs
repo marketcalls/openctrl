@@ -23,12 +23,13 @@ use openctrl_core::task::{Budget, Hands, Report};
 use openctrl_core::{Part, Way};
 use openctrl_desktop::projects::Here;
 use openctrl_desktop::stop::{StopProof, StopWatch};
-use openctrl_desktop::{Press, apps, keep, keys, last_press, microphone, taking};
+use openctrl_desktop::{Press, apps, keep, keys, last_press, microphone, on_screenshot, taking};
 use openctrl_drivers::{AgentKind, Connection, OwnAgent, Provider};
 use openctrl_ui::{NotConnected, Pictures, ServiceAt};
 use std::any::Any;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::thread;
 use std::time::Duration;
 
 pub struct RealTools {
@@ -49,6 +50,20 @@ impl RealTools {
             folder,
             models: None,
         }
+    }
+
+    /// From now on, every screenshot is in the library, too. It is saved already, so nobody waits for that.
+    pub fn with_screenshots(self) -> RealTools {
+        let pictures = self.pictures.clone();
+        on_screenshot(move |file, time| {
+            let (pictures, file, time) = (pictures.clone(), file.to_owned(), *time);
+            let keeps = move || {
+                // The person has their file, and heard that it is saved. That holds without the library, too.
+                let _ = pictures.keep_saved(&file, time);
+            };
+            let _ = thread::Builder::new().spawn(keeps);
+        });
+        self
     }
 
     pub fn with_speech(self, models: Models) -> RealTools {

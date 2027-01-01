@@ -23,11 +23,12 @@
 //! - Errors, also those of `openctrl_desktop` through [`ending::in_words`], are whole sentences that say what the person can do. They can come from a file of anybody, so none of them names more
 //!   than its name.
 
+mod saved;
 #[cfg(test)]
 mod tests;
 
 use crate::ending;
-use openctrl_core::album::{Id, Search, Time};
+use openctrl_core::album::{Album, Id, Search, Time};
 use openctrl_core::screen::Signal;
 use openctrl_core::taking::{Shown, Taken};
 use openctrl_desktop::{keep, taking};
@@ -38,7 +39,6 @@ use std::sync::Arc;
 
 pub struct Store {
     /// Of the app. The library has one of its own in it.
-    #[expect(dead_code, reason = "nothing is kept yet")]
     folder: PathBuf,
 }
 
@@ -67,6 +67,10 @@ impl Pictures for Store {
 
     fn keep(&self, _: &Taken) -> Result<Id, String> {
         not_yet()
+    }
+
+    fn keep_saved(&self, file: &Path, taken: Time) -> Result<Id, String> {
+        saved::add(&mut Album::open(&self.folder.join("pictures")), file, taken)
     }
 
     fn open(&self, _: &Id) -> Result<Sheet, String> {

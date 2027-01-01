@@ -73,6 +73,10 @@ impl Pictures for Library {
         unreachable!()
     }
 
+    fn keep_saved(&self, _: &Path, _: Time) -> Result<Id, String> {
+        unreachable!()
+    }
+
     fn open(&self, _: &Id) -> Result<Sheet, String> {
         unreachable!()
     }

@@ -179,6 +179,10 @@ impl Pictures for FakePictures {
         Ok(self.styles.lock().unwrap().clone())
     }
 
+    fn keep_saved(&self, _: &Path, _: Time) -> Result<Id, String> {
+        unreachable!("no window takes screenshots")
+    }
+
     fn keep_own_styles(&self, text: &str) -> Result<(), String> {
         self.does("keep own styles")?;
         *self.styles.lock().unwrap() = text.into();

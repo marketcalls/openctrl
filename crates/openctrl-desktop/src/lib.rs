@@ -44,5 +44,7 @@ pub mod video;
 #[cfg(any(target_os = "windows", test))]
 pub mod windows;
 pub use press::{Press, last_press};
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub use screenshot::on_screenshot;
 #[cfg(target_os = "windows")]
 pub use windows::{apps, permissions, stop};
