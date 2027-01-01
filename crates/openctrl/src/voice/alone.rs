@@ -61,6 +61,17 @@ impl Alone {
         });
     }
 
+    /// The same with the name before them, which makes them for openctrl also if more was said around them.
+    pub fn was_called(&mut self, words: &str, spoken: Spoken, besides: Besides) -> Left {
+        self.was_spoken(spoken);
+        let said = Said {
+            words,
+            english: None,
+            is_called: true,
+        };
+        self.recorded.ends(said, spoken, Some(besides))
+    }
+
     /// Somebody speaks since then.
     pub fn begins(&mut self, spoken: Spoken) {
         // They go on after a breath, so what came before was a part of it.

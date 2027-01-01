@@ -107,6 +107,10 @@ pub enum Aside {
 pub enum NotDone {
     /// They go on explaining something for a recording that ended by itself.
     RecordingIsOver,
+    /// They called openctrl by its name while a recording ran. But something plays, which may have said it.
+    BesideSound,
+    /// The same in a call.
+    InACall,
 }
 
 impl NotDone {
@@ -115,6 +119,12 @@ impl NotDone {
         match self {
             NotDone::RecordingIsOver => {
                 "The recording is over, so this is not in your video. If it was for me, say it again with “openctrl” before it."
+            }
+            NotDone::BesideSound => {
+                "Something plays, so I did not do that. Pause it, or hold the keys, and say it again."
+            }
+            NotDone::InACall => {
+                "Another app uses the microphone, so I did not do that. Hold the keys, and say it again."
             }
         }
     }

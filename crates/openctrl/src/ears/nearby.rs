@@ -9,7 +9,7 @@ use openctrl_core::settings::{Speech as Speaking, SpeechBy};
 use openctrl_desktop::microphone::{self, Trouble};
 use openctrl_desktop::session;
 use openctrl_speech::{Heard, Installed, Language, Speech};
-use openctrl_ui::{Aim, Aside, Moment, RunningFilm};
+use openctrl_ui::{Aim, Aside, Moment, NotDone, RunningFilm};
 use std::sync::Arc;
 
 /// What recognizes the words, always on this computer.
@@ -107,6 +107,11 @@ impl Place for Nearby<'_> {
     fn stops(&mut self) {
         let stops = Moment::Aside(Aside::Stop);
         let _ = self.show.unbounded_send((Aim::Bar, stops)); // the app is about to end
+    }
+
+    fn says_why_not(&mut self) {
+        let why = Moment::Aside(Aside::NotDone(NotDone::BesideSound));
+        let _ = self.show.unbounded_send((Aim::Bar, why)); // the app is about to end
     }
 
     fn plays(&mut self) -> Option<Besides> {
