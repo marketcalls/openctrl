@@ -77,7 +77,7 @@ could not be opened, the person hears in one sentence where it is, and nothing s
       Measured on a Mac, in a finished build: 200 slides with four points each take less than a tenth of a second. 200 that are as
       full as the steps allow take 0.3 seconds with points, about one with columns and about two with tables. A build for development
       needs five to eight times as long. "Stop" counts between two slides. Not opened in the real app yet.
-- [x] **3. Running it** in a task and for coding agents, with every answer that the AI gets.
+- [x] **3. Running it** in a task and for coding agents, with every answer that the AI gets. `write_file` refuses such files.
       `taken` on a slide that was divided is only for the writer, and the AI does not get to see it. Before a change, openctrl closes
       the window that shows the file, by the same rules as everything else. Tried with a pretend computer only.
 - [ ] **4. The app.** Ask the system for it and open the file, on both systems. Without any app the folder opens.

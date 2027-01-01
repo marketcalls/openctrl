@@ -1131,6 +1131,9 @@ What it can do in place of a step that was left out:
 | `These words are in it more than once. Take more of what stands around them.`, `Name the words that are to be replaced.` | Changing a passage |
 | `This leads out of the project, so openctrl leaves it alone.` | A way out of the folder |
 | `A file of this kind can start something by itself, so openctrl does not write it. If the program needs one, tell the person what to type.` | Scripts, installers and the like |
+| `A presentation cannot be written as text. Make it with the step make_slides, or in the presentation app if you do not have that step.` | Such a file is no text, and no app would open it |
+| `A file of this kind cannot be written as text. Type it into the app for text documents and save it there.` | The same |
+| `A file of this kind cannot be written as text. Make it in the app for tables, or write a .csv file, which that app opens.` | The same |
 | `A name is missing. Name a file such as index.html or pictures/face.png.` | |
 | `A name cannot begin with a dot, because such files are hidden and some of them start something.` | |
 | `A name cannot have \ : * ? " < > \| or a hidden sign in it, or end with a dot. Between folders stands /.` | |
