@@ -208,6 +208,7 @@ mod tests {
         assert_eq!((chat.width, chat.height), (1_400, 1_002));
         assert_eq!(chat.place, at(100.0, 100.0, 700.0, 500.5));
         assert_eq!(chat.rate, 30);
+        assert_eq!(of(&What::Window(7)).of, Of::Window(7), "chosen by hand");
         // The app with the keyboard shows no window. Then it is the first one that somebody sees.
         let other = subject(&What::Front, &shown(), Some(99)).unwrap();
         assert_eq!(other.of, Of::Window(6));

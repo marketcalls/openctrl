@@ -1,13 +1,35 @@
 //! The words for a recording, and what comes at its end.
 
+mod sign;
+
+use super::standing::LOOK_AGAIN;
 use super::*;
+use crate::place::Display;
 use crate::studio::tests::Desk;
 use crate::studio::tests::films::{FakeFilm, usual};
 use crate::studio::{Deletion, Made};
 use crate::voice::{Aside, Moment};
-use gpui::TestAppContext;
+use gpui::{Bounds, Point, TestAppContext, px, size};
 use openctrl_core::Scene;
 use openctrl_core::film::{End, Millis, Record};
+use std::time::Duration;
+
+/// Whatever this computer has.
+pub fn has_one_display(studio: &mut Studio) {
+    fn displays() -> Vec<Display> {
+        let all = Bounds::new(Point::default(), size(px(1440.0), px(900.0)));
+        vec![Display {
+            area: all,
+            all,
+            scale: 1.0,
+        }]
+    }
+    studio.filming.system = standing::System {
+        displays,
+        pointer: Point::default,
+        ..standing::System::default()
+    };
+}
 
 fn records(desk: &Desk, record: Record, cx: &mut TestAppContext) -> Arc<FakeFilm> {
     let film = desk.films.records(record);
@@ -128,6 +150,44 @@ fn what_was_recorded_is_offered_and_opens_only_if_somebody_says_so(cx: &mut Test
     assert_eq!(did[1..], [format!("open {}", id())]);
 }
 
+/// Whoever did not end it themselves has to know why it is over.
+#[gpui::test]
+fn an_end_that_nobody_asked_for_says_why(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    let film = records(&desk, usual(), cx);
+    let full = Became::Kept {
+        id: id(),
+        length: Millis(48_000),
+        end: End::NoRoom,
+    };
+    is_over(&film, full, cx);
+    let Some(Scene::Offer { text, buttons }) = desk.shown(cx) else {
+        panic!("{:?}", desk.shown(cx));
+    };
+    assert!(text.starts_with("Video kept, 0:48. "), "{text}");
+    assert!(text.contains("disk"), "{text}");
+    assert_eq!(buttons.len(), 2);
+}
+
+/// The bar belongs to the task until that is over, and then nobody has to look for their video.
+#[gpui::test]
+fn beside_a_task_the_end_is_told_afterwards(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    let film = records(&desk, usual(), cx);
+    let working = desk.works(cx);
+    is_over(&film, kept(), cx);
+    cx.executor().advance_clock(Duration::from_secs(5));
+    cx.run_until_parked();
+    assert_eq!(desk.shown(cx), Some(working));
+    desk.engine.works.set(false);
+    cx.executor().advance_clock(Duration::from_secs(1));
+    cx.run_until_parked();
+    assert!(matches!(desk.shown(cx), Some(Scene::Offer { .. })));
+    desk.hears("open it", cx);
+    let did = desk.films.did.lock().unwrap().clone();
+    assert_eq!(did[1..], [format!("open {}", id())]);
+}
+
 #[gpui::test]
 fn the_button_copies_it(cx: &mut TestAppContext) {
     let desk = Desk::new(cx);
@@ -139,7 +199,7 @@ fn the_button_copies_it(cx: &mut TestAppContext) {
     assert!(desk.can_stop(cx), "it is still being made");
     let saving = desk.films.saving.lock().unwrap().clone().unwrap();
     *saving.0.lock().unwrap() = Some(Made::Done(Ok("Copied".into())));
-    cx.executor().advance_clock(LOOK_AGAIN);
+    cx.executor().advance_clock(Duration::from_secs(1));
     cx.run_until_parked();
     assert!(matches!(desk.shown(cx), Some(Scene::Done { text, .. }) if text == "Copied"));
     assert!(!desk.can_stop(cx));

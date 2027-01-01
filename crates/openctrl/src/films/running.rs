@@ -9,6 +9,7 @@ use openctrl_core::screen::Signal;
 use openctrl_desktop::film::{self, Recorder};
 use openctrl_ui::{Became, Pictures, RunningFilm};
 use std::path::Path;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::mpsc::channel;
 use std::sync::{Arc, Condvar, Mutex};
 use std::thread;
@@ -23,6 +24,8 @@ const FAULT: &str = "Something went wrong at the end of the recording. What was 
 pub struct Film {
     record: Record,
     recorder: Recorder,
+    /// The system lets openctrl see the keys.
+    sees_keys: AtomicBool,
     became: Mutex<Option<Became>>,
     is_known: Condvar,
 }
@@ -54,6 +57,7 @@ impl Film {
         let film = Arc::new(Film {
             record: record.clone(),
             recorder: recorder.map_err(|why| in_words(&why))?,
+            sees_keys: AtomicBool::default(),
             became: Mutex::default(),
             is_known: Condvar::new(),
         });
@@ -64,6 +68,7 @@ impl Film {
     fn follow(&self, kit: &Kit, signal: &Signal) {
         let ends = Ends(self);
         let keys = kit.desk.stop_keys(signal);
+        self.sees_keys.store(keys.is_some(), Ordering::Relaxed);
         let over = self.recorder.wait();
         drop(keys);
         let became = comes_of(kit, over);
@@ -156,6 +161,10 @@ impl RunningFilm for Film {
 
     fn stop(&self) {
         self.recorder.stop();
+    }
+
+    fn stops_with_escape(&self) -> bool {
+        self.sees_keys.load(Ordering::Relaxed)
     }
 
     fn throw_away(&self) {

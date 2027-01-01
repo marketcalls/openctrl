@@ -145,9 +145,11 @@ fn everything_is_recorded_and_a_pause_is_not() {
     if !records_for(&recorder, 1_000) {
         return;
     }
+    assert_eq!(recorder.state().marks, 0);
     recorder.mark();
     recorder.pause();
     let before = recorder.state();
+    assert_eq!(before.marks, 1, "the sign says that it was heard");
     thread::sleep(MILLI(700));
     let paused = recorder.state();
     assert_eq!(paused.phase, Phase::Paused);

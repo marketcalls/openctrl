@@ -84,6 +84,10 @@ impl RunningFilm for Running {
         self.tell("stop");
     }
 
+    fn stops_with_escape(&self) -> bool {
+        true
+    }
+
     fn throw_away(&self) {
         self.tell("throw away");
     }

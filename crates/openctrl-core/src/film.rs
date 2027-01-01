@@ -60,6 +60,7 @@ pub use limit::{
 };
 pub use millis::{BLINK, Millis, Part};
 pub use order::{Back, During, Format, Grow, Moment, Order, Size, Speed, Stretch, Use};
+pub(crate) use said::named_sources;
 pub use said::{Said, Seen, answer, during, read, request, understand};
 pub use sample::{RATE, frames, time};
 pub use state::{End, Note, Over, Phase, State, Warning};
@@ -102,7 +103,8 @@ pub enum What {
     Front,
     /// The window of an app, by the name of the app.
     App(String),
-    /// This very one, by the number that the system has for it. The person chose it among several with the same name.
+    /// This very one, by its [`number`](crate::taking::ShownWindow::number). The person has chosen it on the screen just now, or among
+    /// several with the same name.
     Window(u64),
     /// The display with the window in front. Both systems give the pictures of each display by themselves, and two of them in one
     /// video would be too small to read.
@@ -137,6 +139,29 @@ impl Default for With {
             computer: true,
             camera: false,
             pointer: true,
+        }
+    }
+}
+
+impl With {
+    /// Whether this is recorded, too. The screen is not in here, because [`What`] says that.
+    pub fn has(&self, source: Source) -> bool {
+        match source {
+            Source::Screen => false,
+            Source::Voice => self.my_voice,
+            Source::Computer => self.computer,
+            Source::Camera => self.camera,
+            Source::Pointer => self.pointer,
+        }
+    }
+
+    pub fn set(&mut self, source: Source, is_on: bool) {
+        match source {
+            Source::Screen => {}
+            Source::Voice => self.my_voice = is_on,
+            Source::Computer => self.computer = is_on,
+            Source::Camera => self.camera = is_on,
+            Source::Pointer => self.pointer = is_on,
         }
     }
 }
@@ -217,10 +242,10 @@ impl Record {
             },
             wait: COUNTDOWN.max(Duration::from_secs(way.wait_seconds.into())),
             then: match way.then {
+                preset::Then::Keep => Then::Keep,
                 preset::Then::Edit => Then::Edit,
                 preset::Then::Copy => Then::Copy,
                 preset::Then::Save => Then::Save,
-                preset::Then::Keep => Then::Keep,
             },
         })
     }

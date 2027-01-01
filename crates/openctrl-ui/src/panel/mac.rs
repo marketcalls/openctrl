@@ -111,6 +111,16 @@ impl Panel {
         app.isActive() && first.is_some_and(|first| first == self.0)
     }
 
+    /// Also when somebody hides openctrl with all its windows.
+    pub fn stays_if_app_hides(&self) {
+        self.0.setCanHide(false);
+    }
+
+    /// Whether it is on the screen, also if something lies above it.
+    pub fn is_shown(&self) -> bool {
+        self.0.isVisible()
+    }
+
     /// The top left corner.
     pub fn corner(&self) -> Option<Point<Pixels>> {
         let frame = self.0.frame();

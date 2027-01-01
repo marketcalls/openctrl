@@ -156,6 +156,14 @@ impl Panel {
         front == this || is_the_bar && BEFORE.load(Ordering::Relaxed) == this
     }
 
+    /// Windows hides no apps as a whole.
+    pub fn stays_if_app_hides(&self) {}
+
+    /// Whether it is on the screen, also if something lies above it.
+    pub fn is_shown(&self) -> bool {
+        can_be_seen(self.0)
+    }
+
     /// The top left corner.
     pub fn corner(&self) -> Option<Point<Pixels>> {
         Some(self.bounds()?.origin)

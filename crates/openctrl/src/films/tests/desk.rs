@@ -11,6 +11,7 @@ use openctrl_desktop::keep::Where;
 use std::any::Any;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -18,6 +19,8 @@ pub struct TestDesk {
     pub made_up: MadeUp,
     /// Of the last recording. It stops when somebody presses Esc twice.
     pub keys: Mutex<Option<Signal>>,
+    /// The system does not let openctrl see them.
+    pub has_no_keys: AtomicBool,
     /// What was put onto the clipboard, the last one at the end.
     pub copied: Mutex<Vec<PathBuf>>,
     pub places: Vec<PathBuf>,
@@ -41,8 +44,11 @@ impl Desk for TestDesk {
     }
 
     fn stop_keys(&self, signal: &Signal) -> Option<Box<dyn Any>> {
+        if self.has_no_keys.load(Ordering::Relaxed) {
+            return None;
+        }
         *self.keys.lock().unwrap() = Some(signal.clone());
-        None
+        Some(Box::new(()))
     }
 
     /// Nobody hears it.
@@ -84,6 +90,7 @@ impl Studio {
         let desk = Arc::new(TestDesk {
             made_up: MadeUp::default(),
             keys: Mutex::default(),
+            has_no_keys: AtomicBool::default(),
             copied: Mutex::default(),
             places,
         });

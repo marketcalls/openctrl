@@ -92,6 +92,28 @@ fn whatever_ends_it_it_is_kept() {
     studio.films.ends();
 }
 
+/// Otherwise the sign would promise something that does nothing.
+#[test]
+fn the_sign_speaks_of_the_keys_only_if_openctrl_sees_them() {
+    for has_no_keys in [false, true] {
+        let studio = Studio::new(&format!("sees-keys-{has_no_keys}"));
+        let has = &studio.desk.has_no_keys;
+        has.store(has_no_keys, std::sync::atomic::Ordering::Relaxed);
+        let film = studio.begin(&notes());
+        until("something is recorded", || {
+            (film.state().length >= Millis(300)).then_some(())
+        });
+        if !has_no_keys {
+            until("it knows the keys", || {
+                film.stops_with_escape().then_some(())
+            });
+        }
+        assert_eq!(film.stops_with_escape(), !has_no_keys);
+        film.stop();
+        ended(&*film);
+    }
+}
+
 #[test]
 fn nothing_is_left_of_one_that_never_began() {
     let studio = Studio::new("countdown");

@@ -4,10 +4,11 @@
 //! "take it" mean something else.
 
 mod changes;
+mod video;
 
 use super::{Kind, Of, Order, Part};
 use crate::answer::{nth, only_number};
-use crate::indian::choosing;
+use crate::indian::{choosing, film};
 use crate::spoken::plain_words;
 use crate::taking::Then;
 use crate::taking::read::{SCREENS, amount, unit, wait};
@@ -27,7 +28,8 @@ pub fn read(text: &str) -> Option<Vec<Order>> {
     }
     // "Teesri window" is the third one, and not one that is called so.
     let translated = || in_english(&choosing::in_english(text)?);
-    translated().or(orders)
+    let about_video = || in_english(&film::while_choosing(text)?);
+    translated().or_else(about_video).or(orders)
 }
 
 fn in_english(text: &str) -> Option<Vec<Order>> {
@@ -75,6 +77,10 @@ fn orders(words: &[&str]) -> Option<Vec<Order>> {
     if words.is_empty() {
         return None;
     }
+    // Before the windows, because "without the sound of the app" names none.
+    if let Some(all) = video::starts(words).or_else(|| video::sources(words)) {
+        return Some(all);
+    }
     if let Some(order) = one(words) {
         return Some(vec![order]);
     }
@@ -84,7 +90,7 @@ fn orders(words: &[&str]) -> Option<Vec<Order>> {
     if let Some(all) = taken_at_once(words) {
         return Some(all);
     }
-    if let Some(all) = with_a_wish(words) {
+    if let Some(all) = video::with_sources(words).or_else(|| with_a_wish(words)) {
         return Some(all);
     }
     // "Bigger and a little lower".
@@ -125,6 +131,7 @@ fn with_a_wish(words: &[&str]) -> Option<Vec<Order>> {
 
 /// "Take window three" and "copy the left half": the thing, and then its picture.
 fn taken_at_once(words: &[&str]) -> Option<Vec<Order>> {
+    let mut is_picture = false;
     let (then, thing) = match words {
         // What is chosen already.
         ["copy"] | ["copy", "it" | "this" | "that"] => {
@@ -164,7 +171,10 @@ fn taken_at_once(words: &[&str]) -> Option<Vec<Order>> {
                     "picture" | "photo" | "screenshot",
                     "of",
                     thing @ ..,
-                ] => thing,
+                ] => {
+                    is_picture = true;
+                    thing
+                }
                 thing => thing,
             };
             (then, thing)
@@ -172,14 +182,10 @@ fn taken_at_once(words: &[&str]) -> Option<Vec<Order>> {
         _ => return None,
     };
     let thing = one(thing).filter(is_a_thing)?;
+    let first = is_picture.then_some(Order::Video(false));
     let then = then.map(Order::Then);
-    Some(
-        [thing]
-            .into_iter()
-            .chain(then)
-            .chain([Order::Take])
-            .collect(),
-    )
+    let all = first.into_iter().chain([thing]).chain(then);
+    Some(all.chain([Order::Take]).collect())
 }
 
 fn is_a_thing(order: &Order) -> bool {
@@ -198,6 +204,7 @@ fn is_a_thing(order: &Order) -> bool {
 /// One order, from its first to its last word.
 fn one(words: &[&str]) -> Option<Order> {
     does(words)
+        .or_else(|| video::makes(words))
         .or_else(|| kind(words))
         .or_else(|| window(words).map(Order::Window))
         .or_else(|| windows(words))
@@ -211,9 +218,8 @@ fn one(words: &[&str]) -> Option<Order> {
 
 fn does(words: &[&str]) -> Option<Order> {
     Some(match words {
-        ["take", "it" | "this" | "that" | "picture"]
-        | ["take", "it" | "this" | "that" | "picture", "now"]
-        | ["take", "a", "picture" | "photo"]
+        ["take", "it" | "this" | "that"]
+        | ["take", "it" | "this" | "that", "now"]
         | ["take", "now"]
         | ["take" | "capture" | "snap" | "shoot" | "done" | "ok" | "okay" | "yes" | "go" | "now"]
         | ["capture" | "snap" | "use", "it" | "this" | "that"]

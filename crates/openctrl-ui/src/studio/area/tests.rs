@@ -1,6 +1,7 @@
 //! An area from the first word to the order for the picture, without a real screen.
 
 mod stays;
+mod video;
 
 use super::*;
 use crate::studio::tests::Desk;
@@ -136,6 +137,14 @@ fn area(desk: &Desk, cx: &mut TestAppContext) -> Option<[f32; 4]> {
 
 fn took(desk: &Desk) -> Vec<(Take, String)> {
     desk.engine.takes.take()
+}
+
+fn after(time: Duration, cx: &mut TestAppContext) {
+    let steps = time.as_millis() / LOOK_AGAIN.as_millis();
+    for _ in 0..=steps {
+        cx.executor().advance_clock(LOOK_AGAIN);
+        cx.run_until_parked();
+    }
 }
 
 fn at(x: f32, y: f32) -> Point<Pixels> {
@@ -613,7 +622,7 @@ fn what_is_said_before_the_windows_are_there_is_not_lost(cx: &mut TestAppContext
     });
     desk.studio.update(cx, |studio, cx| {
         let take = Take::of(What::AreaByHand);
-        studio.area_opens_with(slow, take, String::new(), cx);
+        studio.area_opens_with(slow, Wanted::Picture(take), String::new(), cx);
     });
     desk.hears("window one", cx);
     assert!(is_open(&desk, cx));

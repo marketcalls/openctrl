@@ -4,7 +4,7 @@
 //!
 //! - It gets a [`Take`] with everything that was said already, such as the pointer, the time to wait and what happens then. With
 //!   [`What::Area`](openctrl_core::taking::What::Area) in it, it goes to [`Studio::takes`], as soon as no window of this part is on
-//!   the screen any more.
+//!   the screen any more. For a video it is a [`Record`], see `video.rs`. The person can change their mind which of both it is.
 //! - `Pictures::shown` says what is on the screen, in points. Ask it through [`Studio::ask`] before the first window opens:
 //!   afterwards it would still leave out the windows of openctrl.
 //! - The presets stand in `Preferences::settings().presets`, and `Preferences::change` keeps a new one.
@@ -15,11 +15,12 @@
 //!
 //! Who does what: `taking::choose` in the core understands the sentences and knows what is chosen. `chooser.rs` holds that for all
 //! windows, `window.rs` draws it over one display and hears the mouse and the keys, `bar.rs` is the bar with the buttons, and
-//! `hear.rs` hears the sentences. `video.rs` is all of that for a video. This file opens the windows, watches over them, and takes
-//! them away.
+//! `hear.rs` hears the sentences. For a video, `devices.rs` knows what can be recorded with it, and `video.rs` lets the system ask for
+//! that and starts it. This file opens the windows, watches over them, and takes them away.
 
 mod bar;
 mod chooser;
+mod devices;
 mod hear;
 #[cfg(all(test, target_os = "macos"))]
 mod pictures;
@@ -42,6 +43,7 @@ use gpui::{
     WindowHandle, point,
 };
 use openctrl_core::Wish;
+use openctrl_core::film::Record;
 use openctrl_core::taking::{Shown, Take};
 use std::time::Duration;
 
@@ -57,10 +59,34 @@ const TRIES: usize = 5;
 const NO_AREA: &str = "No area could be chosen";
 const TOO_SLOW: &str = "The system does not say what is on the screen. Say it once more.";
 const NO_SCREEN: &str = "openctrl could not find your screen. Say it once more.";
-const NO_WINDOW: &str = "openctrl could not open its window. Say “take a picture of this window”.";
-const OTHER_SCREENS: &str = "The screens have changed. Say “take a picture of an area” once more.";
-const NO_KEYS: &str = "The system keeps the keys for another app. Say what you want to take, or draw it with the mouse.";
-const TOO_LONG: &str = "No area was chosen, so there is no picture.";
+const NO_WINDOW: [&str; 2] = [
+    "openctrl could not open its window. Say “take a picture of this window”.",
+    "openctrl could not open its window. Say “record this window”.",
+];
+const OTHER_SCREENS: [&str; 2] = [
+    "The screens have changed. Say “take a picture of an area” once more.",
+    "The screens have changed. Say “record an area” once more.",
+];
+const NO_KEYS: [&str; 2] = [
+    "The system keeps the keys for another app. Say what you want to take, or draw it with the mouse.",
+    "The system keeps the keys for another app. Say what you want to record, or draw it with the mouse.",
+];
+const TOO_LONG: [&str; 2] = [
+    "No area was chosen, so there is no picture.",
+    "No area was chosen, so nothing is recorded.",
+];
+
+/// What the person wants of the area.
+#[derive(Clone, Debug)]
+enum Wanted {
+    Picture(Take),
+    Video(Record),
+}
+
+/// The first is for a picture, the second for a video.
+fn words(all: [&'static str; 2], is_video: bool) -> &'static str {
+    all[usize::from(is_video)]
+}
 
 type Opening = Task<gpui::Result<WindowHandle<AreaWindow>>>;
 
@@ -110,6 +136,10 @@ impl Choosing {
     fn at(&mut self, time: usize) -> Option<&mut Open> {
         self.open.as_mut().filter(|open| open.time == time)
     }
+
+    fn chooser(&mut self, time: usize) -> Option<Entity<Chooser>> {
+        self.at(time)?.chooser.clone()
+    }
 }
 
 /// What the loop has to know each time.
@@ -119,6 +149,9 @@ struct Now {
     displays: Vec<Display>,
     /// A task runs, and it needs the screen.
     is_working: bool,
+    /// The system asks the person for something, and the windows are away until they have answered.
+    is_asking: bool,
+    is_video: bool,
 }
 
 /// From outside.
@@ -126,13 +159,13 @@ impl Studio {
     /// The person shows the area for this picture. `more` goes back to [`Studio::takes`] as it is.
     pub(super) fn chooses_area(&mut self, take: Take, more: String, cx: &mut Context<Self>) {
         let shown = self.ask(|pictures| pictures.shown(), cx);
-        self.area_opens_with(shown, take, more, cx);
+        self.area_opens_with(shown, Wanted::Picture(take), more, cx);
     }
 
     fn area_opens_with(
         &mut self,
         shown: Task<Result<Shown, String>>,
-        take: Take,
+        wanted: Wanted,
         more: String,
         cx: &mut Context<Self>,
     ) {
@@ -147,7 +180,7 @@ impl Studio {
             more,
         });
         cx.spawn(async move |this, cx| {
-            match Self::area_opens(&this, time, shown, take, cx).await {
+            match Self::area_opens(&this, time, shown, wanted, cx).await {
                 Ok(displays) => Self::area_stays(&this, time, &displays, cx).await,
                 Err(why) => {
                     let _ = this.update(cx, |this, cx| {
@@ -182,18 +215,22 @@ impl Studio {
         self.area_closes(None, cx);
     }
 
+    /// The picture, or the video.
     fn area_takes(&mut self, cx: &mut Context<Self>) {
-        let chooser = self.area.open.as_ref().and_then(|it| it.chooser.clone());
-        let Some(chooser) = chooser else { return };
-        match chooser.read(cx).choice.take() {
-            Ok(take) => self.area_closes(Some(take), cx),
+        let time = self.area.times;
+        let Some(chooser) = self.area.chooser(time) else {
+            return;
+        };
+        match chooser.read(cx).wanted() {
+            Ok(Wanted::Video(_)) => self.area_starts(time, cx),
+            Ok(picture) => self.area_closes(Some(picture), cx),
             Err(why) => self.says(why),
         }
     }
 
-    /// Takes all windows away, and then the picture. Not at once: hiding makes the system call back into GPUI, which must not be
-    /// busy with an update then.
-    fn area_closes(&mut self, take: Option<Take>, cx: &mut Context<Self>) {
+    /// Takes all windows away, and then the picture or the video. Not at once: hiding makes the system call back into GPUI, which must
+    /// not be busy with an update then.
+    fn area_closes(&mut self, wanted: Option<Wanted>, cx: &mut Context<Self>) {
         let Some(Open { windows, more, .. }) = self.area.open.take() else {
             return;
         };
@@ -202,8 +239,10 @@ impl Studio {
                 leaves_screen(window, cx);
             }
             let _ = this.update(cx, |this, cx| {
-                if let Some(take) = take {
-                    this.takes(&take, &more);
+                match wanted {
+                    Some(Wanted::Picture(take)) => this.takes(&take, &more),
+                    Some(Wanted::Video(record)) => this.records(record),
+                    None => {}
                 }
                 this.window_left(cx);
             });
@@ -217,7 +256,7 @@ impl Studio {
         this: &WeakEntity<Self>,
         time: usize,
         shown: Task<Result<Shown, String>>,
-        take: Take,
+        wanted: Wanted,
         cx: &mut AsyncApp,
     ) -> Result<Vec<Display>, String> {
         let limit = cx.background_executor().timer(LONGEST_LOOK);
@@ -226,9 +265,10 @@ impl Studio {
             Either::Right(_) => return Err(TOO_SLOW.into()),
         };
         let gone = || String::new(); // nobody is there to read it
+        let is_video = matches!(wanted, Wanted::Video(_));
         let (chooser, displays) = this
             .update(cx, |this, cx| {
-                this.area_has_chooser(time, &shown, &take, cx)
+                this.area_has_chooser(time, &shown, &wanted, cx)
             })
             .map_err(|_| gone())??;
         for screen in 0..displays.len() {
@@ -236,7 +276,7 @@ impl Studio {
             let window = this.update(cx, |this, cx| (this.area.system.opens)(chooser, screen, cx));
             let window = window.map_err(|_| gone())?.await.map_err(|error| {
                 eprintln!("openctrl could not show an area: {error}");
-                NO_WINDOW
+                words(NO_WINDOW, is_video)
             })?;
             let is_kept = this.update(cx, |this, _| {
                 let open = this.area.at(time);
@@ -247,24 +287,30 @@ impl Studio {
                 return Err(gone());
             }
         }
-        Self::area_comes(this, time, &displays, cx).ok_or_else(gone)?;
+        Self::area_comes(this, time, cx).ok_or_else(gone)?;
         Ok(displays)
     }
 
     /// All windows are made before one is shown, so that the displays become dark together.
-    fn area_comes(
-        this: &WeakEntity<Self>,
-        time: usize,
-        displays: &[Display],
-        cx: &mut AsyncApp,
-    ) -> Option<()> {
-        let windows = this.update(cx, |this, _| Some(this.area.at(time)?.windows.clone()));
-        for (window, display) in windows.ok()??.into_iter().zip(displays) {
+    fn area_covers(this: &WeakEntity<Self>, time: usize, cx: &mut AsyncApp) {
+        let windows = this.update(cx, |this, cx| {
+            let displays = this.area.chooser(time)?.read(cx).displays().to_vec();
+            let windows = this.area.at(time)?.windows.clone();
+            Some(windows.into_iter().zip(displays).collect::<Vec<_>>())
+        });
+        for (window, display) in windows.ok().flatten().unwrap_or_default() {
             if let Ok(Some(panel)) = window.update(cx, |_, window, _| Panel::of(window)) {
                 panel.cover(display.all);
             }
         }
+    }
+
+    /// Nothing if it is over.
+    fn area_comes(this: &WeakEntity<Self>, time: usize, cx: &mut AsyncApp) -> Option<()> {
+        Self::area_covers(this, time, cx);
         this.update(cx, |this, cx| {
+            let chooser = this.area.chooser(time)?;
+            chooser.update(cx, Chooser::looks);
             let early = std::mem::take(&mut this.area.at(time)?.early);
             cx.emit(InFront);
             for wish in early {
@@ -282,14 +328,14 @@ impl Studio {
         &mut self,
         time: usize,
         shown: &Shown,
-        take: &Take,
+        wanted: &Wanted,
         cx: &mut Context<Self>,
     ) -> Result<(Entity<Chooser>, Vec<Display>), String> {
         let displays = (self.area.system.displays)();
         let pointer = place::pointer(&displays, (self.area.system.pointer)(), cx);
         let preferences = self.preferences.clone();
         let chooser =
-            Chooser::new(&displays, pointer, shown, take, preferences).ok_or(NO_SCREEN)?;
+            Chooser::new(&displays, pointer, shown, wanted, preferences).ok_or(NO_SCREEN)?;
         let displays = chooser.displays().to_vec();
         let chooser = cx.new(|_| chooser);
         // What they did with the mouse or a key.
@@ -299,6 +345,7 @@ impl Studio {
             }
             match wants {
                 Wants::Take => this.area_takes(cx),
+                Wants::Look => this.area_looks(time, cx),
                 Wants::Leave => this.area_leaves(cx),
                 Wants::Word(why) => this.says(why.clone()),
             }
@@ -329,15 +376,15 @@ impl Studio {
                 return;
             };
             let Some(now) = now else { return };
-            if now.touched != touched {
+            if now.touched != touched || now.is_asking {
                 (touched, idle) = (now.touched, Duration::ZERO);
             }
             let is_gone = |it: &WindowHandle<AreaWindow>| it.update(cx, |_, _, _| ()).is_err();
             let why = match () {
                 () if windows.iter().any(is_gone) => Some(""),
-                () if now.displays != displays => Some(OTHER_SCREENS),
+                () if now.displays != displays => Some(words(OTHER_SCREENS, now.is_video)),
                 () if was_free && now.is_working => Some(""),
-                () if idle >= STAY => Some(TOO_LONG),
+                () if idle >= STAY => Some(words(TOO_LONG, now.is_video)),
                 () => None,
             };
             if let Some(why) = why {
@@ -350,12 +397,12 @@ impl Studio {
                 return;
             }
             was_free |= !now.is_working;
-            tries = match has_keyboard(&windows, cx) {
+            tries = match now.is_asking || has_keyboard(&windows, cx) {
                 true => 0,
                 false if tries < TRIES => {
                     takes_keyboard(this, &windows, cx);
                     if tries + 1 == TRIES && !has_keyboard(&windows, cx) {
-                        let _ = this.update(cx, |this, _| this.says(NO_KEYS));
+                        let _ = this.update(cx, |this, _| this.says(words(NO_KEYS, now.is_video)));
                     }
                     tries + 1
                 }
@@ -382,16 +429,23 @@ impl Studio {
             touched: chooser.touched(),
             displays: chooser.in_order(&displays).unwrap_or_default(),
             is_working,
+            is_asking: chooser.devices.is_asking,
+            is_video: chooser.choice.is_video(),
         })
     }
 }
 
 /// Never inside an update, as everything of [`Panel`].
 fn leaves_screen(window: WindowHandle<AreaWindow>, cx: &mut AsyncApp) {
+    leaves_screen_for_now(window, cx);
+    let _ = window.update(cx, |_, window, _| window.remove_window());
+}
+
+/// [`Studio::area_covers`] brings it back.
+fn leaves_screen_for_now(window: WindowHandle<AreaWindow>, cx: &mut AsyncApp) {
     if let Ok(Some(panel)) = window.update(cx, |_, window, _| Panel::of(window)) {
         panel.uncover();
     }
-    let _ = window.update(cx, |_, window, _| window.remove_window());
 }
 
 /// Whether the keys arrive at one of these windows, or at the bar, which takes them for itself while somebody types.

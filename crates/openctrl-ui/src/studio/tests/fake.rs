@@ -455,7 +455,9 @@ impl Pictures for FakePictures {
                 is_left: true,
             };
         }
-        let back = std::mem::take(&mut self.deleted.lock().unwrap()[number as usize]);
+        let mut deleted = self.deleted.lock().unwrap();
+        let back = deleted.get_mut(number as usize).map(std::mem::take);
+        let back = back.unwrap_or_default();
         let told = match back.is_empty() {
             true => Err("It was deleted too long ago.".into()),
             false => Ok("It is back".into()),

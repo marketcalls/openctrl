@@ -109,6 +109,7 @@ impl Choice {
         if !pull.is_drag {
             self.click(pull.what, at);
         }
+        self.fits_video();
         if self.chosen != pull.before {
             self.before.push(pull.before);
         }
@@ -123,8 +124,8 @@ impl Choice {
             }
             _ => {
                 let window = self.ground.window_at(at);
-                let window = window.and_then(|number| self.ground.window(number).ok());
-                self.chosen = window.map_or(self.chosen, Chosen::Window);
+                let window = window.and_then(|number| self.window(number).ok());
+                self.chosen = window.unwrap_or(self.chosen);
             }
         }
     }

@@ -5,8 +5,8 @@
 //! - Each recording comes here before its first picture, whoever asked for it, by [`Films::begun`](super::Films::begun) and
 //!   [`Studio::filming_begins`]. The loop in [`Studio::watches_recordings`] keeps the other end as long as the app runs. Without it
 //!   nothing can begin.
-//! - [`RunningFilm`] is cheap to ask, so the sign can ask for its [`State`](openctrl_core::film::State) with every picture that it
-//!   draws. `Warned` in the core tells once that the end is near.
+//! - [`RunningFilm`] is cheap to ask, so the sign asks for its [`State`](openctrl_core::film::State) ten times a second. `Warned` in
+//!   the core tells once that the end is near.
 //! - Its windows are panels of openctrl, and those are in no video. They never take the keyboard, and never stand over the bar.
 //! - With the voice of the person in the recording, the ears give a sentence to the recorder themselves, see `voice/filming.rs` in the
 //!   app. Then nothing of it comes here. What they type, press, or say without their voice in it does.
@@ -19,26 +19,30 @@
 //! - The end is always told, by [`Studio::offers_one_of`] or by [`Studio::offers`]. Nothing is opened unless the person said so.
 //! - [`Studio::is_recording`] keeps openctrl from ending by itself.
 //!
-//! The sign goes into a folder of its own beside this file.
+//! Who does what: `seen.rs` knows what the sign shows, `sign.rs` draws it, `spot.rs` finds a place for it, and `standing.rs` holds it
+//! there and ends the recording if it cannot.
 
+#[cfg(all(test, target_os = "macos"))]
+mod pictures;
+mod seen;
+mod sign;
+mod spot;
+mod standing;
 #[cfg(test)]
-mod tests;
+pub mod tests;
 
 use super::{Became, Part, RunningFilm, SaveFilm, Studio, Unfinished};
 use futures::StreamExt;
 use gpui::Context;
 use openctrl_core::Wish;
 use openctrl_core::album::Id;
-use openctrl_core::film::{During, Then, during};
+use openctrl_core::film::{During, End, Then, during};
 use std::sync::Arc;
-use std::time::Duration;
-
-/// How often to look whether it is over.
-const LOOK_AGAIN: Duration = Duration::from_millis(200);
 
 const COPY: &str = "Copy";
 const OPEN: &str = "Open it";
 const ENDED_EARLY: &str = "Your last recording was kept, although openctrl ended";
+const NO_SIGN: &str = "openctrl could not show that it records, and it never records without that.";
 
 /// What the studio remembers of recordings.
 #[derive(Default)]
@@ -49,6 +53,7 @@ pub(super) struct Filming {
     kept: Option<Id>,
     /// The number of the deletion of the last one that was thrown away.
     thrown_away: Option<u64>,
+    system: standing::System,
 }
 
 impl Studio {
@@ -106,30 +111,27 @@ impl Studio {
     fn filming_begins(&mut self, film: Arc<dyn RunningFilm>, cx: &mut Context<Self>) {
         self.filming.film = Some(film.clone());
         cx.spawn(async move |this, cx| {
-            let became = loop {
-                if let Some(became) = film.became() {
-                    break became;
-                }
-                cx.background_executor().timer(LOOK_AGAIN).await;
-            };
+            let end = standing::stands(&this, &film, cx).await;
             let _ = this.update(cx, |this, cx| {
                 this.filming.film = None;
-                this.filming_ended(became, film.record().then, cx);
+                this.filming_ended(end, film.record().then, cx);
             });
         })
         .detach();
         cx.notify();
     }
 
-    fn filming_ended(&mut self, became: Became, then: Then, cx: &mut Context<Self>) {
-        match became {
-            Became::Kept { id, length, .. } => {
+    fn filming_ended(&mut self, end: standing::End, then: Then, cx: &mut Context<Self>) {
+        let why = end.had_no_sign.then_some(NO_SIGN);
+        match end.became {
+            Became::Kept { id, length, end } => {
                 self.pictures_have_changed(None, cx);
                 match then {
                     Then::Keep => {
-                        self.filming.kept = Some(id);
-                        let text = format!("Video kept, {length}");
-                        self.offers_one_of(text, &[COPY, OPEN], Part::Filming);
+                        // They ended it themselves, or they do not know why it is over.
+                        let why = why.or((end != End::Stopped).then(|| end.in_words()));
+                        let why = why.map(|why| format!(". {why}")).unwrap_or_default();
+                        self.filming_offers(id, format!("Video kept, {length}{why}"), cx);
                     }
                     Then::Edit => self.cuts(id, cx),
                     Then::Save => self.saves_video(id, SaveFilm::default(), cx),
@@ -137,13 +139,27 @@ impl Studio {
                 }
             }
             Became::ThrownAway(deletion) => {
-                self.filming.thrown_away = Some(deletion.number);
-                self.offers(deletion.told, "Undo", Part::Filming);
+                // The same: nobody can undo what they were not told.
+                self.when_no_task_runs(cx, move |this, _| {
+                    this.filming.thrown_away = Some(deletion.number);
+                    this.offers(deletion.told, "Undo", Part::Filming);
+                });
             }
-            Became::Nothing(Some(why)) => self.regrets("Nothing was recorded", why, cx),
-            Became::Nothing(None) => {}
+            Became::Nothing(told) => {
+                if let Some(why) = told.or(why.map(str::to_owned)) {
+                    self.regrets("Nothing was recorded", why, cx);
+                }
+            }
         }
         cx.notify();
+    }
+
+    /// The bar belongs to a task while that runs, and nobody may miss that their video is there. So it waits.
+    fn filming_offers(&mut self, id: Id, text: String, cx: &mut Context<Self>) {
+        self.when_no_task_runs(cx, move |this, _| {
+            this.filming.kept = Some(id);
+            this.offers_one_of(text, &[COPY, OPEN], Part::Filming);
+        });
     }
 
     /// Whether it was one of the few words for the recording that runs.
