@@ -298,7 +298,7 @@ nothing is done, and the AI gets the new ones.
 
 If a person says "send it to Sam", the press on "Send" needs no question. That is their yes. But it counts once:
 
-- `Run::verdict` in `task/step.rs` judges a risky step twice: with what the person said, and as if nobody had said anything.
+- `Run::verdict` in `task/step/attempt.rs` judges a risky step twice: with what the person said, and as if nobody had said anything.
 - Only for the first risky step of a task the milder answer counts. Before a later one, what the request names may have happened
   already with another button. So the strict answer counts.
 - A step of a saved task that needed a yes needs one every time.

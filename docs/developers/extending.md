@@ -114,8 +114,8 @@ Say you add a click with the middle button, `middle_click`.
 | `safety/reach.rs` | `only_looks`, only if it never changes anything | no |
 | `safety/typing.rs` | `selects_much`: whether it can select a lot of text | no |
 | `early.rs` | `Moved::touches`: which control it names | yes |
-| `task/step.rs`, `can_commit` | Whether a second time could be too much | yes |
-| `task/step.rs`, the others | `commits_late`, `finishes`, `only_looks`, `as_shown` | **no** |
+| `task/step/kinds.rs`, `can_commit` | Whether a second time could be too much | yes |
+| `task/step/kinds.rs`, the others | `commits_late`, `finishes`, `only_looks`, and `as_shown` in `task/step.rs` | **no** |
 | `task/conversation.rs` | `has_done`: whether it can open another chat | no |
 | `task/words.rs` | `doing`: what the bar shows, such as `Pointing at …` | yes |
 | `task/memory.rs` | `controls_of`: which controls it names | yes |

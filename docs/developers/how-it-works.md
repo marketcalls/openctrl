@@ -231,7 +231,7 @@ A task that can go on keeps everything it knows in `Report::rest`. "Go on" or th
 
 ### One step, from the reply to the input
 
-`Run::carry_out` and `Run::attempt` in `task/step.rs` do this for every `Action`, whoever sent it. The order matters.
+`Run::carry_out` in `task/step.rs` and `Run::attempt` in `task/step/attempt.rs` do this for every `Action`, whoever sent it. The order matters.
 
 1. **Has the person said something?** Then the step is not done, and the AI hears
    `not done, because the person has just added something. Read it first.`
