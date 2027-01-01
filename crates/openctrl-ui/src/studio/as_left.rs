@@ -3,7 +3,7 @@
 //!
 //! - Whoever uses a picture without the editor gets it through [`AsLeft`], never straight from [`Pictures`]. Somebody may have hidden
 //!   something in it a moment ago, and the library does not know that yet.
-//! - After something has changed in the library, [`Studio::pictures_have_changed`] tells both windows.
+//! - After something has changed in the library, [`Studio::pictures_have_changed`] tells all three windows.
 
 use super::{A_FAULT, Finished, Pictures, Studio, Told};
 use gpui::{Context, Task};
@@ -67,9 +67,9 @@ impl Studio {
         })
     }
 
-    /// One is new, gone, or looks different now. `which` is that one, if only the editor has changed it.
+    /// One is new, gone, or looks different now. `which` is that one, if only its window has changed it.
     pub(super) fn pictures_have_changed(&mut self, which: Option<&Id>, cx: &mut Context<Self>) {
-        self.editor_looks_again(which, cx);
+        self.last_look_again(which, cx);
         self.library_looks_again(cx);
     }
 }

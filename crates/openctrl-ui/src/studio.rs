@@ -38,6 +38,7 @@ mod cutting;
 mod editor;
 mod filming;
 mod films;
+mod last;
 mod library;
 mod pictures;
 mod saving;
@@ -90,6 +91,7 @@ pub struct Studio {
     /// As long as somebody needs them. Nothing came of it if there was a fault.
     letters: Option<Shared<Task<Option<Letters>>>>,
     editor: editor::Editing,
+    last: last::Row,
     area: area::Choosing,
     library: library::Looking,
     filming: filming::Filming,
@@ -144,6 +146,7 @@ impl Studio {
             preferences,
             letters: None,
             editor: editor::Editing::default(),
+            last: last::Row::default(),
             area: area::Choosing::default(),
             library: library::Looking::default(),
             filming: filming::Filming::default(),
@@ -491,6 +494,7 @@ impl Studio {
 
     /// The window of a part is gone. With the last one, the memory goes.
     pub(crate) fn window_left(&mut self, cx: &App) {
+        self.forgets_last();
         let are_open = [
             self.editor.is_open(),
             self.area.is_open(),

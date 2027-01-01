@@ -6,12 +6,13 @@ mod saying;
 use super::*;
 use crate::engine::AboutVideo;
 use crate::studio::Card;
-use crate::studio::tests::Desk;
+use crate::studio::tests::{Desk, taken};
 use crate::voice::Moment;
-use gpui::TestAppContext;
+use gpui::{Modifiers, TestAppContext, VisualTestContext};
 use openctrl_core::album::Kind;
 use openctrl_core::film::Millis;
 use openctrl_core::{Action, ForStudio, Scene};
+use openctrl_picture::Sheet;
 
 fn id() -> Id {
     Id::read("20270101-104200").unwrap()
@@ -74,6 +75,18 @@ fn press(desk: &Desk, action: Action, cx: &mut TestAppContext) -> bool {
         .update(cx, |studio, cx| studio.press(action, cx));
     cx.run_until_parked();
     pressed
+}
+
+/// With the mouse, in the window for cutting.
+fn click(name: &'static str, cx: &mut TestAppContext) {
+    let windows = cx.windows().into_iter();
+    let mut films = windows.filter(|it| it.downcast::<FilmWindow>().is_some());
+    let window = films.next().expect("it is open");
+    let mut view = VisualTestContext::from_window(window, cx);
+    let bounds = view.debug_bounds(name);
+    let middle = bounds.unwrap_or_else(|| panic!("no {name}")).center();
+    view.simulate_click(middle, Modifiers::default());
+    cx.run_until_parked();
 }
 
 #[gpui::test]
@@ -194,4 +207,49 @@ fn the_same_video_can_be_opened_right_after_it_was_closed(cx: &mut TestAppContex
     assert!(is_open(&desk, cx));
     desk.hears("cut from 12 to 18 seconds", cx);
     assert_eq!(did(&desk).last().unwrap(), "keep 1 cuts");
+}
+
+/// Both windows have the same ones in their row, and each opens where it belongs.
+#[gpui::test]
+fn the_last_ones_stand_below_and_open_where_they_belong(cx: &mut TestAppContext) {
+    let desk = opened(cx);
+    let picture = Card {
+        kind: Kind::Picture,
+        seconds: 0.0,
+        ..video(Id::read("20270101-120000").unwrap(), "Our cabin")
+    };
+    let sheet = Sheet::of(&taken()).unwrap();
+    desk.pictures
+        .sheets
+        .lock()
+        .unwrap()
+        .push((picture.id.clone(), sheet));
+    desk.pictures.cards.lock().unwrap().insert(0, picture);
+    desk.studio
+        .update(cx, |studio, cx| studio.pictures_have_changed(None, cx));
+    cx.run_until_parked();
+    let row = |desk: &Desk, cx: &TestAppContext| {
+        desk.studio.read_with(cx, |studio, _| {
+            let now = [2027, 1, 1, 12, 30, 0];
+            let row = studio.last.borrow().row(Some(&id()), &now);
+            let row = row.into_iter();
+            row.map(|it| (it.name, it.length, it.open))
+                .collect::<Vec<_>>()
+        })
+    };
+    let long = || Some("0:48".to_owned());
+    assert_eq!(
+        row(&desk, cx),
+        [
+            ("Our cabin".into(), None, false),
+            ("How to book".into(), long(), true),
+            ("Way to the lake".into(), long(), false),
+        ]
+    );
+    click("Way to the lake, Today, 10:42, 0:48 long", cx);
+    assert_eq!(did(&desk), [format!("open {}", other())]);
+    click("Our cabin, Today, 10:42", cx);
+    let windows = cx.windows().into_iter();
+    let editors = windows.filter(|it| it.downcast::<crate::photo::PhotoWindow>().is_some());
+    assert_eq!(editors.count(), 1);
 }

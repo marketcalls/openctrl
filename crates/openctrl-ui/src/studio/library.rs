@@ -37,6 +37,7 @@ use openctrl_core::taking::{Take, What};
 use openctrl_core::{Action, Wish};
 use said::Said;
 use window::Wants;
+pub(super) use words::length;
 
 const WHICH: &str = "Which one? Say its number";
 const SAY_ITS_NUMBER: &str = "Say its number, such as “number 2”.";

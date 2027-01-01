@@ -4,6 +4,7 @@
 use super::keep::NotKept;
 use crate::editors::{Answer, LastPicture};
 use crate::film::{Files, Host, HowLarge, Read};
+use crate::studio::last::Row;
 use crate::studio::{Pictures, SaveFilm, Studio};
 use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
@@ -19,6 +20,7 @@ enum Asks {
     Use(Use, Answer),
     AsPicture(Millis, Answer),
     Read(Millis, Changes, Read),
+    Open(u64),
     #[expect(dead_code, reason = "the settings of “Save” are not drawn yet")]
     HowLarge(Format, Size, HowLarge),
     Library,
@@ -33,6 +35,7 @@ struct Link {
     not_kept: NotKept,
     asks: UnboundedSender<Asks>,
     pictures: Arc<dyn Pictures>,
+    last: Row,
 }
 
 impl Link {
@@ -63,12 +66,13 @@ impl Host for Link {
         self.ask(Asks::HowLarge(format, size, answer));
     }
 
-    /// Not there yet: the editor for pictures knows them already, see `editor/known.rs`.
     fn last_pictures(&self) -> Vec<LastPicture> {
-        Vec::new()
+        self.last.borrow().row(Some(&self.id), &self.pictures.now())
     }
 
-    fn open_picture(&self, _: u64) {}
+    fn open_picture(&self, number: u64) {
+        self.ask(Asks::Open(number));
+    }
 
     fn show_library(&self) {
         self.ask(Asks::Library);
@@ -117,6 +121,7 @@ impl Studio {
             not_kept: self.cutting.not_kept.clone(),
             asks,
             pictures: self.pictures.clone(),
+            last: self.last.clone(),
         })
     }
 
@@ -175,6 +180,7 @@ impl Studio {
                 })
                 .detach();
             }
+            Asks::Open(number) => self.opens_one_of_last(number, cx),
             Asks::Library => {
                 let find = Find {
                     does: Does::Show(Search::default()),

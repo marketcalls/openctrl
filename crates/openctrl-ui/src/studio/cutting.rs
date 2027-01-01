@@ -73,6 +73,10 @@ struct Opening {
 }
 
 impl Cutting {
+    pub fn open_one(&self) -> Option<Id> {
+        self.id.clone()
+    }
+
     pub fn is_open(&self) -> bool {
         self.window.is_some() || self.opening.is_some()
     }
@@ -213,6 +217,7 @@ impl Studio {
         self.cutting.id = Some(id);
         self.cutting.shown = self.cutting.times;
         self.cutting.hearing.forgets();
+        self.last_look_again(None, cx); // another one of them is open now
         (self.cutting.closes_by_word, self.cutting.closed) = (false, None);
         self.cutting_comes_to_front(cx);
     }
@@ -313,6 +318,11 @@ impl Studio {
 
     pub(super) fn cutting_listens_no_more(&mut self, cx: &mut Context<Self>) {
         self.in_film_window(cx, |film, _, cx| film.speaks_no_more(cx));
+    }
+
+    /// The row below has others, or they look different.
+    pub(super) fn cutting_shows_last(&self, cx: &mut Context<Self>) {
+        self.in_film_window(cx, |film, _, cx| film.look_again(cx));
     }
 
     fn has_film_window(&self, cx: &mut App) -> bool {

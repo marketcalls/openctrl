@@ -3,9 +3,10 @@
 
 use super::Studio;
 use super::keep::OnDesk;
-use super::known::Known;
+use super::known::Own;
 use crate::on_its_way::{Leaving, OnItsWay};
 use crate::photo::{Another, Answer, Brought, Host, KeptStyle, LastPicture, OwnPicture};
+use crate::studio::last::Row;
 use crate::studio::{AsLeft, Finished, Pictures, SaveAs, Told};
 use futures::StreamExt;
 use futures::channel::mpsc::{UnboundedSender, unbounded};
@@ -44,7 +45,8 @@ enum Asks {
 struct Link {
     asks: UnboundedSender<Asks>,
     desk: Rc<OnDesk>,
-    known: Rc<RefCell<Known>>,
+    own: Rc<RefCell<Own>>,
+    last: Row,
     leaving: Leaving,
     pictures: Arc<dyn Pictures>,
 }
@@ -74,7 +76,7 @@ impl Host for Link {
 
     fn last_pictures(&self) -> Vec<LastPicture> {
         let (open, now) = (self.desk.id(), self.now());
-        self.known.borrow().last_pictures(open.as_ref(), &now)
+        self.last.borrow().row(open.as_ref(), &now)
     }
 
     fn open_picture(&self, number: u64) {
@@ -90,11 +92,11 @@ impl Host for Link {
     }
 
     fn own_styles(&self) -> Vec<KeptStyle> {
-        self.known.borrow().own.styles.clone()
+        self.own.borrow().styles.clone()
     }
 
     fn keep_styles(&self, styles: &[KeptStyle]) -> Result<(), String> {
-        let own = &mut self.known.borrow_mut().own;
+        let mut own = self.own.borrow_mut();
         if let Some(why) = &own.no_styles {
             return Err(why.clone());
         }
@@ -104,7 +106,7 @@ impl Host for Link {
     }
 
     fn own_pictures(&self) -> Vec<OwnPicture> {
-        self.known.borrow().own.pictures.clone()
+        self.own.borrow().pictures.clone()
     }
 
     fn add_own_picture(&self) {
@@ -148,7 +150,8 @@ impl Studio {
         Rc::new(Link {
             asks,
             desk: desk.clone(),
-            known: self.editor.known.clone(),
+            own: self.editor.own.clone(),
+            last: self.last.clone(),
             leaving: self.leaving.clone(),
             pictures: self.pictures.clone(),
         })
@@ -174,12 +177,7 @@ impl Studio {
                 let told = self.ask(move |pictures| pictures.copy_words(&words), cx);
                 self.tells("I could not copy the words", told, cx);
             }
-            Asks::Open(number) => {
-                let id = self.editor.known.borrow().id(number);
-                if let Some(id) = id {
-                    self.opens_kept(id, cx);
-                }
-            }
+            Asks::Open(number) => self.opens_one_of_last(number, cx),
             Asks::Library => {
                 let find = Find {
                     does: Does::Show(Search::default()),
