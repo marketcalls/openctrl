@@ -47,8 +47,9 @@ pub enum Stretch {
     In(i32),
 }
 
-const UNIT_DAYS: [(&str, u32); 4] = [("day", 1), ("week", 7), ("month", 30), ("year", 365)];
-const WEEKDAYS: [&str; 7] = [
+pub(super) const UNIT_DAYS: [(&str, u32); 4] =
+    [("day", 1), ("week", 7), ("month", 30), ("year", 365)];
+pub(super) const WEEKDAYS: [&str; 7] = [
     "monday",
     "tuesday",
     "wednesday",
@@ -57,7 +58,7 @@ const WEEKDAYS: [&str; 7] = [
     "saturday",
     "sunday",
 ];
-const MONTHS: [&str; 12] = [
+pub(super) const MONTHS: [&str; 12] = [
     "january",
     "february",
     "march",
@@ -147,7 +148,7 @@ fn stretch(words: &[&str], is_certain: bool) -> Option<(Stretch, usize)> {
             let length = unit_days(unit)?;
             let ago = Some(ago).filter(|ago| *ago <= LONGEST)?;
             // "A week ago" is not that one day exactly.
-            (days(ago + length / 4, (length / 4) * 2 + 1), 3)
+            (days(ago + around(length), around(length) * 2 + 1), 3)
         }
         [day, ..] if weekday(day).is_some() => (Stretch::Weekday(weekday(day)?), 1),
         _ => return date(words, is_certain),
@@ -197,13 +198,18 @@ fn day_of_month(words: &[&str]) -> Option<(u32, usize)> {
     (1..=31).contains(&day).then_some((day, length))
 }
 
-fn part_of_day(word: &str) -> Option<(u8, u8)> {
+pub(super) fn part_of_day(word: &str) -> Option<(u8, u8)> {
     match word {
         "morning" => Some((0, 12)),
         "afternoon" => Some((12, 18)),
         "evening" | "night" => Some((17, 24)),
         _ => None,
     }
+}
+
+/// So many days before and after count, too, if somebody says that it was a week or a year ago.
+pub(super) fn around(length: u32) -> u32 {
+    length / 4
 }
 
 fn unit_days(word: &str) -> Option<u32> {

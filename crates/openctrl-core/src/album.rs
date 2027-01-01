@@ -12,6 +12,7 @@ mod disk;
 mod limit;
 mod said;
 mod search;
+mod told;
 
 pub use day::{Stretch, Time, When};
 pub use limit::{DAYS_KEPT, MOST_BYTES, MOST_ENTRIES, Tidied};

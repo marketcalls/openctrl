@@ -823,6 +823,7 @@ mod tests {
     }
 
     #[test]
+    #[expect(clippy::too_many_lines, reason = "a list of cases")]
     fn what_to_do_with_one_is_understood() {
         let second = || Which::Numbers(vec![2]);
         for (said, meant) in [
