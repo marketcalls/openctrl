@@ -21,6 +21,10 @@ const STARTS_IN_AN_EDITOR: &str = "\
 /// The same, by the whole name.
 const NAMES: [&str; 2] = ["build.rs", "desktop.ini"];
 
+const PRESENTATIONS: &str = "ppt pptx pps ppsx pot potx odp otp";
+const DOCUMENTS: &str = "doc docx dot dotx odt ott pages";
+const TABLES: &str = "xls xlsx xlsb xlt xltx ods ots numbers";
+
 const DEVICES: [&str; 6] = ["con", "prn", "aux", "nul", "conin$", "conout$"];
 
 const PAGES: [&str; 2] = ["html", "htm"];
@@ -76,6 +80,33 @@ pub(super) fn check_name(name: &str) -> Result<(), &'static str> {
         return Err(
             "A file of this kind can start something by itself, so openctrl does not write it. If the program needs one, \
                     tell the person what to type.",
+        );
+    }
+    Ok(())
+}
+
+/// Such a file is no text, and no app opens one that was written as text. Says for the AI how to get a real one.
+pub(super) fn check_is_text(file: &str) -> Result<(), &'static str> {
+    let end = file.rsplit_once('.').map(|(_, end)| end.to_lowercase());
+    let is_one_of = |kinds: &str| {
+        kinds
+            .split_whitespace()
+            .any(|it| end.as_deref() == Some(it))
+    };
+    if is_one_of(PRESENTATIONS) {
+        return Err(
+            "A presentation cannot be written as text. Make it with the step make_slides, or in the presentation app if you do not \
+             have that step.",
+        );
+    }
+    if is_one_of(DOCUMENTS) {
+        return Err(
+            "A file of this kind cannot be written as text. Type it into the app for text documents and save it there.",
+        );
+    }
+    if is_one_of(TABLES) {
+        return Err(
+            "A file of this kind cannot be written as text. Make it in the app for tables, or write a .csv file, which that app opens.",
         );
     }
     Ok(())

@@ -114,6 +114,7 @@ pictures beside it.
 - **Files that start something by themselves are refused,** such as `.command`, `.exe`, `.bat`, `.ps1`, `.sh`, `.jar`, and the
   project files of some editors: "A file of this kind can start something by itself, so openctrl does not write it. If the program
   needs one, tell the person what to type."
+- **Files of a presentation app, and of apps for documents and tables** are not written as text, because no app would open them.
 - **A file that you or another program changed** is not written over. The AI has to read it again first and keep what you changed.
 - **A project with the same name** is not taken for a new one. It goes on with the old one or takes another name.
 - **After reading a page, a mail or a file of others,** openctrl writes software only if your own words asked for something like

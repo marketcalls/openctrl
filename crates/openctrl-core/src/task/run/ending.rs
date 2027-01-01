@@ -86,6 +86,7 @@ impl Run<'_, '_> {
             self.note(BROKE_OFF.into());
         }
         self.memory.broke_off_after(steps);
+        self.memory.shelf.broke_off = true;
         if self.reply.ran {
             self.memory.said.append(&mut self.reply.said);
         }
@@ -96,6 +97,7 @@ impl Run<'_, '_> {
         let mut heard = std::mem::take(&mut self.reply);
         let memory = &mut self.memory;
         memory.broken.clear();
+        memory.shelf.broke_off = false;
         memory.useless = 0;
         if !reply.text.is_empty() {
             memory.talk.push(Turn::Ai(memory.masker.mask(&reply.text)));
@@ -212,6 +214,7 @@ impl Run<'_, '_> {
             self.note(format!("{why} {NOT_DONE}"));
             return Ok(());
         }
+        self.shows_what_is_there()?;
         let has_said =
             !said.is_empty() || !self.memory.said.is_empty() || self.memory.drafts.has_kept_one();
         let doubt = self.doubt(done.is_some() && !has_said);
@@ -240,16 +243,22 @@ impl Run<'_, '_> {
             said.insert(0, text);
         }
         memory.remember(said);
+        let not_shown = memory.shelf.not_shown.take();
+        let is_done = done.is_some();
+        if not_shown.is_some() {
+            done = done.filter(|it| !words::says_it_is_open(it));
+        }
         // Whoever wanted something drawn has it.
         let is_drawn = memory.last == Last::Nothing && self.stands != Stands::Nothing;
-        let is_done = is_drawn || matches!(memory.last, Last::Changed | Last::Repainted);
-        let is_done = is_done && done.is_some();
+        let has_changed = is_drawn || matches!(memory.last, Last::Changed | Last::Repainted);
+        let is_done = is_done && has_changed;
         // An AI that only insists does not count as sure.
         memory
             .record
             .end(is_done && doubt.is_none() && !memory.doubted);
         let notice = doubt.and_then(|(_, notice)| Some(notice?.to_owned()));
-        let notices: Vec<_> = notice.into_iter().chain(memory.left_out.take()).collect();
+        let notices = notice.into_iter().chain(memory.left_out.take());
+        let notices: Vec<_> = notices.chain(not_shown).collect();
         let asks = done.as_deref().is_some_and(words::asks);
         memory.must_be_read = asks || !notices.is_empty() || !memory.said.is_empty();
         let said = std::mem::take(&mut memory.said);

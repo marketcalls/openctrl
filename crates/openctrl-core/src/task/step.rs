@@ -1238,13 +1238,13 @@ const ASKS_FIRST: &str =
     "not closed yet, because it asks something first. The question is on the screen now.";
 pub(super) const ADDED: &str =
     "not done, because the person has just added something. Read it first.";
-const LATE: &str =
+pub(super) const LATE: &str =
     "not done yet, because this call has taken too long. Go on with this step in a new call.";
 /// Some apps for drawings and films have a clipboard of their own, so this is no step that did not work.
 pub(super) const NOTHING_COPIED: &str = "done, but nothing new came onto the clipboard of the system. What was copied before is still on it, \
     so do not paste that. Select it first and copy again.";
 pub(super) const NOTHING_AFTER: &str = "Nothing after that step was carried out.";
-const RAN_BEFORE: &str = "not done again, because it already ran before this reply.";
+pub(super) const RAN_BEFORE: &str = "not done again, because it already ran before this reply.";
 const REFUSED: &str = "not done. The person said no. Do not try it again, also not in another way. After a second no the \
     task ends.";
 const NOT_ANSWERED: &str = "not done. Nobody answered the question of openctrl in time, and that is no yes. The person may be away. \

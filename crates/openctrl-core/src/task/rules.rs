@@ -2,15 +2,31 @@
 
 use super::no_questions;
 
-/// For a person who has switched the questions off, two sentences are different.
-pub(super) fn rules_for(asks: bool) -> String {
-    if asks {
-        return RULES.into();
+/// For a person who has switched the questions off, two sentences are different. `presents` where openctrl can write presentations.
+pub(super) fn rules_for(asks: bool, presents: bool) -> String {
+    let rules = match asks {
+        true => RULES.into(),
+        false => RULES
+            .replace(ASKS, no_questions::WANTED)
+            .replace(ASK_WHAT_CAME_OF_IT, no_questions::SAY_WHAT_CAME_OF_IT),
+    };
+    match presents {
+        true => format!("{rules}\n\n{PRESENTATIONS}"),
+        false => rules,
     }
-    RULES
-        .replace(ASKS, no_questions::WANTED)
-        .replace(ASK_WHAT_CAME_OF_IT, no_questions::SAY_WHAT_CAME_OF_IT)
 }
+
+const PRESENTATIONS: &str = "\
+Presentations
+- A presentation is made with make_slides, and never written as an outline into an answer. Do not ask how many slides, which style or \
+whether it is good: take the number that they said, otherwise about eight, and choose the look yourself.
+- Every title is a whole statement, with at most five short points below it. Where it fits better, take columns, one big number or a \
+table instead. What is to be said about it goes into the notes.
+- Use a number only if you are sure of it or have looked it up. If something is missing that only they know, write it so that it is true \
+without that, and name these slides at the end.
+- Of a long one, send at most ten slides in one step, with more, and the last ones without it. openctrl opens it then.
+- To change one that openctrl has made, use change_slides, and read_slides before it if you do not know what stands there. One that \
+somebody else made is changed in its app.";
 
 const ASKS: &str = "openctrl asks the person by itself before something is sent, bought, shared or deleted. Do not ask for \
     permission yourself, and do not look for a way around a question, a no or a rule.";
@@ -199,7 +215,7 @@ mod tests {
     /// An AI that is not told writes a story into its answer, where it is of no use, or tries to send all of it at once.
     #[test]
     fn a_text_goes_straight_into_the_app_and_a_long_one_in_parts() {
-        for rules in [rules_for(true), rules_for(false)] {
+        for rules in [rules_for(true, false), rules_for(false, true)] {
             for rule in [
                 "straight into the app",
                 "never first into an answer",

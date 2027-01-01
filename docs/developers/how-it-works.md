@@ -307,6 +307,24 @@ clicked away in the middle of a text themselves, because then they know least of
 The same holds for the network. If a reply breaks off after a step has run, the request is not sent again. A new round begins,
 with a new look at the screen.
 
+### Presentations
+
+`task/slides.rs` carries out `make_slides`, `change_slides` and `read_slides`, in a task and for a coding agent. It decides what is
+written and when, and a `Presenter` does it. What is true of every step beside the screen, such as the bar, the answer for the AI
+and waiting until an app is in front, stands in `task/offscreen.rs` and is shared with the files of software.
+
+- **One file.** Portions with `more` go into the same file, and `Shelf` (`task/slides/shelf.rs`) knows which one. Each portion is
+  written at once, with everything before it, so nothing is lost if the next one fails.
+- **Opened once.** After the last portion, or when the task ends early for any reason but Stop and a second no. If no app shows
+  presentations, the Documents folder opens, and the person hears where the file is.
+- **Before a change, the window is closed** (`slides/closing.rs`), because an app does not notice by itself that its file is new, and
+  Windows lets nobody write it meanwhile. That goes through the rules like every step and never asks. If the app wants to know whether
+  to save, somebody has worked on it: openctrl presses Escape there, and writes the change into a second file.
+- **The signal** is asked before each portion, before closing and before opening. After Stop, the person hears what is saved.
+- **Twice the same** portion is made once. The same change can be meant twice, so that one is left out only if the reply before broke
+  off.
+- **The ordered work is done** as soon as slides are written, also for "write a presentation", which sounds like a text to type.
+
 ## Reading the screen
 
 ### What a look holds

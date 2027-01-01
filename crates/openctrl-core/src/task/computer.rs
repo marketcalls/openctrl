@@ -25,11 +25,11 @@ pub struct Computer {
 
 impl Computer {
     /// The same for all tasks on this computer, so that the provider can reuse it. `asks` is for a person who has not switched
-    /// the questions off.
-    pub(super) fn rules(&self, asks: bool) -> &'static str {
-        static WITH: LazyLock<[[String; 4]; 2]> = LazyLock::new(|| {
-            [false, true].map(|asks| {
-                let rules = rules_for(asks);
+    /// the questions off, and `presents` where openctrl can write presentations.
+    pub(super) fn rules(&self, asks: bool, presents: bool) -> &'static str {
+        static WITH: LazyLock<[[String; 4]; 4]> = LazyLock::new(|| {
+            [0, 1, 2, 3].map(|which| {
+                let rules = rules_for(which % 2 == 1, which >= 2);
                 let with = |about| format!("{rules}\n\n{about}");
                 [rules.clone(), with(MAC), with(WINDOWS), with(LINUX)]
             })
@@ -40,7 +40,7 @@ impl Computer {
             Some(System::Windows) => 2,
             Some(System::Linux) => 3,
         };
-        &WITH[usize::from(asks)][system]
+        &WITH[usize::from(asks) + 2 * usize::from(presents)][system]
     }
 }
 
@@ -227,15 +227,16 @@ mod tests {
                 system: Some(system),
                 ..Computer::default()
             };
-            for asks in [true, false] {
-                let rules = computer.rules(asks);
-                assert!(rules.starts_with(&rules_for(asks)) && rules.ends_with(text));
+            for (asks, presents) in [(true, false), (false, false), (true, true), (false, true)] {
+                let rules = computer.rules(asks, presents);
+                assert!(rules.starts_with(&rules_for(asks, presents)) && rules.ends_with(text));
                 for (other, its, _) in ALL {
                     assert_eq!(rules.contains(its), other == system);
                 }
             }
         }
-        assert_eq!(Computer::default().rules(true), RULES);
-        assert_eq!(Computer::default().rules(false), rules_for(false));
+        assert_eq!(Computer::default().rules(true, false), RULES);
+        let without_questions = Computer::default().rules(false, false);
+        assert_eq!(without_questions, rules_for(false, false));
     }
 }

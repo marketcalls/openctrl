@@ -1,8 +1,10 @@
 //! Whether the person ordered slides, in their own words. After openctrl has read a page or a mail, only that lets an AI write some,
 //! and not what stands there.
 
-use super::ordered::Request;
+use super::Told;
+use super::ordered::{About, Request, Verbs};
 use crate::indian;
+use crate::spoken::plain_words;
 
 /// "Make a presentation about water pollution", "ten slides on rivers", "make the heading on slide 3 larger", and the same in Hindi
 /// and Tamil and with the loanwords of their neighbours. Nothing that only speaks of a presentation, such as "open the presentation".
@@ -11,6 +13,64 @@ use crate::indian;
 pub fn wants_slides(words: &str) -> bool {
     is_ordered(Request::of(words).says_of_slides())
         || is_ordered(indian::slides::says_of_slides(words))
+}
+
+/// What can become of slides that are there, in words that do not say what they are about: "make it shorter", "translate it"
+const CHANGES: Verbs = Verbs {
+    all: "make, change, improve, add, insert, put, remove, delete, take out, translate, shorten, extend, expand, rewrite, correct, fix, \
+          repair, move, swap, rename, update, finish, complete, continue, go on, carry on, edit, replace, turn",
+    on_buttons: "",
+    weak: "",
+    about: About::Anything,
+    can_wait: false,
+};
+
+impl Told {
+    /// Whether the person ordered slides. Many say the name of the app instead of "presentation", so these are the names of those that
+    /// are installed.
+    pub(crate) fn wants_slides(&self, apps: &[String]) -> bool {
+        let all = [&self.words, &self.english].into_iter().flatten();
+        all.into_iter()
+            .any(|words| wants_slides(words) || wants_slides(&with_plain_names(words, apps)))
+    }
+
+    /// Whether they want something changed that they see or spoke of before.
+    pub(crate) fn changes_something(&self) -> bool {
+        let mut all = [&self.words, &self.english].into_iter().flatten();
+        self.request().orders(&CHANGES) || all.any(|words| says_how_it_should_be(words))
+    }
+}
+
+/// "The title should be Rain", "slide 3 needs a table", "write Rain into the table on slide 2"
+fn says_how_it_should_be(words: &str) -> bool {
+    const SHOULD: [&str; 4] = ["should", "must", "needs", "want"];
+    const WRITE: [&str; 6] = ["write", "type", "say", "fill", "give", "call"];
+    const PARTS: [&str; 8] = [
+        "slide", "slides", "title", "heading", "table", "point", "points", "notes",
+    ];
+    const QUESTIONS: [&str; 14] = [
+        "what", "which", "who", "how", "when", "where", "why", "should", "do", "does", "did", "is",
+        "are", "can",
+    ];
+    let words = plain_words(words);
+    let has = |all: &[&str]| words.iter().any(|it| all.contains(&it.as_str()));
+    let asks = (words.first()).is_some_and(|first| QUESTIONS.contains(&first.as_str()));
+    !asks && (has(&SHOULD) || has(&WRITE) && has(&PARTS))
+}
+
+/// With "presentation" for the name of each of these apps, and for its last word, because people leave out who made it.
+fn with_plain_names(words: &str, apps: &[String]) -> String {
+    const SHORTEST: usize = 5;
+    let mut words = words.to_lowercase();
+    for name in apps.iter().map(|it| it.trim().to_lowercase()) {
+        let last = name.split_whitespace().last().unwrap_or_default();
+        for name in [name.as_str(), last] {
+            if name.chars().count() >= SHORTEST {
+                words = words.replace(name, "presentation");
+            }
+        }
+    }
+    words
 }
 
 /// What one part of a request says about slides, in any language.
@@ -56,6 +116,71 @@ mod tests {
             .filter(|words| wants_slides(words) != expected)
             .collect();
         assert!(wrong.is_empty(), "not {expected}: {wrong:#?}");
+    }
+
+    fn told(words: &str) -> Told {
+        Told {
+            words: Some(words.into()),
+            ..Told::default()
+        }
+    }
+
+    /// "Make a deckmaker about tea". Only who knows the apps of this computer can tell what that is.
+    #[test]
+    fn the_name_of_an_installed_app_says_presentation_as_well() {
+        let apps = ["Example Deckmaker".to_owned()];
+        for words in [
+            "make a Deckmaker about tea",
+            "Make an example deckmaker about tea with eight slides",
+            "make a deckmaker presentation about tea",
+            "make a presentation about tea in Deckmaker",
+            "open Deckmaker and make a presentation about tea",
+        ] {
+            assert!(told(words).wants_slides(&apps), "{words}");
+        }
+        assert!(!told("make a Deckmaker about tea").wants_slides(&[]));
+        for words in ["open Deckmaker", "close Deckmaker", "what is Deckmaker?"] {
+            assert!(!told(words).wants_slides(&apps), "{words}");
+        }
+        // "Slides" can be the name of one, too.
+        let apps = ["Slides".to_owned()];
+        assert!(told("ten slides on rivers").wants_slides(&apps));
+        // The translation counts like their own words.
+        let hindi = Told {
+            english: Some("Make a presentation about tea".into()),
+            ..told("चाय पर कुछ बनाओ")
+        };
+        assert!(hindi.wants_slides(&[]));
+        assert!(!Told::default().wants_slides(&apps));
+    }
+
+    #[test]
+    fn a_wish_about_what_is_there_does_not_have_to_name_it() {
+        for words in [
+            "make it shorter",
+            "translate it into Tamil",
+            "add one about costs",
+            "the title on slide 2 should be Rain",
+            "slide 3 needs a table",
+            "I want a picture on the second one",
+            "rename slide 3 to costs",
+            "call slide 3 costs",
+            "go on with it",
+            "write \"Our card\" into the table on slide 2",
+            "say something about costs on the last slide",
+        ] {
+            assert!(told(words).changes_something(), "{words}");
+        }
+        for words in [
+            "read me the mail from Sam",
+            "what does it say?",
+            "don't change it",
+            "what should I say to Sam?",
+            "should I bring something?",
+            "write Sam that I am coming",
+        ] {
+            assert!(!told(words).changes_something(), "{words}");
+        }
     }
 
     #[test]

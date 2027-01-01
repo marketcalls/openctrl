@@ -1,6 +1,6 @@
 //! What becomes different in a presentation that is there already.
 
-use super::slide::{Field, Slide};
+use super::slide::{Field, Picture, Slide};
 
 /// Every number is the one that the slide had before the whole list, whatever the list has done until then. So nobody has to count
 /// along.
@@ -32,6 +32,20 @@ impl Change {
         match self {
             Change::AddAfter { new, .. } => new.texts(),
             Change::Edit { with, .. } => with.iter_mut().flat_map(Field::texts).collect(),
+            Change::Remove { .. } | Change::MoveAfter { .. } => Vec::new(),
+        }
+    }
+
+    pub(super) fn pictures(&mut self) -> Vec<&mut Option<Picture>> {
+        match self {
+            Change::AddAfter { new, .. } => vec![&mut new.picture],
+            Change::Edit { with, .. } => {
+                let pictures = with.iter_mut().filter_map(|field| match field {
+                    Field::Picture(picture) => Some(picture),
+                    _ => None,
+                });
+                pictures.collect()
+            }
             Change::Remove { .. } | Change::MoveAfter { .. } => Vec::new(),
         }
     }

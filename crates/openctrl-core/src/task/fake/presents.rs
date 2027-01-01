@@ -53,6 +53,25 @@ impl Presents {
         })
     }
 
+    pub fn calls(&self) -> Vec<String> {
+        self.calls.borrow().clone()
+    }
+
+    /// The titles of the slides in this file.
+    pub fn titles(&self, file: &str) -> Vec<String> {
+        let kept = self.kept.borrow();
+        let found = kept.iter().find(|it| name_of(&it.file) == file);
+        let slides = &found.expect("a file with this name").presentation.slides;
+        slides.iter().map(|it| it.title.clone()).collect()
+    }
+
+    /// Somebody saved something else into it.
+    pub fn is_changed(&self, file: &str) {
+        let mut kept = self.kept.borrow_mut();
+        let found = kept.iter_mut().find(|it| name_of(&it.file) == file);
+        found.expect("a file with this name").is_untouched = false;
+    }
+
     /// What the app shows of it.
     fn window(&self, file: &str, app: &Running) -> Pane {
         let all = self.kept.borrow();
@@ -102,6 +121,7 @@ impl Presenter for Presents {
         goes_on: bool,
         signal: &Signal,
     ) -> Result<Written, NotWritten> {
+        self.world.borrow_mut().not_after_the_end("Writing slides");
         signal.check().map_err(NotWritten::Trouble)?;
         if let Some(why) = self.not_written.borrow_mut().pop_front() {
             self.calls.borrow_mut().push("write nothing".into());
@@ -142,6 +162,7 @@ impl Presenter for Presents {
     }
 
     fn open(&self, file: &Path, app: &Running, signal: &Signal) -> Result<(), Trouble> {
+        self.world.borrow_mut().not_after_the_end("Opening slides");
         signal.check()?;
         let file = name_of(file);
         self.calls

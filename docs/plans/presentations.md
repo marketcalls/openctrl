@@ -51,7 +51,12 @@ under another name.
 | Table, with its first row as the head | 8 rows and 6 columns, 100 letters in a cell |
 | Notes | 3,000 letters |
 
-One step brings at most 10 slides, and one presentation has at most 200.
+One step brings at most 10 slides, and one presentation has at most 200. That counts what stands in the file, so also the slides that
+came from dividing a long one. A portion that would go beyond it is not written. The AI hears how many there are now, and that it
+should write less on each or end there. What was written before stays.
+
+**When it counts as made:** the file is written and the presentation app shows it. Nobody has to click through the app for that. If it
+could not be opened, the person hears in one sentence where it is, and nothing says that it is open.
 
 ## What stays closed
 
@@ -72,9 +77,9 @@ One step brings at most 10 slides, and one presentation has at most 200.
       Measured on a Mac, in a finished build: 200 slides with four points each take less than a tenth of a second. 200 that are as
       full as the steps allow take 0.3 seconds with points, about one with columns and about two with tables. A build for development
       needs five to eight times as long. "Stop" counts between two slides. Not opened in the real app yet.
-- [ ] **3. Running it** in a task and for coding agents, with every answer that the AI gets. `write_file` refuses such files then.
-      Slides that were divided count as well, so this part also decides what happens when that brings more than 200. `taken` on such
-      a slide is only for the writer, and the AI does not get to see it.
+- [x] **3. Running it** in a task and for coding agents, with every answer that the AI gets. `write_file` refuses such files.
+      `taken` on a slide that was divided is only for the writer, and the AI does not get to see it. Before a change, openctrl closes
+      the window that shows the file, by the same rules as everything else. Tried with a pretend computer only.
 - [x] **4. The app.** openctrl asks the system which apps open such files. What only previews them, asks for an app or sends them to the
       internet first does not count. The file goes to exactly the chosen app. Without any app the folder opens, with the file selected.
       A file that an app shows at this moment stays as it is, and the new one comes beside it. Not tried on Windows yet.
