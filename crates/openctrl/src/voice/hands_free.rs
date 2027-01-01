@@ -8,7 +8,7 @@ use super::{
 };
 use openctrl_core::Wish;
 use openctrl_core::early::pause_after;
-use openctrl_core::name::{Called, after_name, calls, without_name};
+use openctrl_core::name::{after_name, calls, without_name};
 use openctrl_core::sentence::{Part, Sentences};
 use openctrl_desktop::microphone::{Event, Trouble};
 use openctrl_speech::SAMPLES_A_SECOND;
@@ -34,6 +34,8 @@ const PAUSE_AFTER_CALL: usize = SAMPLES_A_SECOND / 2;
 /// Samples without a word that counts, until the display may go dark and the computer lock itself. Whoever has left does not want
 /// to find it open, and music can play for hours.
 const LEFT: usize = 5 * QUIET;
+/// From its name to the command, if somebody says them as two sentences.
+const FOLLOWS: Duration = Duration::from_secs(6);
 /// Windows gives the same answer while it asks whether a program may change the computer.
 const LOCKED: &str = if cfg!(target_os = "windows") {
     "Windows is locked or asks you something."
@@ -115,6 +117,7 @@ fn attend<B: Body>(
     let mut around = Around::default();
     let mut lost_in_a_row = 0;
     let mut lost_beside = 0;
+    let mut called = None;
     loop {
         if is_over(changes) {
             return None;
@@ -195,12 +198,16 @@ fn attend<B: Body>(
                     now = Now::Beside(sound, besides, Spoken::since(until, ago));
                 }
                 (Part::Begins { sound, ago }, Now::Nothing) => {
+                    let spoken = Spoken::since(until, ago);
                     let first = First {
                         has_name: std::mem::take(&mut has_name),
+                        follows_name: called
+                            .take()
+                            .is_some_and(|name| spoken.follows(name, FOLLOWS)),
                         beside_player: std::mem::take(&mut beside_player)
                             || around.besides == Some(Besides::Own),
                     };
-                    match Sentence::begin(body, first, Spoken::since(until, ago)) {
+                    match Sentence::begin(body, first, spoken) {
                         Ok(mut sentence) => {
                             sentence.makes_silent(show);
                             sentence.recognizer.hear(&sound);
@@ -255,6 +262,7 @@ fn attend<B: Body>(
                                 quiet = 0;
                                 awake.hears_a_word(body);
                             }
+                            called = sentence.is_only_the_name().then_some(sentence.spoken);
                             sentence.is_over(show);
                             (open.lost, lost_in_a_row) = (false, 0);
                         }
@@ -508,6 +516,8 @@ struct Sentence {
     beside_player: bool,
     /// Another model has heard the name in it, so the words are only those behind that.
     has_name: bool,
+    /// The name was the sentence before, so all of this is for openctrl.
+    follows_name: bool,
     /// All that was recognized, also with the name.
     said: String,
     spoken: Spoken,
@@ -528,6 +538,8 @@ type Tell = Box<dyn FnMut(Heard) + Send>;
 struct First {
     /// Another model has heard the name of openctrl in it.
     has_name: bool,
+    /// They have just said the name, and nothing else.
+    follows_name: bool,
     beside_player: bool,
 }
 
@@ -540,6 +552,7 @@ impl Sentence {
         body: &mut B,
         First {
             has_name,
+            follows_name,
             beside_player,
         }: First,
         spoken: Spoken,
@@ -566,6 +579,7 @@ impl Sentence {
             besides: None,
             beside_player,
             has_name,
+            follows_name,
             said: String::new(),
             spoken,
             recorded,
@@ -701,12 +715,19 @@ impl Sentence {
         self.said = said;
     }
 
-    /// Whether they said the name of openctrl before it.
+    /// Whether they said the name of openctrl before it. To be asked as soon as all words are there, because "open control" can still
+    /// become a panel.
     fn is_called(&self) -> bool {
-        match self.has_name {
-            true => after_name(&self.said).is_some(),
-            false => calls(&self.said) == Some(Called::Surely),
-        }
+        self.follows_name
+            || match self.has_name {
+                true => after_name(&self.said).is_some(),
+                false => calls(&self.said).is_some(),
+            }
+    }
+
+    /// "Openctrl", and then they wait for a moment.
+    fn is_only_the_name(&self) -> bool {
+        self.is_called() && !self.follows_name && !self.has_words()
     }
 
     fn for_recording(&self) -> Said<'_> {
@@ -838,6 +859,8 @@ mod tests {
     use openctrl_core::hold::Cancel;
     use openctrl_speech::{Heard, Lost};
     use openctrl_ui::Open;
+    use std::cell::Cell;
+    use std::rc::Rc;
     use std::sync::Arc;
     use std::sync::mpsc::channel;
 
@@ -987,6 +1010,43 @@ mod tests {
             let (shown, told) = filmed("openctrl, open the calculator", has_name);
             assert_eq!(commands(&shown), ["open the calculator"]);
             assert_eq!(told, ["openctrl was meant"]);
+        }
+    }
+
+    /// What becomes of two sentences, the first of which is only the name. `quiet` tenths of a second lie between them. The bar was open, or
+    /// it opens because of the name.
+    fn after_the_name(quiet: usize, has_name: bool) -> (Vec<String>, Vec<String>) {
+        let film = Arc::new(Running::new(Record::of(What::Screen)));
+        let words = Rc::new(Cell::new("openctrl"));
+        let next_words = words.clone();
+        let next = room(5)
+            .chain(sentence("openctrl"))
+            .chain([Next::Does(Box::new(move || {
+                next_words.set("open the calculator")
+            }))]);
+        let next = next
+            .chain(room(quiet))
+            .chain(sentence("open the calculator"));
+        let mut world = world(next.chain([STOP]));
+        world.says = Some(words);
+        world.begins_with_name = has_name;
+        world.recording = Some(film.clone());
+        let (shown, _) = run(world);
+        let commands = commands(&shown).into_iter().map(String::from);
+        (commands.collect(), film.told())
+    }
+
+    /// Most people say its name, and wait for a moment.
+    #[test]
+    fn what_follows_the_name_is_for_openctrl_too() {
+        let meant = "openctrl was meant".to_string();
+        for has_name in [false, true] {
+            let (commands, told) = after_the_name(10, has_name);
+            assert_eq!(commands, ["open the calculator"]);
+            assert_eq!(told, [meant.clone(), meant.clone()], "both are cut out");
+            let (commands, told) = after_the_name(100, has_name);
+            assert!(commands.is_empty(), "by then they explain something");
+            assert_eq!(told, [meant.clone()]);
         }
     }
 

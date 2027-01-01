@@ -50,6 +50,11 @@ impl Spoken {
         }
     }
 
+    /// Whether it began soon after the other one.
+    pub fn follows(self, other: Spoken, within: Duration) -> bool {
+        self.began.saturating_duration_since(other.ended) < within
+    }
+
     /// Counted in the same way.
     pub fn ends(&mut self, until: Instant, ago: usize) {
         // Not later than now, because nobody knows what comes next.

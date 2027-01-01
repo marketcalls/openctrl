@@ -397,7 +397,7 @@ pub mod tests {
     use super::*;
     use crate::films::tests::Running;
     use openctrl_core::film::{Record, What};
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::collections::VecDeque;
     use std::rc::Rc;
     use std::sync::mpsc::Sender;
@@ -460,6 +460,8 @@ pub mod tests {
         ending: Ending,
         loses: Rc<RefCell<Option<Lost>>>,
         pub final_words: &'static str,
+        /// The same for a test in which they change.
+        pub says: Option<Rc<Cell<&'static str>>>,
         pub final_english: Option<&'static str>,
         pub translated_from: Option<&'static str>,
         pub sites: Vec<String>,
@@ -495,6 +497,7 @@ pub mod tests {
                 ending: Ending::Typed,
                 loses: Rc::default(),
                 final_words: "see you at five",
+                says: None,
                 final_english: None,
                 translated_from: None,
                 sites: Vec::new(),
@@ -669,7 +672,7 @@ pub mod tests {
             Some(Box::new(Words {
                 did: self.did.clone(),
                 tell: self.tell.clone(),
-                last: self.final_words,
+                last: self.says.as_ref().map_or(self.final_words, |it| it.get()),
                 loses: self.loses.clone(),
                 english: self.final_english,
                 translated_from: self.translated_from,
