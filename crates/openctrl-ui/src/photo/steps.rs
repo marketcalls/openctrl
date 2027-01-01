@@ -2,6 +2,7 @@
 //! everything that one sentence wanted.
 
 use crate::photo::PhotoWindow;
+use crate::photo::rows::{begins_with, is_on};
 use crate::photo::work::Work;
 use gpui::{Context, Window};
 use openctrl_core::editor::{Order, Shift, Which};
@@ -52,10 +53,40 @@ impl PhotoWindow {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if matches!(order, Order::Move(_, Shift::By(..))) && self.series == Some(about) {
+        let goes_on = self.series == Some(about);
+        if goes_on && matches!(order, Order::Move(_, Shift::By(..))) {
             self.work.settle(); // each press of an arrow key goes on from the one before
         }
-        self.try_out(about, |work| work.try_out(&order), window, cx);
+        // The settings of an effect that is off show how it would begin, so it begins like that when one of them is pulled.
+        let first = self.first_of_the_effect(&order).filter(|_| !goes_on);
+        let tries = |work: &mut dyn Work| {
+            if let Some(first) = first {
+                let _ = work.try_out(&first);
+                work.settle();
+            }
+            work.try_out(&order)
+        };
+        self.try_out(about, tries, window, cx);
+    }
+
+    fn first_of_the_effect(&self, order: &Order) -> Option<Order> {
+        match order {
+            Order::Effect(effect, _) if !is_on(&self.work.sheet().whole, *effect) => {
+                Some(Order::Effect(*effect, begins_with(*effect)))
+            }
+            _ => None,
+        }
+    }
+
+    /// The same for one press in the settings.
+    pub fn as_shown(&self, order: Order) -> Order {
+        match (self.first_of_the_effect(&order), order) {
+            (Some(Order::Effect(_, mut first)), Order::Effect(effect, settings)) => {
+                first.extend(settings);
+                Order::Effect(effect, first)
+            }
+            (_, order) => order,
+        }
     }
 
     /// Whatever comes of it takes the place of the last try about the same.

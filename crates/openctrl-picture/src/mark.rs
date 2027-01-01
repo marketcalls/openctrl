@@ -225,6 +225,7 @@ impl Style {
                 inside: Some(Color::RED),
                 align: Align::Center,
                 size: 17.0,
+                bold: true,
                 shadow,
                 ..usual
             },

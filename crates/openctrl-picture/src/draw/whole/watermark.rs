@@ -35,6 +35,7 @@ pub(super) fn stamp(picture: &mut Pixmap, watermark: &Watermark, size: Size, let
     let style = Style {
         words: words.to_owned(),
         size: high,
+        bold: true,
         see_through,
         ..Style::of(Tool::Text)
     };

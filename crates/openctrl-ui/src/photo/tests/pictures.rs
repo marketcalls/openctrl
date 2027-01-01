@@ -1,6 +1,8 @@
 //! The window of the editor as the design shows it, in light and in dark, and the settings of every tool.
 
-use super::{FakeHost, preferences};
+mod marks;
+
+use super::{FakeHost, letters, preferences};
 use crate::photo::color::Ink;
 use crate::photo::rows::{Part, Ways};
 use crate::photo::{
@@ -16,9 +18,7 @@ use openctrl_core::editor::{
     Area, Color, Effect, Form, Order, OwnStyle, Point, Setting, ShadowSetting, Tool, Which,
 };
 use openctrl_core::settings::Appearance;
-use openctrl_picture::{
-    About, Kind, Letters, Mark, MarkId, Pixmap, Sheet, Style, Thing, ThingKind, Whole,
-};
+use openctrl_picture::{About, Kind, Mark, MarkId, Pixmap, Sheet, Style, Thing, ThingKind, Whole};
 use std::rc::Rc;
 use std::sync::Arc;
 
@@ -361,6 +361,18 @@ fn sheet(ground: Arc<Pixmap>, title: &str, marks: Vec<(Kind, Style)>) -> Sheet {
             thing("Your mail", control, area(356.0, 381.0, 264.0, 55.0)),
             thing("Book", control, area(632.0, 402.0, 120.0, 34.0)),
             thing("the dates", ThingKind::Text, area(366.0, 344.0, 62.0, 18.0)),
+            thing("14 June", ThingKind::Text, area(570.0, 344.0, 62.0, 18.0)),
+            thing(
+                "Heron cabin",
+                ThingKind::Text,
+                area(26.0, 316.0, 142.0, 28.0),
+            ),
+            thing(
+                "On the north shore, sleeps two",
+                ThingKind::Text,
+                area(26.0, 351.0, 204.0, 18.0),
+            ),
+            thing("186", ThingKind::Text, area(26.0, 420.0, 52.0, 28.0)),
         ]),
         marks: marks.collect(),
         whole: Whole::default(),
@@ -449,7 +461,7 @@ fn steps(ground: Arc<Pixmap>) -> Sheet {
     let marks = vec![
         (
             Kind::Text {
-                at: at(26.0, 8.0),
+                at: at(26.0, 58.0),
                 width: None,
             },
             text,
@@ -461,12 +473,6 @@ fn steps(ground: Arc<Pixmap>) -> Sheet {
         step(4, 730.0, 419.0),
     ];
     sheet(ground, "Four steps to the lake", marks)
-}
-
-/// Finding the fonts takes a moment, so all windows share them.
-fn letters() -> Letters {
-    static LETTERS: std::sync::LazyLock<Letters> = std::sync::LazyLock::new(Letters::new);
-    LETTERS.clone()
 }
 
 fn window(

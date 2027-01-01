@@ -3,7 +3,7 @@
 use super::*;
 use crate::photo::host::{KeptStyle, LastPicture};
 use openctrl_core::editor::{
-    Amount, Color, Effect, EffectSetting, Form, OwnStyle, Setting, ShadowSetting, Tip, Which,
+    Amount, Color, EdgeForm, Effect, Form, OwnStyle, Setting, ShadowSetting, Sides, Tip, Which,
 };
 use openctrl_picture::{Pixmap, Style};
 use std::sync::Arc;
@@ -213,16 +213,50 @@ fn an_effect_has_a_switch_and_its_settings(cx: &mut TestAppContext) {
     let desk = Desk::new(cx);
     desk.click("The whole picture", cx);
     desk.click("Shadow", cx);
-    let [Order::Effect(Effect::Shadow, settings)] = &desk.orders()[..] else {
-        panic!("one effect");
-    };
-    assert!(settings.contains(&EffectSetting::Soft(Amount::To(18.0))));
+    assert_eq!(desk.orders(), [Order::Effect(Effect::Shadow, Vec::new())]);
+    assert_eq!(desk.sheet(cx).whole.shadow.unwrap().soft, 18.0);
     assert!(desk.shows("preview", cx), "it unfolds");
     assert!(desk.shows("Soft", cx));
     desk.click("Shadow settings", cx);
     assert!(!desk.shows("preview", cx));
     desk.click("Shadow", cx);
     assert_eq!(desk.orders(), [Order::TakeOff(Effect::Shadow)]);
+}
+
+#[gpui::test]
+fn an_effect_that_is_off_begins_as_its_settings_show_it(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    desk.click("The whole picture", cx);
+    desk.click("Edges settings", cx);
+    desk.click("Form: Waves", cx);
+    let edges = desk.sheet(cx).whole.edges.unwrap();
+    assert_eq!((edges.form, edges.sides), (EdgeForm::Waves, Sides::Bottom));
+    desk.hear(vec![Order::Undo(1)], cx);
+    assert!(desk.sheet(cx).whole.edges.is_none());
+    desk.click("Light and color settings", cx);
+    let bounds = desk.view(cx).debug_bounds("Contrast").unwrap();
+    let mut view = desk.view(cx);
+    let none = Modifiers::default();
+    view.simulate_mouse_down(bounds.center(), MouseButton::Left, none);
+    for x in [70.0, 90.0] {
+        let at = bounds.origin + point(px(x), px(8.0));
+        view.simulate_mouse_move(at, MouseButton::Left, none);
+        let light = desk.sheet(cx).whole.light.unwrap();
+        assert!(light.contrast > 0.2 && light.brightness == 0.08);
+    }
+    view.simulate_mouse_up(bounds.center(), MouseButton::Left, none);
+    desk.hear(vec![Order::Undo(1)], cx);
+    assert!(desk.sheet(cx).whole.light.is_none(), "one pull, one step");
+}
+
+#[gpui::test]
+fn a_color_is_replaced_by_the_one_that_has_the_ring(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    desk.click("The whole picture", cx);
+    desk.click("Replace a color settings", cx);
+    desk.click("Old color: Red", cx);
+    let replaced = desk.sheet(cx).whole.replaced.unwrap();
+    assert_eq!((replaced.from, replaced.to), (Color::RED, Color::BLUE));
 }
 
 #[gpui::test]

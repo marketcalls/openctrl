@@ -31,8 +31,8 @@ struct Wanted {
 
 pub struct Shown {
     pub picture: Arc<RenderImage>,
-    /// Nothing behind it can be seen.
-    pub covers: bool,
+    /// Its corners are there, so it lies on the desk like a page and has a shadow.
+    pub is_a_page: bool,
     sheet: Sheet,
     zoom: f32,
 }
@@ -125,10 +125,10 @@ impl Drawing {
         let is_the_newest = self.wanted.as_ref().is_none_or(|wanted| {
             knows_all && wanted.zoom == zoom && is_the_same(&wanted.sheet, &sheet)
         });
-        if let Some((picture, covers)) = picture {
+        if let Some((picture, is_a_page)) = picture {
             let before = self.shown.replace(Shown {
                 picture: Arc::new(picture),
-                covers,
+                is_a_page,
                 sheet,
                 zoom,
             });
@@ -153,25 +153,32 @@ fn possible(zoom: f32, (width, height): (f32, f32)) -> f32 {
     zoom.min(by_side).min(by_pixels)
 }
 
-/// GPUI wants blue first, and colors that are not weakened by what can be seen through. Also says whether nothing can be.
+/// GPUI wants blue first, and colors that are not weakened by what can be seen through. Also says whether its
+/// corners are there.
 pub fn for_the_screen(picture: Pixmap) -> Option<(RenderImage, bool)> {
     let (width, height) = (picture.width(), picture.height());
+    let (right, bottom) = (width - 1, height - 1);
+    let is_there = |x, y| {
+        picture
+            .pixel(x, y)
+            .is_some_and(|pixel| pixel.alpha() == 255)
+    };
+    let corners = [(0, 0), (right, 0), (0, bottom), (right, bottom)];
+    let is_a_page = corners.into_iter().all(|(x, y)| is_there(x, y));
     let mut bytes = picture.take();
-    let mut covers = true;
     for pixel in bytes.as_chunks_mut::<4>().0 {
         pixel.swap(0, 2);
         let seen = u16::from(pixel[3]);
         if seen == 255 {
             continue;
         }
-        covers = false;
         for part in &mut pixel[..3] {
             let full = (u16::from(*part) * 255 + seen / 2).checked_div(seen);
             *part = full.unwrap_or(0).min(255) as u8;
         }
     }
     let buffer = RgbaImage::from_raw(width, height, bytes)?;
-    Some((RenderImage::new(vec![Frame::new(buffer)]), covers))
+    Some((RenderImage::new(vec![Frame::new(buffer)]), is_a_page))
 }
 
 /// Only this part of it. The whole picture if nothing of the part lies in it.
@@ -216,11 +223,11 @@ mod tests {
         picture
             .data_mut()
             .copy_from_slice(&[255, 0, 0, 255, 0, 100, 0, 128, 0, 0, 0, 0]);
-        let (drawn, covers) = for_the_screen(picture).unwrap();
+        let (drawn, is_a_page) = for_the_screen(picture).unwrap();
         assert_eq!(pixels(&drawn)[..4], [0, 0, 255, 255]);
         assert_eq!(pixels(&drawn)[4..8], [0, 199, 0, 128]);
         assert_eq!(pixels(&drawn)[8..], [0, 0, 0, 0]);
-        assert!(!covers);
+        assert!(!is_a_page);
         let mut full = Pixmap::new(2, 2).unwrap();
         full.data_mut().fill(255);
         assert!(for_the_screen(full).unwrap().1);

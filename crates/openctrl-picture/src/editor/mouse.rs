@@ -616,7 +616,7 @@ impl Editor {
         let chosen = self.now.chosen.iter().filter_map(|id| self.mark(*id));
         let is_alone = self.now.chosen.len() == 1;
         let frames = chosen.map(|mark| {
-            let area = ruler.area(mark);
+            let area = grips::frame(mark, &ruler.area(mark), ruler.scale);
             Frame {
                 mark: mark.id,
                 area,

@@ -15,6 +15,8 @@ const ABOVE: f32 = 22.0;
 const SHORT: f32 = 26.0;
 /// In points.
 const SMALLEST: f32 = 4.0;
+/// In points.
+const BESIDE_WORDS: f32 = 6.0;
 
 const CORNERS: [Grip; 4] = [
     Grip::TopLeft,
@@ -23,7 +25,30 @@ const CORNERS: [Grip; 4] = [
     Grip::BottomLeft,
 ];
 
-/// Everything that can be pulled at this mark, and where it is in the picture.
+/// How much broader than the mark its frame is, to each side and above and below. A marker is a broad band with straight ends, so
+/// around its way alone the frame of a line would have no height. And grips at the sides of words would lie on their letters.
+fn room(mark: &Mark, area: &Area, scale: f32) -> (f32, f32) {
+    let half = mark.style.width * scale / 2.0;
+    match &mark.kind {
+        Kind::Marker(_) if area.width >= area.height => (0.0, half),
+        Kind::Marker(_) => (half, 0.0),
+        Kind::Text { .. } => (BESIDE_WORDS * scale, 0.0),
+        _ => (0.0, 0.0),
+    }
+}
+
+/// What is shown around a mark that is chosen.
+pub fn frame(mark: &Mark, area: &Area, scale: f32) -> Area {
+    let (across, down) = room(mark, area, scale);
+    Area {
+        x: area.x - across,
+        y: area.y - down,
+        width: area.width + 2.0 * across,
+        height: area.height + 2.0 * down,
+    }
+}
+
+/// Everything that can be pulled at this mark, and where it is in the picture. `area` is its frame.
 pub fn of(mark: &Mark, area: &Area, scale: f32, picture: &Area) -> Vec<(Grip, Point)> {
     let (at_corners, at_sides, can_turn) = match &mark.kind {
         Kind::Arrow { from, to, bend } | Kind::Line { from, to, bend } => {
@@ -66,10 +91,21 @@ pub fn of(mark: &Mark, area: &Area, scale: f32, picture: &Area) -> Vec<(Grip, Po
     }
     if can_turn {
         let away = ABOVE * scale;
-        let above = place(center.x, area.y - away);
-        let below = place(center.x, area.bottom() + away);
+        let around = [
+            place(center.x, area.y - away),
+            place(center.x, area.bottom() + away),
+            place(area.right() + away, center.y),
+            place(area.x - away, center.y),
+        ];
+        // Where a bubble points to can be pulled, too, and two grips at one place are one too many.
+        let is_free = |it: &Point| match &mark.kind {
+            Kind::Bubble { tip, .. } => between(*tip, *it) > ABOVE * scale,
+            _ => true,
+        };
         let inside = place(center.x, area.y + away.min(area.height / 4.0));
-        let fitting = [above, below].into_iter().find(|it| picture.has(*it));
+        let fitting = around
+            .into_iter()
+            .find(|it| picture.has(*it) && is_free(it));
         grips.push((Grip::Rotate, fitting.unwrap_or(inside)));
     }
     grips
@@ -141,6 +177,12 @@ impl Editor {
     fn pulled_size(&self, mark: &Mark, grip: Grip, to: Point, straight: bool) -> Mark {
         let scale = self.now.sheet.scale;
         let old = self.ruler().area(mark);
+        let (across, down) = room(mark, &old, scale);
+        let to = turned(to, old.center(), -mark.turned);
+        let to = Point {
+            x: to.x + if is_left(grip) { across } else { -across },
+            y: to.y + if is_top(grip) { down } else { -down },
+        };
         let least = SMALLEST * scale;
         let keeps_shape = straight
             || matches!(
@@ -183,6 +225,20 @@ impl Editor {
             }
             Kind::Shape(it) | Kind::Piece { area: it, .. } => *it = area,
             _ => {
+                // A straight stroke of the marker only gets longer, because its band stays as broad as it is.
+                let area = match mark.kind {
+                    Kind::Marker(_) if old.height < 1.0 => Area {
+                        y: old.y,
+                        height: old.height,
+                        ..area
+                    },
+                    Kind::Marker(_) if old.width < 1.0 => Area {
+                        x: old.x,
+                        width: old.width,
+                        ..area
+                    },
+                    _ => area,
+                };
                 let map = |point: Point| Point {
                     x: stretched(point.x, (old.x, old.width), (area.x, area.width)),
                     y: stretched(point.y, (old.y, old.height), (area.y, area.height)),
@@ -254,7 +310,8 @@ fn held(area: &Area, (width, height): (f32, f32), grip: Grip) -> Area {
     }
 }
 
-/// The box after one of its grips was pulled to a place. The opposite side does not move, also if the box is turned.
+/// The box after one of its grips was pulled to a place, which is given as if the box was not turned. The opposite side does not
+/// move, also if it is.
 fn new_area(
     old: &Area,
     degrees: f32,
@@ -262,8 +319,6 @@ fn new_area(
     to: Point,
     (keeps_shape, least): (bool, f32),
 ) -> Area {
-    let center = old.center();
-    let to = turned(to, center, -degrees);
     let across = match grip {
         Grip::Top | Grip::Bottom => old.width,
         _ if is_left(grip) => old.right() - to.x,
@@ -281,7 +336,7 @@ fn new_area(
         (width, height) = (old.width * by, old.height * by);
     }
     let local = held(old, (width, height), grip);
-    let center = turned(local.center(), center, degrees);
+    let center = turned(local.center(), old.center(), degrees);
     let corner = moved(center, -width / 2.0, -height / 2.0);
     Area {
         x: corner.x,

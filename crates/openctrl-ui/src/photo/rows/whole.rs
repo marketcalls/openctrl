@@ -4,12 +4,12 @@ use super::{Now, Part, Press, Row, Slide, Words, one_of, percent, plainly, signe
 use crate::photo::color::{Ink, only_inside};
 use crate::photo::icon::Sign;
 use openctrl_core::editor::{
-    Amount, At, Color, Corner, EdgeForm, Effect, EffectSetting, FilterKind, Layer, LineUp, Order,
-    Side, Sides, Turn, Which,
+    Amount, Color, Corner, EdgeForm, Effect, EffectSetting, FilterKind, Layer, LineUp, Order, Side,
+    Sides, Turn, Which,
 };
 use openctrl_picture::{
-    Background, Border, Caption, Curl, Edges, Filter, Light, Replaced, Sheet, Slant, Spotlight,
-    Style, Watermark, Whole, WholeShadow,
+    Caption, Curl, Edges, Filter, Light, Replaced, Sheet, Slant, Spotlight, Style, Watermark,
+    Whole, WholeShadow,
 };
 
 pub fn of_whole(now: &Now) -> Vec<Row> {
@@ -53,141 +53,39 @@ pub fn is_on(whole: &Whole, effect: Effect) -> bool {
     }
 }
 
-/// How an effect begins when its switch is pressed, which is what the design shows.
+/// What the switch of an effect wants in addition to how the editor begins with it. By voice, torn edges are on all sides, and light
+/// that nobody asked for would be wrong. But a switch that changes nothing to be seen would seem to be broken.
 pub fn begins_with(effect: Effect) -> Vec<EffectSetting> {
     use EffectSetting as Is;
-    let to = Amount::To;
     match effect {
-        Effect::Shadow => vec![
-            Is::Soft(to(18.0)),
-            Is::Distance(to(12.0)),
-            Is::Dark(to(40.0)),
-        ],
-        Effect::Border => vec![Is::Color(Color::INK), Is::Width(to(6.0))],
-        Effect::Edges => vec![
-            Is::Edge(EdgeForm::Torn),
-            Is::Sides(Sides::Bottom),
-            Is::Size(to(12.0)),
-        ],
+        Effect::Edges => vec![Is::Sides(Sides::Bottom)],
+        Effect::LightAndColor => {
+            let to = Amount::To;
+            vec![
+                Is::Brightness(to(8.0)),
+                Is::Colorful(to(12.0)),
+                Is::Tone(to(36.0)),
+            ]
+        }
+        Effect::ReplaceColor => vec![Is::Color(Color::BLUE)],
+        // Its first words come on top of these two, and do not take their place.
         Effect::Caption => vec![Is::Date(true), Is::App(true)],
-        Effect::Slant => vec![Is::To(Side::Right), Is::Much(to(20.0))],
-        Effect::PageCurl => vec![Is::Corner(Corner::BottomRight), Is::Size(to(25.0))],
-        Effect::LightAndColor => vec![
-            Is::Brightness(to(8.0)),
-            Is::Contrast(to(0.0)),
-            Is::Colorful(to(12.0)),
-            Is::Tone(to(36.0)),
-        ],
-        Effect::Filter => vec![Is::Filter(FilterKind::Gray), Is::Strength(to(100.0))],
-        Effect::ReplaceColor => vec![Is::Color(Color::BLUE), Is::Alike(to(18.0))],
-        Effect::Spotlight => vec![
-            Is::At(At::Free),
-            Is::Round(true),
-            Is::Dark(to(62.0)),
-            Is::Bigger(to(1.0)),
-        ],
-        Effect::Watermark => vec![Is::Corner(Corner::BottomRight), Is::SeeThrough(to(30.0))],
-        Effect::Background => vec![
-            Is::Color(Color::AMBER),
-            Is::Room(to(26.0)),
-            Is::Corners(to(10.0)),
-        ],
+        _ => Vec::new(),
     }
 }
 
 /// The same picture with this effect, so that the small picture shows what the switch would do. One that is on stays as it is.
 pub fn with_effect(sheet: &Sheet, effect: Effect) -> Sheet {
     let mut sheet = sheet.clone();
-    if is_on(&sheet.whole, effect) {
+    // Nobody has said yet which color is replaced.
+    if is_on(&sheet.whole, effect) || effect == Effect::ReplaceColor {
         return sheet;
     }
-    let (width, height) = (sheet.ground.width() as f32, sheet.ground.height() as f32);
-    let whole = &mut sheet.whole;
-    match effect {
-        Effect::Shadow => {
-            whole.shadow = Some(WholeShadow {
-                soft: 18.0,
-                distance: 12.0,
-                dark: 0.4,
-            })
-        }
-        Effect::Border => {
-            whole.border = Some(Border {
-                color: Color::INK,
-                width: 6.0,
-            })
-        }
-        Effect::Edges => {
-            whole.edges = Some(Edges {
-                form: EdgeForm::Torn,
-                sides: Sides::Bottom,
-                size: 12.0,
-            })
-        }
-        Effect::Caption => {
-            whole.caption = Some(Caption {
-                date: true,
-                app: true,
-                words: String::new(),
-            })
-        }
-        Effect::Slant => {
-            whole.slant = Some(Slant {
-                to: Side::Right,
-                much: 0.2,
-            })
-        }
-        Effect::PageCurl => {
-            whole.curl = Some(Curl {
-                corner: Corner::BottomRight,
-                size: 0.25,
-            })
-        }
-        Effect::LightAndColor => {
-            whole.light = Some(Light {
-                brightness: 0.08,
-                contrast: 0.0,
-                colorful: 0.12,
-                tone: 0.36,
-            })
-        }
-        Effect::Filter => {
-            whole.filter = Some(Filter {
-                kind: FilterKind::Gray,
-                strength: 1.0,
-            })
-        }
-        Effect::ReplaceColor => {} // nobody has said yet which color
-        Effect::Spotlight => {
-            whole.spotlight = Some(Spotlight {
-                area: openctrl_core::editor::Area {
-                    x: width * 0.3,
-                    y: height * 0.25,
-                    width: width * 0.4,
-                    height: height * 0.5,
-                },
-                round: true,
-                dark: 0.62,
-                bigger: 1.0,
-            })
-        }
-        Effect::Watermark => {
-            whole.watermark = Some(Watermark {
-                words: "Your name".into(),
-                picture: None,
-                corner: Corner::BottomRight,
-                see_through: 0.3,
-                size: 24.0,
-            })
-        }
-        Effect::Background => {
-            whole.background = Some(Background {
-                color: Color::AMBER,
-                room: 26.0,
-                corners: 10.0,
-            })
-        }
+    let mut settings = begins_with(effect);
+    if effect == Effect::Watermark {
+        settings.push(EffectSetting::Words("Your name".into()));
     }
+    sheet.whole.set(effect, &settings, None);
     sheet
 }
 

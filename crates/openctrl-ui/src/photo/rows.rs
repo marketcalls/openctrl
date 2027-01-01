@@ -520,7 +520,7 @@ mod writing;
 use covering::covering;
 use cutting::cutting;
 use drawing::drawing;
-pub use whole::{begins_with, of_whole, with_effect};
+pub use whole::{begins_with, is_on, of_whole, with_effect};
 use writing::writing;
 
 /// One of a few, by what each of them sets.

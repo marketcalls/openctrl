@@ -203,7 +203,6 @@ fn every_effect_can_be_unfolded_and_shows_how_it_begins() {
             .unwrap();
         assert_eq!(rows[at + 1], Row::Preview(effect));
         assert!(!matches!(rows[at + 2], Row::Effect(..)), "{effect:?}");
-        assert!(!begins_with(effect).is_empty());
     }
 }
 

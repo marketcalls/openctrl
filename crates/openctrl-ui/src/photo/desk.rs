@@ -26,6 +26,7 @@ const WHITE: u32 = 0xffffff;
 
 /// Everything to paint, in points from the corner of the desk.
 struct Painting {
+    /// And whether it lies there like a page.
     picture: Option<(Arc<RenderImage>, bool)>,
     /// Where it lies.
     at: Area,
@@ -129,7 +130,7 @@ impl PhotoWindow {
         };
         let guides = self.work.guides();
         Painting {
-            picture: shown.map(|shown| (shown.picture.clone(), shown.covers)),
+            picture: shown.map(|shown| (shown.picture.clone(), shown.is_a_page)),
             at: placed.picture(),
             exact,
             grid: self.grid(placed),
@@ -404,15 +405,17 @@ impl Painting {
     }
 
     fn paint_picture(&self, bounds: Bounds<Pixels>, window: &mut Window) {
-        let Some((picture, covers)) = &self.picture else {
+        let Some((picture, is_a_page)) = &self.picture else {
             return;
         };
-        if *covers {
+        if *is_a_page {
             let shadow = |down: f32, soft: f32, color: u32| {
                 BoxShadow::new(px(0.0), px(down), rgba(color).into()).blur_radius(px(soft))
             };
             let shadows = [shadow(2.0, 4.0, 0x1f112614), shadow(18.0, 44.0, 0x1f112624)];
             window.paint_drop_shadows(bounds, Corners::default(), &shadows);
+            // Or the shadow could be seen through what was taken out of the picture.
+            window.paint_quad(fill(bounds, self.theme.desk));
         }
         let scale = window.scale_factor();
         let bounds = match self.exact {

@@ -147,7 +147,7 @@ impl PhotoWindow {
     /// What a press in the settings does.
     pub fn press(&mut self, press: Press, window: &mut Window, cx: &mut Context<Self>) {
         match press {
-            Press::Order(order) => return self.give(order, window, cx),
+            Press::Order(order) => return self.give(self.as_shown(order), window, cx),
             Press::AnyColor(ink) => {
                 let other = self.ways.any_color != Some(ink);
                 self.ways.any_color = other.then_some(ink);
@@ -269,7 +269,8 @@ impl PhotoWindow {
         let caption = self.work.sheet().whole.caption.as_ref();
         if caption.map_or("", |caption| caption.words.as_str()) != words {
             let words = vec![EffectSetting::Words(words)];
-            self.give(Order::Effect(Effect::Caption, words), window, cx);
+            let order = self.as_shown(Order::Effect(Effect::Caption, words));
+            self.give(order, window, cx);
         }
     }
 
@@ -287,7 +288,7 @@ impl PhotoWindow {
         self.ways.takes_color = None;
         let color = self.work.color_at(at);
         if let Some(order) = ink.order(color) {
-            self.give(order, window, cx);
+            self.give(self.as_shown(order), window, cx);
         }
         cx.notify();
     }
