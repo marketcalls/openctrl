@@ -20,6 +20,32 @@ language, and it happens. Every feature is measured by that:
 - Nothing waits for a click or a key. Keys and buttons may exist, but never as the only way.
 - A step that sends somebody back to the keyboard or the mouse is a fault, like a crash.
 
+## What the owner has ordered
+
+These came from the owner's own use, and nobody should have to say them again. They hold for voice and for MCP, on macOS and
+Windows, in every release. [docs/design/orders.md](docs/design/orders.md) names the tests that hold each one. The check fails if
+such a test is gone, and no release is built while an order has none.
+
+- **Hands-free from start to end.** Voice alone or MCP alone is enough for every job, also when something goes wrong in the middle.
+  Work that stops and waits for a hand is a fault.
+- **No confirmations.** Neither openctrl nor the AI asks whether it may, whether to paste, send, save or go on, how to proceed, or
+  whether a text is good. It asks only what nobody but the person can know and what it cannot go on without. What can be taken back
+  is done at once, with Undo. Whoever wants questions switches them on. What openctrl never touches stays closed, see
+  `docs/design/core.md`.
+- **The mouse never pauses the work.** A movement, a click or the wheel of the person neither pauses nor ends a task. Only Esc twice,
+  the Stop button, "stop" and "wait" do.
+- **It goes on by itself.** If one way fails or something else comes to the front, openctrl takes another way and finishes the job.
+  Only after that does it give up, and it says what it tried.
+- **What was ordered gets made in the app.** A story goes into the document and a presentation into the presentation app, also very
+  long ones. A text in the answer with an offer to put it there is not the work. A plain question gets only its answer.
+- **The bar can be moved** by voice and by mouse, also to another display.
+- **Everything can be taken back and done again,** also several steps, by voice, by mouse and by an agent. Where that cannot work,
+  as with a message that was sent, openctrl says so.
+- **Both systems do the same.** A repair for one is looked at on the other in the same work, and what was not tried there is said.
+
+When the owner says how openctrl should behave, the same commit brings a failing test, the repair on both systems, a line here and a
+row in `orders.md`. An order is never weakened, and only the owner takes one back.
+
 ## Owner's decisions
 
 These cannot be seen from the code.
@@ -32,11 +58,12 @@ These cannot be seen from the code.
   `.git/info/exclude`, and nothing that is committed names them, also no plan.
 - **One app and one bar.** Working the computer, pictures and videos belong together. A sentence belongs to the editor only while
   its window is in use. What people could say before still means the same.
-- **No yes/no questions** unless the person switches them on, for their own tasks and for coding agents. What can be taken back is
-  done at once, with Undo. What openctrl never touches stays closed in any case, see `docs/design/core.md`.
+- **Four uses, and each is enough by itself:** working the computer by voice, working it from a coding agent over MCP, editing
+  pictures, editing videos. What a person can do gets a tool for agents, too, or a reason why not, see
+  `docs/plans/four-uses-and-tools.md`.
 - **All Rust, UI in GPUI**, pinned to an exact version because it still changes between releases. No web views.
 - **Three systems.** Only the desktop and UI crates may depend on one. Otherwise the next system means rebuilding the core.
-- **The look is the owner's choice**, from mockups, before any UI work.
+- **The look is the owner's choice**, from mockups, before any UI work. A new screen is drawn in the design file first.
 - **Claim only what was measured** with the benchmark in this repository. Goals are called goals.
 - Docs are in plain words, because many readers are not developers. Plans, notes and the README are short. The documentation in
   `docs/guide`, `docs/reference` and `docs/developers` goes deep, so that coding agents can work from it alone. Whoever changes

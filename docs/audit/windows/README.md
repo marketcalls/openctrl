@@ -4,6 +4,7 @@ Date: 2026-12-31, version 0.2.0. The owner uses openctrl on a Mac and on Windows
 on Windows. This folder is for whoever repairs that on a Windows computer, a person or a coding agent.
 
 - **[What to repair](faults.md)** is the list, the most serious first. Tick a row only after it was tried on a real screen.
+- **[What to test before 0.4.0](tests-for-0.4.0.md)** is the list for pictures, videos and coding agents.
 - This page says how to work on it.
 
 ## Why Windows is behind

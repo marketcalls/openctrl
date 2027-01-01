@@ -47,6 +47,7 @@ Written from the code of version 0.3.0. New here? Begin with [Start here](guide/
 
 - [Changelog](CHANGELOG.md) and the [notes of each version](releases/)
 - [The benchmark](benchmarks/README.md) and [what was measured until 0.3.0](benchmarks/0.3.0.md)
+- [What the owner has ordered](design/orders.md), and the tests that hold it
 - [The design](design/core.md), [speech](design/speech.md), [pictures and videos](design/pictures-and-videos.md) and
   [all features with their stages](design/feature-coverage.md)
 - [Plans](plans/): one for each larger piece of work, with what was decided and why

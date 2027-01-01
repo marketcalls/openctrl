@@ -1,0 +1,106 @@
+# Windows: what to test before 0.4.0
+
+Pictures, videos and the access without questions for coding agents were written on a Mac. For Windows all of it compiles, and
+nothing of it has run there. This page says what to try, the most important first. Until a row is ticked, it counts as "not tried
+on Windows yet". How to set up the computer and what to write down for a fault is on [the first page](README.md).
+
+Test on Windows 11. If there is a Windows 10 computer, do part 1 and the rows with "(10)" there, too.
+
+## Part 1: what the computer tests by itself
+
+About an hour, mostly waiting. Quit the installed openctrl first. In "Git Bash", in the folder `openctrl`:
+
+| | Command | What it does | Leave the computer alone? |
+|---|---|---|---|
+| [ ] 1 | `bash scripts/check.sh` | All tests that need no screen | No |
+| [ ] 2 | `cargo test -p openctrl-desktop film::windows -- --ignored --nocapture --test-threads 1` | Records windows, sound, pointer and camera | Yes |
+| [ ] 3 | `cargo test -p openctrl-desktop windows:: -- --ignored --test-threads 1 --show-output` | Reads, presses and types on the real screen, and repeats number 2 | Yes |
+
+The camera goes on for some seconds, a quiet tone plays, and one test of number 2 waits until somebody locks the computer.
+
+Keep everything that the commands print. In number 2 these matter most, in this order:
+
+1. `a_window_is_recorded_while_a_clock_runs_in_it`. If it fails, the others say nothing.
+2. `a_hidden_app_is_in_no_picture_of_a_video`. It must also say that it saw the color while the app was **not** hidden, or it proves
+   nothing. "NOT TRIED" means that the part of Windows for videos is missing.
+3. The same in harder places, where only reading the code found faults so far:
+   - `a_hidden_app_is_in_no_picture_behind_a_window_that_lets_it_through`
+   - `a_hidden_window_that_is_recorded_alone_stays_covered_while_nobody_sees_it`
+   - `a_hidden_dialog_is_in_no_picture_of_a_window_that_moves_below_it`, which needs Windows 11 24H2 or newer
+   - `a_hidden_app_that_hangs_is_in_no_picture`
+4. `an_area_is_cut_out_exactly_there`, with two displays of different size if there are two.
+5. `how_large_a_video_windows_writes_and_reads`, which only measures. Write down what it prints.
+
+**If number 2, 3 or 4 of this list fails, stop there and repair it first.** Something hidden that can be seen in a video is the worst
+fault of this version.
+
+## Part 2: pictures, by hand and by voice
+
+Use your own things: an empty document, a made-up mail, a chat with yourself.
+
+**Taking**
+
+- [ ] "Take a picture of this window": the editor opens with it. openctrl itself is not in the picture.
+- [ ] "Take a screenshot": it is saved at once, and "show my pictures" shows it.
+- [ ] "Take a picture of an area": the screen gets darker. Say "window one", "bigger", "take it". Once more with the mouse.
+- [ ] The same with the display at 100, 125, 150 and 200 percent. The picture is sharp, and nothing is moved or cut off. (10)
+- [ ] Two displays of different scale, the larger scale on the right: an area and a window across both. Then a display on the left
+      of the main one.
+- [ ] Type half a message in a chat, do not send it, call openctrl only by voice and say "take a picture of an area". Press Enter.
+      **The message must not go out.** Escape closes the dark screen, and the keyboard is back in the chat.
+- [ ] Hide an app in the settings and take the whole screen: the app is black or missing, also if it lies half under another window.
+
+**Working on it**
+
+- [ ] "Put a red arrow on Save", "write click here next to it", "undo", "redo", "make it blue".
+- [ ] Draw, move and size a mark with the mouse. Nothing jerks.
+- [ ] "Hide the mail address", save, and open the file in another app: the address is not there.
+- [ ] "Hide everything private" on a picture without private things, and on one with a mail address.
+- [ ] Words in Tamil, Hindi and English, and an emoji, can be read in the saved file.
+- [ ] On a small display, or at 200 percent, every button can be reached.
+
+**What happens with it**
+
+- [ ] "Copy it", then paste into a mail, a text program and a chat app. What had been copied before comes back after "insert it".
+- [ ] "Insert it" puts the picture into the app used before, and nothing is sent.
+- [ ] "Send it to" and your own name, in a chat with yourself: it arrives once.
+- [ ] "Save it as" with a name that has `:` or `?` in it. "Show it in the folder". "Print it".
+- [ ] "Delete it": the file is in the recycle bin. "Undo" brings it back.
+- [ ] "Show my pictures with" and a word that stands in one of them.
+
+## Part 3: recording and cutting, by hand and by voice
+
+The window for this is being built. Begin once "record this window" opens it.
+
+- [ ] "Record this window with my voice", speak for 20 seconds, "stop". Picture and voice go together.
+- [ ] "Record the whole screen with the sound of the computer". Plug in headphones in the middle. Leave a silent part in it.
+- [ ] Hide an app and open, move and close it while you record. Switch windows with Alt and Tab, change the virtual desktop, and
+      rest the mouse on the task bar, so that the small pictures appear. **It is never to be seen.** (10)
+- [ ] The same with the page of a hidden website in a browser.
+- [ ] With the camera: pull it out in the middle. The rest goes on, and openctrl says so.
+- [ ] "Pause", "go on", "remember this place", "stop". These words are not in the finished video.
+- [ ] While something is hidden, look through your usual apps for a window that gets a black cover without a reason.
+- [ ] The colors of the camera are right, and the picture stands neither on its head nor mirrored.
+- [ ] Lock the computer while it records, let it sleep, and unplug the recorded display. Each time the video opens and goes up to
+      that moment.
+- [ ] "Cut out from 0:05 to 0:10", "bring it back", "hide the top right corner", "undo".
+- [ ] "Save it", "save it as a GIF". Play both in another app and send the MP4 to a phone.
+- [ ] One hour with voice. Clap at the beginning and at the end: picture and sound still go together.
+
+## Part 4: coding agents
+
+- [ ] With "Ask before paying, deleting and sending" off, an agent works in an app, and openctrl asks nothing.
+- [ ] "Stop" stops the agent at once. Afterwards it goes on only when you allow it.
+- [ ] A password manager, a page of a bank and a terminal stay closed to it.
+
+## Part 5: what worked before
+
+- [ ] Start, speak a command, type a command, "stop".
+- [ ] Update from 0.3.0: settings and key are still there.
+- [ ] The [list of faults](faults.md): the rows that say "to try in the app".
+
+## Good to know
+
+- On Windows 10 a yellow frame stands around what is recorded. It must not be in the video.
+- Windows 10 cannot leave the sound of a single app out of a recording. openctrl says so.
+- An edition of Windows with an N needs the "Media Feature Pack" for videos. Without it openctrl starts and says what is missing.

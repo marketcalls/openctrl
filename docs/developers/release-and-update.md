@@ -31,7 +31,7 @@ A job starts only when all jobs before it were successful. All of it is in [conf
 
 | Job | Computer | What it does | Stops if |
 |---|---|---|---|
-| `ready` | Linux | `check-release.sh`, `release-ready.sh`, `test-release.sh` | The tag is not on `main` or does not fit the version, or the benchmark page, notes, changelog, public key or the yes for a missing signature is not there |
+| `ready` | Linux | `check-release.sh`, `release-ready.sh`, `test-release.sh` | The tag is not on `main` or does not fit the version, or the benchmark page, notes, changelog, public key or the yes for a missing signature is not there, or [an order of the owner](../design/orders.md) has no test |
 | `check-*` | all three | `check.sh` and [more](building-and-testing.md#scriptschecksh) | One check fails |
 | `build-mac` | Mac | `test-release.sh` with a key that is thrown away, then `package-macos.sh`, without a certificate | A license is not allowed, or the build lets a program answer questions |
 | `build-windows` | Windows | `package-windows.sh`, then `try-setup.ps1`: installs, installs again over a running openctrl, removes | The same, or something is left after removing |
@@ -248,7 +248,7 @@ All are in `scripts/`. Each says in its first lines what it does and what it nee
 | Script | What it does |
 |---|---|
 | `check-release.sh TAG` | Tag, version, benchmark page and `main` have to belong together |
-| `release-ready.sh VERSION` | Names everything that is missing and takes a person: public key, notes, changelog, the yes for a missing signature |
+| `release-ready.sh VERSION` | Names everything that is missing and takes a person: public key, notes, changelog, the yes for a missing signature, and a test for every [order of the owner](../design/orders.md) |
 | `unsigned-ok.sh VERSION SYSTEM` | Whether `PUBLISH_UNSIGNED` names this version and this system |
 | `public-key.sh` | Prints the public key that is in the code, or stops |
 | `new-update-key.sh FOLDER` | Makes the key for updates. Needed once. Needs OpenSSL 3 |

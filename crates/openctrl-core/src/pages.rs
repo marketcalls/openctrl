@@ -122,3 +122,75 @@ fn both_lists_of_pages_name_every_page() {
         }
     }
 }
+
+/// What stands in bold at the beginning of a point below this heading, without the sign behind it.
+fn bold_points(text: &str, heading: &str) -> Vec<String> {
+    let start = text.find(&format!("\n{heading}\n")).expect(heading) + 1;
+    let part = text[start..].split("\n## ").next().unwrap();
+    let bold = |line: &str| Some(line.strip_prefix("- **")?.split("**").next()?.to_owned());
+    let names = part.lines().filter_map(bold);
+    names
+        .map(|name| name.trim_end_matches(['.', ',']).to_owned())
+        .collect()
+}
+
+/// The signs directly above a function, such as `#[test]`, for every function with this name.
+fn signs_above(code: &str, name: &str) -> Vec<String> {
+    let lines: Vec<_> = code.lines().map(str::trim).collect();
+    let begins = format!("fn {name}(");
+    let here = (0..lines.len()).filter(|at| lines[*at].starts_with(&begins));
+    let above = |at: usize| {
+        let signs = lines[..at].iter().rev();
+        let signs = signs.take_while(|it| it.starts_with("#[") || it.starts_with("//"));
+        signs.copied().collect::<Vec<_>>().join("\n")
+    };
+    here.map(above).collect()
+}
+
+fn all_code(folder: PathBuf, code: &mut Vec<String>) {
+    for entry in fs::read_dir(folder).unwrap() {
+        let path = entry.unwrap().path();
+        if path.is_dir() {
+            all_code(path, code);
+        } else if path.extension().is_some_and(|it| it == "rs") {
+            code.push(fs::read_to_string(path).unwrap());
+        }
+    }
+}
+
+/// The owner does not want to say anything twice. So no order gets lost, and neither does a test that holds one.
+#[test]
+fn every_order_of_the_owner_has_the_tests_that_it_names() {
+    let text = page("design/orders.md");
+    let rows = text.lines().filter(|it| it.starts_with("| ")).skip(1);
+    let cells = |line: &str| -> Vec<String> {
+        let cells = line.trim_matches('|').split('|');
+        cells.map(|cell| cell.trim().to_owned()).collect()
+    };
+    let rows: Vec<_> = rows.map(cells).collect();
+    let mut orders: Vec<_> = rows.iter().map(|row| row[0].clone()).collect();
+    orders.dedup();
+    let rules = page("../CLAUDE.md");
+    let said = bold_points(&rules, "## What the owner has ordered");
+    assert!(said.len() > 5, "{said:?}");
+    assert_eq!(orders, said, "both pages have the same orders");
+
+    let mut code = Vec::new();
+    all_code(docs().join("../crates"), &mut code);
+    let mut named = 0;
+    for row in &rows {
+        let held_by = &row[2];
+        if held_by == "open" || held_by.starts_with("not before ") {
+            continue;
+        }
+        let tests: Vec<_> = held_by.split('`').skip(1).step_by(2).collect();
+        assert!(!tests.is_empty(), "no test holds this: {row:?}");
+        for test in tests {
+            let signs: Vec<_> = code.iter().flat_map(|it| signs_above(it, test)).collect();
+            let runs = |signs: &String| signs.contains("#[test]") && !signs.contains("#[ignore");
+            assert!(signs.iter().any(runs), "{test} is gone or switched off");
+            named += 1;
+        }
+    }
+    assert!(named > 3, "{named}");
+}
