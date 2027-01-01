@@ -4451,6 +4451,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "openctrl-slides"
+version = "0.3.0"
+dependencies = [
+ "flate2",
+ "openctrl-core",
+ "openctrl-picture",
+]
+
+[[package]]
 name = "openctrl-speech"
 version = "0.3.0"
 dependencies = [

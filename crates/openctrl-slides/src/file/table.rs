@@ -1,0 +1,73 @@
+//! A table that can be changed in the app, with lines between its rows and none between its columns.
+
+use super::text::Pen;
+use super::xml::{emu, frame, place};
+use crate::layout::Place;
+use crate::place::{Table, roles};
+use openctrl_core::slides::look;
+
+/// Of a cell, on one side.
+enum Line {
+    Nothing,
+    /// Below the head, in the strong color.
+    Head,
+    Row,
+}
+
+impl Line {
+    fn xml(&self, side: &str) -> String {
+        let (width, color) = match self {
+            Line::Nothing => return format!(r#"<a:{side} w="12700"><a:noFill/></a:{side}>"#),
+            Line::Head => (look::HEAD_LINE, "accent1"),
+            Line::Row => (look::ROW_LINE, "bg2"),
+        };
+        format!(
+            r#"<a:{side} w="{}" cap="flat" cmpd="sng" algn="ctr"><a:solidFill><a:schemeClr val="{color}"/></a:solidFill><a:prstDash val="solid"/></a:{side}>"#,
+            emu(width)
+        )
+    }
+}
+
+impl Pen<'_> {
+    pub fn table(&self, id: usize, table: &Table, place: &Place) -> String {
+        let columns = table.widths.iter();
+        let columns: String = columns
+            .map(|width| format!(r#"<a:gridCol w="{}"/>"#, emu(*width)))
+            .collect();
+        let from_the_right = self.writing.is_from_the_right;
+        let mut above = Line::Nothing;
+        let mut rows = String::new();
+        for (nth, (row, role)) in table.rows.iter().zip(roles()).enumerate() {
+            let below = if nth == 0 { Line::Head } else { Line::Row };
+            // The line below a row is also the one above the next. Both say the same, or each app would take another one of them.
+            let (none, nothing) = (Line::Nothing.xml("lnL"), Line::Nothing.xml("lnR"));
+            let lines = [none, nothing, above.xml("lnT"), below.xml("lnB")].concat();
+            let (left, right) = if from_the_right {
+                ("marR", "marL")
+            } else {
+                ("marL", "marR")
+            };
+            let properties = format!(
+                r#"<a:tcPr {left}="0" {right}="{beside}" marT="{around}" marB="{around}" anchor="t">{lines}<a:noFill/></a:tcPr>"#,
+                beside = emu(look::BESIDE_CELL),
+                around = emu(table.around),
+            );
+            let cells = row.cells.iter().map(|text| {
+                let text = self.cell(text, role, table);
+                format!(
+                    "<a:tc><a:txBody><a:bodyPr/><a:lstStyle/>{text}</a:txBody>{properties}</a:tc>"
+                )
+            });
+            let (height, cells) = (emu(row.height), cells.collect::<String>());
+            rows += &format!(r#"<a:tr h="{height}">{cells}</a:tr>"#);
+            above = below;
+        }
+        let side = if from_the_right { r#" rtl="1""# } else { "" };
+        format!(
+            r#"<p:graphicFrame><p:nvGraphicFramePr><p:cNvPr id="{id}" name="Table {number}"/><p:cNvGraphicFramePr><a:graphicFrameLocks noGrp="1"/></p:cNvGraphicFramePr><p:nvPr><p:ph{place}/></p:nvPr></p:nvGraphicFramePr>{frame}<a:graphic><a:graphicData uri="http://schemas.openxmlformats.org/drawingml/2006/table"><a:tbl><a:tblPr{side} firstRow="1"/><a:tblGrid>{columns}</a:tblGrid>{rows}</a:tbl></a:graphicData></a:graphic></p:graphicFrame>"#,
+            number = id - 1,
+            place = self::place(place.kind, place.index),
+            frame = frame("p:xfrm", &table.area),
+        )
+    }
+}

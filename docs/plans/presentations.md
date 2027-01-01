@@ -30,8 +30,9 @@ voice and for a coding agent, on Windows and on a Mac.
 **The layout is no choice of the AI.** openctrl takes the one that fits what is on the slide. That is one decision less and one
 mistake less.
 
-**Text that is too long** first becomes a little smaller, and then goes onto a second slide. openctrl measures the letters itself,
-because the apps do not do it until somebody clicks into the text. Nothing stands outside a slide, and nothing is lost.
+**Text that is too long** first becomes a little smaller, at most two sizes, and then goes onto a second slide with the same title.
+openctrl measures the letters itself, because the apps do not do it until somebody clicks into the text. Nothing stands outside a
+slide, and nothing is lost.
 
 **Numbers of slides** in a list of changes are always those from before the list. So "take out 1 and 2, and put a new one behind 5"
 means the same in any order, and nobody has to count along. All changes of a list are made, or none.
@@ -65,8 +66,12 @@ One step brings at most 10 slides, and one presentation has at most 200.
 
 - [x] **1. Types and steps.** What a slide is, the limits, the changes, the three steps, and `wants_slides`, which tells whether
       the person ordered a presentation. No AI is told of the steps yet.
-- [ ] **2. The writer.** A new crate, `openctrl-slides`, that makes the file and measures the text.
+- [x] **2. The writer.** The crate `openctrl-slides` makes the file and measures the text: eight layouts, three sets of colors, and
+      the right font, language and side for every script. Its tests and the published description of the format find no fault.
+      On a Mac, in a build for development, ten slides take about a quarter of a second and 200 take up to 2.5. Not opened in the
+      real app yet.
 - [ ] **3. Running it** in a task and for coding agents, with every answer that the AI gets. `write_file` refuses such files then.
+      Slides that were divided count as well, so this part also decides what happens when that brings more than 200.
 - [ ] **4. The app.** Ask the system for it and open the file, on both systems. Without any app the folder opens.
 - [ ] **5. Wiring.** The kept content, undo and redo.
 - [ ] **6. No questions.** How many slides, which style and "does this look good?" stay with the AI. An outline in the answer is not

@@ -13,6 +13,7 @@ This page follows that way through the code, with the real names of the types an
 | How a step is judged, and how to add a rule | [safety-rules.md](safety-rules.md) |
 | What makes it fast, and every time constant | [speed.md](speed.md) |
 | How to add a system, a service, a step, a command, a language | [extending.md](extending.md) |
+| How a presentation becomes a file | [extending.md](extending.md#the-look-of-slides) |
 | How to build and test | [building-and-testing.md](building-and-testing.md) |
 | Every step that an AI can send | [../reference/steps.md](../reference/steps.md) |
 
@@ -43,8 +44,9 @@ knows nothing about the system, the network or the UI, so all decisions can be t
 | `openctrl-speech` | Speech to text on this computer. The model runs in a second process | none |
 | `openctrl-cloud-speech` | The speech service that a person can choose | speech |
 | `openctrl-update` | Finds, checks and installs a new version | none |
+| `openctrl-slides` | Writes a presentation as a `.pptx` file. Not connected to the app yet | core, `openctrl-picture` for measuring text |
 | `openctrl-ui` | The bar, the settings, the numbers on the screen, drawings over the screen. Built with GPUI | core |
-| `openctrl` | The app. Puts everything together | all above but `openctrl-agent` |
+| `openctrl` | The app. Puts everything together | all above but `openctrl-agent` and `openctrl-slides` |
 | `openctrl-bench` | The benchmark. It knows openctrl only from outside | core, only in its tests |
 | `openctrl-test-app` | A window with known controls, for tests on a real Mac | none |
 | `tests/acceptance` | Says what "done" means for a step of the plan. Only the owner changes these tests | bench |

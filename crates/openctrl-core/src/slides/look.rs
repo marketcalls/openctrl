@@ -49,6 +49,8 @@ pub const TITLE: Letters = letters(28.0, 34.0, -0.01);
 pub const TITLE_WIDTH: f32 = 560.0;
 /// A longer title becomes smaller until it is not higher than so many of its usual lines.
 pub const MOST_TITLE_LINES: f32 = 3.0;
+/// The same beside a picture, where the lines are short.
+pub const MOST_TITLE_LINES_BESIDE_PICTURE: f32 = 4.0;
 /// The line below the title stands so far under it, in the quiet color.
 pub const ABOVE_UNDER: f32 = 6.0;
 pub const MOST_UNDER_LINES: f32 = 2.0;

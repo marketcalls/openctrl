@@ -1,0 +1,291 @@
+use super::*;
+use openctrl_core::slides::{Column, Look, Number, Picture};
+use openctrl_picture::Letters;
+
+/// Numbers that look like chance and are the same in every run.
+struct Chance(u32);
+
+impl Chance {
+    fn below(&mut self, end: usize) -> usize {
+        self.0 = self.0.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        (self.0 >> 8) as usize % end
+    }
+
+    /// Up to so many letters, often only a few, in one of several scripts.
+    fn text(&mut self, most: usize) -> String {
+        let words = [
+            ["water", "a", "well", "groundwater-level", "of", "pH"],
+            ["पानी", "का", "प्रदूषण", "हर", "नदी", "4"],
+            ["மாசுபாடு", "நீர்", "ஒரு", "கிணற்றில்", "உள்ள", "4%"],
+            ["ماء", "النهر", "من", "القرية", "في", "8"],
+            [
+                "Wasserverschmutzungsmessgerät",
+                "im",
+                "Dorf",
+                "und",
+                "so",
+                "5",
+            ],
+        ][self.below(5)];
+        let end = self.below(most) / (1 + self.below(3));
+        let mut text = words[self.below(6)].to_owned();
+        while text.chars().count() < end {
+            text += if self.below(40) == 0 { "\n" } else { " " };
+            text += words[self.below(6)];
+        }
+        text.chars()
+            .take(most)
+            .collect::<String>()
+            .trim()
+            .to_owned()
+    }
+
+    fn texts(&mut self, most: usize) -> Vec<String> {
+        (0..1 + self.below(most)).map(|_| self.text(200)).collect()
+    }
+
+    fn slide(&mut self) -> Slide {
+        let sizes = [Size::Normal, Size::Normal, Size::Larger, Size::Smaller];
+        let mut slide = Slide {
+            title: self.text(200),
+            title_size: sizes[self.below(4)],
+            text_size: sizes[self.below(4)],
+            ..Slide::default()
+        };
+        if self.below(3) == 0 {
+            slide.under = self.text(200);
+        }
+        if self.below(12) == 0 {
+            slide.title.clear();
+        }
+        match self.below(6) {
+            0 => slide.points = self.texts(8),
+            1 => {
+                for _ in 0..2 + self.below(2) {
+                    let most = [200, 30, 30, 30, 30][self.below(5)];
+                    let (title, points) = (self.text(most), self.texts(8));
+                    slide.columns.push(Column { title, points });
+                }
+            }
+            2 => {
+                slide.number = Some(Number {
+                    value: self.text(20),
+                    about: if self.below(5) == 0 {
+                        String::new()
+                    } else {
+                        self.text(200)
+                    },
+                });
+            }
+            3 => {
+                let (rows, cells) = (2 + self.below(7), 1 + self.below(6));
+                let longest = if self.below(3) == 0 { 100 } else { 25 };
+                let mut row = |_| (0..cells).map(|_| self.text(longest)).collect();
+                slide.table = (0..rows).map(&mut row).collect();
+            }
+            4 => {
+                slide.picture = Some(Picture::Kept("one".into()));
+                slide.points = self.texts(8);
+            }
+            _ => {}
+        }
+        slide
+    }
+}
+
+/// Where its letters are. The line of a number is less high than its font, so there it is the letters themselves.
+fn seen(words: &Words) -> Area {
+    let text = words.text_area();
+    if words.role == Role::Number {
+        let height = 0.97 * words.letters.size;
+        return area(text.x, text.bottom() - height, text.width, height);
+    }
+    text
+}
+
+fn is_sound(page: &Page, number: usize) {
+    let (layout, inside) = (page.layout, 0.05);
+    let name = format!("slide {number}, {layout:?}");
+    let sheet = area(0.0, 0.0, look::SHEET.0, look::SHEET.1).grown(inside);
+    let holds = |one: &Area, other: &Area| {
+        let (begins, ends) = (
+            one.x <= other.x && one.y <= other.y,
+            one.right() >= other.right(),
+        );
+        begins && ends && one.bottom() >= other.bottom()
+    };
+    let end = if layout.has_foot() {
+        layout::FOOT
+    } else {
+        look::SHEET.1 - look::EDGE
+    };
+    let room = area(look::EDGE, look::EDGE, layout.width(), end - look::EDGE).grown(inside);
+    let mut all: Vec<Area> = page.lines.clone();
+    all.extend(page.table.iter().map(|table| table.area));
+    for words in &page.texts {
+        assert!(
+            holds(&sheet, &words.area),
+            "{name}: the box of {:?}: {:?}",
+            words.role,
+            words.area
+        );
+        let seen = seen(words);
+        let has_room = words.height <= words.area.height + inside;
+        assert!(has_room, "{name}: {words:?}");
+        if words.role != Role::Name {
+            all.push(seen);
+        }
+    }
+    if let Some(table) = &page.table {
+        let (width, height): (f32, f32) = (
+            table.widths.iter().sum(),
+            table.rows.iter().map(|row| row.height).sum(),
+        );
+        assert!(
+            (width - table.area.width).abs() < inside
+                && (height - table.area.height).abs() < inside
+        );
+    }
+    boxes_are_apart(page, &name);
+    for (nth, one) in all.iter().enumerate() {
+        assert!(holds(&room, one), "{name}: {one:?} is not in {room:?}");
+        for other in &all[nth + 1..] {
+            let shared = one.shared_with(other);
+            let is_free = shared.is_none_or(|it| it.width.min(it.height) < inside);
+            assert!(is_free, "{name}: {one:?} and {other:?}");
+        }
+    }
+}
+
+/// A box that lies over another one catches the click that was meant for it.
+fn boxes_are_apart(page: &Page, name: &str) {
+    // The box of a big number is as high as the font, which has much room above the digits.
+    let texts = page.texts.iter().filter(|it| it.role != Role::Number);
+    let boxes: Vec<_> = texts.map(|it| (it.role, it.area)).collect();
+    for (nth, (role, one)) in boxes.iter().enumerate() {
+        for (other_role, other) in &boxes[nth + 1..] {
+            let shared = one.shared_with(other);
+            let is_free = shared.is_none_or(|it| it.width.min(it.height) < 0.05);
+            assert!(
+                is_free,
+                "{name}: {role:?} {one:?} and {other_role:?} {other:?}"
+            );
+        }
+    }
+}
+
+fn of_slides(slides: Vec<Slide>) -> Presentation {
+    Presentation {
+        name: "Water pollution".into(),
+        look: Look::Day,
+        slides,
+    }
+}
+
+#[test]
+fn nothing_stands_outside_or_over_something_else() {
+    let mut chance = Chance(7);
+    let slides: Vec<Slide> = (0..250).map(|_| chance.slide()).collect();
+    // The fonts of this computer take much longer, so they get fewer slides.
+    for (letters, many) in [(Letters::none(), 250), (Letters::new(), 80)] {
+        let measure = Measure::new(&letters);
+        // Alone, each of them is the first slide. Together, each of them is one of the others.
+        for presentation in [
+            of_slides(slides[..many].to_vec()),
+            of_slides(vec![slides[0].clone()]),
+            of_slides(vec![slides[1].clone()]),
+        ] {
+            let (pages, _) = pages(&presentation, &measure);
+            assert!(pages.len() >= presentation.slides.len());
+            for (number, page) in (1..).zip(&pages) {
+                is_sound(page, number);
+            }
+        }
+    }
+}
+
+#[test]
+fn everything_is_there_once_and_in_its_order() {
+    let mut chance = Chance(11);
+    let slides: Vec<Slide> = (0..250).map(|_| chance.slide()).collect();
+    let measure = Measure::new(&Letters::none());
+    let (pages, divided) = pages(&of_slides(slides.clone()), &measure);
+    let mut pages = pages.into_iter();
+    for (number, slide) in (1..).zip(slides) {
+        let many = divided.iter().find(|it| it.slide == number);
+        let many = many.map_or(1, |it| it.now.clone().count());
+        let parts: Vec<Page> = pages.by_ref().take(many).collect();
+        let points: Vec<_> = parts
+            .iter()
+            .flat_map(|it| it.slide.points.clone())
+            .collect();
+        assert_eq!(points, slide.points);
+        let rows = parts
+            .iter()
+            .flat_map(|it| it.slide.table.iter().skip(1).cloned());
+        assert_eq!(
+            rows.collect::<Vec<_>>(),
+            slide.table.get(1..).unwrap_or_default()
+        );
+        for (nth, column) in slide.columns.iter().enumerate() {
+            let parts = parts
+                .iter()
+                .flat_map(|it| it.slide.columns[nth].points.clone());
+            assert_eq!(parts.collect::<Vec<_>>(), column.points);
+        }
+        for (nth, part) in parts.iter().enumerate() {
+            assert_eq!(part.slide.title, slide.title);
+            assert_eq!(
+                part.slide.picture.is_some(),
+                slide.picture.is_some() && nth == 0
+            );
+            assert_eq!(part.slide.under, if nth == 0 { &*slide.under } else { "" });
+            assert_eq!(part.slide.table.first(), slide.table.first());
+        }
+    }
+    assert_eq!(pages.count(), 0);
+}
+
+/// The numbers that are drawn for the owner.
+#[test]
+fn a_usual_slide_looks_as_it_is_drawn() {
+    let measure = Measure::new(&Letters::none());
+    let points = Slide {
+        title: "Where the dirt comes from".into(),
+        points: vec![
+            "One short point".into(),
+            "Another one".into(),
+            "And a third".into(),
+        ],
+        ..Slide::default()
+    };
+    let first = Slide {
+        title: "Clean water".into(),
+        under: "For every village".into(),
+        ..Slide::default()
+    };
+    let (pages, divided) = pages(&of_slides(vec![first, points]), &measure);
+    assert!(divided.is_empty());
+    let of = |page: usize, role: Role| {
+        let words = pages[page].texts.iter().find(|it| it.role == role).unwrap();
+        (words.text_area(), words.letters.size)
+    };
+    let (title, size) = of(0, Role::FirstTitle);
+    assert_eq!(
+        (title.x, title.y, title.width, size),
+        (40.0, 40.0, 560.0, 54.0)
+    );
+    let (under, size) = of(0, Role::FirstUnder);
+    assert_eq!((under.x, under.bottom(), size), (40.0, 320.0, 18.0));
+    let (title, size) = of(1, Role::Title);
+    assert_eq!(
+        (title.x, title.y, title.height, size),
+        (40.0, 40.0, 34.0, 28.0)
+    );
+    let (points, size) = of(1, Role::Points);
+    assert_eq!((points.x, points.width, size), (180.0, 408.0, 18.0));
+    // Three lines of 25 and twice 14, and as much room above as below.
+    assert_eq!(points.height, 103.0);
+    let (above, below) = (points.y - title.bottom(), layout::FOOT - points.bottom());
+    assert!((above - below).abs() < 0.01, "{above} {below}");
+}
