@@ -204,6 +204,10 @@ impl Microphone for WithoutOwnSound {
         self.microphone.begins_with_name()
     }
 
+    fn begins_beside_player(&self) -> bool {
+        self.microphone.begins_beside_player()
+    }
+
     /// What still waits was not clearly from the person.
     fn finish(self: Box<Self>) -> Vec<f32> {
         match self.is_open {
@@ -256,9 +260,29 @@ mod tests {
             true
         }
 
+        fn begins_with_name(&self) -> bool {
+            true
+        }
+
+        fn begins_beside_player(&self) -> bool {
+            true
+        }
+
         fn finish(self: Box<Self>) -> Vec<f32> {
             Vec::new()
         }
+    }
+
+    /// Both have an answer if nobody passes the question on, and then the first words of a video would be a command.
+    #[test]
+    fn what_was_heard_before_is_still_known() {
+        let recorded = Recorded {
+            sound: VecDeque::new(),
+            until: Instant::now(),
+        };
+        let microphone = without_own_sound(recorded);
+        assert!(microphone.begins_with_name());
+        assert!(microphone.begins_beside_player());
     }
 
     /// From when to when somebody is heard, in seconds, if the player says this into a microphone that hears that.
