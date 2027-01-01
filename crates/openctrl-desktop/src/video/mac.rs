@@ -3,7 +3,7 @@
 mod decode;
 mod encode;
 
-pub use decode::{Pictures, Sounds, Source};
+pub use decode::{Pictures, Sounds, Source, copied};
 pub use encode::File;
 
 use super::Trouble;
@@ -33,7 +33,7 @@ fn to_time(time: Duration) -> CMTime {
 }
 
 /// Nothing if it is no time at all, or before the beginning.
-fn from_time(time: CMTime) -> Option<Duration> {
+pub fn from_time(time: CMTime) -> Option<Duration> {
     let is_number = time.flags.contains(CMTimeFlags::Valid)
         && !time.flags.intersects(CMTimeFlags::ImpliedValueFlagsMask);
     let (value, scale) = (

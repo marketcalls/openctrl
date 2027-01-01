@@ -20,8 +20,6 @@
 //! What a system has to bring stands in `source.rs`. It decides nothing: which windows must not be in a video is said by the core, and a
 //! recording only begins if a person wants it.
 
-// Nobody but the sources of the systems needs all of it, and they are not there yet.
-#[cfg_attr(not(test), allow(dead_code))]
 mod clock;
 mod disk;
 mod finished;
@@ -32,7 +30,8 @@ mod made_up;
 mod open;
 #[cfg(test)]
 mod page;
-#[cfg_attr(not(test), allow(dead_code))] // as above
+// Only the sources of a system need all of it, and those of Windows are not there yet.
+#[cfg_attr(all(target_os = "windows", not(test)), allow(dead_code))]
 mod pieces;
 mod preview;
 mod recorder;
@@ -61,5 +60,5 @@ pub use preview::Preview;
 pub use recorder::{Devices, Recorder};
 pub use save::{Job, Saving, about_how_large};
 pub use strip::{Strip, StripNow};
-pub use there::{Camera, May, There, what_is_there};
+pub use there::{Camera, May, There, ask_for_the_camera, what_is_there};
 pub use trouble::Trouble;

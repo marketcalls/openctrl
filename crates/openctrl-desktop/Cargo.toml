@@ -39,10 +39,16 @@ objc2-av-foundation = { version = "0.3.2", default-features = false, features = 
     "AVAssetWriter",
     "AVAssetWriterInput",
     "AVCaptureDevice",
+    "AVCaptureInput",
+    "AVCaptureOutputBase",
+    "AVCaptureSession",
+    "AVCaptureSessionPreset",
+    "AVCaptureVideoDataOutput",
     "AVError",
     "AVMediaFormat",
     "AVVideoSettings",
     "block2",
+    "dispatch2",
     "objc2-core-foundation",
     "objc2-core-graphics",
     "objc2-core-media",
@@ -64,13 +70,14 @@ objc2-core-audio-types = { version = "0.3.2", default-features = false, features
 ] }
 objc2-core-foundation = "0.3.2"
 objc2-core-graphics = "0.3.2"
-# The pictures, the sound and the times of a video.
+# The pictures, the sound and the times of a video, also while it is recorded.
 objc2-core-media = { version = "0.3.2", default-features = false, features = [
     "std",
     "CMBase",
     "CMBlockBuffer",
     "CMFormatDescription",
     "CMSampleBuffer",
+    "CMSync",
     "CMTime",
     "CMTimeRange",
     "objc2-core-audio-types",
@@ -98,7 +105,7 @@ objc2-vision = { version = "0.3.2", default-features = false, features = [
 ] }
 security-framework = "3.7"
 
-# Only pictures of the front app's own windows, and the sound that it plays. The media parts are left out.
+# Pictures of the screen and of the front app's own windows, the sound that plays, and both together in a video.
 objc2-screen-capture-kit = { version = "0.3.2", default-features = false, features = [
     "std",
     "bitflags",
@@ -107,6 +114,8 @@ objc2-screen-capture-kit = { version = "0.3.2", default-features = false, featur
     "libc",
     "objc2-core-foundation",
     "objc2-core-graphics",
+    "objc2-core-media",
+    "SCError",
     "SCScreenshotManager",
     "SCShareableContent",
     "SCStream",

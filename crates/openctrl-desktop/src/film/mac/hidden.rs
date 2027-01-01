@@ -1,0 +1,299 @@
+//! Which windows must not be in the video, out of what the system says about all of them. The rules are those of the core. Only
+//! computes.
+
+use crate::seen::page::overlap;
+use openctrl_core::film::{Kept, must_be_hidden};
+use openctrl_core::safety::Rules;
+use openctrl_core::screen::{Look, Place, Running, Unreadable, Window};
+use openctrl_core::taking::{Of, Shown, ShownWindow};
+use std::collections::BTreeMap;
+use std::time::Duration;
+
+/// What a browser shows, by the number of its window: the address of the page, or why nobody knows it.
+pub(super) type Page = (u64, Result<String, Unreadable>);
+
+/// All windows at one moment.
+#[derive(Clone, Debug, Default)]
+pub(super) struct All {
+    /// Of openctrl itself. They are kept out whatever the rules say.
+    pub own: Vec<(u64, Place)>,
+    /// On the screen, from the front to the back. Before them are those that came and went since the last look.
+    pub shown: Vec<ShownWindow>,
+    /// What the browsers among them show.
+    pub pages: Vec<Page>,
+    /// Those that nobody sees now, because they are on another desktop, put away or not open yet.
+    pub others: Vec<(u64, Running)>,
+}
+
+/// So large that nothing of a picture is left.
+const EVERYTHING: Place = Place {
+    x: -1.0e9,
+    y: -1.0e9,
+    width: 2.0e9,
+    height: 2.0e9,
+};
+
+/// What [`Lookout::look`](crate::film::source::Lookout::look) gives back. `place` is what is recorded.
+pub(super) fn must_go(rules: &Rules, of: Of, place: Place, all: All) -> Vec<Kept> {
+    let shown = Shown {
+        displays: Vec::new(),
+        windows: all.shown,
+    };
+    let numbers = must_be_hidden(rules, &shown, Some(&look(&shown.windows, all.pages)));
+    if let Of::Window(number) = of {
+        let kept = |number| Kept {
+            number,
+            seen: vec![EVERYTHING],
+        };
+        return numbers
+            .contains(&number)
+            .then(|| kept(number))
+            .into_iter()
+            .collect();
+    }
+    let seen = |it: Place| overlap(it, place).into_iter().collect();
+    let hidden = shown
+        .windows
+        .iter()
+        .filter(|it| numbers.contains(&it.number));
+    let hidden = hidden.map(|it| (it.number, it.place));
+    let all_seen = all
+        .own
+        .into_iter()
+        .chain(hidden)
+        .map(|(number, place)| Kept {
+            number,
+            seen: seen(place),
+        });
+    let not_seen = of_hidden_apps(rules, all.others)
+        .into_iter()
+        .map(|number| Kept {
+            number,
+            seen: Vec::new(),
+        });
+    all_seen.chain(not_seen).collect()
+}
+
+/// As the core wants it: the windows with a page, and where they are.
+fn look(shown: &[ShownWindow], pages: Vec<Page>) -> Look {
+    let window = |(number, address)| {
+        let window = shown.iter().find(|it| it.number == number)?;
+        Some(Window {
+            app: window.app.clone(),
+            title: window.title.clone(),
+            place: window.place,
+            address: Some(address),
+            ..Window::default()
+        })
+    };
+    Look {
+        others: pages.into_iter().filter_map(window).collect(),
+        ..Look::default()
+    }
+}
+
+/// Nobody sees these windows, so only their app counts, and one question for each app is enough.
+fn of_hidden_apps(rules: &Rules, others: Vec<(u64, Running)>) -> Vec<u64> {
+    let mut apps: BTreeMap<u32, &Running> = BTreeMap::new();
+    for (_, app) in &others {
+        apps.entry(app.pid).or_insert(app);
+    }
+    let shown = Shown {
+        displays: Vec::new(),
+        windows: apps
+            .into_iter()
+            .map(|(pid, app)| ShownWindow {
+                number: pid.into(),
+                app: app.clone(),
+                title: String::new(),
+                place: Place::default(),
+                is_beside: false,
+            })
+            .collect(),
+    };
+    let hidden = must_be_hidden(rules, &shown, None);
+    let of_hidden = others.iter().filter(|it| hidden.contains(&it.1.pid.into()));
+    of_hidden.map(|it| it.0).collect()
+}
+
+/// How long an address still counts as the newest one if its browser does not answer. In this time there are no pictures, because
+/// nobody knows the page. After it the window counts as hidden, and the others can be seen again.
+const PATIENT: Duration = Duration::from_millis(900);
+
+/// What the rules get to hear about a page. `known` is the last address of this window and how old it is. An error means that there
+/// must be no picture now.
+pub(super) fn page(
+    rules: &Rules,
+    answer: Option<Result<String, Unreadable>>,
+    known: Option<(&str, Duration)>,
+) -> Result<Result<String, Unreadable>, Unreadable> {
+    if let Some(Ok(address)) = answer {
+        return Ok(Ok(address));
+    }
+    match known.filter(|it| it.1 <= PATIENT) {
+        Some(_) if !rules.hidden.is_empty() => Err(Unreadable),
+        Some((address, _)) => Ok(Ok(address.into())),
+        None => Ok(Err(Unreadable)),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const PLACE: Place = Place {
+        x: 100.0,
+        y: 100.0,
+        width: 800.0,
+        height: 600.0,
+    };
+
+    fn at(x: f32, y: f32) -> Place {
+        Place {
+            x,
+            y,
+            width: 200.0,
+            height: 100.0,
+        }
+    }
+
+    fn app(name: &str, pid: u32) -> Running {
+        Running {
+            name: name.into(),
+            id: format!("com.example.{}", name.to_lowercase()),
+            pid,
+        }
+    }
+
+    fn window(number: u64, app: Running, place: Place) -> ShownWindow {
+        ShownWindow {
+            number,
+            title: app.name.clone(),
+            app,
+            place,
+            is_beside: false,
+        }
+    }
+
+    fn rules(hidden: &[&str]) -> Rules {
+        Rules {
+            hidden: hidden.iter().map(ToString::to_string).collect(),
+            agent: None,
+        }
+    }
+
+    fn numbers(kept: &[Kept]) -> Vec<u64> {
+        let mut numbers: Vec<u64> = kept.iter().map(|it| it.number).collect();
+        numbers.sort_unstable();
+        numbers
+    }
+
+    /// A diary that the person hid, notes, and a window of openctrl.
+    fn all() -> All {
+        All {
+            own: vec![(1, at(700.0, 110.0))],
+            shown: vec![
+                window(7, app("Diary", 30), at(50.0, 200.0)),
+                window(8, app("Notes", 40), at(300.0, 200.0)),
+            ],
+            pages: vec![],
+            others: vec![
+                (70, app("Diary", 30)),
+                (80, app("Notes", 40)),
+                (90, app("Mail", 50)),
+            ],
+        }
+    }
+
+    #[test]
+    fn hidden_apps_and_openctrl_go_with_all_their_windows() {
+        let kept = must_go(&rules(&["com.example.diary"]), Of::Screen, PLACE, all());
+        assert_eq!(numbers(&kept), [1, 7, 70], "{kept:?}");
+        let of = |number| &kept.iter().find(|it| it.number == number).unwrap().seen;
+        let inside = Place {
+            x: 100.0,
+            y: 200.0,
+            width: 150.0,
+            height: 100.0,
+        };
+        assert_eq!(*of(7), [inside], "only what is in the picture");
+        assert_eq!(*of(1), [at(700.0, 110.0)]);
+        assert!(of(70).is_empty(), "nobody sees it yet");
+        let kept = must_go(&rules(&[]), Of::Screen, PLACE, all());
+        assert_eq!(numbers(&kept), [1]);
+    }
+
+    /// The system is to leave it out before it comes into the picture.
+    #[test]
+    fn one_beside_the_picture_goes_too_and_covers_nothing() {
+        let all = All {
+            shown: vec![window(7, app("Diary", 30), at(2_000.0, 0.0))],
+            ..All::default()
+        };
+        let kept = must_go(&rules(&["com.example.diary"]), Of::Area(PLACE), PLACE, all);
+        assert_eq!(numbers(&kept), [7]);
+        assert!(kept[0].seen.is_empty());
+    }
+
+    #[test]
+    fn a_hidden_page_takes_its_menus_along_and_no_other_window() {
+        let browser = || app("Browser", 60);
+        let menu = ShownWindow {
+            is_beside: true,
+            ..window(5, browser(), at(150.0, 150.0))
+        };
+        let all = All {
+            shown: vec![
+                menu,
+                window(6, browser(), at(150.0, 200.0)),
+                window(7, browser(), at(500.0, 300.0)),
+            ],
+            pages: vec![
+                (6, Ok("https://private.example.com/a".into())),
+                (7, Ok("https://example.org/".into())),
+            ],
+            ..All::default()
+        };
+        let hidden = rules(&["private.example.com"]);
+        let kept = must_go(&hidden, Of::Screen, PLACE, all.clone());
+        assert_eq!(numbers(&kept), [5, 6]);
+        let unreadable = All {
+            pages: vec![(6, Err(Unreadable)), (7, Ok("https://example.org/".into()))],
+            ..all
+        };
+        let kept = must_go(&hidden, Of::Screen, PLACE, unreadable.clone());
+        assert_eq!(numbers(&kept), [5, 6]);
+        let kept = must_go(&rules(&[]), Of::Screen, PLACE, unreadable);
+        assert!(kept.is_empty(), "half of the screen would be missing");
+    }
+
+    /// A window that is recorded alone is the only one in its pictures. If it has to go itself, nothing of them may be left.
+    #[test]
+    fn a_window_that_is_recorded_alone_goes_as_a_whole_or_not_at_all() {
+        let hidden = rules(&["com.example.diary"]);
+        assert_eq!(must_go(&hidden, Of::Window(8), PLACE, all()), []);
+        let kept = must_go(&hidden, Of::Window(7), PLACE, all());
+        assert_eq!(numbers(&kept), [7]);
+        let seen = kept[0].seen[0];
+        assert!(seen.x < -1.0e6 && seen.x + seen.width > 1.0e6, "{seen:?}");
+        assert!(seen.y < -1.0e6 && seen.y + seen.height > 1.0e6, "{seen:?}");
+    }
+
+    #[test]
+    fn without_the_address_there_is_no_picture_for_a_moment_and_then_no_window() {
+        let old = |millis| Some(("https://example.org/", Duration::from_millis(millis)));
+        let site = || Ok("https://example.com/".to_string());
+        let (hidden, nothing) = (rules(&["private.example.com"]), rules(&[]));
+        assert_eq!(page(&hidden, Some(site()), None), Ok(site()));
+        for answer in [None, Some(Err(Unreadable))] {
+            let page = |rules, known| page(rules, answer.clone(), known);
+            assert_eq!(page(&hidden, old(300)), Err(Unreadable));
+            assert_eq!(page(&hidden, old(3_000)), Ok(Err(Unreadable)));
+            assert_eq!(page(&hidden, None), Ok(Err(Unreadable)));
+            // Who has hidden nothing only needs the sites of password managers, and there the last address is the best guess.
+            let last = Ok("https://example.org/".to_string());
+            assert_eq!(page(&nothing, old(300)), Ok(last));
+            assert_eq!(page(&nothing, old(3_000)), Ok(Err(Unreadable)));
+        }
+    }
+}

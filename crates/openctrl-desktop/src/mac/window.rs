@@ -5,10 +5,12 @@ use super::kind::{Part, kind};
 use super::page;
 use super::read::{Limits, Reading, place, read};
 use super::settings;
-use super::system::{Listed, app_of, apps, program, running, windows};
+use super::system::{Listed, app_of, apps, is_one_of, program, running, windows};
 use super::tree::{Node, above, takes_text};
 use super::wake::shows_pages_late;
 use openctrl_core::screen::{Place, Running, Unreadable, Window, WindowId};
+use openctrl_core::taking::ShownWindow;
+use std::collections::HashMap;
 use std::path::PathBuf;
 use std::process;
 use std::time::{Duration, Instant};
@@ -161,8 +163,33 @@ impl Windows {
 
     fn is_browser(&mut self, pid: u32) -> bool {
         let browsers = self.browsers.get_or_insert_with(super::system::browsers);
-        let app = program(pid).and_then(|it| app_of(&it));
-        app.is_some_and(|it| browsers.contains(&it))
+        is_one_of(pid, browsers)
+    }
+
+    /// The addresses of these windows of browsers, for somebody who knows them only from the list of the system. Nothing but the place
+    /// and the title tells that both mean the same window, so of one that just moves nobody knows the address.
+    pub fn addresses(
+        &mut self,
+        windows: &[ShownWindow],
+        end: Instant,
+    ) -> Vec<(u64, Result<String, Unreadable>)> {
+        let mut shown: HashMap<u32, Vec<(Element, Window)>> = HashMap::new();
+        let mut found = Vec::new();
+        for window in windows {
+            let of_app = shown.entry(window.app.pid).or_insert_with(|| {
+                let all = Element::app(window.app.pid).many("AXWindows").into_iter();
+                let all = all.filter(is_window);
+                all.filter_map(|it| Some((it.clone(), self.describe(&it, &window.app).ok()?)))
+                    .collect()
+            });
+            let same = same_one(window, of_app.iter().map(|it| &it.1));
+            let same = same.and_then(|index| of_app.get(index));
+            let address = same.and_then(|(element, described)| {
+                self.address_from_outside(element, described, &window.app, end)
+            });
+            found.push((window.number, address.unwrap_or(Err(Unreadable))));
+        }
+        found
     }
 
     /// All others on the screen, from the front to the back, and then the minimized ones. `only` is for tests, which must not
@@ -308,18 +335,43 @@ fn address_without_page(
     Ok(format!("about:window/{title}"))
 }
 
+/// The same window, as the system and as the app describe it.
+fn is_near(a: Place, b: Place) -> bool {
+    let ways = [a.x - b.x, a.y - b.y, a.width - b.width, a.height - b.height];
+    ways.iter().all(|way| way.abs() <= 2.0)
+}
+
+/// Which of these windows of its app this one is. Two that were made as large as the screen lie at the same place, and then only the
+/// title tells them apart: the one of a page must never count as the one of another.
+fn same_one<'a>(window: &ShownWindow, all: impl Iterator<Item = &'a Window>) -> Option<usize> {
+    let near = all
+        .enumerate()
+        .filter(|it| is_near(it.1.place, window.place));
+    let near: Vec<_> = near.collect();
+    let only_one = |all: &[usize]| match all {
+        [one] => Some(*one),
+        _ => None,
+    };
+    // Browsers tell others their own name behind that of the page, and the system does not.
+    let is_called_so = |title: &str| {
+        let rest = title.strip_prefix(&*window.title);
+        let is_end = |rest: &str| [" - ", " – ", " — "].iter().any(|it| rest.starts_with(it));
+        !window.title.is_empty() && rest.is_some_and(|it| it.is_empty() || is_end(it))
+    };
+    let called_so = near.iter().filter(|it| is_called_so(&it.1.title));
+    let called_so: Vec<_> = called_so.map(|it| it.0).collect();
+    let near: Vec<_> = near.iter().map(|it| it.0).collect();
+    only_one(&near).or_else(|| only_one(&called_so))
+}
+
 /// How far behind the front each of these windows of one app is. The app knows its windows and the system knows which one lies
 /// over which, and only the place tells that both mean the same one.
 fn depths(places: &[Place], pid: u32, listed: &[Listed]) -> Vec<usize> {
     let all = listed.iter().enumerate();
     let mut left: Vec<_> = all.filter(|(_, it)| it.pid == pid).collect();
-    let near = |a: Place, b: Place| {
-        let ways = [a.x - b.x, a.y - b.y, a.width - b.width, a.height - b.height];
-        ways.iter().all(|way| way.abs() <= 2.0)
-    };
     let mut found = vec![None; places.len()];
     for (place, found) in places.iter().zip(&mut found) {
-        let same = left.iter().position(|(_, it)| near(it.place, *place));
+        let same = left.iter().position(|(_, it)| is_near(it.place, *place));
         *found = same.map(|it| left.remove(it).0);
     }
     // The app and the system do not always agree about the edge of a window.
@@ -331,6 +383,44 @@ fn depths(places: &[Place], pid: u32, listed: &[Listed]) -> Vec<usize> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn two_windows_at_the_same_place_are_told_apart_by_their_title() {
+        let place = |x| Place {
+            x,
+            y: 25.0,
+            width: 1_440.0,
+            height: 875.0,
+        };
+        let window = |title: &str, x| Window {
+            title: title.into(),
+            place: place(x),
+            ..Window::default()
+        };
+        let shown = |title: &str, x| ShownWindow {
+            number: 7,
+            app: Running::default(),
+            title: title.into(),
+            place: place(x),
+            is_beside: false,
+        };
+        let all = [
+            window("Weather – Browser", 0.0),
+            window("My bank – Browser – Anna", 1.0),
+            window("Elsewhere", 300.0),
+        ];
+        let same = |title, x| same_one(&shown(title, x), all.iter());
+        assert_eq!(same("My bank", 0.0), Some(1));
+        assert_eq!(same("Weather", 0.0), Some(0));
+        assert_eq!(same("Weath", 0.0), None, "that is only the beginning of it");
+        // The page has just changed its title, so nobody knows which of both it is.
+        assert_eq!(same("My bank: log in", 0.0), None);
+        assert_eq!(same("", 0.0), None);
+        assert_eq!(same("My bank: log in", 300.0), Some(2), "there is only one");
+        assert_eq!(same("Weather", 900.0), None);
+        let twins = [window("Weather", 0.0), window("Weather", 0.0)];
+        assert_eq!(same_one(&shown("Weather", 0.0), twins.iter()), None);
+    }
 
     #[test]
     fn a_window_keeps_its_number() {

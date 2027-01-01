@@ -3,7 +3,7 @@
 use super::open::InUse;
 use super::pieces::{Frame, Piece, Pieces};
 use super::recorder::{Job, Shared};
-use super::source::{Lookout, Opened, Screen, Sources, Subject};
+use super::source::{Eye, Lookout, Opened, Screen, Sources, Subject};
 use super::{Trouble, disk};
 use crate::keep;
 use crate::microphone::level;
@@ -11,7 +11,7 @@ use crate::video::{self, Format, Pace, Picture, Sound, Writer};
 use openctrl_core::editor::{Area, Color};
 use openctrl_core::film::{
     Allowed, Check, End, Event, Guard, Kind, Over, Pointed, Recorded, Recording, Source, Track,
-    TrailFile, What, frames, has_to_end, minutes_left, time,
+    TrailFile, What, With, frames, has_to_end, minutes_left, time,
 };
 use openctrl_core::screen::{self, Place};
 use openctrl_picture::film::Canvas;
@@ -89,7 +89,7 @@ struct Files {
 }
 
 impl Files {
-    fn create(job: &Job, subject: Option<&Subject>) -> Result<Files, Trouble> {
+    fn create(job: &Job, with: With, subject: Option<&Subject>) -> Result<Files, Trouble> {
         let (width, height) = subject.map_or(BLACK_SIZE, |it| (it.width, it.height));
         let recorded = Recorded {
             kind: subject.map_or(Kind::Sound, |it| it.kind),
@@ -99,7 +99,7 @@ impl Files {
             width,
             height,
             scale: subject.map_or(1.0, |it| width as f32 / it.place.width.max(1.0)),
-            tracks: job.with.into(),
+            tracks: with.into(),
             ..Recorded::default()
         };
         let format = Format {
@@ -120,7 +120,7 @@ impl Files {
             securing: None,
         };
         files.screen = Some(Writer::new(&files.recording.screen(), &format)?);
-        if job.with.pointer {
+        if with.pointer {
             files.trail = Some(files.recording.new_trail()?);
         }
         Ok(files)
@@ -175,35 +175,71 @@ impl Drop for Files {
     }
 }
 
+/// Everything beside the pictures of the screen. The camera stays apart, because its file needs its size.
+fn open_beside(
+    shared: &Shared,
+    sources: &dyn Sources,
+    job: &Job,
+    pieces: &Pieces,
+) -> Result<(Vec<Opened>, Option<Eye>), Trouble> {
+    let (with, devices) = (job.with, &job.devices);
+    let mut opened = Vec::new();
+    if with.my_voice {
+        let voice = sources.voice(devices.microphone.as_deref(), pieces);
+        opened.extend(if_allowed(shared, voice)?);
+    }
+    if with.computer {
+        opened.extend(if_allowed(shared, sources.computer(pieces))?);
+    }
+    if opened.is_empty() && job.what == What::OnlySound {
+        let refused = match with.my_voice {
+            true => Source::Voice,
+            false => Source::Computer,
+        };
+        return Err(Trouble::NotAllowed(refused));
+    }
+    if with.pointer {
+        opened.extend(if_allowed(shared, sources.pointer(pieces))?);
+    }
+    let eye = match with.camera {
+        true => if_allowed(shared, sources.camera(devices.camera.as_deref(), pieces))?,
+        false => None,
+    };
+    Ok((opened, eye))
+}
+
+/// Nothing if the person has not allowed it, and then they are told.
+fn if_allowed<T>(shared: &Shared, opened: Result<T, Trouble>) -> Result<Option<T>, Trouble> {
+    match opened {
+        Err(Trouble::NotAllowed(source)) => {
+            shared.lose(source, Trouble::NotAllowed(source).to_string());
+            Ok(None)
+        }
+        opened => opened.map(Some),
+    }
+}
+
 impl Worker {
     /// Opens everything, which takes some seconds at worst. If one thing fails that the person wanted, there is no recording: nobody
-    /// should talk for half an hour and find out then that the microphone was off.
+    /// should talk for half an hour and find out then that the microphone was off. What the person has not allowed is another matter.
+    /// They said no themselves, so it does without that and says so.
     fn open(shared: &Arc<Shared>, sources: &dyn Sources, job: &Job) -> Result<Worker, Trouble> {
         let subject = match job.what {
             What::OnlySound => None,
             _ => Some(sources.subject(&job.what)?),
         };
         shared.lock().state.kind = subject.as_ref().map_or(Kind::Sound, |it| it.kind);
-        let mut files = Files::create(job, subject.as_ref())?;
+        let pieces = Pieces::new(shared.clock);
+        let (mut opened, eye) = open_beside(shared, sources, job, &pieces)?;
+        let with = shared.lock().state.with;
+        let mut files = Files::create(job, with, subject.as_ref())?;
         let folder = files.recording.folder().to_owned();
         if has_to_end(Duration::ZERO, sources.room(&folder)).is_some() {
             return Err(Trouble::NoRoom);
         }
-        let pieces = Pieces::new(shared.clock);
-        let mut opened = Vec::new();
-        if job.with.my_voice {
-            opened.push(sources.voice(job.devices.microphone.as_deref(), &pieces)?);
-        }
-        if job.with.computer {
-            opened.push(sources.computer(&pieces)?);
-        }
-        if job.with.camera {
-            let eye = sources.camera(job.devices.camera.as_deref(), &pieces)?;
+        if let Some(eye) = eye {
             files.open_camera(eye.width, eye.height)?;
             opened.push(eye.opened);
-        }
-        if job.with.pointer {
-            opened.push(sources.pointer(&pieces)?);
         }
         let looking = match &subject {
             Some(subject) => {
@@ -313,7 +349,7 @@ impl Worker {
                 picture.time = at;
                 let done = self.files.camera.as_ref().map(|it| it.picture(picture));
                 if let Some(Err(why)) = done {
-                    self.lose(Source::Camera, why.to_string());
+                    self.shared.lose(Source::Camera, why.to_string());
                 }
             }
             Piece::Pointer { at, x, y, what } => self.pointer(at, (x, y), what),
@@ -325,30 +361,12 @@ impl Worker {
                     self.shared.note(Source::Screen, why);
                 }
             }
-            Piece::Lost(source, why) => self.lose(source, why),
+            Piece::Lost(source, why) => self.shared.lose(source, why),
         }
     }
 
     fn recorded(&self, at: Duration) -> Option<Duration> {
         self.shared.lock().course.recorded(at)
-    }
-
-    /// It goes on without this one, and the person is told.
-    fn lose(&mut self, source: Source, why: String) {
-        let mut now = self.shared.lock();
-        let with = &mut now.state.with;
-        let was_there = match source {
-            Source::Screen => return,
-            Source::Voice => &mut with.my_voice,
-            Source::Computer => &mut with.computer,
-            Source::Camera => &mut with.camera,
-            Source::Pointer => &mut with.pointer,
-        };
-        let is_new = std::mem::take(was_there);
-        drop(now);
-        if is_new {
-            self.shared.note(source, why);
-        }
     }
 
     /// Something could not be written into the video.
@@ -474,14 +492,16 @@ impl Worker {
         };
         if let Some(Err(why)) = self.files.trail.as_mut().map(|it| it.add(&event)) {
             self.files.trail = None;
-            self.lose(Source::Pointer, Trouble::from(why).to_string());
+            self.shared
+                .lose(Source::Pointer, Trouble::from(why).to_string());
         }
     }
 
     fn keep_house(&mut self, sources: &dyn Sources, length: Duration) {
         if let Some(Err(why)) = self.files.trail.as_mut().map(TrailFile::flush) {
             self.files.trail = None;
-            self.lose(Source::Pointer, Trouble::from(why).to_string());
+            self.shared
+                .lose(Source::Pointer, Trouble::from(why).to_string());
         }
         self.write_down();
         let room = sources.room(self.files.recording.folder());
@@ -545,12 +565,13 @@ impl Worker {
         if let Some(writer) = self.files.camera.take()
             && let Err(why) = writer.finish(length)
         {
-            self.lose(Source::Camera, why.to_string());
+            self.shared.lose(Source::Camera, why.to_string());
         }
         if let Some(mut trail) = self.files.trail.take()
             && let Err(why) = trail.to_disk()
         {
-            self.lose(Source::Pointer, Trouble::from(why).to_string());
+            self.shared
+                .lose(Source::Pointer, Trouble::from(why).to_string());
         }
         self.update();
         let left_out = self.left_out();

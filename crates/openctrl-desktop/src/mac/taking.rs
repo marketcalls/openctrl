@@ -44,15 +44,10 @@ impl Camera for MacCamera {
         let windows = system::windows()
             .into_iter()
             .filter(|it| it.pid != process::id() && is_of_an_app(it.layer));
-        let windows = windows.map(|it| ShownWindow {
-            number: it.number.into(),
-            app: apps
-                .entry(it.pid)
-                .or_insert_with_key(|pid| system::running(*pid))
-                .clone(),
-            title: titles.remove(&it.number).unwrap_or_default(),
-            place: it.place,
-            is_beside: it.layer != 0 || !dials::is_large(&it),
+        let windows = windows.map(|it| {
+            let app = apps.entry(it.pid);
+            let app = app.or_insert_with_key(|pid| system::running(*pid)).clone();
+            as_shown(&it, app, titles.remove(&it.number).unwrap_or_default())
         });
         Ok(Shown {
             windows: windows.collect(),
@@ -81,6 +76,17 @@ impl Camera for MacCamera {
     }
 }
 
+/// For the rules of the core.
+pub(crate) fn as_shown(window: &Listed, app: Running, title: String) -> ShownWindow {
+    ShownWindow {
+        number: window.number.into(),
+        app,
+        title,
+        place: window.place,
+        is_beside: window.layer != 0 || !dials::is_large(window),
+    }
+}
+
 fn may_look() -> Result<(), Trouble> {
     match granted(Permission::RecordScreen) {
         true => Ok(()),
@@ -104,7 +110,7 @@ fn failed() -> Trouble {
 }
 
 /// Below the windows are the desktop and its files, and above them what belongs to the system.
-fn is_of_an_app(layer: i64) -> bool {
+pub(crate) fn is_of_an_app(layer: i64) -> bool {
     layer >= 0 && layer != DOCK && !BARS.contains(&layer)
 }
 

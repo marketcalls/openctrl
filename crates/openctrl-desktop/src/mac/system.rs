@@ -11,13 +11,15 @@ use objc2_core_foundation::{
 };
 use objc2_core_graphics::{
     CGError, CGGetDisplaysWithPoint, CGRectMakeWithDictionaryRepresentation,
-    CGWindowListCopyWindowInfo, CGWindowListOption, kCGNullWindowID, kCGWindowBounds,
-    kCGWindowLayer, kCGWindowName, kCGWindowNumber, kCGWindowOwnerPID,
+    CGWindowListCopyWindowInfo, CGWindowListCreate, CGWindowListCreateDescriptionFromArray,
+    CGWindowListOption, kCGNullWindowID, kCGWindowBounds, kCGWindowLayer, kCGWindowName,
+    kCGWindowNumber, kCGWindowOwnerPID,
 };
 use objc2_foundation::{NSBundle, NSString, NSURL};
 use openctrl_core::drawing::Spot;
 use openctrl_core::screen::{Place, Running, visible};
 use std::collections::HashMap;
+use std::ffi::c_void;
 use std::path::{Path, PathBuf};
 use std::{process, ptr};
 
@@ -128,7 +130,8 @@ pub fn windows() -> Vec<Listed> {
     if let Some(windows) = super::fake::windows() {
         return windows;
     }
-    described().filter_map(|window| listed(&window)).collect()
+    let windows = described(CGWindowListOption::OptionOnScreenOnly);
+    windows.filter_map(|window| listed(&window)).collect()
 }
 
 /// The titles of the windows on the screen, by the number of the window. Nothing without the permission to record the screen.
@@ -137,28 +140,72 @@ pub fn titles() -> HashMap<u32, String> {
     if super::fake::is_on() {
         return HashMap::new();
     }
-    let title = |window: CFRetained<About>| {
-        // SAFETY: constants of the system.
-        let (number, name) = unsafe { (kCGWindowNumber, kCGWindowName) };
-        let title = window.get(name)?;
-        let title = title.downcast_ref::<CFString>()?.to_string();
-        Some((u32::try_from(count(&window, number)?).ok()?, title))
+    let titles = windows_with_titles().into_iter();
+    titles
+        .map(|(window, title)| (window.number, title))
+        .collect()
+}
+
+/// Both with one question, for somebody who asks ten times a second.
+pub fn windows_with_titles() -> Vec<(Listed, String)> {
+    let windows = described(CGWindowListOption::OptionOnScreenOnly);
+    let both = |it: CFRetained<About>| Some((listed(&it)?, title(&it).unwrap_or_default()));
+    windows.filter_map(both).collect()
+}
+
+/// Also those on other desktops, those that are put away, and those that were never shown yet.
+pub fn windows_everywhere() -> Vec<Listed> {
+    let windows = described(CGWindowListOption::OptionAll);
+    windows.filter_map(|it| listed(&it)).collect()
+}
+
+/// These windows, as far as there are any with such a number, wherever they are.
+pub fn windows_with(numbers: &[u32]) -> Vec<(Listed, String)> {
+    let mut all: Vec<*const c_void> = numbers
+        .iter()
+        .map(|it| ptr::without_provenance(*it as usize))
+        .collect();
+    // SAFETY: the system wants the numbers themselves where a list otherwise has pointers, so nothing is kept alive or freed, and
+    // the list copies them: https://developer.apple.com/documentation/coregraphics/cgwindowlistcreatedescriptionfromarray(_:)
+    let numbers =
+        unsafe { CFArray::new(None, all.as_mut_ptr(), all.len().cast_signed(), ptr::null()) };
+    // SAFETY: a list of numbers, as it was made above.
+    let list = unsafe { CGWindowListCreateDescriptionFromArray(numbers.as_deref()) };
+    let both = |it: CFRetained<About>| Some((listed(&it)?, title(&it).unwrap_or_default()));
+    entries(list).filter_map(both).collect()
+}
+
+/// Only the numbers of the windows on the screen, which takes the system much less time.
+pub fn window_numbers() -> Vec<u32> {
+    let option = CGWindowListOption::OptionOnScreenOnly;
+    let Some(list) = CGWindowListCreate(option, kCGNullWindowID) else {
+        return Vec::new();
     };
-    described().filter_map(title).collect()
+    // SAFETY: documented as a list with the numbers themselves where there are pointers otherwise, and no index is beyond its end.
+    let number = |index| unsafe { list.value_at_index(index) }.addr() as u32;
+    (0..list.count()).map(number).collect()
 }
 
 /// What the system says about a window.
 type About = CFDictionary<CFString, CFType>;
 
-/// All that are on the screen now, from the front to the back.
-fn described() -> impl Iterator<Item = CFRetained<About>> {
-    let option = CGWindowListOption::OptionOnScreenOnly;
-    let list = CGWindowListCopyWindowInfo(option, kCGNullWindowID);
+/// From the front to the back.
+fn described(option: CGWindowListOption) -> impl Iterator<Item = CFRetained<About>> {
+    entries(CGWindowListCopyWindowInfo(option, kCGNullWindowID))
+}
+
+fn entries(list: Option<CFRetained<CFArray>>) -> impl Iterator<Item = CFRetained<About>> {
     list.into_iter().flat_map(|list| {
         // SAFETY: documented as a list of dictionaries with texts as keys.
         let list = unsafe { CFRetained::cast_unchecked::<CFArray<About>>(list) };
         list.to_vec()
     })
+}
+
+fn title(window: &About) -> Option<String> {
+    // SAFETY: a constant of the system.
+    let title = window.get(unsafe { kCGWindowName })?;
+    Some(title.downcast_ref::<CFString>()?.to_string())
 }
 
 fn count(window: &About, key: &CFString) -> Option<i64> {
@@ -302,6 +349,12 @@ pub fn browsers() -> Vec<PathBuf> {
         .collect()
 }
 
+/// Whether this process belongs to one of these browsers.
+pub fn is_one_of(pid: u32, browsers: &[PathBuf]) -> bool {
+    let app = program(pid).and_then(|it| app_of(&it));
+    app.is_some_and(|it| browsers.contains(&it))
+}
+
 /// The browser that opens a page if nobody says which.
 pub fn chosen_browser() -> Option<PathBuf> {
     let page = NSURL::URLWithString(&NSString::from_str("https://example.com"))?;
@@ -409,6 +462,22 @@ mod tests {
             Some(PathBuf::from("/Applications/Mail.app"))
         );
         assert_eq!(app_of(Path::new("/usr/bin/true")), None);
+    }
+
+    /// Only the list of the system is read, and nothing of what the windows show. A computer without a screen has none.
+    #[test]
+    fn the_same_windows_can_be_asked_for_in_every_way() {
+        let numbers = window_numbers();
+        let known = windows_with(&numbers);
+        for (window, _) in &known {
+            assert!(numbers.contains(&window.number), "{window:?}");
+        }
+        // Windows open and close meanwhile, and each list is from another moment.
+        assert!(known.len() * 10 >= numbers.len() * 8, "{}", known.len());
+        let everywhere = windows_everywhere();
+        assert!(everywhere.len() * 10 >= numbers.len() * 8);
+        assert_eq!(windows_with(&[]), []);
+        assert_eq!(windows_with(&[u32::MAX]), []);
     }
 
     #[test]

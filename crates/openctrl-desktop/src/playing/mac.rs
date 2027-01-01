@@ -115,13 +115,14 @@ fn describe(app: &SCRunningApplication) -> Program {
     }
 }
 
-/// What can be recorded now.
+/// What can be recorded now. Whoever asks without the permission makes the system ask the person, so look at that first. Nothing if
+/// there is no answer in time.
 struct Found(Retained<SCShareableContent>);
 
 // SAFETY: nothing changes in it, and one thread after the other has it.
 unsafe impl Send for Found {}
 
-fn content() -> Option<Retained<SCShareableContent>> {
+pub(crate) fn content() -> Option<Retained<SCShareableContent>> {
     let (send, receive) = channel();
     let found = RcBlock::new(move |content: *mut SCShareableContent, _: *mut NSError| {
         // SAFETY: the system passes nothing or an object that lives during this call, and longer once it is retained.

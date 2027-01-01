@@ -46,6 +46,9 @@ use std::time::Duration;
 
 pub(crate) use feed::{Feed, File, Reel};
 pub(crate) use front::list_first;
+/// A recording gets its pictures and times in the same form as a video that is read.
+#[cfg(target_os = "macos")]
+pub(crate) use mac::{copied, from_time};
 pub(crate) use mix::Mixer;
 pub use openctrl_core::film::{Cuts, RATE};
 pub(crate) use player::Block;

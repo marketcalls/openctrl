@@ -42,9 +42,11 @@ struct World {
     is_blind: AtomicBool,
     /// Something happens that nobody thought of.
     breaks: AtomicBool,
-    fails: Mutex<Option<Source>>,
+    fails: Mutex<Option<(Source, Why)>>,
     room: Mutex<Option<u64>>,
 }
+
+type Why = fn(Source) -> Trouble;
 
 /// The place of the hidden window now, and all its places since somebody looked the last time.
 #[derive(Default)]
@@ -86,8 +88,8 @@ impl MadeUp {
     }
 
     /// Cannot be opened.
-    pub fn without(self, source: Source) -> MadeUp {
-        *self.0.fails.lock().unwrap() = Some(source);
+    pub fn without(self, source: Source, why: Why) -> MadeUp {
+        *self.0.fails.lock().unwrap() = Some((source, why));
         self
     }
 
@@ -103,7 +105,7 @@ impl MadeUp {
 
     fn open(&self, source: Source) -> Result<(), Trouble> {
         match *self.0.fails.lock().unwrap() {
-            Some(it) if it == source => Err(Trouble::NotAllowed(source)),
+            Some((it, why)) if it == source => Err(why(source)),
             _ => Ok(()),
         }
     }

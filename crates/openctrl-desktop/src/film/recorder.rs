@@ -281,6 +281,24 @@ impl Shared {
         }
     }
 
+    /// It goes on without this one, and the person is told, but only once.
+    pub fn lose(&self, source: Source, why: String) {
+        let mut now = self.lock();
+        let with = &mut now.state.with;
+        let was_there = match source {
+            Source::Screen => return,
+            Source::Voice => &mut with.my_voice,
+            Source::Computer => &mut with.computer,
+            Source::Camera => &mut with.camera,
+            Source::Pointer => &mut with.pointer,
+        };
+        let is_new = std::mem::take(was_there);
+        drop(now);
+        if is_new {
+            self.note(source, why);
+        }
+    }
+
     pub fn note(&self, about: Source, words: String) {
         self.lock().state.notes.push(Note { about, words });
     }

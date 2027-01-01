@@ -340,22 +340,66 @@ fn what_never_began_leaves_nothing() {
     let over = recorder.wait();
     assert!(matches!(over, Over::Nothing(_)), "{over:?}");
     assert_eq!(folders(&folder), Vec::<PathBuf>::new());
+    let sounds = With {
+        computer: false,
+        ..ALL
+    };
+    let refused: fn(Source) -> Trouble = Trouble::NotAllowed;
+    for (source, why, what, with) in [
+        (Source::Screen, refused, What::Front, ALL),
+        (Source::Voice, refused, What::OnlySound, sounds),
+        (Source::Voice, Trouble::Missing, What::Front, ALL),
+        (Source::Computer, Trouble::Missing, What::Front, ALL),
+        (Source::Camera, Trouble::Missing, What::Front, ALL),
+        (Source::Pointer, Trouble::Missing, What::Front, ALL),
+    ] {
+        let sources = MadeUp::default().without(source, why);
+        let recorder = start(&wanted(what, with), &sources, &folder);
+        let Over::Nothing(Some(said)) = recorder.wait_by_itself() else {
+            panic!("{source:?}");
+        };
+        let no_videos = crate::video::Trouble::Missing.to_string();
+        assert!(
+            said == why(source).to_string() || said == no_videos,
+            "{source:?} {said}"
+        );
+        assert_eq!(folders(&folder), Vec::<PathBuf>::new());
+    }
+}
+
+/// The person said no to the system once, so a recording does without it, and they hear of it while it begins.
+#[test]
+fn what_is_not_allowed_is_left_out_and_told() {
     for source in [
-        Source::Screen,
         Source::Voice,
         Source::Computer,
         Source::Camera,
         Source::Pointer,
     ] {
-        let sources = MadeUp::default().without(source);
+        let folder = Folder::new();
+        let sources = MadeUp::default().without(source, Trouble::NotAllowed);
         let recorder = start(&wanted(What::Front, ALL), &sources, &folder);
-        let Over::Nothing(Some(why)) = recorder.wait_by_itself() else {
-            panic!("{source:?}");
+        if !records_for(&recorder, 300) {
+            return;
+        }
+        let state = recorder.state();
+        let left = With {
+            my_voice: source != Source::Voice,
+            computer: source != Source::Computer,
+            camera: source != Source::Camera,
+            pointer: source != Source::Pointer,
         };
-        let missing = crate::video::Trouble::Missing.to_string();
-        let refused = Trouble::NotAllowed(source).to_string();
-        assert!(why == refused || why == missing, "{source:?} {why}");
-        assert_eq!(folders(&folder), Vec::<PathBuf>::new());
+        assert_eq!(state.with, left);
+        let [note] = &state.notes[..] else {
+            panic!("{:?}", state.notes);
+        };
+        assert_eq!(note.about, source);
+        assert_eq!(note.words, Trouble::NotAllowed(source).to_string());
+        recorder.stop();
+        let (recording, end) = kept(recorder.wait());
+        assert_eq!(end, End::Stopped);
+        assert_eq!(recording.recorded.tracks, left.into());
+        assert_eq!(recording.camera().exists(), left.camera);
     }
 }
 
