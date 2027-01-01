@@ -57,11 +57,11 @@ const CONTROLS: [&str; 24] = [
 ];
 
 /// What to take, if the whole text says it. Nothing for everything that [`local::read`] does at once today, so this can be asked
-/// first. One sentence is in both, and here it opens the editor: "take a picture of this window".
+/// first. A few sentences are in both, and here they open the editor: "take a picture" of this window, of the screen or of an app.
 pub fn read(text: &str) -> Option<Take> {
     let is_done_at_once = local::read(text).is_some() || local::read_pictured(text).is_some();
     let take = meant(text)?;
-    (!is_done_at_once || is_this_window(text)).then_some(take)
+    (!is_done_at_once || is_a_picture(text)).then_some(take)
 }
 
 /// The same if more follows, such as "Take a picture of this window. Put a red arrow on Save." Also gives what follows. It is only
@@ -92,29 +92,17 @@ pub fn read_with_more(text: &str) -> Option<(Take, &str)> {
         })
 }
 
-/// The one sentence that `local` saves at once and that opens the editor here, because it says "picture" and not "screenshot".
-fn is_this_window(text: &str) -> bool {
+/// What `local` saves at once and what opens the editor here, because it says "take a picture" and not "screenshot".
+fn is_a_picture(text: &str) -> bool {
     let words = plain_words(text);
-    let is_around = |word: &&String| {
-        matches!(
-            word.as_str(),
-            "please" | "can" | "could" | "would" | "you" | "now" | "just" | "the" | "only"
-        )
+    let verb = words
+        .iter()
+        .position(|it| ["take", "make", "grab"].contains(&it.as_str()));
+    let is_picture = |rest: &[String]| {
+        let mut rest = rest.iter().map(String::as_str);
+        rest.find(|it| !["just", "only", "me", "a", "the", "one"].contains(it)) == Some("picture")
     };
-    let words: Vec<_> = words.iter().filter(|it| !is_around(it)).collect();
-    let words: Vec<_> = words.iter().map(|it| it.as_str()).collect();
-    matches!(
-        words[..],
-        ["take" | "make" | "grab", "a", "picture", "of", "window"]
-            | [
-                "take" | "make" | "grab",
-                "a",
-                "picture",
-                "of",
-                "this" | "current" | "active" | "front",
-                "window"
-            ]
-    )
+    verb.is_some_and(|at| is_picture(&words[at + 1..]))
 }
 
 fn meant(text: &str) -> Option<Take> {
