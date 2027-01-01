@@ -27,6 +27,7 @@ openctrl-speech = { path = "../openctrl-speech" }
 openctrl-ui = { path = "../openctrl-ui" }
 openctrl-update = { path = "../openctrl-update" }
 serde_json = "1"
+sha2 = "0.11"
 
 [target.'cfg(target_os = "macos")'.dependencies]
 objc2-app-kit = "0.3.2"

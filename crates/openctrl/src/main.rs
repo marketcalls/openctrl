@@ -146,7 +146,7 @@ fn run(
     // Beside the openctrl that the person uses, a test must not start another one.
     if !options.events {
         let (listens, works) = (ears.is_wanted(), engine.works());
-        fault::starts_anew(fault::RAN, move || {
+        fault::starts_anew(fault::RAN, pictures::give_back_in_time, move || {
             fault::start_the_next(listens.load(std::sync::atomic::Ordering::Relaxed), works());
         });
     }

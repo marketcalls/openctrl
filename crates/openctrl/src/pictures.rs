@@ -1,59 +1,276 @@
 //! The pictures of the person: the library in the folder of openctrl, and everything that they do with one outside of the editor,
 //! such as the clipboard, files and the printer.
 //!
-//! So far only the clock, the displays and the letters are real. For the rest the person hears that it does not work yet.
+//! - `library` has the album, `marks` writes a sheet into it, and `small` holds the small pictures that are shown. What is large goes
+//!   out of memory with `idle`.
+//! - `deleted` brings back what was deleted, `own` has the styles and the pictures of the person, and `files` opens any picture.
+//! - `desk` is the computer around it.
 //!
 //! What this part may rely on:
 //!
 //! - The windows call it only in the background, and the engine on the thread of its task. So it may block, but two can call at the
 //!   same time.
-//! - `openctrl_core::album` says what the library knows and how it finds something, and `openctrl_core::private_file` writes a file that
-//!   nobody else on the computer can read. The pictures of the person are private, so each goes that way.
-//! - `openctrl_desktop::keep` has the clipboard, the files, the trash and the printer, and `openctrl_picture::file` reads and writes
-//!   the formats.
-//! - `Sheet::of` makes a sheet of what was taken, and [`Left::of`] draws one that nobody has opened.
 //! - [`RealTools`](crate::tools::RealTools) makes the one [`Store`] of the app. Making it is free: nothing is read before somebody
 //!   asks for it.
 //!
 //! What the others rely on:
 //!
 //! - After [`Pictures::keep`] the picture survives everything, also a crash.
-//! - What a mark hides is in no file, no small picture and no words of the library any more, as soon as [`Pictures::leave`] is back. Only the
-//!   original still has it, so that the mark can be taken off, and that one never leaves the folder.
-//! - Errors, also those of `openctrl_desktop` through [`ending::in_words`], are whole sentences that say what the person can do. They can come from a file of anybody, so none of them names more
-//!   than its name.
+//! - What a mark hides is in no file, no small picture and no words of the library any more, as soon as [`Pictures::leave`] is back. Only
+//!   the original still has it, so that the mark can be taken off, and that one never leaves the folder. `album/limit.rs` says for how
+//!   long, and [`Pictures::forget_original`] ends it.
+//! - Errors, also those of `openctrl_desktop` through [`ending::in_words`], are whole sentences that say what the person can do. They can
+//!   come from a file of anybody, so none of them names more than its name.
 
+mod deleted;
+mod desk;
+mod files;
+mod idle;
+mod library;
+mod marks;
+mod own;
+mod small;
 #[cfg(test)]
 mod tests;
 
 use crate::ending;
-use openctrl_core::album::{Id, Search, Time};
+use deleted::Deleted;
+use desk::{Desk, System};
+use idle::{Idle, LONG};
+use library::{FRESH, Library};
+use marks::Names;
+use openctrl_core::album::{Album, Changed, Entry, Id, Kind, NOT_THERE, Search, Time, Whereabouts};
+use openctrl_core::editor::Format;
 use openctrl_core::screen::Signal;
 use openctrl_core::taking::{Shown, Taken};
 use openctrl_desktop::{keep, taking};
-use openctrl_picture::{Letters, Pixmap, Sheet};
+use openctrl_picture::{Letters, NotRead, Pixmap, Sheet, Whole, file};
 use openctrl_ui::{Card, Counts, Finished, Left, Pictures, SaveAs, Told};
+use own::Own;
+use std::collections::{HashMap, HashSet};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, mpsc};
+use std::thread;
+use std::time::Duration;
 
 pub struct Store {
-    /// Of the app. The library has one of its own in it.
-    #[expect(dead_code, reason = "nothing is kept yet")]
-    folder: PathBuf,
+    desk: Arc<dyn Desk>,
+    library: Arc<Library>,
+    names: Names,
+    small: small::Shown,
+    deleted: Deleted,
+    own: Own,
+    /// Loading them takes a second, so they stay until all windows are closed.
+    letters: Idle<Letters>,
+    /// Counts the calls of [`Pictures::leave`]. Two can come at the same time, and the last one has to win.
+    left: AtomicU64,
+    /// The last call that is on the disk, of each picture. Whoever makes a small picture holds it as well: one from before the last call
+    /// could show what is hidden now.
+    written: Mutex<HashMap<Id, u64>>,
+    /// The person knows that the marks of these are damaged.
+    told: Mutex<HashSet<Id>>,
+}
+
+const NO_PICTURE: &str =
+    "This did not become a picture. Say it again, or choose a smaller part of the screen.";
+const NO_ROOM: &str =
+    "This picture is too large to write it into a file.\nSay “crop it” to make it smaller.";
+const NOT_READABLE: &str = "These marks cannot be kept. Say “undo”, and try it in another way.";
+const NEWER: &str = "A newer openctrl worked on this picture, and this one does not understand its marks.\nSay “update openctrl”, and open \
+                     it then.";
+const DAMAGED: &str = "The marks on this picture are damaged, so I cannot show them.\nOpen it once more to get it as it was taken. Nothing \
+                       is hidden in it then.";
+const IS_GONE: &str = "The file of this picture is not where it was saved. Somebody moved or deleted it.\nIf it is in the trash, say “open \
+                       the trash”.";
+const NOTHING_LEFT: &str =
+    "Nothing of this picture is left. Say “delete it” to take it out of your pictures.";
+const NOT_SAVED: &str =
+    "You have not saved this picture yet, so it has no file.\nSay “save it” first.";
+const NO_VIDEO: &str =
+    "The editor is only for pictures. Say “show it in its folder” to play this one.";
+const NO_WORDS: &str = "There are no words in it that I could copy.";
+
+/// What a mutex holds here is whole after every single change, so a fault elsewhere does not matter.
+fn locked<T>(held: &Mutex<T>) -> MutexGuard<'_, T> {
+    held.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 impl Store {
+    /// `folder` is one of openctrl on this computer. The library gets a folder of its own in it.
     pub fn new(folder: &Path) -> Store {
+        Store::with(folder, Arc::new(System))
+    }
+
+    fn with(folder: &Path, desk: Arc<dyn Desk>) -> Store {
         Store {
-            folder: folder.into(),
+            desk,
+            library: Arc::new(Library::new(folder.join("pictures"), FRESH)),
+            names: Names::default(),
+            small: small::Shown::default(),
+            deleted: Deleted::default(),
+            own: Own::new(folder),
+            letters: Idle::new(LONG),
+            left: AtomicU64::default(),
+            written: Mutex::default(),
+            told: Mutex::default(),
+        }
+    }
+
+    fn entry(&self, id: &Id) -> Result<Entry, String> {
+        let entry = self.library.with(|album| album.get(id).cloned());
+        entry.ok_or_else(|| NOT_THERE.into())
+    }
+
+    /// With all its marks. Nothing if there is no original, and then only its file is left.
+    fn marked(&self, id: &Id) -> Option<Result<Sheet, NotRead>> {
+        let original = self.library.with(|album| album.original(id))?;
+        Some(self.names.read(id, &original))
+    }
+
+    /// Where its file is now, or why there is none.
+    fn saved_file(&self, id: &Id) -> Result<PathBuf, String> {
+        match self.library.with(|album| album.whereabouts(id)) {
+            Whereabouts::There(file) | Whereabouts::Renamed(file) => Ok(file),
+            Whereabouts::Gone => Err(IS_GONE.into()),
+            Whereabouts::Never => Err(NOT_SAVED.into()),
+        }
+    }
+
+    /// Its file as a picture.
+    fn saved(&self, id: &Id) -> Result<(Pixmap, f32), String> {
+        let file = self.saved_file(id).map_err(|why| match why == NOT_SAVED {
+            true => NOTHING_LEFT.into(),
+            false => why,
+        })?;
+        files::picture(&file)
+    }
+
+    fn with_everything(&self, id: &Id, sheet: Sheet) -> Finished {
+        if sheet.marks.is_empty() && sheet.whole == Whole::default() {
+            return Finished {
+                picture: sheet.ground,
+                scale: sheet.scale,
+                about: sheet.about,
+            };
+        }
+        let own = |name: &str| self.own_symbol(id, name);
+        Left::drawn(sheet, &self.letters(), own).finished
+    }
+
+    /// Of the person, or as it was when it was put on this picture.
+    fn own_symbol(&self, id: &Id, name: &str) -> Option<Arc<Pixmap>> {
+        self.own.picture(name).or_else(|| {
+            let part = marks::symbol(name);
+            let bytes = self.library.with(|album| album.part(id, &part))?;
+            file::read(&bytes).map(Arc::new)
+        })
+    }
+
+    /// First what others could see, then the marks. If only half of it works, nothing is left outside of the original that is hidden now.
+    fn write(&self, id: &Id, left: &Left) -> Result<(), String> {
+        let (sheet, finished) = (&left.sheet, &left.finished.picture);
+        let small = small::of(finished);
+        self.small.forget(id);
+        let bytes = small.as_ref().map(|(_, bytes)| &bytes[..]);
+        let shown = self.library.with(|album| {
+            let kept = album.keep_small(id, bytes);
+            kept.or_else(|_| album.keep_small(id, None))
+        });
+        if let (Some((picture, _)), Ok(())) = (small, &shown) {
+            self.small.put(id, Some(picture));
+        }
+        let change = |entry: &mut Entry| {
+            entry.words = sheet.words();
+            entry.title = sheet.title().into();
+            (entry.width, entry.height) = (finished.width(), finished.height());
+        };
+        let own = |name: &str| self.own_symbol(id, name);
+        let new = self.names.write(id, sheet, &self.library, own);
+        let now = self.now();
+        let kept = new.ok_or_else(|| NOT_READABLE.into()).and_then(|new| {
+            let changed = Changed {
+                picture: new.picture.as_deref(),
+                marks: &new.text,
+                parts: &new.parts,
+            };
+            let keep = |album: &mut Album| album.keep_marks(id, &changed, now, change);
+            self.library.with(keep)
+        });
+        if kept.is_err() {
+            // The words need next to no room, so this can work where the rest did not.
+            let _ = self.library.with(|album| album.change(id, change));
+        }
+        kept.and(shown)
+    }
+
+    /// For several at once. Each works by itself, and the first reason is told.
+    fn each(
+        &self,
+        ids: &[Id],
+        work: impl Fn(&mut Album, &Id) -> Result<(), String>,
+    ) -> Result<Option<String>, String> {
+        let results = ids
+            .iter()
+            .map(|id| self.library.with(|album| work(album, id)));
+        let results: Vec<_> = results.collect();
+        let why = results.iter().find_map(|it| it.as_ref().err()).cloned();
+        match results.iter().any(Result::is_ok) {
+            true => Ok(why),
+            false => Err(why.unwrap_or_else(|| NOT_THERE.into())),
         }
     }
 }
 
-const NOT_YET: &str = "This does not work yet. Say “take a screenshot” to save one.";
+/// What the person hears if not all of it worked.
+fn told(done: String, but: Option<String>) -> String {
+    match but {
+        Some(why) => format!("{done}, but not for all. {why}"),
+        None => done,
+    }
+}
 
-fn not_yet<T>() -> Result<T, String> {
-    Err(NOT_YET.into())
+fn named(words: &[String]) -> Result<String, String> {
+    let words = words.iter().map(|it| it.trim()).filter(|it| !it.is_empty());
+    let words: Vec<_> = words.map(|it| format!("“{it}”")).collect();
+    match words.is_empty() {
+        true => Err("I did not get the word. Say it again, such as “add the word holiday”.".into()),
+        false => Ok(words.join(", ")),
+    }
+}
+
+fn card((id, entry): (&Id, &Entry)) -> Card {
+    let file = entry.file.as_ref().and_then(|it| it.file_stem());
+    let file = file.map(|it| it.to_string_lossy().into_owned());
+    let others = [&entry.title, &entry.app].into_iter().cloned();
+    let mut names = file.into_iter().chain(others);
+    Card {
+        id: id.clone(),
+        kind: entry.kind,
+        name: names
+            .find(|it| !it.trim().is_empty())
+            .unwrap_or_else(|| "Picture".into()),
+        app: entry.app.clone(),
+        taken: entry.taken,
+        own_words: entry.own_words.clone(),
+        seconds: entry.seconds,
+        is_saved: entry.file.is_some(),
+        has_marks: entry.original.is_some(),
+    }
+}
+
+/// When openctrl breaks, nobody calls [`Pictures::ends`] any more, and what the person had copied would be lost. This can be called in
+/// the middle of anything, so it works on a thread of its own and does not wait for long.
+pub fn give_back_in_time() {
+    const LONGEST: Duration = Duration::from_secs(1);
+    let (send, done) = mpsc::channel();
+    let give_back = move || {
+        keep::give_back_now();
+        let _ = send.send(()); // nobody waits any more
+    };
+    if thread::Builder::new().spawn(give_back).is_ok() {
+        let _ = done.recv_timeout(LONGEST);
+    }
 }
 
 impl Pictures for Store {
@@ -62,109 +279,299 @@ impl Pictures for Store {
     }
 
     fn now(&self) -> Time {
-        keep::now()
+        self.desk.now()
     }
 
-    fn keep(&self, _: &Taken) -> Result<Id, String> {
-        not_yet()
+    fn keep(&self, taken: &Taken) -> Result<Id, String> {
+        let sheet = Sheet::of(taken).ok_or(NO_PICTURE)?;
+        let picture = file::quick_png(&sheet.ground, sheet.scale).ok_or(NO_PICTURE)?;
+        let original = marks::first(&sheet, picture);
+        let small = small::of(&sheet.ground);
+        let entry = Entry {
+            kind: Kind::Picture,
+            taken: taken.time,
+            app: taken.app.clone(),
+            title: taken.title.clone(),
+            words: sheet.words(),
+            width: taken.width,
+            height: taken.height,
+            ..Entry::default()
+        };
+        let id = self.library.with(|album| {
+            let id = album.add(entry, Some(&original))?;
+            if let Some((_, bytes)) = &small {
+                // Without it, somebody makes one when it is shown.
+                let _ = album.keep_small(&id, Some(bytes));
+            }
+            Ok::<Id, String>(id)
+        })?;
+        self.library.uses(&id);
+        let (library, now) = (self.library.clone(), self.now());
+        self.desk.aside(Box::new(move || library.tidy(now)));
+        Ok(id)
     }
 
-    fn open(&self, _: &Id) -> Result<Sheet, String> {
-        not_yet()
+    fn open(&self, id: &Id) -> Result<Sheet, String> {
+        let entry = self.entry(id)?;
+        if entry.kind != Kind::Picture {
+            return Err(NO_VIDEO.into());
+        }
+        self.library.uses(id);
+        let sheet = match self.marked(id) {
+            Some(Ok(sheet)) => sheet,
+            Some(Err(NotRead::Newer)) => return Err(NEWER.into()),
+            // First they have to know that nothing is hidden any more.
+            Some(Err(NotRead::Broken)) if locked(&self.told).insert(id.clone()) => {
+                return Err(DAMAGED.into());
+            }
+            Some(Err(NotRead::Broken)) => return self.original(id),
+            None => {
+                let (picture, scale) = self.saved(id)?;
+                let sheet = files::sheet(&picture, scale, &marks::about(&entry), &*self.desk);
+                return sheet.ok_or_else(|| NO_PICTURE.into());
+            }
+        };
+        let now = self.now();
+        // If that cannot be noted, its original goes a little earlier.
+        let _ = self.library.with(|album| {
+            album.change(id, |entry| {
+                if let Some(kept) = &mut entry.original {
+                    kept.used = now;
+                }
+            })
+        });
+        Ok(sheet)
     }
 
-    fn open_file(&self, _: &Path) -> Result<Sheet, String> {
-        not_yet()
+    fn original(&self, id: &Id) -> Result<Sheet, String> {
+        let entry = self.entry(id)?;
+        let Some(original) = self.library.with(|album| album.original(id)) else {
+            return self.open(id);
+        };
+        let first = self.names.read_first(id, &entry, &original);
+        first.ok_or_else(|| NOTHING_LEFT.into())
     }
 
-    fn leave(&self, _: &Id, _: &Left) -> Result<(), String> {
-        not_yet()
+    fn forget_original(&self, ids: &[Id]) -> Told {
+        let why = self.each(ids, |album, id| album.forget_original(id))?;
+        Ok(told("The original is gone for good".into(), why))
+    }
+
+    fn open_file(&self, file: &Path) -> Result<Sheet, String> {
+        let (picture, scale) = files::picture(file)?;
+        let about = files::about(file, self.now());
+        let sheet = files::sheet(&picture, scale, &about, &*self.desk);
+        sheet.ok_or_else(|| NO_PICTURE.into())
+    }
+
+    fn leave(&self, id: &Id, left: &Left) -> Result<(), String> {
+        let call = self.left.fetch_add(1, Ordering::Relaxed) + 1;
+        let mut written = locked(&self.written);
+        if written.get(id).is_some_and(|last| *last > call) {
+            return Ok(()); // a later one is on the disk already
+        }
+        self.library.uses(id);
+        self.write(id, left)?;
+        written.insert(id.clone(), call);
+        locked(&self.told).remove(id);
+        Ok(())
     }
 
     fn letters(&self) -> Letters {
-        Letters::new()
+        self.letters.with(Letters::new, |it| it.clone())
     }
 
     fn own_styles(&self) -> Result<String, String> {
-        Ok(String::new())
+        self.own.styles()
     }
 
-    fn keep_own_styles(&self, _: &str) -> Result<(), String> {
-        not_yet()
+    fn keep_own_styles(&self, text: &str) -> Result<(), String> {
+        self.own.keep_styles(text)
     }
 
     fn own_pictures(&self) -> Vec<String> {
-        Vec::new()
+        self.own.names()
     }
 
-    fn own_picture(&self, _: &str) -> Option<Arc<Pixmap>> {
-        None
+    /// Also one that is only left in a picture that somebody works on.
+    fn own_picture(&self, name: &str) -> Option<Arc<Pixmap>> {
+        self.own.picture(name).or_else(|| {
+            let mut open = self.library.in_use().into_iter();
+            open.find_map(|id| self.own_symbol(&id, name))
+        })
     }
 
-    fn add_own_picture(&self, _: &Path) -> Result<String, String> {
-        not_yet()
+    fn add_own_picture(&self, file: &Path) -> Result<String, String> {
+        self.own.add(file)
     }
 
-    fn copy(&self, _: &Finished) -> Told {
-        not_yet()
+    fn copy(&self, picture: &Finished) -> Told {
+        let png = file::png(&picture.picture, picture.scale).ok_or(NO_ROOM)?;
+        self.desk.copy(&png).map_err(ending::in_words)?;
+        Ok("Copied".into())
     }
 
-    fn copy_words(&self, _: &str) -> Told {
-        not_yet()
+    fn copy_words(&self, words: &str) -> Told {
+        if words.trim().is_empty() {
+            return Err(NO_WORDS.into());
+        }
+        self.desk.copy_words(words).map_err(ending::in_words)?;
+        Ok("Copied".into())
     }
 
-    fn save(&self, _: Option<&Id>, _: &Finished, _: &SaveAs) -> Told {
-        not_yet()
+    fn save(&self, id: Option<&Id>, picture: &Finished, how: &SaveAs) -> Told {
+        const QUALITY: u8 = 90;
+        let (pixels, scale) = (&picture.picture, picture.scale);
+        let (bytes, ending) = match how.format.unwrap_or_default() {
+            Format::Png => (file::png(pixels, scale), "png"),
+            Format::Jpeg => (file::jpeg(pixels, QUALITY, scale), "jpg"),
+            Format::Pdf => (file::pdf(pixels, scale), "pdf"),
+        };
+        let bytes = bytes.ok_or(NO_ROOM)?;
+        let name = how.name.as_deref().and_then(file::name);
+        let name = name.unwrap_or_else(|| files::usual_name(&picture.about));
+        let saved = self.desk.save(&bytes, &name, ending);
+        let mut saved = saved.map_err(ending::in_words)?;
+        let Some(id) = id else {
+            return Ok(saved.told);
+        };
+        let noted = self.library.with(|album| {
+            album.change(id, |entry| {
+                // A PDF cannot be opened in the editor, so another file is worth more.
+                if ending != "pdf" || entry.file.is_none() {
+                    entry.saved_as(saved.file);
+                }
+            })
+        });
+        if let Err(why) = noted {
+            saved.told += &format!("\n{why}");
+        }
+        Ok(saved.told)
     }
 
-    fn print(&self, _: &Finished, _: &Signal) -> Told {
-        not_yet()
+    fn print(&self, picture: &Finished, signal: &Signal) -> Told {
+        let png = file::png(&picture.picture, picture.scale).ok_or(NO_ROOM)?;
+        let title = files::usual_name(&picture.about);
+        let printed = self.desk.print(&png, &title, signal);
+        printed.map_err(ending::in_words)
     }
 
-    fn search(&self, _: &Search) -> Result<Vec<Card>, String> {
-        not_yet()
+    fn search(&self, search: &Search) -> Result<Vec<Card>, String> {
+        let now = self.now();
+        let find = |album: &mut Album| album.search(search, now).into_iter().map(card).collect();
+        Ok(self.library.with(find))
     }
 
     fn counts(&self) -> Result<Counts, String> {
-        not_yet()
+        Ok(self.library.with(|album| {
+            let of = |kind| album.entries().filter(|(_, it)| it.kind == kind).count();
+            Counts {
+                pictures: of(Kind::Picture),
+                videos: of(Kind::Video),
+                moving: of(Kind::Moving),
+                apps: album.apps(),
+                own_words: album.own_words(),
+            }
+        }))
     }
 
     fn cannot_read(&self) -> Option<String> {
-        None
+        self.desk.cannot_read().map(Into::into)
     }
 
-    fn small(&self, _: &Id) -> Option<Arc<Pixmap>> {
-        None
+    fn small(&self, id: &Id) -> Option<Arc<Pixmap>> {
+        if let Some(known) = self.small.get(id) {
+            return known;
+        }
+        let _nobody_changes_it = locked(&self.written);
+        if let Some(known) = self.small.get(id) {
+            return known;
+        }
+        let bytes = self.library.with(|album| album.small(id));
+        let small = bytes.and_then(|it| file::read(&it)).map(Arc::new);
+        let small = small.or_else(|| {
+            let finished = self.finished(id).ok()?;
+            let (small, bytes) = small::of(&finished.picture)?;
+            // If it cannot be kept, somebody makes it once more after the next start.
+            let _ = self
+                .library
+                .with(|album| album.keep_small(id, Some(&bytes)));
+            Some(small)
+        });
+        self.small.put(id, small.clone());
+        small
     }
 
-    fn finished(&self, _: &Id) -> Result<Finished, String> {
-        not_yet()
+    fn is_gone(&self, id: &Id) -> bool {
+        self.library
+            .with(|album| album.whereabouts(id) == Whereabouts::Gone && album.get(id).is_some())
     }
 
-    fn add_words(&self, _: &[Id], _: &[String]) -> Told {
-        not_yet()
+    fn finished(&self, id: &Id) -> Result<Finished, String> {
+        let entry = self.entry(id)?;
+        let why = match self.marked(id) {
+            Some(Ok(sheet)) => return Ok(self.with_everything(id, sheet)),
+            Some(Err(NotRead::Newer)) => NEWER,
+            // Never the original instead: nobody would see that something in it was hidden.
+            Some(Err(NotRead::Broken)) => DAMAGED,
+            None => "",
+        };
+        let saved = self.saved(id);
+        let (picture, scale) = saved.map_err(|it| match why.is_empty() {
+            true => it,
+            false => why.into(),
+        })?;
+        Ok(Finished {
+            picture: Arc::new(picture),
+            scale,
+            about: Arc::new(marks::about(&entry)),
+        })
     }
 
-    fn take_words_off(&self, _: &[Id], _: &[String]) -> Told {
-        not_yet()
+    fn add_words(&self, ids: &[Id], words: &[String]) -> Told {
+        let names = named(words)?;
+        let why = self.each(ids, |album, id| album.add_words(id, words))?;
+        Ok(told(format!("Added {names}"), why))
     }
 
-    fn delete(&self, _: &[Id]) -> Told {
-        not_yet()
+    fn take_words_off(&self, ids: &[Id], words: &[String]) -> Told {
+        let names = named(words)?;
+        let why = self.each(ids, |album, id| album.take_words_off(id, words))?;
+        Ok(told(format!("Took {names} off"), why))
+    }
+
+    fn delete(&self, ids: &[Id]) -> Told {
+        let told = self.deleted.delete(ids, &self.library, &*self.desk);
+        ids.iter().for_each(|id| self.small.forget(id));
+        told
     }
 
     fn bring_back(&self) -> Told {
-        not_yet()
+        let told = self.deleted.bring_back(&self.library);
+        // Somebody may have looked for them meanwhile, and there was nothing.
+        self.small.let_go();
+        told
     }
 
-    fn show_in_folder(&self, _: &Id) -> Told {
-        not_yet()
+    fn show_in_folder(&self, id: &Id) -> Told {
+        self.entry(id)?;
+        let shown = self.desk.show_in_folder(&self.saved_file(id)?);
+        shown.map_err(ending::in_words)?;
+        Ok(String::new())
     }
 
-    fn rests(&self) {}
+    fn rests(&self) {
+        self.library.is_left_alone();
+        self.library.tidy(self.now());
+        self.library.let_go();
+        self.small.let_go();
+        self.names.let_go();
+        self.letters.let_go();
+    }
 
-    /// The clipboard of the person may still be lent out, and nobody gives it back once openctrl has ended.
+    /// The clipboard of the person comes first, because there is next to no time.
     fn ends(&self) {
-        keep::give_back_now();
+        self.desk.give_back_now();
+        self.deleted.let_go(&self.library);
     }
 }

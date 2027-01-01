@@ -4322,6 +4322,7 @@ dependencies = [
  "openctrl-ui",
  "openctrl-update",
  "serde_json",
+ "sha2",
 ]
 
 [[package]]
