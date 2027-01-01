@@ -19,8 +19,6 @@ const MOVES: usize = 200;
 const SAME_IF_IT_MOVES: u8 = 2;
 /// In hundredths of a second. Most apps take less for a mistake, and show such a picture for a tenth of a second.
 const SHORTEST: u64 = 2;
-/// No side can be longer, because the file has only two bytes for it.
-pub const LONGEST_SIDE: u32 = 65_535;
 
 /// The file while it is written. It plays again and again.
 pub struct Gif<W: Write> {
@@ -41,6 +39,7 @@ pub struct Gif<W: Write> {
 
 impl<W: Write> Gif<W> {
     /// With the picture that is seen first: blue, green, red and one byte that is not used, row by row from the top and without gaps.
+    /// No side can be longer than 65,535, because the file has only two bytes for it.
     pub fn new(file: W, width: u32, height: u32, first: &[u8]) -> io::Result<Gif<W>> {
         let bytes = u64::from(width) * u64::from(height) * 4;
         let sides = (u16::try_from(width), u16::try_from(height));

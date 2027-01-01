@@ -17,5 +17,5 @@ mod overlay;
 mod tests;
 
 pub use cutter::{Cutter, Done, Watch};
-pub use gif::{Gif, LONGEST_SIDE};
+pub use gif::Gif;
 pub use overlay::{Canvas, Overlay, Still};
