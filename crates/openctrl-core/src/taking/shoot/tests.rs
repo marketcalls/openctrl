@@ -218,6 +218,40 @@ fn what_opened_beside_a_hidden_window_is_left_out_too() {
     assert_eq!(windows_in(&stage.take(What::Screen).unwrap()), [0, 1, 2, 3]);
 }
 
+/// On some systems the preview of a print is a window like any other. It shows the page, and tells no address.
+#[test]
+fn a_dialog_over_a_hidden_page_is_left_out_too() {
+    let stage = Stage::new(1.0);
+    {
+        let mut world = stage.world();
+        let other = |id: u64, place: Place, address: Option<&str>| Window {
+            id: WindowId(id),
+            place,
+            address: address.map(|it| Ok(it.into())),
+            ..world.windows[1].clone()
+        };
+        let page = Some("https://private.example.com/");
+        let preview = other(3, place(350.0, 250.0, 200.0, 150.0), None);
+        let public = other(
+            4,
+            place(600.0, 400.0, 190.0, 190.0),
+            Some("https://example.com/"),
+        );
+        let downloads = other(5, place(0.0, 400.0, 90.0, 90.0), None);
+        let hidden = other(2, world.windows[1].place, page);
+        world.windows.truncate(1);
+        world.windows.extend([preview, public, downloads, hidden]);
+    }
+    let take = Take::of(What::Screen);
+    let taken = stage.take_with(&take, &["private.example.com"]).unwrap();
+    assert_eq!(windows_in(&taken), [0, 1, 4, 5]);
+    // The preview is the first window of this app.
+    let mail = Take::of(What::App("mail".into()));
+    let found = why(stage.take_with(&mail, &["private.example.com"]));
+    assert!(found.contains("that you hid"), "{found}");
+    assert_eq!(windows_in(&stage.take_with(&mail, &[]).unwrap()), [3]);
+}
+
 #[test]
 fn a_hidden_window_that_opens_just_then_is_left_out() {
     let stage = Stage::new(1.0);

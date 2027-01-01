@@ -228,6 +228,10 @@ impl Taker<'_, '_> {
         if let Some(why) = self.rules.hides_in_background(&window) {
             return Err(NotTaken::Refused(why));
         }
+        if hidden(self.rules, &shown, look.as_ref().ok()).contains(&found.number) {
+            let why = "This window belongs to a page that you hid from openctrl.";
+            return Err(NotTaken::Refused(why.into()));
+        }
         let taken = self.finish(shot?, None, true)?;
         Ok(Taken {
             app: found.app.name.clone(),
@@ -385,8 +389,7 @@ fn window_of<'a>(name: &str, windows: &'a [ShownWindow]) -> Result<&'a ShownWind
     }
 }
 
-/// The windows that are in no picture, as far as their app, their title and a look tell. A menu says nothing about itself, so what
-/// opened beside such a window goes with it.
+/// The windows that are in no picture, as far as their app, their title and a look tell, with what opened out of them.
 fn hidden(rules: &Rules, shown: &Shown, look: Option<&Look>) -> Vec<u64> {
     let is_hidden = |it: &&ShownWindow| rules.hides(&it.app, Some(&without_address(it))).is_some();
     let windows = shown.windows.iter().filter(is_hidden);
@@ -394,17 +397,37 @@ fn hidden(rules: &Rules, shown: &Shown, look: Option<&Look>) -> Vec<u64> {
     if let Some(look) = look {
         numbers.extend(hidden_pages(rules, look, shown));
     }
-    let has_one = |pid: u32| {
-        let mut windows = shown.windows.iter();
-        windows.any(|it| it.app.pid == pid && numbers.contains(&it.number))
-    };
-    let beside = shown.windows.iter().filter(|it| it.is_beside);
-    let beside: Vec<u64> = beside
-        .filter(|it| has_one(it.app.pid))
-        .map(|it| it.number)
-        .collect();
-    numbers.extend(beside);
+    let more = opened_by(&numbers, shown, look);
+    numbers.extend(more);
     numbers
+}
+
+/// What belongs to one of these windows: every menu of the same app, and its windows that lie over it. They say nothing about
+/// themselves, and a menu or the preview of a print shows what the page does. Only another page, which has its own address, does not
+/// belong to it.
+fn opened_by(numbers: &[u64], shown: &Shown, look: Option<&Look>) -> Vec<u64> {
+    let all = look
+        .into_iter()
+        .flat_map(|it| it.window.iter().chain(&it.others));
+    let pages: Vec<Place> = all
+        .filter(|it| matches!(it.address, Some(Ok(_))))
+        .map(|it| it.place)
+        .collect();
+    let windows = &shown.windows;
+    let belongs = |at: usize, it: &ShownWindow| {
+        let mut behind = windows.iter().enumerate();
+        behind.any(|(other, hidden)| {
+            let is_over = at < other && shared(it.place, hidden.place).is_some();
+            hidden.app.pid == it.app.pid
+                && numbers.contains(&hidden.number)
+                && (it.is_beside || is_over && !pages.iter().any(|page| is_at(*page, it.place)))
+        })
+    };
+    let found = windows
+        .iter()
+        .enumerate()
+        .filter(|(at, it)| belongs(*at, it));
+    found.map(|(_, it)| it.number).collect()
 }
 
 fn without_address(window: &ShownWindow) -> Window {
