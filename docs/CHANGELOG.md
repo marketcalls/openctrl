@@ -6,6 +6,12 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 ## Not released yet
 
 - Next: the full [benchmark](benchmarks/README.md), and repairs of what it shows.
+
+## 0.3.0 (2027-01-01)
+
+Repairs for Windows. On a Mac, hardly anything changes.
+[Notes](releases/0.3.0.md) · [What was measured, and what was not](benchmarks/0.3.0.md)
+
 - **On Windows, a song no longer gives commands in its quiet moments.** openctrl now listens to every program on every speaker, and
   knows for up to 3 seconds after the last sound that something plays. Before, it only measured the standard speaker at one instant.
 - **"Pause the music" on Windows pauses what plays.** Before, it pressed a key that could start another player instead.

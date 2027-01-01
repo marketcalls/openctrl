@@ -4286,7 +4286,7 @@ checksum = "d6790f58c7ff633d8771f42965289203411a5e5c68388703c06e14f24770b41e"
 
 [[package]]
 name = "openctrl"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "embed-resource",
  "futures",
@@ -4306,14 +4306,14 @@ dependencies = [
 
 [[package]]
 name = "openctrl-acceptance"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "openctrl-bench",
 ]
 
 [[package]]
 name = "openctrl-agent"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "embed-resource",
  "openctrl-core",
@@ -4325,7 +4325,7 @@ dependencies = [
 
 [[package]]
 name = "openctrl-bench"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "libc",
  "mach2",
@@ -4338,7 +4338,7 @@ dependencies = [
 
 [[package]]
 name = "openctrl-cloud-speech"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "base64 0.23.1",
  "futures-util",
@@ -4351,7 +4351,7 @@ dependencies = [
 
 [[package]]
 name = "openctrl-core"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "aho-corasick",
  "image",
@@ -4364,7 +4364,7 @@ dependencies = [
 
 [[package]]
 name = "openctrl-desktop"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "block2 0.6.2",
  "cpal",
@@ -4390,7 +4390,7 @@ dependencies = [
 
 [[package]]
 name = "openctrl-drivers"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "futures-util",
  "openctrl-core",
@@ -4406,7 +4406,7 @@ dependencies = [
 
 [[package]]
 name = "openctrl-speech"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "bzip2 0.6.1",
  "flate2",
@@ -4423,7 +4423,7 @@ dependencies = [
 
 [[package]]
 name = "openctrl-test-app"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "block2 0.6.2",
  "mach2",
@@ -4434,7 +4434,7 @@ dependencies = [
 
 [[package]]
 name = "openctrl-ui"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "futures",
  "global-hotkey",
@@ -4457,7 +4457,7 @@ dependencies = [
 
 [[package]]
 name = "openctrl-update"
-version = "0.2.0"
+version = "0.3.0"
 dependencies = [
  "ed25519-dalek",
  "flate2",
