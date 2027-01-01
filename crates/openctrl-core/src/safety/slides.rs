@@ -53,6 +53,11 @@ impl Told {
         self.slides(apps) != Slides::Nothing
     }
 
+    /// Whether the file is to stay as it is, and what is new goes into another one.
+    pub(crate) fn spares_the_old_file(&self) -> bool {
+        self.request().spares_the_old_file()
+    }
+
     /// Whether they want something changed that they see or spoke of before.
     pub(crate) fn changes_something(&self) -> bool {
         let mut all = [&self.words, &self.english].into_iter().flatten();

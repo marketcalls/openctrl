@@ -60,7 +60,8 @@ could not be opened, the person hears in one sentence where it is, and nothing s
 
 ## What stays closed
 
-- No file is written over that somebody else made or changed.
+- No file is written over that somebody else made or changed. After "don't save over the old one" none of openctrl is either, and the
+  new version comes beside it.
 - After the AI has read a page, a mail or a chat, it writes slides only if the person ordered a presentation or this task has made
   one already. A coding agent always may, because its person decides there.
 - An app that openctrl has to stay out of stays closed. Then the person hears where the file is.

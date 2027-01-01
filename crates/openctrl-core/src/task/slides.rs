@@ -291,13 +291,16 @@ impl Run<'_, '_> {
         let grows = known.is_some_and(|work| work.grows);
         let app = known.map_or_else(|| self.app_in_use(kept), |work| work.app.clone());
         let many = kept.presentation.slides.len();
-        let written = match self.writes(presenter, &whole, Some(kept.clone()), grows, many)? {
+        let is_spared = known.is_none() && self.memory.told.spares_the_old_file();
+        let before = (!is_spared).then(|| kept.clone());
+        let written = match self.writes(presenter, &whole, before, grows, many)? {
             Ok(written) => written,
             Err(why) => return Ok(Err(why)),
         };
         let mut told = self.is_saved(&written);
         if written.file != kept.file {
-            told += &format!(" {WAS_CHANGED}");
+            let why = if is_spared { IS_SPARED } else { WAS_CHANGED };
+            told += &format!(" {why}");
         }
         told += &all_divided(&written);
         self.memory.shelf.put(Work {
@@ -646,6 +649,8 @@ const LESS: &str = "Write less on each, or send fewer. If that does not fit eith
 const NAME_WAS_TAKEN: &str = "There was a file with this name already, and it stays as it is.";
 const WAS_CHANGED: &str = "Somebody has worked on the old file, so it stays as it is, and the new one is beside it. What they changed is \
     only in the old one. Tell the person that.";
+const IS_SPARED: &str =
+    "The old one stays as it is, because the person wants that, and the new one is beside it.";
 const IS_LIKE_THIS: &str = "done. It was like this before, so nothing was written.";
 const AFTERWARDS: &str = "Change it with change_slides. For a PDF, use the save or export window of the app. If a window about signing in, \
     privacy or design ideas lies on it, close that and sign in nowhere.";

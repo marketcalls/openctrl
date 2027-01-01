@@ -1104,6 +1104,7 @@ What it can do in place of a step that was left out:
 | `Slide {n} was too long and became slides {n} and {m}.` | Behind it. The numbers of all slides after it are higher now |
 | `There was a file with this name already, and it stays as it is.` | Behind it. The new one has another name |
 | `Somebody has worked on the old file, so it stays as it is, and the new one is beside it. What they changed is only in the old one. Tell the person that.` | Behind it, after a change |
+| `The old one stays as it is, because the person wants that, and the new one is beside it.` | Behind it, after "don't save over the old one" |
 | `done. It is open in "{app}". Change it with change_slides. For a PDF, use the save or export window of the app. If a window about signing in, privacy or design ideas lies on it, close that and sign in nowhere.` | |
 | `done. It was handed over to "{app}", which is still starting. Do not open it again, look at the screen.` | |
 | `"{wished}" is not here or shows no presentations. Tell the person which app it is.` | Behind it, if another app was named |

@@ -82,6 +82,15 @@ impl Request {
             })
     }
 
+    /// "Don't save over the old one", "don't overwrite it"
+    pub(in crate::safety) fn spares_the_old_file(&self) -> bool {
+        (0..self.words.len()).any(|at| {
+            let is_about_it = self.only_spares_a_file(at) || self.is_verb(at, "overwrite");
+            // "Over" would make a limit of it, as in "don't pay over 300".
+            is_about_it && (self.forbidding(at)).is_some_and(|no| self.counts_there(no, false))
+        })
+    }
+
     /// Whether "don't save", the name of a button, is only in there as "don't save over the old one".
     pub(super) fn says_only_what_to_spare(&self, phrase: &[&str]) -> bool {
         let mut said = (0..self.words.len()).filter(|&at| self.has(at, phrase));

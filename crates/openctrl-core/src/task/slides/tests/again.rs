@@ -131,6 +131,35 @@ fn what_somebody_changed_by_hand_stays_and_the_new_one_comes_beside_it() {
 }
 
 #[test]
+fn whoever_wants_the_old_one_kept_gets_a_second_file() {
+    for words in [
+        "make the title on slide 1 of the presentation shorter and don't save over the old one",
+        "make the title on slide 1 shorter without saving it over the old one",
+        "make the title on slide 1 shorter, but don't overwrite the old presentation",
+    ] {
+        let (mut stage, presents) = desk([
+            says([makes("Water", 2), done("It is open.")]),
+            says([
+                order(change(None, vec![retitles(1, "Rain")])),
+                order(change(None, vec![retitles(2, "Wells")])),
+                step(Step::Look),
+            ]),
+            says([done("The old one is still there.")]),
+        ]);
+        stage.play(ORDERED);
+        stage.play(words);
+        assert_eq!(presents.titles("Water"), ["Fact 1", "Fact 2"], "{words}");
+        // What this task has written itself is not the old one.
+        assert_eq!(presents.titles("Water (2)"), ["Rain", "Wells"], "{words}");
+        contains(
+            &stage.told_ai(2),
+            "The old one stays as it is, because the person wants that",
+        );
+        nobody_was_asked(&stage);
+    }
+}
+
+#[test]
 fn a_change_that_changes_nothing_writes_nothing() {
     let (mut stage, presents) = desk([
         says([makes("Water", 2), done("It is open.")]),
