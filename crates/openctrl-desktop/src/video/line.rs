@@ -124,7 +124,7 @@ impl Line {
         waiting.result.clone().unwrap_or(Err(Trouble::TooSlow))
     }
 
-    /// There is no encoder, and nobody has to wait for one.
+    /// There is no encoder, or nobody wants the video any more. What waits is not written, and nobody has to wait for it.
     pub fn give_up(&self, trouble: Trouble) {
         let mut waiting = self.lock();
         waiting.end.get_or_insert(Duration::ZERO);
@@ -158,6 +158,9 @@ impl Line {
         let mut waiting = self.lock();
         let mut since = Instant::now();
         loop {
+            if let Some(Err(trouble)) = &waiting.result {
+                return Err(trouble.clone()); // somebody gave it up
+            }
             if let Some(job) = waiting.next(encoder)? {
                 drop(waiting);
                 self.changed.notify_all();

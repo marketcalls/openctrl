@@ -167,7 +167,7 @@ mod on_a_mac {
     use crate::video::tests::{
         Folder, SIZE, format, number, numbered, strength, time_of, tone, write, writer,
     };
-    use crate::video::{Pace, Reader, system::Source};
+    use crate::video::{Pace, Reader, Trouble, list_first, system::Source};
     use std::fs;
     use std::path::Path;
 
@@ -216,7 +216,14 @@ mod on_a_mac {
         let folder = Folder::new();
         let file = folder.file("again.mp4");
         again(&folder, &file, true);
-        let reader = Reader::open(&file).unwrap();
+        can_be_read(&file);
+        list_first(&file, |_| Ok::<_, Trouble>(())).unwrap();
+        assert_eq!(names(&fs::read(&file).unwrap()), ["ftyp", "moov", "mdat"]);
+        can_be_read(&file);
+    }
+
+    fn can_be_read(file: &Path) {
+        let reader = Reader::open(file).unwrap();
         let about = reader.about();
         assert_eq!((about.width, about.height), SIZE);
         assert!(

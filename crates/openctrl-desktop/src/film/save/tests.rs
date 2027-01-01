@@ -1,0 +1,530 @@
+//! Made-up recordings that are cut, saved and read again.
+//!
+//! Some editions of Windows have no part for videos. There the tests say so.
+
+use super::super::page::Page;
+use super::super::sample::{COMPUTER, RATE, SIZE, Sample, VOICE};
+use super::*;
+use crate::video::tests::{Folder, number, strength, time_of};
+use crate::video::{self, Picture, Reader};
+use openctrl_core::editor::Area;
+use openctrl_core::film::{Hidden, Loudness, Millis, Part, Tracks, frames};
+use std::fs;
+use std::path::{Path, PathBuf};
+use std::time::{Duration, Instant};
+
+/// For a computer that is very slow. Nothing takes so long on a usual one.
+const LIMIT: Duration = Duration::from_secs(300);
+const ONE: Duration = Duration::from_nanos(33_333_333);
+
+fn job(recording: &Recording, changes: &Changes, folder: &Folder) -> Job {
+    Job {
+        recording: recording.clone(),
+        changes: changes.clone(),
+        format: Format::Mp4,
+        size: Size::Usual,
+        name: "My video".into(),
+        place: Where::Path(folder.file("")),
+        replaces: false,
+    }
+}
+
+fn wait(saving: &Saving) -> Result<Saved, Trouble> {
+    let since = Instant::now();
+    loop {
+        if let Some(result) = saving.result() {
+            return result;
+        }
+        assert!(since.elapsed() < LIMIT, "{}", saving.progress());
+        thread::sleep(Duration::from_millis(2));
+    }
+}
+
+fn saved(job: Job) -> Saved {
+    let saving = Saving::start(job).unwrap();
+    let saved = wait(&saving).unwrap();
+    assert_eq!(saving.progress(), 1.0);
+    saved
+}
+
+fn cut(recording: &Recording, parts: &[(u64, u64)]) -> Changes {
+    let mut changes = Changes::first(&recording.recorded);
+    for (from, to) in parts {
+        changes.cut_out(Part::between(Millis(*from), Millis(*to)));
+    }
+    changes
+}
+
+fn pictures(file: &Path) -> Vec<Picture> {
+    let reader = Reader::open(file).unwrap();
+    let all = reader.pictures_from(Duration::ZERO, None).unwrap();
+    all.map(Result::unwrap).collect()
+}
+
+/// Everything that one hears, from the beginning.
+fn sound(file: &Path) -> Vec<f32> {
+    let reader = Reader::open(file).unwrap();
+    assert_eq!(reader.about().sounds, [2], "both are one track now");
+    let mut all = Vec::new();
+    for piece in reader.sound_from(0, Duration::ZERO).unwrap() {
+        let piece = piece.unwrap();
+        let place = frames(piece.time) as usize * 2;
+        assert!(place.abs_diff(all.len()) <= 8, "a gap at {:?}", piece.time);
+        all.extend(piece.samples);
+    }
+    all
+}
+
+fn part(sound: &[f32], from: u64, to: u64) -> &[f32] {
+    &sound[from as usize * 96..to as usize * 96]
+}
+
+/// All files in the folder except for the recordings.
+fn files(folder: &Folder) -> Vec<PathBuf> {
+    let all = fs::read_dir(folder.file("")).unwrap();
+    let all = all.map(|it| it.unwrap().path());
+    all.filter(|it| it.is_file()).collect()
+}
+
+#[test]
+fn what_was_cut_out_is_not_in_the_file_and_everything_else_is() {
+    let folder = Folder::new();
+    let Some(recording) = Sample::default().record(&folder) else {
+        return;
+    };
+    let mut changes = cut(&recording, &[(1_000, 2_510), (4_005, 4_200)]);
+    (changes.start, changes.end) = (Millis(200), Some(Millis(5_700)));
+    changes.voice = Loudness {
+        percent: 50,
+        ..Loudness::default()
+    };
+    let cuts = changes.cuts(&recording.recorded);
+    let guess = about_how_large(&job(&recording, &changes, &folder)).unwrap();
+    let saved = saved(job(&recording, &changes, &folder));
+    let bytes = fs::metadata(&saved.file).unwrap().len();
+    println!("{bytes} bytes, and {guess} were guessed");
+    // An even tone needs much less room than a voice.
+    assert!(guess >= bytes / 2 && guess < bytes + 24_000 * 5);
+    assert_eq!(saved.file, folder.file("My video.mp4"));
+    assert!(saved.told.contains("My video"), "{}", saved.told);
+
+    let about = Reader::open(&saved.file).unwrap().about().clone();
+    assert!(about.length.abs_diff(cuts.length()) <= ONE, "{about:?}");
+    assert_eq!((about.width, about.height), SIZE);
+    let pictures = pictures(&saved.file);
+    for picture in &pictures {
+        let at = cuts.in_file(picture.time + Duration::from_micros(100));
+        let index = number(picture, SIZE);
+        // Saved times have steps of a fraction of a thousandth of a second.
+        let is_right = time_of(index) <= at + Duration::from_millis(1)
+            && at < time_of(index + 1) + Duration::from_millis(1);
+        assert!(is_right, "{picture:?} shows {index} instead of {at:?}");
+    }
+    // None is missing: those at the borders of the cuts are seen for a shorter time.
+    let parts = cuts.parts().iter();
+    let wanted: u32 = parts
+        .map(|part| {
+            let first = (part.start * u64::from(RATE)) / 48_000;
+            (part.end * u64::from(RATE)).div_ceil(48_000) as u32 - first as u32
+        })
+        .sum();
+    assert_eq!(pictures.len() as u32, wanted);
+
+    let sound = sound(&saved.file);
+    let length = cuts.length().as_millis() as u64;
+    assert!((sound.len() as u64 / 96).abs_diff(length) < 30);
+    for (from, to) in [(50, 750), (850, 2_200), (2_400, length - 50)] {
+        let part = part(&sound, from, to);
+        let (voice, computer) = (strength(part, 2, VOICE), strength(part, 2, COMPUTER));
+        assert!((voice - 0.25).abs() < 0.03, "{voice}");
+        assert!((computer - 0.5).abs() < 0.03, "{computer}");
+    }
+    let bytes = fs::read(&saved.file).unwrap();
+    let place = |name: &[u8]| bytes.windows(4).position(|it| it == name).unwrap();
+    assert!(
+        place(b"moov") < place(b"mdat"),
+        "a browser can begin at once"
+    );
+}
+
+/// Cuts a recording at many odd places and looks at each beat in the file: it has to be heard when it is its turn, with the picture
+/// of that second.
+fn beats_keep_their_pictures(seconds: u32, each: u32) {
+    let folder = Folder::new();
+    let sample = Sample {
+        seconds,
+        each,
+        beats: true,
+        ..Sample::default()
+    };
+    let Some(recording) = sample.record(&folder) else {
+        return;
+    };
+    // Somewhere in the silence of every third second, up to somewhere in that of a later one
+    let parts = (0..u64::from(seconds) / 7).map(|it| {
+        let from = it * 7_000 + 1_300 + it * 37 % 400;
+        (from, from + 1_000 + it * 53 % 211)
+    });
+    let changes = cut(&recording, &parts.collect::<Vec<_>>());
+    let cuts = changes.cuts(&recording.recorded);
+    let since = Instant::now();
+    let saved = saved(job(&recording, &changes, &folder));
+    println!("{seconds} s saved in {:?}", since.elapsed());
+
+    let reader = Reader::open(&saved.file).unwrap();
+    assert!(reader.about().length.abs_diff(cuts.length()) <= ONE);
+    let mut pictures = reader.pictures_from(Duration::ZERO, None).unwrap();
+    let (mut now, mut next) = (None, pictures.next());
+    let mut heard = Beats::default();
+    let (mut worst, mut count) = (Duration::ZERO, 0);
+    for piece in reader.sound_from(0, Duration::ZERO).unwrap() {
+        for beat in heard.in_piece(&piece.unwrap()) {
+            let at = cuts.in_file(beat);
+            let second = Duration::from_secs((at.as_secs_f64() + 0.5) as u64);
+            worst = worst.max(at.abs_diff(second));
+            while let Some(Ok(picture)) = next.take_if(|it| {
+                let time = it.as_ref().unwrap().time;
+                time <= beat + ONE
+            }) {
+                now = Some(picture);
+                next = pictures.next();
+            }
+            let shown = number(now.as_ref().unwrap(), SIZE);
+            let right = second.as_secs() as u32 * RATE;
+            // There are only so many numbers.
+            let off = (shown + 1_024 - right % 1_024) % 1_024;
+            assert!(off <= 1, "{beat:?}: {shown} instead of {right}");
+            count += 1;
+        }
+    }
+    println!("{count} beats, at worst {worst:?} off");
+    assert!(worst < ONE);
+    let whole = (0..u64::from(seconds)).map(Duration::from_secs);
+    let kept = whole.filter(|it| cuts.in_file(cuts.seen_at(*it)).abs_diff(*it) < ONE);
+    assert_eq!(count, kept.count());
+}
+
+/// When a sound begins after a silence.
+#[derive(Default)]
+struct Beats {
+    silent: u32,
+    was_heard: bool,
+}
+
+impl Beats {
+    fn in_piece(&mut self, sound: &video::Sound) -> Vec<Duration> {
+        let mut all = Vec::new();
+        for (index, both) in sound.samples.as_chunks::<2>().0.iter().enumerate() {
+            if both[0].abs() < 0.1 {
+                self.silent += 1;
+                continue;
+            }
+            // Less than a quarter of a second is a part of the tone.
+            if !self.was_heard || self.silent > 12_000 {
+                all.push(sound.time + openctrl_core::film::time(index as u64));
+            }
+            (self.silent, self.was_heard) = (0, true);
+        }
+        all
+    }
+}
+
+#[test]
+fn many_cuts_part_no_sound_from_its_picture() {
+    beats_keep_their_pictures(60, 1);
+}
+
+#[test]
+#[ignore = "takes some minutes without optimizing"]
+fn after_an_hour_sound_and_picture_are_still_together() {
+    beats_keep_their_pictures(3_600, 30);
+}
+
+#[test]
+fn a_still_screen_keeps_its_time_and_silent_tracks_are_not_there() {
+    let folder = Folder::new();
+    let sample = Sample {
+        each: 60,
+        ..Sample::default()
+    };
+    let Some(recording) = sample.record(&folder) else {
+        return;
+    };
+    let mut changes = cut(&recording, &[(2_500, 3_500)]);
+    (changes.voice.is_on, changes.computer.is_on) = (false, false);
+    let saved = saved(job(&recording, &changes, &folder));
+    let about = Reader::open(&saved.file).unwrap().about().clone();
+    assert!(about.sounds.is_empty());
+    assert!(about.length.abs_diff(Duration::from_secs(5)) <= ONE);
+    let all = pictures(&saved.file);
+    assert!(all.len() < 12, "only new ones and one in each second");
+    for picture in &all {
+        let seconds = picture.time.as_secs_f64() + 1e-3;
+        let right = match seconds {
+            ..2.0 => 0,
+            ..3.0 => 60,
+            _ => 120,
+        };
+        assert_eq!(number(picture, SIZE), right, "{seconds}");
+    }
+}
+
+#[test]
+fn what_is_hidden_is_black_exactly_for_its_time() {
+    let folder = Folder::new();
+    let sample = Sample {
+        each: 20,
+        tracks: Tracks::default(),
+        seconds: 3,
+        ..Sample::default()
+    };
+    let Some(recording) = sample.record(&folder) else {
+        return;
+    };
+    let mut changes = cut(&recording, &[(500, 700)]);
+    changes.hidden.push(Hidden {
+        area: Area {
+            x: 200.0,
+            y: 150.0,
+            width: 50.0,
+            height: 50.0,
+        },
+        during: Part::between(Millis(1_010), Millis(1_250)),
+    });
+    let saved = saved(job(&recording, &changes, &folder));
+    let reader = Reader::open(&saved.file).unwrap();
+    for (at, is_hidden) in [(805, false), (812, true), (1_045, true), (1_055, false)] {
+        let picture = reader.picture_at(Duration::from_millis(at)).unwrap();
+        let pixel = picture.pixels[(175 * 320 + 225) * 4 + 1];
+        assert_eq!(pixel < 30, is_hidden, "{at} is {pixel}");
+    }
+}
+
+#[test]
+fn it_becomes_smaller_but_never_larger() {
+    let folder = Folder::new();
+    let sample = Sample {
+        seconds: 1,
+        size: (642, 360),
+        ..Sample::default()
+    };
+    let Some(recording) = sample.record(&folder) else {
+        return;
+    };
+    for (size, width, height) in [
+        (Size::Usual, 642, 360),
+        (Size::Within(1_920, 1_080), 642, 360),
+        (Size::Within(1_280, 181), 324, 182),
+        (Size::Percent(50), 322, 180),
+        (Size::Percent(400), 642, 360),
+    ] {
+        let job = Job {
+            size,
+            name: format!("{size:?}"),
+            ..job(&recording, &cut(&recording, &[]), &folder)
+        };
+        let saved = saved(job);
+        let about = Reader::open(&saved.file).unwrap().about().clone();
+        assert_eq!((about.width, about.height), (width, height), "{size:?}");
+        let last = pictures(&saved.file).pop().unwrap();
+        assert_eq!(number(&last, (642, 360)), RATE - 1);
+    }
+}
+
+#[test]
+fn stopping_leaves_nothing() {
+    let folder = Folder::new();
+    let sample = Sample {
+        seconds: 20,
+        ..Sample::default()
+    };
+    let Some(recording) = sample.record(&folder) else {
+        return;
+    };
+    for part in [0.0, 0.2] {
+        let saving = Saving::start(job(&recording, &cut(&recording, &[]), &folder)).unwrap();
+        let since = Instant::now();
+        while saving.progress() < part && saving.result().is_none() {
+            assert!(since.elapsed() < LIMIT);
+            thread::yield_now();
+        }
+        saving.stop();
+        assert_eq!(wait(&saving), Err(Trouble::Stopped));
+        assert!(files(&folder).is_empty());
+    }
+}
+
+#[test]
+fn a_mistake_in_the_code_is_told_as_well() {
+    let shared = Arc::new(Shared::default());
+    let ends = Ends(shared.clone());
+    let work = move || {
+        let _ends = ends;
+        panic!("meant to happen");
+    };
+    assert!(thread::spawn(work).join().is_err());
+    let result = Saving { shared }.result();
+    assert_eq!(result, Some(Err(Trouble::Failed(NOT_SAVED.into()))));
+}
+
+#[test]
+fn a_name_that_is_taken_is_kept_unless_the_person_says_otherwise() {
+    let folder = Folder::new();
+    let sample = Sample {
+        seconds: 1,
+        ..Sample::default()
+    };
+    let Some(recording) = sample.record(&folder) else {
+        return;
+    };
+    let there = folder.file("My video.mp4");
+    fs::write(&there, "of somebody").unwrap();
+    let job = job(&recording, &cut(&recording, &[]), &folder);
+    let other = saved(job.clone());
+    assert_ne!(other.file, there);
+    assert_eq!(fs::read(&there).unwrap(), b"of somebody");
+    let same = saved(Job {
+        replaces: true,
+        ..job.clone()
+    });
+    assert_eq!(same.file, there);
+    assert!(Reader::open(&there).is_ok());
+    // Two at once do not get into each other's way.
+    let both = [job.clone(), job.clone()].map(|it| Saving::start(it).unwrap());
+    let both = both.map(|it| wait(&it).unwrap().file);
+    assert_ne!(both[0], both[1]);
+    assert_eq!(files(&folder).len(), 4);
+
+    let nowhere = Job {
+        place: Where::Path(folder.file("missing")),
+        ..job.clone()
+    };
+    let Err(Trouble::Failed(why)) = wait(&Saving::start(nowhere).unwrap()) else {
+        panic!("it cannot be saved there");
+    };
+    assert!(why.contains("not there any more"), "{why}");
+    let nothing = Job {
+        changes: cut(&recording, &[(0, 1_000)]),
+        ..job
+    };
+    let nothing = wait(&Saving::start(nothing).unwrap());
+    assert_eq!(nothing, Err(Trouble::Failed(NOTHING_LEFT.into())));
+}
+
+#[test]
+fn a_gif_shows_the_same_with_fewer_pictures() {
+    let folder = Folder::new();
+    let sample = Sample {
+        seconds: 4,
+        size: (1_280, 320),
+        ..Sample::default()
+    };
+    let Some(recording) = sample.record(&folder) else {
+        return;
+    };
+    let changes = cut(&recording, &[(1_000, 2_000)]);
+    let cuts = changes.cuts(&recording.recorded);
+    for (size, width) in [(Size::Usual, 1_000), (Size::Within(1_280, 999), 1_280)] {
+        let job = Job {
+            format: Format::Gif,
+            size,
+            ..job(&recording, &changes, &folder)
+        };
+        let guess = about_how_large(&job).unwrap();
+        let saved = saved(job);
+        assert!(saved.file.extension().is_some_and(|it| it == "gif"));
+        let bytes = fs::metadata(&saved.file).unwrap().len();
+        println!("{bytes} bytes, and {guess} were guessed");
+        assert!((bytes / 2..=bytes * 2).contains(&guess), "{bytes}, {guess}");
+        let all = play(&saved.file);
+        assert!((40..=46).contains(&all.len()), "{} pictures", all.len());
+        for (time, picture) in &all {
+            assert_eq!(picture.width, width);
+            let right = time_of(number(picture, (1_280, 320)));
+            let at = cuts.in_file(*time);
+            assert!(
+                right.abs_diff(at) < ONE + Duration::from_millis(6),
+                "{at:?}"
+            );
+        }
+    }
+    // Recordings of sound have black pictures, and nobody wants those.
+    let mut silent = recording.clone();
+    silent.recorded.kind = openctrl_core::film::Kind::Sound;
+    let job = Job {
+        format: Format::Gif,
+        ..job(&silent, &changes, &folder)
+    };
+    let why = about_how_large(&job).unwrap_err().to_string();
+    assert!(why.contains("only sound"), "{why}");
+    let refused = wait(&Saving::start(job).unwrap());
+    assert_eq!(refused.unwrap_err().to_string(), why);
+}
+
+/// What an app shows, with the times at which each picture begins.
+fn play(file: &Path) -> Vec<(Duration, Picture)> {
+    let mut options = ::gif::DecodeOptions::new();
+    options.set_color_output(::gif::ColorOutput::RGBA);
+    let mut reader = options.read_info(fs::File::open(file).unwrap()).unwrap();
+    let (width, height) = (u32::from(reader.width()), u32::from(reader.height()));
+    let mut time = Duration::ZERO;
+    let mut screen = vec![0; (width * height * 4) as usize];
+    let mut all = Vec::new();
+    while let Some(frame) = reader.read_next_frame().unwrap() {
+        for (index, pixel) in frame.buffer.as_chunks::<4>().0.iter().enumerate() {
+            let x = usize::from(frame.left) + index % usize::from(frame.width);
+            let y = usize::from(frame.top) + index / usize::from(frame.width);
+            if pixel[3] == 255 {
+                let at = (y * width as usize + x) * 4;
+                screen[at..at + 4].copy_from_slice(&[pixel[2], pixel[1], pixel[0], 255]);
+            }
+        }
+        let pixels = screen.clone();
+        let picture = Picture {
+            time,
+            width,
+            height,
+            pixels,
+        };
+        all.push((time, picture));
+        time += Duration::from_millis(10) * frame.delay.into();
+    }
+    all
+}
+
+/// Ten seconds of a page that scrolls for a second and stands still for a second. Set `OPENCTRL_LOOK` to a folder to keep the files.
+#[test]
+#[ignore = "measures, and proves nothing"]
+fn how_large_and_how_fast() {
+    let folder = Folder::new();
+    let Some(recording) = Page::new().record(10, &folder) else {
+        return;
+    };
+    let changes = cut(&recording, &[]);
+    for (format, size) in [
+        (Format::Mp4, Size::Usual),
+        (Format::Mp4, Size::Within(1_280, 720)),
+        (Format::Gif, Size::Usual),
+        (Format::Gif, Size::Within(640, 640)),
+    ] {
+        let job = Job {
+            format,
+            size,
+            ..job(&recording, &changes, &folder)
+        };
+        let since = Instant::now();
+        let guess = about_how_large(&job).unwrap();
+        let guessed = since.elapsed();
+        let since = Instant::now();
+        let saved = saved(job);
+        let bytes = fs::metadata(&saved.file).unwrap().len();
+        println!(
+            "{format:?} {size:?}: {bytes} bytes in {:?}, {guess} guessed in {guessed:?}",
+            since.elapsed()
+        );
+        if let Some(keep) = std::env::var_os("OPENCTRL_LOOK") {
+            let name = saved.file.file_name().unwrap();
+            fs::copy(&saved.file, Path::new(&keep).join(name)).unwrap();
+        }
+    }
+}

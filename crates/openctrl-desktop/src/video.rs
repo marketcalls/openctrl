@@ -12,6 +12,7 @@ mod colors;
 #[cfg(any(target_os = "windows", test))]
 mod decoded;
 mod feed;
+mod front;
 mod line;
 #[cfg(target_os = "macos")]
 mod mac;
@@ -41,9 +42,14 @@ use windows as system;
 use std::fmt;
 use std::time::Duration;
 
+pub(crate) use feed::{Feed, File, Reel};
+pub(crate) use front::list_first;
+pub(crate) use mix::Mixer;
 pub use openctrl_core::film::{Cuts, RATE};
+pub(crate) use player::Block;
 pub use player::Player;
 pub use reader::{About, Pictures, Reader, Sounds};
+pub(crate) use shape::bits_a_second;
 pub use shape::fitting;
 pub use show::Show;
 pub use trouble::Trouble;

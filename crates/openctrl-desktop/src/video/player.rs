@@ -44,7 +44,7 @@ struct Heard {
 
 /// The sound of a short time, each track by itself and with two channels. An empty one is silent.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub(super) struct Block {
+pub(crate) struct Block {
     pub length: u64,
     pub tracks: Vec<Vec<f32>>,
 }

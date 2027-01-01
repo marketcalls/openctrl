@@ -1,14 +1,24 @@
-//! Makes a file of a recording as the person has cut it: an MP4, a moving GIF, or one picture.
+//! Makes a file of a recording as the person has cut it: an MP4 or a moving GIF.
+//!
+//! It is written beside its place under a name that nobody looks for, and gets its real one when it is complete. So nobody ever finds
+//! half a video, and stopping leaves nothing.
+
+mod gif;
+mod mp4;
+#[cfg(test)]
+mod tests;
 
 use super::Trouble;
-use crate::video::{Picture, Reader};
-use openctrl_core::film::{Changes, Format, Millis, Recording, Size, Trail};
-use openctrl_picture::film::{Canvas, Overlay};
-use std::fs;
-use std::path::PathBuf;
+use super::disk;
+use crate::keep::{self, Saved, Where};
+use crate::video::About;
+use openctrl_core::film::{Changes, Format, Recording, Size};
+use openctrl_core::screen;
+use std::path::Path;
 use std::sync::atomic::{AtomicBool, AtomicU32, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::thread;
+use std::time::{Duration, Instant};
 
 /// A file that is being made on a thread of its own, so all of this returns at once. If it is dropped, it goes on, because the person
 /// closes the window for cutting while it saves.
@@ -23,8 +33,11 @@ pub struct Job {
     pub changes: Changes,
     pub format: Format,
     pub size: Size,
-    /// Nothing may have this name yet. [`keep`](crate::keep) finds one.
-    pub file: PathBuf,
+    /// As the person says it, without an ending.
+    pub name: String,
+    pub place: Where,
+    /// Takes the place of a file with this name. Only if the person said so. Otherwise the new one gets a number.
+    pub replaces: bool,
 }
 
 #[derive(Default)]
@@ -32,18 +45,17 @@ struct Shared {
     /// From 0 to 1,000,000.
     done: AtomicU32,
     is_stopped: AtomicBool,
-    result: Mutex<Option<Result<(), Trouble>>>,
+    result: Mutex<Option<Result<Saved, Trouble>>>,
 }
 
 impl Saving {
     pub fn start(job: Job) -> Result<Saving, Trouble> {
         let shared = Arc::new(Shared::default());
         let work = {
-            let shared = shared.clone();
+            let ends = Ends(shared.clone());
             move || {
-                let result = save(&job, &shared);
-                let mut all = shared.result.lock().unwrap_or_else(PoisonError::into_inner);
-                *all = Some(result);
+                let result = save(&job, &ends.0);
+                ends.0.end(result);
             }
         };
         let thread = thread::Builder::new().name("saving a video".into());
@@ -63,8 +75,8 @@ impl Saving {
         self.shared.is_stopped.store(true, Ordering::Relaxed);
     }
 
-    /// Nothing as long as it goes on.
-    pub fn result(&self) -> Option<Result<(), Trouble>> {
+    /// Nothing as long as it goes on. Then where the file is, and how to tell the person.
+    pub fn result(&self) -> Option<Result<Saved, Trouble>> {
         let result = self.shared.result.lock();
         result.unwrap_or_else(PoisonError::into_inner).clone()
     }
@@ -72,7 +84,22 @@ impl Saving {
 
 const WHOLE: f32 = 1_000_000.0;
 
+/// If a mistake in the code ends the thread, the person still hears that nothing was saved.
+struct Ends(Arc<Shared>);
+
+impl Drop for Ends {
+    fn drop(&mut self) {
+        self.0.end(Err(Trouble::Failed(NOT_SAVED.into())));
+    }
+}
+
 impl Shared {
+    /// Only the first result counts.
+    fn end(&self, result: Result<Saved, Trouble>) {
+        let mut all = self.result.lock().unwrap_or_else(PoisonError::into_inner);
+        all.get_or_insert(result);
+    }
+
     /// Say this after each picture, with how much is done from 0 to 1. Ends the work if the person stopped it.
     fn goes_on(&self, done: f32) -> Result<(), Trouble> {
         let done = (done.clamp(0.0, 1.0) * WHOLE) as u32;
@@ -84,56 +111,93 @@ impl Shared {
     }
 }
 
-/// The file gets its name only when it is complete, and nothing stays of one that is not.
-fn save(job: &Job, shared: &Shared) -> Result<(), Trouble> {
-    if job.file.exists() {
-        return Err(crate::video::Trouble::Exists.into());
+/// The work on one file. Say this after each picture.
+struct Going<'a> {
+    folder: &'a Path,
+    shared: &'a Shared,
+    looked: Instant,
+}
+
+impl Going<'_> {
+    fn new<'a>(file: &'a Path, shared: &'a Shared) -> Going<'a> {
+        Going {
+            // Windows says it only of a folder.
+            folder: file.parent().unwrap_or(file),
+            shared,
+            looked: Instant::now(),
+        }
     }
-    let mut unfinished = job.file.clone().into_os_string();
-    unfinished.push(UNFINISHED);
-    let unfinished = PathBuf::from(unfinished);
-    let _ = fs::remove_file(&unfinished); // one from before a crash
-    let done = shared
-        .goes_on(0.0)
-        .and_then(|()| match job.format {
-            Format::Mp4 => mp4(job, &unfinished, shared),
-            Format::Gif => gif(job, &unfinished, shared),
-        })
-        // The person may have stopped it with the last picture.
-        .and_then(|()| shared.goes_on(1.0))
-        .and_then(|()| Ok(fs::rename(&unfinished, &job.file)?));
-    if done.is_err() {
-        let _ = fs::remove_file(&unfinished); // it may never have been there
+
+    /// As [`Shared::goes_on`], and it also ends if somebody else fills the disk meanwhile.
+    fn on(&mut self, done: f32) -> Result<(), Trouble> {
+        self.shared.goes_on(done)?;
+        if self.looked.elapsed() > LOOK_AT_THE_DISK {
+            self.looked = Instant::now();
+            if disk::room(self.folder).is_some_and(|it| it < LEAST_ROOM) {
+                return Err(Trouble::NoRoom);
+            }
+        }
+        Ok(())
     }
-    done
 }
 
-const UNFINISHED: &str = ".unfinished";
+const LOOK_AT_THE_DISK: Duration = Duration::from_secs(1);
+/// With less than this nobody begins, because the system needs some room for itself.
+const LEAST_ROOM: u64 = 100 << 20;
 
-/// The pictures of [`Overlay::finish`], and both sounds in one track, each with its own loudness. Written with
-/// [`Pace::Patient`](crate::video::Pace::Patient).
-fn mp4(_: &Job, _: &std::path::Path, _: &Shared) -> Result<(), Trouble> {
-    Err(Trouble::Failed(NOT_YET.into()))
+fn save(job: &Job, shared: &Shared) -> Result<Saved, Trouble> {
+    shared.goes_on(0.0)?;
+    if job.changes.cuts(&job.recording.recorded).length().is_zero() {
+        return Err(Trouble::Failed(NOTHING_LEFT.into()));
+    }
+    let beside = keep::beside(&job.place).map_err(in_words)?;
+    if disk::room(beside.folder()).is_some_and(|it| it < LEAST_ROOM) {
+        return Err(Trouble::NoRoom);
+    }
+    let ending = match job.format {
+        Format::Mp4 => "mp4",
+        Format::Gif => "gif",
+    };
+    match job.format {
+        Format::Mp4 => mp4::write(job, beside.path(), shared),
+        Format::Gif => gif::write(job, beside.path(), shared),
+    }?;
+    // The person may have stopped it with the last picture.
+    shared.goes_on(1.0)?;
+    // It may take a moment, and then a pulled plug does no harm.
+    disk::secure(beside.path())?;
+    keep::put(beside, &job.name, ending, job.replaces).map_err(in_words)
 }
 
-/// The same pictures without the sounds, and fewer of them.
-fn gif(_: &Job, _: &std::path::Path, _: &Shared) -> Result<(), Trouble> {
-    Err(Trouble::Failed(NOT_YET.into()))
+/// How many bytes the file will have, roughly. For a GIF some of it is made and thrown away, so this can take a second and belongs on
+/// a thread of its own.
+pub fn about_how_large(job: &Job) -> Result<u64, Trouble> {
+    match job.format {
+        Format::Mp4 => mp4::about_how_large(job),
+        Format::Gif => gif::about_how_large(job),
+    }
 }
 
-const NOT_YET: &str = "openctrl cannot save a video as a file yet. The recording itself is kept";
+/// The size that the pictures have to fit into. Nothing if they stay as large as they are.
+fn smaller(size: Size, about: &About) -> Option<(u32, u32)> {
+    let part = |side: u32, percent: u32| {
+        let side = u64::from(side) * u64::from(percent) / 100;
+        u32::try_from(side).unwrap_or(u32::MAX).max(1)
+    };
+    match size {
+        Size::Usual => None,
+        Size::Percent(it) => Some((part(about.width, it), part(about.height, it))),
+        Size::Within(width, height) => Some((width, height)),
+    }
+}
 
-/// What one sees at this moment of the recording, in full size. It reads the files, so not on the UI thread.
-pub fn picture_at(
-    recording: &Recording,
-    changes: &Changes,
-    at: Millis,
-) -> Result<Picture, Trouble> {
-    let mut picture = Reader::open(&recording.screen())?.picture_at(at.into())?;
-    let trail = Arc::new(Trail::read(&recording.pointer()));
-    let (width, height) = (picture.width, picture.height);
-    let canvas = Canvas::new(width, height, &mut picture.pixels);
-    let mut canvas = canvas.ok_or(crate::video::Trouble::Unreadable)?;
-    Overlay::new(&recording.recorded, trail).finish(changes, at, &mut canvas, None);
-    Ok(picture)
+const NOT_SAVED: &str = "The video could not be saved. Try it again";
+const NOTHING_LEFT: &str = "Nothing is left of this video. Bring something back first";
+
+/// What [`keep`] says is for the person already.
+fn in_words(trouble: screen::Trouble) -> Trouble {
+    match trouble {
+        screen::Trouble::Failed(why) => Trouble::Failed(why),
+        _ => Trouble::Failed(NOT_SAVED.into()),
+    }
 }

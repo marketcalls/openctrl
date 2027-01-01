@@ -26,7 +26,7 @@ use std::sync::LazyLock;
 pub(crate) use loan::{Lease, Stays};
 #[cfg(target_os = "windows")]
 pub(crate) use paper::{Laid, Paper, lay};
-pub(crate) use save::put_new;
+pub(crate) use save::{Beside, put_new};
 pub use trash::Trashed;
 
 #[cfg(target_os = "macos")]
@@ -128,16 +128,21 @@ pub fn save(
     place: &Where,
     replaces: bool,
 ) -> Result<Saved, Trouble> {
+    save_in(bytes, name, ending, &folder_of(place)?, replaces)
+}
+
+/// Where that is on this computer.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+fn folder_of(place: &Where) -> Result<PathBuf, Trouble> {
     let folder = match place {
         Where::Screenshots => system::screenshots(),
         Where::Folder(Folder::Trash) => None,
         Where::Folder(folder) => system::folder(*folder),
         Where::Path(path) => Some(path.clone()).filter(|it| it.is_absolute()),
     };
-    let folder = folder.ok_or_else(|| {
+    folder.ok_or_else(|| {
         Trouble::Failed("I do not know this folder.\nSay “save it in my pictures”.".into())
-    })?;
-    save_in(bytes, name, ending, &folder, replaces)
+    })
 }
 
 #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
@@ -148,12 +153,32 @@ fn save_in(
     folder: &Path,
     replaces: bool,
 ) -> Result<Saved, Trouble> {
+    let beside = Beside::write(folder, bytes);
+    let beside = beside.map_err(|why| Trouble::Failed(save::in_words(&why, &name_of(folder))))?;
+    put(beside, name, ending, replaces)
+}
+
+/// For a file that is written somewhere else and takes long, such as a video: first under this name, and then [`put`] gives it its own.
+/// If nothing can be written there, one hears that now and not at the end.
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub(crate) fn beside(place: &Where) -> Result<Beside, Trouble> {
+    let folder = folder_of(place)?;
+    Beside::empty(&folder).map_err(|why| Trouble::Failed(save::in_words(&why, &name_of(&folder))))
+}
+
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+pub(crate) fn put(
+    beside: Beside,
+    name: &str,
+    ending: &str,
+    replaces: bool,
+) -> Result<Saved, Trouble> {
     let wished = save::name_for(name, ending);
-    let place = name_of(folder);
+    let place = name_of(beside.folder());
     let failed = |why| Trouble::Failed(save::in_words(&why, &place));
     let (file, is_kept) = match replaces {
-        true => save::put_over(folder, &wished, ending, bytes),
-        false => save::put_new(folder, &wished, ending, bytes).map(|file| (file, false)),
+        true => beside.put_over(&wished, ending),
+        false => beside.put_new(&wished, ending).map(|file| (file, false)),
     }
     .map_err(failed)?;
     if ["png", "jpg", "jpeg"].contains(&ending) {

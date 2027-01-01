@@ -23,15 +23,20 @@
 #[cfg_attr(not(test), allow(dead_code))]
 mod clock;
 mod disk;
+mod finished;
 #[cfg(target_os = "macos")]
 mod mac;
 #[cfg(test)]
 mod made_up;
 mod open;
+#[cfg(test)]
+mod page;
 #[cfg_attr(not(test), allow(dead_code))] // as above
 mod pieces;
 mod preview;
 mod recorder;
+#[cfg(test)]
+mod sample;
 mod save;
 mod source;
 #[cfg(test)]
@@ -48,9 +53,10 @@ use mac as system;
 #[cfg(target_os = "windows")]
 use windows as system;
 
+pub use finished::picture_at;
 pub use open::open;
 pub use preview::Preview;
 pub use recorder::{Devices, Recorder};
-pub use save::{Job, Saving, picture_at};
+pub use save::{Job, Saving, about_how_large};
 pub use there::{Camera, May, There, what_is_there};
 pub use trouble::Trouble;

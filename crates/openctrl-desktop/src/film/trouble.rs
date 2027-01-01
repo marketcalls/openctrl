@@ -97,7 +97,7 @@ impl From<std::io::Error> for Trouble {
     fn from(error: std::io::Error) -> Trouble {
         match error.kind() {
             std::io::ErrorKind::StorageFull => Trouble::NoRoom,
-            _ => Trouble::Failed(format!("The recording cannot be written: {error}")),
+            _ => Trouble::Failed(format!("The video cannot be written: {error}")),
         }
     }
 }

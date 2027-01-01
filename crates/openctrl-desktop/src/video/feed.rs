@@ -2,13 +2,13 @@
 //! read.
 
 use super::player::{BLOCK, Block};
-use super::{Cuts, Picture, Sound, Trouble};
+use super::{Cuts, Picture, Pictures, Reader, Sound, Sounds, Trouble};
 use openctrl_core::film::{frames, time};
 use std::collections::VecDeque;
 use std::time::Duration;
 
 /// Where pictures and sound come from: a file, or something made up in a test.
-pub(super) trait Film {
+pub(crate) trait Film {
     type Pictures: Iterator<Item = Result<Picture, Trouble>>;
     type Sounds: Iterator<Item = Result<Sound, Trouble>>;
     /// Beginning with the one that is seen at this moment.
@@ -18,12 +18,36 @@ pub(super) trait Film {
     fn channels(&self) -> Vec<u16>;
 }
 
+/// The file as one thread reads it.
+pub(crate) struct File {
+    pub reader: Reader,
+    /// The pictures come no larger than this. Nothing for the size that they have.
+    pub at_most: Option<(u32, u32)>,
+}
+
+impl Film for File {
+    type Pictures = Pictures;
+    type Sounds = Sounds;
+
+    fn pictures_from(&self, time: Duration) -> Result<Pictures, Trouble> {
+        self.reader.pictures_from(time, self.at_most)
+    }
+
+    fn sound_from(&self, track: usize, time: Duration) -> Result<Sounds, Trouble> {
+        self.reader.sound_from(track, time)
+    }
+
+    fn channels(&self) -> Vec<u16> {
+        self.reader.about().sounds.clone()
+    }
+}
+
 /// The sound gets quiet before a cut and loud after it within this time. Otherwise one hears a click at every cut, and where a video
 /// begins or ends in the middle of a word.
 const FADE: u64 = frames(Duration::from_millis(4));
 
 /// The sound of all tracks from one place on.
-pub(super) struct Feed<F: Film> {
+pub(crate) struct Feed<F: Film> {
     cuts: Cuts,
     part: usize,
     /// In samples of the file.
@@ -150,7 +174,7 @@ fn copy(from: &[f32], into: &mut [f32]) {
 }
 
 /// The pictures from one place on, each with the time at which one sees it.
-pub(super) struct Reel<F: Film> {
+pub(crate) struct Reel<F: Film> {
     cuts: Cuts,
     part: usize,
     place: u64,

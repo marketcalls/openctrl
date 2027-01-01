@@ -5,6 +5,7 @@
 use super::made_up::{COMPUTER, MadeUp, SIZE, VOICE};
 use super::pieces::Piece;
 use super::*;
+use crate::keep;
 use crate::video::tests::{Folder, strength};
 use crate::video::{Picture, RATE, Reader};
 use openctrl_core::editor::Area;
@@ -542,7 +543,9 @@ fn the_preview_shows_what_will_be_saved() {
         changes,
         format: Format::Mp4,
         size: Size::default(),
-        file: folder.file("video.mp4"),
+        name: "Video".into(),
+        place: keep::Where::Path(folder.file("")),
+        replaces: false,
     };
     let saving = Saving::start(job).unwrap();
     saving.stop();

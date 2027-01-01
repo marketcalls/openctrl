@@ -124,8 +124,11 @@ mod tests {
     use crate::video::tests::{strength, tone};
     use openctrl_core::film::time;
 
-    /// A tone of this many blocks for each track, as loud as it says, and the same on both sides.
-    fn blocks(tones: &[(f64, fn(u64) -> f32)], count: u64) -> Vec<Block> {
+    /// How loud a tone is in each block.
+    type Loud = fn(u64) -> f32;
+
+    /// A tone of this many blocks for each track, and the same on both sides.
+    fn blocks(tones: &[(f64, Loud)], count: u64) -> Vec<Block> {
         let block = |index: u64| Block {
             length: BLOCK,
             tracks: tones

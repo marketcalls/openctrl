@@ -1,10 +1,10 @@
 //! Plays a video from a file: reads ahead on threads of its own, gives the sound to the loudspeaker, and has the picture for this
 //! moment.
 
-use super::feed::{Feed, Film, Reel, Screen};
+use super::feed::{Feed, File, Reel, Screen};
 use super::player::{Player, Wanted};
 use super::speaker::Speaker;
-use super::{About, Cuts, Picture, Pictures, Reader, Sounds, Trouble};
+use super::{About, Cuts, Picture, Reader, Trouble};
 use openctrl_core::film::frames;
 use std::ops::Range;
 use std::path::{Path, PathBuf};
@@ -282,29 +282,6 @@ fn start(name: &str, shared: &Arc<Shared>, work: Work) -> Result<JoinHandle<()>,
     };
     let thread = thread::Builder::new().name(name.into()).spawn(run);
     thread.map_err(|error| Trouble::Broken(error.to_string()))
-}
-
-/// The file as one thread reads it.
-struct File {
-    reader: Reader,
-    at_most: Option<(u32, u32)>,
-}
-
-impl Film for File {
-    type Pictures = Pictures;
-    type Sounds = Sounds;
-
-    fn pictures_from(&self, time: Duration) -> Result<Pictures, Trouble> {
-        self.reader.pictures_from(time, self.at_most)
-    }
-
-    fn sound_from(&self, track: usize, time: Duration) -> Result<Sounds, Trouble> {
-        self.reader.sound_from(track, time)
-    }
-
-    fn channels(&self) -> Vec<u16> {
-        self.reader.about().sounds.clone()
-    }
 }
 
 /// The pictures of one turn.
