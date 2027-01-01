@@ -1,10 +1,12 @@
 # openctrl
 
-A desktop app for macOS, Windows and Linux that carries out what a person asks by working the apps on their computer.
+A desktop app for macOS, Windows and Linux that carries out what a person asks by working the apps on their computer. It also takes
+and edits pictures and videos of the screen.
 
 **Status: 0.3.0, for macOS and Windows.** Next is 0.4.0 with pictures, videos and their sound, see
-`docs/plans/pictures-and-videos.md`. Then comes Linux. The owner approved `docs/design/core.md`, which holds the design, the limits
-and the order of work. Each step of that order gets its own plan in `docs/plans/`, and the owner sees it before the code.
+`docs/plans/pictures-and-videos.md`. Editing videos with the help of an AI grows from there, and then comes Linux. The owner
+approved `docs/design/core.md`, which holds the design, the limits and the order of work. Each step of that order gets its own plan
+in `docs/plans/`, and the owner sees it before the code.
 `docs/design/feature-coverage.md` lists every feature and its stage.
 
 Run `scripts/check.sh` before every commit. It is the same check as in CI.
@@ -26,7 +28,12 @@ These cannot be seen from the code.
   this kind. Write "chat app" or "browser". Names are fine only where the product cannot work without them: operating systems,
   dependencies, the AI a user chooses between, app identifiers in safety rules, required license notices.
 - **Everything is written fresh.** No code, text, prompts, sounds or images from another app, because this is published under
-  Apache 2.0.
+  Apache 2.0. Projects that we learn from may lie beside the code. They are only read, git leaves them out through
+  `.git/info/exclude`, and nothing that is committed names them, also no plan.
+- **One app and one bar.** Working the computer, pictures and videos belong together. A sentence belongs to the editor only while
+  its window is in use. What people could say before still means the same.
+- **No yes/no questions** unless the person switches them on, for their own tasks and for coding agents. What can be taken back is
+  done at once, with Undo. What openctrl never touches stays closed in any case, see `docs/design/core.md`.
 - **All Rust, UI in GPUI**, pinned to an exact version because it still changes between releases. No web views.
 - **Three systems.** Only the desktop and UI crates may depend on one. Otherwise the next system means rebuilding the core.
 - **The look is the owner's choice**, from mockups, before any UI work.
