@@ -42,49 +42,69 @@ struct Shared {
     changed: Condvar,
     /// All times are counted from here.
     began: Instant,
-    file: PathBuf,
     has_speaker: bool,
 }
 
 struct State {
     player: Player,
-    screen: Screen,
-    /// The pictures have to begin again, because of a jump or another size.
-    turn: u64,
-    /// No larger than this. Nothing for the size of the video.
-    at_most: Option<(u32, u32)>,
+    /// The video itself, and perhaps one beside it.
+    views: Vec<View>,
     trouble: Option<Trouble>,
     /// When the loudspeaker asked for sound the last time.
     asked: Duration,
     is_over: bool,
 }
 
+/// The pictures of one file.
+struct View {
+    path: PathBuf,
+    screen: Screen,
+    /// Nobody reads pictures that nobody wants.
+    is_on: bool,
+    /// The pictures have to begin again, because of a jump or another size.
+    turn: u64,
+    /// When the person jumped, if that was the reason.
+    jumped: Option<Duration>,
+    /// How long it took the last time to find the picture after that.
+    took: Duration,
+    /// No larger than this. Nothing for the size of the video.
+    at_most: Option<(u32, u32)>,
+}
+
+/// Which pictures of a show.
+const ITSELF: usize = 0;
+const BESIDE: usize = 1;
+
 impl Show {
     /// Stands at the beginning. Reads the file, so not on the UI thread.
     pub fn open(file: &Path) -> Result<Show, Trouble> {
-        Show::begin(file, true)
+        Show::begin(&[file], true)
     }
 
     /// The same without any sound, also if the computer has a loudspeaker.
     pub fn open_silently(file: &Path) -> Result<Show, Trouble> {
-        Show::begin(file, false)
+        Show::begin(&[file], false)
     }
 
-    fn begin(file: &Path, has_speaker: bool) -> Result<Show, Trouble> {
+    /// With a second video of the same time, such as that of a camera. Only its pictures are of use, see
+    /// [`beside`](Show::beside), and only its parts that are left of the first one.
+    pub fn open_both(file: &Path, beside: &Path, has_speaker: bool) -> Result<Show, Trouble> {
+        Show::begin(&[file, beside], has_speaker)
+    }
+
+    fn begin(files: &[&Path], has_speaker: bool) -> Result<Show, Trouble> {
+        let file = files.first().ok_or(Trouble::Unreadable)?;
         let about = Reader::open(file)?.about().clone();
         let shared = Arc::new(Shared {
             state: Mutex::new(State {
                 player: Player::new(about.length, about.sounds.len()),
-                screen: Screen::new(PICTURES),
-                turn: 0,
-                at_most: None,
+                views: files.iter().map(|it| View::new(it)).collect(),
                 trouble: None,
                 asked: Duration::ZERO,
                 is_over: false,
             }),
             changed: Condvar::new(),
             began: Instant::now(),
-            file: file.to_owned(),
             has_speaker,
         });
         let mut show = Show {
@@ -92,12 +112,12 @@ impl Show {
             about,
             threads: Vec::new(),
         };
-        // If the second one cannot start, dropping the show ends the first.
-        for (name, work) in [
-            ("video pictures", show_pictures as Work),
-            ("video sound", play_sound),
-        ] {
-            show.threads.push(start(name, &shared, work)?);
+        // If one of them cannot start, dropping the show ends the others.
+        show.threads
+            .push(start("video sound", &shared, play_sound)?);
+        for view in 0..files.len() {
+            let work = move |shared: &Arc<Shared>| show_pictures(shared, view);
+            show.threads.push(start("video pictures", &shared, work)?);
         }
         Ok(show)
     }
@@ -122,7 +142,11 @@ impl Show {
 
     /// To a time of what one sees. Goes on playing if it plays.
     pub fn go_to(&self, seen: Duration) {
-        self.change(|player, _| player.go_to(seen));
+        let mut state = self.shared.lock();
+        state.player.go_to(seen);
+        state.start_pictures_again(Some(self.shared.now()));
+        drop(state);
+        self.shared.changed.notify_all();
     }
 
     /// Leaves out exactly these parts of the file from now on. None at all brings everything back.
@@ -156,27 +180,63 @@ impl Show {
 
     /// The pictures come no larger than this from now on. A small window needs much less work then.
     pub fn fit_into(&self, width: u32, height: u32) {
-        let mut state = self.shared.lock();
-        let at_most = Some((width, height));
-        if state.at_most != at_most {
-            state.at_most = at_most;
-            state.start_pictures_again();
-            drop(state);
-            self.shared.changed.notify_all();
-        }
+        self.change_view(ITSELF, |view| {
+            let is_new = view.at_most != Some((width, height));
+            view.at_most = Some((width, height));
+            is_new
+        });
+    }
+
+    /// The same for the video beside it, and whether anybody wants to see it at all.
+    pub fn show_beside(&self, size: Option<(u32, u32)>) {
+        self.change_view(BESIDE, |view| {
+            let is_new = view.is_on != size.is_some() || view.at_most != size;
+            (view.is_on, view.at_most) = (size.is_some(), size);
+            is_new
+        });
     }
 
     /// The picture of this moment, if it is another one than before.
     pub fn picture(&self) -> Option<Picture> {
+        self.look(ITSELF, |screen, time| screen.due(time))
+    }
+
+    /// Some picture near this moment, if the right one is not there yet and needs long. Each of them comes once.
+    pub fn rough_picture(&self) -> Option<Picture> {
+        self.look(ITSELF, |screen, _| screen.rough())
+    }
+
+    /// The picture of this moment in the video beside it.
+    pub fn beside(&self) -> Option<Picture> {
+        self.look(BESIDE, |screen, time| screen.due(time))
+    }
+
+    fn look(
+        &self,
+        view: usize,
+        take: impl FnOnce(&mut Screen, Duration) -> Option<Picture>,
+    ) -> Option<Picture> {
         let now = self.shared.now();
         let mut state = self.shared.lock();
         let time = state.player.time(now);
-        let picture = state.screen.due(time);
+        let picture = take(&mut state.views.get_mut(view)?.screen, time);
         drop(state);
         if picture.is_some() {
             self.shared.changed.notify_all();
         }
         picture
+    }
+
+    /// Whether the last picture of the video beside it is from before a jump. Not if nobody wants to see it.
+    pub fn is_beside_late(&self) -> bool {
+        let state = self.shared.lock();
+        let beside = state.views.get(BESIDE);
+        beside.is_some_and(|it| it.is_on && it.screen.is_waiting())
+    }
+
+    /// When the next picture is due that is not there yet, as far as somebody knows.
+    pub fn next_picture(&self) -> Option<Duration> {
+        self.shared.lock().views[ITSELF].screen.next()
     }
 
     /// When to ask again. Nothing if the picture stays until somebody does something.
@@ -187,20 +247,23 @@ impl Show {
             return None;
         }
         let time = state.player.time(now);
-        match state.screen.next() {
-            _ if state.screen.is_waiting() => Some(SOON),
-            Some(next) if state.player.plays() || next <= time => Some(
+        let plays = state.player.plays();
+        let views = state.views.iter().filter(|it| it.is_on);
+        let next = views.filter_map(|view| match view.screen.next() {
+            _ if view.screen.is_waiting() => Some(SOON),
+            Some(next) if plays || next <= time => Some(
                 next.saturating_sub(time)
                     .clamp(Duration::from_millis(1), LOOK_UP),
             ),
-            None if state.player.plays() => Some(SOON),
+            None if plays => Some(SOON),
             _ => None,
-        }
+        });
+        next.min()
     }
 
     /// How many pictures nobody saw, because the computer was too slow.
     pub fn missed(&self) -> u64 {
-        self.shared.lock().screen.missed()
+        self.shared.lock().views[ITSELF].screen.missed()
     }
 
     /// Why it does not go on.
@@ -222,7 +285,19 @@ impl Show {
         let jumps = state.player.jumps();
         change(&mut state.player, self.shared.now());
         if state.player.jumps() != jumps {
-            state.start_pictures_again();
+            state.start_pictures_again(None);
+        }
+        drop(state);
+        self.shared.changed.notify_all();
+    }
+
+    /// `change` says whether other pictures are needed now.
+    fn change_view(&self, view: usize, change: impl FnOnce(&mut View) -> bool) {
+        let mut state = self.shared.lock();
+        if let Some(view) = state.views.get_mut(view)
+            && change(view)
+        {
+            view.start_again(None);
         }
         drop(state);
         self.shared.changed.notify_all();
@@ -236,8 +311,29 @@ impl Drop for Show {
 }
 
 impl State {
-    fn start_pictures_again(&mut self) {
+    fn start_pictures_again(&mut self, jumped: Option<Duration>) {
+        for view in &mut self.views {
+            view.start_again(jumped);
+        }
+    }
+}
+
+impl View {
+    fn new(path: &Path) -> View {
+        View {
+            path: path.into(),
+            screen: Screen::new(PICTURES),
+            is_on: true,
+            turn: 0,
+            jumped: None,
+            took: Duration::ZERO,
+            at_most: None,
+        }
+    }
+
+    fn start_again(&mut self, jumped: Option<Duration>) {
         self.turn += 1;
+        self.jumped = jumped;
         self.screen.clear();
     }
 }
@@ -270,11 +366,27 @@ impl Shared {
             state = later.unwrap_or_else(PoisonError::into_inner).0;
         }
     }
+
+    /// Whether this is true up to then. Returns as soon as it is not.
+    fn is_still(&self, until: Duration, look: impl Fn(&State) -> bool) -> bool {
+        let mut state = self.lock();
+        while !state.is_over && look(&state) {
+            let left = until.saturating_sub(self.now());
+            if left.is_zero() {
+                return true;
+            }
+            let later = self.changed.wait_timeout(state, left);
+            state = later.unwrap_or_else(PoisonError::into_inner).0;
+        }
+        false
+    }
 }
 
-type Work = fn(&Arc<Shared>) -> Result<(), Trouble>;
-
-fn start(name: &str, shared: &Arc<Shared>, work: Work) -> Result<JoinHandle<()>, Trouble> {
+fn start(
+    name: &str,
+    shared: &Arc<Shared>,
+    work: impl FnOnce(&Arc<Shared>) -> Result<(), Trouble> + Send + 'static,
+) -> Result<JoinHandle<()>, Trouble> {
     let shared = shared.clone();
     let run = move || {
         if let Err(trouble) = work(&shared) {
@@ -391,6 +503,108 @@ mod tests {
         assert_eq!(number(&small, SIZE), 20);
     }
 
+    fn next(show: &Show, mut look: impl FnMut(&Show) -> Option<Picture>) -> Picture {
+        let began = Instant::now();
+        loop {
+            if let Some(picture) = look(show) {
+                return picture;
+            }
+            assert!(began.elapsed() < LIMIT, "{:?}", show.trouble());
+            thread::sleep(SOON);
+        }
+    }
+
+    /// As on a computer that takes long to find a picture.
+    #[test]
+    fn whoever_drags_sees_something_near_first_and_then_the_right_one() {
+        let folder = Folder::new();
+        let Some(show) = show(&folder, 6) else {
+            return;
+        };
+        watch(&show, one);
+        let be_slow = || show.shared.lock().views[ITSELF].took = pictures::SLOW * 2;
+        let (mut rough, mut exact) = (0, 0);
+        for index in 0..40 {
+            be_slow();
+            show.go_to(time_of(index * 4) + Duration::from_millis(2));
+            thread::sleep(Duration::from_millis(10));
+            if let Some(picture) = show.rough_picture() {
+                // It can be from before the last jump, and up to two seconds before its moment.
+                let number = number(&picture, SIZE);
+                assert!(number <= index * 4 && number + 70 >= index * 4, "{number}");
+                assert_eq!(time_of(number).abs_diff(picture.time).as_millis(), 0);
+                assert!(
+                    show.until_next().is_some(),
+                    "the right one is still to come"
+                );
+                rough += 1;
+            }
+            exact += u32::from(show.picture().is_some());
+        }
+        println!("{rough} rough and {exact} exact pictures on the way");
+        assert_eq!(number(&next(&show, Show::picture), SIZE), 156);
+        assert!(show.rough_picture().is_none() && show.until_next().is_none());
+        // A single jump on a slow computer needs nobody to wait for a hint.
+        be_slow();
+        show.go_to(time_of(100));
+        let near = number(&next(&show, Show::rough_picture), SIZE);
+        assert!((30..=100).contains(&near), "{near}");
+        assert_eq!(number(&next(&show, Show::picture), SIZE), 100);
+        // What was cut out is not shown, not even roughly.
+        show.cut_out(&[time_of(20)..time_of(99)]);
+        next(&show, Show::picture);
+        be_slow();
+        show.go_to(time_of(25));
+        let began = Instant::now();
+        while show.until_next().is_some() {
+            let rough = show.rough_picture().map(|it| number(&it, SIZE));
+            assert!(rough.is_none_or(|it| !(20..99).contains(&it)), "{rough:?}");
+            if let Some(picture) = show.picture() {
+                assert_eq!(number(&picture, SIZE), 104);
+            }
+            assert!(began.elapsed() < LIMIT);
+        }
+    }
+
+    #[test]
+    fn a_video_beside_it_shows_the_same_moment() {
+        let folder = Folder::new();
+        let (one, other) = (folder.file("one.mp4"), folder.file("other.mp4"));
+        if write(&one, Pace::Patient, 3).is_none() {
+            return;
+        }
+        write(&other, Pace::Patient, 3).unwrap();
+        let show = Show::open_both(&one, &other, false).unwrap();
+        show.show_beside(Some((160, 160)));
+        show.cut_out(&[time_of(10)..time_of(40)]);
+        for (at, index) in [(5, 5), (10, 40), (50, 80)] {
+            show.go_to(time_of(at) + Duration::from_millis(2));
+            let picture = next(&show, Show::beside);
+            assert_eq!((picture.width, number(&picture, SIZE)), (160, index));
+            assert!(!show.is_beside_late());
+            assert_eq!(number(&next(&show, Show::picture), SIZE), index);
+        }
+        show.go_to(Duration::ZERO);
+        show.play();
+        let began = Instant::now();
+        let (mut screen, mut beside) = (0, 0);
+        while show.plays() || show.until_next().is_some() {
+            screen = show.picture().map_or(screen, |it| number(&it, SIZE));
+            beside = show.beside().map_or(beside, |it| number(&it, SIZE));
+            assert!(began.elapsed() < LIMIT);
+            thread::sleep(Duration::from_millis(2));
+        }
+        assert_eq!((screen, beside), (89, 89));
+        // Nobody wants it, and nobody waits for it.
+        show.show_beside(None);
+        show.go_to(Duration::ZERO);
+        next(&show, Show::picture);
+        assert!(show.beside().is_none() && show.until_next().is_none());
+        assert!(!show.is_beside_late());
+        show.close();
+        fs::remove_file(other).unwrap();
+    }
+
     #[test]
     fn what_is_cut_out_is_never_seen() {
         let folder = Folder::new();
@@ -432,9 +646,7 @@ mod tests {
     fn a_loudspeaker_that_is_silent_for_too_long_is_replaced() {
         let mut state = State {
             player: Player::new(Duration::from_secs(9), 0),
-            screen: Screen::new(1),
-            turn: 0,
-            at_most: None,
+            views: Vec::new(),
             trouble: None,
             asked: Duration::from_secs(10),
             is_over: false,

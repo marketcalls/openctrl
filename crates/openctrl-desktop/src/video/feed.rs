@@ -222,6 +222,8 @@ pub(super) struct Screen {
     missed: u64,
     /// Whether the next one is shown even if its time has not come, because something else is on the screen.
     is_new: bool,
+    /// One that is only near the next one, for somebody who would have to wait for it.
+    rough: Option<Picture>,
 }
 
 impl Screen {
@@ -231,6 +233,7 @@ impl Screen {
             room,
             missed: 0,
             is_new: true,
+            rough: None,
         }
     }
 
@@ -238,6 +241,7 @@ impl Screen {
     pub fn clear(&mut self) {
         self.waiting.clear();
         self.is_new = true;
+        self.rough = None;
     }
 
     pub fn has_room(&self) -> bool {
@@ -246,6 +250,16 @@ impl Screen {
 
     pub fn add(&mut self, seen: Duration, picture: Picture) {
         self.waiting.push_back((seen, picture));
+        self.rough = None;
+    }
+
+    pub fn add_rough(&mut self, picture: Picture) {
+        self.rough = Some(picture);
+    }
+
+    /// Only once, and only as long as the right one is not there.
+    pub fn rough(&mut self) -> Option<Picture> {
+        self.rough.take()
     }
 
     /// The picture for this moment, if it is another one than before. Those that nobody saw count as missed.

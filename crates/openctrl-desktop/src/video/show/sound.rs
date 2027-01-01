@@ -55,8 +55,9 @@ impl Sounding {
 }
 
 pub(super) fn play_sound(shared: &Arc<Shared>) -> Result<(), Trouble> {
+    let path = shared.lock().views[0].path.clone();
     let file = File {
-        reader: Reader::open(&shared.file)?,
+        reader: Reader::open(&path)?,
         at_most: None,
     };
     let mut sounding = Sounding::default();

@@ -81,12 +81,11 @@ impl Finished {
         if let Some(camera) = &mut self.camera {
             camera.go_to(seen)?;
         }
-        let first = || self.screen.next.as_ref().map(|it| &it.1);
-        let picture = self.screen.now.as_ref().or_else(first);
-        let mut picture = picture.ok_or(video::Trouble::Unreadable)?.clone();
+        let picture = self.screen.picture().cloned();
+        let mut picture = picture.ok_or(video::Trouble::Unreadable)?;
         picture.time = seen;
         let at = self.cuts.in_file(seen).into();
-        let camera = self.camera.as_ref().and_then(|it| it.now.as_ref());
+        let camera = self.camera.as_ref().and_then(Seen::picture);
         finish(&mut self.overlay, &self.changes, at, &mut picture, camera);
         self.due = self.after(seen, at);
         Ok(picture)
@@ -165,6 +164,12 @@ impl Seen {
 
     fn next(&self) -> Option<Duration> {
         self.next.as_ref().map(|it| it.0)
+    }
+
+    /// The first one is seen from the beginning, also if it came a little later.
+    fn picture(&self) -> Option<&Picture> {
+        let next = || self.next.as_ref().map(|it| &it.1);
+        self.now.as_ref().or_else(next)
     }
 
     /// Only forward.
@@ -271,7 +276,7 @@ mod tests {
             assert!(last.is_none_or(|last| last < picture.time));
             let at = cuts.in_file(picture.time) + Duration::from_micros(500);
             assert!(time_of(number(&picture, SIZE)).abs_diff(at) < Duration::from_millis(1_501));
-            let camera = all.camera.as_ref().unwrap().now.as_ref().unwrap();
+            let camera = all.camera.as_ref().unwrap().picture().unwrap();
             assert_eq!(
                 (camera.width, camera.height),
                 (80, 60),

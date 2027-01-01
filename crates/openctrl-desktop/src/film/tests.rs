@@ -515,7 +515,7 @@ fn the_preview_shows_what_will_be_saved() {
     let next = |preview: &mut Preview| {
         let since = Instant::now();
         loop {
-            if let Some(picture) = preview.picture() {
+            if let Some(picture) = preview.picture().filter(|_| !preview.is_rough()) {
                 return picture;
             }
             assert!(since.elapsed() < LIMIT, "{:?}", preview.trouble());

@@ -2,9 +2,11 @@
 //! whatever is in the wrong place is noticed. Nothing of the computer is in it.
 
 use crate::video::tests::{Folder, format, numbered, time_of, tone, writer};
-use crate::video::{Pace, Picture};
+use crate::video::{Pace, Picture, Reader};
 use openctrl_core::film::{End, Kind, Millis, Recorded, Recording, Tracks};
-use std::time::Duration;
+use std::path::Path;
+use std::time::{Duration, Instant};
+use std::{fs, thread};
 
 /// In each second of the screen.
 pub const RATE: u32 = 30;
@@ -22,6 +24,9 @@ pub struct Sample {
     pub each: u32,
     /// Every sound is heard only in the first tenth of each second.
     pub beats: bool,
+    /// Written as it happens, and the computer stands still after that many seconds at the latest. Some of it is on the disk then, and
+    /// the end of that is missing.
+    pub crashes_after: Option<u32>,
 }
 
 impl Default for Sample {
@@ -36,6 +41,7 @@ impl Default for Sample {
             },
             each: 1,
             beats: false,
+            crashes_after: None,
         }
     }
 }
@@ -50,7 +56,7 @@ impl Sample {
             height: self.size.1,
             tracks: self.tracks,
             length: Millis(u64::from(self.seconds) * 1_000),
-            end: Some(End::Stopped),
+            end: self.crashes_after.is_none().then_some(End::Stopped),
             ..Recorded::default()
         };
         let recording = Recording::create(&folder.file("recordings"), recorded).unwrap();
@@ -64,10 +70,11 @@ impl Sample {
 
     fn write_screen(&self, recording: &Recording) -> Option<()> {
         let channels = self.tracks.channels();
-        let writer = writer(
-            &recording.screen(),
-            &format(self.size, &channels, Pace::Patient),
-        )?;
+        let pace = match self.crashes_after {
+            Some(_) => Pace::Live,
+            None => Pace::Patient,
+        };
+        let writer = writer(&recording.screen(), &format(self.size, &channels, pace))?;
         let tones = [(self.tracks.voice, VOICE), (self.tracks.computer, COMPUTER)];
         let tones = tones.iter().filter(|it| it.0).zip(&channels);
         for index in 0..self.seconds * RATE {
@@ -82,11 +89,38 @@ impl Sample {
             if index.is_multiple_of(self.each) {
                 writer.picture(numbered(index, self.size)).unwrap();
             }
+            if self.crashes_after.is_some() {
+                thread::sleep(Duration::from_millis(5)); // six times as fast as it happens
+            }
+            if Some(index + 1) == self.crashes_after.map(|it| it * RATE) {
+                let left = what_is_there(&recording.screen());
+                drop(writer);
+                fs::write(recording.screen(), left).unwrap();
+                return Some(());
+            }
         }
         writer
             .finish(Duration::from_secs(self.seconds.into()))
             .unwrap();
         Some(())
+    }
+}
+
+/// As soon as at least a second of it can be read.
+fn what_is_there(file: &Path) -> Vec<u8> {
+    let since = Instant::now();
+    let copy = file.with_extension("copy.mp4");
+    loop {
+        let mut bytes = fs::read(file).unwrap();
+        bytes.truncate(bytes.len().saturating_sub(700));
+        fs::write(&copy, &bytes).unwrap();
+        let reader = Reader::open(&copy);
+        if reader.is_ok_and(|it| it.about().length > Duration::from_secs(1)) {
+            fs::remove_file(copy).unwrap();
+            return bytes;
+        }
+        assert!(since.elapsed() < Duration::from_secs(120));
+        thread::sleep(Duration::from_millis(50));
     }
 }
 

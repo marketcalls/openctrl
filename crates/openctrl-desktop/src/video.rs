@@ -25,6 +25,7 @@ mod reader;
 mod samples;
 mod shape;
 mod show;
+mod since;
 mod speaker;
 #[cfg(test)]
 pub(crate) mod tests;

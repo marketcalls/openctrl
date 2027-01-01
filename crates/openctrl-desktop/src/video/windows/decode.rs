@@ -3,7 +3,8 @@
 use super::media::{Media, read};
 use super::{Trouble, from_time, to_time, trouble};
 use crate::video::colors::{Colors, Decoded};
-use crate::video::decoded::{Evened, Kind, Since, is_later, seen};
+use crate::video::decoded::{Evened, Kind, seen};
+use crate::video::since::{Since, is_later};
 use crate::video::{About, Picture, Sound, samples};
 use openctrl_core::film::frames;
 use std::cell::RefCell;
