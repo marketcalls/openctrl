@@ -29,7 +29,7 @@ const SEND: &[&str] = &[
     "anuppidu",
     "anuppidunga",
 ];
-const DELETE: &[&str] = &[
+pub(super) const DELETE: &[&str] = &[
     "हटाओ",
     "हटाइए",
     "हटाना",
@@ -82,7 +82,7 @@ const BEGUN: &[(&str, &[&str])] = &[
     ),
     ("chat", &["பேச", "pesa"]),
 ];
-const GIVE: &[&str] = &["दो", "दें", "देना", "दीजिए", "do", "dena", "dijiye"];
+pub(super) const GIVE: &[&str] = &["दो", "दें", "देना", "दीजिए", "do", "dena", "dijiye"];
 /// English words in the letters of the language.
 const ENGLISH: &[(&str, &[&str])] = &[
     ("send", &["सेंड", "सेन्ड", "சென்ட்", "செண்ட்"]),

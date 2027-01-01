@@ -23,6 +23,7 @@ pub enum Order {
     /// Nothing is chosen any more.
     LetGo,
     Move(Which, Shift),
+    /// `Amount::To` is in percent of what it is now, so 200 makes it twice as big.
     Resize(Which, Amount),
     /// To the right, in degrees.
     Rotate(Which, f32),

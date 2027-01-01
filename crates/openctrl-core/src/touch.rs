@@ -19,6 +19,7 @@ pub use grid::{Chosen, Grid};
 pub use instead::INTO_A_FIELD;
 pub use keys::Stroke;
 pub use text::is_for_the_ai;
+pub(crate) use text::is_to_be_written;
 pub use typed::{Typed, Waiting, may_go_on, says_no_thanks, says_thanks, sounds_like_an_order};
 
 use crate::action::{Action, Keys};

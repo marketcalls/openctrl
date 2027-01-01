@@ -448,24 +448,37 @@ pub fn bare(text: &str) -> String {
         .iter()
         .map(|word| plain_words(word).concat())
         .collect();
-    let is = |part: &[String], known: &[&str]| part.iter().eq(known.iter());
     let (mut begin, mut end) = (0, words.len());
     loop {
         let rest = &plain[begin..end];
-        let starts = |known: &&&[&str]| rest.len() > known.len() && is(&rest[..known.len()], known);
-        let ends = |known: &&&[&str]| {
-            rest.len() > known.len() && is(&rest[rest.len() - known.len()..], known)
-        };
-        if let Some(known) = POLITE.iter().filter(starts).map(|known| known.len()).max() {
-            begin += known;
-        } else if let Some(known) = THANKS.iter().find(ends) {
-            end -= known.len();
-        } else {
-            break;
+        let after = thanks_after(rest).filter(|after| *after < rest.len());
+        match (polite_before(rest), after) {
+            (0, None) => break,
+            (0, Some(after)) => end -= after,
+            (before, _) => begin += before,
         }
     }
     let rest = words[begin..end].join(" ");
     rest.trim_end_matches(['.', ',']).into()
+}
+
+/// How many words at the beginning are only polite. Never all of them.
+pub(crate) fn polite_before(words: &[impl AsRef<str>]) -> usize {
+    let starts = |known: &&&[&str]| {
+        let mut both = known.iter().zip(words);
+        words.len() > known.len() && both.all(|(known, word)| *known == word.as_ref())
+    };
+    let found = POLITE.iter().filter(starts).map(|known| known.len());
+    found.max().unwrap_or(0)
+}
+
+/// How many words at the end are only thanks and the like.
+pub(crate) fn thanks_after(words: &[impl AsRef<str>]) -> Option<usize> {
+    let ends = |known: &&&[&str]| {
+        let mut both = known.iter().rev().zip(words.iter().rev());
+        words.len() >= known.len() && both.all(|(known, word)| *known == word.as_ref())
+    };
+    THANKS.iter().find(ends).map(|known| known.len())
 }
 
 /// Without "in the browser" and "in a new tab", because that is where every page opens.
