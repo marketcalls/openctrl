@@ -529,6 +529,20 @@ fn words_that_are_hidden_are_not_given_to_anybody() {
     }
 }
 
+/// The list goes to an AI with the other names.
+#[test]
+fn no_mark_is_named_after_what_is_hidden() {
+    for tool in [Tool::Arrow, Tool::Shape, Tool::Magnify] {
+        let mut editor = page(1.0);
+        does(&mut editor, put(tool, named("Price 20")));
+        assert_eq!(editor.readable_list()[0].name, "Price 20", "{tool:?}");
+        does(&mut editor, put(Tool::Hide, named("Price 20")));
+        let names = editor.readable_list().into_iter().map(|it| it.name);
+        let names: Vec<_> = names.collect();
+        assert!(!names.iter().any(|it| it.contains("20")), "{names:?}");
+    }
+}
+
 #[test]
 fn the_picture_has_the_size_that_its_marks_count_on() {
     let orders = [

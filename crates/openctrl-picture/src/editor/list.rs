@@ -5,6 +5,7 @@ use super::look::main_color;
 use super::shape::to_area;
 use super::words::short;
 use crate::mark::{Kind, Mark, MarkId};
+use crate::sheet::Thing;
 use openctrl_core::editor::{Color, Count, Cover, Form, Point, Symbol, Tool};
 
 /// "3 Text Click here"
@@ -24,8 +25,18 @@ pub struct Listed {
 }
 
 impl Editor {
-    /// Every mark, from the back to the front.
+    /// Every mark, from the back to the front. Only for the person: an arrow can point to something that another mark hides, and
+    /// it is called after that.
     pub fn list(&self) -> Vec<Listed> {
+        self.listed(&self.now.sheet.things)
+    }
+
+    /// The same for everybody else, such as an AI. Like [`Editor::readable`], it knows nothing of what is hidden.
+    pub fn readable_list(&self) -> Vec<Listed> {
+        self.listed(&self.readable())
+    }
+
+    fn listed(&self, things: &[Thing]) -> Vec<Listed> {
         let marks = self.now.sheet.marks.iter().enumerate();
         let listed = marks.map(|(at, mark)| {
             let tool = mark.kind.tool();
@@ -35,7 +46,7 @@ impl Editor {
                 number: at + 1,
                 id: mark.id,
                 tool,
-                name: self.name_of(mark),
+                name: self.name_of(mark, things),
                 color: (!has_colors).then(|| main_color(&mark.style, tool)),
                 chosen: self.now.chosen.contains(&mark.id),
                 fixed: mark.fixed,
@@ -45,13 +56,14 @@ impl Editor {
         listed.collect()
     }
 
-    fn name_of(&self, mark: &Mark) -> String {
+    fn name_of(&self, mark: &Mark, things: &[Thing]) -> String {
+        let thing_at = |point| self.thing_at(point, things);
         let style = &mark.style;
         match &mark.kind {
             Kind::Text { .. } | Kind::Bubble { .. } => short(&style.words),
-            Kind::Arrow { to, .. } => self.thing_at(*to),
+            Kind::Arrow { to, .. } => thing_at(*to),
             Kind::Shape(area) => {
-                let on = self.thing_at(area.center());
+                let on = thing_at(area.center());
                 if on.is_empty() {
                     form(style.form).into()
                 } else {
@@ -63,7 +75,7 @@ impl Editor {
                 other => sign(other),
             },
             Kind::Step(_) => step(style.number, style.count),
-            Kind::Magnify { from, .. } => self.thing_at(from.center()),
+            Kind::Magnify { from, .. } => thing_at(from.center()),
             // Never what is below it.
             Kind::Hide(_) => match style.cover {
                 Cover::BlackOut => "Black out",
@@ -80,13 +92,12 @@ impl Editor {
     }
 
     /// The smallest thing with a name at this place, or right beside it.
-    fn thing_at(&self, point: Point) -> String {
+    fn thing_at(&self, point: Point, things: &[Thing]) -> String {
         let near = 2.0 * self.now.sheet.scale;
-        let things =
-            self.now.sheet.things.iter().filter(|thing| {
-                !thing.name.trim().is_empty() && to_area(&thing.area, point) <= near
-            });
-        let size = |thing: &&crate::sheet::Thing| thing.area.width * thing.area.height;
+        let things = things
+            .iter()
+            .filter(|thing| !thing.name.trim().is_empty() && to_area(&thing.area, point) <= near);
+        let size = |thing: &&Thing| thing.area.width * thing.area.height;
         let smallest = things.min_by(|one, other| size(one).total_cmp(&size(other)));
         smallest.map_or_else(String::new, |thing| short(&thing.name))
     }
