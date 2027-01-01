@@ -9,7 +9,9 @@ mod read;
 use crate::pixels::sane;
 use image::codecs::jpeg::JpegEncoder;
 use image::{ExtendedColorType, ImageEncoder};
-use png::{BitDepth, ColorType, Compression, PixelDimensions, SrgbRenderingIntent, Unit};
+use png::{
+    BitDepth, ColorType, DeflateCompression, Filter, PixelDimensions, SrgbRenderingIntent, Unit,
+};
 use tiny_skia::Pixmap;
 
 pub use name::name;
@@ -39,7 +41,9 @@ fn png_of(picture: &Pixmap, color: ColorType, data: &[u8], scale: f32) -> Option
     let mut encoder = png::Encoder::new(&mut bytes, picture.width(), picture.height());
     encoder.set_color(color);
     encoder.set_depth(BitDepth::Eight);
-    encoder.set_compression(Compression::Balanced);
+    // Packing harder takes three times as long and saves only a few percent.
+    encoder.set_deflate_compression(DeflateCompression::Level(4));
+    encoder.set_filter(Filter::Adaptive);
     encoder.set_source_srgb(SrgbRenderingIntent::Perceptual);
     encoder.set_pixel_dims(Some(PixelDimensions {
         xppu: dots,

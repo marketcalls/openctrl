@@ -18,6 +18,8 @@ mod mark;
 mod pixels;
 mod sheet;
 #[cfg(test)]
+mod speed;
+#[cfg(test)]
 mod testing;
 mod whole_settings;
 
