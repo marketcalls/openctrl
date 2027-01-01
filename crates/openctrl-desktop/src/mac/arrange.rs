@@ -6,9 +6,13 @@ use dispatch2::DispatchQueue;
 use objc2::MainThreadMarker;
 use objc2_app_kit::NSScreen;
 use objc2_core_foundation::CGRect;
-use objc2_core_graphics::{CGDisplayBounds, CGError, CGGetActiveDisplayList, CGMainDisplayID};
+use objc2_core_graphics::{
+    CGDisplayBounds, CGDisplayCopyDisplayMode, CGDisplayMode, CGError, CGGetActiveDisplayList,
+    CGMainDisplayID,
+};
 use openctrl_core::action::Position;
 use openctrl_core::screen::{Place, Window};
+use openctrl_core::taking::Display;
 use std::sync::mpsc::channel;
 use std::time::Duration;
 
@@ -113,9 +117,15 @@ pub fn displays() -> Vec<Place> {
 
 /// All of every display. This waits for nobody.
 pub fn whole_displays() -> Vec<Place> {
+    displays_with_scale().iter().map(|it| it.place).collect()
+}
+
+/// The same, with the number of pixels for a point. The main one first.
+pub fn displays_with_scale() -> Vec<Display> {
     #[cfg(test)]
     if let Some(displays) = super::fake::displays() {
-        return displays;
+        let with_scale = |place| Display { place, scale: 1.0 };
+        return displays.into_iter().map(with_scale).collect();
     }
     let (mut numbers, mut count) = ([0; 16], 0);
     // SAFETY: the system writes at most as many numbers as there is room for, and how many it wrote.
@@ -125,7 +135,20 @@ pub fn whole_displays() -> Vec<Place> {
         return Vec::new();
     }
     let numbers = numbers.iter().take(count as usize);
-    let displays = numbers.map(|it| from_top(CGDisplayBounds(*it), None));
+    let displays = numbers.map(|it| {
+        let mode = CGDisplayCopyDisplayMode(*it);
+        let points = CGDisplayMode::width(mode.as_deref());
+        let pixels = CGDisplayMode::pixel_width(mode.as_deref());
+        let is_known = points > 0 && pixels > 0;
+        Display {
+            place: from_top(CGDisplayBounds(*it), None),
+            scale: if is_known {
+                pixels as f32 / points as f32
+            } else {
+                1.0
+            },
+        }
+    });
     displays.collect()
 }
 

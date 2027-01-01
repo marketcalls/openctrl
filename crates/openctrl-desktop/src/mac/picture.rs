@@ -252,7 +252,7 @@ fn png(image: &CGImage) -> Option<Vec<u8>> {
     Some(png.to_vec())
 }
 
-fn frame(display: &SCDisplay) -> Place {
+pub(super) fn frame(display: &SCDisplay) -> Place {
     // SAFETY: only reads a place.
     let frame = unsafe { display.frame() };
     Place {

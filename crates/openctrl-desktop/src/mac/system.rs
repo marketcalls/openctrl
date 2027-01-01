@@ -7,16 +7,17 @@ use objc2_app_kit::{
     NSWorkspace,
 };
 use objc2_core_foundation::{
-    CFDictionary, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect,
+    CFArray, CFDictionary, CFNumber, CFRetained, CFString, CFType, CGPoint, CGRect,
 };
 use objc2_core_graphics::{
     CGError, CGGetDisplaysWithPoint, CGRectMakeWithDictionaryRepresentation,
     CGWindowListCopyWindowInfo, CGWindowListOption, kCGNullWindowID, kCGWindowBounds,
-    kCGWindowLayer, kCGWindowNumber, kCGWindowOwnerPID,
+    kCGWindowLayer, kCGWindowName, kCGWindowNumber, kCGWindowOwnerPID,
 };
 use objc2_foundation::{NSBundle, NSString, NSURL};
 use openctrl_core::drawing::Spot;
 use openctrl_core::screen::{Place, Running, visible};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::{process, ptr};
 
@@ -127,16 +128,44 @@ pub fn windows() -> Vec<Listed> {
     if let Some(windows) = super::fake::windows() {
         return windows;
     }
-    let option = CGWindowListOption::OptionOnScreenOnly;
-    let Some(list) = CGWindowListCopyWindowInfo(option, kCGNullWindowID) else {
-        return Vec::new();
-    };
-    // SAFETY: documented as a list of dictionaries with texts as keys.
-    let list = unsafe { list.cast_unchecked::<CFDictionary<CFString, CFType>>() };
-    list.iter().filter_map(|window| listed(&window)).collect()
+    described().filter_map(|window| listed(&window)).collect()
 }
 
-fn listed(window: &CFDictionary<CFString, CFType>) -> Option<Listed> {
+/// The titles of the windows on the screen, by the number of the window. Nothing without the permission to record the screen.
+pub fn titles() -> HashMap<u32, String> {
+    #[cfg(test)]
+    if super::fake::is_on() {
+        return HashMap::new();
+    }
+    let title = |window: CFRetained<About>| {
+        // SAFETY: constants of the system.
+        let (number, name) = unsafe { (kCGWindowNumber, kCGWindowName) };
+        let title = window.get(name)?;
+        let title = title.downcast_ref::<CFString>()?.to_string();
+        Some((u32::try_from(count(&window, number)?).ok()?, title))
+    };
+    described().filter_map(title).collect()
+}
+
+/// What the system says about a window.
+type About = CFDictionary<CFString, CFType>;
+
+/// All that are on the screen now, from the front to the back.
+fn described() -> impl Iterator<Item = CFRetained<About>> {
+    let option = CGWindowListOption::OptionOnScreenOnly;
+    let list = CGWindowListCopyWindowInfo(option, kCGNullWindowID);
+    list.into_iter().flat_map(|list| {
+        // SAFETY: documented as a list of dictionaries with texts as keys.
+        let list = unsafe { CFRetained::cast_unchecked::<CFArray<About>>(list) };
+        list.to_vec()
+    })
+}
+
+fn count(window: &About, key: &CFString) -> Option<i64> {
+    window.get(key)?.downcast_ref::<CFNumber>()?.as_i64()
+}
+
+fn listed(window: &About) -> Option<Listed> {
     // SAFETY: constants of the system.
     let (number, pid, layer, bounds) = unsafe {
         (
@@ -146,10 +175,7 @@ fn listed(window: &CFDictionary<CFString, CFType>) -> Option<Listed> {
             kCGWindowBounds,
         )
     };
-    let count = |key| {
-        let value: CFRetained<CFType> = window.get(key)?;
-        value.downcast_ref::<CFNumber>()?.as_i64()
-    };
+    let count = |key| count(window, key);
     let bounds = window.get(bounds)?;
     let mut rect = CGRect::ZERO;
     // SAFETY: the system describes the place of a window with such a dictionary, and `rect` is a valid place for the answer.

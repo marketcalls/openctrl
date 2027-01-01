@@ -105,6 +105,11 @@ pub enum Touched {
 /// Up to this number, which is as many as a look holds. More would cover each other, and nobody can read them.
 const MOST_NUMBERS: usize = 400;
 
+/// All controls that a person can mean by this name, if they fit equally well. "Save button" is the button with the name "Save".
+pub(crate) fn called<'a>(name: &str, controls: &'a [Control]) -> Vec<&'a Control> {
+    names::called(name, controls)
+}
+
 impl Touch {
     /// The next sentence can belong to the same text.
     pub fn writes(&self) -> bool {

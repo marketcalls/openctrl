@@ -6,6 +6,7 @@ pub mod hearing;
 pub mod language;
 pub mod orders;
 pub(crate) mod pictures;
+pub(crate) mod taking;
 
 use crate::short::Short;
 

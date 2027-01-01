@@ -21,6 +21,7 @@ use std::sync::mpsc::{Receiver, channel};
 mod files;
 mod folders;
 mod settings;
+mod taking;
 mod terminal;
 mod typing;
 

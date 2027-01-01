@@ -1,6 +1,7 @@
 //! Pictures of the window in front. Only this window and its own menus are in them, so nothing else on the screen can get out
 //! by accident, and neither can openctrl's own windows. A picture of everything is only for the person, as a file.
 
+use super::monitors::around;
 use super::pixels::Pixels;
 use super::points::{Area, Scale};
 use super::system::{self, count_in_pixels, seen};
@@ -113,12 +114,6 @@ pub fn of_window(window: HWND) -> Option<Vec<u8>> {
 pub fn whole_screen() -> Option<Vec<u8>> {
     let work = || {
         count_in_pixels();
-        let own = Hidden::new();
-        // SAFETY: takes nothing. It returns once the screen was drawn again, now without the windows.
-        unsafe {
-            let _ = DwmFlush();
-            let _ = DwmFlush();
-        }
         // SAFETY: only reads numbers.
         let [left, top, width, height] = [
             SM_XVIRTUALSCREEN,
@@ -127,30 +122,47 @@ pub fn whole_screen() -> Option<Vec<u8>> {
             SM_CYVIRTUALSCREEN,
         ]
         .map(|which| unsafe { GetSystemMetrics(which) });
-        let paper = Paper::new(width, height)?;
-        // SAFETY: the paper is as large as the part of the screen, and the screen is given back once.
-        let drawn = unsafe {
-            let screen = GetDC(None);
-            let drawn = BitBlt(
-                paper.context,
-                0,
-                0,
-                width,
-                height,
-                Some(screen),
-                left,
-                top,
-                SRCCOPY | CAPTUREBLT,
-            );
-            ReleaseDC(None, screen);
-            drawn
+        let all = Area {
+            left,
+            top,
+            right: left + width,
+            bottom: top + height,
         };
-        drop(own);
-        drawn.ok()?;
-        paper.pixels()?.to_png()
+        of_screen(all)?.to_png()
     };
     // Counting in pixels must not change anything for the thread that asks.
     thread::spawn(work).join().ok()?
+}
+
+/// The same for a part of the screen, as pixels. Only on a thread that counts in them.
+pub(super) fn of_screen(area: Area) -> Option<Pixels> {
+    let own = Hidden::new();
+    // SAFETY: takes nothing. It returns once the screen was drawn again, now without the windows.
+    unsafe {
+        let _ = DwmFlush();
+        let _ = DwmFlush();
+    }
+    let paper = Paper::new(area.width(), area.height())?;
+    // SAFETY: the paper is as large as the part of the screen, and the screen is given back once.
+    let drawn = unsafe {
+        let screen = GetDC(None);
+        let drawn = BitBlt(
+            paper.context,
+            0,
+            0,
+            area.width(),
+            area.height(),
+            Some(screen),
+            area.left,
+            area.top,
+            SRCCOPY | CAPTUREBLT,
+        );
+        ReleaseDC(None, screen);
+        drawn
+    };
+    drop(own);
+    drawn.ok()?;
+    paper.pixels()
 }
 
 /// openctrl's own windows, which nobody can take a picture of until this is dropped.
@@ -197,23 +209,17 @@ unsafe extern "system" fn collect_own(window: HWND, own: LPARAM) -> BOOL {
     true.into()
 }
 
-/// The smallest area that holds both.
-fn around(a: Area, b: Area) -> Area {
-    Area {
-        left: a.left.min(b.left),
-        top: a.top.min(b.top),
-        right: a.right.max(b.right),
-        bottom: a.bottom.max(b.bottom),
-    }
-}
-
-/// Lets the window draw itself, and cuts the invisible borders off. Works also where something else covers it.
-fn print(window: HWND) -> Option<(Pixels, Area)> {
+/// Whether the app wants to be in no picture, such as while it shows a password.
+pub(super) fn wants_no_picture(window: HWND) -> bool {
     let mut hidden = 0;
     // SAFETY: `hidden` is a valid place for the answer.
     let known = unsafe { GetWindowDisplayAffinity(window, &mut hidden) }.is_ok();
-    if known && hidden != 0 {
-        // The app wants to be in no picture, such as while it shows a password.
+    known && hidden != 0
+}
+
+/// Lets the window draw itself, and cuts the invisible borders off. Works also where something else covers it.
+pub(super) fn print(window: HWND) -> Option<(Pixels, Area)> {
+    if wants_no_picture(window) {
         return None;
     }
     let (outer, seen) = (system::outer(window)?, seen(window)?);
@@ -267,8 +273,8 @@ fn cut(pixels: &Pixels, (left, top): (i32, i32), size: Area) -> Option<Pixels> {
 }
 
 /// Something to draw on.
-struct Paper {
-    context: HDC,
+pub(super) struct Paper {
+    pub context: HDC,
     bitmap: HBITMAP,
     bits: *mut c_void,
     width: i32,
@@ -319,7 +325,20 @@ impl Paper {
         }
     }
 
-    fn pixels(&self) -> Option<Pixels> {
+    /// With this picture on it.
+    pub fn of(pixels: &Pixels) -> Option<Paper> {
+        let side = |it: usize| i32::try_from(it).ok();
+        let paper = Paper::new(side(pixels.width)?, side(pixels.height)?)?;
+        // SAFETY: Windows made the bits with this size, and `Pixels` always has four bytes for each of them.
+        unsafe {
+            let _ = GdiFlush();
+            let bits = paper.bits.cast::<u8>();
+            bits.copy_from_nonoverlapping(pixels.bytes.as_ptr(), pixels.bytes.len());
+        }
+        Some(paper)
+    }
+
+    pub fn pixels(&self) -> Option<Pixels> {
         let (width, height) = (
             usize::try_from(self.width).ok()?,
             usize::try_from(self.height).ok()?,
