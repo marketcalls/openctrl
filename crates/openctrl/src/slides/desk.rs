@@ -3,6 +3,7 @@
 
 use crate::{home, tools};
 use openctrl_core::album::{Kind, Search};
+use openctrl_core::folder::Folder;
 use openctrl_core::safety::Rules;
 use openctrl_core::screen::{Running, Signal, Trouble};
 use openctrl_desktop::keep::{NotTrashed, Trashed};
@@ -14,7 +15,7 @@ use std::sync::Arc;
 
 pub trait Desk: Send + Sync {
     /// Where a new file goes, the best place first.
-    fn folders(&self) -> Vec<PathBuf>;
+    fn folders(&self) -> Vec<(Folder, PathBuf)>;
 
     /// See [`slides::app`].
     fn app_for(&self, wished: Option<&str>) -> Option<Running>;
@@ -46,7 +47,7 @@ pub struct System {
 }
 
 impl Desk for System {
-    fn folders(&self) -> Vec<PathBuf> {
+    fn folders(&self) -> Vec<(Folder, PathBuf)> {
         slides::folders()
     }
 

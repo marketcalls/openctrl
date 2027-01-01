@@ -1,6 +1,7 @@
 //! A computer that keeps presentations and shows them in an app. Nothing of it is a real file.
 
 use super::world::{Moment, Pane, Shared, pane, text};
+use crate::folder::Folder;
 use crate::screen::{Running, Signal, Trouble};
 use crate::slides::{Divided, Kept, NotWritten, Presentation, Presenter, Written};
 use std::cell::{Cell, RefCell};
@@ -28,6 +29,8 @@ pub struct Presents {
     /// It was handed over, and no window comes.
     pub starts_slowly: Cell<bool>,
     pub picture: RefCell<Option<String>>,
+    /// Where all of them are.
+    pub folder: Cell<Option<Folder>>,
 }
 
 pub fn slides_app(name: &str, id: &str) -> Running {
@@ -50,6 +53,7 @@ impl Presents {
             not_opened: RefCell::default(),
             starts_slowly: Cell::new(false),
             picture: RefCell::default(),
+            folder: Cell::new(Some(Folder::Documents)),
         })
     }
 
@@ -170,17 +174,23 @@ impl Presenter for Presents {
         self.world.borrow_mut().not_after_the_end("Opening slides");
         signal.check()?;
         let file = name_of(file);
-        self.calls
-            .borrow_mut()
-            .push(format!("open {file} in {}", app.name));
+        let has_no_app = app.id.is_empty();
+        self.calls.borrow_mut().push(match has_no_app {
+            true => format!("show {file} in its folder"),
+            false => format!("open {file} in {}", app.name),
+        });
         if let Some(why) = self.not_opened.take() {
             return Err(why);
         }
-        if !self.starts_slowly.get() {
+        if !has_no_app && !self.starts_slowly.get() {
             let pane = self.window(file, app);
             self.world.borrow_mut().show(pane);
         }
         Ok(())
+    }
+
+    fn folder_of(&self, _: &Path) -> Option<Folder> {
+        self.folder.get()
     }
 
     fn newest_picture(&self) -> Option<String> {

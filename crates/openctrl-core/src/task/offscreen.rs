@@ -89,12 +89,21 @@ impl Run<'_, '_> {
 
     /// Whether the person lets openctrl open this app.
     pub(super) fn may_open(&self, app: &Running) -> bool {
-        let action = Action::OpenApp(app.name.clone());
         let target = Target {
             app: app.clone(),
             ..Target::default()
         };
-        let verdict = (self.worker.judge)(&action, &target, &self.memory.told);
+        self.allows(&Action::OpenApp(app.name.clone()), &target)
+    }
+
+    /// The same for something that the system opens by itself, such as a folder.
+    pub(super) fn may_do(&mut self, action: &Action) -> bool {
+        let found = self.worker.desktop.find(action, &Look::default());
+        found.is_ok_and(|target| self.allows(action, &target))
+    }
+
+    fn allows(&self, action: &Action, target: &Target) -> bool {
+        let verdict = (self.worker.judge)(action, target, &self.memory.told);
         matches!(verdict, Verdict::Go(_))
     }
 

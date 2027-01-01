@@ -17,7 +17,6 @@ use crate::Wish;
 use crate::action::Action;
 use crate::answer::one_number;
 use crate::folder::Folder;
-use crate::local;
 use crate::safety::Told;
 use crate::screen::{Look, Running, Trouble};
 use crate::slides::{
@@ -29,7 +28,7 @@ use std::ops::ControlFlow;
 use std::time::Duration;
 
 pub(super) use shelf::Shelf;
-use shelf::{Work, name_of};
+use shelf::{Work, is_in, name_of};
 
 /// About what one of these steps takes, for a coding agent that waits for the answer.
 const TAKES: Duration = Duration::from_secs(10);
@@ -249,7 +248,7 @@ impl Run<'_, '_> {
                 "done. It has {} now. {NEXT_ONES}",
                 slides(written.presentation.slides.len())
             ),
-            false => self.is_saved(&written),
+            false => self.is_saved(&written, presenter),
         };
         if written.is_beside && many == 0 {
             told += &format!(" {NAME_WAS_TAKEN}");
@@ -259,7 +258,7 @@ impl Run<'_, '_> {
         self.memory.shelf.put(Work {
             grows: more,
             app,
-            ..Work::of(written)
+            ..Work::of(written, presenter)
         });
         Ok(did(told))
     }
@@ -288,7 +287,7 @@ impl Run<'_, '_> {
             Ok(written) => written,
             Err(why) => return Ok(Err(why)),
         };
-        let mut told = self.is_saved(&written);
+        let mut told = self.is_saved(&written, presenter);
         if written.file != kept.file {
             let why = if is_spared { IS_SPARED } else { WAS_CHANGED };
             told += &format!(" {why}");
@@ -297,7 +296,7 @@ impl Run<'_, '_> {
         self.memory.shelf.put(Work {
             grows,
             app,
-            ..Work::of(written)
+            ..Work::of(written, presenter)
         });
         Ok(did(told))
     }
@@ -311,7 +310,10 @@ impl Run<'_, '_> {
         goes_on: bool,
         many: usize,
     ) -> Result<Result<Written, String>, Outcome> {
-        let before = before.map(|it| self.makes_room(it)).transpose()?.flatten();
+        let before = before
+            .map(|it| self.makes_room(presenter, it))
+            .transpose()?
+            .flatten();
         loop {
             // After a "wait" it begins anew, because nothing was written then.
             self.hold()?;
@@ -343,7 +345,11 @@ impl Run<'_, '_> {
     }
 
     /// Closes its window, if there is one. Nothing if the file has to stay as it is, because somebody has worked on it.
-    fn makes_room(&mut self, kept: Kept) -> Result<Option<Kept>, Outcome> {
+    fn makes_room(
+        &mut self,
+        presenter: &dyn Presenter,
+        kept: Kept,
+    ) -> Result<Option<Kept>, Outcome> {
         let is_closed = |work: &Work| !work.is_shown;
         if !kept.is_untouched {
             return Ok(None);
@@ -358,7 +364,8 @@ impl Run<'_, '_> {
         match closed {
             Ok(Closed::Gone) => {
                 // If nothing can be written now, they get it back as it was.
-                self.memory.shelf.was_closed(&kept);
+                let folder = presenter.folder_of(&kept.file);
+                self.memory.shelf.was_closed(&kept, folder);
                 Ok(Some(kept))
             }
             Ok(Closed::NotOpen) => Ok(Some(kept)),
@@ -376,10 +383,11 @@ impl Run<'_, '_> {
         shows.map(|it| it.app.name.clone())
     }
 
-    fn is_saved(&mut self, written: &Written) -> String {
+    fn is_saved(&mut self, written: &Written, presenter: &dyn Presenter) -> String {
+        let place = is_in(presenter.folder_of(&written.file));
         let name = page::quote(name_of(&written.file), page::NAME, &mut self.memory.masker);
         let many = slides(written.presentation.slides.len());
-        format!("done. It is saved in Documents as {name}, with {many}.")
+        format!("done. It is saved {place} as {name}, with {many}.")
     }
 
     /// Opens every presentation that nobody has seen yet. One that still grows has to wait for its last slides, unless it `is_over`.
@@ -433,7 +441,7 @@ impl Run<'_, '_> {
         let app = presenter.app_for(work.app.as_deref());
         let next = self.as_a_step(&doing, false, |run| match &app {
             Some(app) => run.opens_in(presenter, work, app),
-            None => Ok(Err(format!("{NO_APP} {}", run.tell_where(&name)))),
+            None => Ok(Err(format!("{NO_APP} {}", run.tell_where(work)))),
         })?;
         if self.memory.last != Last::Failed {
             return Ok(next);
@@ -442,31 +450,36 @@ impl Run<'_, '_> {
         self.memory.last = Last::Changed;
         let why = match &app {
             Some(app) => format!("The presentation could not be opened in {}.", app.name),
-            None => "No app on this computer shows presentations.".into(),
+            None => NO_APP.into(),
         };
         self.memory.shelf.not_shown = Some(format!(
-            "{why} It is in Documents as \u{201c}{name}\u{201d}."
+            "{why} It is {} as \u{201c}{name}\u{201d}.",
+            is_in(work.folder)
         ));
         match app {
             Some(_) => Ok(next),
-            None => self.opens_the_folder(),
+            None => self.shows_in_its_folder(presenter, work),
         }
     }
 
-    fn opens_the_folder(&mut self) -> Result<ControlFlow<()>, Outcome> {
-        let open = Action::OpenFolder(Folder::Documents);
-        let next = self.as_a_step("Opening the documents folder", false, |run| {
-            run.hold()?;
-            run.marks_leave();
-            let told = &run.memory.told;
-            match local::step(&open, &Look::default(), told, &mut run.worker.hands()) {
-                Err(Outcome::Stopped) => Err(Outcome::Stopped),
-                Ok(_) => Ok(Ok(Did {
-                    told: "done.".into(),
-                    must_look: true,
-                })),
-                Err(_) => Ok(Err("The system did not open it.".into())),
+    /// With the file selected, so that the person sees at once what it is called.
+    fn shows_in_its_folder(
+        &mut self,
+        presenter: &dyn Presenter,
+        work: &Work,
+    ) -> Result<ControlFlow<()>, Outcome> {
+        let doing = format!("Showing {} in its folder", short(name_of(&work.file), NAME));
+        let next = self.as_a_step(&doing, false, |run| {
+            let open = Action::OpenFolder(work.folder.unwrap_or(Folder::Documents));
+            if !run.may_do(&open) {
+                return Ok(Err(FOLDER_CLOSED.into()));
             }
+            let no_app = Running::default();
+            let shown = run.hands_over(|signal| presenter.open(&work.file, &no_app, signal))?;
+            Ok(shown.map(|()| Did {
+                told: "done.".into(),
+                must_look: true,
+            }))
         });
         self.memory.last = Last::Changed;
         next
@@ -481,11 +494,11 @@ impl Run<'_, '_> {
         let name = name_of(&work.file);
         // The person may have put it out of reach.
         if !self.may_open(app) {
-            return Ok(Err(format!("{CLOSED} {}", self.tell_where(name))));
+            return Ok(Err(format!("{CLOSED} {}", self.tell_where(work))));
         }
         let handed_over = self.hands_over(|signal| presenter.open(&work.file, app, signal))?;
         if let Err(why) = handed_over {
-            return Ok(Err(format!("{why} {}", self.tell_where(name))));
+            return Ok(Err(format!("{why} {}", self.tell_where(work))));
         }
         let is_it = |look: &Look| look.front.id.eq_ignore_ascii_case(&app.id);
         let shows_it = |look: &Look| {
@@ -512,10 +525,11 @@ impl Run<'_, '_> {
         }))
     }
 
-    fn tell_where(&mut self, name: &str) -> String {
-        let name = page::quote(name, page::NAME, &mut self.memory.masker);
+    fn tell_where(&mut self, work: &Work) -> String {
+        let name = page::quote(name_of(&work.file), page::NAME, &mut self.memory.masker);
+        let place = is_in(work.folder);
         format!(
-            "It is saved in Documents as {name}. Tell the person that in one sentence, and do not say that it is open."
+            "It is saved {place} as {name}. Tell the person that in one sentence, and do not say that it is open."
         )
     }
 
@@ -604,8 +618,9 @@ fn all_ordered(request: &str) -> Option<usize> {
 }
 
 impl Work {
-    fn of(written: Written) -> Work {
+    fn of(written: Written, presenter: &dyn Presenter) -> Work {
         Work {
+            folder: presenter.folder_of(&written.file),
             file: written.file,
             presentation: written.presentation,
             grows: false,
@@ -642,4 +657,5 @@ const AFTERWARDS: &str = "Change it with change_slides. For a PDF, use the save 
 const STILL_STARTING: &str = "which is still starting. Do not open it again, look at the screen.";
 const TELL_WHICH: &str = "Tell the person which app it is.";
 const NO_APP: &str = "No app on this computer shows presentations.";
+const FOLDER_CLOSED: &str = "openctrl may not open that folder.";
 const CLOSED: &str = "openctrl stays out of the app that shows presentations.";

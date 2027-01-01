@@ -192,6 +192,6 @@ fn an_agent_hears_that_there_is_no_app() {
     );
     contains(
         heard.text.as_str(),
-        "\"Opening the documents folder\": done.",
+        "\"Showing Water in its folder\": done.",
     );
 }

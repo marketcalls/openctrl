@@ -316,7 +316,8 @@ and waiting until an app is in front, stands in `task/offscreen.rs` and is share
 - **One file.** Portions with `more` go into the same file, and `Shelf` (`task/slides/shelf.rs`) knows which one. Each portion is
   written at once, with everything before it, so nothing is lost if the next one fails.
 - **Opened once.** After the last portion, or when the task ends early for any reason but Stop and a second no. If no app shows
-  presentations, the Documents folder opens, and the person hears where the file is.
+  presentations, the folder opens with the file selected, and the person hears where it is. That is Documents, or Downloads or the home
+  folder if the system keeps openctrl out of it (`Presenter::folder_of`).
 - **Before a change, the window is closed** (`slides/closing.rs`), because an app does not notice by itself that its file is new, and
   Windows lets nobody write it meanwhile. That goes through the rules like every step and never asks. If the app wants to know whether
   to save, somebody has worked on it: openctrl presses Escape there, and writes the change into a second file.

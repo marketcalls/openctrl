@@ -973,7 +973,8 @@ Every part of a slide can be left out, but one without anything on it is refused
 | `There is an unfinished one with this name, with {n} slides.` | It is from before. Go on with `change_slides`, or take another name |
 | `Nothing was made: openctrl cannot write presentations here. Make it in the presentation app itself.` | |
 
-If no app shows presentations, or openctrl stays out of it, the file is there, and the answer says where. Tell the person that.
+If no app shows presentations, or openctrl stays out of it, the file is there, and the answer says where. Tell the person that. If the
+system keeps openctrl out of Documents, it is in Downloads or in the home folder.
 
 ### change_slides
 

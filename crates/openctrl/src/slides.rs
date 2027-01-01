@@ -22,6 +22,7 @@ mod tests;
 use desk::Desk;
 use kept::{Kept, Version};
 use openctrl_core::action::Action;
+use openctrl_core::folder::Folder;
 use openctrl_core::safety::{Told, Verdict};
 use openctrl_core::screen::{Running, Signal, Target, Trouble};
 use openctrl_core::slides::{self, MOST_SLIDES, NotWritten, Presentation, Presenter, Written};
@@ -106,7 +107,7 @@ impl Slides {
     /// In the first folder that the system lets openctrl use.
     fn put_new(&self, name: &str, bytes: &[u8]) -> io::Result<PathBuf> {
         let mut shut = io::Error::from(ErrorKind::NotFound);
-        for folder in self.desk.folders() {
+        for (_, folder) in self.desk.folders() {
             match openctrl_desktop::slides::write_new(&folder, name, bytes) {
                 Err(why) if is_shut(&why) => shut = why,
                 done => return done,
@@ -220,6 +221,12 @@ impl Presenter for OneCommand {
         self.slides.open(file, app, signal)
     }
 
+    fn folder_of(&self, file: &Path) -> Option<Folder> {
+        let mut folders = self.slides.desk.folders().into_iter();
+        let is_in = |(_, place): &(Folder, PathBuf)| file.parent() == Some(place);
+        folders.find(is_in).map(|(folder, _)| folder)
+    }
+
     fn newest_picture(&self) -> Option<String> {
         let newest = self.slides.desk.newest_picture()?;
         self.slides.kept.put_picture(&for_a_slide(&newest)?)
@@ -264,6 +271,10 @@ impl Presenter for OnlyTells {
 
     fn open(&self, _: &Path, _: &Running, _: &Signal) -> Result<(), Trouble> {
         Err(Trouble::Stopped)
+    }
+
+    fn folder_of(&self, file: &Path) -> Option<Folder> {
+        self.0.folder_of(file)
     }
 
     fn newest_picture(&self) -> Option<String> {

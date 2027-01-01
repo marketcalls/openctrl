@@ -193,8 +193,11 @@ fn the_places_for_new_files_are_folders_of_the_person() {
     let folders = folders();
     println!("{folders:?}");
     assert!(folders.len() >= 2);
-    assert!(folders.iter().all(|it| it.is_absolute()));
-    let home = std::env::home_dir().unwrap();
+    assert!(folders.iter().all(|(_, place)| place.is_absolute()));
+    let home = (
+        openctrl_core::folder::Folder::Home,
+        std::env::home_dir().unwrap(),
+    );
     assert!(folders.contains(&home), "{home:?}");
 }
 

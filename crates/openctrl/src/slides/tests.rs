@@ -5,6 +5,7 @@ mod keeping;
 
 use super::fake::{Computer, studio};
 use super::{OneCommand, OnlyTells, Slides, called, file_name};
+use openctrl_core::folder::Folder;
 use openctrl_core::screen::{Signal, Trouble};
 use openctrl_core::slides::{
     Kept, MOST_SLIDES, NotWritten, Picture, Presentation, Presenter, Slide, Written,
@@ -70,6 +71,10 @@ fn a_new_one_goes_into_the_documents_under_its_name() {
     assert!(is_presentation(&written.file) && !written.is_beside);
     assert_eq!(computer.files("documents"), ["Water in the city.pptx"]);
     assert!(command.did().is_some() && computer.opened().is_empty());
+    assert_eq!(command.folder_of(&written.file), Some(Folder::Documents));
+    // The person has moved their documents since then.
+    let elsewhere = computer.0.root.join("old/Water.pptx");
+    assert_eq!(command.folder_of(&elsewhere), None);
 }
 
 #[test]
@@ -148,6 +153,7 @@ fn if_the_documents_are_shut_it_goes_into_the_next_folder() {
     let command = computer.slides().begins(None);
     let written = write(&command, &about("Water", 1));
     assert_eq!(written.file, computer.0.root.join("downloads/Water.pptx"));
+    assert_eq!(command.folder_of(&written.file), Some(Folder::Downloads));
 }
 
 #[test]

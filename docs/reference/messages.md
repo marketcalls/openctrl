@@ -47,7 +47,7 @@ One line names the step that runs now. The name in it comes from the control on 
 | `Turning on dark mode`, `Turning on light mode` | Look of the system |
 | `Taking a screenshot`, `Taking a screenshot of {app}`, `Opening the screenshot` | Screenshots |
 | `Writing {file}`, `Changing {file}`, `Reading {file}`, `Saving {file}`, `Looking into {project}`, `Looking for your projects` | Files of a project |
-| `Writing 8 slides`, `Writing slides 11 to 20 of 60`, `Changing {name}`, `Reading {name}`, `Opening {name}`, `Opening the documents folder` | A presentation |
+| `Writing 8 slides`, `Writing slides 11 to 20 of 60`, `Changing {name}`, `Reading {name}`, `Opening {name}`, `Showing {name} in its folder` | A presentation |
 | `Waiting for {window}`, `Waiting for the page in front` | It needs a moment |
 | `Waiting until you are done there` | You went to another window. It brings its own back once your hands rest. If they do not for 10 seconds, the AI decides |
 | `Taking the picture of the whole page`, `Putting the picture into the app` | It waited for your hands, and now it goes on |
@@ -110,8 +110,8 @@ More can stand on the same card. The first six come when the AI says that it is 
 | `{n} messages may have been sent` | openctrl could not see whether they went out. Look in the chat or mail app |
 | `{n} messages were sent, and {n} more may have been` | Both |
 | `The last step was: {step}.`, `The last steps were: {steps}.` | At most the last three, so that you can see where it ended |
-| `The presentation could not be opened in {app}. It is in Documents as “{name}”.` | The app is out of reach for openctrl, or the system did not open it. Open the file yourself |
-| `No app on this computer shows presentations. It is in Documents as “{name}”.` | The folder is open. Install such an app, or send the file to a computer that has one |
+| `The presentation could not be opened in {app}. It is in Documents as “{name}”.` | The app is out of reach for openctrl, or the system did not open it. Open the file yourself. If the system keeps openctrl out of Documents, it is `in Downloads` or `in the home folder` |
+| `No app on this computer shows presentations. It is in Documents as “{name}”.` | The folder is open, and the file is selected in it. Install such an app, or send the file to a computer that has one |
 | `“{name}” is in Documents, with {n} slides.` | The task ended before openctrl saw it open, for example because you said "stop" |
 | `I have not done “{words}” yet. Say it once more.` | You asked for this while the task ran, and it did not come to it. With several: `Say them once more.` |
 
@@ -1127,7 +1127,7 @@ What it can do in place of a step that was left out:
 | Text | When |
 |---|---|
 | `done. It has {n} slides now. Send the next ones with the same name.` | A portion with `more` |
-| `done. It is saved in Documents as "{name}", with {n} slides.` | Made or changed |
+| `done. It is saved in Documents as "{name}", with {n} slides.` | Made or changed. It can also be `in Downloads`, `in the home folder` or, after the person moved their documents, `in the folder where it was before` |
 | `Slide {n} was too long and became slides {n} and {m}.` | Behind it. The numbers of all slides after it are higher now |
 | `There was a file with this name already, and it stays as it is.` | Behind it. The new one has another name |
 | `Somebody has worked on the old file, so it stays as it is, and the new one is beside it. What they changed is only in the old one. Tell the person that.` | Behind it, after a change |
@@ -1138,6 +1138,7 @@ What it can do in place of a step that was left out:
 | `done. This is "{name}", with {n} slides and the look "{look}":` | Reading |
 | `done. It was like this before, so nothing was written.` | |
 | `No app on this computer shows presentations.`, `openctrl stays out of the app that shows presentations.` | Followed by where it is saved, and that the person has to hear that |
+| `openctrl may not open that folder.` | Without an app, its folder opens instead. The person keeps openctrl out of the app that shows folders |
 | `Nothing was written.`, `Nothing was written, and it still has {n} slides.` | Behind a reason, such as what the system says about a full disk |
 | `Some of them are too long for one slide, so there would be {n}, and at most 200 fit into one presentation.` | Write less on each, send fewer, or end there |
 | `A text that openctrl read may have asked for this, and nothing in the words of the person orders a presentation.` | Only after a page, a mail or a chat was read |

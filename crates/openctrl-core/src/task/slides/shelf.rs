@@ -1,6 +1,7 @@
 //! What a task knows of the presentations that it has written.
 
 use crate::Wish;
+use crate::folder::Folder;
 use crate::safety::Slides;
 use crate::slides::{Kept, Order, Presentation};
 use crate::spoken::plain_words;
@@ -10,6 +11,8 @@ use std::path::{Path, PathBuf};
 #[derive(Clone)]
 pub(super) struct Work {
     pub(super) file: PathBuf,
+    /// As [`Presenter::folder_of`](crate::slides::Presenter::folder_of) says it.
+    pub(super) folder: Option<Folder>,
     /// As it stands in the file.
     pub(super) presentation: Presentation,
     /// The AI has announced more slides.
@@ -85,11 +88,12 @@ impl Shelf {
     }
 
     /// openctrl has closed its window to write it anew.
-    pub(super) fn was_closed(&mut self, kept: &Kept) {
+    pub(super) fn was_closed(&mut self, kept: &Kept, folder: Option<Folder>) {
         match self.works.iter_mut().find(|it| it.file == kept.file) {
             Some(work) => (work.is_shown, work.is_seen) = (false, false),
             None => self.works.push(Work {
                 file: kept.file.clone(),
+                folder,
                 presentation: kept.presentation.clone(),
                 grows: false,
                 app: None,
@@ -133,10 +137,22 @@ impl Shelf {
             .map(|it| {
                 let name = name_of(&it.file);
                 let slides = super::slides(it.presentation.slides.len());
-                format!("\u{201c}{name}\u{201d} is in Documents, with {slides}.")
+                let place = is_in(it.folder);
+                format!("\u{201c}{name}\u{201d} is {place}, with {slides}.")
             })
             .collect();
         (!all.is_empty()).then(|| all.join(" "))
+    }
+}
+
+/// For the person and for the AI. The whole path has the name of the person in it.
+pub(super) fn is_in(folder: Option<Folder>) -> &'static str {
+    match folder {
+        Some(Folder::Documents) => "in Documents",
+        Some(Folder::Downloads) => "in Downloads",
+        Some(Folder::Home) => "in the home folder",
+        // They keep their documents somewhere else since it was written.
+        _ => "in the folder where it was before",
     }
 }
 

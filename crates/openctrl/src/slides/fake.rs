@@ -2,6 +2,7 @@
 
 use super::Slides;
 use super::desk::Desk;
+use openctrl_core::folder::Folder;
 use openctrl_core::safety::Rules;
 use openctrl_core::screen::{Running, Signal, Trouble};
 use openctrl_desktop::keep::{NotTrashed, Trashed};
@@ -91,8 +92,11 @@ impl Computer {
 }
 
 impl Desk for Computer {
-    fn folders(&self) -> Vec<PathBuf> {
-        vec![self.documents(), self.0.root.join("downloads")]
+    fn folders(&self) -> Vec<(Folder, PathBuf)> {
+        vec![
+            (Folder::Documents, self.documents()),
+            (Folder::Downloads, self.0.root.join("downloads")),
+        ]
     }
 
     fn app_for(&self, _: Option<&str>) -> Option<Running> {

@@ -10,9 +10,11 @@ use std::time::{Duration, Instant};
 
 /// Where a new one goes, the best place first. The system can keep openctrl out of one of them. They have other names in other languages,
 /// and some lie in a folder that goes to the cloud, so only the system knows where they are.
-pub fn folders() -> Vec<PathBuf> {
-    let places = [Folder::Documents, Folder::Downloads, Folder::Home];
-    places.into_iter().filter_map(keep::place_of).collect()
+pub fn folders() -> Vec<(Folder, PathBuf)> {
+    let places = [Folder::Documents, Folder::Downloads, Folder::Home].into_iter();
+    places
+        .filter_map(|folder| Some((folder, keep::place_of(folder)?)))
+        .collect()
 }
 
 /// Under this name, or with a number behind it if there is one already. Never half of a file, and never in the place of another one.

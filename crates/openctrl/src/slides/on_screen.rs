@@ -8,6 +8,7 @@ use super::{Slides, called};
 use crate::face::{PATIENCE, face};
 use crate::pictures::Store;
 use crate::tools;
+use openctrl_core::folder::Folder;
 use openctrl_core::safety::{Rules, Told};
 use openctrl_core::screen::{Running, Signal, Trouble};
 use openctrl_core::slides::{Closed, Presentation, Presenter, Slide, Written, close};
@@ -33,8 +34,8 @@ impl Drop for Here {
 }
 
 impl Desk for Here {
-    fn folders(&self) -> Vec<PathBuf> {
-        vec![self.folder.clone()]
+    fn folders(&self) -> Vec<(Folder, PathBuf)> {
+        vec![(Folder::Documents, self.folder.clone())]
     }
 
     fn app_for(&self, wished: Option<&str>) -> Option<Running> {

@@ -1,6 +1,7 @@
 //! What can go wrong, and how the person still gets their presentation or hears where it is.
 
 use super::*;
+use crate::folder::Folder;
 use crate::task::Budget;
 
 const SIXTY: &str = "make a presentation with sixty slides about maps";
@@ -200,18 +201,56 @@ fn without_any_app_the_folder_opens_and_the_person_hears_it() {
         let (mut stage, presents) = desk([says([makes("Water", 8)]), says([done(end)])]);
         presents.apps.borrow_mut().clear();
         let report = stage.play(ORDERED);
-        assert_eq!(presents.calls(), ["write 8 into Water"]);
-        assert_eq!(stage.inputs(), ["Open the folder documents in Shopping"]);
+        assert_eq!(
+            presents.calls(),
+            ["write 8 into Water", "show Water in its folder"]
+        );
+        // With the file selected, and not only the folder.
+        assert_eq!(stage.inputs(), [""; 0]);
         let told = says_done(&report);
         contains(told, "No app on this computer shows presentations.");
-        contains(
-            told,
-            "It is in Documents as \u{201c}Water\u{201d}.".trim_start_matches("It is "),
-        );
+        contains(told, "It is in Documents as \u{201c}Water\u{201d}.");
         assert!(!told.contains("is open"), "{told}");
         assert!(report.must_be_read);
         assert!(!report.so_far.did.contains(&"Opening Water".to_owned()));
         nobody_was_asked(&stage);
+    }
+}
+
+/// The system can keep openctrl out of the documents, and then it goes into another folder. Whoever hears "Documents" looks for it in vain.
+#[test]
+fn they_hear_in_which_folder_it_is() {
+    for (folder, words) in [
+        (Some(Folder::Documents), "in Documents"),
+        (Some(Folder::Downloads), "in Downloads"),
+        (Some(Folder::Home), "in the home folder"),
+        (None, "in the folder where it was before"),
+    ] {
+        let (mut stage, presents) = desk([says([makes("Water", 8)]), says([done("It is saved.")])]);
+        presents.apps.borrow_mut().clear();
+        presents.folder.set(folder);
+        let report = stage.play(ORDERED);
+        contains(
+            &stage.told_ai(1),
+            &format!("done. It is saved {words} as \"Water\", with 8 slides."),
+        );
+        contains(
+            &stage.told_ai(1),
+            &format!("It is saved {words} as \"Water\". Tell the person that"),
+        );
+        contains(
+            says_done(&report),
+            &format!("It is {words} as \u{201c}Water\u{201d}."),
+        );
+
+        let (mut stage, presents) = desk([says([order(portion("Maps", 1..=10, true))])]);
+        presents.folder.set(folder);
+        stage.after(0, Moment::Written, |world| world.signal.stop());
+        let report = stage.play(SIXTY);
+        assert_eq!(
+            report.so_far.found_out.unwrap(),
+            format!("\u{201c}Maps\u{201d} is {words}, with 10 slides.")
+        );
     }
 }
 

@@ -9,6 +9,7 @@ mod taken;
 #[cfg(test)]
 mod tests;
 
+use crate::folder::Folder;
 use crate::screen::{Running, Signal, Trouble};
 use serde::{Deserialize, Serialize};
 use std::fmt;
@@ -173,8 +174,12 @@ pub trait Presenter {
     /// The names of all apps that can show one. People say such a name instead of "presentation". Only asks, too.
     fn names_of_apps(&self) -> Vec<String>;
 
-    /// Opens a file that openctrl has written in this app, and starts nothing else. Blocks until the system has handed it over.
+    /// Opens a file that openctrl has written in this app, and starts nothing else. With an app without an id, which is none, the folder
+    /// of the file opens, and the file is selected in it. Blocks until the system has handed it over.
     fn open(&self, file: &Path, app: &Running, signal: &Signal) -> Result<(), Trouble>;
+
+    /// In which folder of the person the file is, to tell them. Nothing if it is somewhere else, such as in a folder that was theirs.
+    fn folder_of(&self, file: &Path) -> Option<Folder>;
 
     /// Puts the picture aside that was last made or opened in openctrl, and says under which name. Nothing if there is none.
     fn newest_picture(&self) -> Option<String>;
