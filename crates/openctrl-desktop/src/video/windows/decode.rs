@@ -1,9 +1,10 @@
 //! Reads a video.
 
-use super::media::{Media, read};
+use super::media::{Media, bytes, read};
 use super::{Trouble, from_time, to_time, trouble};
 use crate::video::colors::{Colors, Decoded};
 use crate::video::decoded::{Evened, Kind, seen};
+use crate::video::kinds::kinds;
 use crate::video::since::{Since, is_later};
 use crate::video::{About, Picture, Sound, samples};
 use openctrl_core::film::frames;
@@ -15,8 +16,8 @@ use windows::Win32::Media::MediaFoundation::{
     IMFMediaType, IMFSample, IMFSourceReader, MF_E_INVALIDSTREAMNUMBER,
     MF_MT_AUDIO_BITS_PER_SAMPLE, MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND,
     MF_MT_DEFAULT_STRIDE, MF_MT_FRAME_RATE, MF_MT_FRAME_SIZE, MF_MT_MINIMUM_DISPLAY_APERTURE,
-    MF_MT_SUBTYPE, MF_MT_VIDEO_NOMINAL_RANGE, MF_MT_YUV_MATRIX, MF_PD_DURATION,
-    MF_SOURCE_READER_ALL_STREAMS, MF_SOURCE_READER_MEDIASOURCE,
+    MF_MT_MPEG4_SAMPLE_DESCRIPTION, MF_MT_SUBTYPE, MF_MT_VIDEO_NOMINAL_RANGE, MF_MT_YUV_MATRIX,
+    MF_PD_DURATION, MF_SOURCE_READER_ALL_STREAMS, MF_SOURCE_READER_MEDIASOURCE,
     MF_SOURCE_READERF_CURRENTMEDIATYPECHANGED, MF_SOURCE_READERF_ENDOFSTREAM,
     MF_SOURCE_READERF_ERROR, MFAudioFormat_Float, MFAudioFormat_PCM, MFMediaType_Audio,
     MFMediaType_Video, MFNominalRange_0_255, MFVideoFormat_NV12, MFVideoTransferMatrix_BT601,
@@ -54,7 +55,9 @@ impl Source {
     fn look_into(file: &Path) -> Result<(Source, About), Trouble> {
         let mut run = Run::open(file)?;
         let (mut picture, mut sounds) = (None, Vec::new());
-        for (stream, kind) in run.streams() {
+        // A file of another kind says nothing of this, and a broken one is noticed below.
+        let kinds = kinds(file).unwrap_or_default();
+        for (stream, kind) in in_order(run.streams(), &kinds) {
             // SAFETY: only reads.
             match unsafe { kind.GetMajorType() } {
                 Ok(major) if major == MFMediaType_Video => {
@@ -130,6 +133,18 @@ impl Source {
         let (time, frame) = frames.next().ok_or(Trouble::Unreadable)??;
         frame.picture(time, size)
     }
+}
+
+/// As they stand in the file. Windows lists them in another order, the last one first, and has written that down nowhere, so nobody
+/// can count on it. Each one is found by what the file says about it. If a file of somebody else says the same about two of them,
+/// these stay as Windows has them.
+fn in_order(mut streams: Vec<(u32, IMFMediaType)>, kinds: &[Vec<u8>]) -> Vec<(u32, IMFMediaType)> {
+    streams.sort_by_cached_key(|(_, kind)| {
+        let own = bytes(kind, &MF_MT_MPEG4_SAMPLE_DESCRIPTION);
+        let place = kinds.iter().position(|it| Some(it) == own.as_ref());
+        place.unwrap_or(usize::MAX)
+    });
+    streams
 }
 
 /// One way through a file.
@@ -495,5 +510,58 @@ impl Iterator for Sounds {
         let next = self.read().transpose();
         self.is_over = !matches!(next, Some(Ok(_)));
         next
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::video::line::Encoder;
+    use crate::video::tests::{Folder, SIZE, format, not_tried, numbered, strength, time_of, tone};
+    use crate::video::windows::encode::File;
+    use crate::video::{Pace, RATE};
+
+    /// A tone of 440 Hz in the first one and one of 1,000 Hz in the second. Without an end it is as after a crash.
+    fn with_two_tones(file: &Path, channels: [u16; 2], is_finished: bool) -> Result<(), Trouble> {
+        const PICTURES: u32 = 45;
+        let mut out = File::create(file, &format(SIZE, &channels, Pace::Live))?;
+        for index in 0..PICTURES {
+            out.picture(&numbered(index, SIZE))?;
+            let start = u64::from(index) * u64::from(RATE) / 30;
+            for (track, hertz) in [440.0, 1_000.0].into_iter().enumerate() {
+                let sound = tone(hertz, channels[track], time_of(index), time_of(1));
+                out.sound(track, start, &sound.samples)?;
+            }
+        }
+        match is_finished {
+            true => out.finish(time_of(PICTURES)),
+            false => Ok(()),
+        }
+    }
+
+    #[test]
+    fn each_track_of_sound_is_the_one_that_was_written() {
+        let folder = Folder::new();
+        for channels in [[1, 2], [2, 1], [1, 1], [2, 2]] {
+            for is_finished in [true, false] {
+                let file = folder.file(&format!("{channels:?} {is_finished}.mp4"));
+                match with_two_tones(&file, channels, is_finished) {
+                    Err(Trouble::Missing) => return not_tried(),
+                    result => result.unwrap(),
+                }
+                let (source, about) = Source::open(&file).unwrap();
+                assert_eq!(about.sounds, channels, "finished: {is_finished}");
+                for (track, hertz) in [440.0, 1_000.0].into_iter().enumerate() {
+                    let all = source.sounds(track, Duration::ZERO, channels[track]);
+                    let all: Vec<f32> = all.unwrap().flat_map(|it| it.unwrap().samples).collect();
+                    let middle = &all[all.len() / 4..all.len() / 4 * 3];
+                    let strong = strength(middle, channels[track], hertz);
+                    assert!(
+                        strong > 0.4,
+                        "{channels:?}, {track}, finished: {is_finished}"
+                    );
+                }
+            }
+        }
     }
 }

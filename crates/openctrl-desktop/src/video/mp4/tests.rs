@@ -1,6 +1,9 @@
 //! How a file is built, on every system. On a Mac the system also reads what was written.
 
 use super::*;
+use crate::video::kinds::kinds;
+use crate::video::tests::Folder;
+use std::fs;
 use std::io::Cursor;
 
 const SETS: [u8; 17] = [
@@ -98,6 +101,62 @@ fn it_grows_in_pieces_and_ends_as_a_usual_file() {
     assert_eq!(lengths, [0, 2, 74, 3_000, 1, 12_000]);
 }
 
+/// The encoder fills its last packet up with silence. If that was counted, the video would be longer than its pictures.
+#[test]
+fn the_sound_ends_with_the_pictures() {
+    let mut out = Mp4::new(Cursor::new(Vec::new()), (64, 64), &[1, 2], 0);
+    for index in 0..30_u64 {
+        let time = millis(index * 1_000) / 30;
+        out.add_picture(time, &unit(index == 0, 9)).unwrap();
+    }
+    // 48,128 samples in one track, and the other one ended before.
+    (0..47).for_each(|_| out.add_sound(0, vec![1; 9]));
+    (0..9).for_each(|_| out.add_sound(1, vec![1; 9]));
+    out.finish(millis(1_000)).unwrap();
+    let list = find(&written(&out), &["moov"]);
+    assert_eq!(numbers(&find(&list, &["mvhd"]))[3..5], [1_000, 1_000]);
+    let tracks = top(&list).into_iter().filter(|it| it.0 == "trak");
+    let sounds: Vec<Vec<u32>> = tracks
+        .skip(1)
+        .map(|(_, track)| {
+            let media = find(&track, &["mdia"]);
+            let length = numbers(&find(&media, &["mdhd"]))[7];
+            let lengths = numbers(&find(&media, &["minf", "stbl", "stts"]));
+            [&[length], &lengths[1..]].concat()
+        })
+        .collect();
+    assert_eq!(sounds[0], [48_000, 2, 46, 1_024, 1, 896]);
+    assert_eq!(sounds[1], [9_216, 1, 9, 1_024]);
+}
+
+/// Windows lists them in another order, so each has to be known by what it says about itself. Also after a crash.
+#[test]
+fn no_two_tracks_say_the_same_about_themselves() {
+    let folder = Folder::new();
+    let file = folder.file("same.mp4");
+    for sounds in [[1, 1], [2, 2]] {
+        let mut out = Mp4::new(Cursor::new(Vec::new()), (64, 64), &sounds, 0);
+        for second in 0..3 {
+            out.add_picture(millis(second * 1_000), &unit(true, 9))
+                .unwrap();
+            out.add_sound(0, vec![1; 9]);
+            out.add_sound(1, vec![2; 9]);
+        }
+        let after_a_crash = written(&out);
+        out.finish(millis(3_000)).unwrap();
+        let mut all = Vec::new();
+        for bytes in [after_a_crash, written(&out)] {
+            fs::write(&file, bytes).unwrap();
+            all.push(kinds(&file).unwrap());
+        }
+        assert_eq!(all[0], all[1]);
+        let [picture, one, other] = &all[0][..] else {
+            panic!("{} tracks", all[0].len());
+        };
+        assert!(one != other && one != picture);
+    }
+}
+
 #[test]
 fn times_that_make_no_sense_do_not_break_the_file() {
     let mut out = Mp4::new(Cursor::new(Vec::new()), (64, 64), &[], 0);
@@ -105,7 +164,7 @@ fn times_that_make_no_sense_do_not_break_the_file() {
     out.add_picture(millis(0), &unit(false, 9)).unwrap();
     out.add_picture(millis(0), &[]).unwrap();
     assert!(written(&out).is_empty());
-    for time in [500, 500, 100, 700, 9_000, 8_000] {
+    for time in [500, 500, 700, 9_000, 9_000] {
         out.add_picture(millis(time), &unit(true, 9)).unwrap();
     }
     out.finish(Duration::ZERO).unwrap();
@@ -117,6 +176,18 @@ fn times_that_make_no_sense_do_not_break_the_file() {
     let pairs = lengths[2..].as_chunks::<2>().0.iter();
     let length: u32 = pairs.map(|it| it[0] * it[1]).sum();
     assert_eq!(length, 810_002);
+}
+
+/// An encoder can keep a picture back until it has a later one. What it says about the times is then wrong here, and a video with
+/// wrong times would hide something at the wrong moment. Nobody would notice, so it ends.
+#[test]
+fn a_picture_that_comes_after_a_later_one_is_an_error() {
+    let mut out = Mp4::new(Cursor::new(Vec::new()), (64, 64), &[], 0);
+    for time in [0, 67] {
+        out.add_picture(millis(time), &unit(time == 0, 9)).unwrap();
+    }
+    let result = out.add_picture(millis(33), &unit(false, 9));
+    assert!(matches!(result, Err(Trouble::Broken(_))), "{result:?}");
 }
 
 #[test]
@@ -165,10 +236,9 @@ fn a_full_disk_is_noticed() {
 mod on_a_mac {
     use super::*;
     use crate::video::tests::{
-        Folder, SIZE, format, number, numbered, strength, time_of, tone, write, writer,
+        SIZE, format, number, numbered, strength, time_of, tone, write, writer,
     };
     use crate::video::{Pace, Reader, Trouble, list_first, system::Source};
-    use std::fs;
     use std::path::Path;
 
     /// Of the encoder of a Mac.
