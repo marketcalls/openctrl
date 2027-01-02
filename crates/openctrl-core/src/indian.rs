@@ -552,13 +552,47 @@ const GOES_ON: &[&str] = &[
     "ਅਤੇ",
 ];
 
+/// They end like "to Sam", but an order or a question ends with them: "is there", "delete", "make", "multiply", "explain", "shorten",
+/// "sort", "lower", "lift", "larger", "smaller" and "wider". And in Hindi "do it".
+const ENDS_IT: &[&str] = &[
+    "कर",
+    "இருக்கு",
+    "irukku",
+    "நீக்கு",
+    "neekku",
+    "உருவாக்கு",
+    "uruvaakku",
+    "uruvakku",
+    "பெருக்கு",
+    "perukku",
+    "விளக்கு",
+    "vilakku",
+    "சுருக்கு",
+    "surukku",
+    "அடுக்கு",
+    "adukku",
+    "இறக்கு",
+    "irakku",
+    "தூக்கு",
+    "thookku",
+    "பெருசாக்கு",
+    "பெரிசாக்கு",
+    "பெரிதாக்கு",
+    "perusaakku",
+    "perusakku",
+    "சின்னதாக்கு",
+    "சிறுசாக்கு",
+    "சிறிதாக்கு",
+    "அகலமாக்கு",
+];
+
 /// Whether the speaker will go on after this word.
 pub fn goes_on(word: &str) -> bool {
-    // "To Sam" is one word in Tamil, and so is "having done" there and in Hindi. "कर" alone says to do it.
+    // "To Sam" is one word in Tamil, and so is "having done" there and in Hindi.
     let ends = ["க்கு", "கிட்ட", "ிட்டு", "कर", "kku", "kitta"]
         .iter()
         .any(|end| word.ends_with(end));
-    is(GOES_ON, word) || ends && word != "कर"
+    is(GOES_ON, word) || ends && !is(ENDS_IT, word)
 }
 
 /// A text without the "do" before it: "type करो hello" and "type kar do ki hello". "Type कर विभाग" is about taxes.

@@ -268,6 +268,11 @@ mod tests {
             "Chrome खोलो।",
             "வணக்கம் type பண்ணு",
             // These end like "to Ravi" in their language.
+            "திரைல என்ன இருக்கு?",
+            "screen-la enna irukku",
+            "இந்த mail-ஐ நீக்கு",
+            "ஒரு புது குறிப்பை உருவாக்கு",
+            "இதை நாலால் பெருக்கு",
             "కిందికి",
             "ಕೆಳಗೆ",
             "चला",

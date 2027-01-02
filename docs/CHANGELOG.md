@@ -102,6 +102,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   exactly, and an answer that had to be rounded says so. Also in Hindi and Tamil with digits, and with "1,00,000" as in India.
   "Add 8+3 in the calculator" still opens the calculator, and what can also be a date, a range or a version goes to the AI.
   [Sums](guide/everything-you-can-say.md#sums)
+- **openctrl no longer waits two seconds after many Tamil sentences.** Words such as இருக்கு, நீக்கு and உருவாக்கு end like "to Sam" in
+  Tamil, so it took the sentence for cut off.
 - **"Use Gemini" works,** and not only the whole name of the service.
 - Next: the full [benchmark](benchmarks/README.md), and repairs of what it shows.
 
