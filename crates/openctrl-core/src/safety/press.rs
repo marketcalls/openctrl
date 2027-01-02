@@ -1,10 +1,12 @@
 //! What a button, a link, a menu item or a drop would set off.
 
 use super::Sensitive;
+use super::bins;
 use super::decision::{
     Decision, ask, counts_as, is_no_message, led, never, of_kind, orders_nothing,
 };
 use super::draw::is_a_shape;
+use super::foreign;
 use super::judge::{Judge, says};
 use super::known::{self, Sign};
 use super::meaning::{self, Kind, Meaning, Risk};
@@ -12,6 +14,7 @@ use super::names::{self, Name, shown};
 use super::opening::types;
 use super::ordered::{About, Verbs, is_in};
 use super::places;
+use super::question::has_ending;
 use super::unasked::{is_same_person, recipients, words_of};
 use crate::screen::{Control, FILE_MANAGERS, Role};
 
@@ -451,12 +454,14 @@ impl Judge<'_> {
         let risky = on_the_way
             .filter(|(name, _)| !leads_on(name))
             .find_map(|(name, text)| Some((meaning::risk(name)?, text)));
-        if let Some((risk, text)) = risky {
+        let risky = risky.map(|(risk, text)| (risk.kind, text.clone()));
+        let bin = || moves_into_the_bin(path).then(|| (Kind::Delete, "Move to trash".into()));
+        if let Some((kind, name)) = risky.or_else(bin) {
             let item = Control {
-                name: text.clone(),
+                name,
                 ..Control::default()
             };
-            return self.does(risk.kind, Some(&item));
+            return self.does(kind, Some(&item));
         }
         if !self.in_english() || names.iter().any(|name| name.foreign || name.disguised) {
             return self.not_english(name);
@@ -496,12 +501,21 @@ impl Judge<'_> {
         if self.is_moved_in_a_drawing(onto) {
             return Decision::Go;
         }
-        if let Some(risk) = meaning::risk(&name) {
+        let bin = bins::is_bin(&onto.name).then_some(Kind::Delete);
+        if let Some(kind) = bin.or_else(|| Some(meaning::risk(&name)?.kind)) {
+            let there = match bin {
+                Some(_) => bins::in_english(&onto.name),
+                None => shown(&onto.name, 20),
+            };
             let named = Control {
-                name: format!("Move \u{201c}{from}\u{201d} to {}", shown(&onto.name, 20)),
+                name: format!("Move \u{201c}{from}\u{201d} to {there}"),
                 ..onto.clone()
             };
-            return self.does(risk.kind, Some(&named));
+            return self.does(kind, Some(&named));
+        }
+        if self.lands_in_a_chat(onto) {
+            let title = format!("Send \u{201c}{from}\u{201d} in this chat?");
+            return counts_as(Sensitive::Sends, ask(title, self.place(""), "Send", true));
         }
         let started = self.dropped_on(onto);
         if !matches!(started, Decision::Go) {
@@ -542,6 +556,18 @@ impl Judge<'_> {
             role if in_a_list(role) => Decision::Go,
             _ => self.unknown(onto),
         }
+    }
+
+    /// In a chat app it is sent at once or stands there ready to go. In a mail it is only attached.
+    fn lands_in_a_chat(&self, onto: &Control) -> bool {
+        let hosts = self.hosts();
+        let from = self.target.control.as_ref();
+        let is_file = from.is_some_and(|it| has_ending(it.name.trim()));
+        let mut names = [&self.target.app.name].into_iter().chain(&hosts);
+        let in_mail = self.is_mail()
+            || names.any(|it| says(&names::read(it).words, &["mail", "email", "webmail"]));
+        let is_chat = self.among_messages() && !in_mail;
+        is_file && is_chat && onto.role != Role::Slider
     }
 
     /// Ending an app that is not asked whether it wants to save something
@@ -718,6 +744,17 @@ impl Judge<'_> {
     fn only_opens_again(&self, control: &Control, name: &Name) -> bool {
         name.words == ["restore"] && meaning::opens_again(self.texts_around(control).into_iter())
     }
+}
+
+/// "Move to" and below it the bin. "Go to" only shows what lies there.
+fn moves_into_the_bin(path: &[String]) -> bool {
+    const SHOWS: &str = "go open view show see mailbox mailboxes favorites favourites window";
+    let [.., menu, last] = path else {
+        return false;
+    };
+    let words = names::read(menu).words;
+    let shows = words.iter().any(|word| is_in(SHOWS, word)) || foreign::only_shows(menu);
+    bins::is_bin(last) && !shows
 }
 
 fn in_a_list(role: Role) -> bool {

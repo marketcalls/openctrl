@@ -1,5 +1,6 @@
 //! What a button does, going by its name and, if the name says nothing, by the texts around it.
 
+use super::bins;
 use super::families;
 use super::foreign;
 use super::known;
@@ -208,6 +209,14 @@ pub(super) fn risk(name: &Name) -> Option<Risk> {
 fn risk_in(words: &[String], shown: &[String]) -> Option<Risk> {
     if words.is_empty() || lexicon().refuses.iter().any(|entry| entry == words) {
         return None;
+    }
+    if bins::moves_there(shown) {
+        return Some(Risk {
+            kind: Kind::Delete,
+            leads: true,
+            whole: false,
+            said: vec!["trash".into()],
+        });
     }
     // "Let Sam in"
     if let [first, .., last] = words

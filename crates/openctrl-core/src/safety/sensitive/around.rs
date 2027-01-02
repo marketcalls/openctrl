@@ -134,14 +134,19 @@ impl Judge<'_> {
         self.sensitive_act(&Act::named(risk.kind, Some(name)))
     }
 
-    /// Whether others get a file that is dropped there. In a list it is only sorted.
+    /// Whether others get a file that is dropped there. In a list it is only sorted, and so is a mail among mails.
     fn what_takes_the_file(&self) -> Option<Sensitive> {
         const OTHERS: &str = "public shared everyone everybody anyone team";
         let onto = self.target.drop.as_ref()?;
         let from = self.target.control.as_ref();
         let is_file = from.is_some_and(|it| has_ending(it.name.trim()));
-        let in_a_list = matches!(onto.role, Role::Row | Role::Cell | Role::List | Role::Table);
-        let goes_out = self.among_messages()
+        let is_listed = |role| matches!(role, Role::Row | Role::Cell | Role::List | Role::Table);
+        let in_a_list = is_listed(onto.role);
+        let sorts = in_a_list
+            && !is_file
+            && !self.in_messenger()
+            && from.is_some_and(|it| is_listed(it.role));
+        let goes_out = self.among_messages() && !sorts
             || has(&names::read(&onto.name).words, OTHERS)
             || is_file && self.in_browser() && !in_a_list;
         goes_out.then_some(Sensitive::Sends)

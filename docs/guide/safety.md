@@ -162,9 +162,9 @@ openctrl asks once, before the last step. These are the four kinds:
 
 | Kind | What belongs to it | The button for yes |
 |---|---|---|
-| **It sends** | Sending, posting, publishing, submitting, sharing with people, answering all, uploading, calling somebody, signing | Send, Post, Share … |
+| **It sends** | Sending, posting, publishing, submitting, sharing with people, answering all, uploading, a file that is dragged into a chat, calling somebody, signing | Send, Post, Share … |
 | **It pays** | Buying, ordering, booking, subscribing, paying, transferring, accepting a price | Pay, Buy … |
-| **It deletes** | Deleting, also into the trash, a whole text too. Uninstalling, writing over a file, canceling an order or a booking, closing without saving, ending an app by force | Delete, in red |
+| **It deletes** | Deleting, also by dragging it into the trash or the folder for deleted mail, a whole text too. Uninstalling, writing over a file, canceling an order or a booking, closing without saving, ending an app by force | Delete, in red |
 | **It changes access** | Who may see or do something, signing out, a new account, a password. Letting a program install itself, starting a program from a file, running it as administrator | Allow, Install … |
 
 - **It is asked about also if you ordered just that,** such as "send it to Mara". That is what safe mode is for.

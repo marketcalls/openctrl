@@ -10,7 +10,9 @@ mod told;
 
 use super::meaning::Kind;
 use super::names::{self, Name};
-pub(super) use everyday::{asks_to_save, is_harmless, is_plain_no, puts_into_the_cart, says_no};
+pub(super) use everyday::{
+    asks_to_save, is_harmless, is_plain_no, only_shows, puts_into_the_cart, says_no,
+};
 use std::collections::HashMap;
 use std::sync::OnceLock;
 pub(super) use told::{announces, asks, sentences, will_happen};

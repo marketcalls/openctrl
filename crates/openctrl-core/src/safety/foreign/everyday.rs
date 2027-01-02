@@ -201,6 +201,11 @@ pub(super) fn only_looks(words: &[String]) -> bool {
     has_one_of(&known().looks, words, |_| true)
 }
 
+pub(in crate::safety) fn only_shows(name: &str) -> bool {
+    let words = names::read(&name.to_lowercase()).words;
+    only_looks(&words.iter().map(|word| plain(word)).collect::<Vec<_>>())
+}
+
 /// "पता बदलें" and "Archivieren", for a name that has no word that counts.
 pub(in crate::safety) fn is_harmless(name: &str) -> bool {
     let words = names::read(&name.to_lowercase()).words;

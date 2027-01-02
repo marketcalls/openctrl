@@ -1,6 +1,12 @@
-//! What the bin and the folder for deleted things are called.
+//! What systems and mail apps call the place for what was deleted. Whatever lands there is deleted, and whoever opens it only
+//! looks.
 
-/// The names in small letters, with a comma between them.
+use super::names;
+use super::ordered::is_in;
+use std::collections::HashSet;
+use std::sync::OnceLock;
+
+/// In each language first the bin of the system, and then the folder of a mail app.
 pub(super) const BINS: &str = "\
     trash, trash bin, trash can, bin, recycle bin, recycling bin, rubbish bin, wastebasket, waste bin, deleted, deleted items, \
     deleted messages, deleted mail, deleted files, recently deleted, \
@@ -26,3 +32,75 @@ pub(super) const BINS: &str = "\
     ট্র্যাশ, রিসাইকেল বিন, মুছে ফেলা আইটেম, ટ્રેશ, રીસાઇકલ બિન, કચરાપેટી, કાઢી નાખેલી આઇટમ્સ, \
     ಟ್ರ್ಯಾಶ್, ಅನುಪಯುಕ್ತ, ಮರುಬಳಕೆ ಬಿನ್, ಅಳಿಸಲಾದ ಐಟಂಗಳು, ട്രാഷ്, ചവറ്റുകുട്ട, റീസൈക്കിൾ ബിൻ, ഇല്ലാതാക്കിയ ഇനങ്ങൾ, \
     ਟ੍ਰੈਸ਼, ਰੱਦੀ, ਰੀਸਾਈਕਲ ਬਿਨ";
+
+/// The name says nothing else. How many things lie there may stand behind it.
+pub(super) fn is_bin(name: &str) -> bool {
+    is_called_so(&names::read(name).words)
+}
+
+/// For a question, which is in English.
+pub(super) fn in_english(name: &str) -> String {
+    const KNOWN: &str = "trash bin deleted wastebasket";
+    let words = names::read(name).words;
+    match words.iter().any(|word| is_in(KNOWN, word)) {
+        true => names::shown(name, 20),
+        false => "the bin".into(),
+    }
+}
+
+/// "Move to Deleted Items" and "Move 3 messages to the bin".
+pub(super) fn moves_there(words: &[String]) -> bool {
+    let moves = words.first().is_some_and(|it| it == "move");
+    let to = words.iter().rposition(|it| it == "to");
+    let place = to.map(|at| &words[at + 1..]).unwrap_or_default();
+    let place = place.strip_prefix(&["the".into()]).unwrap_or(place);
+    moves && is_called_so(place)
+}
+
+fn is_called_so(words: &[String]) -> bool {
+    static KNOWN: OnceLock<HashSet<String>> = OnceLock::new();
+    let names = || BINS.split(',').map(|it| plain(&names::read(it).words));
+    KNOWN
+        .get_or_init(|| names().collect())
+        .contains(&plain(words))
+}
+
+fn plain(words: &[String]) -> String {
+    let is_number = |word: &&String| word.bytes().all(|it| it.is_ascii_digit());
+    words
+        .iter()
+        .filter(|word| !is_number(word))
+        .cloned()
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_bin_is_known_by_every_name_and_nothing_else_is() {
+        for name in [
+            "Recycle Bin",
+            "Trash (3)",
+            "Papierkorb",
+            "ट्रैश",
+            "Deleted Items 12",
+            "ゴミ箱",
+        ] {
+            assert!(is_bin(name), "{name}");
+        }
+        for name in [
+            "",
+            "3",
+            "Cabin",
+            "Trash talk",
+            "Binary",
+            "Deleted scenes",
+            "कचरा गाड़ी",
+            "Inbox",
+        ] {
+            assert!(!is_bin(name), "{name}");
+        }
+    }
+}

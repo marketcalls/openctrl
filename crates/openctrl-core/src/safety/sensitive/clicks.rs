@@ -8,6 +8,7 @@ use crate::safety::{Question, Unasked};
 use crate::task::can_commit;
 
 mod languages;
+mod moves;
 
 /// A click, and what the person said that led to it.
 pub struct Click {
