@@ -74,6 +74,7 @@ mod tests {
         let indian = SCRIPTS.iter().filter(|it| it.fonts.iter().any(is_indian));
         let found = indian.filter_map(|it| fonts.pick(it.fonts));
         let found: Vec<_> = found.filter(|it| fonts.0.contains(it.name)).collect();
-        assert_eq!(found.len(), 11, "{found:?}");
+        // All twelve where somebody has installed the one of Windows.
+        assert!(found.len() >= 11, "{found:?}");
     }
 }
