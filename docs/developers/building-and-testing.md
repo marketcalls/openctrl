@@ -429,7 +429,8 @@ cargo run --release -p openctrl-bench -- run target/release/openctrl
 - **`run` takes over the computer** and closes apps without saving. It wants an account of its own with the name `openctrl-bench`.
   How to set it up, and what every number means: [the benchmark](../benchmarks/README.md).
 - **Never give a benchmark build to anybody.** In it, a program can say yes for a person. The scripts for packages refuse it.
-- Whoever changes that feature runs the two lines that CI runs:
+- `scripts/check.sh` compiles the code of this build together with the tests, so it notices if something that it uses has changed.
+  Whoever changes the feature itself also runs the two lines that CI runs:
 
 ```sh
 cargo clippy --locked -p openctrl --features benchmark --all-targets -- -D warnings

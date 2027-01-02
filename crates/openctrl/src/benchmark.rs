@@ -4,7 +4,11 @@
 
 mod costs;
 mod event;
-#[cfg(feature = "benchmark")]
+// The tests are compiled with it, although they never start it. Otherwise no usual check would notice a mistake in it.
+#[cfg_attr(
+    not(feature = "benchmark"),
+    expect(dead_code, reason = "only a build for the benchmark starts it")
+)]
 mod run;
 #[cfg(test)]
 mod tests;
