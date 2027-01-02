@@ -4,6 +4,7 @@ mod call;
 mod early;
 mod meter;
 mod sum;
+pub mod troubles;
 
 use crate::draft::{Ahead, Draft};
 use crate::ending::{self, Problem, problem};
@@ -39,6 +40,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub use meter::Meter;
+use troubles::Troubles;
 
 fn system() -> Option<System> {
     match std::env::consts::OS {
@@ -107,6 +109,8 @@ pub trait Tools: Send + Sync + 'static {
     /// Picks what to press, if the person wants that besides their AI and has a key for it. Each time a new one, because what it has
     /// used is counted from its beginning.
     fn decisions(&self) -> Option<Arc<dyn DecisionModel>>;
+    /// What is known about the services for that, for as long as openctrl runs.
+    fn troubles(&self) -> &Troubles;
     /// So long from now on. Says how that went.
     fn think(&self, effort: Option<Thought>) -> Result<String, Problem>;
     /// Uses this AI from now on, by its name. Says how that went. Blocks for a moment, because the AI has to answer first.
@@ -503,10 +507,11 @@ impl Job {
             self.rest.hides_like(draft.mark.clone());
         }
         let wish = self.fresh.clone().unwrap_or_default();
-        let decisions = tools.decisions().map(|it| match &draft {
+        let decisions = troubles::model(tools).map(|it| match &draft {
             Some(draft) => draft.decides(it, &wish),
             None => it,
         });
+        let decides = decisions.as_ref().map(|it| it.from());
         let known = draft.as_ref().and_then(Draft::computer);
         let computer = known.unwrap_or_else(|| computer(&*tools));
         let ai = Ahead::new(ai, draft, wish);
@@ -542,6 +547,7 @@ impl Job {
         meter.count(); // the service may have told more by now
         tools.learn(&report);
         tools.ended(&report.outcome, false);
+        let trouble = decides.and_then(|from| tools.troubles().after(from, &report));
         let more = format!("${:.2}", first.per_command);
         let more = report.rest.is_some().then_some(&*more);
         let scene = ending::card(&report, face.progress().clone(), more);
@@ -565,6 +571,7 @@ impl Job {
             picture: self.picture.take(),
         });
         let scene = with_what_was_found(scene, report.so_far.found_out);
+        let scene = ending::with_more(scene, trouble);
         let numbered = None;
         Ended {
             scene,
@@ -1129,6 +1136,7 @@ pub mod tests {
         pub decides: Mutex<Deciding>,
         /// What the decision model says. Without it, there is none.
         pub decisions: Mutex<Option<Arc<Decisions>>>,
+        pub troubles: Troubles,
         /// How long it could think for each request.
         pub thought: Mutex<Vec<Thought>>,
         /// The apps that use a microphone.
@@ -1341,6 +1349,10 @@ pub mod tests {
         fn decisions(&self) -> Option<Arc<dyn DecisionModel>> {
             let decisions = self.0.decisions.lock().unwrap().clone()?;
             Some(Arc::new(FakeModel::new(decisions)))
+        }
+
+        fn troubles(&self) -> &Troubles {
+            &self.0.troubles
         }
 
         fn think(&self, effort: Option<Thought>) -> Result<String, Problem> {

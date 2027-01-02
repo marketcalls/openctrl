@@ -231,7 +231,7 @@ services with their keys, the page in the settings and the choice by voice. Unti
 - **"Done" from it counts** only if the AI took no part in the order, its last press changed something, and nothing speaks against the
   end, such as a page that nobody has seen. Otherwise the AI looks. An AI that goes on hears what was pressed.
 - **Nobody waits for it:** after one second without an answer, or if the key or the credit is gone, the AI does the order as always,
-  once, and the person hears of it once. With the AI alone, and while nobody orders anything, no decision model is asked.
+  once, and the person hears of it once. A service that does not work is left alone for a minute, so that not every order waits for it. With the AI alone, and while nobody orders anything, no decision model is asked.
 
 **The provider library is `rig-core`** (MIT license). It speaks to more than 20 providers from inside the app, so users do not have
 to run a separate gateway. It passes on a step while it is still being written, sends pictures, and supports prompt caching and

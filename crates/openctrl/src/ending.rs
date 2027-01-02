@@ -122,8 +122,18 @@ pub fn with_what_waits(scene: Scene, words: &[String]) -> Scene {
         [one] => (one.clone(), "it"),
         [first @ .., last] => (format!("{} and {last}", first.join(", ")), "them"),
     };
-    let left = format!("I have not done {all} yet. Say {them} once more.");
-    let with = |text: String| format!("{text}\n\n{left}").trim_start().into();
+    with_more(
+        scene,
+        Some(format!("I have not done {all} yet. Say {them} once more.")),
+    )
+}
+
+/// Behind everything else, in words of openctrl.
+pub fn with_more(scene: Scene, more: Option<String>) -> Scene {
+    let Some(more) = more else {
+        return scene;
+    };
+    let with = |text: String| format!("{text}\n\n{more}").trim_start().into();
     match scene {
         Scene::Done {
             progress,
@@ -131,7 +141,7 @@ pub fn with_what_waits(scene: Scene, words: &[String]) -> Scene {
             undo,
         } => Scene::Done {
             progress,
-            text: format!("{text}. {left}"),
+            text: format!("{text}. {more}"),
             undo,
         },
         Scene::Answer {

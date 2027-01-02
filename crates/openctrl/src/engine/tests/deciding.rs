@@ -196,3 +196,35 @@ fn with_the_ai_alone_no_decision_model_is_asked() {
         assert_eq!((decisions.questions(), cents(&tools)), (0, 2.0), "{way:?}");
     }
 }
+
+/// At the end of the answer, and not once more with the next order.
+#[test]
+fn the_person_hears_once_that_the_service_does_not_work() {
+    for way in [Deciding::DecisionsFirst, Deciding::SortFirst] {
+        for (trouble, words) in [
+            (AiTrouble::KeyRefused, "did not accept your key"),
+            (AiTrouble::KeyMissing, "no key for Gemini"),
+            (AiTrouble::Limit(String::new()), "credit or limit"),
+            (
+                AiTrouble::Unreachable(String::new()),
+                "did not answer in time",
+            ),
+        ] {
+            let fails = || Says::Fails(trouble.clone());
+            let (tools, decisions) = tools(way, &[fails(), fails(), fails()]);
+            let mut desk = Desk::with(tools.clone(), NEW_NOTE);
+            let answer = desk.answer();
+            assert!(answer.starts_with("Made it. "), "{answer}");
+            assert!(answer.contains(words), "{answer}");
+            assert!(answer.contains("your AI did it alone"), "{answer}");
+            for _ in 0..3 {
+                let replies = [vec![press()], vec![AiStep::Done("Made it".into())]];
+                tools.0.replies.lock().unwrap().extend(replies.map(Ok));
+                desk.hears(NEW_NOTE);
+                assert_eq!(desk.answer(), "Made it", "{way:?} {trouble:?}");
+            }
+            assert!(decisions.questions() <= 2, "it is left alone for a while");
+            assert_eq!(tools.0.pressed.lock().unwrap().to_owned(), 4);
+        }
+    }
+}

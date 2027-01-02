@@ -6,7 +6,7 @@ mod decided;
 #[cfg(test)]
 pub use self::decided::fake;
 use self::decided::{Early, Known};
-use crate::job::{Job, Service, Tools, computer};
+use crate::job::{Job, Service, Tools, computer, troubles};
 use openctrl_core::ai::{Ai, AiTrouble, DecisionModel, Reply, Request, Step, Usage};
 use openctrl_core::early::{Moved, are_the_same_words, is_as_good};
 use openctrl_core::hands::PersonDid;
@@ -76,7 +76,7 @@ impl Draft {
         // Without a thread, the AI is asked after the sentence.
         let _ = std::thread::Builder::new().spawn(move || {
             let Ok(Some(ai)) = tools.ai() else { return };
-            let model = tools.decisions();
+            let model = troubles::model(&*tools);
             let paid = |used: Usage| used.dollars.unwrap_or_default();
             let (before, asked_before) = (paid(ai.used()), model.as_ref().map(|it| it.used()));
             let aside = Aside {

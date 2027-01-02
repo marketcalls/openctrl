@@ -4,6 +4,7 @@ use crate::clip;
 use crate::ending::{Problem, ai_failed, problem};
 use crate::films::Films;
 use crate::home;
+use crate::job::troubles::Troubles;
 use crate::job::{Service, Tools};
 use crate::learned::Learned;
 use crate::models::Models;
@@ -42,6 +43,7 @@ pub struct RealTools {
     models: Option<Models>,
     pictures: Arc<Store>,
     films: Arc<Films>,
+    troubles: Troubles,
 }
 
 /// Both share the library and the trash.
@@ -61,6 +63,7 @@ impl RealTools {
             films,
             folder,
             models: None,
+            troubles: Troubles::default(),
         }
     }
 
@@ -211,6 +214,10 @@ impl Tools for RealTools {
     /// No service for it is built yet, so the AI decides alone whatever the person chose.
     fn decisions(&self) -> Option<Arc<dyn DecisionModel>> {
         None
+    }
+
+    fn troubles(&self) -> &Troubles {
+        &self.troubles
     }
 
     fn think(&self, effort: Option<Thought>) -> Result<String, Problem> {

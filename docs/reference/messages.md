@@ -193,6 +193,21 @@ characters of them.
 | `An address outside of this computer has to begin with https://.` | The same |
 | `There is more than an address in it. The key belongs in its own field.` | The same |
 
+### With the quick decisions
+
+These stand below an answer or behind `Done`, once. The AI has done the order already. `{service}` is where the decision model is
+asked, such as `Gemini`. See [How openctrl decides](settings-file.md#how-openctrl-decides).
+
+| Text | What to do |
+|---|---|
+| `There is no key for {service}, so your AI did it alone. Enter one in the settings.` | Enter a key, or choose "AI only" |
+| `{service} did not accept your key, so your AI did it alone. Enter it again in the settings.` | Make a new key with the service and enter it |
+| `Your credit or limit at {service} is used up, so your AI did it alone. Look at your account there.` | Look at your account |
+| `{service} did not answer in time, so your AI did it alone.` | Nothing. It comes back by itself |
+| `{service} could not decide, so your AI did it alone.` | If it happens often, choose another source |
+
+The first three come again only if it has worked in between. A service that does not work is left alone for a minute.
+
 ### With your own agent
 
 Claude Code, Codex, Antigravity or OpenCode think for openctrl. `{name}` is one of them.

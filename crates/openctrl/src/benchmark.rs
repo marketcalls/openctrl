@@ -17,6 +17,7 @@ mod whole;
 use crate::ending::Problem;
 use crate::engine::{LocalEngine, System, Then};
 use crate::home;
+use crate::job::troubles::Troubles;
 use crate::job::{Service, Tools};
 use crate::learned::Learned;
 use costs::Counted;
@@ -545,6 +546,10 @@ impl<T: Tools> Tools for Measured<T> {
 
     fn decisions(&self) -> Option<Arc<dyn DecisionModel>> {
         self.tools.decisions()
+    }
+
+    fn troubles(&self) -> &Troubles {
+        self.tools.troubles()
     }
 
     fn think(&self, _: Option<Thought>) -> Result<String, Problem> {

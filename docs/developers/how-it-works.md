@@ -256,7 +256,8 @@ is asked.
   AI.
 - **The end:** `is_done_by_it`. Once the AI did something for the order, only the AI ends it.
 - **While the person still speaks,** it is asked early, like the AI. See [speed.md](speed.md#thinking-early).
-- **Trouble** with the service ends the questions for this task. It stands in `Report::decided`, with the numbers: questions, time, sure,
+- **Trouble** with the service ends the questions for this task. `Troubles` in `openctrl/src/job/troubles.rs` tells the person once, and
+  leaves the service alone for a minute: at once if only the person can help, otherwise after two troubles in a row. It stands in `Report::decided`, with the numbers: questions, time, sure,
   pressed, held back and wrong. What it cost is in `Report::usage`.
 
 ### One step, from the reply to the input

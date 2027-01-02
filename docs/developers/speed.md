@@ -106,7 +106,7 @@ asked, stand in [how-it-works.md](how-it-works.md#with-a-decision-model). No ser
 
 It can also cost time. A question that is of no use makes the order longer by as much as the answer takes, and a service that hangs by
 1.1 seconds. So "Decisions first" stops asking after two answers in a row that were of no use, and in every way after the first
-trouble. "AI and decisions together" loses no time, but both are paid.
+trouble. After two troubles in a row, or if the key is refused, the service is left alone for a minute. "AI and decisions together" loses no time, but both are paid.
 
 ## Beginning while the person still speaks
 
@@ -325,6 +325,7 @@ openctrl does the work later or slower, and does not fail.
 | `MOST_DRAFTS` | 2 for each sentence | `openctrl/src/engine/early.rs` |
 | `MOST`, `LOOK`, `LONGEST` | 150 ms, 20 ms, 20 s | `openctrl/src/draft.rs` |
 | `LONGEST_DECISION` for one answer of a decision model, and `GRACE` after it | 1 s, 100 ms | `openctrl-core/src/ai/decision.rs`, `task/deciding.rs` |
+| `REST`, `IN_A_ROW` for a service that decides nothing | 60 s, 2 troubles | `openctrl/src/job/troubles.rs` |
 | `MOST_QUESTIONS`, `USELESS_QUESTIONS` to a decision model in one task | 30, 2 in a row | `openctrl-core/src/task/run/picking.rs` |
 | `STAYS_OPEN`, `FOUND_IS_OLD` | 100 s, 30 s | `openctrl/src/engine.rs` |
 | `KEEP_OPEN`, `STILL_THERE`, `A_NAP`, `TO_CONNECT` | 120 s, 30 s, 10 s, 10 s | `openctrl-drivers/src/network.rs` |

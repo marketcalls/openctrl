@@ -11,6 +11,7 @@
 use super::tests::{Folder, Quick};
 use super::{Event, engine, forget_tasks};
 use crate::ending::Problem;
+use crate::job::troubles::Troubles;
 use crate::job::{Service, Tools};
 use openctrl_bench::browse::Site;
 use openctrl_bench::openctrl::Openctrl;
@@ -272,6 +273,7 @@ struct Inside {
     window: Mutex<Shown>,
     replies: Mutex<VecDeque<Vec<Step>>>,
     bill: Arc<Mutex<Usage>>,
+    troubles: Troubles,
 }
 
 #[derive(Clone)]
@@ -327,6 +329,7 @@ impl Stage {
             window: Mutex::new(window),
             replies: Mutex::new(replies.into()),
             bill: Arc::default(),
+            troubles: Troubles::default(),
         }))
     }
 
@@ -565,6 +568,10 @@ impl Tools for Stage {
 
     fn decisions(&self) -> Option<Arc<dyn DecisionModel>> {
         None
+    }
+
+    fn troubles(&self) -> &Troubles {
+        &self.0.troubles
     }
 
     fn think(&self, _: Option<Thought>) -> Result<String, Problem> {
