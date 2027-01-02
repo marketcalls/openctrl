@@ -249,8 +249,8 @@ checked by Apple. If a Mac says that it cannot check openctrl, do not open it, a
 
 ## It asks too often
 
-Then openctrl is in safe mode. It asks before it sends, pays, deletes or changes access, and about nothing else. Version 0.1.0
-began with the questions on, and an update leaves it like that.
+Then openctrl is in safe mode. It asks before it sends, pays, deletes or changes access, and about nothing else. Somebody
+has chosen it, by voice or in the settings, or had switched on "Ask before paying, deleting and sending" in an older version.
 
 **To end all of it:** say "YOLO mode" or "stop asking me", or choose it in the settings, on the page "Safety". openctrl then
 does what you said at once, also if it heard you wrong. What you did not ask for is left out and named. You are not asked about

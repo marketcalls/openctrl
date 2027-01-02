@@ -66,8 +66,9 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **"Open" finds an app without the year or the version in its name.** Before, a number in the middle of the name had to be said,
   too. If two years of the same app are there, openctrl asks which one.
 - **Two modes: YOLO and safe.** YOLO mode is the standard, and it is what openctrl did without questions: it does what you say
-  from start to end. Safe mode takes the place of "Ask before paying, deleting and sending". Whoever had that on has safe mode
-  now. It asks once, before openctrl sends something, pays, deletes, or changes who may see or do something, and about nothing
+  from start to end. Safe mode takes the place of "Ask before paying, deleting and sending". Whoever had switched that on has
+  safe mode now. **If you come from 0.1.0,** which asked everybody from the start, you have YOLO mode after this update: say "safe
+  mode" if you want to be asked. Safe mode asks once, before openctrl sends something, pays, deletes, or changes who may see or do something, and about nothing
   else. Before, it also asked about a loud volume, a button without a name, an unknown word or what it did not understand. The
   question says what will happen, to whom and how much, and its button has the verb.
   [More](guide/safety.md#yolo-mode-and-safe-mode)

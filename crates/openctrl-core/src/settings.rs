@@ -167,6 +167,11 @@ impl Settings {
             lost: Vec::new(),
         };
         let first = Settings::default();
+        // There, openctrl asked from the start, so nobody had switched that on. The mark goes with the first change, and then the
+        // mode is the one that the person chose.
+        if file.entries.remove(ONLY_IN_THE_FIRST_VERSION).is_some() {
+            file.entries.remove("asks");
+        }
         let settings = Settings {
             first_start_done: file.take("first_start_done", first.first_start_done),
             ai_asked: file.take("ai_asked", first.ai_asked),
@@ -224,6 +229,8 @@ impl Settings {
 }
 
 const MOST_BEFORE: usize = 8;
+/// Version 0.1.0 wrote this entry into every file. Nothing reads it any more, and the versions after it left it there.
+const ONLY_IN_THE_FIRST_VERSION: &str = "terminal";
 
 struct File {
     entries: Map<String, Value>,
@@ -399,6 +406,30 @@ mod tests {
         assert_eq!(mode(r#"{"asks": false}"#), Mode::Yolo);
         let on = r#"{"asks": true}"#;
         assert_eq!(mode(on), Mode::Safe, "whoever wants questions keeps them");
+    }
+
+    /// As each version wrote it for somebody who never touched the switch, and for somebody who did.
+    #[test]
+    fn after_an_update_only_who_switched_the_questions_on_is_asked() {
+        // Version 0.1.0 asked from the start. Later ones leave what they do not know in the file.
+        let first = |asks: bool| format!(r#"{{"asks": {asks}, "terminal": false, "remember": true}}"#);
+        let later = |asks: bool| format!(r#"{{"asks": {asks}, "agents": true, "presets": []}}"#);
+        for (file, mode) in [
+            (first(true), Mode::Yolo),
+            (first(false), Mode::Yolo),
+            (later(false), Mode::Yolo),
+            (later(true), Mode::Safe),
+        ] {
+            let (mut settings, lost) = Settings::read(&file);
+            assert!(lost.is_empty(), "{file}");
+            assert_eq!(settings.mode(), mode, "{file}");
+            // Whatever else is changed there, the mode stays. And what they choose from now on counts, wherever they came from.
+            assert_eq!(Settings::read(&settings.write()).0.mode(), mode);
+            for chosen in Mode::ALL {
+                settings.set_mode(chosen);
+                assert_eq!(Settings::read(&settings.write()).0.mode(), chosen, "{file}");
+            }
+        }
     }
 
     /// A version from before the modes reads the same file, and knows only this name.
