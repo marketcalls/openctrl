@@ -1284,6 +1284,9 @@ pub mod tests {
         pub has_typed: std::cell::Cell<bool>,
         pub unfinished: std::cell::Cell<bool>,
         pub has_agent: std::cell::Cell<bool>,
+        /// It answers these words itself while a task runs, and what it has answered.
+        pub is_about_itself: std::cell::Cell<bool>,
+        pub between: RefCell<Vec<String>>,
         /// How often numbers have left.
         pub forgotten: std::cell::Cell<u32>,
         /// The person types or speaks.
@@ -1384,6 +1387,13 @@ pub mod tests {
         fn wait(&self) -> bool {
             self.waits.set(!self.is_deaf.get());
             !self.is_deaf.get()
+        }
+
+        fn answers_between(&self, wish: &Wish) -> bool {
+            if self.is_about_itself.get() {
+                self.between.borrow_mut().push(wish.words.clone());
+            }
+            self.is_about_itself.get()
         }
 
         fn add(&self, wish: &Wish) -> bool {
@@ -2338,6 +2348,24 @@ pub mod tests {
         let wish = Wish::spoken("உன் settings திற", Some("Open your settings."));
         hear(&desk, [open(), says("உன்"), Moment::Over(wish)], cx);
         assert!(desk.has_said(BarEvent::WantsSettings(None)));
+    }
+
+    /// Such as "use AI only". A task that waits because they said so waits on.
+    #[gpui::test]
+    fn what_openctrl_answers_between_two_steps_is_nothing_for_the_task(cx: &mut TestAppContext) {
+        for waits in [false, true] {
+            let desk = at_work(cx);
+            desk.engine.is_about_itself.set(true);
+            if waits {
+                desk.show(Scene::Paused(Progress::default()), cx);
+            }
+            hear(&desk, [open(), says("use"), over("Use AI only.")], cx);
+            assert_eq!(*desk.engine.between.borrow(), ["Use AI only."]);
+            assert!(desk.engine.added.borrow().is_empty());
+            let goes_on = !desk.engine.pressed.borrow().is_empty();
+            assert_eq!(goes_on, !waits);
+            assert_eq!(submitted(&desk), ["plan it"], "no new command");
+        }
     }
 
     /// The engine never hears of it, and would take back something older in another app.

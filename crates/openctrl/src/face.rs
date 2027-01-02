@@ -202,6 +202,7 @@ impl Buttons {
 
     /// Below the steps, until the AI says something there or the person adds something. Gives back what the bar shows now.
     pub fn says_between(&self, text: String) -> Scene {
+        let waits = self.signal.check() == Err(Trouble::Paused);
         let mut now = self.shared.now();
         let progress = now.progress.clone();
         let progress = progress.unwrap_or_else(|| self.progress.clone());
@@ -209,7 +210,14 @@ impl Buttons {
             text,
             after: progress.said.clone(),
         });
-        Scene::Working(now.with_between(progress))
+        let progress = now.with_between(progress);
+        match waits {
+            true => Scene::Paused(progress),
+            false => Scene::Working(Progress {
+                waits_for: None,
+                ..progress
+            }),
+        }
     }
 
     pub fn answer(&self, wish: &Wish) {
@@ -445,11 +453,8 @@ fn choice(label: impl Into<String>, weight: Weight) -> Choice {
 
 impl Person for Face {
     fn show(&mut self, mut scene: Scene) {
-        if let Scene::Working(progress) | Scene::Paused(progress) = &mut scene {
+        if let Scene::Working(progress) | Scene::Paused(progress) = &scene {
             self.progress = progress.clone();
-            let mut now = self.shared.now();
-            now.progress = Some(progress.clone());
-            *progress = now.with_between(std::mem::take(progress));
         }
         if let Scene::Paused(progress) = &mut scene
             && self.signal.waits_for_keys()
@@ -458,6 +463,11 @@ impl Person for Face {
                 Some(app) => format!("Password field in {app}"),
                 None => "A password field is open".into(),
             });
+        }
+        if let Scene::Working(progress) | Scene::Paused(progress) = &mut scene {
+            let mut now = self.shared.now();
+            now.progress = Some(progress.clone());
+            *progress = now.with_between(std::mem::take(progress));
         }
         if !self.shows(scene) {
             self.signal.stop();
@@ -1007,6 +1017,10 @@ mod tests {
         assert_eq!(shows(&mut desk, of_the_ai("It is 4")), words("It is 4"));
         let now = desk.buttons.says_between("AI only is on".into());
         assert_eq!(said(now), words("AI only is on"));
+        desk.buttons.wait();
+        let now = desk.buttons.says_between("AI only is on".into());
+        assert!(matches!(now, Scene::Paused(_)), "it still waits for them");
+        desk.buttons.press(Action::Resume);
         assert_eq!(
             shows(&mut desk, of_the_ai("It is 4")),
             words("AI only is on")

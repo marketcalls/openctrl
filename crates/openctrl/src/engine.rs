@@ -717,6 +717,10 @@ impl<S: System> Engine for LocalEngine<S> {
         matches!(&lock(&self.task).now, Now::Working(buttons) if buttons.wait())
     }
 
+    fn answers_between(&self, wish: &Wish) -> bool {
+        self.decides_otherwise(wish)
+    }
+
     fn add(&self, wish: &Wish) -> bool {
         self.hears_between(wish)
     }

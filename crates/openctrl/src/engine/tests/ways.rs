@@ -135,6 +135,13 @@ impl Person {
 }
 
 impl Desk {
+    /// As the bar does it: the task waits while they speak, and goes on without having heard it.
+    fn says_meanwhile(&self, words: &str) {
+        assert!(self.engine.wait());
+        assert!(self.engine.answers_between(&Wish::spoken(words, None)));
+        self.engine.press(Action::Resume);
+    }
+
     /// What openctrl answers while the task goes on.
     fn said_between(&mut self) -> String {
         let mut said = None;
@@ -344,12 +351,7 @@ fn a_way_that_is_chosen_while_a_task_runs_counts_from_the_next_order_on() {
         person.desk.hears(NEW_NOTE);
         eventually(|| asked(&tools) == 1);
         if by_voice {
-            assert!(
-                person
-                    .desk
-                    .engine
-                    .add(&Wish::spoken("decisions first", None))
-            );
+            person.desk.says_meanwhile("decisions first");
             let said = person.desk.said_between();
             assert!(said.contains("“Decisions first” is on"), "{said}");
             assert!(said.contains("come from Gemini"), "{said}");
@@ -372,7 +374,7 @@ fn a_way_that_is_chosen_while_a_task_runs_counts_from_the_next_order_on() {
         person.desk.hears(NEW_NOTE);
         eventually(|| person.service.with.lock().unwrap().len() == 1);
         if by_voice {
-            assert!(person.desk.engine.add(&Wish::spoken("use AI only", None)));
+            person.desk.says_meanwhile("use AI only");
         } else {
             person.chooses(|set| set.decides = Deciding::AiOnly);
         }
@@ -392,8 +394,7 @@ fn an_answer_that_comes_after_the_task_is_shown_all_the_same() {
     person.desk.hears(NEW_NOTE);
     eventually(|| asked(&tools) == 1);
     let company = service.refuses.lock().unwrap();
-    let wish = Wish::spoken("use the key I copied", None);
-    assert!(person.desk.engine.add(&wish));
+    person.desk.says_meanwhile("use the key I copied");
     drop(thinking);
     assert_eq!(person.did(), by_the_ai());
     drop(company);

@@ -1090,7 +1090,8 @@ needs an AI, and no AI hears them.
 | `forget my \| the COMPANY key`, `forget the key for \| of COMPANY` | Deletes it from the key store |
 
 - While a task runs, they are no addition to it, and the AI does not hear them. The answer stands below the steps, and what was chosen
-  counts from the next order on. Only while the task asks something they count as the answer to that.
+  counts from the next order on. A task that waits, because you said "wait", waits on. Only while the task asks something they count
+  as the answer to that.
 - Instead of `use` before a way: take, choose, pick, select, switch to, change to, go to, go back to, work with, decide with, set the way to.
 - Before it can stand: please, now, ok, okay, hey, can, could, you, just, then, and, I, want, to. Behind it: please, now, again,
   instead, always, for everything, from now on.

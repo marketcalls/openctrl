@@ -10,7 +10,7 @@ use openctrl_ui::Engine;
 use std::thread;
 
 impl<S: System> LocalEngine<S> {
-    /// Returns whether it was for the task, or for openctrl itself. Otherwise it is a command of its own.
+    /// Returns whether it was for the task. Otherwise it is a command of its own.
     pub(super) fn hears_between(&self, wish: &Wish) -> bool {
         match wish.short() {
             Some(Short::Stop) => {
@@ -24,7 +24,6 @@ impl<S: System> LocalEngine<S> {
                 task.forget();
                 return true;
             }
-            _ if self.decides_otherwise(wish) => return true,
             _ => {}
         }
         let mut task = lock(&self.task);
@@ -46,13 +45,12 @@ impl<S: System> LocalEngine<S> {
 
     /// "Use AI only" and "what are you using?" are no part of the order, and an AI that heard them would do something else. The task goes on
     /// as it began, and what they chose counts from the next one on.
-    fn decides_otherwise(&self, wish: &Wish) -> bool {
+    pub(super) fn decides_otherwise(&self, wish: &Wish) -> bool {
         let Some(Itself::Decide(about)) = about_itself(wish, &[]) else {
             return false;
         };
-        match &lock(&self.task).now {
-            Now::Working(buttons) if buttons.is_at_work() => buttons.press(Action::Resume),
-            _ => return false,
+        if !matches!(&lock(&self.task).now, Now::Working(buttons) if buttons.is_at_work()) {
+            return false;
         }
         let (tools, task) = (self.worker.tools.clone(), self.task.clone());
         // A key has to be tried first, and that can take a moment.
