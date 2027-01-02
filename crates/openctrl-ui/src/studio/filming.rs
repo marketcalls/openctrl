@@ -110,7 +110,7 @@ impl Studio {
                     Unfinished::Recording(id) => id,
                     Unfinished::File { of, .. } => of,
                 });
-                this.offers_one_of(text, &[COPY, OPEN], Part::Filming);
+                this.offers_one_of(text, &[COPY, OPEN], Part::Filming, cx);
                 this.pictures_have_changed(None, cx);
             });
         })

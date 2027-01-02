@@ -45,10 +45,10 @@ impl Studio {
     /// The bar belongs to a task while that runs, and nobody may miss that their video is there. So it waits.
     pub(super) fn filming_offers(&mut self, id: Id, text: String, cx: &mut Context<Self>) {
         self.filming.last.kept = Some(id.clone());
-        let line = self.when_no_task_runs(cx, move |this, _| {
+        let line = self.when_no_task_runs(cx, move |this, cx| {
             this.filming.last.kept = Some(id);
             this.filming.last.is_alone();
-            this.offers_one_of(text, &[COPY, OPEN], Part::Filming);
+            this.offers_one_of(text, &[COPY, OPEN], Part::Filming, cx);
         });
         self.last_one_ended(line);
     }
@@ -111,10 +111,7 @@ impl Studio {
             During::ThrowAway => self.throws_kept_away(cx),
             During::Stop if self.is_offered() => {
                 self.knows_that_it_is_over();
-                match self.engine.is_working() {
-                    true => self.says_beside_task(IS_OVER, cx),
-                    false => self.offers_one_of(IS_OVER, &[COPY, OPEN], Part::Filming),
-                }
+                self.offers_one_of(IS_OVER, &[COPY, OPEN], Part::Filming, cx);
                 true
             }
             _ => false,
@@ -135,10 +132,10 @@ impl Studio {
         self.pictures_have_changed(None, cx);
         let Deletion { number, told } = deletion;
         (self.filming.last.kept, self.filming.last.thrown_away) = (None, Some(number));
-        let line = self.when_no_task_runs(cx, move |this, _| {
+        let line = self.when_no_task_runs(cx, move |this, cx| {
             this.filming.last.thrown_away = Some(number);
             this.filming.last.is_alone();
-            this.offers(told, "Undo", Part::Filming);
+            this.offers(told, "Undo", Part::Filming, cx);
         });
         self.last_one_ended(line);
     }
@@ -157,7 +154,7 @@ impl Studio {
             // Beside a task, it is about what that has done.
             let is_shown = self.chooses == Some(Part::Filming) && self.in_use(cx).is_none();
             if is_shown {
-                self.offers_one_of(NOTHING_TO_UNDO, &[COPY, OPEN], Part::Filming);
+                self.offers_one_of(NOTHING_TO_UNDO, &[COPY, OPEN], Part::Filming, cx);
             }
             return is_shown;
         }
@@ -328,7 +325,7 @@ impl Studio {
             let back = back.await;
             let _ = this.update(cx, |this, cx| {
                 match back {
-                    Ok(told) => this.says(told),
+                    Ok(told) => this.says(told, cx),
                     Err(why) => this.regrets("I could not take it back", why, cx),
                 }
                 this.pictures_have_changed(None, cx);

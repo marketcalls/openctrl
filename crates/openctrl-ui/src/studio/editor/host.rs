@@ -200,10 +200,10 @@ impl Studio {
                 self.brings(desk, Some(number), answer, cx);
             }
             Asks::WentOn(done) => {
-                self.came_of(&done, &[]);
+                self.came_of(&done, &[], cx);
                 self.hears_what_waits(cx); // the next sentence may have waited for that
             }
-            Asks::Tell(words) => self.says(words),
+            Asks::Tell(words) => self.says(words, cx),
             Asks::Closed(sheet) => self.window_closed(desk, sheet, cx),
         }
     }
@@ -251,7 +251,7 @@ impl Studio {
         }
         let insert = vec![Order::Use(Use::Insert)];
         let done = self.in_window(cx, |photo, window, cx| photo.hear(insert, window, cx));
-        self.came_of(&done.unwrap_or_default(), &[]);
+        self.came_of(&done.unwrap_or_default(), &[], cx);
         true
     }
 
@@ -285,7 +285,7 @@ impl Studio {
                     } else {
                         this.leaves(&desk, sheet, cx).detach();
                     }
-                    this.says(told);
+                    this.says(told, cx);
                 }
                 Err(why) => this.regrets("I could not save the picture", why, cx),
             });
@@ -305,7 +305,7 @@ impl Studio {
         cx.spawn(async move |this, cx| {
             let told = told.await;
             let _ = this.update(cx, |this, cx| match told {
-                Ok(told) => this.says(told),
+                Ok(told) => this.says(told, cx),
                 Err(why) => this.regrets(title, why, cx),
             });
         })

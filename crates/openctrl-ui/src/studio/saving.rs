@@ -164,7 +164,7 @@ impl Studio {
                 this.savings.all.retain(|it| !Rc::ptr_eq(it, &going));
                 this.savings.line = None;
                 match came {
-                    None => this.says(STOPPED),
+                    None => this.says(STOPPED, cx),
                     Some(Ok(told)) => {
                         this.says_surely(going.with_first(told), cx);
                     }

@@ -488,39 +488,53 @@ impl Studio {
         show
     }
 
-    /// One short line, such as "Copied". While a task runs, the bar belongs to that, and this is not worth more than being left out.
-    pub(crate) fn says(&mut self, text: impl Into<String>) {
-        self.line(text.into(), None);
+    /// One short line, such as "Copied". While a task runs, the bar belongs to that, and this stands below it.
+    pub(crate) fn says(&mut self, text: impl Into<String>, cx: &mut Context<Self>) {
+        self.line(text.into(), None, cx);
     }
 
     /// The same with a button that takes it back. Then `press` comes to this part.
-    pub(crate) fn offers(&mut self, text: impl Into<String>, undo: &str, part: Part) {
-        self.line(text.into(), Some(undo.into()));
+    pub(crate) fn offers(
+        &mut self,
+        text: impl Into<String>,
+        undo: &str,
+        part: Part,
+        cx: &mut Context<Self>,
+    ) {
+        self.line(text.into(), Some(undo.into()), cx);
         self.offered = Some((part, SystemTime::now()));
     }
 
     /// Something is there now, and these can be done with it. Then `press` comes to this part with the place of the button. Nothing
     /// waits for an answer.
-    pub(crate) fn offers_one_of(&mut self, text: impl Into<String>, buttons: &[&str], part: Part) {
+    pub(crate) fn offers_one_of(
+        &mut self,
+        text: impl Into<String>,
+        buttons: &[&str],
+        part: Part,
+        cx: &mut Context<Self>,
+    ) {
         (self.offered, self.chooses) = (None, None);
-        if !self.engine.is_working() {
-            self.show().scene(Scene::Offer {
-                text: text.into(),
-                buttons: buttons.iter().map(|&label| label.into()).collect(),
-            });
-            self.chooses = Some(part);
+        if self.engine.is_working() {
+            return self.says_beside_task(&text.into(), cx);
         }
+        self.show().scene(Scene::Offer {
+            text: text.into(),
+            buttons: buttons.iter().map(|&label| label.into()).collect(),
+        });
+        self.chooses = Some(part);
     }
 
-    fn line(&mut self, text: String, undo: Option<String>) {
-        (self.offered, self.chooses) = (None, None); // also if it is not shown
-        if !self.engine.is_working() {
-            self.show().scene(Scene::Done {
-                progress: Progress::default(),
-                text,
-                undo,
-            });
+    fn line(&mut self, text: String, undo: Option<String>, cx: &mut Context<Self>) {
+        (self.offered, self.chooses) = (None, None); // also if its button is not shown
+        if self.engine.is_working() {
+            return self.says_beside_task(&text, cx);
         }
+        self.show().scene(Scene::Done {
+            progress: Progress::default(),
+            text,
+            undo,
+        });
     }
 
     /// Something that the person waits for, such as a file that is there now. It waits until no task needs the bar.

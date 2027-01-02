@@ -94,7 +94,7 @@ impl Studio {
         cx.spawn(async move |this, cx| {
             let Ok(kept) = kept.await else { return };
             let _ = this.update(cx, |this, cx| match kept {
-                Ok(Some(told)) => this.says(told),
+                Ok(Some(told)) => this.says(told, cx),
                 Ok(None) => {}
                 Err(why) => this.regrets("I could not keep your styles", why, cx),
             });

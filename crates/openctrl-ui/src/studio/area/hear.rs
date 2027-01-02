@@ -41,7 +41,7 @@ impl Studio {
             && !orders.iter().any(is_name)
         {
             match chooser.update(cx, |it, cx| it.follow(orders, cx)) {
-                Done::No(why) => self.says(why),
+                Done::No(why) => self.says(why, cx),
                 done => self.area_has_done(done, wish, cx),
             }
             return true;
@@ -70,10 +70,15 @@ impl Studio {
     fn area_has_done(&mut self, done: Done, wish: &Wish, cx: &mut Context<Self>) {
         match done {
             // So they see what was heard, and can leave with the button, too.
-            Done::Yes => self.offers(shortened(wish.words.trim(), LONGEST), "Stop", Part::Area),
+            Done::Yes => self.offers(
+                shortened(wish.words.trim(), LONGEST),
+                "Stop",
+                Part::Area,
+                cx,
+            ),
             Done::Takes => self.area_takes(cx),
             Done::Leaves => self.area_leaves(cx),
-            Done::No(why) => self.says(why),
+            Done::No(why) => self.says(why, cx),
         }
     }
 
@@ -109,10 +114,10 @@ impl Studio {
                     it.problem().map(str::to_owned)
                 });
                 match kept.err().or(problem) {
-                    Some(why) => self.says(why),
+                    Some(why) => self.says(why, cx),
                     None => {
                         let name = chooser.update(cx, |it, cx| it.is_kept_as(&name, cx));
-                        self.says(format!("Kept as “{name}”"));
+                        self.says(format!("Kept as “{name}”"), cx);
                     }
                 }
             }
@@ -146,7 +151,7 @@ impl Studio {
             self.area_leaves(cx);
             return false;
         }
-        self.says(why);
+        self.says(why, cx);
         true
     }
 }

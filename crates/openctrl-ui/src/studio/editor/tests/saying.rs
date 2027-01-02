@@ -418,6 +418,24 @@ fn a_task_goes_on_beside_what_the_window_can_do(cx: &mut TestAppContext) {
     assert_eq!(story.marks(cx).len(), 2);
 }
 
+/// Whoever hides something and hears nothing believes that it is hidden.
+#[gpui::test]
+fn beside_a_task_they_hear_what_was_not_done(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    let working = story.desk.works(cx);
+    for (words, told) in [
+        (
+            "hide the roadmap",
+            "I see no roadmap in this picture. Say where it should go, or show the numbers.",
+        ),
+        ("hide Book", "Which one? Say its number."),
+    ] {
+        story.desk.hears(words, cx);
+        assert_eq!(story.desk.was_told(cx).as_deref(), Some(told), "{words}");
+        assert_eq!(story.desk.shown(cx), Some(working.clone()), "{words}");
+    }
+}
+
 /// The engine brings it there as soon as the task is done. The picture is the one that they saw when they said it.
 #[gpui::test]
 fn what_goes_into_another_app_waits_for_the_task(cx: &mut TestAppContext) {

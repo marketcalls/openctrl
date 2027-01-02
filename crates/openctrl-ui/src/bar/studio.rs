@@ -222,7 +222,7 @@ impl Bar {
                 Beside::Unclear => {
                     // A question stays where it is, and then the answer to it counts.
                     if to != To::Question {
-                        studio.says(SAY_AGAIN);
+                        studio.says(SAY_AGAIN, cx);
                     }
                     None
                 }
@@ -323,7 +323,7 @@ mod tests {
 
     fn offers(desk: &Desk, part: Part, cx: &mut TestAppContext) {
         desk.studio
-            .update(cx, |studio, _| studio.offers("Deleted", "Undo", part));
+            .update(cx, |studio, cx| studio.offers("Deleted", "Undo", part, cx));
         cx.run_until_parked();
     }
 

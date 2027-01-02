@@ -28,7 +28,7 @@ impl Studio {
         self.leaving.stops();
         self.editor_forgets_the_rest(cx);
         self.cutting_forgets_the_rest();
-        self.says(STOPPED);
+        self.says(STOPPED, cx);
         true
     }
 
@@ -44,7 +44,7 @@ impl Studio {
             let told = told.await;
             let _ = this.update(cx, |this, cx| {
                 match told {
-                    Ok(told) => this.says(told),
+                    Ok(told) => this.says(told, cx),
                     Err(_) if way.is_stopped() => {}
                     Err(why) => this.regrets(title, why, cx),
                 }

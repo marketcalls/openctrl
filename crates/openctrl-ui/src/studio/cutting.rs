@@ -279,7 +279,7 @@ impl Studio {
             let _ = this.update(cx, |this, cx| match kept {
                 Ok(()) if by_word && !this.cutting.is_open() => {
                     this.cutting.closed = Some(id);
-                    this.offers(CLOSED, "Open again", Part::Cutting);
+                    this.offers(CLOSED, "Open again", Part::Cutting, cx);
                 }
                 Ok(()) => {}
                 Err(why) => this.tells_not_kept(&why, cx),

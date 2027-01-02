@@ -201,7 +201,7 @@ impl Studio {
                     cx,
                 );
             }
-            Asks::Tell(words) => self.says(words),
+            Asks::Tell(words) => self.says(words, cx),
             Asks::Closed(files) => self.cutting_left(id, time, files, cx),
         }
     }

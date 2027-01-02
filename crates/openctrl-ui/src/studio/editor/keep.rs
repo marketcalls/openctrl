@@ -296,7 +296,7 @@ impl Studio {
                 let left = left.await;
                 let _ = this.update(cx, |this, cx| {
                     if let Ok(Some(saved)) = left {
-                        this.says(saved); // whoever heard that it did not work has to know that it is safe, and where
+                        this.says(saved, cx); // whoever heard that it did not work has to know that it is safe, and where
                     }
                     this.editor_left(cx); // it has loaded the fonts once more
                 });
@@ -451,7 +451,7 @@ impl Studio {
                 return;
             };
             let _ = this.update(cx, |this, cx| match saved {
-                Ok(told) => this.says(told),
+                Ok(told) => this.says(told, cx),
                 Err(why) => this.regrets(NOT_SAVED, why, cx),
             });
         })
@@ -471,8 +471,8 @@ impl Studio {
             let left = left.await;
             let _ = this.update(cx, |this, cx| {
                 match left {
-                    Ok(Some(saved)) => this.says(saved),
-                    Ok(None) if by_word => this.says_closed(&desk),
+                    Ok(Some(saved)) => this.says(saved, cx),
+                    Ok(None) if by_word => this.says_closed(&desk, cx),
                     Ok(None) => {}
                     Err(why) => this.regrets(NOT_KEPT, format!("{why} {TRIED_AGAIN}"), cx),
                 }
