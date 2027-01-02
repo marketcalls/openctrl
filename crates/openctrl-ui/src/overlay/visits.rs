@@ -28,23 +28,26 @@ pub(super) fn show_visits(
     })
 }
 
-/// Whether an agent may go on after a stop. Nobody else asks for a plain yes, and an agent cannot show a question like that.
-fn is_about_going_on(scene: &Scene) -> bool {
+/// Whether openctrl itself waits for a yes: before the last step of an order in safe mode, or whether an agent may go on after a stop.
+/// An agent cannot show a question like that, so it cannot turn on the microphone with one of its own.
+fn waits_for_a_yes(scene: &Scene) -> bool {
     let Scene::Question {
         choices, by_voice, ..
     } = scene
     else {
         return false;
     };
-    let has_yes = choices.iter().any(|it| it.weight == Weight::Main);
-    *by_voice == ByVoice::Plainly && has_yes
+    let has_yes = choices
+        .iter()
+        .any(|it| matches!(it.weight, Weight::Main | Weight::Danger));
+    has_yes && matches!(by_voice, ByVoice::Plainly | ByVoice::WithNumber)
 }
 
 impl Overlay {
     /// That question comes by itself, and nobody has opened the bar for it. Whoever works without their hands is heard then, but
     /// only as long as it is there: what they say after it may be for somebody else.
-    pub(super) fn listens_for_going_on(&mut self, cx: &mut Context<Self>) {
-        if self.scene(cx, is_about_going_on) {
+    pub(super) fn listens_for_a_yes(&mut self, cx: &mut Context<Self>) {
+        if self.scene(cx, waits_for_a_yes) {
             let hands_free = self.preferences.read(cx).settings().speech.hands_free;
             if hands_free && !self.has_let_go && !self.listens_soon(cx) {
                 self.listens_for_answer = true;

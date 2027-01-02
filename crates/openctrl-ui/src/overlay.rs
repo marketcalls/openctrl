@@ -496,7 +496,7 @@ impl Overlay {
                 if !needs_answer || self.wanted == State::Hidden {
                     self.want(State::Watching, cx);
                 }
-                self.listens_for_going_on(cx);
+                self.listens_for_a_yes(cx);
                 let stays = self.stays(cx);
                 let stays = stays.filter(|_| !self.preferences.read(cx).settings().keep_visible);
                 self.leaving = stays.map(|time| self.leave_after(time, cx));
@@ -2853,6 +2853,26 @@ mod tests {
         assert_eq!(*wanted.borrow(), [Listens::WithTheBar, Listens::Not]);
         shows(working(), cx);
         assert_eq!(wanted.borrow().len(), 2);
+    }
+
+    /// In safe mode it is asked before the last step, whoever works. "Delete" is a yes, too.
+    #[gpui::test]
+    fn the_question_before_the_last_step_can_be_answered_without_a_hand(cx: &mut TestAppContext) {
+        for (yes, by_voice) in [
+            (Weight::Main, ByVoice::Plainly),
+            (Weight::Danger, ByVoice::Plainly),
+            (Weight::Danger, ByVoice::WithNumber),
+        ] {
+            let (desk, show) = around_an_agent(Settings::default(), cx);
+            let wanted = wishes(&desk, cx);
+            let mut scene = may_it_go_on(by_voice);
+            if let Scene::Question { choices, .. } = &mut scene {
+                choices[0].weight = yes;
+            }
+            assert!(show.scene(scene));
+            cx.run_until_parked();
+            assert_eq!(*wanted.borrow(), [Listens::WithTheBar], "{yes:?}");
+        }
     }
 
     #[gpui::test]
