@@ -37,6 +37,8 @@ objc2-foundation = "0.3.2"
 # Its runner reads what the build for the benchmark says, so that both fit together.
 [target.'cfg(any(target_os = "macos", target_os = "windows"))'.dev-dependencies]
 openctrl-bench = { path = "../openctrl-bench" }
+# Shortcuts, although the main thread of a test does not answer.
+openctrl-desktop = { path = "../openctrl-desktop", features = ["test-support"] }
 # Its windows without a screen.
 openctrl-ui = { path = "../openctrl-ui", features = ["test-support"] }
 

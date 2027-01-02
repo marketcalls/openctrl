@@ -11,6 +11,10 @@ publish.workspace = true
 [lints]
 workspace = true
 
+[features]
+# For tests of other crates that press real keys, see src/mac/layout.rs. Only as a dev-dependency, so no build for people has it.
+test-support = []
+
 [dependencies]
 openctrl-core = { path = "../openctrl-core" }
 # What lies over the pictures of a video is drawn when it is saved and when it is played.
