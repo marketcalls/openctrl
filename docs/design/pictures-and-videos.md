@@ -1,9 +1,9 @@
 # Pictures and videos: the look, and everything it can do
 
-Date: 2027-01-01. Status: built for 0.4.0, and tested with made-up pictures and sound only. Nobody has tried it with a real screen,
-microphone or camera yet, and on Windows it has only been compiled. The order of work, the safety, what differs on Windows and what
-is still missing stand in [the plan](../plans/pictures-and-videos.md). How people use it: [Pictures](../guide/pictures.md) and
-[Videos](../guide/videos.md).
+Date: 2027-01-01. Status: built for 0.4.0, and tested with made-up pictures and sound. On one Mac, tests have recorded the real screen
+and the sound of the computer. On Windows, recording, cutting and saving videos pass their tests on two servers. Nobody has tried it
+with a real microphone or camera yet. The order of work, the safety, what differs on Windows and what is still missing stand in [the
+plan](../plans/pictures-and-videos.md). How people use it: [Pictures](../guide/pictures.md) and [Videos](../guide/videos.md).
 
 This page is the complete list. Whoever builds a part takes its settings from here, and its sizes, colors and words from the
 owner's design file, page "Screens · Pictures and videos". The pictures below are for a first look and not for measuring.

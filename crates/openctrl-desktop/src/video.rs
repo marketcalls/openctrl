@@ -14,6 +14,8 @@ mod colors;
 mod decoded;
 mod feed;
 mod front;
+#[cfg(any(target_os = "windows", test))]
+mod kinds;
 mod line;
 #[cfg(target_os = "macos")]
 mod mac;

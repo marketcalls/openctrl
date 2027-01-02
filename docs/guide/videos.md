@@ -6,8 +6,8 @@ the first five seconds" and "save it". All of it works without a hand and withou
 This comes with 0.4.0. For still pictures see [Pictures](pictures.md).
 
 **How far it is tried:** on one Mac, tests have recorded a real window, the whole screen and the sound of the computer, and have cut
-and saved that. Your voice, the camera and the sentences were tried with made-up pictures and sound only, and nothing of it on
-Windows. Begin with a short video and look at it before you rely on it.
+and saved that. Your voice, the camera and the sentences were tried with made-up pictures and sound only. For Windows see
+[below](#on-windows). Begin with a short video and look at it before you rely on it.
 
 ## Start a recording
 
@@ -302,7 +302,8 @@ common sentences in Latin letters, too. People who speak these languages have no
 
 ## On Windows
 
-Nothing here was tried on Windows yet. What is known from its manuals:
+The tests for recording the screen, for cutting and for saving pass on two servers, with Windows Server 2022 and 2025. They have no
+loudspeaker, microphone or camera, and nobody has recorded anything on a real Windows computer yet. What is good to know there:
 
 - On Windows 10, the system draws a yellow frame around what is recorded, and no app can switch it off.
 - An edition of Windows with an N in its name needs the "Media Feature Pack" for videos. openctrl says so.
