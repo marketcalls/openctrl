@@ -245,9 +245,7 @@ const PHRASES: &[(Short, &[&str])] = &[
             "start fresh",
             "start again from scratch",
             "new conversation",
-            "new chat",
             "start a new conversation",
-            "start a new chat",
             "clear the conversation",
         ],
     ),
@@ -937,6 +935,9 @@ mod tests {
                 "Forget that meeting",
                 "Start over the video",
                 "new chat with Sam",
+                // In the app in front, and openctrl calls nothing of its own a chat.
+                "New chat.",
+                "start a new chat",
             ],
         );
     }

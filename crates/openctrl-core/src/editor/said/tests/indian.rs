@@ -34,6 +34,25 @@ fn what_is_written_in_an_app() {
     }
 }
 
+/// Behind a verb of Bengali, "na" says not to do it. In Hindi it is a "please".
+#[test]
+fn na_can_turn_an_order_round() {
+    for text in [
+        "isko delete koro na",
+        "delete koro na",
+        "undo koro na",
+        "save koro na",
+        "copy koro na",
+    ] {
+        let said = understand(text, &chosen());
+        assert!(!matches!(said, Said::Orders(_)), "{text}: {said:?}");
+    }
+    let delete = Said::Orders(vec![Order::Delete(Which::Chosen)]);
+    for text in ["isko delete karo na", "isko delete koro"] {
+        assert_eq!(understand(text, &chosen()), delete, "{text}");
+    }
+}
+
 #[test]
 fn hindi() {
     let it_is = |name: &str| vec![it(vec![ink(name)])];

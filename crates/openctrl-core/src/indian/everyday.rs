@@ -11,8 +11,9 @@ mod words;
 mod tests;
 
 use super::{
-    CLOSE, CLOSED, DO, DOING, ENGLISH_CLOSE, ENGLISH_OPEN, ENOUGH, GO, LEADS, OPEN, POLITE,
-    SCREENSHOT, STOP, TAKE, THIS, without_do, without_endings, without_marks,
+    AT_THE_END, CLOSE, CLOSED, DO, DOING, ENGLISH_CLOSE, ENGLISH_OPEN, ENOUGH, GO, LEADS, OPEN,
+    POLITE, SCREENSHOT, STOP, TAKE, THIS, asks_whether, ends_with_please, is, without_do,
+    without_endings, without_marks,
 };
 use crate::action::{Dial, Direction, Position};
 use crate::command::Meaning;
@@ -189,10 +190,8 @@ const ORDERS: &[Said] = &[
         keys(Wanted::Bottom),
         &["[page] [of|at] most down go|do|scroll [do]"],
     ),
-    (
-        keys(Wanted::Back),
-        &["back|return go", "previous page [at] go|do"],
-    ),
+    (keys(Wanted::Back), &["back|return go"]),
+    (keys(Wanted::PreviousPage), &["previous page [at] go|do"]),
     (
         keys(Wanted::Reload),
         &["[this] page [return] reload [do]", "reload do"],
@@ -359,14 +358,6 @@ const WITH_REASON: &[(Why, Said)] = &[
     (Why::TooBright, (dial(Dial::Darker), &["lower", "less do"])),
 ];
 
-/// At the end these are only a "please". Before a verb they say "not", and in Bengali also behind it, see [`TURNED_BY_NA`].
-const PLEASE: [&str; 5] = ["na", "naa", "ना", "न", "da"];
-
-/// Verbs of Bengali in Latin letters. With "na" behind them, they say not to do it.
-const TURNED_BY_NA: [&str; 11] = [
-    "koro", "korun", "koren", "kore", "dao", "barao", "komao", "bondho", "bondo", "jao", "thamao",
-];
-
 /// Of other lists. What stands in the tables already is that: "जाओ" is "go" here, and there also what people add to a "do".
 const SHARED: [(&str, &[&str]); 14] = [
     ("go", GO),
@@ -425,6 +416,9 @@ const MOST_IN_A_FORM: usize = 5;
 
 /// Nothing if a word is not known, or if only English ones are.
 pub(crate) fn read(text: &str) -> Option<Meaning> {
+    if is_about_the_person(&split(text)) {
+        return None;
+    }
     let said = plainly(text);
     let all = said.as_deref().unwrap_or_default();
     let all: Vec<_> = all.iter().map(String::as_str).collect();
@@ -438,7 +432,21 @@ pub(crate) fn read(text: &str) -> Option<Meaning> {
 fn with_english_order(text: &str) -> Option<Meaning> {
     let order = without_do(text)?;
     let last = order.split_whitespace().next_back()?;
-    (!PLEASE.contains(&normal(last).as_str())).then(|| usual(&order))?
+    (!is(AT_THE_END, &normal(last))).then(|| usual(&order))?
+}
+
+/// "Mujhe mute karo", as "mute me" in English: the others are not to hear them, and the loudspeaker has nothing to do with it. "Mujhe
+/// mute karna hai" only says who wants it.
+pub(super) fn is_about_the_person(words: &[impl AsRef<str>]) -> bool {
+    let words: Vec<_> = words.iter().map(|word| normal(word.as_ref())).collect();
+    let [me, what, verb, ..] = &words[..] else {
+        return false;
+    };
+    let said = |word: &String| FORMS.get(word).map(|(said, _)| *said);
+    let wants_to = ["करना", "karna"].contains(&verb.as_str());
+    ["मुझे", "mujhe"].contains(&me.as_str())
+        && matches!(said(what), Some("mute" | "unmute"))
+        && !wants_to
 }
 
 /// "Mute பண்ணு" and "mic on karo", and whether it goes on. In a call that is the own microphone, and never the sound of the others.
@@ -543,15 +551,15 @@ fn first_of(words: &[String]) -> Option<(String, bool, usize)> {
     known.or_else(|| Some((with_ending(&words[0])?.to_owned(), true, 1)))
 }
 
-/// Without signs and hidden differences, and without the "please" at the end.
+/// Without signs and hidden differences, and without the "please" at the end. Nothing of a question.
 fn split(text: &str) -> Vec<String> {
     let text = without_endings(&text.replace('-', " "));
     let words = text.split_whitespace().map(normal);
     let mut words: Vec<_> = words.filter(|word| !word.is_empty()).collect();
-    while let [_, .., before, last] = &words[..]
-        && PLEASE.contains(&last.as_str())
-        && !TURNED_BY_NA.contains(&before.as_str())
-    {
+    if asks_whether(&words) {
+        return Vec::new();
+    }
+    while ends_with_please(&words) {
         words.pop();
     }
     words

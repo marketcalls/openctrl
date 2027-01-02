@@ -100,6 +100,13 @@ A command is tried as it is first, and then once more without these words.
 | Before a command, any number of them | please, kindly, hey, hi, hello, ok, okay, now, so, just, also, and, then, yes, no, well, um, uh, actually, let's, can you, could you, would you, will you, can we, can I, I want to, I want you to, I need to, I need you to, I would like to, I would like you to, I'd like to, I'd like you to, I wanna, go ahead and, try to, help me, next, quickly, first, again, wait, sorry, excuse me, I said, would you mind, do you mind |
 | Behind a command, any number of them | please, for me, now, right now, thanks, thank you, quickly, ok, okay, if you can, if you could |
 
+"Can I" and "can we" before close, quit, exit, kill, force, end, delete, remove, erase, clear, discard, throw, cut, save, replace,
+print, undo, redo or send is a question, and the AI answers it: "can I close this?". "Can we stop the music" is an order. So is
+everything with "can you".
+
+If the translation of what you said begins with "don't", "do not" or "never", or is such a question, the AI gets it, whatever your
+own words look like.
+
 Besides, some words are ignored anywhere in a sentence, but only in these groups:
 
 | Group | Ignored anywhere |
@@ -147,6 +154,12 @@ How `NAME` is matched. The first line that finds something counts:
 - These 14 words mean a thing in the window, and not an app, if `the`, `this`, `that` or `my` stands before them: link, file,
   folder, image, picture, video, document, attachment, message, email, chat, note, tab, page, and the same with an "s". "Open the
   link" goes to the AI. With `my` and an "s" it is the app: "open my notes". An app that is called exactly so always opens.
+- The same with these 7, but only without an "s", because the app is called after many of them: photo, contact, book, map, reminder,
+  shortcut, team. "Open the photo" is for the AI, and "open the photos" opens the app. So does "open photo".
+- These words alone open no app that only has them in its name: image, time, access, store, app, apps, page, screenshots, contact,
+  book, map, reminder, shortcut, team. So "open image" does not open an Image Viewer.
+- `close` and `start` with `[the | my | this] music | song | songs | track` are about what plays, like "stop the music", also if an
+  app is called Music. `open`, `quit` and "close the music app" mean the app.
 - The next command waits until the app is there. After 10 seconds it begins anyway. If the app does not come: "NAME did not open",
   the reason, and "So I did not go on from there."
 - The list of your apps is read again if it is older than 30 seconds.
@@ -866,7 +879,7 @@ ah, hey, well, so, ok, okay, alright, now, just, then, and, very, really, thanks
 | **No** | no, nope, nah, not that, not this, not that one, not this one, not like that, wrong, that's wrong, this is wrong, that was wrong, not right, that's not right, that's not it, incorrect |
 | **Friendly** | thanks, thank you, thanks a lot, thank you so much, no thanks, great, good, nice, cool, perfect, wonderful, excellent, awesome, good job, great job, nice job, good work, well done, that's good, that's great, that's right, I see, got it, all good |
 | **Leave** | bye, bye bye, goodbye, good bye, good night, that's all, that was all, that's it, nothing else, nothing more, I'm done, we're done, go away, stop listening, don't listen, close openctrl, hide openctrl, close the bar, hide the bar |
-| **Afresh** | forget that, forget it, forget everything, forget all that, forget what I said, forget the conversation, start over, start afresh, start fresh, start again from scratch, new conversation, new chat, start a new conversation, start a new chat, clear the conversation |
+| **Afresh** | forget that, forget it, forget everything, forget all that, forget what I said, forget the conversation, start over, start afresh, start fresh, start again from scratch, new conversation, start a new conversation, clear the conversation. "New chat" is for the AI, because the app in front may have such a button |
 
 Around "stop" these can stand as well: it, that, this, no, yes, everything, all, wait, there, here, can, could, would, you, at once,
 immediately, quickly, the, task, working, that's, I said, sorry. "Okay, can you stop it right there please" is a stop.
@@ -1081,8 +1094,12 @@ The [everyday orders](#everyday-orders) are more free: words for "a little" or "
 own words in each language.
 
 - Not taken: "Mail करो" without a verb for opening, "Mail open है" (it only says how it is), a "no" such as मत, नहीं or na before
-  the verb, two names, "music band".
-- "link खोलो" means the link in the window, as in "open the link".
+  the verb, two names.
+- "link खोलो" means the link in the window, as in "open the link", and "photo kholo" the photo.
+- "Na" at the end is only a "please", as in "calculator kholo na". Behind these verbs of Bengali it says not to do it, and the AI
+  gets the sentence: koro, korun, koren, kore, dao, barao, komao, bondho, jao, thamao, nao, tolo.
+- "Kya calculator band karna hai" asks whether it has to be closed, and is for the AI. "Calculator band karna hai" closes it.
+- "Mujhe mute karo" is "mute me": your own microphone [in a call](#in-a-call), and for the AI elsewhere.
 - How to say yes to a card with a number: "हाँ 47", "haan 47".
 - The settings say which of these work with the speech of this computer: for Hindi, Marathi, Bengali, Gujarati and Punjabi "open,
   close, stop and everyday commands", for the other languages none for certain. The list of words is the same for all, so others can work as well.
@@ -1107,7 +1124,7 @@ thing is never overlooked.
 | `VIDEO full screen DO`, `VIDEO big show` | "video ko full screen karo", "வீடியோவை பெருசா காட்டுங்க" |
 | `[PAGE] zoom [in \| out] DO`, `PAGE big \| small \| normal DO` | "थोड़ा zoom करो", "பக்கத்தை பெருசா காட்டு" |
 | `[PAGE] down \| up scroll DO`, `little down \| up go`, `most down \| up go` | "नीचे स्क्रॉल करो", "konjam keezha scroll pannu", "सबसे ऊपर जाओ" |
-| `back go`, `PAGE reload DO`, `this close`, `TAB \| WINDOW close`, `new TAB open`, `that TAB again open` | "पीछे जाओ", "இதை மூடு", "नया tab खोलो", "वो tab फिर से खोलो" |
+| `back go`, `previous PAGE go \| DO`, `PAGE reload DO`, `this close`, `TAB \| WINDOW close`, `new TAB open`, `that TAB again open` | "पीछे जाओ", "இதை மூடு", "नया tab खोलो", "वो tab फिर से खोलो" |
 | `WINDOW minimize \| maximize \| full screen DO` | "window minimize kar do yaar" |
 | `this print DO \| take`, `last taken screenshot show \| open` | "இதை பிரிண்ட் பண்ணு", "கடைசியா எடுத்த screenshot-ஐ காட்டுங்க" |
 | Any everyday sentence in English, and `DO` | "zoom in a bit करो", "next tab pannu" |

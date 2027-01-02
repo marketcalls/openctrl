@@ -145,6 +145,17 @@ fn a_video_is_cut() {
     }
 }
 
+/// Behind a verb of Bengali, "na" says not to do it.
+#[test]
+fn na_can_turn_an_order_round() {
+    for text in ["undo koro na", "save koro na", "copy koro na"] {
+        let said = understand(text, &seen());
+        assert!(!matches!(said, Said::Orders(_)), "{text}: {said:?}");
+    }
+    let undone = understand("undo", &seen());
+    assert_eq!(understand("undo karo na", &seen()), undone);
+}
+
 #[test]
 fn a_recording_can_be_steered() {
     for (text, meant) in [
@@ -172,6 +183,7 @@ fn a_recording_can_be_steered() {
         "வேணாம்",
         "vendam",
         "illa venam",
+        "recording band koro na",
     ] {
         assert_eq!(during(text), None, "{text}");
     }

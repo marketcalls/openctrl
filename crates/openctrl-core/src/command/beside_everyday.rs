@@ -38,7 +38,7 @@ fn every_command_from_before_means_the_same() {
 }
 
 /// What the tests of the others say as well, and what is known only now.
-const NOW_KNOWN: [&str; 14] = [
+const NOW_KNOWN: [&str; 15] = [
     "Music நிறுத்து",
     "Resume the music",
     "Stop the music.",
@@ -46,6 +46,7 @@ const NOW_KNOWN: [&str; 14] = [
     "make the video full screen",
     "page बड़ा करो",
     "stop the music",
+    "undo karo na",
     "undo करो",
     "what is 18 percent of 2450",
     "zoom in a bit",

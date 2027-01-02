@@ -115,6 +115,12 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   player. Not tried on Windows yet.
 - **An app is found also if its name was heard in two words or in one:** "open sketch barn" for Sketchbarn, "tuneshed" for Tune
   Shed, and "calc" for the calculator. Only if a single app fits.
+- **A question is no order.** "Can I close this?", "can we delete that?" and "kya calculator band karna hai" get an answer now, and
+  nothing is closed. "Can you close this?" still does it. And if the translation of what you said begins with "don't", nothing is done.
+- **"Open the photo" is the one that you see,** and no longer the app. The same goes for a contact, a book, a map, a reminder, a
+  shortcut and a team. "Open the photos" and "open photo" still open the app. "Close the music" stops the song, and "go to page" or
+  "open image" opens no app that only has this word in its name.
+- **"New chat" is for the app in front.** To let openctrl forget what was said, say "new conversation" or "start over".
 - **Plain sums need no AI.** "8+3+7+6", "what is 18 percent of 2,450", "add 12 and 30" or "half of 90" are worked out at once,
   exactly, and an answer that had to be rounded says so. Also in Hindi and Tamil with digits, and with "1,00,000" as in India.
   "Add 8+3 in the calculator" still opens the calculator, and what can also be a date, a range or a version goes to the AI. So does

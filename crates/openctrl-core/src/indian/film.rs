@@ -3,7 +3,7 @@
 
 mod words;
 
-use super::{AT_THE_END, DO, does, without_endings, without_marks};
+use super::{AT_THE_END, DO, does, is_turned_by_na, without_endings, without_marks};
 use crate::film::During;
 use words::{AGAIN, BEGIN, NUMBERS, RECORD, RECORDING, VERBS, WHILE_RECORDING, WORDS, Words};
 
@@ -36,6 +36,9 @@ fn known(of: Words, word: &str) -> Option<&'static str> {
 /// What is meant while it records, in words without signs.
 pub(crate) fn during(words: &[String]) -> Option<During> {
     let mut words: Vec<String> = words.iter().map(|it| plain(it)).collect();
+    if is_turned_by_na(&words) {
+        return None;
+    }
     while words.len() > 1
         && words
             .last()
@@ -113,6 +116,7 @@ fn in_order(words: &[String]) -> Vec<String> {
 /// "Record this window with my voice" for "इस window को मेरी आवाज़ के साथ record करो".
 pub(crate) fn start_in_english(text: &str) -> Option<String> {
     let all = words(text);
+    (!is_turned_by_na(&all)).then_some(())?;
     let is_verb = |it: &String| !does(it) && !is(AT_THE_END, it);
     let end = all.iter().rposition(is_verb)?;
     let does_it = end + 1 < all.len();
@@ -180,6 +184,7 @@ fn with_sources(names: &mut Vec<&str>) -> Option<String> {
 /// An order for cutting, in English. Nothing if anything in it is not known here.
 pub(crate) fn in_english(text: &str) -> Option<String> {
     let all = words(text);
+    (!is_turned_by_na(&all)).then_some(())?;
     let end = all
         .iter()
         .rposition(|it| !(does(it) && known(VERBS, it).is_none()) && !is(AT_THE_END, it))?;

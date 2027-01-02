@@ -253,8 +253,42 @@ const ADDED: &[&str] = &[
     "mudiyuma",
 ];
 
-/// Before a verb, "na" says "do not". At the end it is only a "please".
-const AT_THE_END: &[&str] = &["na", "ना", "न", "da", "டா"];
+/// Before a verb, "na" says "do not". At the end it is only a "please", but not behind [`TURNED_BY_NA`].
+const AT_THE_END: &[&str] = &["na", "naa", "ना", "न", "da", "டா"];
+
+/// Verbs of Bengali in Latin letters. With "na" behind them, they say not to do it.
+const TURNED_BY_NA: &[&str] = &[
+    "koro", "korun", "koren", "kore", "dao", "barao", "komao", "bondho", "bondo", "jao", "thamao",
+    "nao", "tolo",
+];
+
+/// "Koro na".
+fn is_turned_by_na(words: &[impl AsRef<str>]) -> bool {
+    let [.., verb, na] = words else {
+        return false;
+    };
+    is(TURNED_BY_NA, verb.as_ref()) && is(AT_THE_END, na.as_ref())
+}
+
+/// Whether the last word is only a "please".
+fn ends_with_please(words: &[impl AsRef<str>]) -> bool {
+    let has_it = words.len() > 1 && words.last().is_some_and(|it| is(AT_THE_END, it.as_ref()));
+    has_it && !is_turned_by_na(words)
+}
+
+/// "Kya calculator band karna hai" asks whether it has to be closed. "Calculator band karna hai" wants it, and so does "kya tum
+/// calculator band kar sakte ho".
+fn asks_whether(words: &[impl AsRef<str>]) -> bool {
+    const WHETHER: &[&str] = &["क्या", "kya"];
+    const TO_DO: &[&str] = &["करना", "karna", "खोलना", "kholna"];
+    let words: Vec<&str> = words.iter().map(AsRef::as_ref).collect();
+    let rest = match &words[..] {
+        [first, rest @ ..] if is(WHETHER, first) => rest,
+        [rest @ .., last] if is(WHETHER, last) => rest,
+        _ => return false,
+    };
+    matches!(rest, [.., to_do, has] if is(TO_DO, to_do) && is(&["है", "hai"], has))
+}
 
 /// "Please", "now", "hey", "then", "I" and "you", with which a command begins or ends.
 pub const LEADS: &[&str] = &[
@@ -657,14 +691,17 @@ pub fn opens(after: &[&str]) -> bool {
     }
 }
 
-/// Without what people put around a command.
+/// Without what people put around a command. Nothing is left of a question, and of what can only be done to somebody.
 fn command(text: &str) -> Vec<&str> {
     let sign = |c: char| ".,!?।۔؟".contains(c);
     let words = text.split_whitespace();
     let words = words.map(|word| word.trim_end_matches(sign));
     let mut words: Vec<_> = words.filter(|word| !word.is_empty()).collect();
-    if words.len() > 1 {
-        words.pop_if(|word| is(AT_THE_END, word));
+    if asks_whether(&words) || everyday::is_about_the_person(&words) {
+        return Vec::new();
+    }
+    if ends_with_please(&words) {
+        words.pop();
     }
     let is_lead = |word: &&str| is(LEADS, word);
     let begin = words.iter().take_while(|word| is_lead(word)).count();

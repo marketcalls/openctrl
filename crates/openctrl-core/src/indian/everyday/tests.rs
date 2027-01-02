@@ -160,7 +160,12 @@ fn a_page_follows_the_words_of_every_language() {
     );
     mean(
         "go back",
-        "पीछे जाओ|वापस जाओ|peeche jao|பின்னாடி போ|back po|వెనక్కి వెళ్ళు|ಹಿಂದೆ ಹೋಗು|पिछले page पर जाओ",
+        "पीछे जाओ|वापस जाओ|peeche jao|பின்னாடி போ|back po|వెనక్కి వెళ్ళు|ಹಿಂದೆ ಹೋಗು",
+    );
+    // Its button is looked for first.
+    mean(
+        "previous page",
+        "पिछले page पर जाओ|पिछले पेज पर जाओ|previous page pannu",
     );
     mean(
         "reload",

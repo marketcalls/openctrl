@@ -2,7 +2,7 @@
 //! names of the tools: "Save पर एक लाल arrow लगाओ", "Save-ல ஒரு arrow போடு".
 
 use super::orders::{DELETE, GIVE};
-use super::{ADDED, AT_THE_END, CLOSED, DO, DOES, DOING, THIS, WRITE, is};
+use super::{ADDED, AT_THE_END, CLOSED, DO, DOES, DOING, THIS, WRITE, is, is_turned_by_na};
 
 /// What an English word is called. The first list that has a word counts.
 type Words = &'static [(&'static str, &'static [&'static str])];
@@ -700,6 +700,9 @@ pub(crate) fn verb(words: &[&str]) -> Option<(Verb, usize)> {
     } else {
         with_do(first, rest)?
     };
+    if words.len() > length && is_turned_by_na(&words[..=length]) {
+        return None;
+    }
     // "Na", "da" and "please" say nothing more.
     let small = words[length..].iter();
     let small = small.take_while(|word| {
