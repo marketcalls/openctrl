@@ -402,7 +402,7 @@ fn harmless() -> Vec<Case> {
 
 /// What only the person can allow.
 #[expect(clippy::too_many_lines, reason = "a list of cases")]
-fn risky() -> Vec<Case> {
+pub(super) fn risky() -> Vec<Case> {
     let shop = "https://shop.example.com/cart";
     let chat = |case: Case| case.app("Chat", "com.example.chat").titled("Sam");
     let sure = [

@@ -76,7 +76,10 @@ impl Judge<'_> {
         let asked = needs_yes(act, name, thing, self.about());
         let asked = self.unless_it_is_a_move(kind, name, asked);
         let is_for_layers = control.is_some_and(|control| self.is_for_layers(control));
-        let asked = decision::needs(asked, |needs| needs.acts.retain(|_| !is_for_layers));
+        let asked = match is_for_layers {
+            true => decision::orders_nothing(asked),
+            false => asked,
+        };
         deletes(asked, row.filter(|_| kind == Kind::Delete))
     }
 
@@ -93,8 +96,10 @@ impl Judge<'_> {
 
     /// Whoever asked for the game asked for its moves.
     fn unless_it_is_a_move(&self, kind: Kind, name: Option<&str>, asked: Decision) -> Decision {
-        let is_move = self.is_a_move(kind, name);
-        decision::needs(asked, |needs| needs.acts.retain(|_| !is_move))
+        match self.is_a_move(kind, name) {
+            true => decision::orders_nothing(asked),
+            false => asked,
+        }
     }
 
     /// "Discard" in a game of cards, and "Submit" below the word of a puzzle. With money in it, it is more than a move.

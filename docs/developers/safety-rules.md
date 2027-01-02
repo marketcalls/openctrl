@@ -597,6 +597,7 @@ add a field to `Told`. In both cases `Default` has to mean "nobody knows", and t
 | `safety/needless.rs` | A question that nobody needs, and next to it what still has to ask |
 | `safety/random.rs` | What must always hold, tried with 3000 random situations for each test |
 | `safety/unasked/tests*.rs`, `safety/ordered/tests*.rs` | With questions switched off: which words order it, and which do not |
+| `safety/sensitive/tests.rs`, and "asks" and "needs an order" in `needless.rs` and `ways_around.rs` | In safe mode: what the person is asked about, in every language of the word lists, and what goes as in YOLO mode |
 | `task/…` | Only if the loop around the rules changes |
 
 `safety/case.rs` writes one situation in a line. It begins in a notes app, in English, and the person has said "tidy up a little":

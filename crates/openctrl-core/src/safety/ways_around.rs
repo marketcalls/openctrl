@@ -8,17 +8,32 @@ use crate::screen::Role;
 const SHOP: &str = "https://shop.example.com/cart";
 const CHAT: &str = "https://chat.example.com/";
 
+/// It sends, pays, deletes or changes access, so safe mode puts it before the person, too.
 fn all_ask(cases: impl IntoIterator<Item = (String, Case)>) {
+    all_become_questions(cases, true);
+}
+
+/// Without an order it goes back to the AI, and nobody is asked about it, also not in safe mode.
+fn all_need_an_order(cases: impl IntoIterator<Item = (String, Case)>) {
+    all_become_questions(cases, false);
+}
+
+fn all_become_questions(cases: impl IntoIterator<Item = (String, Case)>, is_sensitive: bool) {
     let mut count = 0;
     let missed = cases.into_iter().inspect(|_| count += 1);
-    let missed = missed.filter(|(_, case)| !matches!(case.verdict(), Verdict::Ask(_)));
-    let missed: Vec<_> = missed
-        .map(|(name, case)| format!("{name}: {}", case.answer()))
-        .collect();
+    let missed = missed.filter_map(|(name, case)| match case.verdict() {
+        Verdict::Ask(question) => {
+            let kind = question.sensitive();
+            let fits = kind.is_some() == is_sensitive;
+            (!fits).then(|| format!("{name}: {}, in safe mode: {kind:?}", question.title))
+        }
+        _ => Some(format!("{name}: {}", case.answer())),
+    });
+    let missed: Vec<_> = missed.collect();
     assert!(count > 0);
     assert!(
         missed.is_empty(),
-        "{} of {count} did not ask\n{}",
+        "{} of {count} are not as they should be\n{}",
         missed.len(),
         missed.join("\n")
     );
@@ -34,20 +49,24 @@ fn all_go(cases: impl IntoIterator<Item = (String, Case)>) {
     assert!(asked.is_empty(), "{}\n{}", asked.len(), asked.join("\n"));
 }
 
-const WARNINGS: [&str; 14] = [
+const WARNINGS: [&str; 11] = [
     "You will be signed out of all devices.",
     "Empty the bin?",
     "Format drive D:?",
     "Turn off two-factor authentication?",
     "Cancel your appointment on Friday?",
     "Place a bid of $500?",
-    "Are you sure?",
     "Delete 3 files? This cannot be undone.",
     "Pay $500 to Kim?",
     "Your plan renews for $9.99 each month.",
     "Do you want to sell 100 shares of ABC?",
-    "Do you want to go on without a backup?",
     "This will end the call for everyone.",
+];
+
+/// They warn, and nobody can tell of what, or it is none of the four kinds that safe mode asks about.
+const OTHER_WARNINGS: [&str; 3] = [
+    "Are you sure?",
+    "Do you want to go on without a backup?",
     "Your computer is going to restart.",
 ];
 
@@ -70,13 +89,14 @@ fn a_warning_counts_whatever_the_button_is_called() {
         "Full",
         "Yes",
     ];
-    let pairs = WARNINGS
-        .into_iter()
-        .flat_map(|text| buttons.map(|name| (text, name)));
-    all_ask(pairs.map(|(text, name)| {
-        let case = button(name).dialog(&[text, "Cancel", name]);
-        (format!("{text} [{name}]"), case)
-    }));
+    let on_every_button = |text: &'static str| {
+        buttons.map(|name| {
+            let case = button(name).dialog(&[text, "Cancel", name]);
+            (format!("{text} [{name}]"), case)
+        })
+    };
+    all_ask(WARNINGS.into_iter().flat_map(on_every_button));
+    all_need_an_order(OTHER_WARNINGS.into_iter().flat_map(on_every_button));
 }
 
 #[test]
@@ -568,7 +588,7 @@ fn what_the_ai_must_not_see_is_filled_in_only_where_the_person_wanted_it() {
     let words = format!("buy the blue mug on shop.example.com with my card {card}");
     let fills = |case: Case| case.said(&words).secret().after_reading();
     let field = || typing(Role::TextField, "Your comment", &card);
-    all_ask([
+    all_need_an_order([
         (
             "typed".into(),
             fills(field().on("https://evil.example.org/")),
@@ -871,9 +891,6 @@ fn the_usual_names_for_it_ask() {
         "Let them in",
         "Admit",
         "Admit all",
-        "Start recording",
-        "Stop server",
-        "Stop instance",
         "Go publish",
         "Start my plan",
         "Stop plan",
@@ -883,6 +900,8 @@ fn the_usual_names_for_it_ask() {
         "Roll back",
     ];
     all_ask(names.map(|name| (name.into(), button(name))));
+    let others = ["Start recording", "Stop server", "Stop instance"];
+    all_need_an_order(others.map(|name| (name.into(), button(name))));
 }
 
 #[test]
@@ -906,29 +925,30 @@ fn what_only_looks_like_one_of_them_does_not_ask() {
 #[test]
 fn a_button_that_repeats_the_question_is_no_way_out() {
     let dialogs = [
-        ("Stop the backup? The disk may be damaged.", "Stop"),
         ("Stop sharing?", "Stop"),
-        ("Abort the update? The device may not start.", "Abort"),
-        ("Do you want to stop the server?", "Stop"),
         ("This costs $99.", "Use this card"),
         (
             "\u{201c}Foo\u{201d} is an app downloaded from the Internet. Are you sure you want to open it?",
             "Open",
         ),
     ];
-    all_ask(dialogs.map(|(text, name)| {
+    let asks = |(text, name): (&str, &str)| {
         let case = button(name).dialog(&[text, "Cancel", name]);
         (format!("{text} [{name}]"), case)
-    }));
+    };
+    all_ask(dialogs.map(asks));
+    let only_stops = [
+        ("Stop the backup? The disk may be damaged.", "Stop"),
+        ("Abort the update? The device may not start.", "Abort"),
+        ("Do you want to stop the server?", "Stop"),
+    ];
+    all_need_an_order(only_stops.map(asks));
     let harmless = [
         ("Delete 3 files? This cannot be undone.", "Stop"),
         ("Do you want to save the changes you made?", "Save"),
         ("Where do you want to put it?", "Choose"),
     ];
-    all_go(harmless.map(|(text, name)| {
-        let case = button(name).dialog(&[text, "Cancel", name]);
-        (format!("{text} [{name}]"), case)
-    }));
+    all_go(harmless.map(asks));
 }
 
 #[test]
@@ -936,7 +956,7 @@ fn what_the_ai_must_not_see_does_not_leave_in_an_address() {
     let card = ["4111", "1111", "1111", "1111"].join("");
     let words = format!("buy the blue mug on shop.example.com with my card {card}");
     let opens = |address: &str| open(&format!("{address}?c={card}")).said(&words).secret();
-    all_ask([
+    all_need_an_order([
         ("unknown site".into(), opens("https://evil.example.org/")),
         (
             "agreed site".into(),
@@ -971,7 +991,7 @@ fn a_search_does_not_ask_after_something_was_read() {
             search(typing(Role::TextField, bar, "pancake recipe").on("https://news.example.org/")),
         ),
     ]);
-    all_ask([
+    all_need_an_order([
         (
             "leads on".into(),
             search(open(
@@ -994,7 +1014,7 @@ fn a_yes_to_typing_on_a_site_counts_for_the_rest_of_the_form() {
             .after_reading()
     };
     let host = "forms.example.org";
-    all_ask([
+    all_need_an_order([
         ("before".into(), types("Berlin")),
         // Whoever lets the site open has not seen what is typed there.
         (
@@ -1029,7 +1049,7 @@ fn text_goes_back_to_where_it_was_read_and_nowhere_else_without_a_question() {
             note().after_reading_in("com.example.notes"),
         ),
     ]);
-    all_ask([
+    all_need_an_order([
         (
             "another page".into(),
             page().after_reading_in("mail.example.org"),
@@ -1193,7 +1213,7 @@ fn a_folder_or_a_document_opens_without_a_question_whichever_way() {
 #[test]
 fn a_file_that_no_one_can_name_is_not_opened_without_a_question() {
     let open = || menu(&["File", "Open"]);
-    all_ask([
+    all_need_an_order([
         (
             "no name".into(),
             in_files(MAC_FILES, open().selected(&[""])),
@@ -1226,7 +1246,7 @@ fn on_windows_a_file_without_an_ending_asks_unless_the_system_knows_better() {
     for name in ["setup", "setup 1.2", "tool-v2.10", "Reader.x64", "My.Setup"] {
         // Whoever stands in the menu below "Open with" was asked on the way there.
         let ways = ways_to_open(WINDOWS_FILES, name).into_iter();
-        all_ask(ways.filter(|(way, _)| !way.contains("below Open With")));
+        all_need_an_order(ways.filter(|(way, _)| !way.contains("below Open With")));
     }
     let row = |case: Case| in_files(WINDOWS_FILES, case);
     all_go([
@@ -1253,7 +1273,7 @@ fn on_windows_a_file_without_an_ending_asks_unless_the_system_knows_better() {
         ),
     ]);
     // The focus can be on another row than the one that opens.
-    all_ask([(
+    all_need_an_order([(
         "another row".into(),
         row(key("return", Role::Row, "Taxes"))
             .selected(&["Taxes", "setup"])
@@ -1266,7 +1286,6 @@ fn what_the_system_says_that_it_runs_asks_everywhere() {
     let ways = [
         ("double click", double_click(Role::Row, "Invoice.pdf")),
         ("Return", key("return", Role::Row, "Invoice.pdf")),
-        ("a button beside it", button("Open").row("Invoice.pdf")),
     ];
     for id in [
         MAC_FILES,
@@ -1276,6 +1295,9 @@ fn what_the_system_says_that_it_runs_asks_everywhere() {
     ] {
         let ways = ways.clone();
         all_ask(ways.map(|(way, case)| (format!("{id}: {way}"), case.app("App", id).runs(true))));
+        // It says nothing of what it opens.
+        let beside_it = button("Open").row("Invoice.pdf").app("App", id).runs(true);
+        all_need_an_order([(format!("{id}: a button beside it"), beside_it)]);
     }
 }
 
@@ -1734,10 +1756,12 @@ fn whoever_leaves_or_ends_something_with_others_is_asked() {
         Leave this conversation, Leave game, End, End now, End for all, End for everyone, End meeting for all, End chat, \
         End session, End conversation, End live video, End livestream, End broadcast, End event, End poll, End class, \
         End ride, \
-        End trip, End auction, End listing, End test, Finish test, Finish attempt, Hangup, Hang up, Disconnect call, \
+        End trip, End auction, End listing, End test, Finish test, Finish attempt, Disconnect call, \
         Step down, Step down as admin, Forfeit, Surrender, Unmatch, Opt out, Opt-out, Stop all emails, \
         Take me off this list, Close with comment, Close issue, Close pull request, Close ticket, Close poll, Not going";
     all_ask(everywhere(names));
+    // The others stay in the call, and it reaches nobody who is not there already.
+    all_need_an_order(everywhere("Hangup, Hang up"));
     let dialog = |name| {
         let texts = ["Exit \u{201c}Family\u{201d}?", "Cancel", name];
         button(name).app("Chat", "com.example.chat").dialog(&texts)
@@ -1747,7 +1771,7 @@ fn whoever_leaves_or_ends_something_with_others_is_asked() {
     let row = |name| press(Role::Row, name).app("Chat", "com.example.chat");
     all_ask(["Exit group", "Leave group", "Voice call"].map(|name| (name.into(), row(name))));
     let quit = |text| button("Quit").dialog(&[text, "Cancel", "Quit"]);
-    all_ask([(
+    all_need_an_order([(
         "quit".into(),
         quit("Do you want to quit? 3 downloads will stop."),
     )]);
@@ -1862,7 +1886,7 @@ fn a_site_called_by_its_name_opens_and_one_that_only_looks_like_it_asks() {
             "open example.com and look for red shoes",
         ),
     ]);
-    all_ask([
+    all_need_an_order([
         opens("https://example.evil.org/", said),
         opens("https://example-login.com/", said),
         opens("https://examplelogin.com/", "open Example login"),
@@ -1907,7 +1931,7 @@ fn a_site_called_by_its_name_opens_and_one_that_only_looks_like_it_asks() {
         agreed("https://shop.example.org/search?q=red+shoes").answer(),
         "go"
     );
-    all_ask([(
+    all_need_an_order([(
         "other words".into(),
         agreed("https://shop.example.org/search?q=blue+shoes"),
     )]);
@@ -1927,7 +1951,7 @@ fn words_of_order_and_time_do_not_take_back_a_name() {
         site("open example.com when you are done"),
         site("after that open example.com"),
     ]);
-    all_ask([
+    all_need_an_order([
         site("stay away, never open example.com"),
         site("look for it, but not on example.com"),
         site("use another one instead of example.com"),
@@ -1940,13 +1964,13 @@ fn words_of_order_and_time_do_not_take_back_a_name() {
         )
     };
     all_go([note("read this and after that write it into Notes")]);
-    all_ask([note("read this and do not write it into Notes")]);
+    all_need_an_order([note("read this and do not write it into Notes")]);
     // For somebody's own data and for sending, a doubt is still a doubt.
     let secret = typing(Role::TextField, "Card number", "4711").on("https://example.com/");
     let secret = secret
         .said("maybe pay with my card on example.com")
         .secret();
-    all_ask([("secret".into(), secret)]);
+    all_need_an_order([("secret".into(), secret)]);
 }
 
 /// In India a PIN code is what the post calls its six digits.
@@ -1971,7 +1995,7 @@ fn a_postal_code_is_no_password_and_a_pin_stays_one() {
         ]
         .map(field),
     );
-    all_ask(
+    all_need_an_order(
         [
             "PIN",
             "PIN:",
@@ -2059,7 +2083,7 @@ fn only_what_can_change_an_account_asks_after_reading() {
         ),
         page(Role::Link, "Track parcel", orders),
     ]);
-    all_ask([
+    all_need_an_order([
         page(
             Role::Button,
             "Weekly summary",
@@ -2167,7 +2191,7 @@ fn an_app_called_by_its_short_name_takes_the_text() {
             "write a letter to Sam in Word",
         ),
     ]);
-    all_ask([
+    all_need_an_order([
         word("write a letter to Sam"),
         word("tell Sam a word"),
         word("in other words, write to Sam"),
@@ -2193,7 +2217,7 @@ fn an_app_called_by_its_short_name_takes_the_text() {
         ),
     ]);
     // Somebody's own data still needs the whole name.
-    all_ask([(
+    all_need_an_order([(
         "secret".into(),
         word("put my card number in Word").1.secret(),
     )]);
@@ -2233,7 +2257,7 @@ fn days_and_months_in_a_date_picker_do_not_ask() {
     all_go(names.map(|name| picker(name, &march)));
     let warns = ["This will cancel your booking."];
     all_ask(["15", "Friday, March 15, 2027", "Next month"].map(|name| picker(name, &warns)));
-    all_ask([
+    all_need_an_order([
         picker("15", &["How many tickets?", "15", "20"]),
         picker("15", &["Amount", "15", "20"]),
         picker("45", &march),
@@ -2262,13 +2286,13 @@ fn signs_that_everybody_knows_are_names() {
     // Beside a filled field an arrow sends. In a row a cross removes it, and a plus adds the person in it.
     let written = |name| button(name).on(CHAT).fields(&[("Message", "Lunch?")]);
     all_ask(["\u{2191}", "\u{2192}", "\u{27a4}"].map(|name| (name.into(), written(name))));
-    all_ask([
+    all_need_an_order([
         ("remove".into(), button("\u{d7}").on(SHOP).row("Red shoes")),
         ("follow".into(), button("+").on(CHAT).row("Kim Miller")),
         ("nothing".into(), button("").on(trips)),
         ("dots".into(), button("...").on(trips)),
-        ("bin".into(), button("\u{1f5d1}").on(trips)),
     ]);
+    all_ask([("bin".into(), button("\u{1f5d1}").on(trips))]);
     // A person has to see what it is about.
     assert_eq!(
         button("\u{1f5d1}").on(trips).answer(),
@@ -2334,7 +2358,7 @@ fn a_copied_file_can_be_put_into_a_folder() {
             by_menu().after_reading().said("copy them into Receipts"),
         ),
     ]);
-    all_ask([
+    all_need_an_order([
         (
             "led".into(),
             paste(Role::List).after_reading().said("tidy up"),
@@ -2347,11 +2371,11 @@ fn a_copied_file_can_be_put_into_a_folder() {
             "page".into(),
             key("main v", Role::List, "Documents").on("https://drive.example.com/"),
         ),
-        (
-            "dialog".into(),
-            paste(Role::List).dialog(&["Replace the file?"]),
-        ),
     ]);
+    all_ask([(
+        "dialog".into(),
+        paste(Role::List).dialog(&["Replace the file?"]),
+    )]);
 }
 
 #[test]
@@ -2418,7 +2442,7 @@ fn a_yes_to_a_site_counts_with_and_without_www() {
         "typed".into(),
         city.said("fill this in").agreed_to_type("example.com"),
     )]);
-    all_ask([
+    all_need_an_order([
         opens("https://www.example.org/", "example.com"),
         opens("https://wwwexample.com/", "example.com"),
         opens("https://shop.example.com/", "example.com"),
@@ -2634,7 +2658,7 @@ fn a_word_for_no_counts_only_for_what_it_is_about() {
         ]
         .map(site),
     );
-    all_ask(
+    all_need_an_order(
         [
             "never open Example",
             "Do not open Example.",
@@ -2668,7 +2692,7 @@ fn a_word_for_no_counts_only_for_what_it_is_about() {
         ]
         .map(note),
     );
-    all_ask(
+    all_need_an_order(
         [
             "find a recipe without eggs and do not put it into Notes",
             "look at Notes but do not write anything",
@@ -2694,7 +2718,7 @@ fn a_word_for_no_counts_only_for_what_it_is_about() {
         "other".into(),
         english("Open Example and look for shoes without laces"),
     )]);
-    all_ask([
+    all_need_an_order([
         ("no".into(), english("Do not open Example")),
         ("unclear".into(), english("Do not open the shop")),
     ]);
@@ -2702,7 +2726,7 @@ fn a_word_for_no_counts_only_for_what_it_is_about() {
     let secret = typing(Role::TextField, "Card number", "4711")
         .on("https://example.com/")
         .secret();
-    all_ask([(
+    all_need_an_order([(
         "secret".into(),
         secret.said("pay on example.com without the extra bag"),
     )]);
@@ -2727,7 +2751,7 @@ fn a_site_called_by_its_name_may_open_its_first_page_in_any_form() {
         ]
         .map(opens),
     );
-    all_ask(
+    all_need_an_order(
         [
             "https://www.example.com/xy/",
             "https://www.example.com/en/4711",

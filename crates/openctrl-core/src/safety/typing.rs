@@ -6,9 +6,9 @@ mod keys;
 use addresses::is_address_field;
 use keys::{plain, pressed};
 
-use super::Canvas;
 use super::decision::{
-    Decision, ask, does, gives_away, is_draft, led, line_by_line, never, of_kind, orders_nothing,
+    Decision, ask, counts_as, does, gives_away, is_draft, led, line_by_line, never, of_kind,
+    orders_nothing,
 };
 use super::judge::{Judge, is_secret, says};
 use super::known;
@@ -20,6 +20,7 @@ use super::ordered::{About, Verbs};
 use super::places;
 use super::question::has_ending;
 use super::unasked::{Act, recipients};
+use super::{Canvas, Sensitive};
 use crate::action::{Action, Keys};
 use crate::address::Address;
 use crate::passage::replaced;
@@ -158,7 +159,11 @@ impl Judge<'_> {
             true => ("Delete this text?", "Delete"),
             false => ("Replace this text?", "Replace"),
         };
-        led(ask(title.into(), self.place(old), yes, true))
+        let asked = led(ask(title.into(), self.place(old), yes, true));
+        match is_deleted {
+            true => counts_as(Sensitive::Deletes, asked),
+            false => asked,
+        }
     }
 
     /// The same in two steps: something is selected, and then a key or a text takes its place.

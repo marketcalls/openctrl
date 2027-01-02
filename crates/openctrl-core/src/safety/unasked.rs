@@ -14,7 +14,7 @@ use super::meaning::{self, Kind};
 use super::money::{self, Amount};
 use super::names::{self, shown};
 use super::ordered::{About, Limit, Request, Verbs, WEEKDAYS, is_in};
-use super::{Gave, Question, Told};
+use super::{Gave, Question, Sensitive, Told};
 use crate::action::{Action, Dial};
 use crate::indian::orders;
 use crate::screen::{Field, Role, Target};
@@ -134,6 +134,10 @@ pub(super) struct Needs {
     pub prompts: Option<String>,
     /// A line for a terminal, after a text from somebody else was read, and the person spoke of nothing like it.
     pub is_command: bool,
+    /// It has the name of something that counts, and only opens it or chooses it.
+    pub only_opens: bool,
+    /// What the rule itself knows, also where the person has to order nothing.
+    pub counts_as: Option<Sensitive>,
 }
 
 impl Needs {
@@ -149,6 +153,8 @@ impl Needs {
             is_draft: self.is_draft || others.is_draft,
             prompts: self.prompts.or(others.prompts),
             is_command: self.is_command || others.is_command,
+            only_opens: self.only_opens && others.only_opens,
+            counts_as: self.counts_as.or(others.counts_as),
         }
     }
 }
@@ -378,7 +384,7 @@ impl Question {
     }
 
     /// What it costs, as the button or else the total around it says.
-    fn prices(&self) -> Vec<Amount> {
+    pub(super) fn prices(&self) -> Vec<Amount> {
         let target = &self.pending.target;
         let name = target
             .control

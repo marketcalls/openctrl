@@ -207,6 +207,20 @@ pub(super) fn find(name: &Name) -> Option<&'static Entry> {
     found.map(|(_, entry)| entry)
 }
 
+/// Every word of these lists, with what it does.
+#[cfg(test)]
+pub(super) fn all_words() -> impl Iterator<Item = (Kind, &'static str)> {
+    let all = WORDS
+        .iter()
+        .filter_map(|(kind, words)| Some(((*kind)?, words)));
+    all.flat_map(|(kind, words)| {
+        let words = words
+            .split(',')
+            .map(|word| word.trim().trim_start_matches('='));
+        words.map(move |word| (kind, word))
+    })
+}
+
 /// Without the number at the end. Letters that only look the same stay different here: "beli" buys something, and "Bell" does not.
 fn plain(word: &str) -> String {
     let name = word.trim_end_matches(|c: char| c.is_ascii_digit());

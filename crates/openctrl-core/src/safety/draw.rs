@@ -1,7 +1,8 @@
 //! Drawing with the mouse, and clicks at a point that only a picture shows. The area may be a sheet, and just as well a map, a chart,
 //! a game or a field for a signature.
 
-use super::decision::{Decision, ask, never, of_kind};
+use super::Sensitive;
+use super::decision::{Decision, ask, counts_as, never, of_kind};
 use super::judge::{Judge, says};
 use super::meaning::Meaning;
 use super::press::takes_files;
@@ -11,6 +12,10 @@ use crate::screen::{Control, Role};
 
 fn sign(decision: Decision) -> Decision {
     of_kind(meaning::Kind::Sign, decision)
+}
+
+fn pays(name: &names::Name) -> bool {
+    meaning::risk(name).is_some_and(|it| matches!(it.kind, meaning::Kind::Pay | meaning::Kind::Buy))
 }
 
 impl Judge<'_> {
@@ -70,9 +75,14 @@ impl Judge<'_> {
             return sign(ask("Draw a signature?".into(), about, "Sign", true));
         }
         if self.slides_to_something() {
+            let pays = |text: &String| meaning::names_a_price(text) || pays(&names::read(text));
+            let kind = match self.written_on_it().any(pays) {
+                true => Sensitive::Pays,
+                false => Sensitive::Deletes,
+            };
             return self
                 .painted_button()
-                .and(|| self.nameless("Slide this over?"));
+                .and(|| counts_as(kind, self.nameless("Slide this over?")));
         }
         let canvas = self.canvas();
         // A row or a button that is taken along is no part of a drawing.

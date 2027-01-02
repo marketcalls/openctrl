@@ -1,5 +1,6 @@
 //! What a rule found.
 
+use super::Sensitive;
 use super::meaning::Kind;
 use super::unasked::{Act, Needs};
 
@@ -121,7 +122,15 @@ pub(super) fn is_no_message(decision: Decision) -> Decision {
 
 /// The same question, but nobody has to order it.
 pub(super) fn orders_nothing(decision: Decision) -> Decision {
-    needs(decision, |needs| needs.acts.clear())
+    needs(decision, |needs| {
+        needs.acts.clear();
+        needs.only_opens = true;
+    })
+}
+
+/// The same decision about something that safe mode asks about, whatever it is called.
+pub(super) fn counts_as(kind: Sensitive, decision: Decision) -> Decision {
+    needs(decision, |needs| needs.counts_as = Some(kind))
 }
 
 pub(super) fn needs(mut decision: Decision, change: impl FnOnce(&mut Needs)) -> Decision {
