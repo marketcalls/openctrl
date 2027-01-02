@@ -96,6 +96,8 @@ pub struct Rest {
     pub(super) rounds: Rounds,
     /// Requests that had to go out because something did not work.
     pub(super) troubles: u32,
+    /// The person knows that the day got expensive.
+    pub(super) told_the_cost: bool,
     /// Who gets the messages.
     pub(super) partner: Partner,
     /// Waits that ran out since anything was done.
@@ -329,6 +331,7 @@ impl Rest {
             useless: 0,
             rounds: Rounds::default(),
             troubles: 0,
+            told_the_cost: false,
             partner: Partner::default(),
             waited: 0,
             announced: false,

@@ -15,7 +15,7 @@ use super::rounds::ANOTHER_WAY;
 use super::sketching::Stands;
 use super::visit::Limit;
 use super::words;
-use super::{Outcome, Report, SoFar, Worker};
+use super::{Budget, Outcome, Report, SoFar, Worker};
 use crate::Wish;
 use crate::action::{Action, Dial};
 use crate::ai::{AiTrouble, Reply, Request, Step, Turn, Until, Usage};
@@ -736,8 +736,15 @@ impl<'w, 'a> Run<'w, 'a> {
         self.count();
         let budget = self.worker.budget;
         let spent = self.memory.usage.dollars.unwrap_or_default();
-        if budget.spent_today + spent >= budget.per_day {
+        let today = budget.spent_today + spent;
+        if today >= budget.per_day {
             return Err(Outcome::TooExpensive);
+        }
+        let is_new = budget.spent_today < Budget::WORTH_TELLING && !self.memory.told_the_cost;
+        if budget.per_day.is_infinite() && is_new && today >= Budget::WORTH_TELLING {
+            self.memory.told_the_cost = true;
+            self.memory.progress.said = Some(words::expensive_day());
+            self.show();
         }
         Ok(())
     }

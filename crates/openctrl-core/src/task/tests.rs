@@ -1871,6 +1871,43 @@ fn no_order_stops_for_what_it_costs_while_the_day_has_room() {
     assert!(report.usage.dollars.is_some_and(|dollars| dollars > 4.0));
 }
 
+/// Without a limit nothing stops, and nobody should find out only from the bill.
+#[test]
+fn a_day_without_a_limit_says_once_that_it_gets_expensive() {
+    let day = |before: f64, per_day: f64| {
+        let costly = |step| Says {
+            dollars: Some(0.4),
+            ..says([step])
+        };
+        let light = || costly(press("Light"));
+        let replies = [
+            light(),
+            light(),
+            light(),
+            light(),
+            costly(done("It is on.")),
+        ];
+        let mut stage = stage(page(), replies);
+        (stage.budget.spent_today, stage.budget.per_day) = (before, per_day);
+        let report = stage.play("switch the light on and off four times");
+        assert_eq!(report.outcome, done_with("It is on."), "{before}");
+        let said = stage.person.scenes.iter().filter_map(|scene| match scene {
+            Scene::Working(progress) => progress.said.clone(),
+            _ => None,
+        });
+        let mut said: Vec<_> = said.collect();
+        said.dedup();
+        said
+    };
+    let said = day(4.0, f64::INFINITY);
+    assert_eq!(said.len(), 1, "{said:?}");
+    assert!(said[0].contains("$5.00"), "{said:?}");
+    let none: [String; 0] = [];
+    assert_eq!(day(0.0, f64::INFINITY), none, "not so much yet");
+    assert_eq!(day(6.0, f64::INFINITY), none, "they know it already");
+    assert_eq!(day(4.0, 20.0), none, "they have set a limit themselves");
+}
+
 #[test]
 fn a_reply_that_broke_off_or_was_stopped_is_paid_too() {
     let half = |end: Result<(), AiTrouble>| Says {

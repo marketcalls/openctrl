@@ -4,6 +4,7 @@ use super::*;
 use gpui::{App, ClipboardItem};
 use openctrl_core::Mode;
 use openctrl_core::ai::Thought;
+use openctrl_core::task::Budget;
 
 /// In cents.
 const LIMITS: [u32; 6] = [100, 200, 500, 1000, 2000, 5000];
@@ -70,7 +71,10 @@ impl SettingsWindow {
         let used = format!("${:.2} used today.", preferences.home().spent_today());
         match preferences.settings().daily_limit {
             Some(_) => format!("{used} openctrl tells you before going over."),
-            None => format!("{used} There is no limit."),
+            None => format!(
+                "{used} There is no limit. openctrl tells you once it is more than ${:.2}.",
+                Budget::WORTH_TELLING
+            ),
         }
     }
 

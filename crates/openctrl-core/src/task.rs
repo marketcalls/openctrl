@@ -181,6 +181,11 @@ pub struct Budget {
     pub spent_today: f64,
 }
 
+impl Budget {
+    /// Without a limit, the person hears once that a day has cost this much.
+    pub const WORTH_TELLING: f64 = 5.0;
+}
+
 impl Default for Budget {
     fn default() -> Budget {
         Budget {

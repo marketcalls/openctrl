@@ -181,7 +181,7 @@ screen, and in the question whether an app may make changes. Start that app with
 
 | Card | Limit | What to do |
 |---|---|---|
-| `This would cost more than you allowed` | Your limit for a day, $5 at first | Say "go on". Then this task goes on to its end and does not stop for it again. Change the limit in Settings, Your AI, "Daily limit" |
+| `This would cost more than you allowed` | The limit for a day that you have set. At first there is none | Say "go on". Then this task goes on to its end and does not stop for it again. Change the limit in Settings, Your AI, "Daily limit" |
 | `Your AI service lets me ask nothing more` | The limit of the service or of your plan | See the service, or choose another AI |
 
 openctrl knows a price only for some services. If it knows none, there is no limit for a day, and the settings say so. With your

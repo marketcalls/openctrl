@@ -55,7 +55,7 @@ You need an AI for all of this: your own agent or a key, see [Choosing your AI](
 | The same step fails twice | The AI hears that it has to take another way. If it tries the same a third time, the task ends |
 | Three answers of the AI in a row change nothing, or six only lead back to where it was | The AI hears that it has to take a way that it has not tried yet. After as many again, the task ends with "I got stuck" and says what was tried |
 | The same step leads to the same screen for the third time | The AI hears that it goes round in circles, and thinks longer about another way |
-| The day costs as much as you allowed | "This would cost more than you allowed", once. Say "go on" or press "Keep going", and it does the rest. At first, the limit is $5 for a day. There is none for a single task, and with your own agent there is no price and no limit |
+| The day costs as much as you allowed, if you have set a limit | "This would cost more than you allowed", once. Say "go on" or press "Keep going", and it does the rest. At first there is no limit, and the bar only says once that a day has cost more than $5. There is none for a single task, and with your own agent there is no price and no limit |
 | No internet | It tries again for 10 minutes, at least every 16 seconds, and goes on by itself when the connection is back. The bar says so, and "stop" counts at any time |
 | It ended in the middle | It says what the last steps were. Say "go on" |
 

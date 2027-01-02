@@ -22,8 +22,11 @@ pub struct Settings {
     pub ais_before: Vec<AiChoice>,
     /// How long the AI thinks for each request. Nothing means that openctrl decides.
     pub thinks: Option<Thought>,
-    /// In cents. Before a day costs more, a task stops and says so, once. Nothing means no limit.
+    /// In cents. Before a day costs more, a task stops and says so, once. Nothing means no limit, and it is so until the person
+    /// sets one: no order ends because of a limit that nobody has set.
     pub daily_limit: Option<u32>,
+    /// Always true in a file of this version. See [`GIVEN_BEFORE`].
+    pub daily_limit_is_own: bool,
     /// On in safe mode. It keeps the name that it had before there were modes, so that older and newer versions understand each
     /// other. Everything else reads it with [`Settings::mode`].
     pub asks: bool,
@@ -141,7 +144,8 @@ impl Default for Settings {
             ai: None,
             ais_before: Vec::new(),
             thinks: None,
-            daily_limit: Some(500),
+            daily_limit: None,
+            daily_limit_is_own: true,
             asks: false,
             hides_from_others: true,
             agents: false,
@@ -167,11 +171,12 @@ impl Settings {
             lost: Vec::new(),
         };
         let first = Settings::default();
-        // There, openctrl asked from the start, so nobody had switched that on. The mark goes with the first change, and then the
-        // mode is the one that the person chose.
-        if file.entries.remove(ONLY_IN_THE_FIRST_VERSION).is_some() {
+        file.entries.remove(ONLY_IN_THE_FIRST_VERSION);
+        if is_of_the_first_version(text) {
             file.entries.remove("asks");
         }
+        let is_own = file.take("daily_limit_is_own", false);
+        let limit = file.take("daily_limit", first.daily_limit);
         let settings = Settings {
             first_start_done: file.take("first_start_done", first.first_start_done),
             ai_asked: file.take("ai_asked", first.ai_asked),
@@ -181,7 +186,8 @@ impl Settings {
             ai: file.take("ai", first.ai),
             ais_before: file.take("ais_before", first.ais_before),
             thinks: file.take("thinks", first.thinks),
-            daily_limit: file.take("daily_limit", first.daily_limit),
+            daily_limit: limit.filter(|limit| is_own || *limit != GIVEN_BEFORE),
+            daily_limit_is_own: true,
             asks: file.take("asks", first.asks),
             hides_from_others: file.take("hides_from_others", first.hides_from_others),
             agents: file.take("agents", first.agents),
@@ -231,6 +237,19 @@ impl Settings {
 const MOST_BEFORE: usize = 8;
 /// Version 0.1.0 wrote this entry into every file. Nothing reads it any more, and the versions after it left it there.
 const ONLY_IN_THE_FIRST_VERSION: &str = "terminal";
+/// The versions until 0.3.0 wrote this limit into every file. Nobody can say any more whether the person wanted it too, and it has
+/// never been a visible choice. So it counts only in a file that says that it is their own.
+const GIVEN_BEFORE: u32 = 500;
+
+/// Whether only version 0.1.0 has written this file. There, openctrl asked from the start, so the questions are on without anybody
+/// having chosen them. The versions after it put the entry that they do not know at the end. They show a switch for the questions,
+/// and if it is on in their file, the person may have switched it on themselves. Nobody can tell, so it stays on: who did not want
+/// that says "YOLO mode" once, while a message that went out without the question cannot be taken back.
+fn is_of_the_first_version(text: &str) -> bool {
+    let place = |name: &str| text.find(&format!("\"{name}\":"));
+    let before = place(ONLY_IN_THE_FIRST_VERSION).zip(place("hidden"));
+    before.is_some_and(|(entry, next)| entry < next)
+}
 
 struct File {
     entries: Map<String, Value>,
@@ -410,14 +429,25 @@ mod tests {
 
     /// As each version wrote it for somebody who never touched the switch, and for somebody who did.
     #[test]
-    fn after_an_update_only_who_switched_the_questions_on_is_asked() {
-        // Version 0.1.0 asked from the start. Later ones leave what they do not know in the file.
-        let first =
-            |asks: bool| format!(r#"{{"asks": {asks}, "terminal": false, "remember": true}}"#);
-        let later = |asks: bool| format!(r#"{{"asks": {asks}, "agents": true, "presets": []}}"#);
+    fn after_an_update_whoever_may_have_switched_the_questions_on_is_asked() {
+        // Version 0.1.0 asked from the start.
+        let first = |asks: bool| {
+            format!(
+                r#"{{"asks": {asks}, "agents": false, "terminal": false, "hidden": [], "remember": true, "speech": {{}}}}"#
+            )
+        };
+        // Later ones put what they do not know at the end.
+        let both = |asks: bool| {
+            format!(
+                r#"{{"asks": {asks}, "agents": false, "hidden": [], "speech": {{}}, "remember": true, "terminal": false}}"#
+            )
+        };
+        let later = |asks: bool| format!(r#"{{"asks": {asks}, "agents": true, "hidden": []}}"#);
         for (file, mode) in [
             (first(true), Mode::Yolo),
             (first(false), Mode::Yolo),
+            (both(false), Mode::Yolo),
+            (both(true), Mode::Safe),
             (later(false), Mode::Yolo),
             (later(true), Mode::Safe),
         ] {
@@ -431,6 +461,29 @@ mod tests {
                 assert_eq!(Settings::read(&settings.write()).0.mode(), chosen, "{file}");
             }
         }
+    }
+
+    /// Every version until 0.3.0 wrote $5 into every file. What the person chose themselves stays.
+    #[test]
+    fn a_limit_that_nobody_has_set_is_none() {
+        let limit = |file: &str| Settings::read(file).0.daily_limit;
+        assert_eq!(Settings::default().daily_limit, None);
+        assert_eq!(limit("{}"), None);
+        assert_eq!(
+            limit(r#"{"daily_limit": 500}"#),
+            None,
+            "from an older version"
+        );
+        assert_eq!(limit(r#"{"daily_limit": null}"#), None);
+        for chosen in [0, 200, 1000] {
+            let file = format!(r#"{{"daily_limit": {chosen}}}"#);
+            assert_eq!(limit(&file), Some(chosen));
+        }
+        let own = Settings {
+            daily_limit: Some(500),
+            ..Settings::default()
+        };
+        assert_eq!(limit(&own.write()), Some(500));
     }
 
     /// A version from before the modes reads the same file, and knows only this name.
@@ -453,6 +506,5 @@ mod tests {
         assert!(!first.agents);
         assert!(!first.speech.wakes, "nobody expects an open microphone");
         assert!(first.messengers.is_empty());
-        assert!(first.daily_limit.is_some());
     }
 }

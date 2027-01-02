@@ -154,7 +154,9 @@ If a program asks for your password, such as `sudo`, you type it yourself.
   mode" while openctrl listens, it counts as if you had said it. The bar says each time which mode is on.
 - The same is closed in both modes: [What openctrl never does](#what-openctrl-never-does). Stop works in both.
 - If you had switched on "Ask before paying, deleting and sending" in an older version, you have safe mode now. Version 0.1.0 asked
-  everybody from the start. Whoever comes from there has YOLO mode after the update, and chooses safe mode once if they want it.
+  everybody from the start. Whoever comes straight from there has YOLO mode after the update, and chooses safe mode once if they want it.
+  If you have also used 0.2.0 or 0.3.0 and the questions are on, nobody can tell whether you switched them on yourself. So they stay on: say
+  "YOLO mode" if you want none.
 
 ## What safe mode asks
 

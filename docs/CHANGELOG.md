@@ -68,7 +68,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **Two modes: YOLO and safe.** YOLO mode is the standard, and it is what openctrl did without questions: it does what you say
   from start to end. Safe mode takes the place of "Ask before paying, deleting and sending". Whoever had switched that on has
   safe mode now. **If you come from 0.1.0,** which asked everybody from the start, you have YOLO mode after this update: say "safe
-  mode" if you want to be asked. Safe mode asks once, before openctrl sends something, pays, deletes, or changes who may see or do something, and about nothing
+  mode" if you want to be asked. If the questions were still on in 0.2.0 or 0.3.0, you have safe mode: say "YOLO mode" if you want none.
+  Safe mode asks once, before openctrl sends something, pays, deletes, or changes who may see or do something, and about nothing
   else. Before, it also asked about a loud volume, a button without a name, an unknown word or what it did not understand. The
   question says what will happen, to whom and how much, and its button has the verb, also if the button on the screen is in Hindi,
   Tamil or another language that openctrl knows. "Go to checkout" and a "Share" that only opens a dialog are not the last step, so
@@ -102,7 +103,9 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **A long job goes on until it is done.** Before, openctrl stopped after 30 questions to the AI, or 120, and wanted to hear "go on".
   Now it ends by itself only if it gets nowhere. Then the AI first has to take a way that it has not tried yet. If that leads
   nowhere either, openctrl says so, and says what it tried. Before, a step that failed twice was the end at once.
-- **No stop any more because a single order costs more than $1.** Only the limit for a day is left, which you set yourself, $5 at first.
+- **No stop any more because a single order costs more than $1.** Only the limit for a day is left, and only if you set one. Before, it was $5
+  from the start. Now nothing stops for the costs, and the bar says once that a day has cost more than $5. **If you want the $5 as a limit,**
+  choose it once in the settings, because the old file does not say whether that was your choice. Any other limit stays.
   openctrl says once that it is reached, and after "go on" it does the rest. Before, it stopped again after each further dollar.
 - **"Write it" or "Do it" is not asked any more** after a dictated text. A sentence that sounds like an order is done,
   everything else is written, and "scratch that" takes it back.

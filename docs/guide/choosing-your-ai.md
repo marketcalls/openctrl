@@ -345,11 +345,15 @@ choose the effort".
 
 ## A limit for each day
 
-The row "Daily limit": $1.00, $2.00, $5.00, $10.00, $20.00, $50.00 or "No limit". At first it is $5.00. In `settings.json` it is
-`daily_limit`, in cents: `500`, and `null` for no limit.
+The row "Daily limit": $1.00, $2.00, $5.00, $10.00, $20.00, $50.00 or "No limit". At first there is none, because no work
+shall stop for a limit that nobody has set. In `settings.json` it is `daily_limit`, in cents: `500`, and `null` for no limit.
 
 - Below it stands how much was used: "$0.42 used today. openctrl tells you before going over." Or, without a limit: "$0.42 used
-  today. There is no limit."
+  today. There is no limit. openctrl tells you once it is more than $5.00."
+- Without a limit, the bar says once a day, and while it goes on: "Today has cost more than $5.00 so far. I go on. You can set a limit for a
+  day in the settings."
+- **After an update to 0.4.0** you have no limit if yours was $5.00. Every older version had that from the start, and its file does not say
+  whether you wanted it. Choose it once more if you do. Any other limit stays.
 - When the day is over the limit, the card says: "This would cost more than you allowed" and "Your limit for a day is $5.00. If you
   say “go on”, I do the rest and do not stop for it again." Say "go on" or press "Keep going". That counts for this one task. The
   next one of the day stops once as well.

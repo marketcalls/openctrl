@@ -222,7 +222,7 @@ turn
 | `Stopped` | Esc twice, "stop", or the Stop button | no |
 | `Refused` | The AI came back twice with what the person had said no to, and did nothing else meanwhile | no |
 | `Stuck(Trouble)` | The same step failed three times, nothing changed for 6 rounds, or 12 rounds only led to screens that were there before | no |
-| `TooExpensive` | The limit of the day (5 dollars, a setting) is reached. There is none for a single task, and after "go on" this one is not stopped for it again | yes |
+| `TooExpensive` | The limit of the day is reached. Only the person sets one. There is none for a single task, and after "go on" this one is not stopped for it again | yes |
 | `AiFailed(AiTrouble)` | The AI could not be reached or sent nothing useful | yes |
 
 A task that can go on keeps everything it knows in `Report::rest`. "Go on" or the button on the card continues it with

@@ -34,7 +34,7 @@ on the screen changes anything there, and no coding agent can do it through open
 | Your AI | Service and Model | none | `ai`, `ais_before` |
 | | API key | none | not in the file, the key store of the system keeps it |
 | | Effort | Automatic | `thinks` |
-| | Daily limit | $5.00 | `daily_limit` |
+| | Daily limit | No limit | `daily_limit` |
 | MCP | MCP server for coding agents | off | `agents` |
 | | Encrypted mail and messaging apps, for coding agents | none allowed | `messengers` |
 | Speech | What understands speech | This computer | `speech.by` |
@@ -185,12 +185,13 @@ long it thinks."
 
 ### Daily limit (menu)
 
-"$1.00", "$2.00", "$5.00" (at first), "$10.00", "$20.00", "$50.00" or "No limit". openctrl tells you before a day costs more.
+"$1.00", "$2.00", "$5.00", "$10.00", "$20.00", "$50.00" or "No limit" (at first). With a limit, openctrl stops before a day costs more, and
+tells you. Without one it never stops for the costs, and says once in the bar that a day has cost more than $5.00.
 
 | It says | When |
 |---|---|
 | "$0.42 used today. openctrl tells you before going over." | openctrl knows the price of this model. The sum is an estimate from a price list |
-| "$0.42 used today. There is no limit." | You chose "No limit" |
+| "$0.42 used today. There is no limit. openctrl tells you once it is more than $5.00." | There is no limit |
 | "openctrl does not know what this AI costs, so it can’t tell you before a day gets expensive. Please look at your account with the service." | There is no price for it |
 | "This AI tells what it costs only when it has finished. openctrl counts that and tells you before the next request, but a day can get more expensive than you allowed." | OpenCode |
 | "The plan that you have with this AI pays, so there is no price here and no limit to hold. When the plan has reached its own limit, openctrl says so." | Claude Code, Codex, Antigravity |

@@ -1239,14 +1239,15 @@ pub mod tests {
                 .read_with(cx, |window, cx| window.about_limit(cx));
             about.unwrap()
         };
-        let promise = "$0.42 used today. openctrl tells you before going over.";
-        assert_eq!(about(cx), promise);
-        desk.home.costs.set(Costs::Unknown);
-        assert_eq!(about(cx), promise, "nobody chose a service yet");
         let change = |change: fn(&mut Settings), cx: &mut TestAppContext| {
             desk.preferences
                 .update(cx, |preferences, cx| preferences.change(change, cx));
         };
+        change(|settings| settings.daily_limit = Some(500), cx);
+        let promise = "$0.42 used today. openctrl tells you before going over.";
+        assert_eq!(about(cx), promise);
+        desk.home.costs.set(Costs::Unknown);
+        assert_eq!(about(cx), promise, "nobody chose a service yet");
         change(|settings| settings.ai = Some(some_ai()), cx);
         let unknown = instead_of_a_limit(Costs::Unknown).unwrap();
         assert_eq!(about(cx), unknown);
@@ -1255,7 +1256,10 @@ pub mod tests {
         desk.home.costs.set(Costs::InPlan);
         assert_eq!(Some(&*about(cx)), instead_of_a_limit(Costs::InPlan));
         desk.home.costs.set(Costs::Known);
-        assert_eq!(about(cx), "$0.42 used today. There is no limit.");
+        assert_eq!(
+            about(cx),
+            "$0.42 used today. There is no limit. openctrl tells you once it is more than $5.00."
+        );
     }
 
     #[gpui::test]
