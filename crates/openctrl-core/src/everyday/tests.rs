@@ -70,7 +70,7 @@ fn a_page_gets_larger_and_smaller_in_everyday_words() {
     );
     are_for_the_ai(
         "zoom in a bit on the roof in the photo|zoom in on this|zoom in on the map|zoom in on page two|zoom in to 150 percent|\
-         zoom in and take a picture|zoom meeting in a bit|make the page shorter|make the page bigger than the others|\
+         zoom in and take a picture|zoom lens in a bit|make the page shorter|make the page bigger than the others|\
          make the text bigger|make it bigger|make the picture bigger, it's too small|too small|the text is too small|\
          make the page margins normal again|make this normal size again|zoom to 100 percent of the picture|\
          the sound is too low, make it bigger|make the letters larger, I can't see them",

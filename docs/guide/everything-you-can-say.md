@@ -62,7 +62,7 @@ and the grid need "See the screen". Windows has no such permissions.
 | "switch to mail", "bring up mail", "pull up mail" | The same as "open" |
 | "open the browser" | The browser that you have chosen in your system |
 | "open photo" | Also finds an app called Photos. A missing "s" at the end is no trouble |
-| "open draw board" | Also finds an app called Drawboard. What is heard as two words may be one, and the other way round |
+| "open sketch barn" | Also finds an app called Sketchbarn. What is heard as two words may be one, and the other way round |
 | "open calc" | The calculator, if you have only one |
 | "open code" with two apps that fit | openctrl asks "Which one?". Say the name, "the first one", or "cancel" |
 | "open my downloads", "show me the documents folder", "open the trash" | That folder, in the Finder or the Explorer. The same with desktop, pictures, music, videos and home, if you say "folder" |

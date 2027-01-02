@@ -301,7 +301,7 @@ fn named_so(words: &[&str], apps: &[App]) -> Vec<App> {
     }
 }
 
-/// Speech to text writes "draw board" for Drawboard, "musicbox" for Music Box and "what's new" for Whatsnew.
+/// Speech to text writes "sketch barn" for Sketchbarn, "tuneshed" for Tune Shed and "what's new" for Whatsnew.
 fn letters(name: &str) -> String {
     let is_between = |c: char| c.is_whitespace() || ['\'', '\u{2019}', '-'].contains(&c);
     name.replace(is_between, "")
@@ -751,9 +751,9 @@ mod tests {
             path: PathBuf::from(format!("/Apps/{name}.app")),
         };
         let apps = [
-            "Northwind Drawboard 2027",
+            "Northfield Sketchbarn 2027",
             "Whatsnew",
-            "Music Box",
+            "Tune Shed",
             "Sheet-Maker",
             "Night Sky",
             "Skyline Viewer",
@@ -771,35 +771,35 @@ mod tests {
             meaning => format!("{meaning:?}"),
         };
         for (text, app) in [
-            ("open draw board", "Northwind Drawboard 2027"),
-            ("Open the Draw Board app.", "Northwind Drawboard 2027"),
+            ("open sketch barn", "Northfield Sketchbarn 2027"),
+            ("Open the Sketch Barn app.", "Northfield Sketchbarn 2027"),
             (
-                "switch to north wind draw board",
-                "Northwind Drawboard 2027",
+                "switch to north field sketch barn",
+                "Northfield Sketchbarn 2027",
             ),
-            ("close draw board", "Northwind Drawboard 2027"),
-            ("draw board खोलो", "Northwind Drawboard 2027"),
+            ("close sketch barn", "Northfield Sketchbarn 2027"),
+            ("sketch barn खोलो", "Northfield Sketchbarn 2027"),
             (
-                "take a screenshot of draw board",
-                "Northwind Drawboard 2027",
+                "take a screenshot of sketch barn",
+                "Northfield Sketchbarn 2027",
             ),
             ("open what's new", "Whatsnew"),
             ("open what’s new", "Whatsnew"),
-            ("open musicbox", "Music Box"),
+            ("open tuneshed", "Tune Shed"),
             ("open sheet maker", "Sheet-Maker"),
             ("open nightsky", "Night Sky"),
             // Alone only the whole name counts, and it is the only one.
             ("whats new", "Whatsnew"),
-            ("musicbox", "Music Box"),
+            ("tuneshed", "Tune Shed"),
             ("note well", "Notewell"),
             ("open note well", "Notewell"),
             // Only a part of the name, without a word that says what to do.
-            ("draw board", ""),
+            ("sketch barn", ""),
             ("night skies", ""),
             // The letters go on, or begin in the middle of a word.
-            ("open draw boards of Sam", ""),
-            ("open draw", ""),
-            ("open wind draw board", ""),
+            ("open sketch barns of Sam", ""),
+            ("open sketch", ""),
+            ("open field sketch barn", ""),
             ("open in box", ""),
             ("open night sky photos", ""),
             ("open what's new in this page", ""),

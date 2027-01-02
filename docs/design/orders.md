@@ -42,6 +42,9 @@ This page says for each one which tests hold it, so that no release loses it aga
 | Everything can be taken back and done again | Several steps back and forward, by voice, by mouse and over MCP | open |
 | Both systems do the same | What was not tried on Windows is named | open |
 | Simple orders at once | Plain and named orders run without an AI | open |
+| Simple orders at once | Orders for sound, light, music, pages, tabs and windows run without an AI in the words that people use, in English and nine languages of India, and an app is found however its name was parted | `a_page_gets_larger_and_smaller_in_everyday_words`, `the_sound_follows_everyday_words`, `the_sound_follows_the_words_of_every_language`, `windows_and_tabs_follow_the_words_of_every_language`, `a_name_counts_however_its_letters_are_parted` |
+| Simple orders at once | A plain sum runs without an AI, and what only looks like one does not | `a_sum_is_worked_out_without_an_ai`, `a_sum_in_hindi_and_tamil_needs_no_ai`, `what_only_looks_like_a_sum_is_for_the_ai` |
+| Simple orders at once | The AI begins while the person still speaks, in English and with a translation. No step is done before the sentence is over, and each is judged with the translation | `the_ai_thinks_during_a_short_rest_and_nothing_is_done_before_the_end`, `a_translation_at_the_end_does_not_spoil_what_the_ai_thought`, `an_early_step_is_judged_with_the_translation` |
 | Simple orders at once | Everything complex goes to the AI, and so does whatever is in doubt | open |
 | Simple orders at once | Everything works with the AI alone, and a decision model only adds speed | open |
 | Simple orders at once | The person chooses one of four modes, also by voice. "AI only" is the standard, and only a measured mode is called "Recommended" | open |
