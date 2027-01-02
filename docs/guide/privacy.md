@@ -355,7 +355,8 @@ Besides that:
 - **The API keys** are in the key store of the system.
 
 **Not on the disk at all:** your commands, the answers, what was on the screen, pictures for the AI and what you say to openctrl.
-When openctrl quits, they are gone. Only the pictures and recordings that you ordered stay.
+When openctrl quits, they are gone. Only the pictures and recordings that you ordered stay, and the content of the last 20
+presentations, which the table above names.
 
 **No log file.** openctrl writes a few lines to the standard error output of its program when something fails, with sizes and errors
 of the system, and never what was typed or shown. It keeps no file of them. The messages of the library that talks to the services

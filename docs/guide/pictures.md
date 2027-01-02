@@ -190,7 +190,8 @@ In the library, each picture has a number:
 | "forget the original of number 2" | Nothing is left of what is hidden in it. That is for good |
 
 - "Open my pictures" opens the folder of your system, not the library.
-- openctrl does not find a file by its name yet. "Open a file" shows the window of your system, and you choose there.
+- openctrl does not find a file by its name yet. "Open a file" shows the window of your system, and you choose there with
+  the mouse or the keys. Your voice does not reach that window.
 - "Take a screenshot" is in the library as well, but without the words in it, because nobody has looked there for fields with
   passwords.
 

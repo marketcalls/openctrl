@@ -180,7 +180,7 @@ Each row goes away in the commit that does it. What changes the look needs a dra
 | Recording only sound with the mouse | Only by voice. It needs a place in the bar for taking, for example beside "Whole screen" when "Video" is chosen |
 | A file for each picture | Decided was the library and a file in the folder for screenshots. Today, "take a picture" puts it only into the library, and "save it" makes the file. "Take a screenshot" does both. The owner decides whether that may stay |
 | Hindi and Tamil | Nobody who speaks them has checked the words |
-| Opening a file by its name | "Open a file" shows the dialog of the system. openctrl does not look for a file by the name that somebody says |
+| Opening a file by its name | "Open a file" and adding a picture from a file show the dialog of the system, and openctrl does not look for a file by the name that somebody says. The dialog belongs to openctrl, and every look of it goes past its own windows. So nobody can choose a file there by voice, which breaks the rule that everything can be done without hands. It needs a list of files that fit what somebody says, such as "open the photo of the cabin from my downloads", and a drawing of that. The owner decides whether it comes before 0.4.0 |
 | Saving as JPEG or PDF with the mouse | Only by voice. The button saves a PNG. It needs a place in the editor and in the menu of the library |
 | Presets with the mouse | They are kept, renamed and forgotten by voice only. It needs a drawing |
 | A shortcut for a preset | It has a name and no keys yet |

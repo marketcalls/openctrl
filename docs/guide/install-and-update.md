@@ -88,6 +88,8 @@ More questions can come from macOS later:
 - **Camera:** see the table.
 - **The Desktop folder:** "openctrl saves the screenshots there that you ask for." This comes with your first screenshot, if your
   Mac saves screenshots on the Desktop.
+- **The Documents folder:** "openctrl saves the presentations there that you ask for." This comes with your first presentation. If you say
+  no, it goes into Downloads or your home folder.
 - **Control of another app:** "openctrl uses this only when you ask for something that needs it, such as dark mode." The text is in
   the app, but nothing in 0.3.0 should bring this question up: dark mode works without it.
 
