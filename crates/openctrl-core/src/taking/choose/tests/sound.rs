@@ -107,6 +107,35 @@ fn what_went_on_only_for_it_goes_off_with_it() {
     assert_eq!(sounds(&choice), (true, false));
 }
 
+/// Three seconds of counting are short for somebody who has just said that they do not want it.
+#[test]
+fn nothing_begins_that_is_taken_back_in_the_same_breath() {
+    for text in [
+        "record only my voice, cancel",
+        "record only my voice and stop",
+        "record only sound, stop",
+        "record only my voice. Forget it.",
+        "record only my voice, close",
+        "just record my voice and stop",
+        "only my voice, start, cancel",
+        "record this, cancel",
+        "window two, start, never mind",
+        "stop, now",
+        "cancel, okay",
+    ] {
+        let mut choice = for_video();
+        said(&mut choice, "window one");
+        assert_eq!(said(&mut choice, text), Done::Leaves, "{text}");
+    }
+    for text in ["stop, record only my voice", "record only my voice, undo"] {
+        let mut choice = for_video();
+        said(&mut choice, "window one");
+        assert_eq!(said(&mut choice, text), Done::Yes, "{text}");
+    }
+    let mut choice = for_video();
+    assert_eq!(said(&mut choice, "start, cancel"), Done::Leaves);
+}
+
 #[test]
 fn nothing_at_all_is_never_recorded() {
     let mut choice = for_video();

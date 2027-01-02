@@ -419,7 +419,7 @@ Only while you choose an area or a window.
 | "make it a video", "with my voice", "without the camera", "make it a picture" | For a recording, and back |
 | "only sound", "only my voice", "only the sound of the computer", "without a picture" | For a recording without a picture. "Record only my voice" begins it at once |
 | "take it", "now", "done", "start", "copy it", "save it" | Takes it |
-| "undo", "cancel", "stop" | One word back, or nothing is taken |
+| "undo", "cancel", "stop" | One word back, or nothing is taken. Also in the same sentence: "take it, cancel" takes nothing |
 
 "Call this my report picture" keeps what is chosen now under that name, and so does "keep this as my report picture".
 

@@ -34,6 +34,9 @@ pub fn read(text: &str) -> Option<Vec<Order>> {
     translated().or_else(about_video).or(orders)
 }
 
+/// Whether it is nothing but "no picture", and what it says.
+type Clause = (bool, Option<Vec<Order>>);
+
 fn in_english(text: &str) -> Option<Vec<Order>> {
     let parts = text.split([',', ';', '.', '!', '?', '।', '\n']);
     let parts = parts.map(plain_words).filter(|words| !words.is_empty());
@@ -41,21 +44,37 @@ fn in_english(text: &str) -> Option<Vec<Order>> {
         let words: Vec<_> = words.iter().map(String::as_str).collect();
         (sound::says_no_picture(&words), clause(&words))
     });
-    let clauses: Vec<_> = clauses.collect();
-    // "Only sound, no picture" says it twice, and does not want to leave.
-    let is_sound = clauses.iter().any(|(says_none, orders)| {
-        !says_none && orders.as_ref().is_some_and(|all| sound::is_alone(all))
-    });
+    let clauses: Vec<Clause> = clauses.collect();
     let mut all = Vec::new();
-    for (says_none, orders) in clauses {
-        if !(says_none && is_sound) {
-            all.extend(orders?);
+    for (at, (says_none, orders)) in clauses.iter().enumerate() {
+        if !(*says_none && says_what_instead(&clauses, at)) {
+            all.extend(orders.clone()?);
         }
     }
     sound::belongs_to_its_picture(&mut all);
-    // "Take it in five seconds" wants the five seconds first.
-    all.sort_by_key(|order| *order == Order::Take);
+    takes_last(&mut all);
     (!all.is_empty()).then_some(all)
+}
+
+/// "Only sound, no picture" says it twice, and "no picture, a video" says what instead. Neither of them wants to leave.
+fn says_what_instead(clauses: &[Clause], at: usize) -> bool {
+    let wants = |(place, (says_none, orders)): (usize, &Clause)| {
+        let is_video = |all: &[Order]| place > at && all.contains(&Order::Video(true));
+        let is_it = |all: &Vec<Order>| sound::is_alone(all) || is_video(all);
+        !says_none && orders.as_ref().is_some_and(is_it)
+    };
+    clauses.iter().enumerate().any(wants)
+}
+
+/// "Take it in five seconds" wants the five seconds first. Whoever says "cancel" as well wants nothing to begin, wherever that stands:
+/// "stop, now" and "cancel, okay" end with a word that would take it.
+fn takes_last(all: &mut Vec<Order>) {
+    let taken = all.iter().position(|order| *order == Order::Take);
+    let is_undone = taken.is_some_and(|at| all[at..].contains(&Order::Back));
+    all.retain(|order| *order != Order::Take);
+    if taken.is_some() && !is_undone && !all.contains(&Order::Leave) {
+        all.push(Order::Take);
+    }
 }
 
 fn clause(words: &[&str]) -> Option<Vec<Order>> {

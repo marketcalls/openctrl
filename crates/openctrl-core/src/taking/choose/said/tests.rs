@@ -220,6 +220,34 @@ fn how_it_is_taken_can_be_said_and_then_that_it_is() {
     );
 }
 
+/// Whoever says both wants nothing to begin, whichever of them comes first.
+#[test]
+fn a_sentence_that_takes_it_back_takes_nothing() {
+    all_mean(
+        &[Order::Leave],
+        "take it, cancel|stop, now|cancel, okay|start and stop",
+    );
+    all_mean(
+        &[Order::Window(3), Order::Leave],
+        "take window three, never mind|take window three, don't take it",
+    );
+    all_mean(
+        &[Order::Video(true), Order::Window(3), Order::Leave],
+        "record window three, cancel|record window three and stop",
+    );
+    all_mean(&[Order::Window(3), Order::Back], "take window three, undo");
+    // These say first what they do not want, and then what they want.
+    all_mean(
+        &[Order::Back, Order::Take],
+        "undo and take it|undo, take it",
+    );
+    all_mean(&[Order::Video(true)], "no picture, a video");
+    all_mean(
+        &[Order::Video(true), Order::Window(3), Order::Take],
+        "no picture, record window three",
+    );
+}
+
 #[test]
 fn the_most_common_sentences_work_in_hindi_and_tamil() {
     all_mean(

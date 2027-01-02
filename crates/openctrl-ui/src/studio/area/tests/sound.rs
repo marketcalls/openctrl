@@ -112,6 +112,31 @@ fn record_only_my_voice_begins_at_once(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn whoever_says_cancel_as_well_records_nothing(cx: &mut TestAppContext) {
+    let desk = desk(cx);
+    for text in [
+        "record only my voice, cancel",
+        "record only my voice and stop",
+        "only my voice, start, cancel",
+        "record this, cancel",
+    ] {
+        wants_video(&desk, by_hand(), cx);
+        desk.hears("window one", cx);
+        desk.hears(text, cx);
+        assert!(!is_open(&desk, cx), "{text}");
+        assert!(recorded(&desk).is_empty(), "{text}");
+    }
+    // A name with something behind it is no name.
+    wants_video(&desk, by_hand(), cx);
+    desk.hears("only my voice", cx);
+    desk.hears("call this my voice note", cx);
+    for text in ["record my voice note, cancel", "use my voice note and stop"] {
+        desk.hears(text, cx);
+        assert!(recorded(&desk).is_empty(), "{text}");
+    }
+}
+
+#[gpui::test]
 fn nothing_lies_over_the_screen(cx: &mut TestAppContext) {
     let desk = chooses_video(cx);
     let window = &mut over(0, cx);

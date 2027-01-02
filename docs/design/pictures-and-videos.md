@@ -107,6 +107,8 @@ Only sound has no picture, so nothing on the screen is chosen, and the screen is
 the only two switches then. They stay as they were, and if neither is on, both go on. It never records nothing: with both off,
 "Start" says what to do. The camera and the pointer are as before as soon as there is a picture again.
 
+Whoever says "cancel" or "stop" in a sentence that would begin gets no picture and no recording, wherever that word stands.
+
 The hands of the person stay free. They can move the mouse and open a menu while a picture counts down, and only "stop" ends that. If
 they click into another window while a long page scrolls, or just before a picture goes into an app, nothing is done there: openctrl
 waits until their hands rest, brings the right window back and goes on.
