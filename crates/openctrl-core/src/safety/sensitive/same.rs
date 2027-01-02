@@ -41,7 +41,7 @@ impl Question {
             place: place_of(&target.app, target.window.as_ref())?,
             title: self.title.clone(),
             about: self.about.clone(),
-            is_command: self.is_command(),
+            is_command: self.needs.is_line,
             words: texts.chain(fields).flat_map(|it| words_of(it)).collect(),
         })
     }
@@ -62,16 +62,11 @@ impl Question {
                 let is_return =
                     matches!(&self.pending.action, Action::Key(_, keys) if keys.key == "return");
                 is_return
-                    && self.is_command()
+                    && self.needs.is_line
                     && (&self.title, &self.about) == (&before.title, &before.about)
             }
             false => self.only_asks_back() && says_nothing_new(target, &before.words),
         }
-    }
-
-    fn is_command(&self) -> bool {
-        let acts = &self.needs.acts;
-        !acts.is_empty() && acts.iter().all(|act| act.is_a_command())
     }
 
     /// A button in a dialog that says little more than yes.

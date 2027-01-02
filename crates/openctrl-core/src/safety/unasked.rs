@@ -138,6 +138,10 @@ pub(super) struct Needs {
     pub only_opens: bool,
     /// What the rule itself knows, also where the person has to order nothing.
     pub counts_as: Option<Sensitive>,
+    /// It is about a line in a terminal, which is typed first and sent off after that.
+    pub is_line: bool,
+    /// Without safe mode there would be no question.
+    pub is_only_for_safe_mode: bool,
 }
 
 impl Needs {
@@ -155,6 +159,8 @@ impl Needs {
             is_command: self.is_command || others.is_command,
             only_opens: self.only_opens && others.only_opens,
             counts_as: self.counts_as.or(others.counts_as),
+            is_line: self.is_line || others.is_line,
+            is_only_for_safe_mode: self.is_only_for_safe_mode && others.is_only_for_safe_mode,
         }
     }
 }
@@ -877,6 +883,11 @@ impl Question {
             boxes: [&target.unticked, &target.ticked, &target.chosen].map(Clone::clone),
             pays: self.buys(),
         }
+    }
+
+    /// In YOLO mode such a step is one like any other.
+    pub(crate) fn is_only_for_safe_mode(&self) -> bool {
+        self.needs.is_only_for_safe_mode
     }
 
     /// Whether a second time would do it twice.

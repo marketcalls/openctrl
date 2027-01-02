@@ -1,7 +1,8 @@
 //! Goes through the rules for one action. Each rule looks for a reason to ask or to refuse, and the strictest one counts.
 
 use super::called::is_front_page;
-use super::decision::{Decision, ask, counts_as, gives_away, needs, never};
+use super::decision::{Decision, ask, counts_as, gives_away, needs, never, only_in_safe_mode};
+use super::leads_to::done_by;
 use super::looking_up::is_looking_up;
 use super::meaning::{self, Meaning};
 use super::names::{self, shown};
@@ -171,7 +172,20 @@ impl Judge<'_> {
         )
     }
 
+    /// Some addresses do something by being opened, as a button would. Nobody has to order that, but safe mode asks.
     pub fn open(&self, address: &Address) -> Decision {
+        let opened = self.goes_to(address);
+        let Some(done) = done_by(address) else {
+            return opened;
+        };
+        opened.and(|| {
+            let title = format!("Open {}?", shown(address.host(), 60));
+            let about = format!("{}\n{}", address.as_str(), done.about);
+            only_in_safe_mode(done.kind, ask(title, about, "Open", false))
+        })
+    }
+
+    fn goes_to(&self, address: &Address) -> Decision {
         let host = address.host();
         let site = self.site(host);
         let named = self.told.names_site(host);

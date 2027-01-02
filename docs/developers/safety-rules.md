@@ -160,6 +160,16 @@ stands in the line already, and what Return would start.
 
 A name of a command that is missing in `harm_of` goes without an order. So add one there with a line in `shell/tests.rs`.
 
+**What only safe mode asks about** is in `shell/careful.rs` and the files below it: `deletes.rs`, `sends.rs` and `access.rs`. Nobody
+has to order it, so YOLO mode does not change if something is added there.
+
+- `words::everywhere` also looks at what runs on another computer, in a container, out of a package or from a file
+  (`words/others.rs`), and at the files that a command writes to. `commands` and `harms` do not, because an order would be needed then.
+- A service counts by what it is told: `SERVICES` has the names, and words such as "destroy" and "deploy" say the rest.
+- `careful/tests.rs` has two tables: lines that ask, by kind, and lines of every day that never do. Every new name needs a line in
+  both.
+- The question carries `Needs::is_only_for_safe_mode`. In YOLO mode `Run::verdict` takes such a step for one like any other.
+
 ### 5. `aim`
 
 A click on a whole window, page or bar would hit whatever lies in its middle. So it is refused:
@@ -235,8 +245,10 @@ These are the kinds, with the question if there is no better name for it, the bu
    for a person. `safety/looking_up.rs` lists the sites and the parts of them. A private value never goes there.
    Of a browser's own pages, its downloads, history, bookmarks, a new tab and most settings can be typed as an address
    (`is_own_page` in `safety/typing/addresses.rs`). Its flags, extensions, passwords and everything that acts at once cannot.
-5. For a coding agent every other site asks.
-6. After a foreign text was read, a site that the person did not name asks. So does one with more behind the host than they said,
+5. An address that does something by being opened, such as `/logout`, `/posts/12/delete` or `?confirm=1`, is asked about in safe mode,
+   whoever ordered it (`safety/leads_to.rs`). In YOLO mode it opens like any other.
+6. For a coding agent every other site asks.
+7. After a foreign text was read, a site that the person did not name asks. So does one with more behind the host than they said,
    unless they spoke of the site and what stands there are their own words.
 7. A host with letters that can look like others (`xn--`) asks, unless the person named it.
 

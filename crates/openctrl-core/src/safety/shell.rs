@@ -1,10 +1,11 @@
 //! What a line in a terminal does, as far as its words tell. A script can do anything, and its name does not say so.
 
+mod careful;
 #[cfg(test)]
 mod tests;
 mod words;
 
-use super::decision::{Decision, ask, does, needs, never};
+use super::decision::{Decision, ask, counts_as, does, needs, never, only_in_safe_mode};
 use super::judge::{Judge, is_secret};
 use super::meaning::Kind;
 use super::ordered::{About, Verbs};
@@ -98,12 +99,12 @@ impl Judge<'_> {
         }
         let mut found = Decision::Go;
         for text in &typed {
-            found = found.and(|| self.line(text));
+            found = found.and(|| self.line(text, now));
         }
         let is_return = matches!(presses.as_deref(), Some("return" | "enter" | ""));
         // Whoever says "press enter" sees what stands there.
         if is_return && request.presses_return() != Some(true) {
-            found = found.and(|| self.line(&line));
+            found = found.and(|| self.line(&line, now));
         }
         let says_yes = || {
             let typed = typed.first().map(|text| text.trim().to_lowercase());
@@ -117,7 +118,7 @@ impl Judge<'_> {
         };
         if let Some(asked) = asked_by_a_program(now).filter(|_| says_yes()) {
             for line in asked {
-                found = found.and(|| self.harm(line));
+                found = found.and(|| self.harm(line, None));
             }
         }
         // What a terminal shows is mostly the answer to a command.
@@ -141,9 +142,9 @@ impl Judge<'_> {
         found.and(|| needs(asked, |needs| needs.is_command = true))
     }
 
-    /// Everything about one line, whoever wrote it.
-    fn line(&self, text: &str) -> Decision {
-        self.stays_closed(text).and(|| self.harm(text))
+    /// Everything about one line, whoever wrote it. `seen` is what the terminal shows.
+    fn line(&self, text: &str, seen: &str) -> Decision {
+        self.stays_closed(text).and(|| self.harm(text, Some(seen)))
     }
 
     fn stays_closed(&self, text: &str) -> Decision {
@@ -163,7 +164,7 @@ impl Judge<'_> {
         found
     }
 
-    fn harm(&self, text: &str) -> Decision {
+    fn harm(&self, text: &str, seen: Option<&str>) -> Decision {
         let mut found = Decision::Go;
         for harm in harms(text) {
             let act = match self.is_theirs(text.trim()) {
@@ -176,7 +177,16 @@ impl Judge<'_> {
             let asked = ask(title, self.place(text), "Run", true);
             found = found.and(|| does(act, asked));
         }
-        found
+        let Some(kind) = careful::sensitive(text, seen) else {
+            return as_a_line(found);
+        };
+        as_a_line(match found {
+            Decision::Go => {
+                let title = format!("Run this? {}", careful::what_it_can(kind));
+                only_in_safe_mode(kind, ask(title, self.place(text), "Run", true))
+            }
+            found => counts_as(kind, found),
+        })
     }
 
     /// The person said just this.
@@ -220,6 +230,11 @@ impl Judge<'_> {
         let request = self.told.request();
         !request.holds_back(&RUNS) && (request.has_any(THERE) || request.orders(&RUNS))
     }
+}
+
+/// Whoever said yes to a line when it was typed is not asked again when Return sends it off.
+fn as_a_line(decision: Decision) -> Decision {
+    needs(decision, |needs| needs.is_line = true)
 }
 
 /// Everything that a line does and that needs an order.
@@ -611,8 +626,20 @@ fn forge(first: &str, second: &str, rest: &[String]) -> Option<Harm> {
     })
 }
 
-/// Shows something and changes nothing.
+/// Every command shows something and changes nothing.
 fn only_looks(text: &str) -> bool {
+    let commands = commands(text);
+    !commands.is_empty()
+        && commands.iter().all(|it| looks(it))
+        && harms(text).is_empty()
+        && !text
+            .replace("2>/dev/null", "")
+            .replace("2>&1", "")
+            .contains('>')
+}
+
+/// The same of one command.
+fn looks(command: &[String]) -> bool {
     const LOOKS: &str = "ls dir pwd cd whoami date echo cat less head tail type wc grep rg tree which where uname sw_vers clear cls \
         man help ps top df du gci gc gps hostname uptime exit uniq cut column nl tr cal file stat arch lscpu lsblk free vm_stat \
         lsof mdls mdfind system_profiler systeminfo tasklist netstat caffeinate";
@@ -624,57 +651,47 @@ fn only_looks(text: &str) -> bool {
     const LISTS: &str = "list ls outdated info search show view config";
     // Alone they only open and wait for the person.
     const AGENTS: &str = "claude codex opencode agy";
-    let is_look = |command: &Vec<String>| {
-        let name = name_of(command);
-        let rest: Vec<_> = command[1..].iter().map(|it| it.to_lowercase()).collect();
-        let plain: Vec<_> = rest
-            .iter()
-            .filter(|it| !it.starts_with('-'))
-            .map(String::as_str)
-            .collect();
-        let first = plain.first().copied().unwrap_or_default();
-        let second = plain.get(1).copied().unwrap_or_default();
-        is_one_of(&name, LOOKS)
-            || rest.is_empty() && is_one_of(&name, AGENTS)
-            || rest.len() == 1 && matches!(rest[0].as_str(), "--version" | "--help" | "-v" | "-h")
-            || match name.as_str() {
-                it if it.starts_with("get-") => !is_one_of(it, PRIVATE),
-                it if is_one_of(it, SHOWS) => !rest.iter().any(|it| it.contains('{')),
-                "brew" | "winget" | "npm" | "pip" | "pip3" => is_one_of(first, LISTS),
-                "find" => !rest.iter().any(|it| {
-                    ["-delete", "-exec", "-ok", "-fprint", "-fls"]
-                        .iter()
-                        .any(|order| it.starts_with(order))
-                }),
-                "sort" => !rest.iter().any(|it| {
-                    it.starts_with("-o") || it.starts_with("--output") || it.starts_with("--comp")
-                }),
-                "pmset" => rest.first().is_some_and(|it| it == "-g"),
-                "defaults" => is_one_of(first, "read read-type find domains"),
-                "networksetup" => rest
-                    .first()
-                    .is_some_and(|it| it.starts_with("-get") || it.starts_with("-list")),
-                "sysctl" => !rest.iter().any(|it| it == "-w" || it.contains('=')),
-                "diskutil" => is_one_of(first, "list info"),
-                "ipconfig" => {
-                    rest.is_empty() || is_one_of(first, "getifaddr getsummary getoption /all")
-                }
-                "ifconfig" => plain.len() < 2,
-                "git" => is_one_of(first, "status log diff show blame fetch shortlog describe"),
-                "gh" | "glab" => is_one_of(second, "view checks list status diff watch"),
-                "docker" | "podman" => is_one_of(first, "ps images logs stats version info"),
-                "kubectl" => is_one_of(first, "get describe logs version"),
-                _ => false,
+    let name = name_of(command);
+    let rest: Vec<_> = command[1..].iter().map(|it| it.to_lowercase()).collect();
+    let plain: Vec<_> = rest
+        .iter()
+        .filter(|it| !it.starts_with('-'))
+        .map(String::as_str)
+        .collect();
+    let first = plain.first().copied().unwrap_or_default();
+    let second = plain.get(1).copied().unwrap_or_default();
+    is_one_of(&name, LOOKS)
+        || rest.is_empty() && is_one_of(&name, AGENTS)
+        || rest.len() == 1 && matches!(rest[0].as_str(), "--version" | "--help" | "-v" | "-h")
+        || match name.as_str() {
+            it if it.starts_with("get-") => !is_one_of(it, PRIVATE),
+            it if is_one_of(it, SHOWS) => !rest.iter().any(|it| it.contains('{')),
+            "brew" | "winget" | "npm" | "pip" | "pip3" => is_one_of(first, LISTS),
+            "find" => !rest.iter().any(|it| {
+                ["-delete", "-exec", "-ok", "-fprint", "-fls"]
+                    .iter()
+                    .any(|order| it.starts_with(order))
+            }),
+            "sort" => !rest.iter().any(|it| {
+                it.starts_with("-o") || it.starts_with("--output") || it.starts_with("--comp")
+            }),
+            "pmset" => rest.first().is_some_and(|it| it == "-g"),
+            "defaults" => is_one_of(first, "read read-type find domains"),
+            "networksetup" => rest
+                .first()
+                .is_some_and(|it| it.starts_with("-get") || it.starts_with("-list")),
+            "sysctl" => !rest.iter().any(|it| it == "-w" || it.contains('=')),
+            "diskutil" => is_one_of(first, "list info"),
+            "ipconfig" => {
+                rest.is_empty() || is_one_of(first, "getifaddr getsummary getoption /all")
             }
-    };
-    let commands = commands(text);
-    !commands.is_empty()
-        && commands.iter().all(is_look)
-        && harms(text).is_empty()
-        && !text
-            .replace("2>/dev/null", "")
-            .replace("2>&1", "")
-            .contains('>')
+            "ifconfig" => plain.len() < 2,
+            "git" => is_one_of(first, "status log diff show blame fetch shortlog describe"),
+            "gh" | "glab" => is_one_of(second, "view checks list status diff watch"),
+            "docker" | "podman" => is_one_of(first, "ps images logs stats version info"),
+            "kubectl" => is_one_of(first, "get describe logs version"),
+            _ => false,
+        }
 }
 
 /// What stays closed for everybody, whoever asks for it.

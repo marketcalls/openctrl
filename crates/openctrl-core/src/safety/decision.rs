@@ -118,6 +118,14 @@ pub(super) fn counts_as(kind: Sensitive, decision: Decision) -> Decision {
     needs(decision, |needs| needs.counts_as = Some(kind))
 }
 
+/// A question that there is only in safe mode, about something that nobody has to order.
+pub(super) fn only_in_safe_mode(kind: Sensitive, decision: Decision) -> Decision {
+    needs(decision, |needs| {
+        needs.counts_as = Some(kind);
+        needs.is_only_for_safe_mode = true;
+    })
+}
+
 pub(super) fn needs(mut decision: Decision, change: impl FnOnce(&mut Needs)) -> Decision {
     if let Decision::Ask(asked) = &mut decision {
         change(&mut asked.needs);

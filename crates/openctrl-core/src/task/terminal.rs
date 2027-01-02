@@ -7,7 +7,7 @@ use super::stage::Stage;
 use crate::action::{Action, Keys};
 use crate::ai::{Step, Until};
 use crate::safety::{ForAgent, Rules};
-use crate::screen::Role;
+use crate::screen::{Role, Trouble};
 use std::time::Duration;
 
 const SHELL: &str = "shell";
@@ -100,4 +100,63 @@ fn a_coding_agent_that_controls_openctrl_types_into_no_terminal() {
     });
     stage.play("list the files in the terminal");
     assert_eq!(typed(&stage), 0);
+}
+
+/// Somebody who says the whole line has ordered it. That is what the question is about, and not the answer to it.
+#[test]
+fn safe_mode_asks_once_about_a_line_that_somebody_says_word_for_word() {
+    const MAIL: &str = "echo hi | mail -s Hello mara@localhost";
+    for (words, line) in [
+        (
+            "Run echo hi | mail -s Hello mara@localhost in the terminal",
+            MAIL,
+        ),
+        ("Mail hi to Mara from the terminal", MAIL),
+        (
+            "Run chmod 777 notes.txt in the terminal",
+            "chmod 777 notes.txt",
+        ),
+        (
+            "Open https://www.example.com/logout in the terminal",
+            "open https://www.example.com/logout",
+        ),
+    ] {
+        for (yes, count) in [(true, 1), (false, 0)] {
+            let mut stage = at_once("% ", [says(enters(line)), says([done("Done.")])]);
+            stage.person.wants_no_questions = false;
+            stage.person.yes = [yes].into();
+            stage.play(words);
+            let asked = &stage.person.questions;
+            assert!(
+                matches!(&asked[..], [one] if one.starts_with("Run this?")),
+                "{words}: {asked:?}"
+            );
+            assert_eq!(typed(&stage), count, "{words}: {:?}", stage.inputs());
+        }
+        // The pretend computer wants a verb for a mail, and the line has none.
+        if words.contains("echo hi") {
+            continue;
+        }
+        let mut stage = at_once("% ", [says(enters(line)), says([done("Done.")])]);
+        stage.play(words);
+        assert_eq!(stage.person.questions, [""; 0], "{words}");
+        assert_eq!(typed(&stage), 1, "{words}: {:?}", stage.inputs());
+    }
+}
+
+/// What only safe mode asks about is a step like any other in YOLO mode, also if the app does not answer.
+#[test]
+fn yolo_mode_makes_nothing_of_a_line_that_only_safe_mode_asks_about() {
+    let told = |line: &'static str| {
+        let replies = [says(enters(line)), says([done("Done.")])];
+        let mut stage = at_once("% ", replies);
+        stage.world.borrow_mut().reports = vec![Trouble::NoAnswer];
+        stage.play("tidy up in the terminal");
+        assert_eq!(stage.person.questions, [""; 0]);
+        let told = stage.told_ai(1).replace(line, "the line");
+        (told, stage.inputs().len())
+    };
+    let usual = told("make build");
+    assert_eq!(told("make deploy"), usual);
+    assert_eq!(told("chmod 777 notes.txt"), usual);
 }

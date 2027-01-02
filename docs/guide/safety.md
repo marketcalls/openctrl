@@ -177,7 +177,16 @@ openctrl asks once, before the last step. These are the four kinds:
   button is called.
 - **A button that openctrl cannot read:** it asks only if the texts around it show one of the four kinds, such as a total or a
   message that is ready to go. Then the card says that openctrl cannot read the button.
-- **In a terminal** counts what the command does: deleting, publishing and uploading ask, reading and building do not.
+- **In a terminal** counts what the command does, also if you said it word for word, and also if it runs on a server or in a
+  container. Reading, building, testing, a new folder, a new file and a package from a store do not ask. These do:
+  - **deletes:** removing files, tables and apps, emptying a file, or writing over one that the terminal has just shown
+  - **sends:** a mail, an upload, `git push`, deploying or publishing with any common tool, and a script with such a name, as in
+    `./deploy.sh`
+  - **pays:** a payment or a refund with the tool of a payment service
+  - **changes access:** rights for everybody on a file, its owner, the firewall, signing in or out, roles and keys, installers, and
+    whatever is loaded from the internet and run at once
+- **An address** that does something by being opened asks as well: one that signs you out, deletes, cancels, orders or confirms. The
+  card shows the whole address. A page that only shows a cart, a checkout or a help text just opens.
 
 **What goes without a question,** exactly as in YOLO mode: opening, closing, scrolling, typing, saving, arranging windows, the
 volume, switching a light, playing and recording, hanging up, a button without a name, and a button with a word that openctrl
@@ -397,7 +406,9 @@ else goes without a question, also the first step.
 - **Only English is understood for certain.** A list covers common buttons in more than 20 other languages. Native speakers have not
   checked it, and a word that is not in it is pressed, also in safe mode.
 - **Safe mode knows a step by its words.** In a terminal it does not ask about a program that installs something, such as
-  `brew install`, and not about a script, because its name does not tell what it does.
+  `brew install`, and not about a script whose name says nothing of what it does. A tool that openctrl does not know is not asked
+  about either. Whether `> notes.txt` writes over something, it knows only if the terminal shows a file of that name. An address
+  can do something that its words do not say.
 - **The lists have gaps.** A small bank, a new wallet or a program from last week may be missing.
 - **A key on its way cannot be called back.** openctrl checks right before each key and click which window is in front. If another
   window comes to the front in the moment after that, the key arrives there.
