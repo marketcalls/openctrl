@@ -6,7 +6,7 @@ the first five seconds" and "save it". All of it works without a hand and withou
 This comes with 0.4.0. For still pictures see [Pictures](pictures.md).
 
 **How far it is tried:** from start to end with made-up pictures and made-up sound only. Not yet with a real screen, microphone or
-camera, and nothing of it on Windows. Begin with a short video and look at it before you rely on it.
+camera. For Windows see [below](#on-windows). Begin with a short video and look at it before you rely on it.
 
 ## Start a recording
 
@@ -282,7 +282,8 @@ common sentences in Latin letters, too. People who speak these languages have no
 
 ## On Windows
 
-Nothing here was tried on Windows yet. What is known from its manuals:
+The tests for recording the screen, for cutting and for saving pass on two servers, with Windows Server 2022 and 2025. They have no
+loudspeaker, microphone or camera, and nobody has recorded anything on a real Windows computer yet. What is good to know there:
 
 - On Windows 10, the system draws a yellow frame around what is recorded, and no app can switch it off.
 - An edition of Windows with an N in its name needs the "Media Feature Pack" for videos. openctrl says so.
