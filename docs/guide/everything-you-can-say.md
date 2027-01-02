@@ -417,7 +417,8 @@ Punjabi, Odia and Urdu, also in Latin letters:
 | "रुको", "நிறுத்து", "ఆపు", "ನಿಲ್ಲಿಸಿ", "থামো", "ruko" | Stop |
 | "एक मिनट", "இரு", "oru nimisham" | Wait |
 | "जारी रखो", "தொடரு" | Go on |
-| "हाँ 47", "नहीं", "ஆமா", "இல்லை" | Yes and no |
+| "हाँ 47", "हाँ, भेज दो", "नहीं", "ஆமா", "ஆமா, அனுப்பு", "இல்லை" | Yes and no |
+| "मारा को मेल लिखो कि हम शुक्रवार को मिलेंगे, और भेज दो" | Writes the mail and sends it |
 | "screenshot lo", "screenshot edu" | Takes a screenshot |
 | "volume up karo", "scroll down pannu" | An English command with "do" behind it |
 | "safe mode चालू करो", "YOLO mode ஆன் பண்ணு", "mujhse mat pucho", "என்கிட்ட கேக்காத" | Changes [the mode](../reference/commands.md#yolo-mode-and-safe-mode) |

@@ -811,6 +811,7 @@ A "no" always works by voice.
 | Meaning | Words |
 |---|---|
 | Yes | yes, yeah, yep, yup, confirm, confirmed, absolutely, definitely, allow, accept, approve, go ahead, do it, do that, and the name on the button |
+| Yes, with what it does | In safe mode also: "yes, order it" to "Pay", "yes, remove them" to "Delete", "हाँ, भेज दो", "ஆமா, அனுப்பு". Without the yes, "order it" is a new command |
 | Perhaps a yes. In safe mode openctrl asks for a clear one | sure, ok, okay, right, correct, fine, agreed |
 | Yes, only to the question whether an agent may go on | Also: go on, let it go on, continue, carry on, keep going, "जारी रखो", "தொடரு" |
 | No | no, nope, not, don't, never, cancel, skip, neither, none, and the name on the other button |

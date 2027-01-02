@@ -78,7 +78,9 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **You answer these questions without a hand.** The microphone goes on with the question, and "yes" or "no" is enough, also
   while a coding agent works. Before, a yes needed a number, and for an agent a click. "Okay" and "right" are not taken for a
   yes, because people say them to each other. While your computer plays sound, the number on the card is still needed. Return
-  now answers the red buttons, too.
+  now answers the red buttons, too. You can repeat what shall happen: "yes, order it", "हाँ, भेज दो", "ஆமா, அனுப்பு".
+- **"… and send it" at the end of a letter in Hindi is heard.** "मारा को मेल लिखो कि हम शुक्रवार को मिलेंगे, और भेज दो" wrote the mail and
+  left out the sending, because everything after "कि" counted as the letter.
 - **A no ends nothing.** openctrl leaves out that one step, goes on with the rest and says at the end what it left out. Before,
   the second no ended the whole task, and stopped a coding agent.
 - **No question any more whether a coding agent may begin,** in both modes: not before its first step, and not after an hour's

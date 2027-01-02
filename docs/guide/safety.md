@@ -204,6 +204,7 @@ Say “yes”, “no”, or what to do instead                     [Don’t pay]
 - **Only a word that can mean nothing else is a yes:** "yes", "go ahead", "do it", "send it". After "okay", "right" or "fine", which
   people also say to each other, the card says "Please say “yes” or “no”". It works in
   [Indian languages](everything-you-can-say.md#in-an-indian-language), too: "हाँ", "ஆமா". There "ठीक है" and "சரி" are like "okay".
+  You can also repeat what shall happen: "yes, order it", "हाँ, भेज दो", "ஆமா, அனுப்பு".
 - **While your computer plays sound,** a yes needs the number on the card, such as "yes 47". No film can see it. After two wrong
   numbers, a yes by voice counts again once nothing plays any more.
 - **Somebody else in the room** can say "yes" as well. openctrl does not know your voice.

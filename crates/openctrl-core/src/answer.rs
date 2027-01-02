@@ -1,6 +1,6 @@
 //! What a person says to a question on the screen, so that nobody needs a hand to answer one.
 
-use crate::indian;
+use crate::indian::{self, orders};
 use crate::scene::{Choice, Weight};
 use crate::short::{Short, short};
 use crate::spoken::plain_words;
@@ -58,6 +58,14 @@ const YES: [&str; 18] = [
 const PERHAPS: [&str; 7] = ["sure", "ok", "okay", "right", "correct", "fine", "agreed"];
 const NO: [&str; 9] = [
     "no", "nope", "not", "dont", "never", "cancel", "skip", "neither", "none",
+];
+/// "Yes, order it" is a yes to "Pay", and "yes, remove them" one to "Delete".
+const THE_SAME: [&[&str]; 3] = [
+    &[
+        "pay", "order", "buy", "book", "purchase", "place", "checkout",
+    ],
+    &["delete", "remove", "clear", "erase", "empty", "discard"],
+    &["send", "submit", "post", "publish", "share"],
 ];
 /// They change nothing about a yes or a no.
 const AROUND: [&str; 25] = [
@@ -136,20 +144,62 @@ fn in_english(words: &[String]) -> Option<Vec<String>> {
     let words: Vec<_> = words.iter().map(String::as_str).collect();
     let (numbers, mut rest) = numbers(&words);
     rest.dedup();
-    let rest = rest.join(" ");
-    let mut known = indian::SHORT.iter();
-    let (short, _) = known.find(|(_, phrases)| phrases.contains(&rest.as_str()))?;
-    let word = match short {
-        Short::Yes if indian::LIKE_OKAY.contains(&rest.as_str()) => "okay",
-        Short::Yes => "yes",
-        Short::No => "no",
-        _ => return None,
+    let said = match yes_or_no_in_english(&rest.join(" ")) {
+        Some(word) => vec![word.into()],
+        None => with_an_order(&rest)?,
     };
     // Two numbers stay two.
     let numbers = numbers
         .iter()
         .flat_map(|number| ["and".into(), number.to_string()]);
-    Some([word.into()].into_iter().chain(numbers).collect())
+    Some(said.into_iter().chain(numbers).collect())
+}
+
+fn yes_or_no_in_english(phrase: &str) -> Option<&'static str> {
+    let mut known = indian::SHORT.iter();
+    let (short, _) = known.find(|(_, phrases)| phrases.contains(&phrase))?;
+    match short {
+        Short::Yes if indian::LIKE_OKAY.contains(&phrase) => Some("okay"),
+        Short::Yes => Some("yes"),
+        Short::No => Some("no"),
+        _ => None,
+    }
+}
+
+/// "Yes send it" for "हाँ, भेज दो", and "yes" for "हाँ जी". What nobody here understands stays as it is, so it is no answer.
+fn with_an_order(words: &[&str]) -> Option<Vec<String>> {
+    const DO_IT: [&str; 12] = [
+        "करो",
+        "कर दो",
+        "कर दीजिए",
+        "karo",
+        "kar do",
+        "பண்ணு",
+        "பண்ணுங்க",
+        "பண்ணிடு",
+        "செய்",
+        "செய்யுங்க",
+        "pannu",
+        "pannunga",
+    ];
+    const POLITE: [&str; 2] = ["जी", "ji"];
+    let begins = (1..words.len()).rev();
+    let first =
+        begins.filter_map(|end| Some((yes_or_no_in_english(&words[..end].join(" "))?, end)));
+    let (first, end) = first.max_by_key(|(_, end)| *end).unzip();
+    let rest = words[end.unwrap_or(0)..].join(" ");
+    let order = match yes_or_no_in_english(&rest) {
+        _ if first.is_some() && POLITE.contains(&rest.as_str()) => String::new(),
+        // A yes and a no together say nothing.
+        Some(word) if first.is_some_and(|first| (first == "no") != (word == "no")) => return None,
+        Some(word) => word.into(),
+        None if DO_IT.contains(&rest.as_str()) => "do it".into(),
+        None => orders::in_english(&rest),
+    };
+    (order != rest).then(|| {
+        let first = first.into_iter().map(String::from);
+        first.chain(plain_words(&order)).collect()
+    })
 }
 
 /// "Go on 47" for "let it carry on 47" and for "जारी रखो 47", if the question is whether somebody may go on.
@@ -203,9 +253,14 @@ fn for_a_button(words: &[&str], choices: &[Choice], yes: ByVoice, number: u8) ->
         let mut labels = no_label.iter().chain(yes_label.iter().filter(|_| !turned));
         labels.any(|it| it == word)
     };
+    // Only behind a yes, because alone it can be a new command.
+    let says_the_same = |word: &str| {
+        let mut all = THE_SAME.iter().filter(|all| all.contains(&word));
+        !turned && all.any(|all| yes_label.iter().any(|it| all.contains(&it.as_str())))
+    };
     if !rest
         .iter()
-        .all(|word| means_nothing(word) || is_label(word))
+        .all(|word| means_nothing(word) || is_label(word) || says_the_same(word))
     {
         return Said::Other;
     }
@@ -1097,6 +1152,56 @@ mod tests {
         let long = choices(&[("5 minutes", Weight::Quiet), ("One minute", Weight::Quiet)]);
         let said = answer("one minute", &long, ByVoice::Plainly, 47);
         assert_eq!(said, Said::Choice(1), "that is what it is called");
+    }
+
+    /// Few people say only "yes". Who repeats what shall happen must not be asked the same once more.
+    #[test]
+    fn a_yes_can_repeat_what_shall_happen() {
+        let said = |words: &str, yes: &str, no: &str| {
+            let choices = choices(&[(yes, Weight::Main), (no, Weight::No)]);
+            answer(words, &choices, ByVoice::Clearly, 47)
+        };
+        let to_send = |words: &str| said(words, "Send", "Don’t send");
+        for words in [
+            "हाँ जी",
+            "हाँ भेज दो",
+            "हाँ, भेज दो।",
+            "जी हाँ, भेजिए",
+            "भेज दो",
+            "हाँ कर दो",
+            "haan bhej do",
+            "haan ji",
+            "ஆமா அனுப்பு",
+            "ஆமா, அனுப்பிடுங்க",
+            "அனுப்பு",
+            "ஆமா பண்ணு",
+        ] {
+            assert_eq!(to_send(words), YES, "{words}");
+        }
+        for words in ["नहीं, मत भेजो", "मत भेजो", "இல்ல அனுப்பாதே", "அனுப்ப வேண்டாம்"]
+        {
+            assert_eq!(to_send(words), NO, "{words}");
+        }
+        for words in [
+            "हाँ हटा दो",
+            "हाँ, रवि को भेज दो",
+            "भेज दो बाद में",
+            "पहले दिखाओ फिर भेजो",
+            "yes, delete it",
+        ] {
+            assert_eq!(to_send(words), Said::Other, "{words}");
+        }
+        for (words, yes, no) in [
+            ("yes, order it", "Pay", "Don’t pay"),
+            ("yes, buy it", "Pay", "Don’t pay"),
+            ("हाँ, ऑर्डर कर दो", "Pay", "Don’t pay"),
+            ("yes, remove them", "Delete", "Don’t delete"),
+            ("हाँ, हटा दो", "Clear list", "Don’t delete"),
+        ] {
+            assert_eq!(said(words, yes, no), YES, "{words}");
+        }
+        // Without a yes, another verb can be a new command.
+        assert_eq!(said("order it", "Pay", "Don’t pay"), Said::Other);
     }
 
     /// The model on this computer says nothing in English.
