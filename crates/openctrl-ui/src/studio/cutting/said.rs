@@ -146,6 +146,15 @@ impl Studio {
         is_meant
     }
 
+    /// Whether it makes the video silent that plays in the window in front.
+    pub(in crate::studio) fn is_pause_of_video(&self, wish: &Wish, cx: &mut App) -> bool {
+        let is_pause = |seen: Seen| meant(wish, &seen) == Some(Meant::Orders(vec![Order::Pause]));
+        wish.short() == Some(Short::Wait)
+            && self.was_playing(cx)
+            && self.in_use(cx) == Some(Part::Cutting)
+            && self.video_seen(cx).is_some_and(is_pause)
+    }
+
     /// Only the engine asks the AI, and brings the video into another app.
     pub(in crate::studio) fn cutting_needs_engine(&self, wish: &Wish, cx: &App) -> bool {
         let meant = self.video_seen(cx).and_then(|seen| meant(wish, &seen));

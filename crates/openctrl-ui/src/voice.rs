@@ -3,8 +3,9 @@
 use crate::theme::Theme;
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{Div, ParentElement, Styled, div, px};
+use openctrl_core::answer::ByVoice;
 use openctrl_core::film::During;
-use openctrl_core::{Part, Wish};
+use openctrl_core::{Choice, Part, Wish};
 use std::fmt;
 use std::time::Instant;
 
@@ -40,6 +41,14 @@ pub struct AtWork {
     pub task: bool,
     /// Something else goes on: a recording, a file that is being made, or something that is on its way into an app.
     pub other: bool,
+    /// The task shows a question, and one of these answers it.
+    pub asks: Option<Asks>,
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Asks {
+    pub choices: Vec<Choice>,
+    pub by_voice: ByVoice,
 }
 
 impl AtWork {
@@ -99,11 +108,16 @@ pub enum Moment {
 /// that no loudspeaker knows. Whatever else is said then goes nowhere.
 #[derive(Clone, PartialEq)]
 pub enum Aside {
+    /// Ends whatever goes on.
     Stop,
-    /// For the task that runs.
+    /// The same with words that nobody means a recording with: "never mind", "enough".
+    NeverMind(Wish),
+    /// For the task that runs, and for a recording.
     Wait,
-    /// The same, and without a task for the music.
+    /// The same, and for the music if no task runs.
     Pause,
+    /// For a task that waits, and for a recording that does.
+    GoOn,
     /// About the sound of the computer, in words that mean nothing else.
     Sound(&'static str),
     /// For the recording that runs, in words that name it.
@@ -192,6 +206,8 @@ impl fmt::Debug for Aside {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.write_str(match self {
             Aside::Stop => "stop",
+            Aside::NeverMind(_) => "never mind",
+            Aside::GoOn => "go on",
             Aside::Wait => "wait",
             Aside::Pause => "pause",
             Aside::Sound(words) => words,

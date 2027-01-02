@@ -1,7 +1,7 @@
 //! Listens without a key being held, sentence by sentence, for as long as the person wants. Only for the bar.
 
 use super::aside::{Around, Besides, LONGEST};
-use super::filming::{self, Left, Recorded, Said, Spoken};
+use super::filming::{self, Left, Meanwhile, Recorded, Said, Spoken};
 use super::{
     Body, Change, Heard, Listening, Lost, MOST, Moment, Recognizer, STEP, kept, lost, no_sound,
     rescued, rests, tells_with_the_name,
@@ -232,7 +232,7 @@ fn attend<B: Body>(
                     if let Some(besides) = sentence.besides =>
                 {
                     sentence.spoken.ends(until, ago);
-                    let caught = sentence.end_beside(besides, changes, show)?;
+                    let caught = sentence.end_beside(besides, body, changes, show)?;
                     match came_of(caught, &mut lost_beside, &mut open) {
                         Ok(counts) => awake.hears_a_word_if(counts, body),
                         Err(why) => return ended_by(why, body.works()),
@@ -256,7 +256,7 @@ fn attend<B: Body>(
                                 quiet = 0;
                             }
                             called = sentence.is_only_the_name().then_some(sentence.spoken);
-                            sentence.is_over(show);
+                            sentence.is_over(body, show);
                             (open.lost, lost_in_a_row) = (false, 0);
                         }
                     }
@@ -670,12 +670,13 @@ impl Sentence {
             Err(why) => return Some(Caught::Lost(why)),
         };
         sentence.recognizer.hear(sound);
-        sentence.end_beside(besides, changes, show)
+        sentence.end_beside(besides, body, changes, show)
     }
 
     fn end_beside(
         &mut self,
         besides: Besides,
+        body: &impl Body,
         changes: &Receiver<Change>,
         show: &mut dyn FnMut(Moment),
     ) -> Option<Caught> {
@@ -685,7 +686,11 @@ impl Sentence {
         let mut not_done = None;
         // One that is over hears nothing any more, and then these words count as always.
         if let Some(recorded) = self.recorded.take_if(|it| it.runs()) {
-            match recorded.ends(self.for_recording(), self.spoken, Some(besides)) {
+            let now = Meanwhile {
+                besides: Some(besides),
+                at_work: &body.at_work(),
+            };
+            match recorded.ends(self.for_recording(), self.spoken, now) {
                 Left::Nothing => return Some(Caught::Nothing),
                 Left::Tell(aside) => {
                     show(Moment::Aside(aside));
@@ -815,9 +820,13 @@ impl Sentence {
         }
     }
 
-    fn is_over(&mut self, show: &mut dyn FnMut(Moment)) {
+    fn is_over(&mut self, body: &impl Body, show: &mut dyn FnMut(Moment)) {
         if let Some(recorded) = self.recorded.take() {
-            match recorded.ends(self.for_recording(), self.spoken, None) {
+            let now = Meanwhile {
+                besides: None,
+                at_work: &body.at_work(),
+            };
+            match recorded.ends(self.for_recording(), self.spoken, now) {
                 Left::Nothing => return self.is_nothing_for_player(show),
                 Left::Tell(aside) => {
                     show(Moment::Aside(aside));
@@ -890,10 +899,12 @@ mod tests {
     use super::super::tests::{Next, World, asked, over, so_far};
     use super::*;
     use crate::films::tests::Running;
+    use openctrl_core::answer::ByVoice;
     use openctrl_core::film::{Record, What};
     use openctrl_core::hold::Cancel;
+    use openctrl_core::{Choice, Weight};
     use openctrl_speech::{Heard, Lost};
-    use openctrl_ui::{Open, RunningFilm};
+    use openctrl_ui::{Asks, Open, RunningFilm};
     use std::cell::Cell;
     use std::rc::Rc;
     use std::sync::Arc;
@@ -1214,6 +1225,39 @@ mod tests {
             assert!(is_close(from, begin - Duration::from_millis(100)));
             assert!(is_close(to, begin + Duration::from_millis(650)));
         }
+    }
+
+    /// Nobody begins with a name when they answer a question, or say "never mind".
+    #[test]
+    fn a_task_beside_a_recording_hears_what_can_only_be_for_it() {
+        let hears = |words: &'static str| {
+            let film = Arc::new(Running::new(Record::of(What::Screen)));
+            let next = room(25).chain(sentence(words)).chain(room(20));
+            let mut world = world(next.chain([STOP]));
+            world.final_words = words;
+            world.recording = Some(film.clone());
+            (world.works, world.other_works) = (true, true);
+            let choice = |label: &str| Choice {
+                label: label.into(),
+                weight: Weight::Quiet,
+            };
+            world.asks = Some(Asks {
+                choices: vec![choice("Mara Berg"), choice("Mara Roth")],
+                by_voice: ByVoice::Plainly,
+            });
+            let (shown, _) = run(world);
+            let asides: Vec<_> = asides(&shown).into_iter().cloned().collect();
+            (commands(&shown).len(), asides, film.told())
+        };
+        let (answers, asides, told) = hears("the second one");
+        assert!(answers == 1 && asides.is_empty());
+        assert_eq!(told, ["openctrl was meant"], "it is cut out of the video");
+        let (commands, asides, told) = hears("never mind");
+        let end = Wish::spoken("never mind", None);
+        assert!(commands == 0 && asides == [Aside::NeverMind(end)]);
+        assert_eq!(told, ["openctrl was meant"], "and the recording goes on");
+        let (commands, asides, told) = hears("and now the third one");
+        assert!(commands == 0 && asides.is_empty() && told.is_empty());
     }
 
     /// The music may have said it, or they said it to somebody in the call. Whoever meant it has to read why nothing comes.

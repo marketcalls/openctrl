@@ -7,10 +7,10 @@
 //! When it ended, and until when they went on, is kept by the recording itself, see [`RunningFilm::unnoticed`]. The bar opens to show the
 //! video, and that begins the listening anew.
 
-use super::filming::{For, Left, Said, Spoken, whose};
+use super::filming::{For, Left, Meanwhile, Said, Spoken, whose};
 use openctrl_core::album::{self, Does, Which};
 use openctrl_core::film::{During, Order, Said as Meant, Seen, Use, understand};
-use openctrl_ui::{Aside, NotDone, RunningFilm};
+use openctrl_ui::{Aside, AtWork, NotDone, RunningFilm};
 use std::time::{Duration, Instant};
 
 /// Nobody who explains something is quiet for so long and has still not looked.
@@ -23,14 +23,19 @@ pub fn may_not_know(film: &dyn RunningFilm, began: Instant) -> bool {
 }
 
 /// What is left to do after a sentence in this time.
-pub fn ends(film: &dyn RunningFilm, said: Said, spoken: Spoken) -> Left {
-    let left = match whose(said, None) {
-        For::Recording { what, is_all } => match what {
-            During::Stop if is_all => Left::Tell(Aside::Stop),
-            During::Stop => Left::Nothing,
+pub fn ends(film: &dyn RunningFilm, said: Said, spoken: Spoken, at_work: &AtWork) -> Left {
+    let now = Meanwhile {
+        besides: None,
+        at_work,
+    };
+    let left = match whose(said, now) {
+        For::Recording { what, also } => match what {
+            During::Stop => also.map_or(Left::Nothing, Left::Tell),
             During::ThrowAway => Left::Tell(Aside::Recording(what)),
-            During::Pause | During::GoOn | During::Mark => is_over(),
+            // The recording is no more, but a task can still wait or go on.
+            During::Pause | During::GoOn | During::Mark => also.map_or_else(is_over, Left::Tell),
         },
+        For::Task(end) => Left::Tell(Aside::NeverMind(end)),
         For::Openctrl(words) => Left::Do(words),
         For::Video if said.words.trim().is_empty() => return Left::Nothing, // a noise tells nothing
         For::Video if is_about_what_was_kept(said) => Left::Do(said.words.into()),
@@ -81,7 +86,7 @@ mod tests {
             english: None,
             is_called,
         };
-        let left = ends(&film, said, at(begin, 5));
+        let left = ends(&film, said, at(begin, 5), &AtWork::default());
         assert!(film.told().is_empty(), "it is over, and hears nothing");
         (left, may_not_know(&film, at(begin, 10).began))
     }
@@ -123,6 +128,25 @@ mod tests {
     }
 
     #[test]
+    fn a_task_waits_and_goes_on_also_after_the_end() {
+        let at_work = AtWork {
+            task: true,
+            ..AtWork::default()
+        };
+        for (words, hears) in [("wait", Aside::Wait), ("go on", Aside::GoOn)] {
+            let begin = Instant::now();
+            let film = Running::new(Record::of(What::Screen));
+            film.ends_by_itself(begin);
+            let said = Said {
+                words,
+                ..Said::default()
+            };
+            let left = ends(&film, said, at(begin, 5), &at_work);
+            assert_eq!(left, Left::Tell(hears), "{words}");
+        }
+    }
+
+    #[test]
     fn it_lasts_as_long_as_they_go_on() {
         let begin = Instant::now();
         let film = Running::new(Record::of(What::Screen));
@@ -134,7 +158,7 @@ mod tests {
             english: None,
             is_called: false,
         };
-        ends(&film, explains, at(begin, 15));
+        ends(&film, explains, at(begin, 15), &AtWork::default());
         assert!(!knows(35) && knows(36));
     }
 }

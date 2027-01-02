@@ -5,7 +5,7 @@ use crate::voice::{
     HEARS_NOTHING, LOST, Moment, NOTHING_HEARD, NotDone, Open, PLAYS, PLAYS_AT_WORK,
     PLAYS_BUT_STOP, TAKEN, TAKEN_BUT_STOP, THE_KEYS,
 };
-use gpui::{Context, Window};
+use gpui::{App, Context, Window};
 use openctrl_core::{Scene, Wish};
 #[cfg(test)]
 use std::time::Duration;
@@ -36,18 +36,25 @@ impl Bar {
         }
         self.open = now;
         if !matches!(self.scene, Some(Scene::Question { .. })) {
-            self.ask_for(self.invites(), cx);
+            self.ask_for(self.invites(cx), cx);
         }
         cx.notify();
     }
 
-    pub(super) fn invites(&self) -> &'static str {
+    pub(super) fn invites(&self, cx: &App) -> &'static str {
         match self.open {
             Some(open) if open.taken => WHAT_TO_DO,
+            Some(_) if self.hears_for_video(cx) => "I’m listening. Begin with “openctrl”",
             Some(_) => LISTENS,
             None if self.asked_to_listen => ONE_MOMENT,
             None => WHAT_TO_DO,
         }
+    }
+
+    /// A recording hears the person as well, so only what begins with the name is for openctrl, and a few words.
+    pub(super) fn hears_for_video(&self, cx: &App) -> bool {
+        let studio = self.studio.as_ref();
+        studio.is_some_and(|studio| studio.read(cx).records_my_voice())
     }
 
     pub(super) fn is_beside_sound(&self) -> bool {
@@ -83,7 +90,7 @@ impl Bar {
         self.asked_to_listen = on;
         self.hushes_studio(cx);
         if !self.is_open() {
-            self.ask_for(self.invites(), cx);
+            self.ask_for(self.invites(cx), cx);
         }
         cx.emit(BarEvent::Listen(on));
         cx.notify();
@@ -98,6 +105,13 @@ impl Bar {
     pub fn is_open_soon(&self) -> bool {
         let is_soon = |since: SystemTime| since.elapsed().is_ok_and(|time| time < PAUSES);
         self.is_open() || self.pauses.is_some_and(is_soon)
+    }
+
+    /// The line below a question, or the one where somebody writes.
+    #[cfg(test)]
+    pub fn says_what_can_be_said(&self, cx: &App) -> String {
+        let below = self.can_be_said(true, cx);
+        below.unwrap_or_else(|| self.invites(cx).into())
     }
 
     #[cfg(test)]

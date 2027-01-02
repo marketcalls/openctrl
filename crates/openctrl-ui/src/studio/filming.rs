@@ -118,6 +118,12 @@ impl Studio {
         self.filming.film.is_some()
     }
 
+    /// What they say is for the video then, as the ears know it, too.
+    pub fn records_my_voice(&self) -> bool {
+        let film = self.filming.film.as_ref();
+        film.is_some_and(|film| film.record().with.my_voice && film.became().is_none())
+    }
+
     /// What was recorded is kept, as with "stop".
     pub fn stops_recording(&self) {
         if let Some(film) = &self.filming.film {
@@ -257,13 +263,12 @@ impl Studio {
         }
     }
 
-    /// "Stop" while a task runs as well. Nobody says in a hurry which of the two they mean, and what was recorded is kept, so both end.
-    /// "Never mind", "enough" and "stop the task" are only about the task, and "stop recording" only about this.
-    pub fn recording_hears_stop(&self, wish: &Wish) {
-        if let Some(film) = &self.filming.film
-            && names_what_to_do(wish) == Some(During::Stop)
-        {
-            film.stop();
+    /// "Stop", "pause" and "go on" while a task runs as well. Nobody says in a hurry which of the two they mean, so it is for both: what
+    /// was recorded is kept, and a pause ends with a word. "Never mind", "enough" and "stop the task" are only about the task, and "stop
+    /// recording" only about this.
+    pub fn recording_hears_short(&mut self, wish: &Wish, cx: &mut Context<Self>) {
+        if let Some(what @ (During::Stop | During::Pause | During::GoOn)) = names_what_to_do(wish) {
+            self.recording_hears(what, cx);
         }
     }
 

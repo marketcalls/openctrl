@@ -462,6 +462,7 @@ pub mod tests {
         pub works: bool,
         /// Something else does, such as the recording.
         pub other_works: bool,
+        pub asks: Option<openctrl_ui::Asks>,
         pub locked: Rc<RefCell<bool>>,
         /// What the display was told, after how many steps were left to come.
         pub display: Rc<RefCell<Vec<(&'static str, usize)>>>,
@@ -502,6 +503,7 @@ pub mod tests {
                 call: Rc::default(),
                 works: false,
                 other_works: false,
+                asks: None,
                 locked: Rc::default(),
                 display: Rc::default(),
                 ending: Ending::Typed,
@@ -718,6 +720,7 @@ pub mod tests {
             AtWork {
                 task: self.works,
                 other: self.other_works,
+                asks: self.asks.clone(),
             }
         }
 

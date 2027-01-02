@@ -10,6 +10,7 @@
 //!   recognized later, or that somebody has waited for an answer meanwhile, changes nothing.
 //! - Without a key and with the bar closed, [`wake`](super::wake) listens for the same words, and recognizes them only on this computer.
 //! - Beside sound from another program or a call less counts, see [`counts_beside`].
+//! - What else openctrl does then is known, see [`AtWork`]. A task has to end, wait and go on with a word here as well.
 //!
 //! What the others rely on:
 //!
@@ -17,13 +18,15 @@
 //! - Whatever is not surely for openctrl is for the video.
 
 use super::after::{self, may_not_know};
-use super::aside::Besides;
+use super::aside::{Besides, has_yes_and_number};
+use openctrl_core::Wish;
+use openctrl_core::answer::surely_answers;
 use openctrl_core::film::{During, during};
 use openctrl_core::name::{Called, calls, without_name};
 use openctrl_core::short::{Short, is_enough, short};
 use openctrl_core::spoken::plain_words;
 use openctrl_speech::SAMPLES_A_SECOND;
-use openctrl_ui::{Aside, Films, RunningFilm};
+use openctrl_ui::{Aside, Asks, AtWork, Films, RunningFilm};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -105,11 +108,19 @@ pub fn runs(film: &Arc<dyn RunningFilm>) -> bool {
     film.became().is_none()
 }
 
+/// What goes on besides the recording when somebody has said something.
+#[derive(Clone, Copy)]
+pub struct Meanwhile<'a> {
+    /// What else the microphone hears: then less counts.
+    pub besides: Option<Besides>,
+    pub at_work: &'a AtWork,
+}
+
 /// What is left to do after the recorder knows about a sentence.
 #[derive(Debug, PartialEq)]
 pub enum Left {
     Nothing,
-    /// This is for the bar. They said only "stop", and that ends whatever else openctrl does as well.
+    /// This is for the bar, such as "stop": that ends whatever else openctrl does as well.
     Tell(Aside),
     /// What they want from openctrl.
     Do(String),
@@ -126,23 +137,24 @@ impl Recorded {
         runs(&self.film)
     }
 
-    /// The whole sentence. `besides` is what else the microphone hears: then less counts.
-    pub fn ends(&self, said: Said, spoken: Spoken, besides: Option<Besides>) -> Left {
+    /// The whole sentence.
+    pub fn ends(&self, said: Said, spoken: Spoken, now: Meanwhile) -> Left {
         if !self.runs() {
-            return after::ends(&*self.film, said, spoken);
+            return after::ends(&*self.film, said, spoken, now.at_work);
         }
         let Spoken { began, ended } = spoken;
-        match whose(said, besides) {
-            For::Recording { what, is_all } => {
-                if what == During::Stop && besides.is_some() && !said.is_for_openctrl() {
+        match whose(said, now) {
+            For::Recording { what, also } => {
+                if what == During::Stop && now.besides.is_some() && !said.is_for_openctrl() {
                     // A loudspeaker may have said it, and then nobody knows that it is over.
                     self.film.set_unnoticed(Some(ended));
                 }
                 self.film.said(what, began, ended);
-                match is_all {
-                    true => Left::Tell(Aside::Stop),
-                    false => Left::Nothing,
-                }
+                also.map_or(Left::Nothing, Left::Tell)
+            }
+            For::Task(end) => {
+                self.film.own_command(began, ended);
+                Left::Tell(Aside::NeverMind(end))
             }
             For::Openctrl(words) => {
                 self.film.own_command(began, ended);
@@ -160,20 +172,22 @@ impl Recorded {
     }
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Debug, PartialEq)]
 pub(super) enum For {
     Recording {
         what: During,
-        /// They did not say what has to stop.
-        is_all: bool,
+        /// They did not say what has to stop, to wait or to go on, so it is for everything else, too.
+        also: Option<Aside>,
     },
+    /// These words end it, and nobody means a recording with them.
+    Task(Wish),
     /// What they want from it.
     Openctrl(String),
     Video,
 }
 
-pub(super) fn whose(said: Said, besides: Option<Besides>) -> For {
-    let words = said.words;
+pub(super) fn whose(said: Said, now: Meanwhile) -> For {
+    let (words, besides) = (said.words, now.besides);
     let is_called = said.is_for_openctrl();
     let rest = match is_called {
         true => without_name(words),
@@ -182,15 +196,52 @@ pub(super) fn whose(said: Said, besides: Option<Besides>) -> For {
     // The words themselves are certain, and a translation is asked only if nobody here knows them.
     let own = during(rest).map(|what| (what, rest));
     let found = own.or_else(|| in_translation(said, is_called));
+    let is_end = matches!(found, Some((During::Stop, _)));
+    if !is_end && answers(said, now) {
+        return For::Openctrl(rest.trim().into());
+    }
     match found {
         Some((what, text)) if besides.is_none_or(|it| counts_beside(what, is_called, it)) => {
-            let is_all = what == During::Stop && short(text) == Some(Short::Stop);
-            For::Recording { what, is_all }
+            let also = also_for_the_rest(text, now);
+            For::Recording { what, also }
         }
         // In a call they may say all of that to somebody else, and a film says many things.
         Some(_) => For::Video,
+        None if now.at_work.task && short(rest) == Some(Short::Stop) => {
+            For::Task(Wish::spoken(rest, None))
+        }
         None if is_called => For::Openctrl(rest.trim().into()),
         None => For::Video,
+    }
+}
+
+/// A task asks, and this is surely the answer. Who sees a question says it, and does not think of a name.
+fn answers(said: Said, now: Meanwhile) -> bool {
+    let Some(Asks { choices, by_voice }) = &now.at_work.asks else {
+        return false;
+    };
+    let wish = || Wish::spoken(said.words, said.english);
+    match now.besides {
+        None => [Some(said.words), said.english]
+            .into_iter()
+            .flatten()
+            .any(|text| surely_answers(text, choices, *by_voice)),
+        // Only who sees the question knows its number.
+        Some(Besides::Plays | Besides::Own) => has_yes_and_number(&wish()),
+        Some(Besides::Call) => false,
+    }
+}
+
+/// Words that say what to do and not what has to do it. "Stop" always counts, and the others only if there is somebody else whom they
+/// can mean.
+fn also_for_the_rest(words: &str, now: Meanwhile) -> Option<Aside> {
+    let is_pause = || plain_words(words).iter().any(|word| word == "pause");
+    match short(words)? {
+        Short::Stop => Some(Aside::Stop),
+        Short::Wait if now.besides == Some(Besides::Plays) && is_pause() => Some(Aside::Pause),
+        Short::Wait if now.at_work.task => Some(Aside::Wait),
+        Short::GoOn if now.at_work.task => Some(Aside::GoOn),
+        _ => None,
     }
 }
 
@@ -239,16 +290,43 @@ fn names_the_recording(words: &str) -> bool {
 mod tests {
     use super::*;
     use crate::films::tests::{Recorder, Running};
+    use openctrl_core::answer::ByVoice;
     use openctrl_core::film::{Record, What, With};
+    use openctrl_core::{Choice, Weight};
     use openctrl_ui::Became;
 
+    /// Nothing else can be heard, and nothing else goes on.
+    fn alone() -> Meanwhile<'static> {
+        static NOTHING: AtWork = AtWork {
+            task: false,
+            other: false,
+            asks: None,
+        };
+        Meanwhile {
+            besides: None,
+            at_work: &NOTHING,
+        }
+    }
+
     fn for_whom(words: &str, is_called: bool, besides: Option<Besides>) -> For {
+        beside_a_task(words, is_called, besides, false)
+    }
+
+    fn beside_a_task(words: &str, is_called: bool, besides: Option<Besides>, task: bool) -> For {
         let said = Said {
             words,
             english: None,
             is_called,
         };
-        whose(said, besides)
+        let at_work = AtWork {
+            task,
+            ..AtWork::default()
+        };
+        let now = Meanwhile {
+            besides,
+            at_work: &at_work,
+        };
+        whose(said, now)
     }
 
     #[test]
@@ -334,7 +412,7 @@ mod tests {
             english: Some(english),
             is_called: false,
         };
-        whose(said, None)
+        whose(said, alone())
     }
 
     /// For some languages only the small words are known here, and the service for speech says what the rest means.
@@ -378,11 +456,108 @@ mod tests {
         assert!(throws, "{called:?}");
     }
 
+    /// They belong to the task that runs beside the recording, which goes on.
+    #[test]
+    fn words_that_only_a_task_can_mean_reach_it_from_the_video() {
+        for words in [
+            "never mind",
+            "Leave it.",
+            "no no no",
+            "No, don't!",
+            "stop the task",
+            "रहने दो",
+            "வேண்டாம்",
+        ] {
+            let end = For::Task(Wish::spoken(words, None));
+            assert!(beside_a_task(words, false, None, true) == end, "{words}");
+            assert_eq!(for_whom(words, false, None), For::Video, "{words}");
+        }
+        // Nobody can know whom else they mean.
+        for words in ["no", "thanks", "yes", "no, this one is wrong"] {
+            assert_eq!(beside_a_task(words, false, None, true), For::Video);
+        }
+    }
+
+    /// The voice stays in the video, and the task waits for an answer. Nobody knows that they have to begin with a name for that.
+    #[test]
+    fn a_question_takes_an_answer_from_the_video() {
+        let choice = |label: &str| Choice {
+            label: label.into(),
+            weight: Weight::Quiet,
+        };
+        let at_work = AtWork {
+            task: true,
+            asks: Some(Asks {
+                choices: vec![choice("Mara Berg"), choice("Mara Roth")],
+                by_voice: ByVoice::Plainly,
+            }),
+            ..AtWork::default()
+        };
+        let hears = |words, besides| {
+            let said = Said {
+                words,
+                ..Said::default()
+            };
+            let at_work = &at_work;
+            whose(said, Meanwhile { besides, at_work })
+        };
+        for words in ["Mara Berg", "the second one"] {
+            assert_eq!(hears(words, None), For::Openctrl(words.into()));
+            // A film says names, too.
+            assert_eq!(hears(words, Some(Besides::Plays)), For::Video);
+            assert_eq!(for_whom(words, false, None), For::Video, "nobody asks");
+        }
+        for words in ["and here you choose Mara Berg", "ok", "that's right"] {
+            assert_eq!(hears(words, None), For::Video, "{words}");
+        }
+        let yes = "yes 47";
+        assert_eq!(hears(yes, Some(Besides::Plays)), For::Openctrl(yes.into()));
+        assert_eq!(hears(yes, Some(Besides::Call)), For::Video);
+        let stop = hears("stop", None);
+        assert!(matches!(
+            stop,
+            For::Recording {
+                also: Some(Aside::Stop),
+                ..
+            }
+        ));
+    }
+
+    /// Whoever says no more than that means whatever goes on.
+    #[test]
+    fn a_short_word_is_for_the_task_as_well() {
+        use Aside::{GoOn, Pause, Stop, Wait};
+        let also = |words, besides, task| match beside_a_task(words, false, besides, task) {
+            For::Recording { also, .. } => also,
+            other => panic!("{words}: {other:?}"),
+        };
+        for (words, task) in [
+            ("stop", Stop),
+            ("pause", Wait),
+            ("wait", Wait),
+            ("hold on", Wait),
+            ("go on", GoOn),
+            ("जारी रखो", GoOn),
+            ("தொடரு", GoOn),
+        ] {
+            assert!(also(words, None, true) == Some(task), "{words}");
+        }
+        for words in ["pause the recording", "go on recording", "stop recording"] {
+            assert!(also(words, None, true).is_none(), "{words}");
+        }
+        assert!(also("pause", None, false).is_none(), "nothing else goes on");
+        // As always, it is for the music, too.
+        assert!(also("pause", Some(Besides::Plays), false) == Some(Pause));
+        assert!(also("wait", Some(Besides::Plays), false).is_none());
+    }
+
     /// Whoever wants everything to end says no more than that.
     #[test]
     fn stop_alone_is_for_everything() {
-        let is_all =
-            |words| matches!(for_whom(words, false, None), For::Recording { is_all, .. } if is_all);
+        let is_all = |words| {
+            let found = for_whom(words, false, None);
+            matches!(found, For::Recording { also, .. } if also == Some(Aside::Stop))
+        };
         assert!(is_all("Stop.") && is_all("openctrl, stop"));
         assert!(!is_all("stop recording") && !is_all("that's all") && !is_all("pause"));
     }
@@ -450,7 +625,7 @@ mod tests {
                 words,
                 ..Said::default()
             };
-            sentence.ends(said, spoken, None)
+            sentence.ends(said, spoken, alone())
         };
         assert_eq!(ends("and now we open the mail"), Left::Nothing);
         assert!(film.told().is_empty());
@@ -484,7 +659,8 @@ mod tests {
                 words,
                 ..Said::default()
             };
-            Recorded { film: film.clone() }.ends(said, spoken, besides);
+            let now = Meanwhile { besides, ..alone() };
+            Recorded { film: film.clone() }.ends(said, spoken, now);
             assert_eq!(film.told(), ["Stop"]);
             *film.became.lock().unwrap() = Some(Became::Nothing(None));
             film.unnoticed().is_some()

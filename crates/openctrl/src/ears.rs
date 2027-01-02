@@ -314,6 +314,7 @@ impl Listener {
             film,
             show: &self.show,
             player: self.router.player.clone(),
+            at_work: self.router.at_work.clone(),
         };
         let waits = voice::Waits {
             private: UNLOCKED,

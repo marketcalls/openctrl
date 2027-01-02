@@ -6,6 +6,8 @@ use gpui::{Context, Window};
 use openctrl_core::short::Short;
 use openctrl_core::{Action, Scene, Wish};
 
+const GO_ON: &str = "Say “go on” when I should continue";
+
 /// For whom the person speaks.
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum To {
@@ -51,22 +53,30 @@ impl Bar {
             Aside::NotDone(why) => Some(why),
             _ => None,
         };
-        self.recording_hears_beside(&aside, to == To::Bar, cx);
+        self.recording_hears_beside(&aside, cx);
         match (aside, to) {
             // Whatever is there by now.
             (Aside::Stop, _) if asks || self.engine.is_working() => {
                 self.engine.add(&Wish::spoken("stop", None));
+            }
+            (Aside::NeverMind(wish), _) if asks || self.engine.is_working() => {
+                self.engine.add(&wish);
             }
             (Aside::Stop, To::Bar) if self.engine.has_agent() => {
                 self.submit(Wish::spoken("stop", None), window, cx);
             }
             (Aside::Yes(wish), To::Question) => self.answered_beside(&wish),
             (Aside::Wait | Aside::Pause, To::Task { paused: false }) => {
-                // "Go on" could come from the film as well.
-                if !self.waits("Click Resume to go on") {
-                    self.submit(Wish::spoken("wait", None), window, cx);
+                // A film says "go on" as well, so then it counts only after the name.
+                let how = match self.is_beside_sound() {
+                    true => "Say “openctrl, go on” when I should continue",
+                    false => GO_ON,
+                };
+                if !self.waits(how) {
+                    self.start(Wish::spoken("wait", None), window, cx);
                 }
             }
+            (Aside::GoOn, To::Task { paused: true }) => self.goes_on_with_task(),
             (Aside::Sound(words), To::Task { paused: false }) => {
                 self.engine.add(&Wish::spoken(words, None));
             }
@@ -110,7 +120,7 @@ impl Bar {
             }
             Moment::Over(wish) => match self.short_for_task(&wish) {
                 // A row of keys cannot wait, so for that it is a new command.
-                Some(Short::Wait) if self.waits("Say “go on” when I should continue") => false,
+                Some(Short::Wait) if self.waits(GO_ON) => false,
                 Some(Short::No) if self.waits("What should I do instead?") => {
                     self.no = Some(wish);
                     false
@@ -142,6 +152,10 @@ impl Bar {
                         }
                         self.put_away(cx);
                     }
+                    if self.engine.is_working() && wish.short().is_some() {
+                        // It takes in no words, and the recording has heard this one already.
+                        return self.start(wish, window, cx);
+                    }
                     return self.submit(wish, window, cx);
                 }
             },
@@ -155,11 +169,23 @@ impl Bar {
                 false
             }
         };
-        // At once, or the bar would say for a moment that it is the person's turn.
-        if goes_on && let Some(Scene::Paused(progress)) = &self.scene {
-            self.scene = Some(Scene::Working(progress.clone()));
+        if goes_on {
+            self.shows_that_it_works();
         }
         cx.notify();
+    }
+
+    fn goes_on_with_task(&mut self) {
+        self.no = None;
+        self.engine.press(Action::Resume);
+        self.shows_that_it_works();
+    }
+
+    /// At once, or the bar would say for a moment that it is the person's turn.
+    fn shows_that_it_works(&mut self) {
+        if let Some(Scene::Paused(progress)) = &self.scene {
+            self.scene = Some(Scene::Working(progress.clone()));
+        }
     }
 
     /// Whoever says more than such a word wants to be heard again after it.

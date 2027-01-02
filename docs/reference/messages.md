@@ -116,7 +116,7 @@ While it runs and shortly after:
 
 | Text | When, and what to do |
 |---|---|
-| `Click Resume to go on` | You said "wait" while your computer plays sound. A "go on" could come from a film, so it waits for the button |
+| `Say “openctrl, go on” when I should continue` | You said "wait" while your computer plays sound. A "go on" alone could come from a film. The button `Resume` does the same |
 | `Your last task is not finished`, `What is done so far stays done. I can go on from there.` | You opened the bar after a task that broke off. `Keep going` goes on with it |
 | `Say “go on” when I should continue` | You said "wait" |
 | `Left as it is` | You said "stop" or "no" to a task that was waiting |
@@ -710,6 +710,7 @@ Below a question stands what you can say. If a wrong word could do harm, a yes n
 | `For a yes, please click or press a key`, `For a yes, please click` | A spoken yes does not count here |
 | `Say which one: “{one}” or “{other}”`, `Say which one` | "Yes" is no answer to a choice |
 | `Say which one, or something else`, `Say it or type it` | Your AI asks something. If it wants words, `Type your answer` stands in the field |
+| `Say which one. Begin everything else with “openctrl”`, `Say “yes” or “no”. Begin everything else with “openctrl”`, `Say “yes {number}” or “no”. Begin everything else with “openctrl”`, `Begin with “openctrl”, or type it` | The same while a recording has your voice in it. What is no answer is for the video |
 | `Your computer plays sound, so I only hear “yes {number}” and “stop”` | A voice from the speaker must not be able to say yes. Where no spoken yes counts, `A yes needs a click or a key.` or `A yes needs a click.` stands behind the line about the sound |
 
 ## What openctrl never does
@@ -828,6 +829,7 @@ Three more have a form of their own:
 | `10 seconds are left.` | One recording takes two minutes at most |
 | `Say “stop”, or what to change` | A task runs |
 | `Say a number, such as “7” or “right click 7”` | Numbers are on the screen |
+| `I’m listening. Begin with “openctrl”`, `Begin with “openctrl”`, `Say “stop”, or begin with “openctrl”`, `Say “openctrl” and a number` | A recording has your voice in it, so everything else you say is for the video |
 | `Your computer plays sound, so I only hear words like “pause”, “quieter” and “next”, and best in a quiet moment. Or hold the keys while you speak.` | So that a film gives no commands. Instead of `the keys` stand your keys |
 | `Your computer plays sound, so I only hear words like “stop”, “wait” and “quieter”, and best in a quiet moment. Or hold the keys while you speak.` | The same, while a task runs |
 | `Your computer plays sound, so I only hear “stop”, and best in a quiet moment. Or hold the keys while you speak.` | The same, while a task waits for you or asks |

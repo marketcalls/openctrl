@@ -9,7 +9,6 @@ use crate::voice::{Aside, Open};
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{App, Context, Entity, Window};
 use openctrl_core::film::During;
-use openctrl_core::short::Short;
 use openctrl_core::touch::takes_back;
 use openctrl_core::{Action, ForStudio, Scene, Wish};
 use std::time::{Instant, SystemTime};
@@ -66,9 +65,6 @@ impl Bar {
 
     /// Whether the task that runs has nothing to do with these words, and goes on: a window did that, or it is about openctrl.
     pub(super) fn is_beside_task(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
-        if wish.short() == Some(Short::Stop) {
-            self.stops_studio(wish, cx);
-        }
         let studio = self.studio.clone();
         let is_for_window =
             studio.is_some_and(|it| it.update(cx, |it, cx| it.hear_beside_task(wish, cx)));
@@ -78,28 +74,29 @@ impl Bar {
         is_for_window || self.is_about_openctrl(wish, cx)
     }
 
+    /// The same for a task that asks something. Then only the recording is asked, because everything else may be the answer.
+    pub(super) fn is_for_recording(&self, wish: &Wish, cx: &mut Context<Self>) -> bool {
+        let studio = self.studio.clone();
+        studio.is_some_and(|it| it.update(cx, |it, cx| it.recording_hears_beside_task(wish, cx)))
+    }
+
     /// Whatever else "stop" is for: what is on its way to somebody does not go out, and a recording ends.
     pub(super) fn stops_studio(&self, wish: &Wish, cx: &mut Context<Self>) {
         if let Some(studio) = self.studio.clone() {
             studio.update(cx, |studio, cx| {
                 studio.is_stopped(wish, cx);
-                studio.recording_hears_stop(wish);
+                studio.recording_hears_short(wish, cx);
             });
         }
     }
 
-    /// While something else can be heard as well. "Wait" is for the recording if nothing else runs, and "pause" is for the music as
-    /// always. "Stop" ends whatever there is.
-    pub(super) fn recording_hears_beside(
-        &self,
-        aside: &Aside,
-        is_free: bool,
-        cx: &mut Context<Self>,
-    ) {
+    /// While something else can be heard as well. "Stop", "wait", "pause" and "go on" are for the recording, whatever else they are for.
+    pub(super) fn recording_hears_beside(&self, aside: &Aside, cx: &mut Context<Self>) {
         let what = match aside {
             Aside::Stop => return self.stops_studio(&Wish::spoken("stop", None), cx),
             Aside::Recording(what) => *what,
-            Aside::Wait if is_free => During::Pause,
+            Aside::Wait | Aside::Pause => During::Pause,
+            Aside::GoOn => During::GoOn,
             _ => return,
         };
         if let Some(studio) = self.studio.clone() {

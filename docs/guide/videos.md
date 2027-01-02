@@ -63,7 +63,8 @@ want it in there, say "bring my commands back" when you cut it.
 
 | While | This counts |
 |---|---|
-| Music or a film plays | "pause", "remember this place" and "stop". For "go on" and "throw it away" say "openctrl" first. Nothing else is done, and the bar says why |
+| Music or a film plays | "pause", "remember this place" and "stop". "Pause" holds the music as well. For "go on" and "throw it away" say "openctrl" first. Nothing else is done, and the bar says why |
+| A task asks you something | One of its answers also counts without the name: "Mara Berg", "the second one", "yes". It is cut out of the video. "Ok" and "right" are no answer then, because you say them all the time |
 | You are in a call | Only "stop", also with "openctrl" before it |
 | You hold the key for speaking | Everything is a command, and the time in which you hold it is cut out |
 | You hold the key for dictation | The text is typed, and your voice stays in the video |
@@ -72,7 +73,8 @@ want it in there, say "bring my commands back" when you cut it.
 buttons of the sign. You can also let openctrl work on something while you record it. Then
 
 - "stop" and Esc twice end both, the recording and the task
-- "stop recording" ends only the recording
+- "pause", "wait" and "hold on" hold both, and "go on" lets both go on
+- "stop recording", "pause recording" and "go on recording" are only for the recording
 - "never mind", "leave it" and "stop the task" end only the task. So do "रहने दो" and "बस" in Hindi, and "விடு" and "வேண்டாம்" in
   Tamil
 - a password field holds only the task. The recording goes on.

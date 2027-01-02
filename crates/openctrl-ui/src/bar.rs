@@ -473,7 +473,7 @@ impl Bar {
 
     fn done_listening(&mut self, cx: &mut Context<Self>) {
         self.listening = None;
-        self.ask_for(self.invites(), cx);
+        self.ask_for(self.invites(cx), cx);
     }
 
     pub fn set_news(&mut self, news: Option<News>, cx: &mut Context<Self>) {
@@ -520,7 +520,7 @@ impl Bar {
         self.put_away(cx);
         self.starting = false;
         if self.listening.is_none() {
-            self.ask_for(self.invites(), cx);
+            self.ask_for(self.invites(cx), cx);
         }
         let focus = self.input.read(cx).focus().clone();
         window.focus(&focus, cx);
@@ -628,7 +628,7 @@ impl Bar {
         self.noted = scene.filter(|scene| matches!(scene, Scene::Answer { .. }));
         self.steps_open = false;
         self.submitted.clear();
-        self.ask_for(self.invites(), cx);
+        self.ask_for(self.invites(cx), cx);
         cx.notify();
     }
 
@@ -700,7 +700,7 @@ impl Bar {
             || self.is_about_openctrl(&wish, cx)
         {
             self.input.update(cx, |input, cx| input.clear(cx));
-            self.ask_for(self.invites(), cx);
+            self.ask_for(self.invites(cx), cx);
             return cx.notify();
         }
         if self.asks_for_nothing(&wish) {
@@ -709,7 +709,7 @@ impl Bar {
             }
             self.scene = None;
             self.input.update(cx, |input, cx| input.clear(cx));
-            self.ask_for(self.invites(), cx);
+            self.ask_for(self.invites(cx), cx);
             return cx.notify();
         }
         self.start(wish, window, cx);
@@ -849,7 +849,7 @@ impl Bar {
             Pressed::Action(action @ Action::Choose(_)) if is_offered => {
                 self.studio_presses(action, cx);
                 self.scene = None; // they have chosen, and what comes of it stands here next
-                self.ask_for(self.invites(), cx);
+                self.ask_for(self.invites(cx), cx);
             }
             Pressed::Action(Action::Choose(choice)) => {
                 let now = cx.background_executor().now();
@@ -2294,6 +2294,7 @@ pub mod tests {
             (Aside::Stop, vec!["stop"], false),
             (Aside::Wait, vec![], true),
             (Aside::Pause, vec![], true),
+            (Aside::NeverMind("leave it".into()), vec!["leave it"], false),
             (Aside::Sound(sound), vec![sound], false),
             (Aside::Yes("yes 47".into()), vec![], false),
         ] {
@@ -2305,6 +2306,20 @@ pub mod tests {
             assert!(desk.engine.pressed.borrow().is_empty(), "{what}");
             assert_eq!(submitted(&desk), ["plan it"], "{what}");
         }
+    }
+
+    /// Only who says its name before that gets to the bar with it, because a film says "go on" as well.
+    #[gpui::test]
+    fn beside_a_film_a_task_goes_on_with_a_word(cx: &mut TestAppContext) {
+        let desk = at_work(cx);
+        hear(&desk, [plays(), Moment::Aside(Aside::Wait)], cx);
+        let read = |bar: &mut Bar, _: &mut Window, _: &mut Context<Bar>| bar.your_turn.clone();
+        let says = desk.window.update(cx, read).unwrap().unwrap();
+        assert_eq!(says, "Say “openctrl, go on” when I should continue");
+        desk.show(Scene::Paused(Progress::default()), cx);
+        hear(&desk, [plays(), Moment::Aside(Aside::GoOn)], cx);
+        assert_eq!(*desk.engine.pressed.borrow(), [Action::Resume]);
+        assert!(desk.engine.added.borrow().is_empty());
     }
 
     /// Nobody wants a film to go on with a task that they have halted.

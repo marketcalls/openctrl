@@ -18,7 +18,7 @@ first, and begin with things that you can undo.
 | Press **Esc twice**, within 0.6 seconds | The task ends. Works in every app, also if openctrl is not in front. Cannot be changed |
 | Press **Stop** in the bar | The same |
 | Say **"stop"** | The same, while the bar listens. Also "cancel", "abort", "halt", "enough", "never mind", "leave it", "no no no" |
-| Say **"wait"** | The task pauses. The bar shows "Your turn" with "Resume" and "Stop" |
+| Say **"wait"** | The task pauses. The bar shows "Your turn" with "Resume" and "Stop". A recording beside it waits, too |
 | **Say or type something else** | It pauses, reads that, and goes on with it |
 | Say **"go on"**, or press **Resume** | It goes on |
 | **Move the mouse** or turn the wheel | Nothing. It goes on working |

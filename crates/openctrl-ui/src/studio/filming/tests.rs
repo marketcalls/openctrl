@@ -9,10 +9,11 @@ use crate::place::Display;
 use crate::studio::tests::Desk;
 use crate::studio::tests::films::{FakeFilm, usual};
 use crate::studio::{Deletion, Made};
-use crate::voice::{Aside, Moment};
+use crate::voice::{Aside, Moment, Open};
 use gpui::{Bounds, Point, TestAppContext, px, size};
-use openctrl_core::Scene;
+use openctrl_core::answer::ByVoice;
 use openctrl_core::film::{End, Millis, Record};
+use openctrl_core::{Action, Choice, Progress, Scene, Weight};
 use std::time::{Duration, Instant};
 
 /// Whatever this computer has.
@@ -88,14 +89,13 @@ fn enough_ends_a_recording_that_has_no_voice_in_it(cx: &mut TestAppContext) {
 }
 
 /// A task runs as well. "Stop" is said in a hurry, and whoever says it wants everything to end: the recording is kept, so nothing is
-/// lost by it. All other short words are for the task, as always.
+/// lost by it.
 #[gpui::test]
 fn stop_ends_the_recording_and_the_task_beside_it(cx: &mut TestAppContext) {
     let desk = Desk::new(cx);
     let film = records(&desk, usual(), cx);
     let told = || std::mem::take(&mut *film.told.lock().unwrap());
     desk.works(cx);
-    desk.hears("wait", cx);
     desk.hears("never mind", cx);
     assert!(told().is_empty());
     desk.engine.added.take();
@@ -103,6 +103,113 @@ fn stop_ends_the_recording_and_the_task_beside_it(cx: &mut TestAppContext) {
     desk.hears("stop", cx);
     assert_eq!(told(), [During::Stop]);
     assert_eq!(desk.engine.added.take(), ["stop"]);
+}
+
+/// "Pause" and "go on" do not say what they are for, and nobody guesses for the person. Who names the recording means only that.
+#[gpui::test]
+fn a_pause_holds_the_recording_and_the_task_until_both_go_on(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    let film = records(&desk, usual(), cx);
+    let told = || std::mem::take(&mut *film.told.lock().unwrap());
+    let working = desk.works(cx);
+    for (pause, go_on) in [
+        ("pause", "go on"),
+        ("wait", "continue"),
+        ("hold on", "resume"),
+        ("ठहरो", "जारी रखो"),
+        ("பொறு", "தொடரு"),
+    ] {
+        desk.engine_shows(working.clone(), cx);
+        desk.hears(pause, cx);
+        assert_eq!(told(), [During::Pause], "{pause}");
+        assert!(desk.engine.pressed.take().is_empty(), "{pause}: it waits");
+        desk.engine_shows(Scene::Paused(Progress::default()), cx);
+        desk.hears(go_on, cx);
+        assert_eq!(told(), [During::GoOn], "{go_on}");
+        assert_eq!(desk.engine.pressed.take(), [Action::Resume], "{go_on}");
+    }
+    for words in ["pause recording", "go on recording"] {
+        desk.hears(words, cx);
+        assert_eq!(desk.engine.pressed.take(), [Action::Resume], "{words}");
+    }
+    assert_eq!(told(), [During::Pause, During::GoOn]);
+}
+
+/// What presses keys without an AI takes in no words, and has to end all the same.
+#[gpui::test]
+fn a_word_for_the_recording_reaches_also_what_takes_in_no_words(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    let film = records(&desk, usual(), cx);
+    desk.works(cx);
+    desk.engine.is_deaf.set(true);
+    for words in ["wait", "stop"] {
+        desk.hears(words, cx);
+        assert_eq!(desk.engine.submitted.take(), [words]);
+        desk.works(cx);
+    }
+    let told = film.told.lock().unwrap().clone();
+    assert_eq!(told, [During::Pause, During::Stop]);
+}
+
+/// The bar shows its question, and the recording beside it still hears what is for it.
+#[gpui::test]
+fn a_question_of_a_task_keeps_no_word_from_the_recording(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    let film = records(&desk, usual(), cx);
+    desk.works(cx);
+    desk.engine_shows(asks(), cx);
+    for (words, heard, added) in [
+        ("stop recording", During::Stop, vec![]),
+        ("pause the recording", During::Pause, vec![]),
+        ("stop", During::Stop, vec!["stop"]),
+    ] {
+        desk.hears(words, cx);
+        let told = std::mem::take(&mut *film.told.lock().unwrap());
+        assert_eq!(told, [heard], "{words}");
+        assert_eq!(desk.engine.added.take(), added, "{words}");
+    }
+}
+
+/// Nobody knows by themselves that they have to begin with a name as long as their voice is in the video.
+#[gpui::test]
+fn while_it_hears_them_the_bar_says_how_to_speak_to_openctrl(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    desk.hear(Moment::Starting, cx);
+    desk.hear(Moment::Over("".into()), cx);
+    let says = |desk: &Desk, cx: &mut TestAppContext| {
+        desk.hear(Moment::Open(Open::default()), cx);
+        let bar = desk.bar(cx);
+        bar.update(cx, |bar, _, cx| bar.says_what_can_be_said(cx))
+            .unwrap()
+    };
+    assert_eq!(says(&desk, cx), "I’m listening. What should I do?");
+    let mut record = usual();
+    record.with.my_voice = true;
+    let film = records(&desk, record, cx);
+    assert_eq!(says(&desk, cx), "I’m listening. Begin with “openctrl”");
+    desk.works(cx);
+    desk.engine_shows(asks(), cx);
+    assert_eq!(
+        says(&desk, cx),
+        "Say which one. Begin everything else with “openctrl”"
+    );
+    is_over(&film, kept(), cx);
+    assert_eq!(says(&desk, cx), "Say which one, or something else");
+}
+
+fn asks() -> Scene {
+    let choice = |label: &str| Choice {
+        label: label.into(),
+        weight: Weight::Quiet,
+    };
+    Scene::Question {
+        progress: Progress::default(),
+        title: "Which Mara?".into(),
+        about: String::new(),
+        choices: vec![choice("Mara Berg"), choice("Mara Roth")],
+        write: false,
+        by_voice: ByVoice::Plainly,
+    }
 }
 
 /// "Not needed", "enough", "leave it" and "stop the task" have nothing to do with the recording, and it would not come back.
@@ -152,6 +259,7 @@ fn beside_other_sound_a_recording_hears_few_words(cx: &mut TestAppContext) {
     let told = || std::mem::take(&mut *film.told.lock().unwrap());
     for (aside, heard) in [
         (Aside::Wait, During::Pause),
+        (Aside::GoOn, During::GoOn),
         (Aside::Recording(During::Mark), During::Mark),
         (Aside::Stop, During::Stop),
         (Aside::Recording(During::Stop), During::Stop),
@@ -162,11 +270,27 @@ fn beside_other_sound_a_recording_hears_few_words(cx: &mut TestAppContext) {
     beside(Aside::Sound("next song"), cx);
     assert_eq!(desk.engine.submitted.take(), ["next song"]);
     desk.works(cx);
-    beside(Aside::Wait, cx);
-    assert!(told().is_empty(), "the task waits");
+    for aside in [Aside::Wait, Aside::Pause] {
+        beside(aside, cx);
+        assert!(told() == [During::Pause] && desk.engine.waits.take());
+    }
+    beside(Aside::NeverMind("never mind".into()), cx);
+    assert!(told().is_empty(), "that is only for the task");
+    assert_eq!(desk.engine.added.take(), ["never mind"]);
     beside(Aside::Stop, cx);
     assert_eq!(told(), [During::Stop]);
     assert!(desk.engine.added.take().contains(&"stop".into()));
+}
+
+/// Nobody said that only the music has to wait.
+#[gpui::test]
+fn beside_music_a_pause_holds_both(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    let film = records(&desk, usual(), cx);
+    desk.hear(Moment::Starting, cx);
+    desk.hear(Moment::Aside(Aside::Pause), cx);
+    assert_eq!(desk.engine.submitted.take(), ["pause the music"]);
+    assert_eq!(*film.told.lock().unwrap(), [During::Pause]);
 }
 
 #[gpui::test]

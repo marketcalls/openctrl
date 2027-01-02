@@ -523,9 +523,13 @@ If your voice is in it, these sentences count, alone and between two short pause
 |---|---|
 | `openctrl, COMMAND` | openctrl does it, and cuts the sentence out of the video |
 | `openctrl` alone | The next sentence within 6 seconds is for openctrl |
+| An answer to the question of a task, such as "the second one" or "yes" | Answers it, and is cut out of the video. "Ok" and a number alone count only after the name |
 | Everything else | Is for the video, and nobody does anything |
 
 Beside other sound, and in a call, less counts: [While it records](../guide/videos.md#while-it-records).
+
+If a task runs as well, "stop", "pause", "wait", "hold on", "go on" and "continue" are for both, with your voice in the video and
+without. So is "pause" for the music that plays. Whoever names the recording means only that.
 
 ### To cut a video
 
@@ -543,7 +547,7 @@ or "five seconds from here". Times are those of the recording and do not move af
 | Pointer | "without the pointer", "show the pointer and the clicks" |
 | Hide | "hide the top right corner from 0:05 to 0:20", "hide the price for five seconds", "hide the mail address from here on" |
 | Show again | "show it again", "remove the second black box", "show everything again" |
-| Play | "play", "pause", "play from 0:12 to 0:18", "listen first", "at double speed", "normal speed" |
+| Play | "play", "pause" (while it plays, a task beside it goes on), "play from 0:12 to 0:18", "listen first", "at double speed", "normal speed" |
 | Go | "go to 0:30", "next marker", "back five seconds", "a little further", "one picture back" |
 | Choose | "choose the first five seconds", "select everything" |
 | A picture of it | "this moment as a picture", "save this frame" |
@@ -1015,6 +1019,7 @@ A "no" always works by voice.
 | "Say “yes”, “no”, or what to do instead" | A yes is enough |
 | "Say “yes 47”, “no”, or what to do instead" | The number is needed |
 | "Say which one: “A” or “B”", "Say which one, or something else" | Several choices |
+| "Say which one. Begin everything else with “openctrl”" | A recording has your voice in it, so everything else is for the video |
 | "You can say “no”. A yes needs a click or a key" | Never by voice |
 | "Say the number too: “yes 47”" | You said only yes |
 | "That was another number. Now say “yes 58”" | The first wrong number |
@@ -1031,7 +1036,8 @@ Hands-free, the microphone hears a film, too. So only these count, spoken alone 
 |---|---|
 | Stop, and its forms | Stops the task |
 | Wait, hold on | The task waits |
-| Pause | The task waits. Without a task it presses the media key |
+| Pause | The task waits. Without a task it presses the media key. A recording that runs waits, too |
+| Go on | Only with "openctrl" before it, because a film says that as well |
 | `play \| pause music \| song \| track`, `stop \| pause it \| music \| song \| track \| video \| film \| movie`, `stop playing [it \| music \| ...]`, `turn \| switch off` with the same | Presses the media key |
 | Next, next song, next track | The next track |
 | Louder, quieter, turn up the volume and the like | One step |

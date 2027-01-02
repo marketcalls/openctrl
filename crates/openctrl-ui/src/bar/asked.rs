@@ -2,7 +2,7 @@
 
 use super::{Bar, SAY_AGAIN};
 use crate::voice::{Listening, Moment, PLAYS_BUT_STOP, THE_KEYS};
-use gpui::{Context, Window};
+use gpui::{App, Context, Window};
 use openctrl_core::answer::{ByVoice, Said, answer, answer_about_going_on};
 use openctrl_core::short::Short;
 use openctrl_core::touch::says_thanks;
@@ -150,7 +150,9 @@ impl Bar {
         if wish.is_empty() {
             return;
         }
-        match self.asked.hears(&wish, choices, *by_voice, false) {
+        let (by_voice, which) = (*by_voice, which(choices));
+        let said = self.asked.hears(&wish, choices, by_voice, false);
+        match said {
             Said::Choice(place) => self.engine.choose_aloud(place),
             Said::NumberMissing => {
                 let hint = format!("Say the number too: {}", self.yes());
@@ -158,7 +160,9 @@ impl Bar {
             }
             Said::NumberWrong => self.number_was_wrong(),
             Said::HandMissing => self.asked.hint = Some(Hint::Hand),
-            Said::Other if *by_voice == ByVoice::WhileDictating && goes_on(&wish) => {
+            // "Stop recording" and "pause" while a recording runs beside the task that asks.
+            Said::Other if self.is_for_recording(&wish, cx) => {}
+            Said::Other if by_voice == ByVoice::WhileDictating && goes_on(&wish) => {
                 self.start(wish, window, cx);
             }
             Said::Other if matches!(wish.short(), Some(Short::Wait | Short::Kind)) => {} // it waits anyway
@@ -167,7 +171,7 @@ impl Bar {
                 if self.engine.add(&wish) {
                     return;
                 }
-                match (wish.short(), which(choices)) {
+                match (wish.short(), which) {
                     // As a new command it would end the question.
                     (Some(Short::Yes), Some(hint)) => self.asked.hint = Some(Hint::Words(hint)),
                     _ => self.submit(wish, window, cx),
@@ -223,7 +227,7 @@ impl Bar {
     }
 
     /// Below a question: what can be said to it, or why the last words were no answer.
-    pub(super) fn can_be_said(&self, has_keys: bool) -> Option<String> {
+    pub(super) fn can_be_said(&self, has_keys: bool, cx: &App) -> Option<String> {
         let Some(Scene::Question {
             choices,
             write,
@@ -269,6 +273,15 @@ impl Bar {
                 }
                 _ => hears_stop(),
             });
+        }
+        if self.hears_for_video(cx) && takes != ByVoice::Never {
+            let choices = match takes {
+                _ if *write => return Some("Begin with “openctrl”, or type it".into()),
+                _ if !is_yes_or_no => "Say which one".into(),
+                ByVoice::WithNumber => format!("Say {} or “no”", self.yes()),
+                _ => "Say “yes” or “no”".to_owned(),
+            };
+            return Some(format!("{choices}. Begin everything else with “openctrl”"));
         }
         Some(match takes {
             _ if *write => "Say it or type it".into(),
@@ -326,7 +339,7 @@ mod tests {
     }
 
     fn line(desk: &Desk, cx: &mut TestAppContext) -> String {
-        let read = |bar: &mut Bar, _: &mut Window, _: &mut Context<Bar>| bar.can_be_said(true);
+        let read = |bar: &mut Bar, _: &mut Window, cx: &mut Context<Bar>| bar.can_be_said(true, cx);
         desk.window.update(cx, read).unwrap().unwrap_or_default()
     }
 
@@ -430,8 +443,9 @@ mod tests {
             let desk = at_work(cx);
             desk.show(asked(ByVoice::Never, &choices), cx);
             let line = |cx: &mut TestAppContext| {
-                let read =
-                    |bar: &mut Bar, _: &mut Window, _: &mut Context<Bar>| bar.can_be_said(has_keys);
+                let read = |bar: &mut Bar, _: &mut Window, cx: &mut Context<Bar>| {
+                    bar.can_be_said(has_keys, cx)
+                };
                 desk.window.update(cx, read).unwrap().unwrap()
             };
             assert_eq!(line(cx), "You can say “no”. A yes needs a click");

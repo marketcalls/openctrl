@@ -129,6 +129,43 @@ pub fn answer_about_going_on(words: &str, choices: &[Choice], yes: ByVoice, numb
     in_its_words.map_or(said, |words| answer(&words.join(" "), choices, yes, number))
 }
 
+/// Whether these words answer the question although the person explains something meanwhile and did not say for whom they are. "Ok",
+/// "right" and a number alone are said all the time, and decide nothing then.
+pub fn surely_answers(words: &str, choices: &[Choice], yes: ByVoice) -> bool {
+    const ALL_THE_TIME: [&str; 9] = [
+        "ok",
+        "okay",
+        "alright",
+        "right",
+        "sure",
+        "fine",
+        "correct",
+        "absolutely",
+        "definitely",
+    ];
+    let all = plain_words(words);
+    let is_named = || {
+        choices
+            .iter()
+            .any(|choice| plain_words(&choice.label) == all)
+    };
+    let says_little = indian::SAID_ALL_THE_TIME.contains(&all.join(" ").as_str())
+        || all
+            .iter()
+            .all(|word| ALL_THE_TIME.contains(&&**word) || AROUND.contains(&&**word));
+    if says_little && !is_named() {
+        return false;
+    }
+    match answer(words, choices, yes, 0) {
+        Said::Choice(_) => true,
+        Said::NumberMissing | Said::NumberWrong | Said::HandMissing => {
+            let all: Vec<_> = all.iter().map(String::as_str).collect();
+            !numbers(&all).1.is_empty()
+        }
+        Said::Other => false,
+    }
+}
+
 /// "Type this" and "लिखो" choose "Write it", and "कर दो" chooses "Do it". Only if an answer is called exactly that.
 fn write_or_do(words: &[String], choices: &[Choice]) -> Option<usize> {
     const AROUND: [&str; 6] = ["it", "this", "that", "please", "just", "yes"];
@@ -751,6 +788,57 @@ mod tests {
                 "{words}"
             );
         }
+    }
+
+    /// They explain something for a video while a task asks them.
+    #[test]
+    fn beside_an_explanation_only_a_clear_answer_counts() {
+        let maras = choices(&[("Mara Berg", Weight::Quiet), ("Mara Roth", Weight::Quiet)]);
+        let answers = |words, choices: &[Choice], yes| surely_answers(words, choices, yes);
+        for words in ["Mara Berg", "Mara Roth, please.", "the second one", "दूसरा"] {
+            let is_known = answer(words, &maras, ByVoice::Plainly, 47) != Said::Other;
+            assert_eq!(
+                answers(words, &maras, ByVoice::Plainly),
+                is_known,
+                "{words}"
+            );
+        }
+        assert!(answers("the second one", &maras, ByVoice::Plainly));
+        for words in ["Yes.", "No.", "yes please", "send it", "हाँ", "ஆமா"] {
+            assert!(answers(words, &send(), ByVoice::Plainly), "{words}");
+        }
+        for (words, yes) in [
+            ("yes 47", ByVoice::WithNumber),
+            ("yes", ByVoice::WithNumber),
+            ("yes", ByVoice::Never),
+        ] {
+            assert!(answers(words, &send(), yes), "{words}");
+        }
+        for words in [
+            "OK",
+            "okay, right",
+            "sure",
+            "that's right",
+            "thank you",
+            "अच्छा",
+            "ठीक है",
+            "சரி",
+            "47",
+            "",
+            "and then you open the second window",
+            "Mara Berg is the one who sends them",
+            "no, this one is wrong",
+        ] {
+            for (choices, yes) in [
+                (&maras, ByVoice::Plainly),
+                (&send(), ByVoice::Plainly),
+                (&send(), ByVoice::WithNumber),
+            ] {
+                assert!(!answers(words, choices, yes), "{words}");
+            }
+        }
+        let do_it = choices(&[("Do it", Weight::Quiet), ("Leave it", Weight::Quiet)]);
+        assert!(answers("do it", &do_it, ByVoice::Plainly));
     }
 
     #[test]

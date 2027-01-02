@@ -229,3 +229,24 @@ fn a_task_goes_on_meanwhile(cx: &mut TestAppContext) {
     assert!(sent(&desk).is_empty());
     assert_eq!(desk.engine.added.take(), ["send it to Mara"]);
 }
+
+/// "Pause" is for the video that they hear, and nothing else has to wait for that.
+#[gpui::test]
+fn a_pause_of_the_video_is_none_of_the_task(cx: &mut TestAppContext) {
+    let desk = opened(cx);
+    desk.works(cx);
+    desk.studio.update(cx, |studio, cx| {
+        studio.in_film_window(cx, |_, window, _| window.activate_window());
+    });
+    for pause in ["pause", "pause it", "hold on"] {
+        desk.hears("play it", cx);
+        assert!(desk.films.played.lock().plays);
+        desk.engine.pressed.take();
+        desk.hears(pause, cx);
+        assert!(!desk.films.played.lock().plays, "{pause}");
+        let pressed = desk.engine.pressed.take();
+        assert_eq!(pressed, [Action::Resume], "it waited only for the words");
+    }
+    desk.hears("pause", cx);
+    assert!(desk.engine.pressed.take().is_empty(), "nothing plays");
+}

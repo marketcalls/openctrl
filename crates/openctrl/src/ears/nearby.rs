@@ -1,6 +1,6 @@
 //! What listening needs while the bar is closed: for the name of openctrl, and for the few words of a recording.
 
-use super::chosen;
+use super::{chosen, lock};
 use crate::models::{Models, language};
 use crate::voice::player::OwnPlayer;
 use crate::voice::{Besides, Microphone, Place, Recognizer, without_own_sound};
@@ -9,8 +9,8 @@ use openctrl_core::settings::{Speech as Speaking, SpeechBy};
 use openctrl_desktop::microphone::{self, Trouble};
 use openctrl_desktop::session;
 use openctrl_speech::{Heard, Installed, Language, Speech};
-use openctrl_ui::{Aim, Aside, Moment, NotDone, RunningFilm};
-use std::sync::Arc;
+use openctrl_ui::{Aim, Aside, AtWork, Moment, RunningFilm};
+use std::sync::{Arc, Mutex};
 
 /// What recognizes the words, always on this computer.
 pub struct Knows {
@@ -65,6 +65,7 @@ pub struct Nearby<'a> {
     pub film: Option<Arc<dyn RunningFilm>>,
     pub show: &'a UnboundedSender<(Aim, Moment)>,
     pub player: OwnPlayer,
+    pub at_work: Arc<Mutex<AtWork>>,
 }
 
 impl Place for Nearby<'_> {
@@ -104,14 +105,15 @@ impl Place for Nearby<'_> {
         self.film.clone()
     }
 
-    fn stops(&mut self) {
-        let stops = Moment::Aside(Aside::Stop);
-        let _ = self.show.unbounded_send((Aim::Bar, stops)); // the app is about to end
+    fn at_work(&self) -> AtWork {
+        AtWork {
+            asks: None, // the bar takes the answer, and here nobody listens for it
+            ..lock(&self.at_work).clone()
+        }
     }
 
-    fn says_why_not(&mut self) {
-        let why = Moment::Aside(Aside::NotDone(NotDone::BesideSound));
-        let _ = self.show.unbounded_send((Aim::Bar, why)); // the app is about to end
+    fn tells(&mut self, aside: Aside) {
+        let _ = self.show.unbounded_send((Aim::Bar, Moment::Aside(aside))); // the app is about to end
     }
 
     fn plays(&mut self) -> Option<Besides> {

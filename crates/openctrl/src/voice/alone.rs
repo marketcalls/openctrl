@@ -6,8 +6,8 @@
 //! was said.
 
 use super::aside::Besides;
-use super::filming::{Left, Recorded, Said, Spoken};
-use openctrl_ui::RunningFilm;
+use super::filming::{Left, Meanwhile, Recorded, Said, Spoken};
+use openctrl_ui::{AtWork, RunningFilm};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -62,14 +62,24 @@ impl Alone {
     }
 
     /// The same with the name before them, which makes them for openctrl also if more was said around them.
-    pub fn was_called(&mut self, words: &str, spoken: Spoken, besides: Besides) -> Left {
+    pub fn was_called(
+        &mut self,
+        words: &str,
+        spoken: Spoken,
+        besides: Besides,
+        at_work: &AtWork,
+    ) -> Left {
         self.was_spoken(spoken);
         let said = Said {
             words,
             english: None,
             is_called: true,
         };
-        self.recorded.ends(said, spoken, Some(besides))
+        let now = Meanwhile {
+            besides: Some(besides),
+            at_work,
+        };
+        self.recorded.ends(said, spoken, now)
     }
 
     /// Somebody speaks since then.
@@ -80,7 +90,7 @@ impl Alone {
     }
 
     /// Nobody speaks at this moment. The recorder hears of the words as soon as it is clear that they were alone.
-    pub fn is_quiet(&mut self, now: Instant) -> Left {
+    pub fn is_quiet(&mut self, now: Instant, at_work: &AtWork) -> Left {
         let is_alone = |it: &mut Words| now.saturating_duration_since(it.spoken.ended) >= ALONE;
         match self.waits.take_if(is_alone) {
             Some(it) => {
@@ -88,7 +98,11 @@ impl Alone {
                     words: &it.words,
                     ..Said::default()
                 };
-                self.recorded.ends(said, it.spoken, it.besides)
+                let now = Meanwhile {
+                    besides: it.besides,
+                    at_work,
+                };
+                self.recorded.ends(said, it.spoken, now)
             }
             None => Left::Nothing,
         }
@@ -110,7 +124,7 @@ mod tests {
         let mut now = 0;
         for (words, from, to) in said {
             while now < *from {
-                alone.is_quiet(at(now));
+                alone.is_quiet(at(now), &AtWork::default());
                 now += 1;
             }
             let spoken = Spoken {
@@ -122,7 +136,7 @@ mod tests {
             alone.was_said((*words).into(), spoken, None);
         }
         for now in now..now + 20 {
-            alone.is_quiet(at(now));
+            alone.is_quiet(at(now), &AtWork::default());
         }
         film.told()
     }

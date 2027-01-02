@@ -69,6 +69,7 @@ use futures::future::Shared;
 use gpui::{App, AppContext, Context, DisplayId, Entity, EventEmitter, PathPromptOptions, Task};
 use openctrl_core::album::{Id, Kind};
 use openctrl_core::film::Record;
+use openctrl_core::short::Short;
 use openctrl_core::taking::Take;
 use openctrl_core::{Action, ForStudio, Progress, Scene, Wish};
 use openctrl_picture::Letters;
@@ -236,13 +237,15 @@ impl Studio {
     }
 
     /// The same while a task runs, which goes on meanwhile. So nothing is for a window that needs the engine, because that would end
-    /// the task. The short words are for the task, and "stop recording" is not.
+    /// the task. The short words are for the task as well, and "stop recording" is not.
     pub fn hear_beside_task(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
-        if wish.short().is_none() && self.filming_hears(wish, cx) {
-            return true;
+        if self.is_pause_of_video(wish, cx) {
+            return self.cutting_hears(wish, cx);
+        }
+        if self.recording_hears_beside_task(wish, cx) || wish.short().is_some() {
+            return wish.short().is_none();
         }
         let needs_engine = match self.in_use(cx) {
-            _ if wish.short().is_some() => true,
             Some(Part::Editor) => self.editor_needs_engine(wish, cx),
             Some(Part::Library) => self.library_needs_engine(wish),
             Some(Part::Cutting) => self.cutting_needs_engine(wish, cx),
@@ -250,6 +253,22 @@ impl Studio {
             Some(Part::Area | Part::Filming | Part::Saving) | None => true,
         };
         !needs_engine && self.hear(wish, cx)
+    }
+
+    /// Whether it was only for the recording. "Stop", "pause" and "go on" do not say what they are for. So they are for all that goes on,
+    /// and nobody has to say them twice.
+    pub fn recording_hears_beside_task(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
+        if wish.short().is_none() {
+            return self.filming_hears(wish, cx);
+        }
+        if !self.engine.is_working() {
+            return false; // it is over by now, and then the same words come to `hear`
+        }
+        if wish.short() == Some(Short::Stop) {
+            self.is_stopped(wish, cx);
+        }
+        self.recording_hears_short(wish, cx);
+        false
     }
 
     /// Whether a sentence would be for one of its windows. Then nothing begins before it is over.

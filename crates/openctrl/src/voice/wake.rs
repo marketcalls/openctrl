@@ -12,7 +12,7 @@ use openctrl_core::name::{Called, calls};
 use openctrl_core::sentence::{Part, Sentences};
 use openctrl_desktop::microphone::{Event, Trouble};
 use openctrl_speech::SAMPLES_A_SECOND;
-use openctrl_ui::{Aside, RunningFilm};
+use openctrl_ui::{Aside, AtWork, NotDone, RunningFilm};
 use std::sync::Arc;
 use std::sync::mpsc::{Receiver, RecvTimeoutError, TryRecvError, channel};
 use std::time::{Duration, Instant};
@@ -47,10 +47,11 @@ pub trait Place {
     fn plays(&mut self) -> Option<Besides>;
     /// The recording that runs, if the voice of the person is in it.
     fn recording(&self) -> Option<Arc<dyn RunningFilm>>;
-    /// They said "stop", and the recording has heard it. Something else may run as well.
-    fn stops(&mut self);
-    /// The bar is there because of the name, but what they said with it was not done, because something else plays.
-    fn says_why_not(&mut self);
+    /// What openctrl does besides the recording.
+    fn at_work(&self) -> AtWork;
+    /// For the bar. They said "stop", and the recording has heard it, but something else may run as well. Or the bar is there because of
+    /// the name, and what they said with it was not done.
+    fn tells(&mut self, aside: Aside);
 }
 
 /// What has ended the waiting.
@@ -117,7 +118,7 @@ pub fn next_or_name<T, P: Place>(
             Waited::Called(call) => {
                 called(call.since);
                 if call.wants_more {
-                    place.says_why_not();
+                    place.tells(Aside::NotDone(NotDone::BesideSound));
                 }
                 return (orders.recv_timeout(waits.answer), call.carried);
             }
@@ -203,9 +204,9 @@ pub fn wait_for_name<P: Place>(place: &mut P, is_over: &mut dyn FnMut() -> bool)
             }
         }
         if let Some(alone) = hears.alone.as_mut().filter(|_| !sentences.speaks())
-            && alone.is_quiet(until) == Left::Tell(Aside::Stop)
+            && let Left::Tell(aside) = alone.is_quiet(until, &place.at_work())
         {
-            place.stops();
+            place.tells(aside);
         }
     }
 }
@@ -328,14 +329,14 @@ impl Hears {
             if !ends {
                 sentence.spoken.ends(until, 0);
             }
-            alone.was_called(words, sentence.spoken, besides)
+            alone.was_called(words, sentence.spoken, besides, &place.at_work())
         } else {
             Left::Do(words.into()) // only its beginning is known
         };
         let began = sentence.spoken.began;
         self.now = None;
         match left {
-            Left::Tell(Aside::Stop) => place.stops(),
+            Left::Tell(aside) => place.tells(aside),
             // In a call they may say it to somebody else, or somebody says it to them.
             Left::Do(wanted) if besides == Besides::Plays => {
                 return Heeds::Name {
@@ -345,7 +346,7 @@ impl Hears {
                     wants_more: !wanted.is_empty(),
                 };
             }
-            Left::Do(_) | Left::Tell(_) | Left::Nothing => {}
+            Left::Do(_) | Left::Nothing => {}
         }
         Heeds::Nothing
     }
@@ -563,12 +564,17 @@ pub mod tests {
             super::super::Body::recording(self)
         }
 
-        fn stops(&mut self) {
-            self.does("all stops");
+        fn at_work(&self) -> AtWork {
+            super::super::Body::at_work(self)
         }
 
-        fn says_why_not(&mut self) {
-            self.does("says why not");
+        fn tells(&mut self, aside: Aside) {
+            self.does(match aside {
+                Aside::Stop => "all stops",
+                Aside::NotDone(_) => "says why not",
+                Aside::NeverMind(_) => "only the task stops",
+                _ => "something else",
+            });
         }
 
         fn plays(&mut self) -> Option<Besides> {
@@ -930,9 +936,11 @@ pub mod tests {
             fn recording(&self) -> Option<Arc<dyn RunningFilm>> {
                 None
             }
-            fn stops(&mut self) {}
+            fn at_work(&self) -> AtWork {
+                AtWork::default()
+            }
 
-            fn says_why_not(&mut self) {}
+            fn tells(&mut self, _: Aside) {}
         }
         let mut world = World::new(room(5).chain(voice(5)).chain(room(9)));
         world.piece = 1600;
@@ -1145,9 +1153,11 @@ pub mod tests {
             None
         }
 
-        fn stops(&mut self) {}
+        fn at_work(&self) -> AtWork {
+            AtWork::default()
+        }
 
-        fn says_why_not(&mut self) {}
+        fn tells(&mut self, _: Aside) {}
 
         fn plays(&mut self) -> Option<Besides> {
             None
@@ -1282,9 +1292,11 @@ pub mod tests {
             None
         }
 
-        fn stops(&mut self) {}
+        fn at_work(&self) -> AtWork {
+            AtWork::default()
+        }
 
-        fn says_why_not(&mut self) {}
+        fn tells(&mut self, _: Aside) {}
     }
 
     /// The bar that was called.
@@ -1359,8 +1371,8 @@ pub mod tests {
             false
         }
 
-        fn at_work(&self) -> openctrl_ui::AtWork {
-            openctrl_ui::AtWork::default()
+        fn at_work(&self) -> AtWork {
+            AtWork::default()
         }
 
         fn is_locked(&mut self) -> bool {

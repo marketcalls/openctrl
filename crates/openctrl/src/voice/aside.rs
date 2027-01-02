@@ -5,7 +5,7 @@ use super::filming::about_the_recording;
 use super::{Body, LOOK_AGAIN};
 use openctrl_core::action::Dial;
 use openctrl_core::answer::{ByVoice, Said, answer_about_going_on};
-use openctrl_core::film::During;
+use openctrl_core::film::{During, during};
 use openctrl_core::indian;
 use openctrl_core::local::Local;
 use openctrl_core::short::Short;
@@ -42,8 +42,12 @@ impl Besides {
     pub fn counts(self, wish: &Wish, is_called: bool) -> Option<Aside> {
         match self {
             Besides::Own | Besides::Plays => read(wish, is_called),
-            Besides::Call => read(wish, is_called)
-                .filter(|aside| matches!(aside, Aside::Stop | Aside::Recording(During::Stop))),
+            Besides::Call => read(wish, is_called).filter(|aside| {
+                matches!(
+                    aside,
+                    Aside::Stop | Aside::NeverMind(_) | Aside::Recording(During::Stop)
+                )
+            }),
         }
     }
 }
@@ -98,12 +102,21 @@ fn read(wish: &Wish, is_called: bool) -> Option<Aside> {
     }
     let sound = sound(wish);
     match wish.short() {
-        Some(Short::Stop) => Some(Aside::Stop),
+        Some(Short::Stop) if ends_everything(wish) => Some(Aside::Stop),
+        Some(Short::Stop) => Some(Aside::NeverMind(wish.clone())),
+        // A film says that, too, and nobody wants it to go on with what they have halted.
+        Some(Short::GoOn) if is_called => Some(Aside::GoOn),
         Some(Short::Wait) if sound.is_some() => Some(Aside::Pause),
         Some(Short::Wait) => Some(Aside::Wait),
         _ if has_yes_and_number(wish) => Some(Aside::Yes(wish.clone())),
         _ => sound.map(Aside::Sound),
     }
+}
+
+/// "Never mind" and "stop the task" have nothing to do with a recording.
+fn ends_everything(wish: &Wish) -> bool {
+    let mut texts = std::iter::once(&wish.words).chain(&wish.english);
+    texts.any(|text| during(text) == Some(During::Stop))
 }
 
 /// In words that mean only this. "Play" or "next" alone could be a button for the AI that works on a page.
@@ -161,7 +174,7 @@ fn stops_what_plays(text: &str) -> bool {
 
 /// A question shows one from 22 to 98. In a film somebody may say "yes, two", and after two wrong numbers only a hand counts.
 /// Whether it fits the question decides the bar. "Go on 47" is a yes to only one of them.
-fn has_yes_and_number(wish: &Wish) -> bool {
+pub fn has_yes_and_number(wish: &Wish) -> bool {
     let is_it = |words: &str| {
         ["", "Go on"].into_iter().any(|label| {
             let choices = [Choice {

@@ -63,8 +63,9 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   it back. "Insert it" and "send it to" with a name put it into another app. Tried in the same way, not yet with a real video.
   [Videos](guide/videos.md)
 - **Your hands do not touch a recording.** Neither the mouse nor a click pauses it, and a password field holds only the task beside
-  it. Esc twice and "stop" end both. "Stop recording" ends only the recording, and "never mind" or "stop the task" only the task. If a recording ends by
-  itself while openctrl works on something else, its sign stays for 15 seconds and says why.
+  it. Esc twice and "stop" end both, "pause" holds both, and "go on" lets both go on. "Stop recording" ends only the recording, and
+  "never mind" or "stop the task" only the task. If openctrl asks you something while your voice is in the video, you can simply
+  answer. If a recording ends by itself while openctrl works on something else, its sign stays for 15 seconds and says why.
 - **A video goes where you wanted it, also if its file takes minutes.** Say "insert it" and go on somewhere else. openctrl then
   brings the window back that you meant, waits until your hands rest, and looks whether the same thing is still open there. If it is
   not, nothing is pasted, and the video is kept.

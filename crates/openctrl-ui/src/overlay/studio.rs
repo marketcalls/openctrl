@@ -1,9 +1,10 @@
 //! Brings the bar and the windows for pictures together.
 
 use super::{Overlay, Slot};
+use crate::bar::Bar;
 use crate::place::{self, Display};
 use crate::studio::{InFront, Studio};
-use crate::voice::AtWork;
+use crate::voice::{Asks, AtWork};
 use futures::StreamExt;
 use gpui::{App, Context, Entity, Pixels, Point};
 use openctrl_core::album::{Does, Find, Search};
@@ -45,11 +46,27 @@ impl Overlay {
 
     /// For the ears. The question which app to open comes before any task.
     pub fn at_work(&self, cx: &App) -> AtWork {
-        let asks = self.scene(cx, |scene| matches!(scene, Scene::Question { .. }));
+        let shown = match self.slot {
+            Slot::Open { window, .. } => window.read(cx).ok().and_then(Bar::scene),
+            _ => None,
+        };
+        let asks = match shown {
+            Some(Scene::Question {
+                choices,
+                by_voice,
+                write: false,
+                ..
+            }) => Some(Asks {
+                choices: choices.clone(),
+                by_voice: *by_voice,
+            }),
+            _ => None,
+        };
         let studio = self.studio.as_ref();
         AtWork {
-            task: self.is_working() || asks,
+            task: self.is_working() || matches!(shown, Some(Scene::Question { .. })),
             other: studio.is_some_and(|studio| studio.read(cx).can_stop(cx)),
+            asks,
         }
     }
 
