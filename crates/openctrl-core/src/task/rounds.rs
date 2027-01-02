@@ -7,6 +7,11 @@ use super::page::Seen;
 const A_CIRCLE: u32 = 3;
 /// A longer way back than this is no circle that anybody would notice.
 const KEPT: usize = 40;
+/// What the AI hears if nothing new has come for some time.
+pub(super) const ANOTHER_WAY: &str = "Your last replies brought nothing new, and if that goes on, the task ends. Do not try the same once \
+    more. Take a way that you have not tried yet, such as another control, the menu, a shortcut, the address of the page or another \
+    app. What openctrl refused stays left out. If there is no other way, do the rest and end, and tell the person what you tried and \
+    what is missing.";
 
 /// Where the steps of a task have led.
 #[derive(Default)]
@@ -14,6 +19,8 @@ pub(super) struct Rounds {
     known: Vec<Round>,
     /// A step has led to where it led before, and nobody has counted that as a trouble yet.
     pub(super) in_a_circle: bool,
+    /// The last reply that came to something new.
+    news_in: u32,
 }
 
 struct Round {
@@ -26,6 +33,24 @@ struct Round {
 }
 
 impl Rounds {
+    pub(super) fn brings_news(&mut self, reply: u32) {
+        self.news_in = reply;
+    }
+
+    /// A request that got no reply.
+    pub(super) fn does_not_count(&mut self) {
+        self.news_in += 1;
+    }
+
+    /// How many replies in a row, until this one, only led to what was there before.
+    pub(super) fn without_news(&self, reply: u32) -> u32 {
+        reply.saturating_sub(self.news_in)
+    }
+
+    pub(super) fn knows(&self, screen: &Seen) -> bool {
+        self.known.iter().any(|it| it.screen.same(screen, &[]))
+    }
+
     /// What the AI has to hear after this step. What a single reply does more than once is meant that way and counts once.
     pub(super) fn came_to(&mut self, step: Key, screen: &Seen, reply: u32) -> Option<String> {
         let known = self.known.iter_mut();
@@ -42,6 +67,7 @@ impl Rounds {
                 replies: 1,
                 reply,
             });
+            self.news_in = reply;
             return None;
         };
         if round.reply == reply {
@@ -65,6 +91,8 @@ mod tests {
     use super::super::fake::*;
     use super::super::stage::stage;
     use crate::ai::Thought;
+    use crate::screen::Trouble;
+    use crate::task::Outcome;
 
     const ROUND: &str = "has now led to this same screen";
 
@@ -111,6 +139,35 @@ mod tests {
         stage.play("turn the notifications off");
         let thoughts = stage.ai.thoughts.borrow();
         assert_eq!(thoughts[5..7], [Thought::More, Thought::Much]);
+    }
+
+    /// It may need another way first, and that one may be the right one.
+    #[test]
+    fn a_circle_ends_only_after_the_ai_was_told_to_take_another_way() {
+        let round = || {
+            let round = ["Sound", "Back"].into_iter().cycle();
+            round.map(|name| says([press(name)]))
+        };
+        let told = "Take a way that you have not tried yet";
+        let mut stage = stage(settings(), []);
+        stage.ai.replies.borrow_mut().extend(round().take(40));
+        let report = stage.play("turn the notifications off");
+        let why = Trouble::Failed("I kept coming back to the same place.".into());
+        assert_eq!(report.outcome, Outcome::Stuck(why));
+        assert_eq!(report.turns, 14, "two new ones, and twelve without any");
+        assert_eq!(report.so_far.tried, ["Pressing Sound", "Pressing Back"]);
+        let heard: Vec<_> = (0..14)
+            .filter(|request| stage.told_ai(*request).contains(told))
+            .collect();
+        assert_eq!(heard, [8]);
+
+        let mut stage = super::super::stage::stage(settings(), []);
+        let other = ["More"].map(|name| says([press(name)]));
+        let end = says([press("Light"), done("They are off.")]);
+        let replies = round().take(10).chain(other).chain(round().take(10));
+        stage.ai.replies.borrow_mut().extend(replies.chain([end]));
+        let report = stage.play("turn the notifications off");
+        assert_eq!(report.outcome, Outcome::Done("They are off.".into()));
     }
 
     /// Somebody wants the light to blink.

@@ -730,8 +730,7 @@ mod tests {
             so_far: SoFar {
                 did: did.clone().map(String::from).collect(),
                 for_good: for_good.clone(),
-                found_out: None,
-                was: Vec::new(),
+                ..SoFar::default()
             },
             must_be_read: false,
             turns: 1,

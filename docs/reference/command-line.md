@@ -149,8 +149,8 @@ It reports these events besides those above:
 | `ai_call` | `model`, `sent_tokens`, `known_tokens`, `received_tokens`, `dollars` | One call of the AI is over. `dollars` is `null` if nobody knows the price |
 | `finished` | `outcome`, `from_memory`, `ago_ms` | The task is over |
 
-`outcome` is one of `done`, `said`, `stopped`, `refused`, `stuck`, `too_long`, `too_expensive` and `ai_failed`. An answer is one
-line:
+`outcome` is one of `done`, `said`, `stopped`, `refused`, `stuck`, `too_expensive` and `ai_failed`. Older results also have
+`too_long`. An answer is one line:
 
 ```text
 {"answer":3,"yes":true}

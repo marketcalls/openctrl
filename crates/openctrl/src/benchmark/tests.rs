@@ -406,7 +406,6 @@ fn every_end_has_a_word_that_the_runner_knows() {
         (Outcome::AiFailed(AiTrouble::Stopped), Heard::Stopped),
         (Outcome::Refused, Heard::Refused),
         (Outcome::Stuck(Trouble::Failed(words())), Heard::Stuck),
-        (Outcome::TooLong, Heard::TooLong),
         (Outcome::TooExpensive, Heard::TooExpensive),
         (
             Outcome::AiFailed(AiTrouble::Other(words())),

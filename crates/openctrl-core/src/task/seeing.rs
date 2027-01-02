@@ -268,7 +268,7 @@ fn whoever_only_keeps_pictures_comes_to_an_end() {
         stage.ai.otherwise = Some(Box::new(|_| says([step(Step::Keep)])));
         let report = stage.play(words);
         assert!(matches!(report.outcome, Outcome::Stuck(_)), "{report:?}");
-        assert!(stage.requests() < 6, "{words}: {}", stage.requests());
+        assert!(stage.requests() < 8, "{words}: {}", stage.requests());
     }
 }
 
@@ -431,7 +431,7 @@ fn whoever_only_looks_again_and_again_comes_to_an_end() {
     stage.ai.otherwise = Some(Box::new(|_| says([look()])));
     let report = stage.play("switch it on");
     assert!(matches!(report.outcome, Outcome::Stuck(_)), "{report:?}");
-    assert!(stage.requests() < 6, "{}", stage.requests());
+    assert!(stage.requests() < 8, "{}", stage.requests());
 }
 
 /// Without the permission for pictures, or when the system does not answer, there is none however often the AI looks.
@@ -442,7 +442,7 @@ fn whoever_looks_again_and_again_without_getting_a_picture_comes_to_an_end() {
     stage.ai.otherwise = Some(Box::new(|_| says([look()])));
     let report = stage.play("switch it on");
     assert!(matches!(report.outcome, Outcome::Stuck(_)), "{report:?}");
-    assert!(stage.requests() < 6, "{}", stage.requests());
+    assert!(stage.requests() < 8, "{}", stage.requests());
     assert!(
         stage
             .told_ai(1)
@@ -857,7 +857,7 @@ fn whoever_waits_for_something_painted_is_told_to_look_again() {
 #[test]
 fn to_look_until_the_other_side_has_moved_is_no_standstill() {
     let looks = |black: Place| {
-        let replies = [(); 6].map(|()| says([look()]));
+        let replies = [(); 12].map(|()| says([look()]));
         let mut stage = seeing(board_on_a_page(), replies);
         let last = says([done("Your turn.")]);
         stage.ai.replies.borrow_mut().push_back(last);
@@ -865,8 +865,8 @@ fn to_look_until_the_other_side_has_moved_is_no_standstill() {
         stage.play("play a game of chess");
         stage.requests()
     };
-    assert_eq!(looks(ON_THE_BOARD), 8, "done alone is asked back once");
-    assert!(looks(BESIDE_IT) < 6);
+    assert_eq!(looks(ON_THE_BOARD), 14, "done alone is asked back once");
+    assert!(looks(BESIDE_IT) < 8);
 }
 
 /// One wait for each move of the other side is not the same as one endless wait.
@@ -1549,7 +1549,7 @@ fn whoever_only_draws_hears_that_it_is_there_and_comes_to_an_end() {
     stage.ai.otherwise = Some(Box::new(|_| says([board()])));
     let report = stage.play("explain it");
     assert!(matches!(report.outcome, Outcome::Stuck(_)), "{report:?}");
-    assert!(stage.requests() < 6, "{}", stage.requests());
+    assert!(stage.requests() < 8, "{}", stage.requests());
 }
 
 /// Otherwise the AI reads the same chart again and again, and hears nothing that helps.

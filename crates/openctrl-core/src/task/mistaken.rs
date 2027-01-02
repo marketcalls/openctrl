@@ -85,7 +85,7 @@ fn a_clock_does_not_keep_a_stuck_task_alive() {
         "{:?}",
         report.outcome
     );
-    assert_eq!(report.turns, 3);
+    assert_eq!(report.turns, 6);
 }
 
 /// Only what a clock moves along with it does not count. This slider was moved on purpose.

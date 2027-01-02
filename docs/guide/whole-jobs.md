@@ -51,9 +51,9 @@ You need an AI for all of this: your own agent or a key, see [Choosing your AI](
 
 | | |
 |---|---|
-| After 30 questions to the AI | It stops and says "This takes longer than usual". Press "Keep going" or say "go on". With questions switched off, it stops after 120 |
-| The same step fails twice | The task ends |
-| Three answers of the AI in a row change nothing | It ends with "I got stuck" |
+| The job is long | It goes on until it is done. There is no number of questions to the AI after which it stops |
+| The same step fails twice | The AI hears that it has to take another way. If it tries the same a third time, the task ends |
+| Three answers of the AI in a row change nothing, or six only lead back to where it was | The AI hears that it has to take a way that it has not tried yet. After as many again, the task ends with "I got stuck" and says what was tried |
 | The same step leads to the same screen for the third time | The AI hears that it goes round in circles, and thinks longer about another way |
 | The day costs as much as you allowed | "This would cost more than you allowed", once. Say "go on" or press "Keep going", and it does the rest. At first, the limit is $5 for a day. There is none for a single task, and with your own agent there is no price and no limit |
 | No internet | It tries again for 10 minutes, at least every 16 seconds, and goes on by itself when the connection is back. The bar says so, and "stop" counts at any time |

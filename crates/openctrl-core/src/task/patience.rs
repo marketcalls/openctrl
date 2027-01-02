@@ -193,7 +193,7 @@ fn a_model_that_comes_to_no_end_is_asked_once_more() {
     assert_eq!(stage.play("light").outcome, done_with("It is on."));
 }
 
-/// Or a bad connection would soon look like a task that takes too long.
+/// Or a bad connection would soon look like a task that gets nowhere.
 #[test]
 fn a_try_that_reached_nobody_does_not_count_as_a_turn() {
     let mut stage = stage(page(), []);
@@ -201,7 +201,7 @@ fn a_try_that_reached_nobody_does_not_count_as_a_turn() {
     stage.ai.otherwise = Some(Box::new(move |_| {
         count.set(count.get() + 1);
         match count.get() {
-            90.. => says([done("Enough.")]),
+            24.. => says([done("Enough.")]),
             it if it % 3 == 0 => says([press("Light")]),
             _ => fails(AiTrouble::NoInternet),
         }

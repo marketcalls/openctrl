@@ -371,7 +371,7 @@ mod tests {
         stage.ai.otherwise = Some(Box::new(|_| says([say(STORY), ask("Paste it?", &[])])));
         let report = stage.play(ORDERED);
         assert_eq!(stage.person.questions, [""; 0]);
-        assert!(stage.requests() <= 4, "{}", stage.requests());
+        assert!(stage.requests() <= 7, "{}", stage.requests());
         let found = report.so_far.found_out.as_deref().unwrap_or_default();
         assert_eq!(found, STORY, "{report:?}");
     }

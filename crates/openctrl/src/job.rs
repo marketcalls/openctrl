@@ -1718,8 +1718,7 @@ pub mod tests {
                     is_message: true,
                     is_certain: true,
                 }],
-                found_out: None,
-                was: Vec::new(),
+                ..SoFar::default()
             },
             must_be_read: false,
             turns: 0,

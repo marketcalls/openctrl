@@ -62,8 +62,10 @@ pub struct Rest {
     pub(super) paid: Deeds,
     /// To the questions of openctrl itself
     pub(super) answers: Answers,
-    /// Steps that failed and have not worked since.
+    /// Steps that failed and have not worked since. One that failed twice stands there twice.
     pub(super) failed: Vec<Key>,
+    /// What was done since the task last came to something new, in the words of the bar.
+    pub(super) tried: Vec<String>,
     /// Steps that may have happened, and nobody could say.
     pub(super) unsure: Vec<(Key, Whose)>,
     /// The steps of replies that broke off, in all the ways in which the next reply may begin with them again.
@@ -171,6 +173,8 @@ pub(super) struct Was {
 
 /// Letters of what came of one step, once the talk has become too long.
 const NOTE: usize = 300;
+/// Whoever reads at the end what was tried does not want more than this.
+const TRIED: usize = 4;
 const CUT_NOTE: &str = " (the rest is left out, read it again if you need it)";
 const OLD_SCREEN: &str =
     "What happened. The controls of that time are left out, because this talk became too long.";
@@ -303,6 +307,7 @@ impl Rest {
             paid: Deeds::default(),
             answers: Answers::default(),
             failed: Vec::new(),
+            tried: Vec::new(),
             unsure: Vec::new(),
             painted: Vec::new(),
             broken: Vec::new(),
@@ -401,6 +406,15 @@ impl Rest {
             masker.in_plain_words(masked.as_str())
         });
         texts.collect()
+    }
+
+    /// Each way once, and only the last ones.
+    pub(super) fn tries(&mut self, doing: &str) {
+        self.tried.retain(|tried| tried != doing);
+        self.tried.push(doing.into());
+        if self.tried.len() > TRIED {
+            self.tried.remove(0);
+        }
     }
 
     /// The steps that worked, in the words of the bar.

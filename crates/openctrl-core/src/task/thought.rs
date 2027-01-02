@@ -181,7 +181,7 @@ mod tests {
         ];
         let mut stage = stage(vec![window], replies);
         stage.play("save this");
-        assert_eq!(*stage.ai.thoughts.borrow(), [Little, More, Much]);
+        assert_eq!(stage.ai.thoughts.borrow()[..3], [Little, More, Much]);
     }
 
     /// Also if the screen is different meanwhile, because an earlier step of the same reply worked.

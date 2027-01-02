@@ -579,6 +579,7 @@ fn an_answer_is_shown_also_if_the_rest_goes_wrong() {
         says([say(meeting), press("Light")]),
         says([nowhere()]),
         says([nowhere()]),
+        says([nowhere()]),
     ];
     let report = stage(page(), replies).play("when is it, and write it down");
     assert!(matches!(report.outcome, Outcome::Stuck(_)), "{report:?}");

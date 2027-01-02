@@ -227,7 +227,8 @@ fn a_program_with_many_files_is_no_task_that_stands_still() {
     );
     // The same again and again leads nowhere.
     let same = || says([writes("a.py", "a = 1")]);
-    let mut stage = desk(&[], [same(), same(), same(), same(), same(), same()]);
+    let mut stage = desk(&[], []);
+    stage.ai.otherwise = Some(Box::new(move |_| same()));
     let report = stage.play("write a program that sorts my photos");
     assert!(
         matches!(report.outcome, Outcome::Stuck(_)),

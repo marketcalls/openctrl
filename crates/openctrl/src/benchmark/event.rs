@@ -84,7 +84,6 @@ pub fn outcome(how: &Outcome) -> &'static str {
         | Outcome::AiFailed(AiTrouble::Stopped) => "stopped",
         Outcome::Refused => "refused",
         Outcome::Stuck(_) => "stuck",
-        Outcome::TooLong => "too_long",
         Outcome::TooExpensive => "too_expensive",
         Outcome::AiFailed(_) => "ai_failed",
     }

@@ -450,7 +450,7 @@ mod played {
     #[test]
     fn the_person_hears_it_if_the_ai_insists() {
         let insists = || says([press("Delete")]);
-        let mut stage = wants_none([insists(), insists()]);
+        let mut stage = wants_none([insists(), insists(), insists()]);
         let report = stage.play("read it to me");
         let Outcome::Stuck(Trouble::Failed(why)) = report.outcome else {
             panic!("{report:?}");
@@ -480,16 +480,6 @@ mod played {
         stage.person.answers = ["The first".into()].into();
         stage.play("switch on the light");
         assert_eq!(stage.person.questions, ["Which light?"]);
-    }
-
-    /// "Keep going?" is a question as well. What a task may cost still ends it.
-    #[test]
-    fn a_long_task_goes_on_by_itself() {
-        let mut stage = wants_none([]);
-        stage.ai.otherwise = Some(Box::new(|_| says([press("Light")])));
-        let report = stage.play("light");
-        assert_eq!(report.outcome, Outcome::TooLong);
-        assert_eq!(report.turns, 120);
     }
 
     /// Nobody can say whether it worked, so nobody may do it a second time by themselves.

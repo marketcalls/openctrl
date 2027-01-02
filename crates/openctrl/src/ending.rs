@@ -33,12 +33,6 @@ pub fn scene(outcome: Outcome, about: Option<Place>, progress: Progress, per_day
         | Outcome::AiFailed(AiTrouble::Stopped) => done("Stopped"),
         Outcome::Refused => done("Nothing more was done"),
         Outcome::Stuck(trouble) => stuck(trouble).into(),
-        Outcome::TooLong => problem(
-            "This takes longer than usual",
-            "If it goes the right way, say \u{201c}go on\u{201d}, and I do the rest.",
-            Some(("Keep going", Way::GoOn)),
-        )
-        .into(),
         Outcome::TooExpensive => problem(
             "This would cost more than you allowed",
             &format!(
@@ -110,11 +104,10 @@ fn with_what_was_done(scene: Scene, so_far: &SoFar, goes_on: bool) -> Scene {
             let sent = sent.map(|sent| format!("{sent}."));
             let steps = last_steps(so_far).filter(|_| goes_on);
             let done: Vec<_> = sent.into_iter().chain(steps).collect();
-            let done = done.join("\n");
-            let text = match done.is_empty() {
-                true => text,
-                false => format!("{done}\n\n{text}"),
-            };
+            let done = Some(done.join("\n")).filter(|done| !done.is_empty());
+            let tried = what_was_tried(so_far).filter(|_| !goes_on);
+            let parts: Vec<_> = done.into_iter().chain([text]).chain(tried).collect();
+            let text = parts.join("\n\n");
             Scene::Problem { title, text, fix }
         }
         scene => scene,
@@ -190,6 +183,12 @@ fn last_steps(so_far: &SoFar) -> Option<String> {
         1 => Some(format!("The last step was: {last}.")),
         _ => Some(format!("The last steps were: {last}.")),
     }
+}
+
+/// So that somebody who cannot see the screen knows which ways are left.
+fn what_was_tried(so_far: &SoFar) -> Option<String> {
+    let tried = so_far.tried.join(", ");
+    (!tried.is_empty()).then(|| format!("I tried this: {tried}."))
 }
 
 /// The first line or sentence, if it is short, and the rest.
@@ -421,8 +420,7 @@ mod tests {
             let so_far = SoFar {
                 did: did(&names),
                 for_good,
-                found_out: None,
-                was: Vec::new(),
+                ..SoFar::default()
             };
             match with_what_was_done(scene, &so_far, goes_on) {
                 Scene::Done { text, .. } | Scene::Problem { text, .. } => text,
@@ -453,7 +451,7 @@ mod tests {
 
         // Whoever decides whether it goes on wants to know where it is.
         let last = "The last steps were: Filling in To, Filling in Text, Pressing Send.";
-        let text = ends(Outcome::TooLong, vec![sent(), sent()], true);
+        let text = ends(Outcome::TooExpensive, vec![sent(), sent()], true);
         assert!(
             text.starts_with(&format!("2 messages were sent.\n{last}\n\n")),
             "{text}"
@@ -468,7 +466,7 @@ mod tests {
         assert!(text.starts_with(last), "{text}");
 
         let none = SoFar::default();
-        let card = || scene(Outcome::TooLong, None, Progress::default(), "$5.00");
+        let card = || scene(Outcome::TooExpensive, None, Progress::default(), "$5.00");
         assert_eq!(with_what_was_done(card(), &none, true), card());
         let one = SoFar {
             did: did(&["Opening Mail"]),
@@ -536,12 +534,33 @@ mod tests {
         }
     }
 
+    /// Somebody who has to find another way themselves wants to know which ones are left.
+    #[test]
+    fn whoever_got_stuck_says_what_it_tried() {
+        let text = |tried: &[&str]| {
+            let so_far = SoFar {
+                tried: tried.iter().map(|it| it.to_string()).collect(),
+                ..SoFar::default()
+            };
+            let stuck = Outcome::Stuck(Trouble::NoAnswer);
+            let scene = scene(stuck, None, Progress::default(), "");
+            match with_what_was_done(scene, &so_far, false) {
+                Scene::Problem { text, .. } => text,
+                scene => panic!("{scene:?}"),
+            }
+        };
+        let why = "The app did not answer in time.";
+        assert_eq!(text(&[]), why);
+        let tried = text(&["Pressing Save", "Opening File > Save"]);
+        let ways = "I tried this: Pressing Save, Opening File > Save.";
+        assert_eq!(tried, format!("{why}\n\n{ways}"));
+    }
+
     #[test]
     fn every_problem_has_the_button_that_helps() {
         let ai = Some(Way::Settings(Part::Ai));
         let go_on = Some(Way::GoOn);
         for (outcome, words, way) in [
-            (Outcome::TooLong, "longer than usual", go_on),
             (Outcome::TooExpensive, "$5.00", go_on),
             (Outcome::AiFailed(AiTrouble::NoInternet), "internet", go_on),
             (Outcome::AiFailed(AiTrouble::KeyMissing), "key", ai),

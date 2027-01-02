@@ -165,15 +165,13 @@ pub enum Outcome {
     /// The person said no.
     Refused,
     Stuck(Trouble),
-    /// After the highest number of turns. The person can let it go on.
-    TooLong,
     /// The day's spending limit, which the person sets. They can let it go on.
     TooExpensive,
     AiFailed(AiTrouble),
 }
 
-/// In dollars. Checked before every request, so the last one can still go a little over. If the provider publishes no price,
-/// only the number of turns limits a task.
+/// In dollars. Checked before every request, so the last one can still go a little over. If the provider publishes no price, a task
+/// has no limit, and ends by itself only if it gets nowhere.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub struct Budget {
     pub per_day: f64,
@@ -226,7 +224,7 @@ pub struct Report {
     /// Requests to the AI.
     pub turns: u32,
     pub usage: Usage,
-    /// For `Worker::go_on`, after `TooLong`, `TooExpensive` and `AiFailed`.
+    /// For `Worker::go_on`, after `TooExpensive` and `AiFailed`.
     pub rest: Option<Rest>,
     /// For `learned::Memory::learn`.
     pub record: Record,
@@ -243,6 +241,8 @@ pub struct SoFar {
     pub was: Vec<String>,
     /// Answers that the AI had already given when the task ended without being done.
     pub found_out: Option<String>,
+    /// The last steps that came to nothing new, in the words of the bar. Empty if the task got on until its end.
+    pub tried: Vec<String>,
 }
 
 /// A step that sent, deleted or paid something.
@@ -282,7 +282,7 @@ impl Worker<'_> {
         self.go_on(Rest::new(told))
     }
 
-    /// Works on where it ended, because the person allows more turns or more money, or because the AI works again. Starting the
+    /// Works on where it ended, because the person allows more money, or because the AI works again. Starting the
     /// same request anew instead would do everything twice.
     pub fn go_on(&mut self, rest: Rest) -> Report {
         run::Run::new(self, rest).work()

@@ -270,11 +270,13 @@ long. So the picture is sent by default, and left out only for:
 If a step fails after a turn without a picture, the next turn has one. When speed and correctness conflict, correctness wins.
 
 The model answers with a list of actions. Each runs as soon as it has fully arrived, and one that was cut off never runs. The
-first failure stops the rest, and the model gets what happened plus the new controls. After 30 AI turns (120 for whoever switched
-the questions off) the task pauses, says how many messages it has sent and what it did last, and offers to go on. The next command
-knows who already got a message. "Done" is not accepted while the last action changed nothing, and after three turns that changed
-nothing openctrl stops and says so. Words the user adds while a task runs end the plan: no further step of it runs, and the model
-hears them in the next turn. While the user speaks, the task waits. A coding agent gets the words with its answer.
+first failure stops the rest, and the model gets what happened plus the new controls. A task has no highest number of AI turns,
+because a long job is not wrong. [Decided, 2027-01-02] What ends it is that it gets nowhere. After three turns that changed
+nothing, or six that only led to what was there before, the AI hears that it needs a way that it has not tried yet. After as
+many again, openctrl stops, says what it tried, how many messages it has sent and what it did last. The next command knows who
+already got a message. "Done" is not accepted while the last action changed nothing. Words the user adds while a task runs end
+the plan: no further step of it runs, and the model hears them in the next turn. While the user speaks, the task waits. A coding
+agent gets the words with its answer.
 
 **Short words mean something by themselves,** in English and in the Indian languages that openctrl knows, and need no model:
 "stop" ends the task, "wait" and "no" hold it until the user says more, "go on" continues it, also after a problem or a limit,
@@ -730,7 +732,7 @@ check sends no ID, no version and nothing about the user. [Call]
 | An app does not answer | Stop reading after 250 ms and use a screenshot |
 | Update fails or is damaged | Keep the current version, say so, and offer the download page |
 | Permission withdrawn | Stop the task and show how to turn it back on |
-| Stuck: the same step fails twice | Stop and say what was tried |
+| Stuck: the same step fails three times, or nothing new comes | Stop and say what was tried |
 | openctrl itself breaks off by a fault | Start once more by itself, bring the bar back to whoever spoke to it, and say so if a task was cut off, also to somebody who types. Not within the first minute, or it would never end. If the system ends openctrl, such as for lack of memory, nothing starts it again yet |
 | The part that listens has a fault | Go on listening. If that happens at once again, the bar says so |
 

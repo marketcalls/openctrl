@@ -182,7 +182,6 @@ screen, and in the question whether an app may make changes. Start that app with
 | Card | Limit | What to do |
 |---|---|---|
 | `This would cost more than you allowed` | Your limit for a day, $5 at first | Say "go on". Then this task goes on to its end and does not stop for it again. Change the limit in Settings, Your AI, "Daily limit" |
-| `This takes longer than usual` | 30 calls of the AI in one task, 120 with the questions switched off | Look at what was done. If it goes the right way, say "go on" |
 | `Your AI service lets me ask nothing more` | The limit of the service or of your plan | See the service, or choose another AI |
 
 openctrl knows a price only for some services. If it knows none, there is no limit for a day, and the settings say so. With your
@@ -276,7 +275,7 @@ once", and it is one question.
 | `openctrl never …` | It stays out of banks, password managers and more, whatever you say. In version 0.1.0 also out of terminals | Do that step yourself, then say "go on" |
 | `I see nothing called “…” here.` | The word is not on the screen, or the app does not describe its buttons | "show numbers". If nothing has a number: "show grid" |
 | `This needs an AI` | It is no short command | Choose an AI, or see [Everything you can say](everything-you-can-say.md) |
-| `I got stuck` | Its text says where | Do this step yourself, then say "go on" |
+| `I got stuck` | It tried more than one way and came to nothing new. Its text says where it is and what it tried | Do this step yourself, then say "go on". Or say another way |
 | It says that it is done, and it is not | The AI judged wrongly. It happens more with small models | Say what is missing: "the second one is not done yet" |
 | A repeated task still takes the AI | Tasks with "this", "it" or "the two invoices" are never remembered, and others only after they worked twice | See [Saved tasks](saved-tasks.md) |
 | A name set in the "Get Info" window of the Finder does not stay | The field shows the new name, but the file keeps the old one until Return is pressed | Say "press return", or rename it in the folder |

@@ -10,7 +10,7 @@ use crate::safety::{Canvas, Painted, Rules};
 use crate::scene::{Scene, State};
 use crate::screen::{ControlId, Look, MenuItem, Role, Unreadable};
 use crate::slides::{Order, Portion};
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::time::{Duration, SystemTime};
 
@@ -499,7 +499,7 @@ fn of_two_controls_that_fit_none_is_pressed() {
 #[test]
 fn a_number_that_the_ai_made_up_leads_nowhere() {
     let made_up = || step(Step::Do(Action::Press(ControlId(4))));
-    let mut stage = stage(page(), [says([made_up()]), says([made_up()])]);
+    let mut stage = stage(page(), [(); 3].map(|()| says([made_up()])));
     stage.at(Moment::Find, |w| w.wrong("The desktop had to guess"));
     let report = stage.play("light");
     assert_eq!(report.outcome, Outcome::Stuck(Trouble::Gone));
@@ -1233,7 +1233,7 @@ fn nobody_is_asked_what_came_of_a_step() {
 #[test]
 fn an_unclear_step_that_counts_is_not_tried_again_and_not_asked_about_again() {
     let again = || says([press("Delete")]);
-    let mut stage = stage(page(), [again(), again(), again()]);
+    let mut stage = stage(page(), [again(), again(), again(), again()]);
     stage.world.borrow_mut().reports = vec![Trouble::Unclear];
     stage.person.yes = [true].into();
     let report = stage.play("light");
@@ -1619,23 +1619,6 @@ fn a_correction_holds_back_the_next_step_whatever_it_is() {
 
 // When it goes wrong
 
-#[test]
-fn the_same_step_failing_twice_is_the_end() {
-    let replies = [says([press("Next")]), says([press("Next")])];
-    let mut stage = stage(page(), replies);
-    for times in [0, 1] {
-        stage.after(times, Moment::Think, |w| {
-            w.front_mut().things.retain(|t| t.control.name != "Next");
-        });
-    }
-    let next = button("Next", Effect::Nothing);
-    stage.after(1, Moment::Look, move |w| w.front_mut().things.push(next));
-    let report = stage.play("next");
-    assert_eq!(report.outcome, Outcome::Stuck(Trouble::Gone));
-    assert_eq!(report.turns, 2);
-    contains(&stage.scenes().join("\n"), "Pressing Next");
-}
-
 /// Without the names it can only guess again.
 #[test]
 fn an_ai_that_calls_a_menu_item_by_a_wrong_name_hears_which_ones_there_are() {
@@ -1644,7 +1627,7 @@ fn an_ai_that_calls_a_menu_item_by_a_wrong_name_hears_which_ones_there_are() {
         let names = vec!["File".into(), item.into()];
         says([step(Step::Do(Action::Menu(names)))])
     };
-    let mut task = stage(page(), [menu("Export"), menu("Export")]);
+    let mut task = stage(page(), [(); 3].map(|()| menu("Export")));
     task.at(Moment::Think, |w| w.not_in_menu = Some(FILE.into()));
     let end = task.play("export this").outcome;
     assert!(
@@ -1686,13 +1669,78 @@ fn a_menu_that_was_left_open_closes_before_an_ai_does_anything() {
     contains_not(&task.ai.asked.borrow().join("\n"), "doctor");
 }
 
+/// The first way that leads nowhere is not the end. The person hears which ones there were, in the words of the bar.
 #[test]
-fn three_turns_that_change_nothing_are_the_end() {
-    let same = || says([press("Broken")]);
-    let mut stage = stage(page(), [same(), same(), same(), same()]);
+fn whoever_stands_still_has_to_take_another_way_before_the_task_ends() {
+    const ANOTHER: &str = "Take a way that you have not tried yet";
+    let same = |name| says([press(name)]);
+    let other = says([press("Light"), done("It is on.")]);
+    let replies = [same("Broken"), same("Broken"), same("Broken"), other];
+    let mut stage = self::stage(page(), replies);
     let report = stage.play("light");
-    assert!(matches!(report.outcome, Outcome::Stuck(_)), "{report:?}");
+    assert_eq!(report.outcome, done_with("It is on."));
+    assert_eq!(report.so_far.tried, [""; 0]);
+    contains_not(&stage.told_ai(2), ANOTHER);
+    contains(&stage.told_ai(3), ANOTHER);
+
+    let mut stage = self::stage(page(), []);
+    stage.ai.otherwise = Some(Box::new(move |_| same("Broken")));
+    let report = stage.play("light");
+    let still = Trouble::Failed("Nothing changed on the screen any more.".into());
+    assert_eq!(report.outcome, Outcome::Stuck(still));
+    assert_eq!(report.turns, 6);
+    assert_eq!(report.so_far.tried, ["Pressing Broken"]);
+}
+
+/// It may say so at once, and nobody has to believe that before it has tried anything else.
+#[test]
+fn whoever_gives_up_after_one_way_has_to_try_another() {
+    for name in ["Broken", "Nowhere"] {
+        let gives_up = step(Step::Say("I cannot switch it on.".into()));
+        let replies = [
+            says([press(name)]),
+            says([gives_up]),
+            says([press("Light"), done("It is on.")]),
+        ];
+        let mut stage = stage(page(), replies);
+        let report = stage.play("switch the light on");
+        assert_eq!(report.outcome, done_with("It is on."), "{name}");
+        contains(&stage.told_ai(2), "in a way that you have not tried yet");
+    }
+}
+
+/// Something may have been in the way for a moment. And whoever insists a third time has nothing better.
+#[test]
+fn a_step_that_failed_twice_is_not_the_end_but_a_third_time_is() {
+    let gone = |replies: [Says; 4]| {
+        let stage = stage(page(), replies);
+        for times in 0..3 {
+            stage.after(times, Moment::Think, |w| {
+                w.front_mut().things.retain(|t| t.control.name != "Next");
+            });
+            let next = button("Next", Effect::Nothing);
+            stage.after(times + 1, Moment::Look, move |w| {
+                w.front_mut().things.push(next)
+            });
+        }
+        stage
+    };
+    let next = || says([press("Next")]);
+    let mut stage = gone([
+        next(),
+        next(),
+        says([press("Light"), done("It is on.")]),
+        next(),
+    ]);
+    let report = stage.play("light");
+    assert_eq!(report.outcome, done_with("It is on."));
+    contains_not(&stage.told_ai(1), "do not send it a third time");
+    contains(&stage.told_ai(2), "do not send it a third time");
+
+    let report = gone([next(), next(), next(), next()]).play("light");
+    assert_eq!(report.outcome, Outcome::Stuck(Trouble::Gone));
     assert_eq!(report.turns, 3);
+    assert_eq!(report.so_far.tried, ["Pressing Next"]);
 }
 
 #[test]
@@ -1716,25 +1764,56 @@ fn a_reply_without_any_step_does_not_go_on_forever() {
     stage.ai.otherwise = Some(Box::new(|_| says([])));
     let report = stage.play("light");
     assert!(matches!(report.outcome, Outcome::Stuck(_)), "{report:?}");
-    assert_eq!(report.turns, 3);
+    assert_eq!(report.turns, 6);
+}
+
+/// Each reply brings a new line, so this one is on its way, however long it takes.
+#[test]
+fn a_task_that_gets_on_has_no_last_turn() {
+    const LONG: usize = 200;
+    for asks in [false, true] {
+        let replies = Cell::new(0);
+        let mut stage = stage(page(), []);
+        stage.person.wants_no_questions = !asks;
+        stage.ai.otherwise = Some(Box::new(move |_| {
+            replies.set(replies.get() + 1);
+            match replies.get() > LONG {
+                true => says([done("All of them are tried.")]),
+                false => {
+                    let number = replies.get().to_string();
+                    let fills = move |id| Action::SetValue(id, number.clone());
+                    says([on("Name", fills)])
+                }
+            }
+        }));
+        let report = stage.play("try every number as the name");
+        assert_eq!(report.outcome, done_with("All of them are tried."));
+        assert_eq!(report.turns as usize, LONG + 1);
+        contains_not(&stage.ai.asked.borrow().join("\n"), "brought nothing new");
+    }
 }
 
 #[test]
-fn after_thirty_turns_the_person_decides_and_nothing_starts_anew() {
+fn whoever_goes_on_after_a_limit_starts_nothing_anew() {
+    let costly = |_: &Look| Says {
+        dollars: Some(1.0),
+        ..says([press("Light")])
+    };
     let mut stage = stage(page(), []);
-    stage.ai.otherwise = Some(Box::new(|_| says([press("Light")])));
+    stage.ai.otherwise = Some(Box::new(costly));
     let report = stage.play("light");
-    assert_eq!(report.outcome, Outcome::TooLong);
-    assert_eq!((report.turns, stage.requests()), (30, 30));
+    assert_eq!(report.outcome, Outcome::TooExpensive);
+    assert_eq!((report.turns, stage.requests()), (5, 5));
 
     let end = says([press("Light"), done("Enough.")]);
     stage.ai.replies.borrow_mut().push_back(end);
+    stage.budget.per_day = 9.0;
     let rest = report.rest.expect("something to go on with");
     let report = stage.with(|worker| worker.go_on(rest));
     assert_eq!(report.outcome, done_with("Enough."));
-    assert_eq!(report.turns, 31);
-    contains(&stage.told_ai(30), "\"Pressing Light\": done");
-    contains(&stage.ai.asked.borrow()[30], "PERSON light");
+    assert_eq!(report.turns, 6);
+    contains(&stage.told_ai(5), "\"Pressing Light\": done");
+    contains(&stage.ai.asked.borrow()[5], "PERSON light");
 }
 
 #[test]
@@ -2297,7 +2376,8 @@ fn a_private_value_that_was_found_out_before_the_end_stays_here() {
     );
     let found = Step::Say("The code is HIDDEN_CODE.".into());
     let nowhere = || says([press("Nowhere")]);
-    let replies = [says([step(found), press("Light")]), nowhere(), nowhere()];
+    let light = says([step(found), press("Light")]);
+    let replies = [light, nowhere(), nowhere(), nowhere()];
     let mut stage = stage(vec![mail], replies);
     let report = stage.play("read me the code and switch on the light");
     assert!(matches!(report.outcome, Outcome::Stuck(_)), "{report:?}");

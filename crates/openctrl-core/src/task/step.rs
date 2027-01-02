@@ -52,8 +52,14 @@ use std::time::{Duration, Instant, SystemTime};
 
 /// Longer than this, the AI should look again instead.
 const LONGEST_WAIT: Duration = Duration::from_secs(60);
-/// So many waits may run out while nothing else is done, and the last of them ends the task.
+/// So many waits may run out while nothing else is done. After that, one more counts like any other step that did not work.
 const WAITS: u32 = 10;
+/// So often may the same step fail without having worked in between. The next time, the task ends.
+const TRIES: usize = 2;
+/// The rules may have refused it, and another way around them is none.
+const NOT_A_THIRD_TIME: &str = "This step has failed twice now, so do not send it a third time. If openctrl refused it, leave it out and do \
+    the rest. Otherwise take a way that you have not tried yet, such as another control, the menu, a shortcut or the address of the \
+    page. If there is none, end, and tell the person what is missing.";
 
 pub(super) enum Fate {
     /// With the text of what was read.
@@ -123,6 +129,9 @@ impl Run<'_, '_> {
         self.memory.doubted = false;
         self.memory.announced = false;
         self.stays_here();
+        if !action.only_looks() {
+            self.memory.tries(&doing);
+        }
         self.begin(doing);
         match self.fate(&action, &key)? {
             Fate::Ran(text) => {
@@ -280,12 +289,16 @@ impl Run<'_, '_> {
             Fate::Not(trouble, why) | Fate::LeftOut(trouble, why, _) => {
                 let why = page::quote(&why, WHY, &mut self.memory.masker);
                 self.tell_step(known, format!("not done. {why} {what_now}").trim_end());
-                if self.memory.failed.contains(&key) {
+                let times = self.memory.failed.iter().filter(|it| **it == key).count();
+                if times >= TRIES {
                     // What is in the way says more than that nothing was found behind it.
                     let trouble = self.memory.newest.in_the_way().unwrap_or(trouble);
                     return Err(Outcome::Stuck(trouble));
                 }
                 self.memory.failed.push(key);
+                if times + 1 == TRIES {
+                    self.note(NOT_A_THIRD_TIME.into());
+                }
             }
             // A coding agent decides for itself when it has nothing better.
             Fate::Refused(_) if self.memory.answers.insists() && !self.is_for_an_agent() => {
@@ -515,8 +528,11 @@ impl Run<'_, '_> {
     fn notice_a_circle(&mut self, action: &Action, step: Key) {
         let memory = &mut self.memory;
         let is_shown = matches!(memory.last, Last::Changed | Last::Unchanged);
-        if action.only_looks() || !is_shown || !memory.touched.is_empty() {
+        if action.only_looks() {
             return;
+        }
+        if !is_shown || !memory.touched.is_empty() {
+            return memory.rounds.brings_news(memory.turns);
         }
         let note = memory.rounds.came_to(step, &memory.newest, memory.turns);
         memory.notes.extend(note);

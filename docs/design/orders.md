@@ -30,8 +30,9 @@ This page says for each one which tests hold it, so that no release loses it aga
 | It goes on by itself | A gap in the internet of up to 10 minutes does not end a task | `a_connection_that_is_gone_for_minutes_does_not_end_a_task` |
 | It goes on by itself | A password field pauses a task only until the person leaves it, and the bar says so. Nobody has to say "go on" | `the_task_goes_on_by_itself_when_the_password_field_is_left`, `a_password_field_says_why_it_waits_and_nobody_has_to_go_on` |
 | It goes on by itself | Something in the way does not end a task | open |
-| It goes on by itself | A long job has no end before its work is done | open |
-| It goes on by itself | After a way that failed, it takes another one before it gives up | open |
+| It goes on by itself | No number of questions to the AI ends a task, and no price of a single one. Only the limit of a day does that, which the person sets. It is said once, and after "go on" the task goes to its end | `a_task_that_gets_on_has_no_last_turn`, `no_order_stops_for_what_it_costs_while_the_day_has_room`, `the_limit_of_the_day_is_said_once_for_a_task` |
+| It goes on by itself | A long job has no end before its work is done, also if the AI says so too early | open |
+| It goes on by itself | After a way that failed, it takes another one before it gives up. A task that goes round in circles ends only after that, and says what it tried | `whoever_gives_up_after_one_way_has_to_try_another`, `a_step_that_failed_twice_is_not_the_end_but_a_third_time_is`, `whoever_stands_still_has_to_take_another_way_before_the_task_ends`, `a_circle_ends_only_after_the_ai_was_told_to_take_another_way`, `whoever_got_stuck_says_what_it_tried` |
 | What was ordered gets made in the app | A very long text goes into the document, part by part, each part once | `a_very_long_story_gets_into_the_document_part_by_part`, `a_click_elsewhere_between_two_parts_spoils_no_long_story` |
 | What was ordered gets made in the app | The same in a document that a web page paints as a picture | open |
 | What was ordered gets made in the app | Ordered slides are written and opened without a question, also sixty of them. If the task ends early or nothing can show them, the person gets what is there or hears where it is. The same over MCP | `eight_slides_are_made_and_opened_with_one_request_and_no_question`, `sixty_slides_come_in_portions_into_one_file_that_is_opened_once`, `an_hour_later_a_slide_is_added_and_all_others_stay`, `a_task_that_ends_early_shows_what_was_written`, `after_stop_in_the_middle_they_hear_how_many_slides_there_are`, `without_any_app_the_folder_opens_and_the_person_hears_it`, `an_agent_makes_and_changes_slides_without_a_question` |
@@ -76,8 +77,9 @@ Only where a part is there already. The other open rows have no test yet, or nob
 - **Something in the way does not end a task:** if openctrl cannot watch for Esc, for example, the task ends with a problem. What was
   done stays known, and `a_task_goes_on_as_soon_as_nothing_is_in_the_way` shows that "go on" continues it. But the person has to say
   that. Nothing goes on by itself as soon as the way is free.
-- **A long job has no end before its work is done:** the test that stood here is one of the benchmark, and it shows that a whole job
-  is not stopped after the time of a short one. What is missing is a test in which the AI says "done" in the middle of a job.
+- **A long job has no end before its work is done:** openctrl itself ends none any more, see the row above. An AI that says "done" in
+  the middle is sent back once if its last step did not work, if a dialog is open, or if an ordered text or presentation is not there.
+  For all other jobs openctrl does not know how much is missing. No test has such a job.
 - **A presentation in the real app:** the tests read the finished file, but the app, the screen and the AI are pretended. No app has
   opened such a file yet, and no real AI has been asked for slides. The three tests `slides::on_screen` open the real app, and have
   never run. What to try by hand stands in [part 7 of the list](../audit/windows/tests-for-0.4.0.md#part-7-presentations).

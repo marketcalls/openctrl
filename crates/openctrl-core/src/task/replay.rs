@@ -133,6 +133,7 @@ impl<'w, 'a> Replay<'w, 'a> {
                 did,
                 for_good: self.run.memory.for_good,
                 found_out: None,
+                tried: Vec::new(),
             },
             // Whatever else was the reason, the person hears that Stop worked.
             outcome: if stopped { Outcome::Stopped } else { outcome },

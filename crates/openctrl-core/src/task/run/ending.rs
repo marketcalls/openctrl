@@ -348,8 +348,8 @@ impl Run<'_, '_> {
 const NOT_ANSWERED: &str = "The person did not answer, so ask nothing more in this task. Do what is most likely meant, and say at \
     the end what you took for granted. If a wrong guess would reach somebody else or cost money, leave that step out and end with \
     your question.";
-const NOT_DONE: &str = "So this is not finished yet. Look at the screen as it is now and do what is missing. If nothing is \
-    missing, say again that it is done.";
+const NOT_DONE: &str = "So this is not finished yet. Look at the screen as it is now and do what is missing, in a way that you have \
+    not tried yet if the last one led nowhere. If nothing is missing, say again that it is done.";
 const ONLY_IN_THE_PICTURE: &str =
     "What came of the last step shows only in the picture, so look at it.";
 const SAY_AGAIN: &str =

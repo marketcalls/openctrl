@@ -202,12 +202,12 @@ One round is `Run::turn`:
 turn
  |- look_for_ai          reads the front window, with a picture only if one is needed
  |- hear_added           words that the person said in the meantime join the request
- |- check_progress       3 rounds in which nothing changed end the task
+ |- check_progress       rounds without anything new end the task, after the AI has heard that it needs another way
  |- tell_what_is_open    what openctrl opened while they were still speaking
  |- look_who_came_up     another window came to the front since they began to speak
  |- tell                 the masked screen becomes a Turn::Screen
  `- ask                  one request; its steps run while the reply arrives
-     |- may_ask          limits of money and of requests
+     |- may_ask          the limit of the day
      |- ai.ask(&request, signal, &mut |step| self.hear(step))
      |     `- hear -> take -> carry_out   (once for each step)
      `- weigh            what the whole reply means: done, answered, watch, listen, or the next turn
@@ -221,8 +221,7 @@ turn
 | `Said(text)` | The AI only answered | no |
 | `Stopped` | Esc twice, "stop", or the Stop button | no |
 | `Refused` | The AI came back twice with what the person had said no to, and did nothing else meanwhile | no |
-| `Stuck(Trouble)` | The same step failed twice, or nothing changed for 3 rounds | no |
-| `TooLong` | 30 requests, or 120 if questions are switched off | yes |
+| `Stuck(Trouble)` | The same step failed three times, nothing changed for 6 rounds, or 12 rounds only led to screens that were there before | no |
 | `TooExpensive` | The limit of the day (5 dollars, a setting) is reached. There is none for a single task, and after "go on" this one is not stopped for it again | yes |
 | `AiFailed(AiTrouble)` | The AI could not be reached or sent nothing useful | yes |
 
@@ -296,7 +295,8 @@ look first. They may have pressed the same button themselves, or have opened ano
 caret may stand somewhere else, because a text goes to the caret if its field has the keyboard already.
 
 If a step fails, the reply ends there, and the AI hears `Nothing after that step was carried out.` The steps after it were planned
-for a world in which it worked. If the very same step fails twice, the task ends as `Stuck`.
+for a world in which it worked. If the very same step fails twice, the AI hears that it needs another way. The
+third time, the task ends as `Stuck`.
 
 ### What is never repeated
 

@@ -84,6 +84,9 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   else that openctrl never touches stay closed. The same button is not pressed twice while nothing has changed on the screen,
   and the same payment is not made again for a day. openctrl saves no picture of the whole screen for an agent, because it shows
   what is closed to it. [More](guide/mcp.md#does-openctrl-ask-you)
+- **A long job goes on until it is done.** Before, openctrl stopped after 30 questions to the AI, or 120, and wanted to hear "go on".
+  Now it ends by itself only if it gets nowhere. Then the AI first has to take a way that it has not tried yet. If that leads
+  nowhere either, openctrl says so, and says what it tried. Before, a step that failed twice was the end at once.
 - **No stop any more because a single order costs more than $1.** Only the limit for a day is left, which you set yourself, $5 at first.
   openctrl says once that it is reached, and after "go on" it does the rest. Before, it stopped again after each further dollar.
 - **"Write it" or "Do it" is not asked any more** after a dictated text. A sentence that sounds like an order is done,

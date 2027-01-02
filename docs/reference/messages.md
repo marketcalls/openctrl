@@ -73,9 +73,8 @@ A task ends with one card. If your AI wrote the last words, the card shows them.
 | `Done` | | | The AI finished without words of its own |
 | `Stopped` | | | You stopped it: Esc twice, the button, or a word. What was done stays |
 | `Nothing more was done` | | | You said no for the second time in this task. Say anew what you want |
-| `This takes longer than usual` | `If it goes the right way, say “go on”, and I do the rest.` | `Keep going` | The AI was asked 30 times in one task, or 120 times with the questions turned off. Look at what is there first |
 | `This would cost more than you allowed` | `Your limit for a day is {limit}. If you say “go on”, I do the rest and do not stop for it again.` | `Keep going` | The day reached the daily limit, `$5.00` at first. It is said once for each task. See [Choosing your AI](../guide/choosing-your-ai.md) |
-| `I got stuck` | One of the texts in the next table | | A step did not work and the AI found no other way |
+| `I got stuck` | One of the texts in the next table, and often `I tried this: {steps}.` | | A step did not work and the AI found no other way, or it came back to the same place again and again |
 | `The system does not let me do this yet` | `I need the permission “{own}”. Your Mac calls it {system}, under Privacy & Security.` | `Open the settings` (Mac only) | A permission is missing. `See the screen` is `Screen Recording or Screen & System Audio Recording`, `Control other apps` is `Accessibility` |
 | `I have no answer` | | | The AI answered with an empty text. Ask again |
 | `Something went wrong` | `This is a fault in openctrl. What was done before that stays done.` | | Please [report it](../guide/troubleshooting.md#send-a-useful-report) |
@@ -89,7 +88,9 @@ Texts below `I got stuck` that openctrl writes for any app. All others come from
 | `The app answers very slowly at the moment, so I did not go on. Please try again.` | Nothing was done. Wait a moment, then say it again |
 | `I could not find the right place in the window.` | The button or field is not there, or there are several. Name it as it stands on the screen |
 | `I could not find the right item in the menus.` | Open the menu yourself and use the words that you see |
-| `Nothing changed on the screen any more.` | Three times in a row, a reply of the AI had no effect. Look what is in the way |
+| `Nothing changed on the screen any more.` | Six times in a row, a reply of the AI had no effect, although it was told to take another way. Look what is in the way |
+| `I kept coming back to the same place.` | The AI went round in circles, although it was told to take another way. Do the next step yourself, or say where it is |
+| `I tried this: {steps}.` | Stands below the text. So you know which ways are left |
 | `The address of the page in front cannot be read.` | The browser is still busy, or shows a page without an address. Wait, or open the page anew |
 | `{other} came to the front, so I did not go on.` | Another window jumped in front by itself. Close it, then say `go on` |
 | `A key or a button of the mouse was held down, so I did not go on.` | Nothing was done. Let go of it, then say `go on`. If you hold nothing, press each of Ctrl, Alt and Shift once |
