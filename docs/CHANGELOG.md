@@ -115,7 +115,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   Shed, and "calc" for the calculator. Only if a single app fits.
 - **Plain sums need no AI.** "8+3+7+6", "what is 18 percent of 2,450", "add 12 and 30" or "half of 90" are worked out at once,
   exactly, and an answer that had to be rounded says so. Also in Hindi and Tamil with digits, and with "1,00,000" as in India.
-  "Add 8+3 in the calculator" still opens the calculator, and what can also be a date, a range or a version goes to the AI.
+  "Add 8+3 in the calculator" still opens the calculator, and what can also be a date, a range or a version goes to the AI. So does
+  "half of 90" if the AI has just asked you how much it is, and "and then 8+3".
   [Sums](guide/everything-you-can-say.md#sums)
 - **The AI also begins early if you speak another language than English.** With a cloud service for speech, the translation comes
   only at the end, and openctrl waited for it. Now the AI begins from your own words while you still speak. Nothing is pressed
