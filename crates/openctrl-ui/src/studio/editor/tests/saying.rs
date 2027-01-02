@@ -328,6 +328,27 @@ fn what_is_not_about_the_picture_goes_its_way(cx: &mut TestAppContext) {
     assert!(story.marks(cx).is_empty());
 }
 
+/// Each is one order with a picture that is not there yet. An AI would have to be asked about it, and "save it" is not about the one that is
+/// open.
+#[gpui::test]
+fn a_new_picture_needs_no_ai_also_if_something_is_to_happen_with_it(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    for words in [
+        "take a picture of the screen",
+        "take a picture of the screen and save it",
+        "take a picture of this window and copy it",
+        "take a picture of this window in five seconds and save it",
+        "take a picture of this window and put a red arrow on Save",
+    ] {
+        story.engine().submitted.take();
+        story.hears(words, cx);
+        assert_eq!(story.engine().submitted.take(), [words]);
+        assert!(story.engine().orders.borrow().is_empty(), "{words}");
+    }
+    let did = story.did();
+    assert!(!did.iter().any(|it| it.starts_with("save")), "{did:?}");
+}
+
 /// The person has gone on in another app, and types there.
 #[gpui::test]
 fn the_answer_of_the_ai_pulls_no_window_to_the_front(cx: &mut TestAppContext) {
