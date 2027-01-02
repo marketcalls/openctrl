@@ -76,12 +76,16 @@ impl Desk for System {
     }
 
     fn newest_picture(&self) -> Option<Finished> {
-        let pictures = Search {
-            kind: Some(Kind::Picture),
-            most: Some(1),
-            ..Search::default()
-        };
-        let found = self.pictures.search(&pictures).ok()?;
-        self.pictures.finished(&found.first()?.id).ok()
+        newest_of(&*self.pictures)
     }
+}
+
+pub(super) fn newest_of(all: &dyn Pictures) -> Option<Finished> {
+    let newest = Search {
+        kind: Some(Kind::Picture),
+        most: Some(1),
+        ..Search::default()
+    };
+    let found = all.search(&newest).ok()?;
+    all.finished(&found.first()?.id).ok()
 }

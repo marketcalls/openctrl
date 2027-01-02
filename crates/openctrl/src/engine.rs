@@ -1368,6 +1368,8 @@ pub mod tests {
     pub struct FakeSystem {
         opened: Mutex<Vec<String>>,
         pub then: Mutex<Option<Then>>,
+        /// Everything opens by itself, as on a real computer.
+        pub opens: bool,
         /// While the test holds it, the search for apps does not end.
         searching: Arc<Mutex<()>>,
         /// The threads on which somebody asked for the browser.
@@ -1406,17 +1408,25 @@ pub mod tests {
         }
 
         fn open_app(&self, app: &App, then: Then) {
-            self.opened.lock().unwrap().push(app.name.clone());
-            *self.then.lock().unwrap() = Some(then);
+            self.opens_now(&app.name, then);
         }
 
         fn open_address(&self, address: &Address, then: Then) {
-            self.opened.lock().unwrap().push(address.as_str().into());
-            *self.then.lock().unwrap() = Some(then);
+            self.opens_now(address.as_str(), then);
         }
 
         fn not_understood(&self) {
             *self.not_understood.lock().unwrap() += 1;
+        }
+    }
+
+    impl FakeSystem {
+        fn opens_now(&self, what: &str, then: Then) {
+            self.opened.lock().unwrap().push(what.into());
+            match self.opens {
+                true => drop(std::thread::spawn(move || then(Ok(())))),
+                false => *self.then.lock().unwrap() = Some(then),
+            }
         }
     }
 

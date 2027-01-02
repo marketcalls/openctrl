@@ -194,6 +194,7 @@ Run one group of tests: `cargo test -p openctrl-core task::tests`. All of the co
 | `openctrl-desktop/src/mac/fake.rs` | An app that exists only in a test, and can hang, lose the focus or change its list at the wrong moment |
 | `openctrl-desktop/src/film/`, `video/` | Recording, cutting and saving with a made-up screen and a made-up tone. The files are real |
 | `openctrl/src/stories` | From the spoken sentence to the file on the disk, for pictures and videos: the real engine, windows, recorder and library around a made-up computer. One of them takes some seconds, because a recorder needs as long as it records |
+| `openctrl/src/stories/videos/slides.rs` | The same for somebody who makes slides while a video is recorded, or while the editor or the window for cutting is open, by voice and through a coding agent |
 | `openctrl-core/src/pages.rs` | The pages in `docs/`. It reads the examples out of them, such as every sentence about pictures and videos |
 | `openctrl-drivers/src/tests/` | A small web server on this computer that plays every service in its real format, as slowly and as badly as the test wants |
 | `openctrl-drivers/src/own_agent/` | Own agents, with a prepared program in their place |

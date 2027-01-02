@@ -1112,6 +1112,8 @@ pub mod tests {
         pub thinking: Mutex<()>,
         /// What stands in the field with the caret. Without it, there is no field.
         pub text: Mutex<Option<String>>,
+        /// What this field is called, if it is not "Message".
+        pub field: Mutex<Option<String>>,
         /// There is more in the window than the list shows.
         pub cut: Mutex<bool>,
         /// What the system says is in front, and how often it was asked for that.
@@ -1516,10 +1518,11 @@ pub mod tests {
             let has_a_fault = notes > 0 && std::mem::take(&mut *self.0.has_a_fault.lock().unwrap());
             assert!(!has_a_fault, "a fault");
             let text = self.0.text.lock().unwrap().clone();
+            let called = self.0.field.lock().unwrap().clone();
             let field = text.map(|text| Control {
                 value: Some(text),
                 focused: true,
-                ..control(5, Role::TextArea, "Message".into())
+                ..control(5, Role::TextArea, called.unwrap_or("Message".into()))
             });
             let covered = self.0.covered_after.lock().unwrap();
             let front = match covered.is_some_and(|after| notes >= after) {

@@ -16,7 +16,7 @@ use crate::photo::PhotoWindow;
 use crate::quit;
 use crate::studio::{Films, Finished, LibraryWindow, Pictures, Studio};
 use crate::voice::Moment;
-use futures::channel::mpsc::UnboundedReceiver;
+use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use gpui::{
     AnyWindowHandle, AppContext, Context, Entity, MouseDownEvent, MouseUpEvent, Render,
     TestAppContext, VisualTestContext, Window, WindowHandle, px, size,
@@ -53,6 +53,7 @@ impl Stage {
         let engine = Rc::new(Bridge {
             engine: Box::new(engine),
             on_their_way: RefCell::default(),
+            visits: RefCell::default(),
         });
         let (for_bar, for_studio) = (engine.clone(), engine.clone());
         let (overlay, studio) = cx.update(|cx| {
@@ -222,6 +223,13 @@ impl Stage {
         scene.ok().flatten()
     }
 
+    /// Whether a command still runs. What it does can be there a moment before it ends. Once it has, the bar shows what came of it.
+    pub fn works(&mut self) -> bool {
+        let works = self.engine.is_working();
+        self.goes_on();
+        works
+    }
+
     pub fn has_editor(&mut self) -> bool {
         self.window::<PhotoWindow>().is_some()
     }
@@ -280,8 +288,12 @@ impl Stage {
 /// The engine, and what it shows on its way to the windows.
 struct Bridge {
     engine: Box<dyn Engine>,
-    on_their_way: RefCell<Vec<(Show, UnboundedReceiver<Scene>)>>,
+    on_their_way: RefCell<Vec<(Show, Scenes)>>,
+    /// Where the work of others comes from, and where the bar waits for it.
+    visits: RefCell<Option<(UnboundedReceiver<Scenes>, UnboundedSender<Scenes>)>>,
 }
+
+type Scenes = UnboundedReceiver<Scene>;
 
 impl Bridge {
     /// For the engine instead of this one.
@@ -293,7 +305,7 @@ impl Bridge {
 
     /// Whether there was anything. As soon as nobody looks at one any more, the engine notices that, too.
     fn brings(&self) -> bool {
-        let mut came = false;
+        let mut came = self.brings_visits();
         self.on_their_way.borrow_mut().retain_mut(|(show, scenes)| {
             while let Ok(scene) = scenes.try_recv() {
                 came = true;
@@ -303,6 +315,19 @@ impl Bridge {
             }
             true
         });
+        came
+    }
+
+    fn brings_visits(&self) -> bool {
+        let mut came = false;
+        if let Some((visits, bar)) = &mut *self.visits.borrow_mut() {
+            while let Ok(scenes) = visits.try_recv() {
+                came = true;
+                let (show, for_bar) = Show::new();
+                let _ = bar.unbounded_send(for_bar); // without a bar nobody looks, and that is what the engine hears then
+                self.on_their_way.borrow_mut().push((show, scenes));
+            }
+        }
         came
     }
 }
@@ -326,6 +351,10 @@ impl Engine for Bridge {
 
     fn is_working(&self) -> bool {
         self.engine.is_working()
+    }
+
+    fn has_agent(&self) -> bool {
+        self.engine.has_agent()
     }
 
     fn answer(&self, wish: &Wish) {
@@ -366,6 +395,16 @@ impl Engine for Bridge {
 
     fn add(&self, wish: &Wish) -> bool {
         self.engine.add(wish)
+    }
+
+    fn beside(&self, wish: &Wish, show: Show) -> bool {
+        self.engine.beside(wish, self.across(show))
+    }
+
+    fn visits(&self) -> Option<UnboundedReceiver<Scenes>> {
+        let (send, for_bar) = unbounded();
+        *self.visits.borrow_mut() = Some((self.engine.visits()?, send));
+        Some(for_bar)
     }
 
     fn take(&self, take: &Take, more: &str, show: Show) {

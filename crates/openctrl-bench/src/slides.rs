@@ -51,6 +51,13 @@ pub fn read(file: &[u8]) -> Option<Vec<Slide>> {
     slides.collect()
 }
 
+/// The files of the pictures on all slides, in no certain order. Nothing if it is no whole presentation.
+pub fn pictures(file: &[u8]) -> Option<Vec<Vec<u8>>> {
+    let all = parts(file)?.into_iter();
+    let pictures = all.filter(|(name, _)| name.starts_with("ppt/media/"));
+    Some(pictures.map(|(_, picture)| picture).collect())
+}
+
 /// Where the first of these links leads to.
 fn target(links: &str, is_it: impl Fn(&str) -> bool) -> Option<String> {
     let link = tags(links, "Relationship").find(|it| is_it(it))?;

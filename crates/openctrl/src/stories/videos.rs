@@ -1,6 +1,8 @@
 //! The same for videos of the screen: with the real recorder, the real files, the ears and every window. Only what is recorded is made up,
 //! and nobody hears the player. A recorder needs as long as it records, so each of these takes some seconds.
 
+mod slides;
+
 use super::*;
 use crate::films::tests::desk::{TestDesk, has_videos, picture_of};
 use crate::voice::tests::{Next, World};
@@ -51,11 +53,24 @@ impl Recording {
     }
 
     fn starts(room: Room, desk: Arc<TestDesk>, tools: FakeTools) -> Recording {
+        Recording::made(room, desk, tools, |_| {})
+    }
+
+    /// Somebody else can work with the engine, too, before the windows have it.
+    fn made(
+        room: Room,
+        desk: Arc<TestDesk>,
+        tools: FakeTools,
+        shares: impl FnOnce(&LocalEngine<FakeSystem>),
+    ) -> Recording {
         let store = Arc::new(room.store());
         let films: Arc<dyn Films> = Arc::new(desk.films(&store));
         *tools.0.store.lock().unwrap() = Some(store.clone());
         *tools.0.real_films.lock().unwrap() = Some(films.clone());
-        let engine = LocalEngine::new(FakeSystem::default(), tools.clone());
+        let mut system = FakeSystem::default();
+        system.opens = true;
+        let engine = LocalEngine::new(system, tools.clone());
+        shares(&engine);
         Recording {
             stage: Stage::new(store, films.clone(), engine),
             room,

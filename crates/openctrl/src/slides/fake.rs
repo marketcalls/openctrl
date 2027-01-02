@@ -1,14 +1,14 @@
 //! A computer for tests: folders and a trash of their own, and an app that only writes down what it would open.
 
 use super::Slides;
-use super::desk::Desk;
+use super::desk::{Desk, newest_of};
 use crate::job::tests::FakeTools;
 use openctrl_core::folder::Folder;
 use openctrl_core::safety::Rules;
 use openctrl_core::screen::{Running, Signal, Trouble};
 use openctrl_desktop::keep::{NotTrashed, Trashed};
 use openctrl_picture::Letters;
-use openctrl_ui::Finished;
+use openctrl_ui::{Finished, Pictures};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
@@ -24,6 +24,8 @@ pub struct Inside {
     /// The ids of the apps that stay closed.
     pub hidden: Mutex<Vec<String>>,
     pub newest: Mutex<Option<Finished>>,
+    /// The library in which the newest one is looked for, if there is none above.
+    pub pictures: Mutex<Option<Arc<dyn Pictures>>>,
     pub trash_is_shut: Mutex<bool>,
 }
 
@@ -53,6 +55,7 @@ impl Default for Computer {
             app: Mutex::new(Some(studio())),
             hidden: Mutex::default(),
             newest: Mutex::default(),
+            pictures: Mutex::default(),
             trash_is_shut: Mutex::default(),
         }))
     }
@@ -158,6 +161,8 @@ impl Desk for Computer {
     }
 
     fn newest_picture(&self) -> Option<Finished> {
-        self.0.newest.lock().unwrap().clone()
+        let pictures = self.0.pictures.lock().unwrap();
+        let newest = self.0.newest.lock().unwrap().clone();
+        newest.or_else(|| newest_of(&**pictures.as_ref()?))
     }
 }
