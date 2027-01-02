@@ -174,13 +174,14 @@ impl Bar {
         else {
             return;
         };
+        // "Stop recording and safe mode": what comes behind it is heard like everything else.
+        let wish = self.after_recording(wish, cx);
         // "No more questions" is no "no" to this one.
         if wish.is_empty() || self.engine.answers_between(&wish) {
             return;
         }
         let (title, by_voice, which) = (title.clone(), *by_voice, which(choices));
         let choices = choices.clone();
-        let wish = self.after_recording(wish, cx);
         match self.asked.hears(&wish, &title, &choices, by_voice, false) {
             Said::Choice(place) => self.engine.choose_aloud(place),
             Said::NumberMissing => {

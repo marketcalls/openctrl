@@ -387,6 +387,40 @@ fn a_recording_during_a_task() {
     story.is_kept();
 }
 
+/// What is said about the recording or about the mode leaves the question of safe mode open, and only an answer ends it.
+#[test]
+fn a_recording_beside_a_question() {
+    if !has_videos() {
+        return;
+    }
+    for (answer, pressed) in [("yes", 1), ("no", 0)] {
+        let mut story = Recording::new(&format!("beside-a-question-{answer}"));
+        let deletes = Step::Do(Action::Press(ControlId(4)));
+        story.says_soon([vec![deletes, Step::Done("It is gone.".into())]]);
+        story.records("record the screen", Millis(300));
+        story.stage.hears("delete the plans");
+        let asks = |stage: &mut Stage| stage.question().is_some();
+        story.stage.until("it asks", asks);
+
+        story.stage.hears("pause the recording");
+        story.is(Phase::Paused);
+        assert!(story.stage.question().is_some(), "{answer}: paused");
+        story.stage.hears("continue recording");
+        story.is(Phase::Records);
+        assert!(story.stage.question().is_some(), "{answer}: goes on");
+        let film = story.film();
+        story.stage.hears("stop recording and safe mode");
+        story.stage.until("it ends", |_| film.became().is_some());
+        assert!(story.stage.question().is_some(), "{answer}: stopped");
+        assert_eq!(*story.tools.0.pressed.lock().unwrap(), 0, "{answer}");
+
+        story.stage.hears(Wish::spoken(answer, None));
+        story.stage.until("it is over", |stage| !stage.works());
+        let pressed_now = *story.tools.0.pressed.lock().unwrap();
+        assert_eq!(pressed_now, pressed, "{answer}");
+    }
+}
+
 #[test]
 fn an_area_by_voice() {
     if !has_videos() {
