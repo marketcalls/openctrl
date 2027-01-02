@@ -4,6 +4,7 @@
 mod last;
 
 use crate::safety::words_of;
+use crate::task::questions::is_in;
 use last::last_order;
 
 /// How sure it is that a request ends with what came up behind a button.
@@ -171,11 +172,6 @@ fn is_new_one(order: &[String], name: &[String]) -> bool {
 
 fn holds(order: &[String], part: &[String]) -> bool {
     order.windows(part.len().max(1)).any(|words| words == part)
-}
-
-/// Whether the word is one of these, which have a space between them.
-fn is_in(all: &str, word: &str) -> bool {
-    all.split_whitespace().any(|it| it == word)
 }
 
 #[cfg(test)]

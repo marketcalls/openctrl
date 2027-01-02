@@ -1,8 +1,8 @@
 //! What somebody wants last, out of everything that they said: "go to the shop and show me the basket, please" is "show me the basket".
 
-use super::is_in;
 use crate::indian;
 use crate::spoken::plain_words;
+use crate::task::questions::is_in;
 
 /// The words of it, without "please" and "for me". In an Indian language that nobody translated, the verb stands at the end.
 pub(super) fn last_order(request: &str) -> Vec<String> {

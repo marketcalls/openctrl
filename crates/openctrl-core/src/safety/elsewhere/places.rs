@@ -76,7 +76,7 @@ impl<'a> Rooms<'a> {
             let below = |it: &Control| it.place.y >= end(name.place) - SAME;
             let next = self.names.iter().filter(|it| below(it));
             let next = next.map(|it| it.place.y).fold(f32::MAX, f32::min);
-            let mut all = self.look.controls.iter().filter(|it| can_be_used(it));
+            let mut all = self.look.controls.iter().filter(|it| is_a_thing(it));
             all.any(|it| below(it) && it.place.y < next)
         };
         let over = self.names.iter();
@@ -100,7 +100,8 @@ fn end(place: Place) -> f32 {
     place.y + place.height
 }
 
-fn can_be_used(control: &Control) -> bool {
+/// What can stand below the name of its room.
+fn is_a_thing(control: &Control) -> bool {
     use Role::*;
     matches!(
         control.role,
