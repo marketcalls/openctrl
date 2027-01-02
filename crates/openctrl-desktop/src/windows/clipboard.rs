@@ -390,16 +390,16 @@ pub mod tests {
         assert!(Open::new().unwrap().write(&forms));
     }
 
-    /// What is on it now. Without what Windows adds by itself.
+    /// What is on it now in this form. [`Open::all`] would not say it while openctrl lends something: that carries the marks of something
+    /// that passes, and what carries one is never kept.
     pub fn copied(name: &str) -> Option<Vec<u8>> {
         let number = match name {
             "text" => u32::from(CF_UNICODETEXT.0),
             name => number_of(name),
         };
-        let open = Open::new().unwrap();
-        let all = open.all(MOST).expect("something that cannot be kept");
-        let form = all.into_iter().find(|it| it.0 == number);
-        form.map(|it| it.1)
+        let _open = Open::new().unwrap();
+        // SAFETY: the clipboard is open, and the memory is only read while it is.
+        unsafe { copy_of(HGLOBAL(GetClipboardData(number).ok()?.0)) }
     }
 
     pub fn wide(text: &str) -> Vec<u8> {

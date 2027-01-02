@@ -4,9 +4,12 @@
 
 mod costs;
 mod event;
-#[cfg(any(feature = "benchmark", test))]
 mod hearing;
-#[cfg(feature = "benchmark")]
+// The tests are compiled with it, although they never start it. Otherwise no usual check would notice a mistake in it.
+#[cfg_attr(
+    not(feature = "benchmark"),
+    expect(dead_code, reason = "only a build for the benchmark starts it")
+)]
 mod run;
 mod stopwatch;
 #[cfg(test)]
@@ -278,7 +281,6 @@ pub struct Watched<E> {
 
 impl<E: Engine + Send + Sync + 'static> Watched<E> {
     /// For whatever else belongs to an order, such as its words.
-    #[cfg(feature = "benchmark")]
     fn stopwatch(&self) -> Arc<Stopwatch> {
         self.observer.watch.clone()
     }

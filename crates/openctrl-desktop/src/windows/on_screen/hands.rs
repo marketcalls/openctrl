@@ -3,7 +3,7 @@
 
 use super::super::input::{Button, Event, clicks};
 use super::super::person::reached;
-use super::super::post::post;
+use super::super::post::{Pinned, post};
 use super::super::stop::StopWatch;
 use super::*;
 use crate::person::{did, last_click_into};
@@ -99,10 +99,12 @@ fn a_hand_that_moves_the_mouse_changes_no_click_and_pauses_nothing() {
     let signal = Signal::default();
     let watch = StopWatch::for_task(signal.clone()).unwrap();
     let hand = Hand::moves();
-    let look = bench.windows.look(true).unwrap();
-    let send = control(&look, Role::Button, "Send").place;
-    let (x, y) = (send.x + send.width / 2.0, send.y + send.height / 2.0);
     for how in [Click::Once; 3] {
+        // A task waits and takes a new picture after each click, too. In the one before it, "Send" has no frame of the keyboard yet.
+        bench.windows.settle(LONG);
+        let look = bench.windows.look(true).unwrap();
+        let send = control(&look, Role::Button, "Send").place;
+        let (x, y) = (send.x + send.width / 2.0, send.y + send.height / 2.0);
         let click = Action::ClickAt { x, y, how };
         let began = Instant::now();
         let done = bench.run_until(&look, click, &signal);
@@ -112,6 +114,7 @@ fn a_hand_that_moves_the_mouse_changes_no_click_and_pauses_nothing() {
         let pressed = others.iter().filter(|it| it.starts_with("pressed"));
         assert_eq!(pressed.count(), 0, "{others:?}");
     }
+    let look = bench.look();
     let name = id(&look, Role::TextField, "Name");
     let typed = Action::Type(name, "Hello".into());
     assert_eq!(bench.run_until(&look, typed, &signal), Ok(None));
@@ -125,41 +128,43 @@ fn a_hand_that_moves_the_mouse_changes_no_click_and_pauses_nothing() {
     assert_eq!(did(), PersonDid::default());
 }
 
-/// Whether what the person does can come in between a movement of openctrl and its press, is for Windows to say. So this prints how far
-/// the presses were from their place, while a task is watched and nobody waits for the hand. The guide must not promise more than that.
+/// Here nobody waits for the hand. Without `Pinned`, about two of 1,000 presses went astray on Windows 10, by up to 49 pixels, and now
+/// and then one went to another window.
 #[test]
 #[ignore = "needs a screen"]
-fn a_press_arrives_while_the_mouse_moves_and_this_prints_how_far_from_its_place() {
+fn every_press_lands_at_its_place_while_the_mouse_moves() {
     let mut bench = Bench::new();
     let _watch = StopWatch::for_task(Signal::default()).unwrap();
-    let look = bench.windows.look(true).unwrap();
-    let free = control(&look, Role::Text, "Waiting").place;
-    let scale = system::scale(bench.handle);
-    let place = scale.pixel(free.x + free.width / 2.0, free.y + free.height / 2.0);
-    // All of them lie in the window of this test, so a press that goes astray does nothing either.
+    let place = bench.point_at_nothing();
     let around = [(30, 0), (-20, 10), (0, 15), (25, -5)].map(|(x, y)| (place.0 + x, place.1 + y));
-    for (how, hand) in [
-        ("like a mouse", Hand::moves()),
-        ("like a pen", Hand::jumps(around.to_vec())),
-    ] {
-        let mut off = Vec::new();
-        for _ in 0..100 {
-            post(&clicks(Button::Left, place, 1)).unwrap();
-            let others = bench.expect("up window");
-            let at = others.iter().find_map(|it| {
-                let (x, y) = it.strip_prefix("at ")?.split_once(' ')?;
-                Some((x.parse::<i32>().ok()?, y.parse::<i32>().ok()?))
-            });
-            let (x, y) = at.expect("the window tells where it was pressed");
-            off.push((x - place.0).abs().max((y - place.1).abs()));
-        }
-        drop(hand);
-        let farthest = off.iter().max().copied().unwrap_or_default();
-        let beside = off.iter().filter(|it| **it > 0).count();
-        println!(
-            "{how}: {beside} of 100 presses beside their place, the farthest by {farthest} pixels"
-        );
+    let _hands = (Hand::moves(), Hand::jumps(around.to_vec()));
+    let there = format!("at {} {}", place.0, place.1);
+    let began = Instant::now();
+    for press in 1..=1000 {
+        post(&clicks(Button::Left, place, 1)).unwrap();
+        let before = bench.expect("up window");
+        let at: Vec<_> = before.iter().filter(|it| it.starts_with("at ")).collect();
+        assert_eq!(at, [&there], "press {press}");
     }
+    println!("1000 presses took {:?}", began.elapsed());
+}
+
+/// What the test above needs luck for.
+#[test]
+#[ignore = "needs a screen"]
+fn no_hand_takes_the_pointer_along_while_openctrl_presses() {
+    let bench = Bench::new();
+    let area = system::seen(bench.handle).unwrap();
+    let place = (area.left + 100, area.top + 100);
+    let pinned = Pinned::at(place).expect("Windows allows it");
+    for _ in 0..3 {
+        mouse_as_a_person((40, 20), MOUSEEVENTF_MOVE);
+        assert_eq!(pointer(), Some(place));
+    }
+    // Afterwards it is theirs again.
+    drop(pinned);
+    mouse_as_a_person((40, 20), MOUSEEVENTF_MOVE);
+    assert_ne!(pointer(), Some(place));
 }
 
 /// A movement in between would bend its way, so it waits for the hand, and never for long.
@@ -213,7 +218,7 @@ fn nothing_is_clicked_while_the_person_holds_a_button_of_the_mouse() {
         y,
         how: Click::Once,
     };
-    // The middle button does nothing in this window.
+    bench.point_at_nothing();
     mouse_as_a_person((0, 0), MOUSEEVENTF_MIDDLEDOWN);
     let held = bench.run(&look, click.clone());
     mouse_as_a_person((0, 0), MOUSEEVENTF_MIDDLEUP);
@@ -234,10 +239,7 @@ fn a_click_of_the_person_belongs_to_the_window_that_it_reached() {
     let mut bench = Bench::new();
     let window = system::number(bench.handle);
     let area = system::seen(bench.handle).unwrap();
-    let inside = (
-        i32::midpoint(area.left, area.right),
-        i32::midpoint(area.top, area.bottom),
-    );
+    let inside = bench.point_at_nothing();
     // Whatever lies beside it, it is another window.
     let outside = (area.left - 40, inside.1);
     assert!(reached(inside).windows.contains(&window));
@@ -247,7 +249,7 @@ fn a_click_of_the_person_belongs_to_the_window_that_it_reached() {
         let _click = crate::person::tests::pretend_click(now, clicked);
         assert_eq!(bench.windows.person_clicked_here(), expected);
     }
-    // The watcher notes the same at the moment of the click. The middle button does nothing in this window.
+    // The watcher notes the same at the moment of the click.
     let _watch = StopWatch::for_task(Signal::default()).unwrap();
     let (x, y) = inside;
     // Windows leaves out a watcher that was too slow to answer, and on a busy computer that happens.
@@ -262,4 +264,5 @@ fn a_click_of_the_person_belongs_to_the_window_that_it_reached() {
         last_click_into(|it| it == window).is_some()
     });
     assert!(is_noticed);
+    bench.expect("up middle");
 }

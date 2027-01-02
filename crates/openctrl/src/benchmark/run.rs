@@ -36,7 +36,7 @@ pub fn run(options: Options, forget: bool) -> ExitCode {
     let computer = this_computer(&folder);
     let models = models();
     let tools = RealTools::new(folder.clone()).with_speech(models.clone());
-    let (pictures, films) = (tools.pictures(), tools.films());
+    let (pictures, films) = (tools.pictures(), tools.recorder());
     let engine = engine(
         computer.clone(),
         tools,
