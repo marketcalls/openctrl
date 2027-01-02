@@ -1088,7 +1088,7 @@ pub mod tests {
         Control, ControlId, InFront, Picture, Place, Role, Settled, Target, Trouble, Window,
         WindowId, Word,
     };
-    use openctrl_core::task::{ForGood, SoFar};
+    use openctrl_core::task::{Decided, ForGood, SoFar};
     use openctrl_ui::Show;
     use std::collections::VecDeque;
     use std::ops::ControlFlow;
@@ -1965,6 +1965,7 @@ pub mod tests {
             },
             must_be_read: false,
             turns: 0,
+            decided: Decided::default(),
             usage: Usage::default(),
             rest: None,
             record: Record::default(),

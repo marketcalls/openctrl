@@ -8,6 +8,8 @@ use crate::decisions::DecisionsFrom;
 use crate::screen::{ControlId, Signal};
 use std::collections::VecDeque;
 use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant};
 
 /// What one request costs, in dollars.
 pub const DECISION_COSTS: f64 = 0.0001;
@@ -18,6 +20,14 @@ pub struct Decides {
     pick: Result<&'static str, Pick>,
     certainty: f64,
     end: Result<(), AiTrouble>,
+    /// So long it needs, unless somebody stops it.
+    takes: Duration,
+}
+
+impl Decides {
+    pub fn after(self, takes: Duration) -> Decides {
+        Decides { takes, ..self }
+    }
 }
 
 /// The first entry with this name. If there is none, a number that leads nowhere.
@@ -27,6 +37,7 @@ pub fn picks(name: &'static str, certainty: f64) -> Decides {
         pick: Ok(name),
         certainty,
         end: Ok(()),
+        takes: Duration::ZERO,
     }
 }
 
@@ -93,6 +104,13 @@ impl FakeDecisions {
         }
         let next = self.says.lock().unwrap().pop_front();
         let says = next.ok_or(AiTrouble::Other("No decision was prepared.".into()))?;
+        let end = Instant::now() + says.takes;
+        while Instant::now() < end {
+            if stopped(signal) {
+                return Err(AiTrouble::Stopped);
+            }
+            thread::sleep(Duration::from_millis(1));
+        }
         says.end?;
         let named = |name: &str| {
             let mut entries = request.controls.iter();

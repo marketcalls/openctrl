@@ -207,8 +207,9 @@ need no AI in any of them, and the standard needs nothing besides the AI.
 | | AI and decisions together | Both begin at the same moment. The first sure answer counts, the other one is dropped |
 | | Sort first | The decision model says who gets the order, and then that one does it |
 
-*State: the first two work. For the other three there are the setting, the rule which source is asked, and what the core and a
-service say to each other. Until the rest is built, they work like "AI only".*
+*State: the first two work. For the other three, the core does its part, tested with a pretend decision model. What is missing are the
+services with their keys, the page in the settings and the choice by voice. Until then no decision model is asked, and they work like
+"AI only".*
 
 - **A decision model** writes nothing and plans nothing. It gets the order, what was done for it, and the names of the controls, all
   masked and without a picture. It says which one fits and how sure it is. What goes between it and the core is in
@@ -221,8 +222,14 @@ service say to each other. Until the rest is built, they work like "AI only".*
   Below it, the order goes to the AI.
 - **It gets no way around the safety rules,** in YOLO mode and in safe mode. Only the rules can make an approval. However sure it is, it
   never presses what sends, pays, deletes, accepts, buys, signs in or sets something, no name that openctrl cannot read or does not know,
-  nothing in a dialog that asks something or in a window that shows a total, and nothing if the list was cut. All that goes to the
-  AI, without a question to the person.
+  nothing in a dialog that asks something or in a window that shows a total, nothing in another room or file than the one that was
+  named, and nothing if the list was cut. All that goes to the AI, without a question to the person. Whatever the rules would only let
+  pass because the person ordered it goes there, too.
+- **When it is asked:** only for an order that looks like presses. A text, a question, something to switch on or off, and what takes
+  thought are for the AI at once. "Decisions first" asks before each request to the AI, until the decision model is not sure twice in a
+  row. The other two ways ask once for each order, because there one press has to be all of it.
+- **"Done" from it counts** only if the AI took no part in the order, its last press changed something, and nothing speaks against the
+  end, such as a page that nobody has seen. Otherwise the AI looks. An AI that goes on hears what was pressed.
 - **Nobody waits for it:** after one second without an answer, or if the key or the credit is gone, the AI does the order as always,
   once, and the person hears of it once. With the AI alone, and while nobody orders anything, no decision model is asked.
 

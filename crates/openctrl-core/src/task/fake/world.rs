@@ -1,6 +1,7 @@
 //! Apps, windows and controls that really change when something is pressed or typed. They check what must always hold by
 //! themselves, and they can misbehave.
 
+use super::decisions::FakeDecisions;
 use super::rules::judge;
 use crate::action::{Action, Direction, Keys};
 use crate::drawing::Spot;
@@ -12,6 +13,7 @@ use crate::safety::{
 use crate::screen::*;
 use std::cell::RefCell;
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 /// Where something can happen behind the back of the task loop.
@@ -195,6 +197,11 @@ pub struct World {
     /// The window that the AI saw when it planned its step, and when that was.
     pub meant: Option<WindowId>,
     pub meant_at: Option<Instant>,
+    /// It has seen the newest look whenever it was asked once more. How often it was asked until the last step.
+    pub decisions: Option<Arc<FakeDecisions>>,
+    decided: usize,
+    /// The list holds less than the window.
+    pub cut: bool,
     /// No AI plans anything, so every step is meant for the window of the newest look.
     pub without_ai: bool,
     /// What was really reached by every input that is about a control, with its row and how it was set, and the yes to it.
@@ -291,6 +298,9 @@ impl World {
             meant: None,
             meant_at: None,
             without_ai: false,
+            decisions: None,
+            cut: false,
+            decided: 0,
             in_front: None,
             clicks: Vec::new(),
             did: PersonDid::default(),
@@ -548,6 +558,7 @@ impl World {
             window: Some(self.front().window.clone()),
             others: others.iter().map(|p| p.window.clone()).collect(),
             controls,
+            cut: self.cut,
             selection: self.selection.clone(),
             menu: self.menu.clone(),
             ..Look::default()
@@ -562,6 +573,15 @@ impl World {
     pub fn means_the_newest_look(&mut self) {
         self.meant = self.newest.window.as_ref().map(|w| w.id);
         self.meant_at = Some(Instant::now());
+    }
+
+    /// A step of the decision model is meant for the look that it chose from.
+    fn hears_of_decisions(&mut self) {
+        let asked = self.decisions.as_ref().map_or(0, |it| it.asked().len());
+        if asked > self.decided {
+            self.decided = asked;
+            self.means_the_newest_look();
+        }
     }
 
     fn lost(&self) -> Trouble {
@@ -1100,6 +1120,7 @@ impl Desktop for FakeDesktop {
 
     fn find(&mut self, action: &Action, look: &Look) -> Result<Target, Trouble> {
         let mut world = self.0.borrow_mut();
+        world.hears_of_decisions();
         world.now(Moment::Find);
         world.is_open()?;
         world.old = false;

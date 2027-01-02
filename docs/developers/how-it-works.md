@@ -194,6 +194,7 @@ let mut worker = Worker {
     workshop: workshop.as_deref(), // Option<&dyn Workshop>: files that the AI writes
     hears: hears.as_deref(),       // Option<&dyn Hears>: what an app plays
     presenter: None,               // Option<&dyn Presenter>: presentations, not built yet
+    decisions: tools.decisions(),  // Option<Arc<dyn DecisionModel>>: picks presses, if the person chose that
 };
 let report = worker.go_on(rest);   // or worker.work(told) for a new task
 ```
@@ -207,6 +208,7 @@ turn
  |- check_progress       3 rounds in which nothing changed end the task
  |- tell_what_is_open    what openctrl opened while they were still speaking
  |- look_who_came_up     another window came to the front since they began to speak
+ |- picks                a decision model may press something instead, and then the round is over
  |- tell                 the masked screen becomes a Turn::Screen
  `- ask                  one request; its steps run while the reply arrives
      |- may_ask          limits of money and of requests
@@ -230,6 +232,31 @@ turn
 
 A task that can go on keeps everything it knows in `Report::rest`. "Go on" or the button on the card continues it with
 `Job::fresh = None`, so nothing begins anew.
+
+### With a decision model
+
+`task/run/picking.rs` holds the three ways in which a decision model takes part (`Computer::decides`). With the AI alone, `picks` does
+nothing. A question runs on a thread of its own (`task/deciding.rs`), so a service that hangs holds up nobody: after 1.1 seconds the AI
+is asked.
+
+| Way | When it is asked | What counts |
+|---|---|---|
+| Decisions first | Before each request to the AI, as long as the order looks like presses. After a reply of the AI only if that were steps that worked. At most 30 times, and not after two answers in a row that were of no use | The next press |
+| AI and decisions together | Once, at the same moment as the first request to the AI | One press that is the whole order. The first step of the AI or the first sure press wins (`First`), and the other side is ended. An AI that failed has not won |
+| Sort first | Once, before the first request | Whether the order is for it, and then the same |
+
+- **What it gets** is made by `page::choices`: the same lines that the AI would get, only those that can be pressed, and masked. It is
+  not asked if the window is private, if the list was cut or if something in it is missing. `looks_like_clicks` leaves out orders for a
+  text, an answer, a picture, a switch or something hard, and those that lean on an earlier order.
+- **Its press is a step** and goes through `carry_out` like every other. Only the answer to a no is another one: the step is forgotten,
+  and the AI gets the order. Which presses are for it at all stands in
+  [safety-rules.md](safety-rules.md#what-a-decision-model-picked).
+- **What it leaves behind:** the list of steps says `Pressing Unread (quick decision)`. An AI that goes on hears
+  `openctrl has already begun with the request, and this was done.` with the steps. They are learned and taken back like those of the
+  AI.
+- **The end:** `is_done_by_it`. Once the AI did something for the order, only the AI ends it.
+- **Trouble** with the service ends the questions for this task. It stands in `Report::decided`, with the numbers: questions, time, sure,
+  pressed, held back and wrong. What it cost is in `Report::usage`.
 
 ### One step, from the reply to the input
 

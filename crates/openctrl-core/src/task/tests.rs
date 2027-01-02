@@ -329,6 +329,7 @@ fn somebody_elses_text_reaches_the_next_task_only_as_text_from_the_screen() {
         painted: vec![],
         must_be_read: false,
         turns: 1,
+        decided: Decided::default(),
         usage: Usage::default(),
         rest: None,
         record: Record::new(None),

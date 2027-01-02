@@ -113,6 +113,7 @@ impl Run<'_, '_> {
     /// Decides whether a reply that has ended was the end of the task.
     pub(super) fn weigh(&mut self, reply: Reply) -> Result<(), Outcome> {
         let mut heard = std::mem::take(&mut self.reply);
+        self.picking.has_heard(&heard);
         let memory = &mut self.memory;
         memory.broken.clear();
         memory.shelf.broke_off = false;
@@ -227,7 +228,7 @@ impl Run<'_, '_> {
     }
 
     /// Nobody hears "done" while there is a reason for doubt that the AI has not looked at.
-    fn finish(
+    pub(super) fn finish(
         &mut self,
         mut said: Vec<String>,
         mut done: Option<String>,
@@ -306,7 +307,7 @@ impl Run<'_, '_> {
     }
 
     /// Why the task may not be finished: for the AI, and for the person if the AI insists.
-    fn doubt(&self, only_done: bool) -> Option<(&'static str, Option<&'static str>)> {
+    pub(super) fn doubt(&self, only_done: bool) -> Option<(&'static str, Option<&'static str>)> {
         let window = |seen: &Seen| seen.look.window.clone();
         let new_dialog = window(&self.memory.newest)
             .filter(|new| new.dialog && window(&self.shown).is_none_or(|old| old.id != new.id))

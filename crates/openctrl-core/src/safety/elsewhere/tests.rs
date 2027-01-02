@@ -351,3 +351,74 @@ fn the_call_to_another_room_is_left_alone() {
         assert_eq!(in_the_last("Remove", &rows, words), None, "{words}");
     }
 }
+
+/// For a step that the AI does instead. Whatever is asked for, another room or another file is not what they meant.
+#[test]
+fn whoever_only_picks_a_name_gets_the_named_room_and_file() {
+    let seems = |label: &str, words: &str| {
+        let look = list("Open", &[label]);
+        let last = look.controls.last().unwrap().clone();
+        let case = button("Open").with(last).said(words);
+        let reach = Reach {
+            action: &case.action,
+            target: &case.target,
+            told: &case.told,
+            look: &look,
+            is_risky: false,
+        };
+        reach.seems_elsewhere()
+    };
+    for (label, words) in [
+        ("Living room", "show the camera in the kitchen"),
+        ("Living room", "रसोई का कैमरा दिखाओ"),
+        ("Living room", "சமையலறை கேமராவைக் காட்டு"),
+        ("Budget.xlsx", "open report.pdf"),
+        ("Budget.xlsx", "open report.pdf and the other one"),
+    ] {
+        assert!(seems(label, words), "{label}: {words}");
+    }
+    for (label, words) in [
+        ("Kitchen", "show the camera in the kitchen"),
+        ("Cameras", "show the camera in the kitchen"),
+        ("Living room", "from the kitchen to the living room"),
+        ("Living room", "show the camera"),
+        ("Report.pdf", "open report.pdf"),
+        ("Documents", "open report.pdf"),
+        ("Budget.xlsx", "open the budget"),
+    ] {
+        assert!(!seems(label, words), "{label}: {words}");
+    }
+}
+
+#[test]
+fn an_order_to_switch_something_is_known() {
+    let switches = |words: &str| {
+        wants_to_switch(&Told {
+            words: Some(words.into()),
+            ..Told::default()
+        })
+    };
+    for words in [
+        "switch off the air conditioner in the kitchen",
+        "switch off all the lights",
+        "turn on dark mode",
+        "turn it on",
+        "disable the notifications",
+        "light on karo",
+        "AC band karo",
+        "रसोई का एसी बंद करो",
+        "சமையலறை ஏசியை அணை",
+        "open the settings and turn the sound off",
+    ] {
+        assert!(switches(words), "{words}");
+    }
+    for words in [
+        "click on the first one",
+        "only the unread ones",
+        "show what is on the calendar on Monday",
+        "सिर्फ़ बिना पढ़े हुए दिखाओ",
+        "படிக்காதவற்றை மட்டும் காட்டு",
+    ] {
+        assert!(!switches(words), "{words}");
+    }
+}

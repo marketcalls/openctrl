@@ -9,7 +9,7 @@ use crate::screen::ControlId;
 use crate::screen::Signal;
 use crate::sketch::{Aim, Sketch};
 use crate::slides::Order;
-use std::ops::ControlFlow;
+use std::ops::{Add, ControlFlow};
 use std::time::Duration;
 
 pub use decision::{
@@ -141,6 +141,21 @@ pub struct Usage {
     pub received_tokens: u64,
     /// Nothing if the provider publishes no price.
     pub dollars: Option<f64>,
+}
+
+/// A price that one of both does not publish stays out of the sum.
+impl Add for Usage {
+    type Output = Usage;
+
+    fn add(self, more: Usage) -> Usage {
+        let dollars = [self.dollars, more.dollars].into_iter().flatten();
+        Usage {
+            sent_tokens: self.sent_tokens + more.sent_tokens,
+            known_tokens: self.known_tokens + more.known_tokens,
+            received_tokens: self.received_tokens + more.received_tokens,
+            dollars: dollars.reduce(Add::add),
+        }
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]

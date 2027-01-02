@@ -70,6 +70,22 @@ pub(super) fn says_more(text: &str) -> bool {
     plain_words(text).iter().any(|word| is_in(SAYS_MORE, word))
 }
 
+/// Whether it is about switching something on or off, also if the rest of it is not understood. "On" alone says little: "click on
+/// the first one".
+pub(super) fn switches(text: &str) -> bool {
+    clauses(text).iter().any(|words| {
+        let has_verb = words.iter().any(|word| is_in(VERBS_OF_A_SWITCH, word));
+        let mut left = words.iter();
+        let is_switch = |word: &String| match word.as_str() {
+            "on" => false,
+            word => is_in(ON, word) || is_in(OFF, word),
+        };
+        let has_on = left.any(|word| word == "on");
+        let ends_with_on = has_on && left.all(|word| is_in(SAYS_NOTHING, word));
+        words.iter().any(is_switch) || has_on && (has_verb || ends_with_on)
+    })
+}
+
 /// At the signs of a sentence and at "and".
 fn clauses(text: &str) -> Vec<Vec<String>> {
     const ENDS: [char; 8] = ['.', ',', ';', ':', '!', '?', '।', '\n'];

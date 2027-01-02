@@ -64,6 +64,25 @@ impl Reach<'_> {
         })
     }
 
+    /// Whether it seems to be another one, for a step that somebody else does instead if it is not done. So the kind of order does not
+    /// count here: it is enough that they named a room or a file, and that this one has only others.
+    pub(crate) fn seems_elsewhere(&self) -> bool {
+        let told = self.told;
+        let said = [
+            told.words.as_deref().unwrap_or(""),
+            told.english.as_deref().unwrap_or(""),
+        ];
+        let meant: Vec<Room> = said.iter().flat_map(|text| rooms::named(text)).collect();
+        let there: Vec<Room> = self.labels().into_iter().flat_map(rooms::named).collect();
+        let is_another = |room: &Room| meant.iter().all(|it| it.is_another(room));
+        let another_room = !meant.is_empty() && !there.is_empty() && there.iter().all(is_another);
+        let files: Vec<String> = said.iter().flat_map(|text| files_in(text)).collect();
+        let there: Vec<String> = self.labels().into_iter().flat_map(files_in).collect();
+        let is_named = |file: &String| files.iter().any(|it| it.eq_ignore_ascii_case(file));
+        let another_file = !files.is_empty() && !there.is_empty() && !there.iter().any(is_named);
+        another_room || another_file || self.elsewhere().is_some()
+    }
+
     /// What is pressed. A key that deletes what is selected presses nothing.
     fn pressed(&self) -> Option<&Control> {
         match self.action {
@@ -139,14 +158,9 @@ impl Reach<'_> {
 
     /// They said the name of a file with its ending, and this is a file with quite another name.
     fn another_file(&self, order: &Order, said: &[&str]) -> Option<String> {
-        let files = |text: &str| {
-            let words = text.split_whitespace();
-            let words = words.map(|it| it.trim_matches(|c: char| !c.is_alphanumeric()).to_owned());
-            words.filter(|it| is_file(it)).collect::<Vec<_>>()
-        };
-        let meant = said.iter().flat_map(|text| files(text)).next()?;
+        let meant = said.iter().flat_map(|text| files_in(text)).next()?;
         let labels = self.labels();
-        let file = labels.iter().find(|text| !files(text).is_empty())?;
+        let file = labels.iter().find(|text| !files_in(text).is_empty())?;
         let name = order.name().split_last()?.1;
         is_about_another(name, &labels.join(" ")).then(|| {
             let (meant, there) = (shown(&meant, 40), shown(file, 40));
@@ -184,6 +198,19 @@ impl Reach<'_> {
             )
         })
     }
+}
+
+/// Whether the person wants something on or off, as far as a few words can tell.
+pub(crate) fn wants_to_switch(told: &Told) -> bool {
+    let said = [&told.words, &told.english].into_iter().flatten();
+    said.into_iter().any(|text| order::switches(text))
+}
+
+/// The names of files in a text.
+fn files_in(text: &str) -> Vec<String> {
+    let words = text.split_whitespace();
+    let words = words.map(|it| it.trim_matches(|c: char| !c.is_alphanumeric()).to_owned());
+    words.filter(|it| is_file(it)).collect()
 }
 
 fn labels(control: &Control) -> Vec<&str> {

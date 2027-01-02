@@ -50,7 +50,7 @@ This page says for each one which tests hold it, so that no release loses it aga
 | Simple orders at once | The AI knows that openctrl waits by itself and checks the last step, so it can send "done" in the same reply. That does not count behind a page that nobody has seen, unless the page was the order | `the_ai_knows_that_openctrl_waits_and_checks_by_itself`, `the_ai_looks_at_a_page_that_it_has_not_seen_before_it_is_done`, `whoever_only_wants_something_opened_does_not_wait_for_another_look` |
 | Simple orders at once | Everyday words with more behind them, or for somebody else, go to the AI | `close_this_is_the_page_or_the_window_and_nothing_else`, `words_for_somebody_else_are_none_for_openctrl` |
 | Simple orders at once | Everything complex goes to the AI, and so does whatever is in doubt | open |
-| Simple orders at once | Everything works with the AI alone, and a decision model only adds speed | open |
+| Simple orders at once | Everything works with the AI alone, and a decision model only adds speed | `the_two_ways_with_the_ai_alone_ask_nobody_else`, `what_it_is_not_sure_of_is_for_the_ai`, `a_service_in_trouble_costs_no_order` |
 | Simple orders at once | The person chooses one of five ways to decide, in the settings and by voice, with any AI that they have: "AI only", "AI only, as before", "Decisions first", "AI and decisions together" and "Sort first". Each one is a real choice. "AI only" is the standard, and "AI + Decisions" is called "Recommended" | open |
 | Simple orders at once | An update changes nothing: the AI decides alone. With "AI only, as before" the AI is told what it was told before the two sentences. What was added for safety stays in all five ways | `after_an_update_the_ai_decides_alone`, `only_as_before_the_ai_is_not_told_that_openctrl_waits_by_itself`, `nothing_but_these_five_lines_is_different_as_before`, `what_is_not_there_is_not_replaced_by_something_similar`, `the_way_to_decide_that_was_chosen_counts_from_the_next_task_on` |
 | Simple orders at once | In every way, a decision model never presses what sends, pays, deletes, accepts, buys, signs in or sets something. If it is slow, silent or refuses the key, the AI does the order as always, once, and the person hears of it once | open |
@@ -98,11 +98,10 @@ Only where a part is there already. The other open rows have no test yet, or nob
 - **Whatever is in doubt goes to the AI:** two rows hold it for everyday words and sums. Nobody has looked for a test that holds it
   for all commands. An everyday order is also carried out at once if the AI has just asked something, and only a sum counts as the
   answer then.
-- **With the AI alone:** everything works so today, because no decision model is asked yet.
 - **Five ways to decide:** the owner ordered on 2027-01-02 that all five are to be built, also "Sort first" and "AI and decisions together",
-  which were no better in the [test](../plans/instant-orders.md). There are the setting in the file, both ways with the AI alone, the
-  rule which source is asked, and what the core and a service say to each other. What is missing: the three ways with a decision model,
-  their safety rules, the five services, the page in the settings, and the choice by voice.
+  which were no better in the [test](../plans/instant-orders.md). There are the setting in the file, all five ways in the core with their
+  safety rules, and the rule which source is asked. What is missing: the five services, the page in the settings, and the choice by
+  voice.
 - **The order Gemini, OpenAI, Jev:** `without_a_choice_the_first_model_with_a_key_decides` and
   `what_the_person_chose_is_never_replaced_by_another_one` hold the rule. But nothing looks for the keys yet.
 - **Nothing goes out while nobody orders anything:** one row holds it for an early start. What is missing is a test for an open

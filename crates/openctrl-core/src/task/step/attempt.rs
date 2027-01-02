@@ -66,6 +66,9 @@ impl Run<'_, '_> {
             ControlFlow::Continue(judged) => judged,
             ControlFlow::Break(end) => return Ok(end),
         };
+        if self.picking.is_at_work && !self.is_for_a_decision(action, &verdict, &found) {
+            return Ok(Some(Fate::HeldBack));
+        }
         if let Some(fate) = self.is_for_another(action, &verdict, &found) {
             return Ok(Some(fate));
         }
@@ -124,7 +127,8 @@ impl Run<'_, '_> {
             return ControlFlow::Break(Some(Fate::Not(Trouble::Unclear, why)));
         }
         let doing = words::doing(action, &target);
-        let is_shown = self.types_a_sum || doing == self.memory.progress.now();
+        let named = self.picking.named(doing.clone());
+        let is_shown = self.types_a_sum || named == self.memory.progress.now();
         if !was_asked && !is_shown {
             self.begin(doing.clone());
         }
@@ -155,6 +159,14 @@ impl Run<'_, '_> {
             risky,
         };
         ControlFlow::Continue((verdict, found))
+    }
+
+    /// Whether a step that a decision model picked may run. The usual verdict has to let it pass without a question and without the words of
+    /// the person, and so has the one that is only for such steps.
+    fn is_for_a_decision(&self, action: &Action, verdict: &Verdict, found: &Found) -> bool {
+        matches!(verdict, Verdict::Go(_))
+            && found.risky.is_none()
+            && self.may_press_it(action, &found.target, &self.shown.look)
     }
 
     /// What becomes of a step that is certainly meant for another room, person or file than this one. Nobody is asked about it, also

@@ -49,6 +49,7 @@ pub fn stage<const N: usize>(panes: Vec<Pane>, replies: [Says; N]) -> Stage {
         refuses_pictures: Cell::new(false),
         does_not_listen: Cell::new(false),
         hears_stop: Cell::new(false),
+        thinks_until_stopped: Cell::new(false),
         used: Cell::default(),
         reads_at_most: Cell::new(usize::MAX),
     };
@@ -96,6 +97,7 @@ impl Stage {
 
     pub fn with(&mut self, run: impl FnOnce(&mut Worker) -> Report) -> Report {
         self.world.borrow_mut().no_questions = self.person.wants_no_questions;
+        self.world.borrow_mut().decisions = self.decisions.clone();
         let signal = self.world.borrow().signal.clone();
         let verdict = |action: &Action, target: &Target, told: &Told| {
             self.world.borrow_mut().now(Moment::Judge);

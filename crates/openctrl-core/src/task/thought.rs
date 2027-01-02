@@ -72,7 +72,7 @@ pub(super) fn thought(words: &str, asked: u32, troubles: u32) -> Thought {
     }
 }
 
-fn is_hard(words: &str) -> bool {
+pub(super) fn is_hard(words: &str) -> bool {
     let words = plain_words(words);
     let is_in = |list: &[&str], word: &String| list.contains(&word.as_str());
     let makes = |(at, word): (usize, &String)| {

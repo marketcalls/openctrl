@@ -381,7 +381,7 @@ mod tests {
     use crate::ai::Usage;
     use crate::learned::Record;
     use crate::scene::Step;
-    use crate::task::{ForGood, SoFar};
+    use crate::task::{Decided, ForGood, SoFar};
 
     fn so_far(steps: impl IntoIterator<Item = (String, State)>) -> End {
         let steps = steps.into_iter().map(|(text, state)| Step { text, state });
@@ -565,6 +565,7 @@ mod tests {
             so_far: SoFar::default(),
             must_be_read: false,
             turns: 1,
+            decided: Decided::default(),
             usage: Usage::default(),
             rest: None,
             record: Record::default(),
@@ -635,6 +636,7 @@ mod tests {
             },
             must_be_read: false,
             turns: 1,
+            decided: Decided::default(),
             usage: Usage::default(),
             rest: None,
             record: Record::default(),
@@ -735,6 +737,7 @@ mod tests {
             },
             must_be_read: false,
             turns: 1,
+            decided: Decided::default(),
             usage: Usage::default(),
             rest: None,
             record: Record::default(),

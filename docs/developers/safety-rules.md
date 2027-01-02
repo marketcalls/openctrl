@@ -402,6 +402,34 @@ For a coding agent they differ, because its visit can last for hours and it can 
 - A stop of the person is remembered by the name of the agent, until they let it go on or openctrl is closed.
 - The agent gets other words than the AI of openctrl (`Hints`), because it is not the person and cannot order the step itself.
 
+### What a decision model picked
+
+A decision model chooses a name from a list and understands nothing else. So its press has to pass the rules like every other step,
+and then one more, which can only say no. `Run::is_for_a_decision` in `task/step/attempt.rs` asks all of this about the real control,
+after `find` and before `act`:
+
+| What | Why |
+|---|---|
+| The usual verdict is `Go`, and nothing in it is risky | Nobody is ever asked because of it |
+| `Rules::judge` says `Go` once more, as if the person had ordered nothing and a text from elsewhere had been read | The order is no reason for it, and a page could have planted the name |
+| `Reach::seems_elsewhere` in `safety/elsewhere.rs` finds no other room and no other file | Of something similar it may be sure |
+| `may_be_picked` in `safety/picked.rs` | What follows |
+
+`may_be_picked` lets pass only a press on a button, a link, a tab, a picture or an entry of a list that leads on, opens or shows
+something. It keeps back:
+
+- what sends, pays, deletes, accepts, buys, signs in or sets something, also where the other rules are content with an order;
+- switches and sliders everywhere, and check boxes, radio buttons and menus in settings and in forms. Elsewhere those only filter;
+- a name that is empty, disguised or in a language that the rules do not know, and every price;
+- everything in a dialog that asks something, in a window that shows a total, and in a list that was cut.
+
+The same questions are asked about the list before the press begins, so the bar shows no step that the rules would only stop. What
+is kept back leaves no trace: no note, no question, and the AI gets the order as if nobody had picked anything (`Fate::HeldBack`).
+It is the same with questions and without.
+
+**Whoever adds a word that does harm** adds it to the words in `meaning.rs`, and this rule knows it, too. Only what is fine after an
+order, and still not for a decision model, belongs into `DOES_MORE` in `picked.rs`.
+
 ## The stop signal and the focus
 
 - **No task without proof.** Before a task, `StopWatch::prove(500 ms)` sends openctrl itself a harmless event that is marked, and

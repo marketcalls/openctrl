@@ -78,6 +78,8 @@ pub(super) enum Fate {
     Late,
     /// It was not tried, because the AI has to see this first.
     Look(String),
+    /// It was not tried, because a decision model picked it and it is only for the AI.
+    HeldBack,
 }
 
 /// What a step does that needs a yes, or would need one if the person had not asked for it.
@@ -145,6 +147,11 @@ impl Run<'_, '_> {
                     return Ok(ControlFlow::Break(()));
                 }
                 Ok(ControlFlow::Continue(()))
+            }
+            // As if it had never been picked. The AI gets the order, and looks for itself.
+            fate if self.picking.is_at_work && !self.reply.ran => {
+                self.forgets_the_step(matches!(fate, Fate::HeldBack));
+                Ok(ControlFlow::Break(()))
             }
             fate => {
                 self.memory.record.spoil();
@@ -284,7 +291,7 @@ impl Run<'_, '_> {
             _ => "".into(),
         };
         match fate {
-            Fate::Ran(_) => {}
+            Fate::Ran(_) | Fate::HeldBack => {}
             Fate::Not(trouble, why) | Fate::LeftOut(trouble, why, _) => {
                 let why = page::quote(&why, WHY, &mut self.memory.masker);
                 self.tell_step(known, format!("not done. {why} {what_now}").trim_end());
@@ -312,7 +319,9 @@ impl Run<'_, '_> {
                 }
             }
         }
-        self.note(NOTHING_AFTER.into());
+        if !self.picking.is_at_work {
+            self.note(NOTHING_AFTER.into());
+        }
         Ok(())
     }
 
@@ -558,7 +567,8 @@ impl Run<'_, '_> {
         self.settle()?;
         // Whoever clicked away in the middle of a text knows least of all how much of it is there.
         let went_away = in_part && self.has_gone_there();
-        if self.worker.person.wants_no_questions() || went_away {
+        let is_quick = self.picking.is_at_work; // the AI looks at what came of it
+        if self.worker.person.wants_no_questions() || went_away || is_quick {
             let unclear = if in_part { UNCLEAR_PART } else { UNCLEAR };
             self.memory.last = Last::Unseen;
             let what_now = if in_part || self.reply.risky {
@@ -635,6 +645,7 @@ impl Run<'_, '_> {
 
     /// A step that failed makes room for the next one.
     pub(super) fn begin(&mut self, doing: String) {
+        let doing = self.picking.named(doing);
         let steps = &mut self.memory.progress.steps;
         steps.retain(|step| matches!(step.state, State::Done(_)));
         steps.push(Step {

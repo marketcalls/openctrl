@@ -996,6 +996,7 @@ After the third time in a row the task ends with `The AI gave no answer that I c
 | `(I said this aloud.)`, `(In English: {words})` | How the request came in |
 | `(This is only a translation from {language}, because my own words got lost. Write texts for others in that language, and ask me which one it is if you do not know.)` | |
 | `openctrl has already opened {name} while they were still speaking. If the request begins with that, do not open it again and go on with what comes after it. If it is not in front yet, wait for it.` | The early start |
+| `openctrl has already begun with the request, and this was done. Do not do it again, and go on with what is still missing:` | A [decision model](settings-file.md#how-openctrl-decides) pressed something before it. The steps follow |
 | `openctrl did this by itself, the way that worked before for the same request. Then something was different from before. What is reported as done above has been done. Send only what is left. If your next reply begins with the same steps again, they are passed over.` | A saved task that no longer fits |
 
 What openctrl puts around the request:

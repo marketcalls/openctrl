@@ -4,6 +4,7 @@ mod back;
 mod beside;
 mod computer;
 mod conversation;
+mod deciding;
 mod done;
 mod drafts;
 mod earlier;
@@ -49,7 +50,7 @@ mod patience;
 #[cfg(test)]
 pub(crate) mod random;
 #[cfg(test)]
-mod real;
+pub(crate) mod real;
 #[cfg(test)]
 mod recipients;
 #[cfg(test)]
@@ -81,6 +82,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 pub use computer::{Computer, System};
+pub use deciding::Decided;
 pub use done::Done;
 pub use earlier::{Earlier, End, Words};
 pub use memory::Rest;
@@ -230,6 +232,8 @@ pub struct Report {
     pub must_be_read: bool,
     /// Requests to the AI.
     pub turns: u32,
+    /// What the decision model did, if there was one.
+    pub decided: Decided,
     pub usage: Usage,
     /// For `Worker::go_on`, after `TooLong`, `TooExpensive` and `AiFailed`.
     pub rest: Option<Rest>,

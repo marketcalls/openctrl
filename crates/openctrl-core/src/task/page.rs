@@ -7,6 +7,7 @@ use super::memory::{control, controls_of};
 use super::same::is_same_title;
 use super::words;
 use crate::action::{Action, Direction};
+use crate::ai::Entry;
 use crate::clock::is_the_same_but_for_clocks;
 use crate::drawing::Spot;
 use crate::pixels::{BLOCK, differ};
@@ -246,6 +247,49 @@ fn in_parts(seen: &Seen, masker: &mut Masker) -> Parts {
         let text = texts.next();
         in_quotes(text.as_ref().map_or("", Masked::as_str), limit)
     })
+}
+
+/// What a decision model can choose from: everything that can be pressed, in the words that the AI gets. Nothing if something is missing
+/// in the list, because then nobody can say that one of them fits best.
+pub(super) fn choices(seen: &Seen, masker: &mut Masker) -> Option<Vec<Entry>> {
+    let look = &seen.look;
+    let shown = for_ai(&look.controls);
+    if seen.hidden.is_some() || look.cut || shown.len() < look.controls.len() {
+        return None;
+    }
+    let lines = in_parts(seen, masker).list;
+    let all = shown.iter().zip(lines);
+    let all = all.filter(|(control, _)| can_be_chosen(control));
+    let entry = |(control, line): (&Control, String)| {
+        let text = line.split_once("] ").map_or("", |(_, text)| text);
+        Entry {
+            control: control.id,
+            text: masker.mask(text),
+        }
+    };
+    Some(all.map(entry).collect())
+}
+
+/// Something with a name that one press does something with. A field needs a text, and a slider a number.
+fn can_be_chosen(control: &Control) -> bool {
+    let is_pressed = matches!(
+        control.role,
+        Role::Button
+            | Role::Link
+            | Role::MenuItem
+            | Role::CheckBox
+            | Role::RadioButton
+            | Role::Switch
+            | Role::Tab
+            | Role::PopUpButton
+            | Role::Row
+            | Role::Cell
+            | Role::Image
+    );
+    let is_entry =
+        control.in_list && matches!(control.role, Role::Text | Role::Group | Role::Other);
+    let has_name = !control.name.trim().is_empty();
+    control.enabled && !control.frame && has_name && (is_pressed || is_entry)
 }
 
 /// Texts and what is in fields, line by line as a person reads them. The list for the AI begins with what can be used, so a
