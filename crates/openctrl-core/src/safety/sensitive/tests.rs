@@ -21,6 +21,7 @@ fn kind(case: &Case) -> Option<Sensitive> {
 }
 
 /// Each of them became a question while the questions were on, and none of them sends, pays, deletes or changes access.
+/// With the names of the keys on a Mac.
 const NO_LONGER_ASKED: &[&str] = &[
     "Answer call?",
     "Answer?",
@@ -88,7 +89,14 @@ fn safe_mode_does_not_ask_about_everything() {
     let asked: Vec<_> = tables::risky().iter().filter_map(question).collect();
     let rest = asked.iter().filter(|it| it.sensitive().is_none());
     let rest: BTreeSet<_> = rest.map(|it| it.title.as_str()).collect();
-    let listed: BTreeSet<_> = NO_LONGER_ASKED.iter().copied().collect();
+    let main_key = if cfg!(target_os = "macos") {
+        "Command"
+    } else {
+        "Control"
+    };
+    let listed = NO_LONGER_ASKED.iter();
+    let listed: Vec<_> = listed.map(|it| it.replace("Command", main_key)).collect();
+    let listed: BTreeSet<_> = listed.iter().map(String::as_str).collect();
     let more: Vec<_> = rest.difference(&listed).collect();
     assert!(
         more.is_empty(),
