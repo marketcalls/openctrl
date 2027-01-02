@@ -78,6 +78,7 @@ mod tests {
             "प्रेज़ेंटेशन रोको",
             "कहानी को रोक दो",
             "likhna band karo",
+            "sab band karo na",
             "எழுதுறதை நிறுத்து",
             "ஸ்லைடு பண்றதை நிறுத்து",
             "பிரசன்டேஷனை நிறுத்து",
@@ -106,6 +107,10 @@ mod tests {
             "गाना बंद करो",
             "दूसरी स्लाइड के बाद रोको",
             "लिखना मत रोको",
+            // Behind a verb of Bengali, "na" says not to do it.
+            "bandh koro na",
+            "sab bandh koro na",
+            "stop koro na",
             "கதையை எழுது",
             "பாட்டை நிறுத்து",
         ] {

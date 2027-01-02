@@ -1,6 +1,6 @@
 //! What people call out so that openctrl ends something, or waits.
 
-use super::{AT_THE_END, DO, POLITE, slides};
+use super::{AT_THE_END, DO, POLITE, is_turned_by_na, slides};
 
 /// Ends a task when nothing else is said, or only [`DO`](super::DO) with it. The words for "closed" are among them, because "closed, do"
 /// is how many people say it.
@@ -285,6 +285,7 @@ pub fn ends_the_work(words: &[&str]) -> bool {
         AT_THE_END,
     ];
     (has(STOP) || has(CLOSED) && has(DO))
+        && !is_turned_by_na(words)
         && words
             .iter()
             .all(|word| is_in(&known, word) || slides::is_slides(word))
