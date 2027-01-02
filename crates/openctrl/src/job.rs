@@ -13,7 +13,7 @@ use crate::engine::taking::sending::{self, OnClipboard};
 use crate::face::{Face, Meant};
 use crate::services::AboutAi;
 use openctrl_core::action::{Action, Dial};
-use openctrl_core::ai::{Ai, Thought};
+use openctrl_core::ai::{Ai, DecisionModel, Thought};
 use openctrl_core::decisions::Deciding;
 use openctrl_core::hearing::Hears;
 use openctrl_core::insert::Loan;
@@ -104,6 +104,8 @@ pub trait Tools: Send + Sync + 'static {
     fn thinks(&self) -> Option<Thought>;
     /// Who decides what comes next, as the person chose it.
     fn decides(&self) -> Deciding;
+    /// Picks what to press, if the person wants that besides their AI and has a key for it.
+    fn decisions(&self) -> Option<Arc<dyn DecisionModel>>;
     /// So long from now on. Says how that went.
     fn think(&self, effort: Option<Thought>) -> Result<String, Problem>;
     /// Uses this AI from now on, by its name. Says how that went. Blocks for a moment, because the AI has to answer first.
@@ -348,6 +350,7 @@ impl Job {
             workshop: None, // what the AI writes waits until they have finished speaking
             hears,
             presenter: None,
+            decisions: None, // only the AI begins before they have finished speaking
         };
         worker.go_on(self.rest);
     }
@@ -533,6 +536,7 @@ impl Job {
             workshop: workshop.as_deref(),
             hears: hears.as_deref(),
             presenter: None,
+            decisions: tools.decisions(),
         };
         let mut rest = std::mem::replace(&mut self.rest, Rest::new(Told::default()));
         rest.comes_before(std::mem::take(&mut self.next));
@@ -1338,6 +1342,10 @@ pub mod tests {
 
         fn decides(&self) -> Deciding {
             *self.0.decides.lock().unwrap()
+        }
+
+        fn decisions(&self) -> Option<Arc<dyn DecisionModel>> {
+            None
         }
 
         fn think(&self, effort: Option<Thought>) -> Result<String, Problem> {

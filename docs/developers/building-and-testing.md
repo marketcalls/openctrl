@@ -151,6 +151,7 @@ The core is tested without a screen, without a network and without an AI. In the
 |---|---|---|
 | Desktop | `FakeDesktop`, `World`, `Pane`, `Thing` | Windows with controls. Each control has an `Effect`, such as `Send`, `Open` or `Switch` |
 | AI | `FakeAi`, `says([...])` | Gives prepared replies. They can break off, repeat themselves, make no sense or claim what is not true |
+| Decision model | `FakeDecisions`, `decides(from, [...])` | Gives prepared answers, each with how sure it is. It can also be sure of something wrong, or fail |
 | Person | `FakePerson` | Answers questions from a list, and says no when the list is empty. Can say something in between, tell it to wait, or leave |
 | All together | `Stage` | `stage(windows, replies)`, then `play("the words of the person")` |
 
@@ -173,6 +174,7 @@ fn a_request_is_carried_out_with_one_reply() {
 |---|---|
 | `press("Send")`, `fill("Message", "hi")`, `types(...)`, `opens("Notes")`, `done("Sent.")`, `step(...)` | Steps of the AI, found by the name of the control |
 | `says([...])`, `breaks_off([...])`, `makes_no_sense([...], "why")` | One reply: complete, cut off, or useless after these steps |
+| `picks("Unread", 0.99)`, `picks_no_control(...)`, `leaves_it_to_the_ai(0.99)`, `decides_nothing(trouble)` | One answer of the decision model, for `stage.decisions` |
 | `pane(number, app, title, things)`, `dialog(...)`, `chat()` | Windows |
 | `button(name, effect)`, `field(name, value)`, `text(words)` | Controls |
 | `stage.after(1, Moment::Think, \|w\| ...)` | Changes or looks at something at an exact moment |

@@ -5,7 +5,7 @@ use crate::Wish;
 use crate::action::{Dial, Keys};
 use crate::address::Address;
 use crate::ai::Step;
-use crate::decisions::Deciding;
+use crate::decisions::{Deciding, DecisionsFrom};
 use crate::learned::Memory;
 use crate::safety::{Canvas, Painted, Rules};
 use crate::scene::{Scene, State};
@@ -125,6 +125,20 @@ fn only_as_before_the_ai_is_not_told_that_openctrl_waits_by_itself() {
         assert_eq!(stage.play("light").outcome, done_with("On."));
         let is_told = stage.told_ai(0).contains("openctrl waits by itself");
         assert_eq!(is_told, decides != Deciding::AiOnlyAsBefore, "{decides:?}");
+    }
+}
+
+/// Also if a key for one is there, such as after going back to the AI alone. Nobody pays for what they do not use.
+#[test]
+fn with_the_ai_alone_no_decision_model_is_asked() {
+    for alone in [Deciding::AiOnly, Deciding::AiOnlyAsBefore] {
+        let mut stage = stage(page(), [says([press("Light"), done("On.")])]);
+        stage.computer.decides = alone;
+        let model = decides(DecisionsFrom::Gemini, [picks("Delete", 1.0)]);
+        stage.decisions = Some(model.clone());
+        assert_eq!(stage.play("light").outcome, done_with("On."));
+        assert_eq!(stage.requests(), 1);
+        assert!(model.asked().is_empty(), "{alone:?}");
     }
 }
 

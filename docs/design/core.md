@@ -196,6 +196,36 @@ One sentence of Anthropic's page still leaves room for doubt, and the owner deci
 The quick pick asks for the fastest service among hosts that keep no data, where the provider offers that, and Settings names
 those hosts. If none is available, openctrl says so instead of quietly using another.
 
+**How it decides** (ordered by the owner on 2027-01-02). The person chooses one of five ways, with any AI that they have. Plain orders
+need no AI in any of them, and the standard needs nothing besides the AI.
+
+| Group | Way | Who decides what openctrl cannot do alone |
+|---|---|---|
+| AI only, the standard | AI only | The AI, with fewer requests. It is told that openctrl waits and checks by itself |
+| | AI only, as before | The AI, as in version 0.3 |
+| AI + Decisions, recommended, needs a key | Decisions first | A decision model picks each press. The AI gets what is unsure, what is held back and what is more than a press |
+| | AI and decisions together | Both begin at the same moment. The first sure answer counts, the other one is dropped |
+| | Sort first | The decision model says who gets the order, and then that one does it |
+
+*State: the first two work. For the other three there are the setting, the rule which source is asked, and what the core and a
+service say to each other. Until the rest is built, they work like "AI only".*
+
+- **A decision model** writes nothing and plans nothing. It gets the order, what was done for it, and the names of the controls, all
+  masked and without a picture. It says which one fits and how sure it is. What goes between it and the core is in
+  `openctrl-core/src/ai/decision.rs`. Nothing that the model writes gets into openctrl, only its choice from the list.
+- **Five sources:** Gemini, OpenAI, and over OpenRouter Gemini, OpenAI and Jev. A key that the person already uses for their AI at that
+  company counts. The sign-in of a coding agent never does. Without a choice it is Gemini before OpenAI before Jev, each one at its
+  own company first, because then one company less gets the order. [Call: the order of the three is the owner's] If the person chose
+  one and its key is missing, none takes its place, because that company would get what they say.
+- **Each model has its own limit of certainty:** 0.92 for Gemini, 0.97 for OpenAI, 0.96 for Jev, from a test on a pretend computer.
+  Below it, the order goes to the AI.
+- **It gets no way around the safety rules,** in YOLO mode and in safe mode. Only the rules can make an approval. However sure it is, it
+  never presses what sends, pays, deletes, accepts, buys, signs in or sets something, no name that openctrl cannot read or does not know,
+  nothing in a dialog that asks something or in a window that shows a total, and nothing if the list was cut. All that goes to the
+  AI, without a question to the person.
+- **Nobody waits for it:** after one second without an answer, or if the key or the credit is gone, the AI does the order as always,
+  once, and the person hears of it once. With the AI alone, and while nobody orders anything, no decision model is asked.
+
 **The provider library is `rig-core`** (MIT license). It speaks to more than 20 providers from inside the app, so users do not have
 to run a separate gateway. It passes on a step while it is still being written, sends pictures, and supports prompt caching and
 the setting for hosts that keep no data. It replaces three hand-written connections. [Call, suggested by the owner]
@@ -644,6 +674,8 @@ Rules live in `core` and judge the real control found on screen, never the model
   system may ask the person each time.
 - Screen content goes only to the AI the user chose. If that is a router, also to the host it uses, which Settings names. If it
   is a coding agent, to that agent's company. No telemetry.
+- **Whoever chooses a way with decisions** also sends the order, what was done for it and the names of the controls to the source of the
+  decisions, masked as everything else, and never a picture. Over OpenRouter, the company behind it gets them, too. Not built yet.
 - **Everything that leaves the computer is masked first:** controls, window titles, text that was read or copied, the clipboard
   and every picture. Keys, tokens, ID and card numbers are found by pattern, in pictures with on-device OCR. **One exception:** a
   voice cannot be masked. It leaves the computer only for a person who chose a cloud service for speech, and Settings says so.

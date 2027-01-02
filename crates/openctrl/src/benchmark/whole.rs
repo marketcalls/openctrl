@@ -21,7 +21,7 @@ use openctrl_bench::task::Task;
 use openctrl_bench::tasks::TASKS;
 use openctrl_bench::world::World;
 use openctrl_core::action::Action;
-use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Thought, Usage};
+use openctrl_core::ai::{Ai, AiTrouble, DecisionModel, Reply, Request, Step, Thought, Usage};
 use openctrl_core::decisions::Deciding;
 use openctrl_core::hearing::Hears;
 use openctrl_core::insert::Loan;
@@ -561,6 +561,10 @@ impl Tools for Stage {
 
     fn decides(&self) -> Deciding {
         Deciding::default()
+    }
+
+    fn decisions(&self) -> Option<Arc<dyn DecisionModel>> {
+        None
     }
 
     fn think(&self, _: Option<Thought>) -> Result<String, Problem> {

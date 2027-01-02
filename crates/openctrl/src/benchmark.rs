@@ -25,7 +25,7 @@ use event::{Tell, outcome};
 use futures::StreamExt;
 use futures::channel::mpsc::UnboundedReceiver;
 use futures::executor::block_on;
-use openctrl_core::ai::Thought;
+use openctrl_core::ai::{DecisionModel, Thought};
 use openctrl_core::decisions::Deciding;
 use openctrl_core::hands::{FOR_THEIR_HANDS, PersonDid};
 use openctrl_core::hearing::Hears;
@@ -541,6 +541,10 @@ impl<T: Tools> Tools for Measured<T> {
     /// As with the effort, whatever the person chose.
     fn decides(&self) -> Deciding {
         Deciding::default()
+    }
+
+    fn decisions(&self) -> Option<Arc<dyn DecisionModel>> {
+        self.tools.decisions()
     }
 
     fn think(&self, _: Option<Thought>) -> Result<String, Problem> {

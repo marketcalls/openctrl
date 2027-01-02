@@ -1,5 +1,7 @@
 //! The AI, as the task loop sees it. The providers are in `openctrl-drivers`.
 
+mod decision;
+
 use crate::action::Action;
 use crate::privacy::{Masked, MaskedPicture};
 use crate::projects::Work;
@@ -9,6 +11,10 @@ use crate::sketch::{Aim, Sketch};
 use crate::slides::Order;
 use std::ops::ControlFlow;
 use std::time::Duration;
+
+pub use decision::{
+    DecisionModel, DecisionRequest, Entry, Goal, LONGEST_DECISION, Pick, Picked, Sorted, Sure, Who,
+};
 
 /// Between two tries to reach somebody. A gap in the connection is often over after a few seconds.
 const BETWEEN_TRIES: Duration = Duration::from_secs(1);

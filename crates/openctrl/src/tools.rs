@@ -10,7 +10,7 @@ use crate::models::Models;
 use crate::pictures::Store;
 use crate::purse::Purse;
 use crate::services;
-use openctrl_core::ai::{AiTrouble, Thought};
+use openctrl_core::ai::{AiTrouble, DecisionModel, Thought};
 use openctrl_core::decisions::Deciding;
 use openctrl_core::hearing::Hears;
 use openctrl_core::insert::Loan;
@@ -206,6 +206,11 @@ impl Tools for RealTools {
 
     fn decides(&self) -> Deciding {
         self.settings().unwrap_or_default().decides
+    }
+
+    /// No service for it is built yet, so the AI decides alone whatever the person chose.
+    fn decisions(&self) -> Option<Arc<dyn DecisionModel>> {
+        None
     }
 
     fn think(&self, effort: Option<Thought>) -> Result<String, Problem> {

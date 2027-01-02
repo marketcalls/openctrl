@@ -584,6 +584,7 @@ mod tests {
                 workshop: None,
                 hears: None,
                 presenter: None,
+                decisions: None,
             };
             let told = openctrl_core::safety::Told {
                 words: Some(words.into()),

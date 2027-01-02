@@ -5,6 +5,7 @@ use super::listen::tests::Ears;
 use super::software::Shop;
 use super::{Budget, Computer, Hands, Report, Worker};
 use crate::action::Action;
+use crate::ai::DecisionModel;
 use crate::hearing::Hears;
 use crate::learned::{Played, Player, Task};
 use crate::projects::Workshop;
@@ -14,6 +15,7 @@ use crate::screen::{Place, Target};
 use crate::slides::Presenter;
 use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::Arc;
 use std::time::Instant;
 
 pub struct Stage {
@@ -25,6 +27,8 @@ pub struct Stage {
     pub workshop: Option<Shop>,
     pub ears: Option<Ears>,
     pub presenter: Option<Rc<dyn Presenter>>,
+    /// Which way it is used stands in `computer.decides`.
+    pub decisions: Option<Arc<FakeDecisions>>,
     /// To find a random world again.
     pub seed: u64,
 }
@@ -75,6 +79,7 @@ pub fn stage<const N: usize>(panes: Vec<Pane>, replies: [Says; N]) -> Stage {
         workshop: None,
         ears: None,
         presenter: None,
+        decisions: None,
         seed: 0,
     }
 }
@@ -123,6 +128,7 @@ impl Stage {
             workshop: self.workshop.as_ref().map(|it| it as &dyn Workshop),
             hears: self.ears.as_ref().map(|it| it as &dyn Hears),
             presenter: self.presenter.as_deref(),
+            decisions: (self.decisions.clone()).map(|it| it as Arc<dyn DecisionModel>),
         });
         assert_eq!(self.world.borrow().wrong, [""; 0], "world {}", self.seed);
         report

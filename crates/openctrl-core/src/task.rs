@@ -67,7 +67,7 @@ mod tests;
 
 use crate::Wish;
 use crate::action::Action;
-use crate::ai::{Ai, AiTrouble, Usage};
+use crate::ai::{Ai, AiTrouble, DecisionModel, Usage};
 use crate::hearing::Hears;
 use crate::learned::Record;
 use crate::projects::Workshop;
@@ -76,6 +76,7 @@ use crate::scene::Scene;
 use crate::screen::{Desktop, Place, Signal, Target, Trouble};
 use crate::slides::Presenter;
 use std::fmt;
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -207,6 +208,9 @@ pub struct Worker<'a> {
     pub hears: Option<&'a dyn Hears>,
     /// Writes presentations and opens them. Nothing if it cannot do that here, and then the AI is not told of these steps.
     pub presenter: Option<&'a dyn Presenter>,
+    /// Picks what to press, quicker than the AI. When it is asked stands in `computer.decides`. Nothing if the AI decides alone, and
+    /// nothing if there is no key for one. It can be asked on another thread, and nobody has to wait for an answer that came too late.
+    pub decisions: Option<Arc<dyn DecisionModel>>,
 }
 
 #[derive(Debug)]
