@@ -95,25 +95,46 @@ impl Card {
         })
     }
 
-    /// Copies this part of a picture of the screen into the corner of the memory. The part has to lie inside of both.
-    pub fn copy(&self, picture: &IDirect3DSurface, part: Area, into: &Memory) -> Result<()> {
+    /// Copies this part of a picture of the screen into the corner of the memory, and returns how much of it there is. Nobody may ask
+    /// for more than lies inside of both: Windows can take the card away for that, and then it ends all of openctrl, because a thread
+    /// of its own still wants to draw.
+    ///
+    /// <https://learn.microsoft.com/en-us/windows/win32/api/d3d11/nf-d3d11-id3d11devicecontext-copysubresourceregion>
+    pub fn copy(
+        &self,
+        picture: &IDirect3DSurface,
+        part: Area,
+        into: &Memory,
+    ) -> Result<(u32, u32)> {
         let access: IDirect3DDxgiInterfaceAccess = picture.cast()?;
+        let mut real = D3D11_TEXTURE2D_DESC::default();
+        // SAFETY: a picture of the screen is a texture, and `real` is a valid place for what it is like.
+        let from = unsafe {
+            let from: ID3D11Texture2D = access.GetInterface()?;
+            from.GetDesc(&mut real);
+            from
+        };
         let side = |it: i32| u32::try_from(it).unwrap_or(0);
+        let (left, top) = (side(part.left), side(part.top));
+        let right = (side(part.right).min(real.Width)).min(left.saturating_add(into.width));
+        let bottom = (side(part.bottom).min(real.Height)).min(top.saturating_add(into.height));
+        if right <= left || bottom <= top {
+            return Ok((0, 0));
+        }
         let part = D3D11_BOX {
-            left: side(part.left),
-            top: side(part.top),
+            left,
+            top,
             front: 0,
-            right: side(part.right),
-            bottom: side(part.bottom),
+            right,
+            bottom,
             back: 1,
         };
-        // SAFETY: both textures belong to this device and live during the call, and the card does nothing if the part is empty.
+        // SAFETY: both textures belong to this device and live during the call, and the part lies inside of both.
         unsafe {
-            let from: ID3D11Texture2D = access.GetInterface()?;
             self.context
                 .CopySubresourceRegion(&into.texture, 0, 0, 0, 0, &from, 0, Some(&part));
         }
-        Ok(())
+        Ok((right - left, bottom - top))
     }
 
     /// Waits until the card has written it, and lets the pixels be read where they are.
@@ -178,4 +199,40 @@ pub struct Memory {
     texture: ID3D11Texture2D,
     pub width: u32,
     pub height: u32,
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use windows::Win32::Graphics::Dxgi::IDXGISurface;
+    use windows::Win32::System::WinRT::Direct3D11::CreateDirect3D11SurfaceFromDXGISurface;
+
+    fn area(left: i32, top: i32, right: i32, bottom: i32) -> Area {
+        Area {
+            left,
+            top,
+            right,
+            bottom,
+        }
+    }
+
+    /// Windows gives one more picture of the old size after a window has become larger. It needs no screen.
+    #[test]
+    fn nothing_beyond_a_picture_is_copied_and_the_card_stays() {
+        let card = Card::open().unwrap();
+        let small = card.memory(64, 48).unwrap();
+        let small: IDXGISurface = small.texture.cast().unwrap();
+        // SAFETY: this texture lives, and the system only wraps it.
+        let small = unsafe { CreateDirect3D11SurfaceFromDXGISurface(&small) }.unwrap();
+        let (small, memory) = (small.cast().unwrap(), card.memory(200, 30).unwrap());
+        for (part, there) in [
+            (area(0, 0, 852, 466), (64, 30)),
+            (area(60, 40, 852, 466), (4, 8)),
+            (area(64, 0, 852, 466), (0, 0)),
+            (area(0, 0, 10, 20), (10, 20)),
+        ] {
+            assert_eq!(card.copy(&small, part, &memory).unwrap(), there, "{part:?}");
+            assert!(card.open_memory(&memory, there).is_ok(), "{part:?}");
+        }
+    }
 }
