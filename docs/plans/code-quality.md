@@ -29,8 +29,6 @@ Counted on 2027-01-02:
 | 135 | `hear` | `crates/openctrl-ui/src/bar.rs` |
 | 135 | `understand` | `crates/openctrl-desktop/src/mac/read.rs` |
 | 132 | `search` | `crates/openctrl-desktop/src/mac/find.rs` |
-| 109 | `pressed` | `crates/openctrl-core/src/safety/press.rs` |
-| 109 | `press_named` | `crates/openctrl-core/src/safety/press.rs` |
 
 ## Files to split
 
