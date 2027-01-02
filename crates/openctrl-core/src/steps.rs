@@ -907,7 +907,7 @@ mod tests {
     use crate::action::{Action, Direction, Keys};
     use crate::screen::{ControlId, Place, WindowId};
     use crate::sketch::{Aim, Board, Color, Corner, Mark, Shape, Sketch};
-    use crate::slides::{Change, Order, Portion, Slide};
+    use crate::slides::{Change, Changes, Order, Portion, Slide};
     use std::time::Duration;
 
     fn address(word: &str) -> Address {
@@ -1141,13 +1141,13 @@ mod tests {
             ),
             (
                 r#"{"n":1,"do":"change_slides","changes":[{"slide":2,"what":"add_after","with":{"title":"Rivers"}}]}"#,
-                Step::Slides(Order::Change {
-                    name: None,
-                    changes: vec![Change::AddAfter {
+                Step::Slides(Order::Change(Changes {
+                    all: vec![Change::AddAfter {
                         slide: 2,
                         new: Box::new(rivers()),
                     }],
-                }),
+                    ..Changes::default()
+                })),
             ),
             (
                 r#"{"n":1,"do":"read_slides","name":"Water"}"#,

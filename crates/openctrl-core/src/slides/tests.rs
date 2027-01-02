@@ -578,10 +578,10 @@ fn nothing_of_the_content_is_printed() {
         slides: full.slides.clone(),
         ..Portion::default()
     };
-    let change = Order::Change {
+    let change = Order::Change(Changes {
         name: Some("private".into()),
-        changes: vec![add(1, "private")],
-    };
+        all: vec![add(1, "private")],
+    });
     let read = Order::Read {
         name: Some("private".into()),
     };

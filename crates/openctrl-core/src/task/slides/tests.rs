@@ -5,7 +5,7 @@ use crate::Wish;
 use crate::ai::{AiTrouble, Step};
 use crate::safety::{Rules, Told};
 use crate::scene::Scene;
-use crate::slides::{Field, Slide};
+use crate::slides::{Change, Field, Slide};
 use crate::task::earlier::{Earlier, End};
 use crate::task::fake::*;
 use crate::task::memory::Rest;
@@ -64,10 +64,10 @@ fn makes(name: &str, many: usize) -> Cue {
 }
 
 fn change(name: Option<&str>, changes: Vec<Change>) -> Order {
-    Order::Change {
+    Order::Change(Changes {
         name: name.map(Into::into),
-        changes,
-    }
+        all: changes,
+    })
 }
 
 fn adds(behind: usize, title: &str) -> Change {

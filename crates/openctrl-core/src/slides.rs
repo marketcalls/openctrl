@@ -48,11 +48,8 @@ pub struct Presentation {
 #[derive(Clone, PartialEq)]
 pub enum Order {
     Make(Portion),
-    /// Without a name it is the one that was made last. That goes for reading, too.
-    Change {
-        name: Option<String>,
-        changes: Vec<Change>,
-    },
+    Change(Changes),
+    /// Without a name as in [`Changes`].
     Read {
         name: Option<String>,
     },
@@ -70,6 +67,14 @@ pub struct Portion {
     pub more: bool,
 }
 
+/// What becomes different in one that openctrl has made.
+#[derive(Clone, Default, PartialEq)]
+pub struct Changes {
+    /// Without a name it is the one that the person looks at, and otherwise the one that was made last.
+    pub name: Option<String>,
+    pub all: Vec<Change>,
+}
+
 impl Order {
     /// Every text that the AI wrote, to put in what was hidden from it.
     pub fn texts(&mut self) -> Vec<&mut String> {
@@ -80,8 +85,8 @@ impl Order {
                 let slides = slides.iter_mut().flat_map(Slide::texts);
                 [name].into_iter().chain(app).chain(slides).collect()
             }
-            Order::Change { name, changes } => {
-                let changes = changes.iter_mut().flat_map(Change::texts);
+            Order::Change(Changes { name, all }) => {
+                let changes = all.iter_mut().flat_map(Change::texts);
                 name.iter_mut().chain(changes).collect()
             }
             Order::Read { name } => name.iter_mut().collect(),
@@ -96,8 +101,9 @@ impl Order {
                 .iter_mut()
                 .map(|it| &mut it.picture)
                 .collect(),
-            Order::Change { changes, .. } => {
-                changes.iter_mut().flat_map(Change::pictures).collect()
+            Order::Change(changes) => {
+                let all = changes.all.iter_mut();
+                all.flat_map(Change::pictures).collect()
             }
             Order::Read { .. } => Vec::new(),
         };
@@ -258,7 +264,7 @@ impl fmt::Debug for Order {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {
             Order::Make(portion) => write!(f, "Make {} slides", portion.slides.len()),
-            Order::Change { changes, .. } => write!(f, "Make {} changes", changes.len()),
+            Order::Change(changes) => write!(f, "Make {} changes", changes.all.len()),
             Order::Read { .. } => f.write_str("Read"),
         }
     }

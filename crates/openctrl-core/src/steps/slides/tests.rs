@@ -113,11 +113,11 @@ fn what_is_empty_takes_something_away() {
         "notes": "", "title_size": "normal", "text_size": "",
     });
     let changes = json!([{"slide": 1, "what": "change", "with": empty}]);
-    let Order::Change { name, mut changes } = order(&change(changes)) else {
+    let Order::Change(Changes { name, mut all }) = order(&change(changes)) else {
         panic!("another step");
     };
     assert_eq!(name, None);
-    let Some(Change::Edit { slide: 1, with }) = changes.pop() else {
+    let Some(Change::Edit { slide: 1, with }) = all.pop() else {
         panic!("another change");
     };
     assert_eq!(with.len(), 10);
@@ -126,10 +126,10 @@ fn what_is_empty_takes_something_away() {
     // What is not there stays.
     for nothing in [json!({"points": null, "title": "x"}), json!({"title": "x"})] {
         let changes = json!([{"slide": 1, "what": "change", "with": nothing}]);
-        let Order::Change { changes, .. } = order(&change(changes)) else {
+        let Order::Change(changes) = order(&change(changes)) else {
             panic!("another step");
         };
-        assert!(matches!(&changes[..], [Change::Edit { with, .. }] if with.len() == 1));
+        assert!(matches!(&changes.all[..], [Change::Edit { with, .. }] if with.len() == 1));
     }
 }
 
@@ -141,7 +141,7 @@ fn every_kind_of_change_is_understood() {
         {"slide": 4, "what": "remove", "with": {}, "to": null},
         {"slide": 5, "what": "move_after", "to": 0},
     ]));
-    let Order::Change { changes, .. } = order(&step) else {
+    let Order::Change(changes) = order(&step) else {
         panic!("another step");
     };
     let title = vec![Field::TitleSize(Size::Larger)];
@@ -155,7 +155,7 @@ fn every_kind_of_change_is_understood() {
         Change::Remove { slide: 4 },
         Change::MoveAfter { slide: 5, to: 0 },
     ];
-    assert!(changes == expected);
+    assert!(changes.all == expected);
 }
 
 /// By voice and over MCP it is the same sentence, and it names the slide and what to do.

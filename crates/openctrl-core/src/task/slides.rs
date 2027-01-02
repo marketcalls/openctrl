@@ -21,7 +21,7 @@ use crate::folder::Folder;
 use crate::safety::Slides;
 use crate::screen::{Look, Running, Trouble};
 use crate::slides::{
-    Apps, Change, Closed, Kept, MOST_SLIDES, NotWritten, Order, Picture, Portion, Presentation,
+    Apps, Changes, Closed, Kept, MOST_SLIDES, NotWritten, Order, Picture, Portion, Presentation,
     Presenter, Written, close, is_title_of,
 };
 use crate::spoken::plain_words;
@@ -94,7 +94,7 @@ impl Run<'_, '_> {
         presenter: &dyn Presenter,
     ) -> Result<Tried, Outcome> {
         let old = match &order {
-            Order::Change { name, .. } | Order::Read { name } => {
+            Order::Change(Changes { name, .. }) | Order::Read { name } => {
                 Some(self.find(presenter, name.as_deref()))
             }
             Order::Make(_) => None,
@@ -114,7 +114,7 @@ impl Run<'_, '_> {
         }
         match (order, kept) {
             (Order::Make(portion), _) => self.makes(presenter, portion),
-            (Order::Change { changes, .. }, Some(kept)) => self.changes(presenter, &kept, &changes),
+            (Order::Change(changes), Some(kept)) => self.changes(presenter, &kept, &changes),
             (Order::Read { .. }, Some(kept)) => Ok(self.reads(presenter, &kept)),
             (_, None) => Ok(Err(NONE.into())),
         }
@@ -253,9 +253,9 @@ impl Run<'_, '_> {
         &mut self,
         presenter: &dyn Presenter,
         kept: &Kept,
-        changes: &[Change],
+        changes: &Changes,
     ) -> Result<Tried, Outcome> {
-        let whole = match kept.presentation.changed(changes) {
+        let whole = match kept.presentation.changed(&changes.all) {
             Ok(whole) => whole,
             Err(why) => return Ok(Err(why)),
         };
@@ -532,7 +532,7 @@ impl Run<'_, '_> {
                 let all = all_ordered(self.memory.request());
                 writing(before, portion.slides.len(), portion.more, all)
             }
-            Order::Change { name, .. } => match name {
+            Order::Change(Changes { name, .. }) => match name {
                 Some(name) => format!("Changing {}", called(name)),
                 None => "Changing the presentation".into(),
             },

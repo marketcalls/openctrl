@@ -7,7 +7,7 @@ mod tests;
 use super::Parts;
 use crate::screen::visible;
 use crate::slides::{
-    Change, Column, Field, LONGEST_LINE, LONGEST_NAME, LONGEST_NOTES, Look, MOST_AT_ONCE,
+    Change, Changes, Column, Field, LONGEST_LINE, LONGEST_NAME, LONGEST_NOTES, Look, MOST_AT_ONCE,
     MOST_CELLS, MOST_CHANGES, MOST_POINTS, MOST_ROWS, Number, Order, Picture, Portion, Size, Slide,
 };
 use serde_json::{Map, Value, json};
@@ -123,10 +123,10 @@ pub(super) fn why_not(name: &str, mut parts: Parts) -> Option<String> {
 pub(super) fn read(name: &str, parts: &mut Parts) -> Result<Order, String> {
     Ok(match name {
         "make_slides" => Order::Make(portion(&mut parts.0)?),
-        "change_slides" => Order::Change {
+        "change_slides" => Order::Change(Changes {
             name: called(&mut parts.0)?,
-            changes: all_changes(parts.0.remove("changes"))?,
-        },
+            all: all_changes(parts.0.remove("changes"))?,
+        }),
         "read_slides" => Order::Read {
             name: called(&mut parts.0)?,
         },

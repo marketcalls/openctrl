@@ -2,7 +2,7 @@
 
 use super::*;
 use crate::slides::fake::Computer;
-use openctrl_core::slides::{Change, Order, Portion, Presentation, Presenter, Slide};
+use openctrl_core::slides::{Change, Changes, Order, Portion, Presentation, Presenter, Slide};
 
 pub(super) fn slide(title: &str) -> Slide {
     Slide {
@@ -187,13 +187,13 @@ fn what_the_ai_makes_and_changes_can_be_taken_back_step_by_step() {
     assert_eq!(computer.opened(), ["Notes in Slide Studio"]);
     let first = file();
 
-    let adds = Order::Change {
-        name: None,
-        changes: vec![Change::AddAfter {
+    let adds = Order::Change(Changes {
+        all: vec![Change::AddAfter {
             slide: 2,
             new: Box::new(slide("Seas")),
         }],
-    };
+        ..Changes::default()
+    });
     let added = asks(
         &mut desk,
         "add a slide about the sea",
