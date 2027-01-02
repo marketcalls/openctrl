@@ -262,24 +262,7 @@ impl Show {
     /// When to ask again. Nothing if the picture stays until somebody does something.
     pub fn until_next(&self) -> Option<Duration> {
         let now = self.shared.now();
-        let state = self.shared.lock();
-        if state.trouble.is_some() {
-            return None;
-        }
-        let time = state.player.time(now);
-        let plays = state.player.plays();
-        let views = state.views.iter().filter(|it| it.is_on);
-        let next = views.filter_map(|view| match view.screen.next() {
-            _ if view.screen.is_waiting() || view.screen.is_late(time) => Some(SOON),
-            Some(next) if plays || next <= time => Some(
-                next.saturating_sub(time)
-                    .div_f32(state.player.speed())
-                    .clamp(Duration::from_millis(1), LOOK_UP),
-            ),
-            None if plays => Some(SOON),
-            _ => None,
-        });
-        next.min()
+        self.shared.lock().until_next(now)
     }
 
     /// How many pictures nobody saw, because the computer was too slow.
@@ -332,6 +315,27 @@ impl Drop for Show {
 }
 
 impl State {
+    fn until_next(&self, now: Duration) -> Option<Duration> {
+        if self.trouble.is_some() {
+            return None;
+        }
+        let time = self.player.time(now);
+        // What the loudspeaker has already is still to be heard at the end and after a pause, and the pictures go with it.
+        let moves = self.player.plays() || !self.player.is_heard(now);
+        let views = self.views.iter().filter(|it| it.is_on);
+        let next = views.filter_map(|view| match view.screen.next() {
+            _ if view.screen.is_waiting() || view.screen.is_late(time) => Some(SOON),
+            Some(next) if moves || next <= time => Some(
+                next.saturating_sub(time)
+                    .div_f32(self.player.speed())
+                    .clamp(Duration::from_millis(1), LOOK_UP),
+            ),
+            None if moves => Some(SOON),
+            _ => None,
+        });
+        next.min()
+    }
+
     fn start_pictures_again(&mut self, jumped: Option<Duration>) {
         for view in &mut self.views {
             view.start_again(jumped);
@@ -425,7 +429,8 @@ mod tests {
     use super::sound::{Sounding, Task};
     use super::*;
     use crate::video::Pace;
-    use crate::video::tests::{Folder, SIZE, number, time_of, write};
+    use crate::video::player::{BLOCK, Block};
+    use crate::video::tests::{Folder, SIZE, number, numbered, time_of, write};
     use std::{fs, thread};
 
     /// A busy computer may take its time, but something is wrong after this.
@@ -678,6 +683,47 @@ mod tests {
                 matches!(trouble, Trouble::Unreadable | Trouble::Missing),
                 "{trouble}"
             );
+        }
+    }
+
+    /// The loudspeaker gets the last sound some time before one hears it, and only then the last picture is due. After a pause as well.
+    #[test]
+    fn the_last_picture_comes_while_the_last_sound_is_on_its_way() {
+        const WAY: Duration = Duration::from_millis(200);
+        for (ends_at, last) in [(1_000, 950), (500, 450)] {
+            let mut view = View::new(Path::new("made-up.mp4"));
+            for time in [0, last] {
+                let time = Duration::from_millis(time);
+                view.screen.add(time, numbered(0, SIZE));
+            }
+            view.screen.end();
+            let mut state = State {
+                player: Player::new(Duration::from_secs(1), 0),
+                views: vec![view],
+                trouble: None,
+                asked: Duration::ZERO,
+                is_over: false,
+            };
+            state.player.play();
+            let mut now = Duration::ZERO;
+            while state.player.time(Duration::from_secs(9)) < Duration::from_millis(ends_at) {
+                while let Some(wanted) = state.player.wants() {
+                    let (length, tracks) = (BLOCK, Vec::new());
+                    state.player.take(wanted, Block { length, tracks });
+                }
+                state.player.fill(&mut [0.0; BLOCK as usize * 2], now + WAY);
+                now += Duration::from_millis(10);
+            }
+            state.player.pause();
+            let mut seen = Vec::new();
+            while let Some(wait) = state.until_next(now) {
+                let time = state.player.time(now);
+                seen.extend(state.views[ITSELF].screen.due(time).map(|_| time));
+                assert!(now < Duration::from_secs(3), "it looks for ever");
+                now += wait;
+            }
+            let last = Duration::from_millis(last);
+            assert!(seen.last().is_some_and(|it| *it >= last), "{seen:?}");
         }
     }
 
