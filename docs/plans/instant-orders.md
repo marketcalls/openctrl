@@ -122,7 +122,7 @@ editors and a recording are as before in all five ways.
 - [x] The choice in the window, with the source and its key. Drawn and approved first. Not tried on Windows yet.
 - [x] Everything connected, and whole stories for people with only a coding agent, with a key at OpenAI, Google or OpenRouter, and
       without internet. Also a change while a task runs, and a second order while the first one is decided.
-- [ ] By hand on a real Windows: [what to try](../audit/windows/tests-for-0.4.0.md#part-6-how-it-decides).
+- [ ] By hand on a real Windows: [what to try](../audit/windows/tests-for-0.4.0.md#g-your-ai-and-how-it-decides).
 - [ ] Old and new do the same jobs in the real app, with a subscription and with a key, on macOS and Windows. A part stays only where
       it is faster and as often right.
 - [x] The owner has decided about "Sort first" and "AI and decisions together": both are to be built.

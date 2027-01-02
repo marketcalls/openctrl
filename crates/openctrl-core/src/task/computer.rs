@@ -101,7 +101,8 @@ one word back. With shift they select. A text that was only opened has its caret
 something there.
 - In a dialog, `return` presses the highlighted button and `escape` cancels. Where a file is opened or saved, the field for its \
 name also takes a whole path.
-- openctrl cannot type into the cells of a spreadsheet app here yet. If there is no field above the sheet that takes the value, say so.
+- In a spreadsheet app, type into the cell itself where the list has cells with names such as B2. Where it has none, use the field \
+above the sheet, and if there is none either, say so.
 - Closing the last window ends most apps, so save first.
 - These apps come with Windows: File Explorer, Settings, Edge, Notepad, Paint, Photos, Calculator, Calendar, Clock, Snipping Tool, \
 Media Player and Microsoft Store.";
@@ -204,6 +205,17 @@ mod tests {
             line.contains("Nothing can be typed into the address field"),
             "{line}"
         );
+    }
+
+    /// Cells have been filled there since 0.3.0. An AI that is told otherwise does not even try.
+    #[test]
+    fn it_does_not_say_that_cells_of_a_sheet_are_closed_on_windows() {
+        let line = WINDOWS
+            .lines()
+            .find(|line| line.contains("spreadsheet"))
+            .unwrap();
+        assert!(!line.contains("cannot type into the cells"), "{line}");
+        assert!(line.contains("type into the cell itself"), "{line}");
     }
 
     /// The AI passes it on to people who ask what they can say.

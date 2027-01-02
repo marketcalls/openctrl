@@ -120,7 +120,7 @@ Only where a part is there already. The other open rows have no test yet, or nob
   is not stopped after the time of a short one. What is missing is a test in which the AI says "done" in the middle of a job.
 - **A presentation in the real app:** the tests read the finished file, but the app, the screen and the AI are pretended. No app has
   opened such a file yet, and no real AI has been asked for slides. The three tests `slides::on_screen` open the real app, and have
-  never run. What to try by hand stands in [part 7 of the list](../audit/windows/tests-for-0.4.0.md#part-7-presentations).
+  never run. What to try by hand stands in [part M of the list](../audit/windows/tests-for-0.4.0.md#m-presentations).
 - **A document that a web page paints as a picture:** openctrl may see nothing of the text there, so it does not know what arrived.
 - **The bar on a real Windows:** the tests have a pretend window and a model of the displays. Nobody has pulled the bar or the sign on
   Windows since the repair. Only such a computer can tell whether they follow smoothly, and what happens at the border to a display with
