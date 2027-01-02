@@ -3,13 +3,14 @@
 
 use super::asking;
 use crate::home;
+use crate::tools::PROOF;
 use openctrl_core::film::{Asker, Changes, Record, Recording, Source};
 use openctrl_core::folder::Folder;
 use openctrl_core::safety::Rules;
 use openctrl_core::screen::{self, Signal};
 use openctrl_desktop::film::{self, Devices, Preview, Recorder, There, Trouble};
 use openctrl_desktop::keep::{self, Where};
-use openctrl_desktop::stop::StopWatch;
+use openctrl_desktop::stop::{StopProof, StopWatch};
 use std::any::Any;
 use std::path::{Path, PathBuf};
 
@@ -24,7 +25,8 @@ pub trait Desk: Send + Sync {
         signal: &Signal,
     ) -> Result<Recorder, Trouble>;
 
-    /// Stops the signal when the person presses Esc twice, until this is dropped. Nothing if the system does not let openctrl see the keys.
+    /// Stops the signal when the person presses Esc twice, until this is dropped. Nothing if the system does not let openctrl see the keys,
+    /// or if none arrive.
     fn stop_keys(&self, signal: &Signal) -> Option<Box<dyn Any>>;
 
     /// What could be recorded on this computer.
@@ -65,8 +67,8 @@ impl Desk for System {
     }
 
     fn stop_keys(&self, signal: &Signal) -> Option<Box<dyn Any>> {
-        let watch = StopWatch::for_task(signal.clone()).ok()?;
-        Some(Box::new(watch))
+        let watch = StopWatch::for_recording(signal.clone()).ok()?;
+        arrive(watch.prove(PROOF)).then(|| Box::new(watch) as Box<dyn Any>)
     }
 
     fn there(&self) -> There {
@@ -87,5 +89,27 @@ impl Desk for System {
 
     fn copy_file(&self, file: &Path) -> Result<(), screen::Trouble> {
         keep::copy_file(file)
+    }
+}
+
+/// The sign promises that Esc ends the recording, so the keys have to arrive. While the system hides them, nobody can know, but the sign
+/// does not promise it then either, see [`Signal::waits_for_keys`].
+fn arrive(proof: StopProof) -> bool {
+    match proof {
+        StopProof::Works | StopProof::SecureInput => true,
+        StopProof::NoEvents => false,
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// A permission can look fine although not a single key arrives.
+    #[test]
+    fn nobody_is_promised_keys_that_do_not_arrive() {
+        assert!(arrive(StopProof::Works));
+        assert!(!arrive(StopProof::NoEvents));
+        assert!(arrive(StopProof::SecureInput), "they arrive later");
     }
 }

@@ -161,6 +161,8 @@ it is saved.
 - [ ] Lock the computer while it records, let it sleep, and unplug the recorded display. Each time the video opens and goes up to
       that moment.
 - [ ] Let openctrl write a long text in an editor, and say "record the screen" meanwhile. The writing goes on, and the video shows it.
+- [ ] Put an app in front that runs as administrator, and begin a recording from the icon of openctrl. If the sign names Esc, Esc twice
+      ends it. Otherwise the button and "stop recording" do.
 - [ ] "Record the screen", without your voice. Close the bar, begin a call with yourself, and say "openctrl, stop recording".
 - [ ] Only with Sarvam: begin a recording without your voice, switch off the Wi-Fi, and say "stop" twice. The recording ends, and the
       bar says that it cannot reach Sarvam.

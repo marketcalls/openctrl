@@ -315,7 +315,7 @@ impl Tools for RealTools {
 }
 
 /// How long the test event for the stop keys may take.
-const PROOF: Duration = Duration::from_millis(500);
+pub const PROOF: Duration = Duration::from_millis(500);
 
 /// The app for which the system hides all keys, if it tells.
 pub fn who_hides_keys() -> Option<String> {

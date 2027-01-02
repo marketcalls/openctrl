@@ -6,7 +6,7 @@
 use crate::apps;
 use crate::mac::marker;
 use crate::mac::person::{leads_elsewhere, reached};
-use crate::person::{self, Hand};
+use crate::person::{self, Hand, Watched};
 use crate::press::{Press, Watching};
 use objc2_core_foundation::{
     CFMachPort, CFNumber, CFRetained, CFRunLoop, CFRunLoopRunResult, CFString, CFType,
@@ -75,9 +75,9 @@ struct Watcher {
     marker: i64,
     seen: Sender<()>,
     since: Instant,
-    /// Only while a task runs.
+    /// Only while a task or a recording runs.
     escape: RefCell<Option<EscapeTwice>>,
-    /// The same.
+    /// Only for a task.
     presses: Option<Watching>,
     /// The same.
     hands: Option<person::Watching>,
@@ -104,22 +104,27 @@ impl Watcher {
 impl StopWatch {
     /// Only to prove that the system passes keys on.
     pub fn start() -> Result<StopWatch, StopError> {
-        StopWatch::begin(None)
+        StopWatch::begin(Watched::Nobody)
     }
 
     /// Stops the task when the person presses Escape twice, and notes when their hands are at the mouse or the keyboard.
     pub fn for_task(signal: Signal) -> Result<StopWatch, StopError> {
-        StopWatch::begin(Some(signal))
+        StopWatch::begin(Watched::Task(signal))
     }
 
-    fn begin(task: Option<Signal>) -> Result<StopWatch, StopError> {
+    /// Ends the recording when the person presses Escape twice. Nothing else of what they do is noted.
+    pub fn for_recording(signal: Signal) -> Result<StopWatch, StopError> {
+        StopWatch::begin(Watched::Recording(signal))
+    }
+
+    fn begin(watched: Watched) -> Result<StopWatch, StopError> {
         // The same as on every key and click of a task, or those would look like the person's.
         let marker = marker();
         let (send_seen, seen) = channel();
         let (send_started, started) = channel();
         let thread = thread::Builder::new()
             .name("stop".into())
-            .spawn(move || watch(marker, send_seen, &send_started, task))
+            .spawn(move || watch(marker, send_seen, &send_started, &watched))
             .map_err(|_| StopError)?;
         let run_loop = started.recv().ok().flatten().ok_or(StopError)?;
         Ok(StopWatch {
@@ -243,14 +248,10 @@ fn hand(kind: CGEventType, event: &CGEvent) -> Option<Hand> {
     })
 }
 
-fn watch(
-    marker: i64,
-    seen: Sender<()>,
-    started: &Sender<Option<LoopHandle>>,
-    task: Option<Signal>,
-) {
+fn watch(marker: i64, seen: Sender<()>, started: &Sender<Option<LoopHandle>>, watched: &Watched) {
+    let notes_hands = watched.notes_hands();
     let mut kinds = vec![CGEventType::KeyDown, CGEventType::KeyUp];
-    if task.is_some() {
+    if notes_hands {
         kinds.extend([
             CGEventType::MouseMoved,
             CGEventType::LeftMouseDragged,
@@ -265,15 +266,14 @@ fn watch(
             CGEventType::OtherMouseUp,
         ]);
     }
-    let asked = task.clone();
     let kinds = kinds.iter().fold(0, |all, kind| all | (1 << kind.0));
     let watcher = Watcher {
-        presses: task.is_some().then(Watching::begin),
-        hands: task.is_some().then(person::Watching::begin),
+        presses: notes_hands.then(Watching::begin),
+        hands: notes_hands.then(person::Watching::begin),
         marker,
         seen,
         since: Instant::now(),
-        escape: RefCell::new(task.map(EscapeTwice::new)),
+        escape: RefCell::new(watched.signal().map(EscapeTwice::new)),
         tap: OnceCell::new(),
     };
     // SAFETY: `on_event` has the right shape, and `watcher` lives until the loop below has ended.
@@ -298,7 +298,7 @@ fn watch(
     run_loop.add_source(Some(&source), unsafe { kCFRunLoopCommonModes });
     let tap = watcher.tap.get_or_init(|| tap);
     if started.send(Some(LoopHandle(run_loop))).is_ok() {
-        listen(asked);
+        listen(watched.signal());
     }
     // After this the system cannot call `on_event` any more.
     tap.invalidate();
@@ -713,6 +713,17 @@ mod tests {
         assert_eq!(last_press(), Press::Program);
         drop(watch);
         assert_eq!(last_press(), Press::Unknown);
+    }
+
+    /// Moves nothing and presses only the marked test key.
+    #[test]
+    #[ignore = "needs the permissions to control apps and to watch input"]
+    fn a_recording_notes_nothing_that_the_hands_do_on_this_computer() {
+        let recording = StopWatch::for_recording(Signal::default()).unwrap();
+        assert_eq!(recording.prove(Duration::from_secs(1)), StopProof::Works);
+        assert!(!person::is_watched());
+        let _task = StopWatch::for_task(Signal::default()).unwrap();
+        assert!(person::is_watched());
     }
 
     #[test]

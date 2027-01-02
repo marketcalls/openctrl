@@ -5,6 +5,7 @@
 
 use crate::press::Watchers;
 use openctrl_core::hands::PersonDid;
+use openctrl_core::screen::Signal;
 use std::sync::{LazyLock, Mutex, MutexGuard, PoisonError};
 use std::time::Instant;
 
@@ -52,8 +53,8 @@ fn noted() -> MutexGuard<'static, Noted> {
     NOTED.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// What they did last. Known only while a task runs and between two calls of a coding agent, so otherwise nobody is waited for. Whether
-/// they hold something down has to be asked from the system.
+/// What they did last. Known only while a task runs, while openctrl types what somebody dictates, and between two calls of a coding agent.
+/// Otherwise nobody is waited for. Whether they hold something down has to be asked from the system.
 pub(crate) fn did() -> PersonDid {
     #[cfg(test)]
     if let Some(did) = tests::ask() {
@@ -142,6 +143,30 @@ impl Drop for Watching {
         if noted.watching.one_less() {
             *noted = Noted::default();
         }
+    }
+}
+
+/// For whom the keyboard is watched.
+pub(crate) enum Watched {
+    /// Only to prove that the system passes keys on.
+    Nobody,
+    /// It uses neither the mouse nor the keyboard, and only Escape ends it. So what else the hands do is not noted.
+    Recording(Signal),
+    /// A task, or words that are typed. They need the same mouse and keyboard, and have to keep out of the way of the hands.
+    Task(Signal),
+}
+
+impl Watched {
+    /// What pressing Escape twice ends.
+    pub(crate) fn signal(&self) -> Option<Signal> {
+        match self {
+            Watched::Nobody => None,
+            Watched::Recording(signal) | Watched::Task(signal) => Some(signal.clone()),
+        }
+    }
+
+    pub(crate) fn notes_hands(&self) -> bool {
+        matches!(self, Watched::Task(_))
     }
 }
 
@@ -278,5 +303,15 @@ pub(crate) mod tests {
         assert_eq!(did(), PersonDid::default());
         assert_eq!(last_click_into(|_| true), None);
         assert!(!is_watched());
+    }
+
+    /// Who only records has the mouse and the keyboard for themselves.
+    #[test]
+    fn a_recording_notes_nothing_that_the_hands_do() {
+        let signal = Signal::default();
+        let of = |watched: Watched| (watched.signal().is_some(), watched.notes_hands());
+        assert_eq!(of(Watched::Nobody), (false, false));
+        assert_eq!(of(Watched::Recording(signal.clone())), (true, false));
+        assert_eq!(of(Watched::Task(signal)), (true, true));
     }
 }

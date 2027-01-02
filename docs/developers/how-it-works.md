@@ -594,7 +594,7 @@ Nothing that can block runs on the UI thread.
 |---|---|---|
 | Main | 1 | GPUI: the bar, the settings, the overlay |
 | A thread for each job | 1 for each command | `Worker::work`. A lock (`turn`) lets only one of them use mouse and keyboard |
-| `stop` | 1 while a task runs | Watches Esc, mouse and keyboard, and sets the `Signal` |
+| `stop` | 1 for each task and each recording that runs | Watches Esc and sets the `Signal`. For a task it also notes what the hands do with mouse and keyboard |
 | `hold` | 1 | Watches the key that is held to speak |
 | `voice` | 1 | Microphone, sentences, where the words go |
 | `speech` | 1 | Talks to the process with the speech model |

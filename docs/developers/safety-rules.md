@@ -380,6 +380,8 @@ For a coding agent they differ, because its visit can last for hours and it can 
 - **No task without proof.** Before a task, `StopWatch::prove(500 ms)` sends openctrl itself a harmless event that is marked, and
   waits until its own watcher has seen it. If that fails, the task does not start: `I could not notice when you press Esc`, or
   `A password is being typed …` while the system hides all keys.
+- **A recording goes on without that proof,** because its buttons and "stop recording" end it as well. But its sign names Esc only
+  if the keys arrive (`arrive` in `films/desk.rs`).
 - **No work while Esc could not stop it.** As long as a Mac hides the keys, the task pauses (`watch_on` in `stop.rs`,
   `Signal::keys_are_hidden`). That ends by itself when the field is left, but not if the person said "wait" meanwhile. "Go on" lets it
   work all the same until the next such field. A coding agent does not wait longer than its call may take (`KEYS_HIDDEN`).

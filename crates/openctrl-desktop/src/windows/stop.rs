@@ -8,7 +8,7 @@ use super::input::marker;
 use super::notice::{Event, Held, Seen, TEST_KEY, press};
 use super::person::reached;
 use super::system::count_in_pixels;
-use crate::person;
+use crate::person::{self, Watched};
 use crate::press::Watching;
 use openctrl_core::escape::EscapeTwice;
 use openctrl_core::screen::Signal;
@@ -74,9 +74,9 @@ pub struct StopWatch {
 struct Watcher {
     seen: Sender<()>,
     since: Instant,
-    /// Only while a task runs.
+    /// Only while a task or a recording runs.
     escape: Option<EscapeTwice>,
-    /// The same.
+    /// Only for a task.
     presses: Option<Watching>,
     /// The same.
     hands: Option<person::Watching>,
@@ -91,20 +91,25 @@ thread_local! {
 impl StopWatch {
     /// Only to prove that the system passes keys on.
     pub fn start() -> Result<StopWatch, StopError> {
-        StopWatch::begin(None)
+        StopWatch::begin(Watched::Nobody)
     }
 
     /// Stops the task when the person presses Escape twice, and notes when their hands are at the mouse or the keyboard.
     pub fn for_task(signal: Signal) -> Result<StopWatch, StopError> {
-        StopWatch::begin(Some(signal))
+        StopWatch::begin(Watched::Task(signal))
     }
 
-    fn begin(task: Option<Signal>) -> Result<StopWatch, StopError> {
+    /// Ends the recording when the person presses Escape twice. Nothing else of what they do is noted.
+    pub fn for_recording(signal: Signal) -> Result<StopWatch, StopError> {
+        StopWatch::begin(Watched::Recording(signal))
+    }
+
+    fn begin(watched: Watched) -> Result<StopWatch, StopError> {
         let (send_seen, seen) = channel();
         let (send_started, started) = channel();
         let thread = thread::Builder::new()
             .name("stop".into())
-            .spawn(move || watch(send_seen, &send_started, task))
+            .spawn(move || watch(send_seen, &send_started, &watched))
             .map_err(|_| StopError)?;
         let number = started.recv().ok().flatten().ok_or(StopError)?;
         Ok(StopWatch {
@@ -151,15 +156,15 @@ fn proof(
     }
 }
 
-fn watch(seen: Sender<()>, started: &Sender<Option<u32>>, task: Option<Signal>) {
+fn watch(seen: Sender<()>, started: &Sender<Option<u32>>, watched: &Watched) {
     count_in_pixels();
-    let is_task = task.is_some();
+    let notes_hands = watched.notes_hands();
     WATCHER.set(Some(Watcher {
         seen,
         since: Instant::now(),
-        escape: task.map(EscapeTwice::new),
-        presses: is_task.then(Watching::begin),
-        hands: is_task.then(person::Watching::begin),
+        escape: watched.signal().map(EscapeTwice::new),
+        presses: notes_hands.then(Watching::begin),
+        hands: notes_hands.then(person::Watching::begin),
         held: Held::default(),
     }));
     let mut message = MSG::default();
@@ -169,7 +174,7 @@ fn watch(seen: Sender<()>, started: &Sender<Option<u32>>, task: Option<Signal>) 
         let _ = SetThreadPriority(GetCurrentThread(), THREAD_PRIORITY_TIME_CRITICAL);
         GetCurrentThreadId()
     };
-    let Some(mut hooks) = Hooks::set(is_task) else {
+    let Some(mut hooks) = Hooks::set(notes_hands) else {
         let _ = started.send(None);
         return;
     };
@@ -182,7 +187,7 @@ fn watch(seen: Sender<()>, started: &Sender<Option<u32>>, task: Option<Signal>) 
     while unsafe { GetMessageW(&mut message, None, 0, 0) }.0 > 0 {
         if message.message == WM_TIMER {
             // The new one first, so that there is always one. What both see counts once, because the key is held already.
-            hooks = Hooks::set(is_task).unwrap_or(hooks);
+            hooks = Hooks::set(notes_hands).unwrap_or(hooks);
         }
     }
     drop(hooks);

@@ -280,9 +280,12 @@ openctrl. Then
 
 More about it: [MCP](mcp.md).
 
-While a task runs, and for up to 2 minutes after each call of an agent, openctrl notes when your hands last moved the mouse, clicked
-or pressed a key, and into which window you clicked, so that it does not get in your way. It never notes which key it was. All of it
-is only in memory, and no agent hears more than that you were in its window.
+While a task runs, while openctrl types what you dictate, and for up to 2 minutes after each call of an agent, openctrl notes when
+your hands last moved the mouse, clicked or pressed a key, and into which window you clicked, so that it does not get in your way.
+It never notes which key it was. All of it is only in memory, and no agent hears more than that you were in its window.
+
+While you only record a video, openctrl watches the keyboard for Esc twice and notes nothing of what your hands do. Where the
+pointer was and when you clicked is a part of the video, in its folder, unless you say "without the pointer".
 
 ## Updates and downloads
 

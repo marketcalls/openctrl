@@ -18,8 +18,8 @@ pub enum Press {
     Unknown,
 }
 
-/// Who pressed a key or a mouse button last. Known only while somebody watches: while a task runs, and between two calls of a coding
-/// agent.
+/// Who pressed a key or a mouse button last. Known only while somebody watches: while a task runs, while openctrl types what somebody
+/// dictates, and between two calls of a coding agent.
 ///
 /// If both did within a second, it was the program. The person may just be typing something else while a program answers.
 pub fn last_press() -> Press {
