@@ -8,6 +8,7 @@
 //!   also keeps it as it was taken, with its marks, for a while. How long stands in `limit.rs`, and how in `large.rs`.
 
 mod day;
+mod deleting;
 mod disk;
 mod large;
 mod limit;
@@ -18,6 +19,7 @@ mod told;
 mod whereabouts;
 
 pub use day::{Stretch, Time, When};
+pub use deleting::deletes_something;
 pub use limit::{DAYS_KEPT, MOST_BYTES, MOST_ENTRIES, Tidied};
 pub use recordings::{DAYS_RECORDED, MOST_RECORDED, SURE_DAYS};
 pub use said::{Does, Find, Which, read, typed};

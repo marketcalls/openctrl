@@ -124,6 +124,22 @@ const THIS: &[&str] = &[
     "یہ",
 ];
 
+/// "That", for what was spoken of just now. "This" has more lists, because it says another thing in front of a name.
+pub(crate) const THAT_ONE: &[&str] = &[
+    "उसे",
+    "उसको",
+    "वह",
+    "वो",
+    "usko",
+    "woh",
+    "wo",
+    "அதை",
+    "அத",
+    "adhai",
+    "adha",
+    "athai",
+];
+
 /// "One" and "a", as in "एक मिनट".
 pub const ONE: &[&str] = &[
     "एक",

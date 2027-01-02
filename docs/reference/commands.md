@@ -472,6 +472,8 @@ The first table works everywhere, the second only while the library is in use.
 | "copy it", "insert number 2", "print number 2", "copy the words from it" | Uses it |
 | "add the word tax to it", "take the word tax off", "show it in the folder" | |
 | "delete it", "delete numbers 1, 2 and 3", "forget the original of number 2" | The last one cannot be taken back |
+| "delete all of them", "सब हटाओ", "எல்லாத்தையும் நீக்கு" | All that are shown |
+| "delete the pictures", "delete all my videos" | If there are several, openctrl asks which one. "All of them" is an answer. Such a sentence never goes to the AI for the app behind the library |
 
 "Save number 2 as invoice", "next page", "scroll down", "open a file" and "undo" work there, too.
 
@@ -554,7 +556,7 @@ If a task runs as well, "stop", "pause", "wait", "hold on", "go on" and "continu
 without. So is "pause" for the music that plays. Whoever names the recording means only that.
 
 Right after the end, "it", "this", "the video" and "the recording" are the one that was just kept: "cut it", "copy the video",
-"delete it", "send it to Mara", "put it on slide 2", "play it", "cut off the first second". Everything from the next part counts,
+"delete it", "send it to Mara", "put it on slide 2", "play it", "cut off the first second", "उसे मिटा दो", "அதை திற". Everything from the next part counts,
 and what the [library](#pictures) does with a video. Not "play" or "louder" alone.
 
 ### To cut a video

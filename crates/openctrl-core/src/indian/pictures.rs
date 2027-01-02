@@ -2,7 +2,7 @@
 //! names of the tools: "Save पर एक लाल arrow लगाओ", "Save-ல ஒரு arrow போடு".
 
 use super::orders::{DELETE, GIVE};
-use super::{ADDED, AT_THE_END, CLOSED, DO, DOES, DOING, THIS, WRITE, is};
+use super::{ADDED, AT_THE_END, CLOSED, DO, DOES, DOING, THAT_ONE, THIS, WRITE, is};
 
 /// What an English word is called. The first list that has a word counts.
 type Words = &'static [(&'static str, &'static [&'static str])];
@@ -449,25 +449,17 @@ const OF: &[&str] = &[
 const IT: &[&str] = &[
     "इस",
     "इसको",
-    "उसे",
-    "उसको",
-    "वह",
     "is",
     "isko",
     "isse",
-    "usko",
     "usse",
     "இத",
     "இது",
-    "அதை",
-    "அத",
     "idha",
     "idhai",
     "itha",
     "ithai",
     "idhu",
-    "adhai",
-    "adha",
     "இதுக்கு",
     "idhukku",
     "ithukku",
@@ -792,7 +784,7 @@ pub(crate) fn place(words: &[&str]) -> Option<(&'static str, usize)> {
 
 /// "It", and "its" before the word for a place.
 pub(crate) fn is_it(word: &str) -> bool {
-    is(IT, word) || is(ITS, word) || is(THIS, word)
+    [IT, ITS, THIS, THAT_ONE].iter().any(|list| is(list, word))
 }
 
 pub(crate) fn is_object(word: &str) -> bool {

@@ -1,6 +1,8 @@
 //! The words for everything but what is done, see `verbs.rs`. Each is written as people write it, and [`plain`](super::plain) makes one
 //! of its many spellings.
 
+use crate::indian::THAT_ONE;
+
 /// What an English word is called.
 pub(super) type Words = &'static [(&'static str, &'static [&'static str])];
 
@@ -29,6 +31,7 @@ pub(super) const WORDS: Words = &[
             "itha",
         ],
     ),
+    ("this", THAT_ONE),
     (
         "window",
         &[
