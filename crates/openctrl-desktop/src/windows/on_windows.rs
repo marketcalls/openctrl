@@ -983,3 +983,127 @@ fn a_page_that_a_person_opens_comes_to_the_front() {
     let browser = apps::browser(&apps::installed()).unwrap();
     assert_eq!(apps::id(&browser.path).unwrap(), opens::chosen_browser().id);
 }
+
+fn said(window: HWND) -> String {
+    let process = system::thread_and_process(window).1;
+    format!(
+        "{} {:?} {:?} process {process} {:?} visible {} cloaked {} enabled {} hung {} minimized {} owner {:?} at {:?}",
+        system::number(window),
+        system::class(window),
+        system::title(window),
+        system::program(process),
+        system::is_visible(window),
+        system::is_cloaked(window),
+        system::is_enabled(window),
+        system::is_hung(window),
+        system::is_minimized(window),
+        system::owner(window).map(system::number),
+        system::outer(window),
+    )
+}
+
+/// Only for trying.
+#[test]
+#[ignore = "opens a browser"]
+fn what_a_page_does() {
+    let chosen = opens::chosen_browser().id;
+    println!("TRY chosen {chosen}");
+    let of_browser = || {
+        let all = system::windows().into_iter();
+        all.filter(|it| {
+            let program = system::program(system::thread_and_process(*it).1);
+            program.is_some_and(|it| names::program_id(&it) == chosen)
+                && !system::title(*it).is_empty()
+        })
+        .collect::<Vec<_>>()
+    };
+    let list = |when: &str| {
+        println!("TRY {when}, windows of the browser:");
+        for it in of_browser() {
+            println!("TRY    {}", said(it));
+        }
+        println!("TRY    in front {:?}", system::foreground().map(said));
+    };
+    let names = |window: HWND| {
+        let look = Windows::only(system::app_of(window)).look(false);
+        let look = look.map(|it| {
+            let all = it.controls.iter().filter(|it| !it.name.is_empty());
+            all.take(40)
+                .map(|it| format!("{:?} {}", it.role, it.name))
+                .collect::<Vec<_>>()
+        });
+        println!("TRY    it shows {look:?}");
+    };
+    for round in 0..3 {
+        println!("TRY ROUND {round}");
+        let folder = Folder::new(&format!("behind-{round}"));
+        let behind = open("CabinetWClass", || {
+            explorer(&folder.0.display().to_string());
+        });
+        list("before");
+        let page = Address::read("https://example.com/").unwrap().unwrap();
+        let began = Instant::now();
+        let (send, outcome) = channel();
+        apps::visit(&page, move |it| drop(send.send(it)));
+        let mut last = Vec::new();
+        let mut done = None;
+        while began.elapsed() < Duration::from_secs(25) {
+            if done.is_none()
+                && let Ok(it) = outcome.try_recv()
+            {
+                println!("TRY {:?}: done {it:?}", began.elapsed());
+                done = Some(began.elapsed());
+            }
+            if done.is_some_and(|it| began.elapsed() > it + Duration::from_secs(4))
+                && last.len() > 1
+            {
+                break;
+            }
+            let mut now: Vec<_> = of_browser()
+                .into_iter()
+                .filter(|it| system::is_visible(*it))
+                .map(said)
+                .collect();
+            now.push(format!(
+                "in front {:?}",
+                system::foreground().map(system::number)
+            ));
+            if now != last {
+                println!("TRY {:?}: {now:#?}", began.elapsed());
+                last = now;
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        list("after");
+        let shown: Vec<_> = of_browser()
+            .into_iter()
+            .filter(|it| is_shown(*it))
+            .collect();
+        for window in shown {
+            names(window);
+            let began = Instant::now();
+            let _ = unsafe {
+                PostMessageW(
+                    Some(window),
+                    WM_CLOSE,
+                    Default::default(),
+                    Default::default(),
+                )
+            };
+            while is_shown(window) && began.elapsed() < Duration::from_secs(15) {
+                thread::sleep(Duration::from_millis(20));
+            }
+            println!(
+                "TRY closing {} took {:?}, still shown {}",
+                system::number(window),
+                began.elapsed(),
+                is_shown(window)
+            );
+            if is_shown(window) {
+                names(window);
+            }
+        }
+        list("closed");
+        drop(behind);
+    }
+}

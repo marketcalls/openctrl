@@ -276,3 +276,103 @@ fn a_click_of_the_person_belongs_to_the_window_that_it_reached() {
     });
     assert!(is_noticed);
 }
+
+fn said(window: HWND) -> String {
+    use windows::Win32::UI::WindowsAndMessaging::{GWL_EXSTYLE, GetWindowLongPtrW};
+    let extra = unsafe { GetWindowLongPtrW(window, GWL_EXSTYLE) };
+    let (thread, process) = system::thread_and_process(window);
+    format!(
+        "{} {:?} {:?} extra {extra:#x} thread {thread} process {process} {:?} visible {} cloaked {} enabled {} hung {} minimized {} at {:?}",
+        system::number(window),
+        system::class(window),
+        system::title(window),
+        system::program(process),
+        system::is_visible(window),
+        system::is_cloaked(window),
+        system::is_enabled(window),
+        system::is_hung(window),
+        system::is_minimized(window),
+        system::outer(window),
+    )
+}
+
+/// Only for trying.
+#[test]
+#[ignore = "needs a screen"]
+fn what_lies_over_the_window() {
+    use windows::Win32::UI::WindowsAndMessaging::{
+        BringWindowToTop, HWND_TOP, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE, SetForegroundWindow,
+        SetWindowPos,
+    };
+    for round in 0..4 {
+        let first = system::foreground().map(said);
+        let bench = Bench::new();
+        let began = Instant::now();
+        let window = bench.handle;
+        let area = system::seen(window).unwrap();
+        let inside = (
+            i32::midpoint(area.left, area.right),
+            i32::midpoint(area.top, area.bottom),
+        );
+        let mut last = (None, None);
+        let mut is_there = false;
+        while began.elapsed() < LONG {
+            let now = (system::at(inside), system::foreground());
+            if now != last {
+                println!(
+                    "TRY round {round} {:?}: at {:?}; front {:?}",
+                    began.elapsed(),
+                    now.0.map(system::number),
+                    now.1.map(system::number)
+                );
+                last = now;
+            }
+            is_there = now.0 == Some(window);
+            thread::sleep(Duration::from_millis(2));
+        }
+        if is_there {
+            continue;
+        }
+        println!("TRY COVERED round {round}, before it in front: {first:?}");
+        let order = |when: &str| {
+            println!(
+                "TRY order {when}, at the place: {:?}",
+                system::at(inside).map(said)
+            );
+            for it in system::windows()
+                .into_iter()
+                .filter(|it| system::is_visible(*it))
+                .take(12)
+            {
+                println!("TRY    {}", said(it));
+                if it == window {
+                    break;
+                }
+            }
+        };
+        order("as it is");
+        let none = windows::Win32::UI::WindowsAndMessaging::SET_WINDOW_POS_FLAGS(0);
+        let _ = none;
+        println!("TRY foreground again: {:?}", unsafe {
+            SetForegroundWindow(window)
+        });
+        thread::sleep(Duration::from_millis(300));
+        order("after foreground");
+        println!("TRY to the top: {:?}", unsafe { BringWindowToTop(window) });
+        thread::sleep(Duration::from_millis(300));
+        order("after to the top");
+        println!("TRY position: {:?}", unsafe {
+            SetWindowPos(
+                window,
+                Some(HWND_TOP),
+                0,
+                0,
+                0,
+                0,
+                SWP_NOMOVE | SWP_NOSIZE | SWP_NOACTIVATE,
+            )
+        });
+        thread::sleep(Duration::from_millis(300));
+        order("after position");
+    }
+}

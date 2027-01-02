@@ -62,37 +62,16 @@ jobs:
         run: rustup toolchain install --no-self-update && rustc --version
       - name: Build
         run: cargo test --locked -p openctrl-desktop -p openctrl-slides --lib --no-run
-      - name: Slides, three times
+      - name: What lies over the window
         if: "!cancelled()"
         run: |
-          for n in 1 2 3; do echo "round $n"
-            cargo test --locked -p openctrl-desktop -p openctrl-slides --lib --no-fail-fast -- measure:: place::tests::a_long_word --show-output || failed=1
+          for n in 1 2 3 4 5 6 7 8; do echo "start $n"
+            cargo test --locked -p openctrl-desktop -p openctrl-slides --lib --no-fail-fast -- what_lies_over_the_window windows::clipboard:: --include-ignored --test-threads 1 --show-output || true
           done
-          [ -z "${failed:-}" ]
-      - name: Hands, stop and clipboard, three times
+      - name: What a page does
         if: "!cancelled()"
         run: |
-          for n in 1 2 3; do echo "round $n"
-            cargo test --locked -p openctrl-desktop -p openctrl-slides --lib --no-fail-fast -- windows::on_screen::hands:: windows::stop:: windows::clipboard:: \
-              --include-ignored --test-threads 1 --show-output || failed=1
-          done
-          [ -z "${failed:-}" ]
-      - name: Everything of Windows on the screen, three times
-        if: "!cancelled()"
-        run: |
-          for n in 1 2 3; do echo "round $n"
-            cargo test --locked -p openctrl-desktop -p openctrl-slides --lib --no-fail-fast -- windows:: \
-              --include-ignored --skip film:: --skip video:: --test-threads 1 || failed=1
-          done
-          [ -z "${failed:-}" ]
-      - name: Without the repair, presses go astray on Windows 10
-        if: "!cancelled()"
-        run: |
-          perl -pi -e 's/let _pinned = pressed_at\(input\)\.and_then\(Pinned::at\);/drop(pressed_at(input).and_then(Pinned::at));/' crates/openctrl-desktop/src/windows/post.rs
-          git diff --stat
-          for n in 1 2 3; do echo "round $n without"
-            cargo test --locked -p openctrl-desktop -p openctrl-slides --lib --no-fail-fast -- every_press_lands --include-ignored --test-threads 1 --show-output || true
-          done
+          cargo test --locked -p openctrl-desktop -p openctrl-slides --lib --no-fail-fast -- what_a_page_does --include-ignored --test-threads 1 --show-output || true
       - &clean
         name: Keep only what the next run can use
         if: "!cancelled() && steps.earlier.outputs.cache-hit != 'true'"
@@ -104,88 +83,3 @@ jobs:
         with:
           path: *kept
           key: ${{ steps.earlier.outputs.cache-primary-key }}
-
-  app:
-    name: The app and its benchmark (${{ matrix.computer }})
-    strategy:
-      fail-fast: false
-      matrix:
-        computer: [windows-2022, windows-2025, xcode-27]
-    runs-on: ${{ matrix.computer }}
-    timeout-minutes: 120
-    steps:
-      - *code
-      - *windows
-      - name: The same Xcode as for the other checks
-        if: runner.os == 'macOS'
-        run: |
-          xcode=/Applications/Xcode_27.3.app
-          if [ -d "$xcode" ]; then sudo xcode-select --switch "$xcode"; fi
-          xcodebuild -version; sw_vers
-      - *earlier
-      - *rust
-      - name: The build that only the benchmark uses, its lints
-        run: cargo clippy --locked -p openctrl --features benchmark --all-targets -- -D warnings
-      - name: The camera, three times
-        if: "!cancelled()"
-        run: |
-          for n in 1 2 3; do echo "round $n"
-            cargo test --locked -p openctrl --features benchmark --bin openctrl -- stories::videos::a_camera --show-output || failed=1
-          done
-          [ -z "${failed:-}" ]
-      - name: The build that only the benchmark uses, its tests
-        if: "!cancelled()"
-        run: cargo test --locked -p openctrl --features benchmark --no-fail-fast
-      - *clean
-      - *keep
-
-  mac:
-    name: All checks (Mac)
-    strategy:
-      fail-fast: false
-      matrix:
-        computer: [xcode-27, macos-26]
-    runs-on: ${{ matrix.computer }}
-    timeout-minutes: 120
-    steps:
-      - *code
-      - name: The same Xcode as for the other checks
-        run: |
-          xcode=/Applications/Xcode_27.3.app
-          if [ -d "$xcode" ]; then sudo xcode-select --switch "$xcode"; fi
-          xcodebuild -version; sw_vers
-      - *earlier
-      - *rust
-      - name: Text in pictures, three times
-        run: |
-          for n in 1 2 3; do echo "round $n"
-            cargo test --locked -p openctrl-desktop --lib --no-fail-fast -- mac::text:: --test-threads 1 --show-output || failed=1
-          done
-          [ -z "${failed:-}" ]
-      - name: All checks
-        if: "!cancelled() && matrix.computer == 'xcode-27'"
-        run: bash scripts/check.sh
-      - name: All tests, without stopping at the first program that fails
-        if: "failure() && matrix.computer == 'xcode-27'"
-        run: cargo test --workspace --locked --no-fail-fast
-      - *clean
-      - *keep
-
-  linux:
-    name: All tests (Linux)
-    strategy:
-      matrix:
-        computer: [ubuntu-24.04]
-    runs-on: ${{ matrix.computer }}
-    timeout-minutes: 90
-    steps:
-      - *code
-      - *earlier
-      - *rust
-      - name: All checks
-        run: bash scripts/check.sh
-      - name: All tests, without stopping at the first program that fails
-        if: failure()
-        run: cargo test --workspace --locked --no-fail-fast
-      - *clean
-      - *keep
