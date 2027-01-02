@@ -916,8 +916,8 @@ this window” to go on."
 - Before it can stand: please, now, ok, okay, hey, can, could, you, just, then, and, I, want. Behind it: please, now, instead,
   again, only, from now on.
 - `NAME` is an agent (Claude Code, also "Claude"; Codex, also "ChatGPT"; Antigravity; OpenCode) or one of the 12 services that the
-  menu "Service" in the settings names. Any other service counts only after you used it once. The name is compared by its sound. If
-  two are equally near, the AI gets the sentence.
+  menu "Service" in the settings names, Google Gemini also as "Gemini". Any other service counts only after you used it once. The
+  name is compared by its sound. If two are equally near, the AI gets the sentence.
 - `VERB` is one of set, change, switch, make, put, use, increase, raise, reduce, lower.
 
 What openctrl says about its AI:

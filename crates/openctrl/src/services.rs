@@ -134,10 +134,11 @@ pub enum AboutAi {
     Think(Option<Thought>),
 }
 
-/// What people call them besides.
-const ALSO: [(&str, AgentKind); 2] = [
-    ("Claude", AgentKind::ClaudeCode),
-    ("ChatGPT", AgentKind::Codex),
+/// What people call them besides, and the name in the list.
+const ALSO: [(&str, &str); 3] = [
+    ("Claude", "Claude Code"),
+    ("ChatGPT", "Codex"),
+    ("Gemini", "Google Gemini"),
 ];
 
 /// Nothing if the words are about something else. Of the many services that openctrl knows by name, only those count that the
@@ -153,7 +154,7 @@ pub fn about_ai(wish: &Wish, used: &[String]) -> Option<AboutAi> {
     let place = |name: &str| all.iter().position(|it| *it == name);
     let also = ALSO
         .iter()
-        .filter_map(|(name, kind)| Some((*name, place(kind.name())?)));
+        .filter_map(|(name, listed)| Some((*name, place(listed)?)));
     let names = all.iter().enumerate().map(|(place, name)| (*name, place));
     let names: Vec<_> = names.chain(also).collect();
     Some(match about_itself(wish, &names)? {
@@ -873,6 +874,9 @@ pub mod tests {
             ("Use anti gravity.", "Antigravity"),
             ("Use OpenCode.", "OpenCode"),
             ("Use open code.", "OpenCode"),
+            ("Use Gemini.", "Google Gemini"),
+            ("inime Gemini use pannu", "Google Gemini"),
+            ("inime Claude Code use pannu", "Claude Code"),
         ] {
             assert_eq!(meant(words), Some(AboutAi::Use(name.into())), "{words}");
         }

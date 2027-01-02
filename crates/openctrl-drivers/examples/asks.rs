@@ -101,6 +101,8 @@ fn without_ai(wish: &Wish, shown: &Pretend) -> Value {
         ("Claude Code", 0),
         ("Codex", 1),
         ("ChatGPT", 1),
+        ("Google Gemini", 2),
+        ("Gemini", 2),
     ];
     if let Some(itself) = about_itself(wish, &agents) {
         return format!("{itself:?}").into();
