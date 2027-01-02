@@ -19,7 +19,7 @@ use crate::short::Short;
 pub use ending::{AROUND_STOP, CLOSED, ENOUGH, NEVER_MIND, STOP, TASK, WAIT};
 pub use fillers::SAID_ALL_THE_TIME;
 
-/// "Do", as in "Chrome open பண்ணு", and "give" and "go", which some add to it.
+/// "Do", as in "browser open பண்ணு", and "give" and "go", which some add to it.
 pub const DO: &[&str] = &[
     "करो",
     "करें",
@@ -366,7 +366,7 @@ const PLAYS: &[&str] = &[
     "ویڈیو",
 ];
 
-/// "Open" in one word. It comes last, as in "Chrome खोलो".
+/// "Open" in one word. It comes last, as in "browser खोलो".
 pub const OPEN: &[&str] = &[
     "खोलो",
     "खोलें",
@@ -573,7 +573,7 @@ pub const LEADS: &[&str] = &[
 /// "No" and "wait". It can also turn a command around, as in "Mail नहीं खोलना", so only an address may begin after it.
 pub const NO: &[&str] = &["नहीं", "nahi", "nahin", "இல்ல", "illa"];
 
-/// Behind the name of what is opened, as in "Chrome को खोलो".
+/// Behind the name of what is opened, as in "browser को खोलो".
 const OBJECT: &[&str] = &["को", "ko", "ஐ", "ah"];
 /// "To", as in "example.com पर जाओ" and "example.com ku po", and "go".
 const ONTO: &[&str] = &["पर", "par", "pe", "ku", "க்கு"];
@@ -702,7 +702,7 @@ const ONLY: &[&str] = &[
     "صرف",
 ];
 
-/// The speaker will go on: "and", "then", "or", "but", "to" and "of", and "having done", as in "Chrome open பண்ணி".
+/// The speaker will go on: "and", "then", "or", "but", "to" and "of", and "having done", as in "browser open பண்ணி".
 const GOES_ON: &[&str] = &[
     "को",
     "में",
@@ -935,7 +935,7 @@ pub fn stops_what_plays(text: &str) -> bool {
         && verbs.iter().all(is_known)
 }
 
-/// The same command as in English, if the words that say what to do are at the end: "Chrome खोलो" is "open Chrome".
+/// The same command as in English, if the words that say what to do are at the end: "browser खोलो" is "open the browser".
 pub fn in_english(text: &str) -> Option<String> {
     let words = command(text);
     let one = words

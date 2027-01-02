@@ -123,7 +123,7 @@ pub const NEVER_MIND: &[&str] = &[
 /// "The task" and "the work", as in "stop the task".
 pub const TASK: &[&str] = &["टास्क", "काम", "kaam", "டாஸ்க்", "வேலை", "வேலையை", "velaiyai"];
 
-/// "Closed", as in "Chrome बंद करो".
+/// "Closed", as in "browser बंद करो".
 pub const CLOSED: &[&str] = &["बंद", "বন্ধ", "બંધ", "ਬੰਦ", "ବନ୍ଦ", "بند", "bandh", "band"];
 
 /// "Hey", "no", "a little", "at once" and what else people call out around a stop.

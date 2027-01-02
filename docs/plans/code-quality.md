@@ -14,21 +14,21 @@ Counted on 2027-01-02:
 - The core depends on none of the other crates.
 - 12 functions of the program and one of the test app are longer than 100 lines. Each has a mark. A new one fails the check, and
   so does a mark that is no longer needed.
-- 10 files have more than 1,000 lines without their tests, and one more is only a list of words. No check counts that.
+- 7 files have more than 1,000 lines without their tests. No check counts that.
 
 ## Functions to split
 
 | Lines | Function | File |
 |---|---|---|
-| 233 | `attend` | `crates/openctrl/src/voice/hands_free.rs` |
+| 232 | `attend` | `crates/openctrl/src/voice/hands_free.rs` |
 | 228 | `harm_of` | `crates/openctrl-core/src/safety/shell.rs` |
 | 196 | `carry_out` | `crates/openctrl-core/src/touch.rs` |
 | 189 | `attempt` | `crates/openctrl-core/src/task/step.rs` |
-| 187 | `speech` | `crates/openctrl-ui/src/settings/speech.rs` |
 | 172 | `open` | `crates/openctrl-test-app/src/controls.rs` |
 | 171 | `try_to_run` | `crates/openctrl/src/job.rs` |
-| 137 | `attend` | `crates/openctrl/src/voice.rs` |
+| 148 | `speech` | `crates/openctrl-ui/src/settings/speech.rs` |
 | 139 | `hear` | `crates/openctrl-ui/src/bar.rs` |
+| 137 | `attend` | `crates/openctrl/src/voice.rs` |
 | 135 | `understand` | `crates/openctrl-desktop/src/mac/read.rs` |
 | 132 | `search` | `crates/openctrl-desktop/src/mac/find.rs` |
 | 109 | `pressed` | `crates/openctrl-core/src/safety/press.rs` |
