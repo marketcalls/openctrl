@@ -9,7 +9,7 @@ use crate::task::thought::is_hard;
 
 impl Run<'_, '_> {
     /// Whether presses could be all that the person wants. A text, a picture, an answer, something to switch on or off and whatever takes
-    /// thought is for the AI, and so is what only makes sense with what was said before.
+    /// thought is for the AI, and so is what only makes sense with what was said before or with what goes along with the words.
     pub(super) fn looks_like_clicks(&self) -> bool {
         // Words that lean on what was said before, also in Hindi and Tamil.
         const LEANS: &str = "again same instead other another undo no not it them too also previous earlier continue \
@@ -23,6 +23,7 @@ impl Run<'_, '_> {
                 .any(|it| LEANS.split(' ').any(|word| word == it))
         };
         told.words.is_some()
+            && !memory.goes_along
             && told.gave.is_empty()
             && told.takes_back.is_none()
             && told.canvas().is_none()

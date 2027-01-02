@@ -53,14 +53,29 @@ impl Run<'_, '_> {
         }
         let all = presenter.kept();
         let is_it = |it: &Kept| it.file == kept.file;
-        let was_just_made = || {
-            let mut earlier = self.memory.earlier.iter().map(|it| &it.wish);
-            earlier.any(|wish| wants_slides_in(wish, &apps))
-        };
         self.without_a_name(presenter, &all).is_some_and(is_it)
             && (is_ordered
                 || says_what()
-                    && (self.in_front(presenter, &all).is_some_and(is_it) || was_just_made()))
+                    && (self.in_front(presenter, &all).is_some_and(is_it)
+                        || self.was_just_made(&apps)))
+    }
+
+    /// Whether they ordered some a moment ago.
+    fn was_just_made(&self, apps: &[String]) -> bool {
+        let mut earlier = self.memory.earlier.iter().map(|it| &it.wish);
+        earlier.any(|wish| wants_slides_in(wish, apps))
+    }
+
+    /// Whether this order is about slides: it says so, or something is to be different right after some were made. openctrl writes them
+    /// beside the screen, so nobody gets there with a press.
+    pub(in crate::task) fn is_about_slides(&mut self) -> bool {
+        self.hears_of_slides();
+        let Some(presenter) = self.worker.presenter else {
+            return false;
+        };
+        self.memory.shelf.ordered != Slides::Nothing
+            || self.memory.told.changes_something()
+                && self.was_just_made(&presenter.names_of_apps())
     }
 
     /// The one that somebody means who says no name: the one that this task has worked on last, then the one that they look at, and then

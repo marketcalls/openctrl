@@ -262,7 +262,8 @@ is asked.
 - **What it gets** is made by `page::choices`: the same lines that the AI would get, only those that can be pressed, and masked. It is
   not asked if the window is private or not in English, if the list was cut, if something in it is missing or if nothing in it may be
   pressed. `looks_like_clicks` leaves out orders for a text, a picture, a switch or something hard, whatever wants an answer, also
-  without a question mark, and what leans on an earlier order.
+  without a question mark, what leans on an earlier order, and a picture or a video that goes along with the words
+  (`Rest::with_note`). `is_about_slides` leaves out everything about slides, also what is to be different right after some were made.
 - **Its press is a step** and goes through `carry_out` like every other. Only the answer to a no is another one: the step is forgotten,
   and the AI gets the order. Which presses are for it at all stands in
   [safety-rules.md](safety-rules.md#what-a-decision-model-picked).

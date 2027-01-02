@@ -119,6 +119,8 @@ pub struct Rest {
     pub(super) opened: Vec<Action>,
     /// Something new for the AI that does not show on the screen.
     pub(super) learned: bool,
+    /// Something goes along with the words, such as a picture on the clipboard, and only the AI has heard of it.
+    pub(super) goes_along: bool,
     /// The AI wants a picture, or has just clicked in one.
     pub(super) look_closer: bool,
     /// It wanted one, and none could be taken.
@@ -261,6 +263,7 @@ impl Rest {
     /// one time, so nobody can do it again without the AI.
     pub fn with_note(mut self, note: &'static str) -> Rest {
         self.notes.push(note.into());
+        self.goes_along = true;
         self.record.spoil();
         self
     }
@@ -337,6 +340,7 @@ impl Rest {
             next: Vec::new(),
             opened: Vec::new(),
             learned: false,
+            goes_along: false,
             look_closer: false,
             sees_none: false,
             kept: None,

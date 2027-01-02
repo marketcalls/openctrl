@@ -225,9 +225,10 @@ tried with pretend services and a pretend computer. Nobody has tried it with a r
   nothing in another room or file than the one that was named, and nothing if the list was cut. All that goes to the AI, without a
   question to the person. Whatever the rules would only let pass because the person ordered it goes there, too.
 - **When it is asked:** only for an order that looks like presses, and only in a window in English, because the rules cannot read the
-  names in another one. A text, a question, something to switch on or off, and what takes thought are for the AI at once. "Decisions
-  first" asks before each request to the AI, until the decision model is not sure twice in a row or its answers have cost a second.
-  The other two ways ask once for each order, because there one press has to be all of it.
+  names in another one. A text, slides, a question, something to switch on or off, and what takes thought are for the AI at once, and so
+  is a picture or a video that somebody is to get. "Decisions first" asks before each request to the AI, until the decision model is not
+  sure twice in a row or its answers have cost a second. The other two ways ask once for each order, because there one press has to be
+  all of it.
 - **"Done" from it counts** only if the AI took no part in the order, its last press changed something, and nothing speaks against the
   end, such as a page that nobody has seen or a text that says that something went wrong. Otherwise the AI looks. An AI that goes on
   hears what was pressed.

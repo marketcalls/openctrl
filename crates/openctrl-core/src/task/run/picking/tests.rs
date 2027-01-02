@@ -1,6 +1,7 @@
 //! The three ways with a decision model, with a pretend one, the real safety rules and the real masker.
 
 mod doubts;
+mod more_than_presses;
 mod waits;
 
 use super::*;

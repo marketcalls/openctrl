@@ -178,6 +178,9 @@ impl Run<'_, '_> {
         let Some(question) = self.question().filter(|_| is_clear) else {
             return Ok(false);
         };
+        if self.is_about_slides() {
+            return Ok(false);
+        }
         let Some(list) = self.choices(seen) else {
             return Ok(false);
         };
