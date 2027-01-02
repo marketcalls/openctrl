@@ -156,8 +156,9 @@ pub(super) fn write(file: &Path, pace: Pace, seconds: u32) -> Option<u32> {
             thread::sleep(Duration::from_millis(5)); // six times as fast as it happens
         }
     }
+    let left_out = writer.left_out() as u32;
     writer.finish(Duration::ZERO).unwrap();
-    Some(writer.left_out() as u32)
+    Some(left_out)
 }
 
 #[test]
@@ -277,9 +278,9 @@ fn sound_and_picture_stay_together() {
             }
             thread::sleep(Duration::from_millis(10));
         }
-        writer.finish(Duration::ZERO).unwrap();
         // If it was too slow nevertheless, a flash can only be seen later.
         let late = writer.left_out() as f64 / 30.0;
+        writer.finish(Duration::ZERO).unwrap();
         let reader = Reader::open(&file).unwrap();
         let pictures: Vec<_> = reader
             .pictures_from(Duration::ZERO, None)
@@ -467,18 +468,16 @@ fn a_slow_computer_loses_pictures_but_no_sound() {
             .unwrap();
         writer.sound(0, &tone(440.0, 2, from, to - from)).unwrap();
     }
+    let left_out = writer.left_out();
     writer.finish(Duration::ZERO).unwrap();
     let reader = Reader::open(&file).unwrap();
     let pictures = reader
         .pictures_from(Duration::ZERO, Some((64, 64)))
         .unwrap();
     let count = pictures.filter(Result::is_ok).count() as u64;
-    println!("{} of 300 pictures were left out", writer.left_out());
+    println!("{left_out} of 300 pictures were left out");
     // The system may keep one more for the end.
-    assert!(
-        (300..=301).contains(&(count + writer.left_out())),
-        "{count}"
-    );
+    assert!((300..=301).contains(&(count + left_out)), "{count}");
     let sound = sound(&reader, 0, Duration::ZERO);
     let seconds = sound.len() as f64 / 2.0 / f64::from(RATE);
     assert!((seconds - 10.0).abs() < 0.05, "{seconds} s");
@@ -525,7 +524,6 @@ fn a_recording_without_a_picture_leaves_no_file() {
         .sound(0, &tone(440.0, 1, Duration::ZERO, ONE))
         .unwrap();
     assert_eq!(writer.finish(Duration::from_secs(1)), Err(Trouble::Empty));
-    thread::sleep(Duration::from_millis(300));
     assert!(!file.exists());
 }
 
