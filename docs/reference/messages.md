@@ -484,7 +484,8 @@ The rules are in [Safety rules](../developers/safety-rules.md#the-two-modes). Ho
   `Don’t send`, or `Go back` where the yes is `Don’t save`.
 - **No answer for 10 minutes counts as no.** For a coding agent it is 45 seconds.
 - **A no ends nothing.** openctrl leaves this step out, does the rest, and says at the end: `Left out, because you said no:
-  {step}.` or `Left out, because nobody answered: {step}.`
+  {step}.` or `Left out, because nobody answered: {step}.` After a no this stays so if you switch to YOLO mode. What nobody
+  answered is done then, if you had asked for it.
 - **Nothing is asked twice.** If the app asks back "Are you sure?" and shows nothing new, your yes counts for that, too.
 
 | Title | The yes | It comes before |

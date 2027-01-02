@@ -217,7 +217,8 @@ Say “yes”, “no”, or what to do instead                     [Don’t pay]
 - If the same step comes again in this task, it says so: "openctrl has done this step before in this task."
 
 **A no ends nothing.** openctrl leaves out that one step, goes on with the rest, and says at the end what it left out. It does
-not try the same thing in another way, and does not ask about it again until you say something new.
+not try the same thing in another way, and does not ask about it again until you say something new. That holds also if you switch
+to YOLO mode in between. What only waited for somebody who was not there is done then, if you had asked for it.
 
 **Questions of the AI are something else.** "Which Sam?" has no yes. You click an answer, say it, type it, or press "Skip". Such an
 answer never counts as a yes to a step that needs one.

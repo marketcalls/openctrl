@@ -179,3 +179,45 @@ fn what_a_person_cannot_lose_by_it_is_done_without_a_question() {
     assert_eq!(stage.person.questions, [""; 0]);
     assert_eq!(stage.inputs().len(), 4, "{:?}", stage.inputs());
 }
+
+/// To want no more questions takes back no answer that they gave.
+#[test]
+fn a_no_holds_also_if_they_switch_to_yolo_mode_afterwards() {
+    for words in ["write hi to Sam and send it", "send hi to Sam"] {
+        for again in [
+            says([press("Send")]),
+            says([fill("Message", "hi!"), press("Send")]),
+        ] {
+            let replies = [
+                says([fill("Message", "hi"), press("Send")]),
+                again,
+                says([done("Ready.")]),
+            ];
+            let mut stage = plays(chat(), replies, &[false]);
+            stage.person.then_wants_none = true;
+            let report = stage.play(words);
+            assert_eq!(stage.person.questions, ["Send this message?"], "{words}");
+            assert_eq!(stage.sent(), [""; 0], "{words}");
+            let Outcome::Done(end) = report.outcome else {
+                panic!("{:?}", report.outcome);
+            };
+            assert!(end.contains("because you said no"), "{words}: {end}");
+        }
+    }
+}
+
+/// Nobody was there, which is no no. And what goes out after all was not left out.
+#[test]
+fn what_goes_out_after_all_is_not_told_as_left_out() {
+    let replies = [
+        says([fill("Message", "hi"), press("Send")]),
+        says([press("Send")]),
+        says([done("Ready.")]),
+    ];
+    let mut stage = plays(chat(), replies, &[false]);
+    stage.person.is_away = true;
+    stage.person.then_wants_none = true;
+    let report = stage.play("send hi to Sam");
+    assert_eq!(stage.sent(), ["hi"]);
+    assert_eq!(report.outcome, Outcome::Done("Ready.".into()));
+}

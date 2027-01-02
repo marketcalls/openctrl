@@ -17,6 +17,10 @@ pub(super) struct Answers {
     /// What they said yes to, and the app was too slow for it or lost the focus, so that nothing of it was done.
     not_done: Deeds,
     no: Deeds,
+    /// What nobody answered. That is no no, so it counts only while openctrl asks.
+    unanswered: Deeds,
+    /// The messages among what they said no to. Another word in one makes no other message of it.
+    messages: Vec<(String, SystemTime)>,
     /// What they said no to, and what nobody answered, for the end of the task.
     left_out: [Vec<String>; 2],
     /// How often the AI came back with it since anything else was done.
@@ -31,16 +35,14 @@ pub(super) enum No {
 }
 
 impl Answers {
-    /// Directly before a step that changes something. `agreed` if the person was asked about it.
-    pub(super) fn goes_on(&mut self, agreed: Option<&Question>, told: &Told) {
+    /// Directly before a step that changes something. `agreed` if the person was asked about it, and `title` if they were or would
+    /// have been.
+    pub(super) fn goes_on(&mut self, agreed: Option<&Question>, title: Option<&str>, told: &Told) {
         self.yes = agreed.and_then(|question| question.agreed(told));
         self.came_back = 0;
         self.not_done.clear();
-        if let Some(question) = agreed {
-            let title = what(question);
-            self.left_out
-                .iter_mut()
-                .for_each(|all| all.retain(|it| *it != title));
+        for all in &mut self.left_out {
+            all.retain(|it| Some(it.as_str()) != title);
         }
     }
 
@@ -60,25 +62,58 @@ impl Answers {
     }
 
     pub(super) fn refuse(&mut self, question: &Question, no: No, for_an_agent: bool) {
-        // An agent asks again when they are back.
-        if no == No::Said || !for_an_agent {
-            self.no.add(question.deed(), SystemTime::now());
+        let now = SystemTime::now();
+        let title = what(question);
+        match no {
+            No::Said => self.no.add(question.deed(), now),
+            // An agent asks again when they are back.
+            No::NoAnswer if for_an_agent => {}
+            No::NoAnswer => self.unanswered.add(question.deed(), now),
+        }
+        if no == No::Said && question.sends_a_message() {
+            self.messages.push((title.clone(), now));
         }
         let all = &mut self.left_out[usize::from(no == No::NoAnswer)];
-        let title = what(question);
         if !all.contains(&title) {
             all.push(title);
         }
     }
 
-    pub(super) fn have_refused(&mut self, question: &Question, for_an_agent: bool) -> bool {
+    /// Whether it is missing so far, because they said no or nobody was there.
+    pub(super) fn leave_out(&self, question: &Question) -> bool {
+        let title = what(question);
+        self.left_out.iter().flatten().any(|it| *it == title)
+    }
+
+    /// Call this only for a step that the AI wants to do, because it counts how often it comes back.
+    pub(super) fn have_refused(
+        &mut self,
+        question: &Question,
+        for_an_agent: bool,
+        asks: bool,
+    ) -> bool {
+        let has = self.hold_back(question, for_an_agent, asks);
+        self.came_back += u32::from(has);
+        has
+    }
+
+    /// `asks` in safe mode. Without it nobody is asked about another message to the same person, so the no to the first one counts.
+    fn hold_back(&self, question: &Question, for_an_agent: bool, asks: bool) -> bool {
         let deed = question.deed();
+        let is_same_message = || {
+            let title = what(question);
+            let is_new = |at: &SystemTime| at.elapsed().is_ok_and(|ago| ago < A_WHILE);
+            let mut all = self.messages.iter();
+            all.any(|(it, at)| *it == title && (!for_an_agent || is_new(at)))
+        };
         let has = match for_an_agent {
             true => self.no.has_within(&deed, A_WHILE),
             false => self.no.has(&deed),
         };
-        self.came_back += u32::from(has);
-        has
+        has || match asks {
+            true => self.unanswered.has(&deed),
+            false => question.sends_a_message() && is_same_message(),
+        }
     }
 
     /// Whether the AI only comes back with what the person does not want.
@@ -89,6 +124,8 @@ impl Answers {
     /// They said something new, and that may be that they want it after all.
     pub(super) fn may_be_different(&mut self) {
         self.no.clear();
+        self.unanswered.clear();
+        self.messages.clear();
         self.came_back = 0;
     }
 
@@ -108,7 +145,7 @@ impl Answers {
 }
 
 /// "Pay $24.90 to Hill Street Books"
-fn what(question: &Question) -> String {
+pub(super) fn what(question: &Question) -> String {
     let title = question.wording().title;
     title.trim_end_matches('?').trim_end().into()
 }

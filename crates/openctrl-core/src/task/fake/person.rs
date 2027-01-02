@@ -32,6 +32,8 @@ pub struct FakePerson {
     pub choices: Vec<String>,
     pub waits: Vec<Duration>,
     pub wants_no_questions: bool,
+    /// Right after they answered a safety question, they say "YOLO mode".
+    pub then_wants_none: bool,
     /// They stay away for long after each pause.
     pub leaves: bool,
 }
@@ -47,6 +49,7 @@ impl Person for FakePerson {
         world.not_after_the_end("A question");
         let is_ordered = !self.questions.contains(&question.title) && world.is_ordered(question);
         self.questions.push(question.title.clone());
+        self.wants_no_questions |= self.then_wants_none;
         world.old = true;
         world.now(Moment::Question);
         if let Some(Some(words)) = self.in_question.pop_front() {
@@ -55,6 +58,7 @@ impl Person for FakePerson {
         }
         let yes = self.yes.pop_front().unwrap_or(is_ordered) && !stopped(signal);
         world.allowed = yes.then(|| question.title.clone());
+        world.no_questions = self.wants_no_questions;
         match yes {
             true => Consent::Yes,
             false if self.is_away => Consent::NoAnswer,

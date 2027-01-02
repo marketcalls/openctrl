@@ -27,6 +27,8 @@ struct Allowed {
     deed: Option<(Deed, SystemTime)>,
     /// The person was asked, or would have been if they wanted questions.
     asked: bool,
+    /// What they were asked then, without the question mark.
+    title: Option<String>,
 }
 
 impl Run<'_, '_> {
@@ -169,6 +171,7 @@ impl Run<'_, '_> {
                     approved,
                     deed: None,
                     asked,
+                    title: None,
                 };
                 return Ok(ControlFlow::Continue(allowed));
             }
@@ -180,25 +183,30 @@ impl Run<'_, '_> {
             if !same_question(&yes.given, &question, &found.target, passed) {
                 return end(not(Trouble::Failed(CHANGED.into())));
             }
+        } else if self.have_refused(&question) {
+            return end(Fate::Refused(REFUSED_BEFORE));
         } else if let Some(answer) = self.unasked(&question) {
             if let Some(fate) = self.stays_undone(answer, &question, &found.target) {
                 return end(fate);
             }
-        } else if self
-            .memory
-            .answers
-            .have_refused(&question, self.is_for_an_agent())
-        {
-            return end(Fate::Refused(REFUSED_BEFORE));
         } else {
             let fate = self.asks(action, question, found, agreed)?;
             return Ok(ControlFlow::Break(fate));
         }
         Ok(ControlFlow::Continue(Allowed {
             deed: counted(&question),
+            title: Some(answers::what(&question)),
             approved: question.person_said_yes(),
             asked: true,
         }))
+    }
+
+    /// A no holds until they say something new, also in YOLO mode. To want no more questions is not yet to want this.
+    fn have_refused(&mut self, question: &Question) -> bool {
+        let asks = !self.worker.person.wants_no_questions();
+        let for_an_agent = self.is_for_an_agent();
+        let answers = &mut self.memory.answers;
+        answers.have_refused(question, for_an_agent, asks)
     }
 
     /// After a yes, everything is looked up once more. Without one, the step ends here.
@@ -270,6 +278,7 @@ impl Run<'_, '_> {
             approved,
             deed,
             asked,
+            title,
         } = allowed;
         let whose = Whose::of(approved.target());
         let memory = &self.memory;
@@ -284,7 +293,8 @@ impl Run<'_, '_> {
         let question = agreed.map(|(question, _)| question);
         if !action.only_looks() {
             let memory = &mut self.memory;
-            memory.answers.goes_on(question, &memory.told);
+            let title = title.as_deref();
+            memory.answers.goes_on(question, title, &memory.told);
         }
         let harmless = !commits_late(action) || only_shows(action, approved.target());
         let memory = &mut self.memory;
@@ -471,7 +481,10 @@ impl Run<'_, '_> {
         let risky = Some(Risky::of(&stricter));
         // In safe mode an order is what the question is about, and not the answer to it.
         let asks = !self.worker.person.wants_no_questions();
-        let is_asked = |question: &Question| question.settled(asks, told).is_none();
+        let answers = &self.memory.answers;
+        let is_asked = |question: &Question| {
+            question.settled(asks, told).is_none() || answers.leave_out(question)
+        };
         match stricter {
             Verdict::Go(_) if asked => (Verdict::Never(NO_QUESTION.into()), risky),
             Verdict::Go(_) => (verdict, None),
