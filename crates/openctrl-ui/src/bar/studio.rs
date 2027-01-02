@@ -10,6 +10,7 @@ use crate::voice::{Aside, Open};
 use futures::channel::mpsc::UnboundedReceiver;
 use gpui::{App, Context, Entity, Window};
 use openctrl_core::film::During;
+use openctrl_core::slides::surely_goes_back;
 use openctrl_core::touch::takes_back;
 use openctrl_core::{Action, ForStudio, Scene, Wish};
 use std::time::{Instant, SystemTime};
@@ -73,7 +74,8 @@ impl Bar {
             return false;
         };
         let mut texts = std::iter::once(&wish.words).chain(&wish.english);
-        let takes_back = self.undoes_for_studio() && texts.any(|text| takes_back(text));
+        let is_said = texts.any(|text| takes_back(text)) || surely_goes_back(wish);
+        let takes_back = is_said && self.undoes_for_studio();
         let is_for_it = studio.clone().update(cx, |it, cx| {
             it.is_read();
             // Also if its window is not in front any more: the button is still there.

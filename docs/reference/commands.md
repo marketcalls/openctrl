@@ -965,9 +965,10 @@ For the AI, because somebody has to think of the words or something else is mean
 |---|---|
 | `undo` | Presses the undo keys in the front window |
 | `undo it \| this \| that` | Takes back what openctrl did last, up to 5 minutes ago. After a typed text it presses undo. After "close tab" it opens the tab again. For anything that no key takes back, the AI does it. If openctrl did nothing in that time, it is the same as `undo` |
-| `put \| take it \| this \| that back` | The AI puts it back |
-| "take that back", "revert the last change", "go back to the old version", "undo करो", "इसे वापस लो", "அதை திரும்ப எடு", and the like | Only if a presentation was made or changed last: the same as `undo that` |
-| "do it again", "redo that", "bring it back", "I want it back", "इसे वापस लाओ", "திரும்ப கொண்டு வா", and the like | Only after "undo that", and only for a presentation: does it again. Up to 5 minutes later, until something else is done |
+| `put \| take it \| this \| that back` | The AI puts it back, except as the next two rows say |
+| "take that back", "undo the last change", "revert that", "undo करो", "इसे वापस लो", "அதை திரும்ப எடு", and the like | If a presentation was made or changed last, or a picture was saved: the same as `undo that`. In the editor, the window for cutting and the library they take back what was done there |
+| "put it back", "go back to the old version", "पहले जैसा कर दो", "பழையபடி மாத்து", and the like | Only if a presentation was made or changed last: the same as `undo that` |
+| "do it again", "redo that", "bring it back", "I want it back", "इसे वापस लाओ", "திரும்ப கொண்டு வா", and the like | Only after "undo that" took back a presentation or a saved picture: brings it back. Up to 5 minutes later, until something else is done |
 | "try again", `redo` | The same, but only right after "undo that" |
 
 - Without an AI, for something that no key takes back: "I cannot take that back without an AI.\nSay “undo”, and I press the undo

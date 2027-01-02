@@ -40,7 +40,7 @@ pub use further::{Sends, answered_number, place, sends, sends_video, shows_numbe
 pub use half::{misses, wants_the_other};
 
 use super::{Order, Said, Tool};
-use crate::slides::comes_back;
+use crate::slides::{comes_back, surely_goes_back};
 use phrase::Sentence;
 
 /// What the editor knows at the moment when somebody says something.
@@ -80,6 +80,7 @@ pub fn understand(text: &str, seen: &Seen) -> Said {
     match orders {
         Some(orders) => Said::Orders(orders),
         None if seen.can_redo && comes_back(&text.into()) => Said::Orders(vec![Order::Redo(1)]),
+        None if surely_goes_back(&text.into()) => Said::Orders(vec![Order::Undo(1)]),
         None if about::is_a_story(&sentence) => Said::NotForTheEditor,
         None if about::is_about_the_picture(&sentence) => Said::ForTheAi,
         None => Said::NotForTheEditor,

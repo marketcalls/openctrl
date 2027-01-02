@@ -8,6 +8,7 @@ use openctrl_core::album::{self, Does, Search, Which};
 use openctrl_core::editor::{self, Order, Seen, Use};
 use openctrl_core::indian::library;
 use openctrl_core::local::{self, Local};
+use openctrl_core::slides::surely_goes_back;
 use openctrl_core::spoken::plain_words;
 use openctrl_core::touch::takes_back;
 use openctrl_core::{Wish, bare};
@@ -172,6 +173,7 @@ fn of_window(text: &str) -> Option<Said> {
         ["select" | "choose", "nothing" | "none"] | ["let", "go"] => Said::LetGo,
         ["save"] => Said::Save(Which::It, SaveAs::default()),
         _ if takes_back(text) => Said::UndoThat,
+        _ if surely_goes_back(&text.into()) => Said::Undo,
         _ if editor::wants_the_other(text) => Said::TheOther,
         _ => Said::Turn(turn(&without_the).or_else(|| scrolls(text))?),
     })
@@ -322,6 +324,10 @@ mod tests {
             ("close my pictures", Said::Close),
             ("undo", Said::Undo),
             ("undo that", Said::UndoThat),
+            ("take that back", Said::Undo),
+            ("इसे वापस लो", Said::Undo),
+            ("அதை திரும்ப எடு", Said::Undo),
+            ("அதை undo பண்ணு", Said::Undo),
             ("bring it back", Said::Undo),
             ("open a file", Said::OpenFile),
         ] {

@@ -13,6 +13,7 @@ use gpui::Context;
 use openctrl_core::Wish;
 use openctrl_core::album::{Does, Id};
 use openctrl_core::film::{During, Wanted, ends_and, ends_before, wanted};
+use openctrl_core::slides::surely_goes_back;
 use openctrl_core::touch::takes_back;
 use std::time::{Instant, SystemTime};
 
@@ -95,7 +96,8 @@ impl Studio {
             return false;
         }
         let mut texts = std::iter::once(&wish.words).chain(&wish.english);
-        let is_undo = says_undo(wish) || texts.any(|text| takes_back(text));
+        let is_undo =
+            says_undo(wish) || surely_goes_back(wish) || texts.any(|text| takes_back(text));
         if is_undo && self.filming.last.thrown_away.is_some() {
             self.filming_takes_back(cx);
             return true;

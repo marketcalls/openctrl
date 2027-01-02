@@ -127,7 +127,14 @@ fn what_was_just_recorded_can_be_used_while_the_task_goes_on(cx: &mut TestAppCon
 
 #[gpui::test]
 fn what_was_thrown_away_beside_a_task_comes_back_at_once(cx: &mut TestAppContext) {
-    for back in ["undo that", "bring it back", "वापस लाओ"] {
+    for back in [
+        "undo that",
+        "take that back",
+        "bring it back",
+        "वापस लाओ",
+        "इसे वापस लो",
+        "அதை திரும்ப எடு",
+    ] {
         let desk = Desk::new(cx);
         let film = records(&desk, usual(), cx);
         desk.engine.works.set(true);

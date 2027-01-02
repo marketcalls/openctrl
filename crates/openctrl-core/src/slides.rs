@@ -19,7 +19,7 @@ use std::fmt;
 use std::ops::RangeInclusive;
 use std::path::{Path, PathBuf};
 
-pub use back::{comes_back, goes_back};
+pub use back::{comes_back, goes_back, surely_goes_back};
 pub use change::Change;
 pub(crate) use closing::{Apps, is_title_of};
 pub use closing::{Closed, close};
