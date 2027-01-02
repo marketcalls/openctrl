@@ -49,6 +49,15 @@ impl Face {
             look::TEXT_FONT
         }
     }
+
+    /// Where the font itself is missing, as on most computers with Linux, these were drawn with letters of just the same width.
+    fn just_as_wide(self) -> &'static str {
+        if self.is_of_titles {
+            "Gelasio"
+        } else {
+            "Liberation Sans, Arimo"
+        }
+    }
 }
 
 impl Measure {
@@ -126,7 +135,7 @@ impl Measure {
     fn shaped(&self, words: String, face: Face) -> Shaped {
         self.letters.shaped(&Style {
             words,
-            font: Some(face.font().to_owned()),
+            font: Some(format!("{}, {}", face.font(), face.just_as_wide())),
             bold: face.is_bold,
             ..self.style.clone()
         })
