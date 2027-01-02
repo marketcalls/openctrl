@@ -176,6 +176,8 @@ Each row goes away in the commit that does it. What changes the look needs a dra
 |---|---|
 | Trying all of it | On a real screen with a real microphone and camera, on a Mac and on Windows 10 and 11: [what to try](../audit/windows/tests-for-0.4.0.md) |
 | The window for cutting | It has more in it than its drawing. The owner sees both side by side and decides which one changes |
+| An area while a task runs | "Record the screen" and "record this window" begin beside a task, "record an area" does not: the darker screen would stand in the way of the task. openctrl says what to say instead |
+| "Stop" if the speech service refuses the key or has no credit left | If it only cannot be reached, this computer hears "stop". After a refusal, openctrl stops listening and names Esc, also while a task or a recording runs. That needs a key, so it is a fault |
 | Recording only sound with the mouse | Only by voice. It needs a place in the bar for taking, for example beside "Whole screen" when "Video" is chosen |
 | A file for each picture | Decided was the library and a file in the folder for screenshots. Today, "take a picture" puts it only into the library, and "save it" makes the file. "Take a screenshot" does both. The owner decides whether that may stay |
 | Hindi and Tamil | Nobody who speaks them has checked the words |
