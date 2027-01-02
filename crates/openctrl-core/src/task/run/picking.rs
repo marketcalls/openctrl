@@ -7,14 +7,14 @@
 //! Whatever it is not sure of, whatever goes wrong with it and whatever it must not press is for the AI, without a word to the person.
 //! Its press is a step like any other: found, judged, approved and done by the same code.
 
+mod orders;
+
 use super::*;
 use crate::action::Action;
 use crate::ai::{DecisionModel, DecisionRequest, Goal, LONGEST_DECISION, Pick};
 use crate::decisions::{Deciding, DecidingWith};
-use crate::safety::{Reach, may_be_picked, wants_to_switch};
-use crate::spoken::plain_words;
+use crate::safety::{Reach, may_be_picked};
 use crate::task::deciding::{Asked, Decided, First, Question, Racer};
-use crate::task::thought::is_hard;
 use std::collections::HashSet;
 use std::sync::Arc;
 
@@ -197,31 +197,6 @@ impl Run<'_, '_> {
         };
         let may = picking.decided.questions < MOST_QUESTIONS && self.looks_like_clicks();
         may.then_some(question)
-    }
-
-    /// Whether presses could be all that the person wants. A text, a picture, an answer, something to switch on or off and whatever takes
-    /// thought is for the AI, and so is what only makes sense with what was said before.
-    fn looks_like_clicks(&self) -> bool {
-        // Words that lean on what was said before, also in Hindi and Tamil.
-        const LEANS: &str = "again same instead other another undo no not it them too also previous earlier continue \
-            wahi phir dobara वही वो उसे इसे फिर दोबारा भी அது அதை அதே இதை மறுபடியும் மீண்டும்";
-        let memory = &self.memory;
-        let (told, request) = (&memory.told, memory.request());
-        let leans = || {
-            let words = plain_words(request);
-            words
-                .iter()
-                .any(|it| LEANS.split(' ').any(|word| word == it))
-        };
-        told.words.is_some()
-            && told.gave.is_empty()
-            && told.takes_back.is_none()
-            && told.canvas().is_none()
-            && !memory.wants_a_text()
-            && !wants_to_switch(told)
-            && !words::asks(request)
-            && !is_hard(request)
-            && (memory.earlier.is_empty() || !leans())
     }
 
     /// Everything masked, as the AI would get it. Nothing if something is missing in the list or the window is private, and if the money
