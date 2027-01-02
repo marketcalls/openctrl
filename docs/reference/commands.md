@@ -65,7 +65,7 @@ A sentence goes down this list and stops at the first place that knows it.
 | 8 | "Open the browser": the browser that you have chosen in your system | yes | yes |
 | 9 | [Your folders](#your-folders), [sound, windows, screenshots, scrolling](#sound-brightness-music-and-colors) | yes | yes |
 | 10 | [Typing, changing, numbers, keys, choosing, clicking](#click-and-choose-by-name) | yes | yes |
-| 11 | [A screenshot of an app](#screenshots), [ending](#close-or-end-an-app), closing, opening | yes | yes |
+| 11 | [A screenshot of an app](#screenshots), [ending](#close-or-end-an-app), closing, opening, then [everyday words](#everyday-words) and [sums](#sums) | yes | yes |
 | 12 | [Which AI, and how hard it thinks](#which-ai-and-how-hard-it-thinks) | yes | yes |
 | 13 | The next sentence of a text that openctrl has just typed for you | no | yes |
 | 14 | A task that openctrl has [remembered](../guide/saved-tasks.md) | yes | yes |
@@ -454,6 +454,42 @@ What can stand around them:
 Left to the AI, although they look alike: "zoom in a bit on the roof in the photo", "close this deal with a kind mail", "close it",
 "make it bigger", "make the letters larger, I can't see them" (that can mean the whole system), "last song", "turn off the
 video" (in a call that is the camera), "continue", "more", "less".
+
+## Sums
+
+openctrl works out a sum by itself if the whole sentence is one. The answer stands in the bar, such as "18% of 2,450 = 441", and the
+next command knows it: after "18 minus 23", "add 11 to that" is a task for the AI with the -5.
+
+`N` is a number: 30, 2,450, 1,00,000, 4.5, $5, 5 €, ₹1,200, Rs. 500, "twelve", "forty five".
+
+| Pattern | For example |
+|---|---|
+| `N + N`, `N * N`, also several and with brackets | "8+3+7+6", "2 * (3 + 4)" |
+| `N plus \| minus \| times \| multiplied by \| divided by N` | "18 minus 23", "12 times 4" |
+| `N - N`, `N / N`, `N x N`, with a question around them | "what is 100 - 35", "how much is 90 / 4", "7 x 8 =" |
+| `N % \| percent of N` | "18 percent of 2,450", "15% of 60" |
+| `half \| a third \| a quarter of N` | "half of 90" |
+| `add N and \| to N`, `add up \| the sum of \| the total of N, N and N` | "add 12 and 30", "add up 3, 4 and 5" |
+| `subtract N from N`, `take N away from N` | "subtract 5 from 20" |
+| `multiply N by N`, `the product of N and N`, `divide N by N` | "divide 90 by 4" |
+
+- **Questions around it:** "what is", "what's", "how much is", "calculate", "work out", "solve", "tell me", and "equals", "=", "in
+  total" at the end. The polite words from [Words around a command](#words-around-a-command) too.
+- **In Hindi and Tamil,** with digits, in their own letters or in Latin ones: "2450 का 18 प्रतिशत कितना है", "12 और 30 जोड़ो", "20
+  में से 5 घटाओ", "90 का आधा", "2450ல 18 சதவீதம் எவ்வளவு", "12 உம் 30 உம் கூட்டு", "90ல பாதி". The words stand in
+  `crates/openctrl-core/src/indian/sums.rs`. Nobody who speaks these languages has checked them yet.
+- **Exact.** openctrl reckons with whole numbers only, so 0.1 + 0.2 is 0.3. If the digits behind the point never end, or are more
+  than 12, the answer has two of them, or three that are not zero, and says so: "10 ÷ 3 = 3.33, rounded". Half goes up. Money has
+  two or none. Times and divided come before plus and minus. By zero: "Nothing can be divided by zero."
+- **Point and comma.** Most numbers can be read in one way only. "2,450" can be two thousand or two and a half: the language and
+  the country of your system decide, in a sentence in Hindi or Tamil it is a comma between thousands, and if nobody knows, the AI
+  gets the sentence. The answer holds the digits together as you did, "1,00,000" or "100,000". Without any in the sum, there are
+  none in the answer.
+- **Money** of one kind: "$5 + $7", "three times ₹200", "20% of 80 €". "$5 + 3 €" goes to the AI.
+
+Left to the AI, because they are no sums or can be something else: "add 8+3 in the calculator" and "type 8+3" (there the app is
+meant), "12-30" and "10 - 12" (a range), "3.5 - 4.0" (two versions), "12/5/2026", "1-800-555-0100", "4 x 4", "24/7", "500 - 20%" (of
+what?), "5 km + 3 km", "2 plus 3 times 4" said aloud (nobody hears brackets), "add 3 eggs and 4 apples".
 
 ## Click and choose by name
 
@@ -1312,9 +1348,9 @@ What can play (`MUSIC`), besides music, song, video, film and movie:
 
 ## Suggestions while you type
 
-The bar suggests at most 3 things. If your words are a command already, that stands first. Then come apps, and then, from 2
-letters on, commands from this list. Return takes the first suggestion, unless it is an app in whose name only a later word begins
-so.
+The bar suggests at most 3 things. If your words are a command already, that stands first, and for a [sum](#sums) what comes out.
+Then come apps, and then, from 2 letters on, commands from this list. Return takes the first suggestion, unless it is an app in
+whose name only a later word begins so.
 
 Mute the sound, Turn on the sound, Turn up the volume, Turn down the volume, Set the volume to 40 percent, Turn on dark mode, Turn
 on light mode, Put this window on the left, Put this window on the right, Put two windows side by side, Maximize this window,
@@ -1339,6 +1375,7 @@ These are left to the AI on purpose, because a mistake would do something that y
 | "volume -10", "turn up the volume by 10" | A step with a number |
 | "scroll down to the comments" | A place that has to be found |
 | "delete it", "click this", "check that" | Only the screen tells what is meant |
+| "add 8+3 in the calculator", "3.5 - 4.0", "5 km + 3 km" | No plain [sum](#sums) |
 | "send it", "reply to Sam", "buy this" | They need the AI and the [safety rules](../guide/safety.md) |
 
 A translated sentence is never typed as a text. Half a sentence is never carried out: "Please say that again".
@@ -1377,6 +1414,7 @@ A translated sentence is never typed as a text. Half a sentence is never carried
 | `crates/openctrl-core/src/local.rs` | Sound, brightness, music, colors, screenshots, windows, scrolling, the suggested commands |
 | `crates/openctrl-core/src/touch.rs`, `touch/` | Clicks, numbers, grid, menus, keys, typing, changing words, signs |
 | `crates/openctrl-core/src/everyday.rs`, `everyday/` | [Everyday words](#everyday-words) |
+| `crates/openctrl-core/src/sum.rs`, `sum/` | [Sums](#sums): how they are read, and reckoning |
 | `crates/openctrl-core/src/short.rs` | Short words |
 | `crates/openctrl-core/src/answer.rs` | Answers to a question |
 | `crates/openctrl-core/src/itself.rs` | Which AI, and the effort |

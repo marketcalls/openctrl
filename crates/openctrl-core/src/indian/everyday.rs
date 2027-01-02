@@ -551,7 +551,7 @@ fn split(text: &str) -> Vec<String> {
 
 /// Many write a word in two ways, and a letter can be stored in two ways. The dot below a letter, signs that nobody sees and the
 /// two forms of a letter at the end of a word are the same here.
-fn normal(word: &str) -> String {
+pub(crate) fn normal(word: &str) -> String {
     let mut plain = String::with_capacity(word.len());
     for c in without_marks(word).to_lowercase().chars() {
         plain.push_str(match c {

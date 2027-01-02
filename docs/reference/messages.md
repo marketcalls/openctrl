@@ -283,6 +283,7 @@ What a short command says when it is done:
 | `The window is on the left`, `The window is on the right`, `The window fills the screen`, `The window is minimized` | One window |
 | `The window is in full screen`, `The window is out of full screen`, `The window is on the other display` | One window |
 | `The windows are side by side` | Two windows |
+| `{sum} = {answer}`, `{sum} = {answer}, rounded`, `Nothing can be divided by zero.` | A [sum](commands.md#sums) |
 | `Closed {app}`, `Ended {app}` | Closing and force quitting |
 | `Scrolled up`, `Scrolled down`, `Scrolled left`, `Scrolled right` | Scrolling |
 | `Pressed {name}`, `Double-clicked {name}`, `Right-clicked {name}`, `Also selected {name}`, `Dragged it there` | Clicking by name or number |

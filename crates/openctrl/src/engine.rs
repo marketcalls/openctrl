@@ -5,6 +5,7 @@ mod early;
 mod filming;
 pub mod numbers;
 mod playing;
+mod sums;
 pub mod taking;
 
 use crate::ending::{answer, hint, problem, with_what_waits};
@@ -53,6 +54,10 @@ pub trait System: Send + Sync + 'static {
     fn plays(&self) -> bool;
     /// The names of the AIs that the person has used.
     fn used_ais(&self) -> Vec<String>;
+    /// The language that the person chose for the computer, such as "en-IN", if anybody knows it.
+    fn language(&self) -> Option<String> {
+        None
+    }
 }
 
 pub struct LocalEngine<S> {
@@ -500,6 +505,10 @@ impl<S: System> Engine for LocalEngine<S> {
             | Meaning::Touch(
                 Touch::Keys(..) | Touch::Type(..) | Touch::ShowNumbers | Touch::ShowGrid,
             ) => Some(meant(sentence(text), COMPUTER)),
+            Meaning::Sum(sum) => {
+                let answer = sum.answer(self.system.language().as_deref());
+                answer.map(|answer| meant(answer, COMPUTER))
+            }
             _ => None,
         };
         let found = suggest(text, apps).into_iter();
@@ -1318,6 +1327,9 @@ fn start<S: System>(
             return worker.work(task, number, worker.records(wish.clone(), film));
         }
         Meaning::Find(find) => return taking::finds(task, number, find),
+        Meaning::Sum(sum) => {
+            return sums::works_out(&**system, worker, task, number, wish, no, &sum);
+        }
         Meaning::Touch(touch) => {
             let is_about_the_last = touch::takes_back(wish.in_english());
             let (agent, last, before) = match lock(task) {
@@ -1517,6 +1529,7 @@ pub mod tests {
 
     mod early;
     mod playing;
+    mod sums;
 
     /// Opens nothing, but writes down what it should have opened. The test decides when and how that ends.
     #[derive(Default)]
@@ -1529,6 +1542,7 @@ pub mod tests {
         asked_on: Mutex<Vec<std::thread::ThreadId>>,
         pub not_understood: Mutex<usize>,
         plays: Mutex<bool>,
+        language: Mutex<Option<String>>,
     }
 
     /// One from the long list of services.
@@ -1541,6 +1555,10 @@ pub mod tests {
 
         fn used_ais(&self) -> Vec<String> {
             vec![USED.into()]
+        }
+
+        fn language(&self) -> Option<String> {
+            self.language.lock().unwrap().clone()
         }
 
         fn installed(&self) -> Vec<App> {

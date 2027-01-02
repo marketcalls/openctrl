@@ -21,6 +21,7 @@ You can type every sentence on this page into the bar, or say it. How to speak, 
 - [Take something back](#take-something-back)
 - [Be quiet in a call](#be-quiet-in-a-call)
 - [Settings, the bar and the AI](#settings-the-bar-and-the-ai)
+- [Sums](#sums)
 - [What needs an AI](#what-needs-an-ai)
 - [Questions instead of orders](#questions-instead-of-orders)
 - [Tasks of many steps](#tasks-of-many-steps)
@@ -268,6 +269,29 @@ call, so hold the key while you say this.
 | "stop listening" | The microphone goes off |
 | "bye", "that's all", "close the bar" | The bar closes |
 
+## Sums
+
+openctrl works out a plain sum by itself, and tells the sum and the answer.
+
+| You say | What you see |
+|---|---|
+| "8+3+7+6" | 8 + 3 + 7 + 6 = 24 |
+| "What is 18 percent of 2,450?" | 18% of 2,450 = 441 |
+| "Add 12 and 30", "12 plus 30" | 12 + 30 = 42 |
+| "Half of 90" | 90 ÷ 2 = 45 |
+| "How much is 100 - 35?" | 100 - 35 = 65 |
+| "10 divided by 3" | 10 ÷ 3 = 3.33, rounded |
+| "$19.99 + $5" | $19.99 + $5 = $24.99 |
+| "2450 का 18 प्रतिशत कितना है", "12 உம் 30 உம் கூட்டு" | The same in Hindi and Tamil, with digits |
+
+- It is exact. If the answer had to be rounded, it says so.
+- Numbers are read as your system writes them: "2,450" is two thousand in one country and two and a half in another. "1,00,000"
+  works as well.
+- "Add 8+3 in the calculator" opens the calculator: that is a task for the AI. So is everything that can also be a date, a phone
+  number, a version or a range, such as "3.5 - 4.0", and a sum with units or with two kinds of money.
+
+All patterns: [Sums](../reference/commands.md#sums).
+
 ## What needs an AI
 
 Everything where somebody has to look at the screen, choose, think or write. Some examples of sentences:
@@ -279,7 +303,7 @@ Everything where somebody has to look at the screen, choose, think or write. Som
 | To write | "Answer this mail and say that I come on Friday" |
 | To fill in a form | "Fill in the form with the address in this mail" |
 | To sort | "Move all pictures on the desktop into a folder called Pictures" |
-| To calculate | "18 minus 23", and then "add 11 to that" |
+| To calculate something longer | "I get 2,450 a month and pay 18 percent tax, what is left in a year?" |
 | To change a text | "Make this paragraph shorter" |
 | To be shown the way | "Where do I change my password here?" |
 | To draw | "Draw a house with a red roof" |
@@ -360,11 +384,12 @@ The next command knows the last ones:
 
 ```
 You:       18 minus 23
-openctrl:  -5
+openctrl:  18 - 23 = -5
 You:       add 11 to that
 openctrl:  6
 ```
 
+- The sum needs no AI, and "add 11 to that" does, because only the AI knows what "that" is.
 - openctrl keeps the last 12 commands for one hour, only in its memory, never on the disk.
 - "Forget that", "start over" or "new conversation" begins anew: "Forgotten. We start afresh".
 - You need not wait until an app has opened. "Open mail", and right after it "new window": the second one waits until the app is

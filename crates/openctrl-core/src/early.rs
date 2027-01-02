@@ -109,7 +109,7 @@ pub fn pause_after(heard: &str, finished: Option<bool>) -> Duration {
             | Local::Scroll(_)
             | Local::Photograph(None),
         ) => return WHOLE,
-        Meaning::Unknown
+        Meaning::Unknown | Meaning::Sum(_)
             if words.split_whitespace().count() >= MANY && !names_something_for_good(&words) =>
         {
             LONG
@@ -436,6 +436,7 @@ mod tests {
             ("आवाज़ ज़रा कम कर दो", WHOLE),
             ("stop the music", WHOLE),
             ("zoom in a bit", LONG),
+            ("what is 18 percent of 2450", LONG),
             ("page बड़ा करो", LONG),
             ("close this", CAREFUL),
             ("press enter", CAREFUL),
@@ -455,6 +456,7 @@ mod tests {
             ("find a painting app and", UNFINISHED),
             ("open", UNFINISHED),
             ("send the report to", UNFINISHED),
+            ("what is 8 plus", UNFINISHED),
             ("", CAREFUL),
         ] {
             assert_eq!(pause_after(heard, None).as_millis(), expected, "{heard}");
@@ -526,6 +528,7 @@ mod tests {
             "hello there",
             "okay thank you",
             "no thank you",
+            "what is 18 percent of 2450",
         ] {
             assert!(!is_worth_a_try(heard), "{heard}");
         }

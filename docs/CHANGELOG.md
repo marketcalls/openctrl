@@ -98,6 +98,10 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   player. Not tried on Windows yet.
 - **An app is found also if its name was heard in two words or in one:** "open draw board" for Drawboard, "musicbox" for Music Box,
   and "calc" for the calculator. Only if a single app fits.
+- **Plain sums need no AI.** "8+3+7+6", "what is 18 percent of 2,450", "add 12 and 30" or "half of 90" are worked out at once,
+  exactly, and an answer that had to be rounded says so. Also in Hindi and Tamil with digits, and with "1,00,000" as in India.
+  "Add 8+3 in the calculator" still opens the calculator, and what can also be a date, a range or a version goes to the AI.
+  [Sums](guide/everything-you-can-say.md#sums)
 - **"Use Gemini" works,** and not only the whole name of the service.
 - Next: the full [benchmark](benchmarks/README.md), and repairs of what it shows.
 

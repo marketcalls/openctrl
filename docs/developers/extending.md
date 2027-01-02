@@ -427,6 +427,7 @@ people who speak them can correct them:
 | `SHORT` in `indian/answers.rs` | Whole short answers |
 | `POLITE` in `indian/answers.rs`, `LEADS`, `NO` | Words that change nothing, and a no |
 | `indian/everyday/words.rs` | Sound, light, music, pages, tabs and windows. One row for each meaning, one line for each script |
+| `indian/sums.rs` | Asking for a sum. Hindi and Tamil so far |
 | `indian/itself.rs` | "From now on", and the question which AI it is |
 | `indian/orders.rs` | What a request orders, for the safety rules when questions are off |
 | `indian/asks.rs`, `indian/hearing.rs` | Not to ask, and listening to what plays |

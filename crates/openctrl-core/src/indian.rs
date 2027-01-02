@@ -14,6 +14,7 @@ pub mod library;
 pub mod orders;
 pub(crate) mod pictures;
 pub(crate) mod slides;
+pub(crate) mod sums;
 pub(crate) mod taking;
 pub(crate) mod writing;
 

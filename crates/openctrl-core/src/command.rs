@@ -8,6 +8,7 @@ use crate::film::{self, Record};
 use crate::indian;
 use crate::local::{self, Local};
 use crate::spoken::plain_words;
+use crate::sum::{self, Sum};
 use crate::taking::{self, Take};
 use crate::touch::{self, Touch};
 use crate::wish::Wish;
@@ -38,6 +39,8 @@ pub enum Meaning {
     Find(Find),
     /// A video of the screen with its sound, or only sound.
     Record(Record),
+    /// "8+3+7+6" and "what is 18 percent of 2,450". Whoever carries it out tells what comes out.
+    Sum(Sum),
     Unknown,
 }
 
@@ -56,6 +59,11 @@ pub fn meant(wish: &Wish, apps: &[App]) -> Meaning {
                 _ => Meaning::Unknown,
             }
         }
+        // A translation can get a number wrong, so their own words count if they can be read.
+        Meaning::Sum(sum) if wish.english.is_some() => match understand(&wish.words, apps) {
+            own @ Meaning::Sum(_) => own,
+            _ => Meaning::Sum(sum),
+        },
         meaning => meaning,
     }
 }
@@ -80,15 +88,18 @@ pub fn asks_for_the_browser(wish: &Wish, apps: &[App]) -> bool {
 
 /// Only a command that matches completely counts. "Open my mail and reply to Sam" is for the AI.
 ///
-/// Everyday words come last, so that everything keeps the meaning that it had before them. See [`everyday`].
+/// Everyday words and sums come last, so that everything keeps the meaning that it had before them. See [`everyday`] and [`sum`].
 pub fn understand(text: &str, apps: &[App]) -> Meaning {
-    match without_everyday(text, apps) {
-        Meaning::Unknown => everyday::read(text).unwrap_or_else(|| {
-            let text = everyday::as_meant(text);
-            text.map_or(Meaning::Unknown, |text| without_everyday(&text, apps))
-        }),
-        meaning => meaning,
-    }
+    let known = |text: &str| {
+        let meaning = without_everyday(text, apps);
+        (meaning != Meaning::Unknown).then_some(meaning)
+    };
+    let sum = || sum::read(text).or_else(|| sum::read(&bare(text)));
+    known(text)
+        .or_else(|| everyday::read(text))
+        .or_else(|| known(&everyday::as_meant(text)?))
+        .or_else(|| sum().map(Meaning::Sum))
+        .unwrap_or(Meaning::Unknown)
 }
 
 /// Recordings of the screen come after everything else here, because [`film::read`] knows nothing of the apps. So "start recording"
@@ -691,6 +702,7 @@ mod tests {
             Meaning::Take(take) => format!("take {take:?}"),
             Meaning::Find(find) => format!("find {find:?}"),
             Meaning::Record(record) => format!("record {record:?}"),
+            Meaning::Sum(sum) => format!("{sum:?}"),
             Meaning::Unknown => "unknown".into(),
         }
     }

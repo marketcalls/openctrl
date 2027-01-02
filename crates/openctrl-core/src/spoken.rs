@@ -7,6 +7,7 @@ pub(crate) mod usual;
 pub use names::names_to_hear;
 pub use usual::with_usual_sites;
 
+use crate::answer::one_number;
 use crate::indian;
 use std::ops::Range;
 
@@ -83,6 +84,12 @@ pub fn is_unfinished(spoken: &str) -> bool {
         "not" => before
             .last()
             .is_none_or(|it| ["do", "does", "should", "must", "but", "and"].contains(it)),
+        // "8 plus". A plan and a model can also be called so: "upgrade to plus".
+        "plus" | "minus" | "+" | "divided" | "multiplied" => {
+            let is_number =
+                |it: &&str| it.starts_with(char::is_numeric) || one_number(it).is_some();
+            before.last().is_some_and(is_number)
+        }
         word if NEEDS_MORE.contains(&word) => before.last().is_none_or(|it| COMMAND.contains(it)),
         word if PLEASE.contains(&word) => before.is_empty() || is_begun(before),
         word => UNFINISHED.contains(&word) || is_begun(words) || indian::goes_on(word),
@@ -214,11 +221,13 @@ mod tests {
             switch off the light and turn|zoom in on|put this on|Chrome open பண்ணிட்டு|Chrome open pannitu|Chrome खोलकर|\
             Sam को|sam ko|Sam-க்கு|Samக்கு|मुझे|उसके बाद|लेकिन|ஆனா|அப்பறம்|तो|Chrome में|Chrome खोल के|\
             open www dot example dot|Open example dot com slash|Don't|Don\u{2019}t.|do not|Write Sam a mail, but don't|\
+            what is 8 plus|2,450 divided|Eight minus|\
             Write it, but please do not|never|Buy it without|Delete all of them except|open it unless";
         const ENDS: &str = "Turn it on.|turn the light on|switch it on|Undo that.|delete that|send that|Log in.|sign in|\
             log me in|zoom in|what is that|What does it say|read what they say|thank you|Thank you.|how are you|\
             Is the shop open|Calculator open|press enter|click search|Open the calculator, please.|open calculator now|\
-            open calculator also|Yes.|No.|Okay.|Next.|Go.|stop this|Chrome खोल दो|Chrome திற|example dot in|\
+            open calculator also|upgrade to plus|what is 8 plus 3|\
+            Yes.|No.|Okay.|Next.|Go.|stop this|Chrome खोल दो|Chrome திற|example dot in|\
             open example dot to|Can you open the calculator|what can I type|Why not?|of course not|I hope not|never mind";
         for words in WAITS.split('|') {
             assert!(is_unfinished(words), "{words}");

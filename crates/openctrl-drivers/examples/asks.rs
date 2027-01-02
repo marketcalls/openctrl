@@ -122,6 +122,8 @@ fn without_ai(wish: &Wish, shown: &Pretend) -> Value {
         Meaning::Touch(Touch::Named(name, _) | Touch::Chosen { name, .. }) if !shown.has(&name) => {
             Value::Null
         }
+        // As on a computer in India. Where nobody knows how to read a number, the AI gets the words.
+        Meaning::Sum(sum) => sum.answer(Some("en-IN")).map_or(Value::Null, Value::from),
         Meaning::Open(app) => format!("Open {}", app.name).into(),
         Meaning::Visit(address) => format!("Visit {}", address.as_str()).into(),
         meaning => format!("{meaning:?}").into(),

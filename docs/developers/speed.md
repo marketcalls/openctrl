@@ -29,6 +29,7 @@ This page describes the code of version 0.3.0. **How fast it really is has not b
 |---|---|---|
 | Local commands | The words name an app, a site, a control, a key or a dial | [commands.md](../reference/commands.md) |
 | Everyday words for them | The whole sentence, also with its reason, is a way to say one of them, in English or a language of India | `everyday.rs`, [Everyday words](../reference/commands.md#everyday-words) |
+| Sums | The whole sentence is a plain sum, and nothing else fits it | `sum.rs`, [Sums](../reference/commands.md#sums) |
 | Saved tasks | The very same words worked twice in the same way | Below, and [saved-tasks.md](../guide/saved-tasks.md) |
 
 All of them go through the same safety rules as everything else. In doubt the AI gets the sentence: a wrong guess costs more than
