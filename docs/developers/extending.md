@@ -498,6 +498,8 @@ correct them:
 | `indian/orders.rs` | What a request orders, for the safety rules when questions are off |
 | `indian/asks.rs`, `indian/hearing.rs` | Not to ask, and listening to what plays |
 | `indian/slides.rs` | Ordering a presentation or a change of its slides |
+| `indian/own.rs`, `indian/spots.rs` | What is said about openctrl itself, such as "बार को ऊपर ले जाओ", and places on a picture |
+| `indian/film/steering.rs` | Steering a recording: what is named, and what is done with it |
 | `indian/unfinished.rs` | The speaker goes on after this word: "and", "to", "after that" |
 | `indian/sounds.rs` | No words, but how the letters sound: so the name of an installed app is known in every script |
 

@@ -1583,7 +1583,7 @@ A translated sentence is never typed as a text. Half a sentence is never carried
 | `crates/openctrl-core/src/itself.rs` | Which AI, and the effort |
 | `crates/openctrl-core/src/taking/read.rs`, `taking/choose/said.rs` | "Take a picture", and the words on the darker screen |
 | `crates/openctrl-core/src/editor/said.rs`, `editor/said/` | The editor for pictures |
-| `crates/openctrl-core/src/album/said.rs`, `preset.rs` | The library, and ways with a name |
+| `crates/openctrl-core/src/album/said.rs`, `album/deleting.rs`, `preset.rs` | The library, and ways with a name |
 | `crates/openctrl-core/src/film/said.rs`, `film/said/` | Recording (`start.rs`, `during.rs`) and cutting |
 | `crates/openctrl/src/voice/filming.rs` | For whom a sentence is while your voice is recorded |
 | `crates/openctrl-core/src/indian.rs`, `indian/` | All words of Indian languages |

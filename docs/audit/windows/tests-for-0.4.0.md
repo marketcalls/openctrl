@@ -1,8 +1,8 @@
 # Windows: what to test before 0.4.0
 
 Pictures, videos, presentations and the access without questions for coding agents were written on a Mac. For Windows all of it
-compiles, and nothing of it has run there. This page says what to try, the most important first. Until a row is ticked, it counts as "not tried
-on Windows yet". How to set up the computer and what to write down for a fault is on [the first page](README.md).
+compiles, and nothing of it has run there. This page says what to try, the most important first. Until a row is ticked, it counts
+as "not tried on Windows yet". How to set up the computer and what to write down for a fault is on [the first page](README.md).
 
 Test on Windows 11. If there is a Windows 10 computer, do the five things below, part 1 and the rows with "(10)" there, too. What
 one can say stands in the guide: [Pictures](../../guide/pictures.md), [Videos](../../guide/videos.md) and
@@ -128,6 +128,8 @@ Use your own things: an empty document, a made-up mail, a chat with yourself.
 **Working on it**
 
 - [ ] "Put a red arrow on Save", "write click here next to it", "undo", "redo", "make it blue".
+- [ ] With a button called "Save" in the picture: "सेव पर एक लाल तीर लगाओ", and "சேவ் மேல ஒரு சிவப்பு அம்பு போடு". The arrow points
+      at it.
 - [ ] Draw, move and size a mark with the mouse. Nothing jerks.
 - [ ] "Hide the mail address", save, and open the file in another app: the address is not there.
 - [ ] "Hide everything private" on a picture without private things, and on one with a mail address.
@@ -167,11 +169,15 @@ it is saved.
 - [ ] Only with Sarvam: begin a recording without your voice, switch off the Wi-Fi, and say "stop" twice. The recording ends, and the
       bar says that it cannot reach Sarvam.
 - [ ] "Stop recording and save it", in one sentence. And after another one: "cut it", "cut off the first second".
+- [ ] "Stop recording and hide the address", with an address in what you recorded. It is hidden in the video, and nothing is done in
+      the app behind it.
 - [ ] "Cut out from 0:05 to 0:10", "bring it back", "hide the top right corner", "undo".
 - [ ] "Save it", "save it as a GIF". Play both in another app and send the MP4 to a phone.
 - [ ] One hour with voice. Clap at the beginning and at the end: picture and sound still go together.
 - [ ] Drag the sign while you record, also to a display with another scale. It stays under the mouse, and the app in front keeps the
       keyboard. The bar moves in the same way, and part 5 says how to try it. (10)
+- [ ] While it records, say "move the sign to the top", "move the sign to the left", "you are in the way" and "undo that". The sign
+      goes each time and comes back at the end. "You are in the way" moves the bar as well. (10)
 - [ ] Switch on that others cannot see openctrl, record something and end it. Then share the screen in a call with yourself: the bar
       is still not to be seen there. (10)
 - [ ] In the timeline, turn the wheel, and tilt it if yours can do that: the first goes closer and back, the second goes along it.
@@ -226,6 +232,11 @@ Both stopped the owner's own work, so they matter as much as part 2.
       video goes into it, and openctrl says so.
 - [ ] While a task works in an app, open a picture in the editor and write a text on it without a pause. Every letter stays in the
       editor, and the task goes on afterwards. The same with the arrow keys in the window for cutting.
+- [ ] While a task runs, record something, go to a chat with yourself and say "insert it". Then let the task fail, such as by
+      switching the internet off for longer than 10 minutes. You can read the fault, then the video stands in the chat once, and the
+      fault is shown again.
+- [ ] Open a picture in the editor and say "move the bar to the top", "बार को नीचे ले जाओ" and "you are in the way". The bar moves, and
+      nothing is done with the picture.
 - [ ] Pull the bar to another place with the mouse, and to another display if there is one: everything under "Try it" in
       [number 22](faults.md#22-the-bar-cannot-be-pulled-with-the-mouse). (10)
 
@@ -271,6 +282,8 @@ be changed and saved?
 - [ ] Give the file another name in its folder, and say "add a slide about rain". The file with the new name has one slide more.
 - [ ] "Make a presentation with forty slides about the history of maps". The bar counts "Writing slides 11 to 20 of 40", and the app
       opens once, at the end.
+- [ ] Order one, and write in a chat with yourself until it is finished, without a pause. It does not open in the middle of a word,
+      and no letter of yours lands on a slide. If you never pause, it stays closed, and openctrl says where it is.
 - [ ] Say "stop" in the middle of such a long one. openctrl says how many slides there are and where the file is.
 - [ ] Documents in a cloud folder, and with "Controlled folder access" switched on. Then openctrl says in which other folder the file is.
 - [ ] An app from the store, if there is one: the file opens in it, and not in the one that Windows would rather take.

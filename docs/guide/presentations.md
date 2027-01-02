@@ -136,5 +136,5 @@ All sentences of openctrl stand in [Messages](../reference/messages.md).
 ## For coding agents
 
 A coding agent can do the same through [MCP](mcp.md): `make_slides`, `change_slides` and `read_slides` are steps of the tool
-`do_steps`. What it has to send stands in [Steps](../reference/steps.md#make_slides). It gets none
-of your pictures, so "put this picture on slide 2" works only for what you say to openctrl.
+`do_steps`. What it has to send stands in [Steps](../reference/steps.md#make_slides). It gets none of your pictures, so "put this
+picture on slide 2" works only for what you say to openctrl.
