@@ -122,7 +122,10 @@ pub(super) fn sources(words: &[&str]) -> Option<Vec<Order>> {
 }
 
 fn named(words: &[&str], is_on: bool) -> Option<Vec<Order>> {
-    let all = named_sources(words)?;
+    // "Turn off only my voice" says nothing about the other sound, and must not turn it on.
+    let words = words.iter().copied();
+    let words: Vec<_> = words.filter(|it| is_on || *it != "only").collect();
+    let all = named_sources(&words)?;
     let orders = all.into_iter().map(|(source, on)| {
         // "Turn off" turns around what stands before the name, which is nothing there.
         let on = Some(on == is_on);

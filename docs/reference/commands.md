@@ -497,7 +497,7 @@ From 0.4.0, for people only, and so far tried with made-up pictures and sound. W
 |---|---|
 | `VERB` | `record`, `film`, `start recording`, `make \| take \| shoot \| create a video of`, `start \| make a [screen] recording [of]` |
 | `WHAT` | `this`, `this window`, `this page`, `the [whole] screen`, `the second display`, `NAME window \| app`, `an area`, `only sound`, `only my voice`, `only the sound of the computer`, `what I do`, `everything that happens`. Without it, the window in front |
-| `SOURCE` | `my voice` (microphone, commentary), `the sound of the computer` (sound, audio), `the camera` (webcam, my face, me), `the pointer` (mouse, clicks), `everything`. Also `with only my voice`, `without sound` |
+| `SOURCE` | `my voice` (microphone, commentary), `the sound of the computer` (sound, audio), `the camera` (webcam, my face, me), `the pointer` (mouse, clicks), `everything`. Also `with only my voice`, `with only the sound of the computer`, `without sound` |
 | `THEN` | `save it`, `copy it`, `open it`. Without it, the bar offers them |
 | The countdown | 3 seconds at least, 10 minutes at most |
 

@@ -84,6 +84,35 @@ fn who_says_record_wants_it_to_begin() {
     );
 }
 
+/// "Just" is often only a small word, so it begins what it also begins without the bar. Everything else turns on the sound of the
+/// computer, and "the computer" can mean its screen.
+#[test]
+fn just_record_begins_only_what_is_clear() {
+    let begins = |sounds: [Order; 3]| [&sounds[..], &[Order::Take]].concat();
+    all_mean(
+        &begins(only_voice()),
+        "just record my voice|record just my voice|can you just record my voice",
+    );
+    all_mean(
+        &begins(only_computer()),
+        "just record the sound of the computer|record just the computer sound",
+    );
+    let later = [
+        &only_voice()[..],
+        &[Order::Wait(Duration::from_secs(10)), Order::Take],
+    ];
+    all_mean(&later.concat(), "just record my voice in ten seconds");
+    all_mean(
+        &[with(Source::Computer, true)],
+        "just record the computer|just record my computer|just record the sound|just record audio|record just the computer|\
+         can you just record the sound",
+    );
+    all_mean(
+        &[with(Source::Voice, true), with(Source::Computer, true)],
+        "just record my voice and the sound",
+    );
+}
+
 /// With a comma or without one, as whoever writes down the words happens to hear it.
 #[test]
 fn what_comes_with_it_is_said_in_the_same_breath() {
@@ -123,6 +152,11 @@ fn a_picture_with_only_one_sound_stays_a_picture() {
         "window one with only my voice|window one and only my voice|window one, only my voice",
     );
     all_mean(&voice, "with only my voice|with my voice only");
+    let computer = [with(Source::Computer, true), with(Source::Voice, false)];
+    all_mean(
+        &computer,
+        "with only the sound of the computer|with the computer sound only",
+    );
     all_mean(
         &[
             voice[0].clone(),
@@ -137,6 +171,15 @@ fn a_picture_with_only_one_sound_stays_a_picture() {
 fn only_something_else_means_what_it_meant_before() {
     all_mean(&[Order::Kind(Kind::Words)], "only the words|just the text");
     all_mean(&[Order::Window(1)], "only window one|just window one");
+    for (source, text) in [
+        (Source::Voice, "only the browser window without my voice"),
+        (
+            Source::Computer,
+            "only the browser window without the sound of the computer",
+        ),
+    ] {
+        all_mean(&[Order::Named("browser".into()), with(source, false)], text);
+    }
     all_mean(&[Order::Pointer(None)], "only the pointer");
     all_mean(&[with(Source::Camera, true)], "only the camera");
     all_mean(&[with(Source::Voice, true)], "my voice|record my voice");
@@ -180,4 +223,53 @@ fn it_works_in_hindi_and_tamil() {
         &begins,
         "सिर्फ मेरी आवाज़ रिकॉर्ड करो|sirf meri awaaz record karo|என் குரலை மட்டும் ரெக்கார்ட் பண்ணு",
     );
+}
+
+/// Otherwise the microphone would go on in a sentence that only turns something off.
+#[test]
+fn turning_off_only_one_says_nothing_about_the_other() {
+    all_mean(
+        &[with(Source::Voice, false)],
+        "turn off only my voice|mute only my voice|leave out only my voice|only my voice off|without only my voice|just turn off my voice",
+    );
+    all_mean(
+        &[with(Source::Computer, false)],
+        "turn off only the sound of the computer|leave out only the computer sound|don't record only the computer|\
+         without only the computer sound",
+    );
+}
+
+/// "Only" turns the other sound off, as in English.
+#[test]
+fn only_one_sound_with_a_picture_works_in_hindi_and_tamil() {
+    let voice = [with(Source::Voice, true), with(Source::Computer, false)];
+    all_mean(&voice, "सिर्फ मेरी आवाज़ के साथ|sirf meri awaaz ke saath");
+    all_mean(
+        &[&[Order::Window(1)][..], &voice].concat(),
+        "पहली विंडो सिर्फ मेरी आवाज़|पहली विंडो सिर्फ मेरी आवाज़ के साथ|முதல் விண்டோ என் குரல் மட்டும்",
+    );
+    // "A window", which is the first one, too.
+    all_mean(
+        &[&[Order::Kind(Kind::Window)][..], &voice].concat(),
+        "विंडो एक, सिर्फ मेरी आवाज़|विंडो एक सिर्फ मेरी आवाज़|window ek sirf meri awaaz",
+    );
+    all_mean(
+        &[&voice[..], &[with(Source::Camera, true)]].concat(),
+        "सिर्फ मेरी आवाज़ और कैमरा",
+    );
+    let computer = [with(Source::Computer, true), with(Source::Voice, false)];
+    all_mean(
+        &[&[Order::Window(1)][..], &computer].concat(),
+        "पहली विंडो सिर्फ कंप्यूटर की आवाज़",
+    );
+    // It belongs to what stays on there, and not to what goes off.
+    all_mean(&[with(Source::Voice, false)], "सिर्फ मेरी आवाज़ के बिना");
+    all_mean(&[with(Source::Camera, true)], "सिर्फ कैमरा");
+    for text in [
+        "सिर्फ मेरी आवाज़ नहीं",
+        "सिर्फ मेरी आवाज़ बंद करो",
+        "सिर्फ आवाज़ शुरू करो",
+    ] {
+        assert_eq!(read(text), None, "{text}");
+    }
 }

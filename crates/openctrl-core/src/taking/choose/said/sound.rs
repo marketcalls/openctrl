@@ -5,7 +5,7 @@
 
 use super::video::what_it_becomes;
 use super::{Kind, Order, is_a_thing};
-use crate::film::{Source, records_sounds_alone, sounds_alone};
+use crate::film::{self, Source, records_sounds_alone, sounds_alone};
 
 const ONLY_SOUND: Order = Order::Kind(Kind::OnlySound);
 
@@ -69,6 +69,21 @@ pub(super) fn says_no_picture(words: &[&str]) -> bool {
 
 pub(super) fn is_alone(all: &[Order]) -> bool {
     all.contains(&ONLY_SOUND)
+}
+
+/// "Only" says much about a sound, and nothing about a window, which is never called "only browser".
+pub(super) fn is_meant_by_only(all: &[Order]) -> bool {
+    let is_off = |source| all.contains(&Order::With(source, Some(false)));
+    let is_in_a_name = |order: &Order| matches!(order, Order::Named(name) if name.contains("only"));
+    let says_sound = is_off(Source::Voice) || is_off(Source::Computer);
+    is_alone(all) || says_sound && !all.iter().any(is_in_a_name)
+}
+
+/// "Just" is often only a small word. So it begins what the same sentence begins without the bar, and nothing that is less clear: "just
+/// record the computer" can mean its screen.
+pub(super) fn is_clear(words: &[&str], all: &[Order]) -> bool {
+    let begins = || film::read(&words.join(" ")).is_some_and(|it| it.what == film::What::OnlySound);
+    !words.contains(&"just") || !all.contains(&Order::Take) || begins()
 }
 
 /// "Window one, only my voice" is a picture of the window with only this sound, as behind "record".

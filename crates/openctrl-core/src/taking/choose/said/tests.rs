@@ -430,6 +430,11 @@ fn what_is_recorded_with_a_video_can_be_said() {
         ],
         "the left half with my voice and the pointer, then save it",
     );
+    all_mean(
+        &[Order::Kind(Kind::Window), with(Source::Voice, true)],
+        "a window with my voice|window with my voice|विंडो एक मेरी आवाज़ के साथ",
+    );
+    all_mean(&[Order::Named("camera".into())], "the camera window");
     for text in [
         "me",
         "everything in order",

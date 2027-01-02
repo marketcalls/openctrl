@@ -376,6 +376,8 @@ fn source(name: &[&str], is_on: bool) -> Option<Vec<(Source, bool)>> {
         ["only", name @ ..] | [name @ .., "only"] => (true, name),
         name => (false, name),
     };
+    // "Without only my voice" is without that one, and says nothing about the other sound.
+    let is_only = is_only && is_on;
     let name = name.join(" ");
     let is = |known: &[&str]| known.contains(&&*name);
     let sounds = vec![(Source::Voice, is_on), (Source::Computer, is_on)];
@@ -390,8 +392,12 @@ fn source(name: &[&str], is_on: bool) -> Option<Vec<(Source, bool)>> {
                 (Source::Camera, true),
             ]
         }
-        () if is(VOICE) && is_only => vec![(Source::Voice, is_on), (Source::Computer, false)],
+        () if is(VOICE) && is_only => vec![(Source::Voice, true), (Source::Computer, false)],
         () if is(VOICE) => vec![(Source::Voice, is_on)],
+        // "Only sound" is not about one of the two.
+        () if is(COMPUTER) && is_only && !is(&["sound", "sounds", "audio"]) => {
+            vec![(Source::Computer, true), (Source::Voice, false)]
+        }
         () if is(COMPUTER) => vec![(Source::Computer, is_on)],
         () if is(CAMERA) => vec![(Source::Camera, is_on)],
         () if is(POINTER) => vec![(Source::Pointer, is_on)],

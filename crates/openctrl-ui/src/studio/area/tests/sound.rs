@@ -163,6 +163,19 @@ fn whoever_says_cancel_as_well_records_nothing(cx: &mut TestAppContext) {
     }
 }
 
+/// "Just" is often only a small word, and "the computer" can mean its screen.
+#[gpui::test]
+fn just_record_the_computer_keeps_the_picture(cx: &mut TestAppContext) {
+    let desk = chooses_video(cx);
+    desk.hears("window one", cx);
+    for text in ["just record the computer", "just record the sound"] {
+        desk.hears(text, cx);
+        assert!(is_open(&desk, cx) && recorded(&desk).is_empty(), "{text}");
+        assert_eq!(chosen(&desk, cx, |it| it.kind()), Kind::Window, "{text}");
+        assert_eq!(is_on(&desk, cx), [Source::Computer, Source::Pointer]);
+    }
+}
+
 #[gpui::test]
 fn the_microphone_stays_off_if_the_person_turns_it_off(cx: &mut TestAppContext) {
     let desk = chooses_video(cx);

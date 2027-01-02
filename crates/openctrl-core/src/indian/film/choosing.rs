@@ -101,11 +101,16 @@ fn without_verbs(mut all: &[String]) -> &[String] {
     all
 }
 
-/// Names and nothing else, such as "मेरी आवाज़".
+/// Names and nothing else, such as "मेरी आवाज़". With "only" among them, the other sound goes off. What "only" means behind "without"
+/// is not clear enough.
 fn sources(all: &[String], word: &str) -> Option<String> {
     let names = in_order(all);
     let names = as_words(&names);
-    (!names.is_empty() && names.iter().all(is_source))
+    if matches!(names[..], ["only", "sound"] | ["sound", "only"]) {
+        return None; // that is no switch, because nobody knows which one
+    }
+    let is_known = |it: &&str| is_source(it) || word == "with" && *it == "only";
+    (names.iter().any(is_source) && names.iter().all(is_known))
         .then(|| format!("{word} {}", names.join(" ")))
 }
 

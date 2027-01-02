@@ -9,8 +9,8 @@ mod video;
 
 use super::{Kind, Of, Order, Part};
 use crate::answer::{nth, only_number};
-use crate::film::Source;
-use crate::indian::{choosing, film};
+use crate::film::named_sources;
+use crate::indian;
 use crate::spoken::plain_words;
 use crate::taking::Then;
 use crate::taking::read::{SCREENS, amount, unit, wait};
@@ -29,8 +29,8 @@ pub fn read(text: &str) -> Option<Vec<Order>> {
         return orders;
     }
     // "Teesri window" is the third one, and not one that is called so.
-    let translated = || in_english(&choosing::in_english(text)?);
-    let about_video = || in_english(&film::while_choosing(text)?);
+    let translated = || in_english(&indian::choosing::in_english(text)?);
+    let about_video = || in_english(&indian::film::while_choosing(text)?);
     translated().or_else(about_video).or(orders)
 }
 
@@ -92,11 +92,6 @@ fn clause(words: &[&str]) -> Option<Vec<Order>> {
         .map(|word| if word == "just" { "only" } else { word })
         .collect();
     let bare: Vec<_> = all.iter().copied().filter(|it| *it != "only").collect();
-    // "Only" says much about a sound, and nothing about a window.
-    let is_about_sound = |orders: &Vec<Order>| {
-        let is_off = Order::With(Source::Computer, Some(false));
-        sound::is_alone(orders) || orders.contains(&is_off)
-    };
     let [all, bare] = [&all, &bare].map(|it| match &it[..] {
         ["can" | "could" | "would" | "will", "you", rest @ ..]
         | ["i", "want" | "need" | "would", "to" | "like", rest @ ..]
@@ -107,7 +102,8 @@ fn clause(words: &[&str]) -> Option<Vec<Order>> {
         }
         it => it,
     });
-    orders(all).filter(is_about_sound).or_else(|| orders(bare))
+    let is_meant = |all: &Vec<Order>| sound::is_meant_by_only(all) && sound::is_clear(words, all);
+    orders(all).filter(is_meant).or_else(|| orders(bare))
 }
 
 fn orders(words: &[&str]) -> Option<Vec<Order>> {
@@ -530,9 +526,11 @@ fn size(words: &[&str]) -> Option<Order> {
     Some(Order::Size(width as f32, height as f32))
 }
 
-/// "The window of the calculator", "the calculator window". Without the word, a name can be anything.
+/// "The window of the calculator", "the calculator window". Without the word, a name can be anything. "A window with my voice" names a
+/// sound, and no window.
 fn named(words: &[&str]) -> Option<Order> {
     let name = match words {
+        ["window", "with", name @ ..] if named_sources(name).is_some() => return None,
         [
             "window" | "app",
             "of" | "from" | "called" | "named" | "with",
