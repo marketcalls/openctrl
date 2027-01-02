@@ -247,10 +247,12 @@ fn folder_of(place: &Where) -> Result<PathBuf, Trouble> {
         Where::Folder(folder) => system::folder(*folder),
         Where::Path(path) => Some(path.clone()).filter(|it| it.is_absolute()),
     };
-    folder.ok_or_else(|| {
-        Trouble::Failed("I do not know this folder.\nSay “save it in my pictures”.".into())
-    })
+    folder.ok_or_else(|| Trouble::Failed(NO_FOLDER.into()))
 }
+
+#[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
+const NO_FOLDER: &str =
+    "The system does not say where this folder is.\nSay “save it” to try again, or “copy it”.";
 
 #[cfg_attr(not(any(target_os = "macos", target_os = "windows")), allow(dead_code))]
 fn save_in(
