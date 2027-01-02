@@ -401,15 +401,7 @@ impl Run<'_, '_> {
             Action::Replace { .. } => (None, None, false),
             _ => (None, text, false),
         };
-        let nothing = match action {
-            Action::ReadText(id) => self.has_no_text(*id, text.as_deref()),
-            _ => None,
-        };
-        if let Some(why) = nothing {
-            self.tell_step(known, why);
-        } else if let Some(text) = text {
-            self.tell_the_text(known, &text);
-        }
+        self.tell_what_was_read(action, known, text);
         if matches!(action, Action::ReadText(_)) {
             self.end_step(State::Done(self.began.elapsed()));
             return Ok(false);
@@ -502,6 +494,19 @@ impl Run<'_, '_> {
         }
         self.tell_step(known, &result);
         Ok(is_different)
+    }
+
+    /// The text that a step brought back, or why there is none.
+    fn tell_what_was_read(&mut self, action: &Action, known: &str, text: Option<String>) {
+        let nothing = match action {
+            Action::ReadText(id) => self.has_no_text(*id, text.as_deref()),
+            _ => None,
+        };
+        if let Some(why) = nothing {
+            self.tell_step(known, why);
+        } else if let Some(text) = text {
+            self.tell_the_text(known, &text);
+        }
     }
 
     /// What was read, or its first part if it is long.
