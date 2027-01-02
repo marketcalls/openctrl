@@ -229,6 +229,7 @@ impl Stage {
             Some(Scene::Answer { title, text, .. } | Scene::Problem { title, text, .. }) => {
                 format!("{title}: {text}")
             }
+            Some(Scene::Question { title, .. }) => title,
             _ => String::new(),
         }
     }

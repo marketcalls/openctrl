@@ -45,6 +45,9 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   whether it may continue hears each time that it has to. The same if you say "now also write a poem below it" while it works. If
   it types nothing even then, you get the text in the bar, and nothing is lost. Whoever only asks for a story or an explanation
   still gets it in the bar, also with "write a poem and read it to me", and "make it longer" after that changes it there.
+- **"Stop" counts in more words.** "Stop the agent", "stop making slides", "quit", "सब कुछ रोको" and "அதை நிறுத்து" ended nothing before,
+  and an AI got them as more work. "Stop" also reaches a coding agent if its last step ends just while you say it. Before, the agent
+  went on with its next call.
 - **"Don't save over the old one" loses nothing.** openctrl took it for "don't save". If an app then asked about the changes, it could
   press "Don't Save", and the new work was gone. Now it keeps both.
 - **openctrl starts no program inside a document on its own.** A button such as "Enable Content" or "Enable Macros" counted as

@@ -1,12 +1,31 @@
 //! "Stop", as far as it reaches a coding agent that thinks between two calls. Nothing of it runs then that a signal could end.
 
 use super::{AGENT_THINKS, Now, Task};
+use openctrl_core::Wish;
+use openctrl_core::short::{Short, short};
+use openctrl_core::spoken::plain_words;
 use std::time::Instant;
 
 impl Task {
     pub(super) fn has_agent(&self) -> bool {
         let mut agents = self.agents.values();
         agents.any(|agent| agent.is_within(AGENT_THINKS))
+    }
+
+    /// "Stop gamma", for an agent that calls itself "gamma-two" and has called a moment ago. "Stop the agent" is a [`Short::Stop`].
+    pub(super) fn names_an_agent_to_stop(&self, wish: &Wish) -> bool {
+        let agents = self.agents.values();
+        let mut agents = agents.filter(|agent| agent.is_within(AGENT_THINKS));
+        agents.any(|agent| {
+            let name = agent.name.to_lowercase();
+            let name: Vec<_> = name.split(|c: char| !c.is_alphanumeric()).collect();
+            [&wish.words, wish.in_english()].into_iter().any(|text| {
+                let words = plain_words(text);
+                let rest = words.iter().filter(|word| !name.contains(&word.as_str()));
+                let rest: Vec<_> = rest.map(String::as_str).collect();
+                rest.len() < words.len() && short(&rest.join(" ")) == Some(Short::Stop)
+            })
+        })
     }
 
     /// All of them, if one may be about to go on: nobody can tell which one the person means. Gives back what to say then.

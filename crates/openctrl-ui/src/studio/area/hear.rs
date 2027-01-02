@@ -5,8 +5,10 @@ use super::words;
 use crate::own::{self, Own};
 use crate::studio::{Part, Studio};
 use gpui::{Context, Entity};
+use openctrl_core::film::{During, during};
 use openctrl_core::preset::{self, Said};
 use openctrl_core::screen::shortened;
+use openctrl_core::short::ends_the_work;
 use openctrl_core::taking::choose::{self, Done, Order};
 use openctrl_core::{Meaning, Wish, understand};
 
@@ -29,6 +31,10 @@ impl Studio {
             return true;
         };
         chooser.update(cx, |it, _| it.is_touched());
+        if texts(wish).any(ends_it) {
+            self.area_leaves(cx);
+            return true;
+        }
         let orders = texts(wish).find_map(choose::read);
         let is_name = |order: &Order| matches!(order, Order::Named(_));
         if let Some(orders) = &orders
@@ -142,6 +148,11 @@ impl Studio {
         self.says(why);
         true
     }
+}
+
+/// Whatever ends a task or a recording elsewhere. Nobody may be left below a dark window because they chose another word for "stop".
+fn ends_it(text: &str) -> bool {
+    ends_the_work(text) || during(text) == Some(During::Stop)
 }
 
 /// As it was said, and in English.

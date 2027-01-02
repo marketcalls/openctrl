@@ -19,7 +19,10 @@ mod unfinished;
 pub(crate) mod writing;
 
 use crate::short::Short;
-pub use ending::{AROUND_STOP, CLOSED, ENOUGH, NEVER_MIND, STOP, TASK, WAIT};
+pub use ending::{
+    AROUND_STOP, CLOSED, ENOUGH, NEVER_MIND, STOP, TASK, WAIT, WHAT_STOPS, ends_the_work,
+    is_a_while,
+};
 pub use fillers::SAID_ALL_THE_TIME;
 
 pub use unfinished::goes_on;

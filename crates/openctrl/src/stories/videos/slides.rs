@@ -2,6 +2,8 @@
 //! the real library, the real recorder, the real engine and every window. Only the app that shows a presentation is made up, and its
 //! file is a real one.
 
+mod stops;
+
 use super::*;
 use crate::slides::fake::Computer;
 use openctrl_bench::slides::{pictures, read};

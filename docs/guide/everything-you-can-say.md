@@ -392,7 +392,7 @@ These words count only if you say nothing else.
 
 | You say | What happens |
 |---|---|
-| "stop", "cancel", "enough", "never mind", "don't" | Ends the task: "Stopped" |
+| "stop", "cancel", "enough", "never mind", "don't", "quit", "stop making slides", "stop the agent" | Ends the task: "Stopped" |
 | "wait", "pause", "hold on", "one second", "not yet" | The task waits |
 | "go on", "continue", "keep going", "do it" | It goes on, also with a task that was not finished, for an hour |
 | "try again", "try once more", "one more time" | Does it again. Refused if a part of it may have been done already |

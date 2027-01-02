@@ -986,7 +986,12 @@ ah, hey, well, so, ok, okay, alright, now, just, then, and, very, really, thanks
 | **Afresh** | forget that, forget it, forget everything, forget all that, forget what I said, forget the conversation, start over, start afresh, start fresh, start again from scratch, new conversation, new chat, start a new conversation, start a new chat, clear the conversation |
 
 Around "stop" these can stand as well: it, that, this, no, yes, everything, all, wait, there, here, can, could, would, you, at once,
-immediately, quickly, the, task, working, that's, I said, sorry. "Okay, can you stop it right there please" is a stop.
+immediately, quickly, the, of, task, work, working, agent, agents, coding, that's, I said, sorry. "Okay, can you stop it right there
+please" and "stop the agent" are a stop.
+
+**While a task runs,** more words end it, because nothing else can be meant then: "quit", "end it", "stop writing", "stop making slides",
+"stop the presentation", and the same with story, poem, letter, text, report, essay, document, mail and message. In Hindi and Tamil it
+is the same: "लिखना बंद करो", "इसे बंद करो", "கதையை நிறுத்து". "Stop after the third slide" says more about the work, so the AI gets it.
 
 ### What they do
 
@@ -1003,7 +1008,7 @@ immediately, quickly, the, task, working, that's, I said, sorry. "Okay, can you 
 
 - "Stop" while an app opens: "Stopped. NAME may still open".
 - "Stop" and "wait" within 2 minutes after a [coding agent](../guide/mcp.md) used openctrl, if nothing else runs: "Stopped. NAME
-  does nothing more until you allow it". If there are several, it stops all of them: "Stopped. Your coding agents do nothing more
+  does nothing more until you allow it". "Stop" with its name counts as well, such as "stop gamma". If there are several, it stops all of them: "Stopped. Your coding agents do nothing more
   until you allow them".
 - "Pause" with nothing running: "Nothing is running. Say “press space” to pause a video". "Pause it", "pause this" and "pause
   that" go to the AI.
@@ -1310,8 +1315,8 @@ Stop (`STOP`):
 
 | Letters | Words |
 |---|---|
-| Devanagari (Hindi, Marathi, Nepali) | रुको, रुकिए, रुक, रोको, रोकिए, रोक, स्टॉप, थांबा, थांब, थांबवा, रुकें, बस, कैंसिल, कैंसल |
-| Tamil | நிறுத்து, நிறுத்துங்க, நிறுத்துங்கள், ஸ்டாப், நிறுத்துடா, நிறுத்திடு, போதும், வேண்டாம், வேணாம், கேன்சல் |
+| Devanagari (Hindi, Marathi, Nepali) | रुको, रुकिए, रुक, रोको, रोकिए, रोक, स्टॉप, थांबा, थांब, थांबवा, रुकें, रुकना, रोकें, रोकना, बस, कैंसिल, कैंसल, रद्द |
+| Tamil | நிறுத்து, நிறுத்துங்க, நிறுத்துங்கள், ஸ்டாப், நிறுத்துடா, நிறுத்திடு, நிறுத்திடுங்க, நிறுத்திடுங்கள், நிறுத்தவும், நிறுத்தணும், நில், நில்லு, நில்லுங்க, நில்லுங்கள், ரத்து, போதும், வேண்டாம், வேணாம், கேன்சல் |
 | Telugu | ఆపు, ఆపండి, ఆగు, ఆగండి, స్టాప్ |
 | Kannada | ನಿಲ್ಲಿಸು, ನಿಲ್ಲಿಸಿ, ನಿಲ್ಲು, ಸ್ಟಾಪ್ |
 | Malayalam | നിർത്തൂ, നിര്‍ത്തൂ, നിർത്തുക, നിര്‍ത്തുക, സ്റ്റോപ്പ് |
@@ -1319,25 +1324,30 @@ Stop (`STOP`):
 | Gujarati | રોકો, થોભો, અટકો |
 | Punjabi | ਰੁਕੋ, ਰੋਕੋ |
 | Urdu | رکو, روکو |
-| Latin letters | ruko, ruk, roko, bas, thamba, niruthu, niruththu, podhum, pothum, vendam, venam, aapu, aapandi, nillisu, nillisi, nirthu, thamo |
+| Latin letters | ruko, ruk, rukiye, roko, rok, rokiye, radd, bas, thamba, niruthu, niruththu, niruthunga, niruthidu, niruthidunga, nillu, nillunga, podhum, pothum, vendam, venam, aapu, aapandi, nillisu, nillisi, nirthu, thamo |
 
-"Leave it" and "never mind", which end a task and no recording (`NEVER_MIND`):
+"Leave it", "never mind" and "don't do that", which end a task and no recording (`NEVER_MIND`):
 
 | Letters | Words |
 |---|---|
-| Devanagari (Hindi, Marathi, Nepali) | रहने दो, रहने दीजिए, छोड़ो, छोड़ दो, जाने दो |
-| Tamil | விடு, விடுங்க, விட்டுடு, விட்டுடுங்க |
-| Latin letters | rehne do, rahne do, chhodo, chodo, chhod do, chod do, jaane do, jane do, vidu, vidunga, vittudu |
+| Devanagari (Hindi, Marathi, Nepali) | रहने दो, रहने दीजिए, छोड़ो, छोड़ दो, जाने दो, मत करो, मत कर, मत कीजिए, also with ऐसा, यह, ये or नहीं before it |
+| Tamil | விடு, விடுங்க, விட்டுடு, விட்டுடுங்க, பண்ணாதே, பண்ணாத, பண்ணாதீங்க, செய்யாதே, செய்யாதீங்க, also with அதை, இதை or அப்படி before பண்ணாதே |
+| Latin letters | rehne do, rahne do, chhodo, chodo, chhod do, chod do, jaane do, jane do, mat karo, vidu, vidunga, vittudu, pannadhe, pannadheenga |
 
-"The task", as in "stop the task": टास्क, काम, kaam, டாஸ்க், வேலை, வேலையை, velaiyai.
+"The task", "the work" and "the agent", as in "stop the task": टास्क, काम, एजेंट, एजेंट्स, एजेन्ट, kaam, டாஸ்க், டாஸ்க்கை, வேலை, வேலையை,
+ஏஜென்ட், ஏஜென்ட்டை, ஏஜென்ட்ட, ஏஜெண்ட், ஏஜெண்ட்டை, velaiyai.
+
+"It", "this" and "everything", as in "stop everything": इसे, इसको, उसे, उसको, यह, ये, वो, सब, सबको, सबकुछ, सभी, सारा, सारे, कुछ, को, ise,
+isko, usko, yeh, sab, sabko, kuch, ko, இதை, இத, அதை, அத, எல்லாம், எல்லாமே, எல்லாத்தையும், எல்லாவற்றையும், idhai, idha, adhai, adha,
+ellam, ellathaiyum. "इसे बंद करो" can also be for a window, so it ends something only while a task runs.
 
 Wait, alone or as "one" with "minute", "second" or "moment":
 
 | Letters | Words |
 |---|---|
-| Devanagari (Hindi, Marathi, Nepali) | वेट, ठहरो, ठहरिए |
-| Tamil | இரு, இருங்க, பொறு, பொறுங்க, வெயிட் |
-| Latin letters | iru, irunga, poru, porunga |
+| Devanagari (Hindi, Marathi, Nepali) | वेट, ठहरो, ठहरिए, इंतज़ार, इंतजार, also थोड़ी देर and कुछ देर |
+| Tamil | இரு, இருங்க, பொறு, பொறுங்க, வெயிட், காத்திரு, காத்திருங்க, also கொஞ்ச நேரம் and சிறிது நேரம் |
+| Latin letters | iru, irunga, poru, porunga, intezaar, intezar, kaathiru, kaathirunga, thodi der, konja neram |
 
 "One":
 

@@ -26,7 +26,7 @@ use openctrl_core::Wish;
 use openctrl_core::answer::surely_answers;
 use openctrl_core::film::{During, during, ends_and, ends_before, names_the_recording};
 use openctrl_core::name::{Called, calls, without_name};
-use openctrl_core::short::{Short, is_enough, short};
+use openctrl_core::short::{Short, ends_the_work, is_enough, short};
 use openctrl_core::spoken::plain_words;
 use openctrl_speech::SAMPLES_A_SECOND;
 use openctrl_ui::{Aside, Asks, AtWork, Films, RunningFilm};
@@ -246,9 +246,7 @@ pub(super) fn whose(said: Said, now: Meanwhile) -> For {
         }
         // In a call they may say all of that to somebody else, and a film says many things.
         Some(_) => For::Video,
-        None if now.at_work.task && short(rest) == Some(Short::Stop) => {
-            For::Task(Wish::spoken(rest, None))
-        }
+        None if now.at_work.task && ends_the_work(rest) => For::Task(Wish::spoken(rest, None)),
         None if is_called => For::Openctrl(rest.trim().into()),
         None => For::Video,
     }
@@ -542,8 +540,13 @@ mod tests {
             "no no no",
             "No, don't!",
             "stop the task",
+            "stop the agent",
+            "stop making slides",
             "रहने दो",
+            "मत करो",
+            "लिखना बंद करो",
             "வேண்டாம்",
+            "கதையை நிறுத்து",
         ] {
             let end = For::Task(Wish::spoken(words, None));
             assert!(beside_a_task(words, false, None, true) == end, "{words}");

@@ -591,19 +591,16 @@ impl<S: System> Engine for LocalEngine<S> {
     }
 
     fn add(&self, wish: &Wish) -> bool {
-        match wish.short() {
-            Some(Short::Stop) => {
-                self.press(Action::Stop); // also if it has just ended by itself: then that is what they wanted, too
-                return true;
-            }
-            Some(Short::Afresh) if self.is_working() => {
-                self.press(Action::Stop);
-                let mut task = lock(&self.task);
-                task.wish = None;
-                task.forget();
-                return true;
-            }
-            _ => {}
+        if wish.ends_the_work() || lock(&self.task).names_an_agent_to_stop(wish) {
+            self.press(Action::Stop); // also if it has just ended by itself: then that is what they wanted, too
+            return true;
+        }
+        if wish.short() == Some(Short::Afresh) && self.is_working() {
+            self.press(Action::Stop);
+            let mut task = lock(&self.task);
+            task.wish = None;
+            task.forget();
+            return true;
         }
         let mut task = lock(&self.task);
         let taken_back = takes_back(wish).then(|| task.all_that_waits()).flatten();
@@ -896,8 +893,8 @@ impl Task {
             return Begun::HowTo(how.into());
         }
         if let Now::Finished = last
-            && matches!(wish.short(), Some(Short::Stop | Short::Wait))
-            && !pauses_something(wish)
+            && (matches!(wish.short(), Some(Short::Stop | Short::Wait)) && !pauses_something(wish)
+                || self.names_an_agent_to_stop(wish))
             && let Some(stopped) = self.stops_the_agents()
         {
             return Begun::Says(stopped.into());
