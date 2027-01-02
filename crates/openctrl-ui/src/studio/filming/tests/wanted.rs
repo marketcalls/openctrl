@@ -39,6 +39,14 @@ fn right_after_a_recording_it_is_what_they_speak_of(cx: &mut TestAppContext) {
         ("insert it", "insert 20270101-104200"),
         ("send it to Mara", "send it to Mara: 20270101-104200"),
         ("put it on slide 2", "put it on slide 2: 20270101-104200"),
+        (
+            "put the recording on slide 2",
+            "put the recording on slide 2: 20270101-104200",
+        ),
+        (
+            "वीडियो को स्लाइड 2 पर लगाओ",
+            "वीडियो को स्लाइड 2 पर लगाओ: 20270101-104200",
+        ),
         ("मारा को भेजो", "मारा को भेजो: 20270101-104200"),
         ("மாராவுக்கு அனுப்பு", "மாராவுக்கு அனுப்பு: 20270101-104200"),
     ] {

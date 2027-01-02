@@ -294,6 +294,9 @@ impl Request {
                 && !self.goes_elsewhere(verb, to, slides)
                 && !self.is_about_somebody(next, to, slides)
         };
+        if self.puts_a_recording(verb, next) {
+            return true;
+        }
         if is_in(NO_PART, self.text(next)) || is_in(AROUND_IT, self.text(next)) {
             return false;
         }
@@ -310,6 +313,20 @@ impl Request {
             }
         }
         false
+    }
+
+    /// "Put the recording on slide 2", "add my recording to the presentation". Not "make a recording of the slides".
+    fn puts_a_recording(&self, verb: usize, next: usize) -> bool {
+        const PUTS: &str = "paste, place";
+        let is_put = [ADDS, PUTS]
+            .iter()
+            .any(|all| self.verb_of(verb, all).is_some());
+        let what = next + usize::from(is_in(OLD, self.text(next)) || is_in(ONE, self.text(next)));
+        is_put
+            && self.text(what) == "recording"
+            && is_in("on onto in into to", self.after(what))
+            && self.breath(verb, next).any(|at| at == what + 1)
+            && self.slides_at(what + 2).is_some()
     }
 
     /// "Paste the text from slide 3 into the mail" only takes something out of the slides. `from` is the place of the "from".

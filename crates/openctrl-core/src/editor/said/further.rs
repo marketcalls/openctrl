@@ -45,12 +45,14 @@ const PICTURE: Named = Named {
         "ஃபோட்டோ",
     ],
     begins: in_indian::PICTURE,
+    is_only_one: false,
 };
 const VIDEO: Named = Named {
     english: "the video|this video|that video|my video|the recording|this recording|that recording|my recording|the clip|this clip|\
-    that clip|my clip",
+    that clip|my clip|the film|this film|that film|my film",
     indian: in_indian::VIDEO,
     begins: in_indian::VIDEO,
+    is_only_one: true,
 };
 
 /// How people call what they want to send.
@@ -60,6 +62,8 @@ pub(super) struct Named {
     indian: &'static [&'static str],
     /// How they begin there, because in Tamil they grow at their end.
     pub begins: &'static [&'static str],
+    /// Whether that word alone is the one in front. There are pictures of many things, so "फोटो लगाओ" can be about another one.
+    pub is_only_one: bool,
 }
 
 /// Whether somebody is to get the picture that stands in the editor. Ask [`understand`] first: "send it to the back" is an order.
