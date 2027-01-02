@@ -3,6 +3,7 @@
 
 use super::track::Track;
 use super::{Format, Pace, Picture, Sound, Trouble};
+use openctrl_core::film::Millis;
 use std::collections::VecDeque;
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant};
@@ -382,9 +383,11 @@ impl Waiting {
         for track in &mut self.tracks {
             track.fill_up_to(end);
         }
-        // Not every program knows how long the last picture is seen, but every one shows a picture that is there.
+        // Not every program knows how long the last picture is seen, but every one shows a picture that is there. Like all others of a
+        // recording it begins where something can be cut.
         if end > newest + self.each * 2 {
-            self.pictures.push_back(Seen::Same(end - self.each));
+            let last = Millis::whole(end - self.each);
+            self.pictures.push_back(Seen::Same(last));
         }
         self.end = Some(end);
         self.is_closed = true;
@@ -591,6 +594,22 @@ mod tests {
         let last = encoder.pictures.last().unwrap().0;
         assert!(last > Duration::from_millis(11_900) && last < Duration::from_secs(12));
         assert_eq!(encoder.sounds[0].len(), 12 * RATE as usize * 2);
+    }
+
+    /// A person cuts only at whole thousandths of a second. The sound ends somewhere in between.
+    #[test]
+    fn the_last_picture_begins_where_something_can_be_cut() {
+        let mut waiting = live(1);
+        waiting.add_picture(picture(Duration::ZERO, 1)).unwrap();
+        let late = Duration::from_micros(902_055);
+        waiting.add_sound(0, &sound(late)).unwrap();
+        waiting.end = Some(Duration::ZERO);
+        let mut encoder = fast();
+        give(&mut waiting, &mut encoder);
+        assert_eq!(
+            encoder.pictures,
+            [(Duration::ZERO, Some(1)), (MILLI(968), None)]
+        );
     }
 
     #[test]
