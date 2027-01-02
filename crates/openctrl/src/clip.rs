@@ -280,7 +280,7 @@ impl Queue {
         self.parts.extend(lost);
         self.hopeless = match why {
             Lost::CannotLoad | Lost::KeyRefused | Lost::NoCredit => Some(why),
-            Lost::Crashed | Lost::NoAnswer | Lost::Offline => None,
+            Lost::Crashed | Lost::NoAnswer | Lost::TooMany | Lost::Broken | Lost::Offline => None,
         };
     }
 

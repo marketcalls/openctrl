@@ -109,21 +109,29 @@ pub fn read(text: &str) -> Answer {
 }
 
 fn why(error: &Value) -> Lost {
-    let code = error["code"].as_str().unwrap_or_default();
-    match error["status_code"].as_u64() {
-        Some(status @ (401..=403)) => refused(status as u16),
-        _ if code.contains("quota") || code.contains("credit") => Lost::NoCredit,
-        _ if code.contains("auth") || code.contains("api_key") => Lost::KeyRefused,
-        _ => Lost::Crashed,
-    }
+    let status = error["status_code"].as_u64();
+    let status = status.and_then(|status| u16::try_from(status).ok());
+    reason(status, error["code"].as_str().unwrap_or_default())
 }
 
-/// By the status of its answer.
-pub fn refused(status: u16) -> Lost {
+/// By the status of its answer and the text in it. That may also come from something in between, such as the page of a hotel.
+pub fn refused(status: u16, text: &str) -> Lost {
+    let answer = serde_json::from_str::<Value>(text).unwrap_or_default();
+    let code = answer["error"]["code"].as_str().or(answer["code"].as_str());
+    reason(Some(status), code.unwrap_or_default())
+}
+
+/// The code comes first, because one status stands for an empty account and for too many at once.
+fn reason(status: Option<u16>, code: &str) -> Lost {
+    let says = |word| code.contains(word);
     match status {
-        401 | 403 => Lost::KeyRefused,
-        402 => Lost::NoCredit,
-        _ => Lost::Offline,
+        _ if says("quota") || says("credit") => Lost::NoCredit,
+        _ if says("rate_limit") || says("too_many") => Lost::TooMany,
+        _ if says("auth") || says("api_key") || says("subscription_key") => Lost::KeyRefused,
+        Some(401 | 403) => Lost::KeyRefused,
+        Some(402) => Lost::NoCredit,
+        Some(429) => Lost::TooMany,
+        _ => Lost::Broken,
     }
 }
 

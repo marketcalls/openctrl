@@ -354,6 +354,7 @@ them. What you dictate is written in your own words, not in the translation.
 |---|---|
 | "Sarvam does not take this key." | Copy it once more |
 | "The credit of this account is used up." | Buy more on its website |
+| "Sarvam gets too many requests from this account at the moment. Please try again in a minute." | Wait a minute |
 | "openctrl can’t reach Sarvam. Please check your internet connection." | It needs the internet |
 | "Sarvam has a problem at the moment. Please try again." | Wait a little |
 
@@ -458,6 +459,7 @@ While you hold a key, you see a title and a sentence below it. Hands-free, the b
 | "I could not understand you" / "There may be too little memory free. ..." | Close something large, or delete the larger model |
 | "I could not understand you" / "This computer is too busy at the moment. Please try again." | Wait a moment |
 | "I could not understand you" / "Your credit at Sarvam is used up. You can buy more on its website." | Or choose "This computer" |
+| "I could not understand you" / "Sarvam gets too many requests from your account at the moment. Please try again in a minute." | Or choose "This computer" |
 | "Please say that again" / "I was still busy with your last words, so I did not hear you." | You pressed the key again too soon |
 | "I don’t listen here" / "A password is being typed somewhere." | Hold the key again when the password is entered |
 | "I did not see you let go of the key." | Your words are kept, but not started or typed. In the bar, press Return. In the bubble, press "Copy" |

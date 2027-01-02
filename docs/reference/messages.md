@@ -821,6 +821,7 @@ Three more have a form of their own:
 | `I could not understand you` | `This computer is too busy at the moment. Please try again.` | Close large programs |
 | `I could not understand you` | `Sarvam does not take your key any more. Please enter a new one.` | Settings, Speech |
 | `I could not understand you` | `Your credit at Sarvam is used up. You can buy more on its website.` | Do that, or choose `This computer` |
+| `I could not understand you` | `Sarvam gets too many requests from your account at the moment. Please try again in a minute.`, `Sarvam has a problem at the moment. Please try again.` | Do that, or choose `This computer` |
 | `I could not understand you` | `I can’t reach Sarvam. Please check your internet connection.` | Do that, or choose `This computer` |
 | `Please say that again` | `I was still busy with your last words, so I did not hear you.` | Say it again |
 | `I could not make out the last words. Please say them again.` | | Say it again. After three times in a row, listening ends |
@@ -921,7 +922,7 @@ If something goes wrong after you spoke, nothing is typed or started. The words 
 | `Another openctrl is loading it already.` | Wait |
 | `It was stopped.` | You stopped it |
 | `Sarvam does not take this key.`, `The credit of this account is used up.` | Look at your account at Sarvam |
-| `openctrl can’t reach Sarvam. Please check your internet connection.`, `Sarvam has a problem at the moment. Please try again.` | Try again |
+| `openctrl can’t reach Sarvam. Please check your internet connection.`, `Sarvam has a problem at the moment. Please try again.`, `Sarvam gets too many requests from this account at the moment. Please try again in a minute.` | Try again |
 
 ## Updates, starts and faults
 

@@ -6,7 +6,8 @@ use crate::{BOTH, Said, Service, Way};
 use futures_util::{SinkExt, StreamExt};
 use openctrl_speech::Lost;
 use reqwest::header::{CONNECTION, HeaderValue, SEC_WEBSOCKET_KEY, SEC_WEBSOCKET_VERSION, UPGRADE};
-use reqwest::{Client, StatusCode, Upgraded};
+use reqwest::{Client, Response, StatusCode, Upgraded};
+use std::cell::Cell;
 use std::future::{Future, pending};
 use std::time::Duration;
 use tokio::runtime::Builder;
@@ -18,6 +19,11 @@ use tokio_tungstenite::tungstenite::handshake::client::generate_key;
 use tokio_tungstenite::tungstenite::protocol::Role;
 
 type Socket = WebSocketStream<Upgraded>;
+
+/// In bytes. What a refusal says is short, and a whole page is none.
+const LONGEST_REFUSAL: usize = 8 * 1024;
+/// For its text. The status alone tells enough if that does not come.
+const REST_OF_A_REFUSAL: Duration = Duration::from_secs(1);
 
 /// How the recording ended. Nothing if nobody waits for it any more.
 pub fn run(
@@ -84,11 +90,14 @@ async fn connect(service: &Service, way: &Way) -> Result<Socket, Lost> {
         .header(SEC_WEBSOCKET_VERSION, "13")
         .header(SEC_WEBSOCKET_KEY, generate_key())
         .header("api-subscription-key", key);
+    // Whoever has answered is there, and then nobody has to look at their own connection.
+    let is_there = Cell::new(false);
     let connect = async {
         let answer = request.send().await.map_err(|_| Lost::Offline)?;
+        is_there.set(true);
         match answer.status() {
             StatusCode::SWITCHING_PROTOCOLS => answer.upgrade().await.map_err(|_| Lost::Offline),
-            status => Err(messages::refused(status.as_u16())),
+            status => Err(messages::refused(status.as_u16(), &text_of(answer).await)),
         }
     };
     let ready = async {
@@ -101,10 +110,27 @@ async fn connect(service: &Service, way: &Way) -> Result<Socket, Lost> {
                 _ => {}
             }
         }
-        Err(Lost::Offline)
+        Err(Lost::Broken)
     };
     let ready = timeout(service.limits.connecting, ready).await;
-    ready.map_err(|_| Lost::Offline)?
+    ready.map_err(|_| match is_there.get() {
+        true => Lost::Broken,
+        false => Lost::Offline,
+    })?
+}
+
+/// As much of it as is needed to know why.
+async fn text_of(mut refusal: Response) -> String {
+    let mut text = Vec::new();
+    let read = async {
+        while text.len() < LONGEST_REFUSAL
+            && let Ok(Some(piece)) = refusal.chunk().await
+        {
+            text.extend_from_slice(&piece);
+        }
+    };
+    let _ = timeout(REST_OF_A_REFUSAL, read).await; // what is there by then may tell enough
+    String::from_utf8_lossy(&text).into_owned()
 }
 
 async fn listen(

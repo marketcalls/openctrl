@@ -43,11 +43,15 @@ pub enum Lost {
     Crashed,
     /// It was too slow, so it was ended.
     NoAnswer,
-    /// Only with a service, as the next two: it does not take the key.
+    /// Only with a service, as all that follow: it does not take the key.
     KeyRefused,
     /// The person has to pay the service first.
     NoCredit,
-    /// The service cannot be reached.
+    /// It gets more from this account at the moment than it takes.
+    TooMany,
+    /// It can be reached, but has a fault, or says something that makes no sense.
+    Broken,
+    /// It cannot be reached.
     Offline,
 }
 

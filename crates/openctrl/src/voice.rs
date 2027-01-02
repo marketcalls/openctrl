@@ -435,6 +435,10 @@ fn lost(why: Lost) -> Moment {
         Lost::NoAnswer => "This computer is too busy at the moment. Please try again.",
         Lost::KeyRefused => "Sarvam does not take your key any more. Please enter a new one.",
         Lost::NoCredit => "Your credit at Sarvam is used up. You can buy more on its website.",
+        Lost::TooMany => {
+            "Sarvam gets too many requests from your account at the moment. Please try again in a minute."
+        }
+        Lost::Broken => "Sarvam has a problem at the moment. Please try again.",
         Lost::Offline => "I can’t reach Sarvam. Please check your internet connection.",
     };
     let fix = matches!(why, Lost::CannotLoad | Lost::KeyRefused).then_some("Open the settings");

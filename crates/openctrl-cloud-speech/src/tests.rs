@@ -31,8 +31,12 @@ enum Way {
     Friendly,
     /// The status of its first answer.
     Refuses(u16),
+    /// The same, and it says why.
+    RefusesWith(u16, &'static str),
     /// Opens the connection, says this and hangs up.
     RefusesLater(&'static str),
+    /// Opens the connection, says this and never that it listens.
+    Babbles(&'static str),
     /// Takes everything and says nothing.
     Silent,
     /// Hangs up in the middle.
@@ -99,12 +103,22 @@ async fn answer(stream: TcpStream, way: Way) -> Got {
                 *refusal.status_mut() = status.try_into().unwrap();
                 Err(refusal)
             }
+            Way::RefusesWith(status, why) => {
+                let mut refusal = ErrorResponse::new(Some(why.into()));
+                *refusal.status_mut() = status.try_into().unwrap();
+                Err(refusal)
+            }
             _ => Ok(response),
         }
     };
     let Ok(mut socket) = accept_hdr_async(stream, look).await else {
         return got;
     };
+    if let Way::Babbles(text) = way {
+        say(&mut socket, text).await;
+        while let Some(Ok(_)) = socket.next().await {}
+        return got;
+    }
     if let Way::RefusesLater(text) = way {
         say(&mut socket, text).await;
         let _ = socket.close(None).await;
@@ -414,7 +428,10 @@ fn a_refusal_says_what_the_person_can_do() {
         (403, Lost::KeyRefused),
         (401, Lost::KeyRefused),
         (402, Lost::NoCredit),
-        (503, Lost::Offline),
+        (429, Lost::TooMany),
+        // It is there, and the connection of the person is fine.
+        (503, Lost::Broken),
+        (404, Lost::Broken),
     ] {
         let (service, _got) = service(Way::Refuses(status));
         assert_eq!(hear(&service), [Heard::Lost(why)], "{status}");
@@ -444,6 +461,43 @@ fn a_service_that_fails_is_never_taken_for_silence() {
     let mut nobody = service(Way::Friendly).0;
     nobody.address = "http://127.0.0.1:9/ws".into();
     assert_eq!(hear(&nobody), [Heard::Lost(Lost::Offline)]);
+}
+
+/// The same status stands for too many at once and for an account that is empty. Only one of the two is over in a moment.
+#[test]
+fn the_words_of_a_refusal_count_more_than_its_number() {
+    let empty = r#"{"error":{"message":"No credits left.","code":"insufficient_quota_error"}}"#;
+    let busy = r#"{"error":{"message":"Too fast.","code":"rate_limit_exceeded_error"}}"#;
+    let wrong = r#"{"error":{"code":"invalid_api_key_error"}}"#;
+    for (status, text, why) in [
+        (429, empty, Lost::NoCredit),
+        (429, busy, Lost::TooMany),
+        (400, wrong, Lost::KeyRefused),
+        (403, "<html>No.</html>", Lost::KeyRefused),
+        (500, "<html>Oh no.</html>", Lost::Broken),
+    ] {
+        let (service, _got) = service(Way::RefusesWith(status, text));
+        assert_eq!(check(&service), Err(why), "{status} {text}");
+    }
+    let busy = r#"{"event":"error","code":"rate_limit_exceeded_error","is_fatal":true}"#;
+    let (service, _got) = service(Way::Says(busy));
+    assert_eq!(hear(&service).last(), Some(&Heard::Lost(Lost::TooMany)));
+}
+
+/// Nobody may be told to look at their own connection then.
+#[test]
+fn an_answer_without_sense_is_a_fault_of_the_service() {
+    for text in ["Hello!", "{", r#"{"event":"good morning"}"#] {
+        let (mut service, _got) = service(Way::Babbles(text));
+        service.limits.connecting = Duration::from_millis(300);
+        assert_eq!(check(&service), Err(Lost::Broken), "{text}");
+        assert_eq!(hear(&service), [Heard::Lost(Lost::Broken)], "{text}");
+    }
+    let fault = r#"{"event":"error","code":"internal_server_error","is_fatal":true}"#;
+    for way in [Way::Says(fault), Way::RefusesLater(fault)] {
+        let (service, _got) = service(way);
+        assert_eq!(hear(&service).last(), Some(&Heard::Lost(Lost::Broken)));
+    }
 }
 
 /// The door was heard, and nobody spoke.

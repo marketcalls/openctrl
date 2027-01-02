@@ -87,7 +87,7 @@ impl Losses {
 
 /// Nothing that only the person can change. A connection that breaks in the middle counts as a crash.
 fn may_pass(why: Lost) -> bool {
-    matches!(why, Lost::Offline | Lost::NoAnswer | Lost::Crashed)
+    !matches!(why, Lost::CannotLoad | Lost::KeyRefused | Lost::NoCredit)
 }
 
 /// What came of that.
