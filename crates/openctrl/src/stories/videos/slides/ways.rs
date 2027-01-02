@@ -252,3 +252,41 @@ fn a_single_press_is_done_once() {
         assert_eq!(story.service.questions() > 0, is_asked);
     });
 }
+
+/// Neither the task nor the recording notices it, and the next order is decided in the new way.
+#[test]
+fn the_way_is_chosen_beside_a_task_and_a_recording() {
+    if !has_videos() {
+        return;
+    }
+    let mut story = Ways::new("changes", Deciding::DecisionsFirst, Service::Answers);
+    let tools = story.tools.clone();
+    *story.service.says.lock().unwrap() = [Says::Press("New note"), Says::NotSure].into();
+    story.replies(&[done("It is there.")]);
+    *tools.0.thinks_for.lock().unwrap() = Duration::from_secs(60);
+    story.stage.hears("make a new note and close the window");
+    story.is_asked(1);
+    story.records("record the screen", Millis(300));
+    let before = story.went_out();
+    story.stage.hears("use AI only");
+    story.stage.until("it is chosen", |_| {
+        *tools.0.decides.lock().unwrap() == Deciding::AiOnly
+    });
+    assert!(story.stage.works() && story.stage.has_sign());
+    assert_eq!(story.went_out(), before, "the task is not asked anew");
+    story.stage.hears("stop");
+    story.is_line("Stopped");
+    story.stage.waits(Duration::from_secs(7));
+    story.is_kept();
+
+    *tools.0.thinks_for.lock().unwrap() = Duration::ZERO;
+    tools.0.replies.lock().unwrap().clear();
+    story.will_decide();
+    story.says_soon([vec![press()], vec![Step::Done("It is there.".into())]]);
+    story.stage.hears(NEW_NOTE);
+    story.is_line("It is there");
+    let (asked, questions, pressed) = before;
+    assert_eq!(story.went_out(), (asked + 2, questions, pressed + 1));
+    let told = tools.0.heard.lock().unwrap().join("\n");
+    assert!(!told.contains("AI only"), "{told}");
+}
