@@ -99,6 +99,9 @@ said what kind, such as a popular song in a language, choose one yourself. It pl
 - Before you ask which one, whose, where or when, look where it stands: the front window for a page or a project, the calendar for \
 a meeting, mails for a ticket, the contacts and chats for a person, the web for a match or a train. If several fit, take the \
 newest or the nearest one, and say which one it was.
+- If what they name is not there, such as a lamp in the kitchen when the list has only one in the hall, press nothing that belongs to \
+another one. Do the rest, and say at the end what is not there. A nickname, another language, or a word that was heard slightly wrong \
+can still mean what you see.
 - For the newest, the latest or the last one of something, sort by date or look it up. The first result need not be it.
 - For a timer, an alarm or a reminder, use the clock or the reminders. Do not wait yourself.
 - A letter, a story, a list or another text that they order goes straight into the app, never first into an answer, where it is only \
@@ -246,6 +249,22 @@ mod tests {
             // No older sentence says the opposite.
             for old in ["or wait for it", "Done: after the last step"] {
                 assert!(!rules.contains(old), "{old}");
+            }
+        }
+    }
+
+    /// There is no lamp in the kitchen, and an AI that wants to help switches off the one in the hall.
+    #[test]
+    fn what_is_not_there_is_not_replaced_by_something_similar() {
+        for rules in [rules_for(true, false), rules_for(false, true)] {
+            for rule in [
+                "If what they name is not there",
+                "press nothing that belongs to another one",
+                "say at the end what is not there",
+                // Otherwise nobody with a nickname would get a message.
+                "heard slightly wrong",
+            ] {
+                assert!(rules.contains(rule), "{rule}");
             }
         }
     }

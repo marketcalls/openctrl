@@ -91,6 +91,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
 - **Nothing is done before the AI has seen the next page.** An AI could press "Continue" and say "done" in one breath, and never saw that
   the next page had extras chosen already. Now it has to look at a page, a window or a question that came up. Whoever only says "open the
   settings" or "open the last mail" does not wait longer for that. Tried with made-up pages, not yet in real apps or on Windows.
+- **What is not there is not replaced by something similar.** If there is no lamp in the kitchen, the AI is told not to
+  switch off the one in the living room instead, and to say that there is none.
 - **Nobody reads a broken piece of a step as an answer.** A small AI sometimes sends only an empty tag, or the same word twice, instead
   of a step. openctrl now tells it so and goes on. What you asked for still reaches you, also if it looks odd, such as `<title></title>`.
 - Next: the full [benchmark](benchmarks/README.md), and repairs of what it shows.
