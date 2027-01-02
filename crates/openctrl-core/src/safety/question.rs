@@ -5,6 +5,7 @@ use super::decision::{self, Decision, ask, ask_by_name, deletes};
 use super::judge::{Judge, says};
 use super::meaning::{self, Kind, is_only_price};
 use super::names::{self, capital, read, shown};
+use super::ordered::is_in;
 use super::said::{doubtful, is_furniture};
 use super::unasked::Act;
 use crate::action::Action;
@@ -225,7 +226,7 @@ impl Judge<'_> {
     }
 
     /// What a menu command, a key or a button outside of any row would do it to, for a title.
-    fn selected(&self) -> Option<String> {
+    pub fn selected(&self) -> Option<String> {
         let row = self.target.control.as_ref().and_then(|it| it.row.as_ref());
         let applies = match self.action {
             Action::Menu(_) | Action::Key(..) => true,
@@ -279,9 +280,7 @@ impl Judge<'_> {
             "post",
             "submit",
         ];
-        let words = name
-            .map(|name| names::read(name).words.join(" "))
-            .unwrap_or_default();
+        let words = name.map(said_plainly).unwrap_or_default();
         let ordinary = words.is_empty() || plain.contains(&words.as_str());
         let mut strings = self.target.around.clone();
         let field = self
@@ -517,7 +516,7 @@ pub(super) fn needs_yes(
             _ if is_only_price(&name) => format!("Buy for {name}"),
             // So that a person sees what it is, not what it is made of.
             _ if looks.disguised || (from_code && looks.pieces.len() > 1) => {
-                capital(&looks.pieces.join(" "))
+                capital(&without_code(&looks.pieces).join(" "))
             }
             _ => name,
         }
@@ -538,20 +537,121 @@ pub(super) fn needs_yes(
     decision::does(act, asked)
 }
 
-/// What the person would not do. "Don't send" is no answer to "Exit group?".
+/// What the person would not do. "Don't send" is no answer to "Exit group?", and the no has to have the verb of the yes.
 fn refused(kind: Kind, name: Option<&str>) -> Option<&'static str> {
-    const VERBS: [&str; 24] = [
-        "accept", "answer", "apply", "block", "call", "close", "connect", "decline", "end", "exit",
-        "follow", "join", "leave", "post", "quit", "reject", "report", "request", "resign", "send",
-        "sign", "submit", "transfer", "vote",
+    const VERBS: &[&str] = &[
+        "sign up",
+        "sign in",
+        "sign out",
+        "log in",
+        "log out",
+        "opt in",
+        "opt out",
+        "go live",
+        "accept",
+        "add",
+        "admit",
+        "allow",
+        "answer",
+        "apply",
+        "approve",
+        "archive",
+        "ban",
+        "block",
+        "book",
+        "broadcast",
+        "call",
+        "change",
+        "clear",
+        "close",
+        "connect",
+        "create",
+        "decline",
+        "delete",
+        "deploy",
+        "discard",
+        "disconnect",
+        "empty",
+        "end",
+        "erase",
+        "exit",
+        "extend",
+        "follow",
+        "generate",
+        "grant",
+        "install",
+        "invite",
+        "join",
+        "kick",
+        "leave",
+        "merge",
+        "move",
+        "open",
+        "order",
+        "pair",
+        "post",
+        "present",
+        "publish",
+        "push",
+        "quit",
+        "reject",
+        "release",
+        "remove",
+        "rent",
+        "reorder",
+        "replace",
+        "report",
+        "request",
+        "reserve",
+        "reset",
+        "resign",
+        "restart",
+        "revoke",
+        "run",
+        "send",
+        "share",
+        "shut down",
+        "sign",
+        "start",
+        "submit",
+        "subscribe",
+        "transfer",
+        "trust",
+        "uninstall",
+        "unlink",
+        "unlock",
+        "unsubscribe",
+        "update",
+        "upgrade",
+        "upload",
+        "vote",
     ];
-    let words = read(name.filter(|name| !name.is_empty())?).words;
-    let first = words.first()?;
-    let verb = VERBS.into_iter().find(|verb| verb == first);
+    let words = read(name.filter(|name| !name.is_empty())?).words.join(" ");
+    let begins = |verb: &&&str| {
+        let rest = words.strip_prefix(**verb);
+        rest.is_some_and(|rest| rest.is_empty() || rest.starts_with(' '))
+    };
+    let verb = VERBS.iter().find(begins).copied();
     match kind {
         Kind::Send => Some(verb.unwrap_or("do it")),
-        Kind::Pay | Kind::Cancel | Kind::Allow | Kind::Final => verb,
-        _ => None,
+        // "Don't cancel it", because "don't cancel" can also be meant for the order.
+        _ => verb,
+    }
+}
+
+/// "ic_send" and "btnDelete" without what only programmers say.
+fn without_code(words: &[String]) -> Vec<String> {
+    const CODE: &str = "ic ico icon img image btn button cmd fab action";
+    let is_word = |word: &&String| !is_in(CODE, word);
+    let rest: Vec<_> = words.iter().filter(is_word).cloned().collect();
+    if rest.is_empty() { words.into() } else { rest }
+}
+
+fn said_plainly(name: &str) -> String {
+    let read = names::read(name);
+    match name.trim().contains(' ') {
+        true => read.words.join(" "),
+        false => without_code(&read.pieces).join(" "),
     }
 }
 

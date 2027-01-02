@@ -39,6 +39,25 @@ impl Decision {
     }
 }
 
+impl Decision {
+    /// What stands beside it counts only if nothing was found in the thing itself.
+    pub fn and_beside(self, other: impl FnOnce() -> Decision) -> Decision {
+        match self {
+            Decision::Ask(Asked {
+                needs:
+                    Needs {
+                        ref acts,
+                        counts_as,
+                        only_opens,
+                        ..
+                    },
+                ..
+            }) if !acts.is_empty() || counts_as.is_some() || only_opens => self,
+            _ => self.and(other),
+        }
+    }
+}
+
 impl Asked {
     /// One yes answers both, so both are told. The more dangerous one leads. Otherwise it is the second, because the rules judge
     /// first where something happens and then what.
@@ -51,10 +70,16 @@ impl Asked {
         };
         let mut about = leads.about;
         if follows.title != leads.title {
-            for part in [follows.title, follows.about] {
-                if !part.trim().is_empty() {
-                    about = format!("{about}\n{part}").trim().into();
-                }
+            // A list of ten files is told once.
+            let told: Vec<_> = about.lines().map(str::to_owned).collect();
+            let is_new = |line: &&str| !line.trim().is_empty() && !told.iter().any(|it| it == line);
+            for line in follows
+                .title
+                .lines()
+                .chain(follows.about.lines())
+                .filter(is_new)
+            {
+                about = format!("{about}\n{line}").trim().into();
             }
         }
         Asked {

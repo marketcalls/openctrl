@@ -2,6 +2,7 @@
 //! see or do something. Everything else goes as in YOLO mode, because whoever is asked about everything says yes without reading.
 
 mod around;
+mod cost;
 mod same;
 mod wording;
 
@@ -41,12 +42,8 @@ impl Question {
 
     /// Only one thing depends on what they said: what goes to an AI that they want to use is a question to it, and no message.
     pub(crate) fn sensitive_for(&self, told: &Told) -> Option<Sensitive> {
-        let judge = Judge {
-            rules: &Rules::default(),
-            action: &self.pending.action,
-            target: &self.pending.target,
-            told,
-        };
+        let rules = Rules::default();
+        let judge = self.judged_by(&rules, told);
         let needs = &self.needs;
         if needs.acts.iter().any(|act| act.kind == Kind::Upload) {
             return Some(Sensitive::Sends);
@@ -56,10 +53,23 @@ impl Question {
         let acts = needs.acts.iter().filter(|act| !prompts(act));
         let found = acts.filter_map(|act| judge.sensitive_act(act));
         let found = found.chain(needs.counts_as);
-        found.min_by_key(|kind| kind.seriousness()).or_else(|| {
+        let found = found.min_by_key(|kind| kind.seriousness()).or_else(|| {
             let says_it = !needs.acts.is_empty() || needs.only_opens;
             (!says_it).then(|| judge.what_is_around(self)).flatten()
-        })
+        })?;
+        match judge.takes_money() {
+            true => Some(Sensitive::Pays),
+            false => Some(found),
+        }
+    }
+
+    fn judged_by<'a>(&'a self, rules: &'a Rules, told: &'a Told) -> Judge<'a> {
+        Judge {
+            rules,
+            action: &self.pending.action,
+            target: &self.pending.target,
+            told,
+        }
     }
 
     /// What becomes of the step in this mode. Nothing if the person has to be asked. `asks` is for safe mode.
@@ -119,6 +129,8 @@ impl Judge<'_> {
             Kind::Pay | Kind::Buy if self.only_goes_to_the_checkout(words) => None,
             Kind::Pay | Kind::Buy => Some(Pays),
             Kind::Discard if self.leaves_a_call(words) => None,
+            // "Remove access" shuts somebody out.
+            Kind::Delete if has(words, "access permission permissions") => Some(ChangesAccess),
             Kind::Delete | Kind::Uninstall | Kind::Discard | Kind::Cancel | Kind::Final => {
                 Some(Deletes)
             }
@@ -130,7 +142,15 @@ impl Judge<'_> {
             Kind::Allow if words.starts_with(&["start".into(), "recording".into()]) => None,
             Kind::Allow | Kind::Install | Kind::Inside | Kind::SignOut => Some(ChangesAccess),
             // "Run" in an editor is what the person works on. A file that starts something can be from anybody.
-            Kind::Run if has(words, "trade order swap transfer payment bid") => Some(Pays),
+            Kind::Run
+                if has(
+                    words,
+                    "trade order swap transfer payment payments bid payroll",
+                ) =>
+            {
+                Some(Pays)
+            }
+            Kind::Run if has(words, "administrator admin root elevated") => Some(ChangesAccess),
             Kind::Run => act.is_about_a_program().then_some(ChangesAccess),
             Kind::Power if words.starts_with(&["log".into(), "out".into()]) => Some(ChangesAccess),
             Kind::Power => self.ends_by_force(words).then_some(Deletes),

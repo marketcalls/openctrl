@@ -35,7 +35,7 @@ impl Judge<'_> {
         match self.is_a_file(control) {
             // It can be called anything, and a click selects it.
             true => opened,
-            false => opened.and(|| self.pressed(control)),
+            false => opened.and(|| self.pressed(control).and_beside(|| self.beside(control))),
         }
     }
 
@@ -512,6 +512,10 @@ impl Judge<'_> {
                 ..onto.clone()
             };
             return self.does(kind, Some(&named));
+        }
+        let installed = self.installs(onto);
+        if !matches!(installed, Decision::Go) {
+            return installed;
         }
         if self.lands_in_a_chat(onto) {
             let title = format!("Send \u{201c}{from}\u{201d} in this chat?");

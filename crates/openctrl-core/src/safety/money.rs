@@ -194,6 +194,13 @@ pub(super) fn amount(word: &str) -> Option<Amount> {
     })
 }
 
+/// "$5/month" costs $5.
+fn without_the_time(word: &str) -> &str {
+    let price = word.split_once('/');
+    let price = price.filter(|(_, time)| !time.is_empty() && time.chars().all(char::is_alphabetic));
+    price.map_or(word, |(price, _)| price)
+}
+
 /// The amounts in a text of the screen. A number without a currency and without cents counts only if there is nothing better.
 pub(super) fn amounts(text: &str) -> Vec<Amount> {
     let words: Vec<_> = text
@@ -202,6 +209,7 @@ pub(super) fn amounts(text: &str) -> Vec<Amount> {
             word.trim_matches(['(', ')', ',', ';', ':'])
                 .trim_end_matches('.')
         })
+        .map(without_the_time)
         .collect();
     let at = |at: Option<usize>| at.and_then(|at| words.get(at).copied()).unwrap_or_default();
     let is_group =

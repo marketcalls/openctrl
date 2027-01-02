@@ -1230,8 +1230,8 @@ fn a_question_names_the_real_thing() {
         ),
         (
             button("btnDeleteAll"),
-            "Btn delete all?",
-            "Btn delete all",
+            "Delete all?",
+            "Delete all",
             "In Notes",
         ),
         (button("DeIete"), "DeIete?", "DeIete", "In Notes"),

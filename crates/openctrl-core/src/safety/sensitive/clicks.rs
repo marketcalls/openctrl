@@ -7,8 +7,12 @@ use super::Sensitive;
 use crate::safety::{Question, Unasked};
 use crate::task::can_commit;
 
+mod access;
 mod languages;
 mod moves;
+mod pays;
+mod sends;
+mod wording;
 
 /// A click, and what the person said that led to it.
 pub struct Click {

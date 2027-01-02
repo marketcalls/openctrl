@@ -73,7 +73,7 @@ pub(super) const WORDS: &[(Kind, &str)] = &[
         Kind::Share,
         "^share, and share, publish, make public, go live, ^broadcast, start streaming, ^airdrop, \
          anyone with the link, ^invite, =present, present now, give access, ^deploy, =push, ^push to, \
-         ^push origin, force push, ^merge pull, and merge, confirm merge, create pull request, commit changes, \
+         ^push origin, force push, ^merge pull, and merge, and push, confirm merge, create pull request, commit changes, \
          public link, shareable link, make visible, repost, retweet, =tweet, reblog, =merge, \
          ^change to public, ^set to public, ^switch to public, ^set live, ^push live, ^roll out, ^release now, ^release to, \
          ^release update, =start live, start live video, start live stream, link sharing, ^turn on link sharing, \
