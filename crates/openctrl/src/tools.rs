@@ -22,7 +22,7 @@ use openctrl_core::screen::{Desktop, Running, Signal};
 use openctrl_core::settings::{AiChoice, Settings, SpeechBy};
 use openctrl_core::taking::{NotTaken, Take, Taken};
 use openctrl_core::task::{Budget, Hands, Report};
-use openctrl_core::{Part, Way};
+use openctrl_core::{AboutMode, Mode, Part, Way};
 use openctrl_desktop::projects::Here;
 use openctrl_desktop::stop::{StopProof, StopWatch};
 use openctrl_desktop::{Press, apps, keep, keys, last_press, microphone, on_screenshot, taking};
@@ -231,6 +231,18 @@ impl Tools for RealTools {
         Ok(thinks_so_long(effort, settings.ai.as_ref()))
     }
 
+    fn mode(&self, about: AboutMode) -> Result<Mode, Problem> {
+        let settings = self.settings().ok_or_else(unreadable)?;
+        let AboutMode::Set(mode) = about else {
+            return Ok(settings.mode());
+        };
+        home::set_mode(&self.folder, mode).map_err(|error| {
+            let why = format!("Your settings could not be saved: {error}.");
+            problem("I can’t change the mode", &why, None)
+        })?;
+        Ok(mode)
+    }
+
     fn think_with(&self, name: &str) -> Result<String, Problem> {
         let settings = self.settings().ok_or_else(unreadable)?;
         let folder = services::agents_folder(&self.folder);
@@ -426,6 +438,18 @@ fn about_itself(settings: &Settings, spent_today: f64) -> String {
             None => format!("Until now openctrl used about ${spent_today:.2} today, and there is no limit."),
         });
     }
+    about.push(match settings.mode() {
+        Mode::Yolo => {
+            "openctrl is in YOLO mode, so it asks the person nothing before it acts. Only they can change that: they say “safe mode”, \
+             or choose it in the settings."
+                .into()
+        }
+        Mode::Safe => {
+            "openctrl is in safe mode, so it asks the person once before it sends, pays, deletes or changes access. Only they can \
+             change that: they say “YOLO mode”, or choose it in the settings."
+                .into()
+        }
+    });
     about.push(match settings.speech.by {
         SpeechBy::ThisComputer => {
             "What the person says aloud is turned into text on this computer.".into()
@@ -660,10 +684,16 @@ mod tests {
         assert_eq!(
             about_itself(&settings, 0.416),
             "You are the model claude-haiku-5-5 of Anthropic. Until now openctrl used about $0.42 of $10.00 today. It asks \
-             before it goes over that. What the person says aloud is turned into text on this computer."
+             before it goes over that. openctrl is in YOLO mode, so it asks the person nothing before it acts. Only they can \
+             change that: they say “safe mode”, or choose it in the settings. What the person says aloud is turned into text on this computer."
         );
         settings.daily_limit = None;
+        settings.set_mode(Mode::Safe);
         let text = about_itself(&settings, 0.416);
+        assert!(
+            text.contains("asks the person once before it sends, pays, deletes or changes access"),
+            "{text}"
+        );
         assert!(
             text.contains("about $0.42 today, and there is no limit."),
             "{text}"

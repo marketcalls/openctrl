@@ -35,6 +35,7 @@ use openctrl_core::screen::{
 };
 use openctrl_core::taking::{NotTaken, Take, Taken};
 use openctrl_core::task::{Budget, Hands, Report};
+use openctrl_core::{AboutMode, Mode};
 use openctrl_ui::{Engine, Events, Films, Pictures, Show};
 use std::any::Any;
 use std::collections::VecDeque;
@@ -569,6 +570,10 @@ impl Tools for Stage {
 
     fn which_ai(&self) -> String {
         String::new()
+    }
+
+    fn mode(&self, _: AboutMode) -> Result<Mode, Problem> {
+        Ok(Mode::default())
     }
 
     fn think_with(&self, _: &str) -> Result<String, Problem> {

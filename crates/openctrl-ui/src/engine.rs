@@ -66,6 +66,12 @@ pub trait Engine {
     /// app that opens takes in no words.
     fn wait(&self) -> bool;
 
+    /// Whether openctrl answers these words itself, because they are about how it works and not about the task that runs. That one does
+    /// not hear them, and if it waits, it waits on until Resume. A question for a yes or a no stays as well, and still needs one.
+    fn answers_between(&self, _: &Wish) -> bool {
+        false
+    }
+
     /// The task goes on with what they said. Returns whether there was one that could still hear it.
     fn add(&self, wish: &Wish) -> bool;
 

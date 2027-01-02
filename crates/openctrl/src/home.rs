@@ -5,6 +5,7 @@ use crate::purse::Purse;
 use crate::services::{self, LastAgent, Store};
 use crate::speech_page::{self, SpeechPage};
 use crate::tools;
+use openctrl_core::Mode;
 use openctrl_core::ai::Thought;
 use openctrl_core::preset::Presets;
 use openctrl_core::settings::{AiChoice, Settings};
@@ -156,6 +157,13 @@ pub fn think_with(folder: &Path, ai: AiChoice) -> io::Result<()> {
 pub fn think(folder: &Path, effort: Option<Thought>) -> io::Result<()> {
     let mut settings = look_closely(folder)?;
     settings.thinks = effort;
+    write(folder, &settings)
+}
+
+/// Whether openctrl asks from now on before it sends, pays, deletes or changes access.
+pub fn set_mode(folder: &Path, mode: Mode) -> io::Result<()> {
+    let mut settings = look_closely(folder)?;
+    settings.set_mode(mode);
     write(folder, &settings)
 }
 
@@ -590,6 +598,23 @@ mod tests {
     }
 
     #[test]
+    fn the_mode_that_was_chosen_by_voice_is_kept_with_everything_else() {
+        let folder = Folder::new("mode");
+        // Nobody has chosen anything yet, so there is no file.
+        set_mode(&folder.0, Mode::Safe).unwrap();
+        assert!(look(&folder.0).unwrap().asks);
+        write(&folder.0, &dark()).unwrap();
+        for mode in [Mode::Safe, Mode::Yolo] {
+            set_mode(&folder.0, mode).unwrap();
+            let wanted = Settings {
+                asks: mode == Mode::Safe,
+                ..dark()
+            };
+            assert_eq!(look(&folder.0), Some(wanted));
+        }
+    }
+
+    #[test]
     fn the_effort_that_was_chosen_by_voice_is_kept_with_everything_else() {
         let folder = Folder::new("effort");
         write(&folder.0, &dark()).unwrap();
@@ -670,7 +695,11 @@ mod tests {
             address: None,
             model: "small".into(),
         };
-        for said in [think_with(&folder.0, ai), think(&folder.0, None)] {
+        for said in [
+            think_with(&folder.0, ai),
+            think(&folder.0, None),
+            set_mode(&folder.0, Mode::Yolo),
+        ] {
             let why = said.unwrap_err().to_string();
             assert!(why.contains("daily_limit"), "{why}");
             assert_eq!(folder.file(FILE), wrong);

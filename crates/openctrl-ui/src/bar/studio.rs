@@ -67,7 +67,7 @@ impl Bar {
         if is_for_window {
             self.own = None;
         }
-        is_for_window || self.is_about_openctrl(wish, cx)
+        is_for_window || self.is_about_openctrl(wish, cx) || self.engine.answers_between(wish)
     }
 
     /// What is on its way to somebody does not go out, whatever else "stop" is for.

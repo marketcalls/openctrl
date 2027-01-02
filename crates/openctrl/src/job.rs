@@ -2,6 +2,7 @@
 
 mod ended;
 mod meter;
+mod mode;
 mod needs;
 
 use crate::clip::NotYet;
@@ -26,7 +27,7 @@ use openctrl_core::task::{
     Budget, Computer, Earlier, End, Hands, Outcome, Report, Rest, System, Worker,
 };
 use openctrl_core::touch::{self, INTO_A_FIELD, Touch, Touched, Typed, may_go_on, says_thanks};
-use openctrl_core::{It, Part, Progress, Scene, Way, Wish};
+use openctrl_core::{AboutMode, It, Mode, Part, Progress, Scene, Way, Wish};
 use openctrl_ui::Finished;
 use std::time::Duration;
 
@@ -94,6 +95,10 @@ enum AtOnce {
     Touch(Touch),
     /// Not about the screen, but about openctrl.
     Ai(AboutAi),
+    /// Whether openctrl asks before something that nobody can take back.
+    Mode(AboutMode),
+    /// How they get the other one back, after they have chosen this one.
+    WayBack(Mode),
     /// A picture of the screen, or what becomes of it.
     Picture(Command),
 }
@@ -508,6 +513,14 @@ impl Job {
             };
             return Ok(Some(self.over(outcome, tools)));
         }
+        if let AtOnce::Mode(about) = local {
+            return self.mode(*about, tools, face, signal, begins, typed);
+        }
+        if let AtOnce::WayBack(chosen) = local {
+            begins(false);
+            let text = format!("Say “{}” to have that back", chosen.other().name());
+            return Ok(Some(self.over(Outcome::Said(text), tools)));
+        }
         if self.is_about_a_photo(local) && matches!(tools.ai(), Ok(Some(_))) {
             return Ok(None);
         }
@@ -530,7 +543,9 @@ impl Job {
                 None => Touched::Over(local.carry_out(told, &mut hands)),
             },
             AtOnce::Touch(touch) => touch.carry_out(told, system(), &mut hands, typed),
-            AtOnce::Ai(_) | AtOnce::Picture(_) => return Ok(None), // done above
+            AtOnce::Ai(_) | AtOnce::Mode(_) | AtOnce::WayBack(_) | AtOnce::Picture(_) => {
+                return Ok(None); // done above
+            }
         };
         let outcome = match touched {
             Touched::Over(outcome) => outcome,
@@ -1114,6 +1129,14 @@ pub mod tests {
         fn think(&self, effort: Option<Thought>) -> Result<String, Problem> {
             *self.0.thinks.lock().unwrap() = effort;
             Ok("The effort is another one now".into())
+        }
+
+        fn mode(&self, about: AboutMode) -> Result<Mode, Problem> {
+            let mut is_yolo = self.0.no_questions.lock().unwrap();
+            if let AboutMode::Set(mode) = about {
+                *is_yolo = mode == Mode::Yolo;
+            }
+            Ok(if *is_yolo { Mode::Yolo } else { Mode::Safe })
         }
 
         fn think_with(&self, name: &str) -> Result<String, Problem> {

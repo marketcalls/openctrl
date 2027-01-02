@@ -343,6 +343,10 @@ impl Engine for Bridge {
         self.engine.wait()
     }
 
+    fn answers_between(&self, wish: &Wish) -> bool {
+        self.engine.answers_between(wish)
+    }
+
     fn add(&self, wish: &Wish) -> bool {
         self.engine.add(wish)
     }

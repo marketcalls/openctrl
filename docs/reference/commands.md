@@ -28,6 +28,7 @@ the fine print: [Everything you can say](../guide/everything-you-can-say.md). Ho
 - [While the computer plays sound](#while-the-computer-plays-sound)
 - [openctrl itself](#openctrl-itself)
 - [Which AI, and how hard it thinks](#which-ai-and-how-hard-it-thinks)
+- [YOLO mode and safe mode](#yolo-mode-and-safe-mode)
 - [Indian languages](#indian-languages)
 - [Suggestions while you type](#suggestions-while-you-type)
 - [What is never a command](#what-is-never-a-command)
@@ -59,14 +60,14 @@ A sentence goes down this list and stops at the first place that knows it.
 | 2 | The button of a card that is shown, reading on in a long answer, the news of an update | no | yes |
 | 3 | [openctrl's own windows, the bar, drawings on the screen](#openctrl-itself) | yes | yes |
 | 4 | Words that ask for nothing, such as "thanks", "bye" or a plain "yes" | yes | yes |
-| 5 | A running task. It gets everything else that is said as a correction. A typed command ends it and begins anew | begins anew | correction |
+| 5 | A running task. Only [what is about the mode](#yolo-mode-and-safe-mode) is not for it, also typed, and the task goes on. It gets everything else that is said as a correction. A typed command ends it and begins anew | begins anew | correction |
 | 6 | [Short words](#short-words): stop, wait, go on, no, try again, forget that | yes | yes |
 | 7 | [A number](#numbers-and-the-grid), while numbers are shown | yes | yes |
 | 8 | "Open the browser": the browser that you have chosen in your system | yes | yes |
 | 9 | [Your folders](#your-folders), [sound, windows, screenshots, scrolling](#sound-brightness-music-and-colors) | yes | yes |
 | 10 | [Typing, changing, numbers, keys, choosing, clicking](#click-and-choose-by-name) | yes | yes |
 | 11 | [A screenshot of an app](#screenshots), [ending](#close-or-end-an-app), closing, opening | yes | yes |
-| 12 | [Which AI, and how hard it thinks](#which-ai-and-how-hard-it-thinks) | yes | yes |
+| 12 | [Which AI, and how hard it thinks](#which-ai-and-how-hard-it-thinks), [which mode](#yolo-mode-and-safe-mode) | yes | yes |
 | 13 | The next sentence of a text that openctrl has just typed for you | no | yes |
 | 14 | A task that openctrl has [remembered](../guide/saved-tasks.md) | yes | yes |
 | 15 | Your AI | yes | yes |
@@ -954,6 +955,58 @@ AI](../guide/choosing-your-ai.md).
 Not such a command: "use Codex to write a game", "open Codex", "don't use Codex", "use Claude Code and Codex", "ask Claude Code to
 do it", "what is Codex", "use it", "use the cloud", "effort", "lower effort", "set the effort to 5".
 
+## YOLO mode and safe mode
+
+What the two do: [Safety](../guide/safety.md#yolo-mode-and-safe-mode). Only you can change the mode. No AI, no coding agent, no saved
+task, no page and no file can do it through openctrl.
+
+| You say | It is |
+|---|---|
+| "YOLO mode", "turn on YOLO", "switch to YOLO mode", "safe mode off", "no more safe mode" | YOLO mode |
+| "stop asking me", "don't ask me again", "never ask me for permission", "no more questions", "work without asking me", "you don't have to ask me every time" | YOLO mode |
+| "safe mode", "switch to safe mode", "turn on safe mode", "set the mode to safe", "turn YOLO mode off" | Safe mode |
+| "ask me before you send anything", "always ask me before you pay or delete", "never send anything without asking me", "ask me for permission" | Safe mode, for all four kinds and not only for the one that you name |
+| "which mode is on?", "what mode are you in", "is safe mode on?", "do you ask me before you send anything?" | Nothing changes, it only tells you |
+
+Instead of "switch to" you can say: change to, go to, go into, set to, put into, use, enable, activate, or "I want". Before and behind
+it can stand: please, now, ok, hey, can you, from now on, again, instead.
+
+| Answer | When |
+|---|---|
+| "YOLO mode is on. I do what you say, from start to end, and ask nothing. Say “safe mode” if I should ask before I send, pay, delete or change access." | After a change, and if you ask |
+| "Safe mode is on. I ask once before I send, pay, delete or change access, and do everything else at once. Say “YOLO mode” if I should ask nothing." | The same |
+| "YOLO mode is on", "Safe mode is on" | While a task runs or a coding agent works, below its steps. It goes on, and the mode counts from its next step |
+| "YOLO mode is on. This one still needs a yes or a no." | A question stands on the screen. To want no more of them is no yes to this one |
+| "Say “YOLO mode” to have that back" | You say "undo that" right after you have chosen safe mode |
+
+- **Only the whole sentence counts,** and only with words that openctrl knows. These go to your AI and change nothing: "is it safe to
+  open this", "write YOLO on the picture", "start Windows in safe mode", "turn on safe mode on my phone", "don't ask me why", "ask me
+  before you send it to Mara".
+- **The name alone** ("safe mode") right after a text that openctrl typed for you is the next part of that text, and right after a
+  question of your AI it is the answer. "Turn on safe mode" always means the mode.
+- **While the computer plays sound,** none of it counts, or a video could take the questions away. Say "pause the music" first, or hold
+  the key while you speak.
+- **Heard wrong:** "save mode" and "safe mood" count as safe mode, if they were spoken. Nothing that only sounds like YOLO mode counts,
+  because that would take questions away.
+
+In the languages of India, also with English in between and in Latin letters:
+
+| Language | YOLO mode | Safe mode | Which one is on |
+|---|---|---|---|
+| Hindi | "YOLO mode चालू करो", "मुझसे मत पूछो", "mujhse baar baar mat pucho" | "safe mode चालू करो", "भेजने से पहले मुझसे पूछो", "bhejne se pehle mujhse pucho" | "कौन सा मोड चालू है" |
+| Tamil | "YOLO mode ஆன் பண்ணு", "என்கிட்ட கேக்காத", "enkitta kekkatha" | "safe mode ஆன் பண்ணு", "அனுப்பறதுக்கு முன்னாடி என்கிட்ட கேளு" | "எந்த மோட் ஆன்ல இருக்கு" |
+| Telugu | "YOLO mode ఆన్ చెయ్యి", "నన్ను అడగకు" | "safe mode ఆన్ చెయ్యి", "పంపే ముందు నన్ను అడుగు" | "ఏ మోడ్ ఆన్ లో ఉంది" |
+| Kannada | "YOLO mode ಆನ್ ಮಾಡು", "ನನ್ನನ್ನು ಕೇಳಬೇಡ" | "safe mode ಆನ್ ಮಾಡು", "ಕಳುಹಿಸುವ ಮೊದಲು ನನ್ನನ್ನು ಕೇಳಿ" | "ಯಾವ ಮೋಡ್ ಆನ್ ಇದೆ" |
+| Malayalam | "YOLO mode ഓൺ ചെയ്യൂ", "എന്നോട് ചോദിക്കരുത്" | "safe mode ഓൺ ചെയ്യൂ", "അയക്കുന്നതിന് മുമ്പ് എന്നോട് ചോദിക്കൂ" | "ഏത് മോഡ് ഓൺ ആണ്" |
+| Bengali | "YOLO mode চালু করো", "আমাকে জিজ্ঞাসা করো না" | "safe mode চালু করো", "পাঠানোর আগে আমাকে জিজ্ঞাসা করো" | "কোন মোড চালু আছে" |
+| Marathi | "YOLO mode चालू करा", "मला विचारू नको" | "safe mode चालू करा", "पाठवण्याआधी मला विचारा" | "कोणता मोड चालू आहे" |
+| Gujarati | "YOLO mode ચાલુ કરો", "મને પૂછશો નહીં" | "safe mode ચાલુ કરો", "મોકલતા પહેલા મને પૂછો" | "કયો મોડ ચાલુ છે" |
+| Punjabi | "YOLO mode ਚਾਲੂ ਕਰੋ", "ਮੈਨੂੰ ਨਾ ਪੁੱਛੋ" | "safe mode ਚਾਲੂ ਕਰੋ", "ਭੇਜਣ ਤੋਂ ਪਹਿਲਾਂ ਮੈਨੂੰ ਪੁੱਛੋ" | "ਕਿਹੜਾ ਮੋਡ ਚਾਲੂ ਹੈ" |
+| Urdu | "YOLO mode آن کرو", "مجھ سے مت پوچھو" | "safe mode آن کرو", "بھیجنے سے پہلے مجھ سے پوچھو" | "کون سا موڈ آن ہے" |
+| Odia | "YOLO mode ଚାଲୁ କର" | "safe mode ଚାଲୁ କର" | In English |
+
+All words stand in `crates/openctrl-core/src/indian/mode.rs`. Nobody who speaks these languages has checked them yet.
+
 ## Indian languages
 
 openctrl knows a few words of Hindi, Marathi, Nepali, Tamil, Telugu, Kannada, Malayalam, Bengali, Assamese, Gujarati, Punjabi,
@@ -1282,7 +1335,7 @@ A translated sentence is never typed as a text. Half a sentence is never carried
 | `crates/openctrl-core/src/touch.rs`, `touch/` | Clicks, numbers, grid, menus, keys, typing, changing words, signs |
 | `crates/openctrl-core/src/short.rs` | Short words |
 | `crates/openctrl-core/src/answer.rs` | Answers to a question |
-| `crates/openctrl-core/src/itself.rs` | Which AI, and the effort |
+| `crates/openctrl-core/src/itself.rs`, `itself/mode.rs` | Which AI, the effort, and the mode |
 | `crates/openctrl-core/src/indian.rs`, `indian/` | All words of Indian languages |
 | `crates/openctrl-core/src/spoken.rs`, `spoken/` | Spoken addresses, sites you say often, unfinished sentences |
 | `crates/openctrl-ui/src/own.rs`, `bar.rs`, `bar/asked.rs` | openctrl's windows, the bar, cards, questions |

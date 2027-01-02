@@ -135,14 +135,16 @@ and `ask_user`.
 
 ## Does openctrl ask you?
 
-**Not at first.** One choice counts for you and for your agents, in the settings on the page "Safety":
+**Not at first.** One choice counts for you and for your agents. Say "safe mode" or "YOLO mode", or choose it in the settings on the
+page "Safety":
 
 | Mode | What happens |
 |---|---|
 | **YOLO mode** (Default) | What the agent sends to openctrl is done, also if it sends a message, pays, shares or deletes something. You are asked nothing |
 | **Safe mode** | openctrl asks you before the agent sends, pays, deletes or changes access. About nothing else. See [In safe mode](#in-safe-mode) |
 
-In both, the agent begins at once, also after a long pause. The mode counts from the next step on, also in the middle of a call.
+In both, the agent begins at once, also after a long pause. The mode counts from the next step on, also in the middle of a call. Say it
+while the agent works, and it goes on. The agent does not hear these words, and nothing that it sends changes the mode.
 
 **Know what this means.** For your own tasks, openctrl knows your words and leaves out what you did not ask for. What you said to
 your agent it does not know, so it cannot do that there. In YOLO mode, only the agent itself decides what is sent, paid

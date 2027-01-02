@@ -183,7 +183,7 @@ recognizes are covered first. See [Privacy](privacy.md).
 ## When it asks
 
 openctrl does what you say without asking again. That is YOLO mode, and it is on at first. If you want one question before something
-counts, choose safe mode: Settings, Safety.
+counts, say "safe mode". "YOLO mode" brings you back. Both also stand in the settings, on the page "Safety".
 
 In safe mode, openctrl asks before it sends, pays, deletes or changes who has access, and about nothing else. The question has
 buttons and says what will happen, such as "Send this message to Sam?". Return takes the main button, and Esc means no.

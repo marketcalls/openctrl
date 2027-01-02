@@ -48,6 +48,7 @@ fit. An Indian word for "do" may stand behind them, such as "scroll down कर�
 | Opening an app or a site | `command.rs` | `Meaning::Open`, `Meaning::Visit` |
 | Short words while something runs: stop, wait, again | `short.rs` | `Short` |
 | Questions about openctrl: which AI, think longer | `itself.rs` | `Itself` |
+| YOLO mode and safe mode. Only whole sentences, because it decides whether anything is asked | `itself/mode.rs`, `indian/mode.rs` | `AboutMode` |
 
 ### Other words for a command that exists
 
@@ -429,6 +430,7 @@ correct them:
 | `indian/orders.rs` | What a request orders, for the safety rules where nobody is asked |
 | `indian/asks.rs`, `indian/hearing.rs` | Not to ask, and listening to what plays |
 | `indian/slides.rs` | Ordering a presentation or a change of its slides |
+| `indian/mode.rs` | YOLO mode and safe mode: one table of words, and patterns of its rows |
 | `indian/unfinished.rs` | The speaker goes on after this word: "and", "to", "after that" |
 | `indian/sounds.rs` | No words, but how the letters sound: so the name of an installed app is known in every script |
 

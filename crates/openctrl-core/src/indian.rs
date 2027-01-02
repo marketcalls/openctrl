@@ -8,6 +8,7 @@ pub(crate) mod film;
 pub mod hearing;
 pub mod language;
 pub mod library;
+pub(crate) mod mode;
 pub mod orders;
 pub(crate) mod pictures;
 pub(crate) mod slides;

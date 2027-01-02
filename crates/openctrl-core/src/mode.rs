@@ -21,4 +21,25 @@ impl Mode {
             Mode::Safe => "Safe mode",
         }
     }
+
+    pub fn other(self) -> Mode {
+        match self {
+            Mode::Yolo => Mode::Safe,
+            Mode::Safe => Mode::Yolo,
+        }
+    }
+
+    /// What openctrl says once the person has chosen it, and how they get the other one without a hand.
+    pub fn is_on(self) -> &'static str {
+        match self {
+            Mode::Yolo => {
+                "YOLO mode is on. I do what you say, from start to end, and ask nothing. Say “safe mode” if I should ask before I \
+                 send, pay, delete or change access."
+            }
+            Mode::Safe => {
+                "Safe mode is on. I ask once before I send, pay, delete or change access, and do everything else at once. Say “YOLO \
+                 mode” if I should ask nothing."
+            }
+        }
+    }
 }

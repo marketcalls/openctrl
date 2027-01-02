@@ -303,6 +303,10 @@ mod tests {
             "Forget everything.",
             "seven",
             "Show numbers",
+            "YOLO mode",
+            "Turn on YOLO mode.",
+            "Stop asking me.",
+            "मुझसे मत पूछो",
         ] {
             assert!(said(words).is_none(), "{words}");
         }

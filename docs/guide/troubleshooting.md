@@ -252,9 +252,9 @@ checked by Apple. If a Mac says that it cannot check openctrl, do not open it, a
 Then openctrl is in safe mode. It asks before it sends, pays, deletes or changes access, and about nothing else. Version 0.1.0
 began with the questions on, and an update leaves it like that.
 
-**To end all of it:** Settings, Safety, choose YOLO mode. openctrl then does what you said at once, also if it heard you wrong.
-What you did not ask for is left out and named. You are not asked about coding agents that use openctrl over
-[MCP](mcp.md#does-openctrl-ask-you) either. What they send is done.
+**To end all of it:** say "YOLO mode" or "stop asking me", or choose it in the settings, on the page "Safety". openctrl then
+does what you said at once, also if it heard you wrong. What you did not ask for is left out and named. You are not asked about
+coding agents that use openctrl over [MCP](mcp.md#does-openctrl-ask-you) either. What they send is done.
 
 openctrl asks once for each step. If it deletes ten files one after the other, it asks ten times. Say "delete all of them at
 once", and it is one question.

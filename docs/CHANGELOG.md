@@ -71,6 +71,9 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   else. Before, it also asked about a loud volume, a button without a name, an unknown word or what it did not understand. The
   question says what will happen, to whom and how much, and its button has the verb.
   [More](guide/safety.md#yolo-mode-and-safe-mode)
+- **You change the mode by voice:** "YOLO mode", "safe mode", "stop asking me", "ask me before you send anything", and "which mode is
+  on?". Also in the languages of India, and while a task runs or a coding agent works. Only you can do that, never an AI, an agent,
+  a page or a file. [All sentences](reference/commands.md#yolo-mode-and-safe-mode)
 - **You answer these questions without a hand.** The microphone goes on with the question, and "yes" or "no" is enough, also
   while a coding agent works. Before, a yes needed a number, and for an agent a click. "Okay" and "right" are not taken for a
   yes, because people say them to each other. While your computer plays sound, the number on the card is still needed. Return

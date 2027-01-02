@@ -4,6 +4,7 @@ mod agents;
 mod between;
 mod early;
 mod filming;
+mod modes;
 pub mod numbers;
 mod opening;
 pub mod taking;
@@ -26,7 +27,7 @@ use openctrl_core::task::{Earlier, End};
 use openctrl_core::touch::{self, Touch, Typed, says_no_thanks};
 use openctrl_core::{
     Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Weight, Wish,
-    asks_for_the_browser, meant, suggest, understand,
+    about_mode, asks_for_the_browser, meant, suggest, understand,
 };
 use openctrl_ui::{AboutVideo, AskedOfEditor, Engine, Finished, Show, Suggestion};
 use opening::{LONGEST_OPENING, Opening, is_there, open, open_app, opened};
@@ -701,6 +702,10 @@ impl<S: System> Engine for LocalEngine<S> {
         matches!(&lock(&self.task).now, Now::Working(buttons) if buttons.wait())
     }
 
+    fn answers_between(&self, wish: &Wish) -> bool {
+        self.changes_the_mode(wish)
+    }
+
     fn add(&self, wish: &Wish) -> bool {
         self.hears_between(wish)
     }
@@ -919,8 +924,8 @@ impl Task {
 
     /// The words of the last command, if they say now that it was wrong. It must not be done like that once more.
     fn what_was_wrong(&self, wish: &Wish) -> Option<String> {
-        if self.asked_back() {
-            return None; // then it is an answer
+        if self.asked_back() || about_mode(wish).is_some() {
+            return None; // then it is an answer, or about all that comes later: "no more questions"
         }
         let words = wish.in_english();
         let first = words
@@ -1239,6 +1244,9 @@ fn start<S: System>(
     if let Some(job) = taking::comes_first(wish, &meaning, worker, task) {
         return worker.work(task, number, job);
     }
+    if let Some(job) = modes::comes_first(wish, &meaning, no.is_some(), task) {
+        return worker.work(task, number, job);
+    }
     let scene = match meaning {
         Meaning::Open(app) => {
             return open_app(system, worker, task, number, &app);
@@ -1373,6 +1381,7 @@ pub mod tests {
     use std::path::PathBuf;
 
     mod early;
+    mod modes;
 
     /// Opens nothing, but writes down what it should have opened. The test decides when and how that ends.
     #[derive(Default)]

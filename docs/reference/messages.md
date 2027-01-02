@@ -271,6 +271,17 @@ Answers about the AI itself. They come at once and cost nothing:
 | `The effort is {effort} now`, `I decide the effort myself now` | You asked for more or less effort |
 | `Kept, but {service} doesn’t let me choose the effort` | It counts as soon as you use an AI that allows it |
 
+Answers about the [mode](commands.md#yolo-mode-and-safe-mode). No AI hears the words for it:
+
+| Text | When |
+|---|---|
+| `YOLO mode is on. I do what you say, from start to end, and ask nothing. Say “safe mode” if I should ask before I send, pay, delete or change access.` | You chose it, or you asked which one is on |
+| `Safe mode is on. I ask once before I send, pay, delete or change access, and do everything else at once. Say “YOLO mode” if I should ask nothing.` | The same |
+| `{mode} is on` | The same while a task runs. It goes on, and the mode counts from its next step |
+| `{mode} is on. This one still needs a yes or a no.` | You said it while a question stood on the screen |
+| `Say “{mode}” to have that back` | You said "undo that" after you had chosen the other one |
+| `I can’t change the mode`, and the reason | The settings could not be saved. The mode is as it was. If it happens again, look whether the disk is full |
+
 | Title | Text | What to do |
 |---|---|---|
 | `{name} is not on this computer` | `Install it and sign in there. Then ask me again.` | Install the agent |

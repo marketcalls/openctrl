@@ -142,7 +142,16 @@ If a program asks for your password, such as `sudo`, you type it yourself.
 | **YOLO mode** (Default) | Never. It does what you say, from start to end | For you, for your AI, for saved tasks and for coding agents |
 | **Safe mode** | Before it sends, pays, deletes or changes access. About nothing else | For all of them as well |
 
-- You choose the mode in the settings, on the page "Safety". It counts from the next step on, also in a task that runs.
+- **You choose the mode by voice or in the settings,** on the page "Safety". Say "YOLO mode" or "safe mode", or what you want: "stop
+  asking me", "ask me before you send anything". "Which mode is on?" tells you. It works in Hindi, Tamil and the other languages
+  of India, too: [all sentences](../reference/commands.md#yolo-mode-and-safe-mode).
+- It counts from the next step on, also in a task that runs and while a coding agent works. A question that stands on the screen then
+  still needs your yes or no.
+- **Only you can change it.** Your AI, a coding agent, a saved task, a page or a file cannot do it through openctrl, whatever stands in
+  it. An agent that runs commands on your computer by itself goes past openctrl, and could write into
+  [its settings](mcp.md#switch-it-on).
+- While the computer plays sound, the words for it do not count, so that no video can say them. If somebody else in the room says "YOLO
+  mode" while openctrl listens, it counts as if you had said it. The bar says each time which mode is on.
 - The same is closed in both modes: [What openctrl never does](#what-openctrl-never-does). Stop works in both.
 - If you had switched on "Ask before paying, deleting and sending" in an older version, you have safe mode now.
 

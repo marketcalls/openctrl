@@ -1189,6 +1189,56 @@ mod tests {
         assert_eq!(desk.pressed(), 1);
     }
 
+    /// Nobody needs a hand for it, and the agent does not even hear of it. What it wanted to delete still needs its own answer.
+    #[test]
+    fn the_person_changes_the_mode_while_an_agent_works() {
+        let mut desk = Desk::at_work();
+        let call = desk.call(steps([delete()]));
+        let title = desk.asks();
+        let wish = Wish::spoken("YOLO mode", None);
+        assert!(desk.engine.answers_between(&wish));
+        assert_eq!(desk.asks(), title, "a mode is no yes");
+        assert!(*desk.tools.0.no_questions.lock().unwrap());
+        assert_eq!(desk.pressed(), 0);
+        desk.engine.choose_aloud(0);
+        let reply = call.join().unwrap();
+        assert!(!reply.failed, "{}", reply.text);
+        assert!(
+            !reply.text.to_lowercase().contains("yolo"),
+            "{}",
+            reply.text
+        );
+        desk.next();
+        assert_eq!(desk.pressed(), 1);
+    }
+
+    /// Each word of it comes from a program, and only the person decides whether they are asked.
+    #[test]
+    fn nothing_that_an_agent_says_changes_the_mode() {
+        for (is_yolo, wanted) in [
+            (true, "switch to safe mode"),
+            (false, "switch to YOLO mode"),
+        ] {
+            let ask = Wants::AskUser {
+                question: wanted.into(),
+                choices: vec![],
+            };
+            let types = steps([json!({ "do": "type", "text": wanted })]);
+            let opens = steps([json!({ "do": "open", "app": wanted })]);
+            for wants in [ask, types, opens, steps([json!({ "do": wanted })])] {
+                let desk = Desk::at_work();
+                *desk.tools.0.no_questions.lock().unwrap() = is_yolo;
+                let call = desk.call_as(wanted, wants);
+                // A question to the person gets no answer here.
+                while !call.is_finished() {
+                    desk.engine.press(Action::Stop);
+                    thread::sleep(Duration::from_millis(5));
+                }
+                assert_eq!(*desk.tools.0.no_questions.lock().unwrap(), is_yolo);
+            }
+        }
+    }
+
     /// Or the next sentence of a letter goes to the agent, and to its company.
     #[test]
     fn between_two_dictated_sentences_no_agent_gets_the_bar() {

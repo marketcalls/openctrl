@@ -260,6 +260,9 @@ call, so hold the key while you say this.
 | "use Claude Code", "use Codex", "switch your AI to OpenRouter" | Another AI from now on: "I think with Codex now" |
 | "set the effort to high", "medium effort", "set the effort to automatic" | How long the AI thinks |
 | "which AI are you using?" | Its name, the model and the effort |
+| "YOLO mode", "turn on YOLO", "stop asking me" | openctrl asks nothing from now on. That is how it begins. What this means: [Safety](safety.md#yolo-mode-and-safe-mode) |
+| "safe mode", "switch to safe mode", "ask me before you send anything" | It asks once before it sends, pays, deletes or changes access |
+| "which mode is on?" | One of the two, and how to change it |
 | "stop listening" | The microphone goes off |
 | "bye", "that's all", "close the bar" | The bar closes |
 
@@ -398,7 +401,8 @@ These words count only if you say nothing else.
 - After two wrong numbers, "yes" counts again once nothing plays any more.
 - If an app asks something, and not openctrl, say "click" and the name of the button.
 
-openctrl asks before a step only in safe mode. Which steps, and how to choose the mode: [Safety](safety.md#yolo-mode-and-safe-mode).
+openctrl asks before a step only in safe mode. Which steps: [Safety](safety.md#what-safe-mode-asks). "YOLO mode" while a question stands
+there counts for all later steps. This one still needs your yes or no.
 
 ## In an Indian language
 
@@ -416,6 +420,7 @@ Punjabi, Odia and Urdu, also in Latin letters:
 | "हाँ 47", "नहीं", "ஆமா", "இல்லை" | Yes and no |
 | "screenshot lo", "screenshot edu" | Takes a screenshot |
 | "volume up karo", "scroll down pannu" | An English command with "do" behind it |
+| "safe mode चालू करो", "YOLO mode ஆன் பண்ணு", "mujhse mat pucho", "என்கிட்ட கேக்காத" | Changes [the mode](../reference/commands.md#yolo-mode-and-safe-mode) |
 
 Everything else goes to your AI in your own words, and it answers in your language. The words for "send", "call", "delete" and
 the like are known in these languages, also with English in between: "Ravi ku call podu", "list se sugar nikal do". If you order

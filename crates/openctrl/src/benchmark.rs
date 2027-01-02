@@ -38,7 +38,9 @@ use openctrl_core::screen::{
 use openctrl_core::settings::{AiChoice, Settings};
 use openctrl_core::taking::{NotTaken, Take, Taken};
 use openctrl_core::task::{Budget, Hands, Outcome, Report};
-use openctrl_core::{Action, Address, App, Choice, Fix, Part, Scene, Way, Weight, Wish, action};
+use openctrl_core::{
+    AboutMode, Action, Address, App, Choice, Fix, Mode, Part, Scene, Way, Weight, Wish, action,
+};
 use openctrl_ui::{AboutVideo, AskedOfEditor, Engine, Films, Finished, Pictures, Show, Suggestion};
 #[cfg(feature = "benchmark")]
 pub use run::run;
@@ -314,6 +316,10 @@ impl<E: Engine + Send + Sync + 'static> Engine for Watched<E> {
         self.engine.wait()
     }
 
+    fn answers_between(&self, wish: &Wish) -> bool {
+        self.engine.answers_between(wish)
+    }
+
     fn add(&self, wish: &Wish) -> bool {
         self.engine.add(wish)
     }
@@ -515,6 +521,10 @@ impl<T: Tools> Tools for Measured<T> {
 
     fn which_ai(&self) -> String {
         self.tools.which_ai()
+    }
+
+    fn mode(&self, about: AboutMode) -> Result<Mode, Problem> {
+        self.tools.mode(about)
     }
 
     fn think_with(&self, name: &str) -> Result<String, Problem> {

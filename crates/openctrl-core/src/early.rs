@@ -3,6 +3,7 @@
 use crate::action::{Action, Position};
 use crate::ai::{Request, Step, Turn};
 use crate::command::{App, Meaning, asks_for_the_browser, understand};
+use crate::itself::about_mode;
 use crate::local::Local;
 use crate::projects::Work;
 use crate::safety::names_something_for_good;
@@ -133,6 +134,7 @@ pub fn is_worth_a_try(heard: &str) -> bool {
     wish.words.split_whitespace().count() >= 3
         && !is_unfinished(heard)
         && wish.short().is_none()
+        && about_mode(&wish).is_none()
         && understand(&wish.words, &[]) == Meaning::Unknown
 }
 

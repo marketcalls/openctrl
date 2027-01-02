@@ -71,6 +71,17 @@ struct Now {
     finishes: bool,
     /// Where the person looks since they said the next thing.
     show: Option<Show>,
+    /// The last that the bar showed of the steps.
+    progress: Option<Progress>,
+    /// The last question, without what was said about it since.
+    question: Option<Scene>,
+    between: Option<Between>,
+}
+
+/// What openctrl itself has answered in the meantime, and what the AI had said last by then.
+struct Between {
+    text: String,
+    after: Option<String>,
 }
 
 /// What the words of the person mean while a question waits, if they are no answer to it.
@@ -160,6 +171,7 @@ impl Buttons {
                 asking => {
                     // Before the task goes on, or it would take one more step without them.
                     now.added.push(wish.clone());
+                    now.between = None;
                     if asking.is_some() {
                         now.end(Answer::Wish);
                     }
@@ -170,6 +182,45 @@ impl Buttons {
             self.shared.answered.notify_all();
         }
         self.hears
+    }
+
+    /// Whether it does its steps. While it asks, what the person says can be the answer.
+    pub fn is_at_work(&self) -> bool {
+        self.hears && self.shared.now().asking.is_none()
+    }
+
+    /// Above a question for a yes or a no, which stays. Gives back what the bar shows now. Nothing if there is no such question: what
+    /// the AI wants to know takes any words as the answer.
+    pub fn says_above_the_question(&self, text: &str) -> Option<Scene> {
+        let now = self.shared.now();
+        if now.asking? == Takes::Words {
+            return None;
+        }
+        let mut scene = now.question.clone()?;
+        if let Scene::Question { about, .. } = &mut scene {
+            *about = format!("{text}\n\n{about}").trim_end().into();
+        }
+        Some(scene)
+    }
+
+    /// Below the steps, until the AI says something there or the person adds something. Gives back what the bar shows now.
+    pub fn says_between(&self, text: String) -> Scene {
+        let waits = self.signal.check() == Err(Trouble::Paused);
+        let mut now = self.shared.now();
+        let progress = now.progress.clone();
+        let progress = progress.unwrap_or_else(|| self.progress.clone());
+        now.between = Some(Between {
+            text,
+            after: progress.said.clone(),
+        });
+        let progress = now.with_between(progress);
+        match waits {
+            true => Scene::Paused(progress),
+            false => Scene::Working(Progress {
+                waits_for: None,
+                ..progress
+            }),
+        }
     }
 
     pub fn answer(&self, wish: &Wish) {
@@ -183,6 +234,14 @@ impl Now {
         if self.asking.take().is_some() {
             self.answer = Some(answer);
         }
+    }
+
+    fn with_between(&mut self, mut progress: Progress) -> Progress {
+        self.between.take_if(|it| it.after != progress.said);
+        if let Some(between) = &self.between {
+            progress.said = Some(between.text.clone());
+        }
+        progress
     }
 }
 
@@ -302,11 +361,6 @@ impl Face {
     }
 
     fn ask_once(&mut self, question: Asked, signal: &Signal) -> Option<Answer> {
-        {
-            let mut now = self.shared.now();
-            now.answer = None;
-            now.asking = Some(question.takes);
-        }
         let scene = Scene::Question {
             progress: self.progress.clone(),
             title: question.title,
@@ -315,6 +369,12 @@ impl Face {
             write: question.write,
             by_voice: question.by_voice,
         };
+        {
+            let mut now = self.shared.now();
+            now.answer = None;
+            now.asking = Some(question.takes);
+            now.question = Some(scene.clone());
+        }
         if !self.shows(scene) {
             signal.stop();
         }
@@ -366,6 +426,11 @@ impl Person for Face {
                 Some(app) => format!("Password field in {app}"),
                 None => "A password field is open".into(),
             });
+        }
+        if let Scene::Working(progress) | Scene::Paused(progress) = &mut scene {
+            let mut now = self.shared.now();
+            now.progress = Some(progress.clone());
+            *progress = now.with_between(std::mem::take(progress));
         }
         if !self.shows(scene) {
             self.signal.stop();
@@ -875,6 +940,48 @@ mod tests {
         assert_eq!(signal.check(), Ok(()));
         assert_eq!(desk.face.added(), ["no, the attic".into()]);
         assert!(desk.face.added().is_empty());
+    }
+
+    /// The next step must not wipe it away, and it must not hide what the AI says later.
+    #[test]
+    fn what_openctrl_answers_in_between_stays_until_there_is_something_new() {
+        let said = |scene: Scene| match scene {
+            Scene::Working(progress) | Scene::Paused(progress) => progress.said,
+            other => panic!("{other:?}"),
+        };
+        let words = |text: &str| Some(text.to_owned());
+        let of_the_ai = |text: &str| {
+            Scene::Working(Progress {
+                said: words(text),
+                ..Progress::default()
+            })
+        };
+        let mut desk = Desk::new(PATIENCE);
+        let shows = |desk: &mut Desk, scene| {
+            desk.face.show(scene);
+            said(desk.scenes.try_recv().unwrap())
+        };
+        assert_eq!(shows(&mut desk, of_the_ai("It is 4")), words("It is 4"));
+        let now = desk.buttons.says_between("AI only is on".into());
+        assert_eq!(said(now), words("AI only is on"));
+        desk.buttons.wait();
+        let now = desk.buttons.says_between("AI only is on".into());
+        assert!(matches!(now, Scene::Paused(_)), "it still waits for them");
+        desk.buttons.press(Action::Resume);
+        assert_eq!(
+            shows(&mut desk, of_the_ai("It is 4")),
+            words("AI only is on")
+        );
+        assert_eq!(shows(&mut desk, of_the_ai("And 5")), words("And 5"));
+        assert_eq!(
+            shows(&mut desk, of_the_ai("It is 4")),
+            words("It is 4"),
+            "it is over"
+        );
+        desk.buttons.says_between("AI only is on".into());
+        assert!(desk.buttons.add(&"no, the attic".into()));
+        assert_eq!(shows(&mut desk, of_the_ai("It is 4")), words("It is 4"));
+        assert_eq!(shows(&mut desk, working()), None);
     }
 
     /// Before, a question on the screen made everything that was said go nowhere.

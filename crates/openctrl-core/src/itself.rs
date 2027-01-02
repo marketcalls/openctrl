@@ -1,9 +1,12 @@
-//! What a person says about openctrl itself, and what needs no AI: which one it thinks with. They would have to open the settings
-//! for that otherwise, and take the mouse.
+//! What a person says about openctrl itself, and what needs no AI: which one it thinks with, and whether it asks. They would have to
+//! open the settings for that otherwise, and take the mouse.
+
+pub(crate) mod mode;
 
 use crate::ai::Thought;
 use crate::spoken::{plain_words, usual::sounds_like};
 use crate::{Wish, indian};
+pub use mode::{AboutMode, about_mode, can_only_be_about_mode};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Itself {

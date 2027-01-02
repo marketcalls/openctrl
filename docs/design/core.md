@@ -491,13 +491,15 @@ modes" below.
   and stands nowhere but there, so that no video can say it. The bar listens by itself as long as the question stands. Other
   words end the question, go to the task, and are never a yes to that step. [Decided, 2027-01-02, with the drawing of both
   modes: until then every yes needed the number, and one for a coding agent a hand]
-- **Two modes.** [Decided, 2027-01-02] In YOLO mode, the standard, openctrl asks nothing. In safe mode, which only the person can
-  choose, it asks once before a step that sends, pays, deletes or changes access, and about nothing else. Everything below counts in
-  both. What is never done is the same in both, and Stop works as always.
+- **Two modes.** [Decided, 2027-01-02] In YOLO mode, the standard, openctrl asks nothing. In safe mode it asks once before a
+  step that sends, pays, deletes or changes access, and about nothing else. Everything below counts in both. What is never done
+  is the same in both, and Stop works as always.
   - The question says what will happen, to whom and how much, and its button has the verb. An order that names the step itself
     is asked about as well, because that is what this mode is for.
   - For a button that openctrl cannot read, the texts around it decide. It asks only if they show one of the four kinds.
-  - The mode counts from the next step on, also in a task that runs.
+  - Only the person changes the mode, by voice or in the settings. The words are taken out before an AI or an agent hears them, and
+    neither has a step for it. A name that was heard wrong counts only if it leads to safe mode.
+  - The mode counts from the next step on, also in a task that runs. It is no answer to the question that stands there.
 - **Without a question,** the person's own words are the yes to everything that they ask for, also if openctrl heard them wrong.
   Nothing on the screen can order more than they did: what sends, deletes, pays, shares or signs something that their request
   does not name is left out, and openctrl says so and how to order it. The same such step is not done twice while nothing has
