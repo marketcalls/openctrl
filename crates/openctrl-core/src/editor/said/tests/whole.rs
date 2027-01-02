@@ -135,6 +135,22 @@ fn seeing_and_taking_back() {
     );
 }
 
+/// Only then, because at any other time "do it again" means the last order, and "bring it back" can be about anything.
+#[test]
+fn what_was_taken_back_comes_again_in_any_words() {
+    let taken_back = Seen {
+        can_redo: true,
+        ..marked()
+    };
+    let again = "do it again|bring it back|I want it back|इसे वापस लाओ|திரும்ப கொண்டு வா";
+    let expected = again.split('|').map(|text| (text, vec![Order::Redo(1)]));
+    check(&taken_back, expected.collect());
+    for text in again.split('|') {
+        let said = understand(text, &marked());
+        assert_ne!(said, Said::Orders(vec![Order::Redo(1)]), "{text}");
+    }
+}
+
 #[test]
 fn several_numbers_stay_several() {
     let three = Order::Delete(Which::Numbers(vec![1, 2, 3]));

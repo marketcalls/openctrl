@@ -74,6 +74,8 @@ once more, that counts as no work of yours. When openctrl is not sure, it takes 
 - **Say "undo that" once more,** and the command before it is taken back as well. It goes back one presentation or change each time, until
   something else was done before. "Do it again" brings them back one by one.
 - **You can ask something in between.** "Do it again" counts until something else is done.
+- **A picture that openctrl has saved in between** is one of these steps. So is what you did last in the editor or in the window for
+  cutting, also if that window is still in front: "undo that" is about the last thing, wherever it was done.
 - **What a coding agent made** can be taken back in the same way. If it did something else after that, such as clicking somewhere, that
   stays, and openctrl tells you so.
 

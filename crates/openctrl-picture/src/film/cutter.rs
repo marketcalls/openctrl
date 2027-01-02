@@ -235,6 +235,7 @@ impl Cutter {
             marks: self.recorded.marks.len(),
             hidden: changes.hidden.len(),
             cuts: changes.cuts.to_vec(),
+            can_redo: self.can_redo(),
         }
     }
 

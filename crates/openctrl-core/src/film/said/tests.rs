@@ -20,6 +20,7 @@ fn seen() -> Seen {
         marks: 2,
         hidden: 1,
         cuts: Vec::new(),
+        can_redo: false,
     }
 }
 

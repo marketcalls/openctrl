@@ -11,7 +11,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   file. Nobody is asked how many slides, which style or whether it looks good, also if the questions are on. The name of your app
   works instead of the word "presentation". "Add a slide about wells", "make the title on slide 3 shorter" and "put this picture on
   slide 2" change it, also days later. "Put this video on slide 2" has your AI paste it there in the app. "Undo that" takes it back,
-  one command each time, and "do it again" brings it back. If you have worked on the file yourself, it stays as it is, and the new
+  one command each time, and "do it again" brings it back. Pictures that openctrl saved count among these commands, and what you did
+  last is meant, also if the editor or the window for cutting is in front. If you have worked on the file yourself, it stays as it is, and the new
   one comes beside it. Coding agents can do the same over MCP. Tried with made-up apps and recorded answers, not yet with a real
   presentation app. [More](guide/presentations.md)
 - **Moving the mouse pauses nothing any more.** openctrl goes on working, also if you click or turn the wheel. Esc twice and "stop"

@@ -1,7 +1,8 @@
 //! What was done with presentations lately, by commands of the person and by coding agents, and which of it "undo that" and "do it again"
-//! are about. Each "undo that" goes back one of them, and each "do it again" brings back the one that went last.
+//! are about. Each "undo that" goes back one of them, and each "do it again" brings back the one that went last. A picture that was saved
+//! in between counts like one of them.
 
-use super::last::{self, Last};
+use super::last::{self, Last, Went};
 use super::presented::Goes;
 use crate::engine::{Before, JUST_DONE, LastCall, MOST_BEFORE, Task};
 use crate::slides::Deed;
@@ -41,6 +42,12 @@ enum Done<'a> {
 pub(super) enum Undo {
     Slides(Goes),
     Picture(Option<last::Deed>),
+}
+
+/// What "do it again" is about.
+pub(super) enum Again {
+    Slides(Goes),
+    Picture(Went),
 }
 
 fn is_recent(since: SystemTime) -> bool {
@@ -99,23 +106,23 @@ impl Lately {
 
 impl Task {
     /// "Undo that" is about these from now on. `number` is the one of the command that made them, or only `moved` them: then it took them
-    /// back or brought them back.
+    /// back or brought them back. Such a command has done nothing new, also if it was about a picture.
     pub(in crate::engine) fn has_presented(
         &mut self,
         number: u64,
         deed: Option<Deed>,
         moved: bool,
     ) {
+        let mut before = self.before.iter_mut().rev();
+        if let Some(before) = before.find(|it| it.number == number) {
+            before.only_moved |= moved;
+        }
         let Some(deed) = deed else { return };
         if !moved {
             return self.lately.add(By::Command(number), deed);
         }
         if let Some(it) = self.lately.0.iter_mut().find(|it| it.deed == deed) {
             it.moved = Some(SystemTime::now());
-        }
-        let mut before = self.before.iter_mut().rev();
-        if let Some(before) = before.find(|it| it.number == number) {
-            before.only_moved = true;
         }
     }
 
@@ -145,7 +152,9 @@ impl Task {
         let (mut gone, mut also_did) = (None, None::<&str>);
         for done in self.done_lately() {
             match done {
-                Done::Slides(it) if !it.deed.is_there() => gone = gone.or(Some(&it.deed)),
+                Done::Slides(it) if !it.deed.is_there() => {
+                    gone = gone.or_else(|| Some(Undo::Slides(Goes::back(it.deed.clone()))));
+                }
                 Done::Slides(it) => {
                     // What one agent did last does not make the slides of somebody else the ones that are meant.
                     if also_did.is_some_and(|agent| !it.is_by(agent)) {
@@ -158,25 +167,29 @@ impl Task {
                 Done::Command(before) => {
                     let words = &before.earlier.wish.words;
                     match last.to_take_back(words).filter(|_| also_did.is_none()) {
-                        Some(deed) => return Some(Undo::Picture(deed)),
+                        Some(Some(deed)) => return Some(Undo::Picture(Some(deed))),
+                        Some(None) => gone = gone.or(Some(Undo::Picture(None))),
                         None => break,
                     }
                 }
             }
         }
-        gone.map(|deed| Undo::Slides(Goes::back(deed.clone())))
+        gone
     }
 
     /// What these words bring back, as long as nothing else was done since it went. A question in between does nothing.
-    pub(super) fn to_do_again(&self, wish: &Wish) -> Option<Goes> {
-        let went = self.lately.0.iter().filter(|it| it.deed.is_taken_back());
-        let went = went.filter_map(|it| Some((it, it.moved?)));
-        let (it, moved) = went.max_by_key(|(_, moved)| *moved)?;
+    pub(super) fn to_do_again(&self, wish: &Wish, last: &Last) -> Option<Again> {
+        let slides = self.lately.0.iter().filter(|it| it.deed.is_taken_back());
+        let slides =
+            slides.filter_map(|it| Some((Again::Slides(Goes::again(it.deed.clone())), it.moved?)));
+        let picture = last.to_do_again();
+        let picture = picture.map(|(went, since)| (Again::Picture(went), since));
+        let (again, moved) = slides.chain(picture).max_by_key(|(_, moved)| *moved)?;
         let is_right_after = self.before.last().is_some_and(|last| last.only_moved);
         let says_so = slides::comes_back(wish) || is_right_after && says_once_more(wish);
         let all = self.done_lately();
         let is_newest = all.iter().all(|it| it.since() <= moved);
-        (says_so && is_newest && is_recent(moved)).then(|| Goes::again(it.deed.clone()))
+        (says_so && is_newest && is_recent(moved)).then_some(again)
     }
 
     /// If the last thing that was done is something that a coding agent did.

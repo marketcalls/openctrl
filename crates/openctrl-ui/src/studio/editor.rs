@@ -337,7 +337,7 @@ impl Studio {
     }
 
     /// What is in the window, and how it is now.
-    fn on_desk(&self, cx: &App) -> Option<(Rc<OnDesk>, Sheet)> {
+    pub(super) fn on_desk(&self, cx: &App) -> Option<(Rc<OnDesk>, Sheet)> {
         let desk = self.editor.desk.clone()?;
         let photo = self.editor.window?.read(cx).ok()?;
         Some((desk, photo.sheet_to_keep()))

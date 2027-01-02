@@ -22,14 +22,20 @@ pub struct Moment {
 }
 
 impl Moment {
-    /// Whether the picture looks the same. What is chosen is no part of it.
+    /// What is chosen is no part of it.
     pub fn looks_like(&self, other: &Sheet) -> bool {
-        let sheet = &self.sheet;
-        Arc::ptr_eq(&sheet.ground, &other.ground)
-            && sheet.scale == other.scale
-            && sheet.whole == other.whole
-            && sheet.marks.len() == other.marks.len()
-            && sheet
+        self.sheet.looks_like(other)
+    }
+}
+
+impl Sheet {
+    /// Whether nothing was changed on it since this copy.
+    pub fn looks_like(&self, other: &Sheet) -> bool {
+        Arc::ptr_eq(&self.ground, &other.ground)
+            && self.scale == other.scale
+            && self.whole == other.whole
+            && self.marks.len() == other.marks.len()
+            && self
                 .marks
                 .iter()
                 .zip(&other.marks)

@@ -37,6 +37,7 @@ use crate::editor::said::phrase::Sentence;
 use crate::indian::film::in_english;
 use crate::local;
 use crate::safety::wants_slides;
+use crate::slides::comes_back;
 use reading::{Before, Now};
 
 /// What the window for cutting knows at the moment when somebody says something.
@@ -53,6 +54,8 @@ pub struct Seen {
     pub hidden: usize,
     /// As [`Changes::cuts`](super::Changes::cuts) has them, because "number 3" counts these. They tell an AI nothing but times.
     pub cuts: Vec<Cut>,
+    /// Something was taken back and nothing changed since, so "do it again" is about that.
+    pub can_redo: bool,
 }
 
 /// What a sentence to the window for cutting means.
@@ -112,6 +115,7 @@ pub fn understand(text: &str, seen: &Seen) -> Said {
         .or_else(|| orders(&with_others(&said, HEARD)?));
     match found {
         Some(orders) => Said::Orders(orders),
+        None if seen.can_redo && comes_back(&text.into()) => Said::Orders(vec![Order::Redo(1)]),
         // A presentation has nothing to do with it, and is ordered the same way wherever the person is.
         None if is_short(&said) && wants_slides(text) => Said::NotForTheVideo,
         // "Mute" and "louder" alone are for the loudspeaker, as everywhere else.

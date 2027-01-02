@@ -129,6 +129,10 @@ fn a_preset_is_forgotten_renamed_and_told() {
     // It took some thought to make it, so it comes back.
     assert!(matches!(desk.says("undo that"), Scene::Done { .. }));
     assert_eq!(desk.presets()[0].0, "weekly picture");
+    assert!(matches!(desk.says("do it again"), Scene::Done { .. }));
+    assert!(desk.presets().is_empty(), "it is forgotten after all");
+    assert!(matches!(desk.says("undo that"), Scene::Done { .. }));
+    assert_eq!(desk.presets()[0].0, "weekly picture");
     assert!(desk.took().is_empty());
     assert_eq!(desk.asked_the_ai(), 0);
 }

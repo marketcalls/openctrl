@@ -40,6 +40,7 @@ pub use further::{Sends, answered_number, place, sends, sends_video, shows_numbe
 pub use half::{misses, wants_the_other};
 
 use super::{Order, Said, Tool};
+use crate::slides::comes_back;
 use phrase::Sentence;
 
 /// What the editor knows at the moment when somebody says something.
@@ -58,6 +59,8 @@ pub struct Seen {
     pub numbers: usize,
     /// The names of the person's own styles.
     pub styles: Vec<String>,
+    /// Something was taken back and nothing changed since, so "do it again" is about that.
+    pub can_redo: bool,
 }
 
 /// Only to be asked while the editor is in use, because "close" and "bigger" mean something else elsewhere.
@@ -76,6 +79,7 @@ pub fn understand(text: &str, seen: &Seen) -> Said {
         .or_else(|| heard::otherwise(&sentence).and_then(|again| self::orders(&again)));
     match orders {
         Some(orders) => Said::Orders(orders),
+        None if seen.can_redo && comes_back(&text.into()) => Said::Orders(vec![Order::Redo(1)]),
         None if about::is_about_the_picture(&sentence) => Said::ForTheAi,
         None => Said::NotForTheEditor,
     }

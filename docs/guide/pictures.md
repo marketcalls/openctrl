@@ -92,7 +92,7 @@ Everything you put on the picture has a number in the list beside it, and "it" i
 | "make it blue", "make it thicker", "make it dashed" | Another look |
 | "move number 5 a little to the left", "move it to the top right corner" | Another place |
 | "delete number 2", "delete all arrows" | Takes it away |
-| "undo", "undo the last three things", "redo" | Back and forward, as long as the editor is open |
+| "undo", "undo the last three things", "redo", "do it again" | Back and forward, as long as the editor is open |
 | "back to the original" | The picture as it was taken. "Undo" works after that, too |
 | "use my red style", "keep this as my soft style" | A look with a name, for the next picture |
 
@@ -211,6 +211,7 @@ one display or one button. There is room for 50.
 
 **To get something back:**
 
+- **A picture that was saved without the editor:** "undo that" deletes it, and "do it again" brings it back.
 - **A wrong step:** "undo", in the editor and in the library. Once the editor was closed, your marks are still there and can be
   changed or deleted, but "undo" begins anew.
 - **A picture that you deleted:** "undo" right after it. Later, "open the trash" and look for its file.

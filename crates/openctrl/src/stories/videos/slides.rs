@@ -6,12 +6,14 @@ use super::*;
 use crate::slides::fake::Computer;
 use openctrl_bench::slides::{pictures, read};
 use openctrl_core::agent::{Call, Reply, SPEAKS, Wants};
+use openctrl_core::album::Search;
 use openctrl_desktop::link::{self, Line, Listener};
 use serde_json::{Value, json};
 use std::ops::{Deref, DerefMut};
 use std::thread::{self, JoinHandle};
 
 const WATER: &str = "make a presentation about water";
+const SAVED: &str = "Saved as “Browser 2027-01-01 at 10.42.07” in Screenshots";
 
 struct Both {
     story: Recording,
@@ -31,6 +33,37 @@ impl Deref for Both {
 impl DerefMut for Both {
     fn deref_mut(&mut self) -> &mut Recording {
         &mut self.story
+    }
+}
+
+/// What is there of everything that can be taken back.
+#[derive(Clone, Copy, Debug, PartialEq)]
+struct There {
+    /// On the picture in the editor.
+    marks: usize,
+    /// The video in the window for cutting begins later.
+    is_cut: bool,
+    /// Pictures and videos in the library.
+    kept: usize,
+    presentations: usize,
+}
+
+const NOTHING: There = There {
+    marks: 0,
+    is_cut: false,
+    kept: 0,
+    presentations: 0,
+};
+
+impl There {
+    fn now(stage: &mut Stage, store: &dyn Pictures, computer: &Computer) -> There {
+        let marks = stage.has_editor().then(|| stage.marks().len());
+        There {
+            marks: marks.unwrap_or_default(),
+            is_cut: stage.has_cutter() && stage.changes().start > Millis(0),
+            kept: store.search(&Search::default()).unwrap().len(),
+            presentations: computer.files("documents").len(),
+        }
     }
 }
 
@@ -98,6 +131,18 @@ impl Both {
         titles.collect()
     }
 
+    /// Says it, and waits until this is what there is.
+    #[track_caller]
+    fn leads_to(&mut self, words: &str, there: There) {
+        self.stage.hears(words);
+        let store = self.tools.0.store.lock().unwrap().clone().unwrap();
+        let computer = self.computer.clone();
+        let what = format!("{there:?} after “{words}”");
+        let is_so =
+            |stage: &mut Stage| !stage.works() && There::now(stage, &*store, &computer) == there;
+        self.stage.until(&what, is_so);
+    }
+
     fn is_asked(&mut self, times: usize) {
         let tools = self.tools.clone();
         self.stage.until("the AI is asked", |_| {
@@ -107,6 +152,12 @@ impl Both {
 
     fn asked(&self) -> usize {
         *self.tools.0.asked.lock().unwrap()
+    }
+
+    /// The person goes to another app.
+    fn leaves_the_presentation(&self) {
+        *self.tools.0.front_id.lock().unwrap() = None;
+        *self.tools.0.shown.lock().unwrap() = None;
     }
 
     /// An agent calls with this, and the test goes on meanwhile.
@@ -253,4 +304,117 @@ fn a_long_story_is_written_while_it_records() {
     story.stage.hears("stop");
     story.is_kept();
     assert_eq!(story.asked(), 1);
+}
+
+/// Each "undo that" goes back the last thing that is still there, and each "do it again" brings back what went last. Whether it was a
+/// picture or a presentation makes no difference.
+#[test]
+fn slides_and_a_saved_picture_go_and_come_in_any_order() {
+    let (picture, slides) = ("take a picture of this and save it", WATER);
+    for order in [[picture, slides], [slides, picture]] {
+        let mut story = Both::new(&format!("order-{}", order[0].len()));
+        story.will_make(&["Water", "Rivers"]);
+        let first = match order[0] == picture {
+            true => There { kept: 1, ..NOTHING },
+            false => There {
+                presentations: 1,
+                ..NOTHING
+            },
+        };
+        let both = There {
+            kept: 1,
+            presentations: 1,
+            ..NOTHING
+        };
+        for (words, there) in order.into_iter().zip([first, both]) {
+            story.leads_to(words, there);
+            story.is_line(if words == picture {
+                SAVED
+            } else {
+                "It is open"
+            });
+            story.leaves_the_presentation();
+        }
+        for _ in 0..2 {
+            story.leads_to("undo that", first);
+            story.leads_to("undo that", NOTHING);
+            story.leads_to("do it again", first);
+            story.leads_to("do it again", both);
+        }
+        assert_eq!(story.asked(), 1);
+    }
+}
+
+/// The editor stays in front while slides are made, because nothing on this computer shows them. "Undo that" is about them all the same,
+/// and only then about what was done in the editor before.
+#[test]
+fn undo_reaches_past_the_editor_and_back_into_it() {
+    let mut story = Both::new("past-editor");
+    story.stage.hears("take a picture of this");
+    story.stage.until("the editor opens", Stage::has_editor);
+    let marked = There {
+        marks: 1,
+        kept: 1,
+        ..NOTHING
+    };
+    story.leads_to("draw an arrow to save", marked);
+    *story.computer.0.app.lock().unwrap() = None;
+    story.replies(&[portion("Water", &["Water", "Rivers"])]);
+    story.replies(&[done("It is in your documents.")]);
+    let both = There {
+        presentations: 1,
+        ..marked
+    };
+    story.leads_to(WATER, both);
+    story.stage.until("the AI has answered", |stage| {
+        stage.line().starts_with("It is in your documents")
+    });
+    assert!(story.stage.editor_is_in_front());
+    let bare = There { marks: 0, ..marked };
+    for _ in 0..2 {
+        story.leads_to("undo that", marked);
+        story.leads_to("undo that", bare);
+        story.leads_to("do it again", marked);
+        story.leads_to("do it again", both);
+    }
+    // Whoever goes on in the editor has that in mind.
+    story.leads_to("draw an arrow to save", There { marks: 2, ..both });
+    story.leads_to("undo that", both);
+    assert_eq!(story.asked(), 2);
+}
+
+/// The same for a picture that is taken and saved while somebody cuts a video. After "undo that", the window for cutting knows what "do
+/// it again" means, too.
+#[test]
+fn undo_reaches_past_the_window_for_cutting() {
+    if !has_videos() {
+        return;
+    }
+    let mut story = Both::new("past-cutter");
+    story.records("record this window", Millis(1_500));
+    story.stage.hears("stop");
+    story.is_kept();
+    story.opens();
+    let cut = There {
+        is_cut: true,
+        kept: 1,
+        ..NOTHING
+    };
+    story.leads_to("cut off the first second", cut);
+    let both = There { kept: 2, ..cut };
+    story.leads_to("take a picture of the screen and save it", both);
+    story.is_line(SAVED);
+    for _ in 0..2 {
+        story.leads_to("undo that", cut);
+        story.leads_to(
+            "undo that",
+            There {
+                is_cut: false,
+                ..cut
+            },
+        );
+        story.leads_to("do it again", cut);
+        story.leads_to("do it again", both);
+    }
+    assert_eq!(story.asked(), 0);
 }

@@ -40,7 +40,7 @@ impl Bar {
             && self.for_studio.is_none()
             && let Some(studio) = self.studio.clone()
         {
-            studio.update(cx, |studio, _| studio.engine_did());
+            studio.update(cx, |studio, cx| studio.engine_did(cx));
         }
     }
 

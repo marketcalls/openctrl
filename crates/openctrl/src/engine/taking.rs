@@ -35,9 +35,9 @@ use crate::face::Face;
 use crate::job::{Ended, Job, Tools};
 use crate::slides::presenter;
 pub use last::Last;
-use last::{Deed, NoPreset};
+use last::{Deed, NoPreset, Went};
 pub(super) use lately::Lately;
-use lately::Undo;
+use lately::{Again, Undo};
 use openctrl_core::album::{Find, Id};
 use openctrl_core::editor::{self, Order, Said, Seen, Use};
 use openctrl_core::film::Record;
@@ -49,7 +49,7 @@ use openctrl_core::taking::{self, NotTaken, Take, Taken, Then, What};
 use openctrl_core::task::{End, Hands, Outcome};
 use openctrl_core::{Action, ForStudio, Meaning, Progress, Scene, Wish, touch};
 use openctrl_picture::Sheet;
-use openctrl_ui::{Finished, Show};
+use openctrl_ui::{Deletion, Finished, Show};
 use orders::{Asks, Orders};
 use presented::Goes;
 use std::sync::{Arc, Mutex};
@@ -69,6 +69,8 @@ pub(super) enum Wanted {
     Cannot(String),
     /// What the last command about pictures did. Nothing if that was taken back already.
     TakeBack(Option<Deed>),
+    /// And it comes again after that.
+    BringBack(Went),
     /// "Undo that" or "do it again" about presentations.
     Slides(Goes),
     Insert(Finished),
@@ -125,8 +127,11 @@ pub(super) fn comes_first(
 /// The same in words that are only certain right after slides were made or changed. Some can say both, such as "put it back". After "undo
 /// that", they say "do it again".
 fn goes_back_or_again(wish: &Wish, task: &Task, last: &Last) -> Option<Wanted> {
-    if let Some(goes) = task.to_do_again(wish) {
-        return Some(Wanted::Slides(goes));
+    if let Some(again) = task.to_do_again(wish, last) {
+        return Some(match again {
+            Again::Slides(goes) => Wanted::Slides(goes),
+            Again::Picture(went) => Wanted::BringBack(went),
+        });
     }
     let wanted = task.to_take_back(last).filter(|_| goes_back(wish));
     wanted
@@ -289,13 +294,16 @@ impl Command {
             Wanted::Slides(goes) => goes.carry_out(told, tools, face, signal, begins),
             Wanted::TakeBack(Some(Deed::Saved(id))) => {
                 let cannot = |why: String| problem("I could not take that back", &why, None);
-                let told = tools.pictures().delete(std::slice::from_ref(id));
-                Ok(self.took_back(told.map_err(cannot)?.told))
+                let gone = tools.pictures().delete(std::slice::from_ref(id));
+                let Deletion { number, told } = gone.map_err(cannot)?;
+                Ok(self.took_back(told, Went::Saved(number)))
             }
             Wanted::TakeBack(Some(Deed::Presets(before))) => {
+                let went = Went::Presets(tools.presets());
                 tools.keep_presets(before.clone())?;
-                Ok(self.took_back("Your presets are as they were".into()))
+                Ok(self.took_back("Your presets are as they were".into(), went))
             }
+            Wanted::BringBack(went) => self.brings_back(went, tools),
             Wanted::TakeBack(None) => Ok(ends(Outcome::Said("That is taken back already.".into()))),
             Wanted::Insert(picture) => self
                 .last
@@ -313,9 +321,31 @@ impl Command {
         }
     }
 
-    fn took_back(&self, text: String) -> Ended {
-        self.last.is_taken_back();
-        ends(Outcome::Done(text))
+    fn took_back(&self, text: String, went: Went) -> Ended {
+        self.last.is_taken_back(went);
+        Ended {
+            only_moved: true,
+            ..ends(Outcome::Done(text))
+        }
+    }
+
+    fn brings_back(&self, went: &Went, tools: &dyn Tools) -> Result<Ended, Problem> {
+        let text = match went {
+            Went::Saved(number) => {
+                let cannot = |why: String| problem("I could not bring that back", &why, None);
+                tools.pictures().bring_back(*number).told.map_err(cannot)?
+            }
+            Went::Presets(presets) => {
+                tools.keep_presets(presets.clone())?;
+                "Your presets are as you changed them".into()
+            }
+        };
+        self.last.is_back();
+        let more = Vec::new();
+        Ok(Ended {
+            only_moved: true,
+            ..Done { text, more }.ends(true)
+        })
     }
 }
 

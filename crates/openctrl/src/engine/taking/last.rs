@@ -35,8 +35,9 @@ pub(super) struct NoPreset;
 struct Did {
     /// Of the command that did it.
     words: String,
-    /// Nothing once it is taken back.
-    deed: Option<Deed>,
+    deed: Deed,
+    /// Once it is taken back, and when.
+    went: Option<(Went, SystemTime)>,
 }
 
 /// Something that can be taken back.
@@ -44,6 +45,15 @@ struct Did {
 pub(in crate::engine) enum Deed {
     Saved(Id),
     /// The presets, as they were before.
+    Presets(Presets),
+}
+
+/// What brings it back after "undo that".
+#[derive(Clone, Debug)]
+pub(in crate::engine) enum Went {
+    /// With the number of its deletion.
+    Saved(u64),
+    /// The presets, as they were until then.
     Presets(Presets),
 }
 
@@ -84,7 +94,8 @@ impl Last {
     pub(super) fn did(&self, words: &str, deed: Deed) {
         self.known().did = Some(Did {
             words: words.into(),
-            deed: Some(deed),
+            deed,
+            went: None,
         });
     }
 
@@ -92,7 +103,12 @@ impl Last {
     pub(super) fn to_take_back(&self, words: &str) -> Option<Option<Deed>> {
         let known = self.known();
         let did = known.did.as_ref().filter(|did| did.words == words);
-        did.map(|did| did.deed.clone())
+        did.map(|did| did.went.is_none().then(|| did.deed.clone()))
+    }
+
+    /// What "do it again" can be about, and since when it is gone.
+    pub(super) fn to_do_again(&self) -> Option<(Went, SystemTime)> {
+        self.known().did.as_ref()?.went.clone()
     }
 
     /// Tries to put something into another app. If it found no place, "insert it" means it from then on.
@@ -124,9 +140,15 @@ impl Last {
         *since = since.map(|since| since - LOOKS_FOR_A_PLACE);
     }
 
-    pub(super) fn is_taken_back(&self) {
+    pub(super) fn is_taken_back(&self, went: Went) {
         if let Some(did) = &mut self.known().did {
-            did.deed = None;
+            did.went = Some((went, SystemTime::now()));
+        }
+    }
+
+    pub(super) fn is_back(&self) {
+        if let Some(did) = &mut self.known().did {
+            did.went = None;
         }
     }
 }

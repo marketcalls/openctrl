@@ -42,6 +42,7 @@ use gpui::{AnyWindowHandle, App, AppContext, Context, Task, Window, WindowHandle
 use keep::NotKept;
 use openctrl_core::Wish;
 use openctrl_core::album::Id;
+use openctrl_core::film::Changes;
 use said::Hearing;
 use std::rc::Rc;
 use std::time::Instant;
@@ -358,6 +359,12 @@ impl Studio {
 
     fn has_film_window(&self, cx: &mut App) -> bool {
         self.in_film_window(cx, |_, _, _| ()).is_some()
+    }
+
+    /// What is changed in the video that is open.
+    pub(super) fn changes_in_cutting(&self, cx: &App) -> Option<Changes> {
+        let film = self.cutting.window?.read(cx).ok()?;
+        Some(film.changes().clone())
     }
 
     /// Nothing if there is no window.

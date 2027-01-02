@@ -63,12 +63,13 @@ fn records(text: &str) -> bool {
     matches!(understand(text, &[]), Meaning::Record(_)) || preset()
 }
 
-/// Five marks, and one of them is chosen.
+/// Five marks, and one of them is chosen. Something was taken back, or "do it again" would mean the last order.
 fn edits(text: &str) -> bool {
     let seen = editor::Seen {
         marks: 5,
         is_chosen: true,
         styles: vec!["red".into()],
+        can_redo: true,
         ..editor::Seen::default()
     };
     matches!(editor::understand(text, &seen), editor::Said::Orders(_))
@@ -80,6 +81,7 @@ fn cuts(text: &str) -> bool {
         here: Millis::of_seconds(21),
         marks: 2,
         hidden: 2,
+        can_redo: true,
         ..film::Seen::default()
     };
     matches!(film::understand(text, &seen), film::Said::Orders(_))

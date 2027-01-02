@@ -615,7 +615,7 @@ coding agents is made in another program, so it has a switch of its own, `PRESEN
 | `slides/kept.rs` | The content of the last 20 in `slides` in the folder of openctrl, a file for each. It follows a file with another name in the same folder. The content goes when the file has been missing for an hour, and after 30 days if its folder is away, too. `Slides::keeps_tidy` looks at every start and every half an hour |
 | `slides/deed.rs` | What "undo that" takes back. A new file goes into the trash, and a changed one gets what stood in it before |
 | `slides/desk.rs` | The computer around it: folders, app, trash, fonts, library. `slides/fake.rs` is the one for tests |
-| `engine/taking/lately.rs` | Which deed "undo that" and "do it again" are about, of the person and of coding agents. The words are in `slides/back.rs` and `indian/slides/back.rs` of the core |
+| `engine/taking/lately.rs` | Which deed "undo that" and "do it again" are about, of the person and of coding agents. A picture that was saved without the editor counts, too. With the editor or the window for cutting in front, `studio/engine_did.rs` of the UI crate decides first whether they are about that window or about the engine. The words are in `slides/back.rs` and `indian/slides/back.rs` of the core |
 | `engine/taking/presented.rs` | Carries that out. It closes the window first, with `slides::close` of the core |
 | `engine/agents/rest.rs` | Tells the person where a presentation is whose last portion never came |
 

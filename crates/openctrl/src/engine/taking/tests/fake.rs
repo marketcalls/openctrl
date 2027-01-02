@@ -181,8 +181,11 @@ impl Pictures for Library {
         unreachable!()
     }
 
-    fn bring_back(&self, _: u64) -> Back {
-        unreachable!()
+    fn bring_back(&self, number: u64) -> Back {
+        Back {
+            told: self.does(format!("bring back {number}"), "It is back"),
+            is_left: false,
+        }
     }
 
     fn show_in_folder(&self, _: &Id) -> Told {

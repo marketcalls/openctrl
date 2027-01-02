@@ -148,7 +148,7 @@ recording, as the timeline shows them, and they do not move when you cut somethi
 | "cut out from here to the second marker" | The same with your markers |
 | "keep only from 0:12 to 0:18", "make it 30 seconds long" | The rest goes |
 | "bring it back", "bring back number 3", "bring everything back" | What was cut out. Each part has a number |
-| "undo", "undo the last three things", "redo" | The last 50 steps, also after you closed the window or updated openctrl |
+| "undo", "undo the last three things", "redo", "do it again" | The last 50 steps, also after you closed the window or updated openctrl |
 | "back to the original" | As it was recorded. "Undo" works after that, too |
 
 ### Sound, camera and pointer

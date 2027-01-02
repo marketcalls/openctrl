@@ -15,6 +15,7 @@ impl PhotoWindow {
             tool: self.work.tool(),
             numbers: self.asked.as_ref().map_or(0, |asked| asked.places.len()),
             styles: styles.map(|style| style.name.clone()).collect(),
+            can_redo: self.work.can_redo(),
         }
     }
 

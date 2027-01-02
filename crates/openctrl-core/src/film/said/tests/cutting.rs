@@ -180,6 +180,24 @@ fn what_was_cut_out_comes_back() {
     ]);
 }
 
+/// Only then. "Bring it back" stays what it is, because that is about what was cut out.
+#[test]
+fn what_was_taken_back_comes_again() {
+    let taken_back = Seen {
+        can_redo: true,
+        ..seen()
+    };
+    for text in ["do it again", "दोबारा करो", "திரும்ப பண்ணு"]
+    {
+        let expected = Said::Orders(vec![Order::Redo(1)]);
+        assert_eq!(understand(text, &taken_back), expected, "{text}");
+        assert_ne!(understand(text, &seen()), expected, "{text}");
+    }
+    let (words, now) = ("bring it back", understand("bring it back", &seen()));
+    assert!(matches!(now, Said::Orders(_)));
+    assert_eq!(understand(words, &taken_back), now);
+}
+
 #[test]
 fn each_sound_has_its_own_loudness() {
     let louder = |track, steps| [Order::Loudness(track, Amount::Steps(steps))];

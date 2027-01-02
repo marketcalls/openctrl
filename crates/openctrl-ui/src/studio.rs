@@ -23,6 +23,7 @@
 //! - `saving.rs` follows a file that is made of a video, whoever wanted it.
 //! - `sending.rs` understands who should get a picture, for the editor and for the library.
 //! - `stopping.rs` holds back what is on its way out of openctrl.
+//! - `engine_did.rs` knows whether "undo that" is about something of the engine, although a window is in front.
 //! - `as_left.rs` is for a picture that is used without the editor, and lets both windows know what has changed.
 //!
 //! Each of the five is a part of [`Studio`] with an `impl` of its own and a struct for what it remembers. They call each other only
@@ -37,6 +38,7 @@ mod as_left;
 mod beside;
 mod cutting;
 mod editor;
+mod engine_did;
 mod filming;
 mod films;
 mod last;
@@ -65,7 +67,7 @@ pub use pictures::{
 use crate::engine::{AboutVideo, Engine, Show};
 use crate::home::Preferences;
 use crate::on_its_way::Leaving;
-use crate::{bar, own, panel, place};
+use crate::{own, panel, place};
 use as_left::AsLeft;
 use futures::FutureExt;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
@@ -117,8 +119,8 @@ pub struct Studio {
     offered: Option<(Part, SystemTime)>,
     /// Which part gets the button that the person presses below [`Scene::Offer`].
     chooses: Option<Part>,
-    /// Since when the last thing that can be taken back is one of the engine, which the studio did not ask for.
-    engine_did: Option<SystemTime>,
+    /// The last thing that can be taken back, if it is one of the engine, which the studio did not ask for.
+    engine_did: Option<engine_did::EngineDid>,
     /// openctrl is on its way out.
     has_ended: bool,
 }
@@ -218,6 +220,7 @@ impl Studio {
             self.filming.last.is_alone();
         }
         let is_heard = match self.in_use(cx) {
+            _ if self.is_about_the_engine(wish, cx) => false,
             Some(Part::Editor) => self.editor_hears(wish, cx),
             Some(Part::Area) => self.area_hears(wish, cx),
             Some(Part::Library) => self.library_hears(wish, cx),
@@ -322,11 +325,6 @@ impl Studio {
         self.offered.is_some()
     }
 
-    /// The engine has done something that can be taken back, such as saving a picture, and "undo that" is about the last thing.
-    pub fn engine_did(&mut self) {
-        self.engine_did = Some(SystemTime::now());
-    }
-
     /// The screen of a test, whatever this computer has.
     #[cfg(feature = "test-support")]
     pub fn stands_on(
@@ -371,11 +369,6 @@ impl Studio {
             }
             kept.await;
         })
-    }
-
-    /// Whether "undo that" is about the engine, whichever window is in front.
-    fn engine_was_last(&self) -> bool {
-        self.engine_did.as_ref().is_some_and(bar::is_still_meant)
     }
 
     fn in_use(&self, cx: &mut App) -> Option<Part> {

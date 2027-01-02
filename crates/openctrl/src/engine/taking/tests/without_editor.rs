@@ -94,6 +94,39 @@ fn undo_takes_a_saved_picture_back_once() {
     }
 }
 
+/// "Do it again" right after "undo that" is about what went, and not about the command before. A second picture is not what they want.
+#[test]
+fn what_was_taken_back_comes_again() {
+    for words in ["do it again", "bring it back", "इसे वापस लाओ"] {
+        let mut desk = Desk::new();
+        desk.says("take a picture of this window and save it");
+        desk.took();
+        for _ in 0..2 {
+            desk.did();
+            desk.says("undo that");
+            assert_eq!(desk.did(), [deletes(&id())], "{words}");
+            let (text, undo) = done(desk.says(words));
+            assert_eq!((&*text, undo.as_deref()), ("It is back", Some("Undo")));
+            assert_eq!(desk.did(), ["bring back 1"]);
+        }
+        assert!(desk.took().is_empty());
+        assert_eq!(desk.asked_the_ai(), 0);
+    }
+}
+
+/// It stays gone, and "undo that" says so.
+#[test]
+fn what_cannot_come_again_says_why() {
+    let mut desk = Desk::new();
+    desk.says("take a picture of this window and save it");
+    desk.says("undo that");
+    desk.fails("bring", "It was deleted too long ago.");
+    let text = says(desk.says("do it again"));
+    assert!(text.contains("too long ago"), "{text}");
+    assert!(says(desk.says("undo that")).contains("taken back already"));
+    assert_eq!(desk.asked_the_ai(), 0);
+}
+
 /// What was done since then is meant.
 #[test]
 fn undo_is_about_the_last_thing_that_was_done() {
