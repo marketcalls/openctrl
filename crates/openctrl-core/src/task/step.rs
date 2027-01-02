@@ -3,7 +3,9 @@
 mod attempt;
 mod fields;
 mod kinds;
+mod opening;
 mod ran;
+mod unseen;
 mod wording;
 mod yes;
 
@@ -15,6 +17,7 @@ use self::kinds::{
     opens_something,
 };
 use self::ran::Begun;
+pub(super) use self::unseen::{Page, Pressed};
 pub use self::wording::NOT_FILLED;
 use self::wording::*;
 pub(super) use self::wording::{ADDED, LATE, NOTHING_AFTER, NOTHING_COPIED, RAN_BEFORE};
@@ -427,17 +430,7 @@ impl Run<'_, '_> {
             _ if seen.is_repainted(&self.memory.newest) => Last::Repainted,
             _ => Last::Unchanged,
         };
-        let finishes = finishes(action, &self.shown.look, self.reply.risky);
-        if finishes || goes_on(action, &self.shown.look) {
-            self.memory.unfinished = match settled {
-                Settled::StillMoving if finishes => Some(STILL_LOADING),
-                _ if self.form_stays(action, &seen.look) => Some(FORM_STAYS),
-                _ if finishes && asks_in_the_page(&self.memory.newest.look, &seen.look) => {
-                    Some(ASKS_NOW)
-                }
-                _ => None,
-            };
-        }
+        self.memory.unfinished = self.why_unfinished(action, settled, &seen);
         let differs = self.differs(action, &seen.look);
         let others = self.others_differ(action, &seen.look);
         self.remember_filled(action, &seen.look);
@@ -681,17 +674,6 @@ fn in_part(fate: Fate) -> Fate {
         Fate::Not(trouble, why) => Fate::Not(trouble, format!("{why} {IN_PART}")),
         fate => fate,
     }
-}
-
-/// Many pages ask "Delete it?" in the page itself, so no other window opens.
-fn asks_in_the_page(before: &Look, now: &Look) -> bool {
-    let questions = |look: &Look| -> Vec<String> {
-        let all = look.controls.iter();
-        let all = all.filter(|it| it.role == Role::Dialog && !it.name.trim().is_empty());
-        all.map(|it| it.name.clone()).collect()
-    };
-    let known = questions(before);
-    questions(now).iter().any(|it| !known.contains(it))
 }
 
 /// With the real values instead of the placeholders. Nothing if there is one that must not be filled in.

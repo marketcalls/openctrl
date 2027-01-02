@@ -942,6 +942,7 @@ After the third time in a row the task ends with `The AI gave no answer that I c
 | `Your reply broke off here. The steps above have run. Send only what is left. If your next reply begins with the same steps again, they are passed over.` | |
 | `You thought for so long without sending a step that your reply was ended. Think less, and send the next step now.` | |
 | `Your reply had no steps.` | |
+| `What you wrote for the person was only a piece of a step, so they did not get it. Send the steps that are missing. If nothing is missing, answer them or end with done, in words of their language.` | The same name of a step twice and nothing else, such as "check check" |
 | `Your reply was not built as the tool describes it, so nothing from there on ran. "steps" has to be a list of steps, not a text, and nothing else belongs beside it.` | |
 | `Your reply did not begin with the steps, so nothing ran, and the person did not see it. Reply with the JSON object alone, from the first letter on. If you only want to answer, use a say step in it.` | An own agent that replies in words |
 | `You began to use a tool, so your reply was ended there. You have none here, and openctrl allows none. Reply with the JSON object alone: openctrl carries out the steps in it.` | An own agent that reached for a tool of its own |
@@ -968,6 +969,7 @@ After the third time in a row the task ends with `The AI gave no answer that I c
 | `So this is not finished yet. Look at the screen as it is now and do what is missing. If nothing is missing, say again that it is done.` | It has to look once more |
 | `After the last step the system asked something.` | Before the line above |
 | `After the last step a dialog opened that you have not seen.`, `After the last step the page asks something that you have not seen, so it may not be done yet.` | The same |
+| `The last step opened another page or window that you have not seen.` | The same. Not if the request ends with opening just that, as in "open the last mail", and not if something was only closed |
 | `After the last step the form is still there, with what you wrote into it. It may have been refused, so look for a message about that.` | The same. Not after Return in a document, where it only breaks the line |
 | `What came of the last step shows only in the picture, so look at it.` | The same |
 | `You told the person something after a step, but not that the task is done. They did not see it. Do what is missing. If nothing is missing, answer with done, or with the answer alone if they wanted to know something.` | |

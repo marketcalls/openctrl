@@ -79,7 +79,8 @@ pub(super) fn goes_on(action: &Action, look: &Look) -> bool {
     };
     let name = control(look, *id).map(|it| it.name.to_lowercase());
     let name = name.unwrap_or_default();
-    name.split_whitespace().next() == Some("next") || ["go on", "forward"].contains(&name.trim())
+    let first = name.split_whitespace().next().unwrap_or_default();
+    ["next", "continue", "proceed"].contains(&first) || ["go on", "forward"].contains(&name.trim())
 }
 
 /// Whether nothing is different after it, so that nothing is missing if it did not work.

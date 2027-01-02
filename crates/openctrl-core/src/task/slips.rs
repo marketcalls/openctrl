@@ -613,7 +613,8 @@ fn a_slip_in_every_reply_does_not_end_a_task_that_moves_on() {
         says([press("Next"), done("Ready.")]),
     ];
     let mut stage = stage(page(), replies);
-    assert_eq!(stage.play("all of it").outcome, done_with("Ready."));
+    let words = "all of it, and then go on";
+    assert_eq!(stage.play(words).outcome, done_with("Ready."));
 }
 
 /// Some web editors never show their text to other apps, so typing ends after the first few letters.

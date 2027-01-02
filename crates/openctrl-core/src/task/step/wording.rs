@@ -72,6 +72,8 @@ pub(super) const TO_REPLACE: &str =
 pub(super) const NOBODY_THERE: &str = "To does not show the name that you wrote. Look who gets it, and send it only if that is who is meant.";
 pub(super) const IF_MEANT: &str =
     "Send it only if that is who is meant. Otherwise put the right one there first.";
+pub(super) const NOT_SEEN_YET: &str =
+    "The last step opened another page or window that you have not seen.";
 pub(super) const ASKS_NOW: &str = "After the last step the page asks something that you have not seen, so it may not be done yet.";
 pub(super) const FORM_STAYS: &str = "After the last step the form is still there, with what you wrote into it. It may have been refused, \
     so look for a message about that.";

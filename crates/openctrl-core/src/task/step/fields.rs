@@ -284,7 +284,7 @@ fn is_empty(field: &Control) -> bool {
     value.is_none_or(|it| it.trim().is_empty())
 }
 
-fn address_of(look: &Look) -> Option<String> {
+pub(super) fn address_of(look: &Look) -> Option<String> {
     let address = look.window.as_ref()?.address.as_ref()?;
     address.as_ref().ok().cloned()
 }

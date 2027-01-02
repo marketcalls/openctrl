@@ -51,7 +51,9 @@ These are four steps and one request. Two more sentences of the rules, in `task/
 - **It need not wait.** openctrl waits by itself after each step until the window is quiet. So `wait_for` is only for something that
   an app loads late, with few seconds and with words that are certain to be there. Words that never come cost all the seconds. After
   a link or a search, the AI waits for something that only the new page has.
-- **"Done" comes with the last step,** in the same reply. openctrl checks that step and asks again if it did nothing.
+- **"Done" comes with the last step,** in the same reply. openctrl checks that step and asks again if it did nothing, or if it opened a
+  page or a window that the AI has not seen. That second look is not taken where the request ends with opening something, as in "open
+  the settings". What counts as another page is in `task/step/unseen.rs`, and what ends with opening in `task/step/opening.rs`.
 
 On a pretend computer, orders with several steps ended about 12 to 15 percent sooner with them. That is no measurement of the app,
 and it is not known yet what they bring there. Coding agents over MCP have their own text, without these sentences.

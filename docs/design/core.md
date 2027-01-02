@@ -364,6 +364,22 @@ changed nothing, a dialog came up, also one inside a page, the page was still lo
 the form is still there with what was written into it. Return in a document sends no form. Without such a sign, "done" counts at
 once, because a second look costs another AI call.
 
+**A page that nobody has seen** (decided on 2027-01-02) is such a sign, too. Behind "Continue", a shop can offer something that is
+chosen already. So "done" does not count if the step before it opened another page, another window or a dialog, until the AI has
+looked at that. What tells it on both systems:
+
+- Another window has another number. If the one in front was closed, the one behind it comes up by itself and is not new.
+- Another page has another address in a browser, without what stands behind "?". Elsewhere it has another title. In both cases there
+  must also be something new to press or to fill in. Behind "Next" and "Continue", that alone is enough, because the next part of a
+  form often keeps its address and its title.
+- A switch, a tab, a choice or a field changes the same page, and a filter only changes its list.
+
+It costs one more request, so it does not count for a page that the AI has seen in this task, for a button that closes or takes away
+something, for a page that says "thank you" or "confirmed" and has nothing to go on with, and if the request ends with opening just
+that: "open the settings", "go to the basket", "fill it in and go on". A page that wants a password is always looked at. The words
+for all this are English. A request in an Indian language counts if it was translated, or if it is as plain as "settings kholo".
+With other words, the worst is one request more.
+
 **A field that changes the text.** Some fields cut a number or read a date in their own way. If a field with one line holds
 something else than what was written, the reply ends there, and the AI hears what the field holds now. Many fields change a text
 only when something else is used, so openctrl looks at all fields that it filled after every later step, and tells each change

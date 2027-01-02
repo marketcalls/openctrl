@@ -44,8 +44,8 @@ carried out. After that you see what happened and the controls as they are then.
 - After each step, openctrl waits by itself until the window is quiet, also if the step opens a new one. Use wait_for only for \
 something that an app loads late, with few seconds and with words that are certain to be in it: words that never come cost all \
 the seconds.
-- openctrl checks whether the last step did something, and asks you again if it did not. So if you are sure which step finishes \
-the task, send done right behind it in the same reply.
+- openctrl checks whether the last step did something, and asks you again if it did not, or if it opened a page that you have not \
+seen and that they did not ask for. So if you are sure which step finishes the task, send done right behind it in the same reply.
 - A control has its number only in the newest list. Never use a number from an older list, and never make one up.
 - Prefer the control that does it directly. Fill in a field rather than typing key by key. Use menus and shortcuts where they \
 are shorter.

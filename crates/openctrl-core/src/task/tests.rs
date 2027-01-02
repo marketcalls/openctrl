@@ -1455,7 +1455,8 @@ fn an_answer_is_not_lost_when_the_task_ends() {
     let replies = [says([press("Light"), say, press("Next"), done("Closed.")])];
     let mut stage = stage(page(), replies);
     let all = "The meeting is at three.\nClosed.";
-    assert_eq!(stage.play("when is it").outcome, done_with(all));
+    let words = "when is it, and then go to the next page";
+    assert_eq!(stage.play(words).outcome, done_with(all));
 }
 
 /// Some models tell what they are about to do. Half a task would look finished.

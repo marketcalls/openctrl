@@ -309,7 +309,8 @@ impl Run<'_, '_> {
     fn doubt(&self, only_done: bool) -> Option<(&'static str, Option<&'static str>)> {
         let window = |seen: &Seen| seen.look.window.clone();
         let new_dialog = window(&self.memory.newest)
-            .filter(|new| new.dialog && window(&self.shown).is_none_or(|old| old.id != new.id));
+            .filter(|new| new.dialog && window(&self.shown).is_none_or(|old| old.id != new.id))
+            .filter(|new| !self.is_dialog_ordered(&new.title));
         let asks = |seen: &Seen| matches!(seen.hidden, Some(Hidden::Asks(_)));
         let (why, notice) = match self.memory.last {
             Last::Changed if asks(&self.memory.newest) && !asks(&self.shown) => (

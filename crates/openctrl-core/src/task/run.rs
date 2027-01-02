@@ -12,6 +12,7 @@ use super::picture;
 use super::plain::plain;
 use super::questions;
 use super::sketching::Stands;
+use super::step::Page;
 use super::visit::Limit;
 use super::words;
 use super::{Outcome, Report, SoFar, Worker};
@@ -368,6 +369,9 @@ impl<'w, 'a> Run<'w, 'a> {
         self.shown = seen.clone();
         self.memory.see(seen);
         self.memory.unfinished = None; // now it sees that itself
+        if self.shown.hidden.is_none() {
+            self.memory.pages.extend(Page::of(&self.shown.look));
+        }
         self.ask()
     }
 

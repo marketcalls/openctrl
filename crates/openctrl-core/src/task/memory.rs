@@ -11,6 +11,7 @@ use super::read_on::LongText;
 use super::rounds::Rounds;
 use super::same::is_same_title;
 use super::slides::Shelf;
+use super::step::{Page, Pressed};
 use super::thought::thought;
 use super::words::{self, title};
 use crate::action::Action;
@@ -71,6 +72,10 @@ pub struct Rest {
     pub(super) doubted: bool,
     /// The last step should have finished something, but there is a sign that it did not. The AI has not seen the screen since.
     pub(super) unfinished: Option<&'static str>,
+    /// What the AI was shown in this task, so that a page that it knows is not new.
+    pub(super) pages: Vec<Page>,
+    /// What the last step pressed. Nothing if it pressed nothing.
+    pub(super) pressed: Option<Pressed>,
     /// The fields that this task wrote into.
     pub(super) filled: Vec<Filled>,
     /// Those that did not take all of a private value, and whether they were empty before. The AI only knows a word for it and
@@ -307,6 +312,8 @@ impl Rest {
             last: Last::Nothing,
             doubted: false,
             unfinished: None,
+            pages: Vec::new(),
+            pressed: None,
             filled: Vec::new(),
             cut: Vec::new(),
             one_line: Vec::new(),
