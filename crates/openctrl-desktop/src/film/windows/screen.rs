@@ -140,11 +140,10 @@ impl Film {
                 break end;
             }
             let had_picture = self.has_picture;
-            if let Err(why) = self.step(&mut way) {
-                match self.again(&why) {
-                    Ok(next) => way = next,
-                    Err(end) => break end,
-                }
+            if let Err(why) = self.step(&mut way)
+                && let Some(end) = self.again(&mut way, &why)
+            {
+                break end;
             }
             if self.has_picture && !had_picture {
                 let _ = began.send(()); // whoever waited may have given up, and then the bell ends it
@@ -177,20 +176,26 @@ impl Film {
     }
 
     /// After something went wrong. Waits a little, because a graphics card needs a moment to come back.
-    fn again(&mut self, why: &str) -> Result<Way, End> {
+    fn again(&mut self, way: &mut Way, why: &str) -> Option<End> {
+        // The old way goes first. Windows still draws for it, and ends all of openctrl if it finds no card for that any more.
+        *way = Way::Slow;
         self.failures += 1;
         if self.misses >= MISSES {
-            return Err(End::Lost(format!("{NO_PICTURES}: {why}")));
+            return Some(End::Lost(format!("{NO_PICTURES}: {why}")));
         }
         let most = if self.has_picture { TRIES } else { FIRST_TRIES };
         if self.failures > most {
-            return Ok(self.take_it_slowly());
+            *way = self.take_it_slowly();
+            return None;
         }
         thread::sleep(BETWEEN_TRIES);
         self.corner = None;
         match Quick::open(&self.target, &self.displays, &self.bell) {
-            Ok(quick) => Ok(Way::Quick(quick)),
-            Err(why) => self.again(&why.message()),
+            Ok(quick) => {
+                *way = Way::Quick(quick);
+                None
+            }
+            Err(why) => self.again(way, &why.message()),
         }
     }
 
@@ -222,13 +227,7 @@ impl Film {
         if matches!(way, Way::Slow) || !has_changed && !is_closed {
             return None;
         }
-        match self.again("the displays have changed") {
-            Ok(next) => {
-                *way = next;
-                None
-            }
-            Err(end) => Some(end),
-        }
+        self.again(way, "the displays have changed")
     }
 
     /// One turn: waits, or gives a picture on.
