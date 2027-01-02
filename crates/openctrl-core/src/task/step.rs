@@ -88,6 +88,8 @@ struct Risky {
     is_message: bool,
     /// A second time would do it twice.
     counts: bool,
+    /// Safe mode asks about it.
+    is_sensitive: bool,
 }
 
 impl Risky {
@@ -96,6 +98,7 @@ impl Risky {
             Verdict::Ask(question) => Risky {
                 is_message: question.sends_a_message(),
                 counts: question.counts(),
+                is_sensitive: question.sensitive().is_some(),
             },
             _ => Risky::default(),
         }

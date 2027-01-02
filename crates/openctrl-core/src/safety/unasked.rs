@@ -636,7 +636,7 @@ impl Question {
     }
 
     fn left_out(&self, why: &str, advice: &str) -> Unasked {
-        let title = self.title.trim_end_matches('?');
+        let title = self.title.trim_end_matches(['?', '.']);
         Unasked::LeftOut(format!("Left out, because {why}: {title}. {advice}"))
     }
 

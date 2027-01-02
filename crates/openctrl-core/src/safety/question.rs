@@ -406,15 +406,7 @@ impl Judge<'_> {
     }
 
     pub fn not_english(&self, name: &str) -> Decision {
-        let asked = ask(
-            format!("Press \u{201c}{}\u{201d}?", shown(name, 40)),
-            self.place("openctrl only understands English for certain."),
-            "Press",
-            false,
-        );
         let button = self.target.control.as_ref();
-        let around = button.map(|button| self.texts_around(button));
-        let warned = self.if_warned(around.unwrap_or_default(), asked);
         let shape = match button.filter(|it| it.name == name).map(|it| it.role) {
             Some(Role::Link) => Shape::Link,
             Some(
@@ -428,10 +420,37 @@ impl Judge<'_> {
             ) => Shape::Title,
             _ => Shape::Button,
         };
-        match meaning::kind_in_other_words(name, shape) {
+        let kind = meaning::kind_in_other_words(name, shape);
+        let asked = match kind {
+            Some(kind) => self.in_other_words(kind, name),
+            None => ask(
+                format!("Press \u{201c}{}\u{201d}?", shown(name, 40)),
+                self.place("openctrl only understands English for certain."),
+                "Press",
+                false,
+            ),
+        };
+        let around = button.map(|button| self.texts_around(button));
+        let warned = self.if_warned(around.unwrap_or_default(), asked);
+        match kind {
             Some(kind) => decision::does(Act::of(kind), warned),
             None => warned,
         }
+    }
+
+    /// The list of such words says what it does. Its name stands there too, for whoever reads that language.
+    fn in_other_words(&self, kind: Kind, name: &str) -> Decision {
+        let (title, verb, danger) = kind.plainly();
+        let written = match kind {
+            Kind::Send => self.goes_out(None),
+            _ => Vec::new(),
+        };
+        let called = format!("The button is called \u{201c}{}\u{201d}.", shown(name, 40));
+        let (title, about) = match written.is_empty() {
+            true => (title, self.about()),
+            false => ("Send this message?", self.place(&written.join("\n"))),
+        };
+        ask(title.into(), format!("{about}\n{called}"), verb, danger)
     }
 
     /// The same question. If the texts around say what the button does, it needs an order for that.

@@ -512,6 +512,7 @@ Lines that can stand in any of them:
 | `openctrl cannot read what this does. It may change who can see or do something.` | The dialog speaks of access |
 | `openctrl could not read everything in this window.` | Look at the window yourself before you say yes |
 | `Part of it has no name that openctrl can read.` | Something else is concerned, too |
+| `The button is called “{name}”.` | The button is in another language, and openctrl knows the word on it. The title says in English what it does |
 | `openctrl has done this step before in this task.` | A yes does it twice, unless two people are to get the same |
 | `A program pressed this, or nobody could tell. Please say “yes”, or use the mouse, the touchpad or the keyboard of this computer.` | Only while a coding agent works, which could press the button for itself. Your voice is enough |
 

@@ -49,7 +49,8 @@ pub struct Rest {
     pub(super) turns: u32,
     /// Risky steps that were tried, as the person saw them. If the same is about to happen again, the question says so.
     pub(super) risky: Vec<String>,
-    /// Those of them that ran, or may have.
+    /// Those of them that ran, or may have, if safe mode asks about them. A "Share" that only opens a dialog is no first time for
+    /// the "Share" in it.
     pub(super) ran: Vec<String>,
     /// Those that sent, deleted or paid something, and for whom.
     pub(super) for_good: Vec<ForGood>,

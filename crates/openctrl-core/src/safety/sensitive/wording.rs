@@ -25,13 +25,13 @@ impl Question {
     pub fn wording(&self) -> Wording {
         let plain = Wording {
             title: self.title.clone(),
-            about: self.about.clone(),
+            about: self.without_the_button(),
             yes: self.yes.clone(),
             no: self.no.clone(),
         };
         let wording = match self.sensitive() {
             Some(Sensitive::Pays) => self.with_the_price(plain),
-            Some(Sensitive::Sends) if self.needs.is_message => self.with_whoever_gets_it(plain),
+            Some(Sensitive::Sends) => self.with_whoever_gets_it(plain),
             _ => plain,
         };
         match self.sensitive() {
@@ -41,6 +41,19 @@ impl Question {
             },
             _ => wording,
         }
+    }
+
+    /// The title and the button say its name already. In a message it can be a word of the person.
+    fn without_the_button(&self) -> String {
+        let button = self
+            .pending
+            .target
+            .control
+            .as_ref()
+            .map(|it| it.name.trim());
+        let repeats = |line: &&str| !self.needs.is_message && Some(line.trim()) == button;
+        let about: Vec<_> = self.about.lines().filter(|it| !repeats(it)).collect();
+        about.join("\n")
     }
 
     fn with_the_price(&self, plain: Wording) -> Wording {
@@ -72,17 +85,21 @@ impl Question {
 
     fn with_whoever_gets_it(&self, plain: Wording) -> Wording {
         let target = &self.pending.target;
-        let people = recipients(target);
-        let who = match people.as_slice() {
+        let people = people(target);
+        let who = || match people.as_slice() {
             [] => chat(target),
             people => Some(names(people)),
         };
-        match who.filter(|_| plain.title == "Send this message?") {
-            Some(who) => Wording {
-                title: format!("Send this message to {who}?"),
-                ..plain
-            },
-            None => plain,
+        let title = match plain.title.as_str() {
+            "Send this message?" => who().map(|who| format!("Send this message to {who}?")),
+            "Share?" | "Share this?" if !people.is_empty() => {
+                Some(format!("Share with {}?", names(&people)))
+            }
+            _ => None,
+        };
+        Wording {
+            title: title.unwrap_or(plain.title),
+            ..plain
         }
     }
 }
@@ -98,6 +115,31 @@ fn place(target: &Target) -> String {
     match page {
         Some(host) => format!("on {}", shown(&host, 60)),
         None => format!("in {}", shown(&target.app.name, 40)),
+    }
+}
+
+/// Whoever gets it, also where the field is called in another language, or asks whom to add. The rules go by less than that,
+/// because a wrong guess here only leaves a name out.
+fn people(target: &Target) -> Vec<&str> {
+    const ADDS: &str = "add invite share with enter type people person names name email emails addresses address groups group \
+                        contacts contact someone or and a to";
+    const IN_INDIA: &str = "प्रति प्राप्तकर्ता प्रापक பெறுநர் பெறுபவர் గ్రహీత స్వీకర్త ಸ್ವೀಕೃತದಾರ ಸ್ವೀಕರಿಸುವವರು സ്വീകർത്താവ് প্রাপক \
+                            પ્રાપ્તકર્તા ਪ੍ਰਾਪਤਕਰਤਾ";
+    let asks_whom = |name: &str| {
+        let words = words_of(name);
+        let in_english = words.iter().all(|word| is_in(ADDS, word))
+            && words
+                .iter()
+                .any(|word| is_in("people person someone email emails names with", word));
+        !words.is_empty() && in_english || is_in(IN_INDIA, name.trim())
+    };
+    match recipients(target) {
+        known if !known.is_empty() => known,
+        _ => {
+            let fields = target.fields.iter().filter(|it| asks_whom(&it.name));
+            let all = fields.flat_map(|field| field.content.split([',', ';', '\n']));
+            all.map(str::trim).filter(|it| !it.is_empty()).collect()
+        }
     }
 }
 

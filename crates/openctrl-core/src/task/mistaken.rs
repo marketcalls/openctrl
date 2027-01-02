@@ -1,6 +1,7 @@
 //! What openctrl could take for something else: a clock for a success, a promise for an answer, a second sending for the first.
 
 use super::fake::*;
+use super::real::real;
 use super::stage::{Stage, stage};
 use super::*;
 use crate::ai::Step;
@@ -239,6 +240,24 @@ fn a_question_about_a_second_sending_says_so() {
     let again = &stage.person.again;
     assert_eq!(again.last(), Some(&true), "{again:?}");
     assert_eq!(again.iter().filter(|it| **it).count(), 1, "{again:?}");
+}
+
+/// The first one of this name only opened the dialog that has the other one.
+#[test]
+fn a_button_that_only_opened_something_was_no_first_time() {
+    let people = vec![field("Add people", "Mara"), button("Share", Effect::Close)];
+    let share = dialog(4, "Notes", "Share “Budget”", people);
+    let first = button("Share", Effect::Open(Box::new(share)));
+    let replies = [
+        says([press("Share")]),
+        says([press("Share")]),
+        says([done("Done.")]),
+    ];
+    let mut stage = real(vec![pane(2, "Notes", "Budget", vec![first])], replies);
+    stage.person.yes = [true].into();
+    stage.play("share it with Mara");
+    assert_eq!(stage.person.questions, ["Share?"]);
+    assert_eq!(stage.person.again, [false]);
 }
 
 /// They stopped it before it was sent.

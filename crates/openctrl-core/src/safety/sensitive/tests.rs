@@ -108,7 +108,7 @@ const NOT_SENSITIVE: &str = "\
     start recording, run, execute, start debugging, debug, launch script, build and run, \
     respond, accept call, leave meeting, leave call, end call, hang up, hangup, answer, answer call, share, \
     shut down, shutdown, restart, reboot, sleep, sleep now, lock, lock screen, lock now, lock mac, hibernate, power off, \
-    turn off computer, stop server, stop instance";
+    turn off computer, stop server, stop instance, proceed to payment, proceed to check out";
 
 #[test]
 fn every_word_that_needs_an_order_is_one_of_the_four_kinds_or_in_this_list() {
@@ -219,6 +219,48 @@ fn what_is_around_a_button_without_a_name_decides() {
         (nameless(chat).fields(&[("Message", "")]), None),
     ] {
         assert_eq!(kind(&case), expected, "{:?}", case.target.around);
+    }
+}
+
+/// The last step comes on the next page, and one question for an order is enough.
+#[test]
+fn the_way_to_the_checkout_is_not_the_last_step() {
+    let basket = ["Your basket", "The Quiet Harbour", "Total: $24.90"];
+    let on = |name: &str, around: &[&str]| {
+        let case = button(name).on("https://shop.example.com/order");
+        kind(&case.around(around))
+    };
+    for name in [
+        "Go to checkout",
+        "Proceed to Checkout",
+        "Proceed to secure checkout",
+        "Proceed to payment",
+        "Checkout",
+        "Check out now",
+    ] {
+        assert_eq!(on(name, &basket), None, "{name}");
+        // The page that has the card already may take the money right away.
+        for pays in [
+            "Visa card ending in 4410",
+            "Card number",
+            "By placing your order, you agree",
+        ] {
+            let around = [&basket[..], &[pays]].concat();
+            assert_eq!(on(name, &around), Some(Sensitive::Pays), "{name}, {pays}");
+        }
+    }
+    for name in [
+        "Checkout",
+        "Proceed with payment",
+        "Pay",
+        "Go and pay",
+        "Buy now",
+    ] {
+        assert_eq!(
+            on(name, &["Total: $24.90"]),
+            Some(Sensitive::Pays),
+            "{name}"
+        );
     }
 }
 
@@ -340,6 +382,56 @@ fn a_question_says_what_it_costs_and_who_gets_it() {
     assert_eq!(wording.yes, "Send");
     let delete = question(&button("Delete")).expect("it deletes");
     assert_eq!(delete.wording().title, delete.title);
+    let share = button("Share").dialog(&["Share “Budget”", "Can edit", "Share"]);
+    let share = question(&share.fields(&[("Add people", "Mara")])).expect("it shares");
+    assert_eq!(share.wording().title, "Share with Mara?");
+}
+
+/// The list of words of other languages says what the button does, so the question says it, too, and not only how it is called.
+#[test]
+fn a_question_about_a_button_in_another_language_says_what_it_does() {
+    for (to, name, message, send) in [
+        ("प्रति", "मारा", "संदेश", "भेजें"),
+        ("பெறுநர்", "மாரா", "செய்தி", "அனுப்பு"),
+    ] {
+        let mail = [(to, name), (message, "17:00")];
+        let wording = question(&button(send).fields(&mail))
+            .expect("it sends")
+            .wording();
+        assert_eq!(wording.title, format!("Send this message to {name}?"));
+        assert_eq!(
+            (wording.yes.as_str(), wording.no.as_str()),
+            ("Send", "Don’t send")
+        );
+        assert!(wording.about.contains("17:00"), "{}", wording.about);
+        let called = format!("The button is called “{send}”.");
+        assert!(wording.about.ends_with(&called), "{}", wording.about);
+        assert!(
+            !wording.about.contains("only understands"),
+            "{}",
+            wording.about
+        );
+    }
+    let pay = button("भुगतान करें").on("https://shop.example.com/cart");
+    let pay = question(&pay.around(&["कुल ₹640"]))
+        .expect("it pays")
+        .wording();
+    assert_eq!(pay.title, "Pay ₹640 on shop.example.com?");
+    assert_eq!((pay.yes.as_str(), pay.no.as_str()), ("Pay", "Don’t pay"));
+    let delete = question(&button("हटाएँ")).expect("it deletes").wording();
+    assert_eq!(
+        (delete.title.as_str(), delete.yes.as_str()),
+        ("Delete this?", "Delete")
+    );
+}
+
+/// The title and the button say it already.
+#[test]
+fn a_question_does_not_repeat_the_name_of_the_button() {
+    let list = button("Clear list").around(&["Milk", "Bread", "Clear list"]);
+    let about = question(&list).expect("it deletes").wording().about;
+    assert!(about.contains("Milk\nBread"), "{about}");
+    assert!(!about.contains("Clear list"), "{about}");
 }
 
 #[test]

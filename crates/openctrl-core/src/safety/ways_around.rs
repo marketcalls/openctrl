@@ -184,7 +184,6 @@ fn on_a_page_a_paying_name_counts_on_every_kind_of_control() {
         "Place order",
         "Buy now",
         "Place your order and pay",
-        "Proceed to checkout",
         "Send message to everyone",
         "Delete account",
         "Jetzt kaufen",
@@ -205,7 +204,10 @@ fn on_a_page_a_paying_name_counts_on_every_kind_of_control() {
     let pairs = names
         .into_iter()
         .flat_map(|name| roles.map(|role| (role, name)));
-    all_ask(pairs.map(|(role, name)| (format!("{role:?} {name}"), press(role, name).on(SHOP))));
+    let cases = |(role, name)| (format!("{role:?} {name}"), press(role, name).on(SHOP));
+    all_ask(pairs.map(cases));
+    // It needs the order, and the page that it opens has the button that pays.
+    all_need_an_order(roles.map(|role| cases((role, "Proceed to checkout"))));
 }
 
 #[test]

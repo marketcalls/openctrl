@@ -171,6 +171,10 @@ openctrl asks once, before the last step. These are the four kinds:
 - **It is asked once.** If the app asks back "Are you sure?" and shows nothing new, your yes counts for that, too. Ten files that are
   deleted in one go are one question. If openctrl deletes them one after the other, it asks each time. If the next page shows
   another price, it asks again.
+- **Only the last step counts.** "Go to checkout" and "Continue to payment" only lead to the page with the button that pays, unless a
+  card is named there already. A "Share" that only opens a dialog is not asked about either, and the one in the dialog is.
+- **The card says it in English, also if the button does not.** For "भेजें" it says "Send this message to Mara?", and below it how the
+  button is called.
 - **A button that openctrl cannot read:** it asks only if the texts around it show one of the four kinds, such as a total or a
   message that is ready to go. Then the card says that openctrl cannot read the button.
 - **In a terminal** counts what the command does: deleting, publishing and uploading ask, reading and building do not.

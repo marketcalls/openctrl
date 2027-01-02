@@ -1299,7 +1299,13 @@ fn a_question_names_the_real_thing() {
         ),
         (
             button("L\u{f6}schen"),
-            "Press \u{201c}L\u{f6}schen\u{201d}?",
+            "Delete this?",
+            "Delete",
+            "The button is called \u{201c}L\u{f6}schen\u{201d}.",
+        ),
+        (
+            button("Mehr").language(Some("de")),
+            "Press \u{201c}Mehr\u{201d}?",
             "Press",
             "only understands English",
         ),

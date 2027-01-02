@@ -70,8 +70,9 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   safe mode now. **If you come from 0.1.0,** which asked everybody from the start, you have YOLO mode after this update: say "safe
   mode" if you want to be asked. Safe mode asks once, before openctrl sends something, pays, deletes, or changes who may see or do something, and about nothing
   else. Before, it also asked about a loud volume, a button without a name, an unknown word or what it did not understand. The
-  question says what will happen, to whom and how much, and its button has the verb.
-  [More](guide/safety.md#yolo-mode-and-safe-mode)
+  question says what will happen, to whom and how much, and its button has the verb, also if the button on the screen is in Hindi,
+  Tamil or another language that openctrl knows. "Go to checkout" and a "Share" that only opens a dialog are not the last step, so
+  nobody is asked there. [More](guide/safety.md#yolo-mode-and-safe-mode)
 - **You change the mode by voice:** "YOLO mode", "safe mode", "stop asking me", "ask me before you send anything", and "which mode is
   on?". Also in the languages of India, and while a task runs or a coding agent works. Only you can do that, never an AI, an agent,
   a page or a file. [All sentences](reference/commands.md#yolo-mode-and-safe-mode)

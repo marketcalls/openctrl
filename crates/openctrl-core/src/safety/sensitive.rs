@@ -113,6 +113,8 @@ impl Judge<'_> {
         let name = act.name().map(names::read).unwrap_or_default();
         let words = name.words.as_slice();
         match act.kind {
+            // The page that it opens has the last step.
+            Kind::Pay | Kind::Buy if self.only_goes_to_the_checkout(words) => None,
             Kind::Pay | Kind::Buy => Some(Pays),
             Kind::Discard if self.leaves_a_call(words) => None,
             Kind::Delete | Kind::Uninstall | Kind::Discard | Kind::Cancel | Kind::Final => {
@@ -149,6 +151,38 @@ impl Judge<'_> {
             }
             _ => Some(Sensitive::Sends),
         }
+    }
+
+    /// "Proceed to checkout", and "Checkout" below the basket. Where a card is named already, the same button may take the money.
+    fn only_goes_to_the_checkout(&self, words: &[String]) -> bool {
+        const THERE: &str = "checkout check out payment to the my secure now";
+        const TAKES_IT: [&str; 7] = [
+            "card number",
+            "card ending",
+            "cvv",
+            "cvc",
+            "by placing",
+            "by paying",
+            "will be charged",
+        ];
+        let goes = |words: &[String]| match words {
+            [first, to, ..] => is_in("go proceed continue", first) && to == "to",
+            _ => false,
+        };
+        let title = self.target.window.as_ref().map(|it| it.title.as_str());
+        let texts = || self.target.around.iter().map(String::as_str).chain(title);
+        let in_the_basket =
+            || texts().any(|it| has(&names::read(it).words, "basket cart bag trolley"));
+        let way = match goes(words) {
+            true => &words[1..],
+            false if in_the_basket() => words,
+            false => return false,
+        };
+        let takes_it = |text: &str| {
+            let text = text.to_lowercase();
+            TAKES_IT.iter().any(|it| text.contains(it))
+        };
+        way.iter().all(|word| is_in(THERE, word)) && !texts().any(takes_it)
     }
 
     /// Hanging up and answering reach nobody who is not there already.
