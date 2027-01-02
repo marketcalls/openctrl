@@ -107,6 +107,10 @@ Only sound has no picture, so nothing on the screen is chosen, and the screen is
 the only two switches then. They stay as they were, and if neither is on, both go on. It never records nothing: with both off,
 "Start" says what to do. The camera and the pointer are as before as soon as there is a picture again.
 
+What the person turns off stays off, as long as they do not choose only sound again: neither "undo" nor the second half of the same
+sentence turns the microphone on. "Record only sound" begins before anybody sees the switches, so it means both, as without the bar,
+except for one that was turned off there.
+
 Whoever says "cancel" or "stop" in a sentence that would begin gets no picture and no recording, wherever that word stands.
 
 The hands of the person stay free. They can move the mouse and open a menu while a picture counts down, and only "stop" ends that. If

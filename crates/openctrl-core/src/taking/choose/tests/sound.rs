@@ -107,6 +107,137 @@ fn what_went_on_only_for_it_goes_off_with_it() {
     assert_eq!(sounds(&choice), (true, false));
 }
 
+/// "Without my voice" and "only sound" in one breath: the microphone would go on in the sentence that turns it off.
+#[test]
+fn what_the_same_sentence_turns_off_stays_off() {
+    for (text, expected) in [
+        ("without my voice, only sound", (false, true)),
+        ("no microphone, only sound", (false, true)),
+        ("only sound, no microphone", (false, true)),
+        ("without my voice, only sound, start", (false, true)),
+        (
+            "without the sound of the computer, only sound",
+            (true, false),
+        ),
+        ("without sound, only sound", (false, false)),
+    ] {
+        let mut choice = is_silent();
+        said(&mut choice, text);
+        assert!(has_no_picture(&choice), "{text}");
+        assert_eq!(sounds(&choice), expected, "{text}");
+    }
+    let why = refused(&mut is_silent(), "without sound, only sound, start");
+    assert!(why.contains("“my voice”"), "{why}");
+}
+
+/// The bar shows the switch, but whoever works by voice may not look.
+#[test]
+fn undo_turns_nothing_on_that_the_person_has_turned_off() {
+    for (sentences, expected) in [
+        (&["window one", "without my voice"][..], (false, true)),
+        (&["window one, without my voice"], (false, true)),
+        (&["without my voice, window one"], (false, true)),
+        (
+            &[
+                "window one",
+                "turn off my voice",
+                "with the sound of the computer",
+            ],
+            (false, true),
+        ),
+        (&["make it a picture", "without my voice"], (false, true)),
+        (&["window one", "without sound"], (false, false)),
+        (&["window one", "with the camera"], (true, true)),
+    ] {
+        let mut choice = is_silent();
+        said(&mut choice, "only sound");
+        assert_eq!(sounds(&choice), (true, true));
+        for text in sentences {
+            said(&mut choice, text);
+        }
+        said(&mut choice, "undo");
+        assert!(has_no_picture(&choice), "{sentences:?}");
+        assert_eq!(sounds(&choice), expected, "{sentences:?}");
+        // And choosing it once more changes nothing that is on.
+        if expected != (false, false) {
+            said(&mut choice, "only sound");
+            assert_eq!(sounds(&choice), expected, "{sentences:?}");
+        }
+    }
+    // Also while the hand draws.
+    let mut choice = is_silent();
+    said(&mut choice, "only sound");
+    choice.press((20.0, 700.0), 1);
+    choice.drag((80.0, 880.0), true);
+    said(&mut choice, "without my voice");
+    choice.release((80.0, 880.0));
+    said(&mut choice, "undo");
+    assert!(has_no_picture(&choice));
+    assert_eq!(sounds(&choice), (false, true));
+}
+
+/// A picture has no switch for the voice, so nobody would see that it is still on for the next video.
+#[test]
+fn what_is_turned_off_at_a_picture_is_off_in_the_next_video() {
+    let mut choice = for_video();
+    said(&mut choice, "window one with my voice");
+    said(&mut choice, "make it a picture");
+    said(&mut choice, "without my voice");
+    assert!(!choice.is_video(), "that asks for no video");
+    said(&mut choice, "make it a video");
+    assert_eq!(sounds(&choice), (false, true));
+}
+
+/// As without the bar: the bar is gone before anybody could see that the microphone is off.
+#[test]
+fn what_begins_at_once_records_both() {
+    for text in [
+        "record only sound",
+        "record without a picture",
+        "only sound, start",
+    ] {
+        let mut choice = for_video();
+        said(&mut choice, "window one");
+        assert_eq!(said(&mut choice, text), Done::Takes, "{text}");
+        assert_eq!(recorded(&choice), film::What::OnlySound);
+        assert_eq!(sounds(&choice), (true, true), "{text}");
+    }
+    // Not against what the person has said or seen.
+    for (before, text, expected) in [
+        ("without my voice", "record only sound", (false, true)),
+        (
+            "without the sound of the computer",
+            "record only sound",
+            (true, false),
+        ),
+        // Without any it would record nothing.
+        ("without sound", "record only sound", (true, true)),
+        (
+            "window one",
+            "without my voice, only sound, start",
+            (false, true),
+        ),
+        (
+            "window one",
+            "only sound, no microphone, start",
+            (false, true),
+        ),
+        (
+            "with my voice, no computer sound",
+            "record only sound",
+            (true, false),
+        ),
+        ("window one", "record only my voice", (true, false)),
+        ("only sound", "record only sound", (false, true)),
+        ("only sound", "start", (false, true)),
+    ] {
+        let mut choice = for_video();
+        said(&mut choice, before);
+        assert_eq!(said(&mut choice, text), Done::Takes, "{before}, {text}");
+        assert_eq!(sounds(&choice), expected, "{before}, {text}");
+    }
+}
+
 /// Three seconds of counting are short for somebody who has just said that they do not want it.
 #[test]
 fn nothing_begins_that_is_taken_back_in_the_same_breath() {
@@ -412,7 +543,8 @@ fn undo_after_a_pull_brings_back_a_recording() {
     assert!(has_no_picture(&choice));
 }
 
-/// Whatever comes after what, and in the middle of a pull: nothing silent is recorded, and no picture that nobody sees.
+/// Whatever comes after what, and in the middle of a pull: nothing silent is recorded, no picture that nobody sees, and no voice that
+/// the person has turned off.
 #[test]
 fn no_order_of_words_and_clicks_breaks_it() {
     let words = [
@@ -432,6 +564,10 @@ fn no_order_of_words_and_clicks_breaks_it() {
         "with the camera",
         "without the pointer",
         "area",
+        "without my voice",
+        "with the sound of the computer",
+        "without my voice, only sound",
+        "window one, without my voice",
     ];
     let points = [(20.0, 880.0), (900.0, 600.0), (300.0, 250.0), (1439.0, 5.0)];
     let mut next = 7_u32;
@@ -441,14 +577,24 @@ fn no_order_of_words_and_clicks_breaks_it() {
     };
     for _ in 0..2_000 {
         let mut choice = for_video();
+        let mut voice_is_off = false;
         for _ in 0..25 {
             match any(6) {
                 0 => drop(choice.press(points[any(4)], 1)),
                 1 => choice.drag(points[any(4)], true),
                 2 => choice.release(points[any(4)]),
-                _ => drop(said(&mut choice, words[any(words.len())])),
+                _ => {
+                    let text = words[any(words.len())];
+                    if said(&mut choice, text) == Done::Yes {
+                        let turns_on = ["only sound", "only my voice", "my voice"].contains(&text);
+                        let turns_off =
+                            text == "without sound" || text.contains("without my voice");
+                        voice_is_off = !turns_on && (voice_is_off || turns_off);
+                    }
+                }
             }
             let what = format!("{choice:?}");
+            assert!(!voice_is_off || !choice.with().my_voice, "{what}");
             let only_sound = choice.is_only_sound();
             assert_eq!(only_sound, choice.kind() == Kind::OnlySound, "{what}");
             if only_sound {

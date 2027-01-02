@@ -111,6 +111,21 @@ fn record_only_my_voice_begins_at_once(cx: &mut TestAppContext) {
     assert!(areas(cx).is_empty());
 }
 
+/// Without the bar it means both, and here the bar is gone before anybody could see its switches.
+#[gpui::test]
+fn record_only_sound_records_both(cx: &mut TestAppContext) {
+    let desk = chooses_video(cx);
+    desk.hears("record only sound", cx);
+    let record = recorded(&desk).remove(0);
+    assert_eq!(record.what, film::What::OnlySound);
+    assert!(record.with.my_voice && record.with.computer);
+    wants_video(&desk, by_hand(), cx);
+    desk.hears("without my voice", cx);
+    desk.hears("record only sound", cx);
+    let record = recorded(&desk).remove(0);
+    assert!(!record.with.my_voice && record.with.computer);
+}
+
 #[gpui::test]
 fn whoever_says_cancel_as_well_records_nothing(cx: &mut TestAppContext) {
     let desk = desk(cx);
@@ -134,6 +149,26 @@ fn whoever_says_cancel_as_well_records_nothing(cx: &mut TestAppContext) {
         desk.hears(text, cx);
         assert!(recorded(&desk).is_empty(), "{text}");
     }
+}
+
+#[gpui::test]
+fn the_microphone_stays_off_if_the_person_turns_it_off(cx: &mut TestAppContext) {
+    let desk = chooses_video(cx);
+    desk.hears("without sound", cx);
+    desk.hears("without my voice, only sound, start", cx);
+    let record = recorded(&desk).remove(0);
+    assert_eq!(record.what, film::What::OnlySound);
+    assert!(!record.with.my_voice && record.with.computer);
+    wants_video(&desk, by_hand(), cx);
+    for text in ["without sound", "only sound", "window one"] {
+        desk.hears(text, cx);
+    }
+    desk.hears("without my voice", cx);
+    desk.hears("undo", cx);
+    assert!(is_only_sound(&desk, cx));
+    assert_eq!(is_on(&desk, cx), [Source::Computer]);
+    desk.hears("start", cx);
+    assert!(!recorded(&desk)[0].with.my_voice);
 }
 
 #[gpui::test]

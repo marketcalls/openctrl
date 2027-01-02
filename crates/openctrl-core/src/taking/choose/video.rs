@@ -1,5 +1,6 @@
 //! The same area for a video: what is recorded with it, and what a video cannot do.
 
+use super::sound::Sounds;
 use super::{Choice, Chosen, Kind, NOTHING_CHOSEN, Screen};
 use crate::film::{self, COUNTDOWN, Record, Source, With};
 use crate::preset::Way;
@@ -18,6 +19,10 @@ pub(super) struct Video {
     pub is_wanted: bool,
     pub with: With,
     pub then: film::Then,
+    /// On besides `with`, but only while only sound is chosen. The person has not asked for them.
+    pub by_itself: Sounds,
+    /// The person has turned these on or off.
+    pub said: Sounds,
 }
 
 impl Choice {
@@ -35,23 +40,19 @@ impl Choice {
     }
 
     fn records_like(&mut self, record: &Record) {
-        let has_picture = record.what != film::What::OnlySound;
-        let With {
-            camera, pointer, ..
-        } = self.video.with;
-        self.video = Video {
-            is_wanted: true,
-            with: match has_picture {
-                true => record.with,
-                // It says nothing about these two, so they are as before in the next video.
-                false => With {
-                    camera,
-                    pointer,
-                    ..record.with
-                },
+        let video = &mut self.video;
+        video.is_wanted = true;
+        video.then = record.then;
+        video.with = match record.what {
+            // It says nothing about the camera and the pointer, so they are as before in the next video.
+            film::What::OnlySound => With {
+                camera: video.with.camera,
+                pointer: video.with.pointer,
+                ..record.with
             },
-            then: record.then,
+            _ => record.with,
         };
+        video.by_itself = Sounds::default();
         // Nobody has to choose the countdown.
         self.wait = match record.wait <= COUNTDOWN {
             true => Duration::ZERO,
@@ -78,15 +79,13 @@ impl Choice {
         })
     }
 
-    /// On or off, and nothing changes what it is now. A picture has no sound and no camera, so whoever wants one wants a video.
+    /// On or off, and nothing changes what it is now. A picture has no sound and no camera, so whoever wants one wants a video. What
+    /// they turn off there is off in the next video.
     pub(super) fn records_with(&mut self, source: Source, on: Option<bool>) {
         let is_on = on.unwrap_or(!self.with().has(source));
-        if !self.video.is_wanted && !is_on {
-            return;
-        }
-        self.video.is_wanted = true;
+        self.video.is_wanted |= is_on;
         if matches!(source, Source::Voice | Source::Computer) {
-            self.sounds_are_chosen();
+            self.sound_is_chosen(source);
         }
         self.video.with.set(source, is_on);
     }
@@ -153,7 +152,7 @@ impl Choice {
             Chosen::Window(_, number) => film::What::Window(number),
             Chosen::Screen => film::What::Screen,
             Chosen::Display(at) => film::What::Display(at + 1),
-            Chosen::OnlySound { .. } => {
+            Chosen::OnlySound => {
                 self.can_be_heard()?;
                 film::What::OnlySound
             }

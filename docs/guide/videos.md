@@ -17,7 +17,7 @@ camera, and nothing of it on Windows. Begin with a short video and look at it be
 | "record the second display" | That display |
 | "record the notes app", "record the browser window" | The window of that app. If several fit, each gets a number, and you say one |
 | "record an area" | The area that you [choose](pictures.md#choose-an-area) on the darker screen. Then say "start" |
-| "record only sound" | Only sound, without a picture: your voice and what the computer plays |
+| "record only sound" | Only sound, without a picture: your voice and what the computer plays. It begins at once |
 | "record only my voice" | Only sound, of you |
 | "record only the sound of the computer" | Only sound, of what plays |
 
@@ -43,6 +43,8 @@ camera, and nothing of it on Windows. Begin with a short video and look at it be
   was on, both go on. Say "only my voice" or "only the sound of the computer" for one of them. The screen is not dark then, because
   nothing on it is recorded, and there is no camera and no pointer. "Window one", "the whole screen" or a click on a window brings the
   picture back.
+- **"Record only sound" begins at once,** so you do not see the switches. It records both sounds. If you have turned one of them off
+  in the bar before, that one stays off. "Undo" does not turn your voice on again either.
 - **If you change your mind in the middle of the sentence,** say "cancel" or "stop". "Record only my voice, cancel" closes the bar and
   records nothing. So does "take it, cancel" for a picture.
 - **Keep it for the next time:** with the bar open, say "call this my voice note". After that, "record my voice note" begins it at

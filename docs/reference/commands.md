@@ -417,7 +417,7 @@ Only while you choose an area or a window.
 | "with the pointer", "without the pointer", "in five seconds", "no wait" | The switches |
 | "then copy it", "then save it", "then edit it" | What comes afterwards |
 | "make it a video", "with my voice", "without the camera", "make it a picture" | For a recording, and back |
-| "only sound", "only my voice", "only the sound of the computer", "without a picture" | For a recording without a picture. "Record only my voice" begins it at once |
+| "only sound", "only my voice", "only the sound of the computer", "without a picture" | For a recording without a picture. "Record only my voice" begins it at once, and "record only sound" begins with both sounds, except for one that you have turned off in the bar |
 | "take it", "now", "done", "start", "copy it", "save it" | Takes it |
 | "undo", "cancel", "stop" | One word back, or nothing is taken. Also in the same sentence: "take it, cancel" takes nothing |
 

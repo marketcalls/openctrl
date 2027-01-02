@@ -150,10 +150,8 @@ enum Chosen {
     Display(usize),
     /// The window in front. What goes on below it is not seen yet.
     Page(Place),
-    /// No picture. `both`: neither of the two sounds was on, so both are, as long as this is chosen.
-    OnlySound {
-        both: bool,
-    },
+    /// No picture.
+    OnlySound,
 }
 
 /// What [`Order::Back`] brings back.
@@ -210,8 +208,15 @@ impl Choice {
     pub fn give(&mut self, orders: &[Order]) -> Done {
         let was = self.clone();
         self.asks = false;
-        let mut all = orders.iter();
-        let done = all.try_fold(Done::Yes, |_, order| self.follow(order));
+        let begins_unseen = orders.contains(&Order::Take) && !self.is_only_sound();
+        let mut all = orders.iter().enumerate();
+        let done = all.try_fold(Done::Yes, |_, (at, order)| {
+            let done = self.follow(order)?;
+            if *order == Order::Kind(Kind::OnlySound) {
+                self.goes_by_its_sentence(&orders[..at], begins_unseen);
+            }
+            Ok(done)
+        });
         // Only at the end, because "with the camera, window one" says last that there is a picture.
         let done = match done.and_then(|done| self.can_have(orders).map(|()| done)) {
             Ok(done) => done,
@@ -233,9 +238,7 @@ impl Choice {
 
     /// One more step to go back, if something else is chosen now.
     fn has_left(&mut self, before: Before) {
-        // Whoever turns a switch on or off chooses nothing.
-        let stays_sound = before.chosen.is_only_sound() && self.is_only_sound();
-        if before.chosen != self.chosen && !stays_sound {
+        if before.chosen != self.chosen {
             self.before.push(before);
         }
     }
@@ -243,7 +246,7 @@ impl Choice {
     fn goes_back(&mut self) -> Result<(), String> {
         let before = self.before.pop().ok_or(NOTHING_BEFORE)?;
         // Only a video can be without a picture, so this can have made one of a picture, or the other way round.
-        if self.is_only_sound() || before.chosen.is_only_sound() {
+        if self.is_only_sound() || before.chosen == Chosen::OnlySound {
             self.video.is_wanted = before.is_video;
         }
         self.chosen = before.chosen;
@@ -430,7 +433,7 @@ impl Choice {
     /// The picture that is wanted. Otherwise why there is none yet.
     pub fn take(&self) -> Result<Take, String> {
         let what = match self.chosen {
-            Chosen::Nothing | Chosen::OnlySound { .. } => return Err(NOTHING_CHOSEN.into()),
+            Chosen::Nothing | Chosen::OnlySound => return Err(NOTHING_CHOSEN.into()),
             Chosen::Area(area) | Chosen::Window(area, _) => What::Area(self.ground.in_points(area)),
             Chosen::Screen => What::Screen,
             Chosen::Display(at) => What::Display(at + 1),
@@ -455,7 +458,7 @@ impl Choice {
             Chosen::Window(..) => Kind::Window,
             Chosen::Screen | Chosen::Display(_) => Kind::Screen,
             Chosen::Page(_) => Kind::LongPage,
-            Chosen::OnlySound { .. } => Kind::OnlySound,
+            Chosen::OnlySound => Kind::OnlySound,
         }
     }
 
@@ -485,7 +488,7 @@ impl Choice {
     /// Everything that is in the picture lies in this. Nothing if nothing is chosen.
     pub fn area(&self) -> Option<Place> {
         match self.chosen {
-            Chosen::Nothing | Chosen::OnlySound { .. } => None,
+            Chosen::Nothing | Chosen::OnlySound => None,
             Chosen::Area(at) | Chosen::Window(at, _) | Chosen::Page(at) => Some(at),
             Chosen::Screen => Some(self.ground.all()),
             Chosen::Display(at) => Some(self.ground.place_of(at)),
