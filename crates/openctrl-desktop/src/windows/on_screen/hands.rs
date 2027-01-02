@@ -243,6 +243,11 @@ fn a_click_of_the_person_belongs_to_the_window_that_it_reached() {
     );
     // Whatever lies beside it, it is another window.
     let outside = (area.left - 40, inside.1);
+    // A window counts as the one in front a moment before it lies over the others.
+    let end = Instant::now() + LONG;
+    while !reached(inside).windows.contains(&window) && Instant::now() < end {
+        thread::sleep(Duration::from_millis(5));
+    }
     assert!(reached(inside).windows.contains(&window));
     assert!(!reached(outside).windows.contains(&window));
     let now = Instant::now();
