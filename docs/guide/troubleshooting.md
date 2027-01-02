@@ -64,6 +64,7 @@ First see whether typing works. If it does, only speech is the problem, and the 
 | `Your computer plays sound, so I only hear words like “pause”, “quieter” and “next”` | Pause the sound, or hold the keys while you speak. Otherwise a film could give commands |
 | `Another app uses the microphone, so I don’t listen.` | You are in a call. Hold the keys while you speak |
 | `I can’t understand speech yet` | Your language needs a model that has to be loaded once, or Sarvam needs its key. Settings, Speech |
+| `Until it works again, this computer understands you by itself.` | Sarvam does not work. The sentence before says why, such as a key that it does not take any more. You can go on speaking. See [Speaking](speaking.md#if-sarvam-does-not-work) |
 | `I don’t listen here` | The caret is in a password field, or in an app that openctrl stays out of |
 | `Your words have nowhere to go` | You held the key for dictation, and there is no text field with the caret. Click into one. To give a command, hold the shortcut instead |
 | Nothing at all, without a word | See below |

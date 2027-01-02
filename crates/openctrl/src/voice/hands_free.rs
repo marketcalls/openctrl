@@ -3,7 +3,7 @@
 use super::aside::{Around, Besides, LONGEST};
 use super::filming::{self, Spoken};
 use super::sentence::{Caught, First, Sentence};
-use super::unheard::Losses;
+use super::unheard::{Losses, hears_only_a_few};
 use super::{Body, Change, Lost, MOST, Microphone, Moment, STEP, kept, lost, no_sound, rests};
 use openctrl_core::Wish;
 use openctrl_core::early::pause_after;
@@ -139,6 +139,10 @@ impl<'a, B: Body> Attends<'a, B> {
         show: &'a mut dyn FnMut(Moment),
         microphone: &dyn Microphone,
     ) -> Attends<'a, B> {
+        let open = Open {
+            lost: hears_only_a_few(body),
+            ..Open::default()
+        };
         Attends {
             has_name: microphone.begins_with_name(),
             beside_player: microphone.begins_beside_player(),
@@ -148,7 +152,7 @@ impl<'a, B: Body> Attends<'a, B> {
             show,
             sentences: Sentences::default(),
             now: Now::Nothing,
-            open: Open::default(),
+            open,
             shown: None,
             quiet: 0,
             since_call: 0,
@@ -193,6 +197,7 @@ impl<'a, B: Body> Attends<'a, B> {
         let is_too_long = matches!(&self.now, Now::Sentence(sentence) if sentence.length > MOST);
         self.catches_up()?;
         self.shows(is_too_long, microphone.hears())?;
+        self.tells_who_recognizes();
         self.asks_after_silence(was_called);
         ControlFlow::Continue(())
     }
@@ -329,7 +334,10 @@ impl<'a, B: Body> Attends<'a, B> {
             return ControlFlow::Break(None);
         };
         match self.losses.beside(&caught, &mut self.open.lost) {
-            Ok(counts) => self.awake.hears_a_word_if(counts, self.body),
+            Ok(counts) => {
+                self.open.lost = self.open.lost.or_else(|| hears_only_a_few(self.body));
+                self.awake.hears_a_word_if(counts, self.body);
+            }
             Err(why) => return ControlFlow::Break(ended_by(why, self.body.works())),
         }
         ControlFlow::Continue(())
@@ -352,7 +360,8 @@ impl<'a, B: Body> Attends<'a, B> {
         }
         self.called = sentence.is_only_the_name().then_some(sentence.spoken);
         sentence.is_over(self.body, self.show);
-        self.open.lost = self.losses.none(&caught);
+        self.losses.none();
+        self.open.lost = hears_only_a_few(self.body);
         ControlFlow::Continue(())
     }
 
@@ -376,14 +385,15 @@ impl<'a, B: Body> Attends<'a, B> {
         let without_news = sentence.length - sentence.new_since;
         sentence.now.rests =
             rests(self.sentences.quiet_for(), without_news) && sentence.finished != Some(false);
-        match sentence.catch_up() {
+        match sentence.catch_up(self.body) {
             Caught::Nothing => {}
             Caught::Words | Caught::Told => {
                 self.quiet = 0;
                 let counts = sentence.besides.is_none();
                 self.awake.hears_a_word_if(counts, self.body);
             }
-            Caught::Lost(why) if sentence.is_tried_here(why, self.body) => {} // at its end
+            // This computer may make something of it, but only of all of it.
+            Caught::Lost(_) if self.body.service().is_some() => {}
             caught @ Caught::Lost(_) if sentence.besides.is_some() => {
                 self.now = Now::Ignored;
                 return self.caught_beside(Some(caught));
@@ -412,6 +422,20 @@ impl<'a, B: Body> Attends<'a, B> {
             self.shown = Some(self.open);
         }
         ControlFlow::Continue(())
+    }
+
+    /// Once, and never in the middle of a sentence. That one is understood, so nobody has to know it at once.
+    fn tells_who_recognizes(&mut self) {
+        if matches!(self.now, Now::Sentence(_)) {
+            return;
+        }
+        let why = self
+            .body
+            .service()
+            .and_then(|it| it.tells(|| self.body.knows_here()));
+        if let Some(why) = why {
+            (self.show)(Moment::Instead(why));
+        }
     }
 
     fn asks_after_silence(&mut self, was_called: bool) {
@@ -627,13 +651,14 @@ mod tests {
     use openctrl_core::hold::Cancel;
     use openctrl_core::{Choice, Weight};
     use openctrl_speech::{Heard, Lost};
-    use openctrl_ui::{Aside, Asks, NotDone, Open, RunningFilm, Unheard};
+    use openctrl_ui::{Aside, Asks, NoService, NotDone, Open, RunningFilm, Unheard};
     use std::cell::Cell;
     use std::rc::Rc;
     use std::sync::Arc;
     use std::sync::mpsc::channel;
 
     const STOP: Next = Next::Key(Change::Cancel(Cancel::OtherKey));
+    const OFFLINE: Unheard = Unheard::Service(NoService::Unreachable);
 
     /// So many tenths of a second.
     fn room(tenths: usize) -> impl Iterator<Item = Next> {
@@ -1665,13 +1690,13 @@ mod tests {
             sound.chain(room(13))
         };
         let (shown, _) = run(world(lost().chain([STOP])));
-        assert_eq!(shown, [open(), unheard(Unheard::Service), closed("")]);
+        assert_eq!(shown, [open(), unheard(OFFLINE), closed("")]);
         let (shown, _) = run(world(lost().chain(sentence("see you")).chain([STOP])));
         assert_eq!(shown[shown.len() - 2], open(), "it is over: {shown:?}");
         // It does not go away by itself.
         let (shown, _) = run(world(lost().chain(lost()).chain(lost())));
         let why = "I can’t reach Sarvam. Please check your internet connection.";
-        assert_eq!(shown, [open(), unheard(Unheard::Service), closed(why)]);
+        assert_eq!(shown, [open(), unheard(OFFLINE), closed(why)]);
     }
 
     /// Something loud, and what comes of it.
@@ -1709,7 +1734,7 @@ mod tests {
         for why in [Lost::Offline, Lost::NoAnswer, Lost::Crashed] {
             let shown = at_work(lost(why, 5), true);
             let says = match why {
-                Lost::Offline => Unheard::Service,
+                Lost::Offline => OFFLINE,
                 _ => Unheard::Words,
             };
             assert_eq!(shown, [open(), unheard(says), closed("")]);

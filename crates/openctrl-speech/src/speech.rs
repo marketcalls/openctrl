@@ -53,6 +53,10 @@ pub enum Lost {
     Broken,
     /// It cannot be reached.
     Offline,
+    /// openctrl has no key for it, so nobody has asked it.
+    NoKey,
+    /// The same, because the system does not give the key away.
+    KeyLocked,
 }
 
 /// Never shows what was said, so it cannot get into a log this way.

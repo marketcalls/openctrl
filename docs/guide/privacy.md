@@ -232,6 +232,7 @@ The settings say it shorter: "Keys, tokens, ID and card numbers are masked first
   apps that you hid.
 - **A voice cannot be covered.** If you say a password aloud with Sarvam, the service hears it. On your own computer, the text is
   masked before your AI gets it.
+- **If Sarvam does not work,** your own computer understands you until it does, and your voice stays there.
 - **Sarvam keeps it.** The settings say: "By default Sarvam keeps it for 30 days and trains its AI with it. You can turn that off in
   your account there."
 - **Commands go to Sarvam twice,** once for your own words and once for what they mean in English. That costs double. They go only

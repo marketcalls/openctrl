@@ -152,7 +152,12 @@ person can choose Sarvam instead, under Settings, Speech. It needs their own key
   while the computer plays sound, because it could be a "stop". During a call that happens only while a task runs or asks.
   Password fields and hidden apps are left out as before.
 - **The key** is tried first and then kept in the system's key store. A wrong one never replaces one that works.
-- **If the service fails,** the person reads why. openctrl never goes to the service, or back to the model here, by itself.
+- **If the service fails,** whatever the reason is, this computer goes on by itself with the whole sentence, so nothing has to be said
+  again. The person reads once why, and what they can do. If nothing here knows their language, only "stop", the other words for what
+  goes on and short orders in English count, and nothing is typed. The service is tried again with the next sentence after a minute,
+  after five if it refused the key or wants to be paid, and at once after a change in the settings. Nothing ever goes to a service
+  that the person did not choose.
+- **While the system asks about the key,** nobody waits for longer than a second. This computer listens until the answer is there.
 - **The person sees their own words, and openctrl works with their English.** The service also says what a command means in
   English. So "open the map" is the same command in every language and needs no AI, and an AI gets both. What openctrl writes for
   the person stays in their own words. The safety rules give no permission because of a translation, as the person has not

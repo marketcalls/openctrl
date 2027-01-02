@@ -317,6 +317,9 @@ nowhere else." (on Windows "of Windows") and has the button "Remove".
 | "openctrl can’t reach Sarvam. Please check your internet connection." | |
 | "Sarvam has a problem at the moment. Please try again." | |
 
+A new key is used with your next sentence, also while openctrl works on something. Without a key that works, your computer understands
+what it can, see [Speaking](speaking.md#if-sarvam-does-not-work).
+
 ### Use the microphone, Notice the key (only if missing)
 
 - "Use the microphone": "The system lets openctrl hear you only after you allow it." The button "Allow" makes the system ask, or

@@ -1354,8 +1354,16 @@ pub mod tests {
     }
 
     impl super::super::Body for Bar<'_> {
-        fn asks_a_service(&self) -> bool {
-            false
+        fn service(&self) -> Option<super::super::Reach> {
+            None
+        }
+
+        fn knows_here(&self) -> bool {
+            true
+        }
+
+        fn apps(&self) -> Vec<openctrl_core::App> {
+            Vec::new()
         }
 
         type Field = ();

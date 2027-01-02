@@ -3,6 +3,7 @@
 
 mod nearby;
 mod router;
+mod service;
 
 use crate::home;
 use crate::models::{Models, language};
@@ -13,12 +14,13 @@ use crate::voice;
 use crate::voice::filming::{last_with_my_voice, that_runs};
 use crate::voice::names::Names;
 use crate::voice::{
-    Body, Carried, Ended, Microphone, Recognizer, listen, listen_on, missed, next_or_name,
-    no_sound, password, problem, without_own_sound,
+    Body, Carried, Ended, Microphone, Reach, Recognizer, Tell, listen, listen_on, missed,
+    next_or_name, no_sound, password, problem, without_own_sound,
 };
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use nearby::{Knows, Listens, Nearby};
-use openctrl_cloud_speech::{Before, Service};
+use openctrl_cloud_speech::Before;
+use openctrl_core::App;
 use openctrl_core::dictation::{Dictation, Ending, Field, Refused};
 use openctrl_core::hold::{Cancel, Change, HoldKey};
 use openctrl_core::name;
@@ -31,9 +33,10 @@ use openctrl_desktop::microphone::{self, Event, Permission, Trouble};
 use openctrl_desktop::permissions;
 use openctrl_desktop::session::{self, StayAwake};
 use openctrl_desktop::stop::StopWatch;
-use openctrl_speech::{Heard, Installed, Language, Speech};
+use openctrl_speech::{Installed, Language, Speech};
 use openctrl_ui::{Aim, AtWork, Ears, Films, Moment, RunningFilm};
 use router::Router;
+use service::{Asks, ByService};
 use std::any::Any;
 use std::cell::RefCell;
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -92,18 +95,22 @@ enum Order {
 
 /// For the settings window.
 #[derive(Clone)]
-pub struct Orders(Sender<Order>);
+pub struct Orders {
+    orders: Sender<Order>,
+    reach: Reach,
+}
 
 impl Orders {
     /// After every change of the settings and the models.
     pub fn look(&self) {
-        let _ = self.0.send(Order::Look); // without the thread there is nobody to listen anyway
+        self.reach.has_changed(); // perhaps another key for the service
+        let _ = self.orders.send(Order::Look); // without the thread there is nobody to listen anyway
     }
 
     /// Blocks until the files of the models are free.
     pub fn let_go(&self) {
         let (done, wait) = channel();
-        let _ = self.0.send(Order::LetGo(done));
+        let _ = self.orders.send(Order::LetGo(done));
         let _ = wait.recv();
     }
 }
@@ -125,11 +132,14 @@ impl RealEars {
             orders: orders.clone(),
             moments: RefCell::new(Some(moments)),
         };
-        let mine = orders.clone();
+        let (mine, reach) = (orders.clone(), Reach::default());
+        let known = reach.clone();
         let run = move || {
             let listener = Listener {
                 known_language: before.code(),
                 before,
+                reach: known,
+                asks: Asks::default(),
                 folder,
                 models,
                 films,
@@ -150,7 +160,7 @@ impl RealEars {
         if let Err(error) = thread::Builder::new().name("voice".into()).spawn(run) {
             eprintln!("openctrl cannot listen: {error}");
         }
-        (ears, Orders(orders))
+        (ears, Orders { orders, reach })
     }
 
     pub fn is_wanted(&self) -> Arc<AtomicBool> {
@@ -207,6 +217,9 @@ struct Listener {
     /// The language that the service heard last, and what the file for the next start says about it.
     before: Before,
     known_language: Option<String>,
+    /// Whether the service can be asked right now, and whether somebody is asked for its key.
+    reach: Reach,
+    asks: Asks,
     /// The one that was on last while it listened without a key.
     microphone: Arc<Mutex<Option<String>>>,
     /// Those that should be watched.
@@ -348,7 +361,11 @@ impl Listener {
     fn understands(&self) -> bool {
         home::look(&self.folder).is_some_and(|settings| match settings.speech.by {
             SpeechBy::ThisComputer => self.models.understands(language(&settings.speech)),
-            SpeechBy::Sarvam => speech_service::is_ready(&settings.speech, &Store),
+            // Without its key, this computer still understands what it can.
+            SpeechBy::Sarvam => {
+                self.models.ready_for_the_name().is_some()
+                    || speech_service::is_ready(&settings.speech, &Store)
+            }
         })
     }
 
@@ -453,12 +470,11 @@ impl Listener {
         let aim = aim(key, settings.as_ref());
         let set = settings.as_ref().map(|settings| &settings.speech);
         let language = set.and_then(language);
-        let service = set.map_or(Ok(None), |set| speech_service::chosen(set, &Store));
-        let (service, locked_key) = match service {
-            Ok(service) => (service, None),
-            Err(why) => (None, Some(why)),
-        };
-        let before = self.before.clone();
+        let service = set.and_then(|set| {
+            let (folder, before) = (self.folder.clone(), self.before.clone());
+            let shared = (self.reach.clone(), self.asks.clone());
+            ByService::of(set, folder, before, shared, aim == Aim::Bar)
+        });
         // In what is dictated, a word that sounds like an app is more likely just that word.
         let mut names = match aim {
             Aim::Bar => self.names.now(set.map_or(&[], |set| &set.sites)),
@@ -470,12 +486,9 @@ impl Listener {
         }
         let mut body = ThisComputer {
             names,
-            service: service.map(|service| Service {
-                before,
-                translates: aim == Aim::Bar,
-                ..service
-            }),
-            locked_key,
+            apps: &self.names,
+            service,
+            models: &self.models,
             installed: language.and_then(|language| self.models.ready_for(language)),
             for_the_name: self.models.ready_for_the_name(),
             can_know: language.is_none_or(|language| self.models.can_know(language)),
@@ -621,10 +634,9 @@ fn listen_again_and_again(
 /// What listening needs, for one time of holding a key.
 struct ThisComputer<'a> {
     settings: Option<Settings>,
-    /// Only if the person chose it and gave openctrl a key. Then nothing here recognizes the words.
-    service: Option<Service>,
-    /// Why the system does not give the key of the service away.
-    locked_key: Option<String>,
+    /// Only if the person chose one. Then this computer recognizes the words only as long as the service does not.
+    service: Option<ByService>,
+    models: &'a Models,
     language: Option<&'static Language>,
     installed: Option<Installed>,
     /// The model that waits for the name of openctrl. It is there also if a service recognizes everything else.
@@ -634,6 +646,7 @@ struct ThisComputer<'a> {
     speech: Option<&'a Speech>,
     /// What the person may well say.
     names: Vec<String>,
+    apps: &'a Names,
     /// Lists the apps that were asked to show their controls. A task has a list of its own.
     notes: PathBuf,
     /// Only if the words go into a field.
@@ -651,9 +664,11 @@ struct ThisComputer<'a> {
 }
 
 impl ThisComputer<'_> {
-    fn by_service(&self) -> bool {
-        let settings = self.settings.as_ref();
-        settings.is_some_and(|settings| settings.speech.by == SpeechBy::Sarvam)
+    /// What recognizes the words here instead of the service, if that knows the language of the person.
+    fn stands_in(&self) -> Option<(Installed, &'static Language)> {
+        let set = &self.settings.as_ref()?.speech;
+        let service = self.service.as_ref()?;
+        service.stands_in(set, self.models, self.language)
     }
 
     fn dictation<T>(&mut self, work: impl FnOnce(&mut Dictation) -> T) -> T {
@@ -675,18 +690,24 @@ impl Body for ThisComputer<'_> {
 
     fn problem(&mut self) -> Option<Moment> {
         let microphone = microphone::permission();
-        let by_service = self.by_service();
+        let service = self.service.as_ref();
+        let by_service = service.is_some();
+        let hears_here =
+            self.speech.is_some() && (self.for_the_name.is_some() || self.stands_in().is_some());
+        let has_key = service.is_none_or(ByService::has_key);
+        let locked_key = service.and_then(ByService::locked_key);
         let problem = missing(&Now {
             reads_settings: self.settings.is_some(),
-            locked_key: self.locked_key.clone(),
-            has_key: !by_service || self.service.is_some(),
+            locked_key: locked_key.map(String::from),
+            has_key,
+            hears_here,
             has_engine: by_service || self.can_know && self.speech.is_some(),
             knows_language: by_service || self.language.is_some(),
             has_model: by_service || self.installed.is_some(),
             microphone,
         });
         let understands = match by_service {
-            true => self.service.is_some(),
+            true => has_key || hears_here,
             false => self.installed.is_some(),
         };
         if problem.is_some() && understands && microphone == Permission::NotAsked {
@@ -744,9 +765,9 @@ impl Body for ThisComputer<'_> {
         lock(self.microphone).is_some()
     }
 
-    fn recognize(&mut self, tell: Box<dyn FnMut(Heard) + Send>) -> Option<Box<dyn Recognizer>> {
-        if self.by_service() {
-            return Some(Box::new(self.service.as_ref()?.listen(tell)));
+    fn recognize(&mut self, tell: Tell) -> Option<Box<dyn Recognizer>> {
+        if let Some(service) = &mut self.service {
+            return Some(Box::new(service.listen(tell)?));
         }
         let recording =
             self.speech?
@@ -754,21 +775,28 @@ impl Body for ThisComputer<'_> {
         Some(Box::new(recording))
     }
 
-    fn recognize_here(
-        &mut self,
-        tell: Box<dyn FnMut(Heard) + Send>,
-    ) -> Option<Box<dyn Recognizer>> {
+    fn recognize_here(&mut self, tell: Tell) -> Option<Box<dyn Recognizer>> {
         // In their language if openctrl knows that here. The small model is there in any case, but only for English.
-        let (model, language) = match (&self.installed, self.language) {
-            (Some(installed), Some(language)) => (installed, language),
+        let stands_in = self.stands_in();
+        let (model, language) = match (&stands_in, &self.installed, self.language) {
+            (Some((model, language)), ..) => (model, *language),
+            (None, Some(installed), Some(language)) => (installed, language),
             _ => (self.for_the_name.as_ref()?, Language::english()),
         };
         let recording = self.speech?.listen(model, language, &self.names, tell);
         Some(Box::new(recording))
     }
 
-    fn asks_a_service(&self) -> bool {
-        self.by_service()
+    fn service(&self) -> Option<Reach> {
+        self.service.as_ref().map(|service| service.reach.clone())
+    }
+
+    fn knows_here(&self) -> bool {
+        self.stands_in().is_some()
+    }
+
+    fn apps(&self) -> Vec<App> {
+        self.apps.apps()
     }
 
     fn usual_sites(&self) -> Vec<String> {
@@ -894,9 +922,14 @@ fn missing(now: &Now) -> Option<Moment> {
         // In the settings they would find the key and enter it once more for nothing.
         Now {
             locked_key: Some(why),
+            hears_here: false,
             ..
         } => (CANNOT, why.as_str(), None),
-        Now { has_key: false, .. } => (
+        Now {
+            has_key: false,
+            hears_here: false,
+            ..
+        } => (
             CANNOT,
             "You chose Sarvam, and I have no key for it yet. Please enter it.",
             fix,
@@ -944,6 +977,8 @@ struct Now {
     locked_key: Option<String>,
     /// The one of the service, if the person chose it.
     has_key: bool,
+    /// Without that key, this computer still recognizes at least "stop".
+    hears_here: bool,
     has_engine: bool,
     knows_language: bool,
     has_model: bool,
@@ -1444,7 +1479,7 @@ mod tests {
                 changes,
                 since,
             };
-            orders.0.send(begin).unwrap();
+            orders.orders.send(begin).unwrap();
             orders.let_go(); // by then it has done it
             let mut titles = Vec::new();
             while let Ok((aim, moment)) = moments.try_recv() {
@@ -1490,6 +1525,7 @@ mod tests {
             reads_settings: true,
             locked_key: None,
             has_key: true,
+            hears_here: false,
             has_engine: true,
             knows_language: true,
             has_model: true,
@@ -1520,6 +1556,18 @@ mod tests {
             panic!("no word of it")
         };
         assert_eq!((text.as_ref(), fix), ("It is locked.", None));
+        // Nobody has to wait for a key until they can say "stop".
+        for change in [
+            |it: &mut Now| it.has_key = false,
+            |it: &mut Now| {
+                it.has_key = false;
+                it.locked_key = Some("It is locked.".into());
+            },
+        ] {
+            let mut now = now(change);
+            now.hears_here = true;
+            assert_eq!(missing(&now), None);
+        }
         assert_eq!(part(now(|it| it.has_engine = false)), None);
         assert_eq!(part(now(|it| it.knows_language = false)), settings);
         assert_eq!(part(now(|it| it.has_model = false)), settings);

@@ -1,25 +1,19 @@
 //! One sentence that somebody says without a key, from its first sound to what came of it. Who speaks when and what else can be heard
 //! meanwhile is known by `hands_free`.
 
-use super::aside::{Besides, LONGEST};
+use super::aside::Besides;
 use super::filming::{self, Left, Meanwhile, Recorded, Said, Spoken};
 use super::hands_free::is_over;
-use super::{
-    Body, Change, Heard, Listening, Lost, Moment, Recognizer, STEP, rescued, tells_with_the_name,
-};
+use super::recognizing::Recognizing;
+use super::{Body, Change, Heard, Listening, Lost, Moment, STEP, rescued, tells_with_the_name};
 use openctrl_core::Wish;
 use openctrl_core::name::{after_name, calls, without_name};
 use openctrl_ui::{Aside, NotDone, Spoke};
-use std::sync::mpsc::{Receiver, RecvTimeoutError, channel};
+use std::sync::mpsc::Receiver;
 use std::time::{Duration, Instant};
 
 pub(super) struct Sentence {
-    pub(super) recognizer: Box<dyn Recognizer>,
-    heard: Receiver<Heard>,
-    /// What the recognizer has heard, but not much more than a few words need.
-    pub(super) sound: Vec<f32>,
-    /// The recognizer gave up before the end.
-    pub(super) lost: Option<Lost>,
+    pub(super) recognizing: Recognizing,
     pub(super) now: Listening,
     english: Option<String>,
     translated_from: Option<String>,
@@ -52,12 +46,10 @@ pub(super) struct Sentence {
 pub(super) enum Caught {
     Nothing,
     Words,
-    /// One of the few words that count without the service. The bar has it already, see `unheard`.
+    /// One of the few words that count although nothing here knows their language. The bar has it already, see `unheard`.
     Told,
     Lost(Lost),
 }
-
-type Tell = Box<dyn FnMut(Heard) + Send>;
 
 /// What is known of a sentence before its first word.
 #[derive(Clone, Copy, Default)]
@@ -75,27 +67,28 @@ impl Sentence {
         first: First,
         spoken: Spoken,
     ) -> Result<Sentence, Lost> {
-        Sentence::begin_with(body, first, spoken, |body, tell| body.recognize(tell))
+        let recognizing = Recognizing::begin(body, tells_with_the_name, spoken.began)?;
+        Ok(Sentence::with(recognizing, body, first, spoken))
     }
 
-    pub(super) fn begin_with<B: Body>(
-        body: &mut B,
+    /// Recognized by this computer, whatever the person chose.
+    pub(super) fn begin_here(body: &mut impl Body, spoken: Spoken) -> Result<Sentence, Lost> {
+        let recognizing = Recognizing::begin_here(body, tells_with_the_name, spoken.began)?;
+        Ok(Sentence::with(recognizing, body, First::default(), spoken))
+    }
+
+    fn with(
+        recognizing: Recognizing,
+        body: &impl Body,
         First {
             has_name,
             follows_name,
             beside_player,
         }: First,
         spoken: Spoken,
-        recognize: impl FnOnce(&mut B, Tell) -> Option<Box<dyn Recognizer>>,
-    ) -> Result<Sentence, Lost> {
-        let (tell, heard) = channel();
-        let recorded = Recorded::of(body.recording(), spoken.began);
-        let recognizer = recognize(body, tells_with_the_name(body.usual_sites(), tell));
-        Ok(Sentence {
-            recognizer: recognizer.ok_or(Lost::CannotLoad)?,
-            heard,
-            sound: Vec::new(),
-            lost: None,
+    ) -> Sentence {
+        Sentence {
+            recognizing,
             now: Listening {
                 began: Some(spoken.began),
                 ..Listening::default()
@@ -114,8 +107,8 @@ impl Sentence {
             follows_name,
             said: String::new(),
             spoken,
-            recorded,
-        })
+            recorded: Recorded::of(body.recording(), spoken.began),
+        }
     }
 
     /// Whoever explains something does not wait until the recorder is there, and the whole sentence is for their video. Whether words were on
@@ -166,11 +159,11 @@ impl Sentence {
     pub(super) fn end_beside(
         &mut self,
         besides: Besides,
-        body: &impl Body,
+        body: &mut impl Body,
         changes: &Receiver<Change>,
         show: &mut dyn FnMut(Moment),
     ) -> Option<Caught> {
-        if let Caught::Lost(why) = self.end(changes)? {
+        if let Caught::Lost(why) = self.end(body, changes)? {
             return Some(Caught::Lost(why));
         }
         let mut not_done = None;
@@ -213,9 +206,9 @@ impl Sentence {
     }
 
     /// Takes the words that were recognized meanwhile.
-    pub(super) fn catch_up(&mut self) -> Caught {
+    pub(super) fn catch_up(&mut self, body: &mut impl Body) -> Caught {
         let mut caught = Caught::Nothing;
-        while let Ok(heard) = self.heard.try_recv() {
+        while let Some(heard) = self.recognizing.next(body, Duration::ZERO) {
             match heard {
                 Heard::Ready => {}
                 Heard::Pause { finished } => self.finished = Some(finished),
@@ -284,20 +277,31 @@ impl Sentence {
     }
 
     pub(super) fn hears(&mut self, sound: &[f32]) {
-        self.recognizer.hear(sound);
-        if self.sound.len() <= LONGEST {
-            self.sound.extend(sound);
-        }
+        self.recognizing.hear(sound);
+    }
+
+    /// The words that something else has made of the same sound.
+    pub(super) fn takes_words_of(&mut self, other: Sentence) {
+        (self.now.words, self.said) = (other.now.words, other.said);
+        (self.english, self.translated_from) = (None, None);
     }
 
     /// Nothing if the person closed the bar meanwhile. The recognizer has its own limits, so an answer always comes.
-    pub(super) fn end(&mut self, changes: &Receiver<Change>) -> Option<Caught> {
-        self.recognizer.finish();
-        self.last_words(changes)
+    pub(super) fn end(
+        &mut self,
+        body: &mut impl Body,
+        changes: &Receiver<Change>,
+    ) -> Option<Caught> {
+        self.recognizing.finish();
+        self.last_words(body, changes)
     }
 
-    pub(super) fn last_words(&mut self, changes: &Receiver<Change>) -> Option<Caught> {
-        let caught = self.last_words_within(Duration::MAX, changes)?;
+    pub(super) fn last_words(
+        &mut self,
+        body: &mut impl Body,
+        changes: &Receiver<Change>,
+    ) -> Option<Caught> {
+        let caught = self.last_words_within(Duration::MAX, body, changes)?;
         Some(caught.unwrap_or(Caught::Lost(Lost::NoAnswer)))
     }
 
@@ -305,18 +309,16 @@ impl Sentence {
     pub(super) fn last_words_within(
         &mut self,
         limit: Duration,
+        body: &mut impl Body,
         changes: &Receiver<Change>,
     ) -> Option<Option<Caught>> {
-        if let Some(why) = self.lost {
-            return Some(Some(Caught::Lost(why)));
-        }
         let since = Instant::now();
         loop {
             if is_over(changes) {
                 return None;
             }
-            match self.heard.recv_timeout(STEP) {
-                Ok(Heard::Final(words)) => {
+            match self.recognizing.next(body, STEP) {
+                Some(Heard::Final(words)) => {
                     self.is_told(words);
                     let is_empty = !self.has_words() && self.shown.is_none();
                     return Some(Some(if is_empty {
@@ -325,16 +327,13 @@ impl Sentence {
                         Caught::Words
                     }));
                 }
-                Ok(Heard::SoFar(words)) => self.is_told(words),
-                Ok(Heard::English(text)) => self.english = Some(text),
-                Ok(Heard::Translated(language)) => self.translated_from = Some(language),
-                Ok(Heard::Ready | Heard::Pause { .. }) => {}
-                Err(RecvTimeoutError::Timeout) if since.elapsed() >= limit => return Some(None),
-                Err(RecvTimeoutError::Timeout) => {}
-                Ok(Heard::Lost(why)) => return Some(Some(Caught::Lost(why))),
-                Err(RecvTimeoutError::Disconnected) => {
-                    return Some(Some(Caught::Lost(Lost::Crashed)));
-                }
+                Some(Heard::SoFar(words)) => self.is_told(words),
+                Some(Heard::English(text)) => self.english = Some(text),
+                Some(Heard::Translated(language)) => self.translated_from = Some(language),
+                Some(Heard::Ready | Heard::Pause { .. }) => {}
+                Some(Heard::Lost(why)) => return Some(Some(Caught::Lost(why))),
+                None if since.elapsed() >= limit => return Some(None),
+                None => {}
             }
         }
     }

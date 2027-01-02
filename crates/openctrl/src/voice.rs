@@ -8,6 +8,8 @@ mod hands_free;
 pub mod names;
 mod own_sound;
 pub mod player;
+mod reach;
+mod recognizing;
 mod sentence;
 mod unheard;
 pub mod wake;
@@ -19,15 +21,19 @@ use openctrl_core::hold::{Cancel, Change, End, LONGEST};
 use openctrl_core::name::without_name;
 use openctrl_core::sentence::Sentences;
 use openctrl_core::spoken::with_usual_sites;
-use openctrl_core::{Part, Wish};
+use openctrl_core::{App, Part, Wish};
 use openctrl_desktop::microphone::{Event, Trouble};
 use openctrl_speech::{Heard, Lost, SAMPLES_A_SECOND};
 use openctrl_ui::{Aim, AtWork, Listening, Moment, RunningFilm};
 pub use own_sound::without_own_sound;
+pub use reach::Reach;
+use reach::no_service;
+pub use recognizing::Tell;
+use recognizing::{Recognizing, is_surely_meant};
 use std::any::Any;
 use std::ops::ControlFlow;
 use std::sync::Arc;
-use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
+use std::sync::mpsc::{Receiver, Sender, TryRecvError};
 use std::time::{Duration, Instant};
 pub use wake::{Carried, Place, Waits, next_or_name};
 
@@ -51,13 +57,15 @@ pub trait Body {
     /// see `filming`. Returns at once.
     fn recording(&self) -> Option<Arc<dyn RunningFilm>>;
     /// The words come to `tell`, on another thread.
-    fn recognize(&mut self, tell: Box<dyn FnMut(Heard) + Send>) -> Option<Box<dyn Recognizer>>;
-    /// The same, but never by a service. For what somebody says in a call, and for the few words that count while the service cannot be
-    /// reached.
-    fn recognize_here(&mut self, tell: Box<dyn FnMut(Heard) + Send>)
-    -> Option<Box<dyn Recognizer>>;
-    /// Whether a service recognizes what they say, and not this computer. It can be out of reach.
-    fn asks_a_service(&self) -> bool;
+    fn recognize(&mut self, tell: Tell) -> Option<Box<dyn Recognizer>>;
+    /// The same, but never by a service. For what somebody says in a call, and for everything while the service does not work.
+    fn recognize_here(&mut self, tell: Tell) -> Option<Box<dyn Recognizer>>;
+    /// The service that recognizes what they say, if the person chose one. Nothing if this computer does.
+    fn service(&self) -> Option<Reach>;
+    /// Whether this computer knows the language that they speak most, so that it can do without the service.
+    fn knows_here(&self) -> bool;
+    /// The apps that are here, as far as they are known by now.
+    fn apps(&self) -> Vec<App>;
     /// By host, as the person has set them.
     fn usual_sites(&self) -> Vec<String>;
     /// Whether this computer plays sound right now. The microphone would take a video for the person.
@@ -134,25 +142,34 @@ pub fn listen<B: Body>(
             film.set_unnoticed(None); // they speak to openctrl, and no longer to their video
         }
     }
+    let is_over = matches!(moment, Ok(Moment::Over(_)));
     show(moment.unwrap_or_else(|problem| problem));
+    // Whatever else it says has the reason in it, or words that the person needs.
+    let why = body.service().filter(|_| is_over);
+    if let Some(why) = why.and_then(|it| it.tells(|| body.knows_here())) {
+        show(Moment::Instead(why));
+    }
 }
 
 /// Hands on what openctrl is told: without its own name before it, and with the sites that the person says often as they are
 /// written.
-fn tells_the_bar(sites: Vec<String>, tell: Sender<Heard>) -> Box<dyn FnMut(Heard) + Send> {
+fn tells_the_bar(sites: Vec<String>, tell: Sender<Heard>) -> Tell {
     tells(without_name, sites, tell)
 }
 
+/// Into a field goes what was said.
+fn tells_as_it_is(_: Vec<String>, tell: Sender<Heard>) -> Tell {
+    Box::new(move |heard| {
+        let _ = tell.send(heard); // nobody waits for them any more
+    })
+}
+
 /// The same with its name. Whoever listens without a key has to know whether it was said.
-fn tells_with_the_name(sites: Vec<String>, tell: Sender<Heard>) -> Box<dyn FnMut(Heard) + Send> {
+fn tells_with_the_name(sites: Vec<String>, tell: Sender<Heard>) -> Tell {
     tells(|words| words, sites, tell)
 }
 
-fn tells(
-    what: fn(&str) -> &str,
-    sites: Vec<String>,
-    tell: Sender<Heard>,
-) -> Box<dyn FnMut(Heard) + Send> {
+fn tells(what: fn(&str) -> &str, sites: Vec<String>, tell: Sender<Heard>) -> Tell {
     let known = move |words: String| with_usual_sites(what(&words), &sites);
     Box::new(move |heard| {
         let heard = match heard {
@@ -197,7 +214,7 @@ fn attend<B: Body>(
         words: held.now.words.clone(),
     });
     let rest = microphone.finish();
-    let wish = match held.ends(&rest) {
+    let wish = match held.ends(body, &rest) {
         Ok(wish) => wish,
         Err(why) => return Ok(rescued(held.now.words, why)),
     };
@@ -224,8 +241,7 @@ fn attend<B: Body>(
 /// What is heard while the key is down.
 struct Held {
     aim: Aim,
-    recognizer: Box<dyn Recognizer>,
-    heard: Receiver<Heard>,
+    recognizing: Recognizing,
     now: Listening,
     shown: Option<Listening>,
     /// Samples since it looked whether it may listen here.
@@ -238,18 +254,14 @@ struct Held {
 
 impl Held {
     fn begin(body: &mut impl Body, aim: Aim) -> Result<Held, Moment> {
-        let (tell, heard) = channel();
-        let recognizer = body.recognize(match aim {
-            Aim::Bar => tells_the_bar(body.usual_sites(), tell),
-            // Into a field goes what was said.
-            Aim::Field => Box::new(move |heard| {
-                let _ = tell.send(heard); // nobody waits for them any more
-            }),
-        });
+        let through = match aim {
+            Aim::Bar => tells_the_bar,
+            Aim::Field => tells_as_it_is,
+        };
+        let recognizing = Recognizing::begin(body, through, Instant::now());
         Ok(Held {
             aim,
-            recognizer: recognizer.ok_or_else(|| lost(Lost::CannotLoad))?,
-            heard,
+            recognizing: recognizing.map_err(lost)?,
             now: Listening {
                 loading: true,
                 ..Listening::default()
@@ -274,7 +286,7 @@ impl Held {
             if let Some(stop) = self.sees_the_key(changes)? {
                 return ControlFlow::Continue(stop);
             }
-            self.catches_up()?;
+            self.catches_up(body)?;
             if let Some(stop) = self.hears(microphone) {
                 return ControlFlow::Continue(stop);
             }
@@ -314,23 +326,25 @@ impl Held {
     }
 
     /// Takes the words that were recognized meanwhile.
-    fn catches_up(&mut self) -> ControlFlow<Result<Moment, Moment>> {
-        match self.heard.try_recv() {
-            Ok(Heard::Ready) => self.now.loading = false,
-            Ok(Heard::SoFar(words)) => {
+    fn catches_up(&mut self, body: &mut impl Body) -> ControlFlow<Result<Moment, Moment>> {
+        match self.recognizing.next(body, Duration::ZERO) {
+            Some(Heard::Ready) => self.now.loading = false,
+            Some(Heard::SoFar(words)) => {
                 if self.now.words != words {
                     self.new_since = self.length;
                 }
                 self.now.words = words;
             }
             // Only the key ends it.
-            Ok(Heard::Pause { .. } | Heard::English(_) | Heard::Translated(_)) => {}
-            Ok(Heard::Final(words)) => return ControlFlow::Break(Ok(kept(words, STOPPED))),
-            Ok(Heard::Lost(why)) => {
+            Some(Heard::Pause { .. } | Heard::English(_) | Heard::Translated(_)) => {}
+            Some(Heard::Final(words)) => return ControlFlow::Break(Ok(kept(words, STOPPED))),
+            // This computer may make something of it, but only of all of it.
+            Some(Heard::Lost(_)) if self.aim == Aim::Bar && body.service().is_some() => {}
+            Some(Heard::Lost(why)) => {
                 let words = std::mem::take(&mut self.now.words);
                 return ControlFlow::Break(Ok(rescued(words, why)));
             }
-            Err(_) => {}
+            None => {}
         }
         ControlFlow::Continue(())
     }
@@ -338,7 +352,7 @@ impl Held {
     fn hears(&mut self, microphone: &mut dyn Microphone) -> Option<Stop> {
         match microphone.next(STEP)? {
             Event::Sound { samples, level, .. } => {
-                self.recognizer.hear(&samples);
+                self.recognizing.hear(&samples);
                 self.since_look += samples.len();
                 self.length += samples.len();
                 if self.length > MOST {
@@ -358,25 +372,47 @@ impl Held {
     }
 
     /// All that was said, with the last bit of sound. The recognizer has its own limits, so an answer always comes.
-    fn ends(&mut self, rest: &[f32]) -> Result<Wish, Lost> {
-        self.recognizer.hear(rest);
-        self.recognizer.finish();
+    fn ends(&mut self, body: &mut impl Body, rest: &[f32]) -> Result<Wish, Lost> {
+        self.recognizing.hear(rest);
+        self.recognizing.finish();
         let (mut english, mut translated_from) = (None, None);
         let words = loop {
-            match self.heard.recv() {
-                Ok(Heard::Final(words)) => break words,
-                Ok(Heard::Lost(why)) => return Err(why),
-                Ok(Heard::SoFar(words)) => self.now.words = words,
-                Ok(Heard::English(text)) => english = Some(text),
-                Ok(Heard::Translated(language)) => translated_from = Some(language),
-                Ok(Heard::Ready | Heard::Pause { .. }) => {}
-                Err(_) => return Err(Lost::Crashed),
+            match self.recognizing.next(body, STEP) {
+                Some(Heard::Final(words)) => break words,
+                Some(Heard::Lost(why)) => return self.guesses(body).ok_or(why),
+                Some(Heard::SoFar(words)) => self.now.words = words,
+                Some(Heard::English(text)) => english = Some(text),
+                Some(Heard::Translated(language)) => translated_from = Some(language),
+                Some(Heard::Ready | Heard::Pause { .. }) | None => {}
             }
         };
         Ok(match self.aim {
             Aim::Bar => Wish::spoken(&words, english.as_deref()).translated_from(translated_from),
             Aim::Field => words.into(),
         })
+    }
+
+    /// What this computer makes of an order if it does not know the language. Dictated words are never guessed.
+    fn guesses(&self, body: &mut impl Body) -> Option<Wish> {
+        let sound = self.recognizing.sound();
+        if self.aim == Aim::Field || sound.is_empty() || sound.len() > aside::LONGEST {
+            return None;
+        }
+        let mut here = Recognizing::begin_here(body, tells_the_bar, Instant::now()).ok()?;
+        here.hear(sound);
+        here.finish();
+        loop {
+            match here.next(body, STEP) {
+                Some(Heard::Final(words)) => {
+                    let wish = Wish::spoken(&words, None);
+                    let counts = unheard::ends_what_goes_on(&wish, body).is_some()
+                        || is_surely_meant(&wish, body);
+                    return counts.then_some(wish);
+                }
+                Some(Heard::Lost(_)) => return None,
+                _ => {}
+            }
+        }
     }
 }
 
@@ -411,10 +447,11 @@ fn rescued(words: String, why: Lost) -> Moment {
     if words.trim().is_empty() {
         return lost(why);
     }
-    kept(
-        words,
-        "The rest got lost, because recognizing them stopped.",
-    )
+    let why = match no_service(why) {
+        Some(_) => format!("The rest got lost. {}", reason(why)),
+        None => "The rest got lost, because recognizing them stopped.".into(),
+    };
+    Moment::Kept { words, why }
 }
 
 pub fn problem(title: &str, text: &str, fix: Option<&str>) -> Moment {
@@ -425,8 +462,9 @@ pub fn problem(title: &str, text: &str, fix: Option<&str>) -> Moment {
     }
 }
 
-fn lost(why: Lost) -> Moment {
-    let text = match why {
+/// What the person can do about it.
+fn reason(why: Lost) -> &'static str {
+    match why {
         Lost::CannotLoad => {
             "There may be too little memory free. If it happens again, delete what openctrl loaded for speech in its \
              settings. If nothing was loaded, install openctrl again."
@@ -440,9 +478,17 @@ fn lost(why: Lost) -> Moment {
         }
         Lost::Broken => "Sarvam has a problem at the moment. Please try again.",
         Lost::Offline => "I can’t reach Sarvam. Please check your internet connection.",
-    };
-    let fix = matches!(why, Lost::CannotLoad | Lost::KeyRefused).then_some("Open the settings");
-    problem("I could not understand you", text, fix)
+        Lost::NoKey => "You chose Sarvam, and I have no key for it yet. Please enter it.",
+        Lost::KeyLocked => {
+            "Your computer does not give me your key for Sarvam. Allow it when it asks."
+        }
+    }
+}
+
+fn lost(why: Lost) -> Moment {
+    let fix = matches!(why, Lost::CannotLoad | Lost::KeyRefused | Lost::NoKey);
+    let fix = fix.then_some("Open the settings");
+    problem("I could not understand you", reason(why), fix)
 }
 
 pub fn no_sound(trouble: &Trouble) -> Moment {
@@ -484,10 +530,10 @@ pub mod tests {
     use std::cell::{Cell, RefCell};
     use std::collections::VecDeque;
     use std::rc::Rc;
-    use std::sync::mpsc::Sender;
+    use std::sync::mpsc::{Sender, channel};
     use std::sync::{Arc, Mutex};
 
-    type Tell = Arc<Mutex<Option<Box<dyn FnMut(Heard) + Send>>>>;
+    type Tells = Arc<Mutex<Option<Tell>>>;
 
     /// What happens next in the pretend world, one after the other.
     pub enum Next {
@@ -523,7 +569,7 @@ pub mod tests {
         did: Did,
         pub next: Rc<RefCell<VecDeque<Next>>>,
         keys: Option<Sender<Change>>,
-        tell: Tell,
+        tell: Tells,
         pub problem: Option<Moment>,
         refused: Option<Refused>,
         pub no_microphone: Option<Trouble>,
@@ -548,13 +594,18 @@ pub mod tests {
         /// What the display was told, after how many steps were left to come.
         pub display: Rc<RefCell<Vec<(&'static str, usize)>>>,
         ending: Ending,
-        loses: Rc<RefCell<Option<Lost>>>,
+        pub loses: Rc<RefCell<Option<Lost>>>,
         pub final_words: &'static str,
         /// The same for a test in which they change.
         pub says: Option<Rc<Cell<&'static str>>>,
         pub final_english: Option<&'static str>,
         /// A service recognizes the words, and this is what the model on this computer hears in the same sound. Or there is none.
         pub here: Option<Result<&'static str, ()>>,
+        /// The service takes everything and never says a word.
+        pub is_silent: bool,
+        /// That model knows the language of the person.
+        pub knows_here: bool,
+        pub reach: Reach,
         pub translated_from: Option<&'static str>,
         pub sites: Vec<String>,
         /// How many samples come at once.
@@ -569,7 +620,7 @@ pub mod tests {
                 did: Rc::default(),
                 next: Rc::new(RefCell::new(next.into_iter().collect())),
                 keys: None,
-                tell: Tell::default(),
+                tell: Tells::default(),
                 problem: None,
                 refused: None,
                 no_microphone: None,
@@ -595,6 +646,9 @@ pub mod tests {
                 says: None,
                 final_english: None,
                 here: None,
+                is_silent: false,
+                knows_here: false,
+                reach: Reach::default(),
                 translated_from: None,
                 sites: Vec::new(),
                 piece: 160,
@@ -611,12 +665,17 @@ pub mod tests {
             self.did.borrow_mut().push(what.into());
         }
 
+        /// What [`World::did`] gives, for something that looks at it in between.
+        pub fn did_so_far(&self) -> Rc<RefCell<Vec<String>>> {
+            self.did.clone()
+        }
+
         pub fn did(&self) -> Vec<String> {
             self.did.borrow().clone()
         }
 
         /// Everything that was shown, and what was done.
-        fn run(mut self, aim: Aim) -> (Vec<Moment>, Vec<String>) {
+        pub fn run(mut self, aim: Aim) -> (Vec<Moment>, Vec<String>) {
             let (keys, changes) = channel();
             self.keys = Some(keys);
             let mut shown = Vec::new();
@@ -653,7 +712,7 @@ pub mod tests {
         did: Did,
         next: Rc<RefCell<VecDeque<Next>>>,
         keys: Sender<Change>,
-        tell: Tell,
+        tell: Tells,
         bank: Rc<RefCell<bool>>,
         plays: Rc<RefCell<bool>>,
         own_plays: Rc<RefCell<bool>>,
@@ -691,11 +750,30 @@ pub mod tests {
 
     struct Words {
         did: Did,
-        tell: Tell,
+        tell: Tells,
         last: &'static str,
+        is_silent: bool,
         loses: Rc<RefCell<Option<Lost>>>,
         english: Option<&'static str>,
         translated_from: Option<&'static str>,
+    }
+
+    impl World {
+        fn words(&self, tell: Tell) -> Option<Words> {
+            if self.no_recognizer {
+                return None;
+            }
+            *self.tell.lock().unwrap() = Some(tell);
+            Some(Words {
+                did: self.did.clone(),
+                tell: self.tell.clone(),
+                last: self.says.as_ref().map_or(self.final_words, |it| it.get()),
+                is_silent: false,
+                loses: self.loses.clone(),
+                english: self.final_english,
+                translated_from: self.translated_from,
+            })
+        }
     }
 
     impl Body for World {
@@ -761,42 +839,45 @@ pub mod tests {
             self.recording.clone().or_else(later)
         }
 
-        fn recognize(&mut self, tell: Box<dyn FnMut(Heard) + Send>) -> Option<Box<dyn Recognizer>> {
-            if self.no_recognizer {
-                return None;
+        fn recognize(&mut self, tell: Tell) -> Option<Box<dyn Recognizer>> {
+            if self.here.is_some() {
+                self.did.borrow_mut().push("asks the service".into());
             }
-            *self.tell.lock().unwrap() = Some(tell);
+            let words = self.words(tell)?;
             Some(Box::new(Words {
-                did: self.did.clone(),
-                tell: self.tell.clone(),
-                last: self.says.as_ref().map_or(self.final_words, |it| it.get()),
-                loses: self.loses.clone(),
-                english: self.final_english,
-                translated_from: self.translated_from,
+                is_silent: self.is_silent,
+                ..words
             }))
         }
 
-        fn recognize_here(
-            &mut self,
-            tell: Box<dyn FnMut(Heard) + Send>,
-        ) -> Option<Box<dyn Recognizer>> {
+        fn recognize_here(&mut self, tell: Tell) -> Option<Box<dyn Recognizer>> {
             self.did.borrow_mut().push("only here".into());
-            let words = self.recognize(tell);
-            let Some(Ok(here)) = self.here else {
-                return words.filter(|_| self.here.is_none());
+            let words = self.words(tell)?;
+            let Some(here) = self.here else {
+                return Some(Box::new(words));
             };
             Some(Box::new(Words {
-                did: self.did.clone(),
-                tell: self.tell.clone(),
-                last: here,
+                last: here.ok()?,
                 loses: Rc::default(),
                 english: None,
                 translated_from: None,
+                ..words
             }))
         }
 
-        fn asks_a_service(&self) -> bool {
-            self.here.is_some()
+        fn service(&self) -> Option<Reach> {
+            self.here.is_some().then(|| self.reach.clone())
+        }
+
+        fn knows_here(&self) -> bool {
+            self.knows_here
+        }
+
+        fn apps(&self) -> Vec<App> {
+            vec![App {
+                name: "Calculator".into(),
+                path: "/Applications/Calculator.app".into(),
+            }]
         }
 
         fn usual_sites(&self) -> Vec<String> {
@@ -901,6 +982,9 @@ pub mod tests {
             self.did.borrow_mut().push("finish".into());
             let mut tell = self.tell.lock().unwrap();
             let tell = tell.as_mut().unwrap();
+            if self.is_silent {
+                return;
+            }
             if let Some(why) = *self.loses.borrow() {
                 return tell(Heard::Lost(why));
             }

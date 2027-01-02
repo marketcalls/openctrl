@@ -54,7 +54,7 @@ impl Bubbles {
     }
 
     pub fn hear(&mut self, moment: Moment, cx: &mut Context<Self>) {
-        self.leaving = matches!(moment, Moment::Problem { .. }).then(|| {
+        self.leaving = matches!(moment, Moment::Problem { .. } | Moment::Instead(_)).then(|| {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(PROBLEM_STAYS).await;
                 let _ = this.update(cx, |this, cx| this.leave(cx));
@@ -270,6 +270,10 @@ impl Bubble {
                 let title = plain(title.clone()).font_weight(SEMIBOLD);
                 self.card(warning(), title, Some(text.clone().into()), buttons)
             }
+            Moment::Instead(why) => {
+                let buttons = vec![close(cx)];
+                self.card(warning(), plain(why.in_words()), None, buttons)
+            }
             // Only the bar listens without a key.
             Moment::Called(_)
             | Moment::Over(_)
@@ -394,6 +398,7 @@ fn hidden_window() -> WindowOptions {
 mod tests {
     use super::*;
     use crate::home::tests::preferences;
+    use crate::voice::NoService;
     use gpui::{Modifiers, TestAppContext, VisualTestContext};
     use std::cell::RefCell;
     use std::rc::Rc;
@@ -513,6 +518,19 @@ mod tests {
         cx.executor().advance_clock(PROBLEM_STAYS);
         cx.run_until_parked();
         assert!(is_shown(&bubbles, cx));
+    }
+
+    /// The words are in the field already.
+    #[gpui::test]
+    fn why_this_computer_heard_them_can_be_read_for_a_moment(cx: &mut TestAppContext) {
+        let bubbles = bubbles(cx);
+        hear(&bubbles, Moment::Over("see you".into()), cx);
+        assert!(!is_shown(&bubbles, cx));
+        hear(&bubbles, Moment::Instead(NoService::NoCredit), cx);
+        assert!(is_shown(&bubbles, cx));
+        cx.executor().advance_clock(PROBLEM_STAYS);
+        cx.run_until_parked();
+        assert!(!is_shown(&bubbles, cx));
     }
 
     #[test]

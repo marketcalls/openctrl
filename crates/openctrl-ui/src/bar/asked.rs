@@ -133,6 +133,7 @@ impl Bar {
             }
             Moment::Called(_)
             | Moment::Open(_)
+            | Moment::Instead(_)
             | Moment::Aside(_)
             | Moment::Quiet
             | Moment::Closed { .. } => return,
@@ -306,7 +307,7 @@ mod tests {
     use super::super::TOO_SOON;
     use super::super::tests::*;
     use super::*;
-    use crate::voice::{Aside, Open};
+    use crate::voice::{Aside, NoService, Open, Unheard};
     use gpui::TestAppContext;
     use openctrl_core::{Action, Progress};
 
@@ -588,6 +589,23 @@ mod tests {
         assert!(desk.engine.pressed.borrow().is_empty());
         say(&desk, "Write it.", cx);
         assert_eq!(*desk.engine.pressed.borrow(), [Action::Choose(0)]);
+    }
+
+    /// Nobody could answer without it, and the service is no matter of that question.
+    #[gpui::test]
+    fn without_the_service_the_question_still_shows_its_number(cx: &mut TestAppContext) {
+        for moment in [
+            Moment::Instead(NoService::KeyRefused),
+            Moment::Open(Open {
+                lost: Some(Unheard::AllButStop(NoService::KeyRefused)),
+                ..Open::default()
+            }),
+        ] {
+            let desk = asks(ByVoice::Plainly, cx);
+            hear(&desk, [Moment::Open(Open::default()), moment], cx);
+            let says = |bar: &mut Bar, _: &mut Window, _: &mut Context<Bar>| bar.trouble_in_words();
+            assert_eq!(desk.window.update(cx, says).unwrap(), None);
+        }
     }
 
     /// The line below a question tells what counts, and that must not be hidden when a video starts.

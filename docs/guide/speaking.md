@@ -358,7 +358,25 @@ them. What you dictate is written in your own words, not in the translation.
 | "openctrl can’t reach Sarvam. Please check your internet connection." | It needs the internet |
 | "Sarvam has a problem at the moment. Please try again." | Wait a little |
 
-openctrl never changes by itself between the service and your computer. If the service cannot be reached, it says so.
+### If Sarvam does not work
+
+Your internet is gone, Sarvam does not take your key any more, your credit is used up, it gets too many requests, or it has a fault.
+In all of these cases, openctrl goes on listening with your computer. You do not have to say anything again: your computer gets what
+you have just said, too.
+
+| | If your computer knows the language that you speak | If it does not |
+|---|---|---|
+| Commands | All of them | "Stop", "wait", "pause", "go on", "never mind", "stop recording" and a yes with the number on the card. If nothing runs, also short commands in English that need no AI, such as "open the calculator", "scroll down" or "open your settings" |
+| Dictation | As always | Nothing is typed, because it would be wrong. The words that Sarvam had understood before are kept for you to copy |
+| What the bar says | Once, why, and what you can do about it | The same, for as long as it lasts |
+
+- English, Spanish, Italian and Portuguese come with openctrl. For Hindi, Tamil and the other languages, load the model once: choose
+  "This computer" and your language in Settings, Speech, click "Download", and then choose Sarvam again. Your computer takes the
+  language that you chose for Sarvam, or else the one that you spoke last.
+- Your computer makes more mistakes than Sarvam if you mix a language with English.
+- openctrl tries Sarvam again by itself: with your next sentence after a minute, or after five minutes if the key or the credit was
+  the reason. If you enter another key, it is used with your next sentence. Nothing is sent while you say nothing.
+- If your system asks whether openctrl may use the key, your computer listens until you have answered.
 
 ## What leaves the computer
 
@@ -374,10 +392,8 @@ openctrl never changes by itself between the service and your computer. If the s
 - In a call, nothing is understood or sent while openctrl does nothing. While a task runs, it listens for "stop", and with the
   speech service, short sayings that your microphone picks up then go there. While you only record a video, it listens for "stop"
   as well, but what it hears then is understood on your computer and never sent.
-- **If Sarvam cannot be reached, you can still stop openctrl with your voice.** While a task or a recording runs, this computer then
-  recognizes "stop", "wait", "pause", "go on", "never mind" and "stop recording" by itself, and the bar says so. It does that in
-  your language if its model is on this computer, see [Settings](settings.md), and otherwise in English. All else waits until Sarvam
-  can be reached again.
+- **If Sarvam does not work, you can still stop openctrl with your voice,** whatever the reason is. Your computer then recognizes the
+  words itself, see [above](#if-sarvam-does-not-work), and your voice does not leave it.
 - Speech on this computer costs nothing and works without the internet.
 - openctrl writes no log file with your words. Only [tasks that it remembers](saved-tasks.md) are stored with the words that you
   used.
@@ -455,7 +471,10 @@ While you hold a key, you see a title and a sentence below it. Hands-free, the b
 | "I can’t recognize any words right now, not even “stop”." | To stop, press Esc twice |
 | "I can’t understand speech yet" / "I have to load something once for the language that you chose." | Settings, Speech, "Download" |
 | "I can’t understand speech yet" / "I don’t know the language of your system. Please choose another one." | Settings, Speech, "Language" |
-| "I can’t understand speech yet" / "You chose Sarvam, and I have no key for it yet. Please enter it." | Enter it, or choose "This computer" |
+| "I can’t understand speech yet" or "I could not understand you" / "You chose Sarvam, and I have no key for it yet. Please enter it." | Enter it, or choose "This computer" |
+| "I could not understand you" / "Your computer does not give me your key for Sarvam. Allow it when it asks." | Answer the question of your system |
+| "... Until it works again, this computer understands you by itself. ..." | Sarvam does not work, and everything goes on, see [above](#if-sarvam-does-not-work) |
+| "... Until it works again, I only hear words like “stop”, “wait” and “go on”, and short orders in English. ..." | The same, but your computer does not know your language |
 | "I could not understand you" / "There may be too little memory free. ..." | Close something large, or delete the larger model |
 | "I could not understand you" / "This computer is too busy at the moment. Please try again." | Wait a moment |
 | "I could not understand you" / "Your credit at Sarvam is used up. You can buy more on its website." | Or choose "This computer" |

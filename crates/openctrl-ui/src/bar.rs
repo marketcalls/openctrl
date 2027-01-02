@@ -18,7 +18,7 @@ use crate::studio::Studio;
 use crate::text_input::{TextEvent, TextInput};
 use crate::theme::Theme;
 use crate::updates::News;
-use crate::voice::{Listening, Moment, NotDone, Open, SPEAK_NOW};
+use crate::voice::{Listening, Moment, NoService, NotDone, Open, SPEAK_NOW};
 use asked::Asked;
 use for_task::To;
 use futures::StreamExt;
@@ -27,6 +27,7 @@ use gpui::{
     App, AppContext, ClipboardItem, Context, Entity, EventEmitter, FocusHandle, KeyDownEvent,
     Pixels, ScrollHandle, Size, Task, Window,
 };
+pub use meant::asks_for_settings;
 use meant::leaves;
 pub(crate) use meant::{is_still_meant, says_undo};
 use openctrl_core::sketch::OnScreen;
@@ -135,6 +136,8 @@ pub struct Bar {
     not_done: Option<NotDone>,
     /// Or what came of it beside the task that runs.
     told: Option<String>,
+    /// This computer recognizes their words instead of the service. It stands there until they speak again.
+    instead: Option<NoService>,
     /// The person clicked on the microphone, and it is not on yet.
     asked_to_listen: bool,
     /// Whom the person speaks to. It is certain from the moment when they begin.
@@ -263,6 +266,7 @@ impl Bar {
             needs_settings: false,
             not_done: None,
             told: None,
+            instead: None,
             asked_to_listen: false,
             speaks_to: None,
             begins_to_speak: None,
@@ -319,6 +323,7 @@ impl Bar {
                 return;
             }
             Moment::Quiet | Moment::Called(_) => return,
+            Moment::Instead(why) => return self.another_recognizes(why, cx),
             Moment::Aside(aside) => return self.hears_beside(aside, window, cx),
             Moment::Starting => {
                 self.forget_what_was_shown(cx);
@@ -326,9 +331,7 @@ impl Bar {
             }
             _ => {}
         }
-        self.about_words = None;
-        self.needs_settings = false;
-        (self.not_done, self.told) = (None, None);
+        self.forgets_what_was_told();
         let began = self.begins_to_speak.take();
         let to = match self.speaks_to.or(began) {
             Some(to) if !matches!(moment, Moment::Starting) => to,
@@ -417,6 +420,7 @@ impl Bar {
             }
             Moment::Called(_)
             | Moment::Open(_)
+            | Moment::Instead(_)
             | Moment::Aside(_)
             | Moment::Quiet
             | Moment::Closed { .. } => return,
@@ -649,7 +653,7 @@ impl Bar {
         self.pauses = None;
         self.about_words = None;
         self.needs_settings = false;
-        (self.not_done, self.told) = (None, None);
+        (self.not_done, self.told, self.instead) = (None, None, None);
         self.asked_to_listen = false;
         self.speaks_to = None;
         self.begins_to_speak = None;
@@ -998,8 +1002,8 @@ pub mod tests {
     use crate::home::tests::preferences;
     use crate::studio::Finished;
     use crate::voice::{
-        Aside, HEARS_NOTHING, LOST, NO_SERVICE, NO_SERVICE_BUT_STOP, PLAYS, PLAYS_AT_WORK,
-        PLAYS_BUT_STOP, TAKEN, TAKEN_BUT_STOP, Unheard,
+        Aside, HEARS_NOTHING, LOST, PLAYS, PLAYS_AT_WORK, PLAYS_BUT_STOP, TAKEN, TAKEN_BUT_STOP,
+        Unheard,
     };
     use gpui::{AnyWindowHandle, TestAppContext, WindowHandle, px};
     use openctrl_core::It;
@@ -2390,14 +2394,18 @@ pub mod tests {
     #[gpui::test]
     fn the_bar_says_which_words_count(cx: &mut TestAppContext) {
         let desk = Desk::new(cx);
+        let some = |text: &str| Some(text.to_string());
         let trouble = |desk: &Desk, cx: &mut TestAppContext| {
             let read = |bar: &mut Bar, _: &mut Window, _: &mut Context<Bar>| bar.trouble();
-            desk.window.update(cx, read).unwrap()
+            desk.window
+                .update(cx, read)
+                .unwrap()
+                .map(|it| it.into_owned())
         };
         hear(&desk, [plays()], cx);
-        assert_eq!(trouble(&desk, cx), Some(PLAYS));
+        assert_eq!(trouble(&desk, cx), some(PLAYS));
         hear(&desk, [taken()], cx);
-        assert_eq!(trouble(&desk, cx), Some(TAKEN));
+        assert_eq!(trouble(&desk, cx), some(TAKEN));
         let desk = at_work(cx);
         hear(&desk, [plays()], cx);
         let named = |text: &str| -> &'static str {
@@ -2410,9 +2418,9 @@ pub mod tests {
         hear(&desk, [taken()], cx);
         assert!(shows(&desk, named(TAKEN_BUT_STOP), cx));
         desk.show(Scene::Paused(Progress::default()), cx);
-        assert_eq!(trouble(&desk, cx), Some(TAKEN_BUT_STOP));
+        assert_eq!(trouble(&desk, cx), some(TAKEN_BUT_STOP));
         hear(&desk, [plays()], cx);
-        assert_eq!(trouble(&desk, cx), Some(PLAYS_BUT_STOP));
+        assert_eq!(trouble(&desk, cx), some(PLAYS_BUT_STOP));
         // Beside sound nobody can simply say it again, and "stop" would get lost as well.
         let lost = |plays, taken| {
             Moment::Open(Open {
@@ -2423,20 +2431,27 @@ pub mod tests {
             })
         };
         hear(&desk, [lost(true, false)], cx);
-        assert_eq!(trouble(&desk, cx), Some(HEARS_NOTHING));
+        assert_eq!(trouble(&desk, cx), some(HEARS_NOTHING));
         hear(&desk, [lost(false, true)], cx);
-        assert_eq!(trouble(&desk, cx), Some(HEARS_NOTHING));
+        assert_eq!(trouble(&desk, cx), some(HEARS_NOTHING));
         for (lost, says) in [
             (Unheard::Words, LOST),
-            (Unheard::Service, NO_SERVICE),
-            (Unheard::AllButStop, NO_SERVICE_BUT_STOP),
+            (
+                Unheard::Service(NoService::Unreachable),
+                "I can’t reach Sarvam. Please check your internet connection.",
+            ),
+            (
+                Unheard::AllButStop(NoService::NoCredit),
+                "Your credit at Sarvam is used up. Until it works again, I only hear words like “stop”, “wait” and “go on”, and \
+                 short orders in English. You can buy more on its website.",
+            ),
         ] {
             let moment = Moment::Open(Open {
                 lost: Some(lost),
                 ..Open::default()
             });
             hear(&desk, [moment], cx);
-            assert_eq!(trouble(&desk, cx), Some(says));
+            assert_eq!(trouble(&desk, cx), some(says));
         }
         hear(&desk, [open()], cx);
         assert_eq!(trouble(&desk, cx), None);
@@ -2450,6 +2465,57 @@ pub mod tests {
         for text in [PLAYS, PLAYS_AT_WORK, PLAYS_BUT_STOP] {
             assert!(text.contains("in a quiet moment"), "{text}");
         }
+    }
+
+    /// Everything they said is done, so they have to read it once and no more.
+    #[gpui::test]
+    fn that_this_computer_hears_instead_stands_there_until_the_next_words(cx: &mut TestAppContext) {
+        let why = NoService::KeyRefused.in_words();
+        for part in [
+            "does not take your key",
+            "this computer understands you",
+            "“open your settings”",
+        ] {
+            assert!(why.contains(part), "{why}");
+        }
+        let line = |desk: &Desk, cx: &mut TestAppContext| {
+            let read = |bar: &mut Bar, _: &mut Window, _: &mut Context<Bar>| bar.trouble_in_words();
+            desk.window.update(cx, read).unwrap()
+        };
+        let instead = || Moment::Instead(NoService::KeyRefused);
+        for desk in [Desk::new(cx), at_work(cx)] {
+            hear(&desk, [open(), instead(), open()], cx);
+            assert_eq!(line(&desk, cx), Some(why.clone()));
+            hear(&desk, [says("open the"), over(""), open()], cx);
+            assert_eq!(line(&desk, cx), None);
+        }
+        // With the keys it is the same, and the bar does not listen afterwards.
+        let desk = Desk::new(cx);
+        hear(&desk, [Moment::Starting, over(""), instead()], cx);
+        assert!(shows(&desk, "about the words", cx));
+        hear(&desk, [Moment::Starting], cx);
+        assert!(!shows(&desk, "about the words", cx));
+        // What was done with the words is no reason to take it away: that is there within a moment.
+        let desk = Desk::new(cx);
+        hear(&desk, [open(), over("open the map"), instead()], cx);
+        desk.show(done(), cx);
+        hear(&desk, [open()], cx);
+        assert_eq!(line(&desk, cx), Some(why));
+    }
+
+    /// The few words count there as well, and the line may not say that not even "stop" does.
+    #[gpui::test]
+    fn beside_sound_the_few_words_are_still_named(cx: &mut TestAppContext) {
+        let desk = at_work(cx);
+        let now = Moment::Open(Open {
+            plays: true,
+            lost: Some(Unheard::AllButStop(NoService::KeyRefused)),
+            ..Open::default()
+        });
+        hear(&desk, [now], cx);
+        let read = |bar: &mut Bar, _: &mut Window, _: &mut Context<Bar>| bar.trouble();
+        let says = desk.window.update(cx, read).unwrap();
+        assert_eq!(says.as_deref(), Some(PLAYS_AT_WORK));
     }
 
     /// Without a key, the words come long after the moment when the person began to speak.

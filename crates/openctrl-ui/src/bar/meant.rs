@@ -47,6 +47,11 @@ pub fn says_undo(wish: &Wish) -> bool {
     says(wish, is_it) || library::in_english(&wish.words).as_deref() == Some("undo")
 }
 
+/// "Open your settings", and nothing else.
+pub fn asks_for_settings(wish: &Wish) -> bool {
+    says(wish, |words| own::read(words) == Some(Own::Settings))
+}
+
 fn says(wish: &Wish, are_meant: impl Fn(&[String]) -> bool) -> bool {
     let mut texts = std::iter::once(&wish.words).chain(&wish.english);
     texts.any(|text| ways(text).iter().any(|words| are_meant(words)))
