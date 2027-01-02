@@ -419,10 +419,10 @@ Punjabi, Odia and Urdu, also in Latin letters:
 | "एक मिनट", "இரு", "oru nimisham" | Wait |
 | "जारी रखो", "தொடரு" | Go on |
 | "हाँ 47", "हाँ, भेज दो", "नहीं", "ஆமா", "ஆமா, அனுப்பு", "இல்லை" | Yes and no |
-| "मारा को मेल लिखो कि हम शुक्रवार को मिलेंगे, और भेज दो" | Writes the mail and sends it |
+| "मारा को मेल लिखो कि हम शुक्रवार को मिलेंगे, और भेज दो" | Writes the mail and sends it. If the mail tells Mara to do something ("… रिपोर्ट देखो और भेज दो"), "send it" can be for her, so it is written and not sent |
 | "screenshot lo", "screenshot edu" | Takes a screenshot |
 | "volume up karo", "scroll down pannu" | An English command with "do" behind it |
-| "safe mode चालू करो", "YOLO mode ஆன் பண்ணு", "mujhse mat pucho", "என்கிட்ட கேக்காத" | Changes [the mode](../reference/commands.md#yolo-mode-and-safe-mode) |
+| "safe mode चालू करो", "YOLO mode ஆன் பண்ணு", "ab mujhse mat pucho", "இனிமே என்கிட்ட கேக்காத" | Changes [the mode](../reference/commands.md#yolo-mode-and-safe-mode) |
 
 Everything else goes to your AI in your own words, and it answers in your language. The words for "send", "call", "delete" and
 the like are known in these languages, also with English in between: "Ravi ku call podu", "list se sugar nikal do". If you order

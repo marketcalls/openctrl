@@ -3,6 +3,7 @@
 
 mod changing;
 mod computer;
+mod letter;
 mod putting;
 mod talk;
 mod telling;
@@ -404,7 +405,8 @@ fn parts<'a>(line: &'a [Word<'a>]) -> Vec<Part<'a>> {
     parts
 }
 
-/// "… and send it" at the end of "write Mara a mail that …", where everything before it is the mail.
+/// "… and send it" at the end of "write Mara a mail that …", where everything before it is the mail. Not if the mail has an order of
+/// its own: "write Mara that she shall check it and send it".
 fn sends_what_was_written(earlier: &[Word], sentence: &[Word]) -> bool {
     const WRITES: &[&str] = &[
         "लिखो",
@@ -438,7 +440,13 @@ fn sends_what_was_written(earlier: &[Word], sentence: &[Word]) -> bool {
         order => order,
     };
     let sends = verb(order).is_some_and(|(verb, length)| verb == "send" && length == order.len());
-    is(AND, and) && sends && earlier.iter().any(|word| is(WRITES, &word.plain))
+    let Some(writes) = earlier.iter().position(|word| is(WRITES, &word.plain)) else {
+        return false;
+    };
+    let behind = &earlier[writes + 1..];
+    let that = behind.iter().position(|word| is(THAT, &word.plain));
+    let letter = &behind[that.map_or(0, |that| that + 1)..];
+    is(AND, and) && sends && !letter::tells_the_reader(letter)
 }
 
 /// What only the words before it make an order.
@@ -877,6 +885,37 @@ mod tests {
                 "मारा को मेल लिखो कि हम मिलेंगे, और पहले मुझे दिखाओ फिर भेज दो",
                 false,
             ),
+            // Mara can be the one who shall check the report and send it.
+            (
+                "Sam ko message likho ki report check karo aur bhej do",
+                false,
+            ),
+            (
+                "Sam ko message likho ki report check karo aur mail bhej do",
+                false,
+            ),
+            ("सैम को मैसेज लिखो कि रिपोर्ट देखो और भेज दो", false),
+            ("सैम को मैसेज लिखो कि रिपोर्ट देखो, और भेज दो", false),
+            ("सैम को मैसेज लिखो कि रिपोर्ट चेक कर दो और भेज दो", false),
+            ("सैम को मैसेज लिखो कि रिपोर्ट देखिए और भेज दो", false),
+            ("सैम को मैसेज लिखो कि रिपोर्ट देख लेना और भेज दो", false),
+            (
+                "Sam ko message likho ki ek photo chuno aur use bhej do",
+                false,
+            ),
+            (
+                "Sam ko message likho ki report check kar aur bhej do",
+                false,
+            ),
+            // After a full stop, and where nobody is told to do something, it can only be for openctrl.
+            ("सैम को मैसेज लिखो कि रिपोर्ट देखो। और भेज दो", true),
+            (
+                "Sam ko message likho ki main do baje aaunga aur photo bahut achchhi hai aur bhej do",
+                true,
+            ),
+            ("सैम को मैसेज लिखो कि मुझे कल दफ़्तर जाना है और भेज दो", true),
+            ("सैम को मैसेज लिखो कि मुझे वह किताब चाहिए और भेज दो", true),
+            ("सैम को मैसेज लिखो कि कल छुट्टी है तो मिलते हैं और भेज दो", true),
         ] {
             assert_eq!(in_english(words).contains(". send it."), sends, "{words}");
         }

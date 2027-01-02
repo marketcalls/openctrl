@@ -86,7 +86,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   yes, because people say them to each other. While your computer plays sound, the number on the card is still needed. Return
   now answers the red buttons, too. You can repeat what shall happen: "yes, order it", "हाँ, भेज दो", "ஆமா, அனுப்பு".
 - **"… and send it" at the end of a letter in Hindi is heard.** "मारा को मेल लिखो कि हम शुक्रवार को मिलेंगे, और भेज दो" wrote the mail and
-  left out the sending, because everything after "कि" counted as the letter.
+  left out the sending, because everything after "कि" counted as the letter. If the letter itself tells its reader to do something
+  ("रिपोर्ट देखो और भेज दो"), nobody can say who is to send it: then openctrl writes it, and sends it when you say "send it".
 - **A no ends nothing.** openctrl leaves out that one step, goes on with the rest and says at the end what it left out. Before,
   the second no ended the whole task, and stopped a coding agent.
 - **No question any more whether a coding agent may begin,** in both modes: not before its first step, and not after an hour's

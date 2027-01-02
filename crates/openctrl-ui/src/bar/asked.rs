@@ -473,11 +473,11 @@ mod tests {
         Aside::Yes(format!("yes {number}").as_str().into())
     }
 
-    /// "YOLO mode" and "no more questions" are about all that comes later. Whether this message goes out is another question.
+    /// "YOLO mode" and "stop asking me" are about all that comes later. Whether this message goes out is another question.
     #[gpui::test]
     fn words_about_the_mode_are_no_answer(cx: &mut TestAppContext) {
         for by_voice in [ByVoice::WithNumber, ByVoice::Plainly, ByVoice::Clearly] {
-            for words in ["YOLO mode", "no more questions", "stop asking me"] {
+            for words in ["YOLO mode", "don't ask me", "stop asking me"] {
                 let desk = asks(by_voice, cx);
                 desk.engine.is_about_itself.set(true);
                 say(&desk, words, cx);
