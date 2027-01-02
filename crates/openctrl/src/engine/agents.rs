@@ -1897,4 +1897,28 @@ mod tests {
         desk.engine.choose_aloud(0);
         assert!(!call.join().unwrap().failed);
     }
+
+    /// openctrl could do these without an AI. But they are said to whoever works, and a new command would end its call.
+    #[test]
+    fn plain_words_during_a_call_are_for_the_agent() {
+        for words in ["12 plus 30", "make the page smaller"] {
+            let mut desk = Desk::without_questions();
+            desk.does(see());
+            let waits = json!({ "do": "wait_for", "text": "never", "seconds": 1 });
+            let call = desk.call(steps([press(), waits]));
+            while desk.pressed() == 0 && !call.is_finished() {
+                thread::yield_now();
+            }
+            let wish = openctrl_core::Wish::spoken(words, None);
+            assert!(desk.engine.add(&wish), "{words}");
+            let heard = call.join().unwrap().text;
+            let told = format!("The person said: {words}");
+            assert!(heard.contains(&told), "{heard}");
+            let end = desk.next();
+            assert!(
+                matches!(&end, Scene::Done { text, .. } if text == "A coding agent did 1 step"),
+                "{end:?}"
+            );
+        }
+    }
 }
