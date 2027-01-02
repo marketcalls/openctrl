@@ -491,18 +491,20 @@ From 0.4.0, for people only, and so far tried with made-up pictures and sound. W
 | Part | Words |
 |---|---|
 | `VERB` | `record`, `film`, `start recording`, `make \| take \| shoot \| create a video of`, `start \| make a [screen] recording [of]` |
-| `WHAT` | `this`, `this window`, `this page`, `the [whole] screen`, `the second display`, `NAME window \| app`, `an area`, `only my voice`, `only the sound of the computer`. Without it, the front window |
+| `WHAT` | `this`, `this window`, `this page`, `the [whole] screen`, `the second display`, `NAME window \| app`, `an area`, `only my voice`, `only the sound of the computer`, `what I do`, `everything that happens`. Without it, the window in front |
 | `SOURCE` | `my voice` (microphone, commentary), `the sound of the computer` (sound, audio), `the camera` (webcam, my face, me), `the pointer` (mouse, clicks), `everything`. Also `with only my voice`, `without sound` |
 | `THEN` | `save it`, `copy it`, `open it`. Without it, the bar offers them |
 | The countdown | 3 seconds at least, 10 minutes at most |
 
 | You say | What is recorded |
 |---|---|
-| "record this window", "start recording", "record what I do" | The front window, with the sound of the computer and the pointer |
-| "record the whole screen with the sound of the computer and the camera in the corner" | |
+| "record this window", "start recording" | The window in front, with the sound of the computer and the pointer |
+| "record the screen", "record what I do" | The display with the window in front, with the same two. For another one say "record the second display" |
+| "record the whole screen with the sound of the computer and the camera in the corner" | The display with the window in front, and you in a corner |
 | "record my voice and the sound of the computer" | Only sound |
-| "make a video of this window with my voice and open it" | The window for cutting opens at the end |
-| "record this window with only my voice", "record the screen without sound" | |
+| "make a video of this window with my voice and open it" | The window in front. At the end the window for cutting opens |
+| "record this window with only my voice" | The window in front, without the sound of the computer |
+| "record the screen without sound" | The display with the window in front, and nothing is heard |
 
 Not taken: "record" alone, "record this song", "record the meeting", "record a macro", "make a video about dogs", and every sentence
 with something else in it. Nobody but you can say it: an AI, a saved task, a coding agent and "try again" begin no recording.

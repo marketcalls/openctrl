@@ -136,6 +136,49 @@ fn every_sentence_about_pictures_is_understood_where_the_page_says_it() {
     check(&page("guide/pictures.md"), edits);
 }
 
+/// Whether the cell below "What is recorded" begins with what the sentence records. Nothing if nobody can tell.
+fn says_what(cell: &str, what: &film::What) -> Option<bool> {
+    use film::What;
+    let known = [
+        ("The window in front", *what == What::Front),
+        (
+            "The display with the window in front",
+            *what == What::Screen,
+        ),
+        ("That display", matches!(what, What::Display(_))),
+        ("The window of that app", matches!(what, What::App(_))),
+        ("The area", *what == What::AreaByHand),
+        ("Only sound", *what == What::OnlySound),
+    ];
+    let found = known.into_iter().find(|(words, _)| cell.starts_with(words));
+    found.map(|(_, is_it)| is_it)
+}
+
+/// Somebody may show more than they wanted to if a page promises only the window in front.
+#[test]
+fn the_pages_say_what_each_sentence_records() {
+    let mut count = 0;
+    for name in ["guide/videos.md", "reference/commands.md"] {
+        let text = page(name);
+        let rows = text.lines();
+        let rows = rows.skip_while(|line| *line != "| You say | What is recorded |");
+        for row in rows.skip(2).take_while(|line| line.starts_with('|')) {
+            let [said, says] = cells(row).collect::<Vec<_>>()[..] else {
+                panic!("{row}");
+            };
+            for sentence in said.split('"').skip(1).step_by(2) {
+                let Meaning::Record(record) = understand(sentence, &[]) else {
+                    panic!("{sentence:?} records nothing");
+                };
+                let is_true = says_what(says, &record.what);
+                assert_eq!(is_true, Some(true), "{sentence:?}: {:?}", record.what);
+                count += 1;
+            }
+        }
+    }
+    assert!(count >= 15, "{count}");
+}
+
 #[test]
 fn every_sentence_about_videos_is_understood_where_the_page_says_it() {
     check(&page("guide/videos.md"), cuts);

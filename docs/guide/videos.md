@@ -13,12 +13,12 @@ camera, and nothing of it on Windows. Begin with a short video and look at it be
 | You say | What is recorded |
 |---|---|
 | "record this window" | The window in front |
-| "record the screen" | The whole screen |
+| "record the screen", "record what I do" | The display with the window in front, and everything on it. For another one say "record the second display" |
 | "record the second display" | That display |
 | "record the notes app", "record the browser window" | The window of that app. If several fit, each gets a number, and you say one |
-| "record an area" | You [choose it](pictures.md#choose-an-area) on the darker screen, and say "start" |
+| "record an area" | The area that you [choose](pictures.md#choose-an-area) on the darker screen. Then say "start" |
 | "record only my voice" | Only sound |
-| "record only the sound of the computer" | The same with what plays |
+| "record only the sound of the computer" | Only sound, of what plays |
 
 | You add | What it does |
 |---|---|
