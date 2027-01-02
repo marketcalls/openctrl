@@ -124,6 +124,13 @@ pub fn during(text: &str) -> Option<During> {
         Short::Stop if has(&["no", "dont", "mind", "nevermind", "leave", "forget", "not"]) => {
             has(&["stop", "cancel", "halt", "abort"]).then_some(During::Stop)
         }
+        Short::Stop if has(indian::NOT_NEEDED) => {
+            let ends_it = |word: &String| {
+                let word = &word.as_str();
+                indian::STOP.contains(word) && !indian::NOT_NEEDED.contains(word)
+            };
+            words.iter().any(ends_it).then_some(During::Stop)
+        }
         Short::Stop => Some(During::Stop),
         // "One second" is no wish for a pause.
         Short::Wait => {

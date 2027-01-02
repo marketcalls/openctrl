@@ -98,6 +98,9 @@ pub const ENOUGH: &[&str] = &[
     "മതി",
 ];
 
+/// And those that say "not needed". Whoever explains something says them as well, as "never mind" in English.
+pub const NOT_NEEDED: &[&str] = &["வேண்டாம்", "வேணாம்", "vendam", "venam"];
+
 /// "Hey", "no", "a little", "at once" and what else people call out around a stop.
 pub const AROUND_STOP: &[&str] = &[
     "अरे",

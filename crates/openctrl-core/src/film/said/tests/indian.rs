@@ -151,6 +151,8 @@ fn a_recording_can_be_steered() {
         ("रुको", During::Stop),
         ("रिकॉर्डिंग बंद करो", During::Stop),
         ("நிறுத்து", During::Stop),
+        ("niruthu", During::Stop),
+        ("வேண்டாம் நிறுத்து", During::Stop),
         ("பதிவை நிறுத்து", During::Stop),
         ("पॉज़ करो", During::Pause),
         ("பாஸ் பண்ணு", During::Pause),
@@ -162,8 +164,15 @@ fn a_recording_can_be_steered() {
     ] {
         assert_eq!(during(text), Some(meant), "{text}");
     }
-    for text in ["मशीन बंद करो", "इस पेज को याद रखो"]
-    {
+    for text in [
+        "मशीन बंद करो",
+        "इस पेज को याद रखो",
+        // "No, not needed" is what somebody says who explains something, as "never mind" in English.
+        "வேண்டாம்",
+        "வேணாம்",
+        "vendam",
+        "illa venam",
+    ] {
         assert_eq!(during(text), None, "{text}");
     }
 }
