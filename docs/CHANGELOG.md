@@ -62,6 +62,10 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   say so. openctrl sent Return, Escape and every other key to the app instead, and nothing happened.
 - **openctrl finds a minimized window on a Mac.** If the app in front had nothing but minimized windows, openctrl often missed them,
   because it asks that app last and only for a moment. It also took every minimized window for a question that waits for an answer.
+- **A clock in the window no longer holds openctrl up on a Mac.** Where something ticks or moves by itself, every step after the first
+  one of a reply could wait the full four seconds for it to stop.
+- **A program that writes in the terminal is no reason to give up.** If a new line came in the moment before a key, openctrl said that
+  the terminal was gone, and began to look again.
 - **A password field no longer stops the work for good.** On a Mac, openctrl waits while you type a password, because nobody could
   stop it with Esc then. It said only "Your turn", and did not go on until you told it to. Now the bar says "Password field in"
   and the name of the app, and the work goes on by itself when you have left the field. A coding agent hears the reason if that

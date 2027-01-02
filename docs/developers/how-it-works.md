@@ -575,6 +575,7 @@ control is identified by what it is, and it is searched three times:
 | There were twins, and something around them told them apart | The same text still stands around it |
 | Nothing but the place told them apart | It lies nearly at the same place: closer than half of its shorter side, at least 2 and at most 30 points |
 | A field without a name | It also still holds the same text |
+| The text of a terminal, in which a program goes on writing (`goes_on`) | The line in which the next key lands is the same, and so is what the program asks. Of the text, only the part inside the window has to be at the same place, because every new line moves it up |
 
 If it is gone, the step ends with `Trouble::Gone`. If several could be meant, it ends with `Trouble::Several`. If the app
 answered so slowly this time that a part of the window could not be read, it ends with `Trouble::Slow`. Nothing was done then, so
@@ -603,6 +604,10 @@ as the app has reported no change for 120 ms. Something that moves by itself all
 macOS the signals come from an `AXObserver`, on Windows from window events and UI Automation. All limits are in
 [speed.md](speed.md).
 
+What ticks is known by its times: it has changed again and again, over half a second or more. macOS hands changes over only while
+somebody listens, and does not say how old they are. So listening has a thread of its own, or everything that had changed while an AI
+was thinking would seem to have changed at once. On Windows, the window events still arrive that way.
+
 ## The threads
 
 Nothing that can block runs on the UI thread.
@@ -612,6 +617,7 @@ Nothing that can block runs on the UI thread.
 | Main | 1 | GPUI: the bar, the settings, the overlay |
 | A thread for each job | 1 for each command | `Worker::work`. A lock (`turn`) lets only one of them use mouse and keyboard |
 | `stop` | 1 while a task runs | Watches Esc, mouse and keyboard, and sets the `Signal` |
+| `changes` | 1 for each `Desktop` on a Mac | Hears what changes in the app in front, and notes when (`mac/watch.rs`) |
 | `hold` | 1 | Watches the key that is held to speak |
 | `voice` | 1 | Microphone, sentences, where the words go |
 | `speech` | 1 | Talks to the process with the speech model |
