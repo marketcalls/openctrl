@@ -455,25 +455,6 @@ impl Bar {
         cx.notify();
     }
 
-    /// What does no harm begins before the sentence is over.
-    fn tells_so_far(&self, is_first: bool, moment: &Moment, cx: &mut Context<Self>) {
-        if is_first {
-            self.engine.hears("", false);
-        }
-        if self.studio_is_in_use(cx) {
-            return; // only the whole sentence tells for whom it is
-        }
-        let Moment::Listening(now) = moment else {
-            return;
-        };
-        let before = self.listening.as_ref().filter(|_| !is_first);
-        let is_new =
-            before.is_none_or(|before| (&before.words, before.rests) != (&now.words, now.rests));
-        if is_new && !now.words.is_empty() {
-            self.engine.hears(&now.words, now.rests);
-        }
-    }
-
     /// What is shown belongs to words of the person, and not to work for somebody else.
     pub fn follows_the_person(&self) -> bool {
         !self.submitted.is_empty()

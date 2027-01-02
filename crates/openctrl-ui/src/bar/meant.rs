@@ -4,6 +4,7 @@ use super::{Bar, BarEvent, STILL_MEANT};
 use crate::own::{self, Own};
 use crate::scene_view::Pressed;
 use crate::updates::News;
+use crate::voice::Moment;
 use gpui::{Context, Pixels, Window, point, px};
 use openctrl_core::album::{self, Does, Which};
 use openctrl_core::indian::library;
@@ -138,6 +139,25 @@ pub(super) fn leaves(wish: &Wish) -> bool {
 }
 
 impl Bar {
+    /// What does no harm begins before the sentence is over.
+    pub(super) fn tells_so_far(&self, is_first: bool, moment: &Moment, cx: &mut Context<Self>) {
+        if is_first {
+            self.engine.hears("", false);
+        }
+        if self.studio_is_in_use(cx) {
+            return; // only the whole sentence tells for whom it is
+        }
+        let Moment::Listening(now) = moment else {
+            return;
+        };
+        let before = self.listening.as_ref().filter(|_| !is_first);
+        let is_new =
+            before.is_none_or(|before| (&before.words, before.rests) != (&now.words, now.rests));
+        if is_new && !now.words.is_empty() {
+            self.engine.hears(&now.words, now.rests);
+        }
+    }
+
     /// Whether they only said what stands on a button. Then it is pressed.
     pub(super) fn says_what_is_shown(&mut self, wish: &Wish, cx: &mut Context<Self>) -> bool {
         // Typed, they are often a key for the app in front, such as "copy". Only what was just offered is meant then, too.
