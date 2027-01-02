@@ -114,3 +114,18 @@ fn why_it_does_not_open_is_said(cx: &mut TestAppContext) {
     assert!(!is_open(&desk, cx));
     assert!(matches!(desk.shown(cx), Some(Scene::Problem { title, .. }) if title == NOT_OPENED));
 }
+
+/// What openctrl does without an AI everywhere else is about the video here, if it is about a video at all.
+#[gpui::test]
+fn everyday_words_are_about_the_video_and_a_sum_is_a_sum(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    opens(&desk, cx);
+    desk.hears("continue playing", cx);
+    assert!(desk.films.played.lock().plays);
+    desk.hears("stop the video", cx);
+    assert!(!desk.films.played.lock().plays);
+    assert!(desk.engine.submitted.borrow().is_empty());
+    desk.hears("12 plus 30", cx);
+    assert_eq!(desk.engine.submitted.take(), ["12 plus 30"]);
+    assert!(is_open(&desk, cx));
+}

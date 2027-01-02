@@ -1310,7 +1310,13 @@ pub mod tests {
                 text: format!("open {app}"),
                 likely: true,
             };
-            begun.map(suggestion).collect()
+            let sum = (text == "12 plus 30").then(|| Suggestion {
+                label: "12 + 30 = 42".into(),
+                note: "Instant".into(),
+                text: text.into(),
+                likely: true,
+            });
+            begun.map(suggestion).chain(sum).collect()
         }
 
         fn submit(&self, wish: &Wish, show: Show) {

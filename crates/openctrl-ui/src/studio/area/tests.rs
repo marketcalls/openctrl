@@ -602,6 +602,19 @@ fn other_words_go_on_to_the_engine_only_if_they_mean_something(cx: &mut TestAppC
     }
 }
 
+/// What comes out stands in the bar, which lies above the dark window.
+#[gpui::test]
+fn a_sum_is_answered_and_the_area_stays(cx: &mut TestAppContext) {
+    let desk = chooses(cx);
+    desk.hears("window one", cx);
+    desk.engine.submitted.take();
+    desk.hears("12 plus 30", cx);
+    assert_eq!(desk.line(cx), "12 + 30 = 42");
+    assert!(is_open(&desk, cx));
+    assert!(area(&desk, cx).is_some());
+    assert!(desk.engine.submitted.borrow().is_empty());
+}
+
 #[gpui::test]
 fn what_is_said_before_the_windows_are_there_is_not_lost(cx: &mut TestAppContext) {
     let desk = desk(cx);

@@ -500,6 +500,7 @@ A sum can also belong to what was said before, and then openctrl does not answer
 | Spoken within a minute after a dictated text | As with every sentence there: it is written, or done, and then openctrl works it out |
 | While a task or a coding agent is at work, spoken | The task or the agent hears it, like all you say then |
 | While something still opens, next to another sentence for the AI | The AI gets both as one |
+| While you choose an area of the screen for a picture or a video | The answer stands in the bar, and the area stays |
 
 ## Click and choose by name
 

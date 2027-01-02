@@ -108,6 +108,13 @@ impl Studio {
         true
     }
 
+    /// Of a sum. Nothing if only an AI can read its numbers.
+    fn comes_out(&self, sum: &str) -> Option<String> {
+        let all = self.engine.suggest(sum).into_iter();
+        let mut same = all.filter(|it| it.text == sum.trim());
+        same.next().map(|it| it.label)
+    }
+
     /// The area has no meaning for these words. What openctrl does without an AI means the same as always, and it cannot be done
     /// below a dark window. Everything else was perhaps only heard wrong, and no AI begins to work because of that: then `why`
     /// says what they can do.
@@ -123,6 +130,12 @@ impl Studio {
                 return false;
             }
             None => {}
+        }
+        // What comes out needs no screen, and the bar lies above the dark window.
+        let sum = texts(wish).find(|text| matches!(understand(text, &[]), Meaning::Sum(_)));
+        if let Some(answer) = sum.and_then(|text| self.comes_out(text)) {
+            self.says(answer);
+            return true;
         }
         let is_command = texts(wish).any(|text| {
             let suggested = self.engine.suggest(text);

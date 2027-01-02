@@ -196,7 +196,11 @@ fn view(mut p: Phrase) -> Option<Order> {
     if p.eat(FIT) {
         return p.over(Order::Zoom(None));
     }
-    if p.eat("actual size|real size|show the actual size|show it in its real size|zoom to the actual size|show the real size") {
+    // The last ones press a key for a page everywhere else.
+    const AS_IT_IS: &str = "actual size|real size|show the actual size|show it in its real size|zoom to the actual size|\
+        show the real size|normal size|normal size again|back to normal size|back to the normal size|go back to normal size|\
+        go back to the normal size|zoom back to normal|reset the zoom|reset zoom|reset the zoom level";
+    if p.eat(AS_IT_IS) {
         return p.over(Order::Zoom(Some(Amount::To(1.0))));
     }
     p.eat("zoom|zoom the picture|zoom it").then_some(())?;
