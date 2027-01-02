@@ -263,16 +263,16 @@ fn a_presentation_that_is_open_is_not_written_over() {
         "While it was open, the change went into {}",
         called(&beside.file)
     );
-    if !beside.is_beside {
-        // The app of a Mac works on a copy of its own and says nowhere that it shows the file. So nothing that somebody does in the
-        // window is lost, as long as closing it does not put the old slides back.
-        assert!(cfg!(target_os = "macos"), "it was written over while open");
+    // The app of a Mac works on a copy of its own and says nowhere that it shows the file. So nothing that somebody does in the
+    // window is lost, as long as closing it does not put the old slides back.
+    if cfg!(target_os = "macos") && !beside.is_beside {
         is_shown(&written.file).expect("its window went away");
         assert_eq!(closes(&slides, &written.file), Ok(Closed::Gone));
         let known = command.kept().remove(0);
         assert!(known.is_untouched, "closing the window undid the change");
         return;
     }
+    assert!(beside.is_beside, "it was written over while open");
     assert!(fs::read(&written.file).unwrap() == before);
 
     assert_eq!(closes(&slides, &written.file), Ok(Closed::Gone));

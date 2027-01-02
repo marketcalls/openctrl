@@ -53,7 +53,6 @@ impl Fonts {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::script::SCRIPTS;
 
     #[test]
     fn a_font_that_is_here_goes_before_one_that_is_not() {
@@ -69,6 +68,7 @@ mod tests {
     #[test]
     #[cfg(target_os = "macos")]
     fn a_mac_has_a_font_for_the_scripts_of_india() {
+        use crate::script::SCRIPTS;
         let fonts = Fonts::of(&Letters::new());
         let is_indian = |font: &Font| font.name == "Nirmala UI";
         let indian = SCRIPTS.iter().filter(|it| it.fonts.iter().any(is_indian));
