@@ -44,6 +44,81 @@ const DOES_MORE: &[&str] = &[
     "deactivate",
 ];
 
+/// As the name of a button, these begin something in a house, a machine, an account or with other people, and that is not taken back by
+/// pressing it once more. The name of a tab or of an entry in a list may hold them.
+const TAKES_EFFECT: &[&str] = &[
+    // Trades and money
+    "long",
+    "short",
+    "square off",
+    "exit",
+    "position",
+    "positions",
+    "get it now",
+    "claim",
+    "redeem",
+    "settle",
+    "boost",
+    "burn",
+    "wallet",
+    // Other people
+    "emergency",
+    "dispatch",
+    "recommend",
+    "endorse",
+    "react",
+    "rate",
+    "ping",
+    "wave",
+    "knock",
+    "match",
+    "swipe",
+    "pick up",
+    // Work that others see
+    "release",
+    "ship",
+    "launch",
+    "commit",
+    "pull",
+    "migrate",
+    "assign",
+    "schedule",
+    "stream",
+    "record",
+    "verify",
+    "seal",
+    "deny",
+    // Things at home
+    "arm",
+    "disarm",
+    "fire",
+    "detonate",
+    "engine",
+    "garage",
+    "door",
+    "gate",
+    "heat",
+    "heating",
+    "boil",
+    "brew",
+    "mute",
+    "unmute",
+    "connect",
+    "disconnect",
+    "pair",
+    "eject",
+    // What was there is somewhere else afterwards, or worth nothing
+    "update",
+    "archive",
+    "spam",
+    "flag",
+    "format",
+    "void",
+    "expire",
+    "rotate key",
+    "flush",
+];
+
 /// "Everything off"
 const SWITCHES: [&str; 2] = ["on", "off"];
 
@@ -123,6 +198,7 @@ impl Judge<'_> {
         let does_more = || {
             matches!(meaning::of(&name), Meaning::Does(_))
                 || says(&name.words, DOES_MORE)
+                || is_command && says(&name.words, TAKES_EFFECT)
                 || SWITCHES.contains(&ends)
                 || meaning::lets_everybody_see(&name)
         };
@@ -258,6 +334,65 @@ mod tests {
             let on_a_page = |name| press(role, name).on("https://shop.example.org/cart");
             all_are(true, words.map(on_a_page));
         }
+    }
+
+    /// The other rules let these pass, because they are no sending, paying or deleting by their name.
+    #[test]
+    fn what_takes_effect_at_once_is_kept_back() {
+        let names = [
+            "Go long",
+            "Short",
+            "Sell",
+            "Square off",
+            "Exit all",
+            "Close position",
+            "Get it now",
+            "Connect wallet",
+            "Claim",
+            "Emergency",
+            "Dispatch",
+            "Recommend",
+            "Ship it",
+            "Release",
+            "Launch",
+            "Commit",
+            "Assign",
+            "Stream",
+            "Disarm",
+            "Fire",
+            "Detonate",
+            "Start engine",
+            "Close garage",
+            "Unlock",
+            "Boil",
+            "Mute",
+            "Disconnect",
+            "Update now",
+            "Archive",
+            "Mark as spam",
+            "Format",
+            "Void",
+            "Call Kim",
+            "Hang up",
+            "Restart",
+            "Block",
+            "Install",
+            "Follow",
+            "Like",
+        ];
+        for role in [
+            Role::Button,
+            Role::Link,
+            Role::MenuItem,
+            Role::Image,
+            Role::Group,
+        ] {
+            all_are(true, names.map(|name| press(role, name)));
+        }
+        // There it only says where something is.
+        let places = ["Archive", "Schedule", "Heating", "Garage", "Long reads"];
+        all_are(false, places.map(|name| press(Role::Tab, name)));
+        all_are(false, places.map(|name| press(Role::Row, name)));
     }
 
     #[test]

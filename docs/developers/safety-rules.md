@@ -419,8 +419,11 @@ after `find` and before `act`:
 something. It keeps back:
 
 - what sends, pays, deletes, accepts, buys, signs in or sets something, also where the other rules are content with an order;
+- buttons that begin something at home, in a machine, in an account or with other people, such as "Start engine", "Disarm", "Archive"
+  or "Go long" (`TAKES_EFFECT`). As the name of a tab or of an entry in a list, these words only say where something is;
 - switches and sliders everywhere, and check boxes, radio buttons and menus in settings and in forms. Elsewhere those only filter;
-- a name that is empty, disguised or in a language that the rules do not know, and every price;
+- a name that is empty, disguised or in a language that the rules do not know, and every price. A plain English name that stands on no
+  list, such as "Rotate left", passes: otherwise nearly nothing would be left that it may press;
 - everything in a dialog that asks something, in a window that shows a total, and in a list that was cut.
 
 The same questions are asked about the list before the press begins, so the bar shows no step that the rules would only stop. What
@@ -428,7 +431,7 @@ is kept back leaves no trace: no note, no question, and the AI gets the order as
 It is the same with questions and without.
 
 **Whoever adds a word that does harm** adds it to the words in `meaning.rs`, and this rule knows it, too. Only what is fine after an
-order, and still not for a decision model, belongs into `DOES_MORE` in `picked.rs`.
+order, and still not for a decision model, belongs into `DOES_MORE` or `TAKES_EFFECT` in `picked.rs`.
 
 ## The stop signal and the focus
 
