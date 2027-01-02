@@ -747,7 +747,7 @@ fn the_window_and_every_file_show_the_same_picture() {
 }
 
 /// What an app shows, with the times at which each picture begins.
-fn play(file: &Path) -> Vec<(Duration, Picture)> {
+pub(in crate::film) fn play(file: &Path) -> Vec<(Duration, Picture)> {
     let mut options = ::gif::DecodeOptions::new();
     options.set_color_output(::gif::ColorOutput::RGBA);
     let mut reader = options.read_info(fs::File::open(file).unwrap()).unwrap();

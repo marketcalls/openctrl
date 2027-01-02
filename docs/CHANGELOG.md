@@ -56,12 +56,12 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   voice". Only you can begin a recording: no AI, no saved task and no coding agent can. A sign stands on the screen as long as it
   records. Say "pause", "go on", "remember this place", "stop" or "throw it away". If your voice is in the video, everything else
   you say is for the video, as long as you do not begin with the name of openctrl. What was recorded is kept, and a recording lasts
-  an hour at most. From start to end, this was tried with made-up pictures and sound only, not yet with a real screen, microphone or
-  camera, and not on Windows.
+  an hour at most. Tests have recorded a real window, the whole screen and the sound of the computer on one Mac. It was not tried
+  with a real microphone or camera yet, and not on Windows.
 - **Cut a video by saying it.** "Open it" opens the window for cutting. Say "cut out from 0:12 to 0:18", "hide the mail address",
   "save it" or "save it as a GIF", which comes in three sizes, or do it with the mouse. Every step is kept at once, and "undo" takes
-  it back. "Insert it" and "send it to" with a name put it into another app. Tried in the same way, not yet with a real video.
-  [Videos](guide/videos.md)
+  it back. "Insert it" and "send it to" with a name put it into another app. On one Mac, a test has cut
+  and saved a real recording. The sentences were tried with made-up ones only. [Videos](guide/videos.md)
 - **Your hands do not touch a recording.** Neither the mouse nor a click pauses it, and a password field holds only the task
   beside it. Esc twice and "stop" end both, "pause" holds both, and "go on" lets both go on. "Stop recording" ends only the
   recording, and "never mind" or "stop the task" only the task. If openctrl asks you something while your voice is in the video,

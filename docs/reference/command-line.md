@@ -333,3 +333,7 @@ A window for tests on a Mac. It reports as JSON lines what reaches it, never the
 | `--ticking` | A text that never rests |
 | `--sheet` | An empty area to draw in |
 | `--movable` | A window that can change its size |
+| `--stage` | Two rows of squares with the time at which the picture was drawn, a clock, a text that changes and a circle that moves, for tests that record it. Ends when nobody can write to it any more. Each line that it reads does one thing: `place X Y WIDTH HEIGHT`, `front`, `put away`, `bring back`, `hide`, `close`. The next three work only with it |
+| `--plain` | One color instead |
+| `--everywhere` | Covers the whole display |
+| `--beeps` | A quiet beep every five seconds, and a white square as long as one hears it |

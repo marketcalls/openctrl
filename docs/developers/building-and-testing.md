@@ -230,14 +230,16 @@ as above.
 ### Pictures and videos
 
 From 0.4.0. Most of it is tested without any of these: with made-up pictures and a made-up tone that go through the real files. What
-follows needs the real computer, so it is left out. **None of the tests that record had run when this was written,** neither on a
-Mac nor on Windows. So a first run may also find a fault in the test.
+follows needs the real computer, so it is left out. On a Mac, `film::mac::real` has run. **None of those with the camera or the
+microphone had run when this was written,** and none on Windows. So a first run may also find a fault in the test.
 
-What is recorded is thrown away right after each test. Still, close what nobody may see.
+What is recorded is thrown away right after each test. Still, close what nobody may see. Most tests on a Mac record a window of the
+test app that [shows in each picture when it was drawn](../reference/command-line.md#openctrl-test-app), and a display only while that
+window covers it. So they say by themselves whether a video is in step.
 
 | Command | System | What it does to the computer |
 |---|---|---|
-| `cargo test -p openctrl-desktop --lib film::mac::real -- --ignored --nocapture --test-threads 1` | Mac | Records the screen and the sound of the computer, opens a window, plays a quiet tone |
+| `cargo test -p openctrl-desktop --lib film::mac::real -- --ignored --nocapture --test-threads 1` | Mac | Records windows, the screen and the sound of the computer, opens windows of the test app, plays quiet tones, moves the pointer and puts it back. Takes about five minutes |
 | `cargo test -p openctrl-desktop --lib film::mac::camera -- --ignored --nocapture` | Mac | Turns on the camera. The system asks for the permission |
 | `cargo test -p openctrl-desktop --lib mac::taking -- --ignored --nocapture --test-threads 1` | Mac | Takes pictures of the screen. `mac::on_screen::taking` does it with the test app |
 | `cargo test -p openctrl-desktop film::windows -- --ignored --nocapture --test-threads 1` | Windows | Records windows, sound, pointer and camera, plays a quiet tone, moves the pointer and clicks. One test waits 20 seconds for somebody to lock the computer |
@@ -245,11 +247,17 @@ What is recorded is thrown away right after each test. Still, close what nobody 
 | `cargo test -p openctrl-desktop --lib film::voice -- --ignored --nocapture` | Both | Turns on the microphone for a moment |
 | `cargo test -p openctrl-desktop --lib trash -- --ignored --test-threads 1` | Both | Puts a file and a recording into the trash and takes them out again |
 
+`cargo run --release -p openctrl-desktop --example record-screen 5` records the whole screen for five minutes beside a window of its
+own, on both systems. Every minute it says how much memory and processor that takes, and at the end whether that window is in the
+video, which it must not be.
+
 What each of them proves, by its name:
 
 | Where | Tests |
 |---|---|
 | `film::mac::real` | `a_window_that_has_to_go_is_in_no_picture_any_more`, `a_screen_on_which_nothing_moves_gives_pictures_all_the_time`, `the_sound_of_the_computer_arrives_without_a_gap`, `the_sound_of_a_hidden_app_is_not_recorded`, `a_recording_of_the_screen_can_be_opened` |
+| `film::mac::real`, whole recordings | `a_video_of_a_window_is_in_step_and_has_the_pointer`, `a_video_of_a_display_is_in_step_and_has_the_pointer`, `sound_and_picture_stay_together_for_two_minutes`, `nothing_of_a_pause_is_in_the_video`, `what_is_cut_out_is_gone_and_what_is_hidden_is_black`, `a_recording_that_is_killed_is_there_afterwards` |
+| `film::mac::real`, windows that change | `a_window_stays_in_its_video_wherever_it_is`, `a_window_that_its_app_only_hides_ends_the_recording`, `a_window_in_the_dock_does_not_end_the_recording`, `a_hidden_app_is_in_no_picture_of_a_display` |
 | `film::mac::camera`, `film::voice` | `a_real_camera_gives_pictures_with_the_right_times`, `a_real_microphone_gives_its_sound_with_the_right_times` |
 | `mac::taking` | `every_display_is_there_with_all_its_pixels`, `a_display_with_fewer_pixels_is_made_larger`, `a_window_is_the_same_alone_and_on_the_screen_and_can_be_left_out`, `the_pointer_is_drawn_in` |
 | `mac::on_screen::taking` | `a_picture_to_work_on_says_what_is_in_the_window`, `one_control_has_a_little_room_around_it`, `what_is_left_out_of_the_screen_is_not_there` |

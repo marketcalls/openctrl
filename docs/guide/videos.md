@@ -5,8 +5,9 @@ the first five seconds" and "save it". All of it works without a hand and withou
 
 This comes with 0.4.0. For still pictures see [Pictures](pictures.md).
 
-**How far it is tried:** from start to end with made-up pictures and made-up sound only. Not yet with a real screen, microphone or
-camera, and nothing of it on Windows. Begin with a short video and look at it before you rely on it.
+**How far it is tried:** on one Mac, tests have recorded a real window, the whole screen and the sound of the computer, and have cut
+and saved that. Your voice, the camera and the sentences were tried with made-up pictures and sound only, and nothing of it on
+Windows. Begin with a short video and look at it before you rely on it.
 
 ## Start a recording
 
@@ -224,7 +225,9 @@ back or show again what was hidden.
 - The bar, the sign and all other windows of openctrl
 - Password managers, wallets, banks and brokers as far as openctrl [knows them](safety.md), and the apps and sites that you hid in
   the [settings](settings.md). They are covered or missing from the first picture on, also if they come up in the middle. If
-  openctrl cannot tell quickly enough what is there, it leaves out that picture, and the sign says so if it takes longer
+  openctrl cannot tell quickly enough what is there, it leaves out that picture, and the sign says so if it takes longer. **One thing
+  of them can still be seen:** on a Mac, a window that is minimized has a small picture of itself in the Dock, and that is in a video
+  of the whole screen. So close such a window before, or record only one window
 - The sound of an app that you hid. Windows 10 cannot leave out the sound of a single app, and then the sign says that one can hear
   it
 - What you said to openctrl, as far as you do not bring it back
