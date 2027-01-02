@@ -1,0 +1,254 @@
+name: Try the next version
+
+# Checks everything that is meant for main before it goes there, and builds the setup for Windows, so that somebody can try it on a
+# real computer.
+#
+# Why: CircleCI checks main, and its computers cost credits. Those of GitHub cost nothing for a public project. CircleCI starts
+# nothing for this branch, as long as it has no pull request.
+#
+# It does what the jobs check-linux, check-mac and check-windows in .circleci/config.yml do. Whoever changes one of them changes
+# this file, too. It knows no keys, signs nothing and publishes nothing. It stays on its branch and does not go to main.
+on:
+  push:
+    branches: [try-next]
+  # By hand, once it has run for a push: gh workflow run try-next.yml --ref try-next
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push ends the older run.
+concurrency:
+  group: try-next
+  cancel-in-progress: true
+
+env:
+  # With color, a code stands between "error" and the colon, and a search of the log for "error:" finds nothing.
+  CARGO_TERM_COLOR: never
+  CARGO_INCREMENTAL: 0
+  # Nobody is there to turn a page.
+  GIT_PAGER: cat
+  PAGER: cat
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  # A step that fails does not keep the ones behind it from running, so one run shows everything. The job is still red.
+  check:
+    if: github.ref == 'refs/heads/try-next'
+    name: Checks (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux, computer: ubuntu-24.04 }
+          - { name: Mac, computer: xcode-27 } # the newest macOS that they have
+          - { name: Windows Server 2022 as Windows 10, computer: windows-2022 }
+          - { name: Windows Server 2025 as Windows 11, computer: windows-2025 }
+    runs-on: ${{ matrix.computer }}
+    timeout-minutes: 240
+    env:
+      # These disks are small: 14 GB are promised, and several builds have to fit. An error still names its file and line.
+      CARGO_PROFILE_DEV_DEBUG: 0
+    steps:
+      - &code
+        name: Get the code
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      # Here it is an error if a video cannot be written. Anywhere else the tests only say so.
+      - name: Set what CircleCI sets on Windows
+        if: runner.os == 'Windows'
+        run: |
+          echo "MSYSTEM=MINGW64" >> "$GITHUB_ENV"
+          echo "OPENCTRL_TESTS_NEED_VIDEO=1" >> "$GITHUB_ENV"
+      # Whoever looks for the cause of a failure needs this first. It can never be the reason for one.
+      - name: Say what this Windows computer has
+        if: runner.os == 'Windows'
+        continue-on-error: true
+        shell: powershell
+        run: |
+          Add-Type -AssemblyName System.Windows.Forms
+          Get-CimInstance Win32_OperatingSystem | Format-List Caption, BuildNumber
+          Get-Volume | Format-Table DriveLetter, FileSystem, @{ Name = 'Free GB'; Expression = { [int]($_.SizeRemaining / 1GB) } }
+          [System.Windows.Forms.Screen]::AllScreens | Format-Table DeviceName, Bounds, WorkingArea
+          Get-CimInstance Win32_SoundDevice | Format-Table Name, Status
+          Write-Output "sound devices: $(@(Get-CimInstance Win32_SoundDevice).Count), folder for passing files: $env:TEMP"
+      # A server comes without the part that writes and reads MP4. The computer of a person has it.
+      - name: Turn on the part of Windows for videos
+        if: runner.os == 'Windows' && !cancelled()
+        shell: powershell
+        run: |
+          Get-WindowsFeature Server-Media-Foundation | Format-Table Name, InstallState
+          if (-not (Get-WindowsFeature Server-Media-Foundation).Installed) {
+            $done = Install-WindowsFeature Server-Media-Foundation
+            Write-Output "installed: $($done.Success), needs a new start: $($done.RestartNeeded)"
+          }
+          Get-Item "$env:SystemRoot\System32\mfplat.dll" | Format-Table Name, Length
+
+      - &xcode
+        name: Take the Xcode that CircleCI has
+        if: runner.os == 'macOS' && !cancelled()
+        run: |
+          xcode=/Applications/Xcode_27.3.app
+          if [ -d "$xcode" ]; then sudo xcode-select --switch "$xcode"; else echo "$xcode is not here, so this is another one:"; fi
+          xcodebuild -version
+          sw_vers
+
+      # Only runs of this branch can read what is kept here. The packages below take nothing of it.
+      - name: Take what an earlier run has loaded and built
+        id: earlier
+        if: "!cancelled()"
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: &kept |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            target
+          key: try-next-1-${{ matrix.computer }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: try-next-1-${{ matrix.computer }}-
+      - &rust
+        name: Load the version of Rust from rust-toolchain.toml
+        if: "!cancelled()"
+        run: |
+          rustup toolchain install --no-self-update
+          rustc --version
+          df -h .
+
+      - name: All checks
+        id: checks
+        if: "!cancelled()"
+        timeout-minutes: 90
+        run: bash scripts/check.sh
+      # It stops at the first program with a test that fails, and the one of the app comes first. So this shows the others, too.
+      - name: If a check has failed, all tests once more, without stopping at the first program that fails
+        if: "!cancelled() && steps.checks.outcome == 'failure'"
+        timeout-minutes: 60
+        run: cargo test --workspace --locked --no-fail-fast
+      # Strange failures come from a full disk, and nothing else would say so.
+      - name: Say how full the disk is now
+        if: "!cancelled()"
+        run: |
+          df -h .
+          if [ -d target ]; then du -sh target; fi
+
+      - name: The key store of the system
+        if: runner.os != 'Linux' && !cancelled()
+        timeout-minutes: 30
+        run: |
+          cargo test --locked -p openctrl-desktop keys:: -- --ignored
+      - name: The build that only the benchmark uses, its lints
+        if: runner.os != 'Linux' && !cancelled()
+        timeout-minutes: 45
+        run: cargo clippy --locked -p openctrl --features benchmark --all-targets -- -D warnings
+      - name: The build that only the benchmark uses, its tests
+        if: runner.os != 'Linux' && !cancelled()
+        timeout-minutes: 60
+        run: cargo test --locked -p openctrl --features benchmark --no-fail-fast
+      - name: What the app brings along for speech
+        if: runner.os != 'Linux' && !cancelled()
+        timeout-minutes: 30
+        run: bash scripts/tool.sh speech
+      - name: What the app brings along understands speech
+        if: runner.os == 'macOS' && !cancelled()
+        timeout-minutes: 30
+        run: cargo test --locked -p openctrl-speech --test packed the_packed_model_understands_a_clip -- --ignored --nocapture
+
+      # This system leaves it off, because it is made for servers. On the computer of a person it runs. There is still no speaker,
+      # and the tests that need one say so.
+      - name: Turn on the sound service
+        if: runner.os == 'Windows' && !cancelled()
+        shell: powershell
+        run: Start-Service AudioEndpointBuilder, Audiosrv
+      # Together, the next two run what CircleCI runs in one step: all tests with "windows::" in their name. If a program for
+      # recording breaks down, the other tests have still run.
+      - name: On the screen of Windows
+        if: runner.os == 'Windows' && !cancelled()
+        timeout-minutes: 45
+        run: |
+          cargo test --locked -p openctrl-desktop --no-fail-fast windows:: -- --ignored --test-threads 1 --show-output \
+            --skip film::windows:: --skip video::windows::
+      - name: Recording the screen of Windows, and large videos
+        if: runner.os == 'Windows' && !cancelled()
+        timeout-minutes: 60
+        run: |
+          cargo test --locked -p openctrl-desktop --no-fail-fast -- film::windows:: video::windows:: \
+            --ignored --test-threads 1 --show-output
+
+      # What belongs to openctrl is built anew each time, and it is the largest part. So only the work of others is kept, and only
+      # if all of it is there, because nothing can be added to it later.
+      - name: Keep only what the next run can use
+        id: built
+        if: "!cancelled() && steps.earlier.outputs.cache-hit != 'true'"
+        timeout-minutes: 45
+        run: |
+          df -h .
+          if cargo test --workspace --locked --no-run --quiet; then
+            # Something of a test can still run, and Windows does not delete it then.
+            rm -rf target/debug/build/openctrl* target/debug/openctrl* target/debug/examples || true
+            du -sh target
+            echo "complete=true" >> "$GITHUB_OUTPUT"
+          fi
+      - name: Keep it for the next run
+        if: "!cancelled() && steps.built.outputs.complete == 'true'"
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: *kept
+          key: ${{ steps.earlier.outputs.cache-primary-key }}
+
+  # On the same kind of computer as for a release, and with nothing from an earlier run.
+  windows-setup:
+    if: github.ref == 'refs/heads/try-next'
+    name: Setup for Windows
+    runs-on: windows-2022
+    timeout-minutes: 120
+    env:
+      MSYSTEM: MINGW64
+    steps:
+      - *code
+      - *rust
+      - &version
+        name: Read the version from Cargo.toml
+        run: |
+          version=$(sed -nE '/^\[workspace\.package\]/,/^\[/ s/^version *= *"([0-9.]+)".*/\1/p' Cargo.toml | head -1)
+          echo "VERSION=$version" >> "$GITHUB_ENV"
+          echo "COMMIT=${GITHUB_SHA:0:8}" >> "$GITHUB_ENV"
+          echo "openctrl $version"
+      - name: Build and package into dist/
+        run: bash scripts/package-windows.sh "$VERSION"
+      - name: Install, update and remove it
+        run: |
+          powershell -NoProfile -ExecutionPolicy Bypass -File scripts/try-setup.ps1 \
+            -Setup "dist/openctrl-$VERSION-windows-x64-setup.exe" -Version "$VERSION"
+      # The name says that it is no release, because the version can be the same.
+      - name: Keep the setup for trying it out
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: openctrl-${{ env.VERSION }}-windows-setup-to-try-${{ env.COMMIT }}
+          path: dist/openctrl-${{ env.VERSION }}-windows-x64-setup.exe
+          if-no-files-found: error
+          retention-days: 14
+
+  # Without a certificate, so macOS blocks it at first. docs/releasing.md says what people see then.
+  mac-package:
+    if: github.ref == 'refs/heads/try-next'
+    name: Package for the Mac, without a certificate
+    runs-on: xcode-27
+    timeout-minutes: 150
+    steps:
+      - *code
+      - *xcode
+      - *rust
+      - *version
+      - name: Build and package into dist/
+        run: bash scripts/package-macos.sh "$VERSION"
+      - name: Keep the package for trying it out
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: openctrl-${{ env.VERSION }}-mac-package-to-try-${{ env.COMMIT }}
+          path: dist/openctrl-${{ env.VERSION }}-macos-arm64.dmg
+          if-no-files-found: error
+          retention-days: 14
