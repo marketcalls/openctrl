@@ -1,6 +1,6 @@
 //! Keeps the settings in a file, and does what the settings window asks of the system.
 
-use crate::decisions::InWindow;
+use crate::decisions::{Health, InWindow};
 use crate::learned::Learned;
 use crate::purse::Purse;
 use crate::services::{self, LastAgent, Store};
@@ -256,8 +256,10 @@ impl<C: Computer> Home for FileHome<C> {
     }
 
     fn keep(&self, settings: &Settings) -> Result<(), String> {
+        let before = look(&self.folder);
         keep(&self.folder, settings, &self.unread, &self.last_agent)
             .map_err(|error| error.to_string())?;
+        tries_the_decisions_again(before.as_ref(), settings, &Health::shared());
         hides_in_recording(&*self.films, settings);
         self.speech.changed();
         Ok(())
@@ -418,6 +420,14 @@ fn hides_in_recording(films: &dyn Films, settings: &Settings) {
     }
 }
 
+/// Whoever changes how openctrl decides wants to have it now, such as after adding credit. By voice it is the same.
+fn tries_the_decisions_again(before: Option<&Settings>, now: &Settings, health: &Health) {
+    let chosen = |it: &Settings| (it.decides, it.decisions_from);
+    if before.map(chosen) != Some(chosen(now)) {
+        health.is_to_be_tried_again();
+    }
+}
+
 fn is_here(kind: AgentKind) -> bool {
     services::program_of(kind).is_some()
 }
@@ -469,6 +479,7 @@ mod tests {
     use crate::films::tests::{Recorder, Running};
     use crate::job::Tools;
     use crate::tools::RealTools;
+    use openctrl_core::ai::AiTrouble;
     use openctrl_core::film::{Record, What};
     use openctrl_core::preset::Way;
     use openctrl_core::settings::Appearance;
@@ -510,6 +521,34 @@ mod tests {
         *films.running.lock().unwrap() = Some(film.clone());
         hides_in_recording(&films, &settings);
         assert_eq!(film.told(), ["hide com.example.diary"]);
+    }
+
+    /// Without that, a source that ran out of credit would stay silent for an hour, whatever somebody clicks.
+    #[test]
+    fn a_source_that_rests_is_tried_again_when_somebody_chooses_in_the_window() {
+        let chosen = |decides, decisions_from| Settings {
+            decides,
+            decisions_from,
+            ..Settings::default()
+        };
+        let before = chosen(Deciding::DecisionsFirst, None);
+        let other = Settings {
+            daily_limit: Some(500),
+            ..before.clone()
+        };
+        for (now, rests) in [
+            (chosen(Deciding::Together, None), false),
+            (
+                chosen(Deciding::DecisionsFirst, Some(DecisionsFrom::Gemini)),
+                false,
+            ),
+            (other, true),
+        ] {
+            let health = Health::default();
+            health.failed(DecisionsFrom::Gemini, &AiTrouble::KeyRefused);
+            tries_the_decisions_again(Some(&before), &now, &health);
+            assert_eq!(!health.at_rest().is_empty(), rests, "{now:?}");
+        }
     }
 
     #[test]
