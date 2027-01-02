@@ -101,6 +101,62 @@ fn it_grows_in_pieces_and_ends_as_a_usual_file() {
     assert_eq!(lengths, [0, 2, 74, 3_000, 1, 12_000]);
 }
 
+/// Windows would read nothing of an unfinished file from a head on that lies in two of its blocks.
+#[test]
+fn the_head_of_a_piece_never_lies_in_two_blocks() {
+    let write = |first: usize| {
+        let mut out = Mp4::new(Cursor::new(Vec::new()), (64, 64), &[2], 0);
+        for second in 0..4 {
+            let size = if second == 0 { first } else { 50 };
+            out.add_picture(millis(second * 1_000), &unit(true, size))
+                .unwrap();
+            (0..9).for_each(|_| out.add_sound(0, vec![1; 9]));
+        }
+        out
+    };
+    let places = |data: &[u8]| {
+        let mut place = 0;
+        let all = top(data).into_iter().map(|(name, content)| {
+            place += content.len() + 8;
+            (name, place - content.len() - 8, content.len() + 8)
+        });
+        all.collect::<Vec<_>>()
+    };
+    let begins = places(&written(&write(0)))[5].1;
+    let block = BLOCK as usize;
+    for left in (0..40).chain((40..480).step_by(20)) {
+        let first = block - left - begins;
+        let mut out = write(first);
+        let until_now = written(&out);
+        let all = places(&until_now);
+        for (index, (name, place, size)) in all.iter().enumerate() {
+            if name == "moof" {
+                assert_eq!(all[index + 1].0, "mdat");
+                let until_the_end = block - place % block;
+                let is_lost = (8..size + 8).contains(&until_the_end);
+                assert!(!is_lost, "{left} left: {size} bytes at {place}");
+            }
+        }
+        assert_eq!(all.iter().filter(|it| it.0 == "moof").count(), 3, "{left}");
+        // The pictures are still where the file says, before the end and after it.
+        let sizes = [first + 1, 51, 51, 51].map(|it| it as u32);
+        let is_there = |data: &[u8], place: usize, index: usize| {
+            assert_eq!(numbers(&data[place..][..4]), [sizes[index]], "{left}");
+        };
+        let moofs = all.iter().filter(|it| it.0 == "moof");
+        for (index, (_, place, size)) in moofs.enumerate() {
+            let run = find(&until_now[*place..][..*size], &["moof", "traf", "trun"]);
+            is_there(&until_now, place + numbers(&run)[2] as usize, index);
+        }
+        out.finish(millis(4_000)).unwrap();
+        let all = written(&out);
+        let runs = find(&all, &["moov", "trak", "mdia", "minf", "stbl", "co64"]);
+        for (index, run) in runs[8..].as_chunks::<8>().0.iter().enumerate() {
+            is_there(&all, u64::from_be_bytes(*run) as usize, index);
+        }
+    }
+}
+
 /// The encoder fills its last packet up with silence. If that was counted, the video would be longer than its pictures.
 #[test]
 fn the_sound_ends_with_the_pictures() {

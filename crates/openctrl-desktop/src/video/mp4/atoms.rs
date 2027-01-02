@@ -2,7 +2,7 @@
 //! atoms. ISO/IEC 14496-12 says what they mean, and part 14 and 15 what is special for sound and pictures.
 
 use super::units::Sets;
-use super::{Mp4, PACKET, PARTS, Track, Written, lengths};
+use super::{BLOCK, Mp4, PACKET, PARTS, Track, Written, lengths};
 use crate::video::RATE;
 
 /// Times of the whole video are counted in these parts of a second.
@@ -12,6 +12,9 @@ const AS_IT_IS: [u32; 9] = [0x1_0000, 0, 0, 0, 0x1_0000, 0, 0, 0, 0x4000_0000];
 /// What a player is told about a packet: whether it can begin there.
 const KEY: u32 = 0x0200_0000;
 const NO_KEY: u32 = 0x0101_0000;
+
+/// An atom begins with its length and its name, which take so many bytes.
+const NAME: usize = 8;
 
 pub fn atom(into: &mut Vec<u8>, name: &[u8; 4], content: impl FnOnce(&mut Vec<u8>)) {
     let start = into.len();
@@ -270,11 +273,12 @@ fn sound(into: &mut Vec<u8>, channels: u16, number: u32) {
     });
 }
 
-/// Everything that waits, and where the data of each track begins in it. `end` is where the last picture ends.
-pub fn piece(tracks: &[Track], number: u32, end: u64) -> (Vec<u8>, Vec<usize>) {
-    let mut all = Vec::new();
+/// Everything that waits, and where the data of each track begins in it. `end` is where the last picture ends, and `place` is where it
+/// will lie in the file. See [`BLOCK`] for why something empty can lie before it.
+pub fn piece(tracks: &[Track], number: u32, end: u64, place: u64) -> (Vec<u8>, Vec<usize>) {
+    let mut head = Vec::new();
     let mut places = vec![0; tracks.len()];
-    atom(&mut all, b"moof", |it| {
+    atom(&mut head, b"moof", |it| {
         full(it, b"mfhd", (0, 0), |it| put(it, [number]));
         for (index, track) in tracks.iter().enumerate() {
             if !track.waiting.is_empty() {
@@ -289,21 +293,26 @@ pub fn piece(tracks: &[Track], number: u32, end: u64) -> (Vec<u8>, Vec<usize>) {
         .flat_map(|it| &it.waiting)
         .map(|it| it.data.len())
         .sum();
-    all.reserve(size + 8);
+    let mut all = Vec::with_capacity(head.len() + size + 2 * NAME);
+    let left = (BLOCK - place % BLOCK) as usize;
+    if (NAME..head.len() + NAME).contains(&left) {
+        atom(&mut all, b"free", |it| it.resize(left, 0));
+    }
+    let begin = all.len();
     let mut runs = vec![0; tracks.len()];
-    atom(&mut all, b"mdat", |it| {
-        for (index, track) in tracks.iter().enumerate() {
-            runs[index] = it.len();
-            if let Some(place) = it.get_mut(places[index]..places[index] + 4)
-                && !track.waiting.is_empty()
-            {
-                place.copy_from_slice(&(runs[index] as u32).to_be_bytes());
-            }
-            track
-                .waiting
-                .iter()
-                .for_each(|packet| it.extend(&packet.data));
+    let mut data = begin + head.len() + NAME;
+    for (index, track) in tracks.iter().enumerate() {
+        runs[index] = data;
+        if !track.waiting.is_empty() {
+            let from_here = (data - begin) as u32;
+            head[places[index]..][..4].copy_from_slice(&from_here.to_be_bytes());
         }
+        data += track.waiting.iter().map(|it| it.data.len()).sum::<usize>();
+    }
+    all.extend(head);
+    atom(&mut all, b"mdat", |it| {
+        let packets = tracks.iter().flat_map(|it| &it.waiting);
+        packets.for_each(|packet| it.extend(&packet.data));
     });
     (all, runs)
 }
