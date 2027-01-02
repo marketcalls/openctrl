@@ -1,5 +1,7 @@
 //! One task with the AI, from the person's words to the last scene.
 
+mod meter;
+
 use crate::clip::NotYet;
 use crate::draft::{Ahead, Draft, OnlyLooks, StillSpeaks};
 use crate::ending::{self, Problem, problem};
@@ -9,7 +11,7 @@ use crate::engine::taking::sending::{self, OnClipboard};
 use crate::face::{Face, Meant};
 use crate::services::AboutAi;
 use openctrl_core::action::{Action, Dial};
-use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Thought, Usage};
+use openctrl_core::ai::{Ai, Thought};
 use openctrl_core::hearing::Hears;
 use openctrl_core::insert::Loan;
 use openctrl_core::learned::{Played, Player, Task};
@@ -30,10 +32,10 @@ use openctrl_core::{It, Part, Progress, Scene, Way, Wish};
 use openctrl_desktop::Press;
 use openctrl_ui::{Films, Finished, Pictures};
 use std::any::Any;
-use std::cell::Cell;
-use std::ops::ControlFlow;
 use std::sync::Arc;
 use std::time::Duration;
+
+pub use meter::Meter;
 
 fn system() -> Option<System> {
     match std::env::consts::OS {
@@ -999,58 +1001,6 @@ fn with_what_was_not_written(scene: Scene, words: &str) -> Scene {
     }
 }
 
-/// Adds what a task costs to the day after every reply, because openctrl can quit before the task has ended.
-pub struct Meter<'a> {
-    ai: &'a dyn Ai,
-    tools: &'a dyn Tools,
-    /// Dollars of this task that are not on the bill of this AI.
-    before: f64,
-    /// Dollars of this task that were added to the day.
-    counted: Cell<f64>,
-}
-
-impl<'a> Meter<'a> {
-    pub fn new(ai: &'a dyn Ai, tools: &'a dyn Tools, counted: f64) -> Meter<'a> {
-        Meter {
-            ai,
-            tools,
-            before: counted - ai.used().dollars.unwrap_or_default(),
-            counted: Cell::new(counted),
-        }
-    }
-
-    /// Always the difference to what was counted before, so that nothing counts twice. An estimate that was too high is taken
-    /// back like this, too.
-    pub fn count(&self) {
-        let cost = self.before + self.ai.used().dollars.unwrap_or_default();
-        let new = cost - self.counted.replace(cost);
-        if new != 0.0 {
-            self.tools.spent(new);
-        }
-    }
-}
-
-impl Ai for Meter<'_> {
-    fn ask(
-        &self,
-        request: &Request,
-        signal: &Signal,
-        each: &mut dyn FnMut(Step) -> ControlFlow<()>,
-    ) -> Result<Reply, AiTrouble> {
-        let reply = self.ai.ask(request, signal, each);
-        self.count();
-        reply
-    }
-
-    fn sees(&self) -> bool {
-        self.ai.sees()
-    }
-
-    fn used(&self) -> Usage {
-        self.ai.used()
-    }
-}
-
 /// Answers that the AI gave before the rest went wrong.
 fn with_what_was_found(scene: Scene, found_out: Option<String>) -> Scene {
     match (scene, found_out) {
@@ -1127,7 +1077,7 @@ pub mod tests {
     use crate::engine::taking::tests::fake::{Board, Library};
     use crate::face::{PATIENCE, face};
     use crate::films::tests::Recorder;
-    use openctrl_core::ai::Turn;
+    use openctrl_core::ai::{AiTrouble, Reply, Request, Step, Turn, Usage};
     use openctrl_core::hearing::{self, Heard};
     use openctrl_core::learned::{Memory, Record};
     use openctrl_core::passage;
@@ -1140,6 +1090,7 @@ pub mod tests {
     use openctrl_core::task::{ForGood, SoFar};
     use openctrl_ui::Show;
     use std::collections::VecDeque;
+    use std::ops::ControlFlow;
     use std::path::{Path, PathBuf};
     use std::sync::Mutex;
     use std::thread;
