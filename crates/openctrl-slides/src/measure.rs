@@ -188,54 +188,6 @@ mod tests {
         is_bold: false,
     };
 
-    #[test]
-    fn how_wide_signs_are() {
-        let measure = Measure::new(&Letters::new());
-        for face in [
-            TEXT,
-            Face {
-                is_bold: true,
-                ..TEXT
-            },
-            Face {
-                is_of_titles: true,
-                ..TEXT
-            },
-        ] {
-            let drawn =
-                |text: &str| measure.shaped(text.into(), face).lines(SIZE, None).longest / 10.0;
-            for (name, text) in [
-                ("woman", "\u{1f469}"),
-                ("man", "\u{1f468}"),
-                ("girl", "\u{1f467}"),
-                ("boy", "\u{1f466}"),
-                ("circle", "\u{1f535}"),
-                ("thumb", "\u{1f44d}"),
-                ("skin", "\u{1f3fd}"),
-                ("I", "\u{1f1ee}"),
-                ("N", "\u{1f1f3}"),
-                ("IN", "\u{1f1ee}\u{1f1f3}"),
-                ("1", "1"),
-                ("key", "\u{20e3}"),
-                ("1 key", "1\u{fe0f}\u{20e3}"),
-                ("1 color", "1\u{fe0f}"),
-                ("thumb skin", "\u{1f44d}\u{1f3fd}"),
-                ("holds", "\u{2060}"),
-                ("woman holds", "\u{1f469}\u{2060}"),
-                (
-                    "family",
-                    "\u{1f468}\u{200d}\u{1f469}\u{200d}\u{1f467}\u{200d}\u{1f466}",
-                ),
-            ] {
-                println!(
-                    "TRY {face:?} {name}: drawn {} measured {}",
-                    drawn(text),
-                    measure.width(text, face, 10.0)
-                );
-            }
-        }
-    }
-
     /// A font without the joined picture shows its parts beside each other, and that is wider.
     #[test]
     fn joined_signs_are_as_wide_as_their_parts() {

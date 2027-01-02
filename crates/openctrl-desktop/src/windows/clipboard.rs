@@ -424,52 +424,6 @@ pub mod tests {
         assert_eq!(*text, wide("a\r\nb\r\nc"));
     }
 
-    fn forms_there(when: &str) {
-        let open = Open::new().unwrap();
-        let mut last = 0;
-        println!("TRY {when}:");
-        loop {
-            // SAFETY: the clipboard is open.
-            unsafe {
-                last = EnumClipboardFormats(last);
-                if last == 0 {
-                    break;
-                }
-                let mut name = [0; 120];
-                let length = GetClipboardFormatNameW(last, &mut name);
-                let data = GetClipboardData(last);
-                let size = data.as_ref().map(|it| GlobalSize(HGLOBAL(it.0)));
-                println!(
-                    "TRY   {last} {:?} {size:?}",
-                    String::from_utf16_lossy(&name[..length as usize])
-                );
-            }
-        }
-        println!("TRY   all: {:?}", open.all(MOST).map(|it| it.len()));
-    }
-
-    #[test]
-    #[ignore = "changes the clipboard"]
-    fn what_lies_there() {
-        copy(&[("text", &wide("mine"))]);
-        forms_there("a text of the person");
-        let first = lend_for_paste(What::Picture(FOUR)).unwrap();
-        forms_there("a picture of openctrl, lent");
-        let second = lend_instead(first, What::Picture(FOUR)).unwrap();
-        forms_there("another one instead");
-        Lent::give_back(second);
-        forms_there("given back");
-        assert!(copy_picture(FOUR));
-        forms_there("a picture for good");
-        println!(
-            "TRY lent over it: {:?}",
-            lend_for_paste(What::Picture(FOUR)).map(Lent::give_back)
-        );
-        forms_there("the picture for good, after that");
-        assert!(copy_words("two\nlines"));
-        forms_there("words for good");
-    }
-
     #[test]
     #[ignore = "changes the clipboard"]
     fn a_picture_comes_and_goes() {

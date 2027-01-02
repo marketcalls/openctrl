@@ -47,13 +47,8 @@ impl Coming {
     }
 }
 
-pub static POINTER: std::sync::Mutex<Option<(i32, i32)>> = std::sync::Mutex::new(None);
-
 /// `area` is the part of the screen to show. Without one, all of the window and of the menus that opened beside it.
 pub fn take(window: HWND, menus: &[HWND], scale: Scale, area: Option<Area>) -> Coming {
-    if area.is_none() {
-        *POINTER.lock().unwrap() = super::post::pointer();
-    }
     // Only numbers, which another thread may use as well.
     let window = window.0 as usize;
     let menus: Vec<usize> = menus.iter().map(|it| it.0 as usize).collect();
