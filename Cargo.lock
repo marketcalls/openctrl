@@ -4351,6 +4351,7 @@ dependencies = [
 name = "openctrl-bench"
 version = "0.3.0"
 dependencies = [
+ "flate2",
  "libc",
  "mach2",
  "objc2-core-foundation",

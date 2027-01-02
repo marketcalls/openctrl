@@ -19,9 +19,16 @@ pub struct Proof {
 
 /// Lets each check judge the state before the task, wrong results, and the right one. Needs no screen.
 pub fn prove(tasks: &[Task], folder: &Path) -> Result<Vec<Proof>> {
+    let documents = folder.with_extension("documents");
+    std::fs::create_dir_all(&documents)?;
     let mut world = World::new(folder, Pretend::default(), Duration::ZERO)?;
+    world.watch_documents(&documents);
     let proofs = tasks.iter().map(|task| prove_one(task, &mut world));
-    Ok(proofs.collect())
+    let proofs = proofs.collect();
+    // Whatever somebody else has put there stays.
+    let _ = world.clean_up();
+    let _ = std::fs::remove_dir(&documents);
+    Ok(proofs)
 }
 
 fn prove_one(task: &Task, world: &mut World<Pretend>) -> Proof {
@@ -150,7 +157,7 @@ mod tests {
         let proofs = [&TASKS[..], &JOBS]
             .map(|it| prove(it, &somewhere()).unwrap())
             .concat();
-        assert_eq!(proofs.len(), 27);
+        assert_eq!(proofs.len(), 28);
         for (task, proof) in TASKS.iter().chain(&JOBS).zip(&proofs) {
             assert!(proof.problems.is_empty(), "{proof:#?}");
             // Nothing done, a stray file or form, and at least what the task itself names.
