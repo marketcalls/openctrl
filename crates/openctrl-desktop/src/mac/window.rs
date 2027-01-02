@@ -59,6 +59,7 @@ impl Windows {
             "AXSubrole",
             "AXTitle",
             "AXModal",
+            "AXMinimized",
             "AXPosition",
             "AXSize",
             "AXParent",
@@ -72,7 +73,8 @@ impl Windows {
         let mut take = || answers.next()?.ok();
         let mut text = || take().and_then(Value::text).unwrap_or_default();
         let (role, subrole, mut title) = (text(), text(), text());
-        let modal = take().and_then(Value::flag) == Some(true);
+        let mut is_so = || take().and_then(Value::flag) == Some(true);
+        let (modal, is_away) = (is_so(), is_so());
         let place = place(take(), take());
         // It hangs on a window, and that is what the person knows it by.
         let behind = take().and_then(Value::one);
@@ -84,11 +86,14 @@ impl Windows {
             title = settings::way_down(behind.as_ref().unwrap_or(window), &title);
         }
         let owner = window.pid().filter(|pid| *pid != app.pid);
+        let asks = modal || owner.is_some() || kind(&role, &subrole, "").1 == Part::Dialog;
         Ok(Window {
             id: self.id(window),
             app: owner.map_or_else(|| app.clone(), running),
             title,
-            dialog: modal || owner.is_some() || kind(&role, &subrole, "").1 == Part::Dialog,
+            // A Mac calls every minimized window a dialog, whatever it was before. Nothing in it waits for an answer, and it is not about
+            // the page of another window.
+            dialog: asks && !is_away,
             minimized: false,
             place,
             away: None,
@@ -259,8 +264,6 @@ impl Windows {
             let mut described = self.describe(&window, &app).ok()?;
             described.address = self.address_from_outside(&window, &described, &app, end);
             described.minimized = true;
-            // A Mac calls every one of them a dialog, whatever it was before.
-            described.dialog = false;
             Some(described)
         });
         let windows = found.chain(away).collect();
