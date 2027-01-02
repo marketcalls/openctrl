@@ -239,7 +239,9 @@ tried with pretend services and a pretend computer. Nobody has tried it with a r
   new key is tried at once. [Call]
 - **All of it can be set by voice,** and no AI hears it: the way, the source, what is on now, and a key. "Use the key I copied" takes it from
   the clipboard, the only time that openctrl looks there. It goes to nobody but its own company, is kept only if it works, and is taken
-  off the clipboard. Whoever names a source while the AI decides alone gets "Decisions first" with it. [Call]
+  off the clipboard. Only a good key without credit is kept as well, if there is none yet. Whoever names a source while the AI decides
+  alone gets "Decisions first" with it. While a task runs, as an answer to the AI and right behind a dictated text, only a sentence with
+  "use" or "switch to" and the whole name counts, because "and sort first" is a part of an order. [Call]
 - **What the decisions cost counts for the limit of the day.** Once that is reached, the AI decides alone. [Call]
 
 **The provider library is `rig-core`** (MIT license). It speaks to more than 20 providers from inside the app, so users do not have

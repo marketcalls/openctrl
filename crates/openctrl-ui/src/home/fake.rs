@@ -56,6 +56,8 @@ pub struct KeysNow {
     pub tried: Vec<(DecisionsFrom, String)>,
     /// Whose key was read, each time.
     pub read: Vec<KeyOf>,
+    /// Why this source is not asked at the moment.
+    pub trouble: Option<(DecisionsFrom, String)>,
 }
 
 impl FakeKeys {
@@ -82,6 +84,13 @@ impl DecisionKeys for FakeKeys {
         now.read.push(whose);
         let key = now.there.iter().find(|(other, _)| *other == whose);
         Ok(key.and_then(|(_, key)| Some(key.get(key.len().checked_sub(4)?..)?.into())))
+    }
+
+    fn trouble(&self, from: DecisionsFrom, _: Deciding) -> Option<String> {
+        let trouble = self.now().trouble.clone();
+        trouble
+            .filter(|(whose, _)| *whose == from)
+            .map(|(_, why)| why)
     }
 
     fn connect(&self, to: DecisionsFrom, key: &str) -> Result<(), String> {

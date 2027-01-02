@@ -1079,29 +1079,40 @@ needs an AI, and no AI hears them.
 
 | Pattern | What it does |
 |---|---|
-| `[use] AI only`, `use only AI \| only the AI \| just the AI \| the AI alone` | "AI only" from now on |
+| `[use] AI only`, `only \| just use AI`, `use only AI \| only the AI \| just the AI \| the AI alone`, `let the AI decide`, `back to AI only` | "AI only" from now on |
+| `turn \| switch off the decisions`, `disable \| stop using \| don't use the decisions`, `no decisions` | "AI only", too. Instead of `the decisions` the name of a way with decisions counts as well |
 | `[use] AI only as \| like before`, `use only AI as before` | "AI only, as before" |
-| `[use] decisions first`, `use AI and decisions`, `use AI with decisions`, `AI + Decisions`, `use the decisions`, `use a decision model` | "Decisions first" |
+| `[use] decisions first`, `use AI and decisions`, `use AI with decisions`, `AI + Decisions`, `use the decisions`, `use a decision model`, `turn \| switch on \| enable the decisions`, `switch to decisions` | "Decisions first" |
 | `[use] AI and decisions together`, `[use] AI and decisions at the same time` | "AI and decisions together" |
 | `[use] sort first` | "Sort first" |
+| `[use] WAY with SOURCE`, `decide with SOURCE` | Both at once: "use sort first with Gemini". Without a way it is "Decisions first" |
 | `take \| get \| use [the \| your] decisions from SOURCE`, `use SOURCE for [the] decisions`, `ask SOURCE for the decisions`, `let SOURCE decide` | The decisions come from there. If "AI only" was on, "Decisions first" is on now |
 | `which way do you decide`, `how do you decide`, `which way are you using`, `what are you using`, `who decides`, `where do the decisions come from`, `where do you get the decisions [from]` | Says the way, the source, and which AI it is |
-| `use \| take \| keep \| add the key [that] I [just \| have] copied [for COMPANY]`, `use the COMPANY key I copied`, `use my copied key`, `use the key from \| on the clipboard` | Tries the key, keeps it, and takes it off the clipboard |
-| `forget my \| the COMPANY key`, `forget the key for \| of COMPANY` | Deletes it from the key store |
+| `use \| take \| keep \| add \| save \| store \| remember the key [that] I [have] [just] copied [for \| from COMPANY]`, `use the COMPANY key I copied`, `use my copied key`, `use the key from \| on the clipboard`, `I [have] [just] copied the key`, `the key I copied` | Tries the key, keeps it, and takes it off the clipboard. `API key` is the same as `key` |
+| `add my \| a [COMPANY] key`, `how do I add a key`, `use \| I have a COMPANY key` | Says how: copy it, and "use the key I copied" |
+| `forget \| remove \| throw away my \| the COMPANY key`, `forget the key for \| of COMPANY` | Deletes it from the key store |
+| `undo that`, right after a way or a source was chosen | The way and the source from before |
 
 - While a task runs, they are no addition to it, and the AI does not hear them. The answer stands below the steps, and what was chosen
   counts from the next order on. A task that waits, because you said "wait", waits on. Only while the task asks something they count
   as the answer to that.
-- Instead of `use` before a way: take, choose, pick, select, switch to, change to, go to, go back to, work with, decide with, set the way to.
-- Before it can stand: please, now, ok, okay, hey, can, could, you, just, then, and, I, want, to. Behind it: please, now, again,
-  instead, always, for everything, from now on.
+- **Where something else can be meant, say `use` or `switch to` and the whole name.** That is while a task runs, as an answer to your
+  AI, and right behind a text that openctrl has typed for you. There "and sort first", "sort first" and "just use the decisions" belong to
+  the order, the answer or the text. "Use sort first", "turn off the decisions", "take the decisions from Gemini" and "use the key I
+  copied" count there, too, without "and" or "then" before them.
+- Instead of `use` before a way: take, switch to, change to, go to, go back to, work with, decide with, set the way to. Also choose, pick
+  and select, if nothing in front has such a name.
+- Before it can stand: please, now, ok, okay, hey, can, could, you, just, then, and, no, actually, I, want, I'd like, to. Behind it: please,
+  now, again, instead, always, for everything, from now on.
 - `SOURCE` is Gemini or Google, OpenAI, Jev, each of them also with `over \| through \| via OpenRouter`, or `any of them`. "OpenRouter" alone
-  means Gemini over OpenRouter. Gemini and OpenAI are asked over OpenRouter if only that key is there. Who says "Jev" may be heard as
-  "Jeff": that counts, too, if you spoke it.
+  means Gemini over OpenRouter. Gemini and OpenAI are asked over OpenRouter if only that key is there. A name that only sounds alike is
+  none. Who says "Jev" may be heard as "Jeff". That counts with `take` or `use`, if a way with decisions is on and your OpenRouter key is
+  there, or if you say "over OpenRouter" behind it.
 - `COMPANY` is Google, OpenAI or OpenRouter. Most keys tell by how they begin whose they are. If yours does not, say the company.
 - In the nine languages of [Everyday orders](#everyday-orders), in their letters, in Latin ones and mixed: "सिर्फ AI use करो",
   "AI மட்டும் use பண்ணு", "pehle decisions lo", "Jev ಇಂದ decisions ತಗೋ", "তুমি কীভাবে decide করছ", "maine jo key copy ki hai wo use karo".
-  And every English name with an Indian verb: "sort first use karo".
+  And every English name with an Indian verb: "sort first use karo". If openctrl gets a translation as well, that counts for a way only if
+  the name of the way is in your own words, too: "पहले sort करो" is an order.
 
 What openctrl answers, in this order:
 
@@ -1113,7 +1124,8 @@ What openctrl answers, in this order:
 | With a source | "The decisions come from SOURCE, with your COMPANY key." If there are more: "Your keys for … are here, too." |
 | No key at all | "But it needs a key, and there is none yet. Until then my AI decides alone. A key of Google, OpenAI or OpenRouter fits. Copy one, and say “use the key I copied”." The way stays chosen |
 | No key for the source that you chose | "But for SOURCE I need your COMPANY key. Until then my AI decides alone. Copy one, and say “use the key I copied”." |
-| The source [does not work](messages.md#if-the-decisions-do-not-come) | "But SOURCE does not work at the moment, so my AI decides alone." Say the way once more, and openctrl tries it again |
+| The source [does not work](messages.md#if-the-decisions-do-not-come) | What is wrong, "My AI decides alone until that is better.", and what helps. If you chose the source and another key is there: "Or say “take the decisions from any of them”." Say the way once more, and openctrl tries it again |
+| The key store gives no key away | "But I can’t get the key for it, so my AI decides alone:" and the reason |
 | The limit of the day | "But the limit for today is reached, so my AI decides alone until tomorrow." |
 | Only if you asked | The sentences about your AI from above |
 

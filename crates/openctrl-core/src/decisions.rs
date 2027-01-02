@@ -118,6 +118,17 @@ impl DecisionsFrom {
         }
     }
 
+    /// The same model with the key of this company. Nothing if that one does not have it.
+    pub fn with_key_of(self, whose: KeyOf) -> Option<DecisionsFrom> {
+        use DecisionsFrom::{Gemini, GeminiOverOpenRouter, OpenAi, OpenAiOverOpenRouter};
+        let same: &[DecisionsFrom] = match self {
+            Gemini | GeminiOverOpenRouter => &[Gemini, GeminiOverOpenRouter],
+            OpenAi | OpenAiOverOpenRouter => &[OpenAi, OpenAiOverOpenRouter],
+            DecisionsFrom::JevOverOpenRouter => &[DecisionsFrom::JevOverOpenRouter],
+        };
+        same.iter().copied().find(|it| it.key() == whose)
+    }
+
     /// From here on, an answer of this model counts as sure, where 1 is completely sure. Each model is wrong in its own way, so this was
     /// set for each one on a pretend computer: a little more than it was with the surest wrong press there.
     pub fn sure_from(self) -> f64 {
@@ -230,6 +241,25 @@ mod tests {
                 ("Jev over OpenRouter", "OpenRouter", 0.96),
             ]
         );
+    }
+
+    #[test]
+    fn a_router_has_the_same_models() {
+        for (from, whose, expected) in [
+            (Gemini, KeyOf::OpenRouter, Some(GeminiOverOpenRouter)),
+            (GeminiOverOpenRouter, KeyOf::Google, Some(Gemini)),
+            (OpenAi, KeyOf::OpenRouter, Some(OpenAiOverOpenRouter)),
+            (OpenAiOverOpenRouter, KeyOf::OpenAi, Some(OpenAi)),
+            (
+                JevOverOpenRouter,
+                KeyOf::OpenRouter,
+                Some(JevOverOpenRouter),
+            ),
+            (JevOverOpenRouter, KeyOf::Google, None),
+            (Gemini, KeyOf::OpenAi, None),
+        ] {
+            assert_eq!(from.with_key_of(whose), expected, "{from:?} {whose:?}");
+        }
     }
 
     /// Nobody wants to be asked for a key as long as one is there that works.

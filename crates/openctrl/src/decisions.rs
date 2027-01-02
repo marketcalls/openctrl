@@ -10,13 +10,14 @@ mod in_window;
 mod news;
 
 use crate::services::{self, Keys};
+use openctrl_core::AboutDeciding;
 use openctrl_core::ai::{AiTrouble, DecisionModel};
 use openctrl_core::decisions::{DecidingWith, DecisionsFrom, KeyOf, decides_from_without};
 use openctrl_core::settings::Settings;
 use openctrl_drivers::{DecisionService, Provider};
 use std::sync::Arc;
 
-pub use by_voice::ByVoice;
+pub use by_voice::{ByVoice, Undo};
 pub use copied::OfTheSystem;
 pub use health::Health;
 use health::Watched;
@@ -108,6 +109,7 @@ pub fn model(
             return Ok(None);
         };
         let key = keys.read(&kept_as(from.key()))?;
+        health.key_was_read();
         Ok(key.map(|key| (from, key)))
     };
     let (from, key) = key().unwrap_or_else(|why| {
@@ -129,6 +131,16 @@ pub fn warm_up(set: &Settings, keys: &dyn Keys, health: &Health) {
     }
 }
 
+/// Whether the person can mean this. Jeff can be somebody who writes mails, and is a model only to those who have decisions on and a
+/// key for it.
+pub fn may_mean(about: AboutDeciding, set: &Settings, keys: &dyn Keys) -> bool {
+    let has_jev = || {
+        let jev = kept_as(DecisionsFrom::JevOverOpenRouter.key());
+        set.decides.group() == DecidingWith::AiAndDecisions && keys.is_there(&jev) == Ok(true)
+    };
+    !about.is_a_guess() || has_jev()
+}
+
 /// Puts one tiny question of made-up words with this key.
 pub type Tries<'a> = &'a dyn Fn(DecisionsFrom, &str) -> Result<(), AiTrouble>;
 
@@ -136,22 +148,51 @@ pub fn tries(from: DecisionsFrom, key: &str) -> Result<(), AiTrouble> {
     DecisionService::new(from, key).try_key()
 }
 
-/// Keeps a key only after it has worked, so that a mistake does not replace a good one. An error is in words for the person.
-pub fn connect(
+/// A new key that is in the key store now.
+#[derive(Debug, PartialEq)]
+enum Connected {
+    Works,
+    /// The company knows it, and there is no credit. Kept all the same, because there was none before.
+    WithoutCredit(AiTrouble),
+}
+
+/// Why a new key is not in the key store.
+#[derive(Debug, PartialEq)]
+enum NotConnected {
+    Trouble(AiTrouble),
+    /// In words for the person.
+    KeyStore(String),
+}
+
+/// Keeps a key only after it has worked, so that a mistake does not replace a good one.
+fn connect(
     whose: KeyOf,
     chosen: Option<DecisionsFrom>,
     key: &str,
     keys: &dyn Keys,
     tries: Tries,
-) -> Result<(), String> {
+) -> Result<Connected, NotConnected> {
     let key = key.trim();
+    let keep = || keys.keep(&kept_as(whose), key);
+    let has_one = || {
+        let there = keys.is_there(&kept_as(whose));
+        there.map_err(NotConnected::KeyStore)
+    };
     let chosen = chosen.filter(|from| from.key() == whose);
     let others = DecisionsFrom::ALL.into_iter();
     let others = others.filter(|from| from.key() == whose && Some(*from) != chosen);
     let mut first = None;
     for from in chosen.into_iter().chain(others) {
         match tries(from, key) {
-            Ok(()) => return keys.keep(&kept_as(whose), key),
+            Ok(()) => {
+                keep().map_err(NotConnected::KeyStore)?;
+                return Ok(Connected::Works);
+            }
+            // Or they would have to copy it once more after adding credit.
+            Err(trouble @ AiTrouble::Limit(_)) if !has_one()? => {
+                keep().map_err(NotConnected::KeyStore)?;
+                return Ok(Connected::WithoutCredit(trouble));
+            }
             // The key can be good, and only this model is missing there.
             Err(trouble @ AiTrouble::WrongChoice(_)) => first = first.or(Some(trouble)),
             Err(trouble) => {
@@ -160,10 +201,8 @@ pub fn connect(
             }
         }
     }
-    Err(news::why_not(
-        whose,
-        first.unwrap_or(AiTrouble::BrokenReply),
-    ))
+    let trouble = first.unwrap_or(AiTrouble::BrokenReply);
+    Err(NotConnected::Trouble(trouble))
 }
 
 /// Whether the AI that the person uses now is asked with the key of this company.

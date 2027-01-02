@@ -287,6 +287,8 @@ What openctrl does, and how long it lasts:
 | An answer that makes no sense | Nothing at first. 5 minutes after three in a row | After three in a row |
 | There is no internet connection | Nothing | Once for each start of openctrl. If your AI needs the internet, too, it says it each time |
 
+"What are you using?" tells it again as long as it lasts, with what helps. The settings show the same below the key.
+
 If you choose a way or a source again, by voice or in the settings, or enter another key, each source is tried again at once.
 
 Then the next source with a key takes its place: Gemini, Gemini over OpenRouter, OpenAI, OpenAI over OpenRouter, Jev over OpenRouter.
@@ -301,8 +303,13 @@ After "use the key I copied". The answer stands on a card, and the key never doe
 | `Your {company} key works. It is in the key store of your Mac now. It is no longer on your clipboard.` Behind it stands who decides now | On Windows: `the key store of Windows` |
 | `I could not take it off your clipboard. Copy something else, and it is gone.` | Instead of the last sentence |
 | `Your AI uses it from now on, too.` | Your AI is at the same company |
+| `If Windows keeps a history of what you copy, it is still in there.` | Windows. Press the Windows key and V to look, and delete it there |
 | `My AI still decides alone. Say “Decisions first” to change that.` | "AI only" is on. The key is kept |
-| `Say “take the decisions from {source}” to use this one.` | The decisions come from somewhere else |
+| `Say “take the decisions from {source}” to use this one.` | The decisions come from somewhere else. If you chose a model that this key has, too, openctrl uses the key at once |
+| `For {source} I still need your {company} key.` | You chose a source that this key does not fit |
+| `Your {company} key has no credit. It is kept in the key store of your Mac.` … `Add credit, and say “{way}”.` | The company knows the key. It is kept only if there was none before |
+| `Copy your key on the page of {company}, and say “use the key I copied”. I try it, and keep it only in the key store of your Mac.` | After "add my {company} key" or "how do I add a key" |
+| `Your {company} key is here. For another one, copy it on the page of {company}, and say “use the key I copied”.` | The same, and there is one already |
 | `Your {company} key is gone.`, `There is no {company} key here.` | After "forget my {company} key" |
 
 | Title | Text | What to do |
@@ -313,7 +320,8 @@ After "use the key I copied". The answer stands on a card, and the key never doe
 | `What you copied is no key that I can use` | `I have sent it to nobody. For the decisions, a key of Google, OpenAI or OpenRouter fits. Copy only the key.` | It is a text, a password, or a key of another company |
 | `I can’t tell whose key this is` | `I have sent it to nobody. Say it with the company, such as “use the key I copied for OpenAI”.` | Say the company |
 | `This is no {company} key` | `It looks like one of {other}. I have sent it to nobody. If you want to use it, say “use the key I copied for {other}”.` | You named another company |
-| `I can’t use this {company} key` | `{company} does not take this key. I have not kept it.` Also with the other reasons [above](#if-the-decisions-do-not-come) | Copy it again. A key that was there before stays |
+| `I can’t use this {company} key` | `{company} does not take this key. I have not kept it.` | Copy it again. A key that was there before stays |
+| The same | One of the other reasons [above](#if-the-decisions-do-not-come), and `I have not kept it. It is still on your clipboard. Say it again in a moment.` | The key can be good. Say "use the key I copied" once more |
 | `I have kept your {company} key` | `Your AI needs it, too. Choose another AI before.` | After "forget my {company} key" |
 | `I can’t look for your keys` | The words of the key store | Unlock it |
 | `I can’t change how I decide` | `Your settings could not be saved: {error}.` | Is the disk full? |

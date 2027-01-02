@@ -1,7 +1,6 @@
 //! Where the decisions come from, as people say it: "take the decisions from Jev", "use Gemini for the decisions".
 
 use crate::decisions::{DecisionsFrom, KeyOf};
-use crate::spoken::usual::sounds_like;
 
 /// Where decisions come from, as people say it. Most of them name the model and not the way to it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -13,6 +12,8 @@ pub enum Source {
     Exactly(DecisionsFrom),
     /// The first one for which there is a key.
     Any,
+    /// A first name that sounds like Jev. Only somebody who uses decisions with a key for it means that.
+    HeardAsJev,
 }
 
 impl Source {
@@ -22,6 +23,7 @@ impl Source {
             Source::Gemini => (DecisionsFrom::Gemini, DecisionsFrom::GeminiOverOpenRouter),
             Source::OpenAi => (DecisionsFrom::OpenAi, DecisionsFrom::OpenAiOverOpenRouter),
             Source::Exactly(from) => return Some(from),
+            Source::HeardAsJev => return Some(DecisionsFrom::JevOverOpenRouter),
             Source::Any => return None,
         };
         let has_key = |it: DecisionsFrom| keys.contains(&it.key());
@@ -30,11 +32,16 @@ impl Source {
     }
 }
 
-/// What people call them. Nobody who listens for a living knows the name of a small model.
-const NAMES: [(&str, Source); 6] = [
+/// What people call them, and how a name is written that was said in another language. Without spaces. Nothing that only sounds
+/// like one of them: "Germany" and "Jemima" would change who gets the next order.
+const NAMES: [(&str, Source); 10] = [
     ("gemini", Source::Gemini),
+    ("jemini", Source::Gemini),
+    ("geminai", Source::Gemini),
     ("google", Source::Gemini),
-    ("google gemini", Source::Gemini),
+    ("googlegemini", Source::Gemini),
+    ("googleai", Source::Gemini),
+    ("googleaistudio", Source::Gemini),
     ("openai", Source::OpenAi),
     ("jev", JEV),
     // The first one of the three there.
@@ -44,10 +51,11 @@ const NAMES: [(&str, Source); 6] = [
     ),
 ];
 pub(super) const JEV: Source = Source::Exactly(DecisionsFrom::JevOverOpenRouter);
-/// What a speech service makes of it: first names. So that counts only if it was spoken, and only where decisions come from.
+/// What a speech service makes of it. Nobody who listens for a living knows the name of a small model.
 const HEARD_AS_JEV: [&str; 5] = ["jeff", "jef", "geoff", "jeb", "gev"];
 
-/// "Take the decisions from Jev", "use Gemini for the decisions", "let Jev decide".
+/// "Take the decisions from Jev", "use Gemini for the decisions", "let Jev decide". `is_spoken` says that some of the words may have
+/// been heard wrong.
 pub(super) fn source(words: &[&str], is_spoken: bool) -> Option<Source> {
     let name = match words {
         ["take" | "get" | "use" | "fetch", rest @ ..] => {
@@ -72,8 +80,9 @@ pub(super) fn source(words: &[&str], is_spoken: bool) -> Option<Source> {
         ["ask", name @ .., "for", "the", "decisions"] | ["let", name @ .., "decide"] => name,
         _ => return None,
     };
-    let heard = is_spoken && !matches!(words, ["let", ..]);
-    named(name, heard)
+    // "Get the decisions from Jeff" is about a mail.
+    let is_heard = is_spoken && matches!(words, ["take" | "use", ..]);
+    named(name, is_heard)
 }
 
 /// `heard` says that a first name that sounds like it can be meant, too.
@@ -99,27 +108,17 @@ pub(crate) fn named(name: &[&str], heard: bool) -> Option<Source> {
     Some(Source::Exactly(match model {
         Source::Gemini => DecisionsFrom::GeminiOverOpenRouter,
         Source::OpenAi => DecisionsFrom::OpenAiOverOpenRouter,
-        JEV => DecisionsFrom::JevOverOpenRouter,
+        // Nobody is asked over OpenRouter who has that name.
+        JEV | Source::HeardAsJev => DecisionsFrom::JevOverOpenRouter,
         _ => return None,
     }))
 }
 
 pub(super) fn one(name: &[&str], heard: bool) -> Option<Source> {
-    if let [one] = name
-        && heard
-        && HEARD_AS_JEV.contains(one)
-    {
-        return Some(JEV);
-    }
     let name = name.concat();
-    let apart = |(called, source): &(&str, Source)| {
-        let called = called.replace(' ', "");
-        let apart = sounds_like(&name, &called)?;
-        // Of so few letters, each one counts.
-        (apart == 0 || called.len() > 4).then_some((apart, *source))
-    };
-    let near: Vec<_> = NAMES.iter().filter_map(apart).collect();
-    let (least, source) = *near.iter().min_by_key(|it| it.0)?;
-    let is_clear = near.iter().all(|it| it.1 == source || it.0 > least);
-    is_clear.then_some(source)
+    if heard && HEARD_AS_JEV.contains(&&*name) {
+        return Some(Source::HeardAsJev);
+    }
+    let found = NAMES.iter().find(|(called, _)| *called == name)?;
+    Some(found.1)
 }

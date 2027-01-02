@@ -77,16 +77,26 @@ struct Keys {
     there: Vec<KeyOf>,
     /// The last letters of the one that is used.
     end: Option<(KeyOf, String)>,
+    /// Why this source is not asked at the moment, as it is also said aloud.
+    trouble: Option<(DecisionsFrom, SharedString)>,
 }
 
 /// Asks the key store. Only the key that is used is read, because the system may ask the person before it gives one away.
 fn look_for_keys(store: &dyn DecisionKeys, set: &Set) -> Result<Keys, String> {
     let there = store.are_there()?;
-    let end = match decides_from(set.deciding, set.from, &there).map(DecisionsFrom::key) {
-        Some(whose) => store.end_of(whose)?.map(|end| (whose, end)),
-        None => None,
+    let Some(from) = decides_from(set.deciding, set.from, &there) else {
+        return Ok(Keys {
+            there,
+            ..Keys::default()
+        });
     };
-    Ok(Keys { there, end })
+    let end = store.end_of(from.key())?;
+    let trouble = store.trouble(from, set.deciding);
+    Ok(Keys {
+        there,
+        end: end.map(|end| (from.key(), end)),
+        trouble: trouble.map(|why| (from, why.into())),
+    })
 }
 
 /// What can be said about the key for the source that is shown.
@@ -550,10 +560,22 @@ impl DecidingForm {
                     None => format!("It stays in {KEY_STORE}."),
                 };
                 let shown = text.clone();
-                row("Key", text, theme, change).debug_selector(|| shown)
+                let key = row("Key", text, theme, change).debug_selector(|| shown);
+                let why = self.why_it_rests().map(|why| self.trouble(why));
+                div().child(key).children(why.map(|it| it.pb(px(14.0))))
             }
         };
         rows(vec![source, key], theme)
+    }
+
+    /// The key is there, and the decisions do not come all the same.
+    fn why_it_rests(&self) -> Option<&SharedString> {
+        let trouble = match &self.keys {
+            Some(Ok(keys)) => keys.trouble.as_ref(),
+            _ => None,
+        };
+        let trouble = trouble.filter(|(from, _)| *from == self.source());
+        self.wrong.as_ref().or(trouble.map(|(_, why)| why))
     }
 
     fn trouble(&self, why: &SharedString) -> Div {

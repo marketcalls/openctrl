@@ -5,7 +5,7 @@ use crate::ending::{answer, hint};
 use openctrl_core::screen::Signal;
 use openctrl_core::short::Short;
 use openctrl_core::task::{End, Outcome};
-use openctrl_core::{Action, Itself, Wish, about_itself};
+use openctrl_core::{Action, Wish, about_deciding, can_only_be_about_deciding};
 use openctrl_ui::Engine;
 use std::thread;
 
@@ -44,9 +44,10 @@ impl<S: System> LocalEngine<S> {
     }
 
     /// "Use AI only" and "what are you using?" are no part of the order, and an AI that heard them would do something else. The task goes on
-    /// as it began, and what they chose counts from the next one on.
+    /// as it began, and what they chose counts from the next one on. "And sort first" is for the task.
     pub(super) fn decides_otherwise(&self, wish: &Wish) -> bool {
-        let Some(Itself::Decide(about)) = about_itself(wish, &[]) else {
+        let about = about_deciding(wish).filter(|_| can_only_be_about_deciding(wish));
+        let Some(about) = about else {
             return false;
         };
         if !matches!(&lock(&self.task).now, Now::Working(buttons) if buttons.is_at_work()) {

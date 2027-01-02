@@ -67,6 +67,8 @@ pub trait Tools: Send + Sync + 'static {
     /// What the person has to hear about it, once, such as that the credit is used up. In whole sentences. Without room for it, it
     /// waits for the end of another task.
     fn news_of_decisions(&self, has_room: bool) -> Option<String>;
+    /// Whether the person can mean this. "Jeff" is only a model to somebody who uses it.
+    fn may_mean(&self, about: AboutDeciding) -> bool;
     /// What the person said about how openctrl decides, such as "decisions first" or "use the key I copied". Blocks while a key is tried.
     fn decide(&self, about: AboutDeciding, signal: &Signal) -> Result<Outcome, Problem>;
     /// So long from now on. Says how that went.

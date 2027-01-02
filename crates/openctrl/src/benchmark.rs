@@ -581,6 +581,10 @@ impl<T: Tools> Tools for Measured<T> {
         self.tools.news_of_decisions(has_room)
     }
 
+    fn may_mean(&self, _: AboutDeciding) -> bool {
+        false
+    }
+
     fn decide(&self, _: AboutDeciding, _: &Signal) -> Result<Outcome, Problem> {
         Ok(Outcome::Done(String::new()))
     }

@@ -3,7 +3,7 @@
 mod call;
 mod early;
 mod meter;
-mod sum;
+mod or_text;
 mod tools;
 
 use crate::draft::{Ahead, Draft};
@@ -319,6 +319,9 @@ impl Job {
         if let Some(ended) = self.at_once(tools, face, signal, begins, typed)? {
             return Ok(ended);
         }
+        if let Some(ended) = self.names_a_way(tools, face, signal, begins, typed)? {
+            return Ok(ended);
+        }
         if let Some(last) = typed.take()
             && let Some(ended) = self.perhaps_text(last, tools, face, signal, begins, typed)?
         {
@@ -504,19 +507,23 @@ impl Job {
         let Some((local, told)) = &self.local else {
             return Ok(None);
         };
+        if let AtOnce::Ai(AboutAi::Decide(about)) = local {
+            return self.decides(*about, tools, face, signal, begins, typed);
+        }
         if let AtOnce::Ai(about) = local {
             begins(false);
             let outcome = match about {
                 AboutAi::Use(name) => Outcome::Done(tools.think_with(name)?),
                 AboutAi::Which => Outcome::Said(tools.which_ai()),
                 AboutAi::Think(effort) => Outcome::Done(tools.think(*effort)?),
-                AboutAi::Decide(about) => tools.decide(*about, signal)?,
+                AboutAi::Decide(_) => return Ok(None), // done above
             };
             return Ok(Some(self.over(outcome, tools)));
         }
         if let AtOnce::Sum(answer) = local {
-            let outcome = Outcome::Said(answer.clone());
-            return self.sum_or_text(outcome, tools, face, signal, begins, typed);
+            let answer = answer.clone();
+            let says = || Ok(Outcome::Said(answer.clone()));
+            return self.or_text(&says, tools, face, signal, begins, typed);
         }
         let is_for_the_ai = self.is_about_a_photo(local) && matches!(tools.ai(), Ok(Some(_)));
         if is_for_the_ai || self.is_about_everybody_in_a_call(tools) {
@@ -1064,6 +1071,7 @@ pub mod tests {
         pub decisions: Mutex<Option<Arc<Decisions>>>,
         pub keys: FakeStore,
         pub health: Arc<Health>,
+        pub undo: decisions::Undo,
         /// Where the settings are. Only how it decides is read from there. Without it, that is in the fields here.
         pub folder: Mutex<Option<PathBuf>>,
         /// What the person copied.
@@ -1311,6 +1319,10 @@ pub mod tests {
             decisions::news(&self.settings(), &self.0.keys, &self.0.health, has_room)
         }
 
+        fn may_mean(&self, about: AboutDeciding) -> bool {
+            decisions::may_mean(about, &self.settings(), &self.0.keys)
+        }
+
         fn decide(&self, about: AboutDeciding, _: &Signal) -> Result<Outcome, Problem> {
             self.0.about_deciding.lock().unwrap().push(about);
             let folder = self.0.folder.lock().unwrap().clone();
@@ -1323,6 +1335,7 @@ pub mod tests {
                     health: &self.0.health,
                     tries: &|_, key| service.lets_in(key),
                     copied: &self.0.copied,
+                    undo: &self.0.undo,
                 };
                 return speaks.about(about);
             }

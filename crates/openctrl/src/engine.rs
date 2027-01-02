@@ -25,8 +25,8 @@ use openctrl_core::taking::Take;
 use openctrl_core::task::{Earlier, End};
 use openctrl_core::touch::{self, Touch, Typed, says_no_thanks};
 use openctrl_core::{
-    Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Step, Weight, Wish,
-    asks_for_the_browser, meant, suggest, understand,
+    AboutDeciding, Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Step,
+    Weight, Wish, about_deciding, asks_for_the_browser, meant, suggest, understand,
 };
 use openctrl_ui::{AboutVideo, AskedOfEditor, Engine, Finished, Show, Suggestion};
 use playing::{pauses_something, plays, says_pause};
@@ -1178,6 +1178,13 @@ impl Task {
         })
     }
 
+    /// Whether they said right before how openctrl shall decide. In the apps, nothing was done then.
+    fn chose_a_way_last(&self) -> bool {
+        let last = self.before.last().filter(|it| it.is_within(JUST_DONE));
+        let about = last.and_then(|last| about_deciding(&last.earlier.wish));
+        about.is_some_and(AboutDeciding::is_a_choice)
+    }
+
     /// What "undo that" is about, if openctrl has just done something. Otherwise they mean what they did themselves.
     fn what_was_done(&self, apps: &[App]) -> Option<Touch> {
         let last = self.last_done()?;
@@ -1307,6 +1314,9 @@ fn start<S: System>(
         }
         Meaning::Touch(touch) => {
             let is_about_the_last = touch::takes_back(wish.in_english());
+            if is_about_the_last && lock(task).chose_a_way_last() {
+                return worker.work(task, number, Job::chooses_as_before(wish.clone()));
+            }
             let (agent, last, before) = match lock(task) {
                 now if is_about_the_last => (
                     now.agent_did_it().map(String::from),
@@ -1327,8 +1337,9 @@ fn start<S: System>(
             ))
         }
         Meaning::Unknown => {
-            // What was wrong before is not about openctrl itself.
-            if let (None, Some(about)) = (&no, about_ai(wish, &system.used_ais())) {
+            // What was wrong before is not about openctrl itself, unless they chose something right before.
+            let is_for_itself = no.is_none() || lock(task).chose_a_way_last();
+            if let Some(about) = about_ai(wish, &system.used_ais()).filter(|_| is_for_itself) {
                 return worker.work(task, number, Job::about_ai(wish.clone(), about));
             }
             if wish.spoken {

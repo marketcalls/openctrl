@@ -31,14 +31,16 @@ pub struct Health(Mutex<State>);
 #[derive(Default)]
 struct State {
     sources: Vec<(DecisionsFrom, OfOne)>,
-    /// The person has heard that the key store is closed.
-    told_of_the_keys: bool,
+    /// Why the key store gives no key away, until it does so again. The person has heard it, or hears it next.
+    closed: Option<String>,
     news: Option<News>,
 }
 
 #[derive(Default)]
 struct OfOne {
     rests_until: Option<Instant>,
+    /// Why it rests, or did so the last time.
+    trouble: Option<AiTrouble>,
     failed_in_a_row: u32,
     slow_in_a_row: u32,
     told: Vec<Kind>,
@@ -144,6 +146,12 @@ impl Health {
         all.map(|(from, _)| *from).collect()
     }
 
+    /// Why this one is not asked at the moment. Nothing if it is.
+    pub(super) fn trouble(&self, from: DecisionsFrom) -> Option<AiTrouble> {
+        let rests = self.at_rest().contains(&from);
+        rests.then(|| self.state().of(from).trouble.clone())?
+    }
+
     /// It answered, and this took so long.
     fn answered_at(&self, from: DecisionsFrom, took: Duration, now: Instant) {
         let slow = self.worked(from, took);
@@ -197,6 +205,7 @@ impl Health {
         for other in DecisionsFrom::ALL.into_iter().filter(same) {
             let it = state.of(other);
             it.rests_until = rest.map(|rest| now + rest).or(it.rests_until);
+            it.trouble = Some(trouble.clone());
         }
         // One odd answer helps nobody to know. Only one after the other means that something is wrong.
         if is_known || (kind == Kind::Odd && rest.is_none()) {
@@ -215,9 +224,24 @@ impl Health {
     /// The system does not say whether there is a key, or does not give it away.
     pub(super) fn key_store_is_closed(&self, why: String) {
         let mut state = self.state();
-        if !std::mem::replace(&mut state.told_of_the_keys, true) {
+        if state.closed.replace(why.clone()).is_none() {
             state.news = Some(News::KeyStore(why));
         }
+    }
+
+    pub(super) fn key_was_read(&self) {
+        self.state().closed = None;
+    }
+
+    /// Why no key could be read the last time. Whether there is one can be known all the same.
+    pub(super) fn why_no_key(&self) -> Option<String> {
+        self.state().closed.clone()
+    }
+
+    /// The person is being told of this trouble right now, so it is no news for them.
+    pub(super) fn has_told(&self, from: DecisionsFrom, trouble: &AiTrouble) {
+        self.failed(from, trouble);
+        self.state().news = None;
     }
 
     /// What the person has not heard yet. After this they have. If the end of their order has no room for it, it waits, unless it will

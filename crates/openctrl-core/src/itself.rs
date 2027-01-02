@@ -6,7 +6,7 @@ pub(crate) mod deciding;
 use crate::ai::Thought;
 use crate::spoken::{plain_words, usual::sounds_like};
 use crate::{Wish, indian};
-pub use deciding::{AboutDeciding, Source};
+pub use deciding::{AboutDeciding, Source, about_deciding, can_only_be_about_deciding};
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Itself {

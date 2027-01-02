@@ -2,7 +2,7 @@
 
 use super::health::News;
 use openctrl_core::ai::AiTrouble;
-use openctrl_core::decisions::{DecisionsFrom, KeyOf};
+use openctrl_core::decisions::{Deciding, DecisionsFrom, KeyOf};
 use openctrl_core::settings::Settings;
 
 /// `next` is asked from the next order on. Nothing means that the AI decides alone.
@@ -28,19 +28,29 @@ pub(super) fn in_words(news: &News, set: &Settings, next: Option<DecisionsFrom>)
             "My AI went on alone. From the next order on, the decisions come from {}.",
             next.name()
         ),
-        None => "My AI decides alone until that is better.".into(),
+        None => ALONE.into(),
     };
-    let way = set.decides.name();
-    let help = match trouble {
+    format!("{what} {now}{}", help(trouble, set.decides))
+}
+
+/// What is wrong at the moment with the one that would be asked, and what helps. The window shows the same.
+pub(super) fn while_it_rests(from: DecisionsFrom, trouble: &AiTrouble, way: Deciding) -> String {
+    format!("{} {ALONE}{}", what(from, trouble), help(trouble, way))
+}
+
+const ALONE: &str = "My AI decides alone until that is better.";
+
+fn help(trouble: &AiTrouble, way: Deciding) -> String {
+    match trouble {
         AiTrouble::KeyMissing | AiTrouble::KeyRefused => {
             " Copy a new key, and say \u{201c}use the key I copied\u{201d}.".into()
         }
         AiTrouble::Limit(_) => {
+            let way = way.name();
             format!(" If you have added credit, say \u{201c}{way}\u{201d}, and I try it again.")
         }
         _ => String::new(),
-    };
-    format!("{what} {now}{help}")
+    }
 }
 
 /// Why a new key was not taken.

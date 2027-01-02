@@ -46,6 +46,7 @@ pub struct Speaks<'a> {
     pub health: &'a Health,
     pub tries: Tries<'a>,
     pub copied: &'a Mutex<String>,
+    pub undo: &'a Undo,
 }
 
 impl Speaks<'_> {
@@ -71,6 +72,7 @@ impl Speaks<'_> {
             health: self.health,
             tries: self.tries,
             which_ai: "I think with a fake.".into(),
+            undo: self.undo,
         };
         let outcome = by_voice.does(about, &mut Lies(self.copied))?;
         if let AboutDeciding::CopiedKey(_) = about {

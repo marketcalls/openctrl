@@ -503,6 +503,10 @@ pub mod tests {
             self.closed.store(true, Ordering::SeqCst);
         }
 
+        pub fn open(&self) {
+            self.closed.store(false, Ordering::SeqCst);
+        }
+
         /// How often somebody read a key.
         pub fn reads(&self) -> usize {
             self.reads.load(Ordering::SeqCst)

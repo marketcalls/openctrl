@@ -46,7 +46,10 @@ fn the_five_ways_are_chosen_by_their_names() {
         (
             AiOnly,
             "use AI only|AI only|Use AI only.|please use AI only from now on|use only AI|use only the AI|switch to AI only|\
-             go back to AI only|can you use AI only|use just the AI|use the AI alone|set the way you decide to AI only",
+             go back to AI only|can you use AI only|use just the AI|use the AI alone|set the way you decide to AI only|only use AI|\
+             just use AI|only use the AI|just use my AI|use my AI only|use the AI only|let the AI decide|let my AI decide everything|\
+             only the AI decides|use A.I. only|A.I. only|use A I only|back to AI only|no, use AI only|no, AI only|actually, use AI only|\
+             I'd like AI only",
         ),
         (
             AiOnlyAsBefore,
@@ -56,12 +59,13 @@ fn the_five_ways_are_chosen_by_their_names() {
         (
             DecisionsFirst,
             "decisions first|Decisions first!|use decisions first|decision first|take decisions first|switch to decisions first|\
-             use AI and decisions|use AI + decisions|AI + Decisions|use AI with decisions|use the decisions|use a decision model",
+             use AI and decisions|use AI + decisions|AI + Decisions|use AI with decisions|use the decisions|use a decision model|\
+             I'd like decisions first|I would like decisions first|no, use decisions first|actually, decisions first",
         ),
         (
             Together,
             "AI and decisions together|use AI and decisions together|use AI and decisions at the same time|\
-             use decisions and AI together",
+             use decisions and AI together|AI + decisions together|use AI + decisions together",
         ),
         (
             SortFirst,
@@ -80,7 +84,7 @@ fn a_sentence_that_says_more_is_an_order() {
          is this AI only|AI only works online|as before|like before|make it as before|\
          decisions first then the minutes|which decisions first|write decisions first|first decisions|decisions|the decisions|\
          show me the decisions|AI and decisions|a talk about AI and decisions|read the page about AI and decisions|\
-         AI and decisions together with Sam|together|don't use AI only|do not use decisions first|open decisions first|\
+         AI and decisions together with Sam|together|don't use AI only|open decisions first|\
          type sort first|click sort first|search for AI only",
     );
 }
@@ -128,18 +132,138 @@ fn the_source_of_the_decisions_is_chosen_by_its_name() {
     );
 }
 
-/// Nobody who listens for a living knows this name. Typed, and in any other sentence, it is a person.
+/// Nobody who listens for a living knows this name. Typed, and in any other sentence, it is a person. Whether a person is meant here,
+/// too, depends on what is set.
 #[test]
-fn jev_is_understood_when_it_was_heard_as_a_first_name() {
-    let jev = Some(AboutDeciding::From(JEV));
+fn jev_can_be_meant_when_it_was_heard_as_a_first_name() {
+    let heard = |words: &str| about_deciding(&Wish::spoken(words, None));
+    let perhaps = Some(AboutDeciding::From(Source::HeardAsJev));
     for words in [
         "Take the decisions from Jeff.",
         "use Jeff for the decisions",
+        "Jeff से decisions लो",
+        "Jeff kitta irundhu decisions edu",
     ] {
-        assert_eq!(about_deciding(&Wish::spoken(words, None)), jev, "{words}");
+        assert_eq!(heard(words), perhaps, "{words}");
         assert_eq!(said(words), None, "{words}");
     }
-    assert_eq!(about_deciding(&Wish::spoken("let Jeff decide", None)), None);
+    let surely = Some(AboutDeciding::From(JEV));
+    let words = "take the decisions from Jeff over OpenRouter";
+    assert_eq!(heard(words), surely);
+    for words in [
+        "let Jeff decide",
+        "Get the decisions from Jeff.",
+        "fetch the decisions from Jeff",
+        "ask Jeff for the decisions",
+    ] {
+        assert_eq!(heard(words), None, "{words}");
+    }
+}
+
+/// A name that only sounds like one of them belongs to somebody else. Openctrl would take the decisions from there, and it costs.
+#[test]
+fn a_name_that_sounds_like_a_source_is_none() {
+    none_say_it(
+        "take the decisions from Germany|take the decisions from Jemima|take the decisions from Jaimini|take the decisions from OpenAir|\
+         take the decisions from Gemma|use Goggles for the decisions|take the decisions from Jenny|take the decisions from Jen|\
+         let Jemima decide|use the OpenAir key I copied|forget my Google Play key",
+    );
+}
+
+#[test]
+fn a_way_and_its_source_are_chosen_in_one_sentence() {
+    for (way, source, all) in [
+        (
+            DecisionsFirst,
+            Source::Gemini,
+            "use decisions first with Gemini|decisions first with Google|decisions first from Gemini|use decisions first with the decisions from Gemini|\
+             decide with Gemini",
+        ),
+        (
+            SortFirst,
+            JEV,
+            "use sort first with Jev|sort first with Jev",
+        ),
+        (
+            Together,
+            Source::OpenAi,
+            "use AI and decisions together with OpenAI",
+        ),
+    ] {
+        all_say(AboutDeciding::WayFrom(way, source), all);
+    }
+    none_say_it(
+        "AI only with Gemini|use AI only with OpenAI|decisions first with Sam|sort first with the names|decide with Sam",
+    );
+}
+
+/// Or only the window could do that.
+#[test]
+fn the_decisions_are_switched_off_and_on() {
+    all_say(
+        AboutDeciding::Way(AiOnly),
+        "turn off the decisions|Turn the decisions off.|switch off decisions|switch the decisions off|stop using the decisions|\
+         stop using decisions|don't use the decisions|do not use decisions|use no decisions|no decisions|turn off decisions first|\
+         stop using decisions first|don't use decisions first|disable the decisions|turn off AI and decisions|switch off sort first|\
+         without decisions|stop using the decision model|turn off the decision model",
+    );
+    all_say(
+        AboutDeciding::Way(AiOnly),
+        "decisions बंद करो|decisions band karo|decisions off karo|decisions use मत करो|decisions off பண்ணு|decisions வேண்டாம்|\
+         decisions vendam|decisions நிறுத்து|decisions ఆపు|decisions వద్దు|decisions ಬೇಡ|decisions വേണ്ട|decisions বন্ধ করো|\
+         decisions બંધ કરો|decisions ਬੰਦ ਕਰੋ|decisions बंद करा",
+    );
+    all_say(
+        AboutDeciding::Way(DecisionsFirst),
+        "turn on the decisions|turn the decisions on|switch on decisions|enable the decisions|switch to decisions|use decisions|\
+         switch on decisions first|decisions on karo|decisions चालू करो|decisions on பண்ணு",
+    );
+    all_say(AboutDeciding::Way(SortFirst), "turn on sort first");
+    none_say_it(
+        "turn off the light|stop the decisions|don't use AI only|turn off AI only|turn off the AI|no|turn off|stop using it|\
+         turn off the decisions in the minutes|don't decide|turn on the wifi|no decisions were made|without decisions nothing works",
+    );
+}
+
+/// These are words for what is on the screen, too. If nothing there has such a name, the way is meant.
+#[test]
+fn a_way_is_picked_with_the_words_for_a_list() {
+    for (words, way) in [
+        ("choose decisions first", DecisionsFirst),
+        ("pick AI only", AiOnly),
+        ("select AI and decisions together", Together),
+        ("choose sort first", SortFirst),
+        ("pick AI only as before", AiOnlyAsBefore),
+    ] {
+        assert_eq!(said(words), Some(AboutDeciding::Way(way)), "{words}");
+        let meaning = meant(&words.into(), &[]);
+        assert!(matches!(meaning, Meaning::Touch(_)), "{words}: {meaning:?}");
+    }
+}
+
+/// While a task runs, behind a question of the AI, and behind a text that was just typed, most of these belong to that.
+#[test]
+fn only_a_whole_name_behind_a_clear_verb_is_said_to_openctrl_for_sure() {
+    let is_clear = |words: &str| {
+        let wish = Wish::spoken(words, None);
+        about_deciding(&wish).is_some() && can_only_be_about_deciding(&wish)
+    };
+    for words in "use AI only|use AI only from now on|please use decisions first|switch to sort first|go back to AI only|\
+                  use AI and decisions together|use AI only, as before|switch back to AI only|use the key I copied|use the Google key I copied|\
+                  take the decisions from Gemini|what are you using|which way do you decide|AI only use करो|decisions first use பண்ணு|\
+                  forget my Google key|turn off the decisions|use decisions first with Gemini|can you use AI only"
+        .split('|')
+    {
+        assert!(is_clear(words.trim()), "{words}");
+    }
+    for words in "AI only|decisions first|sort first|and sort first|then sort first|and use sort first|just use the decisions|use the decisions|\
+                  and take the decisions first|take the decisions first|and use the key I copied|then use the key I copied|the key I copied|\
+                  AI decisions|only AI|use AI and decisions|and use AI only|no decisions|let Gemini decide|ask Gemini for the decisions|\
+                  let the AI decide|use decisions|who decides|just use AI|I copied the key|decisions first with Gemini"
+        .split('|')
+    {
+        assert!(!is_clear(words.trim()), "{words}");
+    }
 }
 
 #[test]
@@ -165,15 +289,20 @@ fn a_key_that_was_copied_can_be_used_without_a_keyboard() {
             "use the key I copied|Use the key I copied.|use the key that I copied|use the key I've copied|use the key I have copied|\
              use the key I just copied|use my copied key|use the copied key|take the key I copied|keep the key I copied|\
              use the key from the clipboard|use the key on my clipboard|use the key I copied for the decisions|\
-             use the key that's on the clipboard",
+             use the key that's on the clipboard|use the API key I copied|use my API key that I copied|use the A.P.I. key I copied|\
+             save the key I copied|store the key I copied|remember the key I copied|add the key I copied|use the key that I've just copied|\
+             use the key I've just copied|I copied the key|I have copied the key|I've just copied the key|the key I copied|\
+             use the copied API key|here is the key I copied|I copied a key",
         ),
         (
             Some(KeyOf::OpenAi),
-            "use the key I copied for OpenAI|use the OpenAI key I copied|use the OpenAI key that I copied",
+            "use the key I copied for OpenAI|use the OpenAI key I copied|use the OpenAI key that I copied|use the OpenAI API key I copied|\
+             save the OpenAI key I copied|the OpenAI key I copied|use the key I copied from OpenAI",
         ),
         (
             Some(KeyOf::Google),
-            "use the key I copied for Google|use the key I copied for Gemini|use my Google key that I copied",
+            "use the key I copied for Google|use the key I copied for Gemini|use my Google key that I copied|the key I copied from Google|\
+             I copied my Google key|I've copied the Google API key|add the Google key I copied",
         ),
         (
             Some(KeyOf::OpenRouter),
@@ -185,7 +314,8 @@ fn a_key_that_was_copied_can_be_used_without_a_keyboard() {
     none_say_it(
         "use the key I copied to open the page|use the key|use the key I copied for the door|type the key I copied|\
          paste the key I copied|what is the key I copied|use the key I copied in the form|use the text I copied|\
-         use the enter key|press the key I copied|copy the key|I copied the key|send the key I copied to Sam|\
+         use the enter key|press the key I copied|copy the key|send the key I copied to Sam|I copied the key to the door|\
+         I copied the text|I copied the key into the mail|the key I copied is wrong|use the key I copied from the page|\
          use the house key I copied|use the key I copied for OpenAI in the form",
     );
 }
@@ -194,14 +324,36 @@ fn a_key_that_was_copied_can_be_used_without_a_keyboard() {
 fn a_key_is_forgotten_only_by_its_company() {
     all_say(
         AboutDeciding::ForgetKey(KeyOf::Google),
-        "forget my Google key|forget the Google key|forget the key for Gemini|forget the key of Google",
+        "forget my Google key|forget the Google key|forget the key for Gemini|forget the key of Google|forget my Google API key|\
+         remove my Google key|throw away my Google key|forget my API key for Google",
     );
     all_say(
         AboutDeciding::ForgetKey(KeyOf::OpenRouter),
         "forget my OpenRouter key",
     );
     none_say_it(
-        "forget my key|forget the key|forget my house key|delete my Google key|forget it|don't forget my Google key",
+        "forget my key|forget the key|forget my house key|forget it|don't forget my Google key|remove my key|remove the key from Sam",
+    );
+}
+
+/// Whoever asks openctrl to add one has to know how.
+#[test]
+fn whoever_wants_to_add_a_key_is_told_how() {
+    for (whose, all) in [
+        (
+            Some(KeyOf::Google),
+            "add my Google key|add a Google key|enter my Google API key|use my Google key|I have a Google key|set up my Google key",
+        ),
+        (Some(KeyOf::OpenRouter), "add an OpenRouter key"),
+        (
+            None,
+            "add a key|add an API key|add my API key|how do I add a key|how can I add my key|how do I add an API key",
+        ),
+    ] {
+        all_say(AboutDeciding::AddKey(whose), all);
+    }
+    none_say_it(
+        "add a house key|add the key to the list|use my key|I have a key|add a key to the keyboard|how do I add a key to my car",
     );
 }
 
@@ -215,7 +367,8 @@ fn the_ways_are_chosen_in_indian_languages_too() {
              फक्त AI वापरा|fakt AI use kara|AI only use pannu|AI மட்டும் use பண்ணு|ஏஐ மட்டும் பயன்படுத்து|AI mattum use pannu|\
              இனிமேல் AI மட்டும் use பண்ணு|AI మాత్రమే use చెయ్|ఏఐ మాత్రమే వాడు|AI matrame use chey|AI ಮಾತ್ರ use ಮಾಡು|ಎಐ ಮಾತ್ರ ಬಳಸು|\
              AI matra use madu|AI മാത്രം use ചെയ്യൂ|എഐ മാത്രം ഉപയോഗിക്കൂ|শুধু AI use করো|শুধু এআই ব্যবহার করো|shudhu AI use koro|\
-             ફક્ત AI use કરો|ફક્ત એઆઈ વાપરો|ਸਿਰਫ਼ AI use ਕਰੋ|ਸਿਰਫ਼ ਏਆਈ ਵਰਤੋ",
+             ફક્ત AI use કરો|ફક્ત એઆઈ વાપરો|ਸਿਰਫ਼ AI use ਕਰੋ|ਸਿਰਫ਼ ਏਆਈ ਵਰਤੋ|सिर्फ AI का इस्तेमाल करो|sirf AI ka use karo|\
+             केवल AI का उपयोग करो|AI மட்டும் போதும்|AI mattum podhum|AI మాత్రమే చాలు|ಎಐ ಮಾತ್ರ ಸಾಕು|AI മാത്രം മതി",
         ),
         (
             AiOnlyAsBefore,
@@ -226,7 +379,8 @@ fn the_ways_are_chosen_in_indian_languages_too() {
         ),
         (
             DecisionsFirst,
-            "decisions first use करो|decisions first karo|पहले decisions लो|pehle decisions lo|decisions पहले लो|पहले फ़ैसले लो|\
+            "decisions first use करो|decisions first karo|पहले decisions लो|pehle decisions lo|decisions पहले लो|\
+             decisions first का use करो|decisions first का इस्तेमाल करो|decisions first ka istemal karo|\
              AI और decisions use करो|AI aur decisions use karo|आधी decisions घ्या|decisions first use pannu|முதல்ல decisions எடு|\
              decisions முதலில் use பண்ணு|AI-யும் decisions-உம் use பண்ணு|AI um decisions um use pannu|ముందు decisions తీసుకో|\
              AI మరియు decisions use చెయ్|ಮೊದಲು decisions ತಗೋ|AI ಮತ್ತು decisions use ಮಾಡು|ആദ്യം decisions എടുക്കൂ|আগে decisions নাও|\
@@ -275,7 +429,8 @@ fn everything_else_is_said_in_indian_languages_too() {
         ),
         (
             AboutDeciding::CopiedKey(None),
-            "मैंने जो key copy की है वो use करो|maine jo key copy ki hai wo use karo|जो key मैंने copy की है उसे use करो|copied key use karo|\
+            "मैंने जो key copy की है उसका use करो|मैंने जो key copy की है उसका इस्तेमाल करो|मैंने जो API key copy की है वो use करो|\
+             maine jo key copy ki hai uska use karo|நான் copy பண்ண API key use பண்ணு|मी copy केलेली API key वापरा|मैंने जो key copy की है वो use करो|maine jo key copy ki hai wo use karo|जो key मैंने copy की है उसे use करो|copied key use karo|\
              मी copy केलेली key वापरा|நான் copy பண்ண key use பண்ணு|naan copy panna key use pannu|నేను copy చేసిన key use చెయ్|\
              ನಾನು copy ಮಾಡಿದ key use ಮಾಡು|ഞാൻ copy ചെയ്ത key use ചെയ്യൂ|আমি যে key copy করেছি সেটা use করো|મેં copy કરેલી key use કરો|\
              ਮੈਂ copy ਕੀਤੀ key use ਕਰੋ",
@@ -286,7 +441,7 @@ fn everything_else_is_said_in_indian_languages_too() {
         ),
         (
             AboutDeciding::ForgetKey(KeyOf::Google),
-            "Google key भूल जाओ|meri Google key bhool jao|என் Google key மறந்துடு",
+            "Google key भूल जाओ|meri Google key bhool jao|என் Google key மறந்துடு|meri Google API key bhool jao",
         ),
     ] {
         all_say(about, all);
@@ -297,17 +452,46 @@ fn everything_else_is_said_in_indian_languages_too() {
 fn an_order_in_an_indian_language_stays_one() {
     none_say_it(
         "पहले sort करो|आज के mails पहले sort करो|pehle sort karo|सिर्फ AI वाले mails दिखाओ|sirf ye use karo|AI use करो|\
-         पहले फैसला करो|पहले decisions पढ़ो|Jev से बात करो|Jev se paisa lo|Gemini use karo|Sam से decisions लो|\
+         पहले फैसला करो|पहले फ़ैसले लो|पहले फैसला लो|முதல்ல முடிவு எடு|फ़ैसला पहले लो|पहले decisions पढ़ो|Jev से बात करो|Jev se paisa lo|Gemini use karo|Sam से decisions लो|\
          वो कैसे decide करता है|वो क्या use करता है|यह क्या है|மட்டும்|AI மட்டும் தேடு|முதல்ல sort பண்ணு|நான் copy பண்ண text use பண்ணு|\
          key copy करो|मैंने key copy की है|key use करो|शुरू में decisions लिखो|AI మాత్రమే వద్దు|সিদ্ধান্ত|শুধু AI না",
     );
 }
 
-/// The words of a translation count like English ones.
+/// The words of a translation count like English ones, if the name of the way is in their own words, too.
 #[test]
 fn a_translation_says_it_as_well() {
-    let wish = Wish::spoken("ഇനി എഐ മാത്രം മതി", Some("Use AI only from now on."));
-    assert_eq!(about_deciding(&wish), Some(AboutDeciding::Way(AiOnly)));
+    for (words, english, way) in [
+        ("ഇനി എഐ മാത്രം മതി", "Use AI only from now on.", AiOnly),
+        ("सिर्फ AI से काम चलाओ", "Use AI only.", AiOnly),
+        (
+            "अब decisions first वाला चलाओ",
+            "Use decisions first now.",
+            DecisionsFirst,
+        ),
+        ("sort first वाला चलाओ", "Use sort first.", SortFirst),
+    ] {
+        let about = about_deciding(&Wish::spoken(words, Some(english)));
+        assert_eq!(about, Some(AboutDeciding::Way(way)), "{words}");
+    }
+}
+
+/// An order of every day, and in English it sounds like the name of a way.
+#[test]
+fn a_translation_that_sounds_like_a_way_is_none() {
+    for (words, english) in [
+        ("முதல்ல sort பண்ணு", "Sort first."),
+        ("पहले sort करो", "Sort first."),
+        ("पहले इसको छाँटो", "Sort first."),
+        ("पहले फैसला लो", "Take the decision first."),
+        ("முதல்ல முடிவு எடு", "Take the decisions first."),
+        ("पहले फ़ैसले लो", "Decisions first."),
+        ("फ़ैसलों का इस्तेमाल करो", "Use the decisions."),
+        ("फ़ैसले मत लो", "No decisions."),
+    ] {
+        let about = about_deciding(&Wish::spoken(words, Some(english)));
+        assert_eq!(about, None, "{words}");
+    }
 }
 
 /// Most people name the model, and only one of the two ways to it has a key.

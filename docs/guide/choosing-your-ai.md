@@ -394,12 +394,13 @@ they have English names, so elsewhere your AI decides alone, as quickly as witho
    in the key store of your system, and takes it off the clipboard. The key is never shown or read out.
 4. "What are you using?" tells what is on.
 
-Also: "use AI only", "take the decisions from Jev", "forget my Google key". All sentences:
-[Commands](../reference/commands.md#who-decides). You can say them while a task runs, too. It goes on as it began, and what you chose
-counts from the next order on.
+Also: "use AI only", "turn off the decisions", "take the decisions from Jev", "forget my Google key", and "undo that" right after a choice.
+All sentences: [Commands](../reference/commands.md#who-decides). You can say them while a task runs, too, with "use" and the whole
+name. It goes on as it began, and what you chose counts from the next order on.
 
 - openctrl looks first whose key it is, and sends it only there. If it cannot tell, it asks you to say the company.
-- An app that keeps a history of the clipboard may still have the key. Delete it there.
+- Windows can keep a history of the clipboard, and so do some apps. The key may still be there. Delete it there.
+- A good key without credit is kept, if you had none of that company. Add credit, and say "decisions first".
 - A Mac may ask you whether openctrl may paste from another app. Only you can answer that.
 
 Tried with a real key until now: the three sources over OpenRouter, in a test of its own. Google and OpenAI directly were only tried

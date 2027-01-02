@@ -393,10 +393,10 @@ The second one is a picture of the screen that you insert or send. openctrl puts
 copied before comes back after 30 seconds, because some apps fetch a picture only after a while. If you say “paste” before that,
 or openctrl ends, it comes back at once. If you press the keys for it yourself in this time, you still get the picture.
 
-The third one is **"use the key I copied".** It is the only sentence after which openctrl looks at what you copied. It reads the text
+The third one is **"use the key I copied".** Only after it, and after others that say the same such as "I copied the key", openctrl looks at what you copied. It reads the text
 there once, and looks whether it is a key of Google, OpenAI or OpenRouter. If it is none, or if nobody can tell whose it is, it goes
 nowhere. A key goes only to its own company. After it has worked, openctrl puts it into the key store and takes it off the
-clipboard. No AI hears of it, no card shows it, and no log has it. An app that keeps a history of the clipboard can still have it.
+clipboard. No AI hears of it, no card shows it, and no log has it. Windows and some apps can keep a history of the clipboard, and it is still in there.
 
 ## While you share your screen
 

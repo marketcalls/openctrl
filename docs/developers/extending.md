@@ -48,7 +48,7 @@ fit. An Indian word for "do" may stand behind them, such as "scroll down कर�
 | Opening an app or a site | `command.rs` | `Meaning::Open`, `Meaning::Visit` |
 | Short words while something runs: stop, wait, again | `short.rs` | `Short` |
 | Questions about openctrl: which AI, think longer | `itself.rs` | `Itself` |
-| How it decides, from where, and with which key | `itself/deciding.rs`, `indian/deciding.rs` | `AboutDeciding` |
+| How it decides, from where, and with which key. `can_only_be_about_deciding` is for where something else can be meant | `itself/deciding/`, `indian/deciding.rs` | `AboutDeciding` |
 
 ### Other words for a command that exists
 

@@ -268,9 +268,12 @@ say this.
 | "set the effort to high", "medium effort", "set the effort to automatic" | How long the AI thinks |
 | "which AI are you using?" | Its name, the model and the effort |
 | "use AI only", "decisions first", "AI and decisions together", "sort first", "AI only as before" | [Who decides](choosing-your-ai.md#who-decides) from now on: your AI alone, or also a quick model |
-| "take the decisions from Jev" | Another source of the decisions |
+| "turn off the decisions" | Your AI decides alone again |
+| "take the decisions from Jev", "use decisions first with Gemini" | Another source of the decisions |
+| "undo that", right after one of these | As it was before |
 | "what are you using?", "which way do you decide?" | Who decides, where the decisions come from, and which AI it is |
-| "use the key I copied" | Tries the key on your clipboard, keeps it, and takes it off there |
+| "use the key I copied", "I copied the key" | Tries the key on your clipboard, keeps it, and takes it off there |
+| "how do I add a key?" | Says how |
 | "forget my Google key" | Deletes it from the key store |
 | "stop listening" | The microphone goes off |
 | "bye", "that's all", "close the bar" | The bar closes |
@@ -376,7 +379,7 @@ open the mail from Kim, save the picture in it on the desktop, and tell her than
 | "Wait" | It waits: "Say “go on” when I should continue" |
 | "Stop", or Esc twice | It ends. What is done stays done |
 | "Thanks", "okay" | It just goes on |
-| "Use AI only", "decisions first" | It goes on as it began. [Who decides](choosing-your-ai.md#who-decides) is different from the next order on |
+| "Use AI only", "use decisions first" | It goes on as it began. [Who decides](choosing-your-ai.md#who-decides) is different from the next order on. Without "use", and with "and" before it, it is a part of the order |
 | "Bye" | It goes on, and stops listening when it is done |
 
 - If you **type** a new command while a task runs, that ends the task, and the new one begins.

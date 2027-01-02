@@ -222,7 +222,7 @@ What each of them means, and how to choose one by voice: [Choosing your AI](choo
 and "Jev over OpenRouter". Beside each one stands "Your key is here" or "Add a key". Any of them goes with any AI.
 
 As long as you choose none, it is the first one that there is a key for, or else Gemini. If you choose one without a key, your AI
-decides alone. openctrl takes no other one instead.
+decides alone. openctrl takes no other one instead. To let openctrl choose again, say "take the decisions from any of them".
 
 ### Key for decisions (only with "AI + Decisions")
 
@@ -235,6 +235,9 @@ company at once, which costs far less than a cent. Only a key that works is kept
 | "Ends in 4kT9 and stays in your Mac’s key store." On Windows: "in the key store of Windows" | The key is there. Of a very short one it does not show the end |
 | "Asking Google." | openctrl is trying the key |
 | "Google does not take this key." | It is not kept, and an older one that worked stays. Paste it again, all of it |
+| "This is no Google key." or "What you copied is no key that I can use." | openctrl has sent it to nobody. By its beginning it belongs to another company, or it is no key at all |
+| "Your key is kept. Add credit, and it works." | The company knows the key, and there was none before |
+| In red below "Ends in 4kT9", such as "The credit at Google Gemini is used up, or a limit is reached." | The key is there, and the decisions do not come at the moment. What openctrl does then, and for how long: [Messages](../reference/messages.md#if-the-decisions-do-not-come) |
 | "There is no internet connection." | The key could not be tried, so it is not kept. Paste it again later |
 | "Until the key store opens, your AI decides alone." | The system did not give openctrl the key. The reason stands below it. Click "Try again" |
 

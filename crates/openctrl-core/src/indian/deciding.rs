@@ -12,14 +12,15 @@ use super::itself::{DO_YOU, YOU, without_from_now_on};
 use super::{DO, DOING, LEADS, POLITE, TAKE};
 use crate::decisions::Deciding;
 use crate::everyday::fits;
-use crate::itself::AboutDeciding;
 use crate::itself::deciding::{company, named};
+use crate::itself::{AboutDeciding, Source};
 use std::collections::HashMap;
 use std::sync::LazyLock;
 use words::{ATTACHED, COPY, DID, NAMES, NOTHING, OTHERS_DO, WORDS};
 
 /// As in `everyday.rs`: `a|b` is one of the two, and `[a|b]` can be missing. `#` is a name from the list. "Verdict" is a decision in
-/// the words of the language. In some of them that is also the verb, and "first decide" is no name of a way.
+/// the words of the language. In some of them that is also the verb, and "first decide" and "take the decision first" are orders of
+/// every day.
 const SAID: &[(Said, &[&str])] = &[
     (
         Said::Way(Deciding::AiOnlyAsBefore),
@@ -32,7 +33,19 @@ const SAID: &[(Said, &[&str])] = &[
     ),
     (
         Said::Way(Deciding::AiOnly),
-        &["only ai [use] [do]", "ai only [use] [do]"],
+        &[
+            "only ai [use] [do]",
+            "ai only [use] [do]",
+            "only ai enough",
+            "ai only enough",
+            "decisions off [do]",
+            "decisions [use] not [do]",
+            "decisions not use [do]",
+        ],
+    ),
+    (
+        Said::Way(Deciding::SortFirst),
+        &["sort-first [use] [do]", "sort-first on [do]"],
     ),
     (
         Said::Way(Deciding::Together),
@@ -44,8 +57,8 @@ const SAID: &[(Said, &[&str])] = &[
             "decisions first [use|take] [do]",
             "first decisions use|take [do]",
             "first decisions do",
-            "verdict first use|take [do]",
-            "first verdict use|take [do]",
+            "decisions on [do]",
+            "decisions first on [do]",
             "ai and decisions|verdict [and] [use] [do]",
             "ai decisions|verdict use [do]",
         ],
@@ -71,6 +84,7 @@ const SAID: &[(Said, &[&str])] = &[
         Said::CopiedKey,
         &[
             "[i] [that] [#] key [i] copied [that] use|take [do]",
+            "[i] [that] # key [i] copied [that] use|take [do]",
             "[that] [i] copied [that] [#] key [that] use|take [do]",
             "[#] key copied [that] use|take [do]",
         ],
@@ -135,15 +149,20 @@ fn each(all: &[&str]) -> impl Iterator<Item = String> {
 /// "जो key copy की है" has the longest one, with its "है".
 const MOST_IN_A_FORM: usize = 4;
 
-/// `is_spoken` says that a first name that sounds like a model can be meant.
-pub(crate) fn read(text: &str, is_spoken: bool) -> Option<AboutDeciding> {
+/// As in `itself::deciding`: what they said, and whether nothing else can be meant. `is_spoken` says that a first name that sounds
+/// like a model can be meant.
+pub(crate) fn read(text: &str, is_spoken: bool) -> Option<(AboutDeciding, bool)> {
     let all = split(without_from_now_on(text));
     let all: Vec<_> = all.iter().flat_map(|word| apart(word)).collect();
     let (said, name) = plainly(&all)?;
     let fits_it = |(_, patterns): &&(Said, &[&str])| patterns.iter().any(|it| fits(it, &said));
     let (meaning, _) = SAID.iter().find(fits_it)?;
     let name = name.map(|name| [name]);
-    Some(match meaning {
+    let is_clear = match meaning {
+        Said::Way(_) => said.contains(&"use") || said.contains(&"off") || said.contains(&"on"),
+        _ => true,
+    };
+    let about = match meaning {
         Said::Way(way) => AboutDeciding::Way(*way),
         Said::Which => AboutDeciding::Which,
         Said::From => AboutDeciding::From(named(&name?, is_spoken)?),
@@ -152,7 +171,25 @@ pub(crate) fn read(text: &str, is_spoken: bool) -> Option<AboutDeciding> {
             None => None,
         }),
         Said::ForgetKey => AboutDeciding::ForgetKey(company(&name?)?),
-    })
+    };
+    let is_heard = about == AboutDeciding::From(Source::HeardAsJev);
+    Some((about, is_clear && !is_heard))
+}
+
+/// Whether the name of this way is among their own words. A translation alone does not tell: "पहले sort करो" is "sort first" in
+/// English.
+pub(crate) fn names(way: Deciding, own: &str) -> bool {
+    let said = match way {
+        Deciding::AiOnly | Deciding::AiOnlyAsBefore => "ai",
+        Deciding::DecisionsFirst | Deciding::Together => "decisions",
+        Deciding::SortFirst => "sort-first",
+    };
+    let words = split(own);
+    let has = |length| {
+        let mut all = words.windows(length).map(|some| some.join(" "));
+        all.any(|form| FORMS.get(&form).is_some_and(|it| it.0 == said))
+    };
+    (1..=MOST_IN_A_FORM).any(has)
 }
 
 /// "जेमिनीकडून" is "from Gemini" in one word.

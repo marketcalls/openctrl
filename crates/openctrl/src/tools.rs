@@ -45,6 +45,7 @@ pub struct RealTools {
     films: Arc<Films>,
     /// Whether the services for decisions work.
     health: Arc<Health>,
+    undo: decisions::Undo,
 }
 
 /// Both share the library and the trash.
@@ -65,6 +66,7 @@ impl RealTools {
             folder,
             models: None,
             health: Health::shared(),
+            undo: decisions::Undo::default(),
         }
     }
 
@@ -231,6 +233,11 @@ impl Tools for RealTools {
         decisions::news(&self.settings()?, &services::Store, &self.health, has_room)
     }
 
+    fn may_mean(&self, about: AboutDeciding) -> bool {
+        let set = self.settings().unwrap_or_default();
+        decisions::may_mean(about, &set, &services::Store)
+    }
+
     fn decide(&self, about: AboutDeciding, signal: &Signal) -> Result<Outcome, Problem> {
         let set = self.settings().ok_or_else(unreadable)?;
         let by_voice = ByVoice {
@@ -241,6 +248,7 @@ impl Tools for RealTools {
             keys: &services::Store,
             health: &self.health,
             tries: &decisions::tries,
+            undo: &self.undo,
         };
         let outcome = by_voice.does(about, &mut OfTheSystem::new(signal))?;
         self.warm_up();
@@ -461,8 +469,17 @@ fn about_itself(settings: &Settings, spent_today: f64) -> String {
                 .into()
         }
     });
+    // That one hears what it heard in version 0.3.
+    if settings.decides != Deciding::AiOnlyAsBefore {
+        about.push(HOW_IT_DECIDES.into());
+    }
     about.join(" ")
 }
+
+/// Somebody can want another way in words that openctrl does not know. Then the AI can only tell them which ones it knows.
+const HOW_IT_DECIDES: &str = "You cannot change how openctrl decides. The person does it with these words: \u{201c}use AI only\u{201d}, \
+                              \u{201c}use AI only as before\u{201d}, \u{201c}use decisions first\u{201d}, \u{201c}use AI and decisions \
+                              together\u{201d}, \u{201c}use sort first\u{201d} and \u{201c}take the decisions from Gemini\u{201d}.";
 
 fn no_way(why: &str) -> Problem {
     let fix = Some(("Open the settings", Way::Settings(Part::Ai)));
@@ -605,6 +622,7 @@ mod tests {
     use super::*;
     #[cfg(target_os = "macos")]
     use openctrl_core::{App, Meaning, understand};
+    use openctrl_core::{Wish, can_only_be_about_deciding};
     use std::cell::{Cell, RefCell};
 
     /// Opens nothing and writes nothing.
@@ -688,9 +706,23 @@ mod tests {
         };
         assert_eq!(
             about_itself(&settings, 0.416),
-            "You are the model claude-haiku-5-5 of Anthropic. Until now openctrl used about $0.42 of $10.00 today. It asks \
-             before it goes over that. What the person says aloud is turned into text on this computer."
+            format!(
+                "You are the model claude-haiku-5-5 of Anthropic. Until now openctrl used about $0.42 of $10.00 today. It asks \
+                 before it goes over that. What the person says aloud is turned into text on this computer. {HOW_IT_DECIDES}"
+            )
         );
+        for words in HOW_IT_DECIDES
+            .split('\u{201c}')
+            .skip(1)
+            .filter_map(|it| it.split_once('\u{201d}'))
+        {
+            let wish = Wish::spoken(words.0, None);
+            assert!(can_only_be_about_deciding(&wish), "{}", words.0);
+        }
+        settings.decides = Deciding::AiOnlyAsBefore;
+        let text = about_itself(&settings, 0.416);
+        assert!(text.ends_with("into text on this computer."), "{text}");
+        settings.decides = Deciding::AiOnly;
         settings.daily_limit = None;
         let text = about_itself(&settings, 0.416);
         assert!(

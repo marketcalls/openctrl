@@ -69,6 +69,80 @@ pub const WORDS: &[Row] = &[
         ],
     ),
     (
+        "sort-first",
+        "sort first",
+        &[
+            "सॉर्ट फर्स्ट|सॉर्ट फ़र्स्ट|सोर्ट फर्स्ट",
+            "சார்ட் ஃபர்ஸ்ட்|சார்ட் பர்ஸ்ட்|சோர்ட் ஃபர்ஸ்ட்",
+            "సార్ట్ ఫస్ట్|సార్ట్ ఫర్స్ట్",
+            "ಸಾರ್ಟ್ ಫಸ್ಟ್|ಸಾರ್ಟ್ ಫರ್ಸ್ಟ್",
+            "സോർട്ട് ഫസ്റ്റ്|സോർട്ട് ഫേസ്റ്റ്",
+            "সর্ট ফার্স্ট",
+            "સોર્ટ ફર્સ્ટ",
+            "ਸੌਰਟ ਫਰਸਟ",
+        ],
+    ),
+    (
+        "off",
+        "off",
+        &[
+            "बंद|बन्द|ऑफ|ऑफ़",
+            "நிறுத்து|நிறுத்துங்க|ஆஃப்",
+            "ఆపు|ఆపండి|ఆపేయ్|ఆఫ్",
+            "ನಿಲ್ಲಿಸು|ನಿಲ್ಲಿಸಿ|ಆಫ್",
+            "നിർത്തൂ|നിർത്ത്|ഓഫ്",
+            "বন্ধ|অফ",
+            "બંધ|ઓફ",
+            "ਬੰਦ|ਆਫ",
+            "band|bandh|bandha|niruthu|niruthunga|aapu|aapandi|aapey|nillisu|nillisi|nirthu|nirthoo|bondho",
+        ],
+    ),
+    (
+        "on",
+        "on",
+        &[
+            "चालू|ऑन",
+            "ஆன்",
+            "ఆన్",
+            "ಆನ್",
+            "ഓൺ",
+            "চালু|অন",
+            "ચાલુ|ઓન",
+            "ਚਾਲੂ|ਆਨ",
+            "chalu|chaalu",
+        ],
+    ),
+    (
+        "not",
+        "",
+        &[
+            "मत|नहीं|नको",
+            "வேண்டாம்|வேணாம்",
+            "వద్దు",
+            "ಬೇಡ",
+            "വേണ്ട",
+            "না|নয়",
+            "નહીં|નહિ|નથી",
+            "ਨਹੀਂ|ਨਾ",
+            "mat|nahi|nahin|nako|vendam|vendaam|venam|venaam|vaddu|beda|venda",
+        ],
+    ),
+    (
+        "enough",
+        "",
+        &[
+            "काफी|काफ़ी|पुरे",
+            "போதும்",
+            "చాలు",
+            "ಸಾಕು",
+            "മതി",
+            "যথেষ্ট",
+            "પૂરતું",
+            "ਕਾਫ਼ੀ",
+            "podhum|pothum|saaku|saku|mathi|kaafi|kafi",
+        ],
+    ),
+    (
         "verdict",
         "",
         &[
@@ -224,7 +298,7 @@ pub const WORDS: &[Row] = &[
     ),
     (
         "key",
-        "key",
+        "key|api key|a p i key",
         &[
             "की|कुंजी|चाबी",
             "கீ|கீய|கீயை|சாவி|சாவியை",
@@ -257,7 +331,7 @@ pub const WORDS: &[Row] = &[
         "that",
         "that",
         &[
-            "जो|वो|वह|वही|उसे|उसको|जी|ती",
+            "जो|वो|वह|वही|उसे|उसको|उसका|उसकी|जी|ती",
             "அந்த|அத|அதை",
             "ఆ|దాన్ని|అది",
             "ಆ|ಅದನ್ನು|ಅದನ್ನ",
@@ -265,7 +339,7 @@ pub const WORDS: &[Row] = &[
             "যে|সেটা|ওটা|ওই",
             "જે|તે|એને|તેને",
             "ਜੋ|ਜਿਹੜੀ|ਉਹ|ਉਸਨੂੰ",
-            "jo|woh|vo|wo|wahi|usko|ji|ti|andha|antha|adha|adhu|aa|adi|daanni|adannu|je|seta|oi|ene|jihdi|oh",
+            "jo|woh|vo|wo|wahi|usko|uska|uski|ji|ti|andha|antha|adha|adhu|aa|adi|daanni|adannu|je|seta|oi|ene|jihdi|oh",
         ],
     ),
     (
@@ -390,7 +464,7 @@ pub const ATTACHED: &[&str] = &[
 
 /// What makes a word the object, and other small words that change nothing here.
 pub const NOTHING: &[&str] = &[
-    "को|ला|जी|प्लीज़|ऐसा",
+    "को|ला|जी|प्लीज़|ऐसा|का|के",
     "ஐ|யை|ய|அ|ப்ளீஸ்|தான்",
     "ను|ని|ప్లీజ్|అండి",
     "ಅನ್ನು|ಯನ್ನು|ನ್ನು|ಪ್ಲೀಸ್",
@@ -398,5 +472,5 @@ pub const NOTHING: &[&str] = &[
     "টা|কে|প্লিজ",
     "ને|પ્લીઝ",
     "ਨੂੰ|ਜੀ|ਪਲੀਜ਼",
-    "ko|ya|yai|nu|ni|annu|ta|ne|pls|plz|dhaan|dhan",
+    "ko|ka|ke|ya|yai|nu|ni|annu|ta|ne|pls|plz|dhaan|dhan",
 ];

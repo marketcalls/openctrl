@@ -7,7 +7,7 @@ use crate::panel;
 use crate::shortcut::{self, ShortcutError, Shortcuts};
 use crate::theme::Theme;
 use gpui::{Context, EventEmitter, Window, WindowAppearance};
-use openctrl_core::decisions::{DecisionsFrom, KeyOf};
+use openctrl_core::decisions::{Deciding, DecisionsFrom, KeyOf};
 use openctrl_core::hold::HoldKey;
 use openctrl_core::settings::{AiChoice, Appearance, Keys, Settings};
 use std::rc::Rc;
@@ -95,6 +95,9 @@ pub trait DecisionKeys: Send + Sync {
     /// The last letters of this one, so that the person knows which it is. Nothing if it is so short that they would tell too much.
     /// The system may ask the person before it gives a key away, so this is only for the one that is used now.
     fn end_of(&self, whose: KeyOf) -> Result<Option<String>, String>;
+    /// Why this source is not asked at the moment and what helps, as the person also hears it. Nothing if it is asked, or if the last
+    /// question went well.
+    fn trouble(&self, from: DecisionsFrom, way: Deciding) -> Option<String>;
     /// Puts one small question to the company with this key, which costs far less than a cent. Only a key that works is kept, in place
     /// of the one from before.
     fn connect(&self, to: DecisionsFrom, key: &str) -> Result<(), String>;

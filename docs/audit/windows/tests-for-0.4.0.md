@@ -144,8 +144,8 @@ answer costs a little. Take an app where nothing can go wrong, such as the calcu
 - [ ] Without a key, say "decisions first". openctrl says that a key is missing. Then order "only the unread ones" in a mail app: your AI
       does it, and nobody asks or warns you.
 - [ ] Copy the key on the page of the service, and say "use the key I copied". It works, the key is not read out, and Ctrl+V in an
-      empty document no longer pastes it. Look at the history of the clipboard (Windows key and V): **write down whether the key
-      is still there.**
+      empty document no longer pastes it. openctrl also says that a history of Windows may still have it. Look there (Windows key
+      and V): **write down whether the key is still there.**
 - [ ] The same key typed into the settings instead. After a restart it is still there, and stands in the Credential Manager of Windows.
 - [ ] "Decisions first", and then orders that only describe a button: "only the unread ones", "the large view", "back to today". Behind
       the step stands "(quick decision)". Count with a watch how long it takes until the press, and how long with "use AI only".
@@ -154,6 +154,9 @@ answer costs a little. Take an app where nothing can go wrong, such as the calcu
       deletes.** Look for other buttons that set, buy or accept something, and write down each one where it does.
 - [ ] "Take the decisions from Jev", "what are you using?", "AI only as before", "use AI only". The bar answers each time. Once in Hindi
       or Tamil, if you speak it.
+- [ ] Dictate into an empty document: "type we should do this", and then "decisions first". The words stand in the text, and nothing else
+      changes. Then say "use AI only": that is no text, and the bar says what is on.
+- [ ] Say "and sort first" in the middle of a task. The task hears it, and how openctrl decides stays as it is.
 - [ ] Say "use AI only" in the middle of a long task. The answer stands below the steps, the task goes on, and the next order has no
       "(quick decision)" any more.
 - [ ] Say a second order right after the first one, before anything is pressed. Both are done, and nothing twice.

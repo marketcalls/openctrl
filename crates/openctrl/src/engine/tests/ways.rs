@@ -1,6 +1,8 @@
 //! How openctrl decides, as whole stories: chosen by voice or in the settings, with the keys that a person has, up to the press. The
 //! service, the AI and the computer are made up. Everything between them is the real one.
 
+mod said;
+
 use super::early::{a_while, asked, pressed};
 use super::*;
 use crate::decisions::tests::{has_key_of, key_of};
@@ -356,7 +358,7 @@ fn a_way_that_is_chosen_while_a_task_runs_counts_from_the_next_order_on() {
         person.desk.hears(NEW_NOTE);
         eventually(|| asked(&tools) == 1);
         if by_voice {
-            person.desk.says_meanwhile("decisions first");
+            person.desk.says_meanwhile("use decisions first");
             let said = person.desk.said_between();
             assert!(said.contains("“Decisions first” is on"), "{said}");
             assert!(said.contains("come from Gemini"), "{said}");

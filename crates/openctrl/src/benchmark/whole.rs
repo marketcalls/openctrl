@@ -573,6 +573,10 @@ impl Tools for Stage {
         None
     }
 
+    fn may_mean(&self, _: AboutDeciding) -> bool {
+        false
+    }
+
     fn decide(&self, _: AboutDeciding, _: &Signal) -> Result<Outcome, Problem> {
         Ok(Outcome::Done(String::new()))
     }

@@ -1,5 +1,6 @@
 use super::super::copied::tests::made_up;
 use super::super::tests::{set, with};
+use super::super::{model, service};
 use super::*;
 use crate::services::tests::FakeStore;
 use openctrl_core::Source;
@@ -8,6 +9,7 @@ use openctrl_core::settings::AiChoice;
 use std::cell::RefCell;
 use std::fs;
 use std::path::PathBuf;
+use std::sync::Arc;
 
 const GOOGLE: &str = "https://generativelanguage.googleapis.com";
 const OPENAI: &str = "https://api.openai.com";
@@ -39,7 +41,8 @@ impl Clipboard for Clip {
 struct Person {
     folder: PathBuf,
     keys: FakeStore,
-    health: Health,
+    health: Arc<Health>,
+    undo: Undo,
     /// Which source was tried with which key.
     tried: RefCell<Vec<(DecisionsFrom, String)>>,
     answers: fn(DecisionsFrom) -> Result<(), AiTrouble>,
@@ -60,7 +63,8 @@ impl Person {
         Person {
             folder,
             keys: with(keys),
-            health: Health::default(),
+            health: Arc::default(),
+            undo: Undo::default(),
             tried: RefCell::default(),
             answers: |_| Ok(()),
         }
@@ -82,6 +86,7 @@ impl Person {
                 (self.answers)(from)
             },
             which_ai: "I think with Codex.".into(),
+            undo: &self.undo,
         };
         match by_voice.does(about, clip) {
             Ok(Outcome::Said(text)) => Ok(text),
@@ -175,7 +180,8 @@ fn the_answer_says_why_the_ai_decides_alone() {
     person.health.failed(DecisionsFrom::Gemini, &refused);
     assert_eq!(
         person.chooses(AboutDeciding::Which),
-        "\u{201c}Decisions first\u{201d} is on. But Gemini does not work at the moment, so my AI decides alone. I think with Codex."
+        "\u{201c}Decisions first\u{201d} is on. Google does not take your key for the decisions. My AI decides alone until that is \
+         better. Copy a new key, and say \u{201c}use the key I copied\u{201d}. I think with Codex."
     );
     // They may have added credit, and this is how they say so.
     let again = person.chooses(AboutDeciding::Way(Deciding::DecisionsFirst));
@@ -203,7 +209,7 @@ fn a_copied_key_is_tried_kept_and_taken_off_the_clipboard() {
     assert_eq!(
         said,
         format!(
-            "Your Google key works. It is in {KEY_STORE} now. It is no longer on your clipboard. \u{201c}Decisions first\u{201d} is on. \
+            "Your Google key works. It is in {KEY_STORE} now. {GONE} \u{201c}Decisions first\u{201d} is on. \
              The decisions come from Gemini, with your Google key."
         )
     );
@@ -385,4 +391,158 @@ fn the_ai_and_the_decisions_share_one_key() {
         "Your Google key is gone. \u{201c}Decisions first\u{201d} is on. The decisions come from OpenAI, with your OpenAI key."
     );
     assert_eq!(person.keys.is_there(GOOGLE), Ok(false));
+}
+
+/// They chose Gemini, and have a key for it now, at another company.
+#[test]
+fn a_new_key_is_used_at_once_if_it_has_the_same_model() {
+    let first = set(Deciding::DecisionsFirst, Some(DecisionsFrom::Gemini));
+    let person = Person::new("same-model", &first, &[]);
+    let key = made_up("sk-or-v1-");
+    let said = person.says(AboutDeciding::CopiedKey(None), &mut Clip::with(&key));
+    assert_eq!(
+        said.unwrap(),
+        format!(
+            "Your OpenRouter key works. It is in {KEY_STORE} now. {GONE} \u{201c}Decisions first\u{201d} is \
+             on. The decisions come from Gemini over OpenRouter, with your OpenRouter key. Your keys for OpenAI over OpenRouter \
+             and Jev over OpenRouter are here, too."
+        )
+    );
+    let chosen = person.settings().decisions_from;
+    assert_eq!(chosen, Some(DecisionsFrom::GeminiOverOpenRouter));
+
+    // Nobody who has just given a key hears how to give one.
+    let jev = set(Deciding::Together, Some(DecisionsFrom::JevOverOpenRouter));
+    let person = Person::new("another-model", &jev, &[]);
+    let key = made_up("AIza");
+    let said = person.says(AboutDeciding::CopiedKey(None), &mut Clip::with(&key));
+    assert_eq!(
+        said.unwrap(),
+        format!(
+            "Your Google key works. It is in {KEY_STORE} now. {GONE} For Jev over OpenRouter I still need \
+             your OpenRouter key. Say \u{201c}take the decisions from Gemini\u{201d} to use this one."
+        )
+    );
+}
+
+/// Or they would have to copy it once more after adding credit.
+#[test]
+fn a_good_key_without_credit_is_kept_if_there_is_none() {
+    let mut person = Person::new("no-credit", &Settings::default(), &[]);
+    person.answers = |_| Err(AiTrouble::Limit("Your credit there is used up.".into()));
+    let key = made_up("AIza");
+    let mut clip = Clip::with(&key);
+    let said = person.says(AboutDeciding::CopiedKey(None), &mut clip);
+    assert_eq!(
+        said.unwrap(),
+        format!(
+            "Your Google key has no credit. It is kept in {KEY_STORE}. {GONE} Your credit there is used up. \
+             Add credit, and say \u{201c}Decisions first\u{201d}."
+        )
+    );
+    assert_eq!(person.keys.read(GOOGLE), Ok(Some(key)));
+    assert!(
+        person.health.news(true).is_none(),
+        "they have just heard it"
+    );
+    // The one that is there may have some.
+    let another = format!("{}x", made_up("AIza"));
+    let said = person.says(AboutDeciding::CopiedKey(None), &mut Clip::with(&another));
+    let said = said.unwrap_err();
+    assert!(said.ends_with("I have not kept it."), "{said}");
+    assert_ne!(person.keys.read(GOOGLE), Ok(Some(another)));
+}
+
+/// Nothing is wrong with the key, so they need not copy it again.
+#[test]
+fn after_a_trouble_that_passes_the_key_can_be_tried_again() {
+    let troubles: [fn(DecisionsFrom) -> Result<(), AiTrouble>; 3] = [
+        |_| Err(AiTrouble::NoInternet),
+        |_| Err(AiTrouble::Unreachable("It did not answer in time.".into())),
+        |_| Err(AiTrouble::WrongChoice("Nobody has it.".into())),
+    ];
+    for trouble in troubles {
+        let mut person = Person::new("passes", &Settings::default(), &[]);
+        person.answers = trouble;
+        let mut clip = Clip::with(&made_up("AIza"));
+        let said = person.says(AboutDeciding::CopiedKey(None), &mut clip);
+        let said = said.unwrap_err();
+        let end = "I have not kept it. It is still on your clipboard. Say it again in a moment.";
+        assert!(said.ends_with(end), "{said}");
+        assert!(clip.0.is_ok());
+    }
+}
+
+/// Why, and what they can do.
+#[test]
+fn the_answer_tells_what_is_wrong_and_what_helps() {
+    let first = set(Deciding::SortFirst, Some(DecisionsFrom::Gemini));
+    let person = Person::new("what-helps", &first, &[GOOGLE, OPENAI]);
+    let limit = AiTrouble::Limit("Your credit there is used up.".into());
+    person.health.failed(DecisionsFrom::Gemini, &limit);
+    assert_eq!(
+        person.chooses(AboutDeciding::Which),
+        "\u{201c}Sort first\u{201d} is on. The decisions come from Gemini. Your credit there is used up. My AI decides alone until that \
+         is better. If you have added credit, say \u{201c}Sort first\u{201d}, and I try it again. Or say \u{201c}take the decisions from \
+         any of them\u{201d}. I think with Codex."
+    );
+    person.chooses(AboutDeciding::From(Source::Any));
+    assert_eq!(person.settings().decisions_from, None);
+}
+
+/// The system says that there is a key, and does not give it away.
+#[test]
+fn as_long_as_the_key_store_is_closed_the_answer_says_so() {
+    let first = set(Deciding::DecisionsFirst, None);
+    let person = Person::new("closed", &first, &[GOOGLE]);
+    let model = || model(&first, 0.0, &person.keys, &person.health, &service);
+    person.keys.close();
+    assert!(model().is_none());
+    assert_eq!(
+        person.chooses(AboutDeciding::Which),
+        "\u{201c}Decisions first\u{201d} is on. But I can\u{2019}t get the key for it, so my AI decides alone: It is locked. I think with \
+         Codex."
+    );
+    person.keys.open();
+    assert!(model().is_some());
+    let now = person.chooses(AboutDeciding::Which);
+    assert!(now.contains("The decisions come from Gemini"), "{now}");
+}
+
+#[test]
+fn the_choice_before_can_be_brought_back() {
+    let first = set(Deciding::Together, Some(DecisionsFrom::OpenAi));
+    let person = Person::new("back", &first, &[GOOGLE, OPENAI]);
+    let nothing = person.chooses(AboutDeciding::AsBefore);
+    assert_eq!(nothing, "I have changed nothing that I could take back.");
+    person.chooses(AboutDeciding::WayFrom(Deciding::SortFirst, Source::Gemini));
+    let now = person.settings();
+    assert_eq!(now.decides, Deciding::SortFirst);
+    assert_eq!(now.decisions_from, Some(DecisionsFrom::Gemini));
+    let back = person.chooses(AboutDeciding::AsBefore);
+    assert!(back.contains("AI and decisions together"), "{back}");
+    let now = person.settings();
+    assert_eq!(now.decides, Deciding::Together);
+    assert_eq!(now.decisions_from, Some(DecisionsFrom::OpenAi));
+}
+
+#[test]
+fn whoever_wants_to_add_a_key_hears_how() {
+    let person = Person::new("how", &Settings::default(), &[OPENAI]);
+    let says = |whose| person.chooses(AboutDeciding::AddKey(whose));
+    let rest = format!(
+        "and say \u{201c}use the key I copied\u{201d}. I try it, and keep it only in {KEY_STORE}."
+    );
+    assert_eq!(
+        says(Some(KeyOf::Google)),
+        format!("Copy your key on the page of Google, {rest}")
+    );
+    assert_eq!(
+        says(None),
+        format!("Copy your key on the page of the service, {rest}")
+    );
+    assert_eq!(
+        says(Some(KeyOf::OpenAi)),
+        format!("Your OpenAI key is here. For another one, copy it on the page of OpenAI, {rest}")
+    );
 }

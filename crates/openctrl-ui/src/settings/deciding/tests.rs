@@ -140,6 +140,23 @@ fn a_key_that_is_refused_says_why_and_the_next_one_can_be_pasted(cx: &mut TestAp
     assert!(!desk.shows("key for decisions", cx));
 }
 
+/// Or the page says that all is well, and each order takes as long as before.
+#[gpui::test]
+fn a_source_that_does_not_work_says_why_below_its_key(cx: &mut TestAppContext) {
+    let desk = Desk::with_keys(&[KeyOf::Google, KeyOf::OpenAi], cx);
+    let trouble = "trouble with the key for decisions";
+    desk.click("Decisions first", cx);
+    assert!(!desk.shows(trouble, cx));
+    let why = "Your credit is used up. My AI decides alone until that is better.";
+    desk.home.decision_keys.now().trouble = Some((DecisionsFrom::Gemini, why.into()));
+    desk.click("AI and decisions together", cx);
+    assert!(desk.shows(trouble, cx));
+    let shown = desk.now(cx, |form| form.why_it_rests().cloned());
+    assert_eq!(shown.as_deref(), Some(why));
+    desk.changes(|set| set.decisions_from = Some(DecisionsFrom::OpenAi), cx);
+    assert!(!desk.shows(trouble, cx), "this one works");
+}
+
 /// Somebody who only looks must not lose the key that works.
 #[gpui::test]
 fn another_key_replaces_the_old_one_only_if_it_works(cx: &mut TestAppContext) {
