@@ -12,7 +12,7 @@ Counted on 2027-01-02:
 
 - No `unwrap` and no `panic` in the program. The few `expect` say why they cannot fail.
 - The core depends on none of the other crates.
-- 12 functions of the program and one of the test app are longer than 100 lines. Each has a mark. A new one fails the check, and
+- 11 functions of the program and one of the test app are longer than 100 lines. Each has a mark. A new one fails the check, and
   so does a mark that is no longer needed.
 - 10 files have more than 1,000 lines without their tests, and one more is only a list of words. No check counts that.
 
@@ -30,7 +30,6 @@ Counted on 2027-01-02:
 | 135 | `hear` | `crates/openctrl-ui/src/bar.rs` |
 | 135 | `understand` | `crates/openctrl-desktop/src/mac/read.rs` |
 | 132 | `search` | `crates/openctrl-desktop/src/mac/find.rs` |
-| 124 | `try_to_run` | `crates/openctrl/src/job.rs` |
 | 109 | `pressed` | `crates/openctrl-core/src/safety/press.rs` |
 | 109 | `press_named` | `crates/openctrl-core/src/safety/press.rs` |
 

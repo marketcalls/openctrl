@@ -12,7 +12,7 @@ use crate::engine::taking::Command;
 use crate::engine::taking::sending::{self, OnClipboard};
 use crate::face::{Face, Meant};
 use crate::services::AboutAi;
-use crate::slides::{Deed, OnlyTells, presenter};
+use crate::slides::{Deed, OneCommand, OnlyTells, presenter};
 use openctrl_core::action::{Action, Dial};
 use openctrl_core::ai::Ai;
 use openctrl_core::hearing::Hears;
@@ -297,10 +297,6 @@ impl Job {
         }
     }
 
-    #[expect(
-        clippy::too_many_lines,
-        reason = "to be split, see docs/plans/code-quality.md"
-    )]
     fn try_to_run(
         &mut self,
         tools: &dyn Tools,
@@ -370,21 +366,9 @@ impl Job {
                 judge: &judge,
                 signal,
             };
-            match player.play(&task.after_opening(&self.opened)) {
-                Played::Ended(report) => {
-                    tools.learn(&report);
-                    tools.ended(&report.outcome, true);
-                    let progress = face.progress().clone();
-                    return Ok(Ended {
-                        must_be_read: report.must_be_read,
-                        ..Ended::with(ending::card(&report, progress, None), End::from(&*report))
-                    });
-                }
-                Played::NeedsAi(so_far) => {
-                    self.end = End::so_far(so_far.progress());
-                    self.rest = *so_far;
-                    self.fresh = None;
-                }
+            let played = player.play(&task.after_opening(&self.opened));
+            if let Some(ended) = self.came_back(played, face.progress().clone(), tools) {
+                return Ok(ended);
             }
         }
         let ai = ready.map_or_else(ai, Ok)?;
@@ -398,9 +382,7 @@ impl Job {
         let ai = Ahead::new(ai, draft, words.unwrap_or_default());
         let meter = Meter::new(&ai, tools, self.counted);
         let (workshop, hears) = (tools.workshop(), tools.hears());
-        let in_hand = self.picture.clone();
-        let slides = tools.slides().map(|it| it.begins(self.slides.clone()));
-        let slides = slides.map(|it| it.with_picture(in_hand));
+        let slides = self.presents(tools);
         let mut worker = Worker {
             desktop: &mut *desktop,
             ai: &meter,
@@ -426,6 +408,37 @@ impl Job {
         let did = slides.and_then(|it| it.did());
         self.slides = did.or(self.slides.take());
         Ok(self.came_to(report, face.progress().clone(), counted, first, tools))
+    }
+
+    /// Writes presentations for this task, and the newest picture is the one that goes along with it.
+    fn presents(&self, tools: &dyn Tools) -> Option<OneCommand> {
+        let slides = tools.slides()?.begins(self.slides.clone());
+        Some(slides.with_picture(self.picture.clone()))
+    }
+
+    /// What came of a task that openctrl had learned. Nothing if the AI has to go on with it.
+    fn came_back(
+        &mut self,
+        played: Played,
+        progress: Progress,
+        tools: &dyn Tools,
+    ) -> Option<Ended> {
+        match played {
+            Played::Ended(report) => {
+                tools.learn(&report);
+                tools.ended(&report.outcome, true);
+                Some(Ended {
+                    must_be_read: report.must_be_read,
+                    ..Ended::with(ending::card(&report, progress, None), End::from(&*report))
+                })
+            }
+            Played::NeedsAi(so_far) => {
+                self.end = End::so_far(so_far.progress());
+                self.rest = *so_far;
+                self.fresh = None;
+                None
+            }
+        }
     }
 
     /// What the AI came to. `first` is what it could spend when it began, and `counted` what it has spent.
