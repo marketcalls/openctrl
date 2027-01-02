@@ -23,6 +23,7 @@ pub(super) fn said(
     last: &mut Option<Typed>,
 ) -> Touched {
     let told = &told.chosen();
+    let stroke = stroke.here(has_tabs(&look));
     let instead = instead::of_keys(stroke, &look, told, hands);
     let pressed = instead.unwrap_or_else(|| keys(stroke, times, look, told, system, hands));
     match (&pressed, last.as_mut()) {
@@ -86,6 +87,12 @@ pub(super) fn keys(
 fn pastes_files(stroke: &Stroke, system: Option<System>, look: &Look) -> bool {
     let pastes = |keys: Keys| keys.main && keys.key == "v";
     has_files(look) && !is_writing(look) && stroke.keys(system).is_some_and(pastes)
+}
+
+/// Whether other pages or folders can stand beside the one that they see.
+fn has_tabs(look: &Look) -> bool {
+    let window = look.window.as_ref();
+    window.is_some_and(|it| it.address.is_some()) || has_files(look)
 }
 
 fn key(stroke: &Stroke, system: Option<System>, look: &Look) -> Option<Action> {

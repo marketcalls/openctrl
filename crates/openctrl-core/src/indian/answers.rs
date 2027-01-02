@@ -63,6 +63,7 @@ pub const STOP: &[&str] = &[
     "നിർത്തുക",
     "നിര്\u{200d}ത്തുക",
     "സ്റ്റോപ്പ്",
+    "മതി",
     "nirthu",
     // Bengali and Assamese
     "থামো",
@@ -94,6 +95,7 @@ pub const ENOUGH: &[&str] = &[
     "pothum",
     "vendam",
     "venam",
+    "മതി",
 ];
 
 /// "Hey", "no", "a little", "at once" and what else people call out around a stop.
@@ -128,6 +130,8 @@ pub const AROUND_STOP: &[&str] = &[
     "da",
     "di",
     "pa",
+    // "Enough" in Malayalam. Alone it can be a name.
+    "mathi",
 ];
 
 /// "Wait", also the English word in the letters of the language. Those of [`STOP`] that say it as well end the task.

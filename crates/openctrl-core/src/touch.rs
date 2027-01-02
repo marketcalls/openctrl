@@ -29,6 +29,7 @@ use crate::action::Action;
 use crate::answer;
 use crate::command::bare;
 use crate::dictation::{self, chosen_cell};
+use crate::indian;
 use crate::local;
 use crate::safety::typing::is_for_sheets;
 use crate::safety::{Told, is_for_messages};
@@ -40,7 +41,7 @@ use crate::task::{Hands, Outcome, System};
 pub(crate) use asks::HOW_TO_ANSWER;
 use asks::{ASKS, asks_about_it};
 pub(crate) use front::IF_THIS_WINDOW;
-use keys::Wanted;
+pub(crate) use keys::Wanted;
 use std::slice;
 use std::time::Duration;
 
@@ -118,6 +119,15 @@ impl Touch {
     pub fn writes(&self) -> bool {
         let is_line = |stroke: &Stroke| stroke.is_a_line();
         matches!(self, Touch::Type(..)) || matches!(self, Touch::Keys(stroke, _) if is_line(stroke))
+    }
+
+    /// Nothing is lost if that comes before the sentence is over.
+    pub(crate) fn only_zooms(&self) -> bool {
+        use Wanted::{NormalSize, ZoomIn, ZoomOut};
+        matches!(
+            self,
+            Touch::Keys(Stroke::Wanted(ZoomIn | ZoomOut | NormalSize), _)
+        )
     }
 }
 
@@ -212,17 +222,26 @@ fn chosen(words: &[&str]) -> Option<(String, Option<bool>)> {
 pub fn in_a_call(text: &str, apps: Vec<String>) -> Option<Touch> {
     let words = said(text);
     let words: Vec<_> = words.iter().map(String::as_str).collect();
-    let (verb, whom) = words.split_first()?;
-    let is_own = matches!(
-        whom,
-        [] | ["it" | "me" | "myself"] | ["my", "mic" | "microphone"]
-    );
-    let on = match *verb {
-        "mute" => false,
-        "unmute" => true,
-        _ => return None,
+    let on = match words[..] {
+        [verb @ ("mute" | "unmute")]
+        | [verb @ ("mute" | "unmute"), "it" | "me" | "myself"]
+        | [verb @ ("mute" | "unmute"), "my", "mic" | "microphone"] => verb == "unmute",
+        ["mic" | "microphone", on @ ("on" | "off")]
+        | [
+            "turn" | "switch",
+            "my",
+            "mic" | "microphone",
+            on @ ("on" | "off"),
+        ]
+        | [
+            "turn" | "switch",
+            on @ ("on" | "off"),
+            "my",
+            "mic" | "microphone",
+        ] => on == "on",
+        _ => indian::everyday::turns_microphone(text)?,
     };
-    is_own.then_some(Touch::Microphone(on, apps))
+    Some(Touch::Microphone(on, apps))
 }
 
 /// What the person means, by the number that it had: "7", "click 7", "right click on number 7", "drag 7 to 12".

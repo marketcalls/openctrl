@@ -36,13 +36,15 @@ You can type every sentence on this page into the bar, or say it. How to speak, 
 |---|---|---|
 | Example | "mute the sound" | "answer the last mail and say that I come on Friday" |
 | Which words | Only the ones on this page, but with "please", "can you" and the like around them | Any words |
-| Languages | English, and a few commands in [Indian languages](#in-an-indian-language) | Any language that your AI understands |
+| Languages | English, and everyday orders in [Indian languages](#in-an-indian-language) | Any language that your AI understands |
 | Leaves your computer | Nothing | Your words, and what is on the part of the screen that it works with, with private things covered. See [Privacy](privacy.md) |
 | Costs | Nothing | What your AI costs |
 | Works without the internet | Yes | Only with a model on your own computer |
 | Safety rules | The same | The same |
 
 - **All words have to fit.** "Mute the sound" works at once. "Mute the sound in the video of my sister" is a task for the AI.
+- **Say it as you like.** Besides the short forms below, many everyday ones work, also with the reason behind them: "make the page a
+  bit bigger", "switch back to light mode", "louder, I can't hear anything".
 - **One thing per sentence.** "Open mail and mute the sound" is a task for the AI. Say it as two commands, and both work at once.
 - Small and capital letters do not matter. Politeness does not matter either: "Hey, could you please turn it down for me?" works.
 - If you have no AI, the bar says "This needs an AI", with the button "Choose an AI". See [Choosing your AI](choosing-your-ai.md).
@@ -64,6 +66,7 @@ and the grid need "See the screen". Windows has no such permissions.
 | "close mail", "quit mail", "exit mail" | The app closes, as if you had done it yourself: "Closed Mail" |
 | "close window", "close this window" | Only the window in front |
 | "close tab" | Only the tab |
+| "close this" | The tab in a browser, elsewhere the window in front |
 | "force quit mail", "kill mail" | For an app that hangs. openctrl asks first, because what is not saved is lost |
 
 - If the app asks something, such as whether to save, openctrl tells you: "Mail asks something before it closes. Say “click” and
@@ -96,6 +99,7 @@ and the grid need "See the screen". Windows has no such permissions.
 | "maximize", "fill the screen" | As large as the screen |
 | "minimize", "hide this window" | Puts it away |
 | "full screen", "make this window full screen" | Full screen. On Windows only browsers and the Explorer know this |
+| "make the video full screen" | Presses the button for it in the player |
 | "leave full screen", "exit full screen" | Back |
 | "move this window to the other screen" | To the next display |
 
@@ -106,12 +110,14 @@ and the grid need "See the screen". Windows has no such permissions.
 | "mute", "sound off", "turn the sound off" | The sound is off. "Unmute" or "sound on" brings it back |
 | "louder", "turn it up", "volume up" | One step louder. "A bit louder" is the same step |
 | "quieter", "turn the music down" | One step quieter |
-| "volume 40", "set the volume to forty percent" | Exactly that loud, from 0 to 100 |
+| "volume 40", "set the volume to forty percent", "full volume" | Exactly that loud, from 0 to 100 |
+| "volume 60, no, 45" | 45. You can correct yourself in the same breath |
 | "brighter", "darker", "dim the screen" | One step |
 | "set the brightness to 40 percent" | **Windows only,** and only if the display allows it. On a Mac say "brighter" or "darker" |
 | "play the music", "pause the music" | The key for play and pause. It goes to whatever played last. On Windows, whatever plays now is paused |
-| "next song", "skip this song", "previous song" | The next one, or the one before |
-| "dark mode", "light mode", "turn off dark mode" | The colors of the whole system |
+| "stop the music", "pause the video", "continue playing" | The same key, but only if it fits: openctrl looks first whether something plays. Otherwise your AI looks |
+| "next song", "skip this song", "go to the previous song" | The next one, or the one before |
+| "dark mode", "switch back to light mode", "turn off dark mode" | The colors of the whole system |
 
 "Pause" alone means that a task shall wait. To pause a video in the window, say "press space".
 
@@ -130,13 +136,13 @@ openctrl is not in the picture. On a Mac it is saved where macOS saves its own, 
 
 | You say | What happens |
 |---|---|
-| "scroll down", "page down", "scroll up" | Most of a page |
+| "scroll down", "scroll up a little", "go down a bit" | Most of a page |
 | "scroll left", "scroll right" | To the side |
 | "go to the top", "scroll all the way down", "scroll to the end" | To the beginning or the end |
 | "go back", "go forward" | One page back or forward in a browser |
 | "reload", "refresh the page" | Loads it again |
 | "next page" | Presses the button of that name on a web page |
-| "zoom in", "zoom out", "normal size" | Larger, smaller, as before |
+| "zoom in a bit", "make the page smaller", "normal size" | Larger, smaller, as before |
 | "find on this page" | Then say "type" and the word |
 | "next slide", "previous photo" | One further, or one back |
 
@@ -190,7 +196,7 @@ openctrl:  clicks there
 | "press command shift T", "press control C" | Several keys at once, with the names on your keyboard |
 | "press F5" | F1 to F12 |
 | "copy", "cut", "paste", "undo", "redo", "select all", "save" | The shortcut of your system. You do not have to know it |
-| "new tab", "close tab", "next tab", "reopen the last tab", "new window" | In a browser or a file manager |
+| "new tab", "close tab", "next tab", "open that tab again", "new window" | In a browser or a file manager |
 | "print" | Opens the print window. Say "print" once more to print |
 | "address bar" | Then say "type" and the address |
 
@@ -242,7 +248,7 @@ What was sent, paid or deleted for good, nobody can take back.
 
 ## Be quiet in a call
 
-While another app uses the microphone, "mute" and "unmute" mean your own microphone, and not the sound of the others. The window
+While another app uses the microphone, "mute", "unmute" and "mic off" mean your own microphone, and not the sound of the others. The window
 of the call has to be in front. For the sound of the computer, say "mute the sound". Hands-free, openctrl hears only "stop" in a
 call, so hold the key while you say this.
 
@@ -380,7 +386,8 @@ These words count only if you say nothing else.
 | "thanks", "great", "okay" | Nothing |
 | "bye", "that's it", "go away" | Closes the bar |
 
-"Stop the music" and "cancel my subscription" are no such words.
+"Cancel my subscription" is no such word, and "stop the music" is a command of its own, see [Sound, light and
+music](#sound-light-and-music).
 
 ## Yes, no and numbers
 
@@ -399,7 +406,7 @@ Which things are asked, and how to switch that off: [Safety](safety.md).
 
 ## In an Indian language
 
-A few commands work without an AI in Hindi, Marathi, Nepali, Tamil, Telugu, Kannada, Malayalam, Bengali, Assamese, Gujarati,
+These commands work without an AI in Hindi, Marathi, Nepali, Tamil, Telugu, Kannada, Malayalam, Bengali, Assamese, Gujarati,
 Punjabi, Odia and Urdu, also in Latin letters:
 
 | You say | What happens |
@@ -412,7 +419,15 @@ Punjabi, Odia and Urdu, also in Latin letters:
 | "जारी रखो", "தொடரு" | Go on |
 | "हाँ 47", "नहीं", "ஆமா", "இல்லை" | Yes and no |
 | "screenshot lo", "screenshot edu" | Takes a screenshot |
-| "volume up karo", "scroll down pannu" | An English command with "do" behind it |
+| "आवाज़ ज़रा कम कर दो", "sound 30 percent ku podu", "brightness badhao" | Sound and light |
+| "अगला गाना चला दो", "பாட்டை நிறுத்து", "gaan bondho koro" | Music |
+| "konjam keezha scroll pannu", "नीचे स्क्रॉल करो", "page बड़ा करो", "पीछे जाओ" | Moves through a page |
+| "इसे close करो", "naya tab kholo", "window minimize karo", "video ko full screen karo" | Windows and tabs |
+| "zoom in a bit karo", "next tab pannu" | An English command with "do" behind it |
+
+The everyday ones are for Hindi, Marathi, Tamil, Telugu, Kannada, Malayalam, Bengali, Gujarati and Punjabi. If one word is not
+known, nothing happens by guessing: the AI gets the sentence. All patterns: [Everyday
+orders](../reference/commands.md#everyday-orders).
 
 Everything else goes to your AI in your own words, and it answers in your language. The words for "send", "call", "delete" and the
 like are known in these languages, also with English in between: "Ravi ku call podu", "list se sugar nikal do". If you order a message

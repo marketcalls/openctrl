@@ -85,6 +85,17 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   also no longer leaves while the pointer is over its right or lower part, on a display where Windows shows everything larger.
 - **After you have pulled the bar or clicked beside its text, you can type on.** Before, the letters went nowhere until you clicked
   into the text. On a Mac, too.
+- **Many more orders need no AI, as people really say them.** "Make the page a bit bigger", "switch back to light mode", "mute the
+  sound, a call is coming", "volume 60, no, 45" or "reopen that tab, I closed it by mistake" happen at once, without costs
+  and without the internet. Before, each of them took a round with the AI. In doubt the AI still gets the sentence: "zoom in a bit on
+  the roof in the photo" is such a one. [What you can say](guide/everything-you-can-say.md)
+- **The same in Hindi, Tamil, Telugu, Kannada, Malayalam, Bengali, Marathi, Gujarati and Punjabi,** in their own letters, in Latin
+  ones and mixed with English: louder and quieter, brightness, songs, scrolling, zooming, tabs, windows and the last screenshot.
+  Nobody who speaks these languages has checked the words yet.
+- **"Stop the music" and "continue playing" look first.** They press the key for play and pause only if something plays, or nothing
+  does, and nobody is in a call. Otherwise the AI gets them. So "stop the music" never starts a song.
+- **"Close this" closes the tab in a browser, and elsewhere the window.** "Make the video full screen" presses the button of the
+  player. Not tried on Windows yet.
 - **"Use Gemini" works,** and not only the whole name of the service.
 - Next: the full [benchmark](benchmarks/README.md), and repairs of what it shows.
 

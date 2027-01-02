@@ -98,13 +98,14 @@ pub fn pause_after(heard: &str, finished: Option<bool>) -> Duration {
     }
     let words = Wish::spoken(heard, None).words;
     let meaning = understand(&words, &[]);
-    let usual = match meaning {
+    let usual = match &meaning {
         Meaning::Visit(_)
         | Meaning::Touch(Touch::ShowNumbers | Touch::ShowGrid)
         | Meaning::Do(
             Local::Adjust(_)
             | Local::Arrange(_)
             | Local::SideBySide
+            | Local::Playing(_)
             | Local::Scroll(_)
             | Local::Photograph(None),
         ) => return WHOLE,
@@ -113,6 +114,7 @@ pub fn pause_after(heard: &str, finished: Option<bool>) -> Duration {
         {
             LONG
         }
+        Meaning::Touch(touch) if touch.only_zooms() => LONG,
         // "Type" and the text after it, or what presses something.
         _ => CAREFUL,
     };
@@ -431,6 +433,11 @@ mod tests {
             ("scroll down", WHOLE),
             ("volume 40", WHOLE),
             ("open example.com", WHOLE),
+            ("आवाज़ ज़रा कम कर दो", WHOLE),
+            ("stop the music", WHOLE),
+            ("zoom in a bit", LONG),
+            ("page बड़ा करो", LONG),
+            ("close this", CAREFUL),
             ("press enter", CAREFUL),
             ("click save", CAREFUL),
             ("type hello", CAREFUL),

@@ -20,6 +20,10 @@ pub fn about_itself(wish: &Wish, ais: &[(&str, usize)]) -> Option<Itself> {
     let texts = [Some(wish.in_english()), Some(&*wish.words)];
     let mut texts = texts.into_iter().flatten();
     texts.find_map(|text| {
+        if indian::itself::asks_which_ai(text) {
+            return Some(Itself::WhichAi);
+        }
+        let text = indian::itself::without_from_now_on(text);
         // "Codex use pannu".
         let verb_last = || {
             let text = indian::without_do(text)?;
@@ -234,6 +238,17 @@ mod tests {
                 "{words}"
             );
         }
+        for words in "आज से Codex use करो|ab se Codex use karo|இனிமேல் Codex use பண்ணு|inime Codex use pannu|Ab se Codex use karo."
+            .split('|')
+        {
+            assert_eq!(meant(words), Some(Itself::ThinkWith(1)), "{words}");
+        }
+        for words in "அவன் எந்த AI use பண்ற|எந்த AI நல்லது|यह कौन सा model है|कौन सा phone use करते हो|नीचे कौन सा AI है|\
+                      अब से mail मत भेजो|इनमें से Codex use करो|तुम कौन सा AI use करोगे कल|एंड से Codex use करो|எந்த AI"
+            .split('|')
+        {
+            assert_eq!(meant(words), None, "{words}");
+        }
         let wish = Wish::spoken("கோடெக்ஸ் பயன்படுத்து", Some("Use Codex."));
         assert_eq!(about_itself(&wish, &AIS), Some(Itself::ThinkWith(1)));
     }
@@ -242,6 +257,12 @@ mod tests {
     fn it_can_be_asked_which_one_it_is() {
         for words in "which AI are you using?|What AI do you use?|which model are you using|what model are you|\
                       Which AI is this?|which AI model do you use|what model are you running on|which AI do you think with"
+            .split('|')
+        {
+            assert_eq!(meant(words), Some(Itself::WhichAi), "{words}");
+        }
+        for words in "நீ என்ன AI use பண்ணுற|நீங்க எந்த AI use பண்றீங்க?|nee entha AI use panra|तुम कौन सा AI use करते हो|aap kaunsa AI use kar rahe ho|\
+                      kaunsa model use karte ho|tum kaun sa model ho|మీరు ఏ AI use చేస్తున్నారు|তুমি কোন AI use করছ|ನೀವು ಯಾವ AI use ಮಾಡ್ತೀರ"
             .split('|')
         {
             assert_eq!(meant(words), Some(Itself::WhichAi), "{words}");

@@ -256,9 +256,12 @@ mod tests {
             "or the task that runs"
         );
         assert!(said("Stop it.") == Some(Aside::Stop));
-        // Without a film the same words are a command, and pressing the key for it could begin to play something.
+        // Without a film the same words are a command, and the key could begin to play something. So that command looks first.
         let music = meant(&"stop the music".into(), &[]);
-        assert_eq!(music, Meaning::Unknown);
+        let stops = openctrl_core::local::Playing::Stops;
+        assert_eq!(music, Meaning::Do(Local::Playing(stops)));
+        // It goes on already.
+        assert!(said("Continue playing.").is_none() && said("resume the music").is_none());
     }
 
     #[test]

@@ -246,9 +246,10 @@ Starting the AI's work earlier is part of voice (stage 4), where speech shows wh
 
 **1. Local commands.** Open, switch to, close or quit an app, or end one that hangs; open a website; scroll; press a named
 shortcut (copy, paste, undo, new tab and similar); tile or move a window; volume, brightness, media keys, dark mode; a screenshot.
-English only. Only a request that matches completely runs here. "Open my mail and reply to Sam" goes to the AI. "Press Save" runs
-here only if exactly one control that can be used has that full name, the list of controls is complete, and an open dialog
-contains it. On the Mac, dark mode asks for one more permission on first use, brightness uses the brightness keys, and an open tab
+In English, and the everyday ones also in the Indian languages that openctrl knows. Only a request that matches completely runs
+here, also if it says the same in everyday words. "Open my mail and reply to Sam" goes to the AI. "Press Save" runs here only if
+exactly one control that can be used has that full name, the list of controls is complete, and an open dialog contains it. On the
+Mac, dark mode asks for one more permission on first use, brightness uses the brightness keys, and an open tab
 is reused only when its address can be read.
 
 **2. Learned tasks.** See below.

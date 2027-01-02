@@ -14,7 +14,7 @@ Counted on 2027-01-02:
 - The core depends on none of the other crates.
 - 12 functions of the program and one of the test app are longer than 100 lines. Each has a mark. A new one fails the check, and
   so does a mark that is no longer needed.
-- 10 files have more than 1,000 lines without their tests, and one more is only a list of words. No check counts that.
+- 10 files have more than 1,000 lines without their tests, and two more are only lists of words. No check counts that.
 
 ## Functions to split
 
@@ -40,7 +40,7 @@ Counted on 2027-01-02:
 |---|---|
 | 1629 | `crates/openctrl-core/src/task/step.rs` |
 | 1598 | `crates/openctrl-core/src/task/seeing.rs` |
-| 1499 | `crates/openctrl/src/engine.rs` |
+| 1506 | `crates/openctrl/src/engine.rs` |
 | 1436 | `crates/openctrl-desktop/src/mac/act.rs` |
 | 1362 | `crates/openctrl-core/src/safety/meaning.rs` |
 | 1344 | `crates/openctrl-core/src/safety/ordered.rs` |

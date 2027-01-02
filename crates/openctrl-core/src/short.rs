@@ -611,6 +611,9 @@ mod tests {
                 "கேன்சல் பண்ணு",
                 "podhum",
                 "stop pannu da",
+                "മതി",
+                "മതി, നിർത്തൂ",
+                "mathi, stop pannu",
             ],
         );
         for words in [
@@ -623,6 +626,7 @@ mod tests {
             // "Closed" in Hindi, and something else in English.
             "band",
             "बस स्टॉप दिखाओ",
+            "Mathi",
         ] {
             assert_ne!(short(words), Some(Short::Stop), "{words}");
         }

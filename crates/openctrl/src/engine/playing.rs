@@ -1,10 +1,12 @@
 //! Music and films that the person has going: "pause", and "continue" after that.
 
-use super::{Before, LocalEngine, Now, System, Task};
+use super::{Before, LocalEngine, Now, System, Task, Worker};
+use crate::job::Job;
 use openctrl_core::action::Dial;
-use openctrl_core::local::Local;
+use openctrl_core::local::{Local, Playing};
 use openctrl_core::short::goes_on_playing;
 use openctrl_core::{Meaning, Wish, meant};
+use std::sync::{Arc, Mutex};
 
 impl<S: System> LocalEngine<S> {
     /// "Continue" after "pause the music".
@@ -23,12 +25,39 @@ impl<S: System> LocalEngine<S> {
     }
 }
 
+/// "Stop the song" and "continue playing". One key does both, so the sound decides whether it is right. If it is so already, they
+/// mean something else or a film without sound, and the AI looks. In a call the others are a sound, too.
+pub(super) fn plays<S: System>(
+    system: &Arc<S>,
+    worker: &Worker,
+    task: &Arc<Mutex<Task>>,
+    number: u64,
+    wish: &Wish,
+    no: Option<Wish>,
+    wanted: Playing,
+) {
+    let (system, worker) = (system.clone(), worker.clone());
+    let (task, wish) = (task.clone(), wish.clone());
+    // Both answers take a moment, and this thread may draw the window.
+    std::thread::spawn(move || {
+        let is_right = system.plays() == (wanted == Playing::Stops);
+        if is_right && worker.tools.call().is_none() {
+            let local = Local::Playing(wanted);
+            return worker.work(&task, number, Job::local(wish, local));
+        }
+        worker.thinks_about(&task, number, &wish, no);
+    });
+}
+
 impl Task {
     /// "Pause the music", and then "continue". A task that stopped long before stays as it is.
     pub(super) fn is_about_what_plays(&self, wish: &Wish) -> bool {
         let pauses = |last: &Before| {
             let meant = meant(&last.earlier.wish, &[]);
-            let is_it = matches!(meant, Meaning::Do(Local::Adjust(Dial::PlayOrPause)));
+            let is_it = matches!(
+                meant,
+                Meaning::Do(Local::Adjust(Dial::PlayOrPause) | Local::Playing(Playing::Stops))
+            );
             is_it && last.is_recent()
         };
         let is_free = matches!(self.now, Now::Finished);

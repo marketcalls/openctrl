@@ -3,6 +3,7 @@
 
 use crate::address::{Address, Refused};
 use crate::album::{self, Find};
+use crate::everyday;
 use crate::film::{self, Record};
 use crate::indian;
 use crate::local::{self, Local};
@@ -79,9 +80,20 @@ pub fn asks_for_the_browser(wish: &Wish, apps: &[App]) -> bool {
 
 /// Only a command that matches completely counts. "Open my mail and reply to Sam" is for the AI.
 ///
-/// Recordings of the screen come last, because [`film::read`] knows nothing of the apps. So "start recording" still opens the app that
-/// is called "Recording", and everything else keeps the meaning that it had before them, too.
+/// Everyday words come last, so that everything keeps the meaning that it had before them. See [`everyday`].
 pub fn understand(text: &str, apps: &[App]) -> Meaning {
+    match without_everyday(text, apps) {
+        Meaning::Unknown => everyday::read(text).unwrap_or_else(|| {
+            let text = everyday::as_meant(text);
+            text.map_or(Meaning::Unknown, |text| without_everyday(&text, apps))
+        }),
+        meaning => meaning,
+    }
+}
+
+/// Recordings of the screen come after everything else here, because [`film::read`] knows nothing of the apps. So "start recording"
+/// still opens the app that is called "Recording".
+pub(crate) fn without_everyday(text: &str, apps: &[App]) -> Meaning {
     match without_recordings(text, apps) {
         Meaning::Unknown => film::read(text).map_or(Meaning::Unknown, Meaning::Record),
         meaning => meaning,
@@ -538,6 +550,8 @@ fn plain(words: &[&str]) -> String {
     words.join(" ").to_lowercase()
 }
 
+#[cfg(test)]
+mod beside_everyday;
 #[cfg(test)]
 mod beside_films;
 #[cfg(test)]

@@ -28,9 +28,11 @@ This page describes the code of version 0.3.0. **How fast it really is has not b
 | Way | When | More |
 |---|---|---|
 | Local commands | The words name an app, a site, a control, a key or a dial | [commands.md](../reference/commands.md) |
+| Everyday words for them | The whole sentence, also with its reason, is a way to say one of them, in English or a language of India | `everyday.rs`, [Everyday words](../reference/commands.md#everyday-words) |
 | Saved tasks | The very same words worked twice in the same way | Below, and [saved-tasks.md](../guide/saved-tasks.md) |
 
-Both go through the same safety rules as everything else.
+All of them go through the same safety rules as everything else. In doubt the AI gets the sentence: a wrong guess costs more than
+the seconds that it saves. For each way to say something, the tests hold a sentence that looks alike and must not count.
 
 ## One call, many steps
 
@@ -121,8 +123,8 @@ Too soon cuts people off, too late feels slow. `early::pause_after` decides by w
 | It ends with a word like "and" or "to" | 2 s | `BREATH` |
 | The voice sounds as if it goes on | 1.5 s | `THINKS` |
 | A press, a text to type, a few words, or something that is final | 900 ms | `CAREFUL` |
-| A wish of at least 4 words for the AI | 600 ms | `LONG` |
-| Volume, brightness, scrolling, windows, a site, a screenshot, "show numbers", "show grid" | 450 ms | `WHOLE` |
+| A wish of at least 4 words for the AI, or a command that only zooms | 600 ms | `LONG` |
+| Volume, brightness, music, scrolling, windows, a site, a screenshot, "show numbers", "show grid" | 450 ms | `WHOLE` |
 
 `BREATH` and `WHOLE` come first, whatever the voice sounds like. Otherwise the voice counts: if it sounds finished and nothing of
 the sentence can do harm, `LONG` becomes `WHOLE`, and `CAREFUL` becomes `LONG`, but never for a press or a text to type. Only the

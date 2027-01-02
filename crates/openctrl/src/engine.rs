@@ -27,7 +27,7 @@ use openctrl_core::{
     asks_for_the_browser, meant, suggest, understand,
 };
 use openctrl_ui::{AboutVideo, AskedOfEditor, Engine, Finished, Show, Suggestion};
-use playing::{pauses_something, says_pause};
+use playing::{pauses_something, plays, says_pause};
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -807,6 +807,21 @@ impl Worker {
         });
     }
 
+    /// The AI gets it. `no` is what they said right before, if they say now what they want instead.
+    fn thinks_about(&self, task: &Arc<Mutex<Task>>, number: u64, wish: &Wish, no: Option<Wish>) {
+        let Some(mut all) = no else {
+            return self.work(task, number, Job::new(wish.clone()));
+        };
+        all.add(wish);
+        {
+            let mut task = lock(task);
+            if task.number == number {
+                task.wish = Some(all.clone());
+            }
+        }
+        self.work(task, number, Job::new(all).corrects());
+    }
+
     fn work(&self, task: &Arc<Mutex<Task>>, number: u64, mut job: Job) {
         let signal = Signal::default();
         let mut face = {
@@ -1294,6 +1309,9 @@ fn start<S: System>(
             None,
         )
         .into(),
+        Meaning::Do(Local::Playing(wanted)) => {
+            return plays(system, worker, task, number, wish, no, wanted);
+        }
         Meaning::Do(local) => return worker.work(task, number, Job::local(wish.clone(), local)),
         Meaning::Take(take) => return worker.work(task, number, worker.takes(wish.clone(), take)),
         Meaning::Record(film) => {
@@ -1329,17 +1347,7 @@ fn start<S: System>(
             if wish.spoken {
                 system.not_understood();
             }
-            let Some(mut all) = no else {
-                return worker.work(task, number, Job::new(wish.clone()));
-            };
-            all.add(wish);
-            {
-                let mut task = lock(task);
-                if task.number == number {
-                    task.wish = Some(all.clone());
-                }
-            }
-            return worker.work(task, number, Job::new(all).corrects());
+            return worker.thinks_about(task, number, wish, no);
         }
     };
     let mut task = lock(task);
@@ -1508,6 +1516,7 @@ pub mod tests {
     use std::path::PathBuf;
 
     mod early;
+    mod playing;
 
     /// Opens nothing, but writes down what it should have opened. The test decides when and how that ends.
     #[derive(Default)]
@@ -1669,11 +1678,11 @@ pub mod tests {
     #[test]
     fn spoken_words_that_are_no_command_are_told() {
         for (wish, told) in [
-            (Wish::spoken("keezhe scroll pannu", None), 1),
+            (Wish::spoken("keezhe enna irukku", None), 1),
             (Wish::spoken("open calculator", None), 0),
             (Wish::spoken("scroll down", None), 0),
             (Wish::spoken("stop", None), 0),
-            ("keezhe scroll pannu".into(), 0),
+            ("keezhe enna irukku".into(), 0),
         ] {
             let engine = LocalEngine::new(FakeSystem::default(), FakeTools::default());
             engine.apps.wait();

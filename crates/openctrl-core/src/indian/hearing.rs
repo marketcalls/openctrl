@@ -2,10 +2,56 @@
 //! as "video", are read as in English.
 
 use super::orders::{DO_NOT, NOT, NOT_NEEDED};
-use super::{PLAYS, is, without_marks};
+use super::{is, without_marks};
 
-/// More of what is in [`PLAYS`], also the English words in the letters of the language.
+/// What can play, also the English words in the letters of the language. The longer forms are what it is called as the object.
 const PLAYED: &[&str] = &[
+    // Hindi and Marathi
+    "गाना",
+    "गाने",
+    "गाणं",
+    "गाणे",
+    "गाणी",
+    "संगीत",
+    "म्यूजिक",
+    "म्यूज़िक",
+    "वीडियो",
+    "फिल्म",
+    "फ़िल्म",
+    "gaana",
+    "gana",
+    "gaane",
+    // Tamil
+    "பாட்டு",
+    "பாட்டை",
+    "மியூசிக்",
+    "மியூசிக்கை",
+    "வீடியோ",
+    "வீடியோவை",
+    "paattu",
+    "paatu",
+    "pattu",
+    // Telugu, Kannada and Malayalam
+    "పాట",
+    "మ్యూజిక్",
+    "వీడియో",
+    "ಹಾಡು",
+    "ಹಾಡನ್ನು",
+    "ವಿಡಿಯೋ",
+    "പാട്ട്",
+    "വീഡിയോ",
+    // Bengali, Gujarati, Punjabi, Odia and Urdu
+    "গান",
+    "গানটা",
+    "ভিডিও",
+    "ગીત",
+    "વીડિયો",
+    "ਗਾਣਾ",
+    "ਵੀਡੀਓ",
+    "ଗୀତ",
+    "گانا",
+    "ویڈیو",
+    // And what people only listen to.
     "क्लिप",
     "पॉडकास्ट",
     "एपिसोड",
@@ -89,7 +135,7 @@ pub fn is_about_sound(text: &str) -> Option<bool> {
     };
     let is_heard = |at: usize| {
         let now = word(at);
-        let is_played = is(PLAYS, now) || is(PLAYED, now) || begins(PLAYED_BEGUN, now);
+        let is_played = is(PLAYED, now) || begins(PLAYED_BEGUN, now);
         let is_said =
             is(SAY, now) && is(ARE_DOING, word(at + 1)) || begins(SAYS, now) && !ends(I_DO, now);
         is_played && !begins(CALLS, word(at + 1)) || is_said || is(LISTEN, now)
