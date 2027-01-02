@@ -147,7 +147,7 @@ to the AI.
 | `Visit(Address)` | "go to example.com" | `System::open_address`, without a task |
 | `Do(Local)` | "scroll down", "volume 40" | `Job::local` |
 | `Touch(Touch)` | "click Send", "type hello", "show numbers" | `Job::touch`. If nothing on the screen fits, the AI gets the words |
-| `Sum(Sum)` | "what is 18 percent of 2,450" | `Sum::answer`, without a task. If a number can be read in two ways, the AI gets the words |
+| `Sum(Sum)` | "what is 18 percent of 2,450" | `Sum::answer`, as a job without the AI. If a number can be read in two ways, or if the AI has just asked something, it gets the words |
 | `Several` | Several apps fit the name | The bar asks which one |
 | `Refused` | An address that openctrl does not open | The bar says so |
 | `Unknown` | Everything else | `Job::new`, a task for the AI |
@@ -168,13 +168,14 @@ to the AI.
 1. Something waits for an answer or a choice (`what_waits`).
 2. The words go on with a text that was typed a moment ago (`text_or_more`).
 3. "Unmute me" during a call (`own_microphone`).
-4. A local command, a touch command or a question about the AI (`at_once`).
-5. Words that may belong to the text before (`perhaps_text`).
-6. "Thank you" gets `You are welcome`.
-7. A saved task for exactly these words. Never for words that are only a translation.
-8. The AI.
+4. A sum, after the question whether it is the next piece of a text (`sum_or_text`).
+5. A local command, a touch command or a question about the AI (`at_once`).
+6. Words that may belong to the text before (`perhaps_text`).
+7. "Thank you" gets `You are welcome`.
+8. A saved task for exactly these words. Never for words that are only a translation.
+9. The AI.
 
-Points 7 and 8 need the stop watch, a `Desktop` and the `Rules`. If one of them is missing, the job does not begin, and the card
+Points 8 and 9 need the stop watch, a `Desktop` and the `Rules`. If one of them is missing, the job does not begin, and the card
 says what is missing. As soon as it is there, the task goes on from where it was.
 
 ## The task loop

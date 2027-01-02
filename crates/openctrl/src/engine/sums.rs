@@ -1,11 +1,12 @@
 //! Sums that openctrl works out alone.
 
-use super::{System, Task, Worker, answer, lock};
-use openctrl_core::task::End;
+use super::{System, Task, Worker, lock};
+use crate::job::Job;
 use openctrl_core::{Sum, Wish};
 use std::sync::{Arc, Mutex};
 
-/// What comes out. The next order can go on from there. If nobody knows how to read one of the numbers, the AI decides.
+/// The next order can go on from what comes out. If nobody knows how to read one of the numbers, the AI decides, and so it does after
+/// a question or a "no": "How much is it?", and "half of 90".
 pub(super) fn works_out(
     system: &impl System,
     worker: &Worker,
@@ -15,15 +16,10 @@ pub(super) fn works_out(
     no: Option<Wish>,
     sum: &Sum,
 ) {
-    let Some(text) = sum.answer(system.language().as_deref()) else {
-        return worker.thinks_about(task, number, wish, no);
-    };
-    let mut task = lock(task);
-    if task.number == number {
-        // Often only the translation tells that it is a sum, and the AI has begun to think about it.
-        task.early.draft = None;
-        let scene = answer(&text, None);
-        task.over(End::Answered(text.into()));
-        task.ends_here(scene);
+    let is_answer = no.is_some() || lock(task).asked_back();
+    let answer = sum.answer(system.language().as_deref());
+    match answer.filter(|_| !is_answer) {
+        Some(answer) => worker.work(task, number, Job::sum(wish.clone(), answer)),
+        None => worker.thinks_about(task, number, wish, no),
     }
 }

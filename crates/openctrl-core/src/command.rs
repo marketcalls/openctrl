@@ -94,12 +94,27 @@ pub fn understand(text: &str, apps: &[App]) -> Meaning {
         let meaning = without_everyday(text, apps);
         (meaning != Meaning::Unknown).then_some(meaning)
     };
-    let sum = || sum::read(text).or_else(|| sum::read(&bare(text)));
+    let sum = || {
+        let plain = || (!goes_on(text)).then(|| sum::read(&bare(text)))?;
+        sum::read(text).or_else(plain)
+    };
     known(text)
         .or_else(|| everyday::read(text))
         .or_else(|| known(&everyday::as_meant(text)?))
         .or_else(|| sum().map(Meaning::Sum))
         .unwrap_or(Meaning::Unknown)
+}
+
+/// "And then 8 + 3" can be for the calculator that they have just opened, and "no, 12 + 30" corrects something. What that was knows
+/// only the AI. Every other command says itself what it is about.
+fn goes_on(text: &str) -> bool {
+    let plain = bare(text);
+    let first = plain.split_whitespace().next();
+    let before = text
+        .split_whitespace()
+        .take_while(|word| Some(*word) != first);
+    let mut before = before.flat_map(plain_words);
+    before.any(|word| ["and", "then", "also", "no"].contains(&word.as_str()))
 }
 
 /// Recordings of the screen come after everything else here, because [`film::read`] knows nothing of the apps. So "start recording"

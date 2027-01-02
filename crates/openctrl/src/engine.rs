@@ -463,9 +463,11 @@ impl<S: System> LocalEngine<S> {
     fn is_a_half(&self, task: &Task, wish: &Wish) -> bool {
         let known = self.known_apps().unwrap_or_default();
         let meant = |wish: &Wish| meant(wish, &known.apps);
+        // "Write down", and then "12 plus 30".
+        let can_be_one = |it: Meaning| matches!(it, Meaning::Unknown | Meaning::Sum(_));
         let mut waiting = task.next.iter().map(|next| meant(&next.wish)).rev();
-        waiting.next() == Some(Meaning::Unknown)
-            && meant(wish) == Meaning::Unknown
+        waiting.next().is_some_and(can_be_one)
+            && can_be_one(meant(wish))
             && !waiting.any(|it| matches!(it, Meaning::Touch(Touch::Type(..))))
     }
 }

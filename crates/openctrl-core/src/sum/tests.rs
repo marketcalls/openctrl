@@ -74,6 +74,23 @@ fn a_sum_needs_no_ai() {
     );
 }
 
+/// In the calculator that they have just opened, or instead of what was done. What that was knows only the AI.
+#[test]
+fn what_goes_on_from_the_order_before_is_for_the_ai() {
+    none_is(
+        "and then 8+3|And then add 12 and 30.|then 12 plus 30|and what is 18 percent of 2,450|also add 12 and 30|no, 12 + 30|\
+         No, add 12 and 30|ok, and 8 + 3|please also add 12 and 30",
+    );
+    all_are(
+        &[
+            ("ok, 8 + 3", "8 + 3 = 11"),
+            ("so what is 8 + 3", "8 + 3 = 11"),
+            ("hey, can you add 12 and 30?", "12 + 30 = 42"),
+        ],
+        Some("en-US"),
+    );
+}
+
 #[test]
 fn nothing_gets_lost_and_a_rounded_answer_says_so() {
     all_are(

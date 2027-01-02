@@ -1,6 +1,7 @@
 //! One task with the AI, from the person's words to the last scene.
 
 mod meter;
+mod sum;
 
 use crate::clip::NotYet;
 use crate::draft::{Ahead, Draft, OnlyLooks, StillSpeaks};
@@ -207,6 +208,8 @@ enum AtOnce {
     Ai(AboutAi),
     /// A picture of the screen, or what becomes of it.
     Picture(Command),
+    /// What comes out of a sum.
+    Sum(String),
 }
 
 impl Job {
@@ -432,6 +435,9 @@ impl Job {
         {
             self.local = Some((AtOnce::Touch(touch), told(wish)));
         }
+        if let Some(ended) = self.sum_or_text(tools, face, signal, begins, typed)? {
+            return Ok(ended);
+        }
         if let Some(ended) = self.at_once(tools, face, signal, begins, typed)? {
             return Ok(ended);
         }
@@ -618,7 +624,7 @@ impl Job {
                 None => Touched::Over(local.carry_out(told, &mut hands)),
             },
             AtOnce::Touch(touch) => touch.carry_out(told, system(), &mut hands, typed),
-            AtOnce::Ai(_) | AtOnce::Picture(_) => return Ok(None), // done above
+            AtOnce::Ai(_) | AtOnce::Picture(_) | AtOnce::Sum(_) => return Ok(None), // done above
         };
         let outcome = match touched {
             Touched::Over(outcome) => outcome,

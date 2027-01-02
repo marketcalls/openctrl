@@ -491,6 +491,16 @@ Left to the AI, because they are no sums or can be something else: "add 8+3 in t
 meant), "12-30" and "10 - 12" (a range), "3.5 - 4.0" (two versions), "12/5/2026", "1-800-555-0100", "4 x 4", "24/7", "500 - 20%" (of
 what?), "5 km + 3 km", "2 plus 3 times 4" said aloud (nobody hears brackets), "add 3 eggs and 4 apples".
 
+A sum can also belong to what was said before, and then openctrl does not answer it alone:
+
+| When | What happens |
+|---|---|
+| Behind "and", "then", "also" or "no", such as "and then 8+3" | The AI gets it. It can be for the calculator that was just opened |
+| The AI has asked something last, or you have just said "no" | The AI gets it, as the answer |
+| Spoken within a minute after a dictated text | As with every sentence there: it is written, or done, and then openctrl works it out |
+| While a task or a coding agent is at work, spoken | The task or the agent hears it, like all you say then |
+| While something still opens, next to another sentence for the AI | The AI gets both as one |
+
 ## Click and choose by name
 
 | Pattern | What it does | Answer |

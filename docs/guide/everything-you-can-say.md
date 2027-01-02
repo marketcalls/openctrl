@@ -289,6 +289,8 @@ openctrl works out a plain sum by itself, and tells the sum and the answer.
   works as well.
 - "Add 8+3 in the calculator" opens the calculator: that is a task for the AI. So is everything that can also be a date, a phone
   number, a version or a range, such as "3.5 - 4.0", and a sum with units or with two kinds of money.
+- A sum can also belong to what was said before. After a question of the AI, after "no" and behind "and then", the AI gets it. Right
+  after a dictated text it can be the next words of that, like [every other sentence](#write).
 
 All patterns: [Sums](../reference/commands.md#sums).
 
