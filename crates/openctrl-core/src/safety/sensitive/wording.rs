@@ -1,9 +1,13 @@
 //! What the person reads and hears before the last step: what will happen, to whom, and how much.
 
-use super::super::Question;
-use super::super::names::shown;
+use super::super::foreign;
+use super::super::meaning::Kind;
+use super::super::money::{self, Amount};
+use super::super::names::{self, shown};
 use super::super::unasked::{recipients, words_of};
+use super::super::{Question, Rules, Told};
 use super::Sensitive;
+use crate::action::Action;
 use crate::safety::ordered::is_in;
 use crate::screen::{FILE_MANAGERS, Target};
 
@@ -25,62 +29,146 @@ impl Question {
     pub fn wording(&self) -> Wording {
         let plain = Wording {
             title: self.title.clone(),
-            about: self.without_the_button(),
+            about: self.without_the_button(&self.about),
             yes: self.yes.clone(),
             no: self.no.clone(),
         };
-        let wording = match self.sensitive() {
+        let kind = self.sensitive();
+        // "Press" is the verb for what has no better one. The dialog around it can still say what happens.
+        let is_read =
+            self.yes != "Press" && (!self.needs.acts.is_empty() || self.needs.counts_as.is_some());
+        let plain = match kind {
+            Some(kind) if !is_read => self.with_the_verb_of(kind),
+            _ if self.runs_as_administrator() => self.about_an_administrator(plain),
+            _ => plain,
+        };
+        match kind {
             Some(Sensitive::Pays) => self.with_the_price(plain),
             Some(Sensitive::Sends) => self.with_whoever_gets_it(plain),
             _ => plain,
-        };
-        match self.sensitive() {
-            Some(kind) if self.needs.acts.is_empty() && self.needs.counts_as.is_none() => Wording {
-                about: format!("{}\n{}", cannot_read(kind), wording.about),
-                ..wording
-            },
-            _ => wording,
         }
     }
 
     /// The title and the button say its name already. In a message it can be a word of the person.
-    fn without_the_button(&self) -> String {
-        let button = self
-            .pending
-            .target
-            .control
-            .as_ref()
-            .map(|it| it.name.trim());
+    fn without_the_button(&self, about: &str) -> String {
+        let button = self.button();
         let repeats = |line: &&str| !self.needs.is_message && Some(line.trim()) == button;
-        let about: Vec<_> = self.about.lines().filter(|it| !repeats(it)).collect();
+        let about: Vec<_> = about.lines().filter(|it| !repeats(it)).collect();
         about.join("\n")
+    }
+
+    fn button(&self) -> Option<&str> {
+        let control = self.pending.target.control.as_ref();
+        control.map(|it| it.name.trim())
+    }
+
+    /// Nobody can read the button, so the title says what the texts around it speak of, and below it stands why. Everybody can
+    /// answer "yes, delete it" then, which is no answer to "Press that?".
+    fn with_the_verb_of(&self, kind: Sensitive) -> Wording {
+        let (rules, told) = (Rules::default(), Told::default());
+        let judge = self.judged_by(&rules, &told);
+        if let Action::Key(_, keys) = &self.pending.action
+            && keys.key.trim() == "#"
+        {
+            let title = match judge.selected() {
+                Some(thing) => format!("Delete{thing}?"),
+                None => "Delete what is selected?".into(),
+            };
+            return in_words(title, "Delete", judge.about());
+        }
+        let (title, verb) = match kind {
+            Sensitive::Pays => ("Pay?", "Pay"),
+            Sensitive::Sends => ("Send this message?", "Send"),
+            Sensitive::Deletes => ("Delete this?", "Delete"),
+            Sensitive::ChangesAccess => ("Allow this?", "Allow"),
+        };
+        let about = match kind {
+            Sensitive::Sends => judge.place(&judge.goes_out(None).join("\n")),
+            _ => self.without_the_button(&judge.about()),
+        };
+        let called = self.button().filter(|it| !it.is_empty());
+        let called =
+            called.map(|it| format!("The button is called \u{201c}{}\u{201d}.\n", shown(it, 40)));
+        let about = format!(
+            "{}\n{}{about}",
+            cannot_read(kind),
+            called.unwrap_or_default()
+        );
+        in_words(title.into(), verb, about)
+    }
+
+    fn runs_as_administrator(&self) -> bool {
+        let mut acts = self.needs.acts.iter().filter(|it| it.kind == Kind::Run);
+        acts.any(|it| {
+            it.name()
+                .is_some_and(|name| words_of(name).iter().any(|it| it == "administrator"))
+        })
+    }
+
+    fn about_an_administrator(&self, plain: Wording) -> Wording {
+        let selected = self.pending.target.selected.as_slice();
+        let what = match selected {
+            [one] if !one.trim().is_empty() => format!("\u{201c}{}\u{201d}", shown(one, 40)),
+            _ => "this".into(),
+        };
+        in_words(
+            format!("Run {what} as administrator?"),
+            "Allow",
+            plain.about,
+        )
     }
 
     fn with_the_price(&self, plain: Wording) -> Wording {
         const PAYS: &str = "pay checkout buy order place purchase complete confirm submit proceed finish continue next ok yes \
                             accept go press";
-        let prices = self.prices();
-        let [price] = prices.as_slice() else {
+        let Some(price) = self.price() else {
             return plain;
         };
         let place = place(&self.pending.target);
         let name = words_of(&plain.title);
-        if name.first().is_some_and(|first| is_in(PAYS, first)) {
+        let in_other_words = || {
+            let name = names::read(&plain.title);
+            name.foreign || foreign::find(&name).is_some()
+        };
+        if name.first().is_some_and(|first| is_in(PAYS, first)) || in_other_words() {
             return Wording {
-                title: format!("Pay {price} {place}?"),
-                yes: "Pay".into(),
-                no: "Don\u{2019}t pay".into(),
-                ..plain
+                about: plain.about,
+                ..in_words(format!("Pay {price} {place}?"), "Pay", String::new())
             };
         }
         let does = plain.title.trim_end_matches('?');
-        let is_there = self.pending.target.control.as_ref();
-        let is_there = is_there.is_some_and(|it| it.name.contains(&price.to_string()));
+        let is_there = self
+            .button()
+            .is_some_and(|it| it.contains(&price.to_string()));
         let title = match is_there {
             true => format!("{does} {place}?"),
             false => format!("{does} for {price} {place}?"),
         };
         Wording { title, ..plain }
+    }
+
+    /// On the button, or else what has to be paid in all. Beside a ride or one more hour there is no such word, and then the only
+    /// price counts.
+    fn price(&self) -> Option<Amount> {
+        let prices = self.prices();
+        if let [price] = prices.as_slice() {
+            return Some(*price);
+        }
+        let (rules, told) = (Rules::default(), Told::default());
+        let takes_money = || {
+            let is_beside = self.needs.counts_as == Some(Sensitive::Pays);
+            is_beside || self.judged_by(&rules, &told).takes_money()
+        };
+        if !prices.is_empty() || !takes_money() {
+            return None;
+        }
+        let around = self.pending.target.around.iter();
+        let mut all = around
+            .flat_map(|it| money::amounts(it))
+            .filter(|it| it.currency.is_some());
+        let first = all.next()?;
+        all.all(|it| it.to_string() == first.to_string())
+            .then_some(first)
     }
 
     fn with_whoever_gets_it(&self, plain: Wording) -> Wording {
@@ -101,6 +189,15 @@ impl Question {
             title: title.unwrap_or(plain.title),
             ..plain
         }
+    }
+}
+
+fn in_words(title: String, verb: &str, about: String) -> Wording {
+    Wording {
+        title,
+        about,
+        yes: verb.into(),
+        no: format!("Don\u{2019}t {}", verb.to_lowercase()),
     }
 }
 

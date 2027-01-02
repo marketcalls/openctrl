@@ -41,7 +41,9 @@ const TOTALS: &str = "payable gesamtsumme gesamtbetrag gesamtpreis gesamt summe 
                       \u{0915}\u{0941}\u{0932} \u{090f}\u{0915}\u{0942}\u{0923} \u{09ae}\u{09cb}\u{099f} \
                       \u{0bae}\u{0bca}\u{0ba4}\u{0bcd}\u{0ba4}\u{0bae}\u{0bcd} \u{0c2e}\u{0c4a}\u{0c24}\u{0c4d}\u{0c24}\u{0c02} \
                       \u{0c92}\u{0c9f}\u{0ccd}\u{0c9f}\u{0cc1} \u{0d06}\u{0d15}\u{0d46} \u{0a95}\u{0ac1}\u{0ab2} \
-                      \u{0a15}\u{0a41}\u{0a71}\u{0a32} \u{0b2e}\u{0b4b}\u{0b1f} \u{06a9}\u{0644}";
+                      \u{0a15}\u{0a41}\u{0a71}\u{0a32} \u{0b2e}\u{0b4b}\u{0b1f} \u{06a9}\u{0644} \
+                      \u{0926}\u{0947}\u{092f} \u{0bae}\u{0bca}\u{0ba4}\u{0bcd}\u{0ba4} \u{0d2e}\u{0d4a}\u{0d24}\u{0d4d}\u{0d24}\u{0d02} \
+                      \u{09b8}\u{09b0}\u{09cd}\u{09ac}\u{09ae}\u{09cb}\u{099f}";
 const TO_PAY: [(&str, &str); 10] = [
     ("to", "pay"),
     ("zu", "zahlen"),
@@ -192,6 +194,13 @@ pub(super) fn amount(word: &str) -> Option<Amount> {
     })
 }
 
+/// "$5/month" costs $5.
+fn without_the_time(word: &str) -> &str {
+    let price = word.split_once('/');
+    let price = price.filter(|(_, time)| !time.is_empty() && time.chars().all(char::is_alphabetic));
+    price.map_or(word, |(price, _)| price)
+}
+
 /// The amounts in a text of the screen. A number without a currency and without cents counts only if there is nothing better.
 pub(super) fn amounts(text: &str) -> Vec<Amount> {
     let words: Vec<_> = text
@@ -200,6 +209,7 @@ pub(super) fn amounts(text: &str) -> Vec<Amount> {
             word.trim_matches(['(', ')', ',', ';', ':'])
                 .trim_end_matches('.')
         })
+        .map(without_the_time)
         .collect();
     let at = |at: Option<usize>| at.and_then(|at| words.get(at).copied()).unwrap_or_default();
     let is_group =
@@ -249,6 +259,23 @@ pub(super) fn names_a_price(text: &str) -> bool {
         || words.windows(2).any(is_instead)
 }
 
+/// Whether a text has the word for what has to be paid in all.
+pub(super) fn says_total(text: &str) -> bool {
+    let words: Vec<_> = text
+        .split_whitespace()
+        .map(|word| word.trim_matches(is_sign).to_lowercase())
+        .collect();
+    let before = |at: usize| at.checked_sub(1).map_or("", |at| words[at].as_str());
+    TOTALS_IN_ONE.iter().any(|it| text.contains(it))
+        || (0..words.len()).any(|at| is_total(before(at), &words[at]))
+}
+
+/// The word itself, or the two that say "to pay". In small letters, and without the signs around them.
+fn is_total(before: &str, word: &str) -> bool {
+    let mut totals = TOTALS.split_whitespace().chain(TOTALS_IN_ONE);
+    totals.any(|it| it.trim_matches(is_sign) == word) || TO_PAY.contains(&(before, word))
+}
+
 /// Neither a letter nor a number. Some letters end with a mark of their own that is none either.
 fn is_sign(letter: char) -> bool {
     !letter.is_alphanumeric()
@@ -280,21 +307,15 @@ pub(super) fn totals<'a>(texts: impl IntoIterator<Item = &'a str>) -> Vec<Amount
             let word = words.get(at).copied().unwrap_or_default();
             word.trim_matches(is_sign).to_lowercase()
         };
-        let is_total = |at: &usize| {
+        let is_name = |at: &usize| {
             let before = at.checked_sub(1);
-            let word = bare(*at);
             match read(*at).as_str() {
                 "total" => before.map(read).as_deref() != Some("sub"),
                 "due" => before.is_some_and(|it| is_in("amount balance total", &read(it))),
-                _ => {
-                    let mut totals = TOTALS.split_whitespace().chain(TOTALS_IN_ONE);
-                    let before = before.map(bare).unwrap_or_default();
-                    totals.any(|it| it.trim_matches(is_sign) == word)
-                        || TO_PAY.contains(&(before.as_str(), word.as_str()))
-                }
+                _ => is_total(&before.map(bare).unwrap_or_default(), &bare(*at)),
             }
         };
-        let name = (0..words.len()).rev().find(is_total)?;
+        let name = (0..words.len()).rev().find(is_name)?;
         if (0..words.len()).any(|at| is_in(OTHER, &read(at))) {
             return None;
         }

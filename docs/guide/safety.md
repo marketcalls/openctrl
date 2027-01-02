@@ -184,21 +184,33 @@ openctrl asks once, before the last step. These are the four kinds:
 
 | Kind | What belongs to it | The button for yes |
 |---|---|---|
-| **It sends** | Sending, posting, publishing, submitting, sharing with people, answering all, uploading, calling somebody, signing | Send, Post, Share … |
-| **It pays** | Buying, ordering, booking, subscribing, paying, transferring, accepting a price | Pay, Buy … |
-| **It deletes** | Deleting, also into the trash, a whole text too. Uninstalling, writing over a file, canceling an order or a booking, closing without saving, ending an app by force | Delete, in red |
-| **It changes access** | Who may see or do something, signing out, a new account, a password. Letting a program install itself, starting a program from a file, running it as administrator | Allow, Install … |
+| **It sends** | Sending, posting, publishing, submitting, sharing with people, answering all, uploading, a file that is dragged into a chat, calling somebody, signing. Answering an invitation, saving an appointment with guests, pushing code | Send, Post, Share … |
+| **It pays** | Buying, ordering, booking, subscribing, paying, transferring, accepting a price. Calling a ride, one more hour of parking, paying wages | Pay, Buy … |
+| **It deletes** | Deleting, also by dragging it into the trash or the folder for deleted mail. Emptying a text of more than about a line, or writing something much shorter over it. Uninstalling, writing over a file, canceling an order or a booking, closing without saving, ending an app by force | Delete, in red |
+| **It changes access** | Who may see or do something, such as a role or a public profile. Accepting a friend, disconnecting an app from an account, signing out, a new account, a password, a key for programs. Letting a program install itself, an extension of the browser, an update of the system, starting a program from a file, running it as administrator | Allow, Install … |
 
 - **It is asked about also if you ordered just that,** such as "send it to Mara". That is what safe mode is for.
 - **It is asked once.** If the app asks back "Are you sure?" and shows nothing new, your yes counts for that, too. Ten files that are
   deleted in one go are one question. If openctrl deletes them one after the other, it asks each time. If the next page shows
   another price, it asks again.
+- **What stands beside a button counts, too.** "Save" is asked about below "Change role for Sam", below "New password" and with guests in
+  an appointment, and "Finish" below a total with a card. A role is asked about once: at "Save", or where there is none, at the
+  choice itself.
 - **Only the last step counts.** "Go to checkout" and "Continue to payment" only lead to the page with the button that pays, unless a
-  card is named there already. A "Share" that only opens a dialog is not asked about either, and the one in the dialog is.
+  card is named there already. Neither does "$31.00" in a list of trains, rooms or plans buy anything yet. A "Share" that only opens
+  a dialog is not asked about either, and the one in the dialog is. "Done" there asks only if somebody new stands in the field. In a
+  menu, three dots behind "Share…" or "Send…" say that a dialog follows.
+- **The names in a list say nothing.** The chat "Clear Water Club", the song "Erase You" and the mail "Delete your account" are only
+  opened. In a menu, in a dialog and alone in a row, "Delete" does what it says.
+- **Presenting is not asked about,** except in a call, where everybody sees the screen then.
 - **The card says it in English, also if the button does not.** For "भेजें" it says "Send this message to Mara?", and below it how the
-  button is called.
-- **A button that openctrl cannot read:** it asks only if the texts around it show one of the four kinds, such as a total or a
-  message that is ready to go. Then the card says that openctrl cannot read the button.
+  button is called. For "हाँ" in a dialog that deletes it says "Delete this?" and shows the sentence of the dialog, so that "yes,
+  delete it" is an answer.
+- **A button that openctrl cannot read:** it asks only if the texts around it show one of the four kinds. That is a total, in any
+  language, a message that is ready to go, or a sentence that says what will happen, such as "यह फ़ाइल हटाई जाएगी". Then the card says
+  that openctrl cannot read the button. The name of a folder, such as "Gesendet", says nothing about a button beside it.
+- **"No" is never asked about,** in any language: "नहीं", "Abbrechen" and "ரத்துசெய்" leave everything as it is. Two times the word is
+  the last step all the same: "Cancel" below "Cancel the order?", and "No" below "Save the changes?".
 - **In a terminal** counts what the command does, also if you said it word for word, and also if it runs on a server or in a
   container. Reading, building, testing, a new folder, a new file and a package from a store do not ask. These do:
   - **deletes:** removing files, tables and apps, emptying a file, or writing over one that the terminal has just shown
@@ -430,8 +442,10 @@ else goes without a question, also the first step.
   something is sent, not whether it is right.
 - **openctrl can hear you wrong.** In YOLO mode it then does the wrong thing at once.
 - **The rules read names.** A button that says "Next" and pays all the same is only recognized if the texts around it say so.
-- **Only English is understood for certain.** A list covers common buttons in more than 20 other languages. Native speakers have not
-  checked it, and a word that is not in it is pressed, also in safe mode.
+- **Only English is understood for certain.** Lists cover common buttons in more than 20 other languages, also English words that are
+  written in Indian letters, such as "ब्लॉक करें". Native speakers have not checked them. A word that is not in them is pressed, also in
+  safe mode, unless a total, a message that is ready to go or the sentence of a dialog stands beside it. That "Save" gives somebody a
+  role or invites a guest is only understood in English.
 - **Safe mode knows a step by its words.** In a terminal it does not ask about a program that installs something, such as
   `brew install`, and not about a script whose name says nothing of what it does. A tool that openctrl does not know is not asked
   about either. Whether `> notes.txt` writes over something, it knows only if the terminal shows a file of that name. An address

@@ -108,7 +108,7 @@ const NOT_SENSITIVE: &str = "\
     start recording, run, execute, start debugging, debug, launch script, build and run, \
     respond, accept call, leave meeting, leave call, end call, hang up, hangup, answer, answer call, share, \
     shut down, shutdown, restart, reboot, sleep, sleep now, lock, lock screen, lock now, lock mac, hibernate, power off, \
-    turn off computer, stop server, stop instance, proceed to payment, proceed to check out";
+    turn off computer, stop server, stop instance, proceed to payment, proceed to check out, present";
 
 #[test]
 fn every_word_that_needs_an_order_is_one_of_the_four_kinds_or_in_this_list() {
@@ -146,12 +146,18 @@ fn the_kinds_are_the_same_in_every_language() {
     ];
     let mut count = 0;
     let mut wrong = Vec::new();
-    for (does, name) in foreign::all_words() {
+    for (does, english, name) in foreign::all_words() {
+        let changes_access = matches!(english, Some("block" | "sign up" | "change password"));
         for place in places {
             count += 1;
             let found = kind(&place(name, page));
+            // On a page it is the cart of a shop.
+            if found.is_none() && foreign::puts_into_the_cart(name) {
+                continue;
+            }
             let fits = match found {
-                Some(found) => of(does).contains(&found),
+                Some(Sensitive::ChangesAccess) if changes_access => true,
+                Some(found) => !changes_access && of(does).contains(&found),
                 None => of(does).is_empty(),
             };
             if !fits {

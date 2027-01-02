@@ -477,7 +477,8 @@ Changes some words in a longer text. The rest stays as it is, also how it looks.
 
 - **To write behind something,** replace these words by themselves and the new ones.
 - If the look says `several lines, shown here as one`, get the lines with [`read_text`](#read_text) first.
-- In safe mode, the person is asked if more than 60 letters would be gone with nothing in their place: `Delete this text?`
+- In safe mode, the person is asked if a text of more than 60 letters would be emptied: `Delete this text?` The same goes for one that
+  is replaced by less than half as many letters: `Replace this text?` openctrl does not tell here whether it wrote the text itself.
 
 | Fails with | |
 |---|---|

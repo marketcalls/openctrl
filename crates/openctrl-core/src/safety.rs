@@ -1,5 +1,7 @@
 //! Decides about every single action. Judges what the action would really reach on the screen, never what the AI says about it.
 
+mod beside;
+mod bins;
 mod called;
 mod canvas;
 #[cfg(test)]
@@ -29,6 +31,7 @@ mod names;
 mod needless;
 mod opening;
 mod ordered;
+mod other_words;
 mod own;
 mod picked;
 mod places;

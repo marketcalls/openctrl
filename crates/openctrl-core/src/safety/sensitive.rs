@@ -2,9 +2,12 @@
 //! see or do something. Everything else goes as in YOLO mode, because whoever is asked about everything says yes without reading.
 
 mod around;
+mod cost;
 mod same;
 mod wording;
 
+#[cfg(test)]
+mod clicks;
 #[cfg(test)]
 mod tests;
 
@@ -15,6 +18,7 @@ use super::ordered::is_in;
 use super::unasked::{Act, Unasked};
 use super::{Question, Rules, Told, Verdict};
 use crate::action::Action;
+use crate::screen::Role;
 pub(crate) use same::Agreed;
 pub use wording::Wording;
 
@@ -39,12 +43,8 @@ impl Question {
 
     /// Only one thing depends on what they said: what goes to an AI that they want to use is a question to it, and no message.
     pub(crate) fn sensitive_for(&self, told: &Told) -> Option<Sensitive> {
-        let judge = Judge {
-            rules: &Rules::default(),
-            action: &self.pending.action,
-            target: &self.pending.target,
-            told,
-        };
+        let rules = Rules::default();
+        let judge = self.judged_by(&rules, told);
         let needs = &self.needs;
         if needs.acts.iter().any(|act| act.kind == Kind::Upload) {
             return Some(Sensitive::Sends);
@@ -54,10 +54,23 @@ impl Question {
         let acts = needs.acts.iter().filter(|act| !prompts(act));
         let found = acts.filter_map(|act| judge.sensitive_act(act));
         let found = found.chain(needs.counts_as);
-        found.min_by_key(|kind| kind.seriousness()).or_else(|| {
+        let found = found.min_by_key(|kind| kind.seriousness()).or_else(|| {
             let says_it = !needs.acts.is_empty() || needs.only_opens;
             (!says_it).then(|| judge.what_is_around(self)).flatten()
-        })
+        })?;
+        match judge.takes_money() {
+            true => Some(Sensitive::Pays),
+            false => Some(found),
+        }
+    }
+
+    fn judged_by<'a>(&'a self, rules: &'a Rules, told: &'a Told) -> Judge<'a> {
+        Judge {
+            rules,
+            action: &self.pending.action,
+            target: &self.pending.target,
+            told,
+        }
     }
 
     /// What becomes of the step in this mode. Nothing if the person has to be asked. `asks` is for safe mode.
@@ -115,20 +128,42 @@ impl Judge<'_> {
         match act.kind {
             // The page that it opens has the last step.
             Kind::Pay | Kind::Buy if self.only_goes_to_the_checkout(words) => None,
+            Kind::Buy
+                if self
+                    .target
+                    .control
+                    .as_ref()
+                    .is_some_and(|it| self.is_a_fare(it)) =>
+            {
+                None
+            }
             Kind::Pay | Kind::Buy => Some(Pays),
             Kind::Discard if self.leaves_a_call(words) => None,
+            // "Remove access" shuts somebody out.
+            Kind::Delete if has(words, "access permission permissions") => Some(ChangesAccess),
             Kind::Delete | Kind::Uninstall | Kind::Discard | Kind::Cancel | Kind::Final => {
                 Some(Deletes)
             }
             Kind::Replace => (!self.keeps_what_was_there(words)).then_some(Deletes),
             // The list that it opens has the last step.
             Kind::Share if act.is_a_way_out() && !self.in_dialog() => None,
+            Kind::Share | Kind::Send | Kind::Sign if self.only_opens_a_dialog() => None,
+            // To the people in the room. In a call everybody there sees the screen.
+            Kind::Share if words == ["present"] && !self.is_in_a_call() => None,
             Kind::Share | Kind::Upload | Kind::Sign => Some(Sends),
             // It shows others nothing.
             Kind::Allow if words.starts_with(&["start".into(), "recording".into()]) => None,
             Kind::Allow | Kind::Install | Kind::Inside | Kind::SignOut => Some(ChangesAccess),
             // "Run" in an editor is what the person works on. A file that starts something can be from anybody.
-            Kind::Run if has(words, "trade order swap transfer payment bid") => Some(Pays),
+            Kind::Run
+                if has(
+                    words,
+                    "trade order swap transfer payment payments bid payroll",
+                ) =>
+            {
+                Some(Pays)
+            }
+            Kind::Run if has(words, "administrator admin root elevated") => Some(ChangesAccess),
             Kind::Run => act.is_about_a_program().then_some(ChangesAccess),
             Kind::Power if words.starts_with(&["log".into(), "out".into()]) => Some(ChangesAccess),
             Kind::Power => self.ends_by_force(words).then_some(Deletes),
@@ -183,6 +218,31 @@ impl Judge<'_> {
             TAKES_IT.iter().any(|it| text.contains(it))
         };
         way.iter().all(|word| is_in(THERE, word)) && !texts().any(takes_it)
+    }
+
+    /// A menu item with dots behind it asks for more before it does anything. That it deletes is asked about all the same, because
+    /// some apps do that at once.
+    fn only_opens_a_dialog(&self) -> bool {
+        let item = self.target.control.as_ref();
+        let item = item.filter(|it| it.role == Role::MenuItem);
+        let name = match self.action {
+            Action::Menu(path) => path.last().map(String::as_str),
+            Action::Key(..) => self.target.menu_item.last().map(String::as_str),
+            _ => item.map(|it| it.name.as_str()),
+        };
+        name.is_some_and(|it| {
+            let it = it.trim_end();
+            it.ends_with('\u{2026}') || it.ends_with("...")
+        })
+    }
+
+    fn is_in_a_call(&self) -> bool {
+        const CALLS: &str = "call calls meeting leave participants";
+        let window = self.target.window.iter().map(|it| it.title.as_str());
+        let around = self.target.around.iter().map(String::as_str);
+        let app = std::iter::once(self.target.app.name.as_str());
+        let mut texts = around.chain(window).chain(app);
+        texts.any(|it| has(&names::read(it).words, CALLS))
     }
 
     /// Hanging up and answering reach nobody who is not there already.

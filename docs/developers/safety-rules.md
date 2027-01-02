@@ -205,7 +205,7 @@ A click on a whole window, page or bar would hit whatever lies in its middle. So
 | `DoubleClick`, `ClickAt` twice, buttons called "Open" | `opening.rs` as well: whether it would start a program |
 | `RightClick` | Go, unless nothing is there |
 | `ClickAt`, `DragAt`, `Draw` | `draw.rs`: only where an app paints something itself, or where the point has a known name |
-| `Drag` | `press.rs`: what a drop there sets off, such as an upload |
+| `Drag` | `press.rs`: what a drop there sets off, such as an upload. Into the bin it deletes, whatever the bin is called (`bins.rs`) |
 | `ReadText`, `Select` | Go, but never in a field for a password or a code: `openctrl does not read passwords.` `Select` without a known control asks `Select something here?` |
 | `Type`, `SetValue`, `Replace` | `typing.rs`: where it goes, whether a line break sends it, if it is a formula, what it replaces |
 | `Key` | `typing/keys.rs`: judged as what it sets off, such as the button that Return presses or the menu item behind a shortcut |
@@ -367,12 +367,17 @@ what becomes of an `Ask` differs, and one function decides that, `Question::sett
 
 - **What the step does** decides first (`Act` and its `Kind`). A list that only opens, an answer that nobody has written yet, hanging up,
   and "Replace" in the search of a text are none.
+- **"Save", "Accept" and "Extend" say little**, so what stands beside them counts (`beside.rs` and the files below it): a role, a new
+  password, guests, an invitation, a price. These rules use `counts_as`, so safe mode asks, and YOLO mode needs no order for them.
+  The same goes for money that a name does not speak of, such as "Request ride" beside a price (`sensitive/cost.rs`).
 - **For a button that nobody can read**, the texts around it decide (`sensitive/around.rs`): a total, a message that is ready to go, a
-  dialog that deletes. The question then says what openctrl cannot read.
+  dialog that deletes. The question then says what openctrl cannot read. Of texts in other languages only a sentence counts, and
+  only if it asks or says what will happen (`foreign/told.rs`). A no and the everyday words (`foreign/everyday.rs`) never ask.
 - **Everything else is none.** Whoever is asked about everything says yes without reading.
 
-`Question::wording` has the words for the person: what will happen, to whom and how much. `tables.rs`, `ways_around.rs` and
-`sensitive/tests.rs` hold both sides: nothing that sends, pays, deletes or changes access may fall out, and nothing else may ask.
+`Question::wording` has the words for the person: what will happen, to whom and how much. If nobody can read the button, the title
+and the button for yes have the verb of the kind. The no always has the verb of the yes. `tables.rs`, `ways_around.rs`,
+`sensitive/tests.rs` and the tables of everyday clicks in `sensitive/clicks/` hold both sides: nothing that sends, pays, deletes or changes access may fall out, and nothing else may ask.
 
 Nothing is asked twice, and a no holds. `task/answers.rs` keeps both:
 
@@ -672,7 +677,7 @@ scroll().on("https://secure.bank.example.com/login"),
 
 ### A word on a button
 
-Add it to `WORDS` in `safety/meaning.rs`, under the right `Kind`. A `^` in front counts only where an order can begin, a `=` only
+Add it to `WORDS` in `safety/meaning/words.rs`, under the right `Kind`. A `^` in front counts only where an order can begin, a `=` only
 as the whole name. Without a sign it counts anywhere in the name.
 
 ```rust
@@ -686,8 +691,8 @@ Here `^vaporize` is new, and the rest stands there already.
 
 If the word is also part of harmless names, add those to `HARMLESS_ANYWAY`. If it is a word that people say for it, add it to
 `Kind::asked_with` in `safety/unasked/verbs.rs`, or a person without questions cannot order it. Words of other languages are in
-`safety/foreign.rs`, and what people say in Indian languages is in `indian/orders.rs` and the files below it. Then two lines in
-`tables.rs`, one for each side:
+`safety/foreign.rs`, see [extending.md](extending.md#words-on-buttons), and what people say in Indian languages is in
+`indian/orders.rs` and the files below it. Then two lines in `tables.rs`, one for each side:
 
 ```rust
 button("Vaporize"),                 // in risky()
@@ -743,6 +748,7 @@ add a field to `Told`. In both cases `Default` has to mean "nobody knows", and t
 | `safety/unasked/tests*.rs`, `safety/ordered/tests*.rs` | With questions switched off: which words order it, and which do not |
 | `safety/elsewhere/tests.rs` | Which thing is certainly another one than they named, and when nobody can know |
 | `safety/sensitive/tests.rs`, and "asks" and "needs an order" in `needless.rs` and `ways_around.rs` | In safe mode: what the person is asked about, in every language of the word lists, and what goes as in YOLO mode |
+| `safety/sensitive/clicks/` | In safe mode: everyday buttons, one table of those that ask and one of those that must not. Each is tried without an order, ordered, by a coding agent and after a foreign text was read, and YOLO mode has to do it |
 | `task/…` | Only if the loop around the rules changes |
 
 `safety/case.rs` writes one situation in a line. It begins in a notes app, in English, and the person has said "tidy up a little":

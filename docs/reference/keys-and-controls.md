@@ -101,6 +101,7 @@ like “Send”, and a harmless item passes also if its shortcut is not in this 
 |---|---|
 | `return` | The button that it presses, or sending in the field for a message |
 | `main+return`, `other+return` | Sending, in a field for a message or a longer text |
+| `alt+s` on Windows | Sending, where a message is written |
 | `space` | Pressing the control. In a field, typing |
 | `main+v`, `main+shift+v`, `main+alt+shift+v` | Pasting |
 | `main+w`, `main+shift+w`, `main+q`, `alt+f4` | Closing: `Close without saving?` can come |

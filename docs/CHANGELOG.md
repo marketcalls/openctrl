@@ -149,6 +149,13 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   question says what will happen, to whom and how much, and its button has the verb, also if the button on the screen is in Hindi,
   Tamil or another language that openctrl knows. "Go to checkout" and a "Share" that only opens a dialog are not the last step, so
   nobody is asked there. [More](guide/safety.md#yolo-mode-and-safe-mode)
+- **Safe mode knows more buttons, and asks less.** It also asks before "Save" below a new role or a new password, an answer to an
+  invitation, a guest in an appointment, one more hour of parking, a key for programs, "Run as administrator", a whole text that
+  would be gone, and a file that is dragged into the bin or into a chat. It knows many more words in Hindi, Tamil, Telugu, Kannada,
+  Malayalam, Bengali, Marathi, Gujarati and the languages of Europe. It no longer asks about "No", about the names in a list, such
+  as the song "Erase You", about presenting, or about "Share…" that only opens a dialog. For a button that openctrl cannot read,
+  the card now says what the dialog speaks of: "Delete this?" with "Delete" and "Don’t delete".
+  [What safe mode asks](guide/safety.md#what-safe-mode-asks)
 - **Safe mode knows many more commands and addresses.** In a terminal it also asks before a mail goes out that you said word for
   word, and before a command that deletes on a server or in a container, empties a file, deploys, pays, opens a file or the
   firewall to others, signs in, or runs something straight from the internet. It asks before openctrl opens an address that signs
