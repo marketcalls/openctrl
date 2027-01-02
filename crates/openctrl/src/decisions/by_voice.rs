@@ -3,7 +3,7 @@
 use super::copied::{Clipboard, Whose, whose};
 use super::{
     COMPANIES, Health, Tries, connect, forget, is_used_up, kept_as, keys_there, source_now,
-    the_ai_needs,
+    sources, the_ai_needs,
 };
 use crate::ending::{Problem, problem};
 use crate::home;
@@ -85,57 +85,51 @@ impl ByVoice<'_> {
     }
 
     fn says_who_is_asked(&self) -> String {
-        let chosen = self.set.decisions_from;
-        let (from, there) = match (
-            source_now(&self.set, self.keys, self.health),
-            keys_there(self.keys),
-        ) {
-            (Ok(from), Ok(there)) => (from, there),
-            (Err(why), _) | (_, Err(why)) => {
+        let all = match sources(&self.set, self.keys, self.health) {
+            Ok(all) => all,
+            Err(why) => {
                 return format!(
                     "But I can\u{2019}t get the key for it, so my AI decides alone: {why}"
                 );
             }
         };
-        match (from, chosen) {
-            (Some(_), _) if is_used_up(&self.set, self.spent_today) => {
-                "But the limit for today is reached, so my AI decides alone until tomorrow.".into()
+        let with_a_key = || all.iter().filter(|it| it.has_key);
+        if let Some(asked) = all.iter().find(|it| it.is_asked) {
+            if is_used_up(&self.set, self.spent_today) {
+                return "But the limit for today is reached, so my AI decides alone until tomorrow."
+                    .into();
             }
-            (Some(from), _) => {
-                let whose = from.key().name();
-                let also = others(from, &there);
-                format!(
-                    "The decisions come from {}, with your {whose} key.{also}",
-                    from.name()
-                )
-            }
-            (None, Some(chosen)) if there.contains(&chosen.key()) => format!(
-                "But {} does not work at the moment, so my AI decides alone.",
-                chosen.name()
-            ),
-            (None, Some(chosen)) => {
-                let whose = chosen.key().name();
-                let other = there.first().map(|whose| {
-                    let other = first_with(*whose).name();
-                    format!(" Or say \u{201c}take the decisions from {other}\u{201d}.")
-                });
-                format!(
-                    "But for {} I need your {whose} key. Until then my AI decides alone. {COPY_ONE}{}",
-                    chosen.name(),
-                    other.unwrap_or_default()
-                )
-            }
-            (None, None) if !there.is_empty() => {
-                "But no source works at the moment, so my AI decides alone.".into()
-            }
-            (None, None) => {
-                let [first, second, third] = COMPANIES.map(KeyOf::name);
-                format!(
-                    "But it needs a key, and there is none yet. Until then my AI decides alone. A key of {first}, {second} or {third} \
-                     fits. {COPY_ONE}"
-                )
-            }
+            let others = with_a_key().filter(|it| !it.is_asked);
+            return format!(
+                "The decisions come from {}, with your {} key.{}",
+                asked.from.name(),
+                asked.from.key().name(),
+                are_here_too(others.map(|it| it.from.name()))
+            );
         }
+        let Some(chosen) = self.set.decisions_from else {
+            if with_a_key().next().is_some() {
+                return "But no source works at the moment, so my AI decides alone.".into();
+            }
+            let [first, second, third] = COMPANIES.map(KeyOf::name);
+            return format!(
+                "But it needs a key, and there is none yet. Until then my AI decides alone. A key of {first}, {second} or {third} \
+                 fits. {COPY_ONE}"
+            );
+        };
+        let name = chosen.name();
+        if with_a_key().any(|it| it.from == chosen) {
+            return format!("But {name} does not work at the moment, so my AI decides alone.");
+        }
+        let other = with_a_key().next().map(|it| {
+            let other = it.from.name();
+            format!(" Or say \u{201c}take the decisions from {other}\u{201d}.")
+        });
+        format!(
+            "But for {name} I need your {} key. Until then my AI decides alone. {COPY_ONE}{}",
+            chosen.key().name(),
+            other.unwrap_or_default()
+        )
     }
 
     /// Only its own company gets the key, and nobody sees or hears it.
@@ -217,11 +211,8 @@ fn first_with(whose: KeyOf) -> DecisionsFrom {
 }
 
 /// So that nobody has to open the settings to know what else there is.
-fn others(from: DecisionsFrom, there: &[KeyOf]) -> String {
-    let others = DecisionsFrom::ALL.into_iter();
-    let others = others.filter(|it| *it != from && there.contains(&it.key()));
-    let names: Vec<_> = others.map(DecisionsFrom::name).collect();
-    match &names[..] {
+fn are_here_too<'a>(names: impl Iterator<Item = &'a str>) -> String {
+    match &names.collect::<Vec<_>>()[..] {
         [] => String::new(),
         [one] => format!(" Your key for {one} is here, too."),
         [first @ .., last] => {

@@ -69,6 +69,30 @@ fn the_first_source_with_a_key_is_asked() {
     );
 }
 
+/// Also while the AI decides alone, because the settings show it before anybody chooses.
+#[test]
+fn each_source_says_whether_its_key_is_here_and_whether_it_is_asked() {
+    let store = with(&[OPENROUTER]);
+    for (way, asked) in [
+        (Deciding::AiOnly, None),
+        (
+            Deciding::DecisionsFirst,
+            Some(DecisionsFrom::GeminiOverOpenRouter),
+        ),
+    ] {
+        let all = sources(&set(way, None), &store, &Health::default()).unwrap();
+        for (source, from) in all.into_iter().zip(DecisionsFrom::ALL) {
+            let expected = SourceNow {
+                from,
+                has_key: from.key() == KeyOf::OpenRouter,
+                is_asked: Some(from) == asked,
+            };
+            assert_eq!(source, expected, "{way:?}");
+        }
+    }
+    assert_eq!(store.reads.get(), 0);
+}
+
 /// Somebody who stays with the AI alone must not be asked for the password of their key store because of this.
 #[test]
 fn with_the_ai_alone_nobody_looks_for_a_key() {

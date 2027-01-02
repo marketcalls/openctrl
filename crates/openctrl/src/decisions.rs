@@ -48,7 +48,28 @@ pub fn has_new_key(kept_as: &str) {
     }
 }
 
-/// Who is asked at the moment. Nothing if the AI decides alone. An error is in words for the person.
+/// One of the five sources, as the settings show it and as the answers by voice name it.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct SourceNow {
+    pub from: DecisionsFrom,
+    /// Also if the person entered it for their AI.
+    pub has_key: bool,
+    /// The next decision comes from here. None of them if the AI decides alone.
+    pub is_asked: bool,
+}
+
+/// In the order in which a person sees them. An error is in words for the person: the system does not say which keys there are.
+pub fn sources(set: &Settings, keys: &dyn Keys, health: &Health) -> Result<[SourceNow; 5], String> {
+    let (there, at_rest) = (keys_there(keys)?, health.at_rest());
+    let asked = decides_from_without(set.decides, set.decisions_from, &there, &at_rest);
+    Ok(DecisionsFrom::ALL.map(|from| SourceNow {
+        from,
+        has_key: there.contains(&from.key()),
+        is_asked: asked == Some(from),
+    }))
+}
+
+/// Who is asked at the moment. Nothing if the AI decides alone, and then nobody looks for a key.
 fn source_now(
     set: &Settings,
     keys: &dyn Keys,
@@ -57,13 +78,8 @@ fn source_now(
     if set.decides.group() == DecidingWith::AiOnly {
         return Ok(None);
     }
-    let (there, at_rest) = (keys_there(keys)?, health.at_rest());
-    Ok(decides_from_without(
-        set.decides,
-        set.decisions_from,
-        &there,
-        &at_rest,
-    ))
+    let all = sources(set, keys, health)?;
+    Ok(all.into_iter().find(|it| it.is_asked).map(|it| it.from))
 }
 
 /// The decision model for the next task. Nothing if the AI decides alone. That is also so once today's limit is reached: only the AI is
