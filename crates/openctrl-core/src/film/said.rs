@@ -38,7 +38,7 @@ use crate::indian::film::in_english;
 use crate::local;
 use crate::safety::wants_slides;
 use crate::slides::comes_back;
-use crate::spoken::begin_of;
+use crate::spoken::{begin_of, plain_words};
 use reading::{Before, Now};
 
 /// What the window for cutting knows at the moment when somebody says something.
@@ -93,6 +93,24 @@ const HEARD: Heard = &[
     (&["paws"], "pause"),
     (&["minuet"], "minute"),
 ];
+
+/// Whether nothing but a video can be meant, whatever window is in front: "cut the first ten seconds". "Delete the last five" can be
+/// about mails, and "everything after 10:30" about a calendar.
+pub fn is_only_for_a_video(text: &str, seen: &Seen) -> bool {
+    const UNITS: [&str; 8] = [
+        "second", "seconds", "sec", "secs", "minute", "minutes", "min", "mins",
+    ];
+    let names_one = |text: &str| {
+        plain_words(text)
+            .iter()
+            .any(|it| UNITS.contains(&it.as_str()))
+    };
+    let Said::Orders(orders) = understand(text, seen) else {
+        return false;
+    };
+    orders.iter().any(Order::cuts_a_time)
+        && (names_one(text) || in_english(text).is_some_and(|text| names_one(&text)))
+}
 
 /// Only to be asked while the window for cutting is in use, because "start" and "the end" mean something else elsewhere.
 pub fn understand(text: &str, seen: &Seen) -> Said {

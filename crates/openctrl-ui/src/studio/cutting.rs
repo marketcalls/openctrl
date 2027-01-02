@@ -253,8 +253,9 @@ impl Studio {
         }
     }
 
-    fn cutting_comes_to_front(&self, cx: &mut Context<Self>) {
+    pub(super) fn cutting_comes_to_front(&mut self, cx: &mut Context<Self>) {
         if let Some(window) = self.cutting.window {
+            self.works_in(Part::Cutting);
             own::bring_to_front(window, cx);
             cx.emit(InFront);
         }

@@ -73,6 +73,18 @@ pub enum Order {
     Use(Use),
 }
 
+impl Order {
+    /// Whether it cuts away a time that they named, such as "the first ten seconds", and not "from here to the end".
+    pub(super) fn cuts_a_time(&self) -> bool {
+        match self {
+            Order::TrimStart(at) | Order::TrimEnd(at) => at.is_a_time(),
+            Order::CutOut(Stretch::Between(from, to))
+            | Order::KeepOnly(Stretch::Between(from, to)) => from.is_a_time() || to.is_a_time(),
+            _ => false,
+        }
+    }
+}
+
 /// A place in the recording, as people say it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Moment {
@@ -97,6 +109,14 @@ impl Moment {
     /// One picture of the video, in thousandths of a second. It is a little more than a thirtieth, because too little would be the same
     /// picture.
     pub const ONE_PICTURE: i64 = 34;
+
+    fn is_a_time(&self) -> bool {
+        match self {
+            Moment::AfterStart(length) | Moment::BeforeEnd(length) => *length > Millis::default(),
+            Moment::At(_) | Moment::By(_) => true,
+            _ => false,
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]

@@ -17,7 +17,8 @@ pub use order::{
 };
 pub use said::{
     Asked, Seen, Sends, answer, answered_number, has_consequences, is_for_others, is_harmless,
-    misses, place, request, sends, sends_video, shows_numbers, understand, wants_the_other,
+    is_only_for_a_picture, misses, place, request, sends, sends_video, shows_numbers, understand,
+    wants_the_other,
 };
 pub use setting::{
     Align, Amount, Behind, BubbleForm, Count, Cover, Dashes, Direction, Form, Setting,

@@ -18,7 +18,7 @@ mod said;
 #[cfg(test)]
 mod tests;
 
-use super::Studio;
+use super::{Part, Studio};
 use crate::photo::{self, PhotoWindow, ToWorkOn};
 use crate::{own, panel, place};
 use futures::future::Shared;
@@ -132,7 +132,7 @@ impl Studio {
         let (desk, sheet) = self.in_memory(&id, cx).unzip();
         let is_there = desk.as_ref().is_some_and(|desk| self.is_on_desk(desk));
         if is_there && !self.editor.opening {
-            return self.comes_to_front(cx);
+            return self.editor_comes_to_front(cx);
         }
         let pictures = self.pictures.clone();
         let (is_back, kept) = (desk.is_some(), id.clone());
@@ -222,7 +222,7 @@ impl Studio {
             return None; // the person wants another one by now
         }
         if self.is_on_desk(&next.desk) {
-            self.comes_to_front(cx);
+            self.editor_comes_to_front(cx);
             return None;
         }
         let picture = match picture {
@@ -273,7 +273,7 @@ impl Studio {
     fn is_on_screen(&mut self, desk: Rc<OnDesk>, cx: &mut Context<Self>) {
         self.editor.keeping.lets_go(&desk);
         self.editor.desk = Some(desk);
-        self.comes_to_front(cx);
+        self.editor_comes_to_front(cx);
         self.last_look_again(None, cx); // another one of them is open now
         if let Some(missing) = self.editor.missing.take() {
             self.says(missing);
@@ -281,8 +281,9 @@ impl Studio {
         self.hears_what_waits(cx);
     }
 
-    fn comes_to_front(&self, cx: &mut Context<Self>) {
+    pub(super) fn editor_comes_to_front(&mut self, cx: &mut Context<Self>) {
         if let Some(window) = self.editor.window {
+            self.works_in(Part::Editor);
             own::bring_to_front(window, cx);
             cx.emit(super::InFront);
         }

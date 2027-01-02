@@ -422,7 +422,8 @@ Only while you choose an area or a window.
 
 ### In the editor
 
-Only while the editor is in use. Otherwise "bigger" and "close" mean something else. What a mark belongs to is a name that stands in
+Only while the editor is in use. Otherwise "bigger" and "close" mean something else. Only an order that begins with `blur` or
+`pixelate` brings the editor back from behind another app, within 5 minutes after it was used last. What a mark belongs to is a name that stands in
 the picture, a place such as "the top right corner", or "number 5" from the list of marks. Words that a mark shows can stand in
 quotes.
 
@@ -548,7 +549,8 @@ and what the [library](#pictures) does with a video. Not "play" or "louder" alon
 ### To cut a video
 
 Only while the window for cutting is in use. `TIME` is "0:12", "1 minute 20", "here", "the start", "the end", "the second marker",
-or "five seconds from here". Times are those of the recording and do not move after a cut.
+or "five seconds from here". Times are those of the recording and do not move after a cut. Only an order that cuts a time in seconds
+or minutes brings the window back from behind another app, within 5 minutes after it was used last.
 
 | Order | You say |
 |---|---|

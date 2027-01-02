@@ -244,6 +244,15 @@ impl Stage {
         self.is_in_front(window)
     }
 
+    /// The person goes to another app, or one comes to the front by itself. Every window stays open behind it.
+    pub fn another_app_comes_to_the_front(&mut self) {
+        let front = self.cx.update(|cx| cx.active_window());
+        if let Some(front) = front {
+            VisualTestContext::from_window(front, &self.cx).deactivate_window();
+        }
+        self.goes_on();
+    }
+
     fn in_editor<R>(&mut self, read: impl FnOnce(&PhotoWindow) -> R) -> R {
         let window = self.window::<PhotoWindow>().expect("the editor is open");
         window.read_with(&self.cx, |photo, _| read(photo)).unwrap()

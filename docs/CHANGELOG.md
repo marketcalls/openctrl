@@ -14,9 +14,10 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   one command each time, and "do it again" brings it back. Pictures that openctrl saved count among these commands, and what you did
   last is meant, also if the editor or the window for cutting is in front. A picture goes onto a slide as you see it in the editor,
   so what you have just hidden in it is not on the slide. "Make a presentation about boats and send it to Mara" sends her the
-  presentation, and never the picture or the video that happens to be open. If you have worked on the file yourself, it stays as it is, and the new
-  one comes beside it. Coding agents can do the same over MCP. Tried with made-up apps and recorded answers, not yet with a real
-  presentation app. [More](guide/presentations.md)
+  presentation, and never the picture or the video that happens to be open. If the presentation stands in front of your video or
+  picture, "cut the first ten seconds" and "blur my name" bring that window back. If you have worked on the file yourself, it stays
+  as it is, and the new one comes beside it. Coding agents can do the same over MCP. Tried with made-up apps and recorded answers,
+  not yet with a real presentation app. [More](guide/presentations.md)
 - **Moving the mouse pauses nothing any more.** openctrl goes on working, also if you click or turn the wheel. Esc twice and "stop"
   still stop at once, and "wait" holds it until you say "go on". Before, a movement of 24 points stopped the work and waited for
   "Resume". On Windows that came again and again.

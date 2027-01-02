@@ -16,7 +16,9 @@ use crate::studio::{Films, InFront, Part, Studio};
 use gpui::{App, Context};
 use openctrl_core::Wish;
 use openctrl_core::album::{self, Does, Id, Kind, Which};
-use openctrl_core::film::{By, Changes, Millis, Order, Said, Seen, Use, answer, understand};
+use openctrl_core::film::{
+    By, Changes, Millis, Order, Said, Seen, Use, answer, is_only_for_a_video, understand,
+};
 use openctrl_core::indian::library;
 use openctrl_core::short::Short;
 use openctrl_core::spoken::plain_words;
@@ -170,6 +172,13 @@ impl Studio {
             Some(Meant::Orders(orders)) => !orders.contains(&Order::Use(Use::Insert)),
             Some(Meant::Send(_) | Meant::InLibrary(_) | Meant::Ask(_)) | None => false,
         }
+    }
+
+    /// Whether only a video can be meant, so that it is for this window although another one is in front.
+    pub(in crate::studio) fn cutting_alone_can(&self, wish: &Wish, cx: &App) -> bool {
+        let mut texts = std::iter::once(&wish.words).chain(&wish.english);
+        let seen = self.video_seen(cx);
+        seen.is_some_and(|seen| texts.any(|text| is_only_for_a_video(text, &seen)))
     }
 
     /// Something that was said has not happened yet.

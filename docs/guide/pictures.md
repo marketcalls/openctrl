@@ -129,6 +129,8 @@ if it wants to touch what hides something, openctrl changes nothing.
 | "turn all words into gray bars" | For a picture that only shows how something is built |
 | "uncover it", "uncover everything" | Shows it again |
 
+- **"Blur my name" also works if another app is in front of the editor by now,** for 5 minutes after you worked in it last. The
+  editor comes back for it. "Hide my name" is for the app in front then, so say "open my last picture" first.
 - **Hidden is gone** from every copy, every file, the small picture in the library and the words by which you find it.
 - **The original is kept on your computer,** so that "uncover it" works. Whoever gets the finished picture does not get it. To be
   rid of it as well, say "forget the original". Nobody can take that back.

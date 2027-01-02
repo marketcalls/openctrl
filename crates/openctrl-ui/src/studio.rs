@@ -35,6 +35,7 @@
 
 mod area;
 mod as_left;
+mod behind;
 mod beside;
 mod cutting;
 mod editor;
@@ -119,6 +120,8 @@ pub struct Studio {
     offered: Option<(Part, SystemTime)>,
     /// Which part gets the button that the person presses below [`Scene::Offer`].
     chooses: Option<Part>,
+    /// Where the person worked last, if it was the editor or the window for cutting.
+    worked_in: Option<behind::WorkedIn>,
     /// The last thing that can be taken back, if it is one of the engine, which the studio did not ask for.
     engine_did: Option<engine_did::EngineDid>,
     /// openctrl is on its way out.
@@ -175,6 +178,7 @@ impl Studio {
             waiting: waiting::Waiting::default(),
             offered: None,
             chooses: None,
+            worked_in: None,
             engine_did: None,
             has_ended: false,
         }
@@ -219,7 +223,7 @@ impl Studio {
         if !self.engine.is_working() {
             self.filming.last.is_alone();
         }
-        let is_heard = match self.in_use(cx) {
+        let is_heard = match self.window_for(wish, cx) {
             _ if self.is_about_the_engine(wish, cx) => false,
             Some(Part::Editor) => self.editor_hears(wish, cx),
             Some(Part::Area) => self.area_hears(wish, cx),
@@ -273,7 +277,7 @@ impl Studio {
         if self.last_video_hears(wish, cx) {
             return true;
         }
-        let needs_engine = match self.in_use(cx) {
+        let needs_engine = match self.window_for(wish, cx) {
             Some(Part::Editor) => self.editor_needs_engine(wish, cx),
             Some(Part::Library) => self.library_needs_engine(wish),
             Some(Part::Cutting) => self.cutting_needs_engine(wish, cx),

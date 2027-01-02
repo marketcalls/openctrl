@@ -155,6 +155,10 @@ recording, as the timeline shows them, and they do not move when you cut somethi
 | "undo", "undo the last three things", "redo", "do it again" | The last 50 steps, also after you closed the window or updated openctrl |
 | "back to the original" | As it was recorded. "Undo" works after that, too |
 
+**If another app has come in front of the window,** such as a presentation that openctrl made for you, "cut the first ten seconds"
+brings the window back and cuts. That works for 5 minutes after you spoke to the window last, and only if you cut a time in seconds
+or minutes, because "cut this" can mean the app in front. For everything else say "open my last video" first.
+
 ### Sound, camera and pointer
 
 | You say | What happens |

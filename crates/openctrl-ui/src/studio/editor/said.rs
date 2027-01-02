@@ -18,8 +18,8 @@ use gpui::{App, Context};
 use openctrl_core::Wish;
 use openctrl_core::album::{self, Does, Which};
 use openctrl_core::editor::{
-    At, Order, Said, Seen, Use, answer, answered_number, is_for_others, is_harmless, misses, place,
-    shows_numbers, understand, wants_the_other,
+    At, Order, Said, Seen, Use, answer, answered_number, is_for_others, is_harmless,
+    is_only_for_a_picture, misses, place, shows_numbers, understand, wants_the_other,
 };
 use openctrl_core::indian::library;
 use openctrl_core::short::Short;
@@ -202,7 +202,14 @@ impl Studio {
         }
     }
 
-    fn meant(&mut self, wish: &Wish, cx: &mut Context<Self>) -> Option<Meant> {
+    /// Whether only a picture can be meant, so that it is for this window although another one is in front.
+    pub(in crate::studio) fn editor_alone_can(&self, wish: &Wish, cx: &mut App) -> bool {
+        let mut texts = std::iter::once(&wish.words).chain(&wish.english);
+        texts.any(|text| is_only_for_a_picture(text))
+            && matches!(self.meant(wish, cx), Some(Meant::Orders(_) | Meant::Ask(_)))
+    }
+
+    fn meant(&self, wish: &Wish, cx: &mut App) -> Option<Meant> {
         let half = self.editor.half.clone();
         let now = self.in_window(cx, |photo, _, _| Now {
             seen: photo.seen(),

@@ -33,7 +33,7 @@ mod which;
 pub(crate) mod wider;
 pub(crate) mod words;
 
-pub use about::{has_consequences, is_harmless};
+pub use about::{has_consequences, is_harmless, is_only_for_a_picture};
 pub use ask::{answer, is_for_others, request};
 pub use asked::Asked;
 pub use further::{Sends, answered_number, place, sends, sends_video, shows_numbers};

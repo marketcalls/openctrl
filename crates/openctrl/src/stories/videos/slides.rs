@@ -534,3 +534,41 @@ fn a_picture_is_taken_while_slides_are_made() {
     assert_eq!(pictures.len(), 1);
     assert!(!shows_ground(&file::read(&pictures[0]).unwrap()));
 }
+
+/// No other app knows these words, so they are for the window that openctrl had in front a moment ago.
+#[test]
+fn what_only_a_video_or_a_picture_can_mean_finds_its_window() {
+    if !has_videos() {
+        return;
+    }
+    let mut story = Both::new("behind");
+    story.records("record the screen", Millis(2_500));
+    story.stage.hears("stop the recording");
+    story.is_kept();
+    story.opens();
+    story.will_make(&["Water", "Rivers"]);
+    story.stage.hears(WATER);
+    story.is_line("It is open");
+    story.stage.another_app_comes_to_the_front();
+    let asked = story.asked();
+    story.stage.hears("cut the first second");
+    assert_eq!(story.stage.changes().start, Millis(1_000));
+
+    story.stage.hears("take a picture of this window");
+    story.stage.until("the editor opens", Stage::has_editor);
+    story.stage.another_app_comes_to_the_front();
+    story.stage.hears("blur the mail address");
+    assert_eq!(story.stage.marks().len(), 1);
+    assert_eq!(story.asked(), asked);
+
+    // An app can have lines that are cut, and a name that is hidden.
+    for words in ["cut the first line", "hide my name"] {
+        story.stage.another_app_comes_to_the_front();
+        story.replies(&[done("That is done.")]);
+        let asked = story.asked();
+        story.stage.hears(words);
+        story.is_asked(asked + 1);
+        story.stage.until("it is over", |stage| !stage.works());
+    }
+    assert_eq!(story.stage.marks().len(), 1);
+}

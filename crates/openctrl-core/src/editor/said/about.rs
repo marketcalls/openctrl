@@ -63,6 +63,16 @@ pub fn has_consequences(text: &str) -> bool {
     begins_somewhere(text, HAS_CONSEQUENCES) || sends(text).is_some()
 }
 
+/// Whether nothing but a picture can be meant, whatever window is in front. "Hide my name" can be about a page as well.
+pub fn is_only_for_a_picture(text: &str) -> bool {
+    let begins = |text: &str| {
+        let seen = Seen::default();
+        let sentence = Sentence::new(text, &seen);
+        without_politeness(sentence.all(sentence.now())).begins("blur|pixelate")
+    };
+    begins(text) || super::indian::in_english(text).is_some_and(|text| begins(&text))
+}
+
 /// "Write a long story about a boat and let it end when the picture on the wall is gone": all that follows is a part of the story.
 pub(super) fn is_a_story(sentence: &Sentence) -> bool {
     let mut p = without_politeness(sentence.all(sentence.now()));
