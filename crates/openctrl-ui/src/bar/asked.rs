@@ -293,12 +293,14 @@ impl Bar {
         }
         if self.hears_for_video(cx) && takes != ByVoice::Never {
             let choices = match takes {
-                _ if *write => return Some("Begin with “openctrl”, or type it".into()),
+                _ if *write => return Some("Begin with “hey control”, or type it".into()),
                 _ if !is_yes_or_no => "Say which one".into(),
                 ByVoice::WithNumber => format!("Say {} or “no”", self.yes()),
                 _ => "Say “yes” or “no”".to_owned(),
             };
-            return Some(format!("{choices}. Begin everything else with “openctrl”"));
+            return Some(format!(
+                "{choices}. Begin everything else with “hey control”"
+            ));
         }
         Some(match takes {
             _ if *write => "Say it or type it".into(),

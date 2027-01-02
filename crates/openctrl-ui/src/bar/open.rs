@@ -45,7 +45,7 @@ impl Bar {
     pub(super) fn invites(&self, cx: &App) -> &'static str {
         match self.open {
             Some(open) if open.taken => WHAT_TO_DO,
-            Some(_) if self.hears_for_video(cx) => "I’m listening. Begin with “openctrl”",
+            Some(_) if self.hears_for_video(cx) => "I’m listening. Begin with “hey control”",
             Some(_) => LISTENS,
             None if self.asked_to_listen => ONE_MOMENT,
             None => WHAT_TO_DO,

@@ -2388,7 +2388,7 @@ pub mod tests {
         hear(&desk, [plays(), Moment::Aside(Aside::Wait)], cx);
         let read = |bar: &mut Bar, _: &mut Window, _: &mut Context<Bar>| bar.your_turn.clone();
         let says = desk.window.update(cx, read).unwrap().unwrap();
-        assert_eq!(says, "Say “openctrl, go on” when I should continue");
+        assert_eq!(says, "Say “hey control, go on” when I should continue");
         desk.show(Scene::Paused(Progress::default()), cx);
         hear(&desk, [plays(), Moment::Aside(Aside::GoOn)], cx);
         assert_eq!(*desk.engine.pressed.borrow(), [Action::Resume]);

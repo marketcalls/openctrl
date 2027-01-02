@@ -1,9 +1,10 @@
-//! The name of openctrl in what a person says. It is two ordinary words for whoever writes them down, so other things sound like it.
+//! The name of openctrl in what a person says: "Hey control". Its written name works as well, and is two ordinary words for whoever
+//! writes them down. So other things sound like both.
 
 use std::ops::Range;
 
-/// For a model that is told what it may hear. With these two, it had the name right in 97 of 108 clips instead of 82.
-pub const EXPECTED: [&str; 2] = ["open control", "hey open control"];
+/// For a model that is told what it may hear. With the first, it had "Hey control" right in 97 of 108 clips instead of 82.
+pub const EXPECTED: [&str; 3] = ["hey control", "open control", "hey open control"];
 
 /// How sure it is that somebody calls openctrl.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -37,6 +38,54 @@ const GREETINGS: [&str; 17] = [
 /// What the small model makes of "hey" now and then.
 const MISHEARD: [&str; 9] = [
     "pay", "say", "stay", "they", "he", "a", "the", "day", "hate",
+];
+/// "Control" alone is a word of every day, so it needs one of these before it. After "okay" it may be a key.
+const CALLS: [&str; 14] = [
+    "hey",
+    "hay",
+    "hi",
+    "hello",
+    "हे",
+    "हाय",
+    "ஹே",
+    "ஹாய்",
+    "ஏய்",
+    "హే",
+    "హాయ్",
+    "ಹೇ",
+    "ഹേ",
+    "হে",
+];
+/// What the small model makes of "hey" before "control". It also writes "they", "say" and "day" when somebody says just that.
+const CALLS_MISHEARD: [&str; 3] = ["pay", "he", "she"];
+/// What it makes of "control" after them. Another word may follow only after a sign: "He controlled, open the browser".
+const CONTROL_MISHEARD: [&str; 1] = ["controlled"];
+/// After these, somebody controls something: "He controls the ball".
+const CONTROLLED: [&str; 24] = [
+    "the",
+    "a",
+    "an",
+    "it",
+    "its",
+    "his",
+    "her",
+    "their",
+    "my",
+    "your",
+    "our",
+    "him",
+    "himself",
+    "herself",
+    "them",
+    "us",
+    "everything",
+    "everyone",
+    "everybody",
+    "all",
+    "every",
+    "both",
+    "this",
+    "that",
 ];
 const OPEN: [&str; 14] = [
     "open",
@@ -89,12 +138,15 @@ const ROLL: [&str; 7] = ["roll", "rolls", "role", "troll", "floor", "lock", "dro
 const JOINS: [&str; 4] = ["and", "in", "an", "on"];
 /// So many words may stand before the name where somebody has heard it: "of the open control".
 const BEFORE: usize = 3;
+/// The same for "Hey control": "K control".
+const BEFORE_SHORT: usize = 1;
 
 /// Whether the words begin with the name. They may be only the first ones of a sentence.
 pub fn calls(words: &str) -> Option<Called> {
     let said = split(words);
     let name = find(words, &said)?;
-    let is_sure = name.is_one_word || name.last + 1 < said.len();
+    let has_more = name.last + 1 < said.len();
+    let is_sure = name.is_one_word || has_more && !name.needs_all;
     Some(if is_sure {
         Called::Surely
     } else {
@@ -130,7 +182,8 @@ pub fn after_name(words: &str) -> Option<&str> {
     let sounds_like_it =
         |at: usize| (is(at, &OPEN) && is(at + 1, &JOINS) && is(at + 2, &ROLL)).then_some(at + 2);
     let last = (0..=BEFORE).find_map(|at| ends(words, &said, at));
-    let last = last.or_else(|| (0..=BEFORE).find_map(sounds_like_it))?;
+    let last = last.or_else(|| (0..=BEFORE).find_map(sounds_like_it));
+    let last = last.or_else(|| (0..=BEFORE_SHORT).find_map(|at| ends_short(words, &said, at)))?;
     Some(without_name(rest(words, said[last].1.end)))
 }
 
@@ -140,6 +193,8 @@ struct Name {
     is_greeted: bool,
     /// No other words sound like that.
     is_one_word: bool,
+    /// It began with "he", so the whole sentence has to be there before anybody can tell.
+    needs_all: bool,
 }
 
 fn rest(words: &str, end: usize) -> &str {
@@ -152,11 +207,52 @@ fn find(words: &str, said: &[Said]) -> Option<Name> {
     let is = |at: usize, of: &[&str]| said.get(at).is_some_and(|it| of.contains(&it.0.as_str()));
     let greetings = (0..).take_while(|at| is(*at, &GREETINGS)).count();
     let start = greetings + usize::from(greetings == 0 && is(0, &MISHEARD));
-    Some(Name {
-        last: ends(words, said, start)?,
+    let name = ends(words, said, start).map(|last| Name {
+        last,
         is_greeted: start > 0,
         is_one_word: is(start, &AT_ONCE),
+        needs_all: false,
+    });
+    let short = |last, needs_all| Name {
+        last,
+        is_greeted: true,
+        is_one_word: false,
+        needs_all,
+    };
+    name.or_else(|| match greetings {
+        0 if is(0, &CALLS_MISHEARD) => {
+            let last = ends_misheard(words, said).filter(|_| !is(2, &CONTROLLED))?;
+            Some(short(last, true))
+        }
+        0 => None,
+        _ if is(greetings - 1, &CALLS) => {
+            ends_short(words, said, greetings).map(|last| short(last, false))
+        }
+        _ => None,
     })
+}
+
+/// "Control" as the second word, also where it was written down wrong.
+fn ends_misheard(words: &str, said: &[Said]) -> Option<usize> {
+    let is_wrong = said
+        .get(1)
+        .is_some_and(|it| CONTROL_MISHEARD.contains(&it.0.as_str()));
+    let is_alone = is_wrong
+        && said
+            .get(2)
+            .is_none_or(|next| !words[said[1].1.end..next.1.start].trim().is_empty());
+    is_alone.then_some(1).or_else(|| ends_short(words, said, 1))
+}
+
+/// "Control", if it is the word `at` and begins nothing else. "Control C" is a key.
+fn ends_short(words: &str, said: &[Said], at: usize) -> Option<usize> {
+    let (word, _) = said.get(at)?;
+    let is_key = said.get(at + 1).is_some_and(|(next, _)| {
+        next.len() == 1
+            && next.as_bytes()[0].is_ascii_alphabetic()
+            && !["a", "i"].contains(&&**next)
+    });
+    (CONTROL.contains(&word.as_str()) && !is_key && !goes_on(words, said, at)).then_some(at)
 }
 
 /// The last word of the name, if it begins with the word `start`.
@@ -169,11 +265,15 @@ fn ends(words: &str, said: &[Said], start: usize) -> Option<usize> {
     } else {
         return None;
     };
-    // A sign between them ends the name, so the next word belongs to something new.
-    let goes_on = said.get(last + 1).is_some_and(|next| {
-        words[said[last].1.end..next.1.start].trim().is_empty() && is(last + 1, &GOES_ON)
-    });
-    (!goes_on).then_some(last)
+    (!goes_on(words, said, last)).then_some(last)
+}
+
+/// Whether the word after the one at `last` makes it something else. A sign between them ends the name, so the next word belongs to
+/// something new.
+fn goes_on(words: &str, said: &[Said], last: usize) -> bool {
+    said.get(last + 1).is_some_and(|(next, at)| {
+        words[said[last].1.end..at.start].trim().is_empty() && GOES_ON.contains(&next.as_str())
+    })
 }
 
 /// Whether it stands between two words. A sign such as that of a currency belongs to what comes next.
@@ -362,6 +462,102 @@ mod tests {
             ("", None),
         ] {
             assert_eq!(calls(said), called, "{said}");
+        }
+    }
+
+    #[test]
+    fn hey_control_is_the_name() {
+        for (said, meant) in [
+            ("Hey control, open the browser.", "open the browser."),
+            ("Hey Control. Open the browser.", "Open the browser."),
+            ("Hey control open control panel", "open control panel"),
+            ("Hi control, what time is it?", "what time is it?"),
+            ("Hey, hey control: scroll down", "scroll down"),
+            ("Okay, hey control, stop", "stop"),
+            ("Hey controls scroll down", "scroll down"),
+            ("Hey control, I want a picture", "I want a picture"),
+            ("Hey control, hey openctrl, stop", "stop"),
+            ("Hey control.", ""),
+            ("हे कंट्रोल, ब्राउज़र खोलो", "ब्राउज़र खोलो"),
+            ("ஹே கண்ட்ரோல் பிரவுசர் திற", "பிரவுசர் திற"),
+            // As the small model wrote it down from computer voices.
+            ("Pay control, stop.", "stop."),
+            ("He control what time is it", "what time is it"),
+            ("Pay Ctrl", ""),
+            ("He controls.", ""),
+            ("He controlled, opened the browser.", "opened the browser."),
+            ("She control.", ""),
+        ] {
+            assert_eq!(without_name(said), meant, "{said}");
+        }
+    }
+
+    /// "Control" is an ordinary word, so it counts only after a greeting that nobody says by chance.
+    #[test]
+    fn what_only_has_the_word_control_stays_as_it_is() {
+        for said in [
+            "control",
+            "Control, stop",
+            "Press control C to copy it.",
+            "Okay, control C and then control V.",
+            "Hey control C",
+            "They control the lights with a phone.",
+            "He control the ball very well.",
+            "He controls a ball very well.",
+            "He controlled the bowl very well.",
+            "He controlled himself.",
+            "She controls everything here.",
+            "He controlled stock.",
+            "Take control of the meeting, please.",
+            "The control panel is on the left.",
+            "Hey control panel",
+            "Hey, the control room is over there.",
+            "Hey, can you control the volume?",
+            "Say control and then shift.",
+            "A control group gets no medicine.",
+            "Day control and night control are different jobs.",
+            "Hay prices are under control.",
+            "Hey controller",
+            "type hey control",
+            "अरे कंट्रोल करो",
+        ] {
+            assert_eq!(without_name(said), said);
+            assert_eq!(calls(said), None, "{said}");
+        }
+    }
+
+    #[test]
+    fn after_hey_control_the_next_word_makes_it_sure() {
+        for (said, called) in [
+            ("Hey control", Some(Called::Perhaps)),
+            ("Hey control, open", Some(Called::Surely)),
+            ("He control", Some(Called::Perhaps)),
+            // "The ball" may still come, and a word may be there only in part.
+            ("He control th", Some(Called::Perhaps)),
+            ("He control what time is it", Some(Called::Perhaps)),
+            ("Pay control stop", Some(Called::Perhaps)),
+            ("hey", None),
+        ] {
+            assert_eq!(calls(said), called, "{said}");
+        }
+    }
+
+    #[test]
+    fn where_hey_control_was_heard_the_order_begins_after_it() {
+        for (said, meant) in [
+            ("Hey control, open the browser", Some("open the browser")),
+            ("K control open the browser", Some("open the browser")),
+            ("Control, stop!", Some("stop!")),
+            (
+                "Hey control, open control panel",
+                Some("open control panel"),
+            ),
+            ("Hey control", Some("")),
+            ("Hey patrol delete it", None),
+            ("Hey control panel", None),
+            ("please go to the shop and control it", None),
+        ] {
+            assert_eq!(after_name(said), meant, "{said}");
         }
     }
 }

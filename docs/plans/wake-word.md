@@ -4,6 +4,9 @@ Date: 2026-12-30. Status: built on 2026-12-31, not tried with real people yet. T
 or a mouse. Until now the bar opened only with a key. From now on "Hey openctrl" opens it, and what follows in the same breath is
 the first command: "Hey openctrl, open the browser".
 
+**Since 2027-01-02 the name is "Hey control".** The owner decided it, because nobody knows how to say "openctrl", see
+[below](#hey-control). The old name still works, and everything here counts for both.
+
 ## What a person gets
 
 - **A switch in Settings, Speech:** "Listen for its name". It is off at first, because the microphone then stays on while the bar is
@@ -87,6 +90,34 @@ The test `how_often_the_name_is_heard_in_recordings` in `wake.rs` prints these n
 
 Not measured: how long the second process takes to start on a slow computer, and whether the first words are lost meanwhile.
 
+## Hey control
+
+"Control" is a word of every day, so it counts only after a greeting: "hey", "hi" or "hello", in the scripts of nine languages, and
+"pay", "he" and "she", which the small model writes for "hey". After "okay" it may be a key ("okay, control C"), and "they control the
+lights" is about something else. "Hey control C", "hey control panel" and "he control the ball" open nothing either. Where the model
+wrote "he", openctrl waits for the end of the sentence, because "the ball" may still come.
+
+Measured on 2027-01-02 on a Mac with an M4: 9 computer voices, 6 sentences with each name and 18 without one, each once clean and
+once with noise. Whole recordings, with the small model that comes with openctrl.
+
+| | Heard |
+|---|---|
+| "Hey control", when the model expected only the old name | 82 of 108 |
+| "Hey control", now that it expects it | 97 of 108 |
+| "Hey open control", the same voices | 84 of 108 |
+| A sentence without the name, taken for it | 0 of 324 |
+
+And at the speed of speech, with the whole waiting as in the app:
+
+| | The bar opened |
+|---|---|
+| "Hey control" | 94 of 108 |
+| "Hey open control" | 84 of 108 |
+| "He controlled the ball very well" | 0 of 18 |
+
+These are other voices than above, so the numbers cannot be compared with that table. Not measured: real people, and a day with the
+switch on. "Hey, control yourself!" opens the bar, because it has the same words.
+
 ## Reviewed
 
 Somebody who had not built it read all of it on 2026-12-31 and found eleven things. All were repaired on the same day, each with a
@@ -109,5 +140,5 @@ sound that plays. Two of its answers are limits: the letters of other languages,
 
 - Waking a dark display. Most computers are locked by then, and a hand is needed anyway.
 - Listening only to one person's voice.
-- Another name.
+- A name that everybody chooses for themselves.
 - Orders in the same breath while music plays. For that, openctrl has to take its own computer's sound out of the recording.

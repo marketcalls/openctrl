@@ -553,7 +553,7 @@ goes to the clipboard.
 
 ### While a recording runs
 
-If your voice is in it, these sentences count, alone and between two short pauses. They also count with "openctrl" before them.
+If your voice is in it, these sentences count, alone and between two short pauses. They also count with "hey control" before them.
 
 | You say | What it does |
 |---|---|
@@ -561,7 +561,7 @@ If your voice is in it, these sentences count, alone and between two short pause
 | "go on", "continue", "continue recording", "resume recording", "start again" | It goes on |
 | "stop", "stop recording", "end the recording", "finish the video", "that is all", "I am done recording" | The end. "Stop" and Esc twice also end a task that runs |
 | "stop recording and save it", "end the recording and open it", "stop recording and send it to Mara" | The end, and then that with the video: save, copy, open, insert, send or cut it. "Stop and save it" counts as well, but beside a task and without your voice in the video it is for the task |
-| "stop recording and make a presentation about water", "stop the recording and open the calculator" | The end, and then that as an order of its own, or as more for a task that runs. If your voice is in the video, only a presentation, opening something, a picture or a recording can follow without "openctrl" before it |
+| "stop recording and make a presentation about water", "stop the recording and open the calculator" | The end, and then that as an order of its own, or as more for a task that runs. If your voice is in the video, only a presentation, opening something, a picture or a recording can follow without "hey control" before it |
 | "throw it away", "discard the recording", "delete this recording", "stop and delete it" | The end, and it goes to the trash. Not "delete the video" |
 | "remember this place", "mark this", "set a marker", "bookmark this", "marker" | A place to find again |
 
@@ -1211,7 +1211,7 @@ Hands-free, the microphone hears a film, too. So only these count, spoken alone 
 | Stop, and its forms | Stops the task |
 | Wait, hold on | The task waits |
 | Pause | The task waits. Without a task it presses the media key. A recording that runs waits, too |
-| Go on | Only with "openctrl" before it, because a film says that as well |
+| Go on | Only with "hey control" before it, because a film says that as well |
 | `play \| pause music \| song \| track`, `stop \| halt \| pause it \| music \| song \| track \| video \| film \| movie \| playback`, `stop \| pause playing` with the same, `stop playing`, `turn \| switch off` with the same, `music \| song \| track off` | Presses the media key |
 | Next, next song, next track | The next track |
 | Louder, quieter, turn up the volume and the like | One step |
@@ -1373,7 +1373,7 @@ it can stand: please, now, ok, hey, can you, from now on, again, instead.
 - **Only your own words take questions away.** If openctrl knows only the translation that came from the service for speech, the name
   of a mode must stand in what you said. To get questions, the translation is enough.
 - **With a picture, a video or the library in front,** and while you choose an area or record, they count as well. The window and the
-  recording stay as they are. If your voice is in the recording, say "openctrl" first.
+  recording stay as they are. If your voice is in the recording, say "hey control" first.
 - **While the computer plays sound,** none of it counts, or a video could take the questions away. Say "pause the music" first, or hold
   the key while you speak.
 - **Heard wrong:** "save mode" and "safe mood" count as safe mode, if they were spoken. Nothing that only sounds like YOLO mode counts,
@@ -1423,7 +1423,7 @@ needs an AI, and no AI hears them.
   counts from the next order on. A task that waits, because you said "wait", waits on. Only while the task asks something they count
   as the answer to that.
 - They count with a picture, a video or the library in front as well, while you choose an area, and while openctrl records. The window and
-  the recording stay as they are. If your voice is in the recording, say "openctrl" first, as for everything else.
+  the recording stay as they are. If your voice is in the recording, say "hey control" first, as for everything else.
 - **Where something else can be meant, say `use` or `switch to` and the whole name.** That is while a task runs, as an answer to your
   AI, and right behind a text that openctrl has typed for you. There "and sort first", "sort first" and "just use the decisions" belong to
   the order, the answer or the text. "Use sort first", "turn off the decisions", "take the decisions from Gemini" and "use the key I

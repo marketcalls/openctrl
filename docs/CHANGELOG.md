@@ -19,6 +19,10 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   as it is, and the new one comes beside it. Coding agents can do the same over MCP, without your pictures. Tried with made-up apps,
   and on one Mac with its own presentation app, both with recorded answers of an AI. Not tried on Windows yet.
   [More](guide/presentations.md)
+- **"Hey control" is its name now.** Say it, and the bar opens, if "Listen for its name" is on in the settings. "Openctrl" is hard to
+  say and harder to guess, so it is only the written name. "Hey openctrl" still works. Measured with computer voices: the new name
+  opened the bar in 94 of 108 recordings, the old one in 84, and no sentence without the name did. Not tried with real people
+  yet.
 - **Moving the mouse pauses nothing any more.** openctrl goes on working, also if you click or turn the wheel. Esc twice and "stop"
   still stop at once, and "wait" holds it until you say "go on". Before, a movement of 24 points stopped the work and waited for
   "Resume". On Windows that came again and again.

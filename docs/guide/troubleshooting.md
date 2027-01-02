@@ -79,14 +79,15 @@ If nothing at all happens:
 4. **Wait for `Speak now`** or for the moving bars before you speak.
 5. **"Start when you let go" is off?** Then your words wait in the bar until you press Return.
 
-**"Hey openctrl" does nothing?**
+**"Hey control" does nothing?**
 
 1. **Is "Listen for its name" on?** It is in Settings, Speech, and off at first. Without it, openctrl hears nothing while its bar is
    closed, unless you hold a key.
 2. **Does another app record?** In a call, openctrl does not listen for its name.
 3. **Is a Bluetooth headset your only microphone?** Then openctrl waits for its name only if you choose the headset under
    "Microphone", because music sounds worse meanwhile.
-4. **Say it as "open control",** close to the microphone. Noise behind your voice makes it harder.
+4. **Say the "Hey" clearly,** close to the microphone. "Control" alone is a word of every day and opens nothing. Noise behind your
+   voice makes it harder.
 5. **The bar opens, but nothing happens?** Then openctrl could not tell where your command began. Say it again, without the name.
 6. **The bar leaves after a moment?** After its name it listens until 10 seconds pass without a word. Say the name again.
 

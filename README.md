@@ -31,7 +31,7 @@
 
 - **Work your apps:** open them, click, type, fill in forms, move files and arrange windows
 - **Listen to you:** just talk. Your voice becomes text on your own computer, unless you choose a cloud service
-- **Come when you call:** switch on its name in the settings, and say "Hey openctrl". You need no key and no mouse
+- **Come when you call:** switch on its name in the settings, and say "Hey control". You need no key and no mouse
 - **Start early:** it opens the app that you name while you are still speaking. It presses and sends nothing before you finish
 - **Do simple things at once:** "open calculator", "dark mode" or "18 percent of 2,450" need no AI and cost nothing
 - **Answer questions** about what is on your screen, and draw on the screen to show you what it means

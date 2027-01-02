@@ -159,7 +159,7 @@ While it runs and shortly after:
 
 | Text | When, and what to do |
 |---|---|
-| `Say “openctrl, go on” when I should continue` | You said "wait" while your computer plays sound. A "go on" alone could come from a film. The button `Resume` does the same |
+| `Say “hey control, go on” when I should continue` | You said "wait" while your computer plays sound. A "go on" alone could come from a film. The button `Resume` does the same |
 | `Your last task is not finished`, `What is done so far stays done. I can go on from there.` | You opened the bar after a task that broke off. `Keep going` goes on with it |
 | `Say “go on” when I should continue` | You said "wait" |
 | `Left as it is` | You said "stop" or "no" to a task that was waiting |
@@ -601,7 +601,7 @@ If a long page is not complete, you get what there is, with one of these:
 |---|---|
 | `Something plays, so I did not do that. Pause it, or hold the keys, and say it again.` | openctrl cannot be sure who spoke |
 | `Another app uses the microphone, so I did not do that. Hold the keys, and say it again.` | You are in a call |
-| `The recording is over, so this is not in your video. If it was for me, say it again with “openctrl” before it.` | For 20 seconds after one that ended by itself |
+| `The recording is over, so this is not in your video. If it was for me, say it again with “hey control” before it.` | For 20 seconds after one that ended by itself |
 
 ### When a recording is over
 
@@ -832,7 +832,7 @@ Below a question stands what you can say. Each of them can be answered without a
 | `The number was wrong twice. Say “yes” once nothing plays any more` | Or click, or press the key |
 | `Say which one: “{one}” or “{other}”`, `Say which one` | "Yes" is no answer to a choice |
 | `Say which one, or something else`, `Say it or type it` | Your AI asks something. If it wants words, `Type your answer` stands in the field |
-| `Say which one. Begin everything else with “openctrl”`, `Say “yes” or “no”. Begin everything else with “openctrl”`, `Say “yes {number}” or “no”. Begin everything else with “openctrl”`, `Begin with “openctrl”, or type it` | The same while a recording has your voice in it. What is no answer is for the video |
+| `Say which one. Begin everything else with “hey control”`, `Say “yes” or “no”. Begin everything else with “hey control”`, `Say “yes {number}” or “no”. Begin everything else with “hey control”`, `Begin with “hey control”, or type it` | The same while a recording has your voice in it. What is no answer is for the video |
 | `Your computer plays sound, so I only hear “yes {number}” and “stop”` | A voice from the speaker must not be able to say yes. Nobody who does not see the card knows the number. After two wrong ones, `A yes needs a click or a key.` stands behind the line about the sound |
 
 ## What openctrl never does
@@ -965,7 +965,7 @@ itself, see [the next lists](#if-sarvam-does-not-work).
 | `10 seconds are left.` | One recording takes two minutes at most |
 | `Say “stop”, or what to change` | A task runs |
 | `Say a number, such as “7” or “right click 7”` | Numbers are on the screen |
-| `I’m listening. Begin with “openctrl”`, `Begin with “openctrl”`, `Say “stop”, or begin with “openctrl”`, `Say “openctrl” and a number` | A recording has your voice in it, so everything else you say is for the video |
+| `I’m listening. Begin with “hey control”`, `Begin with “hey control”`, `Say “stop”, or begin with “hey control”`, `Say “hey control” and a number` | A recording has your voice in it, so everything else you say is for the video |
 | `Your computer plays sound, so I only hear words like “pause”, “quieter” and “next”, and best in a quiet moment. Or hold the keys while you speak.` | So that a film gives no commands. Instead of `the keys` stand your keys |
 | `Your computer plays sound, so I only hear words like “stop”, “wait” and “quieter”, and best in a quiet moment. Or hold the keys while you speak.` | The same, while a task runs |
 | `Your computer plays sound, so I only hear “stop”, and best in a quiet moment. Or hold the keys while you speak.` | The same, while a task waits for you or asks |

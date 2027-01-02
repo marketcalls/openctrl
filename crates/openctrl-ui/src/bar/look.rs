@@ -174,10 +174,10 @@ impl Bar {
         let says: SharedString = match scene {
             Scene::Question { .. } => self.can_be_said(has_keys, cx).unwrap_or_default().into(),
             Scene::Working(_) | Scene::Paused(_) if for_video => {
-                "Say “stop”, or begin with “openctrl”".into()
+                "Say “stop”, or begin with “hey control”".into()
             }
-            Scene::Numbers(_) if for_video => "Say “openctrl” and a number".into(),
-            _ if for_video => "Begin with “openctrl”".into(),
+            Scene::Numbers(_) if for_video => "Say “hey control” and a number".into(),
+            _ if for_video => "Begin with “hey control”".into(),
             Scene::Working(_) | Scene::Paused(_) => "Say “stop”, or what to change".into(),
             Scene::Numbers(_) => "Say a number, such as “7” or “right click 7”".into(),
             _ => "What should I do next?".into(),

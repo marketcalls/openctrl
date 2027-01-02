@@ -153,7 +153,7 @@ impl NotDone {
     pub fn in_words(self) -> &'static str {
         match self {
             NotDone::RecordingIsOver => {
-                "The recording is over, so this is not in your video. If it was for me, say it again with “openctrl” before it."
+                "The recording is over, so this is not in your video. If it was for me, say it again with “hey control” before it."
             }
             NotDone::BesideSound => {
                 "Something plays, so I did not do that. Pause it, or hold the keys, and say it again."

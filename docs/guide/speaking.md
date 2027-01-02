@@ -1,7 +1,7 @@
 # Speaking
 
 **In short:** open the bar with Option + Space (Mac) or Alt + Space (Windows) and talk. A pause starts what you said, and "stop"
-ends it. You need no click. With "Listen for its name" switched on you need no key either: say "Hey openctrl". If you would rather
+ends it. You need no click. With "Listen for its name" switched on you need no key either: say "Hey control". If you would rather
 hold a key, hold the same keys while you speak. A second key writes what you say into any text field. Your voice stays on your
 computer, unless you choose the speech service Sarvam in the settings.
 
@@ -86,11 +86,11 @@ What you can say: [Everything you can say](everything-you-can-say.md).
 
 ## Its name
 
-Say "Hey openctrl", and the bar opens and listens. So you need no key at all.
+Say "Hey control", and the bar opens and listens. So you need no key at all.
 
 1. Open the settings, go to "Speech", and switch on "Listen for its name". It is off at first.
-2. Say "Hey openctrl", or only "openctrl". The bar opens.
-3. Go on in the same breath: "Hey openctrl, open the browser". Or wait until the bar is there.
+2. Say "Hey control". The bar opens. "Hey openctrl" works as well, said as "hey open control".
+3. Go on in the same breath: "Hey control, open the browser". Or wait until the bar is there.
 
 | | |
 |---|---|
@@ -99,10 +99,10 @@ Say "Hey openctrl", and the bar opens and listens. So you need no key at all.
 | How long the bar then listens | Until nobody has said a word for 10 seconds. After about two minutes, the next pause ends it. While a task runs, it goes on |
 | To speak for longer | Say the name again, or open the bar with its keys. With the keys the usual times count, see [above](#hands-free) |
 | If the bar opens and does nothing | It heard the name, but could not tell where your command began, so it did nothing. Say the command again, without the name |
-| If the bar is open already | You need no name. If you say it all the same, it is left out: "Hey openctrl, stop" is "stop" |
+| If the bar is open already | You need no name. If you say it all the same, it is left out: "Hey control, stop" is "stop" |
 | If "Listen while the bar is open" is off | The bar listens anyway when you called it by its name |
 | During a task | The bar listens, so that you can say "stop" |
-| What it does not take for its name | "Open control panel", "open control center", "open control sheet" and the like |
+| What it does not take for its name | "Control" without a greeting, "control C", "control panel", "control room", "open control center" and the like |
 
 **What this means for you**
 
@@ -119,7 +119,7 @@ Say "Hey openctrl", and the bar opens and listens. So you need no key at all.
 - **Everybody in the room can call it.** After that, the same rules hold as always.
 - **What your computer plays gives no orders.** A video that says the name can open the bar, but openctrl drops the sentence that
   came with it, and then hears only the few words that count [while sound plays](#while-music-a-film-or-a-call-runs). So with
-  music on, "Hey openctrl" opens the bar, and "pause" is the next thing to say. A film on another device cannot be told from a
+  music on, "Hey control" opens the bar, and "pause" is the next thing to say. A film on another device cannot be told from a
   person.
 - **It needs a little power.** In silence only the loudness is looked at. While somebody speaks, a second program with about 100 MB
   of memory looks for the name. It ends after a minute of silence.
@@ -453,7 +453,7 @@ It opens:      openkettle.in
 | "On this computer" | "Ready, also without the internet. It came with openctrl." | Loads or deletes what understands your language |
 | "A larger model" | Not loaded | See [above](#a-larger-model) |
 | "Listen while the bar is open" | On | Hands-free. Shown as soon as speech is ready |
-| "Listen for its name" | Off | "Hey openctrl" opens the bar, see [above](#its-name) |
+| "Listen for its name" | Off | "Hey control" opens the bar, see [above](#its-name) |
 | "Give a command" | Option + Space / Alt + Space | Shows the keys to hold |
 | "Start when you let go" | On | Off: your words wait in the bar for Return |
 | "Speak into any text field" | Right Command / Right Ctrl | The key for dictation, or "Off" |

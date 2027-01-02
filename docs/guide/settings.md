@@ -403,7 +403,7 @@ bar once, and the system asks you.
 
 ### Listen for its name (switch, off at first)
 
-"Say “Hey openctrl”, and the bar opens. The microphone stays on for that. What is said without the name is forgotten at once, and
+"Say “Hey control”, and the bar opens. The microphone stays on for that. What is said without the name is forgotten at once, and
 never leaves this computer." The row appears once speech is ready and the English model that comes with openctrl is there.
 
 If openctrl was never allowed to use the microphone, the system asks you when you switch this on. While it is on, the sentence at
