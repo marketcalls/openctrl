@@ -1,7 +1,9 @@
 # Windows: what to test before 0.4.0
 
 Pictures, videos, presentations and the access without questions for coding agents were written on a Mac. For Windows all of it
-compiles, and nothing of it has run there. This page says what to try, the most important first. Until a row is ticked, it counts as "not tried
+compiles. **Videos and the recording of the screen** also pass their own tests on two servers, with Windows Server 2022 and 2025. What
+a server cannot show is at the beginning of [part 3](#part-3-recording-and-cutting-by-hand-and-by-voice). Nobody has worked with any of
+it on a real Windows computer yet. This page says what to try, the most important first. Until a row is ticked, it counts as "not tried
 on Windows yet". How to set up the computer and what to write down for a fault is on [the first page](README.md).
 
 Test on Windows 11. If there is a Windows 10 computer, do the five things below, part 1 and the rows with "(10)" there, too. What
@@ -98,13 +100,20 @@ Keep everything that the commands print. In number 2 these matter most, in this 
 1. `a_window_is_recorded_while_a_clock_runs_in_it`. If it fails, the others say nothing.
 2. `a_hidden_app_is_in_no_picture_of_a_video`. It must also say that it saw the color while the app was **not** hidden, or it proves
    nothing. "NOT TRIED" means that the part of Windows for videos is missing.
-3. The same in harder places, where only reading the code found faults so far:
+3. The same in harder places:
    - `a_hidden_app_is_in_no_picture_behind_a_window_that_lets_it_through`
    - `a_hidden_window_that_is_recorded_alone_stays_covered_while_nobody_sees_it`
    - `a_hidden_dialog_is_in_no_picture_of_a_window_that_moves_below_it`, which needs Windows 11 24H2 or newer
    - `a_hidden_app_that_hangs_is_in_no_picture`
 4. `an_area_is_cut_out_exactly_there`, with two displays of different size if there are two.
-5. `how_large_a_video_windows_writes_and_reads`, which only measures. Write down what it prints.
+5. `a_window_that_changes_its_size_again_and_again_is_recorded_to_the_end`. On both servers openctrl itself ended there before, as
+   after a crash. If the test ends in the middle and says nothing, that is this fault again.
+6. `how_large_a_video_windows_writes_and_reads`, which only measures. Write down what it prints.
+
+**All of number 2 passes on both servers.** But look for the words "NOT TRIED" in what it prints on your computer. On the servers they
+stand there for the sound of the computer, of another app, of openctrl and of a hidden app, for the camera, for two displays, for a
+computer that somebody locks, for the copy that Windows makes of a window that hangs, and for what lies over a window that moves.
+Only a real computer can show these.
 
 **If number 2, 3 or 4 of this list fails, stop there and repair it first.** Something hidden that can be seen in a video is the worst
 fault of this version.
@@ -147,6 +156,28 @@ Use your own things: an empty document, a made-up mail, a chat with yourself.
 
 From start to end, this was tried with made-up pictures and sound only, also on a Mac. So begin with a short video, and go on until
 it is saved.
+
+**First what the servers could not show.** They have one small display, and no graphics card, loudspeaker, microphone or camera. And
+with made-up videos they showed three faults that one does not notice at once: every picture was one too late, so a cut was at the
+wrong place and something hidden could be seen for one picture; the voice and the sound of the computer were exchanged; and openctrl
+ended when the recorded window became larger. They are repaired there, so see whether that holds for you:
+
+- [ ] Record a clock that shows seconds for 20 seconds. Say "go to 0:05", and write down what it shows. Say "cut off the first five
+      seconds" and "save it". The saved video begins with that second. (10)
+- [ ] Record your voice while music plays. Say "only my voice": the music is gone, and you can be heard. Say "just the computer": only
+      the music is there. The same in the saved file. (10)
+- [ ] "Hide the top right corner from 0:05 to 0:10", "go to 0:05", and then "one picture back" and "one picture further" several times.
+      From 0:05 on, nothing of the corner can be seen in any picture. (10)
+- [ ] Record a window, and make it larger and smaller with the mouse for half a minute. Then make it as large as the screen and small
+      again, and pull it to another display. The recording goes on, and the video shows all of it. (10)
+- [ ] While it records, press Windows, Ctrl, Shift and B. This starts the graphics card anew, and the screen flickers. openctrl should go
+      on. **We do not know whether it does:** a part of Windows could end it, and nothing in openctrl can stop that. If it is gone,
+      start it again. The video must be there up to the last second. Write down which of the two it was.
+- [ ] On a laptop with two graphics cards: record a window on the built-in display and one on a display that is plugged in.
+- [ ] Record a whole display with 2560 x 1440 or more pixels for a minute, with a video playing on it. It is smooth, and its words can
+      be read.
+
+**Then the rest.**
 
 - [ ] "Record this window with my voice", speak for 20 seconds, "stop". Picture and voice go together.
 - [ ] "Record the whole screen with the sound of the computer". Plug in headphones in the middle. Leave a silent part in it.

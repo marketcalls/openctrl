@@ -7,11 +7,11 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::mpsc::channel;
 use std::thread::{self, JoinHandle};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 /// An MP4 that is being written. All of it can be used from any thread. Without [`finish`](Writer::finish) the file is completed
-/// when this is dropped, and that waits as well. Nobody has the file open any more after that, because Windows neither moves nor
-/// deletes one that is open.
+/// when this is dropped, and that waits as well. Nobody has the file open any more after that, because Windows neither reads nor moves
+/// nor deletes one that somebody still writes.
 pub struct Writer {
     file: PathBuf,
     line: Arc<Line>,
@@ -20,6 +20,8 @@ pub struct Writer {
 
 /// The first video after the start of the computer can take some seconds.
 const LIMIT: Duration = Duration::from_secs(20);
+/// So long the file may take to be closed after an encoder was too slow. On a busy computer it was open for 0.4 seconds longer.
+const CLOSES: Duration = Duration::from_secs(5);
 
 impl Writer {
     /// Nothing may have this name yet. Waits until the system is ready.
@@ -87,7 +89,21 @@ impl Writer {
 
     /// Completes the file. The last picture is seen until this time at least, because nobody else knows how long it stood. After an
     /// error the file keeps what was written before, if it can be read.
-    pub fn finish(&self, until: Duration) -> Result<(), Trouble> {
+    pub fn finish(self, until: Duration) -> Result<(), Trouble> {
+        self.end(until)
+    }
+
+    /// The same, and after an error nothing is left of the file.
+    pub fn close(self, until: Duration) -> Result<(), Trouble> {
+        let result = self.end(until);
+        if result.is_err() {
+            self.throw_away();
+        }
+        result
+    }
+
+    /// The thread can have the file open for a moment longer.
+    fn end(&self, until: Duration) -> Result<(), Trouble> {
         #[cfg(test)]
         if let Some(trouble) = tests::trouble_at_the_end(&self.file) {
             self.line.give_up(trouble);
@@ -95,21 +111,20 @@ impl Writer {
         self.line.finish(until)
     }
 
-    /// The same, and nobody has the file open any more when this returns. Windows does not move one that is open.
-    pub fn close(mut self, until: Duration) -> Result<(), Trouble> {
-        let result = self.finish(until);
-        match &result {
-            Ok(()) => self.wait(),
-            Err(_) => self.throw_away(),
-        }
-        result
-    }
-
     /// Nobody wants it any more. Nothing is left of the file when this returns, and nobody waits for what was not written yet.
     pub fn throw_away(mut self) {
         self.line.give_up(Trouble::Empty);
         self.wait();
         let _ = fs::remove_file(&self.file); // it may be gone already, and it was not there before
+    }
+
+    fn closes_in_time(&self) -> bool {
+        let is_open = || self.thread.as_ref().is_some_and(|it| !it.is_finished());
+        let since = Instant::now();
+        while is_open() && since.elapsed() < CLOSES {
+            thread::sleep(Duration::from_millis(3));
+        }
+        !is_open()
     }
 
     fn wait(&mut self) {
@@ -121,9 +136,9 @@ impl Writer {
 
 impl Drop for Writer {
     fn drop(&mut self) {
-        let result = self.finish(Duration::ZERO); // whoever wants to know has asked before
-        // The thread still has to close the file. If the system hangs, nobody waits for it again.
-        if result != Err(Trouble::TooSlow) {
+        let result = self.end(Duration::ZERO); // whoever wants to know has asked before
+        // The thread still has to close the file. If the system hangs, nobody waits for it for ever.
+        if result != Err(Trouble::TooSlow) || self.closes_in_time() {
             self.wait();
         }
     }
@@ -151,20 +166,22 @@ pub(crate) mod tests {
     fn nobody_has_the_file_open_any_more_afterwards() {
         let format = format(SIZE, &[], Pace::Live);
         let folder = Folder::new();
-        for round in 0..10 {
+        for round in 0..12 {
             let file = folder.file(&format!("{round}.mp4"));
             let Some(writer) = writer(&file, &format) else {
                 return;
             };
-            let fails = round % 2 == 1;
-            if fails {
-                fail_at_the_end(&file, Trouble::NoSpace);
+            let wanted = match round % 3 {
+                0 => Ok(()),
+                1 => Err(Trouble::NoSpace),
+                _ => Err(Trouble::TooSlow),
+            };
+            if let Err(trouble) = &wanted {
+                fail_at_the_end(&file, trouble.clone());
             }
             writer.picture(numbered(0, SIZE)).unwrap();
             let line = writer.line.clone();
-            let result = writer.finish(Duration::from_secs(1));
-            assert_eq!(result.is_err(), fails, "{result:?}");
-            drop(writer);
+            assert_eq!(writer.finish(Duration::from_secs(1)), wanted);
             assert_eq!(Arc::strong_count(&line), 1, "round {round}");
         }
     }

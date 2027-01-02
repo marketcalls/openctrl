@@ -276,6 +276,36 @@ fn a_window_moves_changes_its_size_and_closes_while_it_is_recorded() {
     assert_eq!(why, "gone");
 }
 
+/// Windows still gives pictures of the old size after that, and one of them must not end openctrl.
+#[test]
+#[ignore = "needs a screen"]
+fn a_window_that_changes_its_size_again_and_again_is_recorded_to_the_end() {
+    const SIZES: [(i32, i32); 5] = [(-100, -80), (90, -60), (-60, 90), (0, 0), (200, 120)];
+    let bench = Bench::new();
+    let film = Film::of(&What::Front);
+    let flags = SWP_NOZORDER | SWP_NOACTIVATE | SWP_NOMOVE;
+    let area = system::seen(bench.handle).unwrap();
+    let mut count = 0;
+    for turn in 0..60 {
+        let (wide, high) = SIZES[turn % SIZES.len()];
+        // SAFETY: only changes a window of the test.
+        unsafe {
+            let (width, height) = (area.width() + wide, area.height() + high);
+            SetWindowPos(bench.handle, None, 0, 0, width, height, flags).unwrap();
+        }
+        // Each time at another moment between two pictures.
+        count += film
+            .all(Duration::from_millis(40 + 37 * (turn as u64 % 7)))
+            .len();
+    }
+    assert!(count > 0, "no picture came");
+    let factor = film.system.between.scale().factor;
+    let high = system::seen(bench.handle).unwrap().height() as f32 / factor;
+    film.wait_for("a picture of the last size", |it| {
+        (it.place.height - high).abs() < 12.0
+    });
+}
+
 /// On every display and on the line between two of them. Each of them can have another scale.
 #[test]
 #[ignore = "needs a screen"]

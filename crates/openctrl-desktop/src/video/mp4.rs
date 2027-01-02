@@ -40,6 +40,8 @@ pub(super) struct Mp4<W> {
 }
 
 struct Track {
+    /// Its name in the file. The pictures have the first one.
+    number: u32,
     /// Nothing for pictures.
     channels: Option<u16>,
     /// Since the last piece.
@@ -66,8 +68,9 @@ struct Written {
 }
 
 impl Track {
-    fn new(channels: Option<u16>) -> Track {
+    fn new(number: u32, channels: Option<u16>) -> Track {
         Track {
+            number,
             channels,
             waiting: Vec::new(),
             start: 0,
@@ -84,20 +87,31 @@ impl Track {
     fn length(&self) -> u64 {
         self.start
     }
+
+    /// The last packet is full, also if the sound ends in the middle of it. What is too much there is not heard.
+    fn end_at(&mut self, end: u64) {
+        if let Some(last) = self.written.last_mut() {
+            let too_much = self.start.saturating_sub(end);
+            let too_much = too_much.min(u64::from(last.length).saturating_sub(1));
+            last.length -= too_much as u32;
+            self.start -= too_much;
+        }
+    }
 }
 
 impl<W: Write + Seek> Mp4<W> {
     /// An empty file, pictures of this size, and the channels of each track of sound. The encoder decides how many samples come before
     /// the sound.
     pub fn new(out: W, (width, height): (u32, u32), sounds: &[u16], before_sound: u32) -> Mp4<W> {
-        let sounds = sounds.iter().map(|it| Track::new(Some(*it)));
+        let sounds = (2..).zip(sounds);
+        let sounds = sounds.map(|(number, it)| Track::new(number, Some(*it)));
         Mp4 {
             out,
             length: 0,
             width,
             height,
             before_sound,
-            tracks: std::iter::once(Track::new(None)).chain(sounds).collect(),
+            tracks: std::iter::once(Track::new(1, None)).chain(sounds).collect(),
             sets: None,
             has_begun: false,
             pieces: 0,
@@ -111,7 +125,8 @@ impl<W: Write + Seek> Mp4<W> {
         }
     }
 
-    /// A picture as the encoder gives it, with start codes. All of them come in the order of their times.
+    /// A picture as the encoder gives it, with start codes. They come in the order in which they are seen, and another order is an error:
+    /// then nobody here knows when each of them is seen.
     pub fn add_picture(&mut self, time: Duration, data: &[u8]) -> Result<(), Trouble> {
         let unit = units::sorted(data);
         self.set(unit.sets);
@@ -123,8 +138,12 @@ impl<W: Write + Seek> Mp4<W> {
         let time = (time.as_nanos() * parts + 500_000_000) / 1_000_000_000;
         let time = if is_first { 0 } else { time as u64 };
         let track = &self.tracks[0];
-        let earliest = track.waiting.last().map_or(track.start, |it| it.time + 1);
-        let time = time.max(earliest);
+        let last = track.waiting.last().map(|it| it.time);
+        if last.is_some_and(|last| time < last) {
+            return Err(Trouble::Broken(NOT_IN_ORDER.into()));
+        }
+        // Two at the same moment are so close together only because times are rounded.
+        let time = time.max(last.map_or(track.start, |it| it + 1));
         if time - track.start >= PIECE && !track.waiting.is_empty() {
             self.write_piece(time)?;
         }
@@ -156,6 +175,10 @@ impl<W: Write + Seek> Mp4<W> {
         self.write_piece(end.max(last))?;
         if !self.has_begun {
             return Err(Trouble::Empty);
+        }
+        let end = self.tracks[0].length() * u64::from(super::RATE) / u64::from(PARTS);
+        for sound in &mut self.tracks[1..] {
+            sound.end_at(end + u64::from(self.before_sound));
         }
         let (all, mut bytes) = (self.length, Vec::new());
         list(self, false, &mut bytes);
@@ -216,6 +239,7 @@ impl<W: Write + Seek> Mp4<W> {
 }
 
 const NO_SETS: &str = "the encoder does not say how its pictures are to be read";
+const NOT_IN_ORDER: &str = "the encoder gives its pictures in another order than they are seen";
 
 /// A picture is seen until the next one, and a packet of sound always has the same length.
 fn lengths(packets: &[Packet], same: Option<u64>, end: u64) -> impl Iterator<Item = Written> {

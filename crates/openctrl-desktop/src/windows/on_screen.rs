@@ -132,9 +132,9 @@ impl Bench {
         self.run(&look, Action::Press(id(&look, role, name)))
     }
 
-    /// With the real pointer, in the middle of the button.
+    /// With the real pointer, in the middle of the button. openctrl clicks at a place only if it has a picture of it.
     pub(crate) fn click_at_send(&mut self) -> Result<Option<String>, Trouble> {
-        let look = self.look();
+        let look = self.windows.look(true).unwrap();
         let send = control(&look, Role::Button, "Send").place;
         let (x, y) = (send.x + send.width / 2.0, send.y + send.height / 2.0);
         let how = Click::Once;

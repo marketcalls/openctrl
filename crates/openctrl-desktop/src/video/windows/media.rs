@@ -215,6 +215,17 @@ fn is_mp4(file: &Path) -> bool {
         .any(|it| ending.eq_ignore_ascii_case(it))
 }
 
+/// What the system keeps about something under this name, if it keeps bytes there.
+pub fn bytes(kind: &IMFMediaType, key: &GUID) -> Option<Vec<u8>> {
+    // SAFETY: the system writes no more bytes than there is room for.
+    unsafe {
+        let length = kind.GetBlobSize(key).ok()?;
+        let mut bytes = vec![0; length as usize];
+        kind.GetBlob(key, &mut bytes, None).ok()?;
+        Some(bytes)
+    }
+}
+
 /// All bytes of a sample, one after the other.
 pub fn read<T>(sample: &IMFSample, read: impl FnOnce(&[u8]) -> T) -> Result<T, Trouble> {
     // SAFETY: the system says how many bytes there are, and they stay where they are until they are unlocked.

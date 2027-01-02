@@ -66,8 +66,9 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 ## Pictures, videos and sound
 
 Built for 0.4.0 on macOS and Windows, and tested with made-up pictures and sound. Not tried with a real screen, microphone or camera
-yet, and on Windows it has only been compiled. Linux follows with its own stage. Every tool and setting stands in [the
-design](pictures-and-videos.md), and what is missing in [the plan](../plans/pictures-and-videos.md#still-open).
+of a person yet. On Windows, recording, cutting and saving videos pass their tests on two servers. Linux follows with its own stage.
+Every tool and setting stands in [the design](pictures-and-videos.md), and what is missing in [the
+plan](../plans/pictures-and-videos.md#still-open).
 
 | Feature | Stage |
 |---|---|
