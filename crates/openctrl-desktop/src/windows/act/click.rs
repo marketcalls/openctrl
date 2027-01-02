@@ -66,7 +66,26 @@ impl Desk {
                 answer => return answer,
             }
         }
-        look()
+        let last = look();
+        if last == Err(Trouble::Gone) {
+            let then = crate::windows::picture::POINTER.lock().unwrap().clone();
+            eprintln!(
+                "TRY pointer at the look {then:?}, now {:?}",
+                super::super::post::pointer()
+            );
+            for (x, y) in then.into_iter().chain([(5, 5)]) {
+                for wait in [0, 30, 60, 120, 240, 480] {
+                    let _ =
+                        super::super::post::post(&vec![super::super::input::Event::Move { x, y }]);
+                    listen(Duration::from_millis(wait));
+                    eprintln!(
+                        "TRY with the pointer at {x} {y} for {wait} ms: {:?}",
+                        self.looks_the_same(window, scale, place)
+                    );
+                }
+            }
+        }
+        last
     }
 
     /// Whether the window still looks like in the last picture around this pixel.
@@ -83,6 +102,8 @@ impl Desk {
             return Err(no_picture());
         }
         let menus = super::super::window::popups(window);
+        let began = Instant::now();
+        let pointer = super::super::post::pointer();
         let now = picture::take(window, &menus, scale, Some(*area));
         let now = now.wait().ok_or_else(no_picture)?;
         let smaller = before.width as f32 / area.width().max(1) as f32;
@@ -95,6 +116,47 @@ impl Desk {
             at(row, area.top),
             reach,
         );
+        {
+            let (cx, cy) = (at(column, area.left), at(row, area.top));
+            let (mut all, mut changed, mut most) = (0, 0, [0u8; 3]);
+            let mut colors = std::collections::BTreeMap::<(Vec<u8>, Vec<u8>), usize>::new();
+            for y in cy.saturating_sub(reach)..(cy + reach + 1).min(before.height) {
+                for x in cx.saturating_sub(reach)..(cx + reach + 1).min(before.width) {
+                    let i = (y * before.width + x) * 4;
+                    let (a, b) = (&before.bytes[i..i + 3], &now.pixels.bytes[i..i + 3]);
+                    all += 1;
+                    let off = (0..3).any(|it| a[it].abs_diff(b[it]) > 24);
+                    changed += usize::from(off);
+                    for it in 0..3 {
+                        most[it] = most[it].max(a[it].abs_diff(b[it]));
+                    }
+                    *colors.entry((a.to_vec(), b.to_vec())).or_default() += 1;
+                }
+            }
+            let mut colors: Vec<_> = colors.into_iter().filter(|it| it.0.0 != it.0.1).collect();
+            colors.sort_by_key(|it| std::cmp::Reverse(it.1));
+            colors.truncate(6);
+            eprintln!(
+                "TRY look: same {is_same}, {changed} of {all} changed, most {most:?}, place {column} {row}, pointer {pointer:?} then {:?}, took {:?}, colors {colors:?}",
+                super::super::post::pointer(),
+                began.elapsed()
+            );
+            if let Ok(folder) = std::env::var("RUNNER_TEMP") {
+                let folder = std::path::Path::new(&folder).join("tried");
+                let _ = std::fs::create_dir_all(&folder);
+                static N: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+                let n = N.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
+                let name = format!("{}-{n:02}-{is_same}", std::process::id());
+                let _ = std::fs::write(
+                    folder.join(format!("{name}-before.png")),
+                    before.to_png().unwrap(),
+                );
+                let _ = std::fs::write(
+                    folder.join(format!("{name}-now.png")),
+                    now.pixels.to_png().unwrap(),
+                );
+            }
+        }
         is_same.then_some(()).ok_or(Trouble::Gone)
     }
 

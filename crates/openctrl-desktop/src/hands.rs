@@ -71,9 +71,20 @@ impl Patience {
     ) -> Result<T, Trouble> {
         for look_again in (0..LOOKS).rev() {
             // The button first, because whoever lets go of something may still be on the way.
+            let began = Instant::now();
             until_released(is_held, DRAGS, signal)?;
+            let released = began.elapsed();
             self.until_it_rests(pointer, signal)?;
-            let seen = look()?;
+            let rested = began.elapsed();
+            let seen = look();
+            if cfg!(target_os = "windows") {
+                eprintln!(
+                    "TRY released after {released:?}, rested after {rested:?}, looked after {:?}, left {:?}",
+                    began.elapsed(),
+                    self.0
+                );
+            }
+            let seen = seen?;
             let may_wait = look_again > 0 && !self.0.is_zero();
             let moves = || did().moved.is_some_and(|it| it.elapsed() < REST);
             if !is_held() && !(may_wait && moves()) {
