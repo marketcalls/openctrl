@@ -449,6 +449,9 @@ can stand in quotes.
 - "Send it to NAME" gives your AI the task to send it, and "put it on slide 2" the task to change that slide. "Insert it" and a mere
   "send" paste it where you worked before, and send nothing. What is said before it is done first, and if that is not for the picture,
   as in "make a presentation about boats and send it to Mara", the whole sentence goes to your AI and the picture to nobody.
+- A story, a poem, a letter, a mail or a message is never written onto the picture, in no language: "write a long story about a boat",
+  "एक चिट्ठी लिखो" and "மீராவுக்கு ஒரு மெயில் எழுது" go to your AI. To have such a word on the picture, put it in quotes.
+- In Hindi and Tamil the place stands beside the text: "ऊपर नमस्ते लिखो", "கீழே 'வணக்கம்' எழுது".
 - "Show in folder", "forget the original" and "delete this picture" mean the same as in the library.
 - Several orders in one sentence are one step for "undo".
 - What the editor does not understand goes to your AI once. Its answer can only be orders of this table, apart from Use, Back and

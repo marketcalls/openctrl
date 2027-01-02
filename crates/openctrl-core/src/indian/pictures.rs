@@ -747,11 +747,11 @@ pub(crate) fn is_for_somebody(words: &[&str]) -> bool {
         "kitta",
         "கிட்ட",
     ];
-    words
-        .get(1)
-        .into_iter()
-        .chain(words.last())
-        .any(|word| is(TO, word))
+    // "மீராவுக்கு … எழுது", and not "Save-க்கு பக்கத்துல …".
+    let has_ending = |word: &&str| word.ends_with("க்கு") || word.ends_with("கிட்ட");
+    let is_whom = words.first().is_some_and(has_ending) && place(&words[1..]).is_none();
+    let mut others = words.get(1).into_iter().chain(words.last());
+    is_whom || others.any(|word| is(TO, word))
 }
 
 /// Whether another order comes, although nobody has said "and".

@@ -73,6 +73,9 @@ pub fn understand(text: &str, seen: &Seen) -> Said {
     if let Some(orders) = (!is_indian).then(|| orders(&sentence)).flatten() {
         return Said::Orders(orders);
     }
+    if about::is_written_elsewhere_in_indian(text, &sentence) {
+        return Said::NotForTheEditor;
+    }
     let translated = indian::in_english(text);
     let orders = translated
         .and_then(|text| orders(&Sentence::new(&text, seen)))

@@ -454,6 +454,12 @@ fn what_is_ordered_elsewhere_has_nothing_to_do_with_what_is_open() {
         "make a presentation about boats and send it to Mara",
         "write a very long story about a boat and let it end when the picture on the wall is gone",
         "what is the weather tomorrow",
+        "एक नाव के बारे में लंबी कहानी लिखो",
+        "मेरी डायरी में एक कविता लिखो",
+        "एक चिट्ठी लिखो",
+        "ஒரு படகு பத்தி நீளமான கதை எழுது",
+        "ஒரு லெட்டர் எழுது",
+        "மீராவுக்கு ஒரு மெயில் எழுது",
     ];
     let goes_past_it = |story: &mut Both| {
         for words in orders {

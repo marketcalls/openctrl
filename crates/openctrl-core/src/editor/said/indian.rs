@@ -2,6 +2,7 @@
 //! name: "Save पर एक लाल arrow लगाओ".
 
 use super::words::{Mark, Word, words};
+use crate::indian::spots::{spot, spot_behind};
 use crate::indian::{self, pictures, pictures::Verb};
 
 /// All of the sentence in English. Nothing if one of its orders is not known.
@@ -147,6 +148,13 @@ impl<'a> Clause<'a> {
     /// "Save par ek laal arrow lagao", "ek laal arrow Save par lagao".
     fn put(&self) -> Option<String> {
         let words = without_object(self.before);
+        if let Some((spot, length)) = spot(&plain(words))
+            && let thing = &words[length..]
+            && thing.iter().any(|word| is_tool(&self.noun(word)))
+        {
+            let thing: Vec<_> = thing.iter().map(|word| self.noun(word)).collect();
+            return Some(format!("put {} {spot}", thing.join(" ")));
+        }
         let Some((name, place, length)) = place(words) else {
             let all: Vec<_> = words.iter().map(|word| self.noun(word)).collect();
             return (!all.is_empty()).then(|| format!("put {}", all.join(" ")));
@@ -184,6 +192,9 @@ impl<'a> Clause<'a> {
             (!text.trim().is_empty()).then(|| format!("write \u{201c}{}\u{201d}", text.trim()))
         };
         let first = words.first()?;
+        if let Some(written) = self.write_at_a_spot(words, quoted) {
+            return Some(written);
+        }
         // "Write this letter more politely" says nothing that could be written.
         let is_about_it = pictures::is_it(&first.plain) || pictures::is_for_somebody(&plain(words));
         if !first.is_quoted() && is_about_it {
@@ -213,6 +224,24 @@ impl<'a> Clause<'a> {
             quoted(self.said(text)?)?,
             self.name(name)?
         ))
+    }
+
+    /// "ऊपर नमस्ते लिखो", "வணக்கம் கீழே எழுது": the place needs no name there.
+    fn write_at_a_spot(
+        &self,
+        words: &[Word],
+        quoted: impl Fn(&str) -> Option<String>,
+    ) -> Option<String> {
+        if !self.behind.is_empty() {
+            return None;
+        }
+        let all = plain(words);
+        let (spot, text) = match (spot(&all), spot_behind(&all)) {
+            (Some((spot, length)), _) => (spot, &words[length..]),
+            (None, Some((spot, length))) => (spot, &words[..words.len() - length]),
+            (None, None) => return None,
+        };
+        Some(format!("{} {spot}", quoted(self.said(text)?)?))
     }
 
     /// "Isko thoda bada karo", "arrow ko neela karo", "red ah maathu".

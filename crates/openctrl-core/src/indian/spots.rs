@@ -1,0 +1,106 @@
+//! A place on the picture that no name is needed for: "ऊपर", "बीच में", "கீழே". In front of the text or behind it, such a word says where
+//! the text goes, and is no part of it.
+
+use super::is;
+
+const TOP: &[&str] = &["ऊपर", "upar", "oopar", "மேலே", "மேல", "மேல்", "mele", "mela"];
+const BOTTOM: &[&str] = &[
+    "नीचे",
+    "neeche",
+    "niche",
+    "கீழே",
+    "கீழ",
+    "keezhe",
+    "keela",
+    "kizhe",
+];
+const LEFT: &[&str] = &[
+    "बाएँ",
+    "बाएं",
+    "बायें",
+    "बाईं",
+    "बायीं",
+    "baaye",
+    "baayen",
+    "baen",
+    "இடது",
+    "idathu",
+    "idadhu",
+];
+const RIGHT: &[&str] = &[
+    "दाएँ",
+    "दाएं",
+    "दायें",
+    "दाईं",
+    "दायीं",
+    "daaye",
+    "daayen",
+    "daen",
+    "வலது",
+    "valathu",
+    "valadhu",
+];
+const MIDDLE: &[&str] = &[
+    "बीच",
+    "beech",
+    "நடுவுல",
+    "நடுவில்",
+    "நடுவே",
+    "naduvula",
+    "naduvil",
+];
+/// "Side", "corner", "in" and "the most" around it
+const AROUND: &[&str] = &[
+    "सबसे",
+    "sabse",
+    "की",
+    "ki",
+    "तरफ",
+    "taraf",
+    "ओर",
+    "में",
+    "mein",
+    "me",
+    "कोने",
+    "kone",
+    "वाले",
+    "பக்கம்",
+    "பக்கத்துல",
+    "பக்கத்தில்",
+    "மூலையில்",
+    "மூலைல",
+    "மூலையில",
+    "pakkam",
+    "pakkathula",
+    "moolaiyil",
+];
+
+/// What an English sentence says for it, and how many of the words say it. They stand at the beginning.
+pub(crate) fn spot(words: &[&str]) -> Option<(&'static str, usize)> {
+    let lists = [TOP, BOTTOM, LEFT, RIGHT, MIDDLE];
+    let of = |word: &&&str| lists.iter().any(|list| is(list, word)) || is(AROUND, word);
+    let length = words.iter().take_while(of).count();
+    let has = |list: &[&str]| words[..length].iter().any(|word| is(list, word));
+    let english = match (has(TOP), has(BOTTOM), has(LEFT), has(RIGHT), has(MIDDLE)) {
+        (true, false, false, false, false) => "at the top",
+        (false, true, false, false, false) => "at the bottom",
+        (false, false, true, false, false) => "on the left",
+        (false, false, false, true, false) => "on the right",
+        (true, false, true, false, false) => "in the top left corner",
+        (true, false, false, true, false) => "in the top right corner",
+        (false, true, true, false, false) => "in the bottom left corner",
+        (false, true, false, true, false) => "in the bottom right corner",
+        (false, false, false, false, true) => "in the middle",
+        _ => return None,
+    };
+    Some((english, length))
+}
+
+/// The same at the end of the words.
+pub(crate) fn spot_behind(words: &[&str]) -> Option<(&'static str, usize)> {
+    let all = (0..words.len()).find_map(|at| {
+        let (english, length) = spot(&words[at..])?;
+        (at + length == words.len()).then_some((english, length))
+    });
+    all.filter(|(_, length)| *length < words.len())
+}

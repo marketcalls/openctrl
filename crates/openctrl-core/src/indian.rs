@@ -14,6 +14,7 @@ pub mod orders;
 pub(crate) mod pictures;
 pub(crate) mod slides;
 pub(crate) mod sounds;
+pub(crate) mod spots;
 pub(crate) mod taking;
 mod unfinished;
 pub(crate) mod writing;
