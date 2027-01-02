@@ -192,13 +192,15 @@ impl Windows {
         found
     }
 
-    /// All others on the screen, from the front to the back, and then the minimized ones. `only` is for tests, which must not
-    /// read a person's windows.
-    pub fn others(&mut self, front: Option<&Element>, only: Option<u32>) -> Others {
+    /// All others on the screen, from the front to the back, and then the minimized ones. `app` is the one in front, with this window if
+    /// it has any. `only` is for tests, which must not read a person's windows.
+    pub fn others(&mut self, app: u32, front: Option<&Element>, only: Option<u32>) -> Others {
         let end = Instant::now() + OTHERS;
         let mut listed = windows();
         listed.retain(|it| it.layer == 0);
-        let mut pids: Vec<_> = listed.iter().map(|it| it.pid).collect();
+        // There is only a moment for all of them, and the app that the person works in matters most.
+        let mut pids = vec![app];
+        pids.extend(listed.iter().map(|it| it.pid));
         // An app whose windows are all minimized has none on the screen.
         pids.extend(apps());
         let mut asked = vec![process::id()];
@@ -257,6 +259,8 @@ impl Windows {
             let mut described = self.describe(&window, &app).ok()?;
             described.address = self.address_from_outside(&window, &described, &app, end);
             described.minimized = true;
+            // A Mac calls every one of them a dialog, whatever it was before.
+            described.dialog = false;
             Some(described)
         });
         let windows = found.chain(away).collect();

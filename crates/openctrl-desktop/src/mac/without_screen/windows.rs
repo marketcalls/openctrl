@@ -196,6 +196,37 @@ fn put(position: impl Fn(WindowId) -> Position, narrowest: f64, slow: Duration) 
     read::place(window.get("AXPosition").ok(), window.get("AXSize").ok())
 }
 
+/// A Mac calls every minimized window a dialog, whatever it was before. Nothing in it waits for an answer.
+#[test]
+fn a_minimized_window_is_no_dialog() {
+    let mut desk = screen();
+    let away = window(NOTES, "Away", at(200.0, 150.0));
+    put_away(&away);
+    fake::set(&away, "AXSubrole", fake::text("AXDialog"));
+    fake::lists(&[(fake::APP, PLACE)]);
+    let others = desk.look().others;
+    assert_eq!(others.len(), 1);
+    assert!(others[0].minimized && !others[0].dialog, "{others:?}");
+}
+
+/// It has no window on the screen then, so it came after all others, and there is only a moment for all of them.
+#[test]
+fn an_app_in_front_with_nothing_but_minimized_windows_tells_of_them_first() {
+    let mut desk = screen();
+    let front = desk.app.app.one("AXFocusedWindow").unwrap();
+    put_away(&front);
+    fake::answer(&desk.app.app, "AXFocusedWindow", Err(ax::Failed::Unknown));
+    window(NOTES, "N", at(200.0, 150.0));
+    fake::lists(&[(NOTES, at(200.0, 150.0))]);
+    fake::when_asked(&Element::app(NOTES), "AXWindows", || {
+        thread::sleep(Duration::from_millis(300))
+    });
+    let look = desk.look();
+    assert_eq!(look.window, None);
+    let titles = look.others.iter().map(|it| it.title.as_str());
+    assert_eq!(titles.collect::<Vec<_>>(), ["N", "A"]);
+}
+
 #[test]
 fn a_minimized_window_that_goes_to_one_half_is_shown_there() {
     let mut desk = screen();
