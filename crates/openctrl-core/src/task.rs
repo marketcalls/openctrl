@@ -65,6 +65,8 @@ pub(crate) mod stage;
 mod terminal;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod word_by_word;
 
 use crate::Wish;
 use crate::action::Action;

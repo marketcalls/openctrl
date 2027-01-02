@@ -321,6 +321,31 @@ mod tests {
         }
     }
 
+    /// What somebody gets who wants version 0.3 back. A sentence that is new since then must not get in by itself: it belongs to
+    /// these here, or to those that save time.
+    #[test]
+    fn as_before_it_is_word_by_word_what_version_0_3_said_but_for_what_was_repaired() {
+        const RELEASED: &str = include_str!("rules/as_in_0.3.txt");
+        // Nothing similar is pressed in place of what is not there.
+        const SAFETY: &str = "- If what they name is not there,";
+        // A story was written into an answer, where nobody can use it.
+        const A_TEXT: [&str; 2] = [
+            "- A letter, a story, a list or another text that they order",
+            "- A letter, a list or another text that they will use",
+        ];
+        let lines = |text: &str, leaves_out: &[&str]| -> Vec<String> {
+            let is_it = |line: &&str| leaves_out.iter().any(|begin| line.starts_with(begin));
+            let (out, rest): (Vec<_>, Vec<_>) = text.lines().partition(is_it);
+            assert_eq!(out.len(), leaves_out.len(), "{leaves_out:?}");
+            rest.into_iter().map(str::to_owned).collect()
+        };
+        let now = rules_for(Deciding::AiOnlyAsBefore, true, false);
+        assert_eq!(
+            lines(&now, &[SAFETY, A_TEXT[0]]),
+            lines(RELEASED, &[A_TEXT[1]])
+        );
+    }
+
     /// Two lines are not there, three are worded as they were, and whatever else the AI is told is the same.
     #[test]
     fn nothing_but_these_five_lines_is_different_as_before() {
