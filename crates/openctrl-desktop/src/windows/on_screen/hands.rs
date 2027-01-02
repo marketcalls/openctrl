@@ -135,10 +135,7 @@ fn a_hand_that_moves_the_mouse_changes_no_click_and_pauses_nothing() {
 fn every_press_lands_at_its_place_while_the_mouse_moves() {
     let mut bench = Bench::new();
     let _watch = StopWatch::for_task(Signal::default()).unwrap();
-    let look = bench.windows.look(true).unwrap();
-    let free = control(&look, Role::Text, "Waiting").place;
-    let scale = system::scale(bench.handle);
-    let place = scale.pixel(free.x + free.width / 2.0, free.y + free.height / 2.0);
+    let place = bench.point_at_nothing();
     let around = [(30, 0), (-20, 10), (0, 15), (25, -5)].map(|(x, y)| (place.0 + x, place.1 + y));
     let _hands = (Hand::moves(), Hand::jumps(around.to_vec()));
     let there = format!("at {} {}", place.0, place.1);
@@ -221,7 +218,7 @@ fn nothing_is_clicked_while_the_person_holds_a_button_of_the_mouse() {
         y,
         how: Click::Once,
     };
-    // The middle button does nothing in this window.
+    bench.point_at_nothing();
     mouse_as_a_person((0, 0), MOUSEEVENTF_MIDDLEDOWN);
     let held = bench.run(&look, click.clone());
     mouse_as_a_person((0, 0), MOUSEEVENTF_MIDDLEUP);
@@ -242,10 +239,7 @@ fn a_click_of_the_person_belongs_to_the_window_that_it_reached() {
     let mut bench = Bench::new();
     let window = system::number(bench.handle);
     let area = system::seen(bench.handle).unwrap();
-    let inside = (
-        i32::midpoint(area.left, area.right),
-        i32::midpoint(area.top, area.bottom),
-    );
+    let inside = bench.point_at_nothing();
     // Whatever lies beside it, it is another window.
     let outside = (area.left - 40, inside.1);
     assert!(reached(inside).windows.contains(&window));
@@ -255,7 +249,7 @@ fn a_click_of_the_person_belongs_to_the_window_that_it_reached() {
         let _click = crate::person::tests::pretend_click(now, clicked);
         assert_eq!(bench.windows.person_clicked_here(), expected);
     }
-    // The watcher notes the same at the moment of the click. The middle button does nothing in this window.
+    // The watcher notes the same at the moment of the click.
     let _watch = StopWatch::for_task(Signal::default()).unwrap();
     let (x, y) = inside;
     // Windows leaves out a watcher that was too slow to answer, and on a busy computer that happens.
@@ -270,4 +264,5 @@ fn a_click_of_the_person_belongs_to_the_window_that_it_reached() {
         last_click_into(|it| it == window).is_some()
     });
     assert!(is_noticed);
+    bench.expect("up middle");
 }
