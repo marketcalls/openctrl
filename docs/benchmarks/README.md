@@ -128,7 +128,7 @@ computer, and they hold nothing that was typed or shown.
 | Waited for the AI | By the clock of openctrl, without the time in which it carried out steps of the same reply |
 | Calls that brought only "done" | The AI was asked once more only to say that the task is done |
 | Waits for words, in vain | The AI let openctrl wait until some words are there. In vain means that they never came, and then all of that time is lost |
-| Until the first step | One stretch after the other, by the clock of openctrl: until it looks at the screen, until the request goes out, until the first step of the AI is there, and until something happens on the screen. Each number is the middle one, so they do not add up exactly |
+| Until the first step | One stretch after the other, by the clock of openctrl: until it looks at the screen, until the request goes out, until the first step of the AI is there, and until something happens on the screen. Each number is the middle one, so they do not add up exactly. Orders whose first step needed no AI stand in a column of their own, with the whole time |
 
 ## What it cannot see
 

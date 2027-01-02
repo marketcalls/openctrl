@@ -38,6 +38,12 @@ pub struct FirstStep {
     pub acts_ms: Option<u64>,
 }
 
+impl FirstStep {
+    fn needed_an_ai(&self) -> bool {
+        self.looks_ms.is_some() || self.thinks_ms.is_some()
+    }
+}
+
 impl Spent {
     pub fn hear(&mut self, said: &Said) {
         match *said {
@@ -67,8 +73,8 @@ const WAITS_HEAD: &str = "\
 |---|---|---|---|---|---|---|";
 
 const STRETCHES_HEAD: &str = "\
-| Runs | Until it looks at the screen | Until it asks the AI | Until its first step | Until it acts |
-|---|---|---|---|---|";
+| Runs | Until it looks at the screen | Until it asks the AI | Until its first step | Until it acts | Without an AI, all of it |
+|---|---|---|---|---|---|";
 
 /// A part of the summary. Nothing if openctrl told none of this, as versions before 0.4.0 do not.
 pub fn section(kinds: &[(&str, Vec<&Run>)]) -> String {
@@ -85,8 +91,8 @@ pub fn section(kinds: &[(&str, Vec<&Run>)]) -> String {
     }
     let _ = write!(
         text,
-        "\nThe stretches until the first step, one after the other, in correct runs. Half of them took no longer.\n\n\
-         {STRETCHES_HEAD}\n"
+        "\nThe stretches until the first step, one after the other, in correct runs. Half of them took no longer. \
+         The last column has the runs whose first step needed no AI, and the others have the rest.\n\n{STRETCHES_HEAD}\n"
     );
     for (title, runs) in kinds {
         text += &stretches(title, runs);
@@ -115,9 +121,11 @@ fn waits(title: &str, runs: &[&Run]) -> String {
 
 fn stretches(title: &str, runs: &[&Run]) -> String {
     let correct = (runs.iter()).filter(|run| run.verdict == Verdict::Correct);
-    let correct: Vec<_> = correct.map(|run| run.spent.first).collect();
-    let half = |stretch: fn(&FirstStep) -> Option<u64>| {
-        let times = correct.iter().filter_map(stretch);
+    let (with_ai, without): (Vec<_>, Vec<_>) = correct
+        .map(|run| run.spent.first)
+        .partition(FirstStep::needed_an_ai);
+    let half = |runs: &[FirstStep], stretch: fn(&FirstStep) -> Option<u64>| {
+        let times = runs.iter().filter_map(stretch);
         let times: Vec<_> = times.map(Duration::from_millis).collect();
         match times.is_empty() {
             true => "–".into(),
@@ -125,11 +133,14 @@ fn stretches(title: &str, runs: &[&Run]) -> String {
         }
     };
     format!(
-        "| {title} | {} | {} | {} | {} |\n",
-        half(|first| first.begins_ms),
-        half(|first| first.looks_ms),
-        half(|first| first.thinks_ms),
-        half(|first| first.acts_ms),
+        "| {title} | {} | {} | {} | {} | {} |\n",
+        half(&with_ai, |first| first.begins_ms),
+        half(&with_ai, |first| first.looks_ms),
+        half(&with_ai, |first| first.thinks_ms),
+        half(&with_ai, |first| first.acts_ms),
+        half(&without, |first| {
+            Some(first.begins_ms.unwrap_or_default() + first.acts_ms?)
+        }),
     )
 }
 
@@ -204,9 +215,31 @@ mod tests {
         ]);
         for row in [
             "| First time | 2.50 s | 1.25 s | 1 of 4 | 2 | 1 | 10.00 s |",
-            "| First time | 0.00 s | 0.12 s | 1.50 s | 0.03 s |",
+            "| First time | 0.00 s | 0.12 s | 1.50 s | 0.03 s | – |",
             "| Repeated | 0.00 s | – | 0 of 0 | 0 | 0 | 0.00 s |",
-            "| Repeated | – | – | – | – |",
+            "| Repeated | – | – | – | – | – |",
+        ] {
+            assert!(text.contains(row), "{row} is missing:\n{text}");
+        }
+    }
+
+    /// Without an AI, the whole time until something happens is in the last stretch. Beside orders with one, that would look like a
+    /// long wait before the steps of the AI are carried out.
+    #[test]
+    fn an_order_without_an_ai_stands_in_a_column_of_its_own() {
+        let without = |first: &str| {
+            let line = format!(r#"{{"event":"finished","outcome":"done","first":{{{first}}}}}"#);
+            run(Verdict::Correct, &[&line])
+        };
+        let opens = without(r#""acts_ms":90"#);
+        let learned = without(r#""begins_ms":10,"acts_ms":300"#);
+        let text = section(&[
+            ("First time", vec![&told(), &opens, &learned, &opens]),
+            ("Repeated", vec![&learned]),
+        ]);
+        for row in [
+            "| First time | 0.00 s | 0.12 s | 1.50 s | 0.03 s | 0.09 s |",
+            "| Repeated | – | – | – | – | 0.31 s |",
         ] {
             assert!(text.contains(row), "{row} is missing:\n{text}");
         }
