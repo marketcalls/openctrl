@@ -1171,6 +1171,33 @@ fn an_item_is_chosen_from_a_menu_that_opened() {
     );
 }
 
+/// Windows says that the taskbar and the windows of all other apps are in a box whose list is open. If they were judged with its
+/// entries, a click would fail whenever the clock in the taskbar goes on.
+#[test]
+#[ignore = "needs a screen"]
+fn a_list_that_opened_holds_nothing_of_other_windows() {
+    let mut bench = Bench::new();
+    let without_its_list = |mut texts: Vec<String>| {
+        texts.retain(|it| !["Red", "Green", "Blue"].contains(&it.as_str()));
+        texts
+    };
+    let names = |look: &Look| look.controls.iter().map(|it| it.name.clone()).collect();
+    let look = bench.look();
+    let color = Action::Press(id(&look, Role::PopUpButton, "Color"));
+    let (seen, judged) = (names(&look), bench.windows.find(&color, &look).unwrap());
+    assert_eq!(bench.run(&look, color), Ok(None));
+    bench.windows.settle(LONG);
+
+    let look = bench.look();
+    let blue = Action::Press(id(&look, Role::Row, "Blue"));
+    let now = bench.windows.find(&blue, &look).unwrap();
+    assert_eq!(without_its_list(names(&look)), without_its_list(seen));
+    assert_eq!(
+        without_its_list(now.around),
+        without_its_list(judged.around)
+    );
+}
+
 #[test]
 #[ignore = "needs a screen"]
 fn a_list_scrolls_and_the_mouse_goes_where_it_should() {

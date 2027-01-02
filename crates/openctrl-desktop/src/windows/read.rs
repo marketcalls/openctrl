@@ -165,7 +165,7 @@ impl Reader<'_> {
                     continue;
                 }
             };
-            let children = match understood.has_children {
+            let mut children = match understood.has_children {
                 false => Vec::new(),
                 true => match self.inside(&next.element) {
                     Ok(children) => children,
@@ -182,6 +182,7 @@ impl Reader<'_> {
                     }
                 },
             };
+            children.retain(|it| !is_beside_the_list(understood.kind, it));
             let children = match understood.may_hold_a_field {
                 true => understood.around_a_field(children),
                 false => children,
@@ -372,6 +373,17 @@ impl Reader<'_> {
         }
         read
     }
+}
+
+/// While the list of a classic box to choose from is open, Windows says that everything behind that list is in the box as well: the
+/// taskbar and the windows of all other apps. Only the list is.
+fn is_beside_the_list(inside: i32, element: &Element) -> bool {
+    let is_list = || {
+        let kind = element.number(UIA_ControlTypePropertyId);
+        kind.is_some_and(|it| matches!(it, is::LIST | is::TREE))
+    };
+    let is_window = || element.handle().is_some_and(|it| system::root(it) == it);
+    inside == is::COMBO_BOX && !is_list() && is_window()
 }
 
 /// Many apps make the rows of a long list only when they come into view, and bringing them there would move what the person
