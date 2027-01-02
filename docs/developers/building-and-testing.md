@@ -151,7 +151,8 @@ The core is tested without a screen, without a network and without an AI. In the
 | Part | Name | What it does |
 |---|---|---|
 | Desktop | `FakeDesktop`, `World`, `Pane`, `Thing` | Windows with controls. Each control has an `Effect`, such as `Send`, `Open` or `Switch` |
-| AI | `FakeAi`, `says([...])` | Gives prepared replies. They can break off, repeat themselves, make no sense or claim what is not true |
+| AI | `FakeAi`, `says([...])` | Gives prepared replies. They can break off, repeat themselves, make no sense or claim what is not true. With `thinks_until_stopped`, it is always slower than a decision model |
+| Decision model | `FakeDecisions`, `decides(from, [...])` | Gives prepared answers, each with how sure it is. It can also be sure of something wrong, or fail |
 | Person | `FakePerson` | Answers questions from a list, and says no when the list is empty. Can say something in between, tell it to wait, or leave |
 | All together | `Stage` | `stage(windows, replies)`, then `play("the words of the person")` |
 
@@ -174,10 +175,15 @@ fn a_request_is_carried_out_with_one_reply() {
 |---|---|
 | `press("Send")`, `fill("Message", "hi")`, `types(...)`, `opens("Notes")`, `done("Sent.")`, `step(...)` | Steps of the AI, found by the name of the control |
 | `says([...])`, `breaks_off([...])`, `makes_no_sense([...], "why")` | One reply: complete, cut off, or useless after these steps |
+| `picks("Unread", 0.99)`, `picks_no_control(...)`, `leaves_it_to_the_ai(0.99)`, `decides_nothing(trouble)` | One answer of the decision model, for `stage.decisions` |
 | `pane(number, app, title, things)`, `dialog(...)`, `chat()` | Windows |
 | `button(name, effect)`, `field(name, value)`, `text(words)` | Controls |
 | `stage.after(1, Moment::Think, \|w\| ...)` | Changes or looks at something at an exact moment |
 | `stage.person.yes`, `stage.person.answers`, `stage.person.questions` | What the person will say, and what they were asked |
+
+The app has its own for what surrounds a task: `FakeTools` in the tests of `openctrl/src/job.rs`, and a decision model in
+`openctrl/src/draft/decided/fake.rs`. A test puts `Decisions::saying([Says::Press("New note")])` into `decisions` of `FakeTools`, and
+the way into `decides`.
 
 **The fake world has rules of its own.** It writes down what must never happen, such as a click after Stop or a step without the
 yes that it needs. Every test fails if there is something on that list, also if it checks something else.
@@ -198,6 +204,7 @@ Run one group of tests: `cargo test -p openctrl-core task::tests`. All of the co
 | `openctrl-core/src/pages.rs` | The pages in `docs/`. It reads the examples out of them, such as every sentence about pictures and videos |
 | `openctrl-drivers/src/tests/` | A small web server on this computer that plays every service in its real format, as slowly and as badly as the test wants |
 | `openctrl-drivers/src/own_agent/` | Own agents, with a prepared program in their place |
+| `openctrl-drivers/src/decisions/tests.rs` | The services for decisions, with the same small web server |
 | `openctrl-ui/src/` | Windows and bar, without showing anything |
 | `openctrl-speech/tests/` | The process for speech, also with one that breaks |
 | `openctrl-slides/src/tests.rs` | Finished presentations, read again. `tests/check.rs` holds what the apps are strict about, and `tests/looks.rs` that every text has its place, size, font and color |
@@ -452,6 +459,15 @@ The second line gives the rest to an agent on your computer and asks it at most 
 plan. `computer.json` holds the apps and what they show, `requests.jsonl` one request in each line. The comment at the top of
 `crates/openctrl-drivers/examples/asks.rs` says how both are written. The pretend computer only says that it did something, so this
 tells whether the steps are the right ones, not whether they work.
+
+## One small question to a service for decisions
+
+`decides` asks each source for which a variable holds a key. Two questions each, about a made-up window, for far less than a cent. It
+never prints the key:
+
+```bash
+OPENROUTER_API_KEY=... cargo run -p openctrl-drivers --example decides
+```
 
 ## Before you send a change
 

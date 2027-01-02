@@ -98,21 +98,23 @@ pub fn pause_after(heard: &str, finished: Option<bool>) -> Duration {
     }
     let words = Wish::spoken(heard, None).words;
     let meaning = understand(&words, &[]);
-    let usual = match meaning {
+    let usual = match &meaning {
         Meaning::Visit(_)
         | Meaning::Touch(Touch::ShowNumbers | Touch::ShowGrid)
         | Meaning::Do(
             Local::Adjust(_)
             | Local::Arrange(_)
             | Local::SideBySide
+            | Local::Playing(_)
             | Local::Scroll(_)
             | Local::Photograph(None),
         ) => return WHOLE,
-        Meaning::Unknown
+        Meaning::Unknown | Meaning::Sum(_)
             if words.split_whitespace().count() >= MANY && !names_something_for_good(&words) =>
         {
             LONG
         }
+        Meaning::Touch(touch) if touch.only_zooms() => LONG,
         // "Type" and the text after it, or what presses something.
         _ => CAREFUL,
     };
@@ -293,12 +295,20 @@ fn only_letters(text: &str) -> String {
 }
 
 /// Whether a request that was sent before the sentence was over is as good as this one. Then the AI knows the same words and the
-/// same screen, and its steps mean the same controls, but for what moved. With the words of both.
-pub fn is_as_good(sent: &Request, said: &str, request: &Request, words: &str) -> Option<Moved> {
+/// same screen, and its steps mean the same controls, but for what moved. `said` is what was said until then.
+///
+/// A translation comes only at the end, and it may be new: the AI has understood their own words. Whether they have ordered a step
+/// is judged with the translation all the same, because that happens in the task.
+pub fn is_as_good(sent: &Request, said: &str, request: &Request, wish: &Wish) -> Option<Moved> {
+    let words = &wish.words;
+    // As the task writes it. If it ever writes something else, a test of the engine fails.
+    let translated = wish.english.as_ref();
+    let translated = translated.map(|it| format!("{words}\n(In English: {it})"));
     // The words stand at the end of what the person said, after everything that they asked for before.
     let same_but_for_the_words = |sent: &str, now: &str| {
-        let (sent, now) = (sent.rsplit_once(said), now.rsplit_once(words));
-        sent.is_some() && sent == now
+        let sent = sent.rsplit_once(said);
+        let is_same = |words: &str| sent == now.rsplit_once(words);
+        sent.is_some() && (is_same(words) || translated.as_deref().is_some_and(is_same))
     };
     let pictures = [&sent.picture, &sent.kept, &request.picture, &request.kept];
     let is_same = are_the_same_words(said, words)
@@ -431,6 +441,12 @@ mod tests {
             ("scroll down", WHOLE),
             ("volume 40", WHOLE),
             ("open example.com", WHOLE),
+            ("आवाज़ ज़रा कम कर दो", WHOLE),
+            ("stop the music", WHOLE),
+            ("zoom in a bit", LONG),
+            ("what is 18 percent of 2450", LONG),
+            ("page बड़ा करो", LONG),
+            ("close this", CAREFUL),
             ("press enter", CAREFUL),
             ("click save", CAREFUL),
             ("type hello", CAREFUL),
@@ -448,6 +464,7 @@ mod tests {
             ("find a painting app and", UNFINISHED),
             ("open", UNFINISHED),
             ("send the report to", UNFINISHED),
+            ("what is 8 plus", UNFINISHED),
             ("", CAREFUL),
         ] {
             assert_eq!(pause_after(heard, None).as_millis(), expected, "{heard}");
@@ -519,6 +536,7 @@ mod tests {
             "hello there",
             "okay thank you",
             "no thank you",
+            "what is 18 percent of 2450",
         ] {
             assert!(!is_worth_a_try(heard), "{heard}");
         }
@@ -534,8 +552,9 @@ mod tests {
         };
         let sent = request("Before: make a note\nmake a note\n(aloud)", "[1] New note");
         let same = "Before: make a note\nMake a note.\n(aloud)";
-        let is_as_good =
-            |request: &Request, words| is_as_good(&sent, "make a note", request, words).is_some();
+        let is_as_good = |request: &Request, words: &str| {
+            is_as_good(&sent, "make a note", request, &words.into()).is_some()
+        };
         assert!(is_as_good(&request(same, "[1] New note"), "Make a note."));
         let more = Request {
             turns: [
@@ -592,7 +611,50 @@ mod tests {
         // In both, something is hidden, and it can be something else.
         let hidden = |words| request(words, "[1] New note");
         let (one, other) = (hidden("pay (a number)"), hidden("send (a number)"));
-        assert!(super::is_as_good(&one, "pay 4821", &other, "pay 4821").is_none());
+        assert!(super::is_as_good(&one, "pay 4821", &other, &"pay 4821".into()).is_none());
+    }
+
+    #[test]
+    fn a_translation_may_be_new_and_nothing_else() {
+        let request = |words: &'static str| Request {
+            turns: vec![Turn::Person(Masked::fixed(words))],
+            ..Request::default()
+        };
+        let sent = request("Before: buy milk\nदूध खरीदो\n(aloud)");
+        let is_as_good = |now: &'static str, words: &str, english: &str| {
+            let wish = Wish::spoken(words, Some(english));
+            is_as_good(&sent, "दूध खरीदो", &request(now), &wish).is_some()
+        };
+        let now = "Before: buy milk\nदूध खरीदो।\n(In English: Buy milk)\n(aloud)";
+        assert!(is_as_good(now, "दूध खरीदो।", "Buy milk"));
+        // The translation can have a word of their own in it.
+        let now = "Before: buy milk\nदूध खरीदो\n(In English: Buy दूध खरीदो)\n(aloud)";
+        assert!(is_as_good(now, "दूध खरीदो", "Buy दूध खरीदो"));
+        for (now, words, english) in [
+            // Another word, another translation than the one that they said, and something else that is new.
+            (
+                "Before: buy milk\nदूध मत खरीदो\n(In English: Buy no milk)\n(aloud)",
+                "दूध मत खरीदो",
+                "Buy no milk",
+            ),
+            (
+                "Before: buy milk\nदूध खरीदो\n(In English: Buy tea)\n(aloud)",
+                "दूध खरीदो",
+                "Buy milk",
+            ),
+            (
+                "Before: buy milk\nदूध खरीदो\n(In English: Buy milk)\n(more)\n(aloud)",
+                "दूध खरीदो",
+                "Buy milk",
+            ),
+            (
+                "Before: buy tea\nदूध खरीदो\n(In English: Buy milk)\n(aloud)",
+                "दूध खरीदो",
+                "Buy milk",
+            ),
+        ] {
+            assert!(!is_as_good(now, words, english), "{now}");
+        }
     }
 
     const SCREEN: &str = "\
@@ -621,7 +683,7 @@ Page: \"mail.example/inbox\"
             now = now.replace(old, new);
         }
         let (sent, now) = (request(SCREEN.into()), request(now));
-        is_as_good(&sent, "write", &now, "write")
+        is_as_good(&sent, "write", &now, &"write".into())
     }
 
     /// A clock or a price would make every early thought useless.

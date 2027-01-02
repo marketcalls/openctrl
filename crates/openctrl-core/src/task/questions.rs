@@ -48,7 +48,8 @@ const YES: &str = "yes ok okay sure confirm allow please it now";
 const NO: &str = "no not cancel stop skip later never nevermind wait keep dont abort back";
 const LEAVE: &str = "permission confirmation confirm approval consent okay ok yes ahead if whether";
 
-fn is_in(list: &str, word: &str) -> bool {
+/// Whether the word is one of these, which have a space between them.
+pub(super) fn is_in(list: &str, word: &str) -> bool {
     list.split_whitespace().any(|it| it == word)
 }
 

@@ -540,7 +540,7 @@ fn done_waits_for_a_look_while_the_form_is_still_there() {
 /// The page is still loading, and nobody knows what it will say.
 #[test]
 fn done_waits_for_a_look_while_the_page_is_still_loading() {
-    let play = |name| {
+    let play = |request, name| {
         let things = vec![
             button("Confirm", Effect::Add("One moment")),
             button("Next", Effect::Add("Two")),
@@ -551,12 +551,14 @@ fn done_waits_for_a_look_while_the_page_is_still_loading() {
         ];
         let mut stage = stage(vec![pane(2, "Notes", "Book a table", things)], replies);
         stage.world.borrow_mut().never_quiet = true;
-        let report = stage.play("book it");
+        let report = stage.play(request);
         assert_eq!(report.outcome, done_with("Booked."));
         report.turns
     };
-    assert_eq!(play("Confirm"), 2);
-    assert_eq!(play("Next"), 1, "a film that plays is no reason to doubt");
+    assert_eq!(play("book it", "Confirm"), 2);
+    assert_eq!(play("book it", "Next"), 2);
+    let film = play("show me the next one", "Next");
+    assert_eq!(film, 1, "a film that plays is no reason to doubt");
 }
 
 /// The person asked for two things, and one of them was found out.
@@ -613,7 +615,8 @@ fn a_slip_in_every_reply_does_not_end_a_task_that_moves_on() {
         says([press("Next"), done("Ready.")]),
     ];
     let mut stage = stage(page(), replies);
-    assert_eq!(stage.play("all of it").outcome, done_with("Ready."));
+    let words = "all of it, and then go on";
+    assert_eq!(stage.play(words).outcome, done_with("Ready."));
 }
 
 /// Some web editors never show their text to other apps, so typing ends after the first few letters.

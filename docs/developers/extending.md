@@ -49,6 +49,7 @@ fit. An Indian word for "do" may stand behind them, such as "scroll down कर�
 | Opening an app or a site | `command.rs` | `Meaning::Open`, `Meaning::Visit` |
 | Short words while something runs: stop, wait, again | `short.rs` | `Short` |
 | Questions about openctrl: which AI, think longer | `itself.rs` | `Itself` |
+| How it decides, from where, and with which key. `can_only_be_about_deciding` is for where something else can be meant | `itself/deciding/`, `indian/deciding.rs` | `AboutDeciding` |
 
 ### Other words for a command that exists
 
@@ -183,8 +184,8 @@ Say you add a click with the middle button, `middle_click`.
 | `safety/reach.rs` | `only_looks`, only if it never changes anything | no |
 | `safety/typing.rs` | `selects_much`: whether it can select a lot of text | no |
 | `early.rs` | `Moved::touches`: which control it names | yes |
-| `task/step.rs`, `can_commit` | Whether a second time could be too much | yes |
-| `task/step.rs`, the others | `commits_late`, `finishes`, `only_looks`, `as_shown` | **no** |
+| `task/step/kinds.rs`, `can_commit` | Whether a second time could be too much | yes |
+| `task/step/kinds.rs`, the others | `commits_late`, `finishes`, `only_looks`, and `as_shown` in `task/step.rs` | **no** |
 | `task/conversation.rs` | `has_done`: whether it can open another chat | no |
 | `task/words.rs` | `doing`: what the bar shows, such as `Pointing at …` | yes |
 | `task/memory.rs` | `controls_of`: which controls it names | yes |
@@ -402,6 +403,32 @@ are needed.
 
 Then update [../guide/choosing-your-ai.md](../guide/choosing-your-ai.md).
 
+## A decision model
+
+It picks one entry of a list and says how sure it is, and it writes nothing. The trait is `DecisionModel` in
+`openctrl-core/src/ai/decision.rs`, and `DecisionService` in `openctrl-drivers` is the one for OpenRouter, OpenAI and Google. To add
+a source:
+
+| File | What |
+|---|---|
+| `openctrl-core/src/decisions.rs` | The variant of `DecisionsFrom`, its name, its key, how sure it has to be, and its place in the order |
+| `openctrl-drivers/src/decisions/service.rs` | The name of the model, its price, and the form of a request and an answer |
+| `openctrl-drivers/src/decisions/question.rs` | The questions. They are the same for all, and the limits of certainty were measured with these words |
+| `openctrl-drivers/src/decisions/tests.rs` | The new source in the tests. They go through `DecisionsFrom::ALL` |
+
+- A new model needs a limit of its own. Take it from a test with made-up windows, never from another model.
+- A request is sent once. After a second it is too late, and after a stop it ends at once. `used` also counts answers that came too late.
+- What the service writes is never passed on. It could repeat what was sent.
+
+Try it once with a real key. The window in it is made up, and it prints what was picked, how sure that is, the time and the cost:
+
+```bash
+GEMINI_API_KEY=... cargo run -p openctrl-drivers --example decides -- gemini
+```
+
+*State: OpenRouter was tried with a real key in an earlier test, but without the wish for hosts that keep nothing. OpenAI and Google
+themselves were never tried with one.*
+
 ## An agent
 
 Two directions are easy to mix up:
@@ -486,15 +513,19 @@ Tests: `every_language_has_a_model_and_every_model_only_languages_that_we_know`,
 
 ### Commands without an AI
 
-For Indian languages, all words are in `indian.rs`, in their own letters and in Latin ones, so that people who speak them can
-correct them:
+For Indian languages, all words are in `indian.rs` and the files in `indian/`, in their own letters and in Latin ones, so that
+people who speak them can correct them:
 
 | List | Meaning |
 |---|---|
-| `STOP`, `ENOUGH`, `CLOSED`, `DO`, `AROUND_STOP` | Ending what runs |
-| `WAIT`, `ONE`, `MOMENT`, `AGAIN` | "One moment", "again" |
-| `SHORT` | Whole short answers |
-| `POLITE`, `LEADS`, `NO` | Words that change nothing, and a no |
+| `STOP`, `ENOUGH`, `AROUND_STOP` in `indian/answers.rs`, `CLOSED`, `DO` | Ending what runs |
+| `WAIT`, `ONE`, `MOMENT`, `AGAIN` in `indian/answers.rs` | "One moment", "again" |
+| `SHORT` in `indian/answers.rs` | Whole short answers |
+| `POLITE` in `indian/answers.rs`, `LEADS`, `NO` | Words that change nothing, and a no |
+| `indian/everyday/words.rs` | Sound, light, music, pages, tabs and windows. One row for each meaning, one line for each script |
+| `indian/sums.rs` | Asking for a sum. Hindi and Tamil so far |
+| `indian/itself.rs` | "From now on", and the question which AI it is |
+| `indian/deciding/words.rs` | How openctrl decides, from where, and "use the key I copied". One row for each meaning |
 | `indian/orders.rs` | What a request orders, for the safety rules when questions are off |
 | `indian/asks.rs`, `indian/hearing.rs` | Not to ask, and listening to what plays |
 | `indian/slides.rs` | Ordering a presentation or a change of its slides |
@@ -504,6 +535,10 @@ correct them:
 **A stop word is a promise.** Add one only if you speak the language. It has to stop also when it is said twice, politely or with
 a word in front, and it must not stop anything when it is only a part of another sentence. In `indian/orders.rs` the opposite
 counts: if in doubt, a word is no order.
+
+In `indian/everyday/words.rs` a word may stand in one row only, and a sentence counts only if every word of it is in a row. So a
+new word makes more sentences known, and the tests show whether it changes one that was known before. Write a sentence that must not count into
+`indian/everyday/tests.rs`, too.
 
 For any other language there is no such file yet. Make one like `indian.rs`, and use it in the same places: `rg "indian::"` shows
 them.

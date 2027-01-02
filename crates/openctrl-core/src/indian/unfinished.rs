@@ -98,41 +98,53 @@ const GOES_ON: &[&str] = &[
     "ਅਤੇ",
 ];
 
-/// "Make", "delete", "shorten": whole orders in Tamil that end like "to Sam".
-const ORDERS: &[&str] = &[
-    "உருவாக்கு",
-    "ஆக்கு",
-    "உண்டாக்கு",
+/// They end like "to Sam", but an order or a question ends with them: "is there", "delete", "make", "multiply", "explain", "shorten",
+/// "sort", "lower", "lift", "start", "switch off", "straighten", "larger", "smaller" and "wider". And in Hindi "do it".
+const ENDS_IT: &[&str] = &[
+    "कर",
+    "இருக்கு",
+    "irukku",
     "நீக்கு",
-    "சுருக்கு",
-    "சிறிதாக்கு",
-    "சின்னதாக்கு",
-    "பெரிதாக்கு",
-    "பெருசாக்கு",
-    "நேராக்கு",
-    "விளக்கு",
-    "இயக்கு",
-    "முடக்கு",
-    "இறக்கு",
-    "அடுக்கு",
-    "uruvakku",
-    "uruvaakku",
-    "aakku",
     "neekku",
     "nikku",
-    "surukku",
-    "perithakku",
+    "உருவாக்கு",
+    "uruvaakku",
+    "uruvakku",
+    "ஆக்கு",
+    "aakku",
+    "உண்டாக்கு",
+    "பெருக்கு",
+    "perukku",
+    "விளக்கு",
     "vilakku",
+    "சுருக்கு",
+    "surukku",
+    "அடுக்கு",
+    "adukku",
+    "இறக்கு",
+    "irakku",
+    "தூக்கு",
+    "thookku",
+    "இயக்கு",
+    "முடக்கு",
+    "நேராக்கு",
+    "பெருசாக்கு",
+    "பெரிசாக்கு",
+    "பெரிதாக்கு",
+    "perusaakku",
+    "perusakku",
+    "perithakku",
+    "சின்னதாக்கு",
+    "சிறுசாக்கு",
+    "சிறிதாக்கு",
+    "அகலமாக்கு",
 ];
 
 /// Whether the speaker will go on after this word.
 pub fn goes_on(word: &str) -> bool {
-    if is(ORDERS, word) {
-        return false;
-    }
-    // "To Sam" is one word in Tamil, and so is "having done" there and in Hindi. "कर" alone says to do it.
+    // "To Sam" is one word in Tamil, and so is "having done" there and in Hindi.
     let ends = ["க்கு", "கிட்ட", "ிட்டு", "कर", "kku", "kitta"]
         .iter()
         .any(|end| word.ends_with(end));
-    is(GOES_ON, word) || ends && word != "कर"
+    is(GOES_ON, word) || ends && !is(ENDS_IT, word)
 }

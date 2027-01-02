@@ -239,7 +239,8 @@ fn one_of_the_numbers_is_meant() {
         }
     }
     for text in
-        "|none|undo|the arrow|delete number 2|2 and 3|make it 2 points wide|hide the price|cancel"
+        "|none|undo|the arrow|delete number 2|2 and 3|make it 2 points wide|hide the price|cancel|\
+         1 + 1|1+1|one plus one|2.5|3 - 1"
             .split('|')
     {
         assert_eq!(answered_number(text, &asked), None, "{text}");

@@ -112,7 +112,7 @@ impl Bar {
         if is_for_window {
             self.own = None;
         }
-        is_for_window || self.is_about_openctrl(wish, cx)
+        is_for_window || self.is_about_openctrl(wish, cx) || self.engine.answers_between(wish)
     }
 
     /// The same for a task that asks something. Then only the recording is asked, because everything else may be the answer.

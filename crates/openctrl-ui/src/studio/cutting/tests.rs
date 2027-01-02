@@ -278,3 +278,18 @@ fn the_last_ones_stand_below_and_open_where_they_belong(cx: &mut TestAppContext)
     let editors = windows.filter(|it| it.downcast::<crate::photo::PhotoWindow>().is_some());
     assert_eq!(editors.count(), 1);
 }
+
+/// What openctrl does without an AI everywhere else is about the video here, if it is about a video at all.
+#[gpui::test]
+fn everyday_words_are_about_the_video_and_a_sum_is_a_sum(cx: &mut TestAppContext) {
+    let desk = Desk::new(cx);
+    opens(&desk, id(), cx);
+    desk.hears("continue playing", cx);
+    assert!(desk.films.played.lock().plays);
+    desk.hears("stop the video", cx);
+    assert!(!desk.films.played.lock().plays);
+    assert!(desk.engine.submitted.borrow().is_empty());
+    desk.hears("12 plus 30", cx);
+    assert_eq!(desk.engine.submitted.take(), ["12 plus 30"]);
+    assert!(is_open(&desk, cx));
+}

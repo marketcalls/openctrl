@@ -280,8 +280,12 @@ left out, and the card tells you why and what to say:
 prompt there and sends it. The same goes if you were on its page when you spoke. "Write a prompt, but don't send it" leaves it in
 the field.
 
-Two more are for your protection:
+Three more are for your protection:
 
+- "Left out, because you named the kitchen, and “Air conditioner” is in the living room. If you mean this one, name it, and openctrl
+  does it." The same goes for a button that deletes or sends and that belongs to another person or file than you said. openctrl
+  does this only if it is certain, and also if you have the questions on. It knows rooms in English, Hindi and Tamil. In another
+  language this helps only if openctrl also gets a translation of what you said, as from a cloud service for speech.
 - "Left out, because openctrl has just done exactly this, and nothing has changed since. If it is to be done twice, say it once
   more."
 - "Left out, because it may have been paid already. Look at your payments, and say it once more if not."

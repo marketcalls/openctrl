@@ -3,6 +3,7 @@
 use super::{LocalEngine, Now, Opening, System, Task, lock, opened};
 use crate::draft::Draft;
 use crate::job::Job;
+use crate::services::about_ai;
 use openctrl_core::action::Action as Deed;
 use openctrl_core::early::{is_worth_a_try, opens_first};
 use openctrl_core::touch::Typed;
@@ -29,6 +30,16 @@ impl Early {
     /// Whether the sentence turned out to be only about this, and it is there.
     pub fn has_opened(&self, meaning: &Meaning) -> bool {
         opening(meaning).is_some_and(|(_, deed)| self.opened.contains(&deed))
+    }
+
+    /// These need no AI, whatever is on the screen. Often only the translation at the end tells that. What the AI began to think is
+    /// of no use then, and would only cost more.
+    pub fn ends_for(&mut self, meaning: &Meaning) {
+        if let Meaning::Open(_) | Meaning::Visit(_) | Meaning::Several(_) | Meaning::Refused(_) =
+            meaning
+        {
+            self.draft = None;
+        }
     }
 }
 
@@ -68,12 +79,9 @@ impl<S: System> LocalEngine<S> {
         let is_for_the_ai = rests
             && is_worth_a_try(words)
             && meant(&wish, &known.apps) == Meaning::Unknown
-            && !asks_for_the_browser(&wish, &known.apps);
-        if !is_for_the_ai
-            || task.brings_english
-            || task.instead.is_some()
-            || task.early.drafts >= MOST_DRAFTS
-        {
+            && !asks_for_the_browser(&wish, &known.apps)
+            && about_ai(&wish, &self.system.used_ais()).is_none();
+        if !is_for_the_ai || task.instead.is_some() || task.early.drafts >= MOST_DRAFTS {
             return;
         }
         task.early.drafts += 1;

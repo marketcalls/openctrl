@@ -21,8 +21,10 @@ use openctrl_bench::runner::{Fault, Heard, Kind, Limits, Run, Runner, Subject, V
 use openctrl_bench::task::Task;
 use openctrl_bench::tasks::TASKS;
 use openctrl_bench::world::World;
+use openctrl_core::AboutDeciding;
 use openctrl_core::action::Action;
-use openctrl_core::ai::{Ai, AiTrouble, Reply, Request, Step, Thought, Usage};
+use openctrl_core::ai::{Ai, AiTrouble, DecisionModel, Reply, Request, Step, Thought, Usage};
+use openctrl_core::decisions::Deciding;
 use openctrl_core::hearing::Hears;
 use openctrl_core::insert::Loan;
 use openctrl_core::learned::Task as Saved;
@@ -34,7 +36,7 @@ use openctrl_core::screen::{
     Window, WindowId,
 };
 use openctrl_core::taking::{NotTaken, Take, Taken};
-use openctrl_core::task::{Budget, Hands, Report};
+use openctrl_core::task::{Budget, Hands, Outcome, Report};
 use openctrl_ui::{Engine, Events, Films, Pictures, Show};
 use std::any::Any;
 use std::collections::VecDeque;
@@ -230,6 +232,7 @@ fn the_program_that_the_runner_starts() {
         Quick,
         stage,
         &settings,
+        None,
         move |event: &Event| events.send_more(event.name(), &event.more()),
         BufReader::new(stdin()),
     );
@@ -561,6 +564,26 @@ impl Tools for Stage {
 
     fn thinks(&self) -> Option<Thought> {
         None
+    }
+
+    fn decides(&self) -> Deciding {
+        Deciding::default()
+    }
+
+    fn decisions(&self) -> Option<Arc<dyn DecisionModel>> {
+        None
+    }
+
+    fn news_of_decisions(&self, _: bool) -> Option<String> {
+        None
+    }
+
+    fn may_mean(&self, _: AboutDeciding) -> bool {
+        false
+    }
+
+    fn decide(&self, _: AboutDeciding, _: &Signal) -> Result<Outcome, Problem> {
+        Ok(Outcome::Done(String::new()))
     }
 
     fn think(&self, _: Option<Thought>) -> Result<String, Problem> {

@@ -709,7 +709,7 @@ fn done_waits_for_a_look_if_the_page_did_not_go_on() {
         stage.play("fill in my name and go on").turns
     };
     let error = || Effect::Add("Please enter your PIN code");
-    for name in ["Next", "Next step", "Go on", "Forward"] {
+    for name in ["Next", "Next step", "Go on", "Forward", "Continue"] {
         assert_eq!(play(name, error()), 2, "{name}");
     }
     assert_eq!(play("Next", Effect::Open(Box::new(second_page()))), 1);

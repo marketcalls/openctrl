@@ -298,7 +298,7 @@ nothing is done, and the AI gets the new ones.
 
 If a person says "send it to Sam", the press on "Send" needs no question. That is their yes. But it counts once:
 
-- `Run::verdict` in `task/step.rs` judges a risky step twice: with what the person said, and as if nobody had said anything.
+- `Run::verdict` in `task/step/attempt.rs` judges a risky step twice: with what the person said, and as if nobody had said anything.
 - Only for the first risky step of a task the milder answer counts. Before a later one, what the request names may have happened
   already with another button. So the strict answer counts.
 - A step of a saved task that needed a yes needs one every time.
@@ -341,6 +341,15 @@ changes: `Question::unasked(&Told)` decides from the words of the person.
 - `Unasked::Goes`: they asked for this. It happens.
 - `Unasked::LeftOut(why)`: they did not. It is left out, and they are told how to order it:
   `Left out, because you did not ask for it: Delete “Budget”. Say “…”, and openctrl does it.`
+
+**One rule counts with and without questions.** `Reach::elsewhere` in `safety/elsewhere.rs` says whether a step is certainly meant for
+another room, person or file than this one, and then `task/step/attempt.rs` leaves it out before anybody is asked. It sees what
+`Judge` does not: the whole list of the page, because only that shows whether the one who was named stands somewhere else. It also
+looks at switches, for which the rules ask nothing. `elsewhere/order.rs` reads the request. It gives up at every word that it does not
+know as harmless, and then the step goes its usual way. So whoever adds a word there makes openctrl hold back more: write the
+sentence that must still work into `nothing_is_held_back_while_it_is_not_certain` first. The rooms are in `elsewhere/rooms.rs`, and
+`elsewhere/places.rs` finds the room of a thing by its place, if neither its row nor its name says it. Pages that nobody can read for
+certain are in `elsewhere/tests/unclear.rs`. Commands without an AI (`local.rs`) do not go through it.
 
 **For a coding agent, every `Ask` goes.** Nobody knows there what the person said (`Told::words` is `None`), so nothing can be left
 out because they did not ask for it. The owner decided on 2027-01-01 that one switch counts for everybody. So for an agent the
@@ -413,6 +422,44 @@ For a coding agent they differ, because its visit can last for hours and it can 
 - The limit of 10 messages does not hold, because nobody knows with whom the agent is to talk.
 - A stop of the person is remembered by the name of the agent, until they let it go on or openctrl is closed.
 - The agent gets other words than the AI of openctrl (`Hints`), because it is not the person and cannot order the step itself.
+
+### What a decision model picked
+
+A decision model chooses a name from a list and understands nothing else. So its press has to pass the rules like every other step,
+and then one more, which can only say no. `Run::is_for_a_decision` in `task/step/attempt.rs` asks all of this about the real control,
+after `find` and before `act`:
+
+| What | Why |
+|---|---|
+| The usual verdict is `Go`, and nothing in it is risky | Nobody is ever asked because of it |
+| `Rules::judge` says `Go` once more, as if the person had ordered nothing and a text from elsewhere had been read | The order is no reason for it, and a page could have planted the name |
+| `Reach::seems_elsewhere` in `safety/elsewhere.rs` finds no other room and no other file | Of something similar it may be sure |
+| `may_be_picked` in `safety/picked.rs` | What follows |
+
+`may_be_picked` lets pass only a press on a button, a link, a tab, a picture or an entry of a list that leads on, opens or shows
+something. It keeps back:
+
+- **every button, link, picture and menu item whose name is not known to lead on.** What such a button does can only be told from its
+  name, and somebody invents a new one every day. So `safety/leads.rs` lists the words that open, show, arrange or play something, and
+  one other word in the name is enough for the AI: "Next page", "Sort by date" and "Show all photos" pass, and "Reply", "Rotate left",
+  "Flatten", "trash.fill" and "Kitchen" do not. The same holds for check boxes, radio buttons and menus that only filter;
+- what sends, pays, deletes, accepts, buys, signs in or sets something, also where the other rules are content with an order, and the
+  same words in other languages when they are written in plain letters, such as "Bhejo" and "Akzeptieren" (`SETS` in `foreign.rs`);
+- an entry of a list or a tab may have any other name, because it opens what it is called. It is kept back if it can be switched, such
+  as "Living room light", if it is on or off, and if a longer name begins with an order, such as "Delete this contact and all messages".
+  In the settings, a longer name may hold no such word at all;
+- switches and sliders everywhere, and check boxes, radio buttons and menus in settings and in forms;
+- a name that is empty, disguised or in a language that the rules do not know, and every price, also "Rs. 499" and "12 credits";
+- every button in a window that shows a price, and everything in one that shows a total, in a dialog that asks something, in a list
+  that was cut, and where a part of the window could not be read.
+
+The same questions are asked about the list before the press begins, so the bar shows no step that the rules would only stop. What
+is kept back leaves no trace: no note, no question, and the AI gets the order as if nobody had picked anything (`Fate::HeldBack`).
+It is the same with questions and without.
+
+**Whoever adds a word that does harm** adds it to the words in `meaning.rs`, and this rule knows it, too. Only what is fine after an
+order, and still not for a decision model, belongs into `DOES_MORE` in `picked.rs`. **Whoever adds a word to `leads.rs`** makes more
+names free, so it may do no harm beside each of the others: "up" is missing there because of "Back up".
 
 ## The stop signal and the focus
 
@@ -623,6 +670,7 @@ add a field to `Told`. In both cases `Default` has to mean "nobody knows", and t
 | `safety/needless.rs` | A question that nobody needs, and next to it what still has to ask |
 | `safety/random.rs` | What must always hold, tried with 3000 random situations for each test |
 | `safety/unasked/tests*.rs`, `safety/ordered/tests*.rs` | With questions switched off: which words order it, and which do not |
+| `safety/elsewhere/tests.rs` | Which thing is certainly another one than they named, and when nobody can know |
 | `task/…` | Only if the loop around the rules changes |
 
 `safety/case.rs` writes one situation in a line. It begins in a notes app, in English, and the person has said "tidy up a little":

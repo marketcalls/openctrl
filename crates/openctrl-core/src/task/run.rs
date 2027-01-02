@@ -2,7 +2,9 @@
 
 mod ending;
 mod looking;
+mod picking;
 
+use self::picking::{FirstOf, Picking};
 use super::back::Away;
 use super::earlier;
 use super::memory::{Key, Last, Rest};
@@ -12,6 +14,7 @@ use super::picture;
 use super::plain::plain;
 use super::questions;
 use super::sketching::Stands;
+use super::step::Page;
 use super::visit::Limit;
 use super::words;
 use super::{Outcome, Report, SoFar, Worker};
@@ -20,6 +23,7 @@ use crate::action::{Action, Dial};
 use crate::ai::{AiTrouble, Reply, Request, Step, Turn, Until, Usage};
 use crate::indian::language;
 use crate::learned::Expected;
+use crate::leftover::only_names_a_step;
 use crate::local;
 use crate::privacy::{Masked, MaskedPicture};
 use crate::safety::{
@@ -80,6 +84,7 @@ pub(super) struct Run<'w, 'a> {
     /// The keys come one after the other, and the bar shows all of them as one step.
     pub(super) types_a_sum: bool,
     pub(super) away: Away,
+    pub(super) picking: Picking,
 }
 
 /// What came so far of the reply that is just arriving.
@@ -195,6 +200,12 @@ fn orders_another_text(added: &Wish) -> bool {
     told.wanted() != Wanted::Nothing && !told.is_about_an_earlier_text()
 }
 
+/// By the AI and by the decision model, as far as it is known.
+fn used(worker: &Worker) -> Usage {
+    let decisions = worker.decisions.as_ref().map(|it| it.used());
+    worker.ai.used() + decisions.unwrap_or_default()
+}
+
 /// For the AI. The rules tell it what each of them is for.
 fn with_remarks(
     words: &str,
@@ -230,6 +241,8 @@ fn what_waits(next: &[String]) -> Option<String> {
 
 impl<'w, 'a> Run<'w, 'a> {
     pub(super) fn new(worker: &'w mut Worker<'a>, mut memory: Rest) -> Run<'w, 'a> {
+        // Something was done for the order, and its notes are for the AI.
+        let has_begun = memory.turns > 0 || !memory.notes.is_empty();
         if memory.talk.is_empty()
             && let Some(words) = &memory.told.words
         {
@@ -250,7 +263,8 @@ impl<'w, 'a> Run<'w, 'a> {
             true => TURNS_WITHOUT_QUESTIONS,
             false => TURNS,
         };
-        let (paid_before, used_before) = (memory.usage, worker.ai.used());
+        let (paid_before, used_before) = (memory.usage, used(worker));
+        let picking = Picking::new(worker, has_begun);
         let has_words = matches!(memory.talk.last(), Some(Turn::Person(_)));
         Run {
             paid_before,
@@ -271,23 +285,13 @@ impl<'w, 'a> Run<'w, 'a> {
             stands: Stands::default(),
             types_a_sum: false,
             away: Away::after_words(has_words),
+            picking,
         }
     }
 
     /// Counted anew each time, because the provider tells the last numbers of a reply only after it.
     fn count(&mut self) {
-        let (paid, before, now) = (self.paid_before, self.used_before, self.worker.ai.used());
-        let dollars = now
-            .dollars
-            .map(|it| (it - before.dollars.unwrap_or_default()).max(0.0));
-        let sum = paid.dollars.unwrap_or_default() + dollars.unwrap_or_default();
-        self.memory.usage = Usage {
-            sent_tokens: paid.sent_tokens + now.sent_tokens.saturating_sub(before.sent_tokens),
-            known_tokens: paid.known_tokens + now.known_tokens.saturating_sub(before.known_tokens),
-            received_tokens: paid.received_tokens
-                + now.received_tokens.saturating_sub(before.received_tokens),
-            dollars: paid.dollars.or(dollars).map(|_| sum),
-        };
+        self.memory.usage = self.paid_before + used(self.worker).since(self.used_before);
     }
 
     pub(super) fn work(mut self) -> Report {
@@ -348,6 +352,7 @@ impl<'w, 'a> Run<'w, 'a> {
             for_later,
             must_be_read: self.memory.must_be_read,
             turns: self.memory.turns,
+            decided: self.picking.decided(self.worker),
             usage: self.memory.usage,
             record: self.memory.record.clone(),
             rest: goes_on.then_some(self.memory),
@@ -359,8 +364,13 @@ impl<'w, 'a> Run<'w, 'a> {
         let mut seen = self.look_at_its_window()?;
         self.hear_added();
         self.check_progress(&seen)?;
+        let notes = self.memory.notes.len();
         let opened = self.tell_what_is_open(&seen);
         self.look_who_came_up(&seen, opened);
+        let is_clear = self.memory.notes.len() == notes;
+        if self.picks(&seen, is_clear)? {
+            return Ok(());
+        }
         self.tell(&seen);
         if self.picture.is_none() {
             seen.look.picture = None;
@@ -368,6 +378,9 @@ impl<'w, 'a> Run<'w, 'a> {
         self.shown = seen.clone();
         self.memory.see(seen);
         self.memory.unfinished = None; // now it sees that itself
+        if self.shown.hidden.is_none() {
+            self.memory.pages.extend(Page::of(&self.shown.look));
+        }
         self.ask()
     }
 
@@ -627,9 +640,11 @@ impl<'w, 'a> Run<'w, 'a> {
             self.may_ask()?;
             self.memory.turns += 1;
             self.reply = Heard::default();
-            let (ai, signal) = (self.worker.ai, self.worker.signal);
             let sent_at = Instant::now();
-            let result = ai.ask(&request, signal, &mut |step| self.hear(step));
+            let result = match self.asks_for_steps(&request) {
+                FirstOf::Ai(result) => result,
+                FirstOf::Decisions(control) => return self.presses(control).map(|_| ()),
+            };
             let took = sent_at.elapsed();
             if let Some(outcome) = self.reply.end.take() {
                 return Err(outcome);
@@ -724,15 +739,20 @@ impl<'w, 'a> Run<'w, 'a> {
 
     fn may_ask(&mut self) -> Result<(), Outcome> {
         self.count();
-        let budget = self.worker.budget;
-        let spent = self.memory.usage.dollars.unwrap_or_default();
-        if spent >= budget.per_command || budget.spent_today + spent >= budget.per_day {
+        if !self.has_money_left() {
             return Err(Outcome::TooExpensive);
         }
         if self.memory.turns >= self.until {
             return Err(Outcome::TooLong);
         }
         Ok(())
+    }
+
+    /// As of the last count.
+    fn has_money_left(&self) -> bool {
+        let budget = self.worker.budget;
+        let spent = self.memory.usage.dollars.unwrap_or_default();
+        spent < budget.per_command && budget.spent_today + spent < budget.per_day
     }
 
     /// Runs one step as soon as it has arrived.
@@ -753,6 +773,13 @@ impl<'w, 'a> Run<'w, 'a> {
         if self.reply.reads_on && !matches!(step, Step::ReadOn(_)) {
             self.note(super::step::NOTHING_AFTER.into());
             return Ok(BREAK);
+        }
+        if let Step::Say(text) | Step::Point(_, text) | Step::Ask(text, _) | Step::Done(text) =
+            &step
+            && only_names_a_step(self.memory.request(), text)
+        {
+            self.note(ONLY_A_PIECE.into());
+            return Ok(CONTINUE);
         }
         let ended_with_answer = std::mem::take(&mut self.reply.ends_with_answer);
         if ended_with_answer
@@ -873,5 +900,7 @@ impl<'w, 'a> Run<'w, 'a> {
 
 pub(super) const KEYS_HIDDEN: &str = "The person is typing a password, or an app keeps the keyboard for itself. Until that is over, they \
     could not stop openctrl with Esc, so nothing more was done in this call. Try it again in a moment, and tell them if it does not end.";
+const ONLY_A_PIECE: &str = "What you wrote for the person was only a piece of a step, so they did not get it. Send the steps that are \
+    missing. If nothing is missing, answer them or end with done, in words of their language.";
 const NOT_ASKED: &str =
     "Your question was not asked, because the person has just added something. Read it first.";

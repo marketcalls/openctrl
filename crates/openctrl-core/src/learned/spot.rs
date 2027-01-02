@@ -98,7 +98,8 @@ const FILES: &str = "\
     aac avi bmp csv doc docx epub flac gif gz heic html ics jpeg jpg json key log m4a md mkv mov mp3 mp4 numbers odp ods odt \
     ogg pages pdf png ppt pptx psd rar rtf svg tar tif tiff tsv txt vcf wav webp xls xlsx xml yaml yml zip";
 
-fn is_file(name: &str) -> bool {
+/// Whether it ends as the name of a file that people write or get.
+pub(crate) fn is_file(name: &str) -> bool {
     let ending = name.trim().rsplit_once('.');
     ending.is_some_and(|(name, ending)| !name.is_empty() && is_in(FILES, &ending.to_lowercase()))
 }

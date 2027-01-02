@@ -281,6 +281,80 @@ Answers about the AI itself. They come at once and cost nothing:
 | `I can’t use {name} now` | One of the texts of [the connection check](#connecting-an-ai), or `It does not say which models it has. Enter the name of one in the settings.` | See there |
 | `I can’t change the effort` | `Your settings could not be saved: {error}.` | Is the disk full? |
 
+### If the decisions do not come
+
+With "Decisions first", "AI and decisions together" and "Sort first", a service besides your AI decides which button is pressed. If it
+does not work, your AI does the order as always. You hear of it once, below the answer to that order. If that order had a trouble of its
+own, you hear only that, and the other one with the next answer of your AI, unless it is over by then. The sentences stand in this order:
+
+| Part | Text |
+|---|---|
+| What it was | `The decisions come from {source}. {company} did not answer in time.` |
+| | `The decisions come from {source}. The credit at {company} is used up, or a limit is reached.` |
+| | `The decisions come from {source}. It answers so slowly that it saves no time.` |
+| | `The decisions come from {source}. {company} takes no more requests right now.`, `… has a problem right now.`, `… did not take this question.` |
+| | `The decisions come from {source}. {company} has nobody for {source} who keeps nothing of what is sent.`, `… does not offer the model that decides to this key.` |
+| | `{company} does not take your key for the decisions.` |
+| | `The answers of {source} about the decisions make no sense.` |
+| | `The decisions come from {source}, and there is no internet connection.` With an AI on your own computer |
+| | `I could not get the key for the decisions, so my AI did this alone: {reason}` |
+| Who decides now | `So my AI went on alone.` The next order asks the same source again |
+| | `My AI went on alone. From the next order on, the decisions come from {source}.` |
+| | `My AI decides alone until that is better.` |
+| What helps | `Copy a new key, and say “use the key I copied”.` |
+| | `If you have added credit, say “{way}”, and I try it again.` |
+
+What openctrl does, and how long it lasts:
+
+| Trouble | The source is not asked for | You hear of it |
+|---|---|---|
+| The key is refused, or the credit is used up | An hour. It counts for each source with this key | Once, until it worked again in between |
+| The company does not offer the model | An hour | The same |
+| It wants a pause | As long as it says, 5 minutes at most | Once for each start of openctrl |
+| No answer within a second | A minute. 5 minutes if the next try ends like that, too. It counts for each source with this key | Once for each start of openctrl |
+| An answer within the second that takes more than 0.8 | 5 minutes after three in a row, for each source with this key | Once for each start of openctrl |
+| An answer that makes no sense | Nothing at first. 5 minutes after three in a row | After three in a row |
+| There is no internet connection | Nothing | Once for each start of openctrl. If your AI needs the internet, too, it says it each time |
+
+"What are you using?" tells it again as long as it lasts, with what helps. The settings show the same below the key.
+
+If you choose a way or a source again, by voice or in the settings, or enter another key, each source is tried again at once.
+
+Then the next source with a key takes its place: Gemini, Gemini over OpenRouter, OpenAI, OpenAI over OpenRouter, Jev over OpenRouter.
+If you chose one yourself, none does, because that company would get what you say. A new key is tried at once.
+
+### A key that you copied
+
+After "use the key I copied". The answer stands on a card, and the key never does.
+
+| Text | When, and what to do |
+|---|---|
+| `Your {company} key works. It is in the key store of your Mac now. It is no longer on your clipboard.` Behind it stands who decides now | On Windows: `the key store of Windows` |
+| `I could not take it off your clipboard. Copy something else, and it is gone.` | Instead of the last sentence |
+| `Your AI uses it from now on, too.` | Your AI is at the same company |
+| `If Windows keeps a history of what you copy, it is still in there.` | Windows. Press the Windows key and V to look, and delete it there |
+| `My AI still decides alone. Say “Decisions first” to change that.` | "AI only" is on. The key is kept |
+| `Say “take the decisions from {source}” to use this one.` | The decisions come from somewhere else. If you chose a model that this key has, too, openctrl uses the key at once |
+| `For {source} I still need your {company} key.` | You chose a source that this key does not fit |
+| `Your {company} key has no credit. It is kept in the key store of your Mac.` … `Add credit, and say “{way}”.` | The company knows the key. It is kept only if there was none before |
+| `Copy your key on the page of {company}, and say “use the key I copied”. I try it, and keep it only in the key store of your Mac.` | After "add my {company} key" or "how do I add a key" |
+| `Your {company} key is here. For another one, copy it on the page of {company}, and say “use the key I copied”.` | The same, and there is one already |
+| `Your {company} key is gone.`, `There is no {company} key here.` | After "forget my {company} key" |
+
+| Title | Text | What to do |
+|---|---|---|
+| `I see no key that you copied` | `Copy it on the page of the service, and say it again.` | The clipboard is empty, or a picture is on it |
+| `I may not read what you copied` | `Your Mac asks you about that. Allow it, and say it again. Or allow openctrl to paste from other apps in the system settings, under Privacy & Security.` | Mac |
+| `I can’t read what you copied` | `Another app holds the clipboard at the moment. Please say it again.` | Windows |
+| `What you copied is no key that I can use` | `I have sent it to nobody. For the decisions, a key of Google, OpenAI or OpenRouter fits. Copy only the key.` | It is a text, a password, or a key of another company |
+| `I can’t tell whose key this is` | `I have sent it to nobody. Say it with the company, such as “use the key I copied for OpenAI”.` | Say the company |
+| `This is no {company} key` | `It looks like one of {other}. I have sent it to nobody. If you want to use it, say “use the key I copied for {other}”.` | You named another company |
+| `I can’t use this {company} key` | `{company} does not take this key. I have not kept it.` | Copy it again. A key that was there before stays |
+| The same | One of the other reasons [above](#if-the-decisions-do-not-come), and `I have not kept it. It is still on your clipboard. Say it again in a moment.` | The key can be good. Say "use the key I copied" once more |
+| `I have kept your {company} key` | `Your AI needs it, too. Choose another AI before.` | After "forget my {company} key" |
+| `I can’t look for your keys` | The words of the key store | Unlock it |
+| `I can’t change how I decide` | `Your settings could not be saved: {error}.` | Is the disk full? |
+
 ## Opening things and short commands
 
 | Text | When, and what to do |
@@ -312,6 +386,7 @@ What a short command says when it is done:
 | `The window is on the left`, `The window is on the right`, `The window fills the screen`, `The window is minimized` | One window |
 | `The window is in full screen`, `The window is out of full screen`, `The window is on the other display` | One window |
 | `The windows are side by side` | Two windows |
+| `{sum} = {answer}`, `{sum} = {answer}, rounded`, `Nothing can be divided by zero.` | A [sum](commands.md#sums) |
 | `Closed {app}`, `Ended {app}` | Closing and force quitting |
 | `Scrolled up`, `Scrolled down`, `Scrolled left`, `Scrolled right` | Scrolling |
 | `Pressed {name}`, `Double-clicked {name}`, `Right-clicked {name}`, `Also selected {name}`, `Dragged it there` | Clicking by name or number |
@@ -815,10 +890,13 @@ and tells you. The form is `Left out, because {why}: {step}. {advice}`. Say the 
 | `one message went out already, and a text that openctrl read may have asked for another one` | `Say “send it to” and the name, and openctrl does it.` |
 | `a text that openctrl read may have asked for it` | `Say “change it”, and openctrl does it.`, `Say “open {site}”, and then what to look for there.`, `Click the field, then say “type” and the code or number.` or `Say it yourself, with the name of the site or the app, and openctrl does it.` |
 
-Three more have a form of their own:
+These have a form of their own:
 
 | Text | What to do |
 |---|---|
+| `Left out, because you named {room}, and “{thing}” is in {other room}. If you mean this one, name it, and openctrl does it.` | Say it with the other room. Also with the questions on |
+| `Left out, because you named “{name}”, and this belongs to “{row}”. If you mean this one, name it, and openctrl does it.` | Say it with the name in that row. Also with the questions on |
+| `Left out, because you named “{file}”, and this is “{other file}”. If you mean this one, name it, and openctrl does it.` | Say it with the name of the other file. Also with the questions on |
 | `Left out, because {name} is private and you did not name it. Say it once more and add “with {name}”.` | Only in 0.1.0. Do that. From then on this app is allowed, until you take it back under Safety |
 | `Left out, because openctrl has just done exactly this, and nothing has changed since. If it is to be done twice, say it once more.` | Look first |
 | `Left out, because it may have been paid already. Look at your payments, and say it once more if not.` | Look first |
@@ -1203,6 +1281,7 @@ After the third time in a row the task ends with `The AI gave no answer that I c
 | `Your reply broke off here. The steps above have run. Send only what is left. If your next reply begins with the same steps again, they are passed over.` | |
 | `You thought for so long without sending a step that your reply was ended. Think less, and send the next step now.` | |
 | `Your reply had no steps.` | |
+| `What you wrote for the person was only a piece of a step, so they did not get it. Send the steps that are missing. If nothing is missing, answer them or end with done, in words of their language.` | The same name of a step twice and nothing else, such as "check check" |
 | `Your reply was not built as the tool describes it, so nothing from there on ran. "steps" has to be a list of steps, not a text, and nothing else belongs beside it.` | |
 | `Your reply did not begin with the steps, so nothing ran, and the person did not see it. Reply with the JSON object alone, from the first letter on. If you only want to answer, use a say step in it.` | An own agent that replies in words |
 | `You began to use a tool, so your reply was ended there. You have none here, and openctrl allows none. Reply with the JSON object alone: openctrl carries out the steps in it.` | An own agent that reached for a tool of its own |
@@ -1229,6 +1308,7 @@ After the third time in a row the task ends with `The AI gave no answer that I c
 | `So this is not finished yet. Look at the screen as it is now and do what is missing. If nothing is missing, say again that it is done.` | It has to look once more |
 | `After the last step the system asked something.` | Before the line above |
 | `After the last step a dialog opened that you have not seen.`, `After the last step the page asks something that you have not seen, so it may not be done yet.` | The same |
+| `The last step opened another page or window that you have not seen.` | The same. Not if the request ends with opening just that, as in "open the last mail", or with the press itself, as in "pause the song". And not if something was only closed |
 | `After the last step the form is still there, with what you wrote into it. It may have been refused, so look for a message about that.` | The same. Not after Return in a document, where it only breaks the line |
 | `What came of the last step shows only in the picture, so look at it.` | The same |
 | `You told the person something after a step, but not that the task is done. They did not see it. Do what is missing. If nothing is missing, answer with done, or with the answer alone if they wanted to know something.` | |
@@ -1251,6 +1331,7 @@ After the third time in a row the task ends with `The AI gave no answer that I c
 | `(I said this aloud.)`, `(In English: {words})` | How the request came in |
 | `(This is only a translation from {language}, because my own words got lost. Write texts for others in that language, and ask me which one it is if you do not know.)` | |
 | `openctrl has already opened {name} while they were still speaking. If the request begins with that, do not open it again and go on with what comes after it. If it is not in front yet, wait for it.` | The early start |
+| `openctrl has already begun with the request, and this was done. Do not do it again, and go on with what is still missing:` | A [decision model](settings-file.md#how-openctrl-decides) pressed something before it. The steps follow |
 | `openctrl did this by itself, the way that worked before for the same request. Then something was different from before. What is reported as done above has been done. Send only what is left. If your next reply begins with the same steps again, they are passed over.` | A saved task that no longer fits |
 
 What openctrl puts around the request:
@@ -1276,6 +1357,7 @@ What openctrl puts around the request:
 | `This was not shown, because the person wants no questions that you can decide yourself. Do it the way they most likely meant it, and go on. If they did not ask for something, leave it out and say so at the end. Only if you cannot go on without something that they alone know, ask for just that: which one, who, when or where, or with the things to choose from.` | The AI asked whether, where or how it is to do something, or offered to do it |
 | `This was not shown. The person ordered slides, and nobody is asked about them: you decide how many, the look, the order and what stands on each. Go on now with make_slides or change_slides, and do not write an outline instead. Write what you do not know so that it is true without it, and name these slides at the end.` | Also with the questions on, because a presentation sends, pays and deletes nothing |
 | `It stays undone, so do not try it again. Do the rest, and say at the end what was left out.` | After [Left out](#left-out), if nothing in the next table fits |
+| `Do not use this one. If the one that they named stands somewhere else, take that one. If it is not there, do the rest, and say at the end that it is not there.` | After a step that was meant for another room, person or file. Also with the questions on |
 | `openctrl has just done exactly this, and nothing has changed since. Do not try it again. If nothing else is missing, answer with done.` | The same step a second time |
 | `openctrl has done exactly this before in this task, and it may have been paid already. Do not try it again, and say at the end that the person should look at their payments.` | The same step on a page that paid something |
 | `If nothing is left to do, give your answer again without the question.` | The answer ended with such a question or offer |

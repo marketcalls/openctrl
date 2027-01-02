@@ -5,6 +5,7 @@ use crate::Wish;
 use crate::action::{Dial, Keys};
 use crate::address::Address;
 use crate::ai::Step;
+use crate::decisions::{Deciding, DecisionsFrom};
 use crate::learned::Memory;
 use crate::safety::{Canvas, Painted, Rules};
 use crate::scene::{Scene, State};
@@ -113,6 +114,32 @@ fn the_ai_knows_the_computer_and_the_day() {
     );
     let later = stage.told_ai(1) + &stage.told_ai(2);
     assert!(!later.contains("Today is"), "{later}");
+}
+
+/// What the person chose gets to the AI with every request, and not only into the file with the settings.
+#[test]
+fn only_as_before_the_ai_is_not_told_that_openctrl_waits_by_itself() {
+    for decides in Deciding::ALL {
+        let mut stage = stage(page(), [says([press("Light"), done("On.")])]);
+        stage.computer.decides = decides;
+        assert_eq!(stage.play("light").outcome, done_with("On."));
+        let is_told = stage.told_ai(0).contains("openctrl waits by itself");
+        assert_eq!(is_told, decides != Deciding::AiOnlyAsBefore, "{decides:?}");
+    }
+}
+
+/// Also if a key for one is there, such as after going back to the AI alone. Nobody pays for what they do not use.
+#[test]
+fn with_the_ai_alone_no_decision_model_is_asked() {
+    for alone in [Deciding::AiOnly, Deciding::AiOnlyAsBefore] {
+        let mut stage = stage(page(), [says([press("Light"), done("On.")])]);
+        stage.computer.decides = alone;
+        let model = decides(DecisionsFrom::Gemini, [picks("Delete", 1.0)]);
+        stage.decisions = Some(model.clone());
+        assert_eq!(stage.play("light").outcome, done_with("On."));
+        assert_eq!(stage.requests(), 1);
+        assert!(model.asked().is_empty(), "{alone:?}");
+    }
 }
 
 #[test]
@@ -302,6 +329,7 @@ fn somebody_elses_text_reaches_the_next_task_only_as_text_from_the_screen() {
         painted: vec![],
         must_be_read: false,
         turns: 1,
+        decided: Decided::default(),
         usage: Usage::default(),
         rest: None,
         record: Record::new(None),
@@ -1403,8 +1431,8 @@ fn a_question_in_the_page_comes_before_done() {
     contains(&told, "Replace the old one?");
     assert_eq!(play("Save", false, false).0, 1);
     assert_eq!(play("Save", true, true).0, 1);
-    // A panel that somebody only wanted to see
-    assert_eq!(play("Options", true, false).0, 1);
+    // Whatever the button is called that brought it up
+    assert_eq!(play("Options", true, false).0, 2);
 }
 
 /// Then it can stand next to it.
@@ -1455,7 +1483,8 @@ fn an_answer_is_not_lost_when_the_task_ends() {
     let replies = [says([press("Light"), say, press("Next"), done("Closed.")])];
     let mut stage = stage(page(), replies);
     let all = "The meeting is at three.\nClosed.";
-    assert_eq!(stage.play("when is it").outcome, done_with(all));
+    let words = "when is it, and then go to the next page";
+    assert_eq!(stage.play(words).outcome, done_with(all));
 }
 
 /// Some models tell what they are about to do. Half a task would look finished.

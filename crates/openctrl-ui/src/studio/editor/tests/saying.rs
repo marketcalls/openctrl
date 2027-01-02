@@ -487,3 +487,36 @@ fn a_mistake_is_told_in_words(cx: &mut TestAppContext) {
     assert!(!says.is_empty());
     assert_eq!(story.read(cx, |photo| photo.seen().tool), Tool::Move);
 }
+
+/// Everywhere else these words press a key in the app in front, and that is the picture itself now.
+#[gpui::test]
+fn everyday_words_are_about_the_picture_and_a_sum_is_a_sum(cx: &mut TestAppContext) {
+    let story = Story::begins(cx);
+    story.engine().submitted.take();
+    for words in ["zoom in a bit", "back to normal size", "reset the zoom"] {
+        story.hears(words, cx);
+        assert!(story.engine().submitted.borrow().is_empty(), "{words}");
+    }
+    let sums = [
+        "12 plus 30",
+        "one plus one",
+        "add one and two",
+        "twenty one plus four",
+        "add 3 to 5",
+    ];
+    for sum in sums {
+        story.hears(sum, cx);
+        assert_eq!(story.engine().submitted.take(), [sum]);
+        assert_eq!(story.marks(cx), [""; 0], "{sum}: a place or a number");
+    }
+    assert!(
+        story.engine().orders.borrow().is_empty(),
+        "nobody asks an AI"
+    );
+    assert_eq!(Story::windows(cx).len(), 1);
+    // There is a number 1 on the picture now, and it gets the 3 beside it.
+    story.hears("put an arrow on Save", cx);
+    story.hears("add 3 to 1", cx);
+    assert!(story.engine().submitted.take().is_empty());
+    assert_eq!(story.marks(cx).len(), 2);
+}

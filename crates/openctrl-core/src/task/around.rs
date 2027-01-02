@@ -83,7 +83,7 @@ fn the_ai_always_hears_which_windows_there_are_now() {
 fn after_a_step_into_another_window_all_of_them_are_known() {
     let count = |name: &'static str| {
         let mut stage = stage(screen(), [says([press(name), done("Done.")])]);
-        stage.play("open it");
+        stage.play("switch it on and go on");
         looked_around(&stage)
     };
     assert_eq!(count("Next"), count("Light") + 1);

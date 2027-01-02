@@ -32,6 +32,10 @@ All of that comes one after the other. Most of it can happen at the same time.
      person, learn, forget or change anything.
    - It is used only if the words are the same, except for a full stop, commas and capitals. With a "no", "not", "don't" or
      "stop" in them, commas count too.
+   - **In another language than English,** a translation may come with the end of the sentence. It may be new, and nothing else. The
+     AI has begun from the own words of the person, and every step is judged with the translation before it is done. If the
+     translation turns out to be a command that needs no AI, that is done and the answer is dropped. Built on 2027-01-02, tested
+     with a pretend computer. Before, openctrl stopped thinking ahead after the first sentence with a translation.
    - The same window has to be in front, with the same page and the same controls in the same places. One line in eight may read
      differently, because clocks, prices and the time of a song never rest. **A step that names such a line is not carried out:**
      the AI is asked again, and it hears which steps have run.
@@ -50,16 +54,15 @@ All of that comes one after the other. Most of it can happen at the same time.
 
 - Stop works the whole time. The answer of the AI is ended with it.
 - With a film playing or during a call, nothing begins early.
-- In another language than English, the words reach the AI with their translation, which comes only at the end. So for now part 2
-  helps with English only. openctrl notices that after the first sentence. Parts 1 and 3 help as far as the words are understood
-  on this computer.
+- In another language than English, parts 1 and 3 help as far as the words are understood on this computer.
 - While a task runs, asks something or an app opens, and after a text that may go on, nothing begins early.
 
 ## Tests
 
 With a pretend computer: what is opened when, that nothing is pressed before the end, that a changed word or a changed screen is
-asked anew, that every early request is paid for once, and the lengths of the pauses. Then on a real Mac with a real AI and computer
-voices: the time from the last word to the first step, before and after. Only those numbers are published.
+asked anew, that every early request is paid for once, that a translation at the end spoils nothing and every step is judged with
+it, and the lengths of the pauses. Then on a real Mac with a real AI and computer voices: the time from the last word to the first
+step, before and after. Only those numbers are published.
 
 **Two looks at a real screen,** one after the other, in a window with a running clock and moving signs. When every letter had to be
 the same, 1 of 5 pairs was. With the rules above, 15 of 15. The test for that is `two_looks_at_a_real_screen_make_the_same_request`.

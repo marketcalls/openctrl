@@ -3,6 +3,7 @@
 
 mod videos;
 
+use crate::draft::fake::{Decisions, Says};
 use crate::engine::LocalEngine;
 use crate::engine::tests::FakeSystem;
 use crate::job::tests::{A_PICTURE, FakeTools, press};
@@ -10,6 +11,7 @@ use crate::pictures::Store;
 use crate::pictures::tests::desk::{Room, is_near, names};
 use openctrl_core::action::{Action, Keys};
 use openctrl_core::ai::Step;
+use openctrl_core::decisions::Deciding;
 use openctrl_core::screen::{ControlId, Place, Role};
 use openctrl_core::taking::{Seen, Taken};
 use openctrl_picture::{Pixmap, file};
@@ -710,4 +712,28 @@ fn an_ai_uncovers_nothing_and_a_sentence_is_one_step() {
     assert!(story.stage.marks().is_empty());
     story.stage.hears("redo");
     assert!(story.stage.sheet().marks == before);
+}
+
+/// A picture takes thought, so the editor asks the AI in every way, and its picture is sent once.
+#[test]
+fn how_openctrl_decides_changes_nothing_for_the_editor() {
+    for way in Deciding::ALL {
+        let arrow = Step::Say("draw an arrow to save".into());
+        let replies = [vec![arrow]].into_iter().chain(sends_to_mara());
+        let mut story = Story::new(&format!("decides-{way:?}"), replies);
+        let service = Decisions::saying([Says::Press("New note"), Says::NotSure]);
+        story.tools.with_decisions(way, &service);
+        story.takes_a_picture();
+        story.stage.hears("make it clear where to click");
+        let has_arrow = |stage: &mut Stage| stage.marks() == [ARROW];
+        story.stage.until("the AI has drawn it", has_arrow);
+        assert_eq!(service.questions(), 0, "{way:?}");
+
+        story.stage.hears("send it to Mara");
+        story.is_pasted(1);
+        let is_sent = |stage: &mut Stage| stage.line() == "Mara has the picture";
+        story.stage.until("it is sent", is_sent);
+        assert_eq!(service.questions(), 0, "{way:?}");
+        assert_eq!(*story.tools.0.pressed.lock().unwrap(), 0, "{way:?}");
+    }
 }

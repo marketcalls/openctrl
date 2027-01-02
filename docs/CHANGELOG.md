@@ -145,6 +145,69 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   could simply begin again. Now openctrl asks you first whether it may go on.
 - **After you have pulled the bar or clicked beside its text, you can type on.** Before, the letters went nowhere until you clicked
   into the text. On a Mac, too.
+- **The AI waits less in vain.** It now knows that openctrl waits after each step by itself, and that it need not be asked once more only
+  to say "done". This is for everybody, also with an AI and no other key, and there is nothing to set. Whoever wants it as in 0.3 can have
+  that with "AI only, as before" [in the settings](guide/settings.md#how-it-decides-one-of-five). How much sooner a task ends in the app
+  is not measured yet.
+- **Choose how openctrl decides,** in the settings under "Your AI". "AI only" is the standard, and "AI only, as before" is the way of
+  0.3. With a key for a small model that only picks buttons there are three more: "Decisions first", "AI and decisions together" and
+  "Sort first". It never presses what sends, pays, deletes or changes a setting, and your AI gets whatever it is not sure of. The
+  decisions come from Gemini or OpenAI, also over OpenRouter, or from Jev over OpenRouter, whichever you have a key for. A key that
+  your AI uses counts. Tried with pretend services on a pretend computer only, not in the real app and not on Windows yet.
+- **Nothing is done before the AI has seen the next page.** An AI could press "Continue" and say "done" in one breath, and never saw that
+  the next page had extras chosen already. Now it has to look at a page, a window or a question that came up. Whoever only says "open the
+  settings", "pause the song" or "answer the call" does not wait longer for that. In languages other than English and the Indian ones,
+  "open the settings" can cost one more round with the AI. Tried with made-up pages, not yet in real apps or on Windows.
+- **What is not there is not replaced by something similar.** If there is no lamp in the kitchen, the AI is told not to
+  switch off the one in the living room instead, and to say that there is none. If it tries it all the same, openctrl leaves that
+  switch alone, and also a button that deletes or sends and that belongs to another person or file than you named. Nobody is asked
+  about it. This happens only if it is certain: with "all", "the other one", a nickname, a name in other letters or one that sounds
+  alike, everything goes on as before. openctrl knows rooms in English, Hindi and Tamil, and in a translation. Tried with made-up
+  pages, not yet in real apps or on Windows.
+- **Nobody reads a broken piece of a step as an answer.** A small AI sometimes sends only an empty tag, or the same word twice, instead
+  of a step. openctrl now tells it so and goes on. What you asked for still reaches you, also if it looks odd, such as `<title></title>`.
+- **Many more orders need no AI, as people really say them.** "Make the page a bit bigger", "switch back to light mode", "mute the
+  sound, a call is coming", "volume 60, no, 45" or "reopen that tab, I closed it by mistake" happen at once, without costs
+  and without the internet. Before, each of them took a round with the AI. In doubt the AI still gets the sentence: "zoom in a bit on
+  the roof in the photo" is such a one. [What you can say](guide/everything-you-can-say.md)
+- **The same in Hindi, Tamil, Telugu, Kannada, Malayalam, Bengali, Marathi, Gujarati and Punjabi,** in their own letters, in Latin
+  ones and mixed with English: louder and quieter, brightness, songs, scrolling, zooming, tabs, windows and the last screenshot.
+  Nobody who speaks these languages has checked the words yet.
+- **"Stop the music" and "continue playing" look first.** They press the key for play and pause only if something plays, or nothing
+  does, and nobody is in a call. Otherwise the AI gets them. So "stop the music" never starts a song.
+  Hands-free, "music off" and "halt the music" count beside the music as well.
+- **In a call, every "mute" is your microphone,** also "I'm in a meeting, mute" and "turn off mute", in English and in the Indian
+  languages. Whoever names the sound or the computer means that. "Mute all" goes to the AI, which looks for the button.
+- **"Close this" closes the tab in a browser, and elsewhere the window.** "Make the video full screen" presses the button of the
+  player. Not tried on Windows yet.
+- **An app is found also if its name was heard in two words or in one:** "open sketch barn" for Sketchbarn, "tuneshed" for Tune
+  Shed, and "calc" for the calculator. Only if a single app fits.
+- **The same by voice.** "Use AI only", "AI only as before", "decisions first", "AI and decisions together", "sort first", "turn off the
+  decisions", "take the decisions from Jev", and "what are you using?" need no AI, in English and nine languages of India. "Undo that"
+  brings back what was on before. Said with "use" while a task runs, they leave it alone and count from the next order on. Nobody who speaks these languages has checked the words yet.
+- **"Use the key I copied"** takes a key off the clipboard, tries it, and keeps it in the key store of your system. So nobody has to
+  paste one. openctrl looks first whose key it is, and sends it to nobody else. That is so in the settings, too. Not tried with a real
+  clipboard yet.
+- **If the service for decisions does not work,** you hear it once, and your AI does the order as always. The next source that you have a
+  key for takes its place, unless you chose the source yourself. Without the internet an AI on your own computer goes on alone. After
+  you have added credit, say the way once more or change it in the settings, and openctrl tries the service again at once.
+- **A question is no order.** "Can I close this?", "can we delete that?" and "kya calculator band karna hai" get an answer now, and
+  nothing is closed. "Can you close this?" still does it. And if the translation of what you said begins with "don't", nothing is done.
+- **"Open the photo" is the one that you see,** and no longer the app. The same goes for a contact, a book, a map, a reminder, a
+  shortcut and a team. "Open the photos" and "open photo" still open the app. "Close the music" stops the song, and "go to page" or
+  "open image" opens no app that only has this word in its name.
+- **"New chat" is for the app in front.** To let openctrl forget what was said, say "new conversation" or "start over".
+- **Plain sums need no AI.** "8+3+7+6", "what is 18 percent of 2,450", "add 12 and 30" or "half of 90" are worked out at once,
+  exactly, and an answer that had to be rounded says so. Also in Hindi and Tamil with digits, and with "1,00,000" as in India.
+  "Add 8+3 in the calculator" still opens the calculator, and what can also be a date, a range or a version goes to the AI. So does
+  "half of 90" if the AI has just asked you how much it is, and "and then 8+3".
+  [Sums](guide/everything-you-can-say.md#sums)
+- **The AI also begins early if you speak another language than English.** With a cloud service for speech, the translation comes
+  only at the end, and openctrl waited for it. Now the AI begins from your own words while you still speak. Nothing is pressed
+  before you have finished, and every step is checked with the translation. Tried with a made-up desktop only.
+- **openctrl no longer waits two seconds after many Tamil sentences.** Words such as இருக்கு, நீக்கு and உருவாக்கு end like "to Sam" in
+  Tamil, so it took the sentence for cut off.
+- **"Use Gemini" works,** and not only the whole name of the service.
 - Next: the full [benchmark](benchmarks/README.md), and repairs of what it shows.
 
 ## 0.3.0 (2027-01-01)

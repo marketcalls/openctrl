@@ -245,9 +245,7 @@ const PHRASES: &[(Short, &[&str])] = &[
             "start fresh",
             "start again from scratch",
             "new conversation",
-            "new chat",
             "start a new conversation",
-            "start a new chat",
             "clear the conversation",
         ],
     ),
@@ -626,6 +624,9 @@ mod tests {
                 "கேன்சல் பண்ணு",
                 "podhum",
                 "stop pannu da",
+                "മതി",
+                "മതി, നിർത്തൂ",
+                "mathi, stop pannu",
             ],
         );
         for words in [
@@ -638,6 +639,7 @@ mod tests {
             // "Closed" in Hindi, and something else in English.
             "band",
             "बस स्टॉप दिखाओ",
+            "Mathi",
         ] {
             assert_ne!(short(words), Some(Short::Stop), "{words}");
         }
@@ -948,6 +950,9 @@ mod tests {
                 "Forget that meeting",
                 "Start over the video",
                 "new chat with Sam",
+                // In the app in front, and openctrl calls nothing of its own a chat.
+                "New chat.",
+                "start a new chat",
             ],
         );
     }

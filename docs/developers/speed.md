@@ -28,9 +28,12 @@ This page describes the code of version 0.3.0. **How fast it really is has not b
 | Way | When | More |
 |---|---|---|
 | Local commands | The words name an app, a site, a control, a key or a dial | [commands.md](../reference/commands.md) |
+| Everyday words for them | The whole sentence, also with its reason, is a way to say one of them, in English or a language of India | `everyday.rs`, [Everyday words](../reference/commands.md#everyday-words) |
+| Sums | The whole sentence is a plain sum, and nothing else fits it | `sum.rs`, [Sums](../reference/commands.md#sums) |
 | Saved tasks | The very same words worked twice in the same way | Below, and [saved-tasks.md](../guide/saved-tasks.md) |
 
-Both go through the same safety rules as everything else.
+All of them go through the same safety rules as everything else. In doubt the AI gets the sentence: a wrong guess costs more than
+the seconds that it saves. For each way to say something, the tests hold a sentence that looks alike and must not count.
 
 ## One call, many steps
 
@@ -46,7 +49,24 @@ costs time. Send all the steps that you are sure of in one reply. End it where y
 ]}
 ```
 
-These are four steps and one request. Some steps exist because they save a request:
+These are four steps and one request. Two more sentences of the rules, in `task/rules.rs`, keep the AI from losing time:
+
+- **It need not wait.** openctrl waits by itself after each step until the window is quiet. So `wait_for` is only for something that
+  an app loads late, with few seconds and with words that are certain to be there. Words that never come cost all the seconds. After
+  a link or a search, the AI waits for something that only the new page has.
+- **"Done" comes with the last step,** in the same reply. openctrl checks that step and asks again if it did nothing, or if it opened a
+  page or a window that the AI has not seen. That second look is not taken where the request ends with opening something, as in "open
+  the settings", or where the press is the order itself. What counts as another page is in `task/step/unseen.rs`, what a page still
+  wants in `task/step/unseen/wants.rs`, and what ends with opening in `task/step/opening.rs`.
+
+On a pretend computer, orders with several steps ended about 12 to 15 percent sooner with them. That is no measurement of the app,
+and it is not known yet what they bring there. Coding agents over MCP have their own text, without these sentences.
+
+Whoever wants it as in version 0.3 sets `decides` to `"ai_only_as_before"` in the [settings file](../reference/settings-file.md#how-openctrl-decides).
+Then the two sentences are missing. Whoever changes a sentence in `RULES` that stands in `SAVE_TIME` or `WORDED_ANEW`, changes it
+there as well. The tests in `task/rules.rs` fail otherwise.
+
+Some steps exist because they save a request:
 
 | Step | What it saves |
 |---|---|
@@ -79,6 +99,23 @@ Two things follow from it:
 - A step that breaks off in the middle is never carried out. Every step carries its own number `n` as its last part.
 - If the line breaks after a step has run, the request is not sent again. The loop looks at the screen and asks anew.
 
+## A decision model for presses
+
+With a key for one, a decision model picks a press from the list, in a fraction of the time that the AI takes for a request. It writes
+nothing and plans nothing, so it is asked only for what looks like presses. The three ways in which it takes part, and when it is not
+asked, stand in [how-it-works.md](how-it-works.md#with-a-decision-model).
+
+It can also cost time. A question that is of no use makes the order longer by as much as the answer takes, and a service that hangs by
+1.1 seconds. So "Decisions first" stops asking after two answers in a row that were of no use, and earlier if they and one more would
+take longer than a second together. Every way stops after the first trouble. After an answer that did not come, after three slow
+or odd ones in a row, or if the key is refused, the service is left alone for a while.
+
+Nobody is asked where no press could be made: in a window that is not in English, because the rules cannot read its names, and where
+nothing in the list may be pressed. To know the language, openctrl looks up one control of each new page as a press would
+(`looks_one_up`).
+
+"AI and decisions together" loses no time, but both are paid. The AI is stopped only for a press that nothing can hold back any more.
+
 ## Beginning while the person still speaks
 
 Nothing of this presses, types or sends anything.
@@ -100,17 +137,35 @@ When the person rests for a moment, openctrl already sends the request, and keep
 | `is_worth_a_try` in `early.rs` | At least 3 words, not cut off in the middle, no short command, nothing that works without an AI |
 | `Draft` in `draft.rs` | Runs the task up to its first request, on a desktop that can only look (`OnlyLooks`) |
 | `Aside` in `draft.rs` | Holds back every step of the reply. It asks once, and never with a picture |
-| `is_as_good` in `early.rs` | When the sentence is over: are the words, the rules and the screen still the same? |
+| `is_as_good` in `early.rs` | When the sentence is over: are the words, the rules and the screen still the same? Only a translation may be new |
 | `Ahead` in `draft.rs` | The AI of the real task. It goes on with the early reply, or asks anew |
 
 A small change on the screen does not spoil it. A clock or a counter may differ, at most in one line of eight, or in two of a
 short list. A step that names such a control is dropped, and the AI is asked again (`Moved::touches`).
 
+**In every language.** With a cloud service for speech, the translation into English comes only with the end of the sentence. The AI
+begins without it, from the person's own words. If they are the same at the end, and the translation is all that is new, its reply
+counts. Three things keep that safe:
+
+- No step runs before the sentence is over, and each one is judged in the real task, which knows the translation. So "do not delete
+  this" holds back an early "delete", also if openctrl only understands the translation.
+- A command that needs no AI comes first. Often only the translation tells that it is one. Then the early reply is ended
+  (`Early::ends_for`).
+- All later requests of the task have the translation in them. Only an agent of the person, which keeps the whole talk by itself,
+  goes on without it. It has understood the words already.
+
 **What it costs.** An early request that turns out to be wrong is thrown away, but the service still wants its money. So there are
 at most 2 for each sentence (`MOST_DRAFTS`), and both count towards the daily limit.
 
+**With a decision model** (`draft/decided.rs`), the same early look asks that one, at the same rest and with the same limit of two
+tries. If it is sure, its press waits until the sentence is over. If it is not, the AI begins at once, still early. With "AI and
+decisions together", both begin early. At the end, `Known` gives the task the early answer if the words, the list and what was done are
+the same, and waits for an answer that is on its way. Otherwise it asks again. The press itself is found and judged only then. The
+early question is paid once: by the task that has its answer, or by the early look, also if it came to nothing.
+
 **When it does not happen:** while a task runs, while a dictated text may go on, after "no" when the last wish is being corrected,
-if the last sentence was translated by a service, if the words are a command that needs no AI, and if the request needs a picture.
+if the words are a command that needs no AI, and if the request needs a picture. In a language that puts no spaces between words,
+such as Japanese, a sentence counts as one word and nothing begins early.
 
 ### When is a sentence over?
 
@@ -121,8 +176,8 @@ Too soon cuts people off, too late feels slow. `early::pause_after` decides by w
 | It ends with a word like "and" or "to" | 2 s | `BREATH` |
 | The voice sounds as if it goes on | 1.5 s | `THINKS` |
 | A press, a text to type, a few words, or something that is final | 900 ms | `CAREFUL` |
-| A wish of at least 4 words for the AI | 600 ms | `LONG` |
-| Volume, brightness, scrolling, windows, a site, a screenshot, "show numbers", "show grid" | 450 ms | `WHOLE` |
+| A wish of at least 4 words for the AI, or a command that only zooms | 600 ms | `LONG` |
+| Volume, brightness, music, scrolling, windows, a site, a screenshot, "show numbers", "show grid" | 450 ms | `WHOLE` |
 
 `BREATH` and `WHOLE` come first, whatever the voice sounds like. Otherwise the voice counts: if it sounds finished and nothing of
 the sentence can do harm, `LONG` becomes `WHOLE`, and `CAREFUL` becomes `LONG`, but never for a press or a text to type. Only the
@@ -277,6 +332,10 @@ openctrl does the work later or slower, and does not fail.
 | `BREATH`, `THINKS`, `CAREFUL`, `LONG`, `WHOLE` | 2 s, 1.5 s, 900 ms, 600 ms, 450 ms | `openctrl-core/src/early.rs` |
 | `MOST_DRAFTS` | 2 for each sentence | `openctrl/src/engine/early.rs` |
 | `MOST`, `LOOK`, `LONGEST` | 150 ms, 20 ms, 20 s | `openctrl/src/draft.rs` |
+| `LONGEST_DECISION` for one answer of a decision model with the way there, and `GRACE` after it | 1 s, 100 ms | `openctrl-core/src/ai/decision.rs`, `task/deciding.rs` |
+| `FIRST_REST`, `SHORT_REST`, `LONG_REST` for a service for decisions that does not work | 60 s, 5 min, 1 h | `openctrl/src/decisions/health.rs` |
+| `SLOW` for one of its answers, and `MOST_IN_A_ROW` of these or of odd ones | 800 ms, 3 | `openctrl/src/decisions/health.rs` |
+| `MOST_QUESTIONS`, `USELESS_QUESTIONS` to a decision model in one task | 30, 2 in a row | `openctrl-core/src/task/run/picking.rs` |
 | `STAYS_OPEN`, `FOUND_IS_OLD` | 100 s, 30 s | `openctrl/src/engine.rs`, `openctrl/src/engine/apps.rs` |
 | `KEEP_OPEN`, `STILL_THERE`, `A_NAP`, `TO_CONNECT` | 120 s, 30 s, 10 s, 10 s | `openctrl-drivers/src/network.rs` |
 | `SILENCE`, `SILENCE_HERE`, `READ_ON`, `READ_ON_SILENCE` | 60 s, 300 s, 2 s, 500 ms | `openctrl-drivers/src/connection.rs` |
@@ -289,8 +348,8 @@ openctrl does the work later or slower, and does not fail.
 | `PAINTS`, at most three times | 30 ms | `openctrl-desktop/src/windows/act/click.rs` |
 | `WAKING`, `PATIENCE`, `MOMENT` | 1.5 s, 500 ms, 150 ms | `openctrl-desktop/src/windows/desk.rs` |
 
-`MOST` in `draft.rs` needs a word: if the early request was sent later than this after the real task was ready, it is no gain, and
-the task asks by itself.
+`MOST` in `draft.rs`, and in `draft/decided.rs`, needs a word: if the early request was sent later than this after the real task was
+ready, it is no gain, and the task asks by itself.
 
 ## Before you change something for speed
 
@@ -301,11 +360,14 @@ the task asks by itself.
 - [ ] Does an early start still press, type and send nothing?
 - [ ] Is a step that sends, pays or deletes still never repeated?
 - [ ] Does nothing block the thread of the windows?
-- [ ] Did you measure it with [the benchmark](../benchmarks/README.md), before and after? A guess is no result.
+- [ ] Did you measure it with [the benchmark](../benchmarks/README.md), before and after? A guess is no result. Its part "Where the
+      time goes" says which stretch became shorter. The app tells these numbers in `openctrl/src/benchmark/stopwatch.rs`, and the
+      runner adds them up in `openctrl-bench/src/spent.rs`. What a decision model did is counted in `openctrl-bench/src/quick.rs`.
+      `OPENCTRL_BENCH_DECIDES` chooses the way, so that all five can be compared.
 
 Tests that hold these things: `openctrl-core/src/early.rs`, `openctrl/src/engine/tests/early.rs`,
-`openctrl-drivers/src/tests/warming.rs`, `openctrl-drivers/src/tests/stopping.rs` and `openctrl-core/src/learned/tests.rs`. How to
-run them stands in [building-and-testing.md](building-and-testing.md).
+`openctrl/src/engine/tests/deciding.rs`, `openctrl-drivers/src/tests/warming.rs`, `openctrl-drivers/src/tests/stopping.rs` and
+`openctrl-core/src/learned/tests.rs`. How to run them stands in [building-and-testing.md](building-and-testing.md).
 
 ## Known limits
 

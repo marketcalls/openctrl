@@ -476,7 +476,11 @@ pub trait Desktop {
 
 /// How the person stops or pauses everything from any thread. Clones belong together.
 #[derive(Clone, Debug, Default)]
-pub struct Signal(Arc<AtomicU8>);
+pub struct Signal {
+    own: Arc<AtomicU8>,
+    /// What is said there counts here, too.
+    above: Option<Arc<Signal>>,
+}
 
 /// Each one is a bit, because there can be two reasons to pause at the same time.
 const PAUSED: u8 = 1;
@@ -484,39 +488,54 @@ const KEYS_HIDDEN: u8 = 2;
 const STOPPED: u8 = 4;
 
 impl Signal {
+    /// For one part of the work that can be ended alone. Whatever the person says counts for it as well, and what is said to it
+    /// reaches nothing else.
+    pub fn for_a_part(&self) -> Signal {
+        Signal {
+            own: Arc::default(),
+            above: Some(Arc::new(self.clone())),
+        }
+    }
+
+    fn state(&self) -> u8 {
+        let above = self.above.as_ref().map_or(0, |above| above.state());
+        self.own.load(Ordering::SeqCst) | above
+    }
+
     /// Cannot be taken back. A new task gets a new signal.
     pub fn stop(&self) {
-        self.0.fetch_or(STOPPED, Ordering::SeqCst);
+        self.own.fetch_or(STOPPED, Ordering::SeqCst);
     }
 
     pub fn pause(&self) {
-        self.0.fetch_or(PAUSED, Ordering::SeqCst);
+        self.own.fetch_or(PAUSED, Ordering::SeqCst);
     }
 
     /// The person wants it, whatever the reason for the pause was.
     pub fn resume(&self) {
-        self.0.fetch_and(!(PAUSED | KEYS_HIDDEN), Ordering::SeqCst);
+        self.own
+            .fetch_and(!(PAUSED | KEYS_HIDDEN), Ordering::SeqCst);
     }
 
     /// The system tells nobody what is pressed any more, such as while a password is typed. Nobody could stop anything with Escape then,
     /// so openctrl pauses by itself.
     pub fn keys_are_hidden(&self) {
-        self.0.fetch_or(KEYS_HIDDEN, Ordering::SeqCst);
+        self.own.fetch_or(KEYS_HIDDEN, Ordering::SeqCst);
     }
 
     /// This pause ends by itself. One that the person wanted stays.
     pub fn keys_are_back(&self) {
-        self.0.fetch_and(!KEYS_HIDDEN, Ordering::SeqCst);
+        self.own.fetch_and(!KEYS_HIDDEN, Ordering::SeqCst);
     }
 
     /// Whether it pauses, and hidden keys are the only reason.
     pub fn waits_for_keys(&self) -> bool {
-        self.0.load(Ordering::SeqCst) == KEYS_HIDDEN
+        self.state() == KEYS_HIDDEN
     }
 
     /// Ask this before every single input.
     pub fn check(&self) -> Result<(), Trouble> {
-        match self.0.load(Ordering::SeqCst) {
+        match self.state() {
             0 => Ok(()),
             state if state & STOPPED == 0 => Err(Trouble::Paused),
             _ => Err(Trouble::Stopped),
@@ -643,6 +662,25 @@ mod tests {
         button.keys_are_hidden();
         button.keys_are_back();
         assert_eq!(signal.check(), Err(Trouble::Stopped));
+    }
+
+    /// Two are asked at the same moment, and only one of them is still needed.
+    #[test]
+    fn a_part_ends_alone_and_hears_the_person_all_the_same() {
+        let signal = Signal::default();
+        let (one, other) = (signal.for_a_part(), signal.for_a_part());
+        one.stop();
+        assert_eq!(one.check(), Err(Trouble::Stopped));
+        assert_eq!((other.check(), signal.check()), (Ok(()), Ok(())));
+        signal.pause();
+        assert_eq!(other.check(), Err(Trouble::Paused));
+        assert_eq!(one.check(), Err(Trouble::Stopped));
+        signal.resume();
+        assert_eq!(other.check(), Ok(()));
+        signal.keys_are_hidden();
+        assert!(other.waits_for_keys());
+        signal.stop();
+        assert_eq!(other.clone().check(), Err(Trouble::Stopped));
     }
 
     #[test]

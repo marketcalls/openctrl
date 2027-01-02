@@ -5,7 +5,7 @@ use super::*;
 /// A task for which the AI still thinks, until the test lets go of it.
 fn working(tools: &FakeTools) -> Desk {
     let mut desk = Desk::with(tools.clone());
-    desk.asks(|engine, show| engine.submit(&"what is 18 - 13".into(), show));
+    desk.asks(|engine, show| engine.submit(&"how old is this house".into(), show));
     while desk.asked_the_ai() == 0 {
         std::thread::yield_now();
     }

@@ -1,7 +1,9 @@
 //! Puts a text or a picture on the clipboard, for good if the person wants to copy it, or for a moment to paste it. Then it gives back
 //! what the person had there. That is kept in memory as it is. Nobody looks at it, and it is never logged or sent.
+//!
+//! Only if the person says that openctrl is to use what they copied, such as a key, its words are read.
 
-use crate::keep::{Lease, Stays, What};
+use crate::keep::{Lease, NotCopied, Stays, What};
 use objc2::runtime::NSObjectProtocol;
 use objc2::runtime::ProtocolObject;
 use objc2::sel;
@@ -38,6 +40,9 @@ pub struct Lent {
     /// The number of the clipboard with the text of openctrl on it.
     pub(super) number: isize,
 }
+
+/// Another one as soon as any app copies something.
+pub type Number = isize;
 
 /// All forms of one thing that was copied, by their names.
 pub(super) type Item = Vec<(String, Vec<u8>)>;
@@ -96,6 +101,42 @@ fn copy_to(board: &NSPasteboard, item: Item) -> bool {
     let is_there = write(board, &[item]);
     OWN.store(board.changeCount(), Ordering::Relaxed);
     is_there
+}
+
+/// What the person copied, if it is words. The system can ask them first, and blocks until they have answered.
+pub fn words_there() -> Result<(String, Number), NotCopied> {
+    words_on(&NSPasteboard::generalPasteboard())
+}
+
+/// What somebody has copied since then stays.
+pub fn take_away(number: Number) -> bool {
+    take_off(&NSPasteboard::generalPasteboard(), number)
+}
+
+fn words_on(board: &NSPasteboard) -> Result<(String, Number), NotCopied> {
+    // It asks nobody then, and gives nothing.
+    let is_closed = board.respondsToSelector(sel!(accessBehavior))
+        && board.accessBehavior() == NSPasteboardAccessBehavior::AlwaysDeny;
+    if is_closed && asks_the_person(board) {
+        return Err(NotCopied::Closed);
+    }
+    let number = board.changeCount();
+    // SAFETY: a constant of the system.
+    let kind = unsafe { NSPasteboardTypeString };
+    match board.stringForType(kind) {
+        Some(words) => Ok((words.to_string(), number)),
+        // There are some, so the person did not let openctrl have them.
+        None if board.types().is_some_and(|it| it.containsObject(kind)) => Err(NotCopied::Closed),
+        None => Err(NotCopied::Nothing),
+    }
+}
+
+fn take_off(board: &NSPasteboard, number: Number) -> bool {
+    if board.changeCount() == number {
+        board.clearContents();
+        OWN.store(board.changeCount(), Ordering::Relaxed);
+    }
+    board.changeCount() != number
 }
 
 fn words(text: &str) -> Item {
@@ -384,6 +425,27 @@ mod tests {
         // The person copied it, so a program for the history may keep it.
         assert!(!item.iter().any(|it| PASSING.contains(&it.0.as_str())));
         assert!(picture(b"no picture").is_none());
+        away(&board);
+    }
+
+    /// A key that they copied. A password manager marks it, and they said themselves that openctrl is to use it.
+    #[test]
+    fn words_are_read_and_taken_away_when_the_person_says_so() {
+        let _alone = alone();
+        let text_form = |text: &[u8]| form("public.utf8-plain-text", text);
+        let board = copied(&[vec![text_form(b"first"), form(SECRET, b"")]]);
+        let (read, number) = words_on(&board).unwrap();
+        assert_eq!(read, "first");
+        assert!(take_off(&board, number));
+        assert_eq!(words_on(&board), Err(NotCopied::Nothing));
+        write(&board, &[vec![text_form(b"second")]]);
+        // It is a later one, so it was not about this.
+        assert!(take_off(&board, number));
+        assert_eq!(words_on(&board).unwrap().0, "second");
+        away(&board);
+
+        let board = copied(&[picture(PNG).unwrap()]);
+        assert_eq!(words_on(&board), Err(NotCopied::Nothing));
         away(&board);
     }
 

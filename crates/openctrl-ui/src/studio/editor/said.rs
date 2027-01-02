@@ -15,14 +15,14 @@ use crate::studio::InFront;
 use crate::studio::library::{Act, open_one};
 use crate::studio::sending::{ASKS_LATER, Sending};
 use gpui::{App, Context};
-use openctrl_core::Wish;
 use openctrl_core::album::{self, Does, Which};
 use openctrl_core::editor::{
-    At, Order, Said, Seen, Use, answer, answered_number, is_for_others, is_harmless,
-    is_only_for_a_picture, misses, place, shows_numbers, understand, wants_the_other,
+    At, Order, Said, Seen, Use, Which as Marks, answer, answered_number, is_for_others,
+    is_harmless, is_only_for_a_picture, misses, place, shows_numbers, understand, wants_the_other,
 };
 use openctrl_core::indian::library;
 use openctrl_core::short::Short;
+use openctrl_core::{Meaning, Wish, understand as command};
 use openctrl_picture::{Done, MarkId};
 use std::rc::Rc;
 
@@ -61,9 +61,28 @@ enum Meant {
 /// What of the window is important for a sentence.
 struct Now {
     seen: Seen,
+    /// What can be read on it.
+    things: Vec<String>,
     misses_a_place: bool,
     /// The sentence before this one stopped in the middle.
     half: Option<String>,
+}
+
+impl Now {
+    /// "Add 3 to 5" is the step 3 beside a 5 on the picture, and without one it is a sum.
+    fn has_places_of(&self, orders: &[Order]) -> bool {
+        orders.iter().all(|order| match order {
+            Order::Put {
+                at: At::Named(name),
+                ..
+            } => self.things.contains(name),
+            Order::Put {
+                at: At::Mark(Marks::Numbers(all)),
+                ..
+            } => all.iter().all(|number| *number <= self.seen.marks),
+            _ => true,
+        })
+    }
 }
 
 /// Nothing if it is not about the picture.
@@ -105,8 +124,12 @@ fn meant(wish: &Wish, now: &Now) -> Option<Meant> {
         Said::Orders(orders) => Some(orders),
         Said::ForTheAi | Said::NotForTheEditor => None,
     });
-    if let Some(orders) = orders {
+    let is_sum = texts().any(|text| matches!(command(text, &[]), Meaning::Sum(_)));
+    if let Some(orders) = orders.filter(|it| !is_sum || now.has_places_of(it)) {
         return Some(Meant::Orders(orders));
+    }
+    if is_sum {
+        return None;
     }
     if let Some(sending) = Sending::read(wish) {
         return Some(Meant::Send(sending));
@@ -213,6 +236,7 @@ impl Studio {
         let half = self.editor.half.clone();
         let now = self.in_window(cx, |photo, _, _| Now {
             seen: photo.seen(),
+            things: photo.readable().into_iter().map(|it| it.name).collect(),
             misses_a_place: photo.misses_a_place(),
             half,
         })?;
@@ -492,6 +516,7 @@ mod tests {
 
     fn now() -> Now {
         Now {
+            things: Vec::new(),
             seen: Seen::default(),
             misses_a_place: false,
             half: None,

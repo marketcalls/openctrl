@@ -1,9 +1,10 @@
 //! The AI services and the coding agents that a person can connect.
 
+use crate::decisions;
 use crate::engine::Then;
 use openctrl_core::ai::{AiTrouble, Thought};
 use openctrl_core::settings::{AiChoice, Settings};
-use openctrl_core::{Address, Itself, Wish, about_itself};
+use openctrl_core::{AboutDeciding, Address, Itself, Wish, about_itself};
 use openctrl_drivers::{AgentKind, KNOWN, Known, NotReady, Offer, OwnAgent, Provider};
 use openctrl_ui::{
     Agent, Connected, Connecting, Connects, KnownAgent, Model, NotConnected, Service, ServiceAt,
@@ -29,7 +30,9 @@ pub struct Store;
 
 impl Keys for Store {
     fn keep(&self, whose: &str, key: &str) -> Result<(), String> {
-        openctrl_desktop::keys::keep(whose, key)
+        openctrl_desktop::keys::keep(whose, key)?;
+        decisions::has_new_key(whose);
+        Ok(())
     }
 
     fn is_there(&self, whose: &str) -> Result<bool, String> {
@@ -41,7 +44,9 @@ impl Keys for Store {
     }
 
     fn forget(&self, whose: &str) -> Result<(), String> {
-        openctrl_desktop::keys::forget(whose)
+        openctrl_desktop::keys::forget(whose)?;
+        decisions::has_new_key(whose);
+        Ok(())
     }
 }
 
@@ -132,12 +137,15 @@ pub enum AboutAi {
     Which,
     /// So long from now on. Nothing means that openctrl decides.
     Think(Option<Thought>),
+    /// With the AI alone or also with a decision model.
+    Decide(AboutDeciding),
 }
 
-/// What people call them besides.
-const ALSO: [(&str, AgentKind); 2] = [
-    ("Claude", AgentKind::ClaudeCode),
-    ("ChatGPT", AgentKind::Codex),
+/// What people call them besides, and the name in the list.
+const ALSO: [(&str, &str); 3] = [
+    ("Claude", "Claude Code"),
+    ("ChatGPT", "Codex"),
+    ("Gemini", "Google Gemini"),
 ];
 
 /// Nothing if the words are about something else. Of the many services that openctrl knows by name, only those count that the
@@ -153,13 +161,14 @@ pub fn about_ai(wish: &Wish, used: &[String]) -> Option<AboutAi> {
     let place = |name: &str| all.iter().position(|it| *it == name);
     let also = ALSO
         .iter()
-        .filter_map(|(name, kind)| Some((*name, place(kind.name())?)));
+        .filter_map(|(name, listed)| Some((*name, place(listed)?)));
     let names = all.iter().enumerate().map(|(place, name)| (*name, place));
     let names: Vec<_> = names.chain(also).collect();
     Some(match about_itself(wish, &names)? {
         Itself::ThinkWith(place) => AboutAi::Use(all[place].into()),
         Itself::WhichAi => AboutAi::Which,
         Itself::Think(effort) => AboutAi::Think(effort),
+        Itself::Decide(about) => AboutAi::Decide(about),
     })
 }
 
@@ -400,6 +409,18 @@ fn known_model(model: &openctrl_drivers::Model) -> Model {
     }
 }
 
+/// The name in the key store of the key that this AI needs. Nothing for a coding agent, which has its own sign-in.
+pub fn key_of(ai: &AiChoice) -> Option<String> {
+    if agent(&ai.provider, ai.address.as_deref()).is_some() {
+        return None;
+    }
+    let at = ServiceAt {
+        name: ai.provider.clone(),
+        address: ai.address.clone(),
+    };
+    Some(provider(&at).ok()?.whose_key())
+}
+
 pub fn forget_key(of: &ServiceAt, keys: &dyn Keys) -> Result<(), String> {
     keys.forget(&provider(of)?.whose_key())
 }
@@ -459,16 +480,15 @@ impl LastAgent {
 #[cfg(test)]
 pub mod tests {
     use super::*;
-    use std::cell::{Cell, RefCell};
     use std::collections::HashMap;
+    use std::sync::atomic::{AtomicBool, AtomicUsize};
     use std::time::Duration;
 
     #[derive(Default)]
     pub struct FakeStore {
-        keys: RefCell<HashMap<String, String>>,
-        closed: bool,
-        /// How often somebody read a key.
-        pub reads: Cell<usize>,
+        keys: Mutex<HashMap<String, String>>,
+        closed: AtomicBool,
+        reads: AtomicUsize,
     }
 
     impl FakeStore {
@@ -479,12 +499,21 @@ pub mod tests {
         }
 
         /// From now on it gives nothing away.
-        pub fn close(&mut self) {
-            self.closed = true;
+        pub fn close(&self) {
+            self.closed.store(true, Ordering::SeqCst);
+        }
+
+        pub fn open(&self) {
+            self.closed.store(false, Ordering::SeqCst);
+        }
+
+        /// How often somebody read a key.
+        pub fn reads(&self) -> usize {
+            self.reads.load(Ordering::SeqCst)
         }
 
         fn is_open(&self) -> Result<(), String> {
-            match self.closed {
+            match self.closed.load(Ordering::SeqCst) {
                 true => Err("It is locked.".into()),
                 false => Ok(()),
             }
@@ -494,23 +523,23 @@ pub mod tests {
     impl Keys for FakeStore {
         fn keep(&self, whose: &str, key: &str) -> Result<(), String> {
             self.is_open()?;
-            self.keys.borrow_mut().insert(whose.into(), key.into());
+            self.keys.lock().unwrap().insert(whose.into(), key.into());
             Ok(())
         }
 
         fn is_there(&self, whose: &str) -> Result<bool, String> {
-            Ok(self.keys.borrow().contains_key(whose))
+            Ok(self.keys.lock().unwrap().contains_key(whose))
         }
 
         fn read(&self, whose: &str) -> Result<Option<String>, String> {
             self.is_open()?;
-            self.reads.set(self.reads.get() + 1);
-            Ok(self.keys.borrow().get(whose).cloned())
+            self.reads.fetch_add(1, Ordering::SeqCst);
+            Ok(self.keys.lock().unwrap().get(whose).cloned())
         }
 
         fn forget(&self, whose: &str) -> Result<(), String> {
             self.is_open()?;
-            self.keys.borrow_mut().remove(whose);
+            self.keys.lock().unwrap().remove(whose);
             Ok(())
         }
     }
@@ -549,7 +578,7 @@ pub mod tests {
         let new = Some(" right ".to_string());
         let connected = connect(&at("Anthropic", None), new, &store, &only("right")).unwrap();
         assert!(connected.has_key);
-        let kept = store.keys.borrow().clone();
+        let kept = store.keys.lock().unwrap().clone();
         assert_eq!(kept, HashMap::from([(ANTHROPIC.into(), "right".into())]));
         let names: Vec<_> = connected
             .models
@@ -613,10 +642,8 @@ pub mod tests {
         }
         let plain = words(&at("x", Some("http://ai.example")), AiTrouble::NoInternet);
         assert!(plain.contains("https://"), "{plain}");
-        let locked = FakeStore {
-            closed: true,
-            ..FakeStore::default()
-        };
+        let locked = FakeStore::default();
+        locked.close();
         let locked = connect(&router, None, &locked, &only("right"));
         assert_eq!(locked, Err(NotConnected::Failed("It is locked.".into())));
     }
@@ -873,6 +900,9 @@ pub mod tests {
             ("Use anti gravity.", "Antigravity"),
             ("Use OpenCode.", "OpenCode"),
             ("Use open code.", "OpenCode"),
+            ("Use Gemini.", "Google Gemini"),
+            ("inime Gemini use pannu", "Google Gemini"),
+            ("inime Claude Code use pannu", "Claude Code"),
         ] {
             assert_eq!(meant(words), Some(AboutAi::Use(name.into())), "{words}");
         }

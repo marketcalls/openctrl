@@ -19,6 +19,40 @@ fn write(text: &str, at: At) -> Vec<Order> {
     vec![put(Tool::Text, vec![words(text)], at)]
 }
 
+/// The notes are an app, and nothing of it stands on the picture.
+#[test]
+fn what_is_written_in_an_app() {
+    for text in [
+        "notes me likho",
+        "notes mein likho",
+        "document में लिखो",
+        "chat me likho",
+        "notes la ezhuthu",
+    ] {
+        let said = understand(text, &fresh());
+        assert!(!matches!(said, Said::Orders(_)), "{text}: {said:?}");
+    }
+}
+
+/// Behind a verb of Bengali, "na" says not to do it. In Hindi it is a "please".
+#[test]
+fn na_can_turn_an_order_round() {
+    for text in [
+        "isko delete koro na",
+        "delete koro na",
+        "undo koro na",
+        "save koro na",
+        "copy koro na",
+    ] {
+        let said = understand(text, &chosen());
+        assert!(!matches!(said, Said::Orders(_)), "{text}: {said:?}");
+    }
+    let delete = Said::Orders(vec![Order::Delete(Which::Chosen)]);
+    for text in ["isko delete karo na", "isko delete koro"] {
+        assert_eq!(understand(text, &chosen()), delete, "{text}");
+    }
+}
+
 #[test]
 fn hindi() {
     let it_is = |name: &str| vec![it(vec![ink(name)])];
@@ -50,7 +84,15 @@ fn hindi() {
                 "click here likho Save ke paas",
                 write("click here", beside_save()),
             ),
+            ("type karo hello", write("hello", At::Free)),
+            ("type pannu hello", write("hello", At::Free)),
+            ("type करो hello", write("hello", At::Free)),
+            (
+                "type karo ki main aa raha hoon",
+                write("main aa raha hoon", At::Free),
+            ),
             ("click करो लिखो", write("click करो", At::Free)),
+            ("click me likho", write("click me", At::Free)),
             ("इसे लाल करो", it_is("red")),
             ("isko neela kar do", it_is("blue")),
             ("isko red karo", it_is("red")),

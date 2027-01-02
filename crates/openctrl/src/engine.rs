@@ -3,10 +3,13 @@
 mod agents;
 mod apps;
 mod beside;
+mod between;
 mod early;
 mod filming;
 pub mod numbers;
 mod opening;
+mod playing;
+mod sums;
 pub mod taking;
 
 use crate::ending::{answer, hint, problem, with_what_waits};
@@ -18,20 +21,20 @@ use apps::{Apps, Known};
 use early::Early;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use numbers::Numbers;
-use openctrl_core::action::Dial;
 use openctrl_core::answer::ByVoice;
 use openctrl_core::local::{self, Local};
 use openctrl_core::screen::{InFront, Signal, Trouble};
-use openctrl_core::short::{Short, goes_on_playing};
+use openctrl_core::short::Short;
 use openctrl_core::taking::Take;
 use openctrl_core::task::{Earlier, End};
 use openctrl_core::touch::{self, Touch, Typed, says_no_thanks};
 use openctrl_core::{
-    Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Weight, Wish,
-    asks_for_the_browser, meant, suggest, understand,
+    AboutDeciding, Action, Address, App, Choice, Meaning, Progress, Refused, Scene, State, Weight,
+    Wish, about_deciding, asks_for_the_browser, meant, suggest, understand,
 };
 use openctrl_ui::{AboutVideo, AskedOfEditor, Engine, Finished, Show, Suggestion};
 use opening::{LONGEST_OPENING, Opening, is_there, open, open_app, opened};
+use playing::{pauses_something, plays, says_pause};
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
@@ -59,6 +62,8 @@ pub trait System: Send + Sync + 'static {
     fn plays(&self) -> bool;
     /// The names of the AIs that the person has used.
     fn used_ais(&self) -> Vec<String>;
+    /// The language that the person chose for the computer, such as "en-IN", if anybody knows it.
+    fn language(&self) -> Option<String>;
 }
 
 pub struct LocalEngine<S> {
@@ -102,8 +107,6 @@ struct Task {
     began: u64,
     /// What the sentence that they are saying has begun already.
     early: Early,
-    /// The last thing that they said came with its meaning in English, which the AI gets too. Nobody knows it before the end.
-    brings_english: bool,
     /// When the last command was over.
     over_since: Option<Instant>,
     /// What was in front when they began to speak, until their next command. Nothing if openctrl was still at work then.
@@ -317,9 +320,8 @@ impl<S: System> LocalEngine<S> {
         let known = self.known_apps();
         Box::new(move |wish| {
             let mut now = lock(&task);
-            match wish.spoken {
-                true => now.brings_english = wish.english.is_some(),
-                false => now.early = Early::default(),
+            if !wish.spoken {
+                now.early = Early::default();
             }
             let number = now.number + 1;
             let numbered = now.has_the_number(wish);
@@ -390,9 +392,11 @@ impl<S: System> LocalEngine<S> {
     fn is_a_half(&self, task: &Task, wish: &Wish) -> bool {
         let known = self.known_apps().unwrap_or_default();
         let meant = |wish: &Wish| meant(wish, &known.apps);
+        // "Write down", and then "12 plus 30".
+        let can_be_one = |it: Meaning| matches!(it, Meaning::Unknown | Meaning::Sum(_));
         let mut waiting = task.next.iter().map(|next| meant(&next.wish)).rev();
-        waiting.next() == Some(Meaning::Unknown)
-            && meant(wish) == Meaning::Unknown
+        waiting.next().is_some_and(can_be_one)
+            && can_be_one(meant(wish))
             && !waiting.any(|it| matches!(it, Meaning::Touch(Touch::Type(..))))
     }
 }
@@ -427,6 +431,10 @@ impl<S: System> Engine for LocalEngine<S> {
             | Meaning::Touch(
                 Touch::Keys(..) | Touch::Type(..) | Touch::ShowNumbers | Touch::ShowGrid,
             ) => Some(meant(sentence(text), COMPUTER)),
+            Meaning::Sum(sum) => {
+                let answer = sum.answer(self.system.language().as_deref());
+                answer.map(|answer| meant(answer, COMPUTER))
+            }
             _ => None,
         };
         let found = suggest(text, apps).into_iter();
@@ -456,18 +464,8 @@ impl<S: System> Engine for LocalEngine<S> {
         let failed = wish.says_again().then(|| task.what_failed()).flatten();
         let wish = failed.as_ref().unwrap_or(wish);
         if task.is_about_what_plays(wish) {
-            let (system, begins) = (self.system.clone(), self.begins());
-            let plain = wish.clone();
-            // "Continue" itself would bring back the task.
-            let music = Wish {
-                words: "play or pause the music".into(),
-                english: None,
-                ..wish.clone()
-            };
-            // One key does both, so it is right only while nothing plays. The system can take a moment to say so, and this thread
-            // draws the window.
-            std::thread::spawn(move || begins(if system.plays() { &plain } else { &music }));
-            return;
+            drop(task);
+            return self.plays_on(wish);
         }
         let short = wish.short();
         let is_recent = task.before.last().is_some_and(Before::is_recent);
@@ -647,36 +645,12 @@ impl<S: System> Engine for LocalEngine<S> {
         matches!(&lock(&self.task).now, Now::Working(buttons) if buttons.wait())
     }
 
+    fn answers_between(&self, wish: &Wish) -> bool {
+        self.decides_otherwise(wish)
+    }
+
     fn add(&self, wish: &Wish) -> bool {
-        match wish.short() {
-            Some(Short::Stop) => {
-                self.press(Action::Stop); // if it has just ended by itself, that is what they wanted, too
-                return true;
-            }
-            Some(Short::Afresh) if self.is_working() => {
-                self.press(Action::Stop);
-                let mut task = lock(&self.task);
-                task.wish = None;
-                task.forget();
-                return true;
-            }
-            _ => {}
-        }
-        let mut task = lock(&self.task);
-        let taken_back = takes_back(wish).then(|| task.all_that_waits()).flatten();
-        let with_that = taken_back.map(|mut all| {
-            all.add(wish);
-            all
-        });
-        let wish = with_that.as_ref().unwrap_or(wish);
-        let added = matches!(&task.now, Now::Working(buttons) if buttons.add(wish));
-        if added && with_that.is_some() {
-            task.next.clear();
-        }
-        if added && let Some(all) = &mut task.wish {
-            all.add(wish);
-        }
-        added
+        self.hears_between(wish)
     }
 
     fn visits(&self) -> Option<UnboundedReceiver<UnboundedReceiver<Scene>>> {
@@ -747,6 +721,21 @@ impl Worker {
             std::thread::sleep(patience);
             opened(&task, number, None);
         });
+    }
+
+    /// The AI gets it. `no` is what they said right before, if they say now what they want instead.
+    fn thinks_about(&self, task: &Arc<Mutex<Task>>, number: u64, wish: &Wish, no: Option<Wish>) {
+        let Some(mut all) = no else {
+            return self.work(task, number, Job::new(wish.clone()));
+        };
+        all.add(wish);
+        {
+            let mut task = lock(task);
+            if task.number == number {
+                task.wish = Some(all.clone());
+            }
+        }
+        self.work(task, number, Job::new(all).corrects());
     }
 
     fn work(&self, task: &Arc<Mutex<Task>>, number: u64, mut job: Job) {
@@ -1032,17 +1021,6 @@ impl Task {
         })
     }
 
-    /// "Pause the music", and then "continue". A task that stopped long before stays as it is.
-    fn is_about_what_plays(&self, wish: &Wish) -> bool {
-        let pauses = |last: &Before| {
-            let meant = meant(&last.earlier.wish, &[]);
-            let is_it = matches!(meant, Meaning::Do(Local::Adjust(Dial::PlayOrPause)));
-            is_it && last.is_recent()
-        };
-        let is_free = matches!(self.now, Now::Finished);
-        is_free && goes_on_playing(wish.in_english()) && self.before.last().is_some_and(pauses)
-    }
-
     /// Nothing if there is none, or if nobody means it any more.
     fn go_on_with_what_was_left(&mut self) -> Option<Box<Job>> {
         let (number, job) = self.left.take()?;
@@ -1117,6 +1095,13 @@ impl Task {
         just_now.find(|it| it.has_done_something())
     }
 
+    /// Whether they said right before how openctrl shall decide. In the apps, nothing was done then.
+    fn chose_a_way_last(&self) -> bool {
+        let last = self.before.last().filter(|it| it.is_within(JUST_DONE));
+        let about = last.and_then(|last| about_deciding(&last.earlier.wish));
+        about.is_some_and(AboutDeciding::is_a_choice)
+    }
+
     /// What "undo that" is about, if openctrl has just done something. Otherwise they mean what they did themselves.
     fn what_was_done(&self, apps: &[App]) -> Option<Touch> {
         let last = self.last_done()?;
@@ -1178,18 +1163,6 @@ impl Task {
     }
 }
 
-/// A film without sound seems to be nothing that plays.
-fn says_pause(wish: &Wish) -> bool {
-    wish.in_english().to_lowercase().contains("pause")
-}
-
-/// Whether they say what to pause. Without a task, that is something else, such as a film.
-fn pauses_something(wish: &Wish) -> bool {
-    let words = wish.in_english().to_lowercase();
-    let mut things = ["it", "this", "that"].iter();
-    things.any(|thing| words.contains(&format!("pause {thing}")))
-}
-
 /// With what they asked for in the meantime. If that is nothing, they see how this one ended.
 fn goes_on_or_shows(mut task: MutexGuard<Task>, scene: Scene) {
     match task.next.pop_front() {
@@ -1225,6 +1198,7 @@ fn start<S: System>(
     if lock(task).early.has_opened(&meaning) {
         return is_there(task, number, &meaning);
     }
+    lock(task).early.ends_for(&meaning);
     if let Some(job) = taking::comes_first(wish, &meaning, worker, task) {
         return worker.work(task, number, job);
     }
@@ -1251,14 +1225,23 @@ fn start<S: System>(
             None,
         )
         .into(),
+        Meaning::Do(Local::Playing(wanted)) => {
+            return plays(system, worker, task, number, wish, no, wanted);
+        }
         Meaning::Do(local) => return worker.work(task, number, Job::local(wish.clone(), local)),
         Meaning::Take(take) => return worker.work(task, number, worker.takes(wish.clone(), take)),
         Meaning::Record(film) => {
             return worker.work(task, number, worker.records(wish.clone(), film, known));
         }
         Meaning::Find(find) => return taking::finds(task, number, find),
+        Meaning::Sum(sum) => {
+            return sums::works_out(&**system, worker, task, number, wish, no, &sum);
+        }
         Meaning::Touch(touch) => {
             let is_about_the_last = touch::takes_back(wish.in_english());
+            if is_about_the_last && lock(task).chose_a_way_last() {
+                return worker.work(task, number, Job::chooses_as_before(wish.clone()));
+            }
             let (agent, last, before) = match lock(task) {
                 now if is_about_the_last => (
                     now.agent_did_it().map(str::to_owned),
@@ -1279,24 +1262,15 @@ fn start<S: System>(
             ))
         }
         Meaning::Unknown => {
-            // What was wrong before is not about openctrl itself.
-            if let (None, Some(about)) = (&no, about_ai(wish, &system.used_ais())) {
+            // What was wrong before is not about openctrl itself, unless they chose something right before.
+            let is_for_itself = no.is_none() || lock(task).chose_a_way_last();
+            if let Some(about) = about_ai(wish, &system.used_ais()).filter(|_| is_for_itself) {
                 return worker.work(task, number, Job::about_ai(wish.clone(), about));
             }
             if wish.spoken {
                 system.not_understood();
             }
-            let Some(mut all) = no else {
-                return worker.work(task, number, Job::new(wish.clone()));
-            };
-            all.add(wish);
-            {
-                let mut task = lock(task);
-                if task.number == number {
-                    task.wish = Some(all.clone());
-                }
-            }
-            return worker.work(task, number, Job::new(all).corrects());
+            return worker.thinks_about(task, number, wish, no);
         }
     };
     let mut task = lock(task);
@@ -1361,7 +1335,11 @@ pub mod tests {
     use openctrl_core::sketch::{Board, OnScreen, Sketch};
     use std::path::PathBuf;
 
+    mod deciding;
     mod early;
+    mod playing;
+    mod sums;
+    mod ways;
 
     /// Opens nothing, but writes down what it should have opened. The test decides when and how that ends.
     #[derive(Default)]
@@ -1376,6 +1354,7 @@ pub mod tests {
         asked_on: Mutex<Vec<std::thread::ThreadId>>,
         pub not_understood: Mutex<usize>,
         plays: Mutex<bool>,
+        language: Mutex<Option<String>>,
     }
 
     /// One from the long list of services.
@@ -1388,6 +1367,10 @@ pub mod tests {
 
         fn used_ais(&self) -> Vec<String> {
             vec![USED.into()]
+        }
+
+        fn language(&self) -> Option<String> {
+            self.language.lock().unwrap().clone()
         }
 
         fn installed(&self) -> Vec<App> {
@@ -1533,11 +1516,11 @@ pub mod tests {
     #[test]
     fn spoken_words_that_are_no_command_are_told() {
         for (wish, told) in [
-            (Wish::spoken("keezhe scroll pannu", None), 1),
+            (Wish::spoken("keezhe enna irukku", None), 1),
             (Wish::spoken("open calculator", None), 0),
             (Wish::spoken("scroll down", None), 0),
             (Wish::spoken("stop", None), 0),
-            ("keezhe scroll pannu".into(), 0),
+            ("keezhe enna irukku".into(), 0),
         ] {
             let engine = LocalEngine::new(FakeSystem::default(), FakeTools::default());
             engine.apps.wait();
@@ -3629,11 +3612,45 @@ pub mod tests {
             says("Unmute it.", Some(vec![])),
             "Do you mean your call or the sound?"
         );
-        for words in ["unmute me", "mute myself", "mute my mic"] {
+        for words in [
+            "unmute me",
+            "mute myself",
+            "mute my mic",
+            "I'm in a meeting, mute",
+            "call aa raha hai mute karo",
+            "turn off mute",
+            "mute off karo",
+        ] {
             assert_eq!(says(words, call()), "Do you mean your call or the sound?");
         }
-        assert_eq!(says("mute the sound", call()), "The sound is off");
+        for words in ["mute the sound", "mute the computer completely"] {
+            assert_eq!(says(words, call()), "The sound is off");
+        }
+        assert_eq!(says("I'm in a meeting, mute", None), "The sound is off");
         assert_eq!(says("louder", call()), "Louder");
+    }
+
+    /// The sound of the computer, or the microphones of the others. Only whoever looks at the window can tell.
+    #[test]
+    fn mute_all_is_for_the_ai_in_a_call() {
+        let says = |words: &str, call: Option<Vec<String>>, no_ai: bool| {
+            let tools = FakeTools::saying([vec![AiStep::Say("I pressed Mute all.".into())]]);
+            *tools.0.call.lock().unwrap() = call;
+            *tools.0.no_ai.lock().unwrap() = no_ai;
+            Desk::with(tools, words).next()
+        };
+        let call = || Some(vec!["com.example.call".to_string()]);
+        for words in ["mute all", "Mute everything.", "unmute everything"] {
+            for no_ai in [false, true] {
+                let end = says(words, call(), no_ai);
+                assert!(
+                    !format!("{end:?}").contains("The sound is"),
+                    "{words}: {end:?}"
+                );
+            }
+        }
+        let end = says("mute all", None, false);
+        assert!(format!("{end:?}").contains("The sound is off"), "{end:?}");
     }
 
     /// To look for the file costs half a minute, and openctrl knows where it is.

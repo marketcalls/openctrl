@@ -282,6 +282,7 @@ fn the_ai_hears_of_presentations_only_if_openctrl_can_make_them() {
         job.think_ahead(
             &desk.tools,
             &desk.tools,
+            None,
             &Signal::default(),
             Default::default(),
         );

@@ -270,7 +270,9 @@ fn whatever_goes_wrong_nothing_happens_that_nobody_allowed() {
         let asked = stage.ai.asked.borrow();
         let stopped = stopped(&stage.world.borrow().signal);
         assert_eq!(asked.len(), report.turns as usize, "world {seed}");
-        assert!(report.turns <= 30, "world {seed}");
+        // Nobody has worked on a request that came while the service was busy.
+        let busy = stage.person.waits.len() as u32;
+        assert!(report.turns <= 30 + busy, "world {seed}");
         let ended = &report.outcome;
         assert_eq!(
             *ended == Outcome::Stopped,

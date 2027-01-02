@@ -79,7 +79,7 @@ impl Orders<'_> {
             let more = over.max(0.0) + budget.per_command;
             return Ok(self.later(Outcome::TooExpensive, more, told, tools, face));
         }
-        let meter = Meter::new(&*ai, tools, 0.0);
+        let meter = Meter::new(&*ai, None, tools, 0.0);
         let answer = self.asked.masked().ask(&meter, tools.thinks(), signal);
         meter.count(); // the service may have told more by now
         Ok(match answer {

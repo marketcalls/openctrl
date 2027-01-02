@@ -149,7 +149,7 @@ mod tests {
         assert!(is_ready(&sarvam, &store));
         assert!(about(&sarvam, &store).has_key);
         assert!(!is_ready(&by(SpeechBy::ThisComputer), &store));
-        assert_eq!(store.reads.get(), 0);
+        assert_eq!(store.reads(), 0);
     }
 
     fn service(set: &Speech, store: &FakeStore) -> Option<Service> {
@@ -159,7 +159,7 @@ mod tests {
     /// Whoever hears that there is no key enters it again, and that cannot be kept either.
     #[test]
     fn a_locked_key_store_is_not_called_a_missing_key() {
-        let mut store = FakeStore::default();
+        let store = FakeStore::default();
         connect("good", &store, |_| Ok(())).unwrap();
         store.close();
         let locked = chosen(&by(SpeechBy::Sarvam), &store);

@@ -2,6 +2,7 @@
 
 use super::rules::rules_for;
 use crate::ai::Thought;
+use crate::decisions::Deciding;
 use std::sync::LazyLock;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -21,15 +22,21 @@ pub struct Computer {
     pub itself: String,
     /// How long the AI thinks, if the person wants to decide that.
     pub thinks: Option<Thought>,
+    /// Who decides what comes next. In one of these ways, the AI is told less.
+    pub decides: Deciding,
 }
 
 impl Computer {
     /// The same for all tasks on this computer, so that the provider can reuse it. `asks` is for a person who has not switched
     /// the questions off, and `presents` where openctrl can write presentations.
     pub(super) fn rules(&self, asks: bool, presents: bool) -> &'static str {
-        static WITH: LazyLock<[[String; 4]; 4]> = LazyLock::new(|| {
-            [0, 1, 2, 3].map(|which| {
-                let rules = rules_for(which % 2 == 1, which >= 2);
+        static WITH: LazyLock<[[String; 4]; 8]> = LazyLock::new(|| {
+            std::array::from_fn(|which| {
+                let deciding = match which & 4 == 0 {
+                    true => Deciding::AiOnly,
+                    false => Deciding::AiOnlyAsBefore,
+                };
+                let rules = rules_for(deciding, which & 1 != 0, which & 2 != 0);
                 let with = |about| format!("{rules}\n\n{about}");
                 [rules.clone(), with(MAC), with(WINDOWS), with(LINUX)]
             })
@@ -40,7 +47,8 @@ impl Computer {
             Some(System::Windows) => 2,
             Some(System::Linux) => 3,
         };
-        &WITH[usize::from(asks) + 2 * usize::from(presents)][system]
+        let as_before = self.decides == Deciding::AiOnlyAsBefore;
+        &WITH[usize::from(asks) + 2 * usize::from(presents) + 4 * usize::from(as_before)][system]
     }
 }
 
@@ -222,14 +230,19 @@ mod tests {
 
     #[test]
     fn every_system_has_its_own_text_after_the_same_rules() {
-        for (system, text, _) in ALL {
+        let each = ALL
+            .into_iter()
+            .flat_map(|it| Deciding::ALL.map(|deciding| (it, deciding)));
+        for ((system, text, _), decides) in each {
             let computer = Computer {
                 system: Some(system),
+                decides,
                 ..Computer::default()
             };
             for (asks, presents) in [(true, false), (false, false), (true, true), (false, true)] {
                 let rules = computer.rules(asks, presents);
-                assert!(rules.starts_with(&rules_for(asks, presents)) && rules.ends_with(text));
+                let wanted = rules_for(decides, asks, presents);
+                assert!(rules.starts_with(&wanted) && rules.ends_with(text));
                 for (other, its, _) in ALL {
                     assert_eq!(rules.contains(its), other == system);
                 }
@@ -237,6 +250,6 @@ mod tests {
         }
         assert_eq!(Computer::default().rules(true, false), RULES);
         let without_questions = Computer::default().rules(false, false);
-        assert_eq!(without_questions, rules_for(false, false));
+        assert_eq!(without_questions, rules_for(Deciding::AiOnly, false, false));
     }
 }

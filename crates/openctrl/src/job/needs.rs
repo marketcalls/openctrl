@@ -2,7 +2,9 @@
 
 use crate::ending::Problem;
 use crate::slides::Slides;
-use openctrl_core::ai::{Ai, Thought};
+use openctrl_core::AboutDeciding;
+use openctrl_core::ai::{Ai, DecisionModel, Thought};
+use openctrl_core::decisions::{Deciding, DecisionsFrom};
 use openctrl_core::hearing::Hears;
 use openctrl_core::insert::Loan;
 use openctrl_core::learned::Task;
@@ -11,7 +13,7 @@ use openctrl_core::projects::Workshop;
 use openctrl_core::safety::{Rules, Told};
 use openctrl_core::screen::{Desktop, Running, Signal};
 use openctrl_core::taking::{NotTaken, Take, Taken};
-use openctrl_core::task::{Budget, Hands, Outcome, Report};
+use openctrl_core::task::{Budget, Decided, Hands, Outcome, Report};
 use openctrl_desktop::Press;
 use openctrl_ui::{Films, Pictures};
 use std::any::Any;
@@ -60,6 +62,18 @@ pub trait Tools: Send + Sync + 'static {
     fn which_ai(&self) -> String;
     /// How long the AI thinks for each request, if the person wants to decide that.
     fn thinks(&self) -> Option<Thought>;
+    /// Who decides what comes next, as the person chose it.
+    fn decides(&self) -> Deciding;
+    /// Picks what to press, if the person wants that besides their AI, has a key for it, and the service works. Each time a new one,
+    /// because what it has used is counted from its beginning.
+    fn decisions(&self) -> Option<Arc<dyn DecisionModel>>;
+    /// What the person has to hear about it, once, such as that the credit is used up. In whole sentences. Without room for it, it
+    /// waits for the end of another task.
+    fn news_of_decisions(&self, has_room: bool) -> Option<String>;
+    /// Whether the person can mean this. "Jeff" is only a model to somebody who uses it.
+    fn may_mean(&self, about: AboutDeciding) -> bool;
+    /// What the person said about how openctrl decides, such as "decisions first" or "use the key I copied". Blocks while a key is tried.
+    fn decide(&self, about: AboutDeciding, signal: &Signal) -> Result<Outcome, Problem>;
     /// So long from now on. Says how that went.
     fn think(&self, effort: Option<Thought>) -> Result<String, Problem>;
     /// Uses this AI from now on, by its name. Says how that went. Blocks for a moment, because the AI has to answer first.
@@ -93,6 +107,8 @@ pub trait Tools: Send + Sync + 'static {
     fn lend(&self, png: &[u8]) -> Result<Box<dyn Loan>, String>;
     /// The same with a file, which stays where it is until an app has read it.
     fn lend_file(&self, file: &Path) -> Result<Box<dyn Loan>, String>;
+    /// What a decision model did in a task of the AI, and where it was asked. Only the benchmark wants to know.
+    fn decided(&self, _from: Option<DecisionsFrom>, _decided: &Decided) {}
     /// Everything that there is to save is saved. Only the benchmark wants to know. `from_memory` means that a saved task did it.
     fn ended(&self, _how: &Outcome, _from_memory: bool) {}
 }

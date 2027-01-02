@@ -159,16 +159,18 @@ fn stops_what_plays(text: &str) -> bool {
     const NOTHING: [&str; 8] = [
         "please", "the", "this", "that", "now", "can", "could", "you",
     ];
-    const PLAYS: [&str; 7] = ["music", "song", "track", "video", "film", "movie", "it"];
+    const PLAYS: [&str; 8] = [
+        "music", "song", "track", "video", "film", "movie", "playback", "it",
+    ];
     let text = text.to_lowercase();
     let words = text.split(|c: char| !c.is_alphanumeric());
     let words: Vec<_> = words
         .filter(|word| !word.is_empty() && !NOTHING.contains(word))
         .collect();
     match words[..] {
-        ["stop", "playing"] => true,
-        ["stop" | "pause", what]
-        | ["stop", "playing", what]
+        ["stop", "playing"] | ["music" | "song" | "track", "off"] => true,
+        ["stop" | "pause" | "halt", what]
+        | ["stop" | "pause", "playing", what]
         | ["turn" | "switch", "off", what]
         | ["turn" | "switch", what, "off"] => PLAYS.contains(&what),
         _ => false,
@@ -279,12 +281,18 @@ mod tests {
             "switch off the video",
             "Stop playing.",
             "stop playing the music",
+            "Music off.",
+            "pause playing the track",
+            "stop the playback",
+            "halt the music",
             "गाना बंद करो",
             "गाना बंद कर दो।",
             "म्यूज़िक बंद करो",
             "गाना रोको",
             "video band karo",
             "music stop karo",
+            "roko gaana",
+            "song stop pannu",
             "gaana band karo",
             "गाणं बंद करा",
             "பாட்டை நிறுத்து",
@@ -308,9 +316,12 @@ mod tests {
             "or the task that runs"
         );
         assert!(said("Stop it.") == Some(Aside::Stop));
-        // Without a film the same words are a command, and pressing the key for it could begin to play something.
+        // Without a film the same words are a command, and the key could begin to play something. So that command looks first.
         let music = meant(&"stop the music".into(), &[]);
-        assert_eq!(music, Meaning::Unknown);
+        let stops = openctrl_core::local::Playing::Stops;
+        assert_eq!(music, Meaning::Do(Local::Playing(stops)));
+        // It goes on already.
+        assert!(said("Continue playing.").is_none() && said("resume the music").is_none());
     }
 
     #[test]

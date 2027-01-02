@@ -4,6 +4,7 @@ mod back;
 mod beside;
 mod computer;
 mod conversation;
+mod deciding;
 mod done;
 mod drafts;
 mod earlier;
@@ -41,13 +42,15 @@ mod forms;
 #[cfg(test)]
 mod last_words;
 #[cfg(test)]
+mod meant;
+#[cfg(test)]
 mod mistaken;
 #[cfg(test)]
 mod patience;
 #[cfg(test)]
 pub(crate) mod random;
 #[cfg(test)]
-mod real;
+pub(crate) mod real;
 #[cfg(test)]
 mod recipients;
 #[cfg(test)]
@@ -62,10 +65,12 @@ pub(crate) mod stage;
 mod terminal;
 #[cfg(test)]
 mod tests;
+#[cfg(test)]
+mod word_by_word;
 
 use crate::Wish;
 use crate::action::Action;
-use crate::ai::{Ai, AiTrouble, Usage};
+use crate::ai::{Ai, AiTrouble, DecisionModel, Usage};
 use crate::hearing::Hears;
 use crate::learned::Record;
 use crate::projects::Workshop;
@@ -74,10 +79,12 @@ use crate::scene::Scene;
 use crate::screen::{Desktop, Place, Signal, Target, Trouble};
 use crate::slides::Presenter;
 use std::fmt;
+use std::sync::Arc;
 use std::thread;
 use std::time::{Duration, Instant};
 
 pub use computer::{Computer, System};
+pub use deciding::Decided;
 pub use done::Done;
 pub use earlier::{Earlier, End, Words};
 pub use memory::Rest;
@@ -205,6 +212,9 @@ pub struct Worker<'a> {
     pub hears: Option<&'a dyn Hears>,
     /// Writes presentations and opens them. Nothing if it cannot do that here, and then the AI is not told of these steps.
     pub presenter: Option<&'a dyn Presenter>,
+    /// Picks what to press, quicker than the AI. When it is asked stands in `computer.decides`. Nothing if the AI decides alone, and
+    /// nothing if there is no key for one. It can be asked on another thread, and nobody has to wait for an answer that came too late.
+    pub decisions: Option<Arc<dyn DecisionModel>>,
 }
 
 #[derive(Debug)]
@@ -224,6 +234,8 @@ pub struct Report {
     pub must_be_read: bool,
     /// Requests to the AI.
     pub turns: u32,
+    /// What the decision model did, if there was one.
+    pub decided: Decided,
     pub usage: Usage,
     /// For `Worker::go_on`, after `TooLong`, `TooExpensive` and `AiFailed`.
     pub rest: Option<Rest>,

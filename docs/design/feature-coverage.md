@@ -43,7 +43,8 @@ Date: 2026-12-28. The owner asked for a complete feature set on macOS, Windows a
 | Chat with somebody until something is agreed: wait for each answer without AI cost, answer it, stop after ten messages (built, not tried in a real chat app) | 1 |
 | Code of several lines arrives in an editor as it was written, over the clipboard, which gets back what was there (built, not tried in a real editor) | 1 |
 | Undo, several steps back. Today "undo that" goes to the AI, which takes back what the command before has made; a button and more than one command are not built yet | 1 |
-| Everyday commands run at once on the computer, with no AI, key or cost | 1 |
+| Everyday commands run at once on the computer, with no AI, key or cost (built, also in the words that people use, in English and nine languages of India; not tried on Windows yet) | 1 |
+| Works out plain sums at once and exactly, without an AI, also in Hindi and Tamil with digits (built) | 1 |
 | Browser commands: back, forward, reload, reopen tab, page zoom, private window, copy link | 1 |
 | When several controls match, numbers them on screen and asks which one | 1 |
 | Its own pointer on screen shows where it is about to press | 1 |
@@ -139,6 +140,8 @@ design](pictures-and-videos.md), and what is missing in [the plan](../plans/pict
 | Thinks with the user's own Claude Code or Codex, on the plan they have, without a key or a tool server: finds it by itself, says what is missing, and keeps its own tools off (built; Claude Code did a whole task on a real screen, Codex only simple requests) | 1 |
 | Lets the user's own Antigravity or OpenCode carry out a task, with openctrl as its only tool (built; Antigravity did made-up tasks correctly and needs 2 to 16 seconds for a reply, mostly more than 8, OpenCode was tried only with a made-up AI) | 1 |
 | Changes the AI by voice: "use Claude Code", "use Codex" or any other service in the list, and "which AI are you using?" gets an answer (built; not tried with a real voice) | 1 |
+| Decides in one of five ways that the person chooses, in the settings or by voice, with any AI: "AI only" (the standard), "AI only, as before", and with a key for a decision model "Decisions first", "AI and decisions together" and "Sort first". A change counts from the next order on, also in the middle of a task (built, played as whole stories with a pretend AI and a pretend service; not tried in the real app or on Windows yet) | 1 |
+| Takes the decisions from Gemini, OpenAI, or Gemini, OpenAI and Jev over OpenRouter, whichever there is a key for: "take the decisions from Jev", "use the key I copied", "what are you using?"; goes on to the next source or to the AI alone if one fails or nobody can reach it, and says so once (built with pretend services; the sources themselves were tried over OpenRouter only; a Mac asks before openctrl reads the clipboard, and whether "click Allow Paste" answers that without a hand is not tried) | 1 |
 | Any model at any provider with the user's own key: 12 services in the menu, about 80 more by typing a part of the name, with some 3,000 models and their prices, the newest first; any other service or local model server by its address; quick pick that keeps no data, where the provider offers it | 1 |
 | Checks whether the chosen model can see pictures and use tools, and says so if not | 1 |
 | Searchable model list with prices | 1 |
