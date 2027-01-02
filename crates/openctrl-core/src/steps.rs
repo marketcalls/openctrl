@@ -290,24 +290,35 @@ fn offers(sees: bool, hears: bool, presents: bool) -> impl Iterator<Item = &'sta
 /// or one that cannot, and that can write presentations or not. With numbers, a piece of a reply that arrives twice cannot look like
 /// one more step.
 pub fn list(sees: bool, hears: bool, presents: bool) -> Value {
-    offer(offers(sees, hears, presents), true)
+    offer(offers(sees, hears, presents), Reader::InPieces)
 }
 
 /// The same for a list that arrives as a whole, so it needs no numbers.
 pub fn list_at_once(sees: bool, hears: bool, presents: bool) -> Value {
-    offer(offers(sees, hears, presents), false)
+    offer(offers(sees, hears, presents), Reader::AtOnce)
 }
 
-/// Only the steps that work the apps and, if openctrl can do that, those for presentations. For a list that arrives as a whole.
+/// For a coding agent: only the steps that work the apps and, if openctrl can do that, those for presentations. For a list that arrives
+/// as a whole.
 pub fn list_of_actions(presents: bool) -> Value {
     offer(
         offers(false, false, presents)
             .filter(|(step, ..)| !TALK.contains(step) && !FILES.contains(step)),
-        false,
+        Reader::Agent,
     )
 }
 
-fn offer(offers: impl Iterator<Item = &'static Offer>, numbered: bool) -> Value {
+/// Who gets a list, and how the steps come back.
+#[derive(Clone, Copy, PartialEq)]
+enum Reader {
+    /// An AI whose reply is read while it arrives, so each step has a number.
+    InPieces,
+    AtOnce,
+    /// Also as a whole. The pictures of the person are not for it.
+    Agent,
+}
+
+fn offer(offers: impl Iterator<Item = &'static Offer>, reader: Reader) -> Value {
     let steps: Vec<Value> = offers
         .map(|(step, about, parts)| {
             let mut known = Map::new();
@@ -315,13 +326,13 @@ fn offer(offers: impl Iterator<Item = &'static Offer>, numbered: bool) -> Value 
             let mut needed = vec!["do"];
             for part in *parts {
                 let name = part.trim_end_matches('?');
-                known.insert(name.into(), kind(step, name));
+                known.insert(name.into(), kind(step, name, reader));
                 if name == *part {
                     needed.push(name);
                 }
             }
             // Last, because then a piece of the reply that arrives twice can never look like one more step.
-            if numbered {
+            if reader == Reader::InPieces {
                 known.insert("n".into(), json!({"type": "integer"}));
                 needed.push("n");
             }
@@ -337,8 +348,8 @@ fn offer(offers: impl Iterator<Item = &'static Offer>, numbered: bool) -> Value 
     json!({"type": "array", "items": {"anyOf": steps}})
 }
 
-fn kind(step: &str, part: &str) -> Value {
-    if let Some(kind) = slides::kind(step, part) {
+fn kind(step: &str, part: &str, reader: Reader) -> Value {
+    if let Some(kind) = slides::kind(step, part, reader != Reader::Agent) {
         return kind;
     }
     match part {
@@ -1421,6 +1432,8 @@ mod tests {
             assert!(!offer["required"].as_array().unwrap().contains(&json!("n")));
         }
         assert_eq!(offered.next(), None);
+        // The pictures of the person are for them alone, and openctrl would refuse it.
+        assert!(!list.to_string().contains("\"newest\""));
         for wrong in [
             json!({"do": "press"}),
             json!({"do": "draw", "control": 7, "lines": "a house"}),

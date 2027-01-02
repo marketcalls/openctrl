@@ -852,8 +852,9 @@ Saves a picture of the front window of one app as a file for the person, without
 - It is not among the person's own pictures in openctrl, and not the one that they open with "open the screenshot".
 - Fails with `This app has no open window that I could take a picture of. Open it first.`
 - **This is all that there is about pictures.** The editor for pictures, the library, recordings and cutting videos, which come with
-  0.4.0, have no step: neither for a coding agent nor for the AI in openctrl. Tell the person what they can say instead, see
-  [Pictures](../guide/pictures.md) and [Videos](../guide/videos.md).
+  0.4.0, have no step: neither for a coding agent nor for the AI in openctrl. Only that AI may put the newest picture on a slide, see
+  [make_slides](#make_slides). Tell the person what they can say instead, see [Pictures](../guide/pictures.md) and
+  [Videos](../guide/videos.md).
 
 ### wait_for
 
@@ -942,7 +943,7 @@ Every part of a slide can be left out, but one without anything on it is refused
 | `columns` | list of `title` and `points` | 2 or 3 |
 | `number` | `value` and `about` | One big number with 20 letters, and 200 letters beside it |
 | `table` | list of rows, each a list of strings | 8 rows, 6 cells, 100 letters in a cell. The first row is the head |
-| `picture` | string | `newest`: the one last made or opened in openctrl. Only beside a title and points |
+| `picture` | string | `newest`: the one last made or opened in openctrl. Only beside a title and points. Not for a coding agent, because the pictures of the person are for them alone. It can only take one away, with `none` |
 | `notes` | string | 3,000 letters, for the speaker |
 | `title_size`, `text_size` | string | `smaller`, `normal` or `larger` |
 

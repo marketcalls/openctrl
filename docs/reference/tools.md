@@ -387,7 +387,8 @@ way around them.
 | `On a chart, a capital letter alone can place an order. Use a button, a menu or another shortcut, or type into a field.` | |
 
 No tool takes, opens, marks, cuts or saves the pictures and videos of the person, and none begins a recording. In 0.4.0 these are for
-the person alone. The only picture that you can order is [`screenshot_app`](steps.md#screenshot_app), and you do not see it.
+the person alone. So no tool puts one of them on a slide either, and only they can say "put it on slide 2". The only picture that you
+can order is [`screenshot_app`](steps.md#screenshot_app), and you do not see it.
 
 If the app or the page in front is private, you hear only `This app or site is out of reach for openctrl.` What openctrl asks the
 person, and when, is in [MCP](../guide/mcp.md#does-openctrl-ask-you). All rules are in [The safety
@@ -798,8 +799,8 @@ This is the `inputSchema` of `do_steps`:
                   },
                   "picture": {
                     "type": "string",
-                    "enum": ["newest", "none"],
-                    "description": "The one last made or opened in openctrl. Only beside a title and points."
+                    "enum": ["none"],
+                    "description": "Takes the picture away that the person has put there."
                   },
                   "notes": {"type": "string", "description": "For the speaker, at most 3000 letters."},
                   "title_size": {"type": "string", "enum": ["smaller", "normal", "larger"]},
@@ -861,7 +862,7 @@ This is the `inputSchema` of `do_steps`:
                         "additionalProperties": false
                       },
                       "table": {"type": "array", "items": {"type": "array", "items": {"type": "string"}}},
-                      "picture": {"type": "string", "enum": ["newest", "none"]},
+                      "picture": {"type": "string", "enum": ["none"]},
                       "notes": {"type": "string"},
                       "title_size": {"type": "string", "enum": ["smaller", "normal", "larger"]},
                       "text_size": {"type": "string", "enum": ["smaller", "normal", "larger"]}
