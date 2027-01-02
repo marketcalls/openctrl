@@ -26,7 +26,8 @@ pub mod mac;
 pub mod microphone;
 #[cfg(target_os = "macos")]
 pub mod permissions;
-#[cfg(any(target_os = "macos", target_os = "windows"))]
+/// In tests also on the other systems, because what the watcher of Windows makes of a movement only computes.
+#[cfg(any(target_os = "macos", target_os = "windows", test))]
 mod person;
 #[cfg(any(target_os = "macos", target_os = "windows"))]
 pub mod playing;

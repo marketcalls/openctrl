@@ -27,10 +27,13 @@ use std::path::{Path, PathBuf};
 #[cfg(all(any(target_os = "macos", target_os = "windows"), not(test)))]
 use std::sync::LazyLock;
 
+#[cfg(any(target_os = "macos", target_os = "windows"))]
 pub(crate) use loan::{Lease, Stays};
 #[cfg(target_os = "windows")]
 pub(crate) use paper::{Laid, Paper, lay};
-pub(crate) use save::{Beside, put_new, put_over, take_half_away, to_disk};
+pub(crate) use save::{Beside, put_new};
+#[cfg(any(target_os = "macos", target_os = "windows"))]
+pub(crate) use save::{put_over, take_half_away, to_disk};
 pub use trash::{NotTrashed, Trashed};
 
 #[cfg(target_os = "macos")]
