@@ -277,7 +277,7 @@ openctrl does the work later or slower, and does not fail.
 | `BREATH`, `THINKS`, `CAREFUL`, `LONG`, `WHOLE` | 2 s, 1.5 s, 900 ms, 600 ms, 450 ms | `openctrl-core/src/early.rs` |
 | `MOST_DRAFTS` | 2 for each sentence | `openctrl/src/engine/early.rs` |
 | `MOST`, `LOOK`, `LONGEST` | 150 ms, 20 ms, 20 s | `openctrl/src/draft.rs` |
-| `STAYS_OPEN`, `FOUND_IS_OLD` | 100 s, 30 s | `openctrl/src/engine.rs` |
+| `STAYS_OPEN`, `FOUND_IS_OLD` | 100 s, 30 s | `openctrl/src/engine.rs`, `openctrl/src/engine/apps.rs` |
 | `KEEP_OPEN`, `STILL_THERE`, `A_NAP`, `TO_CONNECT` | 120 s, 30 s, 10 s, 10 s | `openctrl-drivers/src/network.rs` |
 | `SILENCE`, `SILENCE_HERE`, `READ_ON`, `READ_ON_SILENCE` | 60 s, 300 s, 2 s, 500 ms | `openctrl-drivers/src/connection.rs` |
 | `KEEP`, `SWEEP`, `MOST`, `TO_END` | 120 s, 10 s, 2, 2 s | `openctrl-drivers/src/own_agent/pool.rs` |

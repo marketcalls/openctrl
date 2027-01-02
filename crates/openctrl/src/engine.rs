@@ -1,6 +1,7 @@
 //! Carries out what the person asks for: by itself if it can, otherwise as a task with the AI.
 
 mod agents;
+mod apps;
 mod early;
 mod filming;
 pub mod numbers;
@@ -11,6 +12,7 @@ use crate::face::{Buttons, PATIENCE, face};
 use crate::job::{Ended, Job, Tools};
 use crate::services::{LastAgent, about_ai};
 use agents::Agents;
+use apps::{Apps, Known};
 use early::Early;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use numbers::Numbers;
@@ -30,7 +32,7 @@ use openctrl_ui::{AboutVideo, AskedOfEditor, Engine, Finished, Show, Suggestion}
 use std::borrow::Cow;
 use std::collections::{HashMap, VecDeque};
 use std::panic::{AssertUnwindSafe, catch_unwind};
-use std::sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError, TryLockError};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, TryLockError};
 use std::time::{Duration, Instant, SystemTime};
 use taking::orders::Asks;
 use taking::sending::Handed;
@@ -72,31 +74,8 @@ type Visits = UnboundedSender<UnboundedReceiver<Scene>>;
 /// Nothing as soon as the bar is there and has taken it.
 type Unseen = Arc<Mutex<Option<UnboundedReceiver<UnboundedReceiver<Scene>>>>>;
 
-/// The apps on this computer. Looking for them takes a moment, so it happens in the background.
-#[derive(Default)]
-struct Apps {
-    found: Mutex<Option<Found>>,
-    arrived: Condvar,
-}
-
-#[derive(Clone)]
-struct Found {
-    known: Arc<Known>,
-    since: Instant,
-}
-
-#[derive(Default)]
-struct Known {
-    apps: Vec<App>,
-    /// The one of them that the person has chosen for web pages.
-    browser: Option<App>,
-}
-
 /// A line that nobody uses is closed soon after this.
 const STAYS_OPEN: Duration = Duration::from_secs(100);
-
-/// After this time an app may have been added or removed.
-const FOUND_IS_OLD: Duration = Duration::from_secs(30);
 
 #[derive(Default)]
 struct Task {
@@ -293,32 +272,6 @@ impl Opening {
     }
 }
 
-impl Apps {
-    fn get(&self) -> Option<Found> {
-        lock(&self.found).clone()
-    }
-
-    /// Only for a thread that may stand still.
-    fn wait(&self) -> Arc<Known> {
-        let mut found = lock(&self.found);
-        loop {
-            if let Some(found) = &*found {
-                return found.known.clone();
-            }
-            let waited = self.arrived.wait(found);
-            found = waited.unwrap_or_else(PoisonError::into_inner);
-        }
-    }
-
-    fn set(&self, known: Arc<Known>) {
-        *lock(&self.found) = Some(Found {
-            known,
-            since: Instant::now(),
-        });
-        self.arrived.notify_all();
-    }
-}
-
 impl<S: System> LocalEngine<S> {
     pub fn new(system: S, tools: impl Tools) -> Self {
         let (visits, shown) = unbounded();
@@ -373,27 +326,6 @@ impl<S: System> LocalEngine<S> {
         let tools = self.worker.tools.clone();
         // The key store can take its time. If there is no thread for it, the first request is a little slower.
         let _ = std::thread::Builder::new().spawn(move || tools.warm_up());
-    }
-
-    fn find_apps(&self) {
-        let (system, apps) = (self.system.clone(), self.apps.clone());
-        std::thread::spawn(move || {
-            let installed = system.installed();
-            apps.set(Arc::new(Known {
-                browser: system.browser(&installed),
-                apps: installed,
-            }));
-        });
-    }
-
-    /// The apps found last. If that was long ago, it looks again for the next time.
-    fn known_apps(&self) -> Option<Arc<Known>> {
-        let found = self.apps.get()?;
-        if found.since.elapsed() > FOUND_IS_OLD {
-            self.apps.set(found.known.clone()); // so that the next letter does not start a second search
-            self.find_apps();
-        }
-        Some(found.known)
     }
 
     /// Begins with what the person asks for, now or later.
