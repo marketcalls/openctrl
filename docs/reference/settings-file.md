@@ -187,6 +187,7 @@ Every key is here. The file of a new installation has the first values from the 
   ],
   "thinks": null,
   "daily_limit": 1000,
+  "daily_limit_is_own": true,
   "asks": true,
   "hides_from_others": true,
   "agents": true,

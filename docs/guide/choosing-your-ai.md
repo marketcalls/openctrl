@@ -346,7 +346,7 @@ choose the effort".
 ## A limit for each day
 
 The row "Daily limit": $1.00, $2.00, $5.00, $10.00, $20.00, $50.00 or "No limit". At first there is none, because no work
-shall stop for a limit that nobody has set. In `settings.json` it is `daily_limit`, in cents: `500`, and `null` for no limit.
+shall stop for a limit that nobody has set. In `settings.json` it is `daily_limit`, in cents: `1000`, and `null` for no limit.
 
 - Below it stands how much was used: "$0.42 used today. openctrl tells you before going over." Or, without a limit: "$0.42 used
   today. There is no limit. openctrl tells you once it is more than $5.00."
@@ -460,7 +460,7 @@ Everything else shows "This needs an AI". The list of what works by itself is in
     "ai": { "provider": "Anthropic", "model": "claude-sonnet-5-6" },
     "ais_before": [{ "provider": "Claude Code", "model": "sonnet" }],
     "thinks": null,
-    "daily_limit": 500
+    "daily_limit": 1000
   }
   ```
 

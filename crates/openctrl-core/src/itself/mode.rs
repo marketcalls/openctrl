@@ -39,7 +39,7 @@ fn said(wish: &Wish) -> Option<(AboutMode, bool)> {
         let read = read(text, wish.spoken);
         read.or_else(|| indian::mode::read(text))
     };
-    let own = Some(&wish.words).filter(|_| wish.translated_from.is_none());
+    let own = wish.translated_from.is_none().then_some(&wish.words);
     own.and_then(|words| in_any_language(words)).or_else(|| {
         let english = wish.english.as_ref().unwrap_or(&wish.words);
         let (about, is_clear) = in_any_language(english)?;

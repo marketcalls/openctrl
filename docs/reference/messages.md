@@ -73,7 +73,7 @@ A task ends with one card. If your AI wrote the last words, the card shows them.
 | `Done` | | | The AI finished without words of its own |
 | `Stopped` | | | You stopped it: Esc twice, the button, or a word. What was done stays |
 | `Nothing more was done` | | | You said no to a short command, or the AI came back again and again with what you do not want. Say anew what you want |
-| `This would cost more than you allowed` | `Your limit for a day is {limit}. If you say “go on”, I do the rest and do not stop for it again.` | `Keep going` | The day reached the daily limit that you have set. At first there is none. It is said once for each task. See [Choosing your AI](../guide/choosing-your-ai.md) |
+| `This would cost more than you allowed` | `Your limit for a day is {limit}. If you say “go on”, I do the rest and do not stop for it again.` | `Keep going` | The day reached the daily limit that you have set. At first there is none, and the bar only says once, while it goes on: `Today has cost more than $5.00 so far. I go on. You can set a limit for a day in the settings.` With a limit, it is said once for each task. See [Choosing your AI](../guide/choosing-your-ai.md) |
 | `I got stuck` | One of the texts in the next table, and often `I tried this: {steps}.` | | A step did not work and the AI found no other way, or it came back to the same place again and again |
 | `The system does not let me do this yet` | `I need the permission “{own}”. Your Mac calls it {system}, under Privacy & Security.` | `Open the settings` (Mac only) | A permission is missing. `See the screen` is `Screen Recording or Screen & System Audio Recording`, `Control other apps` is `Accessibility` |
 | `I have no answer` | | | The AI answered with an empty text. Ask again |

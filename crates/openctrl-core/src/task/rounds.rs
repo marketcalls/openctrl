@@ -216,7 +216,7 @@ mod tests {
             button("More", Effect::Nothing),
             button("Less", Effect::Nothing),
         ];
-        let mut stage = stage(vec![pane(2, "Shop", "Lamps", things)], []);
+        let stage = stage(vec![pane(2, "Shop", "Lamps", things)], []);
         let steps = steps.iter().cycle().take(replies);
         let ends = says([done("There is no blue one.")]);
         let replies = steps.map(|name| says([press(name)])).chain([ends]);
