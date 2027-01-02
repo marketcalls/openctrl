@@ -1,5 +1,6 @@
 //! One task with the AI, from the person's words to the last scene.
 
+mod call;
 mod meter;
 mod sum;
 
@@ -857,21 +858,6 @@ impl Job {
             .map(|it| it.wish.in_english());
         let spoken_of = before.find(|words| !says_it_is_brighter(words));
         spoken_of.is_some_and(speaks_of_a_photo)
-    }
-
-    /// Whoever says "mute" while others hear them does not mean the loudspeaker.
-    fn about_a_call(&self, local: &Local, tools: &dyn Tools) -> Option<Touch> {
-        let is_mute = matches!(local, Local::Adjust(Dial::SoundOff | Dial::SoundOn));
-        is_mute.then(|| self.own_microphone(tools))?
-    }
-
-    fn own_microphone(&self, tools: &dyn Tools) -> Option<Touch> {
-        let wish = self.fresh.as_ref()?;
-        let is_meant = |text: &str| touch::in_a_call(text, vec![]).is_some();
-        let words = [wish.in_english(), &wish.words]
-            .into_iter()
-            .find(|it| is_meant(it))?;
-        touch::in_a_call(words, tools.call()?)
     }
 
     /// Whoever has just let openctrl type something may only have taken a breath. Then "delete the old version" is a sentence for

@@ -2,6 +2,7 @@
 //! None of it needs an AI. If the words fit nothing on the screen, the AI gets them.
 
 mod asks;
+mod call;
 mod edit;
 mod front;
 mod grid;
@@ -16,6 +17,7 @@ mod spelled;
 mod text;
 mod typed;
 
+pub use call::in_a_call;
 pub use edit::Edit;
 pub use grid::{Chosen, Grid};
 pub use instead::INTO_A_FIELD;
@@ -29,7 +31,6 @@ use crate::action::Action;
 use crate::answer;
 use crate::command::bare;
 use crate::dictation::{self, chosen_cell};
-use crate::indian;
 use crate::local;
 use crate::safety::typing::is_for_sheets;
 use crate::safety::{Told, is_for_messages};
@@ -216,32 +217,6 @@ fn chosen(words: &[&str]) -> Option<(String, Option<bool>)> {
         _ => return None,
     };
     (!name.is_empty()).then(|| (name.join(" "), tick))
-}
-
-/// In a call, "mute" means the own microphone, and never the sound of the others. `apps` are the ids of those that use one.
-pub fn in_a_call(text: &str, apps: Vec<String>) -> Option<Touch> {
-    let words = said(text);
-    let words: Vec<_> = words.iter().map(String::as_str).collect();
-    let on = match words[..] {
-        [verb @ ("mute" | "unmute")]
-        | [verb @ ("mute" | "unmute"), "it" | "me" | "myself"]
-        | [verb @ ("mute" | "unmute"), "my", "mic" | "microphone"] => verb == "unmute",
-        ["mic" | "microphone", on @ ("on" | "off")]
-        | [
-            "turn" | "switch",
-            "my",
-            "mic" | "microphone",
-            on @ ("on" | "off"),
-        ]
-        | [
-            "turn" | "switch",
-            on @ ("on" | "off"),
-            "my",
-            "mic" | "microphone",
-        ] => on == "on",
-        _ => indian::everyday::turns_microphone(text)?,
-    };
-    Some(Touch::Microphone(on, apps))
 }
 
 /// What the person means, by the number that it had: "7", "click 7", "right click on number 7", "drag 7 to 12".
