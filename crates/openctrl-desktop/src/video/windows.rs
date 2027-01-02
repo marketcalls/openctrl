@@ -109,44 +109,65 @@ mod tests {
         assert!(other.to_string().contains("0xC00D36B4"), "{other}");
     }
 
-    /// Only for trying.
+    /// Only for trying. As the tests were before, while the computer is as busy as with all tests, and then as they are now.
     #[test]
     #[ignore = "a question"]
     fn ask_how_long_a_file_stays_open() {
         use crate::video::tests::{tone, writer};
-        use std::os::windows::fs::OpenOptionsExt;
+        use std::sync::atomic::{AtomicBool, Ordering};
         use std::time::Instant;
-        let folder = Folder::new();
-        for size in [(320, 240), (1_920, 1_080)] {
-            for round in 0..40 {
-                let file = folder.file(&format!("{} {round}.mp4", size.0));
-                let it = writer(&file, &format(size, &[2], Pace::Live)).unwrap();
-                for index in 0..30 {
-                    it.picture(numbered(index, size)).unwrap();
-                    let sound = tone(440.0, 2, time_of(index), time_of(1));
-                    it.sound(0, &sound).unwrap();
-                }
+        let (folder, is_over) = (Folder::new(), AtomicBool::new(false));
+        let size = (320, 240);
+        let make = |name: &str| {
+            let file = folder.file(name);
+            let it = writer(&file, &format(size, &[2], Pace::Live)).unwrap();
+            for index in 0..10 {
+                it.picture(numbered(index, size)).unwrap();
+                let sound = tone(440.0, 2, time_of(index), time_of(1));
+                it.sound(0, &sound).unwrap();
+            }
+            (file, it)
+        };
+        let mut failed = [0, 0];
+        std::thread::scope(|scope| {
+            let cores = std::thread::available_parallelism().map_or(4, usize::from);
+            for _ in 0..cores * 3 {
+                scope.spawn(|| {
+                    let mut it = 1_u64;
+                    while !is_over.load(Ordering::Relaxed) {
+                        it = std::hint::black_box(it.wrapping_mul(6_364_136_223_846_793_005) + 1);
+                    }
+                });
+            }
+            let media = media::Media::start().unwrap();
+            for round in 0..300 {
+                let (file, it) = make(&format!("open {round}.mp4"));
                 it.end(Duration::ZERO).unwrap();
                 let since = Instant::now();
-                let media = media::Media::start().unwrap();
                 let first = media.reader(&file).err().map(|it| it.to_string());
-                // As Windows opens it: nobody else may write.
-                let mut open = std::fs::File::options();
-                let open = open.read(true).share_mode(1);
-                let mut count = 0;
-                while open.open(&file).is_err() {
-                    count += 1;
-                    std::thread::sleep(Duration::from_micros(200));
-                }
-                let time = since.elapsed();
-                drop(it);
-                let after = media.reader(&file).err().map(|it| it.to_string());
-                if first.is_some() || count > 0 || after.is_some() {
+                if let Some(first) = first {
+                    failed[0] += 1;
+                    while media.reader(&file).is_err() {
+                        std::thread::sleep(Duration::from_micros(100));
+                    }
                     println!(
-                        "ASK {size:?} {round}: {first:?}, free after {time:?} ({count}), then {after:?}"
+                        "ASK open {round}: {first}, and it can be read after {:?}",
+                        since.elapsed()
                     );
                 }
+                drop(it);
+                let (file, it) = make(&format!("closed {round}.mp4"));
+                it.finish(Duration::ZERO).unwrap();
+                if let Err(why) = media.reader(&file) {
+                    failed[1] += 1;
+                    println!("ASK closed {round}: {why}");
+                }
             }
-        }
+            is_over.store(true, Ordering::Relaxed);
+        });
+        println!(
+            "ASK of 300 each: {} could not be read while open, {} when closed",
+            failed[0], failed[1]
+        );
     }
 }
