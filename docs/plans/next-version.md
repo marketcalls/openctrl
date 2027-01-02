@@ -83,4 +83,5 @@ Except for the terminal and one message in a chat app, none of it was tried on a
 ## After that
 
 The wake word is built, see [wake-word.md](wake-word.md). Real people still have to try it. Then: connecting more agents to the
-MCP server with one click, and Linux. How simple orders get faster is decided by a test, see [instant-orders.md](instant-orders.md).
+MCP server with one click, and Linux. How simple orders get faster was decided by a test, see
+[instant-orders.md](instant-orders.md).

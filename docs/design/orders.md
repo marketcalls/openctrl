@@ -45,11 +45,15 @@ This page says for each one which tests hold it, so that no release loses it aga
 | Simple orders at once | Plain and named orders run without an AI | open |
 | Simple orders at once | Orders for sound, light, music, pages, tabs and windows run without an AI in the words that people use, in English and nine languages of India, and an app is found however its name was parted | `a_page_gets_larger_and_smaller_in_everyday_words`, `the_sound_follows_everyday_words`, `the_sound_follows_the_words_of_every_language`, `windows_and_tabs_follow_the_words_of_every_language`, `a_name_counts_however_its_letters_are_parted` |
 | Simple orders at once | A plain sum runs without an AI, and what only looks like one does not | `a_sum_is_worked_out_without_an_ai`, `a_sum_in_hindi_and_tamil_needs_no_ai`, `what_only_looks_like_a_sum_is_for_the_ai` |
-| Simple orders at once | The AI begins while the person still speaks, in English and with a translation. No step is done before the sentence is over, and each is judged with the translation | `the_ai_thinks_during_a_short_rest_and_nothing_is_done_before_the_end`, `a_translation_at_the_end_does_not_spoil_what_the_ai_thought`, `an_early_step_is_judged_with_the_translation` |
+| Simple orders at once | A sum that belongs to something else goes there: as an answer or behind "and then" to the AI, right after a dictated text into that, and during a task or the call of a coding agent to whoever works | `a_sum_that_answers_a_question_is_for_the_ai`, `what_goes_on_from_the_order_before_is_for_the_ai`, `a_sum_after_a_text_is_written_or_worked_out_as_the_person_says`, `what_is_said_to_a_running_task_stays_a_word_to_it`, `plain_words_during_a_call_are_for_the_agent` |
+| Simple orders at once | The AI begins while the person still speaks, in English and with a translation. No step is done before the sentence is over, and each is judged with the translation | `the_ai_thinks_during_a_short_rest_and_nothing_is_done_before_the_end`, `a_translation_at_the_end_does_not_spoil_what_the_ai_thought`, `an_early_step_is_judged_with_the_translation`, `an_early_done_counts_only_behind_what_was_ordered` |
+| Simple orders at once | The AI knows that openctrl waits by itself and checks the last step, so it can send "done" in the same reply. That does not count behind a page that nobody has seen, unless the page was the order | `the_ai_knows_that_openctrl_waits_and_checks_by_itself`, `the_ai_looks_at_a_page_that_it_has_not_seen_before_it_is_done`, `whoever_only_wants_something_opened_does_not_wait_for_another_look` |
+| Simple orders at once | Everyday words with more behind them, or for somebody else, go to the AI | `close_this_is_the_page_or_the_window_and_nothing_else`, `words_for_somebody_else_are_none_for_openctrl` |
 | Simple orders at once | Everything complex goes to the AI, and so does whatever is in doubt | open |
 | Simple orders at once | Everything works with the AI alone, and a decision model only adds speed | open |
 | Simple orders at once | The person chooses one of four modes, also by voice. "AI only" is the standard, and only a measured mode is called "Recommended" | open |
 | Simple orders at once | Decision models stand in the order Gemini, OpenAI, Jev, and Gemini is chosen at first | open |
+| Simple orders at once | While somebody says a plain order or a sum, no AI is asked early | `the_ai_is_not_asked_early_for_what_needs_none` |
 | Simple orders at once | While nobody orders anything, nothing goes to an AI or a decision model, and nothing costs | open |
 
 ## What is missing in the open rows
@@ -86,6 +90,14 @@ Only where a part is there already. The other open rows have no test yet, or nob
   since the repair. Only such a computer can tell whether the bar hears a fast mouse that has left it, and what happens at the border
   to a display with a much larger scale. What to try is under
   [number 22](../audit/windows/faults.md#22-the-bar-cannot-be-pulled-with-the-mouse).
-- **Simple orders at once:** there is no decision model and no choice of four modes yet. So everything works with the AI alone today,
-  and the plain orders that openctrl knows already run without one. How it gets faster is decided by a test, see
-  [the plan](../plans/instant-orders.md).
+- **Plain and named orders without an AI:** not all of them. Of the 38 in 1,000 test orders that were plain and still went to the AI,
+  3 still do, and nobody can list all plain sentences. In languages other than English and those of India, openctrl knows them only
+  if the speech service translates them. Nobody who speaks the languages of India has checked those words yet.
+- **Whatever is in doubt goes to the AI:** two rows hold it for everyday words and sums. Nobody has looked for a test that holds it
+  for all commands. An everyday order is also carried out at once if the AI has just asked something, and only a sum counts as the
+  answer then.
+- **With the AI alone:** everything works so today, because there is no decision model and no choice of four modes yet. They come next.
+  What a test on a pretend computer said about them stands in [the plan](../plans/instant-orders.md). "Sort first" and "AI and
+  decisions together" were tried and are not better, and the owner decides whether they are built.
+- **Nothing goes out while nobody orders anything:** one row holds it for an early start. What is missing is a test for an open
+  microphone without an order, and for the time in which the computer rests.
