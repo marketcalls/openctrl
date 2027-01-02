@@ -3,16 +3,20 @@
 //! Each key is kept where the one for an AI of the same company is, so nobody has to enter it twice. With the AI alone nobody looks for a
 //! key here, and nothing goes to any of these companies.
 
+mod by_voice;
+mod copied;
 mod health;
 mod news;
 
-use crate::services::Keys;
-use openctrl_core::ai::DecisionModel;
+use crate::services::{self, Keys};
+use openctrl_core::ai::{AiTrouble, DecisionModel};
 use openctrl_core::decisions::{DecidingWith, DecisionsFrom, KeyOf, decides_from_without};
 use openctrl_core::settings::Settings;
 use openctrl_drivers::{DecisionService, Provider};
 use std::sync::Arc;
 
+pub use by_voice::ByVoice;
+pub use copied::OfTheSystem;
 pub use health::Health;
 use health::Watched;
 
@@ -98,6 +102,57 @@ pub fn warm_up(set: &Settings, keys: &dyn Keys, health: &Health) {
     if let Ok(Some(from)) = source_now(set, keys, health) {
         Provider::of_key(from.key()).warm_up();
     }
+}
+
+/// Puts one tiny question of made-up words with this key.
+pub type Tries<'a> = &'a dyn Fn(DecisionsFrom, &str) -> Result<(), AiTrouble>;
+
+pub fn tries(from: DecisionsFrom, key: &str) -> Result<(), AiTrouble> {
+    DecisionService::new(from, key).try_key()
+}
+
+/// Keeps a key only after it has worked, so that a mistake does not replace a good one. An error is in words for the person.
+pub fn connect(
+    whose: KeyOf,
+    chosen: Option<DecisionsFrom>,
+    key: &str,
+    keys: &dyn Keys,
+    tries: Tries,
+) -> Result<(), String> {
+    let key = key.trim();
+    let chosen = chosen.filter(|from| from.key() == whose);
+    let others = DecisionsFrom::ALL.into_iter();
+    let others = others.filter(|from| from.key() == whose && Some(*from) != chosen);
+    let mut first = None;
+    for from in chosen.into_iter().chain(others) {
+        match tries(from, key) {
+            Ok(()) => return keys.keep(&kept_as(whose), key),
+            // The key can be good, and only this model is missing there.
+            Err(trouble @ AiTrouble::WrongChoice(_)) => first = first.or(Some(trouble)),
+            Err(trouble) => {
+                first = first.or(Some(trouble));
+                break;
+            }
+        }
+    }
+    Err(news::why_not(
+        whose,
+        first.unwrap_or(AiTrouble::BrokenReply),
+    ))
+}
+
+/// Whether the AI that the person uses now is asked with the key of this company.
+fn the_ai_needs(whose: KeyOf, set: &Settings) -> bool {
+    let key = set.ai.as_ref().and_then(services::key_of);
+    key.is_some_and(|key| key == kept_as(whose))
+}
+
+/// Away from the key store. An error is in words for the person.
+pub fn forget(whose: KeyOf, set: &Settings, keys: &dyn Keys) -> Result<(), String> {
+    if the_ai_needs(whose, set) {
+        return Err("Your AI needs it, too. Choose another AI before.".into());
+    }
+    keys.forget(&kept_as(whose))
 }
 
 /// What the person has to hear at the end of a task, once.

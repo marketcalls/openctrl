@@ -28,6 +28,7 @@ the fine print: [Everything you can say](../guide/everything-you-can-say.md). Ho
 - [While the computer plays sound](#while-the-computer-plays-sound)
 - [openctrl itself](#openctrl-itself)
 - [Which AI, and how hard it thinks](#which-ai-and-how-hard-it-thinks)
+- [Who decides](#who-decides)
 - [Indian languages](#indian-languages)
 - [Suggestions while you type](#suggestions-while-you-type)
 - [What is never a command](#what-is-never-a-command)
@@ -1050,6 +1051,54 @@ AI](../guide/choosing-your-ai.md).
 Not such a command: "use Codex to write a game", "open Codex", "don't use Codex", "use Claude Code and Codex", "ask Claude Code to
 do it", "what is Codex", "use it", "use the cloud", "effort", "lower effort", "set the effort to 5".
 
+## Who decides
+
+What the five ways do, and what a key is for: [Choosing your AI](../guide/choosing-your-ai.md#who-decides). None of these sentences
+needs an AI, and no AI hears them.
+
+| Pattern | What it does |
+|---|---|
+| `[use] AI only`, `use only AI \| only the AI \| just the AI \| the AI alone` | "AI only" from now on |
+| `[use] AI only as \| like before`, `use only AI as before` | "AI only, as before" |
+| `[use] decisions first`, `use AI and decisions`, `use AI with decisions`, `AI + Decisions`, `use the decisions`, `use a decision model` | "Decisions first" |
+| `[use] AI and decisions together`, `[use] AI and decisions at the same time` | "AI and decisions together" |
+| `[use] sort first` | "Sort first" |
+| `take \| get \| use [the \| your] decisions from SOURCE`, `use SOURCE for [the] decisions`, `ask SOURCE for the decisions`, `let SOURCE decide` | The decisions come from there. If "AI only" was on, "Decisions first" is on now |
+| `which way do you decide`, `how do you decide`, `which way are you using`, `what are you using`, `who decides`, `where do the decisions come from`, `where do you get the decisions [from]` | Says the way, the source, and which AI it is |
+| `use \| take \| keep \| add the key [that] I [just \| have] copied [for COMPANY]`, `use the COMPANY key I copied`, `use my copied key`, `use the key from \| on the clipboard` | Tries the key, keeps it, and takes it off the clipboard |
+| `forget my \| the COMPANY key`, `forget the key for \| of COMPANY` | Deletes it from the key store |
+
+- Instead of `use` before a way: take, choose, pick, select, switch to, change to, go to, go back to, work with, decide with, set the way to.
+- Before it can stand: please, now, ok, okay, hey, can, could, you, just, then, and, I, want, to. Behind it: please, now, again,
+  instead, always, for everything, from now on.
+- `SOURCE` is Gemini or Google, OpenAI, Jev, each of them also with `over \| through \| via OpenRouter`, or `any of them`. "OpenRouter" alone
+  means Gemini over OpenRouter. Gemini and OpenAI are asked over OpenRouter if only that key is there. Who says "Jev" may be heard as
+  "Jeff": that counts, too, if you spoke it.
+- `COMPANY` is Google, OpenAI or OpenRouter. Most keys tell by how they begin whose they are. If yours does not, say the company.
+- In the nine languages of [Everyday orders](#everyday-orders), in their letters, in Latin ones and mixed: "सिर्फ AI use करो",
+  "AI மட்டும் use பண்ணு", "pehle decisions lo", "Jev ಇಂದ decisions ತಗೋ", "তুমি কীভাবে decide করছ", "maine jo key copy ki hai wo use karo".
+  And every English name with an Indian verb: "sort first use karo".
+
+What openctrl answers, in this order:
+
+| Part | Text |
+|---|---|
+| The way | "“WAY” is on." |
+| "AI only" | "My AI decides everything." |
+| "AI only, as before" | "My AI decides everything, and I ask it as in version 0.3." |
+| With a source | "The decisions come from SOURCE, with your COMPANY key." If there are more: "Your keys for … are here, too." |
+| No key at all | "But it needs a key, and there is none yet. Until then my AI decides alone. A key of Google, OpenAI or OpenRouter fits. Copy one, and say “use the key I copied”." The way stays chosen |
+| No key for the source that you chose | "But for SOURCE I need your COMPANY key. Until then my AI decides alone. Copy one, and say “use the key I copied”." |
+| The source [does not work](messages.md#if-the-decisions-do-not-come) | "But SOURCE does not work at the moment, so my AI decides alone." Say the way once more, and openctrl tries it again |
+| The limit of the day | "But the limit for today is reached, so my AI decides alone until tomorrow." |
+| Only if you asked | The sentences about your AI from above |
+
+What it says about a key: [Messages](messages.md#a-key-that-you-copied).
+
+Not such a command: "sort first the mails from today", "use AI only for this letter", "decisions first then the minutes", "take the
+decisions from the board", "let Sam decide", "how do you decide what to buy", "what are you using to write this", "use the key I
+copied to open the door", "paste the key I copied", "forget my key", "पहले sort करो".
+
 ## Indian languages
 
 openctrl knows a few words of Hindi, Marathi, Nepali, Tamil, Telugu, Kannada, Malayalam, Bengali, Assamese, Gujarati, Punjabi,
@@ -1068,6 +1117,7 @@ the end.
 | Any command for sound, windows or scrolling in English, and `DO` | That command | "scroll down करो", "volume up pannu" |
 | `type DO [that] TEXT` | type TEXT | "type karo hello", "type kar do ki hello" |
 | `NAME use DO` | use NAME, for the AI | "Codex use pannu" |
+| The sentences about [who decides](#who-decides) | The same | "AI mattum use pannu" |
 
 The [everyday orders](#everyday-orders) are more free: words for "a little" or "please" can stand in between, and the thing has its
 own words in each language.
@@ -1428,7 +1478,7 @@ A translated sentence is never typed as a text. Half a sentence is never carried
 | `crates/openctrl-core/src/sum.rs`, `sum/` | [Sums](#sums): how they are read, and reckoning |
 | `crates/openctrl-core/src/short.rs` | Short words |
 | `crates/openctrl-core/src/answer.rs` | Answers to a question |
-| `crates/openctrl-core/src/itself.rs` | Which AI, and the effort |
+| `crates/openctrl-core/src/itself.rs`, `itself/` | Which AI, the effort, and who decides |
 | `crates/openctrl-core/src/indian.rs`, `indian/` | All words of Indian languages |
 | `crates/openctrl-core/src/spoken.rs`, `spoken/` | Spoken addresses, sites you say often, unfinished sentences |
 | `crates/openctrl-ui/src/own.rs`, `bar.rs`, `bar/asked.rs` | openctrl's windows, the bar, cards, questions |

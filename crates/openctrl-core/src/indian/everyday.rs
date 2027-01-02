@@ -5,7 +5,7 @@
 //! last there, as in all of these languages. One word that is not in the lists, and the AI gets the sentence: a "not", a name, or
 //! anything else that nobody thought of.
 
-mod words;
+pub(crate) mod words;
 
 #[cfg(test)]
 mod tests;
@@ -536,7 +536,7 @@ fn first_of(words: &[String]) -> Option<(String, bool, usize)> {
 }
 
 /// Without signs and hidden differences, and without the "please" at the end.
-fn split(text: &str) -> Vec<String> {
+pub(crate) fn split(text: &str) -> Vec<String> {
     let text = without_endings(&text.replace('-', " "));
     let words = text.split_whitespace().map(normal);
     let mut words: Vec<_> = words.filter(|word| !word.is_empty()).collect();

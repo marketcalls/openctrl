@@ -41,7 +41,9 @@ use openctrl_core::screen::{
 use openctrl_core::settings::{AiChoice, Settings};
 use openctrl_core::taking::{NotTaken, Take, Taken};
 use openctrl_core::task::{Budget, Hands, Outcome, Report};
-use openctrl_core::{Action, Address, App, Choice, Fix, Part, Scene, Way, Weight, Wish, action};
+use openctrl_core::{
+    AboutDeciding, Action, Address, App, Choice, Fix, Part, Scene, Way, Weight, Wish, action,
+};
 use openctrl_ui::{AboutVideo, AskedOfEditor, Engine, Films, Finished, Pictures, Show, Suggestion};
 #[cfg(feature = "benchmark")]
 pub use run::run;
@@ -545,6 +547,10 @@ impl<T: Tools> Tools for Measured<T> {
 
     fn decisions(&self) -> Option<Arc<dyn DecisionModel>> {
         self.tools.decisions()
+    }
+
+    fn decide(&self, _: AboutDeciding, _: &Signal) -> Result<Outcome, Problem> {
+        Ok(Outcome::Done(String::new()))
     }
 
     fn think(&self, _: Option<Thought>) -> Result<String, Problem> {

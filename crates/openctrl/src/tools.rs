@@ -1,7 +1,7 @@
 //! What a task needs, from this computer and from the person's settings.
 
 use crate::clip;
-use crate::decisions::{self, Health};
+use crate::decisions::{self, ByVoice, Health, OfTheSystem};
 use crate::ending::{Problem, ai_failed, problem};
 use crate::films::Films;
 use crate::home;
@@ -22,8 +22,8 @@ use openctrl_core::safety::{Rules, Told};
 use openctrl_core::screen::{Desktop, Running, Signal};
 use openctrl_core::settings::{AiChoice, Settings, SpeechBy};
 use openctrl_core::taking::{NotTaken, Take, Taken};
-use openctrl_core::task::{Budget, Hands, Report};
-use openctrl_core::{Part, Way};
+use openctrl_core::task::{Budget, Hands, Outcome, Report};
+use openctrl_core::{AboutDeciding, Part, Way};
 use openctrl_desktop::projects::Here;
 use openctrl_desktop::stop::{StopProof, StopWatch};
 use openctrl_desktop::{Press, apps, keep, keys, last_press, microphone, on_screenshot, taking};
@@ -223,6 +223,22 @@ impl Tools for RealTools {
 
     fn news_of_decisions(&self) -> Option<String> {
         decisions::news(&self.settings()?, &services::Store, &self.health)
+    }
+
+    fn decide(&self, about: AboutDeciding, signal: &Signal) -> Result<Outcome, Problem> {
+        let set = self.settings().ok_or_else(unreadable)?;
+        let by_voice = ByVoice {
+            folder: &self.folder,
+            which_ai: which_ai(&set),
+            set,
+            spent_today: self.purse.today(),
+            keys: &services::Store,
+            health: &self.health,
+            tries: &decisions::tries,
+        };
+        let outcome = by_voice.does(about, &mut OfTheSystem::new(signal))?;
+        self.warm_up();
+        Ok(outcome)
     }
 
     fn think(&self, effort: Option<Thought>) -> Result<String, Problem> {

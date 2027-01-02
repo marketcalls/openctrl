@@ -24,6 +24,7 @@ openctrl cannot recognize everything that is private. Names, mail addresses, pho
 | The look for updates, once a day | A request for a file, without anything about you | GitHub |
 | You load a speech model | A request for a file | GitHub |
 | You connect a service in the settings | Your key, and the question which models there are | That service |
+| "Use the key I copied" | The key, and one question of openctrl's own words | The company that it belongs to |
 
 Nothing else goes out. openctrl never sends:
 
@@ -32,7 +33,7 @@ Nothing else goes out. openctrl never sends:
 - your API keys to anybody but the service they belong to
 - the sign-in of Claude Code, Codex, Antigravity or OpenCode, which it never sees
 - pictures of windows that are not in front
-- what is on your clipboard
+- what is on your clipboard. Only if you say "use the key I copied", openctrl reads it, and the key goes to its own company
 - reports about crashes. After one, openctrl starts itself again, once, if it had run for at least a minute
 
 GitHub counts how often each file was downloaded. That number is public, and it says nothing about who did it.
@@ -373,7 +374,7 @@ How to remove the app itself: [Install and update](install-and-update.md).
 
 ## The clipboard
 
-openctrl types letter by letter, and leaves the clipboard alone. There are two exceptions. One is program code with several lines,
+openctrl types letter by letter, and leaves the clipboard alone. There are three exceptions. One is program code with several lines,
 for a field with several lines, because an editor would add brackets and spaces of its own to typed letters, and with it every
 text of more than 1,000 letters with line breaks, because letter by letter takes long. openctrl puts that text on the clipboard,
 pastes it, and then gives back what was there.
@@ -388,9 +389,14 @@ pastes it, and then gives back what was there.
   you had copied comes back sooner if you click or go to another window while the task runs, after 2 seconds at the earliest, or if
   you say “paste”. If you press the keys for it yourself before that, you get the text of openctrl.
 
-The other one is a picture of the screen that you insert or send. openctrl puts it on the clipboard and pastes it. What you had
+The second one is a picture of the screen that you insert or send. openctrl puts it on the clipboard and pastes it. What you had
 copied before comes back after 30 seconds, because some apps fetch a picture only after a while. If you say “paste” before that,
 or openctrl ends, it comes back at once. If you press the keys for it yourself in this time, you still get the picture.
+
+The third one is **"use the key I copied".** It is the only sentence after which openctrl looks at what you copied. It reads the text
+there once, and looks whether it is a key of Google, OpenAI or OpenRouter. If it is none, or if nobody can tell whose it is, it goes
+nowhere. A key goes only to its own company. After it has worked, openctrl puts it into the key store and takes it off the
+clipboard. No AI hears of it, no card shows it, and no log has it. An app that keeps a history of the clipboard can still have it.
 
 ## While you share your screen
 

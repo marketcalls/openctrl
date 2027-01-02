@@ -48,6 +48,7 @@ fit. An Indian word for "do" may stand behind them, such as "scroll down कर�
 | Opening an app or a site | `command.rs` | `Meaning::Open`, `Meaning::Visit` |
 | Short words while something runs: stop, wait, again | `short.rs` | `Short` |
 | Questions about openctrl: which AI, think longer | `itself.rs` | `Itself` |
+| How it decides, from where, and with which key | `itself/deciding.rs`, `indian/deciding.rs` | `AboutDeciding` |
 
 ### Other words for a command that exists
 
@@ -455,6 +456,7 @@ people who speak them can correct them:
 | `indian/everyday/words.rs` | Sound, light, music, pages, tabs and windows. One row for each meaning, one line for each script |
 | `indian/sums.rs` | Asking for a sum. Hindi and Tamil so far |
 | `indian/itself.rs` | "From now on", and the question which AI it is |
+| `indian/deciding/words.rs` | How openctrl decides, from where, and "use the key I copied". One row for each meaning |
 | `indian/orders.rs` | What a request orders, for the safety rules when questions are off |
 | `indian/asks.rs`, `indian/hearing.rs` | Not to ask, and listening to what plays |
 | `indian/slides.rs` | Ordering a presentation or a change of its slides |

@@ -228,6 +228,9 @@ each other, and the five sources with their keys. Until the task asks them, they
 - **A source that does not work rests:** an hour if its key is refused, has no credit or does not reach the model, and 5 minutes after
   three troubles in a row. From the next order on, the next one with a key takes its place, unless the person chose the source. A
   new key is tried at once. [Call]
+- **All of it can be set by voice,** and no AI hears it: the way, the source, what is on now, and a key. "Use the key I copied" takes it from
+  the clipboard, the only time that openctrl looks there. It goes to nobody but its own company, is kept only if it works, and is taken
+  off the clipboard. Whoever names a source while the AI decides alone gets "Decisions first" with it. [Call]
 - **What the decisions cost counts for the limit of the day.** Once that is reached, the AI decides alone. [Call]
 
 **The provider library is `rig-core`** (MIT license). It speaks to more than 20 providers from inside the app, so users do not have

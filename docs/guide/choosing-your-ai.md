@@ -380,8 +380,23 @@ Your AI does that, as always.
 - **What goes out for it:** your order and the names of the buttons, covered as always, and no picture. See
   [Privacy](privacy.md#what-the-decisions-get).
 
+**By voice,** from start to end:
+
+1. "Decisions first". openctrl keeps that, and says which keys fit if there is none.
+2. Open the page of the service, and copy a key there. "Click copy" does it, if the page has such a button.
+3. "Use the key I copied". openctrl reads the clipboard only now. It tries the key with one tiny question of its own words, keeps it
+   in the key store of your system, and takes it off the clipboard. The key is never shown or read out.
+4. "What are you using?" tells what is on.
+
+Also: "use AI only", "take the decisions from Jev", "forget my Google key". All sentences:
+[Commands](../reference/commands.md#who-decides).
+
+- openctrl looks first whose key it is, and sends it only there. If it cannot tell, it asks you to say the company.
+- An app that keeps a history of the clipboard may still have the key. Delete it there.
+- A Mac may ask you whether openctrl may paste from another app. Only you can answer that.
+
 Tried with a real key until now: the three sources over OpenRouter, in a test of its own. Google and OpenAI directly were only tried
-with a pretend service.
+with a pretend service, and a real clipboard was not tried yet.
 
 ## A limit for each day
 

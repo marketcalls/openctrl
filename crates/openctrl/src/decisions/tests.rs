@@ -123,6 +123,17 @@ fn a_coding_agent_as_the_ai_brings_no_key() {
     assert_eq!(asked(&set, &with(&[OPENAI])), Some(DecisionsFrom::OpenAi));
 }
 
+/// All windows and tasks share what is known. Otherwise nobody would notice for an hour that the new key works.
+#[test]
+fn whoever_keeps_a_key_has_it_tried_at_once() {
+    let shared = Health::shared();
+    shared.failed(DecisionsFrom::OpenAi, &AiTrouble::KeyRefused);
+    has_new_key("https://api.anthropic.com");
+    assert!(shared.at_rest().contains(&DecisionsFrom::OpenAi));
+    has_new_key(OPENAI);
+    assert!(!shared.at_rest().contains(&DecisionsFrom::OpenAi));
+}
+
 fn limit() -> AiTrouble {
     AiTrouble::Limit("The credit at Google Gemini is used up, or a limit is reached.".into())
 }

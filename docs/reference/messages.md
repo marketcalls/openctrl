@@ -286,6 +286,32 @@ What openctrl does, and how long it lasts:
 Then the next source with a key takes its place: Gemini, Gemini over OpenRouter, OpenAI, OpenAI over OpenRouter, Jev over OpenRouter.
 If you chose one yourself, none does, because that company would get what you say. A new key is tried at once.
 
+### A key that you copied
+
+After "use the key I copied". The answer stands on a card, and the key never does.
+
+| Text | When, and what to do |
+|---|---|
+| `Your {company} key works. It is in the key store of your Mac now. It is no longer on your clipboard.` Behind it stands who decides now | On Windows: `the key store of Windows` |
+| `I could not take it off your clipboard. Copy something else, and it is gone.` | Instead of the last sentence |
+| `Your AI uses it from now on, too.` | Your AI is at the same company |
+| `My AI still decides alone. Say “Decisions first” to change that.` | "AI only" is on. The key is kept |
+| `Say “take the decisions from {source}” to use this one.` | The decisions come from somewhere else |
+| `Your {company} key is gone.`, `There is no {company} key here.` | After "forget my {company} key" |
+
+| Title | Text | What to do |
+|---|---|---|
+| `I see no key that you copied` | `Copy it on the page of the service, and say it again.` | The clipboard is empty, or a picture is on it |
+| `I may not read what you copied` | `Your Mac asks you about that. Allow it, and say it again. Or allow openctrl to paste from other apps in the system settings, under Privacy & Security.` | Mac |
+| `I can’t read what you copied` | `Another app holds the clipboard at the moment. Please say it again.` | Windows |
+| `What you copied is no key that I can use` | `I have sent it to nobody. For the decisions, a key of Google, OpenAI or OpenRouter fits. Copy only the key.` | It is a text, a password, or a key of another company |
+| `I can’t tell whose key this is` | `I have sent it to nobody. Say it with the company, such as “use the key I copied for OpenAI”.` | Say the company |
+| `This is no {company} key` | `It looks like one of {other}. I have sent it to nobody. If you want to use it, say “use the key I copied for {other}”.` | You named another company |
+| `I can’t use this {company} key` | `{company} does not take this key. I have not kept it.` Also with the other reasons [above](#if-the-decisions-do-not-come) | Copy it again. A key that was there before stays |
+| `I have kept your {company} key` | `Your AI needs it, too. Choose another AI before.` | After "forget my {company} key" |
+| `I can’t look for your keys` | The words of the key store | Unlock it |
+| `I can’t change how I decide` | `Your settings could not be saved: {error}.` | Is the disk full? |
+
 ## Opening things and short commands
 
 | Text | When, and what to do |

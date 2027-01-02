@@ -266,6 +266,11 @@ call, so hold the key while you say this.
 | "use Claude Code", "use Codex", "switch your AI to OpenRouter" | Another AI from now on: "I think with Codex now" |
 | "set the effort to high", "medium effort", "set the effort to automatic" | How long the AI thinks |
 | "which AI are you using?" | Its name, the model and the effort |
+| "use AI only", "decisions first", "AI and decisions together", "sort first", "AI only as before" | [Who decides](choosing-your-ai.md#who-decides) from now on: your AI alone, or also a quick model |
+| "take the decisions from Jev" | Another source of the decisions |
+| "what are you using?", "which way do you decide?" | Who decides, where the decisions come from, and which AI it is |
+| "use the key I copied" | Tries the key on your clipboard, keeps it, and takes it off there |
+| "forget my Google key" | Deletes it from the key store |
 | "stop listening" | The microphone goes off |
 | "bye", "that's all", "close the bar" | The bar closes |
 

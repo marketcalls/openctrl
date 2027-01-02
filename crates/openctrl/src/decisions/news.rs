@@ -2,7 +2,7 @@
 
 use super::health::News;
 use openctrl_core::ai::AiTrouble;
-use openctrl_core::decisions::DecisionsFrom;
+use openctrl_core::decisions::{DecisionsFrom, KeyOf};
 use openctrl_core::settings::Settings;
 
 /// `next` is asked from the next order on. Nothing means that the AI decides alone.
@@ -41,6 +41,25 @@ pub(super) fn in_words(news: &News, set: &Settings, next: Option<DecisionsFrom>)
         _ => String::new(),
     };
     format!("{what} {now}{help}")
+}
+
+/// Why a new key was not taken.
+pub(super) fn why_not(whose: KeyOf, trouble: AiTrouble) -> String {
+    let name = whose.name();
+    match trouble {
+        AiTrouble::KeyMissing | AiTrouble::KeyRefused => format!("{name} does not take this key."),
+        AiTrouble::NoInternet => "There is no internet connection.".into(),
+        AiTrouble::Unreachable(words)
+        | AiTrouble::Limit(words)
+        | AiTrouble::Wait(_, words)
+        | AiTrouble::WrongChoice(words)
+        | AiTrouble::TooLong(words)
+        | AiTrouble::Other(words) => words,
+        AiTrouble::BrokenReply
+        | AiTrouble::UselessReply(_)
+        | AiTrouble::Endless
+        | AiTrouble::Stopped => format!("The answer of {name} broke off. Please try again."),
+    }
 }
 
 fn what(from: DecisionsFrom, trouble: &AiTrouble) -> String {

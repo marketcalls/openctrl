@@ -4,7 +4,7 @@ use crate::decisions;
 use crate::engine::Then;
 use openctrl_core::ai::{AiTrouble, Thought};
 use openctrl_core::settings::{AiChoice, Settings};
-use openctrl_core::{Address, Itself, Wish, about_itself};
+use openctrl_core::{AboutDeciding, Address, Itself, Wish, about_itself};
 use openctrl_drivers::{AgentKind, KNOWN, Known, NotReady, Offer, OwnAgent, Provider};
 use openctrl_ui::{
     Agent, Connected, Connecting, Connects, KnownAgent, Model, NotConnected, Service, ServiceAt,
@@ -137,6 +137,8 @@ pub enum AboutAi {
     Which,
     /// So long from now on. Nothing means that openctrl decides.
     Think(Option<Thought>),
+    /// With the AI alone or also with a decision model.
+    Decide(AboutDeciding),
 }
 
 /// What people call them besides, and the name in the list.
@@ -166,6 +168,7 @@ pub fn about_ai(wish: &Wish, used: &[String]) -> Option<AboutAi> {
         Itself::ThinkWith(place) => AboutAi::Use(all[place].into()),
         Itself::WhichAi => AboutAi::Which,
         Itself::Think(effort) => AboutAi::Think(effort),
+        Itself::Decide(about) => AboutAi::Decide(about),
     })
 }
 
@@ -404,6 +407,18 @@ fn known_model(model: &openctrl_drivers::Model) -> Model {
         uses_tools: Some(true),
         price: Some((model.prices.sent, model.prices.received)),
     }
+}
+
+/// The name in the key store of the key that this AI needs. Nothing for a coding agent, which has its own sign-in.
+pub fn key_of(ai: &AiChoice) -> Option<String> {
+    if agent(&ai.provider, ai.address.as_deref()).is_some() {
+        return None;
+    }
+    let at = ServiceAt {
+        name: ai.provider.clone(),
+        address: ai.address.clone(),
+    };
+    Some(provider(&at).ok()?.whose_key())
 }
 
 pub fn forget_key(of: &ServiceAt, keys: &dyn Keys) -> Result<(), String> {

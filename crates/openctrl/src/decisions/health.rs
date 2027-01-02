@@ -187,6 +187,11 @@ impl Health {
         }
     }
 
+    /// The person says so, such as after adding credit.
+    pub fn is_to_be_tried_again(&self) {
+        *self.state() = State::default();
+    }
+
     /// Asks unless this source rests, and remembers how that went.
     fn watch<T>(
         &self,

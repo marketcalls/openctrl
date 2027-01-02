@@ -339,6 +339,9 @@ fn the_ai_is_not_asked_early_for_what_needs_none() {
         "open the web browser",
         "make a",
         "mute my microphone",
+        "use Claude Code",
+        "use AI and decisions together",
+        "use the key I copied",
     ] {
         let desk = begins(tools.clone());
         desk.engine.hears(words, true);

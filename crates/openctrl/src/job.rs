@@ -31,7 +31,7 @@ use openctrl_core::task::{
 use openctrl_core::touch::{
     self, INTO_A_FIELD, Touch, Touched, Typed, Waiting, may_go_on, says_thanks,
 };
-use openctrl_core::{It, Part, Progress, Scene, Way, Wish};
+use openctrl_core::{AboutDeciding, It, Part, Progress, Scene, Way, Wish};
 use openctrl_desktop::Press;
 use openctrl_ui::{Films, Finished, Pictures};
 use std::any::Any;
@@ -110,6 +110,8 @@ pub trait Tools: Send + Sync + 'static {
     fn news_of_decisions(&self) -> Option<String> {
         None
     }
+    /// What the person said about how openctrl decides, such as "decisions first" or "use the key I copied". Blocks while a key is tried.
+    fn decide(&self, about: AboutDeciding, signal: &Signal) -> Result<Outcome, Problem>;
     /// So long from now on. Says how that went.
     fn think(&self, effort: Option<Thought>) -> Result<String, Problem>;
     /// Uses this AI from now on, by its name. Says how that went. Blocks for a moment, because the AI has to answer first.
@@ -614,6 +616,7 @@ impl Job {
                 AboutAi::Use(name) => Outcome::Done(tools.think_with(name)?),
                 AboutAi::Which => Outcome::Said(tools.which_ai()),
                 AboutAi::Think(effort) => Outcome::Done(tools.think(*effort)?),
+                AboutAi::Decide(about) => tools.decide(*about, signal)?,
             };
             return Ok(Some(self.over(outcome, tools)));
         }
@@ -1146,6 +1149,8 @@ pub mod tests {
         pub thinks: Mutex<Option<Thought>>,
         /// Who decides what comes next.
         pub decides: Mutex<Deciding>,
+        /// What they said about that.
+        pub about_deciding: Mutex<Vec<AboutDeciding>>,
         /// What the person has to hear about the service for decisions.
         pub news: Mutex<Option<String>>,
         /// How long it could think for each request.
@@ -1363,6 +1368,14 @@ pub mod tests {
 
         fn news_of_decisions(&self) -> Option<String> {
             self.0.news.lock().unwrap().take()
+        }
+
+        fn decide(&self, about: AboutDeciding, _: &Signal) -> Result<Outcome, Problem> {
+            self.0.about_deciding.lock().unwrap().push(about);
+            if let AboutDeciding::Way(way) = about {
+                *self.0.decides.lock().unwrap() = way;
+            }
+            Ok(Outcome::Said("It is another way now.".into()))
         }
 
         fn think(&self, effort: Option<Thought>) -> Result<String, Problem> {
