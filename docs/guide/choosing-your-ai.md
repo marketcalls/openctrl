@@ -389,7 +389,8 @@ Your AI does that, as always.
 4. "What are you using?" tells what is on.
 
 Also: "use AI only", "take the decisions from Jev", "forget my Google key". All sentences:
-[Commands](../reference/commands.md#who-decides).
+[Commands](../reference/commands.md#who-decides). You can say them while a task runs, too. It goes on as it began, and what you chose
+counts from the next order on.
 
 - openctrl looks first whose key it is, and sends it only there. If it cannot tell, it asks you to say the company.
 - An app that keeps a history of the clipboard may still have the key. Delete it there.

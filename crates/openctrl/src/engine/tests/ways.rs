@@ -1,7 +1,7 @@
 //! How openctrl decides, as whole stories: chosen by voice or in the settings, with the keys that a person has, up to the press. The
 //! service, the AI and the computer are made up. Everything between them is the real one.
 
-use super::early::{asked, pressed};
+use super::early::{a_while, asked, pressed};
 use super::*;
 use crate::decisions::tests::{has_key_of, key_of};
 use crate::draft::fake::{Decisions, Says};
@@ -125,6 +125,23 @@ impl Person {
         let did = self.did();
         assert_eq!(pressed(&self.tools), before + 1, "once, whoever does it");
         did
+    }
+}
+
+impl Desk {
+    /// What openctrl answers while the task goes on.
+    fn said_between(&mut self) -> String {
+        let mut said = None;
+        let end = Instant::now() + Duration::from_secs(5);
+        while said.is_none() {
+            assert!(Instant::now() < end, "it never came");
+            match self.scenes.try_recv() {
+                Ok(Scene::Working(progress)) => said = progress.said,
+                Ok(other) => panic!("{other:?}"),
+                Err(_) => std::thread::sleep(Duration::from_millis(2)),
+            }
+        }
+        said.unwrap()
     }
 }
 
@@ -303,5 +320,97 @@ fn without_internet_the_person_hears_it_once() {
         *person.service.is_offline.lock().unwrap() = false;
         let end = person.makes_a_note().end;
         assert!(["Made it", "Done"].contains(&&*end), "it is over: {end}");
+    }
+}
+
+/// Somebody notices in the middle of an order that they want it another way. The AI would take the words for a part of the order.
+#[test]
+fn a_way_that_is_chosen_while_a_task_runs_counts_from_the_next_order_on() {
+    for by_voice in [true, false] {
+        let mut person = Person::new(&format!("running-{by_voice}"), "Codex", &[KeyOf::Google]);
+        person.is_ready();
+        let tools = person.tools.clone();
+        let thinking = tools.0.thinking.lock().unwrap();
+        person.desk.hears(NEW_NOTE);
+        eventually(|| asked(&tools) == 1);
+        if by_voice {
+            assert!(
+                person
+                    .desk
+                    .engine
+                    .add(&Wish::spoken("decisions first", None))
+            );
+            let said = person.desk.said_between();
+            assert!(said.contains("“Decisions first” is on"), "{said}");
+            assert!(said.contains("come from Gemini"), "{said}");
+        } else {
+            person.chooses(|set| set.decides = Deciding::DecisionsFirst);
+        }
+        a_while();
+        assert_eq!(pressed(&tools), 0, "the AI still thinks");
+        drop(thinking);
+        assert_eq!(person.did(), by_the_ai(), "as it began");
+        assert_eq!(pressed(&tools), 1);
+        let heard = tools.0.heard.lock().unwrap().join("\n");
+        assert!(!heard.contains("decisions first"), "{heard}");
+        let expected = by_decisions(Deciding::DecisionsFirst, DecisionsFrom::Gemini);
+        assert_eq!(person.makes_a_note(), expected);
+
+        // And back, while the decision model is asked.
+        person.is_ready();
+        *person.service.takes.lock().unwrap() = Duration::from_millis(400);
+        person.desk.hears(NEW_NOTE);
+        eventually(|| person.service.with.lock().unwrap().len() == 1);
+        if by_voice {
+            assert!(person.desk.engine.add(&Wish::spoken("use AI only", None)));
+        } else {
+            person.chooses(|set| set.decides = Deciding::AiOnly);
+        }
+        assert_eq!(person.did(), expected);
+        assert_eq!(person.makes_a_note(), by_the_ai());
+    }
+}
+
+/// The company takes longer for the key than the AI for the order.
+#[test]
+fn an_answer_that_comes_after_the_task_is_shown_all_the_same() {
+    let mut person = Person::new("late", "Codex", &[]);
+    person.is_ready();
+    *person.tools.0.copied.lock().unwrap() = key_of(KeyOf::Google);
+    let tools = person.tools.clone();
+    let (service, thinking) = (person.service.clone(), tools.0.thinking.lock().unwrap());
+    person.desk.hears(NEW_NOTE);
+    eventually(|| asked(&tools) == 1);
+    let company = service.refuses.lock().unwrap();
+    let wish = Wish::spoken("use the key I copied", None);
+    assert!(person.desk.engine.add(&wish));
+    drop(thinking);
+    assert_eq!(person.did(), by_the_ai());
+    drop(company);
+    let answer = person.hears_back();
+    assert!(answer.contains("Your Google key works"), "{answer}");
+}
+
+/// The press for the first half alone could be wrong for both, so the AI gets all of it.
+#[test]
+fn a_second_order_while_the_first_one_is_decided_goes_to_the_ai_with_it() {
+    for (way, words) in SAID {
+        if way.group() == DecidingWith::AiOnly {
+            continue;
+        }
+        let mut person = Person::new(&format!("second-{way:?}"), "Codex", &[KeyOf::Google]);
+        person.says(words);
+        person.is_ready();
+        *person.service.takes.lock().unwrap() = Duration::from_millis(300);
+        *person.tools.0.thinks_for.lock().unwrap() = Duration::from_millis(600);
+        person.desk.hears(NEW_NOTE);
+        eventually(|| person.service.with.lock().unwrap().len() == 1);
+        let wish = Wish::spoken("and call it plan", None);
+        assert!(person.desk.engine.add(&wish));
+        assert_eq!(person.did().end, "Made it", "{way:?}");
+        assert_eq!(pressed(&person.tools), 1, "{way:?}");
+        let said = person.tools.0.said.lock().unwrap().clone();
+        assert!(said.contains(NEW_NOTE), "{way:?}: {said}");
+        assert!(said.contains("and call it plan"), "{way:?}: {said}");
     }
 }

@@ -376,6 +376,7 @@ open the mail from Kim, save the picture in it on the desktop, and tell her than
 | "Wait" | It waits: "Say “go on” when I should continue" |
 | "Stop", or Esc twice | It ends. What is done stays done |
 | "Thanks", "okay" | It just goes on |
+| "Use AI only", "decisions first" | It goes on as it began. [Who decides](choosing-your-ai.md#who-decides) is different from the next order on |
 | "Bye" | It goes on, and stops listening when it is done |
 
 - If you **type** a new command while a task runs, that ends the task, and the new one begins.
