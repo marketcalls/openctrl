@@ -92,6 +92,9 @@ pub enum Moment {
     },
     /// Hands-free. The microphone is on, and nobody has said a word yet.
     Open(Open),
+    /// The speech service does not work, and this computer recognizes the words of the person itself. Said once, after their words, because
+    /// everything goes on.
+    Instead(NoService),
     /// Hands-free, said alone while the computer plays sound or another app uses the microphone.
     Aside(Aside),
     /// Hands-free, and nobody has spoken for a minute.
@@ -190,10 +193,73 @@ pub struct Open {
 pub enum Unheard {
     /// It only happened to these words.
     Words,
-    /// The speech service cannot be reached.
-    Service,
-    /// The same, but this computer recognizes "stop" and the other words for what goes on by itself.
-    AllButStop,
+    /// The speech service does not work, and nothing here recognizes words instead.
+    Service(NoService),
+    /// The same, but this computer recognizes "stop", the other words for what goes on, and short orders by itself. It has nothing for the
+    /// language of the person.
+    AllButStop(NoService),
+}
+
+/// Why the speech service that the person chose recognizes nothing.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum NoService {
+    Unreachable,
+    TooMany,
+    /// It answers, but with a fault or with something that makes no sense.
+    Broken,
+    KeyRefused,
+    NoCredit,
+    /// The person chose it and has not given openctrl a key.
+    NoKey,
+    /// The system does not give the key away.
+    KeyLocked,
+}
+
+impl NoService {
+    fn what(self) -> &'static str {
+        match self {
+            NoService::Unreachable => "I can’t reach Sarvam.",
+            NoService::TooMany => "Sarvam gets too many requests from your account.",
+            NoService::Broken => "Sarvam has a problem.",
+            NoService::KeyRefused => "Sarvam does not take your key any more.",
+            NoService::NoCredit => "Your credit at Sarvam is used up.",
+            NoService::NoKey => "I have no key for Sarvam.",
+            NoService::KeyLocked => "Your computer does not give me your key for Sarvam.",
+        }
+    }
+
+    /// What the person can do about it, in words that need no hand where there are any.
+    fn way_out(self) -> &'static str {
+        match self {
+            NoService::Unreachable => "Please check your internet connection.",
+            NoService::TooMany | NoService::Broken => "I try it again by myself.",
+            NoService::KeyRefused => "Say “open your settings” to enter a new one.",
+            NoService::NoCredit => "You can buy more on its website.",
+            NoService::NoKey => "Say “open your settings” to enter one.",
+            NoService::KeyLocked => "Allow it when your computer asks.",
+        }
+    }
+
+    /// As long as this computer understands everything instead.
+    pub fn in_words(self) -> String {
+        let meanwhile = "Until it works again, this computer understands you by itself.";
+        format!("{} {meanwhile} {}", self.what(), self.way_out())
+    }
+}
+
+impl Unheard {
+    pub fn in_words(self) -> String {
+        let meanwhile = "Until it works again, I only hear words like “stop”, “wait” and “go on”, and short orders in English.";
+        match self {
+            Unheard::Words => LOST.into(),
+            // Nobody would hear "open your settings".
+            Unheard::Service(why @ (NoService::KeyRefused | NoService::NoKey)) => {
+                format!("{} Please enter one in the settings.", why.what())
+            }
+            Unheard::Service(why) => format!("{} {}", why.what(), why.way_out()),
+            Unheard::AllButStop(why) => format!("{} {meanwhile} {}", why.what(), why.way_out()),
+        }
+    }
 }
 
 #[derive(Clone, Default, PartialEq)]
@@ -246,6 +312,7 @@ impl fmt::Debug for Moment {
             Moment::Kept { words, why } => write!(f, "Kept({} bytes, {why})", words.len()),
             Moment::Problem { title, .. } => write!(f, "Problem({title})"),
             Moment::Open(now) => write!(f, "{now:?}"),
+            Moment::Instead(why) => write!(f, "Instead({why:?})"),
             Moment::Aside(aside) => write!(f, "Aside({aside:?})"),
             Moment::Quiet => f.write_str("Quiet"),
             Moment::Closed { why, pauses: true } => write!(f, "Pauses({why})"),
@@ -257,9 +324,6 @@ impl fmt::Debug for Moment {
 pub const SPEAK_NOW: &str = "Speak now";
 pub const NOTHING_HEARD: &str = "Nothing but silence comes from the microphone. Is it muted?";
 pub const LOST: &str = "I could not make out the last words. Please say them again.";
-pub const NO_SERVICE: &str = "I can’t reach Sarvam. Please check your internet connection.";
-pub const NO_SERVICE_BUT_STOP: &str = "I can’t reach Sarvam, so I only hear words like “stop”, “wait” and “go on”. Please check your \
-                                       internet connection.";
 /// Beside sound or during a call, when they cannot simply say it again.
 pub const HEARS_NOTHING: &str = "I can’t recognize any words right now, not even “stop”.";
 /// Loud sound covers the words, and then nothing seems to happen.

@@ -103,7 +103,8 @@ design](pictures-and-videos.md), and what is missing in [the plan](../plans/pict
 | Knows the names of the installed apps and of the sites the person says often, with the built-in model and only for commands (built, tried with computer voices only) | 1 |
 | Acting before the user finishes | 4 |
 | Keeps listening for a set time; "sleep"; ignores talk meant for others, and can be asked why it did not react | 4 |
-| "Stop" is still heard while a task runs and the speech service drops out for a moment; if it is not heard, the bar says so (built) | 1 |
+| "Stop" is still heard while a task runs and the speech service does not work, for whatever reason; if it is not heard, the bar says so (built) | 1 |
+| This computer understands what it can as long as the speech service does not work, and the service is used again by itself (built, not tried with a real refusal) | 1 |
 | Stop, wait, go on and close the bar by voice, in English and eleven Indian languages (built); confirm, cancel and choose by voice, with a number for what sends, pays or deletes (built); more languages | 1, 4 |
 | Spoken replies: choice of natural voices with preview and speed, or off; talking over a reply; echo removal | 4 |
 | Hold a key to speak a command or to dictate into the current field, recognized on the computer; the words appear while the user speaks | 1 |

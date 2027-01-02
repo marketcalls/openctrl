@@ -2,11 +2,12 @@
 
 use super::{Bar, BarEvent, LISTENS, ONE_MOMENT, PAUSES, To, WHAT_TO_DO};
 use crate::voice::{
-    HEARS_NOTHING, LOST, Moment, NO_SERVICE, NO_SERVICE_BUT_STOP, NOTHING_HEARD, NotDone, Open,
-    PLAYS, PLAYS_AT_WORK, PLAYS_BUT_STOP, TAKEN, TAKEN_BUT_STOP, THE_KEYS, Unheard,
+    HEARS_NOTHING, Moment, NOTHING_HEARD, NoService, Open, PLAYS, PLAYS_AT_WORK, PLAYS_BUT_STOP,
+    TAKEN, TAKEN_BUT_STOP, THE_KEYS, Unheard,
 };
 use gpui::{App, Context, Window};
 use openctrl_core::{Scene, Wish};
+use std::borrow::Cow;
 #[cfg(test)]
 use std::time::Duration;
 use std::time::SystemTime;
@@ -66,15 +67,25 @@ impl Bar {
         if let Some(told) = &self.told {
             return Some(told.clone());
         }
-        let why = self.not_done.map(NotDone::in_words);
-        Some(why.or_else(|| self.trouble())?.replace(THE_KEYS, self.keys))
+        if let Some(why) = self.not_done {
+            return Some(why.in_words().replace(THE_KEYS, self.keys));
+        }
+        let trouble = || self.trouble().map(|it| it.replace(THE_KEYS, self.keys));
+        let instead = self.instead.filter(|_| !self.asks_something());
+        instead.map(NoService::in_words).or_else(trouble)
     }
 
     /// Why it does not hear everything now.
-    pub(super) fn trouble(&self) -> Option<&'static str> {
-        match (self.open?, self.who_listens()) {
+    pub(super) fn trouble(&self) -> Option<Cow<'static, str>> {
+        let says = match (self.open?, self.who_listens()) {
             (Open { taken: true, .. }, To::Bar | To::Nobody) => Some(TAKEN),
-            (Open { lost: Some(_), .. }, _) if self.is_beside_sound() => Some(HEARS_NOTHING),
+            (
+                Open {
+                    lost: Some(Unheard::Words | Unheard::Service(_)),
+                    ..
+                },
+                _,
+            ) if self.is_beside_sound() => Some(HEARS_NOTHING),
             (Open { taken: true, .. }, _) => Some(TAKEN_BUT_STOP),
             (Open { plays: true, .. }, To::Bar | To::Nobody) => Some(PLAYS),
             (Open { plays: true, .. }, To::Task { paused: true }) => Some(PLAYS_BUT_STOP),
@@ -82,12 +93,40 @@ impl Bar {
             // The question says itself what counts then.
             (Open { plays: true, .. }, To::Question) => None,
             (Open { muted: true, .. }, _) => Some(NOTHING_HEARD),
-            (Open { lost, .. }, _) => lost.map(|why| match why {
-                Unheard::Words => LOST,
-                Unheard::Service => NO_SERVICE,
-                Unheard::AllButStop => NO_SERVICE_BUT_STOP,
-            }),
+            (
+                Open {
+                    lost: Some(Unheard::AllButStop(_)),
+                    ..
+                },
+                To::Question,
+            ) => None,
+            (Open { lost, .. }, _) => return lost.map(|why| why.in_words().into()),
+        };
+        says.map(Cow::from)
+    }
+
+    /// Everything that was said is understood, so this may not take the place of anything else.
+    pub(super) fn another_recognizes(&mut self, why: NoService, cx: &mut Context<Self>) {
+        self.instead = Some(why);
+        if self.open.is_none() {
+            self.about_words = Some(why.in_words()); // they held the keys
         }
+        cx.notify();
+    }
+
+    /// The person speaks again, so they have read it.
+    pub(super) fn forgets_what_was_told(&mut self) {
+        self.about_words = None;
+        self.needs_settings = false;
+        (self.not_done, self.told) = (None, None);
+        if !self.asks_something() {
+            self.instead = None;
+        }
+    }
+
+    /// The line below a question says how to answer it, and nobody could do that without it.
+    pub(super) fn asks_something(&self) -> bool {
+        matches!(self.scene, Some(Scene::Question { .. }))
     }
 
     /// The click on the microphone.

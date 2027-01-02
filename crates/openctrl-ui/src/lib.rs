@@ -45,6 +45,7 @@ mod voice;
 mod window_bar;
 
 pub use app::{Parts, run};
+pub use bar::asks_for_settings;
 pub use engine::{AboutVideo, AskedOfEditor, AskedOfFilm, Engine, Show, Suggestion};
 pub use events::Events;
 pub use film::{Files, Frame, Player, Strip, StripNow, ToCut};
@@ -66,4 +67,6 @@ pub use studio::{
     RunningFilm, SaveAs, SaveFilm, Saving, There, Told, Unfinished,
 };
 pub use updates::{Job, NewVersion, Updater};
-pub use voice::{Aim, Aside, Asks, AtWork, Ears, Listening, Moment, NotDone, Open, Spoke, Unheard};
+pub use voice::{
+    Aim, Aside, Asks, AtWork, Ears, Listening, Moment, NoService, NotDone, Open, Spoke, Unheard,
+};

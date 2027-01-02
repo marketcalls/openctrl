@@ -84,9 +84,11 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   does, and "save it" counts at once.
 - **"Stop recording" is heard as long as a recording runs,** also with the bar closed, in a call, and if your voice is not in the
   video. Only your own computer listens for it. "Listen while the bar is open" turns that off.
-- **"Stop" is heard also if Sarvam cannot be reached.** Before, nobody heard it then, and the bar only said that it could not make
-  out the last words. Now your computer recognizes "stop", "wait", "go on" and the words for a recording itself, and the bar gives
-  the real reason.
+- **openctrl hears you also if Sarvam does not work.** Before, it stopped listening if Sarvam refused the key or the credit was used
+  up, and only Esc could end a task then. Now your computer goes on by itself, whatever is wrong: it understands everything in the
+  languages that it knows, and otherwise "stop", "wait", "go on", the words for a recording and short orders in English. You do not
+  say anything again, the bar tells the real reason once, and Sarvam is used again as soon as it works. Not tried with a real
+  refusal yet. [Speaking](guide/speaking.md#if-sarvam-does-not-work)
 - **Begin a recording while openctrl works on something.** "Record the screen", "show my pictures" and "open my last video" are no
   order for the task any more. openctrl does them beside it.
 - **Say in one sentence how a recording ends and what comes then.** "Stop recording and save it", "stop recording and send it to

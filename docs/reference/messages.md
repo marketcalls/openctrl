@@ -854,7 +854,16 @@ Three more have a form of their own:
 | `I could not understand you` | `This computer is too busy at the moment. Please try again.` | Close large programs |
 | `I could not understand you` | `Sarvam does not take your key any more. Please enter a new one.` | Settings, Speech |
 | `I could not understand you` | `Your credit at Sarvam is used up. You can buy more on its website.` | Do that, or choose `This computer` |
+| `I could not understand you` | `Sarvam gets too many requests from your account at the moment. Please try again in a minute.`, `Sarvam has a problem at the moment. Please try again.` | Do that, or choose `This computer` |
 | `I could not understand you` | `I can’t reach Sarvam. Please check your internet connection.` | Do that, or choose `This computer` |
+| `I could not understand you` | `You chose Sarvam, and I have no key for it yet. Please enter it.` | Settings, Speech |
+| `I could not understand you` | `Your computer does not give me your key for Sarvam. Allow it when it asks.` | Answer the question of your system |
+
+The texts about Sarvam stand here only if this computer does not know the language that you speak. Otherwise it understands you
+itself, see [the next lists](#if-sarvam-does-not-work).
+
+| Title or line | Text | What to do |
+|---|---|---|
 | `Please say that again` | `I was still busy with your last words, so I did not hear you.` | Say it again |
 | `I could not make out the last words. Please say them again.` | | Say it again. After three times in a row, listening ends |
 | `Nothing but silence comes from the microphone. Is it muted?` | | Look at the switch of the microphone, or choose another one |
@@ -873,11 +882,28 @@ Three more have a form of their own:
 | `Your computer plays sound, so I only hear “stop”, and best in a quiet moment. Or hold the keys while you speak.` | The same, while a task waits for you or asks |
 | `Another app uses the microphone, so I don’t listen. Hold the keys while you speak.` | You are in a call |
 | `Another app uses the microphone, so I only hear “stop”. Or hold the keys while you speak.` | The same, while a task runs |
-| `I can’t reach Sarvam. Please check your internet connection.` | Nothing that you say is understood now |
-| `I can’t reach Sarvam, so I only hear words like “stop”, “wait” and “go on”. Please check your internet connection.` | While a task or a recording runs. This computer recognizes those words itself |
 | `I can’t recognize any words right now, not even “stop”.` | Press Esc twice to stop |
 | `The computer is locked.`, `Windows is locked or asks you something.` | Listening pauses |
-| `Until then I can’t hear “stop”. To stop me, press Esc twice.` | Stands behind the reason while a task runs |
+| `Until then I can’t hear “stop”. To stop me, press Esc twice.` | Stands behind the reason while a task runs. Nothing on this computer recognizes speech any more |
+
+### If Sarvam does not work
+
+Three sentences: what is wrong, what happens meanwhile, and what you can do. openctrl goes on listening.
+
+| What is wrong | What you can do |
+|---|---|
+| `I can’t reach Sarvam.` | `Please check your internet connection.` |
+| `Sarvam gets too many requests from your account.`, `Sarvam has a problem.` | `I try it again by myself.` |
+| `Sarvam does not take your key any more.` | `Say “open your settings” to enter a new one.` |
+| `I have no key for Sarvam.` | `Say “open your settings” to enter one.` |
+| `Your credit at Sarvam is used up.` | `You can buy more on its website.` |
+| `Your computer does not give me your key for Sarvam.` | `Allow it when your computer asks.` |
+
+| What happens meanwhile | When |
+|---|---|
+| `Until it works again, this computer understands you by itself.` | It knows your language. This is said once, until you speak again |
+| `Until it works again, I only hear words like “stop”, “wait” and “go on”, and short orders in English.` | It does not know your language, so say those words in English, too. This stays for as long as it lasts |
+| Nothing stands there, and about the key: `Please enter one in the settings.` | No speech model is on this computer, so nothing that you say is understood |
 
 ### Your words are kept
 
@@ -891,6 +917,7 @@ If something goes wrong after you spoke, nothing is typed or started. The words 
 | `Two minutes are the most for one time.` | The same |
 | `I stopped listening too early.` | The same |
 | `The rest got lost, because recognizing them stopped.` | The end is missing |
+| `The rest got lost.`, and then what is wrong with Sarvam | The same. This computer does not know the language that you speak |
 | `Something else came to the front.` | Another window took the place of yours |
 | `A key or a button of the mouse is held down.` | Windows. Let go of it, and speak again |
 | `You stopped it.`, `The computer is locked.` | As it says |
@@ -954,7 +981,7 @@ If something goes wrong after you spoke, nothing is typed or started. The words 
 | `Another openctrl is loading it already.` | Wait |
 | `It was stopped.` | You stopped it |
 | `Sarvam does not take this key.`, `The credit of this account is used up.` | Look at your account at Sarvam |
-| `openctrl can’t reach Sarvam. Please check your internet connection.`, `Sarvam has a problem at the moment. Please try again.` | Try again |
+| `openctrl can’t reach Sarvam. Please check your internet connection.`, `Sarvam has a problem at the moment. Please try again.`, `Sarvam gets too many requests from this account at the moment. Please try again in a minute.` | Try again |
 
 ## Updates, starts and faults
 

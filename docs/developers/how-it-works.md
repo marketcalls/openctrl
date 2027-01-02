@@ -788,7 +788,8 @@ the folder           screen.mp4, camera.mp4, pointer.trail, recording.json
 - **The voice** of the video has a microphone of its own (`openctrl-desktop/src/film/voice.rs`), beside the one that listens for
   commands. `openctrl/src/voice/filming.rs` decides for whom a sentence is, and a command is cut out of the video by its time.
   `voice/alone.rs` listens for the few words while the bar is closed, `voice/after.rs` for a while after the end, and
-  `voice/aside.rs` counts less if something plays. `voice/unheard.rs` tries a few words on this computer if the service is gone.
+  `voice/aside.rs` counts less if something plays. `voice/recognizing.rs` gives each sentence to the speech service or to this computer, and goes on here if the service
+  gives up. `voice/reach.rs` knows when it may be asked again. `voice/unheard.rs` tries a few words if nothing here knows the language.
 - **The sign** is `openctrl-ui/src/studio/filming.rs`. What it says comes from `film::State`.
 - **A crash loses only the last seconds,** because the files only grow. `films/starting.rs` finds the recording at the next start.
 

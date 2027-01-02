@@ -73,6 +73,9 @@ pub fn connect(
         match why {
             Lost::KeyRefused => "Sarvam does not take this key.",
             Lost::NoCredit => "The credit of this account is used up.",
+            Lost::TooMany => {
+                "Sarvam gets too many requests from this account at the moment. Please try again in a minute."
+            }
             Lost::Offline => "openctrl can’t reach Sarvam. Please check your internet connection.",
             _ => "Sarvam has a problem at the moment. Please try again.",
         }

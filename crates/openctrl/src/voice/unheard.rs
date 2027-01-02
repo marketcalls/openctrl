@@ -1,23 +1,26 @@
-//! What was said, and nobody could recognize it: a model is gone, or the speech service cannot be reached.
+//! What was said, and nobody could recognize it: a model is gone, or the speech service does not work and nothing here knows the language
+//! of the person.
 //!
-//! Without the service, "stop", "wait", "go on" and the words for a recording still count, as long as there is something that they can be
-//! for. They are recognized on this computer then. Nobody may have to reach for a key to end what they have begun with their voice. All
-//! else waits for the service, because the small model that is always there makes too much of it up.
+//! Without the service, "stop", "wait", "go on", a yes with its number and the words for a recording still count, as long as there is
+//! something that they can be for. They are recognized on this computer then. Nobody may have to reach for a key to end what they have
+//! begun with their voice. If nothing is at work, short orders in a language that this computer knows count as well, see
+//! [`is_surely_meant`]. All else waits for the service, because the small model that is always there makes too much of it up.
+//!
+//! If this computer knows the language, none of this is needed. Then it understands everything itself, see `recognizing`.
 
 use super::aside::{Besides, LONGEST};
 use super::filming::{Left, Meanwhile, Spoken};
-use super::hands_free::{Caught, First, Sentence};
+use super::reach::no_service;
+use super::recognizing::{SLOW, is_surely_meant};
+use super::sentence::{Caught, First, Sentence};
 use super::{Body, Change, Lost, Moment};
+use openctrl_core::Wish;
 use openctrl_ui::{Aside, Unheard};
 use std::sync::mpsc::Receiver;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 /// So many in a row, and the next one would be lost as well.
 const MOST_LOST: u32 = 3;
-/// For the words of a service, after the last sound. Usually they are there within half a second.
-const SLOW: Duration = Duration::from_millis(1500);
-/// So long it is not asked beside sound, where only a few words count anyway.
-const TRIES_AGAIN: Duration = Duration::from_secs(60);
 
 /// What got lost lately.
 #[derive(Default)]
@@ -26,9 +29,7 @@ pub struct Losses {
     in_a_row: u32,
     /// The same beside sound.
     beside: u32,
-    /// When the service did not answer, if it has not done so since.
-    no_service: Option<Instant>,
-    /// This computer could recognize a few words then.
+    /// A service recognizes what they say, and this computer at least a few words without it.
     hears_here: bool,
 }
 
@@ -40,35 +41,28 @@ impl Losses {
     }
 
     fn what(&self, why: Lost) -> Unheard {
-        match why {
-            Lost::Offline if self.hears_here => Unheard::AllButStop,
-            Lost::Offline => Unheard::Service,
-            _ => Unheard::Words,
+        match no_service(why) {
+            Some(why) if self.hears_here => Unheard::AllButStop(why),
+            Some(why) => Unheard::Service(why),
+            None => Unheard::Words,
         }
     }
 
     /// One came through.
-    pub fn none(&mut self, caught: &Caught) -> Option<Unheard> {
+    pub fn none(&mut self) {
         self.in_a_row = 0;
-        match caught {
-            Caught::Told => Some(self.what(Lost::Offline)),
-            _ => {
-                self.no_service = None;
-                None
-            }
-        }
     }
 
     /// Whether the next sentence has a chance. While something runs, the person must be able to stop it with a word.
     pub fn may_go_on(&self, why: Lost, works: bool) -> bool {
-        may_pass(why) && (self.in_a_row < MOST_LOST || works)
+        self.hears_here || may_pass(why) && (self.in_a_row < MOST_LOST || works)
     }
 
     /// Whether it counts what somebody said beside sound. What got lost was most likely the film, but if that goes on, "stop" would
     /// get lost as well. Why it has to end, if nothing can change that.
     pub fn beside(&mut self, caught: &Caught, lost: &mut Option<Unheard>) -> Result<bool, Lost> {
         let why = match caught {
-            Caught::Lost(why) if !may_pass(*why) => return Err(*why),
+            Caught::Lost(why) if !self.hears_here && !may_pass(*why) => return Err(*why),
             Caught::Lost(why) => Some(*why),
             Caught::Nothing | Caught::Words | Caught::Told => None,
         };
@@ -78,34 +72,33 @@ impl Losses {
             .map(|why| self.what(why));
         Ok(matches!(caught, Caught::Words | Caught::Told))
     }
+}
 
-    fn is_gone(&self) -> bool {
-        self.no_service
-            .is_some_and(|since| since.elapsed() < TRIES_AGAIN)
-    }
+/// What the bar says as long as the service does not work and only a few words count. Nothing if this computer understands all of them.
+pub fn hears_only_a_few(body: &impl Body) -> Option<Unheard> {
+    let why = no_service(body.service()?.trouble()?)?;
+    (!body.knows_here()).then_some(Unheard::AllButStop(why))
 }
 
 /// Nothing that only the person can change. A connection that breaks in the middle counts as a crash.
 fn may_pass(why: Lost) -> bool {
-    matches!(why, Lost::Offline | Lost::NoAnswer | Lost::Crashed)
+    matches!(
+        why,
+        Lost::Offline | Lost::TooMany | Lost::Broken | Lost::NoAnswer | Lost::Crashed
+    )
 }
 
 /// What came of that.
 enum Here {
     Told,
+    /// An order that can be nothing else. The sentence has its words now.
+    Order,
     Nothing,
     /// There is no model, or it is broken.
     Cannot,
 }
 
 impl Sentence {
-    /// Before they have said all of it. Whether the same sound gets another try without the service, as soon as it is over.
-    pub fn is_tried_here(&mut self, why: Lost, body: &impl Body) -> bool {
-        let is_tried = may_pass(why) && body.asks_a_service() && body.works();
-        self.lost = is_tried.then_some(why);
-        is_tried
-    }
-
     /// All of it was said. Nothing if the person closed the bar meanwhile.
     pub fn ends<B: Body>(
         &mut self,
@@ -114,41 +107,51 @@ impl Sentence {
         changes: &Receiver<Change>,
         show: &mut dyn FnMut(Moment),
     ) -> Option<Caught> {
-        losses.hears_here = false;
-        let can_be_here = body.asks_a_service() && body.works() && self.sound.len() <= LONGEST;
-        if !can_be_here {
-            return self.end(changes);
-        }
-        let was_gone = losses.is_gone();
-        let limit = if was_gone { Duration::ZERO } else { SLOW };
-        self.recognizer.finish();
-        let caught = self.last_words_within(limit, changes)?;
+        let Some(reach) = body.service() else {
+            losses.hears_here = false;
+            return self.end(body, changes);
+        };
+        losses.hears_here = true; // until it shows that it does not
+        self.recognizing.finish();
+        let is_short = self.recognizing.sound().len() <= LONGEST;
+        let limit = if is_short && body.works() {
+            SLOW
+        } else {
+            Duration::MAX
+        };
+        let caught = self.last_words_within(limit, body, changes)?;
         let is_lost = match &caught {
-            Some(Caught::Lost(why)) => may_pass(*why),
-            Some(_) => false,
-            None => !self.has_words(), // or the rest of them is on its way
+            Some(caught) => matches!(caught, Caught::Lost(_)),
+            // Or the rest of them is on its way, or this computer has just begun with it.
+            None => !self.has_words() && !self.recognizing.is_here(),
         };
-        if is_lost {
-            let here = self.tries_here(body, changes, show)?;
-            losses.hears_here = !matches!(here, Here::Cannot);
-            if matches!(here, Here::Told) {
-                losses.no_service = Some(Instant::now());
-                return Some(Caught::Told);
+        if is_lost && is_short {
+            match self.tries_here(body, changes, show)? {
+                // Whoever says "stop" next must not wait for the service again.
+                Here::Told if caught.is_none() => reach.fails(Lost::Offline, self.spoken.began),
+                Here::Told => {}
+                Here::Order => return Some(Caught::Words),
+                Here::Nothing => return self.waits_for_the_rest(caught, body, changes),
+                Here::Cannot => {
+                    losses.hears_here = false;
+                    return self.waits_for_the_rest(caught, body, changes);
+                }
             }
+            return Some(Caught::Told);
         }
-        let caught = match caught {
-            Some(caught) => caught,
-            // Whoever says "stop" next must not wait for this one.
-            None if was_gone => {
-                let late = self.last_words_within(SLOW, changes)?;
-                late.unwrap_or(Caught::Lost(Lost::Offline))
-            }
-            None => self.last_words(changes)?,
-        };
-        if matches!(caught, Caught::Lost(why) if may_pass(why)) {
-            losses.no_service = Some(Instant::now());
+        self.waits_for_the_rest(caught, body, changes)
+    }
+
+    fn waits_for_the_rest(
+        &mut self,
+        caught: Option<Caught>,
+        body: &mut impl Body,
+        changes: &Receiver<Change>,
+    ) -> Option<Caught> {
+        match caught {
+            Some(caught) => Some(caught),
+            None => self.last_words(body, changes),
         }
-        Some(caught)
     }
 
     /// The same sound once more, without the service. Only what does no harm if the model has misheard it counts.
@@ -158,12 +161,11 @@ impl Sentence {
         changes: &Receiver<Change>,
         show: &mut dyn FnMut(Moment),
     ) -> Option<Here> {
-        let begun = Sentence::begin_with(body, First::default(), self.spoken, B::recognize_here);
-        let Ok(mut here) = begun else {
+        let Ok(mut here) = Sentence::begin_here(body, self.spoken) else {
             return Some(Here::Cannot);
         };
-        here.recognizer.hear(&self.sound);
-        if let Caught::Lost(_) = here.end(changes)? {
+        here.hears(self.recognizing.sound());
+        if let Caught::Lost(_) = here.end(body, changes)? {
             return Some(Here::Cannot);
         }
         let aside = match here.recorded.take_if(|it| it.runs()) {
@@ -177,13 +179,17 @@ impl Sentence {
                     Left::Nothing | Left::Do(_) => None,
                 }
             }
-            None => Besides::Plays.counts(&here.wish(), true),
+            None => ends_what_goes_on(&here.wish(), body),
         };
         Some(match aside.and_then(for_what_goes_on) {
             Some(aside) => {
                 self.forgets_its_words(show);
                 show(Moment::Aside(aside));
                 Here::Told
+            }
+            None if self.is_for_the_bar() && is_surely_meant(&here.wish(), body) => {
+                self.takes_words_of(here);
+                Here::Order
             }
             None => Here::Nothing,
         })
@@ -203,20 +209,22 @@ impl Sentence {
         show: &mut dyn FnMut(Moment),
     ) -> Option<Caught> {
         let stays_here = besides == Besides::Call && !body.at_work().task;
-        let recognize = match stays_here || losses.is_gone() {
-            true => B::recognize_here,
-            false => B::recognize,
+        let sentence = match stays_here {
+            true => Sentence::begin_here(body, spoken),
+            false => Sentence::begin(body, First::default(), spoken),
         };
-        let sentence = Sentence::begin_with(body, First::default(), spoken, recognize);
         let mut sentence = match sentence {
             Ok(sentence) => sentence,
-            Err(why) => return Some(Caught::Lost(why)),
+            Err(why) => {
+                losses.hears_here = false;
+                return Some(Caught::Lost(why));
+            }
         };
         sentence.hears(sound);
         sentence.ends_beside(besides, losses, body, changes, show)
     }
 
-    /// With what it has heard so far. If the service does not answer, once more on this computer.
+    /// With what it has heard so far. If nobody could recognize it, once more on this computer.
     pub fn ends_beside<B: Body>(
         &mut self,
         besides: Besides,
@@ -226,14 +234,31 @@ impl Sentence {
         show: &mut dyn FnMut(Moment),
     ) -> Option<Caught> {
         let caught = self.end_beside(besides, body, changes, show)?;
-        let is_lost = matches!(caught, Caught::Lost(why) if may_pass(why));
-        if !is_lost || !body.asks_a_service() || losses.is_gone() {
+        losses.hears_here = body.service().is_some();
+        if !matches!(caught, Caught::Lost(_)) || !losses.hears_here {
             return Some(caught);
         }
-        losses.no_service = Some(Instant::now());
-        let sound = std::mem::take(&mut self.sound);
-        Sentence::beside(&sound, (besides, self.spoken), losses, body, changes, show)
+        let again = match Sentence::begin_here(body, self.spoken) {
+            Ok(mut here) if !self.recognizing.is_here() => {
+                here.hears(self.recognizing.sound());
+                here.end_beside(besides, body, changes, show)?
+            }
+            _ => Caught::Lost(Lost::CannotLoad),
+        };
+        Some(match again {
+            Caught::Lost(_) => {
+                losses.hears_here = false;
+                caught // that is what the person can change
+            }
+            again => again,
+        })
     }
+}
+
+/// Ends it, holds it, lets it go on or answers it. Nothing if nothing is at work.
+pub fn ends_what_goes_on(wish: &Wish, body: &impl Body) -> Option<Aside> {
+    let aside = Besides::Plays.counts(wish, true).filter(|_| body.works());
+    aside.and_then(for_what_goes_on)
 }
 
 /// "Pause" holds the task and the recording. Nothing plays, so it must not reach the music: the same key would let that begin.
@@ -245,11 +270,12 @@ fn for_what_goes_on(aside: Aside) -> Option<Aside> {
         | Aside::Wait
         | Aside::GoOn
         | Aside::Recording(_)
-        | Aside::EndsAnd(_) => Some(aside),
+        | Aside::EndsAnd(_)
+        // With the number on the card, which no model makes up.
+        | Aside::Yes(_) => Some(aside),
         Aside::Sound(_)
         | Aside::Speaks(_)
         | Aside::Spoke(_)
-        | Aside::Yes(_)
         | Aside::NotDone(_) => None,
     }
 }
@@ -261,7 +287,7 @@ mod tests {
     use crate::films::tests::Running;
     use openctrl_core::film::During;
     use openctrl_core::hold::Cancel;
-    use openctrl_ui::Open;
+    use openctrl_ui::{NoService, Open};
     use std::sync::Arc;
 
     fn closes() -> Next {
@@ -306,10 +332,56 @@ mod tests {
             ("go on", Aside::GoOn),
             ("stop recording", Aside::Recording(During::Stop)),
             ("go on recording", Aside::Recording(During::GoOn)),
+            // Only the number on the card makes it an answer.
+            ("yes 47", Aside::Yes(Wish::spoken("yes 47", None))),
         ] {
             let (asides, line) = told(world(Ok(words), None));
             assert!(asides == [aside.clone(), aside], "{words}: {asides:?}");
-            assert_eq!(line, Some(Unheard::AllButStop));
+            assert_eq!(line, Some(Unheard::AllButStop(NoService::Unreachable)));
+        }
+    }
+
+    /// Everything that can be wrong with the service.
+    const TROUBLES: [Lost; 7] = [
+        Lost::Offline,
+        Lost::TooMany,
+        Lost::Broken,
+        Lost::KeyRefused,
+        Lost::NoCredit,
+        Lost::Crashed,
+        Lost::NoAnswer,
+    ];
+
+    /// Or somebody without hands could not end what they have begun.
+    #[test]
+    fn whatever_is_wrong_with_the_service_a_word_still_stops_what_goes_on() {
+        for why in TROUBLES {
+            for (begins, asides) in [
+                (None, [Aside::Stop, Aside::Stop]),
+                (Some(Next::Plays(true)), [Aside::Stop, Aside::Stop]),
+                (Some(Next::Call(true)), [Aside::Stop, Aside::Stop]),
+            ] {
+                let world = world(Ok("stop"), begins);
+                *world.loses.borrow_mut() = Some(why);
+                world
+                    .next
+                    .borrow_mut()
+                    .retain(|it| !matches!(it, Next::Loses(_)));
+                let shown = world.run_hands_free().0;
+                let heard = shown.iter().filter_map(|it| match it {
+                    Moment::Aside(aside) => Some(aside.clone()),
+                    _ => None,
+                });
+                assert!(heard.eq(asides), "{why:?}: {shown:?}");
+                assert_eq!(shown.last(), Some(&closed_by_them()), "{why:?}");
+            }
+        }
+    }
+
+    fn closed_by_them() -> Moment {
+        Moment::Closed {
+            why: String::new(),
+            pauses: false,
         }
     }
 
@@ -318,16 +390,27 @@ mod tests {
         for words in ["open the calculator", "yes", "louder", ""] {
             let (asides, line) = told(world(Ok(words), None));
             assert!(asides.is_empty(), "{words}: {asides:?}");
-            assert_eq!(line, Some(Unheard::AllButStop), "{words}");
+            assert_eq!(
+                line,
+                Some(Unheard::AllButStop(NoService::Unreachable)),
+                "{words}"
+            );
         }
         let (asides, line) = told(world(Err(()), None));
         assert!(asides.is_empty());
-        assert_eq!(line, Some(Unheard::Service), "no model is here");
+        assert_eq!(
+            line,
+            Some(Unheard::Service(NoService::Unreachable)),
+            "no model is here"
+        );
         let mut idle = world(Ok("stop"), None);
         idle.works = false;
         let (asides, line) = told(idle);
-        assert!(asides.is_empty(), "nothing goes on");
-        assert_eq!(line, Some(Unheard::Service));
+        assert!(
+            asides.is_empty(),
+            "nothing goes on, so the bar gets the word"
+        );
+        assert_eq!(line, Some(Unheard::AllButStop(NoService::Unreachable)));
     }
 
     /// The bar says that it hears "stop" beside that, and it has to be true.
@@ -336,7 +419,8 @@ mod tests {
         for before in [Next::Plays(true), Next::Call(true)] {
             let (asides, line) = told(world(Ok("stop"), Some(before)));
             assert!(asides == [Aside::Stop, Aside::Stop], "{asides:?}");
-            assert_eq!(line, None);
+            let says = Unheard::AllButStop(NoService::Unreachable);
+            assert_eq!(line, Some(says), "it is still gone when the film is over");
         }
     }
 

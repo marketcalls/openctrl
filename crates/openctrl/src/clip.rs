@@ -279,8 +279,12 @@ impl Queue {
         let lost = self.now.take().map(|it| Part::Lost(it.length));
         self.parts.extend(lost);
         self.hopeless = match why {
-            Lost::CannotLoad | Lost::KeyRefused | Lost::NoCredit => Some(why),
-            Lost::Crashed | Lost::NoAnswer | Lost::Offline => None,
+            Lost::CannotLoad
+            | Lost::KeyRefused
+            | Lost::NoCredit
+            | Lost::NoKey
+            | Lost::KeyLocked => Some(why),
+            Lost::Crashed | Lost::NoAnswer | Lost::TooMany | Lost::Broken | Lost::Offline => None,
         };
     }
 
@@ -294,7 +298,9 @@ impl Queue {
 
 fn why_hopeless(why: Lost) -> &'static str {
     match why {
-        Lost::KeyRefused => "The speech service does not take the person's key.",
+        Lost::KeyRefused | Lost::NoKey | Lost::KeyLocked => {
+            "The speech service does not take the person's key."
+        }
         Lost::NoCredit => "The person's credit at the speech service is used up.",
         _ => "What understands speech on this computer cannot be loaded.",
     }
