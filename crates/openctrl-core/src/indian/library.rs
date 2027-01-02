@@ -188,7 +188,7 @@ mod tests {
             "select the text",
             "मारा को भेजो",
             "इसे हटाओ",
-            "chrome बंद करो",
+            "browser बंद करो",
             "நன்றி",
             "the next page of the book",
         ] {

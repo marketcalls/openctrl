@@ -1472,7 +1472,7 @@ mod tests {
     fn small_words_hide_nothing() {
         all_mean(
             "open calculator and calendar|do not open calculator|don't open calculator|can you not open calculator|\
-             never open the calculator|open calculator or calendar|open the calculator in chrome|open example.com in chrome|\
+             never open the calculator|open calculator or calendar|open the calculator in lantern|open example.com in lantern|\
              open example.com and sample.com|open the website example.com sample.com|open the website|open the app|open up|\
              open my|open the app called|open up example.com|close|close it|close my app|close all apps|open the calendar event|\
              tell Sam to open calculator|scroll|scroll more|a bit|play the song again|next song again|\
