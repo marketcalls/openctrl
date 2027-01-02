@@ -10,7 +10,7 @@ use openctrl_core::preset::{self, Way};
 use openctrl_core::screen::{self, ControlId, Place};
 use openctrl_core::taking::{Display, Shown, ShownWindow};
 use openctrl_core::{ForStudio, Scene, Wish};
-use openctrl_ui::{AboutVideo, Engine};
+use openctrl_ui::{AboutVideo, Engine, Show};
 use std::sync::Arc;
 
 impl Desk {
@@ -229,6 +229,57 @@ fn again_begins_no_recording() {
     desk.says("try once more");
     assert!(desk.recorded().is_empty());
     assert_eq!(desk.asked_the_ai(), 0);
+}
+
+/// Nobody has to wait for a long task to show what it does, and the task hears nothing of it.
+#[test]
+fn a_recording_begins_beside_a_task() {
+    let tools = FakeTools::saying([vec![Step::Say("It is 5".into())]]);
+    let mut desk = Desk::with(tools.clone());
+    desk.shows(&["Notes", "Notes"]);
+    let thinks = tools.0.thinking.lock().unwrap();
+    desk.asks(|engine, show| engine.submit(&"what is 18 - 13".into(), show));
+    while desk.asked_the_ai() == 0 {
+        std::thread::yield_now();
+    }
+    let beside = |words: &str| {
+        let (show, scenes) = Show::new();
+        let is_it = desk.engine().beside(&words.into(), show);
+        (is_it, futures::executor::block_on_stream(scenes).next())
+    };
+    for (words, what, my_voice) in [
+        ("record the screen with my voice", What::Screen, true),
+        ("इस विंडो को मेरी आवाज़ के साथ रिकॉर्ड करो", What::Front, true),
+        ("திரையை ரெக்கார்ட் பண்ணு", What::Screen, false),
+        // Numbers would be in the way of the task.
+        ("record the notes app", What::Window(1), false),
+    ] {
+        assert_eq!(beside(words), (true, Some(records())), "{words}");
+        let all = desk.recorded();
+        let [record] = &all[..] else {
+            panic!("{words}: {all:?}");
+        };
+        assert_eq!((&record.what, record.with.my_voice), (&what, my_voice));
+    }
+    let (is_it, said) = beside("record an area");
+    assert!(is_it && desk.recorded().is_empty());
+    assert!(
+        matches!(&said, Some(Scene::Problem { text, .. }) if text.contains("record the screen")),
+        "{said:?}"
+    );
+    for words in ["show my videos", "open my last video"] {
+        let (is_it, said) = beside(words);
+        assert!(is_it, "{words}");
+        assert!(matches!(said, Some(Scene::Studio(ForStudio::Find(_)))));
+    }
+    for words in ["take the train instead", "write a mail about the recording"] {
+        assert_eq!(beside(words), (false, None), "{words}");
+    }
+    assert!(desk.engine().is_working());
+    drop(thinks);
+    let end = desk.next();
+    assert!(!matches!(end, Scene::Problem { .. }), "{end:?}");
+    assert_eq!(desk.asked_the_ai(), 1);
 }
 
 /// It is told what came before, so that "send it to her" can mean something. "Not finished" would make it record once more, with the app of

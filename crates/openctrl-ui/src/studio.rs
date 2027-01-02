@@ -34,6 +34,7 @@
 
 mod area;
 mod as_left;
+mod beside;
 mod cutting;
 mod editor;
 mod filming;
@@ -267,7 +268,7 @@ impl Studio {
             // The engine takes the picture.
             Some(Part::Area | Part::Filming | Part::Saving) | None => true,
         };
-        !needs_engine && self.hear(wish, cx)
+        !needs_engine && self.hear(wish, cx) || self.begins_beside_task(wish, cx)
     }
 
     /// Whether it was only for the recording. "Stop", "pause" and "go on" do not say what they are for. So they are for all that goes on,

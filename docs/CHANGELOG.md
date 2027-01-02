@@ -67,6 +67,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   recording, and "never mind" or "stop the task" only the task. If openctrl asks you something while your voice is in the video,
   you can simply answer. If a recording ends by itself while openctrl works on something else, its sign says why until the bar
   does, and "save it" counts at once.
+- **Begin a recording while openctrl works on something.** "Record the screen", "show my pictures" and "open my last video" are no
+  order for the task any more. openctrl does them beside it.
 - **Say in one sentence how a recording ends and what comes then.** "Stop recording and save it", "stop recording and send it to
   Mara". Right after it, "it" is always the video: "cut it", "delete it" and "cut off the first second" need no window before.
   "Send it" and "insert it" wait until a task that runs is done, and do not change it.

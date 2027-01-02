@@ -371,6 +371,10 @@ impl<E: Engine + Send + Sync + 'static> Engine for Watched<E> {
     fn video(&self, about: AboutVideo, show: Show) {
         self.engine.video(about, show);
     }
+
+    fn beside(&self, wish: &Wish, show: Show) -> bool {
+        self.engine.beside(wish, show)
+    }
 }
 
 /// The system as always, with a word before something opens.

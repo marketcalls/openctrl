@@ -31,6 +31,9 @@ camera, and nothing of it on Windows. Begin with a short video and look at it be
 | "record this window and save it" | At the end it becomes a file at once. Also "and copy it", "and open it" |
 | "record my lesson video" | One of your own [ways with a name](pictures.md#ways-with-a-name) |
 
+- **You need not wait until a task is done.** "Record the screen" begins beside it, and "show my videos" and "open my last video" work
+  then as well. The task goes on and hears nothing of it. Only an area cannot be chosen then. If several windows have the name that
+  you said, it is the one in front.
 - **Only you can begin a recording.** No AI can, no saved task and no coding agent. "Try again" does not do it either: say the whole
   sentence once more.
 - **With the mouse:** "Record a video" in the menu of openctrl. Choose Area, Window or Whole screen, then My voice, Sound of the

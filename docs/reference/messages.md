@@ -443,6 +443,7 @@ If a long page is not complete, you get what there is, with one of these:
 | `Say once more what I should record, such as “record the screen”` | "Try again" begins no recording |
 | `A recording runs already. Say “stop recording” first.` | |
 | `openctrl cannot show that it records, so it does not. Close openctrl and open it again.` | No sign, no recording |
+| `While I work, the screen cannot get dark for an area. Say “record the screen” or “record this window”` | You said "record an area" while a task runs |
 | `I see no window that could be recorded. Open one, and say it again`, `This window is not there any more. Open it, and say it again` | |
 | `This window shows a page that you hid from openctrl, or a page whose address openctrl cannot see. Bring it to the front or open another page, and say it again` | |
 | `No microphone is connected`, `No camera is connected` | It records without it, and the sign says so |

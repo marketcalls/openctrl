@@ -123,7 +123,7 @@ fn inserts_again(wish: &Wish, last: &Last) -> bool {
     last.waits_for_a_place() && (wish.says_again() || says(wish, inserts).is_some())
 }
 
-fn preset_or_picture(wish: &Wish, meaning: &Meaning, worker: &Worker) -> Option<Wanted> {
+pub(super) fn preset_or_picture(wish: &Wish, meaning: &Meaning, worker: &Worker) -> Option<Wanted> {
     let can_be = matches!(
         meaning,
         Meaning::Take(_) | Meaning::Record(_) | Meaning::Find(_) | Meaning::Unknown

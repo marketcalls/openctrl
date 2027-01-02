@@ -40,7 +40,7 @@ Counted on 2027-01-02:
 |---|---|
 | 1629 | `crates/openctrl-core/src/task/step.rs` |
 | 1598 | `crates/openctrl-core/src/task/seeing.rs` |
-| 1485 | `crates/openctrl/src/engine.rs` |
+| 1490 | `crates/openctrl/src/engine.rs` |
 | 1454 | `crates/openctrl-core/src/safety/ordered.rs` |
 | 1438 | `crates/openctrl-desktop/src/mac/act.rs` |
 | 1362 | `crates/openctrl-core/src/safety/meaning.rs` |

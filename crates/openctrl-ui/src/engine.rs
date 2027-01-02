@@ -69,6 +69,12 @@ pub trait Engine {
     /// The task goes on with what they said. Returns whether there was one that could still hear it.
     fn add(&self, wish: &Wish) -> bool;
 
+    /// What openctrl does itself while the task goes on, such as "record the screen". The same scenes come as after `submit`. Returns
+    /// whether it is that. Otherwise the words are for the task.
+    fn beside(&self, _wish: &Wish, _show: Show) -> bool {
+        false
+    }
+
     /// What others ask for, such as a coding agent. Each entry holds the scenes of one of them. Asked for once, at the start.
     fn visits(&self) -> Option<UnboundedReceiver<UnboundedReceiver<Scene>>> {
         None

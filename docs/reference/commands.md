@@ -507,6 +507,9 @@ From 0.4.0, for people only, and so far tried with made-up pictures and sound. W
 Not taken: "record" alone, "record this song", "record the meeting", "record a macro", "make a video about dogs", and every sentence
 with something else in it. Nobody but you can say it: an AI, a saved task, a coding agent and "try again" begin no recording.
 
+While a task runs, the same sentences begin a recording beside it, and those of the [library](#pictures) show what is there. Only
+"record an area" has to wait.
+
 ### While a recording runs
 
 If your voice is in it, these sentences count, alone and between two short pauses. They also count with "openctrl" before them.

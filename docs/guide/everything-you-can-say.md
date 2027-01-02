@@ -353,6 +353,8 @@ open the mail from Kim, save the picture in it on the desktop, and tell her than
 | "Thanks", "okay" | It just goes on |
 | "Bye" | It goes on, and stops listening when it is done |
 
+- "Record the screen", "show my pictures" and "open my last video" are never for the task. openctrl does that beside it. See
+  [Videos](videos.md).
 - If you **type** a new command while a task runs, that ends the task, and the new one begins.
 - A step that sends, pays, submits or deletes is never repeated by itself.
 - After 30 rounds with the AI, openctrl asks whether it goes the right way: "This takes longer than usual". With the questions

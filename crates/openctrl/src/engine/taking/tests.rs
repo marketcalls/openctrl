@@ -41,6 +41,10 @@ impl Desk {
         }
     }
 
+    pub fn engine(&self) -> &impl Engine {
+        &self.engine
+    }
+
     pub fn asks(&mut self, ask: impl FnOnce(&LocalEngine<FakeSystem>, Show)) {
         let (show, scenes) = Show::new();
         self.scenes = scenes;

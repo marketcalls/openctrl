@@ -160,6 +160,7 @@ it is saved.
   a mirror: that is meant.
 - [ ] Lock the computer while it records, let it sleep, and unplug the recorded display. Each time the video opens and goes up to
       that moment.
+- [ ] Let openctrl write a long text in an editor, and say "record the screen" meanwhile. The writing goes on, and the video shows it.
 - [ ] "Stop recording and save it", in one sentence. And after another one: "cut it", "cut off the first second".
 - [ ] "Cut out from 0:05 to 0:10", "bring it back", "hide the top right corner", "undo".
 - [ ] "Save it", "save it as a GIF". Play both in another app and send the MP4 to a phone.

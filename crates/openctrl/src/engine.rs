@@ -2,6 +2,7 @@
 
 mod agents;
 mod apps;
+mod beside;
 mod early;
 mod filming;
 pub mod numbers;
@@ -720,6 +721,10 @@ impl<S: System> Engine for LocalEngine<S> {
 
     fn video(&self, about: AboutVideo, show: Show) {
         self.about_video(about, show);
+    }
+
+    fn beside(&self, wish: &Wish, show: Show) -> bool {
+        self.does_beside(wish, &show)
     }
 }
 

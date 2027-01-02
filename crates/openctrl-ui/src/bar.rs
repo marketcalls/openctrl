@@ -1043,9 +1043,17 @@ pub mod tests {
         pub sent: RefCell<Vec<(String, Finished)>>,
         pub orders: RefCell<Vec<AskedOfEditor>>,
         pub videos: RefCell<Vec<AboutVideo>>,
+        /// What it does beside a task, by the words for it.
+        pub beside: RefCell<Vec<(&'static str, Scene)>>,
     }
 
     impl Engine for FakeEngine {
+        fn beside(&self, wish: &Wish, show: Show) -> bool {
+            let all = self.beside.borrow();
+            let found = all.iter().find(|(words, _)| *words == wish.words);
+            found.is_some_and(|(_, scene)| show.scene(scene.clone()))
+        }
+
         fn suggest(&self, text: &str) -> Vec<Suggestion> {
             let apps = ["Calculator", "Calendar"];
             let begun = apps
