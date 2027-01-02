@@ -4,8 +4,9 @@ Say what the presentation is about. openctrl writes the slides, saves them as a 
 are asked nothing on the way, and you can change every word afterwards, by voice or in the app.
 
 **Please read this first.** This is new after 0.3.0. It was tested with made-up apps and recorded answers of an AI, and what stands in
-the files was read and compared. **In a real presentation app, nobody has tried it yet.** So look at the first ones with care, and
-[tell us](https://github.com/marketcalls/openctrl/issues) what went wrong.
+the files was read and compared. On one Mac it was also tried in the presentation app of the Mac, without a real AI: slides of every
+kind in English, Hindi, Tamil and Arabic, a change, and "undo that". **In any other presentation app, and on Windows, nobody has tried it
+yet.** So look at the first ones with care, and [tell us](https://github.com/marketcalls/openctrl/issues) what went wrong.
 
 You need an AI for it: your own agent or a key, see [Choosing your AI](choosing-your-ai.md). Any presentation app will do that opens
 files with the ending `.pptx`.
@@ -58,6 +59,11 @@ openctrl closes the window of the presentation, changes the file and opens it ag
 **If you have worked on it yourself in the meantime,** your file stays as it is, and the new one comes beside it under another name.
 openctrl tells you that. What you changed by hand is only in your own file then. If your app or your cloud has only saved the same slides
 once more, that counts as no work of yours. When openctrl is not sure, it takes it for yours.
+
+**The presentation app of the Mac never writes into this file.** It keeps what you change in a document of its own, and asks you about
+that when you close the window. As long as the window is open, openctrl notices your work, leaves it there and puts the new presentation
+beside it. Once the window is closed, openctrl only knows its own file, and the next change goes into that, without your work. So if you
+have changed slides by hand there, go on in that app, or tell openctrl what you have changed.
 
 ## Take it back
 

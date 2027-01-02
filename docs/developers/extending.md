@@ -545,8 +545,10 @@ A Mac is asked by the kind of file, in `mac/system.rs`. Windows is asked in `win
 the way that the app has told Windows. Only that reaches an app from the store. Windows says that a file is open as soon as the program
 runs. So `windows/show.rs` waits until a window has the name of the file in its title.
 
-Windows locks a file that is open, and a Mac does not. On both, the apps put a small file beside it as long as they show it, and
-`write_over` looks for that one.
+Windows locks a file that is open, and a Mac does not. On both, most apps put a small file beside it as long as they show it, and
+`write_over` looks for that one. The app that comes from the maker of the Mac does not: it works on a copy of its own and never writes
+into the file. So only its window tells that somebody works there. `slides::close` of the core closes that first, and if the app asks
+whether to save, it stays open.
 
 ### Writing, keeping and taking back
 

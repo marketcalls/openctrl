@@ -82,17 +82,20 @@ it is open.
       the right font, language and side for every script. Its tests and the published description of the format find no fault.
       Measured on a Mac, in a finished build: 200 slides with four points each take less than a tenth of a second. 200 that are as
       full as the steps allow take 0.3 seconds with points, about one with columns and about two with tables. A build for development
-      needs five to eight times as long. "Stop" counts between two slides. Not opened in the real app yet.
+      needs five to eight times as long. "Stop" counts between two slides. Seen in the app of a Mac on 2027-01-02, in every look and
+      in four languages. That showed three faults, which are repaired.
 - [x] **3. Running it** in a task and for coding agents, with every answer that the AI gets. `write_file` refuses such files.
       `taken` on a slide that was divided is only for the writer, and the AI does not get to see it. Before a change, openctrl closes
       the window that shows the file, by the same rules as everything else. Coding agents are told of the steps. Tried with a pretend
       computer only.
 - [x] **4. The app.** openctrl asks the system which apps open such files. What only previews them, asks for an app or sends them to the
       internet first does not count. The file goes to exactly the chosen app. Without any app the folder opens, with the file selected.
-      A file that an app shows at this moment stays as it is, and the new one comes beside it. Not tried on Windows yet.
+      A file that an app shows at this moment stays as it is, and the new one comes beside it. Tried with the app of a Mac. Not tried
+      on Windows yet.
 - [x] **5. Wiring.** The app writes the file, keeps the content of the last 20 and gives the steps to every task and every coding agent.
       "Undo that" and "do it again" take one whole command back and do it again, also after a coding agent did it, and one more each
-      time. They leave a file alone that somebody has worked on. Switched on since 2027-01-02, and tried with pretend apps only.
+      time. They leave a file alone that somebody has worked on. Switched on since 2027-01-02, and tried with pretend apps and with the
+      one of a Mac.
 - [x] **6. No questions.** How many slides, which style and "does this look good?" stay with the AI, in both modes. An outline in
       the answer is not the work, and neither are ten slides of sixty. The AI is sent back like for a story, twice at most for each
       portion.

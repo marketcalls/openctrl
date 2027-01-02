@@ -217,7 +217,7 @@ terminal under Privacy & Security in Accessibility, Input Monitoring and Screen 
 | `cargo test -p openctrl-desktop mac::on_screen -- --ignored --test-threads=1` | Opens the test app, and presses and types only in it. No other app is read |
 | `cargo test -p openctrl-desktop stop:: -- --ignored --test-threads=1` | Presses Esc and other keys, to show that Stop is noticed |
 | `cargo test -p openctrl-desktop dials -- --ignored --test-threads=1` | Changes the sound and the look of the Mac for a moment, and takes a picture of the screen |
-| `cargo test -p openctrl slides::on_screen -- --ignored --nocapture --test-threads=1` | Opens your app for presentations with small files of the test, closes their windows with the keys, and puts one into the trash and back |
+| `cargo test -p openctrl slides::on_screen -- --ignored --nocapture --test-threads=1` | Opens your app for presentations with small files of the test, changes one, minimizes a window, closes their windows with the keys, and puts one into the trash and back |
 | `cargo test -p openctrl-acceptance --release -- --ignored --nocapture` | Starts openctrl and presses real keys, only while the test app is in front |
 
 ### Windows
