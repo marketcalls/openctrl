@@ -343,6 +343,46 @@ the next higher one if there is none below.
 The settings say: "This AI doesn’t let openctrl choose how long it thinks." By voice the answer is: "Kept, but {name} doesn’t let me
 choose the effort".
 
+## Who decides
+
+Your AI can decide everything alone. Or a small, quick model helps it, which only picks the button that is pressed. In our test, clicks
+that are only described began much sooner with it. It needs a key, and each of its answers costs a little.
+
+| Group | Way | What happens |
+|---|---|---|
+| **AI only,** the standard | AI only | Your AI decides everything. It knows that openctrl waits and checks by itself, so it is asked less often |
+| | AI only, as before | As in version 0.3. Your AI is asked more often |
+| **AI + Decisions,** recommended | Decisions first | The quick model picks each press. Your AI gets what is unsure, and everything that is more than a press |
+| | AI and decisions together | Both begin at the same moment. The first sure answer counts. You pay for both |
+| | Sort first | The quick model says who gets the order, and then that one does it |
+
+It works with every AI, also with your own agent. The quick model never presses what sends, pays, deletes, buys, accepts or signs in.
+Your AI does that, as always.
+
+**Where the decisions come from:**
+
+| Source | Key of | Works without your choice |
+|---|---|---|
+| Gemini | Google | First |
+| Gemini over OpenRouter | OpenRouter | Second |
+| OpenAI | OpenAI | Third |
+| OpenAI over OpenRouter | OpenRouter | Fourth |
+| Jev over OpenRouter | OpenRouter | Fifth |
+
+- **One key for both.** If you have entered a key of Google, OpenAI or OpenRouter for your AI, it is used for the decisions, too. You
+  need no second one.
+- **The sign-in of your agent is no key.** Codex and Antigravity do not bring one for OpenAI or Google.
+- **Without your choice** openctrl takes the first one with a key. If that one stops working, the next one takes its place, and after
+  the last one your AI decides alone. If you chose a source, only that one is asked.
+- **If it is slow or does not work,** your AI does the order as always. openctrl waits for a decision one second at most, and tells you once
+  what is wrong: [Messages](../reference/messages.md#if-the-decisions-do-not-come).
+- **What it costs** counts for the limit of the day. Once that is reached, your AI decides alone until the next day.
+- **What goes out for it:** your order and the names of the buttons, covered as always, and no picture. See
+  [Privacy](privacy.md#what-the-decisions-get).
+
+Tried with a real key until now: the three sources over OpenRouter, in a test of its own. Google and OpenAI directly were only tried
+with a pretend service.
+
 ## A limit for each day
 
 The row "Daily limit": $1.00, $2.00, $5.00, $10.00, $20.00, $50.00 or "No limit". At first it is $5.00. In `settings.json` it is
@@ -447,7 +487,7 @@ Everything else shows "This needs an AI". The list of what works by itself is in
 
 ## For the technically minded
 
-- Settings: `ai`, `ais_before`, `thinks` and `daily_limit` in `settings.json`, see
+- Settings: `ai`, `ais_before`, `thinks`, `decides`, `decisions_from` and `daily_limit` in `settings.json`, see
   [The settings file](../reference/settings-file.md). The key is never in there.
 
   ```json
@@ -462,5 +502,6 @@ Everything else shows "This needs an AI". The list of what works by itself is in
   A service with an address has it, too:
   `{ "provider": "ai.example.com", "address": "https://ai.example.com/v1", "model": "small" }`.
 - Code: `crates/openctrl-drivers/src/own_agent/` for the agents, `provider.rs` for the short list, `listed.rs` for the long one,
-  `level.rs` for the effort, `crates/openctrl/src/services.rs` for connecting.
+  `level.rs` for the effort, `crates/openctrl/src/services.rs` for connecting. For the decisions: `decisions.rs` in the same crate for
+  the services, `crates/openctrl/src/decisions.rs` for the keys, the sources and what you hear if one does not work.
 - To add a service or an agent: [Extending openctrl](../developers/extending.md).

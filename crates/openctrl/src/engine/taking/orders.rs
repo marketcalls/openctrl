@@ -45,7 +45,7 @@ impl Orders<'_> {
             things,
             marks,
         } = self.asked;
-        let meter = Meter::new(&*ai, tools, 0.0);
+        let meter = Meter::new(&*ai, None, tools, 0.0);
         let answer = Asked::new(words, seen, things, marks).ask(&meter, tools.thinks(), signal);
         meter.count(); // the service may have told more by now
         Ok(match answer {

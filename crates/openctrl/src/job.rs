@@ -106,6 +106,10 @@ pub trait Tools: Send + Sync + 'static {
     fn decides(&self) -> Deciding;
     /// Picks what to press, if the person wants that besides their AI and has a key for it.
     fn decisions(&self) -> Option<Arc<dyn DecisionModel>>;
+    /// What the person has to hear about it, once, such as that the credit is used up. In whole sentences.
+    fn news_of_decisions(&self) -> Option<String> {
+        None
+    }
     /// So long from now on. Says how that went.
     fn think(&self, effort: Option<Thought>) -> Result<String, Problem>;
     /// Uses this AI from now on, by its name. Says how that went. Blocks for a moment, because the AI has to answer first.
@@ -404,7 +408,10 @@ impl Job {
     ) -> Ended {
         face.asks(tools.asks());
         match self.try_to_run(tools, face, signal, begins, typed) {
-            Ok(ended) => ended,
+            Ok(ended) => Ended {
+                scene: ending::with_news(ended.scene, || tools.news_of_decisions()),
+                ..ended
+            },
             // Something was missing. As soon as it is there, the task goes on from where it was. If it began anew, everything
             // that is done already would be done twice.
             Err(problem) => Ended {
@@ -519,7 +526,8 @@ impl Job {
         let known = draft.as_ref().and_then(Draft::computer);
         let computer = known.unwrap_or_else(|| computer(&*tools));
         let ai = Ahead::new(ai, draft, self.fresh.clone().unwrap_or_default());
-        let meter = Meter::new(&ai, tools, self.counted);
+        let decisions = tools.decisions();
+        let meter = Meter::new(&ai, decisions.clone(), tools, self.counted);
         let (workshop, hears) = (tools.workshop(), tools.hears());
         let mut worker = Worker {
             desktop: &mut *desktop,
@@ -536,7 +544,7 @@ impl Job {
             workshop: workshop.as_deref(),
             hears: hears.as_deref(),
             presenter: None,
-            decisions: tools.decisions(),
+            decisions,
         };
         let mut rest = std::mem::replace(&mut self.rest, Rest::new(Told::default()));
         rest.comes_before(std::mem::take(&mut self.next));
@@ -1078,7 +1086,10 @@ pub mod tests {
     use crate::engine::taking::tests::fake::{Board, Library};
     use crate::face::{PATIENCE, face};
     use crate::films::tests::Recorder;
-    use openctrl_core::ai::{AiTrouble, Reply, Request, Step, Turn, Usage};
+    use openctrl_core::ai::{
+        AiTrouble, DecisionRequest, Goal, Picked, Reply, Request, Sorted, Step, Turn, Usage,
+    };
+    use openctrl_core::decisions::DecisionsFrom;
     use openctrl_core::hearing::{self, Heard};
     use openctrl_core::learned::{Memory, Record};
     use openctrl_core::passage;
@@ -1135,6 +1146,8 @@ pub mod tests {
         pub thinks: Mutex<Option<Thought>>,
         /// Who decides what comes next.
         pub decides: Mutex<Deciding>,
+        /// What the person has to hear about the service for decisions.
+        pub news: Mutex<Option<String>>,
         /// How long it could think for each request.
         pub thought: Mutex<Vec<Thought>>,
         /// The apps that use a microphone.
@@ -1346,6 +1359,10 @@ pub mod tests {
 
         fn decisions(&self) -> Option<Arc<dyn DecisionModel>> {
             None
+        }
+
+        fn news_of_decisions(&self) -> Option<String> {
+            self.0.news.lock().unwrap().take()
         }
 
         fn think(&self, effort: Option<Thought>) -> Result<String, Problem> {
@@ -1837,13 +1854,63 @@ pub mod tests {
         let tools = FakeTools::default();
         let bill = |dollars| *tools.0.paid.lock().unwrap() = Some(dollars);
         bill(4.0); // of other tasks
-        let meter = Meter::new(&tools, &tools, 0.25);
+        let meter = Meter::new(&tools, None, &tools, 0.25);
         for (paid, day) in [(4.0, 0.0), (4.5, 0.5), (4.5, 0.5), (4.375, 0.375)] {
             bill(paid);
             meter.count();
             assert_eq!(tools.day(), day);
         }
         assert_eq!(meter.counted.get(), 0.25 + 0.375);
+    }
+
+    /// It has its own bill, and the limit of the day is for everything that openctrl spends.
+    #[test]
+    fn what_the_decisions_cost_counts_for_the_day_too() {
+        struct Costs(Mutex<f64>);
+        impl DecisionModel for Costs {
+            fn from(&self) -> DecisionsFrom {
+                DecisionsFrom::Gemini
+            }
+            fn pick(&self, _: &DecisionRequest, _: Goal, _: &Signal) -> Result<Picked, AiTrouble> {
+                unreachable!()
+            }
+            fn sort(&self, _: &DecisionRequest, _: &Signal) -> Result<Sorted, AiTrouble> {
+                unreachable!()
+            }
+            fn used(&self) -> Usage {
+                Usage {
+                    dollars: Some(*self.0.lock().unwrap()),
+                    ..Usage::default()
+                }
+            }
+        }
+        let tools = FakeTools::default();
+        *tools.0.paid.lock().unwrap() = Some(1.0);
+        let decisions = Arc::new(Costs(Mutex::new(0.25)));
+        let meter = Meter::new(&tools, Some(decisions.clone()), &tools, 0.0);
+        *decisions.0.lock().unwrap() = 0.5;
+        meter.count();
+        assert_eq!(tools.day(), 0.25);
+        *tools.0.paid.lock().unwrap() = Some(1.5);
+        meter.count();
+        assert_eq!(tools.day(), 0.75);
+        // The task itself adds them up, so they must not be in the bill of the AI as well.
+        assert_eq!(meter.used().dollars, Some(1.5));
+    }
+
+    /// The order is done, and then they hear it, once.
+    #[test]
+    fn what_is_wrong_with_the_decisions_is_told_at_the_end() {
+        let says = || vec![press(), Step::Done("Ready".into())];
+        let tools = FakeTools::saying([says(), says()]);
+        *tools.0.news.lock().unwrap() = Some("The credit is used up.".into());
+        let (scene, _) = run(Job::new("make a new note"), &tools);
+        let Scene::Answer { title, text, .. } = &scene else {
+            panic!("{scene:?}")
+        };
+        assert_eq!((&**title, &**text), ("Ready", "The credit is used up."));
+        let (scene, _) = run(Job::new("make a new note"), &tools);
+        assert!(matches!(scene, Scene::Done { .. }), "{scene:?}");
     }
 
     /// The person can let it go on. That allows one more helping, not everything.

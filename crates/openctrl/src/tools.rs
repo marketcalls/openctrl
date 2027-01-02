@@ -1,6 +1,7 @@
 //! What a task needs, from this computer and from the person's settings.
 
 use crate::clip;
+use crate::decisions::{self, Health};
 use crate::ending::{Problem, ai_failed, problem};
 use crate::films::Films;
 use crate::home;
@@ -42,6 +43,8 @@ pub struct RealTools {
     models: Option<Models>,
     pictures: Arc<Store>,
     films: Arc<Films>,
+    /// Whether the services for decisions work.
+    health: Arc<Health>,
 }
 
 /// Both share the library and the trash.
@@ -61,6 +64,7 @@ impl RealTools {
             films,
             folder,
             models: None,
+            health: Health::shared(),
         }
     }
 
@@ -135,7 +139,11 @@ impl Tools for RealTools {
     }
 
     fn warm_up(&self) {
-        let choice = self.settings().and_then(|settings| settings.ai);
+        let settings = self.settings();
+        if let Some(settings) = &settings {
+            decisions::warm_up(settings, &services::Store, &self.health);
+        }
+        let choice = settings.and_then(|settings| settings.ai);
         if let Some((kind, choice)) = own_agent(choice.as_ref()) {
             if let Some(agent) = services::own_agent(kind, choice, &self.folder) {
                 agent.warm_up();
@@ -208,9 +216,13 @@ impl Tools for RealTools {
         self.settings().unwrap_or_default().decides
     }
 
-    /// No service for it is built yet, so the AI decides alone whatever the person chose.
     fn decisions(&self) -> Option<Arc<dyn DecisionModel>> {
-        None
+        let (settings, spent) = (self.settings()?, self.purse.today());
+        decisions::model(&settings, spent, &services::Store, &self.health)
+    }
+
+    fn news_of_decisions(&self) -> Option<String> {
+        decisions::news(&self.settings()?, &services::Store, &self.health)
     }
 
     fn think(&self, effort: Option<Thought>) -> Result<String, Problem> {

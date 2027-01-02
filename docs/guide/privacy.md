@@ -1,7 +1,7 @@
 # Privacy
 
 **The short answer:** what openctrl sees on your screen goes to the AI that you chose, and to nobody else. It goes there only while
-a task needs that AI. Passwords, keys, card numbers and other private values that openctrl recognizes are covered first. Your voice
+a task needs that AI. Only if you choose "AI + Decisions", a second company gets your order and the names of the buttons. Passwords, keys, card numbers and other private values that openctrl recognizes are covered first. Your voice
 becomes text on your own computer, unless you choose the speech service Sarvam. openctrl has no account, no server of its own and no
 usage data.
 
@@ -18,6 +18,7 @@ openctrl cannot recognize everything that is private. Names, mail addresses, pho
 | Speaking a command | With Sarvam: your voice | Sarvam |
 | A task for the AI | Your words, the window in front as text, sometimes a picture of it | The AI that you chose |
 | The same with a model on your own computer | Nothing | Nobody |
+| A task with ["AI + Decisions"](#what-the-decisions-get) | Besides that: your order, the names of the buttons and fields in front, and what was done so far. No picture | The source of the decisions: Google, OpenAI or OpenRouter. Over OpenRouter also the company behind it |
 | "What does he say in this video?" | The words, as text. With Sarvam also the sound of the app | Your AI. Sarvam |
 | Your coding agent works through openctrl | The window in front as text. Also [pictures of an app](#coding-agents-through-mcp) that it lets openctrl save and then opens itself | That agent, and so its company |
 | The look for updates, once a day | A request for a file, without anything about you | GitHub |
@@ -241,11 +242,42 @@ If you ask what is said in a video or a clip, openctrl records the sound of the 
 - The sound is not saved. The AI gets the words, masked.
 - It needs macOS 14.2 or later, or Windows.
 
+## What the decisions get
+
+At first your AI decides alone, and nothing of this happens. If you choose "Decisions first", "AI and decisions together" or "Sort
+first", a small, quick model picks the button that is pressed. It can be at another company than your AI.
+
+**What it gets,** masked like everything else:
+
+- your order
+- what was done for it until now, such as "Press button “Next”"
+- what can be pressed: the kind and the name of each button, field, link and row in the window in front. Names of people, of files
+  and of mails can be among them
+
+**What it never gets:** a picture, the title or the address of the window, the text in it, and what you asked for before.
+
+**Who gets it:**
+
+| Source | Who |
+|---|---|
+| Gemini | Google |
+| OpenAI | OpenAI |
+| Gemini, OpenAI or Jev over OpenRouter | OpenRouter, and the company that runs the model for it |
+
+- openctrl asks only while it works on an order that needs more than itself. Then it can ask several times for one order, 30 times at
+  most. While you order nothing, it asks nothing.
+- It opens the line to the company a moment before, without your key and without a word of yours.
+- A source that you chose is never replaced by another company. If you chose none, the next one with a key can take its place, and
+  openctrl says so.
+- Which companies have a key from you, and how to change that: [Choosing your AI](choosing-your-ai.md#who-decides).
+
 ## Your keys
 
 - An API key is in the key store of the system: the keychain on a Mac, the Credential Manager on Windows. It is in no file of
   openctrl.
 - It goes only to the address that it was entered for. openctrl follows no redirection to another one.
+- A key for the decisions is the same one as for an AI of that company. If you have it already, you need no second one.
+- The sign-in of a coding agent is never used for the decisions.
 - After the first use it stays in the memory of openctrl until you quit.
 - "Remove" in the settings deletes it.
 - The key for Sarvam is kept in the same way.
@@ -375,6 +407,12 @@ That depends on the AI. openctrl asks for as little as each service allows, but 
 - **OpenRouter:** openctrl asks only for hosts that keep nothing and do not learn from it. If none has the model, it says so and
   does nothing.
 - **OpenAI with a key:** openctrl asks not to store the replies. Otherwise they are kept for 30 days.
+- **The decisions over OpenRouter:** openctrl asks only for hosts that do not store what they get and do not learn from it. What looks
+  like misuse can be kept nevertheless, at Google for up to 90 days, unless you choose "ZDR only" in the privacy settings of your
+  account there. Then most models of Google are missing. If no host is left, openctrl says so and asks nobody.
+- **The decisions at OpenAI:** it keeps what it is sent for up to 30 days to look for misuse.
+- **The decisions at Google:** with a key without billing, Google uses what it gets to improve its products. With billing it does not.
+  All this is what the three companies wrote at the end of 2026.
 - **Claude Code and Codex:** openctrl tells them not to save the session. For the rest, the rules of your plan count.
 - **Antigravity:** Google keeps what it is sent, also from your screen, and may improve its products with it, unless you switch that
   off there.

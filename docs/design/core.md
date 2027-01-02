@@ -207,8 +207,8 @@ need no AI in any of them, and the standard needs nothing besides the AI.
 | | AI and decisions together | Both begin at the same moment. The first sure answer counts, the other one is dropped |
 | | Sort first | The decision model says who gets the order, and then that one does it |
 
-*State: the first two work. For the other three there are the setting, the rule which source is asked, and what the core and a
-service say to each other. Until the rest is built, they work like "AI only".*
+*State: the first two work. For the other three there are the setting, the rule which source is asked, what the core and a service say to
+each other, and the five sources with their keys. Until the task asks them, they work like "AI only".*
 
 - **A decision model** writes nothing and plans nothing. It gets the order, what was done for it, and the names of the controls, all
   masked and without a picture. It says which one fits and how sure it is. What goes between it and the core is in
@@ -225,6 +225,10 @@ service say to each other. Until the rest is built, they work like "AI only".*
   AI, without a question to the person.
 - **Nobody waits for it:** after one second without an answer, or if the key or the credit is gone, the AI does the order as always,
   once, and the person hears of it once. With the AI alone, and while nobody orders anything, no decision model is asked.
+- **A source that does not work rests:** an hour if its key is refused, has no credit or does not reach the model, and 5 minutes after
+  three troubles in a row. From the next order on, the next one with a key takes its place, unless the person chose the source. A
+  new key is tried at once. [Call]
+- **What the decisions cost counts for the limit of the day.** Once that is reached, the AI decides alone. [Call]
 
 **The provider library is `rig-core`** (MIT license). It speaks to more than 20 providers from inside the app, so users do not have
 to run a separate gateway. It passes on a step while it is still being written, sends pictures, and supports prompt caching and

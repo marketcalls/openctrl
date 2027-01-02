@@ -1,0 +1,67 @@
+//! What the person hears once if a source does not work: what it was, who decides now, and what helps.
+
+use super::health::News;
+use openctrl_core::ai::AiTrouble;
+use openctrl_core::decisions::DecisionsFrom;
+use openctrl_core::settings::Settings;
+
+/// `next` is asked from the next order on. Nothing means that the AI decides alone.
+pub(super) fn in_words(news: &News, set: &Settings, next: Option<DecisionsFrom>) -> String {
+    let (from, trouble, rests) = match news {
+        News::KeyStore(why) => {
+            return format!(
+                "I could not get the key for the decisions, so my AI did this alone: {why}"
+            );
+        }
+        News::Trouble {
+            from,
+            trouble,
+            rests,
+        } => (*from, trouble, *rests),
+    };
+    let what = what(from, trouble);
+    if !rests {
+        return format!("{what} So my AI went on alone.");
+    }
+    let now = match next {
+        Some(next) => format!(
+            "My AI went on alone. From the next order on, the decisions come from {}.",
+            next.name()
+        ),
+        None => "My AI decides alone until that is better.".into(),
+    };
+    let way = set.decides.name();
+    let help = match trouble {
+        AiTrouble::KeyMissing | AiTrouble::KeyRefused => {
+            " Copy a new key, and say \u{201c}use the key I copied\u{201d}.".into()
+        }
+        AiTrouble::Limit(_) => {
+            format!(" If you have added credit, say \u{201c}{way}\u{201d}, and I try it again.")
+        }
+        _ => String::new(),
+    };
+    format!("{what} {now}{help}")
+}
+
+fn what(from: DecisionsFrom, trouble: &AiTrouble) -> String {
+    match trouble {
+        AiTrouble::KeyMissing | AiTrouble::KeyRefused => format!(
+            "{} does not take your key for the decisions.",
+            from.key().name()
+        ),
+        AiTrouble::Unreachable(words)
+        | AiTrouble::Limit(words)
+        | AiTrouble::Wait(_, words)
+        | AiTrouble::WrongChoice(words)
+        | AiTrouble::TooLong(words)
+        | AiTrouble::Other(words) => format!("The decisions come from {}. {words}", from.name()),
+        AiTrouble::BrokenReply
+        | AiTrouble::UselessReply(_)
+        | AiTrouble::Endless
+        | AiTrouble::NoInternet
+        | AiTrouble::Stopped => format!(
+            "The answers of {} about the decisions make no sense.",
+            from.name()
+        ),
+    }
+}

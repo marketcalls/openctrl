@@ -1,5 +1,6 @@
 //! The AI services and the coding agents that a person can connect.
 
+use crate::decisions;
 use crate::engine::Then;
 use openctrl_core::ai::{AiTrouble, Thought};
 use openctrl_core::settings::{AiChoice, Settings};
@@ -29,7 +30,9 @@ pub struct Store;
 
 impl Keys for Store {
     fn keep(&self, whose: &str, key: &str) -> Result<(), String> {
-        openctrl_desktop::keys::keep(whose, key)
+        openctrl_desktop::keys::keep(whose, key)?;
+        decisions::has_new_key(whose);
+        Ok(())
     }
 
     fn is_there(&self, whose: &str) -> Result<bool, String> {
@@ -41,7 +44,9 @@ impl Keys for Store {
     }
 
     fn forget(&self, whose: &str) -> Result<(), String> {
-        openctrl_desktop::keys::forget(whose)
+        openctrl_desktop::keys::forget(whose)?;
+        decisions::has_new_key(whose);
+        Ok(())
     }
 }
 

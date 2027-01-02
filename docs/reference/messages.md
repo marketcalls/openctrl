@@ -252,6 +252,40 @@ Answers about the AI itself. They come at once and cost nothing:
 | `I can’t use {name} now` | One of the texts of [the connection check](#connecting-an-ai), or `It does not say which models it has. Enter the name of one in the settings.` | See there |
 | `I can’t change the effort` | `Your settings could not be saved: {error}.` | Is the disk full? |
 
+### If the decisions do not come
+
+With "Decisions first", "AI and decisions together" and "Sort first", a service besides your AI decides which button is pressed. If it
+does not work, your AI does the order as always. You hear of it once, below the answer to that order. The sentences stand in this order:
+
+| Part | Text |
+|---|---|
+| What it was | `The decisions come from {source}. {company} did not answer in time.` |
+| | `The decisions come from {source}. The credit at {company} is used up, or a limit is reached.` |
+| | `The decisions come from {source}. {company} takes no more requests right now.`, `… has a problem right now.`, `… did not take this question.` |
+| | `The decisions come from {source}. {company} has nobody for {source} who keeps nothing of what is sent.`, `… does not offer the model that decides to this key.` |
+| | `{company} does not take your key for the decisions.` |
+| | `The answers of {source} about the decisions make no sense.` |
+| | `I could not get the key for the decisions, so my AI did this alone: {reason}` |
+| Who decides now | `So my AI went on alone.` The next order asks the same source again |
+| | `My AI went on alone. From the next order on, the decisions come from {source}.` |
+| | `My AI decides alone until that is better.` |
+| What helps | `Copy a new key, and say “use the key I copied”.` |
+| | `If you have added credit, say “{way}”, and I try it again.` |
+
+What openctrl does, and how long it lasts:
+
+| Trouble | The source is not asked for | You hear of it |
+|---|---|---|
+| The key is refused, or the credit is used up | An hour. It counts for each source with this key | Once, until it worked again in between |
+| The company does not offer the model | An hour | The same |
+| It wants a pause | As long as it says, 5 minutes at most | Once for each start of openctrl |
+| No answer within a second | Nothing at first. 5 minutes after three in a row | Once for each start of openctrl |
+| An answer that makes no sense | The same | After three in a row |
+| There is no internet connection | Nothing | Your AI says it |
+
+Then the next source with a key takes its place: Gemini, Gemini over OpenRouter, OpenAI, OpenAI over OpenRouter, Jev over OpenRouter.
+If you chose one yourself, none does, because that company would get what you say. A new key is tried at once.
+
 ## Opening things and short commands
 
 | Text | When, and what to do |
