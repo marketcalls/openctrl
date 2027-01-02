@@ -64,6 +64,15 @@ fn asked(stage: &Stage) -> Vec<String> {
     stage.decisions.as_ref().unwrap().asked()
 }
 
+/// The same as soon as there is one. On a busy computer, the AI can be through before a question at the same moment has even begun.
+fn asked_once(stage: &Stage) -> Vec<String> {
+    let end = Instant::now() + Duration::from_secs(30);
+    while asked(stage).is_empty() && Instant::now() < end {
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    asked(stage)
+}
+
 fn letters() -> Vec<Pane> {
     let row = |text| thing(Role::Row, text, Effect::Nothing);
     vec![pane(
@@ -497,7 +506,7 @@ fn a_service_in_trouble_costs_no_order() {
             let inputs = stage.inputs();
             let presses = inputs.iter().filter(|it| it.contains("Unread")).count();
             assert_eq!(presses, 1, "{way:?} {trouble:?}");
-            assert_eq!(asked(&stage).len(), 1, "{way:?}: it is not asked again");
+            assert_eq!(asked_once(&stage).len(), 1, "{way:?}: not once more");
             assert_eq!(stage.person.waits, [], "{way:?} {trouble:?}");
             if way != Deciding::Together {
                 assert_eq!(report.decided.trouble, Some(trouble));
@@ -611,7 +620,7 @@ fn what_is_private_is_covered_before_it_goes_out() {
         );
         with(&mut stage, way, [picks("", 0.0)]);
         play(&mut stage, ("show the card 4111 1111 1111 1111", None));
-        let asked = asked(&stage).concat();
+        let asked = asked_once(&stage).concat();
         assert!(asked.contains("tab \"Unread\""), "{asked}");
         for secret in [card, "4111", "482913", "zebra-77"] {
             assert!(!asked.contains(secret), "{way:?} {secret}: {asked}");

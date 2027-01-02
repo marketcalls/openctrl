@@ -47,8 +47,8 @@ fn it_is_not_asked_in_a_window_in_another_language() {
             let mut stage = real(letters(), [says([press("Unread"), done("Filtered.")])]);
             stage.world.borrow_mut().language = language;
             with(&mut stage, way, [picks("", 0.0)]);
-            play(&mut stage, UNREAD[0]);
-            assert_eq!(!asked(&stage).is_empty(), is_asked, "{way:?} {language}");
+            let decided = play(&mut stage, UNREAD[0]).decided;
+            assert_eq!(decided.questions > 0, is_asked, "{way:?} {language}");
             assert_eq!(stage.inputs(), ["Press Unread in Inbox"]);
         }
     }
