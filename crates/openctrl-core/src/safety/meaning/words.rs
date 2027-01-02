@@ -138,7 +138,8 @@ pub(super) const WORDS: &[(Kind, &str)] = &[
 
 /// They begin like something from the list above, and are harmless.
 pub(super) const HARMLESS_ANYWAY: &str = "\
-     before sending, clear search, submit search, clear filter, clear filters, clear all filters, clear selection, clear formatting, \
+     before sending, save post, save this post, save the post, saved posts, start a post, start a new post, write a post, \
+     create a post, clear search, submit search, clear filter, clear filters, clear all filters, clear selection, clear formatting, \
      clear format, remove filter, remove filters, remove formatting, remove highlight, remove from favorites, \
      reset zoom, reset view, reset filter, reset filters, reset search, reset layout, send to back, \
      send backward, send backwards, replace and find, find and replace, search and replace, drag and drop, \

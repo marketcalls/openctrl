@@ -71,7 +71,7 @@ impl Judge<'_> {
     }
 
     /// Whether one of the texts around has one of these phrases.
-    fn speaks_of(&self, control: &Control, phrases: &[&str]) -> bool {
+    pub(super) fn speaks_of(&self, control: &Control, phrases: &[&str]) -> bool {
         let around = self.texts_around(control);
         let mut texts = around.iter();
         texts.any(|text| says(&names::read(text).words, phrases))

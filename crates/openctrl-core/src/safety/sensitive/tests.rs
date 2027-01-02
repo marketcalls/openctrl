@@ -108,7 +108,7 @@ const NOT_SENSITIVE: &str = "\
     start recording, run, execute, start debugging, debug, launch script, build and run, \
     respond, accept call, leave meeting, leave call, end call, hang up, hangup, answer, answer call, share, \
     shut down, shutdown, restart, reboot, sleep, sleep now, lock, lock screen, lock now, lock mac, hibernate, power off, \
-    turn off computer, stop server, stop instance, proceed to payment, proceed to check out";
+    turn off computer, stop server, stop instance, proceed to payment, proceed to check out, present";
 
 #[test]
 fn every_word_that_needs_an_order_is_one_of_the_four_kinds_or_in_this_list() {

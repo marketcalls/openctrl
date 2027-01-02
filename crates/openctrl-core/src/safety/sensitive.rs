@@ -18,6 +18,7 @@ use super::ordered::is_in;
 use super::unasked::{Act, Unasked};
 use super::{Question, Rules, Told, Verdict};
 use crate::action::Action;
+use crate::screen::Role;
 pub(crate) use same::Agreed;
 pub use wording::Wording;
 
@@ -127,6 +128,15 @@ impl Judge<'_> {
         match act.kind {
             // The page that it opens has the last step.
             Kind::Pay | Kind::Buy if self.only_goes_to_the_checkout(words) => None,
+            Kind::Buy
+                if self
+                    .target
+                    .control
+                    .as_ref()
+                    .is_some_and(|it| self.is_a_fare(it)) =>
+            {
+                None
+            }
             Kind::Pay | Kind::Buy => Some(Pays),
             Kind::Discard if self.leaves_a_call(words) => None,
             // "Remove access" shuts somebody out.
@@ -137,6 +147,9 @@ impl Judge<'_> {
             Kind::Replace => (!self.keeps_what_was_there(words)).then_some(Deletes),
             // The list that it opens has the last step.
             Kind::Share if act.is_a_way_out() && !self.in_dialog() => None,
+            Kind::Share | Kind::Send | Kind::Sign if self.only_opens_a_dialog() => None,
+            // To the people in the room. In a call everybody there sees the screen.
+            Kind::Share if words == ["present"] && !self.is_in_a_call() => None,
             Kind::Share | Kind::Upload | Kind::Sign => Some(Sends),
             // It shows others nothing.
             Kind::Allow if words.starts_with(&["start".into(), "recording".into()]) => None,
@@ -205,6 +218,31 @@ impl Judge<'_> {
             TAKES_IT.iter().any(|it| text.contains(it))
         };
         way.iter().all(|word| is_in(THERE, word)) && !texts().any(takes_it)
+    }
+
+    /// A menu item with dots behind it asks for more before it does anything. That it deletes is asked about all the same, because
+    /// some apps do that at once.
+    fn only_opens_a_dialog(&self) -> bool {
+        let item = self.target.control.as_ref();
+        let item = item.filter(|it| it.role == Role::MenuItem);
+        let name = match self.action {
+            Action::Menu(path) => path.last().map(String::as_str),
+            Action::Key(..) => self.target.menu_item.last().map(String::as_str),
+            _ => item.map(|it| it.name.as_str()),
+        };
+        name.is_some_and(|it| {
+            let it = it.trim_end();
+            it.ends_with('\u{2026}') || it.ends_with("...")
+        })
+    }
+
+    fn is_in_a_call(&self) -> bool {
+        const CALLS: &str = "call calls meeting leave participants";
+        let window = self.target.window.iter().map(|it| it.title.as_str());
+        let around = self.target.around.iter().map(String::as_str);
+        let app = std::iter::once(self.target.app.name.as_str());
+        let mut texts = around.chain(window).chain(app);
+        texts.any(|it| has(&names::read(it).words, CALLS))
     }
 
     /// Hanging up and answering reach nobody who is not there already.

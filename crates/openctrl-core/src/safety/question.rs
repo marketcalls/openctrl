@@ -90,9 +90,18 @@ impl Judge<'_> {
         texts.any(|text| says(&read(text).words, &["changes", "unsaved", "saved", "lose"]))
     }
 
-    /// "Share" alone opens a list, and on some systems the way to a file leads through it.
+    /// "Share" alone opens a list, and on some systems the way to a file leads through it. "Share “Budget”" opens the same one.
     fn is_way_out(&self, name: Option<&str>) -> bool {
-        name.is_some_and(|name| read(name).words == ["share"]) && !self.is_written()
+        let is_thing = |rest: &str| {
+            let rest = rest.trim();
+            rest.starts_with(['\u{201c}', '"', '\'', '\u{2018}'])
+                && rest.ends_with(['\u{201d}', '"', '\'', '\u{2019}'])
+        };
+        let opens = |name: &str| {
+            let rest = name.trim().strip_prefix("Share ");
+            read(name).words == ["share"] || rest.is_some_and(is_thing)
+        };
+        name.is_some_and(opens) && !self.is_written()
     }
 
     /// Whoever asked for the game asked for its moves.

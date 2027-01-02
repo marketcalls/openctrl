@@ -175,7 +175,12 @@ openctrl asks once, before the last step. These are the four kinds:
   an appointment, and "Finish" below a total with a card. A role is asked about once: at "Save", or where there is none, at the
   choice itself.
 - **Only the last step counts.** "Go to checkout" and "Continue to payment" only lead to the page with the button that pays, unless a
-  card is named there already. A "Share" that only opens a dialog is not asked about either, and the one in the dialog is.
+  card is named there already. Neither does "$31.00" in a list of trains, rooms or plans buy anything yet. A "Share" that only opens
+  a dialog is not asked about either, and the one in the dialog is. "Done" there asks only if somebody new stands in the field. In a
+  menu, three dots behind "Share…" or "Send…" say that a dialog follows.
+- **The names in a list say nothing.** The chat "Clear Water Club", the song "Erase You" and the mail "Delete your account" are only
+  opened. In a menu, in a dialog and alone in a row, "Delete" does what it says.
+- **Presenting is not asked about,** except in a call, where everybody sees the screen then.
 - **The card says it in English, also if the button does not.** For "भेजें" it says "Send this message to Mara?", and below it how the
   button is called. For "हाँ" in a dialog that deletes it says "Delete this?" and shows the sentence of the dialog, so that "yes,
   delete it" is an answer.

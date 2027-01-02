@@ -16,6 +16,7 @@ use super::ordered::{About, Verbs, is_in};
 use super::places;
 use super::question::has_ending;
 use super::unasked::{is_same_person, recipients, words_of};
+use crate::action::Action;
 use crate::screen::{Control, FILE_MANAGERS, Role};
 
 /// Whether whatever is dropped there is sent somewhere.
@@ -335,6 +336,8 @@ impl Judge<'_> {
             // They end what was chosen in this window. A button beside them says only what it does itself.
             Meaning::Goes if name.words == ["apply"] || (name.words == ["done"] && !pays) => {
                 let heading = || meaning::hint(self.heading(control).into_iter());
+                let heading =
+                    || heading().filter(|it| !self.only_closes_the_list(control, name, it));
                 match hint().filter(|hint| hint.warns).or_else(heading) {
                     Some(hint) => by_hint(hint),
                     None if decides => self.unknown(control),
@@ -398,6 +401,15 @@ impl Judge<'_> {
             }
             _ => Decision::Go,
         }
+    }
+
+    /// "Done" in "Share “Budget”", while nobody new is written into a field. Every choice there counted at once.
+    fn only_closes_the_list(&self, control: &Control, name: &Name, hint: &meaning::Hint) -> bool {
+        hint.kind == Kind::Share
+            && name.words == ["done"]
+            && self.target.complete
+            && !self.is_written()
+            && !self.speaks_of(control, &["notify", "notified", "pending", "unsaved"])
     }
 
     /// A day, a time or a size, or whatever the person called by its name. It orders nothing yet.
@@ -702,7 +714,8 @@ impl Judge<'_> {
                     risk.kind,
                     Kind::Delete | Kind::Uninstall | Kind::SignOut | Kind::Power | Kind::Discard
                 );
-                !noun && (risk.whole || (orders && risk.leads && words < 5))
+                let says_it = risk.whole || orders && risk.leads && words < 5;
+                !noun && says_it && (!orders || self.is_a_choice(control, name, risk))
             }
             Role::Link => {
                 !telling
@@ -727,6 +740,31 @@ impl Judge<'_> {
             }
             _ => true,
         }
+    }
+
+    /// The menus and dialogs of some apps are made of rows. Everywhere else a row has the name that somebody gave it, such as the
+    /// chat "Clear Water Club" and the song "Delete Forever", and a click opens or plays it.
+    fn is_a_choice(&self, control: &Control, name: &Name, risk: &Risk) -> bool {
+        const COMMANDS: &str = "restore rename copy move mute unmute pin unpin archive unarchive edit reply forward duplicate select cancel \
+                                export download report block info details mark hide paste cut undo";
+        // "Delete your account" is a mail, and "Delete Forever" can be a song.
+        const IN_A_TITLE: &str = "you your forever";
+        const CHATS: &str =
+            "conversation conversations chat chats thread threads contact history this the";
+        let opens = matches!(self.action, Action::DoubleClick(_));
+        let can_be_a_title = name.words.iter().any(|it| is_in(IN_A_TITLE, it));
+        let is_command = |text: &&str| {
+            let words = names::read(text).words;
+            words.len() < 4 && words.first().is_some_and(|it| is_in(COMMANDS, it))
+        };
+        let around = self.texts_around(control);
+        let among_commands = || !self.target.complete || around.iter().any(is_command);
+        let is_command = || {
+            let about_a_chat = || name.words.iter().skip(1).all(|it| is_in(CHATS, it));
+            let on_a_button = meaning::is_on_a_button(name, risk) || about_a_chat();
+            name.words.len() == 1 || on_a_button && (!can_be_a_title || among_commands())
+        };
+        self.asks_something() || !opens && is_command()
     }
 
     /// Elsewhere, "Decline" tells somebody that they were turned down.
