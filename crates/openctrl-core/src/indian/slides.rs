@@ -8,10 +8,11 @@ use super::{DOES, ONE, WRITE, is, without_endings};
 use crate::safety::Said;
 use crate::spoken::plain_words;
 use words::{
-    ABOUT, ADDS, ADDS_WITH_DO, AND, ANY, BEGUN, BEGUN_AND_GIVES, DO_IS_MAKE, GIVES, HAVING, HOW,
-    HOW_IT_IS, HOW_MANY, INTO, IS, IT, LATER, LATIN_SLIDE, LITTLE, MAKE, MAKES_IT, MANY, ME, MORE,
-    NEEDS, NUMBERS, PICTURE, PRESENTATION, READY, SHOWS, SLIDE, SOMETHING_ELSE, TELLS, THAT, THIS,
-    THIS_ONE, TO_MAKE, TURNS, WHICH, WHICH_ENDS, WHOLE,
+    ABOUT, ADDS, ADDS_WITH_DO, AND, ANY, BEGUN, BEGUN_AND_GIVES, DO_IS_MAKE, GIVES, HAS_TO_MAKE,
+    HAVING, HOW, HOW_IT_IS, HOW_MANY, INTO, IS, IT, LATER, LATIN_SLIDE, LITTLE, MAKE, MAKES_IT,
+    MANY, ME, MORE, NEEDS, NUMBERS, PICTURE, PRESENTATION, READY, SHOWS, SLIDE, SOMETHING_ELSE,
+    TAKES_OUT, TAKES_OUT_BEGUN, TELLS, THAT, THIS, THIS_ONE, TO_MAKE, TURNS, WHICH, WHICH_ENDS,
+    WHOLE,
 };
 
 /// So many words may stand between the slides and the verb.
@@ -82,6 +83,7 @@ fn is_verb(word: &str) -> bool {
         MAKE,
         DO_IS_MAKE,
         BEGUN_AND_GIVES,
+        HAS_TO_MAKE,
         ADDS,
         DELETE,
         DOES,
@@ -113,7 +115,7 @@ fn says(words: &[&str]) -> Option<Said> {
     if make.is_some_and(|(at, length)| is_made(words, at, at + length)) || needs_one(words) {
         let is_one = words.iter().any(|word| is_a_slide(word)) && !has_many(words);
         return Some(match () {
-            () if has(TO_MAKE) && has(IS) && has(LATER) => Said::Told,
+            () if (has(TO_MAKE) && has(IS) || has(HAS_TO_MAKE)) && has(LATER) => Said::Told,
             () if is_one => Said::Changes,
             () => Said::Makes,
         });
@@ -149,6 +151,7 @@ pub(crate) fn belongs_to_the_order(word: &str) -> bool {
         BEGUN_AND_GIVES,
         HAVING,
         TO_MAKE,
+        HAS_TO_MAKE,
         GIVES,
         GIVE,
         DOES,
@@ -211,7 +214,7 @@ fn makes(words: &[&str]) -> Option<usize> {
         // "बनानी है"
         [to_make, is_there, ..] if is(TO_MAKE, to_make) && is(IS, is_there) => Some(2),
         [make, ..]
-            if [MAKE, DO_IS_MAKE, BEGUN_AND_GIVES]
+            if [MAKE, DO_IS_MAKE, BEGUN_AND_GIVES, HAS_TO_MAKE]
                 .iter()
                 .any(|list| is(list, make)) =>
         {
@@ -227,6 +230,7 @@ fn does(words: &[&str]) -> Option<usize> {
         [does, ..]
             if is(DOES, does)
                 || is(DO_IS_MAKE, does)
+                || is(HAS_TO_MAKE, does)
                 || is(&["करा", "करना", "কর", "kara", "karna"], does) =>
         {
             Some(1)
@@ -300,6 +304,7 @@ fn changes_one(words: &[&str]) -> bool {
         let begun = is(&["हटा", "मिटा", "बदल", "hata", "mita"], word)
             && words.get(at + 1).is_some_and(|it| is(GIVE, it));
         begun
+            || takes_it_out(words, at)
             || [ADDS, DELETE, DOES, DO_IS_MAKE, MAKE, WRITE]
                 .iter()
                 .any(|list| is(list, word))
@@ -311,6 +316,17 @@ fn changes_one(words: &[&str]) -> bool {
     names_one
         && !words.iter().any(says_no)
         && (words.iter().enumerate().any(changes) || wants_a_change(&words.join(" ")))
+}
+
+/// "स्लाइड 4 को निकाल दो", and not "स्लाइड 3 का प्रिंट निकालो"
+fn takes_it_out(words: &[&str], at: usize) -> bool {
+    let begun =
+        || is(TAKES_OUT_BEGUN, words[at]) && words.get(at + 1).is_some_and(|word| is(GIVE, word));
+    let mut before = words[..at]
+        .iter()
+        .rev()
+        .skip_while(|word| is(LITTLE, word) || is_number(word));
+    (is(TAKES_OUT, words[at]) || begun()) && before.next().is_some_and(|word| is_a_slide(word))
 }
 
 /// "प्रेजेंटेशन छोटी करो", "प्रेजेंटेशन को ठीक कर दो"

@@ -508,6 +508,20 @@ pub(super) const TO_MAKE: &[&str] = &[
     "banaani",
 ];
 pub(super) const IS: &[&str] = &["है", "हैं", "hai", "hain"];
+/// The same in one word
+pub(super) const HAS_TO_MAKE: &[&str] = &[
+    "பண்ணணும்",
+    "பண்ணனும்",
+    "செய்யணும்",
+    "செய்யனும்",
+    "உருவாக்கணும்",
+    "உருவாக்கனும்",
+    "தயாரிக்கணும்",
+    "pannanum",
+    "pannanam",
+    "seiyanum",
+    "seyyanum",
+];
 /// With "I have to" it is only told: "कल प्रेजेंटेशन बनानी है"
 pub(super) const LATER: &[&str] = &[
     "कल",
@@ -536,7 +550,38 @@ pub(super) const LATER: &[&str] = &[
     "shukravar",
     "shanivar",
     "ravivar",
+    "நாளை",
+    "நாளைக்கு",
+    "நாளைக்குள்ள",
+    "அடுத்த",
+    "அப்புறம்",
+    "naalaikku",
+    "nalaikku",
+    "naalai",
+    "adutha",
 ];
+
+/// "Take it out". It stands for a print and a copy as well, so the slide has to stand right before it.
+pub(super) const TAKES_OUT: &[&str] = &[
+    "निकालो",
+    "निकालिए",
+    "निकालना",
+    "nikalo",
+    "nikaalo",
+    "nikaliye",
+    "எடுத்துடு",
+    "எடுத்திடு",
+    "எடுத்துவிடு",
+    "எடுத்துடுங்க",
+    "தூக்கு",
+    "தூக்கிடு",
+    "தூக்கிடுங்க",
+    "eduthudu",
+    "eduthidu",
+    "thookidu",
+];
+/// With "give" behind it
+pub(super) const TAKES_OUT_BEGUN: &[&str] = &["निकाल", "nikal", "nikaal"];
 
 /// What makes something else of it: "इसे प्रेजेंटेशन में बदल दो"
 pub(super) const TURNS: &[&str] = &[
