@@ -114,8 +114,9 @@ by itself.
 
 "It" is now the video, and openctrl does with it whatever you would say in the [window for cutting](#cut-it) or in the library:
 "send it to Mara", "insert it", "save it as a gif", "delete it". If that needs the window, such as "cut it" or "cut off the first
-second", openctrl opens it and does it there. "Hide it" and "close it" only take the line away. "Undo" has nothing to take back at
-this moment, and openctrl says so.
+second", openctrl opens it and does it there. So it is with what strangers may not read: "hide the address" and "blur my name" are
+about the video. "Hide it" and "close it" only take the line away. "Undo" has nothing to take back at this moment, and openctrl says
+so.
 
 If openctrl still works on a task, this line comes after it, and not before you could read what the task found. A question or a fault
 stays until you have done something about it. You need not wait for the line: as soon as the recording is over, "copy it", "save it",

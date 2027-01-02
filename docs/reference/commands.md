@@ -560,7 +560,9 @@ without. So is "pause" for the music that plays. Whoever names the recording mea
 
 Right after the end, "it", "this", "the video" and "the recording" are the one that was just kept: "cut it", "copy the video",
 "delete it", "send it to Mara", "put it on slide 2", "play it", "cut off the first second", "उसे मिटा दो", "அதை திற". Everything from the next part counts,
-and what the [library](#pictures) does with a video. Not "play" or "louder" alone.
+and what the [library](#pictures) does with a video. Not "play" or "louder" alone. "Hide" counts for what strangers may not read, such
+as "hide the address", "blur my name" and "पता छुपाओ", and for everything with a time. In one sentence with the end, it counts for
+anything: "stop recording and hide the sidebar".
 
 ### To cut a video
 

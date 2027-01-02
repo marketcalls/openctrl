@@ -1,7 +1,7 @@
 //! The few sentences that count while it records. Everything else was said in the video, so a sentence has to be all that somebody
 //! said between two breaths, and there are no more words for it than a person can remember.
 
-use super::wanted;
+use super::wanted_with_its_end;
 use crate::command::{Meaning, bare, opens_something, understand};
 use crate::film::During;
 use crate::indian;
@@ -112,7 +112,7 @@ const PHRASES: &[(During, &[&str])] = &[
 /// "Stop recording and save it": it ends, and then something happens with the video.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct EndsAnd<'a> {
-    /// What they want with it, see [`wanted`].
+    /// What they want with it, see [`wanted_with_its_end`].
     pub then: &'a str,
     /// They said "recording". "Stop and send it to Mara" can also be about a task that runs beside it.
     pub is_named: bool,
@@ -131,7 +131,8 @@ pub struct EndsBefore<'a> {
 
 /// Nothing if the rest has nothing to do with the video. Then the sentence may be something that they explain, see [`ends_before`].
 pub fn ends_and(text: &str) -> Option<EndsAnd<'_>> {
-    ends(text, |then| wanted(then).is_some()).map(|(then, is_named)| EndsAnd { then, is_named })
+    ends(text, |then| wanted_with_its_end(then).is_some())
+        .map(|(then, is_named)| EndsAnd { then, is_named })
 }
 
 pub fn ends_before(text: &str) -> Option<EndsBefore<'_>> {

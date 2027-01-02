@@ -12,7 +12,7 @@ use crate::studio::{Deletion, Part, Studio};
 use gpui::Context;
 use openctrl_core::Wish;
 use openctrl_core::album::{Does, Id};
-use openctrl_core::film::{During, Wanted, ends_and, ends_before, wanted};
+use openctrl_core::film::{During, Wanted, ends_and, ends_before, wanted, wanted_with_its_end};
 use openctrl_core::slides::surely_goes_back;
 use openctrl_core::touch::takes_back;
 use std::time::{Instant, SystemTime};
@@ -149,9 +149,10 @@ impl Studio {
         if wish.short().is_none() && names_what_to_do(wish) == Some(During::Stop) {
             return self.hears_about_the_last(During::Stop, cx);
         }
-        let Some(wanted) = wants(wish) else {
-            return false;
-        };
+        wants(wish).is_some_and(|wanted| self.does_if_offered(wanted, wish, cx))
+    }
+
+    fn does_if_offered(&mut self, wanted: Wanted, wish: &Wish, cx: &mut Context<Self>) -> bool {
         if wanted == Wanted::Undo {
             // Beside a task, it is about what that has done.
             let is_shown = self.chooses == Some(Part::Filming) && self.in_use(cx).is_none();
@@ -217,15 +218,16 @@ impl Studio {
     /// What they want with the video waits until it is there. Anything else has nothing to do with it and begins at once, and for that
     /// this returns false.
     pub fn ends_recording_and(&mut self, then: Wish, cx: &mut Context<Self>) -> bool {
-        let is_for_it = wants(&then).is_some();
+        let wanted = wants_with_its_end(&then);
+        let is_for_it = wanted.is_some();
         if let Some(film) = &self.filming.film {
             film.stop();
             if is_for_it {
                 self.filming.then = Some((then, self.leaving.begins()));
             }
             cx.notify();
-        } else if is_for_it {
-            self.offer_hears(&then, cx);
+        } else if let Some(wanted) = wanted {
+            self.does_if_offered(wanted, &then, cx);
         }
         is_for_it
     }
@@ -256,7 +258,7 @@ impl Studio {
     }
 
     pub(super) fn does_what_they_said(&mut self, wish: &Wish, id: &Id, cx: &mut Context<Self>) {
-        if let Some(wanted) = wants(wish) {
+        if let Some(wanted) = wants_with_its_end(wish) {
             self.does_with_video(wanted, wish, id.clone(), cx);
         }
     }
@@ -340,4 +342,10 @@ impl Studio {
 fn wants(wish: &Wish) -> Option<Wanted> {
     let mut texts = std::iter::once(&wish.words).chain(&wish.english);
     texts.find_map(|text| wanted(text))
+}
+
+/// The same of what stood in one sentence with the end.
+fn wants_with_its_end(wish: &Wish) -> Option<Wanted> {
+    let mut texts = std::iter::once(&wish.words).chain(&wish.english);
+    texts.find_map(|text| wanted_with_its_end(text))
 }

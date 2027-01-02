@@ -74,6 +74,41 @@ fn what_needs_the_window_is_done_there(cx: &mut TestAppContext) {
     assert_eq!(start, Millis(1_000));
 }
 
+/// The line about the video stands there. In the app behind it, there is nobody to hide the address from.
+#[gpui::test]
+fn what_has_to_be_hidden_is_hidden_in_the_video(cx: &mut TestAppContext) {
+    for words in [
+        "hide the address",
+        "stop recording and hide the address",
+        "stop recording and hide the sidebar",
+    ] {
+        let desk = Desk::new(cx);
+        let film = records(&desk, usual(), cx);
+        if words.starts_with("hide") {
+            is_over(&film, kept(), cx);
+            desk.hears(words, cx);
+        } else {
+            desk.hears(words, cx);
+            is_over(&film, kept(), cx);
+        }
+        assert!(desk.engine.submitted.take().is_empty(), "{words}");
+        assert_eq!(
+            done(&desk).first().map(String::as_str),
+            Some("open 20270101-104200"),
+            "{words}"
+        );
+    }
+    let desk = Desk::new(cx);
+    let film = records(&desk, usual(), cx);
+    is_over(&film, kept(), cx);
+    desk.hears("hide the sidebar", cx);
+    assert_eq!(
+        desk.engine.submitted.take(),
+        ["hide the sidebar"],
+        "the app in front has one"
+    );
+}
+
 /// The key for it would take something back in the app behind.
 #[gpui::test]
 fn nothing_was_done_that_could_be_taken_back(cx: &mut TestAppContext) {
