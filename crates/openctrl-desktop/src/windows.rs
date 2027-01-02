@@ -45,6 +45,8 @@ mod find;
 #[cfg(target_os = "windows")]
 mod folders;
 #[cfg(target_os = "windows")]
+mod hook;
+#[cfg(target_os = "windows")]
 pub(crate) mod keep;
 #[cfg(target_os = "windows")]
 mod known;

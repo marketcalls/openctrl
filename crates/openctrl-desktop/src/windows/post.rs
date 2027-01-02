@@ -1,8 +1,10 @@
 //! Hands keys and clicks over to Windows, and asks what the keyboard and the pointer are doing.
 
+use super::hook::Undisturbed;
 use super::input::{self, Button, Event, Input, marker};
 use super::points::{Area, on_square};
 use super::system::{self, exists};
+use crate::press;
 use openctrl_core::screen::Trouble;
 use std::time::{Duration, Instant};
 use windows::Win32::Foundation::HWND;
@@ -19,6 +21,12 @@ use windows::Win32::UI::WindowsAndMessaging::{
 pub fn post(input: &Input) -> Result<(), Trouble> {
     let displays = displays();
     let events: Vec<INPUT> = input.iter().map(|it| event(*it, displays)).collect();
+    let presses = input.iter().any(|it| matches!(it, Event::Mouse { .. }));
+    let turns = input.iter().any(|it| matches!(it, Event::Wheel { .. }));
+    let _undisturbed = (presses || turns).then(Undisturbed::begin);
+    if presses {
+        press::note_ours();
+    }
     // SAFETY: the list is valid, and the size is that of one of its entries.
     let sent = unsafe { SendInput(&events, size_of::<INPUT>() as i32) } as usize;
     match sent {
