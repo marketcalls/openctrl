@@ -73,7 +73,8 @@ pub fn close(file: &Path, told: &Told, hands: &mut Hands) -> Result<Closed, Outc
     Ok(Closed::Stays)
 }
 
-/// The apps that show presentations on this computer. Asking the system for them takes a moment, so whoever looks at many windows asks once.
+/// The apps that show presentations on this computer. Asking the system for them takes a moment, so whoever looks at many windows asks
+/// once.
 pub(crate) struct Apps {
     default: Option<Running>,
     names: Vec<String>,
@@ -203,8 +204,8 @@ fn has_the_keys(look: &Look) -> Option<ControlId> {
     focused.or(look.controls.first()).map(|it| it.id)
 }
 
-/// Whether the title of a window begins with the name of a file, with or without the ending of the file, and then says something else, such as the
-/// name of the app. "Water (2)" and "Water and air" are other files than "Water".
+/// Whether the title of a window begins with the name of a file, with or without the ending of the file, and then says something else,
+/// such as the name of the app. "Water (2)" and "Water and air" are other files than "Water".
 pub(crate) fn is_title_of(title: &str, name: &str) -> bool {
     let title = title.trim_start_matches(['*', ' ']);
     let Some(rest) = title.strip_prefix(name) else {

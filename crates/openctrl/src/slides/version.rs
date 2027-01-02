@@ -85,8 +85,8 @@ impl Version {
         }
     }
 
-    /// Whether it still shows what openctrl wrote, also if an app has saved it once more. Before something takes the place of the file, only
-    /// this counts.
+    /// Whether it still shows what openctrl wrote, also if an app has saved it once more. Before something takes the place of the file,
+    /// only this counts.
     pub fn is_untouched(&self) -> bool {
         fs::read(&self.file).is_ok_and(|bytes| {
             let shows_it = || !self.print.shown.is_empty() && self.print.shown == shown(&bytes);

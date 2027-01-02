@@ -112,8 +112,8 @@ fn every_example_of_the_settings_file_is_read_without_damage() {
     assert_eq!(complete, 1);
 }
 
-/// People say these sentences as they stand there. Each has to count as an order, or the AI may answer with an outline, and a page that was
-/// read before could hold the slides back.
+/// People say these sentences as they stand there. Each has to count as an order, or the AI may answer with an outline, and a page that
+/// was read before could hold the slides back.
 #[test]
 fn every_sentence_of_the_page_about_presentations_orders_slides() {
     let text = page("guide/presentations.md");

@@ -1,5 +1,5 @@
-//! The name of an app in the letters of India: speech to text writes "डेकमेकर" or "டெக்மேக்கர்" for "Deckmaker". Nobody can keep a list of
-//! them, because people install what they want. So both are compared by how they sound, with the differences left out that these
+//! The name of an app in the letters of India: speech to text writes "डेकमेकर" or "டெக்மேக்கர்" for "Deckmaker". Nobody can keep a list
+//! of them, because people install what they want. So both are compared by how they sound, with the differences left out that these
 //! languages do not write, such as the one between "p" and "b" in Tamil.
 
 /// In so many consonants, two words are hardly ever alike by chance. In fewer, the vowels have to fit as well.

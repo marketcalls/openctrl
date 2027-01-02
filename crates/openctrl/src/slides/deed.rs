@@ -1,5 +1,6 @@
-//! Takes back what one command did with presentations, and does it again. A presentation that was new goes into the trash, and a changed one
-//! gets back what stood in it before. Somebody may have worked on it in the meantime. Then it stays as it is, and the person hears that.
+//! Takes back what one command did with presentations, and does it again. A presentation that was new goes into the trash, and a
+//! changed one gets back what stood in it before. Somebody may have worked on it in the meantime. Then it stays as it is, and the
+//! person hears that.
 
 use super::version::Version;
 use super::{Slides, called};

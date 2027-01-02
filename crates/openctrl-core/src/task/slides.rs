@@ -171,8 +171,8 @@ impl Run<'_, '_> {
         Ok(private)
     }
 
-    /// With the real values instead of their placeholders. `there` stands in the presentation already, and may go on standing in it. Gives
-    /// back what was hidden, and nothing if a value may not be filled in.
+    /// With the real values instead of their placeholders. `there` stands in the presentation already, and may go on standing in it.
+    /// Gives back what was hidden, and nothing if a value may not be filled in.
     fn fills_in(&self, order: &mut Order, there: &str) -> Option<Vec<Private>> {
         let masker = &self.memory.masker;
         let mut private = Vec::new();

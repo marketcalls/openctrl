@@ -217,7 +217,8 @@ fn without_any_app_the_folder_opens_and_the_person_hears_it() {
     }
 }
 
-/// The system can keep openctrl out of the documents, and then it goes into another folder. Whoever hears "Documents" looks for it in vain.
+/// The system can keep openctrl out of the documents, and then it goes into another folder. Whoever hears "Documents" looks for it in
+/// vain.
 #[test]
 fn they_hear_in_which_folder_it_is() {
     for (folder, words) in [

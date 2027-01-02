@@ -36,7 +36,8 @@ struct Wanted<'a> {
     any: bool,
     /// Nobody knows which app it will be, so every window that was not there before is the right one.
     anyone: bool,
-    /// The file that it opens, without its ending. The app can have other files open, and its first window often only says that it starts.
+    /// The file that it opens, without its ending. The app can have other files open, and its first window often only says that it
+    /// starts.
     file: Option<&'a str>,
 }
 

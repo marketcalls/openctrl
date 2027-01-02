@@ -1,5 +1,5 @@
-//! What the words of the person say about slides beyond a plain order, for the moment when openctrl has read a text of somebody else: whether
-//! they may mean a new presentation in words that no grammar knows, and whether they speak of one that is there already.
+//! What the words of the person say about slides beyond a plain order, for the moment when openctrl has read a text of somebody else:
+//! whether they may mean a new presentation in words that no grammar knows, and whether they speak of one that is there already.
 
 use super::super::Told;
 use super::super::ordered::{About, Request, Verbs};
@@ -42,8 +42,9 @@ impl Told {
         own || self.request().orders(&MAKES)
     }
 
-    /// Whether they may order a new one in words that [`Told::slides`] does not know: they name slides, they speak of making, and nothing
-    /// says that they only tell of it, forbid it or ask somebody else. What could come of a mistake is a new file, and nobody else has it.
+    /// Whether they may order a new one in words that [`Told::slides`] does not know: they name slides, they speak of making, and
+    /// nothing says that they only tell of it, forbid it or ask somebody else. What could come of a mistake is a new file, and nobody
+    /// else has it.
     pub(crate) fn may_mean_slides(&self, apps: &[String]) -> bool {
         self.about_slides(apps).iter().any(|words| {
             let request = Request::of(words);

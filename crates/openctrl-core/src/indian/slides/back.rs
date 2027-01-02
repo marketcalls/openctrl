@@ -1,5 +1,5 @@
-//! "इसे वापस लो" and "இதை திரும்ப கொண்டு வா", right after openctrl has made or changed a presentation. A sentence counts only if all of its
-//! words belong to it, as in [`slides::back`](crate::slides).
+//! "इसे वापस लो" and "இதை திரும்ப கொண்டு வா", right after openctrl has made or changed a presentation. A sentence counts only if all of
+//! its words belong to it, as in [`slides::back`](crate::slides).
 
 use super::super::orders::GIVE;
 use super::super::{ADDED, DOES, is};

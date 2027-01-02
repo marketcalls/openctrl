@@ -62,9 +62,10 @@ Only where a part is there already. The other open rows have no test yet, or nob
   volume or a button without a name, and a coding agent goes on only after a click or a key, not after a yes by voice.
 - **Changing the mode by voice:** nothing that is said moves a switch on the page "Safety" yet.
 - **No question of the AI, in any wording:** only before the first words of an ordered story or poem and before the last slide of an
-  ordered presentation does openctrl hold a question back whatever its words are, twice at most. Everywhere else, also between two parts of a story and in a letter or a report,
-  whose facts only the person may know, it tells a needless question by its words. It knows those of English, Hindi and Tamil and
-  the common ones of other languages of India. In all others, and in rare wordings, one can come through.
+  ordered presentation does openctrl hold a question back whatever its words are, twice at most. Everywhere else, also between two
+  parts of a story and in a letter or a report, whose facts only the person may know, it tells a needless question by its words. It
+  knows those of English, Hindi and Tamil and the common ones of other languages of India. In all others, and in rare wordings, one
+  can come through.
 - **Nothing lands in the wrong place because of the mouse:** on Windows a hand that begins to move in the middle of a drag or a line
   can still bend it, and a click of the person there can end the drag. A short command without an AI and dictation stop if the person
   clicks into another window. They say so, and nothing lands there. How far a press on Windows is off while the mouse moves was never

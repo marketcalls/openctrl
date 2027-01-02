@@ -1,5 +1,5 @@
-//! What stands on the screen after a presentation was handed over to an app. That an app came to the front says little: it can show another
-//! presentation, its own start or a window for signing in.
+//! What stands on the screen after a presentation was handed over to an app. That an app came to the front says little: it can show
+//! another presentation, its own start or a window for signing in.
 
 use super::is_title_of;
 use crate::screen::{Look, Running, Window};

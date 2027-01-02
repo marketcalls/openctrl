@@ -23,7 +23,8 @@ pub fn write_new(folder: &Path, name: &str, bytes: &[u8]) -> io::Result<PathBuf>
 }
 
 /// In the place of this file. Or beside it under this name, if somebody has worked on it, an app shows it at this moment, or the system
-/// protects it. `is_ours` says at the last moment, and before every further try, whether it is still what openctrl wrote. Gives back where the new one is.
+/// protects it. `is_ours` says at the last moment, and before every further try, whether it is still what openctrl wrote. Gives back
+/// where the new one is.
 pub fn write_over(
     file: &Path,
     name: &str,
@@ -47,8 +48,8 @@ pub fn to_trash(file: &Path) -> Result<Trashed, NotTrashed> {
 const CLOSES: Duration = Duration::from_secs(1);
 
 /// Whether no app shows the file. Windows locks one that is open, and a Mac does not. But the apps for presentations put a small file
-/// beside it as long as they have it open, so that two people do not work on it at once. After a crash that one can stay, and then the new
-/// presentation comes beside the old one, which costs nobody anything.
+/// beside it as long as they have it open, so that two people do not work on it at once. After a crash that one can stay, and then the
+/// new presentation comes beside the old one, which costs nobody anything.
 fn is_closed(file: &Path, patience: Duration) -> bool {
     let end = Instant::now() + patience;
     while is_open(file) {

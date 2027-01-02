@@ -1,5 +1,5 @@
-//! An answer that says that a presentation is open, although openctrl could not open it. Nobody can list these words for every language, so
-//! what openctrl does not understand is asked for once more, and the AI hears why.
+//! An answer that says that a presentation is open, although openctrl could not open it. Nobody can list these words for every
+//! language, so what openctrl does not understand is asked for once more, and the AI hears why.
 
 use super::super::words::sentences;
 use super::Run;

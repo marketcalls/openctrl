@@ -300,8 +300,8 @@ fn a_change_a_second_file_and_undo_leave_the_right_files() {
     );
 }
 
-/// The same from a coding agent: three calls for one file, in the words that its helper passes on as they are. The person takes it back by
-/// voice.
+/// The same from a coding agent: three calls for one file, in the words that its helper passes on as they are. The person takes it back
+/// by voice.
 #[test]
 fn a_coding_agent_makes_the_same_file_in_portions() {
     for questions in [false, true] {

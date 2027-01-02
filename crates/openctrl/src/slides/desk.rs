@@ -1,5 +1,5 @@
-//! What the presentations need of the computer around them. A test has one of its own, so that it opens nothing and never touches the trash
-//! of whoever runs it.
+//! What the presentations need of the computer around them. A test has one of its own, so that it opens nothing and never touches the
+//! trash of whoever runs it.
 
 use crate::{home, tools};
 use openctrl_core::album::{Kind, Search};

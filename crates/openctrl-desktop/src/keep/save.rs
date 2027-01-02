@@ -19,9 +19,9 @@ pub(crate) fn put_new(
     Beside::write(folder, bytes)?.put_new(name, ending)
 }
 
-/// In the place of this file, if `may` still says so as soon as the new one is written. It is asked again before every try, because another
-/// app can hold the file for a while and write into it. Otherwise, or if it holds it for longer, the new one comes beside it under this
-/// name. Gives back where it is.
+/// In the place of this file, if `may` still says so as soon as the new one is written. It is asked again before every try, because
+/// another app can hold the file for a while and write into it. Otherwise, or if it holds it for longer, the new one comes beside it
+/// under this name. Gives back where it is.
 pub(crate) fn put_over(
     file: &Path,
     name: &str,
@@ -141,7 +141,8 @@ impl Beside {
         self.put_new(name, ending).map(|file| (file, is_kept))
     }
 
-    /// Of the file that is called like this. Not if there is none, if another app holds it, if it is protected, or if `may` does not say so.
+    /// Of the file that is called like this. Not if there is none, if another app holds it, if it is protected, or if `may` does not
+    /// say so.
     fn takes_the_place_of(&self, called: &str, may: &mut dyn FnMut() -> bool) -> io::Result<bool> {
         let file = self.folder.join(called);
         if !file.is_file() {

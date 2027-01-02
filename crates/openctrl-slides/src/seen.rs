@@ -1,5 +1,5 @@
-//! What a person can see in a presentation file, whoever has saved it last. Many apps save a file once more as soon as it is open, each in
-//! its own way: with other bytes, and with the same slides. Nobody has worked on that one.
+//! What a person can see in a presentation file, whoever has saved it last. Many apps save a file once more as soon as it is open, each
+//! in its own way: with other bytes, and with the same slides. Nobody has worked on that one.
 //!
 //! Only what certainly says nothing about the slides is left out here. So whatever this does not know counts as a change, and the work of
 //! somebody is never taken for nothing.

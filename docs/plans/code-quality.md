@@ -37,10 +37,10 @@ Counted on 2027-01-02:
 
 | Lines | File |
 |---|---|
-| 1627 | `crates/openctrl-core/src/task/step.rs` |
+| 1619 | `crates/openctrl-core/src/task/step.rs` |
 | 1598 | `crates/openctrl-core/src/task/seeing.rs` |
 | 1436 | `crates/openctrl-desktop/src/mac/act.rs` |
-| 1401 | `crates/openctrl/src/engine.rs` |
+| 1392 | `crates/openctrl/src/engine.rs` |
 | 1375 | `crates/openctrl-core/src/safety/meaning.rs` |
 | 1345 | `crates/openctrl-core/src/safety/ordered.rs` |
 | 1249 | `crates/openctrl-ui/src/bar.rs` |

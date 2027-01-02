@@ -49,8 +49,8 @@ pub(super) fn is_about_slides(words: &[&str]) -> bool {
         || asks::is_about_its_looks(words)
 }
 
-/// "Which style do you want", "what color scheme should I use", "how long should it be". Whatever it is that an agent makes, it can decide
-/// that itself. Not "which color": that can be the color of a shirt that it buys.
+/// "Which style do you want", "what color scheme should I use", "how long should it be". Whatever it is that an agent makes, it can
+/// decide that itself. Not "which color": that can be the color of a shirt that it buys.
 pub(in crate::task) fn asks_for_the_looks(question: &str) -> bool {
     const LOOKS: &str = "style theme tone layout template design scheme palette font fonts structure outline background audience";
     with_words(question, |words| {

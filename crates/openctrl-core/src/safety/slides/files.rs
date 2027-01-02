@@ -1,5 +1,5 @@
-//! What the words of the person say about the file of a presentation, besides what stands in it: that the old one is to stay, that it is not
-//! to be opened, and that somebody is to get it.
+//! What the words of the person say about the file of a presentation, besides what stands in it: that the old one is to stay, that it
+//! is not to be opened, and that somebody is to get it.
 
 use super::super::Told;
 use super::super::ordered::{About, Verbs};

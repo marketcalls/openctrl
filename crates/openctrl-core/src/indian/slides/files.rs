@@ -1,5 +1,5 @@
-//! What is said about the file of a presentation in Hindi and Tamil: that it is not to be opened, that it is open, and that the old one is
-//! to stay as it is.
+//! What is said about the file of a presentation in Hindi and Tamil: that it is not to be opened, that it is open, and that the old one
+//! is to stay as it is.
 
 use super::super::orders::{DO_NOT, NOT, NOT_NEEDED};
 use super::super::{ENGLISH_OPEN, is};

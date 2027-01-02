@@ -1,5 +1,5 @@
-//! What openctrl has written, so that "add a slide" still works tomorrow: the content of the last presentations, where their files are, and
-//! the pictures on them. It lies in the folder of openctrl, and only the person may read it.
+//! What openctrl has written, so that "add a slide" still works tomorrow: the content of the last presentations, where their files are,
+//! and the pictures on them. It lies in the folder of openctrl, and only the person may read it.
 //!
 //! It goes when their file goes. But a file can also be away for a moment, or have another name. So openctrl waits a while before it
 //! forgets one, and looks for it in the same folder.
@@ -19,8 +19,8 @@ use std::time::{Duration, SystemTime};
 
 /// So many presentations.
 pub const MOST: usize = 20;
-/// A picture is put aside before the slide with it is written, perhaps by another openctrl at this moment. Later nobody needs one that is on
-/// no slide.
+/// A picture is put aside before the slide with it is written, perhaps by another openctrl at this moment. Later nobody needs one that
+/// is on no slide.
 const UNUSED: Duration = Duration::from_secs(24 * 3_600);
 /// Somebody has deleted the file, and not only put it aside for a moment.
 const IS_GONE: Duration = Duration::from_secs(3_600);
@@ -29,8 +29,8 @@ const IS_AWAY: Duration = Duration::from_secs(30 * 24 * 3_600);
 
 pub struct Kept {
     folder: PathBuf,
-    /// Each with its number, the newest first. Nothing before somebody has asked. If the disk does not take one, it is known at least until
-    /// openctrl ends.
+    /// Each with its number, the newest first. Nothing before somebody has asked. If the disk does not take one, it is known at least
+    /// until openctrl ends.
     known: Mutex<Option<Vec<(u64, Version)>>>,
 }
 
@@ -51,7 +51,8 @@ impl Kept {
         })
     }
 
-    /// Forgets those whose file is gone. Whoever has deleted it does not want its content to stay here. See [`Slides::keeps_tidy`](super::Slides::keeps_tidy).
+    /// Forgets those whose file is gone. Whoever has deleted it does not want its content to stay here. See
+    /// [`Slides::keeps_tidy`](super::Slides::keeps_tidy).
     pub fn looks_around(&self, now: SystemTime) {
         self.with(now, |known| {
             let is_over = |(_, it): &(u64, Version)| {
@@ -81,8 +82,8 @@ impl Kept {
         self.all().into_iter().find(|it| it.file == file)
     }
 
-    /// From now on it is the newest one, and in the place of what was known about its file. Says whether the disk has taken it. If not, it is
-    /// known until openctrl ends, and what was kept before stays.
+    /// From now on it is the newest one, and in the place of what was known about its file. Says whether the disk has taken it. If not,
+    /// it is known until openctrl ends, and what was kept before stays.
     pub fn put(&self, version: Version) -> bool {
         self.with(SystemTime::now(), |known| {
             // Also behind those that a newer openctrl has written.

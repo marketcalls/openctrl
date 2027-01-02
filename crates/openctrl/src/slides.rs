@@ -1,13 +1,13 @@
-//! Presentations on this computer: writes them as files, opens them in the app that shows them, and keeps what stands in them. The core says
-//! what and when, through its [`Presenter`].
+//! Presentations on this computer: writes them as files, opens them in the app that shows them, and keeps what stands in them. The core
+//! says what and when, through its [`Presenter`].
 //!
 //! - [`OneCommand`] is that presenter for one command of the person, or for one call of a coding agent. All that it writes is one [`Deed`],
 //!   so "undo that" takes all of it back, see `deed`.
 //! - `kept` holds the content of the last presentations on the disk, and `version` is one of them.
 //! - `desk` is the computer around it, and a test has one of its own.
 //!
-//! What the others rely on: nothing is written over that somebody else has made or changed. Then the new file comes beside it. Nothing here
-//! asks the person, and nothing runs on the UI thread.
+//! What the others rely on: nothing is written over that somebody else has made or changed. Then the new file comes beside it. Nothing
+//! here asks the person, and nothing runs on the UI thread.
 
 mod deed;
 mod desk;
@@ -290,8 +290,8 @@ impl Presenter for OneCommand {
 
 const NOT_OURS: &str = "I only open presentations that I have written and that are still there.\nSay “open my documents” to find another one.";
 
-/// For the AI that begins while the person still speaks. It hears what there is, or it would be asked something else later. But nothing is
-/// written and nothing opens.
+/// For the AI that begins while the person still speaks. It hears what there is, or it would be asked something else later. But nothing
+/// is written and nothing opens.
 pub struct OnlyTells(pub OneCommand);
 
 impl Presenter for OnlyTells {

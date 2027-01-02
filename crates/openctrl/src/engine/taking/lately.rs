@@ -139,8 +139,8 @@ impl Task {
         all
     }
 
-    /// What is there of what was done last. What is taken back already does not count, so the second "undo that" goes back one further. It
-    /// ends where something was done that is neither slides nor a picture.
+    /// What is there of what was done last. What is taken back already does not count, so the second "undo that" goes back one further.
+    /// It ends where something was done that is neither slides nor a picture.
     pub(super) fn to_take_back(&self, last: &Last) -> Option<Undo> {
         let (mut gone, mut also_did) = (None, None::<&str>);
         for done in self.done_lately() {

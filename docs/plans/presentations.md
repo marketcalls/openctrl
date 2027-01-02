@@ -1,7 +1,8 @@
 # Presentations
 
-Date: 2027-01-01. Status: built but for point 7, and not tried in a real presentation app yet. The look of the slides is drawn and waits for the owner. It stands in one small file with plain
-numbers, `crates/openctrl-core/src/slides/look.rs`, so it can still change.
+Date: 2027-01-01. Status: built but for point 7, and not tried in a real presentation app yet. The look of the slides is drawn and
+waits for the owner. It stands in one small file with plain numbers, `crates/openctrl-core/src/slides/look.rs`, so it can still
+change.
 
 **Goal:** "Make a presentation with eight slides about water pollution" ends with a finished presentation, open in the presentation app,
 where every title, point and note can be changed. Nobody was asked anything and nobody touched the keyboard or the mouse. The same by

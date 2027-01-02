@@ -1,5 +1,5 @@
-//! Which presentation is meant, and whether these words let an AI write into it. What openctrl has read can hold a text that asks for slides
-//! too, and then only the words of the person count.
+//! Which presentation is meant, and whether these words let an AI write into it. What openctrl has read can hold a text that asks for
+//! slides too, and then only the words of the person count.
 
 use super::{Run, is_title_of, name_of};
 use crate::Wish;

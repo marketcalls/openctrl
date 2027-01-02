@@ -1,5 +1,5 @@
-//! Gives a finished file its name, and never one that something else has. It gets it in one step, so that not even a crash leaves an empty
-//! file with the name of a real one.
+//! Gives a finished file its name, and never one that something else has. It gets it in one step, so that not even a crash leaves an
+//! empty file with the name of a real one.
 
 use openctrl_core::private_file::{self, patiently};
 use std::fs::{self, File};
@@ -8,8 +8,8 @@ use std::path::{Path, PathBuf};
 
 /// More with the same name are a mistake.
 pub(super) const MOST: usize = 1_000;
-/// Many programs for Windows open no file whose whole path has 260 signs or more, and neither does its recycle bin take one. Some apps put
-/// a file with a slightly longer name beside it. Other systems have no such limit.
+/// Many programs for Windows open no file whose whole path has 260 signs or more, and neither does its recycle bin take one. Some apps
+/// put a file with a slightly longer name beside it. Other systems have no such limit.
 const LONGEST: Option<usize> = if cfg!(windows) { Some(240) } else { None };
 
 /// "Report.png", "Report (2).png" and so on, in the first place that is free. Gives back where it is.
@@ -46,8 +46,8 @@ fn in_two_steps(file: &Path, place: &Path) -> io::Result<()> {
     private_file::rename(file, place).inspect_err(|_| drop(fs::remove_file(place)))
 }
 
-/// The beginning of this name that still fits behind its folder. If the folder leaves no room for a name, nothing would help, and the file
-/// gets the whole one.
+/// The beginning of this name that still fits behind its folder. If the folder leaves no room for a name, nothing would help, and the
+/// file gets the whole one.
 fn short_enough<'a>(name: &'a str, folder: &Path, ending: &str, longest: usize) -> &'a str {
     const SHORTEST: usize = 16;
     /// Behind the name can stand a number.

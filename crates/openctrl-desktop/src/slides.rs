@@ -16,8 +16,8 @@ pub use place::{folders, to_trash, write_new, write_over};
 
 pub const ENDING: &str = "pptx";
 
-/// The system can name them for such files, and nobody can change a slide in them: they only show it, unpack it, ask for an app, or send the
-/// file to the internet first. By their ids, in small letters.
+/// The system can name them for such files, and nobody can change a slide in them: they only show it, unpack it, ask for an app, or
+/// send the file to the internet first. By their ids, in small letters.
 const NOT_FOR_SLIDES: [&str; 8] = [
     "com.apple.preview",
     "com.apple.textedit",
@@ -29,8 +29,8 @@ const NOT_FOR_SLIDES: [&str; 8] = [
     "microsoft.microsoftofficehub_8wekyb3d8bbwe!microsoft.microsoftofficehub",
 ];
 
-/// The app with this name if it changes presentations, and otherwise the one that the person uses for them. Nothing if there is none. Only
-/// asks the system, and that takes a moment.
+/// The app with this name if it changes presentations, and otherwise the one that the person uses for them. Nothing if there is none.
+/// Only asks the system, and that takes a moment.
 pub fn app(wished: Option<&str>) -> Option<Running> {
     choose(wished, apps::for_files(ENDING))
 }

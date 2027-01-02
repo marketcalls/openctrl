@@ -1,6 +1,6 @@
 //! "Undo that" after a presentation was made or changed, and "do it again" after that. What becomes of the files is in
-//! [`slides`](crate::slides), and which ones are meant in [`lately`](super::lately). Here is the rest of it: closing the window that shows
-//! one.
+//! [`slides`](crate::slides), and which ones are meant in [`lately`](super::lately). Here is the rest of it: closing the window that
+//! shows one.
 
 use super::{Done, ends};
 use crate::ending::Problem;
