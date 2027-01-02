@@ -526,6 +526,19 @@ Rules live in `core` and judge the real control found on screen, never the model
   - "Send it tomorrow", "delete it on Friday" and "pay it next week" are not done now, because openctrl keeps no calendar of its
     own. It says so. A button such as "Schedule send" is pressed, and so is one that names the same day. "Pay it tomorrow" goes
     only on a page with a day for the payment itself.
+  - **What they named is not there** (decided on 2027-01-02). "Switch off the air conditioner in the kitchen", and there is only the
+    one in the living room. An AI that wants to help would switch that one off. So a switch, or a button or key that deletes or reaches
+    somebody, is left out if it belongs to another room, person or file than the one named. The AI hears why and goes on. Nobody is
+    asked, also not with the questions on.
+    - This holds only if it is certain. openctrl has to understand every word of the order except the name of the thing. So "all",
+      "the other one", "but", "I'm in the kitchen" and whatever was added later hold nothing back.
+    - Rooms come from a short list in English, Hindi and Tamil. The page must know the room that was named, and the thing must
+      stand in one that is certainly another. A hall can be a living room, and "bathroom" sounds like "bedroom".
+    - A name counts only with two words or more, and if it stands in another row with the same button. One word alone can be a
+      nickname. A file counts if its name was said with the ending. Nothing that sounds alike or has other letters is held back.
+    - For a switch, the press must do what was ordered, only to the wrong one. To play music in the kitchen, the living room may
+      have to go off first.
+    - Nobody knows what a coding agent was asked for, so nothing of this counts for agents.
   - Whoever the request leaves out ("reply to all except Ravi") gets nothing: the mail waits until they are out of To, Cc and Bcc.
   - Before a message goes out, openctrl compares the name that the AI wrote into To with what stands there now. If the mail
     program made somebody else of it, the AI has to look first. The same if a chat did not open, or if an old draft is in the field.

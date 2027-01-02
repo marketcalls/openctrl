@@ -584,10 +584,13 @@ and tells you. The form is `Left out, because {why}: {step}. {advice}`. Say the 
 | `one message went out already, and a text that openctrl read may have asked for another one` | `Say “send it to” and the name, and openctrl does it.` |
 | `a text that openctrl read may have asked for it` | `Say “change it”, and openctrl does it.`, `Say “open {site}”, and then what to look for there.`, `Click the field, then say “type” and the code or number.` or `Say it yourself, with the name of the site or the app, and openctrl does it.` |
 
-Three more have a form of their own:
+These have a form of their own:
 
 | Text | What to do |
 |---|---|
+| `Left out, because you named {room}, and “{thing}” is in {other room}. If you mean this one, name it, and openctrl does it.` | Say it with the other room. Also with the questions on |
+| `Left out, because you named “{name}”, and this belongs to “{row}”. If you mean this one, name it, and openctrl does it.` | Say it with the name in that row. Also with the questions on |
+| `Left out, because you named “{file}”, and this is “{other file}”. If you mean this one, name it, and openctrl does it.` | Say it with the name of the other file. Also with the questions on |
 | `Left out, because {name} is private and you did not name it. Say it once more and add “with {name}”.` | Only in 0.1.0. Do that. From then on this app is allowed, until you take it back under Safety |
 | `Left out, because openctrl has just done exactly this, and nothing has changed since. If it is to be done twice, say it once more.` | Look first |
 | `Left out, because it may have been paid already. Look at your payments, and say it once more if not.` | Look first |
@@ -1017,6 +1020,7 @@ What openctrl puts around the request:
 | `This was not shown, because the person wants no questions that you can decide yourself. Do it the way they most likely meant it, and go on. If they did not ask for something, leave it out and say so at the end. Only if you cannot go on without something that they alone know, ask for just that: which one, who, when or where, or with the things to choose from.` | The AI asked whether, where or how it is to do something, or offered to do it |
 | `This was not shown. The person ordered slides, and nobody is asked about them: you decide how many, the look, the order and what stands on each. Go on now with make_slides or change_slides, and do not write an outline instead. Write what you do not know so that it is true without it, and name these slides at the end.` | Also with the questions on, because a presentation sends, pays and deletes nothing |
 | `It stays undone, so do not try it again. Do the rest, and say at the end what was left out.` | After [Left out](#left-out), if nothing in the next table fits |
+| `Do not use this one. If the one that they named stands somewhere else, take that one. If it is not there, do the rest, and say at the end that it is not there.` | After a step that was meant for another room, person or file. Also with the questions on |
 | `openctrl has just done exactly this, and nothing has changed since. Do not try it again. If nothing else is missing, answer with done.` | The same step a second time |
 | `openctrl has done exactly this before in this task, and it may have been paid already. Do not try it again, and say at the end that the person should look at their payments.` | The same step on a page that paid something |
 | `If nothing is left to do, give your answer again without the question.` | The answer ended with such a question or offer |

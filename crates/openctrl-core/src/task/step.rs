@@ -86,6 +86,8 @@ struct Risky {
     is_message: bool,
     /// A second time would do it twice.
     counts: bool,
+    /// Deletes something or reaches somebody.
+    is_about_one: bool,
 }
 
 impl Risky {
@@ -94,6 +96,7 @@ impl Risky {
             Verdict::Ask(question) => Risky {
                 is_message: question.sends_a_message(),
                 counts: question.counts(),
+                is_about_one: question.is_about_one(),
             },
             _ => Risky::default(),
         }

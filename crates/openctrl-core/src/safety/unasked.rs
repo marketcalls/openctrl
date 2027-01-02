@@ -878,6 +878,12 @@ impl Question {
         self.needs.acts.iter().any(|act| act.by != By::Perhaps)
     }
 
+    /// Whether it deletes something or reaches somebody.
+    pub(crate) fn is_about_one(&self) -> bool {
+        let mut acts = self.needs.acts.iter();
+        acts.any(|act| matches!(act.kind, Kind::Delete | Kind::Send))
+    }
+
     /// Whether somebody gets a message by it.
     pub(crate) fn sends_a_message(&self) -> bool {
         self.needs.is_message

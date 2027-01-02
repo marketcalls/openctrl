@@ -1,7 +1,8 @@
 //! One step, from finding its control to the input: what the rules say to it, whether the person has to be asked, and what came back.
 
 use super::*;
-use crate::safety::Approved;
+use crate::safety::{Approved, Reach};
+use crate::task::no_questions::NOT_THIS_ONE;
 
 /// What a part of the step gives to the next part, or why there is none: the step has ended, or everything is looked up once more if
 /// there is no fate.
@@ -65,6 +66,9 @@ impl Run<'_, '_> {
             ControlFlow::Continue(judged) => judged,
             ControlFlow::Break(end) => return Ok(end),
         };
+        if let Some(fate) = self.is_for_another(action, &verdict, &found) {
+            return Ok(Some(fate));
+        }
         let (doing, risky) = (found.doing.clone(), found.risky);
         let was_asked = agreed.is_some();
         let allowed = match self.is_allowed(action, verdict, found, agreed)? {
@@ -151,6 +155,32 @@ impl Run<'_, '_> {
             risky,
         };
         ControlFlow::Continue((verdict, found))
+    }
+
+    /// What becomes of a step that is certainly meant for another room, person or file than this one. Nobody is asked about it, also
+    /// if they want questions: they have said which one.
+    fn is_for_another(
+        &mut self,
+        action: &Action,
+        verdict: &Verdict,
+        found: &Found,
+    ) -> Option<Fate> {
+        if matches!(verdict, Verdict::Never(_)) {
+            return None;
+        }
+        let memory = &self.memory;
+        let reach = Reach {
+            action,
+            target: &found.target,
+            told: &memory.told,
+            look: &memory.newest.look,
+            is_risky: found.risky.is_some_and(|it| it.is_about_one),
+        };
+        let why = reach.elsewhere()?;
+        let why = format!(
+            "Left out, because {why}. If you mean this one, name it, and openctrl does it."
+        );
+        Some(self.leaves_out(why, &found.target, NOT_THIS_ONE.into()))
     }
 
     /// Turns what the rules say into a yes or a no. The person is asked only if the rules want to hear it from them.

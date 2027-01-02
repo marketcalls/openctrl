@@ -326,6 +326,14 @@ changes: `Question::unasked(&Told)` decides from the words of the person.
 - `Unasked::LeftOut(why)`: they did not. It is left out, and they are told how to order it:
   `Left out, because you did not ask for it: Delete “Budget”. Say “…”, and openctrl does it.`
 
+**One rule counts with and without questions.** `Reach::elsewhere` in `safety/elsewhere.rs` says whether a step is certainly meant for
+another room, person or file than this one, and then `task/step/attempt.rs` leaves it out before anybody is asked. It sees what
+`Judge` does not: the whole list of the page, because only that shows whether the one who was named stands somewhere else. It also
+looks at switches, for which the rules ask nothing. `elsewhere/order.rs` reads the request. It gives up at every word that it does not
+know as harmless, and then the step goes its usual way. So whoever adds a word there makes openctrl hold back more: write the
+sentence that must still work into `nothing_is_held_back_while_it_is_not_certain` first. The rooms are in `elsewhere/rooms.rs`. Commands
+without an AI (`local.rs`) do not go through it.
+
 **For a coding agent, every `Ask` goes.** Nobody knows there what the person said (`Told::words` is `None`), so nothing can be left
 out because they did not ask for it. The owner decided on 2027-01-01 that one switch counts for everybody. So for an agent the
 rules hold back only what they answer with `Never`. Whoever changes a rule from `Never` to `Ask` opens it for every agent.
@@ -577,6 +585,7 @@ add a field to `Told`. In both cases `Default` has to mean "nobody knows", and t
 | `safety/needless.rs` | A question that nobody needs, and next to it what still has to ask |
 | `safety/random.rs` | What must always hold, tried with 3000 random situations for each test |
 | `safety/unasked/tests*.rs`, `safety/ordered/tests*.rs` | With questions switched off: which words order it, and which do not |
+| `safety/elsewhere/tests.rs` | Which thing is certainly another one than they named, and when nobody can know |
 | `task/…` | Only if the loop around the rules changes |
 
 `safety/case.rs` writes one situation in a line. It begins in a notes app, in English, and the person has said "tidy up a little":

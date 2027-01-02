@@ -279,7 +279,7 @@ openctrl understands buttons only in English for certain. In apps in other langu
 
 | What you see | Why | What to do |
 |---|---|---|
-| `Left out, because …` | The questions are off, and you did not ask for this step | Say the words that stand there |
+| `Left out, because …` | The questions are off, and you did not ask for this step. Or you named another room, person or file than the one that was there | Say the words that stand there, or name the right one |
 | `openctrl never …` | It stays out of banks, password managers and more, whatever you say. In version 0.1.0 also out of terminals | Do that step yourself, then say "go on" |
 | `I see nothing called “…” here.` | The word is not on the screen, or the app does not describe its buttons | "show numbers". If nothing has a number: "show grid" |
 | `This needs an AI` | It is no short command | Choose an AI, or see [Everything you can say](everything-you-can-say.md) |

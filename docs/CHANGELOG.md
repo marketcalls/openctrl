@@ -92,7 +92,11 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   the next page had extras chosen already. Now it has to look at a page, a window or a question that came up. Whoever only says "open the
   settings" or "open the last mail" does not wait longer for that. Tried with made-up pages, not yet in real apps or on Windows.
 - **What is not there is not replaced by something similar.** If there is no lamp in the kitchen, the AI is told not to
-  switch off the one in the living room instead, and to say that there is none.
+  switch off the one in the living room instead, and to say that there is none. If it tries it all the same, openctrl leaves that
+  switch alone, and also a button that deletes or sends and that belongs to another person or file than you named. Nobody is asked
+  about it. This happens only if it is certain: with "all", "the other one", a nickname, a name in other letters or one that sounds
+  alike, everything goes on as before. openctrl knows rooms in English, Hindi and Tamil. Tried with made-up pages, not yet in real
+  apps or on Windows.
 - **Nobody reads a broken piece of a step as an answer.** A small AI sometimes sends only an empty tag, or the same word twice, instead
   of a step. openctrl now tells it so and goes on. What you asked for still reaches you, also if it looks odd, such as `<title></title>`.
 - Next: the full [benchmark](benchmarks/README.md), and repairs of what it shows.
