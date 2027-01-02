@@ -3,7 +3,7 @@
 use super::Canvas;
 use super::decision::{self, Decision, ask, ask_by_name, deletes};
 use super::judge::{Judge, says};
-use super::meaning::{self, Kind, Shape, is_only_price};
+use super::meaning::{self, Kind, is_only_price};
 use super::names::{self, capital, read, shown};
 use super::said::{doubtful, is_furniture};
 use super::unasked::Act;
@@ -372,7 +372,7 @@ impl Judge<'_> {
     }
 
     /// The fields and the files. Everything else in a chat was there before, or comes from others while the question is open.
-    fn goes_out(&self, draft: Option<String>) -> Vec<String> {
+    pub fn goes_out(&self, draft: Option<String>) -> Vec<String> {
         let control = self.target.control.as_ref();
         let old = control.and_then(|control| control.value.as_deref());
         let fields = self.target.fields.iter();
@@ -405,54 +405,6 @@ impl Judge<'_> {
         ask(title.into(), about, "Go on", false)
     }
 
-    pub fn not_english(&self, name: &str) -> Decision {
-        let button = self.target.control.as_ref();
-        let shape = match button.filter(|it| it.name == name).map(|it| it.role) {
-            Some(Role::Link) => Shape::Link,
-            Some(
-                Role::Row
-                | Role::Cell
-                | Role::Text
-                | Role::Heading
-                | Role::List
-                | Role::Table
-                | Role::Tab,
-            ) => Shape::Title,
-            _ => Shape::Button,
-        };
-        let kind = meaning::kind_in_other_words(name, shape);
-        let asked = match kind {
-            Some(kind) => self.in_other_words(kind, name),
-            None => ask(
-                format!("Press \u{201c}{}\u{201d}?", shown(name, 40)),
-                self.place("openctrl only understands English for certain."),
-                "Press",
-                false,
-            ),
-        };
-        let around = button.map(|button| self.texts_around(button));
-        let warned = self.if_warned(around.unwrap_or_default(), asked);
-        match kind {
-            Some(kind) => decision::does(Act::of(kind), warned),
-            None => warned,
-        }
-    }
-
-    /// The list of such words says what it does. Its name stands there too, for whoever reads that language.
-    fn in_other_words(&self, kind: Kind, name: &str) -> Decision {
-        let (title, verb, danger) = kind.plainly();
-        let written = match kind {
-            Kind::Send => self.goes_out(None),
-            _ => Vec::new(),
-        };
-        let called = format!("The button is called \u{201c}{}\u{201d}.", shown(name, 40));
-        let (title, about) = match written.is_empty() {
-            true => (title, self.about()),
-            false => ("Send this message?", self.place(&written.join("\n"))),
-        };
-        ask(title.into(), format!("{about}\n{called}"), verb, danger)
-    }
-
     /// The same question. If the texts around say what the button does, it needs an order for that.
     pub fn if_warned(&self, around: Vec<&str>, decision: Decision) -> Decision {
         match meaning::hint(around.into_iter()).filter(|hint| hint.warns) {
@@ -465,7 +417,7 @@ impl Judge<'_> {
     }
 
     /// The texts of the dialog or the thing itself, and where it is.
-    fn about(&self) -> String {
+    pub fn about(&self) -> String {
         let row = self
             .target
             .control
@@ -518,7 +470,7 @@ impl Judge<'_> {
 
 impl Kind {
     /// The question if there is no better name for it, the button for yes, and whether it is final.
-    fn plainly(self) -> (&'static str, &'static str, bool) {
+    pub fn plainly(self) -> (&'static str, &'static str, bool) {
         match self {
             Kind::Pay => ("Pay?", "Pay", true),
             Kind::Buy => ("Buy this?", "Buy", true),

@@ -1,5 +1,7 @@
 //! What the texts around a button say that it does, for a button whose own name says nothing.
 
+use super::super::foreign;
+use super::super::money;
 use super::super::names::{capital, key, read, shown};
 use super::super::ordered::is_in;
 use super::{Kind, costs, lexicon, only_stops, risk};
@@ -177,14 +179,14 @@ fn tells_a_price(sentence: &str) -> bool {
         && (is_foreign || others.clone().count() > LONGEST_NAME || others.clone().any(tells))
 }
 
-/// "Order total" and "$12", in one text or in two. "OK" may pay this.
+/// "Order total" and "$12", in one text or in two, in any language. "OK" may pay this.
 pub(in crate::safety) fn names_a_total<'a>(
     mut texts: impl Iterator<Item = &'a str> + Clone,
 ) -> bool {
     const TOTAL: [&str; 6] = ["total", "subtotal", "amount", "due", "payable", "balance"];
     let is_total = |text: &str| {
         let words = read(text).words;
-        words.iter().any(|word| TOTAL.contains(&word.as_str()))
+        words.iter().any(|word| TOTAL.contains(&word.as_str())) || money::says_total(text)
     };
     texts.clone().any(costs) && texts.any(is_total)
 }
@@ -357,6 +359,8 @@ pub(super) fn stem(word: &str) -> String {
         "sold" => "sell",
         "bought" => "buy",
         "overwritten" => "overwrite",
+        // An article in Spanish, and no form of "lose".
+        "los" => return String::new(),
         word => word,
     };
     let ends = ["ing", "ion", "ed", "es", "al", "s", "e"];
@@ -410,7 +414,10 @@ pub(in crate::safety) fn asks_to_save<'a>(mut texts: impl Iterator<Item = &'a st
     texts.any(|text| {
         let words = read(text).words;
         let says = |list: &[&str]| words.iter().any(|word| list.contains(&word.as_str()));
-        says(&["save", "keep", "unsaved", "saved"]) && words.len() > 2 && !says(&["password"])
+        foreign::asks_to_save(text)
+            || says(&["save", "keep", "unsaved", "saved"])
+                && words.len() > 2
+                && !says(&["password"])
     })
 }
 

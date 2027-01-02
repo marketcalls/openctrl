@@ -6,6 +6,8 @@ mod same;
 mod wording;
 
 #[cfg(test)]
+mod clicks;
+#[cfg(test)]
 mod tests;
 
 use super::judge::Judge;

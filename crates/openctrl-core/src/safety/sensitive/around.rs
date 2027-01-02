@@ -5,7 +5,7 @@ use super::super::Question;
 use super::super::draw::is_painted;
 use super::super::foreign;
 use super::super::judge::Judge;
-use super::super::meaning::{self, Kind, Meaning};
+use super::super::meaning::{self, Meaning};
 use super::super::names;
 use super::super::opening::types;
 use super::super::ordered::is_in;
@@ -17,27 +17,6 @@ use crate::screen::Role;
 
 /// A sign for it stands on the button instead of a word.
 const BIN: char = '\u{1f5d1}';
-
-/// What the texts of a dialog say in other languages. They have other forms of the words than the buttons: "will be deleted"
-/// beside "delete". Any word that begins like one of these counts.
-const ANNOUNCED: &[(Sensitive, &str)] = &[
-    (
-        Sensitive::Pays,
-        "bezahlt abgebucht berechnet payé débité pagará cobrará cobrado pagato addebitat betaald оплачен списан 支払 支付 구매 결제 \
-         भुगतान पेमेंट पैसे পেমেন্ট টাকা ચુકવણી ਭੁਗਤਾਨ செலுத்த చెల్లించ ಪಾವತಿ പണമടയ്ക്ക",
-    ),
-    (
-        Sensitive::Deletes,
-        "gelöscht entfernt supprimé effacé eliminará eliminado borrará borrado excluído apagado eliminato cancellato verwijderd \
-         usunięt silinecek raderas удален удалён حذف 削除 删除 刪除 삭제 हटाई हटाए हटाया हटा मिटा डिलीट काढून মুছে মোছা કાઢી ਮਿਟਾ ਹਟਾ \
-         நீக்க அழிக்க తొలగించ ಅಳಿಸ ഇല്ലാതാക്ക ହଟା",
-    ),
-    (
-        Sensitive::Sends,
-        "gesendet verschickt envoyé enviará enviado inviato verzonden отправлен 送信 发送 發送 전송 भेजा भेजी भेजे पाठव পাঠান মেসেজ \
-         મોકલ ਭੇਜ அனுப்ப పంప ಕಳುಹಿಸ അയയ്ക്ക",
-    ),
-];
 
 impl Judge<'_> {
     pub(super) fn what_is_around(&self, question: &Question) -> Option<Sensitive> {
@@ -56,6 +35,9 @@ impl Judge<'_> {
         if says_it && self.presses_something() {
             return Some(Sensitive::Deletes);
         }
+        if foreign::is_harmless(name) || self.says_no_in_their_language(name) {
+            return None;
+        }
         let around = match control {
             Some(control) => self.texts_around(control),
             None => self.target.around.iter().map(String::as_str).collect(),
@@ -66,12 +48,36 @@ impl Judge<'_> {
             _ if is_painted(control) && self.presses_something() => self.what_is_painted(question),
             _ => None,
         };
-        said.or_else(|| match self.presses_something() {
+        let presses = self.presses_something();
+        said.or_else(|| {
+            presses
+                .then(|| self.said_in_another_language(&around))
+                .flatten()
+        })
+        .or_else(|| match presses {
             true if meaning::names_a_total(texts()) => Some(Sensitive::Pays),
             true if self.among_messages() && self.is_written() => Some(Sensitive::Sends),
-            true => texts().find_map(said_in_another_language),
-            false => None,
+            _ => None,
         })
+    }
+
+    /// Only a sentence says what will happen, and the heading of a dialog. The name of a folder such as "Gesendet" and another
+    /// button say nothing about this one. Outside of a dialog it has to ask or to say what will happen, and among messages anybody
+    /// can have written it.
+    fn said_in_another_language(&self, around: &[&str]) -> Option<Sensitive> {
+        let dialog = self.asks_something();
+        if !dialog && self.among_messages() {
+            return None;
+        }
+        let heading = around.first().copied().filter(|_| dialog);
+        let sentences = around.iter().flat_map(|text| foreign::sentences(text));
+        let sentences =
+            sentences.filter(|it| dialog || foreign::asks(it) || foreign::will_happen(it));
+        let found = heading
+            .into_iter()
+            .chain(sentences)
+            .find_map(foreign::announces);
+        found.filter(|kind| dialog || *kind != Sensitive::Sends)
     }
 
     fn what_the_dialog_says(&self, around: &[&str]) -> Option<Sensitive> {
@@ -179,35 +185,4 @@ fn says_yes_to_something(name: &str) -> bool {
     says_yes
         && meaning::of(&name) == Meaning::Agrees
         && !name.words.iter().all(|word| is_in(LITTLE, word))
-}
-
-fn said_in_another_language(text: &str) -> Option<Sensitive> {
-    let named = foreign::find(&names::read(text)).and_then(|it| it.kind);
-    let named = named.and_then(|kind| match kind {
-        Kind::Pay | Kind::Buy => Some(Sensitive::Pays),
-        Kind::Delete | Kind::Uninstall | Kind::Discard | Kind::Replace | Kind::Cancel => {
-            Some(Sensitive::Deletes)
-        }
-        Kind::Send | Kind::Share => Some(Sensitive::Sends),
-        Kind::Allow | Kind::Install => Some(Sensitive::ChangesAccess),
-        _ => None,
-    });
-    named.or_else(|| announced(text))
-}
-
-fn announced(text: &str) -> Option<Sensitive> {
-    let small = text.to_lowercase();
-    // The other ones write some words without a space between them.
-    let is_latin = |word: &str| word.chars().all(|c| c < '\u{250}');
-    let begins = |word: &str| {
-        let mut words = small.split(|c: char| !c.is_alphabetic());
-        words.any(|it| it.starts_with(word))
-    };
-    let says = |word: &str| match is_latin(word) {
-        true => begins(word),
-        false => small.contains(word),
-    };
-    let mut all = ANNOUNCED.iter();
-    let found = all.find(|(_, words)| words.split_whitespace().any(says));
-    found.map(|(kind, _)| *kind)
 }

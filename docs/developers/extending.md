@@ -443,8 +443,20 @@ them.
 
 ### Words on buttons
 
-`safety/foreign.rs` has a list for each `Kind`, such as `Kind::Delete`. A `=` in front counts only as the whole name. Two more
-places know other languages: `ONLY_ABOUT_IT_ELSEWHERE` in `safety/opening.rs`, and `TOTALS` in `safety/money.rs`.
+`safety/foreign.rs` has a list for each `Kind`, such as `Kind::Delete`. A `=` in front counts only as the whole name. The files
+below it hold the rest:
+
+| Where | What |
+|---|---|
+| `WORDS` and `NAMED` in `foreign.rs` | Whole names. `NAMED` is for those whose kind says too little, such as "block" |
+| `foreign/pairs.rs` | A thing and a verb with anything between, such as "बुकिंग की पुष्टि करें", and English words in Indian letters |
+| `foreign/everyday.rs` | The no to a question, and what only opens, looks for or arranges something. Without them safe mode asks too much |
+| `foreign/told.rs` | How a sentence says what will happen, and how it says that it has happened |
+| `bins.rs` | What the bin is called |
+
+Three more places know other languages: `ONLY_ABOUT_IT_ELSEWHERE` in `safety/opening.rs`, and `TOTALS` and `TO_PAY` in
+`safety/money.rs`. A mark below an Indian letter makes no difference. The tests in `safety/sensitive/clicks/languages.rs` hold both
+sides: what is asked about, and what is not. A new word becomes a line there.
 
 ## The look of slides
 

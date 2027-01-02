@@ -146,12 +146,18 @@ fn the_kinds_are_the_same_in_every_language() {
     ];
     let mut count = 0;
     let mut wrong = Vec::new();
-    for (does, name) in foreign::all_words() {
+    for (does, english, name) in foreign::all_words() {
+        let changes_access = matches!(english, Some("block" | "sign up" | "change password"));
         for place in places {
             count += 1;
             let found = kind(&place(name, page));
+            // On a page it is the cart of a shop.
+            if found.is_none() && foreign::puts_into_the_cart(name) {
+                continue;
+            }
             let fits = match found {
-                Some(found) => of(does).contains(&found),
+                Some(Sensitive::ChangesAccess) if changes_access => true,
+                Some(found) => !changes_access && of(does).contains(&found),
                 None => of(does).is_empty(),
             };
             if !fits {

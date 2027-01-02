@@ -394,21 +394,21 @@ pub(super) fn of(name: &Name) -> Meaning {
 
 /// What a button in another language does, as far as openctrl knows the word. A title may hold the word too, and then it only
 /// opens something, unless the word is nearly all of it or a price stands there.
-pub(super) fn kind_in_other_words(name: &str, from: Shape) -> Option<Kind> {
+pub(super) fn in_other_words(name: &str, from: Shape) -> Option<foreign::Found> {
     use Kind::{Buy, Cancel, Delete, Pay, Send, Uninstall};
-    let entry = foreign::find(&read(name))?;
-    let kind = entry.kind?;
+    let found = foreign::find(&read(name))?;
+    let kind = found.kind?;
     let is_button = match from {
         Shape::Button => true,
-        _ if entry.is_most_of(name) || costs(name) => true,
+        _ if found.is_most_of(name) || costs(name) => true,
         // Pages give a link the look of a button. The other kinds are ordinary words of headlines, such as "permission".
         Shape::Link => {
             matches!(kind, Buy | Pay | Delete | Cancel | Uninstall | Send)
-                && entry.is_an_order(name)
+                && found.is_an_order(name)
         }
         Shape::Title => false,
     };
-    is_button.then_some(kind)
+    is_button.then_some(found)
 }
 
 /// What shows a name.

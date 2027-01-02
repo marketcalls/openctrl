@@ -175,8 +175,11 @@ openctrl asks once, before the last step. These are the four kinds:
   card is named there already. A "Share" that only opens a dialog is not asked about either, and the one in the dialog is.
 - **The card says it in English, also if the button does not.** For "भेजें" it says "Send this message to Mara?", and below it how the
   button is called.
-- **A button that openctrl cannot read:** it asks only if the texts around it show one of the four kinds, such as a total or a
-  message that is ready to go. Then the card says that openctrl cannot read the button.
+- **A button that openctrl cannot read:** it asks only if the texts around it show one of the four kinds. That is a total, in any
+  language, a message that is ready to go, or a sentence that says what will happen, such as "यह फ़ाइल हटाई जाएगी". Then the card says
+  that openctrl cannot read the button. The name of a folder, such as "Gesendet", says nothing about a button beside it.
+- **"No" is never asked about,** in any language: "नहीं", "Abbrechen" and "ரத்துசெய்" leave everything as it is. Two times the word is
+  the last step all the same: "Cancel" below "Cancel the order?", and "No" below "Save the changes?".
 - **In a terminal** counts what the command does: deleting, publishing and uploading ask, reading and building do not.
 
 **What goes without a question,** exactly as in YOLO mode: opening, closing, scrolling, typing, saving, arranging windows, the
@@ -394,8 +397,9 @@ else goes without a question, also the first step.
   something is sent, not whether it is right.
 - **openctrl can hear you wrong.** In YOLO mode it then does the wrong thing at once.
 - **The rules read names.** A button that says "Next" and pays all the same is only recognized if the texts around it say so.
-- **Only English is understood for certain.** A list covers common buttons in more than 20 other languages. Native speakers have not
-  checked it, and a word that is not in it is pressed, also in safe mode.
+- **Only English is understood for certain.** Lists cover common buttons in more than 20 other languages, also English words that are
+  written in Indian letters, such as "ब्लॉक करें". Native speakers have not checked them. A word that is not in them is pressed, also in
+  safe mode, unless a total, a message that is ready to go or the sentence of a dialog stands beside it.
 - **Safe mode knows a step by its words.** In a terminal it does not ask about a program that installs something, such as
   `brew install`, and not about a script, because its name does not tell what it does.
 - **The lists have gaps.** A small bank, a new wallet or a program from last week may be missing.

@@ -342,7 +342,8 @@ what becomes of an `Ask` differs, and one function decides that, `Question::sett
 - **What the step does** decides first (`Act` and its `Kind`). A list that only opens, an answer that nobody has written yet, hanging up,
   and "Replace" in the search of a text are none.
 - **For a button that nobody can read**, the texts around it decide (`sensitive/around.rs`): a total, a message that is ready to go, a
-  dialog that deletes. The question then says what openctrl cannot read.
+  dialog that deletes. The question then says what openctrl cannot read. Of texts in other languages only a sentence counts, and
+  only if it asks or says what will happen (`foreign/told.rs`). A no and the everyday words (`foreign/everyday.rs`) never ask.
 - **Everything else is none.** Whoever is asked about everything says yes without reading.
 
 `Question::wording` has the words for the person: what will happen, to whom and how much. `tables.rs`, `ways_around.rs` and
@@ -581,8 +582,8 @@ Here `^vaporize` is new, and the rest stands there already.
 
 If the word is also part of harmless names, add those to `HARMLESS_ANYWAY`. If it is a word that people say for it, add it to
 `Kind::asked_with` in `safety/unasked/verbs.rs`, or a person without questions cannot order it. Words of other languages are in
-`safety/foreign.rs`, and what people say in Indian languages is in `indian/orders.rs` and the files below it. Then two lines in
-`tables.rs`, one for each side:
+`safety/foreign.rs`, see [extending.md](extending.md#words-on-buttons), and what people say in Indian languages is in
+`indian/orders.rs` and the files below it. Then two lines in `tables.rs`, one for each side:
 
 ```rust
 button("Vaporize"),                 // in risky()
