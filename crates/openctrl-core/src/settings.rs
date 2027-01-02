@@ -2,6 +2,7 @@
 
 use crate::ai::Thought;
 use crate::hold::HoldKey;
+use crate::mode::Mode;
 use crate::preset::{Preset, Presets};
 use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
@@ -23,8 +24,8 @@ pub struct Settings {
     pub thinks: Option<Thought>,
     /// In cents. openctrl asks before a day costs more. Nothing means no limit.
     pub daily_limit: Option<u32>,
-    /// Before openctrl sends, deletes or buys something, and where it is not certain. Otherwise the person's words are the yes to
-    /// all that they asked for, and what they did not ask for is left out.
+    /// On in safe mode. It keeps the name that it had before there were modes, so that older and newer versions understand each
+    /// other. Everything else reads it with [`Settings::mode`].
     pub asks: bool,
     /// Whoever sees the shared screen does not see openctrl. Only Windows can do that.
     pub hides_from_others: bool,
@@ -188,6 +189,17 @@ impl Settings {
             unknown: file.entries,
         };
         (settings, file.lost)
+    }
+
+    pub fn mode(&self) -> Mode {
+        match self.asks {
+            true => Mode::Safe,
+            false => Mode::Yolo,
+        }
+    }
+
+    pub fn set_mode(&mut self, mode: Mode) {
+        self.asks = mode == Mode::Safe;
     }
 
     /// Uses this AI from now on, and keeps the one before for whoever wants to go back.
@@ -381,9 +393,26 @@ mod tests {
     /// The owner wants it so: whoever installs openctrl works without questions. What nobody asked for is still left out.
     #[test]
     fn nobody_is_asked_for_a_yes_at_first() {
-        assert!(!Settings::default().asks);
+        let mode = |file: &str| Settings::read(file).0.mode();
+        assert_eq!(Settings::default().mode(), Mode::Yolo);
+        assert_eq!(mode("{}"), Mode::Yolo, "a file from before");
+        assert_eq!(mode(r#"{"asks": false}"#), Mode::Yolo);
         let on = r#"{"asks": true}"#;
-        assert!(Settings::read(on).0.asks, "whoever wants them keeps them");
+        assert_eq!(mode(on), Mode::Safe, "whoever wants questions keeps them");
+    }
+
+    /// A version from before the modes reads the same file, and knows only this name.
+    #[test]
+    fn the_mode_stands_in_the_file_as_it_always_did() {
+        let mut settings = Settings::default();
+        for mode in Mode::ALL.into_iter().rev() {
+            settings.set_mode(mode);
+            let file = settings.write();
+            let asks = format!("\"asks\": {}", mode == Mode::Safe);
+            assert!(file.contains(&asks), "{file}");
+            assert!(!file.contains("mode"), "{file}");
+            assert_eq!(Settings::read(&file).0.mode(), mode);
+        }
     }
 
     #[test]
