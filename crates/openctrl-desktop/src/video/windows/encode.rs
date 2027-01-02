@@ -13,8 +13,7 @@ use std::mem::ManuallyDrop;
 use std::path::Path;
 use std::time::Duration;
 use windows::Win32::Media::MediaFoundation::{
-    AACMFTEncoder, CMSH264EncoderMFT, CODECAPI_AVEncMPVDefaultBPictureCount,
-    CODECAPI_AVEncMPVGOPSize, CODECAPI_AVEncVideoForceKeyFrame,
+    AACMFTEncoder, CMSH264EncoderMFT, CODECAPI_AVEncMPVGOPSize, CODECAPI_AVEncVideoForceKeyFrame,
     ICodecAPI, IMFMediaBuffer, IMFMediaType, IMFSample, IMFTransform, MF_E_NOTACCEPTING,
     MF_E_TRANSFORM_NEED_MORE_INPUT, MF_MT_AUDIO_AVG_BYTES_PER_SECOND, MF_MT_AUDIO_BITS_PER_SAMPLE,
     MF_MT_AUDIO_NUM_CHANNELS, MF_MT_AUDIO_SAMPLES_PER_SECOND, MF_MT_AVG_BITRATE, MF_MT_FRAME_RATE,
@@ -242,16 +241,13 @@ fn picture_encoder(
     let output = kind(MFVideoFormat_H264)?;
     let bits = shape::bits_a_second(width, height, rate);
     put(&output, &MF_MT_AVG_BITRATE, bits)?;
+    put(
+        &output,
+        &MF_MT_MPEG2_PROFILE,
+        eAVEncH264VProfile_High.0 as u32,
+    )?;
     let encoder = create(&CMSH264EncoderMFT)?;
     let settings = encoder.cast::<ICodecAPI>().ok();
-    #[cfg(test)]
-    let (looks_ahead, profile) = ask::WISHES.get();
-    #[cfg(not(test))]
-    let (looks_ahead, profile) = (Some(0), eAVEncH264VProfile_High.0);
-    if let Some(count) = looks_ahead {
-        set(settings.as_ref(), &CODECAPI_AVEncMPVDefaultBPictureCount, count);
-    }
-    put(&output, &MF_MT_MPEG2_PROFILE, profile as u32)?;
     let pictures = rate * KEYS.as_secs() as u32;
     set(settings.as_ref(), &CODECAPI_AVEncMPVGOPSize, pictures);
     let input = kind(MFVideoFormat_NV12)?;
@@ -411,6 +407,3 @@ impl Transform {
         }
     }
 }
-
-#[cfg(test)]
-pub(in crate::video::windows) mod ask;

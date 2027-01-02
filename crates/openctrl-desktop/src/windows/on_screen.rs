@@ -133,7 +133,7 @@ impl Bench {
 
     /// With the real pointer, in the middle of the button.
     pub(crate) fn click_at_send(&mut self) -> Result<Option<String>, Trouble> {
-        let look = self.windows.look(true).unwrap();
+        let look = self.look();
         let send = control(&look, Role::Button, "Send").place;
         let (x, y) = (send.x + send.width / 2.0, send.y + send.height / 2.0);
         let how = Click::Once;
