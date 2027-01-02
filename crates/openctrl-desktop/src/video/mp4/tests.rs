@@ -101,6 +101,34 @@ fn it_grows_in_pieces_and_ends_as_a_usual_file() {
     assert_eq!(lengths, [0, 2, 74, 3_000, 1, 12_000]);
 }
 
+/// The encoder fills its last packet up with silence. If that was counted, the video would be longer than its pictures.
+#[test]
+fn the_sound_ends_with_the_pictures() {
+    let mut out = Mp4::new(Cursor::new(Vec::new()), (64, 64), &[1, 2], 0);
+    for index in 0..30_u64 {
+        let time = millis(index * 1_000) / 30;
+        out.add_picture(time, &unit(index == 0, 9)).unwrap();
+    }
+    // 48,128 samples in one track, and the other one ended before.
+    (0..47).for_each(|_| out.add_sound(0, vec![1; 9]));
+    (0..9).for_each(|_| out.add_sound(1, vec![1; 9]));
+    out.finish(millis(1_000)).unwrap();
+    let list = find(&written(&out), &["moov"]);
+    assert_eq!(numbers(&find(&list, &["mvhd"]))[3..5], [1_000, 1_000]);
+    let tracks = top(&list).into_iter().filter(|it| it.0 == "trak");
+    let sounds: Vec<Vec<u32>> = tracks
+        .skip(1)
+        .map(|(_, track)| {
+            let media = find(&track, &["mdia"]);
+            let length = numbers(&find(&media, &["mdhd"]))[7];
+            let lengths = numbers(&find(&media, &["minf", "stbl", "stts"]));
+            [&[length], &lengths[1..]].concat()
+        })
+        .collect();
+    assert_eq!(sounds[0], [48_000, 2, 46, 1_024, 1, 896]);
+    assert_eq!(sounds[1], [9_216, 1, 9, 1_024]);
+}
+
 /// Windows lists them in another order, so each has to be known by what it says about itself. Also after a crash.
 #[test]
 fn no_two_tracks_say_the_same_about_themselves() {

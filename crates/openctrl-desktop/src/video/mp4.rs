@@ -87,6 +87,16 @@ impl Track {
     fn length(&self) -> u64 {
         self.start
     }
+
+    /// The last packet is full, also if the sound ends in the middle of it. What is too much there is not heard.
+    fn end_at(&mut self, end: u64) {
+        if let Some(last) = self.written.last_mut() {
+            let too_much = self.start.saturating_sub(end);
+            let too_much = too_much.min(u64::from(last.length).saturating_sub(1));
+            last.length -= too_much as u32;
+            self.start -= too_much;
+        }
+    }
 }
 
 impl<W: Write + Seek> Mp4<W> {
@@ -165,6 +175,10 @@ impl<W: Write + Seek> Mp4<W> {
         self.write_piece(end.max(last))?;
         if !self.has_begun {
             return Err(Trouble::Empty);
+        }
+        let end = self.tracks[0].length() * u64::from(super::RATE) / u64::from(PARTS);
+        for sound in &mut self.tracks[1..] {
+            sound.end_at(end + u64::from(self.before_sound));
         }
         let (all, mut bytes) = (self.length, Vec::new());
         list(self, false, &mut bytes);
