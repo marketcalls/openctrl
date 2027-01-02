@@ -145,6 +145,9 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   could simply begin again. Now openctrl asks you first whether it may go on.
 - **After you have pulled the bar or clicked beside its text, you can type on.** Before, the letters went nowhere until you clicked
   into the text. On a Mac, too.
+- **On Windows, choosing from a list that has just opened no longer fails once a minute.** While such a list is open, Windows says that
+  the taskbar and the windows of all other apps are in it. openctrl judged each entry together with their texts and stopped when the
+  clock in the taskbar went on. Now only the entries count.
 - Next: the full [benchmark](benchmarks/README.md), and repairs of what it shows.
 
 ## 0.3.0 (2027-01-01)
