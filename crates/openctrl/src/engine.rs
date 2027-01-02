@@ -55,9 +55,7 @@ pub trait System: Send + Sync + 'static {
     /// The names of the AIs that the person has used.
     fn used_ais(&self) -> Vec<String>;
     /// The language that the person chose for the computer, such as "en-IN", if anybody knows it.
-    fn language(&self) -> Option<String> {
-        None
-    }
+    fn language(&self) -> Option<String>;
 }
 
 pub struct LocalEngine<S> {

@@ -346,6 +346,14 @@ impl<E: Engine + Send + Sync + 'static> Engine for Watched<E> {
         self.engine.is_used(used);
     }
 
+    fn hears(&self, words: &str, rests: bool) {
+        self.engine.hears(words, rests);
+    }
+
+    fn has_agent(&self) -> bool {
+        self.engine.has_agent()
+    }
+
     fn is_unfinished(&self) -> bool {
         self.engine.is_unfinished()
     }
@@ -428,6 +436,10 @@ impl<S: System> System for Opens<S> {
 
     fn used_ais(&self) -> Vec<String> {
         self.system.used_ais()
+    }
+
+    fn language(&self) -> Option<String> {
+        self.system.language()
     }
 }
 

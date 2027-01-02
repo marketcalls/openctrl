@@ -49,6 +49,10 @@ impl System for Quick {
     fn used_ais(&self) -> Vec<String> {
         vec![]
     }
+
+    fn language(&self) -> Option<String> {
+        Some("en-IN".into())
+    }
 }
 
 /// A folder for settings and saved tasks, gone at the end.
@@ -481,6 +485,52 @@ fn what_needs_no_ai_is_told_too() {
     *desk.tools.0.cannot_stop.lock().unwrap() = true;
     desk.submit("make a new note");
     assert_eq!(desk.end().0, Heard::Stuck);
+}
+
+/// It does nothing on the screen, so there is no first step, and no request either. Only the system tells how "2,450" is meant.
+#[test]
+fn a_sum_is_an_answer_without_a_request_and_without_a_step() {
+    let folder = Folder::new();
+    let mut desk = Desk::new(&FakeTools::default(), &folder);
+    desk.submit("2,450 + 1");
+    let told = desk.until_the_end();
+    assert!(
+        matches!(
+            told[..],
+            [Said::Finished {
+                outcome: Heard::Said,
+                from_memory: false,
+                first: None,
+                ..
+            }]
+        ),
+        "{told:?}"
+    );
+}
+
+/// Otherwise a spoken order would seem slower here than it is for people.
+#[test]
+fn a_spoken_order_begins_as_early_as_in_every_other_build() {
+    let folder = Folder::new();
+    let tools = FakeTools::saying([vec![press()], vec![done()]]);
+    *tools.0.no_questions.lock().unwrap() = true;
+    let mut desk = Desk::new(&tools, &folder);
+    desk.submit("open calculator"); // now it knows the apps
+    desk.end();
+    desk.engine.is_used(true);
+    desk.engine.hears("", false);
+    desk.engine.hears("make a new note", true);
+    let (show, scenes) = Show::new();
+    let end = Instant::now() + PATIENCE;
+    while *tools.0.asked.lock().unwrap() == 0 {
+        assert!(Instant::now() < end, "nothing was asked before the end");
+        thread::sleep(Duration::from_millis(2));
+    }
+    let wish = Wish::spoken("make a new note", None);
+    desk.engine.submit(&wish, show);
+    desk.scenes = Some(scenes);
+    assert_eq!(desk.end().0, Heard::Done);
+    assert_eq!((*tools.0.asked.lock().unwrap(), desk.pressed()), (2, 1));
 }
 
 #[test]
