@@ -432,7 +432,7 @@ fn about_itself(settings: &Settings, spent_today: f64) -> String {
             }
             _ if !tells => "Nobody knows what it costs, except the service itself.".into(),
             Some(cents) => format!(
-                "Until now openctrl used about ${spent_today:.2} of ${:.2} today. It asks before it goes over that.",
+                "Until now openctrl used about ${spent_today:.2} of ${:.2} today. Before it goes over that, it tells the person.",
                 f64::from(cents) / 100.0
             ),
             None => format!("Until now openctrl used about ${spent_today:.2} today, and there is no limit."),
@@ -683,8 +683,8 @@ mod tests {
         };
         assert_eq!(
             about_itself(&settings, 0.416),
-            "You are the model claude-haiku-5-5 of Anthropic. Until now openctrl used about $0.42 of $10.00 today. It asks \
-             before it goes over that. openctrl is in YOLO mode, so it asks the person nothing before it acts. Only they can \
+            "You are the model claude-haiku-5-5 of Anthropic. Until now openctrl used about $0.42 of $10.00 today. Before it goes \
+             over that, it tells the person. openctrl is in YOLO mode, so it asks the person nothing before it acts. Only they can \
              change that: they say “safe mode”, or choose it in the settings. What the person says aloud is turned into text on this computer."
         );
         settings.daily_limit = None;

@@ -824,7 +824,7 @@ mod tests {
         assert_eq!(agent.stage.value("Name"), "");
     }
 
-    /// With the real rules, for a person who switched the questions off.
+    /// With the real rules, for a person in YOLO mode.
     fn unasked(panes: Vec<Pane>) -> Agent {
         let mut agent = Agent::new(panes);
         agent.stage.person.wants_no_questions = true;

@@ -150,7 +150,7 @@ pub enum Weight {
     Quiet,
     /// Says no, or leaves everything as it is. Escape presses it.
     No,
-    /// It cannot be taken back. Never pressed by a key.
+    /// It cannot be taken back. In red.
     Danger,
 }
 

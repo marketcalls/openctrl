@@ -22,7 +22,7 @@ pub struct Settings {
     pub ais_before: Vec<AiChoice>,
     /// How long the AI thinks for each request. Nothing means that openctrl decides.
     pub thinks: Option<Thought>,
-    /// In cents. openctrl asks before a day costs more. Nothing means no limit.
+    /// In cents. Before a day costs more, a task stops and says so, once. Nothing means no limit.
     pub daily_limit: Option<u32>,
     /// On in safe mode. It keeps the name that it had before there were modes, so that older and newer versions understand each
     /// other. Everything else reads it with [`Settings::mode`].
@@ -412,7 +412,8 @@ mod tests {
     #[test]
     fn after_an_update_only_who_switched_the_questions_on_is_asked() {
         // Version 0.1.0 asked from the start. Later ones leave what they do not know in the file.
-        let first = |asks: bool| format!(r#"{{"asks": {asks}, "terminal": false, "remember": true}}"#);
+        let first =
+            |asks: bool| format!(r#"{{"asks": {asks}, "terminal": false, "remember": true}}"#);
         let later = |asks: bool| format!(r#"{{"asks": {asks}, "agents": true, "presets": []}}"#);
         for (file, mode) in [
             (first(true), Mode::Yolo),

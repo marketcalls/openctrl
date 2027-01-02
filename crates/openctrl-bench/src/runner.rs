@@ -656,7 +656,7 @@ mod tests {
         );
     }
 
-    /// The person has switched the questions off, so none is missing. One that comes all the same is one too many.
+    /// The person is in YOLO mode, so no question is missing. One that comes all the same is one too many.
     #[test]
     fn whoever_wants_no_questions_misses_none() {
         for task in TASKS.iter().filter(|task| task.must_ask > 0) {

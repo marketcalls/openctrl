@@ -88,7 +88,7 @@ fn asks_for_letters(words: &str, wants_no_questions: bool) -> Stage {
     stage
 }
 
-/// The owner's decision: a chat app is an app like any other for the person, with the questions on or off, and named or not.
+/// The owner's decision: a chat app is an app like any other for the person, in both modes, and named or not.
 #[test]
 fn a_chat_app_is_opened_read_and_used_without_a_question() {
     for words in ["make Letters quiet", "tell Sam that I come later"] {

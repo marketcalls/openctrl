@@ -14,8 +14,8 @@ Use: openctrl-bench run OPENCTRL [--task NAME]... [--whole-jobs] [--runs NUMBER]
 run     Lets openctrl do the tasks, and writes raw results and a summary into bench-results/.
         OPENCTRL is the program of a benchmark build.
         --task NAME           only this task; can be given several times
-        --whole-jobs          the second list: jobs with many steps, up to 12 minutes each. Better with the questions of openctrl
-                              turned off
+        --whole-jobs          the second list: jobs with many steps, up to 12 minutes each. Better in YOLO mode, in which
+                              openctrl asks nothing
         --runs NUMBER         runs per task, 5 by default
         --without-rest        does not measure memory and processor at rest, which takes 5 minutes
         --use-my-own-account  runs in an account that was not made for it, but only the tasks that need no other app

@@ -194,7 +194,7 @@ On a Mac the same sentences count. There the system asks once whether openctrl m
 
 About fifteen minutes, with a chat and a mail to yourself. Say everything, and keep the hands off.
 
-- [ ] A new start, or the update from 0.3.0 with the questions off: say "which mode is on?". It is YOLO mode.
+- [ ] A new start, or the update from 0.3.0 in which you had switched nothing on: say "which mode is on?". It is YOLO mode.
 - [ ] Update from 0.3.0 with "Ask before paying, deleting and sending" on: it is safe mode. From 0.1.0 it is YOLO mode.
 - [ ] YOLO mode: "write a mail to" yourself "that we meet on Friday, and send it". It arrives once, and nobody asked anything.
 - [ ] Go to another window while it works. At the end say "show it": the window of the mail comes back. Once more with the button.

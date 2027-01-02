@@ -157,9 +157,9 @@ Planned for 0.4.0 on macOS and Windows, nothing of it is built. Linux follows wi
 
 | Feature | Stage |
 |---|---|
-| If the person wants to be asked: a question before sending, paying, deleting or submitting, also behind a plain "OK"; hard blocks; "always allow" only for lookups | 1 |
+| In safe mode: one question before sending, paying, deleting or submitting, also behind a plain "OK"; hard blocks; "always allow" only for lookups | 1 |
 | Knows the common buttons for this, one-time codes and passwords also in about 25 other languages (built, not checked by native speakers) | 1 |
-| Works without any yes or no, from the first start; what nobody asked for is left out; whoever wants the questions switches them on (built) | 1 |
+| YOLO mode, from the first start: works without any yes or no, and what nobody asked for is left out. Whoever wants to be asked says "safe mode" (built, not tried on Windows yet) | 1 |
 | The AI asks only for what the person alone knows; it decides itself whether, where and how (built, not tried on Windows yet) | 1 |
 | A long text that was ordered goes into the document part by part (built, tried with made-up apps only) | 1 |
 | Writes the prompt for another AI that the person named, and sends it (built, not tried on a real site) | 1 |
