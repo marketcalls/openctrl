@@ -266,8 +266,8 @@ openctrl does the work later or slower, and does not fail.
 |---|---|---|
 | `LOST`, `USELESS` | 12, 3 replies. One in which nothing changed counts twice for `LOST` | `openctrl-core/src/task/run.rs` |
 | `SETTLE`, `SETTLES` | 500 ms, 8 | `openctrl-core/src/task/run.rs` |
-| `PATIENCE` for one request with all its tries | 60 s | `openctrl-core/src/task/run.rs` |
-| Pauses between the tries | 1, 2, 4, 8, 16 s, or longer if the service asks | `Waits` in `openctrl-core/src/task/run.rs` |
+| `PATIENCE` for one request with all its tries, `PATIENCE_PAID` for the tries that reached the service | 10 min, 4 min | `openctrl-core/src/task/run.rs` |
+| Pauses between the tries | 1, 2, 4, 8, 16, 32, 60 s, without internet at most 16 s, or longer if the service asks | `Waits` in `openctrl-core/src/task/run.rs` |
 | `PAGE_COMES`, `MOST_LOOKS_FOR_A_PAGE` | 300 ms, 10 | `openctrl-core/src/task/run/looking.rs` |
 | `LONGEST_WAIT` | 60 s | `openctrl-core/src/task/step.rs` |
 | `EVERY`, `PART_OF_THE_TIME` | 1 s, 4 | `openctrl-core/src/task/watch.rs` |

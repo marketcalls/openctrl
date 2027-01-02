@@ -352,6 +352,9 @@ pub(super) fn waiting(trouble: &AiTrouble, time: Duration) -> String {
         AiTrouble::Unreachable(_) => {
             format!("Your AI service does not answer. I try again in {time}")
         }
+        AiTrouble::BrokenReply => {
+            format!("The reply of your AI broke off. I try again in {time}")
+        }
         _ => format!("Your AI service needs {time}"),
     }
 }

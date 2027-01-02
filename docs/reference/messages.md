@@ -179,6 +179,7 @@ A short trouble shows only a line in the bar, and openctrl tries again by itself
 | `No internet connection. I try again in {time}` | This computer is offline |
 | `Your AI service does not answer. I try again in {time}` | It cannot be reached |
 | `Your AI service needs {time}` | It had an error or wants fewer requests |
+| `The reply of your AI broke off. I try again in {time}` | It broke off twice in a row. After the first time openctrl asks again at once |
 
 If that does not help, a card comes. What was done so far stays done, and `Try again` goes on from there.
 

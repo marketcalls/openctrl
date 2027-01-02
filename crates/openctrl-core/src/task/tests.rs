@@ -998,23 +998,10 @@ fn a_text_that_a_pause_cut_off_is_not_begun_again() {
 
 #[test]
 fn a_reply_that_broke_off_before_its_first_step_is_asked_for_again_unchanged() {
-    let replies = [
-        breaks_off([]),
-        says([press("Light"), done("On.")]),
-        breaks_off([]),
-        breaks_off([]),
-    ];
+    let replies = [breaks_off([]), says([press("Light"), done("On.")])];
     let mut first = stage(page(), replies);
     assert_eq!(first.play("light").outcome, done_with("On."));
     assert_eq!(first.told_ai(1), "");
-
-    let broken = first.play("light");
-    assert_eq!(
-        broken.outcome,
-        Outcome::AiFailed(AiTrouble::BrokenReply),
-        "once is enough"
-    );
-    assert_eq!(broken.turns, 2);
 }
 
 /// AI models end a turn without a word when they take their work for done. Asked the same again, they stay silent.
@@ -1915,10 +1902,11 @@ fn a_reply_that_broke_off_or_was_stopped_is_paid_too() {
         end,
         ..says([])
     };
-    let broken = || half(Err(AiTrouble::BrokenReply));
-    let mut stage = stage(page(), [broken(), broken()]);
+    let refused = Outcome::AiFailed(AiTrouble::KeyRefused);
+    let replies = [AiTrouble::BrokenReply, AiTrouble::KeyRefused].map(|it| half(Err(it)));
+    let mut stage = stage(page(), replies);
     let report = stage.play("light");
-    assert_eq!(report.outcome, Outcome::AiFailed(AiTrouble::BrokenReply));
+    assert_eq!(report.outcome, refused);
     assert_eq!(report.usage.dollars, Some(0.8));
     assert_eq!(report.usage.sent_tokens, 200);
 
@@ -1958,16 +1946,15 @@ fn trouble_that_a_second_try_does_not_help_ends_at_once() {
         end: Err(trouble),
         ..says([])
     };
-    for (trouble, turns) in [
-        (AiTrouble::KeyRefused, 1),
-        (AiTrouble::Limit("No credit left.".into()), 1),
-        (AiTrouble::BrokenReply, 2),
+    for trouble in [
+        AiTrouble::KeyRefused,
+        AiTrouble::Limit("No credit left.".into()),
     ] {
         let replies = [fails(trouble.clone()), fails(trouble.clone())];
         let mut stage = stage(page(), replies);
         let report = stage.play("light");
         assert_eq!(report.outcome, Outcome::AiFailed(trouble));
-        assert_eq!(report.turns, turns);
+        assert_eq!(report.turns, 1);
         assert!(report.rest.is_some());
     }
 }

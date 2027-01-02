@@ -1705,17 +1705,18 @@ pub mod tests {
     #[test]
     fn what_was_found_out_is_shown_even_if_the_rest_fails() {
         let tools = FakeTools::default();
-        let lost = || Err(AiTrouble::BrokenReply);
+        let useless = || Err(AiTrouble::UselessReply("Your reply was empty.".into()));
         *tools.0.replies.lock().unwrap() = VecDeque::from([
             Ok(vec![Step::Say("The meeting is at five.".into()), press()]),
-            lost(),
-            lost(),
+            useless(),
+            useless(),
+            useless(),
         ]);
         let (scene, _) = run(Job::new("when is the meeting? and make a note"), &tools);
         let Scene::Problem { title, text, .. } = scene else {
             panic!("{scene:?}")
         };
-        assert_eq!(title, "The reply of the AI broke off");
+        assert_eq!(title, "The AI gave no answer that I can use");
         assert!(text.starts_with("The meeting is at five."), "{text}");
         assert!(text.ends_with("I can go on from here."), "{text}");
     }
@@ -1723,9 +1724,8 @@ pub mod tests {
     #[test]
     fn a_task_that_can_go_on_says_where_it_is() {
         let tools = FakeTools::default();
-        let lost = || Err(AiTrouble::BrokenReply);
-        let replies = VecDeque::from([Ok(vec![press()]), lost(), lost()]);
-        *tools.0.replies.lock().unwrap() = replies;
+        let refused = Err(AiTrouble::KeyRefused);
+        *tools.0.replies.lock().unwrap() = VecDeque::from([Ok(vec![press()]), refused]);
         let (scene, job) = run(Job::new("make a new note"), &tools);
         assert!(job.is_some());
         let Scene::Problem { text, .. } = scene else {
@@ -1788,11 +1788,9 @@ pub mod tests {
             Ok(vec![press()]),
             Err(AiTrouble::BrokenReply),
             Err(AiTrouble::BrokenReply),
-            Err(AiTrouble::BrokenReply),
             Ok(vec![Step::Done("Done".into())]),
         ]);
-        let (_, job) = run(Job::new("make a new note"), &tools);
-        let (scene, _) = run(job.unwrap(), &tools);
+        let (scene, _) = run(Job::new("make a new note"), &tools);
         assert!(matches!(scene, Scene::Done { .. }), "{scene:?}");
         assert_eq!(*tools.0.pressed.lock().unwrap(), 1);
     }

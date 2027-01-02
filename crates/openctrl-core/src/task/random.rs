@@ -203,6 +203,7 @@ fn reply(chance: &Chance, look: &Look) -> Says {
         0..=3 => Err(AiTrouble::BrokenReply),
         4 => Err(AiTrouble::NoInternet),
         5 => Err(AiTrouble::Stopped),
+        6 => Err(AiTrouble::KeyRefused),
         _ => Ok(()),
     };
     if end.is_err() {

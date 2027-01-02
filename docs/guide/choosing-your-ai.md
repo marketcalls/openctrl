@@ -435,7 +435,7 @@ openctrl never changes to another AI by itself.
 | "Your AI service has a problem" | Read what the service says below it, and try again |
 | "This needs an AI" | None is chosen yet |
 
-If the trouble can pass, openctrl first tries again by itself for up to a minute. It repeats only the question to the AI, never a
+If the trouble can pass, openctrl first tries again by itself for up to ten minutes. It repeats only the question to the AI, never a
 step in your apps. All cards and their words: [Messages](../reference/messages.md).
 
 ## Without any AI

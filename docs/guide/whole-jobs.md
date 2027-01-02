@@ -57,6 +57,8 @@ You need an AI for all of this: your own agent or a key, see [Choosing your AI](
 | The same step leads to the same screen for the third time | The AI hears that it goes round in circles, and thinks longer about another way |
 | The day costs as much as you allowed, if you have set a limit | "This would cost more than you allowed", once. Say "go on" or press "Keep going", and it does the rest. At first there is no limit, and the bar only says once that a day has cost more than $5. There is none for a single task, and with your own agent there is no price and no limit |
 | No internet | It tries again for 10 minutes, at least every 16 seconds, and goes on by itself when the connection is back. The bar says so, and "stop" counts at any time |
+| The AI service is overloaded, does not answer, or its answers break off | It tries again for up to 10 minutes, with pauses that grow up to a minute, and goes on by itself. If the service lets each try wait and then says nothing, it gives up after 4 minutes of that, because each try can cost money. The bar says so, and "stop" counts at any time |
+| The service refuses your key, or there is no credit left | It ends at once and says so, because waiting does not help |
 | It ended in the middle | It says what the last steps were. Say "go on" |
 
 ### How hard the AI thinks

@@ -56,8 +56,8 @@ refuses a version without one. The [notes](releases/) of a version explain more,
   letter by letter, which took long, and every line break was a press of Return. openctrl also looks whether the end of the text has
   arrived. If only half of it is there, it says so and does not write it twice. "Stop" ends that look at once. Tried with made-up
   apps, not yet with a word processor on Windows or a Mac.
-- **A gap in the internet does not end a long job.** openctrl tries again for 10 minutes instead of one and goes on by itself
-  when the connection is back. The bar says what it waits for.
+- **A gap in the internet or a short trouble of the AI service does not end a long job.** openctrl tries again for 10 minutes instead of
+  one, also after replies that break off, and goes on by itself when the trouble is over. The bar says what it waits for.
 - **A password field no longer stops the work for good.** On a Mac, openctrl waits while you type a password, because nobody could
   stop it with Esc then. It said only "Your turn", and did not go on until you told it to. Now the bar says "Password field in"
   and the name of the app, and the work goes on by itself when you have left the field. A coding agent hears the reason if that

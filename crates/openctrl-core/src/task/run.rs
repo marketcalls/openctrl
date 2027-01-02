@@ -119,10 +119,15 @@ pub(super) struct Heard {
 pub(super) const CONTINUE: ControlFlow<()> = ControlFlow::Continue(());
 pub(super) const BREAK: ControlFlow<()> = ControlFlow::Break(());
 
-/// So long openctrl waits in all for the answer to one request. Then only the person knows whether it is worth it.
-const PATIENCE: Duration = Duration::from_secs(60);
-/// The same without internet. Such a request costs nothing, and the line can be back at any moment.
-const PATIENCE_OFFLINE: Duration = Duration::from_mins(10);
+/// So long openctrl waits in all for the answer to one request, because often nobody is there who could say "go on". Then only the
+/// person knows whether it is worth it.
+const PATIENCE: Duration = Duration::from_mins(10);
+/// Of that, so long for tries that reached the service. Each of them can cost money, also if nothing comes back.
+const PATIENCE_PAID: Duration = Duration::from_mins(4);
+/// The longest pause without internet. Such a try costs nothing, and the line can be back at any moment.
+const PAUSE_OFFLINE: u64 = 16;
+/// The same while the service itself is in trouble. Whoever asks too often only makes that worse.
+const PAUSE: u64 = 60;
 /// How often to ask again whether the computer is locked.
 const STILL_LOCKED: Duration = Duration::from_secs(1);
 
@@ -138,6 +143,8 @@ pub(super) struct Waits {
 struct Tries {
     count: u32,
     so_far: Duration,
+    /// Of that, what the tries themselves needed.
+    asking: Duration,
 }
 
 impl Waits {
@@ -145,17 +152,18 @@ impl Waits {
     /// `took` is what the last try needed. The first one does not count, so that a service that says nothing gets another.
     pub(super) fn next(&mut self, trouble: &AiTrouble, took: Duration) -> Option<Duration> {
         let (tries, longest) = match trouble {
-            AiTrouble::NoInternet => (&mut self.offline, PATIENCE_OFFLINE),
-            _ => (&mut self.online, PATIENCE),
+            AiTrouble::NoInternet => (&mut self.offline, PAUSE_OFFLINE),
+            _ => (&mut self.online, PAUSE),
         };
-        let longer = Duration::from_secs(1 << tries.count.min(4));
+        let longer = Duration::from_secs((1 << tries.count.min(6)).min(longest));
         let pause = trouble.waits()?.max(longer);
         if tries.count > 0 {
             tries.so_far += took;
+            tries.asking += took;
         }
         tries.count += 1;
         tries.so_far += pause;
-        (tries.so_far <= longest).then_some(pause)
+        (tries.so_far <= PATIENCE && tries.asking < PATIENCE_PAID).then_some(pause)
     }
 }
 
@@ -625,7 +633,7 @@ impl<'w, 'a> Run<'w, 'a> {
             hears: self.worker.hears.is_some(),
             presents,
         };
-        let mut tried = false;
+        let mut broke_off = false;
         let mut waits = Waits::default();
         let mut is_first = true;
         loop {
@@ -685,7 +693,13 @@ impl<'w, 'a> Run<'w, 'a> {
                     return Ok(());
                 }
                 _ if trouble.is_final() => return Err(Outcome::AiFailed(trouble)),
-                _ if trouble.waits().is_some() => {
+                // The same request would do things twice. With what it did, the next one is another.
+                AiTrouble::BrokenReply | AiTrouble::Stopped if ran => return Ok(()),
+                // It ended because the person spoke.
+                AiTrouble::Stopped => {}
+                // Mostly that was an accident, and the next one is whole.
+                AiTrouble::BrokenReply if !std::mem::replace(&mut broke_off, true) => {}
+                _ => {
                     let Some(pause) = waits.next(&trouble, took) else {
                         return Err(Outcome::AiFailed(trouble));
                     };
@@ -695,12 +709,6 @@ impl<'w, 'a> Run<'w, 'a> {
                         return Ok(());
                     }
                 }
-                // From here on, the same request would do things twice.
-                _ if ran => return Ok(()),
-                // It ended because the person spoke.
-                AiTrouble::Stopped => {}
-                _ if tried => return Err(Outcome::AiFailed(trouble)),
-                _ => tried = true,
             }
         }
     }
