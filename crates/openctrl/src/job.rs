@@ -986,6 +986,7 @@ pub mod tests {
     use crate::engine::taking::tests::fake::{Board, Library};
     use crate::face::{PATIENCE, face};
     use crate::films::tests::Recorder;
+    use crate::home;
     use crate::services::tests::FakeStore;
     use openctrl_core::AboutDeciding;
     use openctrl_core::ai::{
@@ -1063,6 +1064,10 @@ pub mod tests {
         pub decisions: Mutex<Option<Arc<Decisions>>>,
         pub keys: FakeStore,
         pub health: Arc<Health>,
+        /// Where the settings are. Only how it decides is read from there. Without it, that is in the fields here.
+        pub folder: Mutex<Option<PathBuf>>,
+        /// What the person copied.
+        pub copied: Mutex<String>,
         /// What they said about that.
         pub about_deciding: Mutex<Vec<AboutDeciding>>,
         /// How long it could think for each request.
@@ -1232,8 +1237,11 @@ pub mod tests {
 
         /// Only how it decides.
         fn settings(&self) -> Settings {
+            if let Some(folder) = &*self.0.folder.lock().unwrap() {
+                return home::look(folder).unwrap();
+            }
             Settings {
-                decides: self.decides(),
+                decides: *self.0.decides.lock().unwrap(),
                 decisions_from: *self.0.decisions_from.lock().unwrap(),
                 ..Settings::default()
             }
@@ -1287,7 +1295,7 @@ pub mod tests {
         }
 
         fn decides(&self) -> Deciding {
-            *self.0.decides.lock().unwrap()
+            self.settings().decides
         }
 
         fn decisions(&self) -> Option<Arc<dyn DecisionModel>> {
@@ -1305,6 +1313,19 @@ pub mod tests {
 
         fn decide(&self, about: AboutDeciding, _: &Signal) -> Result<Outcome, Problem> {
             self.0.about_deciding.lock().unwrap().push(about);
+            let folder = self.0.folder.lock().unwrap().clone();
+            if let Some(folder) = &folder {
+                let service = self.0.decisions.lock().unwrap().clone().unwrap();
+                let speaks = decisions::tests::Speaks {
+                    folder,
+                    spent_today: self.day(),
+                    keys: &self.0.keys,
+                    health: &self.0.health,
+                    tries: &|_, key| service.lets_in(key),
+                    copied: &self.0.copied,
+                };
+                return speaks.about(about);
+            }
             if let AboutDeciding::Way(way) = about {
                 *self.0.decides.lock().unwrap() = way;
             }

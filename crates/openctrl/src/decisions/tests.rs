@@ -1,8 +1,16 @@
+use super::copied::Clipboard;
 use super::*;
+use crate::ending::Problem;
+use crate::home;
 use crate::services::tests::FakeStore;
+use openctrl_core::AboutDeciding;
 use openctrl_core::ai::AiTrouble;
 use openctrl_core::decisions::Deciding;
 use openctrl_core::settings::AiChoice;
+use openctrl_core::task::Outcome;
+use openctrl_desktop::keep::NotCopied;
+use std::path::Path;
+use std::sync::Mutex;
 
 const GOOGLE: &str = "https://generativelanguage.googleapis.com";
 const OPENAI: &str = "https://api.openai.com";
@@ -19,6 +27,60 @@ pub(super) fn with(keys: &[&str]) -> FakeStore {
 /// As if they had entered one for an AI of this company.
 pub fn has_key_of(keys: &FakeStore, whose: KeyOf) {
     keys.keep(&kept_as(whose), whose.name()).unwrap();
+}
+
+/// A key that openctrl takes for one of this company.
+pub fn key_of(whose: KeyOf) -> String {
+    copied::tests::made_up(match whose {
+        KeyOf::Google => "AIza",
+        KeyOf::OpenAi => "sk-proj-",
+        KeyOf::OpenRouter => "sk-or-v1-",
+    })
+}
+
+/// What a person has who speaks about how openctrl decides. Nothing lies on the clipboard if `copied` is empty.
+pub struct Speaks<'a> {
+    pub folder: &'a Path,
+    pub spent_today: f64,
+    pub keys: &'a FakeStore,
+    pub health: &'a Health,
+    pub tries: Tries<'a>,
+    pub copied: &'a Mutex<String>,
+}
+
+impl Speaks<'_> {
+    pub fn about(&self, about: AboutDeciding) -> Result<Outcome, Problem> {
+        struct Lies<'a>(&'a Mutex<String>);
+        impl Clipboard for Lies<'_> {
+            fn words(&mut self) -> Result<String, NotCopied> {
+                let words = self.0.lock().unwrap().clone();
+                Some(words)
+                    .filter(|it| !it.is_empty())
+                    .ok_or(NotCopied::Nothing)
+            }
+            fn take_away(&mut self) -> bool {
+                self.0.lock().unwrap().clear();
+                true
+            }
+        }
+        let by_voice = ByVoice {
+            folder: self.folder,
+            set: home::look(self.folder).unwrap(),
+            spent_today: self.spent_today,
+            keys: self.keys,
+            health: self.health,
+            tries: self.tries,
+            which_ai: "I think with a fake.".into(),
+        };
+        let outcome = by_voice.does(about, &mut Lies(self.copied))?;
+        if let AboutDeciding::CopiedKey(_) = about {
+            // The key store of the app tells it.
+            for whose in COMPANIES {
+                self.health.has_new_key(whose);
+            }
+        }
+        Ok(outcome)
+    }
 }
 
 pub(super) fn set(way: Deciding, from: Option<DecisionsFrom>) -> Settings {

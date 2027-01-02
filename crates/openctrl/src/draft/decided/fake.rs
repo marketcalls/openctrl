@@ -29,6 +29,10 @@ pub struct Decisions {
     pub with: Mutex<Vec<(DecisionsFrom, String)>>,
     /// So long it thinks.
     pub takes: Mutex<Duration>,
+    /// Nobody can reach the service.
+    pub is_offline: Mutex<bool>,
+    /// The service does not take these keys.
+    pub refuses: Mutex<Vec<String>>,
 }
 
 impl Decisions {
@@ -41,6 +45,17 @@ impl Decisions {
 
     pub fn questions(&self) -> usize {
         lock(&self.asked).len()
+    }
+
+    /// Whether the service answers somebody with this key.
+    pub fn lets_in(&self, key: &str) -> Result<(), AiTrouble> {
+        if *lock(&self.is_offline) {
+            return Err(AiTrouble::NoInternet);
+        }
+        match lock(&self.refuses).iter().any(|it| it == key) {
+            true => Err(AiTrouble::KeyRefused),
+            false => Ok(()),
+        }
     }
 }
 
@@ -73,6 +88,7 @@ impl FakeModel {
             }
             std::thread::sleep(Duration::from_millis(1));
         }
+        self.decisions.lets_in(&self.key)?;
         let says = lock(&self.decisions.says).pop_front();
         let named = |name: &str| {
             let mut entries = request.controls.iter();

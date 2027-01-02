@@ -1529,6 +1529,7 @@ pub mod tests {
     mod early;
     mod playing;
     mod sums;
+    mod ways;
 
     /// Opens nothing, but writes down what it should have opened. The test decides when and how that ends.
     #[derive(Default)]

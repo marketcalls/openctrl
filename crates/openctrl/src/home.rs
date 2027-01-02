@@ -133,8 +133,10 @@ fn keep(
     settings: &Settings,
     unread: &Cell<bool>,
     last_agent: &LastAgent,
+    health: &Health,
 ) -> io::Result<()> {
-    let had_agents = look(folder).is_some_and(|before| before.agents);
+    let before = look(folder);
+    let had_agents = before.as_ref().is_some_and(|before| before.agents);
     if unread.take() {
         // Nobody knows what was in it, so it must not be lost. Moving it also works without the right to read it.
         let _ = fs::rename(folder.join(FILE), folder.join(DAMAGED));
@@ -142,6 +144,11 @@ fn keep(
     write(folder, settings)?;
     if had_agents && !settings.agents {
         last_agent.is_switched_off();
+    }
+    // Whoever changes how openctrl decides wants to have it now, such as after adding credit. By voice it is the same.
+    let chosen = |it: &Settings| (it.decides, it.decisions_from);
+    if before.as_ref().map(chosen) != Some(chosen(settings)) {
+        health.is_to_be_tried_again();
     }
     Ok(())
 }
@@ -256,10 +263,15 @@ impl<C: Computer> Home for FileHome<C> {
     }
 
     fn keep(&self, settings: &Settings) -> Result<(), String> {
-        let before = look(&self.folder);
-        keep(&self.folder, settings, &self.unread, &self.last_agent)
-            .map_err(|error| error.to_string())?;
-        tries_the_decisions_again(before.as_ref(), settings, &Health::shared());
+        let health = Health::shared();
+        keep(
+            &self.folder,
+            settings,
+            &self.unread,
+            &self.last_agent,
+            &health,
+        )
+        .map_err(|error| error.to_string())?;
         hides_in_recording(&*self.films, settings);
         self.speech.changed();
         Ok(())
@@ -420,14 +432,6 @@ fn hides_in_recording(films: &dyn Films, settings: &Settings) {
     }
 }
 
-/// Whoever changes how openctrl decides wants to have it now, such as after adding credit. By voice it is the same.
-fn tries_the_decisions_again(before: Option<&Settings>, now: &Settings, health: &Health) {
-    let chosen = |it: &Settings| (it.decides, it.decisions_from);
-    if before.map(chosen) != Some(chosen(now)) {
-        health.is_to_be_tried_again();
-    }
-}
-
 fn is_here(kind: AgentKind) -> bool {
     services::program_of(kind).is_some()
 }
@@ -474,7 +478,7 @@ const HELPER: &str = if cfg!(windows) {
 };
 
 #[cfg(test)]
-mod tests {
+pub mod tests {
     use super::*;
     use crate::films::tests::{Recorder, Running};
     use crate::job::Tools;
@@ -507,6 +511,12 @@ mod tests {
         fn drop(&mut self) {
             let _ = fs::remove_dir_all(self.0.parent().unwrap());
         }
+    }
+
+    /// As the settings window does it, in the same words.
+    pub fn keeps(folder: &Path, settings: &Settings, health: &Health) {
+        let (unread, last_agent) = (Cell::default(), LastAgent::default());
+        keep(folder, settings, &unread, &last_agent, health).unwrap();
     }
 
     #[test]
@@ -544,9 +554,10 @@ mod tests {
             ),
             (other, true),
         ] {
-            let health = Health::default();
+            let (folder, health) = (Folder::new("tried-again"), Health::default());
+            keeps(&folder.0, &before, &health);
             health.failed(DecisionsFrom::Gemini, &AiTrouble::KeyRefused);
-            tries_the_decisions_again(Some(&before), &now, &health);
+            keeps(&folder.0, &now, &health);
             assert_eq!(!health.at_rest().is_empty(), rests, "{now:?}");
         }
     }
@@ -586,7 +597,14 @@ mod tests {
         let last = LastAgent::default();
         let set = |agents| {
             let settings = Settings { agents, ..dark() };
-            keep(&folder.0, &settings, &Cell::default(), &last).unwrap();
+            keep(
+                &folder.0,
+                &settings,
+                &Cell::default(),
+                &last,
+                &Health::default(),
+            )
+            .unwrap();
             last.times_off()
         };
         assert_eq!([false, true, true].map(set), [0, 0, 0]);
@@ -730,10 +748,10 @@ mod tests {
         // A click in the window counts, and the old file stays beside the new one.
         let now = look(&folder.0).unwrap();
         assert!(!now.asks);
-        keep(&folder.0, &now, &Cell::new(false), &LastAgent::default()).unwrap();
+        keeps(&folder.0, &now, &Health::default());
         assert_eq!(folder.file(DAMAGED), wrong);
         // What is in order leaves the last copy alone.
-        keep(&folder.0, &now, &Cell::new(false), &LastAgent::default()).unwrap();
+        keeps(&folder.0, &now, &Health::default());
         assert_eq!(folder.file(DAMAGED), wrong);
     }
 
@@ -746,7 +764,14 @@ mod tests {
         assert_eq!(settings, Settings::default());
         let problem = problem.unwrap();
         assert!(problem.contains("stays out of"), "{problem}");
-        keep(&folder.0, &dark(), &unread, &LastAgent::default()).unwrap();
+        keep(
+            &folder.0,
+            &dark(),
+            &unread,
+            &LastAgent::default(),
+            &Health::default(),
+        )
+        .unwrap();
         assert!(folder.0.join(DAMAGED).join("inside").exists());
         assert_eq!(read(&folder.0), (dark(), None));
         // From now on it is a file like any other.
@@ -755,6 +780,7 @@ mod tests {
             &Settings::default(),
             &unread,
             &LastAgent::default(),
+            &Health::default(),
         )
         .unwrap();
         assert!(folder.0.join(DAMAGED).join("inside").exists());
