@@ -148,6 +148,11 @@ impl Desk {
         self.engine.press(Action::Resume);
     }
 
+    /// Waits for this answer. Otherwise it can come so late that it looks like the answer to the next words.
+    fn hears_between(&mut self, answer: &str) {
+        while !self.said_between().contains(answer) {}
+    }
+
     /// What openctrl answers while the task goes on.
     fn said_between(&mut self) -> String {
         let mut said = None;

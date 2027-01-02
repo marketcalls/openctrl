@@ -20,7 +20,7 @@ use crate::job::{Ended, Job, Tools};
 use crate::services::{LastAgent, about_ai};
 use agents::Agents;
 use apps::{Apps, Known};
-use before::{Before, JUST_DONE, MOST_BEFORE, Worked};
+use before::{Before, JUST_DONE, MOST_BEFORE, Worked, undoes};
 use early::Early;
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use numbers::Numbers;
@@ -874,7 +874,7 @@ impl Task {
         self.over(End::nothing()); // what was done of it follows when it has really ended
         let last = std::mem::take(&mut self.now);
         let no = self.instead.take();
-        if !touch::takes_back(wish.in_english()) {
+        if !undoes(wish) {
             self.chose_beside = None;
         }
         // Nobody looks at the one before any more, so it must not go on by itself.
@@ -1007,6 +1007,10 @@ fn start<S: System>(
     if let Some(job) = taking::comes_first(wish, &meaning, worker, task) {
         return worker.work(task, number, job);
     }
+    if lock(task).takes_choice_back(wish) {
+        lock(task).chose_beside = None; // once
+        return worker.work(task, number, Job::chooses_as_before(wish.clone()));
+    }
     let scene = match meaning {
         Meaning::Open(app) => {
             return open_app(system, worker, task, number, &app);
@@ -1044,10 +1048,6 @@ fn start<S: System>(
         }
         Meaning::Touch(touch) => {
             let is_about_the_last = touch::takes_back(wish.in_english());
-            if is_about_the_last && lock(task).chose_a_way_last() {
-                lock(task).chose_beside = None; // once
-                return worker.work(task, number, Job::chooses_as_before(wish.clone()));
-            }
             let (agent, last, before) = match lock(task) {
                 now if is_about_the_last => (
                     now.agent_did_it().map(str::to_owned),

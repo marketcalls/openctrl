@@ -4,6 +4,7 @@ use super::{JUST_DONE, LocalEngine, Now, System, Task, lock, takes_back};
 use crate::ending::{answer, hint};
 use openctrl_core::screen::Signal;
 use openctrl_core::short::Short;
+use openctrl_core::slides::surely_goes_back;
 use openctrl_core::task::{End, Outcome};
 use openctrl_core::{
     AboutDeciding, Action, Wish, about_deciding, can_only_be_about_deciding, touch,
@@ -52,7 +53,9 @@ impl<S: System> LocalEngine<S> {
     pub(super) fn decides_otherwise(&self, wish: &Wish) -> bool {
         let about = about_deciding(wish).filter(|_| can_only_be_about_deciding(wish));
         let mut now = lock(&self.task);
-        let takes_back = || touch::takes_back(wish.in_english()) && now.chose_a_way_beside();
+        // "Put it back" can be for the task.
+        let undoes = || touch::takes_back(wish.in_english()) || surely_goes_back(wish);
+        let takes_back = || undoes() && now.chose_a_way_beside();
         let about = about.or_else(|| takes_back().then_some(AboutDeciding::AsBefore));
         let Some(about) = about else {
             return false;

@@ -212,19 +212,31 @@ fn whoever_takes_it_back_and_goes_on_gets_all_of_it() {
     assert!(computer.files("documents").is_empty());
 }
 
-/// "Undo that" right after "decisions first" is about the way to decide. The slides from before are what the next one is about.
+/// "Undo that" right after "decisions first" is about the way to decide, in whatever words. What was made before is what the next one is
+/// about.
 #[test]
 fn a_way_that_was_chosen_after_the_slides_goes_back_first() {
-    let (mut desk, computer) = (Desk::new(), Computer::default());
-    makes(&mut desk, &computer, "Water");
-    answer(desk.says("decisions first"));
-    answer(desk.says("undo that"));
-    let about = desk.tools.0.about_deciding.lock().unwrap().clone();
-    assert_eq!(about.last(), Some(&AboutDeciding::AsBefore));
-    assert_eq!(computer.files("documents"), ["Water.pptx"]);
-    let (text, _) = done(desk.says("undo that"));
-    assert!(text.starts_with("“Water” is in the"), "{text}");
-    assert_eq!(desk.asked_the_ai(), 0);
+    for words in [
+        "undo that",
+        "take that back",
+        "change it back",
+        "undo karo",
+        "इसे वापस लो",
+        "அதை திரும்ப எடு",
+    ] {
+        let (mut desk, computer) = (Desk::new(), Computer::default());
+        makes(&mut desk, &computer, "Water");
+        answer(desk.says("decisions first"));
+        // Nobody has to think about it, also not while they still speak.
+        desk.engine.hears(words, true);
+        answer(desk.says(words));
+        let about = desk.tools.0.about_deciding.lock().unwrap().clone();
+        assert_eq!(about.last(), Some(&AboutDeciding::AsBefore), "{words}");
+        assert_eq!(computer.files("documents"), ["Water.pptx"], "{words}");
+        let (text, _) = done(desk.says(words));
+        assert!(text.starts_with("“Water” is in the"), "{words}: {text}");
+        assert_eq!(desk.asked_the_ai(), 0, "{words}");
+    }
 }
 
 /// A coding agent works on while the person chooses, and then its slides are the last thing that was done.

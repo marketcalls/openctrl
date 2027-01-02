@@ -121,9 +121,10 @@ pub(super) fn comes_first(
 }
 
 fn wanted(wish: &Wish, meaning: &Meaning, worker: &Worker, task: &Task) -> Option<Wanted> {
+    if task.takes_choice_back(wish) {
+        return None; // about how openctrl decides, and not about what was made before
+    }
     match touch::takes_back(wish.in_english()) {
-        // That is about how openctrl decides, and not about what was made before.
-        true if task.chose_a_way_last() => None,
         true => task.to_take_back(&worker.last).map(Wanted::from),
         false => goes_back_or_again(wish, task, &worker.last)
             .or_else(|| inserts_again(wish, &worker.last).then_some(Wanted::InsertAgain))
@@ -134,7 +135,7 @@ fn wanted(wish: &Wish, meaning: &Meaning, worker: &Worker, task: &Task) -> Optio
 /// Whether these words come here although they say nothing that openctrl knows without what was done before. Then no AI has to think about
 /// them while the person still speaks.
 pub(super) fn needs_no_ai(wish: &Wish, worker: &Worker, task: &Task) -> bool {
-    wanted(wish, &Meaning::Unknown, worker, task).is_some()
+    task.takes_choice_back(wish) || wanted(wish, &Meaning::Unknown, worker, task).is_some()
 }
 
 /// The same in words that are only certain right after slides were made or changed, or a picture was saved. Some can say both, such as

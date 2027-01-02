@@ -152,8 +152,13 @@ fn a_first_name_is_the_model_only_for_whoever_uses_it() {
 /// What they said last is what they want back, and not what the task does. Also if the task has ended since.
 #[test]
 fn a_choice_beside_a_task_is_taken_back_first() {
-    for has_ended in [false, true] {
-        let name = format!("undo-beside-{has_ended}");
+    for (has_ended, words) in [
+        (false, "undo that"),
+        (false, "इसे वापस लो"),
+        (true, "undo that"),
+        (true, "take that back"),
+    ] {
+        let name = format!("undo-beside-{has_ended}-{}", words.len());
         let mut person = Person::new(&name, "Codex", &[KeyOf::Google]);
         person.is_ready();
         let tools = person.tools.clone();
@@ -161,26 +166,28 @@ fn a_choice_beside_a_task_is_taken_back_first() {
         person.desk.hears(NEW_NOTE);
         eventually(|| asked(&tools) == 1);
         person.desk.says_meanwhile("use decisions first");
-        eventually(|| person.way() == Deciding::DecisionsFirst);
+        person.desk.hears_between("“Decisions first” is on");
+        assert_eq!(person.way(), Deciding::DecisionsFirst);
         if !has_ended {
-            person.desk.says_meanwhile("undo that");
-            eventually(|| person.way() == Deciding::AiOnly);
+            person.desk.says_meanwhile(words);
+            person.desk.hears_between("“AI only” is on");
+            assert_eq!(person.way(), Deciding::AiOnly);
         }
         drop(thinking);
         assert_eq!(person.did(), by_the_ai(), "{has_ended}");
         if has_ended {
-            let answer = person.says("undo that");
+            let answer = person.says(words);
             assert!(answer.contains("“AI only” is on"), "{answer}");
             assert_eq!(person.way(), Deciding::AiOnly);
         }
         assert_eq!(asked(&tools), 2, "{has_ended}: no AI hears that");
         let heard = tools.0.heard.lock().unwrap().join("\n").to_lowercase();
-        assert!(!heard.contains("undo that"), "{has_ended}");
+        assert!(!heard.contains(words), "{words}, {has_ended}");
         // The next one is about what the task did.
         person.is_ready();
         person.says("undo that");
         assert_eq!(person.way(), Deciding::AiOnly, "{has_ended}");
-        assert!(asked(&tools) > 0, "{has_ended}");
+        assert!(asked(&tools) > 0, "{has_ended} {words}");
     }
 }
 

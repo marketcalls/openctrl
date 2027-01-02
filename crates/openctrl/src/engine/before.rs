@@ -2,8 +2,9 @@
 
 use super::{Now, Task, filming, taking};
 use crate::job::Ended;
+use openctrl_core::slides::goes_back;
 use openctrl_core::task::{Earlier, End};
-use openctrl_core::touch::Touch;
+use openctrl_core::touch::{self, Touch};
 use openctrl_core::{AboutDeciding, App, Meaning, Wish, about_deciding, meant};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -67,6 +68,11 @@ pub(super) const PERHAPS_DONE: &str =
 pub(super) const STILL_MEANT: Duration = Duration::from_secs(60 * 60);
 
 pub(super) const MOST_BEFORE: usize = 12;
+
+/// "Undo that", and everything else that means the same once something was done: "take that back", "इसे वापस लो".
+pub(super) fn undoes(wish: &Wish) -> bool {
+    touch::takes_back(wish.in_english()) || goes_back(wish)
+}
 
 /// Later, "undo that" is more likely about their own work.
 pub(super) const JUST_DONE: Duration = Duration::from_secs(5 * 60);
@@ -138,6 +144,11 @@ impl Task {
         };
         let about = about_deciding(&last.earlier.wish);
         about.is_some_and(AboutDeciding::is_a_choice) && !self.agent_did_after(last.since)
+    }
+
+    /// Whether these words take that choice back. Then they are not about what was made before it.
+    pub(super) fn takes_choice_back(&self, wish: &Wish) -> bool {
+        undoes(wish) && self.chose_a_way_last()
     }
 
     /// What "undo that" is about, if openctrl has just done something. Otherwise they mean what they did themselves.
